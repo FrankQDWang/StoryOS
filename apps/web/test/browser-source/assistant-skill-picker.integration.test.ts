@@ -27,6 +27,9 @@ const CONVERSATION = agentRunFixture.conversation_id;
 const RUN_IN_PROGRESS = "018f0000-0000-7001-8000-000000000c81";
 const RUNS = ["018f0000-0000-7001-8000-000000000c82", "018f0000-0000-7001-8000-000000000c83"];
 const UNAVAILABLE = "所选技能现在不可用，消息没有发送。请重新选择技能，或直接发送。";
+const OTHER_REFUSAL = "本次请求未被接收。请检查当前章节和写作助手状态。";
+/** The answer of each settled Run of the fake. */
+const RESULT = "Keep the second sentence.";
 const skill = (name: string, digit: string): SkillCatalogEntry => ({
   // The description does not have the name, so that a match by the name is not a match by the description.
   reference: { name, package_digest: `sha256:${digit.repeat(64)}` }, description: `第 ${digit} 个技能的用法说明。` });
@@ -83,7 +86,7 @@ async function openPanel(setup: { skills?: SkillCatalogEntry[] | "failed"; claim
     ? new Promise<void>((resolve) => { release = resolve; }) : undefined;
   let challenges = 0;
   const advisory = { kind: "advisory", decision_id: "018f0000-0000-7001-8000-000000000c87", selected: true,
-    text: "Keep the second sentence.", continuation: { kind: "absent" } };
+    text: RESULT, continuation: { kind: "absent" } };
   // Each request that the fake does not serve. The cleanup asserts that it stays empty.
   const unexpected: string[] = [];
   const project = `/api/v1/projects/${PROJECT}`;
@@ -136,9 +139,6 @@ async function openPanel(setup: { skills?: SkillCatalogEntry[] | "failed"; claim
   };
   const panelHost = openPanelHost();
   const host = panelHost.host;
-  const settle = async () => {
-    for (let turn = 0; turn < 40; turn += 1) await act(async () => { await Promise.resolve(); });
-  };
   // The panel is ready when it shows the availability and read the Skills, and shows a stored Run in progress.
   const render = () => act(async () => {
     panelHost.root.render(createElement(WritingAssistantPanel, {
@@ -193,25 +193,25 @@ async function openPanel(setup: { skills?: SkillCatalogEntry[] | "failed"; claim
         target.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true }));
         target.click();
       });
-      await settle();
     },
+    /** Presses the send button. Each test waits for the state that its next step needs. */
     send: async () => {
       await act(async () => { host.querySelector<HTMLButtonElement>("button.send-button")!.click(); });
-      await settle();
     },
     /** The automatic save ends with no problem. */
     saved: async () => {
       saving = false;
       await render();
-      await settle();
     },
     sendDisabled: () => host.querySelector<HTMLButtonElement>("button.send-button")!.disabled,
     /** A reload keeps `sessionStorage` and starts a new page. */
     reload: async () => {
       await panelHost.reload();
       await mount();
-      await settle();
     },
+    /** The result lines of the current turn. */
+    results: () => [...host.querySelectorAll("[data-assistant-current-run] .assistant-result")]
+      .map((line) => line.textContent),
     /** The outcome sentence and the Skill lines of each turn, each Skill list as its label and the number of
      * elements in it that are not a line, and whether a digest shows. */
     skillTurns: () => ({
@@ -498,12 +498,16 @@ it("sends the Skill chips in skill_selections under the command digest and keeps
   await panel.key("Enter");
   await panel.type("with the dialogue.");
   await panel.send();
+  await expect.poll(panel.results).toEqual([RESULT]);
   const admitted = panel.view();
   await panel.reload();
+  // The send of the next message needs the Run read of the stored request.
+  await expect.poll(panel.results).toEqual([RESULT]);
   const reloaded = panel.view();
   // A $ with no chip selects nothing.
   await panel.type("Price $5 now.");
   await panel.send();
+  await expect.poll(() => [panel.view().history.length, panel.results()]).toEqual([1, [RESULT]]);
   const [challenge, first, , second] = panel.posts;
   const input = (post: Post | undefined) => post?.body.create_agent_run_input;
 
@@ -536,6 +540,8 @@ it("sends no Skill with a steering message or with its resend as a new Run", asy
   await panel.type("Shorter $dia");
   const picker = panel.view().picker;
   await panel.send();
+  // The conflicted steering message goes again as a new Run, whose read shows its result.
+  await expect.poll(panel.results).toEqual([RESULT]);
   const [, steer, , create] = panel.posts;
 
   expect({ picker, routes: panel.posts.map((post) => post.route), steer: steer?.body.steer_agent_run_input,
@@ -558,16 +564,19 @@ it("keeps the message and its references and removes the Skill chips when the Se
   await panel.key("Enter");
   await panel.type("Help.");
   await panel.send();
+  await expect.poll(() => panel.view().status).toBe(OTHER_REFUSAL);
   const other = panel.view();
   await panel.send();
+  await expect.poll(() => [panel.view().status, panel.skillReads()]).toEqual([UNAVAILABLE, 2]);
   const refused = panel.view();
   await panel.send();
+  await expect.poll(panel.results).toEqual([RESULT]);
   const creates = panel.posts.filter((post) => post.route === "agent-runs")
     .map((post) => post.body.create_agent_run_input?.skill_selections ?? null);
 
   expect({ other: [other.status, other.text, other.chips], refused, creates, reads: panel.skillReads() }).toEqual({
     // Each other refusal keeps its sentence of today and the chips.
-    other: ["本次请求未被接收。请检查当前章节和写作助手状态。", "Help.", [["$dialogue-style-guide", "移除技能"]]],
+    other: [OTHER_REFUSAL, "Help.", [["$dialogue-style-guide", "移除技能"]]],
     refused: { picker: null, activeDescendant: null, focused: true, text: "Help.", chips: [], references: 1,
       current: null, history: [], status: UNAVAILABLE, digestShown: false },
     creates: [[DIALOGUE.reference], [DIALOGUE.reference], null],
@@ -580,18 +589,21 @@ it("names the Skills of a turn after its outcome sentence as plain text, and its
     const reason = "保持**对白**简短，参见 [指南](https://example.org/guide)。";
     const panel = await openPanel({ uses: [{ provenance: "author_selected", name: "dialogue-style-guide" },
       { provenance: "agent_selected", name: "internal-comms", reason }] });
+    const lines = [RESULT, "用了技能：dialogue-style-guide、internal-comms"];
     await panel.type("Help with the dialogue.");
     await panel.send();
+    await expect.poll(() => panel.skillTurns().turns).toEqual([lines]);
     const current = panel.skillTurns();
     await panel.type("Next.");
     await panel.send();
+    await expect.poll(() => panel.skillTurns().turns).toEqual([lines, [RESULT]]);
     await panel.reload();
-    const lines = ["Keep the second sentence.", "用了技能：dialogue-style-guide、internal-comms"];
 
     // The second Run used no Skill, so its turn shows no list.
+    await expect.poll(() => panel.skillTurns().turns).toEqual([lines, [RESULT]]);
     expect({ current, reloaded: panel.skillTurns() }).toEqual({
       current: { turns: [lines], lists: [["P", 0]], digestShown: false },
-      reloaded: { turns: [lines, ["Keep the second sentence."]], lists: [["P", 0]], digestShown: false },
+      reloaded: { turns: [lines, [RESULT]], lists: [["P", 0]], digestShown: false },
     });
   });
 
