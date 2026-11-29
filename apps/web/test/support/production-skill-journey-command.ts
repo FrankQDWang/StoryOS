@@ -168,9 +168,9 @@ export async function verifyProductionSkillJourney(context: BrowserContext): Pro
       ["skill_instruction", await fixture("internal-comms/SKILL.md")],
       ["skill_instruction", await fixture("dialogue-style-guide/SKILL.md")],
       ["skill_resource", await fixture("dialogue-style-guide/references/examples.md")]]);
-    const lines = [`使用了你选择的技能「${COMMS.name}」`, `使用了技能「${DIALOGUE.name}」：${REASON}`];
+    const lines = [`用了技能：${COMMS.name}、${DIALOGUE.name}`];
     await page.reload();
-    await expect(page.locator("[data-assistant-skill-uses] li")).toHaveText(lines);
+    await expect(page.locator("[data-assistant-skill-uses]")).toHaveText(lines);
 
     // A load of a name that the catalog does not have is refused with its reason, and the Run completes.
     await page.locator('textarea[name="assistant-message"]').fill(MISSING);
@@ -182,7 +182,7 @@ export async function verifyProductionSkillJourney(context: BrowserContext): Pro
     await page.reload();
     // Only the history turn of the first Run names Skills.
     await expect(page.locator("[data-assistant-skill-uses]")).toHaveCount(1);
-    await expect(page.locator(`[data-assistant-history-run="${readRun}"] [data-assistant-skill-uses] li`)).toHaveText(lines);
+    await expect(page.locator(`[data-assistant-history-run="${readRun}"] [data-assistant-skill-uses]`)).toHaveText(lines);
 
     // A chip whose reference is not in the catalog refuses the message with one sentence, and the text stays. The
     // picker shows an earlier digest of dialogue-style-guide, as a list read before an operator change does.

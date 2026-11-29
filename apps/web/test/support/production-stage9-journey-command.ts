@@ -108,7 +108,7 @@ export async function verifyProductionStage9Journey(context: BrowserContext): Pr
     };
     await shownPlan(["in_progress", "pending", "pending"]);
     await expect(turn.locator("[data-assistant-run-status] + [data-assistant-plan]")).toHaveCount(1);
-    await expect(turn.locator("[data-assistant-run-status]")).toHaveText("正在处理");
+    await expect(turn.locator("[data-assistant-run-status]")).toHaveText("正在处理…");
     await release();
     const planRun = await settleRun(server.baseUrl, setup, plan.runId);
     assert.equal(planRun.status, "completed");
