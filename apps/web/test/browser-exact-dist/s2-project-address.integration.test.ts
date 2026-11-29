@@ -1,22 +1,27 @@
 import { afterEach, expect, it } from "vitest";
 
-import { updateClientSessionCookie } from "../support/browser-command-client.ts";
+import { applyTrustedInput, updateAuthorEditSubmissionHold, updateClientSessionCookie }
+  from "../support/browser-command-client.ts";
 import {
   appRoot,
   applicationWindow,
+  chapterButton,
   closeApplicationFrame,
   makeCurrent,
   nextFrameLoad,
   openApplicationFrame,
   openEmptyProject,
   openProjectWithChapters,
+  waitSaved,
 } from "../support/exact-dist-frame.ts";
-import { beginTreeAction } from "../support/inline-chapter-creation.ts";
-import { MANUSCRIPT_EDITOR_SELECTOR } from "../support/manuscript-surface.ts";
+import { beginTreeAction, selectTreeChapter } from "../support/inline-chapter-creation.ts";
+import { focusManuscriptEnd, manuscriptBody, manuscriptEditor, manuscriptIsEditable, MANUSCRIPT_EDITOR_SELECTOR }
+  from "../support/manuscript-surface.ts";
 
 // ADR 0108, section 3 (#1992): the address of an open Project, the way back to the list, and the tab title.
 
 afterEach(async () => {
+  await updateAuthorEditSubmissionHold({ action: "release" });
   await closeApplicationFrame();
   await updateClientSessionCookie({ action: "clear" });
   document.body.replaceChildren();
@@ -57,7 +62,7 @@ async function renameProject(frame: HTMLIFrameElement, title: string): Promise<v
   await expect.poll(() => root.querySelector(".project-heading h1")?.textContent, { timeout: 10_000 }).toBe(title);
 }
 
-it("opens a Project at its address, and a reload, the back button, and the link go to the right page", {
+it("opens a Project at its address, and a reload, the back and forward buttons, and the link go to the right page", {
   timeout: 90_000,
 }, async () => {
   const frame = await openApplicationFrame("Project address");
@@ -77,22 +82,62 @@ it("opens a Project at its address, and a reload, the back button, and the link 
   const realm = () => applicationWindow(frame);
   expect(await afterLoad(frame, () => { realm().location.reload(); }, "project-ready")).toEqual(project);
   expect(await afterLoad(frame, () => { realm().history.back(); }, "protected-ready")).toEqual(home);
-
-  // A Project that the list opens is also at its address, and the back button in the same page goes to the list.
-  const openFromList = async () => {
-    await expect.poll(() => appRoot(frame).querySelector(`button[data-project-id="${projectId}"]`)).not.toBeNull();
-    appRoot(frame).querySelector<HTMLButtonElement>(`button[data-project-id="${projectId}"]`)!.click();
-    await expect.poll(() => page(frame), { timeout: 15_000 }).toEqual(project);
-  };
-  await openFromList();
-  expect(await afterLoad(frame, () => { realm().history.back(); }, "protected-ready")).toEqual(home);
+  expect(await afterLoad(frame, () => { realm().history.forward(); }, "project-ready")).toEqual(project);
 
   // The link next to the Project title goes to the list of Projects.
-  await openFromList();
   const link = appRoot(frame).querySelector<HTMLAnchorElement>(".project-heading a[data-project-list-link]");
   expect({ href: link?.getAttribute("href"), label: link?.getAttribute("aria-label") })
     .toEqual({ href: "/", label: "项目列表" });
   expect(await afterLoad(frame, () => { link!.click(); }, "protected-ready")).toEqual(home);
+
+  // A Project that the list opens is also at its address. The back button in the same page goes to the list, and the
+  // forward button to the Project again.
+  await expect.poll(() => appRoot(frame).querySelector(`button[data-project-id="${projectId}"]`)).not.toBeNull();
+  appRoot(frame).querySelector<HTMLButtonElement>(`button[data-project-id="${projectId}"]`)!.click();
+  await expect.poll(() => page(frame), { timeout: 15_000 }).toEqual(project);
+  expect(await afterLoad(frame, () => { realm().history.back(); }, "protected-ready")).toEqual(home);
+  expect(await afterLoad(frame, () => { realm().history.forward(); }, "project-ready")).toEqual(project);
+});
+
+it("stays on the Project at its address when the back button comes during unsaved Arrival Input", {
+  timeout: 90_000,
+}, async () => {
+  const frame = await openApplicationFrame("Back during Arrival Input");
+  const projectId = await openProjectWithChapters(frame, "Stay Novel", ["Chapter A", "Chapter B"]);
+  // The list opens the Project, so the Project and the list are entries of the same page.
+  await afterLoad(frame, () => { frame.src = "/"; }, "protected-ready");
+  await expect.poll(() => appRoot(frame).querySelector(`button[data-project-id="${projectId}"]`)).not.toBeNull();
+  appRoot(frame).querySelector<HTMLButtonElement>(`button[data-project-id="${projectId}"]`)!.click();
+  await expect.poll(() => page(frame).heading, { timeout: 15_000 }).toBe("Chapter A");
+  const root = appRoot(frame);
+  const win = applicationWindow(frame);
+  const chapterB = chapterButton(root, "Chapter B")?.getAttribute("data-chapter-id") ?? "";
+
+  // The Set Current Chapter command waits, so the input in the Arriving Chapter is not saved (ADR 0105).
+  await updateAuthorEditSubmissionHold({ action: "hold_set_current_chapter" });
+  await selectTreeChapter(root, chapterB, { arrival: "in-progress" });
+  await expect.poll(() => win.document.documentElement.dataset.storyosHeldRequests, { timeout: 15_000 }).toBe("1");
+  await expect.poll(() => ({ heading: page(frame).heading, editable: manuscriptIsEditable(manuscriptEditor(root, win)),
+    arriving: root.querySelector("[data-arrival-no-open-suggestion]")?.getAttribute("data-arrival-no-open-suggestion") }),
+  { timeout: 15_000 }).toEqual({ heading: "Chapter B", editable: true, arriving: "true" });
+  focusManuscriptEnd(manuscriptEditor(root, win), win);
+  await applyTrustedInput({ operation: "insert_text", text: "?" });
+  await expect.poll(() => manuscriptBody(manuscriptEditor(root, win))).toBe("?");
+
+  const moves: string[] = [];
+  win.addEventListener("popstate", () => { moves.push(win.location.pathname); });
+  win.history.back();
+  await expect.poll(() => moves).toEqual(["/", `/projects/${projectId}`]);
+  // The same page stays: the Arrival Input is on the screen, at the address of the Project.
+  expect({ ...page(frame), same: appRoot(frame) === root, body: manuscriptBody(manuscriptEditor(root, win)) })
+    .toEqual({ state: "project-ready", path: `/projects/${projectId}`, tab: "Chapter B · Stay Novel",
+      heading: "Chapter B", same: true, body: "?" });
+
+  // After the switch, the input is saved, and the back button goes to the list.
+  await updateAuthorEditSubmissionHold({ action: "release" });
+  await waitSaved(root);
+  expect(await afterLoad(frame, () => { win.history.back(); }, "protected-ready"))
+    .toEqual({ state: "protected-ready", path: "/", tab: "StoryOS", heading: undefined });
 });
 
 it("shows the shown Chapter and the Project in the tab title, also after a switch and each rename", {

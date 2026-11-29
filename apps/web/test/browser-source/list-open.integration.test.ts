@@ -92,39 +92,40 @@ function twoProjectServer() {
   const reads: string[] = [];
   const held = new Map<string, (status: number) => void>();
   const scope = (projectId: string) => ({ owner_user_id: OWNER, project_id: projectId });
-  const fetchImpl: typeof fetch = async (input) => {
-    const path = new URL(input instanceof Request ? input.url : input).pathname;
-    if (path === "/api/v1/protocol") return jsonResponse(RELEASE_1_PROTOCOL_PROFILE);
-    if (path === "/api/v1/projects") {
-      return jsonResponse({ schema_id: "storyos.query.project-list.response.v1",
-        correlation_id: "018f0000-0000-7001-8000-000000199203", owner_user_id: OWNER,
-        projects: [FIRST, SECOND].map((projectId) => ({ project_scope: scope(projectId), title: TITLES[projectId],
-          revision: "1", open: { kind: "empty" } })) });
-    }
-    const project = [FIRST, SECOND].find((projectId) => path === `/api/v1/projects/${projectId}`);
-    if (project !== undefined) {
-      const status = await new Promise<number>((resolve) => { held.set(project, resolve); });
-      reads.push(path);
+  // Each request that the Server serves: its method and its full path.
+  const routes = new Map<string, () => Promise<Response>>([
+    ["GET /api/v1/protocol", async () => jsonResponse(RELEASE_1_PROTOCOL_PROFILE)],
+    ["GET /api/v1/projects", async () => jsonResponse({ schema_id: "storyos.query.project-list.response.v1",
+      correlation_id: "018f0000-0000-7001-8000-000000199203", owner_user_id: OWNER,
+      projects: [FIRST, SECOND].map((projectId) => ({ project_scope: scope(projectId), title: TITLES[projectId],
+        revision: "1", open: { kind: "empty" } })) })],
+  ]);
+  for (const projectId of [FIRST, SECOND]) {
+    const P = `/api/v1/projects/${projectId}`;
+    routes.set(`GET ${P}`, async () => {
+      const status = await new Promise<number>((resolve) => { held.set(projectId, resolve); });
+      reads.push(`GET ${P}`);
       if (status !== 200) return jsonResponse({ code: "unavailable" }, status);
       return jsonResponse({ schema_id: "storyos.query.project.response.v1",
-        correlation_id: "018f0000-0000-7001-8000-000000199204", project_scope: scope(project),
-        project: { project_id: project, title: TITLES[project], open: { kind: "empty" } } });
-    }
-    const treeOf = [FIRST, SECOND].find((projectId) => path === `/api/v1/projects/${projectId}/manuscript/tree`);
-    if (treeOf !== undefined) {
-      reads.push(path);
-      return jsonResponse({ project_scope: scope(treeOf), tree_revision: "1",
-        snapshot: { snapshot_id: "018f0000-0000-7001-8000-000000199205", project_scope: scope(treeOf) }, volumes: [] });
-    }
-    const panelOf = [FIRST, SECOND].find((projectId) => path.startsWith(`/api/v1/projects/${projectId}/`));
-    if (panelOf !== undefined && path.endsWith("/assistance")) {
-      return jsonResponse({ ...assistanceFixture, project_scope: scope(panelOf) });
-    }
-    if (panelOf !== undefined && path.endsWith("/skills")) {
-      return jsonResponse({ ...skillsFixture, project_scope: scope(panelOf), skills: [] });
-    }
-    unexpected.push(path);
-    throw new Error(`unexpected request: ${path}`);
+        correlation_id: "018f0000-0000-7001-8000-000000199204", project_scope: scope(projectId),
+        project: { project_id: projectId, title: TITLES[projectId], open: { kind: "empty" } } });
+    });
+    routes.set(`GET ${P}/manuscript/tree`, async () => {
+      reads.push(`GET ${P}/manuscript/tree`);
+      return jsonResponse({ project_scope: scope(projectId), tree_revision: "1",
+        snapshot: { snapshot_id: "018f0000-0000-7001-8000-000000199205", project_scope: scope(projectId) },
+        volumes: [] });
+    });
+    routes.set(`GET ${P}/assistance`, async () => jsonResponse({ ...assistanceFixture, project_scope: scope(projectId) }));
+    routes.set(`GET ${P}/skills`, async () => jsonResponse({ ...skillsFixture, project_scope: scope(projectId),
+      skills: [] }));
+  }
+  const fetchImpl: typeof fetch = async (input, init) => {
+    const request = `${init?.method ?? "GET"} ${new URL(input instanceof Request ? input.url : input).pathname}`;
+    const route = routes.get(request);
+    if (route !== undefined) return route();
+    unexpected.push(request);
+    throw new Error(`unexpected request: ${request}`);
   };
   const release = (projectId: string, status = 200) => { held.get(projectId)?.(status); };
   return { fetchImpl, unexpected, reads, held, release };

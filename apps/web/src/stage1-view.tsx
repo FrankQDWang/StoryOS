@@ -1698,12 +1698,14 @@ function Stage1View({
     globalThis.history.pushState(null, "", shownPath.current);
   };
   useEffect(() => {
-    // The page can ask before it leaves (ADR 0105). The shown address comes back first, so a page that stays keeps it.
     const moved = () => {
-      const target = globalThis.location.href;
       if (globalThis.location.pathname === shownPath.current) return;
-      globalThis.history.pushState(null, "", shownPath.current);
-      globalThis.location.replace(target);
+      // A page that asks before it leaves, for an unsaved Arrival Input (ADR 0105), stays: the move goes back to the
+      // entry of the shown page. The same `beforeunload` listeners decide, so the rule of the prompt is the only rule.
+      const asking = new Event("beforeunload", { cancelable: true });
+      globalThis.dispatchEvent(asking);
+      if (asking.defaultPrevented) globalThis.history.go(1);
+      else globalThis.location.reload();
     };
     globalThis.addEventListener("popstate", moved);
     return () => { globalThis.removeEventListener("popstate", moved); };
