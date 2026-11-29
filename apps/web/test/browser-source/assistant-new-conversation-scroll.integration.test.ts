@@ -72,7 +72,11 @@ async function openPanel({ stored, earlier = [], runs = [], held = [] }: { store
   const fetchImpl: typeof fetch = async (input, init) => {
     const path = new URL(input instanceof Request ? input.url : input).pathname;
     // Each route of the fake has the Project in its path. Another path is an unexpected request.
-    const route = `${init?.method ?? "GET"} ${path.startsWith(`${project}/`) ? path.slice(project.length) : path}`;
+    if (!path.startsWith(`${project}/`)) {
+      unexpected.push(`${init?.method ?? "GET"} ${path}`);
+      throw new TypeError(`unexpected request ${init?.method ?? "GET"} ${path}`);
+    }
+    const route = `${init?.method ?? "GET"} ${path.slice(project.length)}`;
     await holds.get(route)?.promise;
     if (route === "GET /assistance") return jsonResponse({ ...assistanceFixture, project_scope: scope });
     if (route === "GET /skills") {
@@ -173,8 +177,8 @@ async function openPanel({ stored, earlier = [], runs = [], held = [] }: { store
   return panel;
 }
 
-const shownExchanges = (runs: StoredRun[], waiting?: string) => runs.map((run) => run.runId === waiting
-  ? [run.message] : [run.message, answer(run)]);
+const shownExchanges = (runs: StoredRun[], waiting: readonly string[] = []) => runs.map((run) =>
+  waiting.includes(run.runId) ? [run.message] : [run.message, answer(run)]);
 const CURRENT_READ = `GET /agent-runs/${CURRENT.runId}`;
 const NEW_READ = `GET /agent-runs/${NEW_RUN}`;
 const RESULT = "[data-assistant-current-run] .assistant-result";
@@ -251,7 +255,7 @@ it("shows the newest exchange after a load of the page, also when its result arr
   // No Run read answers before the check, so that no later change of the panel moves it to the bottom.
   const reads = [...EARLIER.map((run) => `GET /agent-runs/${run.runId}`), CURRENT_READ];
   const panel = await openPanel({ stored: CURRENT, earlier: EARLIER, held: reads });
-  await expect.poll(panel.exchanges).toEqual(shownExchanges([...EARLIER, CURRENT], CURRENT.runId));
+  await expect.poll(panel.exchanges).toEqual(shownExchanges([...EARLIER, CURRENT], [CURRENT.runId]));
   const loaded = { overflows: panel.view().scrollHeight > 2 * panel.view().clientHeight, bottom: panel.atBottom() };
   const height = panel.view().scrollHeight;
   reads.forEach(panel.release);
@@ -263,7 +267,7 @@ it("shows the newest exchange after a load of the page, also when its result arr
 
 it("shows the newest result when the collapsed panel opens again after the result arrived", async () => {
   const panel = await openPanel({ stored: CURRENT, earlier: EARLIER, held: [CURRENT_READ] });
-  await expect.poll(panel.exchanges).toEqual(shownExchanges([...EARLIER, CURRENT], CURRENT.runId));
+  await expect.poll(panel.exchanges).toEqual(shownExchanges([...EARLIER, CURRENT], [CURRENT.runId]));
   await expect.poll(panel.atBottom).toBe(true);
   await panel.collapse();
   panel.release(CURRENT_READ);
@@ -273,24 +277,31 @@ it("shows the newest result when the collapsed panel opens again after the resul
   expect({ bottom: panel.atBottom(), result: panel.visible(RESULT) }).toEqual({ bottom: true, result: true });
 });
 
+const EARLIER_READS = EARLIER.map((run) => `GET /agent-runs/${run.runId}`);
+const EARLIER_IDS = EARLIER.map((run) => run.runId);
+
 it.each([
-  ["the newest Run read answers last", CURRENT],
-  ["the newest Run read answers first", EARLIER[0]!],
-])("shows the newest exchange after the selection of a Conversation, when %s", async (_, waiting) => {
-  const held = `GET /agent-runs/${waiting.runId}`;
-  const panel = await openPanel({ stored: IN_B, runs: [...EARLIER, CURRENT], held: [held] });
+  ["the newest Run read answers last", EARLIER_READS, [CURRENT.runId], [CURRENT_READ]],
+  ["the newest Run read answers first", [CURRENT_READ], EARLIER_IDS, EARLIER_READS],
+])("shows the newest exchange after the selection of a Conversation, when %s", async (_, first, waiting, last) => {
+  const panel = await openPanel({ stored: IN_B, runs: [...EARLIER, CURRENT], held: [...EARLIER_READS, CURRENT_READ] });
   await expect.poll(panel.exchanges).toEqual(shownExchanges([IN_B]));
   await panel.click("[data-assistant-conversation-history]");
   await expect.poll(() => panel.view().querySelector(`[data-assistant-conversation-entry="${A}"]`) !== null).toBe(true);
   await panel.click(`[data-assistant-conversation-entry="${A}"]`);
-  await expect.poll(panel.exchanges).toEqual(shownExchanges([...EARLIER, CURRENT], waiting.runId));
+  await expect.poll(panel.exchanges).toEqual(shownExchanges([...EARLIER, CURRENT], [...EARLIER_IDS, CURRENT.runId]));
   const opened = panel.atBottom();
   const height = panel.view().scrollHeight;
-  panel.release(held);
+  first.forEach(panel.release);
+  await expect.poll(panel.exchanges).toEqual(shownExchanges([...EARLIER, CURRENT], waiting));
+  const between = { grew: panel.view().scrollHeight > height, bottom: panel.atBottom() };
+  const later = panel.view().scrollHeight;
+  last.forEach(panel.release);
   await expect.poll(panel.exchanges).toEqual(shownExchanges([...EARLIER, CURRENT]));
 
-  expect({ opened, grew: panel.view().scrollHeight > height, bottom: panel.atBottom(), result: panel.visible(RESULT) })
-    .toEqual({ opened: true, grew: true, bottom: true, result: true });
+  expect({ opened, between, grew: panel.view().scrollHeight > later, bottom: panel.atBottom(),
+    result: panel.visible(RESULT) }).toEqual({ opened: true, between: { grew: true, bottom: true }, grew: true,
+    bottom: true, result: true });
 });
 
 it("opens the list of `历史对话` where the author sees it, also when its read arrives later", async () => {
