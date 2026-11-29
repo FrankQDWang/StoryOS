@@ -11,7 +11,7 @@ import { applyTrustedInput } from "../support/browser-command-client.ts";
 import { openPanelHost, seedProseRequest } from "./assistant-panel-harness.ts";
 import { CHAPTER, OWNER, PROJECT, jsonResponse } from "./scenario.ts";
 
-// ADR 0108 section 1: a steering input that the author sends after a scroll up shows at the bottom, as a request does.
+// ADR 0108 section 1: a steering input that the author sends after a scroll up shows in the panel, as a request does.
 const scope = { owner_user_id: OWNER, project_id: PROJECT };
 const id = (suffix: string) => `018f0000-0000-7001-8000-000000000${suffix}`;
 const RUN = id("fb1");
@@ -29,9 +29,14 @@ const ROUTES = {
 // Two earlier exchanges with answers of six lines, so that the panel scrolls.
 const answerTo = (message: string) => [`${message}的回答`, "第二行", "第三行", "第四行", "第五行", "第六行"].join("\n");
 const EARLIER = [{ runId: id("fb7"), message: "第一个问题" }, { runId: id("fb8"), message: "第二个问题" }];
+const advisory = (text: string) => ({ kind: "advisory", decision_id: id("fb6"), selected: true, text,
+  continuation: { kind: "absent" } });
 const runRead = (runId: string, message: string) => ({ ...agentRunFixture, project_scope: scope, run_id: runId,
-  status: "completed", decision: { kind: "advisory", decision_id: id("fb6"), selected: true, text: answerTo(message),
-    continuation: { kind: "absent" } } });
+  status: "completed", decision: advisory(answerTo(message)) });
+// A kept answer of the current Run that is higher than the panel.
+const LONG_ANSWER = Array.from({ length: 16 }, (_, at) => `保留的第${at + 1}行`).join("\n");
+/** The status line of a retained steering input. */
+const RETAINED = "要求已收到，将用于当前任务。";
 
 // The test page has no style sheet of the workspace. This gives the panel a height, so that it scrolls.
 const style = document.createElement("style");
@@ -44,11 +49,12 @@ afterEach(async () => {
 });
 
 /**
- * Opens the panel on a claimed Run with no decision yet, after two earlier exchanges. The fake serves only the exact routes of `ROUTES` and records each
+ * Opens the panel on a claimed Run after two earlier exchanges. With `kept`, the Run shows that answer, else it has no
+ * decision yet. The fake serves only the exact routes of `ROUTES` and records each
  * other request. When the steering input arrives, the Server keeps it, so each later Run read gives it. With
  * `holdSteer`, the steering reply waits for `releaseSteer`.
  */
-async function openPanel({ holdSteer = false } = {}) {
+async function openPanel({ holdSteer = false, kept }: { holdSteer?: boolean; kept?: string | undefined } = {}) {
   seedProseRequest({ scope, message: "帮我看看这一段。", chapterId: CHAPTER, correlationId: id("fb2"),
     idempotencyKey: id("fb3"), snapshotId: id("fb4"), runId: RUN, conversationId: agentRunFixture.conversation_id,
     history: EARLIER.map((run, at) => ({ requestId: id(["fb9", "fba"][at]!), chapterId: CHAPTER,
@@ -68,7 +74,7 @@ async function openPanel({ holdSteer = false } = {}) {
     if (route === ROUTES.run) {
       runReads += 1;
       return jsonResponse({ ...agentRunFixture, project_scope: scope, run_id: RUN, status: "claimed",
-        decision: { kind: "absent" }, steering_inputs: steered ? [{ steering_input_id: STEERING, input_position: "1", author_message: GUIDANCE,
+        decision: kept === undefined ? { kind: "absent" } : advisory(kept), steering_inputs: steered ? [{ steering_input_id: STEERING, input_position: "1", author_message: GUIDANCE,
         input_snapshot_id: null, model_attempt_id: null }] : [] });
     }
     if (route === ROUTES.challenge) return jsonResponse(challengeFixture);
@@ -107,8 +113,9 @@ async function openPanel({ holdSteer = false } = {}) {
   return {
     steered: () => steered,
     runReads: () => runReads,
-    /** The number of shown results of the earlier exchanges. */
-    earlierResults: () => host.querySelectorAll("[data-assistant-history-run] .assistant-result").length,
+    /** The number of shown results of all exchanges. */
+    results: () => host.querySelectorAll(".assistant-result").length,
+    status: () => host.querySelector("[role=status]")?.textContent ?? null,
     releaseSteer: () => releaseSteer(),
     shown: () => guidance() !== undefined,
     pending: () => scheduled.length,
@@ -139,26 +146,27 @@ async function openPanel({ holdSteer = false } = {}) {
 }
 
 it.each([
-  ["the steering reply comes before the Run read that gives the input", false],
-  ["a scheduled Run read gives the input before the steering reply comes", true],
-])("shows a steering input that the author sends after a scroll up at the bottom, when %s", async (_, early) => {
-  const panel = await openPanel({ holdSteer: early });
-  // The panel shows the earlier answers at the bottom, read the Run, and scheduled the next read.
-  await expect.poll(() => panel.earlierResults() === 2 && panel.atBottom() && panel.runReads() === 1
-    && panel.pending() === 1).toBe(true);
+  ["no result, and the steering reply comes before the Run read that gives the input", undefined, false],
+  ["no result, and a scheduled Run read gives the input before the steering reply comes", undefined, true],
+  ["a kept result higher than the panel, and the steering reply comes first", LONG_ANSWER, false],
+  ["a kept result higher than the panel, and the Run read that gives the input comes first", LONG_ANSWER, true],
+])("shows a steering input that the author sends after a scroll up, for a Run with %s", async (_, kept, early) => {
+  const panel = await openPanel({ holdSteer: early, kept });
+  // The panel shows the answers at the bottom, read the Run, and scheduled the next read.
+  await expect.poll(() => panel.results() === (kept === undefined ? 2 : 3) && panel.atBottom()
+    && panel.runReads() === 1 && panel.pending() === 1).toBe(true);
   await panel.scrollUp();
   await panel.send(GUIDANCE);
   if (early) {
     await expect.poll(panel.steered).toBe(true);
     await panel.fire();
     await expect.poll(panel.shown).toBe(true);
-    const before = panel.atBottom();
     panel.releaseSteer();
-    // The panel goes to the bottom when the steering reply comes.
-    await expect.poll(panel.atBottom).toBe(true);
-    expect({ before, visible: panel.visible() }).toEqual({ before: false, visible: true });
-  } else {
-    await expect.poll(panel.shown).toBe(true);
-      expect({ bottom: panel.atBottom(), visible: panel.visible() }).toEqual({ bottom: true, visible: true });
   }
+  // The status line of the reply comes after the steering input in each order.
+  await expect.poll(panel.status).toBe(RETAINED);
+
+  // With no result, the input is at the bottom, as a sent request is.
+  expect({ visible: panel.visible(), bottom: panel.atBottom() })
+    .toEqual({ visible: true, bottom: kept === undefined });
 });

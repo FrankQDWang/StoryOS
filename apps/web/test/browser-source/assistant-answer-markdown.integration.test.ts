@@ -1,12 +1,13 @@
 import { Editor } from "@tiptap/core";
 import { act, createElement } from "react";
-import { afterEach, expect, it } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 import agentRunFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-agent-run.json";
 import assistanceFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-project-assistance.json";
 import skillsFixture from "../../../../generated/golden-wire/storyos-public-release-1/list-skills.json";
 import sourcesFixture from "../../../../generated/golden-wire/storyos-public-release-1/list-research-sources.json";
 import subrunFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-subrun.json";
 import type { AgentRunResultInspect } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
+import { AnswerText } from "../../src/answer-text.tsx";
 import { projectBlockProposals } from "../../src/block-proposal-decoration.ts";
 import { manuscriptJson } from "../../src/manuscript-doc.ts";
 import { storyosEditorProps, storyosManuscriptExtensions } from "../../src/manuscript-tiptap-adapter.ts";
@@ -228,6 +229,22 @@ it("gives the blocks a gap, the lists an indent, and the block quote a line, and
   expect({ breaks: getComputedStyle(shown).whiteSpace, first: paragraph!.marginTop, gap: parseFloat(list!.marginTop) > 0,
     indent: parseFloat(list!.paddingLeft) > 0, line: quote!.borderLeftWidth }).toEqual({
     breaks: "pre-wrap", first: "0px", gap: true, indent: true, line: "3px" });
+});
+
+it("splits the source of an answer with several list items into lines one time", async () => {
+  const source = "- 甲\n- 乙\n  - 丙\n\n1. 丁\n2. 戊";
+  const split = vi.spyOn(String.prototype, "split");
+  const panelHost = openPanelHost();
+  try {
+    await act(async () => { panelHost.root.render(createElement(AnswerText, { text: source, className: "answer" })); });
+    // Each call of `split` on the whole source.
+    const whole = split.mock.contexts.filter((value) => String(value) === source).length;
+
+    expect({ whole, items: panelHost.host.querySelectorAll("li").length }).toEqual({ whole: 1, items: 5 });
+  } finally {
+    split.mockRestore();
+    await panelHost.close();
+  }
 });
 
 it.each([

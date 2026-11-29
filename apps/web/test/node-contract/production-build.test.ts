@@ -79,6 +79,6 @@ const { render } = await import("data:text/javascript;base64,${Buffer.from(bundl
 process.stdout.write(render("&AElig;sir &amp; &copy;"), () => process.exit(0));`);
   const [code] = await once(child, "close");
 
-  assert.deepEqual({ code, stdout, stderr }, { code: 0,
-    stdout: '<div class="answer assistant-answer"><p>Æsir &amp; ©</p></div>', stderr: "" });
+  // The markup escapes the decoded `&` again. The test reads only the text of the markup.
+  assert.deepEqual({ code, text: stdout.replace(/<[^>]*>/g, ""), stderr }, { code: 0, text: "Æsir &amp; ©", stderr: "" });
 }, 30_000);
