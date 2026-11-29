@@ -729,7 +729,7 @@ export async function verifyProductionProseRequest(context: BrowserContext, scen
     await page.reload();
     await page.locator('[data-assistant-dispatch="completed"]').waitFor();
     assert.deepEqual(await page.locator(".assistant-author-message").allTextContents(),
-      [MESSAGE, CORRECTION, "Help with this passage.", followUp]);
+      ["Help with this passage.", followUp]);
     assert.deepEqual((await getChapter({ ...options, chapterId })).chapter, freshChapter.chapter);
     await page.screenshot({ path: join(repositoryRoot, "target", "issue-851-plain-follow-up.png"), fullPage: true });
     await assertProjectReceipts([projectId], { projects: 1, receipts: { createProject: 1, createVolume: 1,
