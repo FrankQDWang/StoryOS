@@ -27,16 +27,16 @@ export function AnswerText({ text, className, current = false }: { text: string;
       extensions: [gfmTable(), gfmAutolinkLiteral(), cjkFriendlyExtension()],
       mdastExtensions: [gfmTableFromMarkdown(), gfmAutolinkLiteralFromMarkdown()],
     });
-    return children(tree, { source, around: [] }, true);
+    return children(tree, { source, lines: source.split("\n"), around: [] }, true);
   }, [text]);
   return <div className={`${className} assistant-answer`} data-assistant-result={current ? "" : undefined}>{shown}</div>;
 }
 
 /**
- * The source text, and the steps that remove the marks of each quote and list around a node from a line. A step
- * removes the marks of one container, from the outer container to the inner container.
+ * The source text and its lines, and the steps that remove the marks of each quote and list around a node from a line.
+ * A step removes the marks of one container, from the outer container to the inner container.
  */
-type Context = { source: string; around: Array<(line: string) => string> };
+type Context = { source: string; lines: readonly string[]; around: Array<(line: string) => string> };
 
 // The marks of one quote: up to three spaces, `>`, and one optional space. A lazy line has no marks.
 const quoteMarks = (line: string) => line.replace(/^ {0,3}> ?/, "");
@@ -88,7 +88,7 @@ const inside = (line: string, context: Context) => context.around.reduce((rest, 
  */
 function itemIndent(item: ListItem, context: Context): (line: string) => string {
   const { start } = item.position!;
-  const line = inside(context.source.split("\n")[start.line - 1]!, context);
+  const line = inside(context.lines[start.line - 1]!, context);
   const marker = /^( *)([-*+]|\d{1,9}[.)])/.exec(line);
   const first = item.children[0]?.position?.start;
   const width = first !== undefined && first.line === start.line ? (marker?.[1]!.length ?? 0) + first.column - start.column

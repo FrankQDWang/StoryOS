@@ -973,6 +973,9 @@ export function WritingAssistantPanel({
             };
           }}
           onGuidanceRetained={(steeringInputId, labels, references) => {
+            // The steering input shows at the bottom, as a sent request does. A Run read can show it before this
+            // reply. The status line of the reply comes after it, so the follow also goes to the bottom then.
+            followNewest.current = true;
             const latest = context === undefined ? undefined : readReference(context.scope);
             if (latest === undefined || (labels.length === 0 && references.length === 0)) return;
             const next = { ...latest, guidance: [...latest.guidance ?? [], { steeringInputId, labels, references }] };
