@@ -184,15 +184,15 @@ it("puts the caret at the end of the last paragraph, and not in a read-only Prop
 
 it("leaves a press of another mouse button below the last block to the browser", async () => {
   const { editor, panel } = await showEditor(paragraphs("第一段。", "第二段。"));
-  editor.focus({ preventScroll: true });
-  const first = editor.querySelector(":scope > p")!.firstChild!;
-  document.getSelection()!.setBaseAndExtent(first, 0, first, 2);
-  const status = panel.querySelector(".editor-status")!.getBoundingClientRect();
-  const box = editor.getBoundingClientRect();
-  await userEvent.click(editor, { button: "middle", position: { x: 20, y: status.top - 10 - box.top } });
-  // Chrome itself puts the caret at the end of the last line after a press below the text.
-  expect({ caret: caret(editor), focused: document.activeElement === editor })
-    .toEqual({ caret: { block: "第二段。", offset: 4 }, focused: true });
+  const cancelled: boolean[] = [];
+  const record = (event: MouseEvent) => { cancelled.push(event.defaultPrevented); };
+  document.addEventListener("mousedown", record);
+  try {
+    const status = panel.querySelector(".editor-status")!.getBoundingClientRect();
+    const box = editor.getBoundingClientRect();
+    await userEvent.click(editor, { button: "middle", position: { x: 20, y: status.top - 10 - box.top } });
+  } finally { document.removeEventListener("mousedown", record); }
+  expect(cancelled).toEqual([false]);
 });
 
 /** Selects the text of the second paragraph from `from` to `to`, as a mouse selection does, and gives the bubble. */
