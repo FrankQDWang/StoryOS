@@ -5,6 +5,7 @@ import {
   StoryOSProtocolError,
   type GetStatisticsResponse,
 } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
+import { useShownChapterCharacterCount } from "./chapter-character-count.ts";
 import type { ProjectReads } from "./project-reads.ts";
 
 type StatisticsOutcome =
@@ -49,6 +50,7 @@ export function ManuscriptStatisticsPanel({
   reads?: ProjectReads | undefined;
 }) {
   const [outcome, setOutcome] = useState<StatisticsOutcome | undefined>(undefined);
+  const shownCount = useShownChapterCharacterCount();
   // The open, the Chapter, the tree revision, and the save state of the last read, and `saving` when a save started
   // after it. Only the latest read sets the outcome.
   const last = useRef<{ open: unknown; chapterId: string; treeRevision: string | undefined; saveState: string;
@@ -125,7 +127,7 @@ export function ManuscriptStatisticsPanel({
       data-statistics-manuscript-words={page.manuscript.word_count}
       data-statistics-manuscript-characters={page.manuscript.character_count}
     >
-      <span>本章 {chapter === null || chapter === undefined ? "—" : chapter.character_count} 字</span>
+      <span>本章 {shownCount ?? "—"} 字</span>
     </section>
   );
 }
