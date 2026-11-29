@@ -10,7 +10,11 @@ import type { ProposalLocator } from "./block-proposal-display.tsx";
 
 export type ProposalFocus = { proposalId: string; operationId: string; revisionId: string; blockId: string };
 export type ProposalDestination = { chapterId: string; focus?: ProposalFocus };
-export type ProposalNavigation = { sequence: number; queue: Promise<void> };
+/**
+ * The navigations of one view, in order. `movedBy` is the writing controller of the editor whose Editor Session base an
+ * earlier navigation moved (#1911).
+ */
+export type ProposalNavigation = { sequence: number; queue: Promise<void>; movedBy?: EditorSessionWritingController };
 /** The end of the command of a navigation: it moved the Editor Session base, it did not, or its result is not known. */
 export type NavigationCommandEnd = { kind: "moved"; currentChapterId: string } | { kind: "not_moved" } | { kind: "unknown" };
 
@@ -51,7 +55,12 @@ export function navigateProposal(options: {
   navigation.queue = navigation.queue.then(async () => {
     if (!latest()) return;
     try {
-      const quiet = await options.writing?.runAfterQuiesce("settled", async () => undefined);
+      // After an earlier navigation moved the base, this editor accepts no input, and the quiet check of that
+      // navigation settled the input before its command. A reopen of that navigation can also replace the Journal base,
+      // so a new quiet check of this editor can only refuse (#1911).
+      const moved = options.writing !== undefined && navigation.movedBy === options.writing;
+      const quiet = moved ? { kind: "ran" as const }
+        : await options.writing?.runAfterQuiesce("settled", async () => undefined);
       if (!latest()) return;
       if (quiet?.kind !== "ran" || state.editor.kind !== "editor-ready") throw new Error("请先完成当前输入。");
       const scope = state.project.project_scope;
@@ -100,6 +109,9 @@ export function navigateProposal(options: {
         });
       } finally {
         if (sent) {
+          if (switched?.effect.kind === "authoritative_applied" && options.writing !== undefined) {
+            navigation.movedBy = options.writing;
+          }
           options.onCommandEnded(unknown ? { kind: "unknown" } : switched?.effect.kind === "authoritative_applied"
             ? { kind: "moved", currentChapterId: switched.effect.current_chapter_id } : { kind: "not_moved" });
         }

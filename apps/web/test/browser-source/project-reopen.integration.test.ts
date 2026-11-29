@@ -21,6 +21,7 @@ import { POINTER_STAY_MS } from "../../src/chapter-copies.ts";
 import type { ChallengeAdmissionTimers } from "../../src/challenge-admission-wait.ts";
 import { mountStage1View } from "../../src/stage1-view.tsx";
 import { beginTreeAction } from "../support/inline-chapter-creation.ts";
+import { manuscriptIsEditable } from "../support/manuscript-surface.ts";
 import {
   BLOCK, CHAPTER, EDITOR_SNAPSHOT, OWNER, PROJECT, REVISION, SESSION, chapterRevision, closeTrackedDatabases,
   createBrowserScenario, deleteJournal, emptyActivityStream, jsonResponse, requestResult, trackDatabase,
@@ -31,6 +32,8 @@ const P = `/api/v1/projects/${PROJECT}`;
 const CHAPTER_B = setCurrentChapterFixture.project.open.current_chapter_id;
 const REVISION_B = "018f0000-0000-7001-8000-000000000805";
 const SWITCH_SNAPSHOT = "018f0000-0000-7001-8000-000000000831";
+// The Snapshot of a second applied switch: each applied command of a real Server settles a new Snapshot.
+const SECOND_SWITCH_SNAPSHOT = "018f0000-0000-7001-8000-0000000008f1";
 // The Snapshot of a switch in another tab.
 const ELSEWHERE_SWITCH_SNAPSHOT = "018f0000-0000-7001-8000-000000000840";
 const ACCEPTANCE_SNAPSHOT = "018f0000-0000-7001-8000-000000000834";
@@ -350,9 +353,10 @@ function fakeServer({ reads, commands = [], proposals = false, acceptance = "ref
     if (name === SWITCH) {
       state.current = (JSON.parse(String(init?.body)) as { set_current_chapter_input: { chapter_id: string } })
         .set_current_chapter_input.chapter_id;
-      settle(SWITCH_SNAPSHOT);
+      const switchSnapshot = state.snapshot.id === SWITCH_SNAPSHOT ? SECOND_SWITCH_SNAPSHOT : SWITCH_SNAPSHOT;
+      settle(switchSnapshot);
       return jsonResponse({ ...setCurrentChapterFixture, project: project(),
-        effect: { ...setCurrentChapterFixture.effect, base_snapshot_id: SWITCH_SNAPSHOT,
+        effect: { ...setCurrentChapterFixture.effect, base_snapshot_id: switchSnapshot,
           current_chapter_id: state.current, project_activity_position: state.snapshot.position },
         receipt: { ...setCurrentChapterFixture.receipt, expected_heads: [REVISION_B], prior_heads: [REVISION_B],
           resulting_heads: [REVISION_B] } });
@@ -2028,4 +2032,50 @@ it("shows no card of a resolved rejection between the rejection response and the
   expect({ between, shownAfter, card: view.card(), ...workspace.shown(), unexpected: server.log.unexpected })
     .toEqual({ between: { card: false, shown: [] }, shownAfter: [], card: null, title: "Chapter A", save: "saved",
       failure: "", unexpected: [] });
+});
+
+// #1911: an earlier navigation moved the Editor Session base and opened the Project again, but a later click stopped it
+// before it showed its Chapter. The Journal then has the new base, and the editor on the screen is read-only.
+it("navigates at a second location click after the first navigation switched the Chapter and opened the Project again",
+  async () => {
+    const server = fakeServer({ reads: [...OPEN_READS, SESSION_READ, snapshotRead(SWITCH_SNAPSHOT),
+      snapshotRead(SECOND_SWITCH_SNAPSHOT), PROPOSAL_READ, CONVERSATION_READ, RUN_READ, SOURCES_READ],
+    commands: [SESSION_CREATE, SWITCH], assistant: "available", proposalResult: true });
+    const workspace = await openWorkspace(server, `?conversation=${CONVERSATION}`);
+    const link = () => workspace.root.querySelector<HTMLButtonElement>("button[data-proposal-location]");
+    await expect.poll(() => link()?.disabled).toBe(false);
+    // The first navigation switches, opens the Project again, and waits at its read of the Proposal.
+    server.holdAfter(SWITCH, [PROPOSAL_READ]);
+    link()!.click();
+    await expect.poll(server.held).toBe(1);
+    link()!.click();
+    server.release();
+
+    const alert = () => workspace.root.querySelector(".editor-panel [role='alert']")?.textContent;
+    await expect.poll(() => ({ ...workspace.shown(), alert: alert(), switches: server.count(SWITCH),
+      inFlight: server.inFlight() })).toEqual({ title: "Chapter A", save: "saved", failure: "", alert: undefined,
+      switches: 2, inFlight: [] });
+    expect({ editable: manuscriptIsEditable(workspace.root.querySelector<HTMLElement>("[data-manuscript-editor]")!),
+      unexpected: server.log.unexpected }).toEqual({ editable: true, unexpected: [] });
+  });
+
+it("checks the input of the new editor at a location click after an earlier navigation moved the base", async () => {
+  const server = fakeServer({ reads: [...OPEN_READS, SESSION_READ, snapshotRead(SWITCH_SNAPSHOT), PROPOSAL_READ,
+    CONVERSATION_READ, RUN_READ, SOURCES_READ], commands: [SESSION_CREATE, SWITCH], assistant: "available",
+  proposalResult: true });
+  const workspace = await openWorkspace(server, `?conversation=${CONVERSATION}`);
+  const link = () => workspace.root.querySelector<HTMLButtonElement>("button[data-proposal-location]");
+  const editor = () => workspace.root.querySelector<HTMLElement>("[data-manuscript-editor]")!;
+  await expect.poll(() => link()?.disabled).toBe(false);
+  const earlier = editor();
+  link()!.click();
+  await expect.poll(() => ({ replaced: !earlier.isConnected, switches: server.count(SWITCH), inFlight: server.inFlight() }))
+    .toEqual({ replaced: true, switches: 1, inFlight: [] });
+
+  // An open IME composition in the editor of the navigation is input that is not complete.
+  editor().dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+  link()!.click();
+  const alert = () => workspace.root.querySelector(".editor-panel [role='alert']")?.textContent;
+  await expect.poll(alert).toBe("请先完成当前输入。");
+  expect({ switches: server.count(SWITCH), unexpected: server.log.unexpected }).toEqual({ switches: 1, unexpected: [] });
 });
