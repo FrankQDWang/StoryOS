@@ -100,7 +100,7 @@ async function openPanel(setup: { skills?: SkillCatalogEntry[] | "failed"; claim
     if (path.endsWith("/anti-forgery-challenges")) return jsonResponse(challengeFixture);
     if (path.endsWith("/steering-inputs")) return jsonResponse({ ...steerFixture, project_scope: scope,
       receipt: { ...steerFixture.receipt, project_scope: scope }, effect: { kind: "conflicted", reason: "terminal_run" } });
-    if (held !== undefined && created === 0) await held;
+    if (held !== undefined && created === 0 && path === `/api/v1/projects/${PROJECT}/agent-runs`) await held;
     const reply = replies.shift();
     if (reply === "unavailable") return jsonResponse({ code: "skill_selection_unavailable" }, 422);
     if (reply === "refused") return jsonResponse({ code: "invalid_request_shape" }, 422);
@@ -128,21 +128,19 @@ async function openPanel(setup: { skills?: SkillCatalogEntry[] | "failed"; claim
     posts,
     release: () => release(),
     skillReads: () => skillReads,
-    /** Types with the trusted keyboard of the browser. */
+    /**
+     * Types with the trusted keyboard of the browser. React renders the input before the command answers, so a test
+     * reads the text and the picker at once and waits for each other result.
+     */
     type: async (text: string) => {
       field().focus();
       await applyTrustedInput({ operation: "insert_text", text });
-      await settle();
     },
     enter: async () => {
       field().focus();
       await applyTrustedInput({ operation: "enter" });
-      await settle();
     },
-    /**
-     * Presses keys with the trusted keyboard of the browser, in the syntax of `userEvent.keyboard`. The browser
-     * changes the text before the press ends. The test waits for each other result.
-     */
+    /** Presses keys with the trusted keyboard of the browser, in the syntax of `userEvent.keyboard`, as `type` does. */
     press: async (keys: string) => {
       field().focus();
       await userEvent.keyboard(keys);
@@ -345,6 +343,15 @@ it.each([["Cmd+Enter", "{Meta>}{Enter}{/Meta}"], ["Ctrl+Enter", "{Control>}{Ente
     expect({ open, creates: creates(panel.posts) }).toEqual({ open: true, creates: [["Help $dia", null]] });
   });
 
+it("selects a Skill at Alt+Enter when the picker is open, as at Enter", async () => {
+  const panel = await openPanel();
+  await panel.type("Help $dia");
+  await panel.press("{Alt>}{Enter}{/Alt}");
+
+  expect({ text: panel.view().text, chips: panel.view().chips, posts: panel.posts.length }).toEqual({
+    text: "Help ", chips: [["$dialogue-style-guide", "移除技能"]], posts: 0 });
+});
+
 it("adds a line at Shift+Enter when the picker is open, and selects no Skill", async () => {
   const panel = await openPanel();
   await panel.type("Help $dia");
@@ -407,3 +414,129 @@ it("does not pause a Run in progress and adds no line at Enter in an empty field
   expect({ pressed, routes: panel.posts.slice(0, 2).map((post) => post.route) }).toEqual({
     pressed: "", routes: ["anti-forgery-challenges", "steering-inputs"] });
 });
+
+it("opens no picker with 8 chips, removes a chip, and drops the chips at a reload", async () => {
+  const many = [..."123456789"].map((digit) => skill(`skill-${digit}`, digit));
+  const panel = await openPanel({ skills: many });
+  for (let count = 0; count < 8; count += 1) {
+    await panel.type("$");
+    await panel.key("Enter");
+  }
+  await panel.type("$");
+  const full = panel.view();
+  await panel.click("[data-skill-chip=skill-1] [data-remove-skill]");
+  const removed = panel.view();
+  await panel.reload();
+
+  expect({ full: [full.picker, full.chips.length], removed: [removed.chips.length, removed.picker?.options],
+    reloaded: panel.view().chips }).toEqual({
+    full: [null, 8],
+    removed: [7, [["skill-1", many[0]!.description], ["skill-9", many[8]!.description]]],
+    reloaded: [],
+  });
+});
+
+it("sends the Skill chips in skill_selections under the command digest and keeps their labels at a reload", async () => {
+  const panel = await openPanel();
+  addReference();
+  await panel.type("Help $dia");
+  await panel.key("Enter");
+  await panel.type("with the dialogue.");
+  await panel.send();
+  const admitted = panel.view();
+  await panel.reload();
+  const reloaded = panel.view();
+  // A $ with no chip selects nothing.
+  await panel.type("Price $5 now.");
+  await panel.send();
+  const [challenge, first, , second] = panel.posts;
+  const input = (post: Post | undefined) => post?.body.create_agent_run_input;
+
+  expect({
+    routes: panel.posts.map((post) => post.route),
+    first: input(first),
+    digest: challenge?.body.canonical_command_digest,
+    second: input(second),
+    admitted: [admitted.text, admitted.chips, admitted.current],
+    reloaded: [reloaded.chips, reloaded.current],
+    turns: [panel.view().history, panel.view().current],
+    digestShown: [admitted.digestShown, reloaded.digestShown, panel.view().digestShown],
+  }).toEqual({
+    routes: ["anti-forgery-challenges", "agent-runs", "anti-forgery-challenges", "agent-runs"],
+    first: createInput("Help with the dialogue.", { skill_selections: [DIALOGUE.reference],
+      working_target: { kind: "selection_references", source_chapter_id: CHAPTER, references: [reference] } },
+    input(first)?.correlation_id),
+    digest: await digestCreateAgentRun(first!.body as CreateAgentRunRequest, crypto),
+    second: createInput("Price $5 now.", { conversation: { kind: "existing", conversation_id: CONVERSATION } },
+      input(second)?.correlation_id),
+    admitted: ["", [], [REFERENCE_LABEL, "$dialogue-style-guide"]],
+    reloaded: [[], [REFERENCE_LABEL, "$dialogue-style-guide"]],
+    turns: [[[REFERENCE_LABEL, "$dialogue-style-guide"]], []],
+    digestShown: [false, false, false],
+  });
+});
+
+it("sends no Skill with a steering message or with its resend as a new Run", async () => {
+  const panel = await openPanel({ claimed: true });
+  await panel.type("Shorter $dia");
+  const picker = panel.view().picker;
+  await panel.send();
+  const [, steer, , create] = panel.posts;
+
+  expect({ picker, routes: panel.posts.map((post) => post.route), steer: steer?.body.steer_agent_run_input,
+    create: create?.body.create_agent_run_input }).toEqual({
+    picker: null,
+    routes: ["anti-forgery-challenges", "steering-inputs", "anti-forgery-challenges", "agent-runs"],
+    steer: { conversation_id: CONVERSATION, author_message: { text: "Shorter $dia" },
+      client_contract_revision: RELEASE_1_PROTOCOL_PROFILE.release_identity.web_client_contract_revision,
+      security_policy_revision: "storyos.web-security-policy.release-1.v1",
+      correlation_id: steer?.body.steer_agent_run_input?.correlation_id },
+    create: createInput("Shorter $dia", { conversation: { kind: "existing", conversation_id: CONVERSATION } },
+      create?.body.create_agent_run_input?.correlation_id),
+  });
+});
+
+it("keeps the message and its references and removes the Skill chips when the Server refuses the selection", async () => {
+  const panel = await openPanel({ create: ["refused", "unavailable"] });
+  addReference();
+  await panel.type("$");
+  await panel.key("Enter");
+  await panel.type("Help.");
+  await panel.send();
+  const other = panel.view();
+  await panel.send();
+  const refused = panel.view();
+  await panel.send();
+  const creates = panel.posts.filter((post) => post.route === "agent-runs")
+    .map((post) => post.body.create_agent_run_input?.skill_selections ?? null);
+
+  expect({ other: [other.status, other.text, other.chips], refused, creates, reads: panel.skillReads() }).toEqual({
+    // Each other refusal keeps its sentence of today and the chips.
+    other: ["本次请求未被接收。请检查当前章节和写作助手状态。", "Help.", [["$dialogue-style-guide", "移除技能"]]],
+    refused: { picker: null, activeDescendant: null, focused: true, text: "Help.", chips: [], references: 1,
+      current: null, history: [], status: UNAVAILABLE, digestShown: false },
+    creates: [[DIALOGUE.reference], [DIALOGUE.reference], null],
+    reads: 2,
+  });
+});
+
+it("names the Skills of a turn after its outcome sentence as plain text, and its history turn keeps them at a reload",
+  async () => {
+    const reason = "保持**对白**简短，参见 [指南](https://example.org/guide)。";
+    const panel = await openPanel({ uses: [{ provenance: "author_selected", name: "dialogue-style-guide" },
+      { provenance: "agent_selected", name: "internal-comms", reason }] });
+    await panel.type("Help with the dialogue.");
+    await panel.send();
+    const current = panel.skillTurns();
+    await panel.type("Next.");
+    await panel.send();
+    await panel.reload();
+    const lines = ["Keep the second sentence.", "使用了你选择的技能「dialogue-style-guide」",
+      `使用了技能「internal-comms」：${reason}`];
+
+    // The second Run used no Skill, so its turn shows no list.
+    expect({ current, reloaded: panel.skillTurns() }).toEqual({
+      current: { turns: [lines], lists: [["本次使用的技能", 0]], digestShown: false },
+      reloaded: { turns: [lines, ["Keep the second sentence."]], lists: [["本次使用的技能", 0]], digestShown: false },
+    });
+  });
