@@ -28,21 +28,21 @@ const UNDONE_REVISION = "018f0000-0000-7001-8000-0000001988a2";
 const ACTIVE_SESSION_KEY = `active_session:${OWNER}:${PROJECT}`;
 const P = `/api/v1/projects/${PROJECT}`;
 
-// The first statistics read of the open. Each later read waits, so the count cannot come from it.
-const FIRST_STATISTICS: Record<string, () => Promise<Response>> = {
-  // The Server statistics of the open count 5 characters.
-  ready: async () => jsonResponse(statisticsFixture),
-  waits: () => new Promise<Response>(() => {}),
+// The statistics read of the open. The Server statistics count 5 characters, so the count cannot come from them.
+const STATISTICS_READS: Record<string, (hold: (answer: (response: Response) => void) => void) => Promise<Response>> = {
+  "answers before the undo": async () => jsonResponse(statisticsFixture),
+  "answers after the undo": (hold) => new Promise<Response>((resolve) => hold(resolve)),
   projection_not_ready: async () => jsonResponse({ code: "projection_not_ready" }, 503),
   unavailable: async () => jsonResponse({ code: "internal" }, 500),
 };
 
-it.each(Object.keys(FIRST_STATISTICS))(
+it.each(Object.keys(STATISTICS_READS))(
   "shows the count of the shown Chapter at once after an Author Undo and after typing (statistics read: %s)",
-  async (first) => {
+  async (read) => {
   const scenario = createBrowserScenario();
   let undone = false;
   let statisticsReads = 0;
+  let answerStatistics: ((response: Response) => void) | undefined;
   const unexpected: string[] = [];
   const fetchImpl: typeof fetch = async (input, init) => {
     const path = new URL(input instanceof Request ? input.url : input).pathname;
@@ -65,9 +65,10 @@ it.each(Object.keys(FIRST_STATISTICS))(
         volumes: [{ volume_id: VOLUME, title: "Volume A", order: "1",
           chapters: [{ chapter_id: CHAPTER, title: "Chapter A", order: "1" }] }] });
     }
-    if (route === `GET ${P}/manuscript/statistics`) {
+    // The open reads the statistics one time. No later change of this test reads them again.
+    if (route === `GET ${P}/manuscript/statistics` && statisticsReads === 0) {
       statisticsReads += 1;
-      return statisticsReads === 1 ? FIRST_STATISTICS[first]!() : new Promise<Response>(() => {});
+      return STATISTICS_READS[read]!((resolve) => { answerStatistics = resolve; });
     }
     if (route === `POST ${P}/anti-forgery-challenges`) {
       return jsonResponse({ nonce: "a".repeat(64), expires_at: "2026-11-29T09:00:00.000Z",
@@ -120,7 +121,11 @@ it.each(Object.keys(FIRST_STATISTICS))(
     // The Chapter text 「Base」 has 4 characters.
     await expect.poll(count).toBe("本章 4 字");
     const outcome = () => loaded.root.querySelector("[data-manuscript-statistics]")?.getAttribute("data-statistics-outcome");
-    await expect.poll(outcome).toBe(first === "waits" ? null : first);
+    const server = () => loaded.root.querySelector("[data-manuscript-statistics]")
+      ?.getAttribute("data-statistics-chapter-characters");
+    const answered = { "answers before the undo": ["ready", "5"], "answers after the undo": [null, null],
+      projection_not_ready: ["projection_not_ready", null], unavailable: ["unavailable", null] }[read];
+    await expect.poll(() => [outcome(), server()]).toEqual(answered);
 
     surface()!.focus();
     const mac = navigator.platform.includes("Mac");
@@ -128,6 +133,13 @@ it.each(Object.keys(FIRST_STATISTICS))(
       bubbles: true, cancelable: true }));
     await expect.poll(() => loaded.root.querySelector("[data-manuscript-editor]")?.textContent).toBe("Ba");
     expect(count()).toBe("本章 2 字");
+    if (answerStatistics !== undefined) {
+      // The statistics of the open answer after the undo with the earlier count 5. The panel takes them and keeps the
+      // count of the shown Chapter.
+      answerStatistics(jsonResponse(statisticsFixture));
+      await expect.poll(() => [outcome(), server()]).toEqual(["ready", "5"]);
+      expect(count()).toBe("本章 2 字");
+    }
 
     focusManuscriptEnd(surface()!, window);
     await applyTrustedInput({ operation: "insert_text", text: "雨" });
