@@ -665,7 +665,9 @@ export async function verifyProductionProseRequest(context: BrowserContext, scen
     await page.screenshot({ path: join(repositoryRoot, "target", "issue-851-follow-up.png"), fullPage: true });
     await page.locator("[data-assistant-new-conversation]").click();
     await page.reload();
-    await page.getByText("下一条消息将开始新对话。").waitFor();
+    // The new Conversation is empty until the next send (ADR 0108 section 1).
+    await page.locator('[data-assistant-availability="available"]').waitFor();
+    await expect(page.locator("[data-assistant-current-run]")).toHaveCount(0);
     const newResponse = page.waitForResponse((response) =>
       new URL(response.url()).pathname.endsWith("/agent-runs") && response.request().method() === "POST");
     await page.locator('[name="assistant-message"]').fill("Help with this passage.");
@@ -698,7 +700,7 @@ export async function verifyProductionProseRequest(context: BrowserContext, scen
     await page.reload();
     await page.locator('[data-assistant-dispatch="completed"]').waitFor();
     assert.deepEqual(await page.locator(".assistant-author-message").allTextContents(),
-      [MESSAGE, CORRECTION, "Help with this passage."]);
+      ["Help with this passage."]);
     assert.deepEqual((await getChapter({ ...options, chapterId })).chapter, acceptedChapter.chapter);
     await page.screenshot({ path: join(repositoryRoot, "target", "issue-851-new-conversation.png"), fullPage: true });
     const freshChapter = acceptedChapter;
