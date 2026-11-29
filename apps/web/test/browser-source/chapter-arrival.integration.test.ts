@@ -5,6 +5,7 @@ import assistanceFixture from "../../../../generated/golden-wire/storyos-public-
 import createRunFixture from "../../../../generated/golden-wire/storyos-public-release-1/create-agent-run.json";
 import deleteChapterFixture from "../../../../generated/golden-wire/storyos-public-release-1/delete-chapter.json";
 import setCurrentChapterFixture from "../../../../generated/golden-wire/storyos-public-release-1/set-current-chapter.json";
+import type { AgentRunStatus } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { RELEASE_1_PROTOCOL_PROFILE } from "../../../../generated/typescript/storyos-public-release-1/release-profile.mjs";
 import { loadStoryOSWebState } from "../../src/app.ts";
 import { POINTER_STAY_MS, createChapterCopies } from "../../src/chapter-copies.ts";
@@ -100,7 +101,7 @@ function arrivalServer() {
     activity: undefined as unknown, assistance: false, undo: false, editKeys, lists: {} as Record<string, string>,
     effect: undefined as unknown, limited: false, emptyAfterSwitch: false,
     answered: [] as string[], acceptEdits: false, editRequests: [] as Record<string, unknown>[], truncated: false,
-    run: undefined as ({ run_id: string } & Record<string, unknown>) | undefined, switches: [] as string[][],
+    run: undefined as ({ run_id: string; status: AgentRunStatus } & Record<string, unknown>) | undefined, switches: [] as string[][],
     lostSwitch: 0, unreachableSwitch: 0, conflicts: new Set<string>(), deleteChapter: false, createChapter: false,
     reconfirmEdits: false, acceptRuns: false, admitRuns: false, runRequests: [] as { body: Record<string, unknown>; answered: string[] }[],
     hold(name: string) { holding.add(name); },
@@ -2057,7 +2058,7 @@ for (const order of ["before", "after"] as const) {
     arriving.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true, data: "" }));
     if (order === "after") {
       // The decision runs in the microtasks after the end of the composition.
-      for (let step = 0; step < 100 && arriving.isConnected; step++) await Promise.resolve();
+      await expect.poll(() => arriving.isConnected).toBe(false);
     }
     const target = { arriving: arriving.isConnected, focused: workspace.editor().contains(document.activeElement) };
     document.execCommand("insertText", false, "?");
@@ -3533,7 +3534,7 @@ it("sends no message of a send whose wait a switch of the Chapter ends, and send
 it("keeps the pause and the guidance of a Run in progress unavailable during the automatic save", async () => {
   const workspace = await openWorkspace((server) => {
     seedRun(server, CHAPTER, []);
-    server.run = { ...server.run!, status: "running" };
+    server.run = { ...server.run!, status: "claimed" };
     server.acceptEdits = true;
   });
   const send = () => workspace.root.querySelector<HTMLButtonElement>("button.send-button")!;

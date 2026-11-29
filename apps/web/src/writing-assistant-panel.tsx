@@ -291,7 +291,7 @@ function AuthorMessages({ message, labels, skills, run, guidance }: {
   return <>
     <p className="assistant-author-message">{message}</p>
     <ReferenceLabels labels={labels} skills={skills} />
-    {run?.steering_inputs?.map((input) => <div key={input.steering_input_id}>
+    {run?.steering_inputs?.map((input) => <div key={input.steering_input_id} data-steering-input={input.steering_input_id}>
       <p className="assistant-author-message">{input.author_message}</p>
       <ReferenceLabels labels={guidance?.find((item) => item.steeringInputId === input.steering_input_id)?.labels} />
     </div>)}
@@ -343,11 +343,24 @@ export function WritingAssistantPanel({
   // True while the panel shows the bottom of the Conversation. Each change of the content then shows the newest
   // message. A load, a send, and the selection of a Conversation set it. A scroll of the author sets it from the place.
   const followNewest = useRef(true);
+  // The steering input that the panel shows when it comes in. It is above the shown result of its Run, so the panel
+  // puts it at the top of the view, or at the bottom of the panel when the content after it is lower than the view.
+  const revealSteering = useRef<string>(undefined);
+  const reveal = (view: HTMLElement) => {
+    const line = revealSteering.current === undefined ? null
+      : view.querySelector(`[data-steering-input="${revealSteering.current}"]`);
+    // A collapsed panel has no layout, so the input waits until the panel opens.
+    if (line === null || view.getClientRects().length === 0) return false;
+    revealSteering.current = undefined;
+    // The browser stops at the bottom. The scroll event then sets `followNewest` from the place.
+    view.scrollTop += line.getBoundingClientRect().top - view.getBoundingClientRect().top;
+    return true;
+  };
   useLayoutEffect(() => {
     const view = conversationView.current;
     if (view === null) return;
     const placed = () => { followNewest.current = view.scrollHeight - view.scrollTop - view.clientHeight < 2; };
-    const follow = () => { if (followNewest.current) view.scrollTop = view.scrollHeight; };
+    const follow = () => { if (!reveal(view) && followNewest.current) view.scrollTop = view.scrollHeight; };
     const changed = new MutationObserver(follow);
     view.addEventListener("scroll", placed);
     changed.observe(view, { childList: true, subtree: true, characterData: true });
@@ -364,10 +377,10 @@ export function WritingAssistantPanel({
     view.scrollTop = 0;
   }, [listOpen]);
   // The panel shows the newest message before its first paint. A collapsed panel does not scroll, so it also shows
-  // the newest message when it opens again.
+  // the newest message, or a steering input that came in, when it opens again.
   useLayoutEffect(() => {
     const view = conversationView.current;
-    if (!collapsed && view !== null && followNewest.current) view.scrollTop = view.scrollHeight;
+    if (!collapsed && view !== null && !reveal(view) && followNewest.current) view.scrollTop = view.scrollHeight;
   }, [collapsed]);
   // The address opens its Conversation only after the panel read the stored request, so that it knows its state.
   const [storedReadDone, setStoredReadDone] = useState(reference === undefined);
@@ -973,6 +986,9 @@ export function WritingAssistantPanel({
             };
           }}
           onGuidanceRetained={(steeringInputId, labels, references) => {
+            // The panel shows the steering input, as it shows a sent request. A Run read can show it before this
+            // reply or after it. The status line of the reply comes after it, so the panel shows it at that change.
+            revealSteering.current = steeringInputId;
             const latest = context === undefined ? undefined : readReference(context.scope);
             if (latest === undefined || (labels.length === 0 && references.length === 0)) return;
             const next = { ...latest, guidance: [...latest.guidance ?? [], { steeringInputId, labels, references }] };
