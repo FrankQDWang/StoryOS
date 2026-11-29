@@ -27,15 +27,17 @@ const EARLIER: StoredRun[] = [{ runId: id("f86"), conversationId: A, message: "A
   { runId: id("f87"), conversationId: A, message: "A second" }, { runId: id("f88"), conversationId: A, message: "A third" }];
 const CURRENT: StoredRun = { runId: id("f89"), conversationId: A, message: "A fourth" };
 const IN_B: StoredRun = { runId: id("f8f"), conversationId: B, message: "B first" };
-const answer = (run: StoredRun) => `Answer to ${run.message}`;
+// An answer of six lines, so that its arrival makes the panel higher.
+const answerTo = (message: string) => [`Answer to ${message}`, "第二行", "第三行", "第四行", "第五行", "第六行"].join("\n");
+const answer = (run: StoredRun) => answerTo(run.message);
 const runRead = (run: StoredRun) => ({ ...agentRunFixture, project_scope: scope, run_id: run.runId,
   conversation_id: run.conversationId, status: "completed", results: [], decision: { kind: "advisory",
     decision_id: id("f8e"), selected: true, text: answer(run), continuation: { kind: "absent" } } });
 
 // The test page has no style sheet of the workspace. This gives the panel a height, so that it scrolls.
 const style = document.createElement("style");
-style.textContent = ".assistant-conversation { height: 200px; overflow: auto; } "
-  + ".assistant-exchange { min-height: 150px; }";
+// The rule of `.assistant-result` is the rule of writing-workspace.css, so that each line of an answer shows as a line.
+style.textContent = ".assistant-conversation { height: 200px; overflow: auto; } .assistant-result { white-space: pre-wrap; }";
 document.head.append(style);
 
 let cleanup: Array<() => Promise<void>> = [];
@@ -50,7 +52,7 @@ afterEach(async () => {
  * only after its `release`.
  */
 async function openPanel({ stored, earlier = [], runs = [], held = [] }: { stored?: StoredRun; earlier?: StoredRun[];
-  runs?: StoredRun[]; held?: string[] }) {
+  runs?: StoredRun[]; held?: readonly string[] }) {
   if (stored !== undefined) {
     seedProseRequest({ scope, message: stored.message, chapterId: CHAPTER, correlationId: id("f80"),
       idempotencyKey: id("f81"), snapshotId: id("f82"), runId: stored.runId, conversationId: stored.conversationId,
@@ -69,7 +71,8 @@ async function openPanel({ stored, earlier = [], runs = [], held = [] }: { store
   let skillReads = 0;
   const fetchImpl: typeof fetch = async (input, init) => {
     const path = new URL(input instanceof Request ? input.url : input).pathname;
-    const route = `${init?.method ?? "GET"} ${path.replace(project, "")}`;
+    // Each route of the fake has the Project in its path. Another path is an unexpected request.
+    const route = `${init?.method ?? "GET"} ${path.startsWith(`${project}/`) ? path.slice(project.length) : path}`;
     await holds.get(route)?.promise;
     if (route === "GET /assistance") return jsonResponse({ ...assistanceFixture, project_scope: scope });
     if (route === "GET /skills") {
@@ -105,15 +108,18 @@ async function openPanel({ stored, earlier = [], runs = [], held = [] }: { store
   };
   const panelHost = openPanelHost();
   const host = panelHost.host;
-  // The panel is ready when it shows the availability and read the Skills.
-  const mount = async () => {
-    const reads = skillReads;
+  const render = async (collapsed: boolean) => {
     await act(async () => {
       panelHost.root.render(createElement(WritingAssistantPanel, {
-        collapsed: false, scheduleRefresh: () => () => {},
+        collapsed, scheduleRefresh: () => () => {},
         context: { scope, chapterId: CHAPTER, canSubmit: true, baseUrl: location.origin, fetchImpl, cryptoImpl: crypto },
       }));
     });
+  };
+  // The panel is ready when it shows the availability and read the Skills.
+  const mount = async () => {
+    const reads = skillReads;
+    await render(false);
     await expect.poll(() => host.querySelector("[data-assistant-availability=available]") !== null
       && skillReads > reads).toBe(true);
   };
@@ -124,6 +130,11 @@ async function openPanel({ stored, earlier = [], runs = [], held = [] }: { store
   const panel = {
     creates, view,
     release: (route: string) => holds.get(route)!.release(),
+    collapse: () => render(true),
+    expand: () => render(false),
+    /** The history of the request record of the browser session. */
+    storedHistory: () => (JSON.parse(sessionStorage.getItem(`prose_request:${OWNER}:${PROJECT}`)!) as
+      { history?: unknown[] }).history,
     reload: async () => {
       await panelHost.reload();
       await mount();
@@ -162,7 +173,11 @@ async function openPanel({ stored, earlier = [], runs = [], held = [] }: { store
   return panel;
 }
 
-const shownExchanges = (runs: StoredRun[]) => runs.map((run) => [run.message, answer(run)]);
+const shownExchanges = (runs: StoredRun[], waiting?: string) => runs.map((run) => run.runId === waiting
+  ? [run.message] : [run.message, answer(run)]);
+const CURRENT_READ = `GET /agent-runs/${CURRENT.runId}`;
+const NEW_READ = `GET /agent-runs/${NEW_RUN}`;
+const RESULT = "[data-assistant-current-run] .assistant-result";
 
 it("shows an empty new Conversation after `新对话` and after a reload, and keeps the earlier one in `历史对话`",
   async () => {
@@ -186,66 +201,96 @@ it("starts the new Project Conversation at the next send, with only its own exch
   await expect.poll(panel.exchanges).toEqual(shownExchanges([...EARLIER, CURRENT]));
   await panel.click("[data-assistant-new-conversation]");
   await panel.send("C first");
-  const first = [["C first", "Answer to C first"]];
+  const first = [["C first", answerTo("C first")]];
   await expect.poll(panel.exchanges).toEqual(first);
   const sent = { conversation: panel.creates[0]?.create_agent_run_input.conversation, lines: panel.lines(),
-    boundaries: panel.boundaries() };
+    boundaries: panel.boundaries(), stored: panel.storedHistory() };
   await panel.reload();
 
   await expect.poll(panel.exchanges).toEqual(first);
-  expect(sent).toEqual({ conversation: { kind: "new" }, lines: [], boundaries: 0 });
+  expect(sent).toEqual({ conversation: { kind: "new" }, lines: [], boundaries: 0, stored: [] });
+});
+
+it("shows only the exchanges of the current Conversation from a browser session of an earlier version", async () => {
+  const panel = await openPanel({ stored: CURRENT, earlier: [IN_B, EARLIER[0]!] });
+
+  await expect.poll(panel.exchanges).toEqual(shownExchanges([EARLIER[0]!, CURRENT]));
+  expect(panel.boundaries()).toBe(0);
 });
 
 it("shows the author message at the bottom after a send, and follows the result that arrives at the bottom",
   async () => {
-    const panel = await openPanel({ stored: CURRENT, earlier: EARLIER, held: [`GET /agent-runs/${NEW_RUN}`] });
+    const panel = await openPanel({ stored: CURRENT, earlier: EARLIER, held: [NEW_READ] });
     await expect.poll(panel.exchanges).toEqual(shownExchanges([...EARLIER, CURRENT]));
     await panel.scroll(0);
     await panel.send("A fifth");
     await expect.poll(() => panel.exchanges().at(-1)).toEqual(["A fifth"]);
     const sent = { bottom: panel.atBottom(), message: panel.visible("[data-assistant-current-run] .assistant-author-message") };
-    panel.release(`GET /agent-runs/${NEW_RUN}`);
-    await expect.poll(() => panel.exchanges().at(-1)).toEqual(["A fifth", "Answer to A fifth"]);
+    const height = panel.view().scrollHeight;
+    panel.release(NEW_READ);
+    await expect.poll(() => panel.exchanges().at(-1)).toEqual(["A fifth", answerTo("A fifth")]);
 
-    expect({ sent, result: panel.atBottom() }).toEqual({ sent: { bottom: true, message: true }, result: true });
+    expect({ sent, grew: panel.view().scrollHeight > height, bottom: panel.atBottom(), result: panel.visible(RESULT) })
+      .toEqual({ sent: { bottom: true, message: true }, grew: true, bottom: true, result: true });
   });
 
 it("keeps the place of the author when a result arrives after the author scrolled up", async () => {
-  const panel = await openPanel({ stored: CURRENT, earlier: EARLIER, held: [`GET /agent-runs/${NEW_RUN}`] });
+  const panel = await openPanel({ stored: CURRENT, earlier: EARLIER, held: [NEW_READ] });
   await expect.poll(panel.exchanges).toEqual(shownExchanges([...EARLIER, CURRENT]));
   await panel.send("A fifth");
   await expect.poll(() => panel.exchanges().at(-1)).toEqual(["A fifth"]);
   await expect.poll(panel.atBottom).toBe(true);
   await panel.scroll(0);
-  panel.release(`GET /agent-runs/${NEW_RUN}`);
-  await expect.poll(() => panel.exchanges().at(-1)).toEqual(["A fifth", "Answer to A fifth"]);
+  panel.release(NEW_READ);
+  await expect.poll(() => panel.exchanges().at(-1)).toEqual(["A fifth", answerTo("A fifth")]);
 
   expect(panel.view().scrollTop).toBe(0);
 });
 
 it("shows the newest exchange after a load of the page, also when its result arrives later", async () => {
-  const panel = await openPanel({ stored: CURRENT, earlier: EARLIER, held: [`GET /agent-runs/${CURRENT.runId}`] });
-  await expect.poll(() => panel.exchanges().at(-1)).toEqual([CURRENT.message]);
-  const loaded = panel.atBottom();
-  panel.release(`GET /agent-runs/${CURRENT.runId}`);
+  // No Run read answers before the check, so that no later change of the panel moves it to the bottom.
+  const reads = [...EARLIER.map((run) => `GET /agent-runs/${run.runId}`), CURRENT_READ];
+  const panel = await openPanel({ stored: CURRENT, earlier: EARLIER, held: reads });
+  await expect.poll(panel.exchanges).toEqual(shownExchanges([...EARLIER, CURRENT], CURRENT.runId));
+  const loaded = { overflows: panel.view().scrollHeight > 2 * panel.view().clientHeight, bottom: panel.atBottom() };
+  const height = panel.view().scrollHeight;
+  reads.forEach(panel.release);
   await expect.poll(panel.exchanges).toEqual(shownExchanges([...EARLIER, CURRENT]));
 
-  expect({ loaded, result: panel.atBottom() }).toEqual({ loaded: true, result: true });
+  expect({ loaded, grew: panel.view().scrollHeight > height, bottom: panel.atBottom(), result: panel.visible(RESULT) })
+    .toEqual({ loaded: { overflows: true, bottom: true }, grew: true, bottom: true, result: true });
 });
 
-it("shows the newest exchange after the selection of a Conversation, also when its result arrives later", async () => {
-  const panel = await openPanel({ stored: IN_B, runs: [...EARLIER, CURRENT], held: [`GET /agent-runs/${CURRENT.runId}`] });
+it("shows the newest result when the collapsed panel opens again after the result arrived", async () => {
+  const panel = await openPanel({ stored: CURRENT, earlier: EARLIER, held: [CURRENT_READ] });
+  await expect.poll(panel.exchanges).toEqual(shownExchanges([...EARLIER, CURRENT], CURRENT.runId));
+  await expect.poll(panel.atBottom).toBe(true);
+  await panel.collapse();
+  panel.release(CURRENT_READ);
+  await expect.poll(panel.exchanges).toEqual(shownExchanges([...EARLIER, CURRENT]));
+  await panel.expand();
+
+  expect({ bottom: panel.atBottom(), result: panel.visible(RESULT) }).toEqual({ bottom: true, result: true });
+});
+
+it.each([
+  ["the newest Run read answers last", CURRENT],
+  ["the newest Run read answers first", EARLIER[0]!],
+])("shows the newest exchange after the selection of a Conversation, when %s", async (_, waiting) => {
+  const held = `GET /agent-runs/${waiting.runId}`;
+  const panel = await openPanel({ stored: IN_B, runs: [...EARLIER, CURRENT], held: [held] });
   await expect.poll(panel.exchanges).toEqual(shownExchanges([IN_B]));
   await panel.click("[data-assistant-conversation-history]");
   await expect.poll(() => panel.view().querySelector(`[data-assistant-conversation-entry="${A}"]`) !== null).toBe(true);
   await panel.click(`[data-assistant-conversation-entry="${A}"]`);
-  await expect.poll(() => panel.exchanges().map((exchange) => exchange[0]))
-    .toEqual([...EARLIER, CURRENT].map((run) => run.message));
+  await expect.poll(panel.exchanges).toEqual(shownExchanges([...EARLIER, CURRENT], waiting.runId));
   const opened = panel.atBottom();
-  panel.release(`GET /agent-runs/${CURRENT.runId}`);
+  const height = panel.view().scrollHeight;
+  panel.release(held);
   await expect.poll(panel.exchanges).toEqual(shownExchanges([...EARLIER, CURRENT]));
 
-  expect({ opened, result: panel.atBottom() }).toEqual({ opened: true, result: true });
+  expect({ opened, grew: panel.view().scrollHeight > height, bottom: panel.atBottom(), result: panel.visible(RESULT) })
+    .toEqual({ opened: true, grew: true, bottom: true, result: true });
 });
 
 it("opens the list of `历史对话` where the author sees it, also when its read arrives later", async () => {

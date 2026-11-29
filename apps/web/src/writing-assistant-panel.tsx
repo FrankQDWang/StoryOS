@@ -344,14 +344,12 @@ export function WritingAssistantPanel({
   // True while the panel shows the bottom of the Conversation. Each change of the content then shows the newest
   // message. A load, a send, and the selection of a Conversation set it. A scroll of the author sets it from the place.
   const followNewest = useRef(true);
-  // A layout effect, so that the first content of a load shows at its bottom before the first paint.
   useLayoutEffect(() => {
     const view = conversationView.current;
     if (view === null) return;
     const placed = () => { followNewest.current = view.scrollHeight - view.scrollTop - view.clientHeight < 2; };
     const follow = () => { if (followNewest.current) view.scrollTop = view.scrollHeight; };
     const changed = new MutationObserver(follow);
-    follow();
     view.addEventListener("scroll", placed);
     changed.observe(view, { childList: true, subtree: true, characterData: true });
     return () => {
@@ -366,6 +364,12 @@ export function WritingAssistantPanel({
     followNewest.current = false;
     view.scrollTop = 0;
   }, [listOpen]);
+  // The panel shows the newest message before its first paint. A collapsed panel does not scroll, so it also shows
+  // the newest message when it opens again.
+  useLayoutEffect(() => {
+    const view = conversationView.current;
+    if (!collapsed && view !== null && followNewest.current) view.scrollTop = view.scrollHeight;
+  }, [collapsed]);
   // The address opens its Conversation only after the panel read the stored request, so that it knows its state.
   const [storedReadDone, setStoredReadDone] = useState(reference === undefined);
   const requestedOpened = useRef(false);
@@ -833,7 +837,9 @@ export function WritingAssistantPanel({
     ? (opening.read?.rows ?? []).slice(0, -1).map((row) => openedExchange(row, opening.conversationId,
       opening.runs[row.run_id]))
     : reference === undefined || fresh ? []
-      : (reference.history ?? []).map((exchange) => ({ ...exchange, chapterId: exchange.chapterId ?? reference.chapterId }));
+      // A browser session of an earlier version can hold exchanges of an earlier Conversation. They do not show.
+      : (reference.history ?? []).filter((exchange) => exchange.conversationId === reference.conversationId)
+        .map((exchange) => ({ ...exchange, chapterId: exchange.chapterId ?? reference.chapterId }));
   const newestRow = opening?.read?.rows.at(-1);
   const newestRun = newestRow === undefined ? undefined : opening?.runs[newestRow.run_id];
   const current: CurrentExchange | undefined = opening !== undefined
