@@ -335,10 +335,7 @@ export function storyosEditorProps(blockId: string) {
     handleDrop: (view: EditorView, event: DragEvent) => {
       event.preventDefault();
       const dropPos = view.posAtCoords({ left: event.clientX, top: event.clientY });
-      const below = endBelowLastBlock(view, event);
-      if (below !== undefined) {
-        view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, below)));
-      } else if (dropPos !== null) {
+      if (dropPos !== null) {
         const $pos = view.state.doc.resolve(dropPos.pos);
         if ($pos.parent.type.name === "paragraph" || $pos.parent.type.name === "heading"
           || $pos.parent.type.name === "blockProposal") {
@@ -370,8 +367,10 @@ export function storyosEditorProps(blockId: string) {
       },
       // A click in the empty area below the last block puts the caret at its end (ADR 0108 section 2).
       mousedown: (view: EditorView, event: Event) => {
-        if (!(event instanceof MouseEvent) || !view.editable) return false;
-        const end = endBelowLastBlock(view, event);
+        if (!(event instanceof MouseEvent) || event.button !== 0 || event.target !== view.dom || !view.editable) {
+          return false;
+        }
+        const end = endBelowLastBlock(view, event.clientY);
         if (end === undefined) return false;
         event.preventDefault();
         view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, end)));
@@ -397,15 +396,17 @@ export function storyosEditorProps(blockId: string) {
 
 /**
  * The end of the last block that takes a caret (a paragraph, a heading, or a candidate that the author can edit), when
- * the pointer event is on the empty area of the editor below it.
+ * `clientY` is below the last shown block.
  */
-function endBelowLastBlock(view: EditorView, event: MouseEvent): number | undefined {
-  if (event.target !== view.dom) return undefined;
+function endBelowLastBlock(view: EditorView, clientY: number): number | undefined {
+  const { doc } = view.state;
+  const last = doc.lastChild === null ? null : view.nodeDOM(doc.content.size - doc.lastChild.nodeSize);
+  if (!(last instanceof HTMLElement) || clientY <= last.getBoundingClientRect().bottom) return undefined;
   let end: number | undefined;
-  view.state.doc.forEach((node, offset) => {
+  doc.forEach((node, offset) => {
     if (node.type.name !== "blockProposal" || node.attrs.candidateEditable === true) end = offset + node.nodeSize - 1;
   });
-  return end === undefined || event.clientY <= view.coordsAtPos(end).bottom ? undefined : end;
+  return end;
 }
 
 function dispatchPlainTextReplacement(

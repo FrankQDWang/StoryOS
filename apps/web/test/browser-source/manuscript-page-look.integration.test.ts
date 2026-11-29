@@ -182,19 +182,17 @@ it("puts the caret at the end of the last paragraph, and not in a read-only Prop
     .toEqual({ focused: true, caret: { block: "第一段。", offset: 4 } });
 });
 
-it("puts a drop below the last block at the end of that block, and not on the earlier selection", async () => {
+it("leaves a press of another mouse button below the last block to the browser", async () => {
   const { editor, panel } = await showEditor(paragraphs("第一段。", "第二段。"));
   editor.focus({ preventScroll: true });
   const first = editor.querySelector(":scope > p")!.firstChild!;
   document.getSelection()!.setBaseAndExtent(first, 0, first, 2);
-  const transfer = new DataTransfer();
-  transfer.setData("text/plain", "雨");
   const status = panel.querySelector(".editor-status")!.getBoundingClientRect();
-  const drop = new DragEvent("drop", { bubbles: true, cancelable: true, clientX: editor.getBoundingClientRect().left + 20,
-    clientY: status.top - 10, dataTransfer: transfer });
-  editor.dispatchEvent(drop);
-  await expect.poll(() => [...editor.querySelectorAll(":scope > p")].map((block) => block.textContent))
-    .toEqual(["第一段。", "第二段。雨"]);
+  const box = editor.getBoundingClientRect();
+  await userEvent.click(editor, { button: "middle", position: { x: 20, y: status.top - 10 - box.top } });
+  // Chrome itself puts the caret at the end of the last line after a press below the text.
+  expect({ caret: caret(editor), focused: document.activeElement === editor })
+    .toEqual({ caret: { block: "第二段。", offset: 4 }, focused: true });
 });
 
 /** Selects the text of the second paragraph from `from` to `to`, as a mouse selection does, and gives the bubble. */
