@@ -20,7 +20,10 @@ const NO_CHAPTER_LINE = "还没有章。请在左侧目录的 ＋ 菜单中先�
  * another tab creates a Volume after the first tree read, so Create Volume with the revision of that read conflicts.
  */
 function fakeServer(volumeStep: "applied" | "unavailable" | "other tab") {
-  const keys: Record<string, (string | null)[]> = { volume: [], chapter: [] };
+  const sent: Record<string, { key: string | null; body: unknown }[]> = { volume: [], chapter: [] };
+  const record = (command: string, init: RequestInit | undefined) => {
+    sent[command]!.push({ key: new Headers(init?.headers).get("idempotency-key"), body: init?.body });
+  };
   const unexpected: string[] = [];
   let created = false;
   let revision = 1;
@@ -58,7 +61,7 @@ function fakeServer(volumeStep: "applied" | "unavailable" | "other tab") {
       case `POST ${P}/anti-forgery-challenges`: return jsonResponse({ nonce: "a".repeat(64),
         expires_at: "2026-12-01T00:00:00.000Z", limit_profile_revision: "storyos.foundation.absolute.v1" });
       case `POST ${P}/volumes`: {
-        keys.volume!.push(new Headers(init?.headers).get("idempotency-key"));
+        record("volume", init);
         if (volumeStep === "unavailable") return jsonResponse({ code: "unavailable" }, 503);
         const input = (JSON.parse(String(init?.body)) as { create_volume_input: { expected_tree_revision: string } })
           .create_volume_input;
@@ -70,15 +73,20 @@ function fakeServer(volumeStep: "applied" | "unavailable" | "other tab") {
           tree_revision: String(revision), order: "1", project_activity_position: "2" } });
       }
       case `POST ${P}/volumes/${VOLUME}/chapters`:
-        keys.chapter!.push(new Headers(init?.headers).get("idempotency-key"));
+        record("chapter", init);
         return jsonResponse({ code: "unavailable" }, 503);
       default:
         unexpected.push(request);
         throw new Error(`unexpected request: ${request}`);
     }
   };
-  // The number of sends of one command and the number of its idempotency keys.
-  const sends = (command: string) => ({ sends: keys[command]!.length, keys: new Set(keys[command]).size });
+  // The number of sends of one command, and whether each send has the non-empty key and the body of the first send.
+  const sends = (command: string) => {
+    const list = sent[command]!;
+    const first = list[0];
+    return { sends: list.length, exact: first !== undefined && typeof first.key === "string" && first.key.length > 0
+      && list.every((send) => send.key === first.key && send.body === first.body) };
+  };
   return { fetchImpl, sends, unexpected };
 }
 
@@ -93,12 +101,12 @@ beforeAll(async () => {
 
 // A failed send of an owned command gets one exact retry with the same idempotency key, and no new command (#1990).
 it.each([
-  { step: "Volume", volumeStep: "unavailable", volumes: [], volume: { sends: 2, keys: 1 },
-    chapter: { sends: 0, keys: 0 } },
-  { step: "conflicted Volume", volumeStep: "other tab", volumes: ["另一卷"], volume: { sends: 1, keys: 1 },
-    chapter: { sends: 0, keys: 0 } },
-  { step: "Chapter", volumeStep: "applied", volumes: ["第一卷"], volume: { sends: 1, keys: 1 },
-    chapter: { sends: 2, keys: 1 } },
+  { step: "Volume", volumeStep: "unavailable", volumes: [], volume: { sends: 2, exact: true },
+    chapter: { sends: 0, exact: false } },
+  { step: "conflicted Volume", volumeStep: "other tab", volumes: ["另一卷"], volume: { sends: 1, exact: true },
+    chapter: { sends: 0, exact: false } },
+  { step: "Chapter", volumeStep: "applied", volumes: ["第一卷"], volume: { sends: 1, exact: true },
+    chapter: { sends: 2, exact: true } },
 ] as const)("opens the new Project as it is when the $step step fails", async ({ volumeStep, volumes, volume, chapter }) => {
   const server = fakeServer(volumeStep);
   document.body.innerHTML = '<main id="app"></main>';
