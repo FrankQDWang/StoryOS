@@ -19,8 +19,11 @@ import { loadStoryOSWebState } from "../../src/app.ts";
 import { openControlledProject } from "../../src/boot.ts";
 import { POINTER_STAY_MS } from "../../src/chapter-copies.ts";
 import type { ChallengeAdmissionTimers } from "../../src/challenge-admission-wait.ts";
+import { AUTHOR_EDIT_BATCH_IDLE_MS } from "../../src/local-edit-journal.ts";
 import { mountStage1View } from "../../src/stage1-view.tsx";
+import { applyTrustedInput } from "../support/browser-command-client.ts";
 import { beginTreeAction } from "../support/inline-chapter-creation.ts";
+import { focusManuscriptEnd } from "../support/manuscript-surface.ts";
 import {
   BLOCK, CHAPTER, EDITOR_SNAPSHOT, OWNER, PROJECT, REVISION, SESSION, chapterRevision, closeTrackedDatabases,
   createBrowserScenario, deleteJournal, emptyActivityStream, jsonResponse, requestResult, trackDatabase,
@@ -33,8 +36,9 @@ const REVISION_B = "018f0000-0000-7001-8000-000000000805";
 // The Block of Chapter B. Each Block has its own identity on the Server.
 const BLOCK_B = "018f0000-0000-7001-8000-0000000008f8";
 const SWITCH_SNAPSHOT = "018f0000-0000-7001-8000-000000000831";
-// The Snapshots of the second and the third applied switch: each applied command of the Server settles a new Snapshot.
-const LATER_SWITCH_SNAPSHOTS = ["018f0000-0000-7001-8000-0000000008f1", "018f0000-0000-7001-8000-0000000008f2"];
+// The Snapshots of the second to the fifth applied switch: each applied command of the Server settles a new Snapshot.
+const LATER_SWITCH_SNAPSHOTS = ["018f0000-0000-7001-8000-0000000008f1", "018f0000-0000-7001-8000-0000000008f2",
+  "018f0000-0000-7001-8000-0000000008f9", "018f0000-0000-7001-8000-0000000008fa"];
 // The Snapshot of a switch in another tab.
 const ELSEWHERE_SWITCH_SNAPSHOT = "018f0000-0000-7001-8000-000000000840";
 const ACCEPTANCE_SNAPSHOT = "018f0000-0000-7001-8000-000000000834";
@@ -63,6 +67,8 @@ const TREE = `GET ${P}/manuscript/tree`;
 const STATISTICS = `GET ${P}/manuscript/statistics`;
 const ACTIVITY_READ = `GET ${P}/activity`;
 const SWITCH = `PUT ${P}/current-chapter`;
+const AUTHOR_EDITS = `POST ${P}/manuscript/author-edits`;
+const authorEditOutcomeRead = (idempotencyKey: string) => `GET ${P}/manuscript/author-edit-outcomes/${idempotencyKey}`;
 const PROPOSAL = { ...proposalFixture.proposal, chapter_id: CHAPTER, manuscript_block_id: BLOCK,
   base_authoritative_revision_id: REVISION, operations: proposalFixture.proposal.operations
     .map((operation) => ({ ...operation, manuscript_block_id: BLOCK })) };
@@ -109,6 +115,7 @@ const REJECTION = `POST ${P}/proposals/${PROPOSAL.proposal_id}/rejections`;
 const CHALLENGE_ROUTES: Record<string, string> = {
   "POST /api/v1/projects/{project_id}/editor-sessions": SESSION_CREATE,
   "PUT /api/v1/projects/{project_id}/current-chapter": SWITCH,
+  "POST /api/v1/projects/{project_id}/manuscript/author-edits": AUTHOR_EDITS,
   "POST /api/v1/projects/{project_id}/proposals/{proposal_id}/acceptances": ACCEPTANCE,
   "POST /api/v1/projects/{project_id}/proposals/{proposal_id}/rejections": REJECTION,
   "PATCH /api/v1/projects/{project_id}/chapters/{chapter_id}": RENAME,
@@ -128,7 +135,8 @@ const CHALLENGE_ROUTES: Record<string, string> = {
  * the next request of each given name after the trigger request ends, until `release`. After
  * `answerBeforeHold(names)`, a held request of these names has the answer of the Server at its start. `holdEach` holds
  * each request until `release`. `unavailable` answers the given requests with a 503 problem. `lost` applies the given
- * requests and then loses their response. A `late` Acceptance applies at the first Proposal read after the next
+ * requests and then loses their response. When `unavailable` has the Author Edit command, the outcome read of each
+ * Author Edit that went out also answers a 503 problem, so the input has no known result. A `late` Acceptance applies at the first Proposal read after the next
  * Chapter A read and Editor Session read. `rejection` gives the effect of a Rejection. Before a `conflicted` Rejection,
  * another tab changes the text of Chapter A, and the Operation stays pending. Before a `refused` Rejection, another tab
  * applies the Operation. `decideElsewhere` is a change of the Proposal in another tab: a new Proposal revision, or a
@@ -183,6 +191,8 @@ function fakeServer({ reads, commands = [], proposals = false, acceptance = "ref
   const failing = new Set<string>();
   let omitList = false;
   const held: { name: string; resolve: () => void }[] = [];
+  // The Idempotency-Key of each Author Edit that went out.
+  const authorEditKeys: string[] = [];
   let creations = 0;
   const open = () => ({ kind: "current_chapter" as const, current_chapter_id: state.current });
   const current = () => state.revised ? REVISED_PROPOSAL : PROPOSAL;
@@ -213,11 +223,14 @@ function fakeServer({ reads, commands = [], proposals = false, acceptance = "ref
     state.snapshot = { id: snapshotId, position: String(Number(state.snapshot.position) + 1) };
   };
   const answer = async (name: string, init: RequestInit | undefined): Promise<Response> => {
-    if (name !== CHALLENGE && !reads.includes(name) && !commands.includes(name)) {
+    const outcomeRead = unavailable.includes(AUTHOR_EDITS)
+      && authorEditKeys.some((key) => name === authorEditOutcomeRead(key));
+    if (name !== CHALLENGE && !reads.includes(name) && !commands.includes(name) && !outcomeRead) {
       log.unexpected.push(name);
       throw new Error(`unexpected request: ${name}`);
     }
-    if (unavailable.includes(name) || failing.delete(name)) {
+    if (name === AUTHOR_EDITS) authorEditKeys.push(new Headers(init?.headers).get("idempotency-key") ?? "");
+    if (unavailable.includes(name) || outcomeRead || failing.delete(name)) {
       // The problem of a Server whose Project store is unavailable (`project_reader` of `storyos-server`).
       return jsonResponse({ schema_id: "storyos.problem.v1", code: "project_store_unavailable",
         message: "The Project store is unavailable." }, 503);
@@ -2081,42 +2094,64 @@ it("navigates at a second location click after the first navigation switched the
   async () => {
     const server = fakeServer({ reads: [...OPEN_READS, SESSION_READ, chapterRead(CHAPTER_B),
       openProposalsRead(CHAPTER_B), snapshotRead(SWITCH_SNAPSHOT), ...LATER_SWITCH_SNAPSHOTS.map(snapshotRead),
-      PROPOSAL_READ, PROPOSAL_B_READ, CONVERSATION_READ, RUN_READ, SOURCES_READ], commands: [SESSION_CREATE, SWITCH],
-    assistant: "available", proposalResult: true, locationB: true });
-    const workspace = await openWorkspace(server, `?conversation=${CONVERSATION}`);
+      PROPOSAL_READ, PROPOSAL_B_READ, CONVERSATION_READ, RUN_READ, SOURCES_READ],
+    commands: [SESSION_CREATE, SWITCH, AUTHOR_EDITS], unavailable: [AUTHOR_EDITS], assistant: "available",
+    proposalResult: true, locationB: true });
+    // The idle timer of the Author Edit waits, so typed input stays in the Journal until a flush. Each other timer is a
+    // real timer.
+    const timers: ChallengeAdmissionTimers = {
+      setTimeoutImpl: (callback, timeout) => timeout === AUTHOR_EDIT_BATCH_IDLE_MS ? -1
+        : globalThis.setTimeout(callback, timeout),
+      clearTimeoutImpl: (timer) => { if (timer !== -1) globalThis.clearTimeout(timer); },
+    };
+    const workspace = await openWorkspace(server, `?conversation=${CONVERSATION}`, timers);
     const link = (proposal: typeof PROPOSAL) => workspace.root.querySelector<HTMLButtonElement>(
       `button[data-proposal-location="${proposal.operations[0]!.operation_id}"]`);
     const alert = () => workspace.root.querySelector(".editor-panel [role='alert']")?.textContent;
     const focused = () => [...workspace.root.querySelectorAll<HTMLElement>("[data-proposal-focused='true']")]
       .map((card) => card.dataset.proposalId);
+    const editor = () => workspace.root.querySelector<HTMLElement>("[data-manuscript-editor]")!;
+    const composition = (type: "compositionstart" | "compositionend") => editor()
+      .dispatchEvent(new CompositionEvent(type, { bubbles: true, data: "" }));
+    const navigated = (switches: number) => expect.poll(() => ({ ...workspace.shown(), alert: alert(),
+      focused: focused(), switches: server.count(SWITCH), inFlight: server.inFlight() })).toEqual({ title: "Chapter B",
+      save: "saved", failure: "", alert: undefined, focused: [PROPOSAL_B.proposal_id], switches, inFlight: [] });
     await expect.poll(() => [link(PROPOSAL)?.disabled, link(PROPOSAL_B)?.disabled]).toEqual([false, false]);
     workspace.root.querySelector<HTMLButtonElement>(`button[data-chapter-id="${CHAPTER_B}"]`)!.click();
     await expect.poll(() => ({ ...workspace.shown(), inFlight: server.inFlight() }))
       .toEqual({ title: "Chapter B", save: "saved", failure: "", inFlight: [] });
 
-    // X switches to Chapter A, opens the Project again, and waits at its read of the Proposal.
+    // X switches to Chapter A, opens the Project again, and waits at its read of the Proposal. Y has no input, so it
+    // navigates.
     server.holdAfter(SWITCH, [PROPOSAL_READ]);
     link(PROPOSAL)!.click();
     await expect.poll(server.held).toBe(1);
-    // An IME composition in the editor of Chapter B, for example one that started after the quiet check of X, is input
-    // that is not complete, so Y refuses until its end.
-    const moved = workspace.root.querySelector("[data-manuscript-editor]")!;
-    moved.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+    link(PROPOSAL_B)!.click();
+    server.release();
+    await navigated(3);
+
+    // In a second held window, an IME composition in the editor of Y, for example one that started after the quiet
+    // check of the second X, is input that is not complete, so the second Y refuses until its end.
+    server.holdAfter(SWITCH, [PROPOSAL_READ]);
+    link(PROPOSAL)!.click();
+    await expect.poll(server.held).toBe(1);
+    composition("compositionstart");
     link(PROPOSAL_B)!.click();
     server.release();
     await expect.poll(() => ({ alert: alert(), switches: server.count(SWITCH), inFlight: server.inFlight() }))
-      .toEqual({ alert: "请先完成当前输入。", switches: 2, inFlight: [] });
-    moved.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true, data: "" }));
+      .toEqual({ alert: "请先完成当前输入。", switches: 4, inFlight: [] });
+    composition("compositionend");
     link(PROPOSAL_B)!.click();
-    await expect.poll(() => ({ ...workspace.shown(), alert: alert(), focused: focused(), switches: server.count(SWITCH),
-      inFlight: server.inFlight() })).toEqual({ title: "Chapter B", save: "saved", failure: "", alert: undefined,
-      focused: [PROPOSAL_B.proposal_id], switches: 3, inFlight: [] });
+    await navigated(5);
 
-    // The editor of Y has a new writing controller, so a navigation checks its input again. An open IME composition is
-    // input that is not complete.
-    workspace.root.querySelector("[data-manuscript-editor]")!
-      .dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
+    // The editor of the second Y has a new writing controller, so a navigation does the full quiet check. Its typed
+    // input is in the Journal and goes out at the flush of the check, but the Author Edit has no known result.
+    focusManuscriptEnd(workspace.root.querySelector<HTMLElement>(".editor-panel [contenteditable='true']")!, window);
+    await applyTrustedInput({ operation: "insert_text", text: "雨" });
+    await expect.poll(() => editor().textContent?.includes("雨")).toBe(true);
+    expect(server.count(AUTHOR_EDITS)).toBe(0);
     link(PROPOSAL)!.click();
-    await expect.poll(alert).toBe("请先完成当前输入。");
-    expect({ switches: server.count(SWITCH), unexpected: server.log.unexpected }).toEqual({ switches: 3, unexpected: [] });
+    await expect.poll(() => ({ alert: alert(), switches: server.count(SWITCH), authorEdits: server.count(AUTHOR_EDITS),
+      inFlight: server.inFlight() })).toEqual({ alert: "请先完成当前输入。", switches: 5, authorEdits: 1, inFlight: [] });
+    expect(server.log.unexpected).toEqual([]);
   });
