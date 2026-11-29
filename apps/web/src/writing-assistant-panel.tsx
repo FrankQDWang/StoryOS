@@ -14,6 +14,7 @@ import { RELEASE_1_PROTOCOL_PROFILE } from "../../../generated/typescript/storyo
 import {
   HISTORICAL_ACKNOWLEDGEMENT_MESSAGE, historicalAcknowledgementUnavailable,
 } from "./historical-acknowledgement.ts";
+import { AnswerText } from "./answer-text.tsx";
 import { AssistantComposer } from "./assistant-composer.tsx";
 import { createChallengeAdmissionWait, type ChallengeAdmissionTimers, type ChallengeAdmissionWait }
   from "./challenge-admission-wait.ts";
@@ -197,6 +198,11 @@ function runFromActivity(body: string, ref: RequestReference): string | undefine
     }
   }
   return undefined;
+}
+
+/** The text of the answer of the model, which the panel shows with Markdown (ADR 0108 section 1), or `undefined`. */
+function answerText(run: GetAgentRunResponse): string | undefined {
+  return run.decision.kind === "advisory" && !stoppedWithoutResult(run) ? run.decision.text : undefined;
 }
 
 function resultText(run: GetAgentRunResponse): string | undefined {
@@ -861,7 +867,10 @@ export function WritingAssistantPanel({
                 ? <RunResultList run={exchange.run} results={runResults(exchange.run)!} context={context} history
                   tree={context?.tree} sourceChapterId={exchange.chapterId} onNavigate={onNavigateProposal} />
                 : <>
-                  {exchange.result === undefined ? null : <p className="assistant-result">{exchange.result}</p>}
+                  {exchange.result === undefined ? null
+                    : exchange.run !== undefined && answerText(exchange.run) !== undefined
+                      ? <AnswerText text={exchange.result} current={false} />
+                      : <p className="assistant-result">{exchange.result}</p>}
                   {exchange.run === undefined ? null
                     : <><SkillUseList run={exchange.run} /><ManuscriptUseList run={exchange.run} /></>}
                   {exchange.run === undefined || context === undefined || !researchDecision(exchange.run) ? null
@@ -891,7 +900,8 @@ export function WritingAssistantPanel({
                 ? <RunResultList run={currentRun} results={runResults(currentRun)!} context={context} history={false}
                   tree={context?.tree} sourceChapterId={current.chapterId} onNavigate={onNavigateProposal}>
                   {useResearch}</RunResultList>
-                : <><p className="assistant-result" data-assistant-result="">{resultText(currentRun) ?? "结果尚未生成。"}</p>
+                : <>{answerText(currentRun) !== undefined ? <AnswerText text={answerText(currentRun)!} current />
+                  : <p className="assistant-result" data-assistant-result="">{resultText(currentRun) ?? "结果尚未生成。"}</p>}
                   <SkillUseList run={currentRun} />
                   <ManuscriptUseList run={currentRun} />
                   {context === undefined ? null

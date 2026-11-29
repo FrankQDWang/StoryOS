@@ -5,6 +5,7 @@ import type {
   AgentRunResultInspect, GetAgentRunResponse, GetManuscriptTreeResponse,
 } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { RESEARCH_SYNTHESIS_SENTENCE, memoryWriteSentence, proposalSentence } from "./assistant-run-outcome.ts";
+import { AnswerText } from "./answer-text.tsx";
 import { ManuscriptUseList } from "./manuscript-use-list.tsx";
 import { ProposalLocationLinks } from "./proposal-location-links.tsx";
 import type { ProposalDestination } from "./proposal-navigation.ts";
@@ -45,7 +46,8 @@ export function RunResultList({ run, results, context, history, tree, sourceChap
 }) {
   const researched = results.some(result => result.kind === "research_artifact");
   return <>{results.map((result, index) => <Fragment key={index}>
-    <p className="assistant-result" data-assistant-result={history ? undefined : ""}>{resultLine(result)}</p>
+    {result.kind === "answer" ? <AnswerText text={result.text} current={!history} />
+      : <p className="assistant-result" data-assistant-result={history ? undefined : ""}>{resultLine(result)}</p>}
     {index === 0 ? <><SkillUseList run={run} /><ManuscriptUseList run={run} /></> : null}
     {context !== undefined && (result.kind === "research_artifact" || (!history && !researched && index === 0))
       ? <ResearchTurn context={context} run={run} history={history}

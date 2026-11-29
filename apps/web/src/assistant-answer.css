@@ -1,0 +1,7 @@
+/* The blocks of an answer of the assistant (ADR 0108 section 1). A line feed in a block is a line break. */
+.assistant-answer { white-space: pre-wrap; }
+.assistant-answer p, .assistant-answer ul, .assistant-answer ol, .assistant-answer blockquote { margin: 0; }
+.assistant-answer > * + *, .assistant-answer blockquote > * + * { margin-top: 0.6em; }
+.assistant-answer ul, .assistant-answer ol { padding-left: 1.4em; white-space: normal; }
+.assistant-answer li { white-space: pre-wrap; }
+.assistant-answer blockquote { padding-left: 0.8em; border-left: 3px solid var(--line); color: var(--muted); }
