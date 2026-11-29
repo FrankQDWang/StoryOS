@@ -93,7 +93,7 @@ export function ManuscriptTree({
   selectedChapterId?: string;
   onSelectChapter?: (chapterId: string) => void;
   onChapterPointer?: ((chapterId: string, inside: boolean) => void) | undefined;
-  onChapterCreated: () => void;
+  onChapterCreated: (chapterId: string) => void;
   onVolumeUpdated: () => void;
   onRemoveChapter?: (chapterId: string) => void;
   onRemoveVolume?: (volumeId: string) => void;
@@ -119,7 +119,7 @@ export function ManuscriptTree({
     projectId={projectId} volumeId={creation.volumeId} treeRevision={creation.revision}
     placement={creation.placement} baseUrl={baseUrl} fetchImpl={fetchImpl} cryptoImpl={cryptoImpl}
     onPendingChanged={(pending) => { pendingCreation.current = pending; }}
-    onCancel={() => setCreation(undefined)} onCreated={() => { setCreation(undefined); onChapterCreated(); }} />;
+    onCancel={() => setCreation(undefined)} onCreated={(chapterId) => { setCreation(undefined); onChapterCreated(chapterId); }} />;
   return (
     <nav aria-label="稿件目录">
       <div className="tree-heading">目录<button type="button" data-add-chapter
@@ -175,7 +175,7 @@ export function ManuscriptTree({
                 />
               </div>
               <ul>
-                {volume.chapters.map((chapter, index) => (
+                {volume.chapters.map((chapter) => (
                   <Fragment key={chapter.chapter_id}>
                   {creation?.volumeId === volume.volume_id && creation.placement?.kind === "before"
                     && creation.placement.chapter_id === chapter.chapter_id ? renderCreation() : null}
@@ -197,10 +197,10 @@ export function ManuscriptTree({
                     cryptoImpl={cryptoImpl}
                     onUpdated={onVolumeUpdated}
                     creationActions={<>
-                      {index > 0 ? <button type="button" data-chapter-placement="before"
-                        onClick={() => begin(volume.volume_id, { kind: "before", chapter_id: chapter.chapter_id })}>在上方创建章</button> : null}
-                      {index < volume.chapters.length - 1 || volume.chapters.length === 1 ? <button type="button" data-chapter-placement="after"
-                        onClick={() => begin(volume.volume_id, { kind: "after", chapter_id: chapter.chapter_id })}>在下方创建章</button> : null}
+                      <button type="button" data-chapter-placement="before"
+                        onClick={() => begin(volume.volume_id, { kind: "before", chapter_id: chapter.chapter_id })}>在上方创建章</button>
+                      <button type="button" data-chapter-placement="after"
+                        onClick={() => begin(volume.volume_id, { kind: "after", chapter_id: chapter.chapter_id })}>在下方创建章</button>
                     </>}
                   />
                   {creation?.volumeId === volume.volume_id && creation.placement?.kind === "after"

@@ -1,10 +1,24 @@
 import { page } from "vitest/browser";
-import { beginInlineChapterCreation, beginInlineVolumeCreation } from "../support/inline-chapter-creation.ts";
+import { getChapter } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
+import { beginInlineChapterCreation, beginInlineVolumeCreation, selectTreeChapter }
+  from "../support/inline-chapter-creation.ts";
 import { afterEach, expect, it } from "vitest";
 
-import { updateClientSessionCookie } from "../support/browser-command-client.ts";
-import { destroyApplicationFrame, nextFrameLoad, openEmptyProject } from "../support/exact-dist-frame.ts";
-import { manuscriptBody, MANUSCRIPT_EDITOR_SELECTOR }
+import { applyTrustedInput, updateAuthorEditSubmissionHold, updateClientSessionCookie }
+  from "../support/browser-command-client.ts";
+import {
+  appRoot,
+  applicationWindow,
+  chapterButton,
+  destroyApplicationFrame,
+  nextFrameLoad,
+  openApplicationFrame,
+  openEmptyProject,
+  openProjectWithChapters,
+  reloadProject,
+  waitSaved,
+} from "../support/exact-dist-frame.ts";
+import { manuscriptBody, manuscriptIsEditable, MANUSCRIPT_EDITOR_SELECTOR }
   from "../support/manuscript-surface.ts";
 
 let applicationFrame: HTMLIFrameElement | undefined;
@@ -12,6 +26,7 @@ let applicationFrame: HTMLIFrameElement | undefined;
 afterEach(async () => {
   if (applicationFrame !== undefined) await destroyApplicationFrame(applicationFrame);
   applicationFrame = undefined;
+  await updateAuthorEditSubmissionHold({ action: "release" });
   await updateClientSessionCookie({ action: "clear" });
   document.body.replaceChildren();
 });
@@ -21,7 +36,69 @@ function chapterTitles(root: Element | null | undefined): string[] {
     .map((node) => node.textContent?.trim() ?? "");
 }
 
-it("the author creates Chapters at inline menu positions and keeps the first current Chapter", async () => {
+/**
+ * Waits until the new Chapter `title` is open with a focused caret, types `text` at once, and waits for its save. The
+ * text proves that the caret is in the new Chapter.
+ */
+async function typeIntoNew(frame: HTMLIFrameElement, title: string, text: string): Promise<void> {
+  const root = appRoot(frame);
+  const realm = applicationWindow(frame);
+  await expect.poll(() => {
+    const editor = root.querySelector<HTMLElement>(MANUSCRIPT_EDITOR_SELECTOR);
+    const selection = realm.getSelection();
+    return {
+      state: root.getAttribute("data-boot-state"),
+      heading: root.querySelector("h2")?.textContent,
+      marked: root.querySelector('nav[aria-label="稿件目录"] button[aria-current="true"]')?.textContent,
+      body: editor === null ? undefined : manuscriptBody(editor),
+      editable: editor !== null && manuscriptIsEditable(editor),
+      caret: editor !== null && realm.document.activeElement === editor && selection?.isCollapsed === true
+        && editor.contains(selection.anchorNode),
+    };
+  }, { timeout: 15_000 }).toEqual({ state: "project-ready", heading: title, marked: title, body: "", editable: true,
+    caret: true });
+  const revision = await waitSaved(root);
+  await applyTrustedInput({ operation: "insert_text", text });
+  await waitSaved(root, revision);
+  expect(manuscriptBody(root.querySelector(MANUSCRIPT_EDITOR_SELECTOR)!)).toBe(text);
+}
+
+/** Submits the open Create Chapter form with `name`, and waits for the tree `titles`. */
+async function create(frame: HTMLIFrameElement, name: string, titles: string[]): Promise<void> {
+  const documentRoot = frame.contentDocument!;
+  await expect.poll(() => documentRoot.querySelector("form[data-create-chapter] input")?.tagName).toBe("INPUT");
+  const input = documentRoot.querySelector<HTMLInputElement>("form[data-create-chapter] input")!;
+  input.value = name;
+  input.form!.requestSubmit();
+  await expect.poll(() => chapterTitles(appRoot(frame))).toEqual(titles);
+  await expect.poll(() => documentRoot.querySelector("form[data-create-chapter]")).toBeNull();
+}
+
+/**
+ * Loads the Project again, and returns the shown Chapter with its text and the stored text of each Chapter. The Server
+ * reads take no Command Challenge, so a journey stays below the limit of Shared Challenges of one Project.
+ */
+async function afterNewLoad(frame: HTMLIFrameElement): Promise<{ shown: string[]; stored: Record<string, string> }> {
+  const root = appRoot(frame);
+  const projectId = root.querySelector("[data-project-id]")!.getAttribute("data-project-id")!;
+  const chapters = [...root.querySelectorAll('nav[aria-label="稿件目录"] button[data-chapter-id]')]
+    .map((button) => [button.textContent ?? "", button.getAttribute("data-chapter-id")!] as const);
+  const reloaded = await reloadProject(frame, projectId);
+  const realm = applicationWindow(frame);
+  const stored: Record<string, string> = {};
+  for (const [title, chapterId] of chapters) {
+    const read = await getChapter({ baseUrl: realm.location.origin, fetchImpl: realm.fetch.bind(realm), projectId,
+      chapterId });
+    stored[title] = read.chapter.current_revision.blocks.map((block) => block.text).join("\n");
+  }
+  return { shown: [reloaded.querySelector("h2")?.textContent ?? "",
+    manuscriptBody(reloaded.querySelector(MANUSCRIPT_EDITOR_SELECTOR)!)], stored };
+}
+
+// Each creation of a Chapter after the first is two Shared Command Challenges (Create Chapter and Set Current
+// Chapter). A Project takes 10 of them in one minute, so the entries of the tree are in two Projects.
+
+it("the author creates Chapters from the Volume row of an empty Project and from each Chapter row menu, and each opens", async () => {
   await page.viewport(1487, 1058);
   const frame = document.createElement("iframe");
   frame.style.cssText = "width:1487px;height:1058px;border:0";
@@ -62,10 +139,6 @@ it("the author creates Chapters at inline menu positions and keeps the first cur
   volumeTitle.value = "Volume A";
   volumeForm.requestSubmit();
   await expect.poll(() => frame.contentDocument?.querySelectorAll("li[data-volume-id]").length).toBe(1);
-  await beginInlineVolumeCreation(frame.contentDocument);
-  const nextVolumeTitle = frame.contentDocument!.querySelector<HTMLInputElement>('form[data-create-volume] input[name="volume-title"]')!;
-  nextVolumeTitle.value = "Volume B"; nextVolumeTitle.form!.requestSubmit();
-  await expect.poll(() => frame.contentDocument?.querySelectorAll("li[data-volume-id]").length).toBe(2);
   await beginInlineChapterCreation(frame.contentDocument,
     frame.contentDocument!.querySelector("li[data-volume-id]")!.getAttribute("data-volume-id")!);
   await expect.poll(() =>
@@ -73,29 +146,12 @@ it("the author creates Chapters at inline menu positions and keeps the first cur
       ?.tagName
   ).toBe("INPUT");
 
-  const firstChapter = frame.contentDocument?.querySelector<HTMLInputElement>(
-    '#app form[data-create-chapter] input[name="chapter-title"]',
-  );
-  const firstForm = firstChapter?.form;
-  if (firstChapter === null || firstChapter === undefined
-    || firstForm === null || firstForm === undefined) {
-    throw new Error("the Create Chapter form is missing");
-  }
-  firstChapter.value = "Chapter A";
-  firstForm.requestSubmit();
-  await expect.poll(() =>
-    frame.contentDocument?.querySelector("#app")?.getAttribute("data-boot-state")
-  ).toBe("project-ready");
-  await expect.poll(() => {
-    const root = frame.contentDocument?.querySelector("#app");
-    const editor = root?.querySelector(MANUSCRIPT_EDITOR_SELECTOR);
-    return editor !== null && editor !== undefined
-      && manuscriptBody(editor) === ""
-      && root?.querySelector("h2")?.textContent === "Chapter A"
-      && chapterTitles(root).join("\n") === "Chapter A";
-  }).toBe(true);
-
   const documentRoot = frame.contentDocument!;
+  const root = appRoot(frame);
+  // The Volume row of a Project with no Chapter.
+  await create(frame, "Chapter A", ["Chapter A"]);
+  await typeIntoNew(frame, "Chapter A", "Alpha.");
+
   const open = async (index: number, pointer = false) => {
     const row = documentRoot.querySelectorAll<HTMLElement>("li[data-chapter-id]")[index]!;
     const trigger = row.querySelector<HTMLButtonElement>("[data-chapter-menu]")!;
@@ -108,21 +164,17 @@ it("the author creates Chapters at inline menu positions and keeps the first cur
     await expect.poll(() => [menu.getBoundingClientRect().left, menu.getBoundingClientRect().top])
       .toEqual(pointer ? [180, 240] : [rect.left, rect.bottom + 4]);
     expect(documentRoot.defaultView!.getComputedStyle(menu).fontSize).toBe("12px");
-    return [...menu.querySelectorAll<HTMLButtonElement>("button[data-chapter-placement]")].map((button) => button.dataset.chapterPlacement);
+    return [...menu.querySelectorAll<HTMLButtonElement>("button[data-chapter-placement]")]
+      .map((button) => `${button.dataset.chapterPlacement}:${button.textContent}`);
   };
-  expect(await open(0, true)).toEqual(["after"]);
+  // The menu of each Chapter row has both actions (ADR 0108, #1991): the only, the last, and the first Chapter.
+  const bothActions = ["before:在上方创建章", "after:在下方创建章"];
+  expect(await open(0, true)).toEqual(bothActions);
   await page.screenshot({ element: frame, path: "../../../../target/issue-254/chapter-pointer-menu.png" });
   documentRoot.querySelector<HTMLButtonElement>('[data-chapter-placement="after"]')!.click();
-  const create = async (name: string, titles: string[]) => {
-    await expect.poll(() => documentRoot.querySelector("form[data-create-chapter] input")?.tagName).toBe("INPUT");
-    const input = documentRoot.querySelector<HTMLInputElement>('form[data-create-chapter] input')!;
-    input.value = name;
-    input.form!.requestSubmit();
-    await expect.poll(() => chapterTitles(documentRoot.querySelector("#app"))).toEqual(titles);
-    await expect.poll(() => documentRoot.querySelector("form[data-create-chapter]")).toBeNull();
-  };
-  await create("Chapter B", ["Chapter A", "Chapter B"]);
-  expect(await open(1)).toEqual(["before"]);
+  await create(frame, "Chapter B", ["Chapter A", "Chapter B"]);
+  await typeIntoNew(frame, "Chapter B", "Bravo.");
+  expect(await open(1)).toEqual(bothActions);
   await page.screenshot({ element: frame, path: "../../../../target/issue-254/chapter-overflow-menu.png" });
   documentRoot.querySelector<HTMLButtonElement>('[data-chapter-placement="before"]')!.click();
   await expect.poll(() => documentRoot.querySelector(".inline-chapter-creation")?.tagName).toBe("LI");
@@ -130,38 +182,75 @@ it("the author creates Chapters at inline menu positions and keeps the first cur
   expect(inline.previousElementSibling?.querySelector("[data-chapter-title]")?.textContent).toBe("Chapter A");
   expect(inline.nextElementSibling?.querySelector("[data-chapter-title]")?.textContent).toBe("Chapter B");
   await page.screenshot({ element: frame, path: "../../../../target/issue-254/chapter-inline-title.png" });
-  await create("Chapter C", ["Chapter A", "Chapter C", "Chapter B"]);
-  expect(await open(0)).toEqual(["after"]);
-  expect(await open(1)).toEqual(["before", "after"]);
+  await create(frame, "Chapter C", ["Chapter A", "Chapter C", "Chapter B"]);
+  await typeIntoNew(frame, "Chapter C", "Charlie.");
+  expect(await open(0)).toEqual(bothActions);
+  expect(await open(2)).toEqual(bothActions);
   documentRoot.querySelector<HTMLButtonElement>('[data-chapter-placement="after"]')!.click();
   await expect.poll(() => documentRoot.querySelector("form[data-create-chapter] input")?.tagName).toBe("INPUT");
   documentRoot.querySelector<HTMLInputElement>('form[data-create-chapter] input')!
     .dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, key: "Escape" }));
   await expect.poll(() => documentRoot.querySelector("form[data-create-chapter]")).toBeNull();
-  expect(chapterTitles(documentRoot.querySelector("#app"))).toEqual(["Chapter A", "Chapter C", "Chapter B"]);
+  expect(chapterTitles(root)).toEqual(["Chapter A", "Chapter C", "Chapter B"]);
 
-  await beginInlineChapterCreation(documentRoot);
-  expect(documentRoot.querySelector("form[data-create-chapter]")?.closest("li[data-volume-id]")?.querySelector("[data-volume-title]")?.textContent).toBe("Volume B");
-  await create("Chapter D", ["Chapter A", "Chapter C", "Chapter B", "Chapter D"]);
-  const volumeA = documentRoot.querySelector("li[data-volume-id]")!;
-  await beginInlineChapterCreation(documentRoot, volumeA.getAttribute("data-volume-id")!);
-  await create("Chapter E", ["Chapter A", "Chapter C", "Chapter B", "Chapter E", "Chapter D"]);
-
-  const root = frame.contentDocument?.querySelector("#app");
-  const chapterItems = [...(root?.querySelectorAll('nav[aria-label="稿件目录"] > ul > li > ul > li') ?? [])];
-  expect(chapterItems).toHaveLength(5);
-  expect(chapterItems.map((item) => item.getAttribute("data-chapter-order"))).toEqual(["1", "2", "3", "4", "1"]);
-  expect(root?.querySelector("h2")?.textContent).toBe("Chapter A");
-  const editor = root?.querySelector(MANUSCRIPT_EDITOR_SELECTOR);
-  expect(editor === null || editor === undefined ? undefined : manuscriptBody(editor)).toBe("");
-  expect(root?.textContent).not.toContain("模型");
-  expect(root?.textContent).not.toContain("Agent");
-  const reloaded = nextFrameLoad(frame);
-  frame.src = `/projects/${root!.querySelector("[data-project-id]")!.getAttribute("data-project-id")}`;
-  await reloaded;
-  await expect.poll(() => chapterTitles(frame.contentDocument?.querySelector("#app")))
-    .toEqual(["Chapter A", "Chapter C", "Chapter B", "Chapter E", "Chapter D"]);
-  await expect.poll(() => frame.contentDocument?.querySelector("#app h2")?.textContent).toBe("Chapter A");
-  expect(manuscriptBody(frame.contentDocument!.querySelector(MANUSCRIPT_EDITOR_SELECTOR)!)).toBe("");
+  expect(root.textContent).not.toContain("模型");
+  expect(root.textContent).not.toContain("Agent");
+  // After a new load, the last new Chapter is current, and each Chapter has the text typed into it.
+  expect(await afterNewLoad(frame)).toEqual({ shown: ["Chapter C", "Charlie."],
+    stored: { "Chapter A": "Alpha.", "Chapter C": "Charlie.", "Chapter B": "Bravo." } });
   await page.screenshot({ element: frame, path: "../../../../target/issue-254/chapter-relative-reloaded.png" });
+});
+
+it("the author creates Chapters from the top menu and the Volume row of a ready Project, and each opens", async () => {
+  const frame = await openApplicationFrame("StoryOS exact-dist Create Chapter in a ready Project");
+  applicationFrame = frame;
+  await openProjectWithChapters(frame, "Ready Novel", ["Chapter A"]);
+  const documentRoot = frame.contentDocument!;
+  await beginInlineVolumeCreation(documentRoot);
+  const volumeTitle = documentRoot.querySelector<HTMLInputElement>('form[data-create-volume] input[name="volume-title"]')!;
+  volumeTitle.value = "Volume B";
+  volumeTitle.form!.requestSubmit();
+  await expect.poll(() => documentRoot.querySelectorAll("li[data-volume-id]").length).toBe(2);
+  // The top menu of the tree appends to the last Volume.
+  await beginInlineChapterCreation(documentRoot);
+  expect(documentRoot.querySelector("form[data-create-chapter]")?.closest("li[data-volume-id]")
+    ?.querySelector("[data-volume-title]")?.textContent).toBe("Volume B");
+  await create(frame, "Chapter D", ["Chapter A", "Chapter D"]);
+  await typeIntoNew(frame, "Chapter D", "Delta.");
+  // The Volume row of a ready Project.
+  await beginInlineChapterCreation(documentRoot, documentRoot.querySelector("li[data-volume-id]")!
+    .getAttribute("data-volume-id")!);
+  await create(frame, "Chapter E", ["Chapter A", "Chapter E", "Chapter D"]);
+  await typeIntoNew(frame, "Chapter E", "Echo.");
+  const chapterItems = [...appRoot(frame).querySelectorAll('nav[aria-label="稿件目录"] > ul > li > ul > li')];
+  expect(chapterItems.map((item) => item.getAttribute("data-chapter-order"))).toEqual(["1", "2", "1"]);
+  expect(await afterNewLoad(frame)).toEqual({ shown: ["Chapter E", "Echo."],
+    stored: { "Chapter A": "", "Chapter E": "Echo.", "Chapter D": "Delta." } });
+});
+
+// A Chapter that the author creates during a switch in the contents is the newest selection of that switch, as a later
+// click is (ADR 0105, section 6). The open reads the tree. The other order, a creation after the end of a switch, is in
+// the tests above.
+it("a Chapter created during a Chapter switch opens at the end of that switch", async () => {
+  const frame = await openApplicationFrame("StoryOS exact-dist Create Chapter during a switch");
+  applicationFrame = frame;
+  await openProjectWithChapters(frame, "Switch Novel", ["Chapter A", "Chapter B"]);
+  const root = appRoot(frame);
+  const realm = applicationWindow(frame);
+  await updateAuthorEditSubmissionHold({ action: "hold_set_current_chapter" });
+  await selectTreeChapter(root, chapterButton(root, "Chapter B")!.getAttribute("data-chapter-id")!,
+    { arrival: "in-progress" });
+  await expect.poll(() => realm.document.documentElement.dataset.storyosHeldRequests, { timeout: 15_000 }).toBe("1");
+  await beginInlineChapterCreation(frame.contentDocument);
+  const input = root.querySelector<HTMLInputElement>("form[data-create-chapter] input")!;
+  input.value = "Chapter C";
+  input.form!.requestSubmit();
+  // The creation answered while the Set Current Chapter of the switch waits. The tree shows the new Chapter at once.
+  await expect.poll(() => root.querySelector("form[data-create-chapter]")).toBeNull();
+  await expect.poll(() => chapterTitles(root)).toEqual(["Chapter A", "Chapter B", "Chapter C"]);
+  expect(realm.document.documentElement.dataset.storyosHeldRequests).toBe("1");
+  await updateAuthorEditSubmissionHold({ action: "release" });
+  await typeIntoNew(frame, "Chapter C", "Charlie.");
+  expect(await afterNewLoad(frame)).toEqual({ shown: ["Chapter C", "Charlie."],
+    stored: { "Chapter A": "", "Chapter B": "", "Chapter C": "Charlie." } });
 });

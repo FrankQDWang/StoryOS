@@ -9,18 +9,14 @@ import {
   MANUSCRIPT_EDITOR_SELECTOR,
 } from "../support/manuscript-surface.ts";
 import {
-  appRoot,
   applicationWindow,
+  appRoot,
   chapterButton,
   closeApplicationFrame,
   makeCurrent,
   openApplicationFrame,
-  openFirstChapterForm,
+  openProjectWithChapters,
   reloadProject,
-  submitChapterForm,
-  openEmptyProject,
-  submitVolumeForm,
-  waitLastChapter,
   waitSaved,
 } from "../support/exact-dist-frame.ts";
 
@@ -57,13 +53,7 @@ it("runs the AI-disabled production journey without losing Chapter work", {
   timeout: 90_000,
 }, async () => {
   const frame = await openApplicationFrame("StoryOS exact-dist Stage 2 journey");
-  await openEmptyProject(frame, "Stage 2 Journey");
-  await submitVolumeForm(frame, "Volume A");
-  await openFirstChapterForm(frame);
-  for (const name of ["Chapter A", "Chapter B"] as const) {
-    await submitChapterForm(frame, name);
-    await waitLastChapter(frame, name);
-  }
+  await openProjectWithChapters(frame, "Stage 2 Journey", ["Chapter A", "Chapter B"]);
 
   const root = appRoot(frame);
   expect(root.querySelector('nav[aria-label="稿件目录"]')).not.toBeNull();

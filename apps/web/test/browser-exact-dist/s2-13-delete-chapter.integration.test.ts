@@ -1,4 +1,3 @@
-import { beginInlineChapterCreation } from "../support/inline-chapter-creation.ts";
 import { afterEach, expect, it } from "vitest";
 
 import { applyTrustedInput, updateClientSessionCookie } from "../support/browser-command-client.ts";
@@ -14,9 +13,7 @@ import {
   applicationWindow,
   closeApplicationFrame,
   openApplicationFrame,
-  submitChapterForm,
-  openEmptyProject,
-  submitVolumeForm,
+  openProjectWithChapters,
 } from "../support/exact-dist-frame.ts";
 
 afterEach(async () => {
@@ -85,43 +82,9 @@ async function confirmCurrentDelete(frame: HTMLIFrameElement): Promise<void> {
   confirm.click();
 }
 
-async function createThreeChapters(frame: HTMLIFrameElement): Promise<void> {
-  await openEmptyProject(frame, "Delete Novel");
-
-  await submitVolumeForm(frame, "Volume A");
-  await beginInlineChapterCreation(frame.contentDocument);
-  await expect.poll(() =>
-    frame.contentDocument?.querySelector('#app form[data-create-chapter] input[name="chapter-title"]')
-      ?.tagName
-  ).toBe("INPUT");
-
-  await submitChapterForm(frame, "Chapter A");
-  await expect.poll(() =>
-    frame.contentDocument?.querySelector("#app")?.getAttribute("data-boot-state")
-  ).toBe("project-ready");
-
-  for (const [name, expected] of [
-    ["Chapter B", "Chapter A\nChapter B"],
-    ["Chapter C", "Chapter A\nChapter B\nChapter C"],
-  ] as const) {
-    await beginInlineChapterCreation(frame.contentDocument);
-    await expect.poll(() =>
-      frame.contentDocument?.querySelector(
-        '#app form[data-create-chapter] input[name="chapter-title"]',
-      )?.tagName
-    ).toBe("INPUT");
-    await submitChapterForm(frame, name);
-    await expect.poll(() => {
-      const root = frame.contentDocument?.querySelector("#app");
-      return root?.getAttribute("data-boot-state") === "project-ready"
-        && chapterTitles(root).join("\n") === expected;
-    }).toBe(true);
-  }
-}
-
 it("the author confirms Chapter removal, keeps the next current Chapter, then opens empty", { timeout: 90_000 }, async () => {
   const frame = await openApplicationFrame("StoryOS exact-dist Delete Chapter");
-  await createThreeChapters(frame);
+  await openProjectWithChapters(frame, "Delete Novel", ["Chapter A", "Chapter B", "Chapter C"]);
   await typeThroughSaving(frame, "Alpha");
   await confirmCurrentDelete(frame);
   await expect.poll(() => {
