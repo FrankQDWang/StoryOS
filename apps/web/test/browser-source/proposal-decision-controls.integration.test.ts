@@ -1,15 +1,16 @@
 import { act } from "react";
 import { expect, it } from "vitest";
-import { digestAcceptProposal, digestRejectProposalOperations }
+import { digestAcceptProposal, digestRejectProposalOperations, digestWithdrawProposal }
   from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
-import type { AcceptProposalEffect, AcceptProposalRequest, RejectProposalOperationsRequest }
+import type { AcceptProposalEffect, AcceptProposalRequest, RejectProposalOperationsRequest, WithdrawProposalRequest }
   from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import rejectionFixture from "../../../../generated/golden-wire/storyos-public-release-1/reject-proposal-operations.json";
+import withdrawalFixture from "../../../../generated/golden-wire/storyos-public-release-1/withdraw-proposal.json";
 import type { EditorReadyState } from "../../src/editor-types.ts";
 import { openJournalAppendTestWorkspace } from "./local-edit-journal-append-fixture.ts";
 import { candidateFor, proposalTransport, renderTab, withActEnvironment, type Proposal }
   from "./proposal-display-harness.ts";
-import { jsonResponse, withOpenProposalList, type OpenProposalListAnswer } from "./scenario.ts";
+import { chapterRevision, jsonResponse, withOpenProposalList, type OpenProposalListAnswer } from "./scenario.ts";
 import proposalFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-proposal.json";
 
 const EARLIER_BASE = "018f0000-0000-7001-8000-000000000e01";
@@ -362,6 +363,116 @@ it("rejects an open Block Proposal whose target Block is not in the Chapter Head
         [value.proposal_revision_id, value.selected_pending_operation_ids]), failures: tab.failures })
         .toEqual({ rejections: [[open.revision_id, [open.operations[0]!.operation_id]]], failures: [] });
     } finally {
+      await tab.unmount(); await test.close();
+    }
+  });
+});
+
+// The commit and the Chapter revision of an applied Acceptance.
+const ACCEPTANCE_COMMIT = "018f0000-0000-7001-8000-000000001971";
+const ACCEPTED_REVISION = "018f0000-0000-7001-8000-000000001972";
+
+// Answers one Withdrawal that closes the Proposal.
+function answerWithdrawal(workspace: EditorReadyState, proposal: Proposal): typeof fetch {
+  return async (input, init) => {
+    const path = new URL(input instanceof Request ? input.url : input).pathname;
+    if (path.endsWith("/anti-forgery-challenges")) {
+      return jsonResponse({ nonce: "b".repeat(64), expires_at: "2026-12-13T08:05:00.000Z" });
+    }
+    if (!path.endsWith("/withdrawals")) return jsonResponse({ code: "service_unavailable" }, 503);
+    const request = JSON.parse(String(init?.body)) as WithdrawProposalRequest;
+    const input_ = request.withdraw_proposal_input;
+    const scope = workspace.partition.project_scope;
+    return jsonResponse({ ...withdrawalFixture, correlation_id: input_.correlation_id, project_scope: scope,
+      project: { project_id: scope.project_id, title: "Project A",
+        open: { kind: "current_chapter", current_chapter_id: workspace.session.base_snapshot.chapter_id } },
+      receipt: { ...withdrawalFixture.receipt, project_scope: scope, proposal_id: proposal.proposal_id,
+        proposal_revision_id: input_.proposal_revision_id, command_digest: await digestWithdrawProposal(request, crypto),
+        idempotency_key: new Headers(init?.headers).get("idempotency-key") ?? "",
+        expected_target_revisions: input_.expected_target_revisions,
+        prior_authoritative_revision_ids: input_.expected_target_revisions,
+        resulting_authoritative_revision_ids: input_.expected_target_revisions } });
+  };
+}
+
+/**
+ * A Server of one Proposal for one decision. `answer` answers the decision. After it, the Proposal read gives `decided`
+ * and the open Proposal list has no Proposal. The fake holds the first list read and the first Proposal read after the
+ * decision until `release`.
+ */
+function decisionServer(workspace: EditorReadyState, proposal: Proposal, decided: Proposal, decision: string,
+  answer: typeof fetch) {
+  const state = { proposal, list: { proposals: [proposal], completeness: "complete" } as OpenProposalListAnswer,
+    hold: [] as string[], decided: false };
+  const held: (() => void)[] = [];
+  const holdOnce = async (name: string) => {
+    if (!state.hold.includes(name)) return;
+    state.hold = state.hold.filter((item) => item !== name);
+    await new Promise<void>((resolve) => { held.push(resolve); });
+  };
+  const fetchImpl: typeof fetch = async (input, init) => {
+    const path = new URL(input instanceof Request ? input.url : input).pathname;
+    if (path.endsWith("/open-proposals")) await holdOnce("list");
+    return withOpenProposalList(async (request, options) => {
+      if (path.endsWith(`/proposals/${proposal.proposal_id}`)) {
+        await holdOnce("proposal");
+        return jsonResponse({ ...proposalFixture, project_scope: workspace.partition.project_scope,
+          proposal: state.proposal });
+      }
+      const response = await answer(request, options);
+      if (path.endsWith(decision) && response.ok) {
+        Object.assign(state, { proposal: decided, list: { proposals: [], completeness: "complete" },
+          hold: ["list", "proposal"], decided: true });
+      }
+      return response;
+    }, workspace, state.list)(input, init);
+  };
+  return { fetchImpl, decided: () => state.decided, held: () => held.length,
+    release() { for (const resolve of held.splice(0)) resolve(); } };
+}
+
+it.each([
+  { decision: "an applied Acceptance", command: "/acceptances", button: "accept", condition: undefined,
+    decided: (proposal: Proposal) => ({ ...proposal, operation_resolution: "applied",
+      operations: proposal.operations.map((operation) => ({ ...operation, resolution: "applied" })) }),
+    answer: (workspace: EditorReadyState, proposal: Proposal) => answerAcceptance(workspace, proposal, [{
+      kind: "applied", author_action_sequence: "1", authoritative_commit_id: ACCEPTANCE_COMMIT,
+      authoritative_revision: chapterRevision(ACCEPTED_REVISION, proposal.candidate_text,
+        proposal.manuscript_block_id), project_activity_position: "1", target_resolution: "exact_base" }]) },
+  { decision: "a resolved Withdrawal", command: "/withdrawals", button: "withdraw",
+    condition: "proposal_recovery_conflict" as const,
+    decided: (proposal: Proposal) => ({ ...proposal, closure: "withdrawn" }), answer: answerWithdrawal },
+])("shows no card after $decision of a display that stays until the reads after it answer", async ({ command, button,
+  condition, decided, answer }) => {
+  const test = await openJournalAppendTestWorkspace();
+  const workspace = test.workspace;
+  const base = candidateFor(workspace);
+  const proposal = condition === undefined ? base : withCondition(base, condition);
+  const server = decisionServer(workspace, proposal, decided(proposal) as Proposal, command, answer(workspace, proposal));
+  const locator = { proposalId: proposal.proposal_id, runId: proposal.source.run_id,
+    decisionId: proposal.source.decision_id };
+  await withActEnvironment(async () => {
+    // The display has no reopen, as after a failed reopen.
+    const tab = await renderTab(workspace, [locator], server.fetchImpl);
+    const card = () => tab.host.querySelector<HTMLElement>(`.block-proposal[data-proposal-id="${proposal.proposal_id}"]`);
+    // The buttons of the card at each change of the page after the decision response, when the card has buttons (#1979).
+    const shownAfter: number[] = [];
+    const observer = new MutationObserver(() => {
+      const buttons = card()?.querySelectorAll("button").length ?? 0;
+      if (buttons > 0 && server.decided()) shownAfter.push(buttons);
+    });
+    try {
+      await expect.poll(() => card()?.querySelectorAll(`button[data-proposal-${button}]`).length).toBe(1);
+      observer.observe(tab.host, { subtree: true, childList: true, attributes: true });
+      await act(async () => { card()?.querySelector<HTMLButtonElement>(`button[data-proposal-${button}]`)?.click(); });
+      await expect.poll(server.held).toBe(2);
+      const between = { card: card() !== null, shown: [...shownAfter] };
+      await act(async () => { server.release(); });
+      await expect.poll(card).toBeNull();
+      expect({ between, shownAfter, failures: tab.failures })
+        .toEqual({ between: { card: false, shown: [] }, shownAfter: [], failures: [] });
+    } finally {
+      observer.disconnect();
       await tab.unmount(); await test.close();
     }
   });
