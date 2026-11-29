@@ -1998,3 +1998,34 @@ it("reads a Proposal again at a change of its locator when its read in the same 
   expect({ cards: screenState(workspace.root).cards, unexpected: server.log.unexpected })
     .toEqual({ cards: [], unexpected: [] });
 });
+
+it("shows no card of a resolved rejection between the rejection response and the answers of the reads after it",
+  async () => {
+  const server = fakeServer({ reads: [...OPEN_READS, PROPOSAL_READ], commands: [SESSION_CREATE, REJECTION],
+    proposals: true });
+  const workspace = await openWorkspace(server);
+  const view = proposalView(workspace.root);
+  await expect.poll(() => view.reject()?.disabled).toBe(false);
+  await expect.poll(server.inFlight).toEqual([]);
+  const from = server.log.events.length;
+  // The buttons of the card at each change of the page after the rejection response, when the card has buttons (#1979).
+  const shownAfter: number[] = [];
+  const observer = new MutationObserver(() => {
+    const buttons = view.card()?.querySelectorAll("button").length ?? 0;
+    if (buttons > 0 && server.log.events.slice(from).includes(`end ${REJECTION}`)) shownAfter.push(buttons);
+  });
+  observer.observe(workspace.root, { subtree: true, childList: true, attributes: true });
+  server.holdAfter(REJECTION, [openProposalsRead(CHAPTER), PROPOSAL_READ]);
+
+  view.reject()!.click();
+
+  // The read of the open suggestions and the Proposal read start after the rejection response, and the fake holds them.
+  await expect.poll(server.held).toBe(2);
+  const between = { card: view.card() !== null, shown: [...shownAfter] };
+  server.release();
+  await expect.poll(server.inFlight).toEqual([]);
+  observer.disconnect();
+  expect({ between, shownAfter, card: view.card(), ...workspace.shown(), unexpected: server.log.unexpected })
+    .toEqual({ between: { card: false, shown: [] }, shownAfter: [], card: null, title: "Chapter A", save: "saved",
+      failure: "", unexpected: [] });
+});
