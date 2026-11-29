@@ -228,9 +228,10 @@ it("the author creates Chapters from the top menu and the Volume row of a ready 
     stored: { "Chapter A": "", "Chapter E": "Echo.", "Chapter D": "Delta." } });
 });
 
-// A Chapter that the author creates while a Chapter switch waits opens when that switch ended (#1991). The other order,
-// a creation after the end of a switch, is in the tests above.
-it("a Chapter created during a Chapter switch opens after that switch", async () => {
+// A Chapter that the author creates during a switch in the contents is the newest selection of that switch, as a later
+// click is (ADR 0105, section 6). The open reads the tree. The other order, a creation after the end of a switch, is in
+// the tests above.
+it("a Chapter created during a Chapter switch opens at the end of that switch", async () => {
   const frame = await openApplicationFrame("StoryOS exact-dist Create Chapter during a switch");
   applicationFrame = frame;
   await openProjectWithChapters(frame, "Switch Novel", ["Chapter A", "Chapter B"]);
@@ -241,10 +242,14 @@ it("a Chapter created during a Chapter switch opens after that switch", async ()
     { arrival: "in-progress" });
   await expect.poll(() => realm.document.documentElement.dataset.storyosHeldRequests, { timeout: 15_000 }).toBe("1");
   await beginInlineChapterCreation(frame.contentDocument);
-  await create(frame, "Chapter C", ["Chapter A", "Chapter B", "Chapter C"]);
-  expect({ held: realm.document.documentElement.dataset.storyosHeldRequests,
-    heading: root.querySelector("h2")?.textContent === "Chapter C" }).toEqual({ held: "1", heading: false });
+  const input = root.querySelector<HTMLInputElement>("form[data-create-chapter] input")!;
+  input.value = "Chapter C";
+  input.form!.requestSubmit();
+  // The creation answered while the Set Current Chapter of the switch waits.
+  await expect.poll(() => root.querySelector("form[data-create-chapter]")).toBeNull();
+  expect(realm.document.documentElement.dataset.storyosHeldRequests).toBe("1");
   await updateAuthorEditSubmissionHold({ action: "release" });
+  await expect.poll(() => chapterTitles(root), { timeout: 15_000 }).toEqual(["Chapter A", "Chapter B", "Chapter C"]);
   await typeIntoNew(frame, "Chapter C", "Charlie.");
   expect(await afterNewLoad(frame)).toEqual({ shown: ["Chapter C", "Charlie."],
     stored: { "Chapter A": "", "Chapter B": "", "Chapter C": "Charlie." } });

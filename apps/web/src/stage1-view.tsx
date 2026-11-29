@@ -99,11 +99,10 @@ interface ProjectReadyViewProps extends Omit<Stage1ViewProps, "state"> {
 
 /** The commands of the editor part that the contents list and the assistant panel start. */
 interface ProjectEditorHandle {
-  /**
-   * `contents` is true for a selection in the contents: the selected Chapter is on the screen at once (ADR 0105). With
-   * `waits`, a selection during a switch waits until the switch ended, and does not stop.
-   */
-  selectChapter: (chapterId: string, contents?: boolean, waits?: boolean) => Promise<boolean>;
+  /** `contents` is true for a selection in the contents: the selected Chapter is on the screen at once (ADR 0105). */
+  selectChapter: (chapterId: string, contents?: boolean) => Promise<boolean>;
+  /** Opens a new Chapter. The result is false when it does not open; then the caller reads the tree. */
+  openCreatedChapter: (chapterId: string) => Promise<boolean>;
   removeChapter: (chapterId: string) => void;
   removeVolume: (volumeId: string) => void;
   navigateProposal: (destination: ProposalDestination) => void;
@@ -239,12 +238,11 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
   }, [tree, state.project.project_scope]);
 
   const selectChapter = (chapterId: string) => editor.current?.selectChapter(chapterId) ?? Promise.resolve(false);
-  // A new Chapter opens with the caret at its start (ADR 0108, #1991). A new Chapter has no copy, so the selection has
-  // no Arriving Chapter. During a switch, the selection waits for its end. The open reads the tree, so the tree is read
-  // here only when the selection did not open the Chapter.
+  // A new Chapter opens with the caret at its start (ADR 0108, #1991). The open reads the tree, so the tree is read
+  // here only when the Chapter does not open.
   const openCreatedChapter = (chapterId: string) => {
     caretStore.current = { chapterId, selection: CHAPTER_START };
-    void (editor.current?.selectChapter(chapterId, false, true) ?? Promise.resolve(false)).then((opened) => {
+    void (editor.current?.openCreatedChapter(chapterId) ?? Promise.resolve(false)).then((opened) => {
       if (!opened) readTree();
     });
   };
@@ -641,7 +639,7 @@ function ProjectEditorView({
 
   // The author edits the selected Chapter, so the selection sets the Current Chapter (ADR 0026). The result is true
   // when the command changed the Current Chapter and the workspace opens again at the Chapter.
-  const selectChapter = (chapterId: string, contents = false, waits = false): Promise<boolean> => {
+  const selectChapter = (chapterId: string, contents = false): Promise<boolean> => {
     // The latest click of the author wins: with no Arrival Input, a click ends the wait of an earlier switch (#1679).
     const earlier = switchWaitRef.current;
     if (structureInFlightRef.current && earlier?.waiting !== true) {
@@ -657,9 +655,7 @@ function ProjectEditorView({
           proposalNavigation.sequence += 1;
           setArrival(chapterId);
         }
-        return Promise.resolve(false);
       }
-      if (waits) return waitFor({ chapterId, contents }, undefined);
       return Promise.resolve(false);
     }
     // Arrival Input from before the wait for a rate limit stays until the switch ends (ADR 0105, section 7).
@@ -945,6 +941,20 @@ function ProjectEditorView({
     })();
   };
 
+  // A new Chapter has no copy, so its own selection has no Arriving Chapter. During a switch in the contents with no
+  // Arrival Input, the new Chapter is the newest selection of that switch, as a later click is (ADR 0105, section 6).
+  // During another structure command, the new Chapter does not open.
+  const openCreatedChapter = (chapterId: string): Promise<boolean> => {
+    if (structureInFlightRef.current && switchWaitRef.current?.waiting !== true) {
+      if (newestRef.current === undefined || arrivalInputExists()) return Promise.resolve(false);
+      waitingStore.current = undefined;
+      newestRef.current = chapterId;
+      proposalNavigation.sequence += 1;
+      setArrival(chapterId);
+      return Promise.resolve(true);
+    }
+    return selectChapter(chapterId);
+  };
   const arrivalInputExists = () => inputRef.current?.hasInput() === true || inputRef.current?.composing() === true;
   // A later selection replaces a waiting selection. A selection of the Chapter that the tab goes to ends it. The
   // selection is the latest choice of the author, so an earlier Proposal navigation opens no Chapter after it.
@@ -1050,7 +1060,7 @@ function ProjectEditorView({
     setProposalRefresh(reportedRef.current);
   };
   const own: ProjectEditorHandle = {
-    selectChapter, removeChapter, removeVolume, openedProposal, showRecovery: setSwitchRecovery,
+    selectChapter, openCreatedChapter, removeChapter, removeVolume, openedProposal, showRecovery: setSwitchRecovery,
     navigateProposal: (destination) => {
       if (handOverComposing()) {
         setSwitchRecovery("请先完成当前输入。");
