@@ -66,6 +66,7 @@ async function openPanel({ stored, earlier = [], runs = [], held = [] }: { store
     const promise = new Promise<void>((resolve) => { release = resolve; });
     return [route, { promise, release }];
   }));
+  const reached = new Set<string>();
   const creates: CreateAgentRunRequest[] = [];
   const unexpected: string[] = [];
   let skillReads = 0;
@@ -77,6 +78,7 @@ async function openPanel({ stored, earlier = [], runs = [], held = [] }: { store
       throw new TypeError(`unexpected request ${init?.method ?? "GET"} ${path}`);
     }
     const route = `${init?.method ?? "GET"} ${path.slice(project.length)}`;
+    if (holds.has(route)) reached.add(route);
     await holds.get(route)?.promise;
     if (route === "GET /assistance") return jsonResponse({ ...assistanceFixture, project_scope: scope });
     if (route === "GET /skills") {
@@ -134,6 +136,8 @@ async function openPanel({ stored, earlier = [], runs = [], held = [] }: { store
   const panel = {
     creates, view,
     release: (route: string) => holds.get(route)!.release(),
+    /** True when the fake holds the answer to `route`. */
+    reached: (route: string) => reached.has(route),
     collapse: () => render(true),
     expand: () => render(false),
     /** The history of the request record of the browser session. */
@@ -193,11 +197,13 @@ it("shows an empty new Conversation after `新对话` and after a reload, and ke
     const reloaded = { exchanges: panel.exchanges(), lines: panel.lines(), boundaries: panel.boundaries() };
     await panel.click("[data-assistant-conversation-history]");
     await expect.poll(() => panel.view().querySelector(`[data-assistant-conversation-entry="${A}"]`) !== null).toBe(true);
+    // The empty new Conversation is not in the list, so no entry is `当前`.
+    const listed = panel.view().querySelectorAll("[data-assistant-conversation-list] [aria-current]").length;
     await panel.click(`[data-assistant-conversation-entry="${A}"]`);
 
     await expect.poll(panel.exchanges).toEqual(shownExchanges([...EARLIER, CURRENT]));
-    expect({ fresh, reloaded }).toEqual({ fresh: { exchanges: [], lines: [], boundaries: 0 },
-      reloaded: { exchanges: [], lines: [], boundaries: 0 } });
+    expect({ fresh, reloaded, listed }).toEqual({ fresh: { exchanges: [], lines: [], boundaries: 0 },
+      reloaded: { exchanges: [], lines: [], boundaries: 0 }, listed: 0 });
   });
 
 it("starts the new Project Conversation at the next send, with only its own exchange, also after a reload", async () => {
@@ -236,6 +242,23 @@ it("shows the author message at the bottom after a send, and follows the result 
 
     expect({ sent, grew: panel.view().scrollHeight > height, bottom: panel.atBottom(), result: panel.visible(RESULT) })
       .toEqual({ sent: { bottom: true, message: true }, grew: true, bottom: true, result: true });
+  });
+
+it("shows the sent message at the bottom when the author scrolled up while the send waited for its Challenge",
+  async () => {
+    const challenge = "POST /anti-forgery-challenges";
+    const panel = await openPanel({ stored: CURRENT, earlier: EARLIER, held: [challenge, NEW_READ] });
+    await expect.poll(panel.exchanges).toEqual(shownExchanges([...EARLIER, CURRENT]));
+    await panel.send("A fifth");
+    await expect.poll(() => panel.reached(challenge)).toBe(true);
+    await panel.scroll(0);
+    panel.release(challenge);
+    await expect.poll(() => panel.exchanges().at(-1)).toEqual(["A fifth"]);
+    const sent = { bottom: panel.atBottom(), message: panel.visible("[data-assistant-current-run] .assistant-author-message") };
+    panel.release(NEW_READ);
+    await expect.poll(() => panel.exchanges().at(-1)).toEqual(["A fifth", answerTo("A fifth")]);
+
+    expect(sent).toEqual({ bottom: true, message: true });
   });
 
 it("keeps the place of the author when a result arrives after the author scrolled up", async () => {

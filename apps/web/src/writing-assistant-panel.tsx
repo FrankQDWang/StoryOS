@@ -668,7 +668,6 @@ export function WritingAssistantPanel({
     const previous = reference;
     const previousRun = run;
     let storedNew = false;
-    followNewest.current = true;
     let commandSent = false;
     const restorePrevious = () => {
       if (previous === undefined) {
@@ -769,6 +768,8 @@ export function WritingAssistantPanel({
       saveReference(current);
       onRecorded?.();
       storedNew = true;
+      // The author can scroll during the wait for the Challenge. The sent message shows at the bottom all the same.
+      followNewest.current = true;
       setReference(current);
       setRun(undefined);
       commandSent = true;
@@ -880,7 +881,8 @@ export function WritingAssistantPanel({
         </header>
         <div className="assistant-conversation" aria-live="polite" ref={conversationView}>
           {listOpen && context !== undefined ? <ProjectConversationList scope={context.scope} baseUrl={context.baseUrl}
-            fetchImpl={context.fetchImpl} currentConversationId={opening?.conversationId ?? reference?.conversationId}
+            fetchImpl={context.fetchImpl}
+            currentConversationId={fresh ? undefined : opening?.conversationId ?? reference?.conversationId}
             disabled={unresolved || sending}
             onSelect={(conversationId) => void openConversation(conversationId, CONVERSATION_OPEN_FAILED_SENTENCE)} />
             : null}
