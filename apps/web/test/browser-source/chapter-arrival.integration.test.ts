@@ -11,7 +11,7 @@ import { AUTHOR_EDIT_BATCH_IDLE_MS } from "../../src/local-edit-journal.ts";
 import { mountStage1View } from "../../src/stage1-view.tsx";
 import { CHAPTER_SWITCH_WAITING_SENTENCE } from "../../src/chapter-navigation.ts";
 import { applyImeComposition, applyTrustedInput, updateClipboardPermission } from "../support/browser-command-client.ts";
-import { beginTreeAction } from "../support/inline-chapter-creation.ts";
+import { beginInlineChapterCreation, beginTreeAction } from "../support/inline-chapter-creation.ts";
 import { focusManuscriptEnd, manuscriptBody, manuscriptEditor, manuscriptIsEditable } from "../support/manuscript-surface.ts";
 import {
   BLOCK, CHAPTER, OWNER, PROJECT, REVISION, SESSION, chapterRevision, closeTrackedDatabases, createAppliedActivityEvent,
@@ -22,6 +22,7 @@ import {
 // The Arriving Chapter of a selection in the contents (ADR 0105, sections 1 and 2).
 const CHAPTER_B = "018f0000-0000-7001-8000-000000000803";
 const CHAPTER_C = "018f0000-0000-7001-8000-000000000804";
+const CHAPTER_D = "018f0000-0000-7001-8000-000000199101";
 const VOLUME = "018f0000-0000-7001-8000-000000000815";
 const P = `/api/v1/projects/${PROJECT}`;
 const READ_B = `GET ${P}/chapters/${CHAPTER_B}`;
@@ -95,7 +96,7 @@ function arrivalServer() {
     effect: undefined as unknown, limited: false, emptyAfterSwitch: false,
     answered: [] as string[], acceptEdits: false, editRequests: [] as Record<string, unknown>[], truncated: false,
     run: undefined as ({ run_id: string } & Record<string, unknown>) | undefined, switches: [] as string[][],
-    lostSwitch: 0, unreachableSwitch: 0, conflicts: new Set<string>(), deleteChapter: false,
+    lostSwitch: 0, unreachableSwitch: 0, conflicts: new Set<string>(), deleteChapter: false, createChapter: false,
     hold(name: string) { holding.add(name); },
     holdAnswer(name: string) { holdingAnswers.add(name); },
     /** Another tab makes `chapterId` the Current Chapter. */
@@ -152,7 +153,7 @@ function arrivalServer() {
       return jsonResponse({ schema_id: "storyos.query.manuscript-tree.response.v1",
         correlation_id: "018f0000-0000-7001-8000-000000000014", project_scope: scope, tree_revision: "3",
         snapshot: { snapshot_id: "018f0000-0000-7001-8000-000000000032", project_scope: scope },
-        volumes: [{ volume_id: VOLUME, title: "Volume A", order: "1", chapters: [CHAPTER, CHAPTER_B, CHAPTER_C]
+        volumes: [{ volume_id: VOLUME, title: "Volume A", order: "1", chapters: Object.keys(texts)
           .map((id, index) => ({ chapter_id: id, title: texts[id]!.title, order: String(index + 1) })) }] });
     }
     if (name === CHALLENGE && server.refuse.has(name)) throw new TypeError("Failed to fetch");
@@ -222,6 +223,13 @@ function arrivalServer() {
     }
     if (name === `GET ${P}/assistance` && server.assistance) {
       return jsonResponse({ ...assistanceFixture, project_scope: scope });
+    }
+    // With `createChapter`, Create Chapter appends Chapter D to the Volume. The Current Chapter stays.
+    if (name === `POST ${P}/volumes/${VOLUME}/chapters` && server.createChapter) {
+      texts[CHAPTER_D] = { revision: "018f0000-0000-7001-8000-000000199102", title: "Chapter D", body: "" };
+      return jsonResponse({ effect: { kind: "authoritative_applied", volume_id: VOLUME, chapter_id: CHAPTER_D,
+        title: "Chapter D", tree_revision: "4", order: "4", current_chapter_id: current,
+        project_activity_position: snapshot.position } });
     }
     if (name === `DELETE ${P}/chapters/${CHAPTER_C}` && server.refuse.has(name)) {
       return jsonResponse({ schema_id: "storyos.problem.v1", code: "resource_unavailable", message: "Not found." }, 404);
@@ -3279,3 +3287,36 @@ it("sends no command of a selection after a Proposal navigation command that wen
     expect(workspace.server.switches).toEqual([[CHAPTER, CHAPTER_C], [CHAPTER, CHAPTER_C], [CHAPTER_C, CHAPTER_B]]);
     expectSetup(workspace.server, before, ...RUN_REQUESTS, ...copyReads(CHAPTER_B));
   });
+
+// The known limit of #1991: a Chapter that the author creates during a deletion does not open. The tree shows it.
+it("opens no Chapter that the author creates during a deletion, and shows it in the contents", async () => {
+  const workspace = await openWorkspace((server) => { server.deleteChapter = true; server.createChapter = true; });
+  const remove = `DELETE ${P}/chapters/${CHAPTER_C}`;
+  workspace.server.hold(remove);
+  await beginTreeAction(workspace.root, `li[data-chapter-id="${CHAPTER_C}"]`, "[data-delete-chapter]");
+  workspace.root.querySelector<HTMLButtonElement>(`[data-delete-chapter="${CHAPTER_C}"]`)!.click();
+  await expect.poll(() => workspace.root.querySelector(`[data-confirm-delete-chapter="${CHAPTER_C}"]`)?.tagName)
+    .toBe("BUTTON");
+  workspace.root.querySelector<HTMLButtonElement>(`[data-confirm-delete-chapter="${CHAPTER_C}"]`)!.click();
+  await expect.poll(() => workspace.server.isHeld(remove)).toBe(true);
+
+  await beginInlineChapterCreation(workspace.root);
+  const title = workspace.root.querySelector<HTMLInputElement>("form[data-create-chapter] input")!;
+  title.value = "Chapter D";
+  title.form!.requestSubmit();
+  await expect.poll(() => workspace.root.querySelector(`.tree-panel button[data-chapter-id="${CHAPTER_D}"]`)?.textContent)
+    .toBe("Chapter D");
+  const marked = () => workspace.root.querySelector('.tree-panel button[aria-current="true"]')?.getAttribute("data-chapter-id");
+  const opened = () => ({ marked: marked(), arriving: workspace.fact() ?? "", title: workspace.shown().title,
+    switches: workspace.server.requests.filter((name) => name === SWITCH).length,
+    unexpected: workspace.server.unexpected });
+  const closed = { marked: CHAPTER, arriving: "", title: "Chapter A", switches: 0, unexpected: [] };
+  expect(opened()).toEqual(closed);
+  // The deletion ends with a reopen of the Project, and no Chapter opens after it.
+  const projectReads = () => workspace.server.answered.filter((name) => name === `GET ${P}`).length;
+  const before = projectReads();
+  workspace.server.release(remove);
+  await expect.poll(() => projectReads()).toBeGreaterThan(before);
+  await expect.poll(() => workspace.saveState()).toBe("saved");
+  expect(opened()).toEqual(closed);
+});

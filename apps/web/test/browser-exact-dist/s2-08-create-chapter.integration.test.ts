@@ -245,11 +245,11 @@ it("a Chapter created during a Chapter switch opens at the end of that switch", 
   const input = root.querySelector<HTMLInputElement>("form[data-create-chapter] input")!;
   input.value = "Chapter C";
   input.form!.requestSubmit();
-  // The creation answered while the Set Current Chapter of the switch waits.
+  // The creation answered while the Set Current Chapter of the switch waits. The tree shows the new Chapter at once.
   await expect.poll(() => root.querySelector("form[data-create-chapter]")).toBeNull();
+  await expect.poll(() => chapterTitles(root)).toEqual(["Chapter A", "Chapter B", "Chapter C"]);
   expect(realm.document.documentElement.dataset.storyosHeldRequests).toBe("1");
   await updateAuthorEditSubmissionHold({ action: "release" });
-  await expect.poll(() => chapterTitles(root), { timeout: 15_000 }).toEqual(["Chapter A", "Chapter B", "Chapter C"]);
   await typeIntoNew(frame, "Chapter C", "Charlie.");
   expect(await afterNewLoad(frame)).toEqual({ shown: ["Chapter C", "Charlie."],
     stored: { "Chapter A": "", "Chapter B": "", "Chapter C": "Charlie." } });
