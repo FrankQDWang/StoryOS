@@ -10,7 +10,7 @@ import type {
 import { NO_RESULT_SENTENCE } from "../../src/assistant-run-outcome.ts";
 import { WritingAssistantPanel } from "../../src/writing-assistant-panel.tsx";
 import { openPanelHost, seedProseRequest } from "./assistant-panel-harness.ts";
-import { CHAPTER, OWNER, PROJECT, jsonResponse } from "./scenario.ts";
+import { BLOCK, CHAPTER, OWNER, PROJECT, REVISION, jsonResponse } from "./scenario.ts";
 
 // ADR 0108 section 1: plain status words, one Skill use line, and a shown result that stays until the Run settles.
 
@@ -39,19 +39,23 @@ afterEach(async () => {
 });
 
 /**
- * Opens the panel on a seeded request of `RUN`. The fake answers the Run read with `reads` in order, and holds the
- * first read until `release` when `held` is true. It answers only the exact routes of `ROUTES` and records each other
- * request. The panel reads the Run again only when the test fires the scheduled refresh.
+ * Opens the panel on a seeded request of `RUN`. The fake answers the nth Run read with `reads[n]`, and holds the answer
+ * of each read in `held` until `release(n)`. It answers only the exact routes of `ROUTES` and records each other
+ * request. The panel reads the Run again only when the test fires the scheduled refresh or presses `刷新`.
  */
-async function openPanel(reads: readonly Read[], { held = false } = {}) {
+async function openPanel(reads: readonly Read[], { held = [] as readonly number[] } = {}) {
   seedProseRequest({
     scope, message: "帮我看看这一段。", chapterId: CHAPTER,
     correlationId: id("fa2"), idempotencyKey: id("fa3"), snapshotId: id("fa4"), runId: RUN,
     conversationId: agentRunFixture.conversation_id,
   });
-  let release = () => {};
-  const hold = held ? new Promise<void>((resolve) => { release = resolve; }) : Promise.resolve();
+  const holds = new Map(held.map((read) => {
+    let release = () => {};
+    const promise = new Promise<void>((resolve) => { release = resolve; });
+    return [read, { promise, release }];
+  }));
   const unexpected: string[] = [];
+  let requested = 0;
   let answered = 0;
   const fetchImpl: typeof fetch = async (input, init) => {
     const route = `${init?.method ?? "GET"} ${new URL(input instanceof Request ? input.url : input).pathname}`;
@@ -59,11 +63,12 @@ async function openPanel(reads: readonly Read[], { held = false } = {}) {
     if (route === ROUTES.skills) return jsonResponse({ ...skillsFixture, project_scope: scope, skills: [] });
     if (route === ROUTES.sources) return jsonResponse({ ...sourcesFixture, project_scope: scope, run_id: RUN,
       snapshots: [], gaps: [], unknown_calls: [] });
-    if (route === ROUTES.run && answered < reads.length) {
-      if (answered === 0) await hold;
-      const read = reads[answered]!;
+    if (route === ROUTES.run && requested < reads.length) {
+      const read = requested;
+      requested += 1;
+      await holds.get(read)?.promise;
       answered += 1;
-      return jsonResponse({ ...agentRunFixture, project_scope: scope, run_id: RUN, ...read });
+      return jsonResponse({ ...agentRunFixture, project_scope: scope, run_id: RUN, ...reads[read] });
     }
     unexpected.push(route);
     throw new TypeError(`unexpected request ${route}`);
@@ -90,13 +95,24 @@ async function openPanel(reads: readonly Read[], { held = false } = {}) {
   });
   const turn = () => host.querySelector("[data-assistant-current-run]");
   return {
-    release,
+    release: (read: number) => holds.get(read)!.release(),
+    requested: () => requested,
     answered: () => answered,
+    /** The number of scheduled reads of the Run. The panel schedules a read after each read that it shows. */
+    pending: () => scheduled.length,
+    /** Starts the next scheduled read of the Run. */
+    fire: async () => {
+      await act(async () => { scheduled.shift()!(); });
+    },
     /** Runs the next scheduled read of the Run and waits for its answer. */
     refresh: async () => {
       const before = answered;
       await act(async () => { scheduled.shift()!(); });
       await expect.poll(() => answered).toBe(before + 1);
+    },
+    /** Presses `刷新`. */
+    press: async () => {
+      await act(async () => { turn()!.querySelector<HTMLButtonElement>("[data-assistant-inspect]")!.click(); });
     },
     /** The status line, the result lines, and the controls of the current turn. */
     shown: () => ({
@@ -143,6 +159,37 @@ it("shows the settled outcome, and not the kept text, when the Run settles with 
   expect(panel.shown()).toEqual({ status: null, results: [NO_RESULT_SENTENCE], buttons: [], skills: null });
 });
 
+// A scheduled read and a read of `刷新` can overlap. The panel shows the read that started last when it answers, and
+// it does not show a read that answers after a read that started later.
+it.each([
+  ["the scheduled read with no decision answers first", [1, 2], ["先看第二句。"]],
+  ["the read of `刷新` with a new decision answers first", [2, 1], ["再看第三句。"]],
+] as const)("shows the newest decision when a scheduled read and a read of `刷新` overlap and %s", async (
+  _, order, between,
+) => {
+  const panel = await openPanel([{ status: "claimed", decision: advisory(DECISION, "先看第二句。") },
+    { status: "claimed", decision: absent }, { status: "claimed", decision: advisory(id("fa7"), "再看第三句。") },
+    settled], { held: [1, 2] });
+  await expect.poll(() => panel.shown().results).toEqual(["先看第二句。"]);
+  await expect.poll(panel.pending).toBe(1);
+  await panel.fire();
+  await panel.press();
+  await expect.poll(panel.requested).toBe(3);
+  panel.release(order[0]);
+  // The panel shows a read with a new decision, or schedules the next read after it shows a read with none.
+  await expect.poll(() => order[0] === 2 ? panel.shown().results : panel.pending()).toEqual(order[0] === 2
+    ? ["再看第三句。"] : 1);
+  const first = panel.shown().results;
+  panel.release(order[1]);
+  await expect.poll(panel.answered).toBe(3);
+  await expect.poll(() => panel.shown().results).toEqual(["再看第三句。"]);
+  await expect.poll(panel.pending).toBe(1);
+  await panel.refresh();
+
+  await expect.poll(() => panel.shown().results).toEqual(["最后的回答。"]);
+  expect({ first, status: panel.shown().status }).toEqual({ first: between, status: null });
+});
+
 it.each(["queued", "claimed", "paused"] as const)(
   "shows only `正在处理…` and the button `刷新` for a %s Run with no decision",
   async (status) => {
@@ -155,10 +202,10 @@ it.each(["queued", "claimed", "paused"] as const)(
 );
 
 it("shows `正在处理…` before the first read of the Run answers", async () => {
-  const panel = await openPanel([{ status: "claimed", decision: absent }], { held: true });
+  const panel = await openPanel([{ status: "claimed", decision: absent }], { held: [0] });
   await expect.poll(() => panel.shown().status).not.toBeNull();
   const before = panel.shown();
-  panel.release();
+  panel.release(0);
   await expect.poll(panel.answered).toBe(1);
 
   expect(before).toEqual({ status: "正在处理…", results: [], buttons: ["刷新"], skills: null });
@@ -173,4 +220,16 @@ it("names each Skill of a turn one time in one line, with no reason", async () =
 
   await expect.poll(() => panel.shown().skills).toBe("用了技能：dialogue-style-guide、internal-comms");
   expect(panel.text()).not.toContain("The request asks for an update.");
+});
+
+it("names the control back to the Chapter of the request `回到原来的章节`", async () => {
+  const location = { chapter_id: CHAPTER, manuscript_block_id: BLOCK, base_authoritative_revision_id: REVISION,
+    candidate_text: "潮水在十点涨起。", explanation: "保持叙述的语气。", current: null,
+    outcome: { kind: "opened", proposal_id: id("fa8"), operation_id: id("fa9"), revision_id: id("faa"),
+      validation_receipt_id: id("fab") } } as const;
+  const panel = await openPanel([{ status: "completed", decision: { kind: "prose_change", decision_id: DECISION,
+    selected: true, text: "改了一处。", producer_input: "[]", locations: [location], continuation: { kind: "absent" },
+    authoritative: false, opened_proposal: { kind: "present", proposal_id: id("fa8") } } }]);
+
+  await expect.poll(() => panel.shown().buttons).toEqual(["· 第1处修改↗保持叙述的语气。", "回到原来的章节"]);
 });

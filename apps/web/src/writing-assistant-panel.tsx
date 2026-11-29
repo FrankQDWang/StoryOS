@@ -303,6 +303,11 @@ const RUN_STATUSES: readonly unknown[] = [
 /** The one status word of a Run that is not settled (ADR 0108 section 1). */
 const PROCESSING_WORDS = "正在处理…";
 
+/** True when the row of a Conversation names a Run that works or waits to start. */
+function rowWorks(row: { status: GetAgentRunResponse["status"] } | undefined): boolean {
+  return row?.status === "queued" || row?.status === "claimed";
+}
+
 export function WritingAssistantPanel({
   collapsed, context, onOpenedProposal, onNavigateProposal, scheduleRefresh = scheduleRunRefresh,
   requestedConversationId, challengeTimers,
@@ -924,7 +929,8 @@ export function WritingAssistantPanel({
               {earlierHidden(current.runId)}
               <AuthorMessages message={current.message} labels={current.referenceLabels}
                 skills={current.skillNames} run={currentRun} guidance={current.guidance} />
-              {currentTerminal ? null : opening !== undefined && currentRun === undefined
+              {/* The row of a Conversation tells if its newest Run still works before the Run read answers. */}
+              {currentTerminal ? null : opening !== undefined && currentRun === undefined && !rowWorks(newestRow)
                 ? <p className="assistant-status" data-assistant-result-loading="">{RESULT_LOADING_SENTENCE}</p>
                 : <p data-assistant-run-status="">{PROCESSING_WORDS}</p>}
               {/* The plan and the Subruns are below the status line while the Run works, and above the first result

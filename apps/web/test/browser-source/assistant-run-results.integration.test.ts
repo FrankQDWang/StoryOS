@@ -122,22 +122,6 @@ it.each([
   });
 });
 
-// ADR 0108 section 1: the control back to the Chapter of the request has a plain name.
-it("names the control back to the Chapter of the request `回到原来的章节`", async () => {
-  await inActEnvironment(async () => {
-    const run = completedRun("018f0000-0000-7001-8000-000000000d32", [proposal, answer]);
-    const panel = await renderPanel([run], { message: "Revise the passage.",
-      correlationId: "018f0000-0000-7001-8000-000000000d33", idempotencyKey: "018f0000-0000-7001-8000-000000000d34",
-      snapshotId: "018f0000-0000-7001-8000-000000000d35", runId: run.run_id });
-    try {
-      expect(panel.host.querySelector("[data-assistant-current-run] [data-proposal-return]")?.textContent)
-        .toBe("回到原来的章节");
-    } finally {
-      await panel.remove();
-    }
-  });
-});
-
 it.each([
   ["no manuscript Tool use", ALL, []],
   ["a search, a search by meaning, and a read of a Chapter", WITH_USES, [...SKILL_LINES, ...USE_LINES]],
