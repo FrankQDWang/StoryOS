@@ -141,27 +141,29 @@ async function openHome(server: ReturnType<typeof twoProjectServer>): Promise<HT
   return loaded.root;
 }
 
-// ADR 0108, section 3 (#1992): one author action adds one history entry. Two opens that wait together add one entry,
-// for the Project of the last click, in each order of their responses.
-it.each([
-  { order: "first response first", responses: [FIRST, SECOND] },
-  { order: "last response first", responses: [SECOND, FIRST] },
-])("opens only the Project of the last click, with one history entry, when the $order", async ({ responses }) => {
+// ADR 0108, section 3 (#1992): the home page opens one Project at a time. A click while an open waits does nothing, so
+// no open is left behind with an Editor Session, and one author action adds one history entry.
+it("does nothing at a second click while the open of a Project waits", async () => {
   const startAddress = location.href;
   const server = twoProjectServer();
   try {
     const root = await openHome(server);
     const entries = history.length;
-    for (const projectId of [FIRST, SECOND]) {
-      root.querySelector<HTMLButtonElement>(`button[data-project-id="${projectId}"]`)!.click();
-    }
-    await expect.poll(() => server.held.size).toBe(2);
-    for (const projectId of responses) server.release(projectId);
-    await expect.poll(() => server.reads.filter((read) => read.endsWith("/manuscript/tree")).length).toBe(2);
-    await expect.poll(() => ({ state: root.dataset.bootState, title: root.querySelector("h1")?.textContent,
-      path: location.pathname, entries: history.length - entries, unexpected: server.unexpected }))
-      .toEqual({ state: "empty-project-ready", title: "Second Novel", path: `/projects/${SECOND}`, entries: 1,
-        unexpected: [] });
+    const button = (projectId: string) => root.querySelector<HTMLButtonElement>(`button[data-project-id="${projectId}"]`)!;
+    button(FIRST).click();
+    await expect.poll(() => server.held.size).toBe(1);
+    button(SECOND).click();
+    const waiting = { held: [...server.held.keys()], disabled: [FIRST, SECOND].map((projectId) => button(projectId).disabled),
+      create: root.querySelector<HTMLButtonElement>('form button[type="submit"]')?.disabled };
+    server.release(FIRST);
+    await expect.poll(() => ({ state: root.dataset.bootState, title: root.querySelector("h1")?.textContent }))
+      .toEqual({ state: "empty-project-ready", title: "First Novel" });
+    expect({ waiting, reads: server.reads, path: location.pathname, entries: history.length - entries,
+      unexpected: server.unexpected }).toEqual({
+      waiting: { held: [FIRST], disabled: [true, true], create: true },
+      reads: [`GET /api/v1/projects/${FIRST}`, `GET /api/v1/projects/${FIRST}/manuscript/tree`],
+      path: `/projects/${FIRST}`, entries: 1, unexpected: [],
+    });
   } finally {
     history.replaceState(null, "", startAddress);
     document.body.replaceChildren();

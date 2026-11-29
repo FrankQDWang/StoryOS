@@ -1561,15 +1561,17 @@ function ProtectedReadyView({
   onCreated: (state: ControlledProjectState) => void;
 }) {
   const [library, setLibrary] = useState<ProjectListItem[] | null>(null);
-  // Only the result of the last open or creation opens a Project, so one author action adds one history entry.
-  const lastOpen = useRef(0);
-  const opening = (open: Promise<ControlledProjectState>, take: (state: ControlledProjectState) => void) => {
-    lastOpen.current += 1;
-    const sequence = lastOpen.current;
-    void open.then((next) => {
-      if (sequence !== lastOpen.current) return;
-      lastOpen.current += 1;
-      take(next);
+  // The home page opens or creates one Project at a time. An open that is left behind could release the Web Lock of the
+  // Editor Session that the page shows, and each open adds one history entry (#1992).
+  const waiting = useRef(false);
+  const [opening, setOpening] = useState(false);
+  const openOne = (open: () => Promise<ControlledProjectState>, take: (state: ControlledProjectState) => void) => {
+    if (waiting.current) return;
+    waiting.current = true;
+    setOpening(true);
+    void open().then(take).finally(() => {
+      waiting.current = false;
+      setOpening(false);
     });
   };
   useEffect(() => {
@@ -1601,8 +1603,9 @@ function ProtectedReadyView({
                 data-project-id={item.project_scope.project_id}
                 data-open={item.open.kind}
                 data-revision={item.revision}
+                disabled={opening}
                 onClick={() => {
-                  opening(openControlledProject({
+                  openOne(() => openControlledProject({
                     baseUrl,
                     projectId: item.project_scope.project_id,
                     fetchImpl,
@@ -1630,14 +1633,14 @@ function ProtectedReadyView({
           event.preventDefault();
           const title = String(new FormData(event.currentTarget).get("title") ?? "").trim();
           if (!title) return;
-          opening(createNewProject(title, { baseUrl, fetchImpl, cryptoImpl }), onCreated);
+          openOne(() => createNewProject(title, { baseUrl, fetchImpl, cryptoImpl }), onCreated);
         }}
       >
         <label>
           项目标题
           <input name="title" required maxLength={1024} />
         </label>
-        <button type="submit">创建项目</button>
+        <button type="submit" disabled={opening}>创建项目</button>
       </form>
     </section>
   );

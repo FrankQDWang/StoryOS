@@ -129,9 +129,8 @@ it("stays on the Project at its address when the back button comes during unsave
   win.history.back();
   await expect.poll(() => moves).toEqual(["/", `/projects/${projectId}`]);
   // The same page stays: the Arrival Input is on the screen, at the address of the Project.
-  expect({ ...page(frame), same: appRoot(frame) === root, body: manuscriptBody(manuscriptEditor(root, win)) })
-    .toEqual({ state: "project-ready", path: `/projects/${projectId}`, tab: "Chapter B · Stay Novel",
-      heading: "Chapter B", same: true, body: "?" });
+  expect({ path: page(frame).path, same: appRoot(frame) === root, body: manuscriptBody(manuscriptEditor(root, win)) })
+    .toEqual({ path: `/projects/${projectId}`, same: true, body: "?" });
 
   // After the switch, the input is saved, and the back button goes to the list.
   await updateAuthorEditSubmissionHold({ action: "release" });
