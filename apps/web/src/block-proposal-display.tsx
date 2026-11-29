@@ -136,10 +136,12 @@ export function BlockProposalDisplay({
   const [recoveryCheck, setRecoveryCheck] = useState<{ workspace: EditorReadyState; generation: number }>();
   const refreshedAcceptance = useRef(new Set<string>());
   const acceptingRef = useRef(false);
-  // A settled decision of this display takes Operations of a Proposal out of pending. A Proposal read or a list of the
-  // open suggestions that started before the settlement can still show them, so the display does not show them until
-  // a later Proposal read and a later list read answer (#1979). A Withdrawal closes each Operation of each revision
-  // (`revisionId` undefined, `operationIds` "*"). `readStart` and `listStart` are the last read starts at the settlement.
+  // A settled decision of this display takes Operations of a Proposal out of the shown suggestions. A Proposal read or a
+  // list of the open suggestions that started before the settlement can still show them, so the display does not show
+  // them until a later Proposal read and a later complete list answer (#1979). A failed or truncated list does not
+  // tell which Proposals are open, so it does not end the rule. A Withdrawal closes the Proposal, so its rule covers
+  // each Operation of each revision (`revisionId` undefined, `operationIds` "*"). `readStart` and `listStart` are the
+  // last read starts at the settlement.
   const proposalReadStarts = useRef(0);
   const listReadStarts = useRef(0);
   const [shownReadStart, setShownReadStart] = useState(0);
@@ -239,7 +241,7 @@ export function BlockProposalDisplay({
       setOpenList((current) => canonical(current) === canonical(next) ? current : next);
       if (next.kind === "listed") record?.(next.complete ? next.heads : undefined);
       setSuggestionList({ heads: next.kind === "listed" && next.complete ? next.heads : undefined, refreshKey });
-      setShownListStart(listStart);
+      if (next.kind === "listed" && next.complete) setShownListStart(listStart);
     });
     return () => { active = false; };
   }, [scope.owner_user_id, scope.project_id, chapterId, refreshKey, settlementRefresh, settlements,
@@ -651,9 +653,11 @@ export function BlockProposalDisplay({
             reason: response.effect.reason, earlier: false };
           setAcceptanceRefusals((current) => ({ ...current, [proposalId]: refusal }));
         }
-        if (refresh) await onAccepted(true, response);
-        if (response.effect.kind === "applied") {
-          settleOperations(proposalId, response.receipt.proposal_revision_id, response.receipt.selected_operation_ids);
+        // Also when the reopen fails, the accepted Operations do not show from the reads before the Acceptance.
+        try { if (refresh) await onAccepted(true, response); } finally {
+          if (response.effect.kind === "applied") {
+            settleOperations(proposalId, response.receipt.proposal_revision_id, response.receipt.selected_operation_ids);
+          }
         }
         setSettlementRefresh((value) => value + 1);
       } catch {
