@@ -373,11 +373,14 @@ export async function verifyProductionChapterSwitchLoad(sharedContext: BrowserCo
       assert.equal(await manuscriptBody(writer), "");
       await writer.locator("button[data-chapter-id]", { hasText: "Chapter A" }).click();
     }
+    // The Arriving Chapter shows the same text before its switch ends, and the end of the switch can move the caret. So the
+    // input waits for the end of the switch (ADR 0105).
     await writer.waitForFunction((expected) => {
       const status = document.querySelector('[data-save-state="saved"][data-unsettled-intent-count="0"]');
       const shown = [...document.querySelectorAll("[data-manuscript-editor] > p, [data-manuscript-editor] > h1")]
         .map((block) => block.textContent ?? "").join("\n");
-      return status !== null && status.getAttribute("data-editor-failure") === "" && shown === expected;
+      return status !== null && status.getAttribute("data-editor-failure") === ""
+        && status.getAttribute("data-arrival-no-open-suggestion") === "" && shown === expected;
     }, afterLoad);
     if (held === "outcome_unavailable") {
       // The Project keeps Chapter B current, so the reload opens B. Chapter A has the text on the Server.
