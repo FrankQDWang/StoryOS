@@ -30,6 +30,8 @@ import {
 const P = `/api/v1/projects/${PROJECT}`;
 const CHAPTER_B = setCurrentChapterFixture.project.open.current_chapter_id;
 const REVISION_B = "018f0000-0000-7001-8000-000000000805";
+// The Block of Chapter B. Each Block has its own identity on the Server.
+const BLOCK_B = "018f0000-0000-7001-8000-0000000008f8";
 const SWITCH_SNAPSHOT = "018f0000-0000-7001-8000-000000000831";
 // The Snapshots of the second and the third applied switch: each applied command of the Server settles a new Snapshot.
 const LATER_SWITCH_SNAPSHOTS = ["018f0000-0000-7001-8000-0000000008f1", "018f0000-0000-7001-8000-0000000008f2"];
@@ -73,8 +75,8 @@ const OTHER_READ = `GET ${P}/proposals/${OTHER.proposal_id}`;
 // An open Proposal of Chapter B, which is a second location of the Run result with `locationB`.
 const PROPOSAL_B = { ...PROPOSAL, proposal_id: "018f0000-0000-7001-8000-0000000008f3", chapter_id: CHAPTER_B,
   revision_id: "018f0000-0000-7001-8000-0000000008f4", base_authoritative_revision_id: REVISION_B,
-  operations: PROPOSAL.operations.map((operation) => ({ ...operation,
-    operation_id: "018f0000-0000-7001-8000-0000000008f5" })) };
+  manuscript_block_id: BLOCK_B, operations: PROPOSAL.operations.map((operation) => ({ ...operation,
+    operation_id: "018f0000-0000-7001-8000-0000000008f5", manuscript_block_id: BLOCK_B })) };
 const PROPOSAL_B_READ = `GET ${P}/proposals/${PROPOSAL_B.proposal_id}`;
 // The Proposal after another tab edited its candidate text: a new Proposal revision.
 const REVISED_TEXT = "Keep the narrator voice close in this passage.";
@@ -192,7 +194,7 @@ function fakeServer({ reads, commands = [], proposals = false, acceptance = "ref
           : scenario.session.base_snapshot.materialized_payload_digest.value_hex_lowercase } }
       : { ...scenario.session.base_snapshot,
       chapter_id: CHAPTER_B, authoritative_head_revision_id: REVISION_B, target_refs: [`manuscript:${CHAPTER_B}`],
-      materialized_revision: chapterRevision(REVISION_B, CHAPTER_B_BODY),
+      materialized_revision: chapterRevision(REVISION_B, CHAPTER_B_BODY, BLOCK_B),
       materialized_payload_digest: { ...scenario.session.base_snapshot.materialized_payload_digest,
         value_hex_lowercase: CHAPTER_B_BODY_DIGEST } };
     return { ...scenario.session, schema_id: "storyos.query.editor-session.response.v2",
@@ -202,7 +204,7 @@ function fakeServer({ reads, commands = [], proposals = false, acceptance = "ref
     ? { ...scenario.chapter, project_activity_position: state.snapshot.position,
       chapter: { ...scenario.chapter.chapter, current_revision: revisionA() } }
     : { ...scenario.chapter, project_activity_position: state.snapshot.position,
-      chapter: { chapter_id: CHAPTER_B, title: "Chapter B", current_revision: chapterRevision(REVISION_B, CHAPTER_B_BODY) } };
+      chapter: { chapter_id: CHAPTER_B, title: "Chapter B", current_revision: chapterRevision(REVISION_B, CHAPTER_B_BODY, BLOCK_B) } };
   const canonical = (): SnapshotDescriptor => ({ snapshot_id: state.snapshot.id, project_scope: scope,
     snapshot_kind: "canonical", project_activity_position: state.snapshot.position, source_watermarks: {},
     projection_generations: {}, redaction_profile: "storyos.author.v1", schema_profile: "storyos.public.release.1",
@@ -236,7 +238,7 @@ function fakeServer({ reads, commands = [], proposals = false, acceptance = "ref
     }
     if (name === chapterRead(CHAPTER_B) && state.earlierB) {
       return jsonResponse({ ...chapter(CHAPTER_B), chapter: { chapter_id: CHAPTER_B, title: "Chapter B",
-        current_revision: chapterRevision(EARLIER_REVISION_B, "Earlier text of Chapter B") } });
+        current_revision: chapterRevision(EARLIER_REVISION_B, "Earlier text of Chapter B", BLOCK_B) } });
     }
     if (name === chapterRead(CHAPTER_B)) return jsonResponse(chapter(CHAPTER_B));
     if (name === chapterRead(CHAPTER_C)) {
@@ -300,7 +302,7 @@ function fakeServer({ reads, commands = [], proposals = false, acceptance = "ref
               proposal_id: PROPOSAL.proposal_id, operation_id: PROPOSAL.operations[0]!.operation_id,
               revision_id: PROPOSAL.revision_id, validation_receipt_id: "018f0000-0000-7001-8000-000000000897" } }] },
         ...(locationB ? [{ kind: "proposal", decision_id: PROPOSAL_B.source.decision_id,
-          proposal_id: PROPOSAL_B.proposal_id, locations: [{ chapter_id: CHAPTER_B, manuscript_block_id: BLOCK,
+          proposal_id: PROPOSAL_B.proposal_id, locations: [{ chapter_id: CHAPTER_B, manuscript_block_id: BLOCK_B,
             base_authoritative_revision_id: REVISION_B, candidate_text: PROPOSAL_B.candidate_text,
             explanation: "Keep the narrator voice.", current: null, outcome: { kind: "opened",
               proposal_id: PROPOSAL_B.proposal_id, operation_id: PROPOSAL_B.operations[0]!.operation_id,
@@ -374,14 +376,17 @@ function fakeServer({ reads, commands = [], proposals = false, acceptance = "ref
         receipt: { ...updateProjectFixture.receipt, project_scope: scope } });
     }
     if (name === SWITCH) {
-      const target = (JSON.parse(String(init?.body)) as { set_current_chapter_input: { chapter_id: string } })
-        .set_current_chapter_input.chapter_id;
-      // As on the Server (`set_current_chapter.rs`), a switch to the Current Chapter has no effect and settles nothing.
+      const input = (JSON.parse(String(init?.body)) as { set_current_chapter_input: { chapter_id: string;
+        expected_target_revision_id: string } }).set_current_chapter_input;
+      const target = input.chapter_id;
+      // As on the Server (`set_current_chapter.rs`), the Receipt names the head of the target Chapter of the request.
+      const heads = { expected_heads: [input.expected_target_revision_id], prior_heads: [input.expected_target_revision_id],
+        resulting_heads: [input.expected_target_revision_id] };
+      // A switch to the Current Chapter has no effect and settles nothing.
       if (target === state.current) {
         return jsonResponse({ ...setCurrentChapterFixture, project: project(),
           effect: { kind: "no_effect", reason: "already_current" },
-          receipt: { ...setCurrentChapterFixture.receipt, result: "no_effect", expected_heads: [REVISION_B],
-            prior_heads: [REVISION_B], resulting_heads: [REVISION_B] } });
+          receipt: { ...setCurrentChapterFixture.receipt, result: "no_effect", ...heads } });
       }
       state.current = target;
       // Each applied switch settles a new Snapshot.
@@ -390,8 +395,7 @@ function fakeServer({ reads, commands = [], proposals = false, acceptance = "ref
       return jsonResponse({ ...setCurrentChapterFixture, project: project(),
         effect: { ...setCurrentChapterFixture.effect, base_snapshot_id: switchSnapshot,
           current_chapter_id: state.current, project_activity_position: state.snapshot.position },
-        receipt: { ...setCurrentChapterFixture.receipt, expected_heads: [REVISION_B], prior_heads: [REVISION_B],
-          resulting_heads: [REVISION_B] } });
+        receipt: { ...setCurrentChapterFixture.receipt, ...heads } });
     }
     if (name === ACCEPTANCE) {
       // A refused Acceptance changes no head, so the Server keeps its Snapshot. An applied one settles a Snapshot.
@@ -2094,8 +2098,16 @@ it("navigates at a second location click after the first navigation switched the
     server.holdAfter(SWITCH, [PROPOSAL_READ]);
     link(PROPOSAL)!.click();
     await expect.poll(server.held).toBe(1);
+    // An IME composition in the editor of Chapter B, for example one that started after the quiet check of X, is input
+    // that is not complete, so Y refuses until its end.
+    const moved = workspace.root.querySelector("[data-manuscript-editor]")!;
+    moved.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true }));
     link(PROPOSAL_B)!.click();
     server.release();
+    await expect.poll(() => ({ alert: alert(), switches: server.count(SWITCH), inFlight: server.inFlight() }))
+      .toEqual({ alert: "请先完成当前输入。", switches: 2, inFlight: [] });
+    moved.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true, data: "" }));
+    link(PROPOSAL_B)!.click();
     await expect.poll(() => ({ ...workspace.shown(), alert: alert(), focused: focused(), switches: server.count(SWITCH),
       inFlight: server.inFlight() })).toEqual({ title: "Chapter B", save: "saved", failure: "", alert: undefined,
       focused: [PROPOSAL_B.proposal_id], switches: 3, inFlight: [] });

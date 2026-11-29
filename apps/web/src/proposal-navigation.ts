@@ -55,10 +55,10 @@ export function navigateProposal(options: {
   navigation.queue = navigation.queue.then(async () => {
     if (!latest()) return;
     try {
-      // The editor of a base that an earlier navigation moved is read-only and was quiet before that command, and the
-      // reopen of that navigation wrote a new base to the Local Edit Journal, so it needs no new check (#1911).
+      // An earlier navigation moved the base of this editor and settled its input, and its reopen wrote a new base to
+      // the Local Edit Journal, so only the incomplete-input check applies (#1911).
       const moved = options.writing !== undefined && navigation.movedBy === options.writing;
-      const quiet = moved ? { kind: "ran" as const }
+      const quiet = moved ? { kind: options.writing!.hasIncompleteInput() ? "refused" : "ran" }
         : await options.writing?.runAfterQuiesce("settled", async () => undefined);
       if (!latest()) return;
       if (quiet?.kind !== "ran" || state.editor.kind !== "editor-ready") throw new Error("请先完成当前输入。");
