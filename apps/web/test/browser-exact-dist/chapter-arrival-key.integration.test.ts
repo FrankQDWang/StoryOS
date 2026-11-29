@@ -5,8 +5,13 @@ import { updateAuthorEditSubmissionHold, updateClientSessionCookie } from "../su
 import { selectTreeChapter } from "../support/inline-chapter-creation.ts";
 import { focusManuscriptEnd, manuscriptBody, manuscriptEditor, manuscriptIsEditable } from "../support/manuscript-surface.ts";
 import {
-  appRoot, applicationWindow, chapterButton, closeApplicationFrame, openApplicationFrame, openFirstChapterForm,
-  reloadProject, submitChapterForm, openEmptyProject, submitVolumeForm, waitLastChapter,
+  applicationWindow,
+  appRoot,
+  chapterButton,
+  closeApplicationFrame,
+  openApplicationFrame,
+  openProjectWithChapters,
+  reloadProject,
 } from "../support/exact-dist-frame.ts";
 
 // #1960, with the real Server: the switch finds no Arrival Input and changes the editor. A key in the Arriving Chapter
@@ -41,13 +46,7 @@ it("stores a key typed in an Arriving Chapter after the switch found no Arrival 
   timeout: 90_000,
 }, async () => {
   const frame = await openApplicationFrame("Chapter arrival key");
-  await openEmptyProject(frame, "Chapter arrival key");
-  await submitVolumeForm(frame, "Volume A");
-  await openFirstChapterForm(frame);
-  for (const name of ["Chapter A", "Chapter B"] as const) {
-    await submitChapterForm(frame, name);
-    await waitLastChapter(frame, name);
-  }
+  await openProjectWithChapters(frame, "Chapter arrival key", ["Chapter A", "Chapter B"]);
   const root = () => appRoot(frame);
   const win = applicationWindow(frame);
   const projectId = root().querySelector("[data-project-id]")?.getAttribute("data-project-id") ?? "";

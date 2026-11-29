@@ -85,7 +85,8 @@ it("the author renames and reorders Chapters from the canonical tree and they su
   }
   await openNamedProject(libraryRoot, "Chapter Update Novel");
   await expect.poll(() => chapterTitles(libraryRoot)).toEqual(["Chapter C", "Chapter B"]);
-  expect(libraryRoot.querySelector("h2")?.textContent).toBe("Chapter C");
+  // The last new Chapter is the Current Chapter (#1991).
+  expect(libraryRoot.querySelector("h2")?.textContent).toBe("Chapter B");
   const libraryEditor = libraryRoot.querySelector(MANUSCRIPT_EDITOR_SELECTOR);
   expect(libraryEditor === null ? undefined : manuscriptBody(libraryEditor)).toBe("");
   expect(libraryRoot.textContent).not.toContain("模型");
@@ -113,5 +114,5 @@ it("the author renames and reorders Chapters from the canonical tree and they su
   const second = orderedRoot.querySelector('nav[aria-label="稿件目录"] li[data-chapter-order="2"]');
   expect(first?.querySelector("[data-chapter-title]")?.textContent?.trim()).toBe("Chapter B");
   expect(second?.querySelector("[data-chapter-title]")?.textContent?.trim()).toBe("Chapter C");
-  expect(orderedRoot.querySelector("h2")?.textContent).toBe("Chapter C");
+  expect(orderedRoot.querySelector("h2")?.textContent).toBe("Chapter B");
 });

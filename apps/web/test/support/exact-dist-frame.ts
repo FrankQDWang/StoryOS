@@ -1,5 +1,8 @@
 import { expect } from "vitest";
 
+import { getManuscriptTree } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
+import { createOwnedChapter } from "../../src/create-chapter.ts";
+import { createOwnedVolume } from "../../src/create-volume.ts";
 import { applyTrustedInput } from "./browser-command-client.ts";
 import { createEmptyProject } from "./empty-project.ts";
 import { beginInlineChapterCreation, beginInlineVolumeCreation, selectTreeChapter } from "./inline-chapter-creation.ts";
@@ -171,6 +174,37 @@ export async function openEmptyProject(frame: HTMLIFrameElement, projectTitle: s
   await expect.poll(() =>
     frame.contentDocument?.querySelector("#app")?.getAttribute("data-boot-state")
   ).toBe("empty-project-ready");
+}
+
+/**
+ * Creates a Project with the Volume "Volume A" and the Chapters `chapterTitles` through the Server, and opens it on the
+ * first Chapter, which the Server makes current. A Chapter that the author creates in the tree opens at once (#1991), so
+ * a journey that is not about the creation and starts on its first Chapter creates its Chapters here.
+ */
+export async function openProjectWithChapters(
+  frame: HTMLIFrameElement,
+  projectTitle: string,
+  chapterTitles: readonly string[],
+): Promise<string> {
+  await expect.poll(() =>
+    frame.contentDocument?.querySelector("#app")?.getAttribute("data-boot-state")
+  ).toBe("protected-ready");
+  const realm = applicationWindow(frame);
+  const options = { baseUrl: realm.location.origin, fetchImpl: realm.fetch.bind(realm), cryptoImpl: realm.crypto };
+  const projectId = await createEmptyProject(options, projectTitle);
+  const tree = await getManuscriptTree({ ...options, projectId });
+  const volume = await createOwnedVolume({ ...options, projectId, title: "Volume A",
+    expectedTreeRevision: tree.tree_revision });
+  if (volume.effect.kind !== "authoritative_applied") throw new Error("the Volume is not created");
+  let revision = volume.effect.tree_revision;
+  for (const title of chapterTitles) {
+    const chapter = await createOwnedChapter({ ...options, projectId, volumeId: volume.effect.volume_id, title,
+      expectedTreeRevision: revision });
+    if (chapter.effect.kind !== "authoritative_applied") throw new Error(`the Chapter ${title} is not created`);
+    revision = chapter.effect.tree_revision;
+  }
+  await reloadProject(frame, projectId);
+  return projectId;
 }
 
 export async function submitVolumeForm(frame: HTMLIFrameElement, volumeTitle: string): Promise<void> {

@@ -8,12 +8,8 @@ import {
   chapterButton,
   closeApplicationFrame,
   openApplicationFrame,
-  openFirstChapterForm,
-  submitChapterForm,
-  openEmptyProject,
-  submitVolumeForm,
+  openProjectWithChapters,
   typeIntoCurrent,
-  waitLastChapter,
 } from "../support/exact-dist-frame.ts";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
@@ -68,13 +64,7 @@ function matchIdentities(outcome: Element): string[] {
 
 it("searches the current Chapter and manuscript with bounded Snapshot identity", { timeout: 90_000 }, async () => {
   const frame = await openApplicationFrame("StoryOS exact-dist manuscript search");
-  await openEmptyProject(frame, "Search Novel");
-  await submitVolumeForm(frame, "Volume A");
-  await openFirstChapterForm(frame);
-  for (const name of ["Chapter A", "Chapter B"] as const) {
-    await submitChapterForm(frame, name);
-    await waitLastChapter(frame, name);
-  }
+  await openProjectWithChapters(frame, "Search Novel", ["Chapter A", "Chapter B"]);
 
   const root = appRoot(frame);
   await typeIntoCurrent(frame, TOKEN_A);
