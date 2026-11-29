@@ -65,6 +65,7 @@ import { SkippedCurrentChapterError, UnknownCurrentChapterResultError, setOwnedC
 import { navigateProposal, type ProposalDestination, type ProposalFocus, type ProposalNavigation }
   from "./proposal-navigation.ts";
 import { ProjectSettingsLink, ProjectSettingsView } from "./project-settings.tsx";
+import { ProjectListLink, projectPath, useTabTitle, workspaceTabTitle } from "./project-address.tsx";
 import { WritingWorkspace } from "./writing-workspace.tsx";
 import { ADDRESS_CHAPTER_NOT_FOUND_SENTENCE, useAddressChapter } from "./address-chapter.ts";
 import { SECURITY_POLICY_REVISION, uuidV7 } from "./client-identity.ts";
@@ -114,6 +115,8 @@ interface ProjectEditorHandle {
 interface ProjectEditorStatus {
   selectedChapterId: string;
   canSubmit: boolean;
+  /** The Chapter whose text the editor part shows: the Arriving Chapter only when it has a copy, and its heading. */
+  shown: { chapterId: string; title: string };
 }
 
 interface ProjectEditorViewProps extends ProjectReadyViewProps {
@@ -189,7 +192,7 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
   const [tree, setTree] = useState<GetManuscriptTreeResponse | undefined>(undefined);
   const [treeOpen, setTreeOpen] = useState<{ open: unknown; first: boolean } | undefined>(undefined);
   const [status, setStatus] = useState<ProjectEditorStatus>({ selectedChapterId: state.chapter.chapter.chapter_id,
-    canSubmit: false });
+    canSubmit: false, shown: { chapterId: state.chapter.chapter.chapter_id, title: state.chapter.chapter.title } });
   // The copies of Chapter text of this Project (ADR 0105). They end when the tab leaves the Project.
   const [copies] = useState(() => createChapterCopies({ scope: state.project.project_scope, baseUrl, fetchImpl,
     timers: props.writingTimers }));
@@ -209,8 +212,13 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
     setShown(state);
     setTitle(state.project.project.title);
     setRevision(state.revision);
-    setStatus((current) => ({ ...current, selectedChapterId: state.chapter.chapter.chapter_id }));
+    setStatus((current) => ({ ...current, selectedChapterId: state.chapter.chapter.chapter_id,
+      shown: { chapterId: state.chapter.chapter.chapter_id, title: state.chapter.chapter.title } }));
   }
+  // A Chapter rename does not change the heading of the editor, so the tab title takes the title from the tree.
+  const shownChapter = status.shown;
+  useTabTitle(workspaceTabTitle(title, tree?.volumes.flatMap((volume) => volume.chapters)
+    .find((chapter) => chapter.chapter_id === shownChapter.chapterId)?.title ?? shownChapter.title));
   const currentChapterId = state.project.project.open.kind === "current_chapter"
     ? state.project.project.open.current_chapter_id
     : state.chapter.chapter.chapter_id;
@@ -1130,8 +1138,12 @@ function ProjectEditorView({
     && arrival === undefined && handOver === undefined;
   // From the selection, the contents mark the Arriving Chapter as the selected Chapter.
   const markedChapterId = arrival ?? selectedChapterId;
-  useEffect(() => { onStatus({ selectedChapterId: markedChapterId, canSubmit }); }, [markedChapterId, canSubmit,
-    onStatus]);
+  // An Arriving Chapter with no copy does not show its text, so the editor part still shows the selected Chapter.
+  const shownChapterId = arriving === undefined ? selectedChapterId : arrival ?? selectedChapterId;
+  const shownTitle = arriving?.title ?? selectedChapter.chapter.title;
+  useEffect(() => {
+    onStatus({ selectedChapterId: markedChapterId, canSubmit, shown: { chapterId: shownChapterId, title: shownTitle } });
+  }, [markedChapterId, canSubmit, shownChapterId, shownTitle, onStatus]);
   // The saved Chapter text: each applied save moves the Editor Session base, and not the Chapter read (#1944).
   const savedRevision = state.editor.kind === "editor-ready"
     ? state.editor.session.base_snapshot.materialized_revision : selectedChapter.chapter.current_revision;
@@ -1141,7 +1153,7 @@ function ProjectEditorView({
         : (switchRecovery ?? proposalNotice) === undefined ? null : (
           <p role="alert">{switchRecovery ?? proposalNotice}</p>
         )}
-      <h2>{arriving?.title ?? selectedChapter.chapter.title}</h2>
+      <h2>{shownTitle}</h2>
       <ArrivalNoticeSlot notice={unsavedNotice} />
       <BlockProposalDisplay
         key={selectedChapter.chapter.chapter_id}
@@ -1313,6 +1325,7 @@ function RenameProjectForm({
     <div className={workspace ? "project-heading" : undefined} data-project-id={projectId} onContextMenu={(event) => {
       event.preventDefault(); setMenu({ x: event.clientX, y: event.clientY });
     }}>
+      {workspace ? <ProjectListLink /> : null}
       {editing ?
     <form
       data-rename={projectId}
@@ -1369,6 +1382,7 @@ function EmptyProjectReadyView({
     setTitle(project.project.title);
     setRevision(openedRevision);
   }
+  useTabTitle(workspaceTabTitle(title, undefined));
   const [volumeRemoval, setVolumeRemoval] = useState<string>();
   const [addressNotice, setAddressNotice] = useState<string>();
   // A Project with no Chapter has no Chapter to open from the address.
@@ -1547,6 +1561,19 @@ function ProtectedReadyView({
   onCreated: (state: ControlledProjectState) => void;
 }) {
   const [library, setLibrary] = useState<ProjectListItem[] | null>(null);
+  // The home page opens or creates one Project at a time. An open that is left behind could release the Web Lock of the
+  // Editor Session that the page shows, and each open adds one history entry (#1992).
+  const waiting = useRef(false);
+  const [opening, setOpening] = useState(false);
+  const openOne = (open: () => Promise<ControlledProjectState>, take: (state: ControlledProjectState) => void) => {
+    if (waiting.current) return;
+    waiting.current = true;
+    setOpening(true);
+    void open().then(take).finally(() => {
+      waiting.current = false;
+      setOpening(false);
+    });
+  };
   useEffect(() => {
     void listProjects({ baseUrl, fetchImpl })
       .then((response) => {
@@ -1576,13 +1603,14 @@ function ProtectedReadyView({
                 data-project-id={item.project_scope.project_id}
                 data-open={item.open.kind}
                 data-revision={item.revision}
+                disabled={opening}
                 onClick={() => {
-                  void openControlledProject({
+                  openOne(() => openControlledProject({
                     baseUrl,
                     projectId: item.project_scope.project_id,
                     fetchImpl,
                     cryptoImpl,
-                  }).then(setCurrent);
+                  }), setCurrent);
                 }}
               >
                 {item.title}
@@ -1605,14 +1633,14 @@ function ProtectedReadyView({
           event.preventDefault();
           const title = String(new FormData(event.currentTarget).get("title") ?? "").trim();
           if (!title) return;
-          void createNewProject(title, { baseUrl, fetchImpl, cryptoImpl }).then(onCreated);
+          openOne(() => createNewProject(title, { baseUrl, fetchImpl, cryptoImpl }), onCreated);
         }}
       >
         <label>
           项目标题
           <input name="title" required maxLength={1024} />
         </label>
-        <button type="submit">创建项目</button>
+        <button type="submit" disabled={opening}>创建项目</button>
       </form>
     </section>
   );
@@ -1663,6 +1691,28 @@ function Stage1View({
   // caret at the start of the Chapter.
   const [createdProjectId, setCreatedProjectId] = useState<string>();
   useEffect(() => { setBootState(current.kind); }, [current, setBootState]);
+  // A Project that the home page opens or creates is at its address, so a reload keeps it. Each address has its own
+  // page, so a move in the browser history loads the page of the new address (ADR 0108, section 3).
+  const shownPath = useRef(globalThis.location.pathname);
+  const openedFromHome = (next: ControlledProjectState) => {
+    const name = projectName(next);
+    if (name === undefined) return;
+    shownPath.current = projectPath(name.projectId);
+    globalThis.history.pushState(null, "", shownPath.current);
+  };
+  useEffect(() => {
+    const moved = () => {
+      if (globalThis.location.pathname === shownPath.current) return;
+      // A page that asks before it leaves, for an unsaved Arrival Input (ADR 0105), stays: the move goes back to the
+      // entry of the shown page. The same `beforeunload` listeners decide, so the rule of the prompt is the only rule.
+      const asking = new Event("beforeunload", { cancelable: true });
+      globalThis.dispatchEvent(asking);
+      if (asking.defaultPrevented) globalThis.history.go(1);
+      else globalThis.location.reload();
+    };
+    globalThis.addEventListener("popstate", moved);
+    return () => { globalThis.removeEventListener("popstate", moved); };
+  }, []);
   if (current.kind === "project-ready") {
     // The workspace stays through each command of one Project. Volume removal keeps the current Chapter, so the chapter
     // key stays put. A deletion of the Chapter of the base moves the base, and the new base snapshot starts the editor
@@ -1738,8 +1788,8 @@ function Stage1View({
         baseUrl={baseUrl}
         fetchImpl={fetchImpl}
         cryptoImpl={cryptoImpl}
-        setCurrent={take}
-        onCreated={(next) => { setCreatedProjectId(projectName(next)?.projectId); take(next); }}
+        setCurrent={(next) => { openedFromHome(next); take(next); }}
+        onCreated={(next) => { openedFromHome(next); setCreatedProjectId(projectName(next)?.projectId); take(next); }}
       />
     );
   }

@@ -3320,3 +3320,26 @@ it("opens no Chapter that the author creates during a deletion, and shows it in 
   await expect.poll(() => workspace.saveState()).toBe("saved");
   expect(opened()).toEqual(closed);
 });
+
+// ADR 0108, section 3 (#1992): during a switch, the tab title names the Chapter whose text the editor part shows. The
+// journey s2-project-address proves the tab title after a switch.
+it("names in the tab title the Chapter that the editor part shows during a switch", async () => {
+  const workspace = await openWorkspace();
+  await workspace.copy(CHAPTER_B);
+  // Chapter C has no copy, so the editor part shows Chapter A until the read of Chapter C.
+  workspace.server.hold(READ_C);
+  workspace.button(CHAPTER_C).click();
+  await expect.poll(() => workspace.server.isHeld(READ_C)).toBe(true);
+  const noCopy = { tab: document.title, heading: workspace.shown().title };
+  workspace.server.release(READ_C);
+  await expect.poll(workspace.ready).toEqual(READY_C);
+  // Chapter B has a copy, so the Arriving Chapter shows its text at once.
+  workspace.server.hold(READ_B);
+  workspace.button(CHAPTER_B).click();
+  await expect.poll(() => workspace.server.isHeld(READ_B)).toBe(true);
+  const withCopy = { tab: document.title, heading: workspace.shown().title };
+  workspace.server.release(READ_B);
+  await expect.poll(workspace.ready).toEqual(READY);
+  expect({ noCopy, withCopy }).toEqual({ noCopy: { tab: "Chapter A · Project A", heading: "Chapter A" },
+    withCopy: { tab: "Chapter B · Project A", heading: "Chapter B" } });
+});

@@ -110,6 +110,8 @@ it.each([
 ] as const)("opens the new Project as it is when the $step step fails", async ({ volumeStep, volumes, volume, chapter }) => {
   const server = fakeServer(volumeStep);
   document.body.innerHTML = '<main id="app"></main>';
+  // The new Project opens at its address in the page of the test, so the test restores its address.
+  const startAddress = location.href;
   try {
     const loaded = await loadStoryOSWebState({ documentImpl: document,
       locationImpl: { origin: location.origin, pathname: "/" }, fetchImpl: server.fetchImpl, cryptoImpl: crypto });
@@ -140,6 +142,7 @@ it.each([
       unexpected: [],
     });
   } finally {
+    history.replaceState(null, "", startAddress);
     document.body.replaceChildren();
   }
 });
