@@ -6,6 +6,7 @@ import {
   closeApplicationFrame,
   destroyApplicationFrame,
   openApplicationFrame,
+  openEmptyProject,
 } from "../support/exact-dist-frame.ts";
 
 function volumeTitles(root: Element | null | undefined): string[] {
@@ -35,19 +36,7 @@ afterEach(async () => {
 
 it("the author renames and reorders Volumes from the canonical tree and they survive reopen", async () => {
   const created = await openApplicationFrame("StoryOS exact-dist create for volume update");
-  await expect.poll(() =>
-    created.contentDocument?.querySelector('#app input[name="title"]')?.tagName
-  ).toBe("INPUT");
-  const title = created.contentDocument?.querySelector<HTMLInputElement>('#app input[name="title"]');
-  const form = title?.form;
-  if (title === null || title === undefined || form === null || form === undefined) {
-    throw new Error("the protected-ready form is missing");
-  }
-  title.value = "Volume Update Novel";
-  form.requestSubmit();
-  await expect.poll(() =>
-    created.contentDocument?.querySelector("#app")?.getAttribute("data-boot-state")
-  ).toBe("empty-project-ready");
+  await openEmptyProject(created, "Volume Update Novel");
   const createdRoot = created.contentDocument;
   if (createdRoot === null || createdRoot === undefined) {
     throw new Error("the empty Project document is missing");

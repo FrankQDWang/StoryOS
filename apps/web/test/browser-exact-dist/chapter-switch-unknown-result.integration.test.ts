@@ -8,7 +8,7 @@ import { selectTreeChapter } from "../support/inline-chapter-creation.ts";
 import { manuscriptBody, manuscriptEditor, manuscriptIsEditable } from "../support/manuscript-surface.ts";
 import {
   appRoot, applicationWindow, chapterButton, closeApplicationFrame, openApplicationFrame, openFirstChapterForm,
-  reloadProject, submitChapterForm, submitProjectForm, submitVolumeForm, typeIntoCurrent, waitLastChapter, waitSaved,
+  reloadProject, submitChapterForm, openEmptyProject, submitVolumeForm, typeIntoCurrent, waitLastChapter, waitSaved,
 } from "../support/exact-dist-frame.ts";
 
 // A Set Current Chapter command whose response and the response of its repeat are lost, with the real Server (#1925,
@@ -25,7 +25,7 @@ afterEach(async () => {
 it("reads the Project after two lost responses of an applied Set Current Chapter command, and saves a letter in the selected Chapter",
   async () => {
     const frame = await openApplicationFrame("Chapter switch with an unknown result");
-    await submitProjectForm(frame, "Unknown switch result");
+    await openEmptyProject(frame, "Unknown switch result");
     await submitVolumeForm(frame, "Volume A");
     await openFirstChapterForm(frame);
     for (const name of ["Chapter A", "Chapter B"] as const) {

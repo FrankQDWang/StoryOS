@@ -19,7 +19,7 @@ import {
   openApplicationFrame,
   openFirstChapterForm,
   submitChapterForm,
-  submitProjectForm,
+  openEmptyProject,
   submitVolumeForm,
   waitSaved,
 } from "../support/exact-dist-frame.ts";
@@ -38,8 +38,9 @@ it("saves sustained Chinese composition, idle pauses, and Block boundaries witho
 }, async () => {
   const frame = await openApplicationFrame("StoryOS exact-dist sustained writing");
   const childWindow = applicationWindow(frame);
+  await openEmptyProject(frame, "Sustained Writing Novel");
+  // The page of the Project is a new document, so its resource timing buffer starts at the default size.
   childWindow.performance.setResourceTimingBufferSize(2_000);
-  await submitProjectForm(frame, "Sustained Writing Novel");
   await submitVolumeForm(frame, "Volume A");
   await openFirstChapterForm(frame);
   await submitChapterForm(frame, "Chapter A");

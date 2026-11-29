@@ -15,7 +15,7 @@ import {
   closeApplicationFrame,
   openApplicationFrame,
   submitChapterForm,
-  submitProjectForm,
+  openEmptyProject,
   submitVolumeForm,
 } from "../support/exact-dist-frame.ts";
 
@@ -86,7 +86,7 @@ async function confirmCurrentDelete(frame: HTMLIFrameElement): Promise<void> {
 }
 
 async function createThreeChapters(frame: HTMLIFrameElement): Promise<void> {
-  await submitProjectForm(frame, "Delete Novel");
+  await openEmptyProject(frame, "Delete Novel");
 
   await submitVolumeForm(frame, "Volume A");
   await beginInlineChapterCreation(frame.contentDocument);

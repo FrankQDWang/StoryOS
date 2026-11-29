@@ -6,7 +6,7 @@ import {
   closeApplicationFrame,
   destroyApplicationFrame,
   openApplicationFrame,
-  submitProjectForm,
+  openEmptyProject,
 } from "../support/exact-dist-frame.ts";
 
 afterEach(async () => {
@@ -17,7 +17,7 @@ afterEach(async () => {
 
 it("the author renames one exact Project and the library plus opened title converge", async () => {
   const created = await openApplicationFrame("StoryOS exact-dist create for rename");
-  await submitProjectForm(created, "Rename Source");
+  await openEmptyProject(created, "Rename Source");
   await beginTreeAction(created.contentDocument, "[data-project-id]", "[data-begin-rename-project]");
   created.contentDocument?.querySelector<HTMLButtonElement>("[data-begin-rename-project]")?.click();
   await expect.poll(() => created.contentDocument?.querySelector('input[name="rename-title"]')?.tagName).toBe("INPUT");
@@ -55,7 +55,6 @@ it("the author renames one exact Project and the library plus opened title conve
   await expect.poll(() => root.getAttribute("data-boot-state")).toBe("empty-project-ready");
   expect(root.querySelector("h1")?.textContent).toBe("Renamed Novel");
   expect(root.querySelector(".editor-panel textarea")).toBeNull();
-  expect(root.textContent).toContain("空工作区");
   const tree = root.querySelector('nav[aria-label="稿件目录"]');
   expect(tree).not.toBeNull();
   expect(tree?.querySelectorAll("li")).toHaveLength(0);

@@ -10,7 +10,7 @@ import {
   openApplicationFrame,
   openFirstChapterForm,
   submitChapterForm,
-  submitProjectForm,
+  openEmptyProject,
   submitVolumeForm,
   typeIntoCurrent,
   waitLastChapter,
@@ -61,7 +61,7 @@ async function waitStatistics(
 
 it("rebuilds Chapter and manuscript statistics after edit, switch, and deletion", { timeout: 120_000 }, async () => {
   const frame = await openApplicationFrame("StoryOS exact-dist manuscript statistics");
-  await submitProjectForm(frame, "Statistics Novel");
+  await openEmptyProject(frame, "Statistics Novel");
   await submitVolumeForm(frame, "Volume A");
   await openFirstChapterForm(frame);
   for (const name of ["Chapter A", "Chapter B"] as const) {

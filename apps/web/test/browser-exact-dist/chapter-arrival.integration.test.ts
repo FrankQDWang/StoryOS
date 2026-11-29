@@ -12,7 +12,7 @@ import {
 } from "../support/manuscript-surface.ts";
 import {
   appRoot, applicationWindow, chapterButton, closeApplicationFrame, nextFrameLoad, openApplicationFrame,
-  openFirstChapterForm, reloadProject, submitChapterForm, submitProjectForm, submitVolumeForm, typeIntoCurrent,
+  openFirstChapterForm, reloadProject, submitChapterForm, openEmptyProject, submitVolumeForm, typeIntoCurrent,
   waitLastChapter, waitSaved,
 } from "../support/exact-dist-frame.ts";
 
@@ -60,7 +60,7 @@ function caretAtStart(editor: HTMLElement, index: number, realm: Window & typeof
 it("stores the input of the earlier Chapter at the selection, stores the keys in the Arriving Chapter one time after the hand-over, and runs a second selection after it",
   async () => {
     const frame = await openApplicationFrame("Chapter arrival");
-    await submitProjectForm(frame, "Chapter arrival");
+    await openEmptyProject(frame, "Chapter arrival");
     await submitVolumeForm(frame, "Volume A");
     await openFirstChapterForm(frame);
     for (const name of ["Chapter A", "Chapter B", "Chapter C"] as const) {

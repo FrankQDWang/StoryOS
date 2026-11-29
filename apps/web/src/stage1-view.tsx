@@ -45,6 +45,8 @@ import {
 } from "./block-proposal-display.tsx";
 import type { ProposalLocator } from "./block-proposal-display.tsx";
 import { ChapterCreationMenu } from "./chapter-creation-menu.tsx";
+import { createOwnedChapter } from "./create-chapter.ts";
+import { createOwnedVolume } from "./create-volume.ts";
 import { ManuscriptSearchPanel } from "./manuscript-search.tsx";
 import { ManuscriptStatisticsPanel } from "./manuscript-statistics.tsx";
 import { ManuscriptReadableExportPanel } from "./manuscript-readable-export.tsx";
@@ -91,6 +93,8 @@ interface ProjectReadyViewProps extends Omit<Stage1ViewProps, "state"> {
   /** The Project title and revision that the workspace holds now: from the last taken state or a settled rename. */
   heldProject: () => { projectId: string; title: string; revision: string } | undefined;
   unsavedNotice: ArrivalNotice;
+  /** The caret that the first editor of the workspace starts with. */
+  startCaret?: EditorSelection | undefined;
 }
 
 /** The commands of the editor part that the contents list and the assistant panel start. */
@@ -186,7 +190,7 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
     timers: props.writingTimers }));
   useEffect(() => () => { copies.close(); }, [copies]);
   const handOverStore = useRef<ArrivalInput | undefined>(undefined);
-  const caretStore = useRef<EditorSelection | undefined>(undefined);
+  const caretStore = useRef<EditorSelection | undefined>(props.startCaret);
   const waitingStore = useRef<WaitingSelection | undefined>(undefined);
   // The start of the read of an open is not known here, so the open writes only a copy that does not exist.
   useEffect(() => {
@@ -1431,12 +1435,32 @@ function EmptyProjectReadyView({
           </div>
         </>
       )}
-      editor={<p>空工作区</p>}
+      editor={<p className="no-chapter-line">还没有章。请在左侧目录的 ＋ 菜单中先创建卷，再创建章。</p>}
     />
   );
 }
 
-async function createEmptyProject(
+/** The start of the first paragraph of a Chapter, as a ProseMirror position. */
+const CHAPTER_START: EditorSelection = { anchor: 1, head: 1 };
+
+/**
+ * Creates the first Volume and its first Chapter in a new Project (ADR 0108, section 3). A failed step ends the
+ * sequence with no new attempt, and the Project opens as it is.
+ */
+async function createFirstChapter(projectId: string, props: Omit<Stage1ViewProps, "state">): Promise<void> {
+  const options = { baseUrl: props.baseUrl, fetchImpl: props.fetchImpl, cryptoImpl: props.cryptoImpl, projectId };
+  try {
+    const tree = await getManuscriptTree(options);
+    const volume = await createOwnedVolume({ ...options, title: "第一卷", expectedTreeRevision: tree.tree_revision });
+    if (volume.effect.kind !== "authoritative_applied") return;
+    await createOwnedChapter({ ...options, volumeId: volume.effect.volume_id, title: "第一章",
+      expectedTreeRevision: volume.effect.tree_revision });
+  } catch {
+    // The tree of the opened Project shows how to create a Chapter.
+  }
+}
+
+async function createNewProject(
   title: string,
   props: Omit<Stage1ViewProps, "state">,
 ): Promise<ControlledProjectState> {
@@ -1469,6 +1493,7 @@ async function createEmptyProject(
         create_project_input: createProjectInput,
       },
     });
+    await createFirstChapter(created.project_scope.project_id, props);
     return await openControlledProject({
       baseUrl: props.baseUrl,
       projectId: created.project_scope.project_id,
@@ -1486,8 +1511,11 @@ async function createEmptyProject(
 }
 
 function ProtectedReadyView({
-  baseUrl, fetchImpl, cryptoImpl, setCurrent,
-}: Omit<Stage1ViewProps, "state"> & { setCurrent: (state: ControlledProjectState) => void }) {
+  baseUrl, fetchImpl, cryptoImpl, setCurrent, onCreated,
+}: Omit<Stage1ViewProps, "state"> & {
+  setCurrent: (state: ControlledProjectState) => void;
+  onCreated: (state: ControlledProjectState) => void;
+}) {
   const [library, setLibrary] = useState<ProjectListItem[] | null>(null);
   useEffect(() => {
     void listProjects({ baseUrl, fetchImpl })
@@ -1547,7 +1575,7 @@ function ProtectedReadyView({
           event.preventDefault();
           const title = String(new FormData(event.currentTarget).get("title") ?? "").trim();
           if (!title) return;
-          void createEmptyProject(title, { baseUrl, fetchImpl, cryptoImpl }).then(setCurrent);
+          void createNewProject(title, { baseUrl, fetchImpl, cryptoImpl }).then(onCreated);
         }}
       >
         <label>
@@ -1601,6 +1629,8 @@ function Stage1View({
   const [proposalNotice, setProposalNotice] = useState<string>();
   const proposalNavigation = useRef<ProposalNavigation>({ sequence: 0, queue: Promise.resolve() });
   const proposalLocatorStore = useRef(new Map<string, ProposalLocator[]>());
+  // The Project that the home page created. Its first editor starts with the caret at the start of the Chapter.
+  const [createdProjectId, setCreatedProjectId] = useState<string>();
   useEffect(() => { setBootState(current.kind); }, [current, setBootState]);
   if (current.kind === "project-ready") {
     // The workspace stays through each command of one Project. Volume removal keeps the current Chapter, so the chapter
@@ -1633,6 +1663,7 @@ function Stage1View({
         onRenamed={renamed}
         heldProject={() => held.current}
         unsavedNotice={unsavedNotice}
+        startCaret={createdProjectId === current.project.project.project_id ? CHAPTER_START : undefined}
       />
     );
   }
@@ -1676,6 +1707,7 @@ function Stage1View({
         fetchImpl={fetchImpl}
         cryptoImpl={cryptoImpl}
         setCurrent={take}
+        onCreated={(next) => { setCreatedProjectId(projectName(next)?.projectId); take(next); }}
       />
     );
   }
