@@ -69,8 +69,12 @@ export function AssistantComposer({ context, available, sending, current, run, s
     edited.current = true;
     if (context !== undefined) clearResendRunControl(context.scope);
   } });
-  const enabled = available && context?.canSubmit === true && context.chapterId !== undefined
-    && !sending && !busy && pending === undefined && (current === undefined || known);
+  // A send during the automatic save waits for that save, so that the AgentRun gets the saved text (ADR 0108, section
+  // 1). The send button is disabled during the wait.
+  const [waitingForSave, setWaitingForSave] = useState(false);
+  const ready = available && (context?.canSubmit === true || context?.waitsForSave === true)
+    && context.chapterId !== undefined && !sending && !busy && pending === undefined && (current === undefined || known);
+  const enabled = ready && !waitingForSave;
   // The cancellation ends the Run and needs no chapter, so it shows for each known Run that is not settled.
   const cancellable = available && context?.canSubmit === true && !sending && !busy && pending === undefined;
 
@@ -175,8 +179,13 @@ export function AssistantComposer({ context, available, sending, current, run, s
   }, [context?.scope.owner_user_id, context?.scope.project_id, available]);
 
   // The action of the send button: a pause for an empty field during a Run in progress, else a send of the message.
-  const submit = () => {
-    if (!enabled) return;
+  // `afterSave` is the send at the end of the wait for the automatic save.
+  const submit = (afterSave = false) => {
+    if (!(afterSave ? ready : enabled)) return;
+    if (context?.canSubmit !== true) {
+      setWaitingForSave(true);
+      return;
+    }
     if (active && context !== undefined) {
       if (pause || message.trim().length > 0) void submitControl(freezeRunControl(context, run,
         pause ? { kind: "pause" } : { kind: "guidance", text: message.trim(),
@@ -190,9 +199,18 @@ export function AssistantComposer({ context, available, sending, current, run, s
     }
   };
 
+  // At the end of the save, the send goes with the new context. A save that ends in a problem ends the wait, and the
+  // message stays in the input.
+  useEffect(() => {
+    if (!waitingForSave) return;
+    if (context?.canSubmit === true || context?.waitsForSave !== true) setWaitingForSave(false);
+    if (context?.canSubmit === true) submit(true);
+  }, [waitingForSave, context?.canSubmit, context?.waitsForSave]);
+
   return <div className="composer-dock">
     {picker.list}
-    <form className="composer" data-writing-assistant-composer="" onSubmit={(event) => {
+    <form className="composer" data-writing-assistant-composer=""
+      data-waiting-for-save={waitingForSave ? "" : undefined} onSubmit={(event) => {
       event.preventDefault();
       submit();
     }}>

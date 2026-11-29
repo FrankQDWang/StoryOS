@@ -115,6 +115,8 @@ interface ProjectEditorHandle {
 interface ProjectEditorStatus {
   selectedChapterId: string;
   canSubmit: boolean;
+  /** True when only the automatic save in progress blocks a send. A send then waits for it (ADR 0108, section 1). */
+  waitsForSave: boolean;
   /** The Chapter whose text the editor part shows: the Arriving Chapter only when it has a copy, and its heading. */
   shown: { chapterId: string; title: string };
 }
@@ -192,7 +194,8 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
   const [tree, setTree] = useState<GetManuscriptTreeResponse | undefined>(undefined);
   const [treeOpen, setTreeOpen] = useState<{ open: unknown; first: boolean } | undefined>(undefined);
   const [status, setStatus] = useState<ProjectEditorStatus>({ selectedChapterId: state.chapter.chapter.chapter_id,
-    canSubmit: false, shown: { chapterId: state.chapter.chapter.chapter_id, title: state.chapter.chapter.title } });
+    canSubmit: false, waitsForSave: false,
+    shown: { chapterId: state.chapter.chapter.chapter_id, title: state.chapter.chapter.title } });
   // The copies of Chapter text of this Project (ADR 0105). They end when the tab leaves the Project.
   const [copies] = useState(() => createChapterCopies({ scope: state.project.project_scope, baseUrl, fetchImpl,
     timers: props.writingTimers }));
@@ -266,6 +269,7 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
         scope: state.project.project_scope,
         chapterId: currentChapterId, tree,
         canSubmit: status.canSubmit,
+        waitsForSave: status.waitsForSave,
         baseUrl, fetchImpl, cryptoImpl, reads: state.reads,
       }}
       tree={(
@@ -1134,16 +1138,19 @@ function ProjectEditorView({
   }, [hasArrivalInput]);
   const selectedChapterId = selectedChapter.chapter.chapter_id;
   // A message to the assistant targets the Current Chapter, so the author cannot send one during the arrival.
-  const canSubmit = selectedChapterId === currentChapterId && saveState === "saved" && !readOnly && !resultUnknown
-    && arrival === undefined && handOver === undefined;
+  const sendable = selectedChapterId === currentChapterId && !readOnly && !resultUnknown && arrival === undefined
+    && handOver === undefined;
+  const canSubmit = sendable && saveState === "saved";
+  const waitsForSave = sendable && saveState === "saving";
   // From the selection, the contents mark the Arriving Chapter as the selected Chapter.
   const markedChapterId = arrival ?? selectedChapterId;
   // An Arriving Chapter with no copy does not show its text, so the editor part still shows the selected Chapter.
   const shownChapterId = arriving === undefined ? selectedChapterId : arrival ?? selectedChapterId;
   const shownTitle = arriving?.title ?? selectedChapter.chapter.title;
   useEffect(() => {
-    onStatus({ selectedChapterId: markedChapterId, canSubmit, shown: { chapterId: shownChapterId, title: shownTitle } });
-  }, [markedChapterId, canSubmit, shownChapterId, shownTitle, onStatus]);
+    onStatus({ selectedChapterId: markedChapterId, canSubmit, waitsForSave,
+      shown: { chapterId: shownChapterId, title: shownTitle } });
+  }, [markedChapterId, canSubmit, waitsForSave, shownChapterId, shownTitle, onStatus]);
   // The saved Chapter text: each applied save moves the Editor Session base, and not the Chapter read (#1944).
   const savedRevision = state.editor.kind === "editor-ready"
     ? state.editor.session.base_snapshot.materialized_revision : selectedChapter.chapter.current_revision;
