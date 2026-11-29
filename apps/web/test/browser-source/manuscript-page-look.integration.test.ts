@@ -1,0 +1,192 @@
+import { afterEach, beforeAll, expect, it } from "vitest";
+import { userEvent } from "vitest/browser";
+import { act, createElement } from "react";
+import { createRoot, type Root } from "react-dom/client";
+
+import type { BlockProposalProjection } from "../../src/block-proposal-decoration.ts";
+import type { ManuscriptParagraph } from "../../src/manuscript-doc.ts";
+import { ManuscriptEditor } from "../../src/manuscript-editor.tsx";
+import { draftEntries, removeDraftReference } from "../../src/selection-reference-draft.ts";
+import { withActEnvironment } from "./proposal-display-harness.ts";
+import { CHAPTER, OWNER, PROJECT, REVISION } from "./scenario.ts";
+
+const SCOPE = { owner_user_id: OWNER, project_id: PROJECT };
+const BLOCK_IDS = ["018f0000-0000-7001-8000-0000001987a1", "018f0000-0000-7001-8000-0000001987a2",
+  "018f0000-0000-7001-8000-0000001987a3", "018f0000-0000-7001-8000-0000001987a4"];
+const PROPOSAL = "018f0000-0000-7001-8000-0000001987b1";
+const LINE = "江上的雾一直没有散，渡口的人都在等那条迟到的船。";
+
+let mounted: { root: Root; page: HTMLElement } | undefined;
+
+beforeAll(async () => {
+  const styles = Object.assign(document.createElement("link"), { rel: "stylesheet", href: "/src/writing-workspace.css" });
+  const loaded = new Promise((resolve, reject) => { styles.onload = resolve; styles.onerror = reject; });
+  document.head.append(styles);
+  await loaded;
+});
+
+afterEach(async () => {
+  if (mounted !== undefined) {
+    const { root, page } = mounted;
+    await withActEnvironment(async () => { await act(async () => { root.unmount(); }); });
+    page.remove();
+    mounted = undefined;
+  }
+  for (const entry of draftEntries(SCOPE)) removeDraftReference(SCOPE, entry.key);
+  sessionStorage.clear();
+});
+
+function paragraphs(...texts: string[]): ManuscriptParagraph[] {
+  return texts.map((text, index) => ({ manuscript_block_id: BLOCK_IDS[index]!, text }));
+}
+
+/** Shows the editor in the editor panel of a workspace of 600 px height, with the title and the status line. */
+async function showEditor(blocks: ManuscriptParagraph[], options: { editable?: boolean;
+  proposals?: BlockProposalProjection[] } = {}) {
+  const page = document.createElement("section");
+  page.className = "workspace";
+  page.style.height = "600px";
+  page.innerHTML = '<aside class="tree-panel"></aside><section class="editor-panel"><h2>第一章</h2>'
+    + '<div data-editor-host=""></div><div class="editor-status">已保存</div></section><aside></aside>';
+  document.body.append(page);
+  const host = page.querySelector<HTMLElement>("[data-editor-host]")!;
+  host.style.display = "contents";
+  const root = createRoot(host);
+  mounted = { root, page };
+  await withActEnvironment(async () => {
+    await act(async () => {
+      root.render(createElement(ManuscriptEditor, {
+        blocks, editable: options.editable ?? true, proposals: options.proposals ?? [],
+        referenceSource: { scope: SCOPE, chapterId: CHAPTER, revisionId: REVISION, saved: true,
+          tree: { volumes: [{ chapters: [{ chapter_id: CHAPTER, title: "第一章" }] }] } },
+      }));
+    });
+  });
+  const editor = page.querySelector<HTMLElement>("[data-manuscript-editor]")!;
+  return { page, editor, panel: page.querySelector<HTMLElement>(".editor-panel")! };
+}
+
+/** The DOM caret in the editor: the text of its block and the offset in that text. */
+function caret(editor: HTMLElement) {
+  const selection = document.getSelection()!;
+  if (selection.rangeCount === 0 || !selection.isCollapsed || !editor.contains(selection.anchorNode)) return undefined;
+  const block = selection.anchorNode!.nodeType === Node.TEXT_NODE ? selection.anchorNode!.parentElement!
+    : selection.anchorNode as Element;
+  const range = document.createRange();
+  range.setStart(block, 0);
+  range.setEnd(selection.anchorNode!, selection.anchorOffset);
+  return { block: block.textContent, offset: range.toString().length };
+}
+
+/** Clicks the editor `above` px over the top of the status line, at its left padding. */
+async function clickBelowBlocks(editor: HTMLElement, panel: HTMLElement, above: number) {
+  const status = panel.querySelector(".editor-status")!.getBoundingClientRect();
+  const box = editor.getBoundingClientRect();
+  await userEvent.click(editor, { position: { x: 20, y: status.top - above - box.top } });
+}
+
+function overlaps(a: DOMRect, b: DOMRect): boolean {
+  return a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+}
+
+/** The line boxes of a text range: the glyph boxes of its characters, grown to the line height of the editor. */
+function lineBoxes(node: Text, from: number, to: number): DOMRect[] {
+  const range = document.createRange();
+  range.setStart(node, from);
+  range.setEnd(node, to);
+  const lineHeight = Number.parseFloat(getComputedStyle(node.parentElement!).lineHeight);
+  return [...range.getClientRects()].map((glyphs) => {
+    const middle = (glyphs.top + glyphs.bottom) / 2;
+    return new DOMRect(glyphs.left, middle - lineHeight / 2, glyphs.width, lineHeight);
+  });
+}
+
+it("gives each paragraph and each suggestion a first-line indent of two characters and a gap, and a heading none",
+  async () => {
+    const [, first, second] = paragraphs("", "第一段。", "第二段。");
+    const blocks = [{ manuscript_block_id: BLOCK_IDS[0]!, text: "第一节", block_kind: "heading" as const }, first!, second!];
+    const proposal: BlockProposalProjection = { proposalId: PROPOSAL, operationId: PROPOSAL, revisionId: PROPOSAL,
+      blockId: BLOCK_IDS[2]!, sourceRunId: PROPOSAL, sourceDecisionId: PROPOSAL, text: "第二段，改写。", eligible: true,
+      expectedHeads: [PROPOSAL] };
+    const { editor } = await showEditor(blocks, { proposals: [proposal] });
+    const look = (element: Element) => {
+      const style = getComputedStyle(element);
+      return { indent: style.textIndent, gap: style.marginBottom };
+    };
+    const fontSize = Number.parseFloat(getComputedStyle(editor).fontSize);
+    const lineHeight = Number.parseFloat(getComputedStyle(editor).lineHeight);
+    expect({
+      heading: look(editor.querySelector(":scope > h1")!).indent,
+      paragraphs: [...editor.querySelectorAll(":scope > p")].map(look),
+      suggestion: look(editor.querySelector(".block-proposal-text")!).indent,
+    }).toEqual({
+      heading: "0px",
+      paragraphs: [{ indent: `${2 * fontSize}px`, gap: `${lineHeight / 2}px` },
+        { indent: `${2 * fontSize}px`, gap: `${lineHeight / 2}px` }],
+      suggestion: `${2 * fontSize}px`,
+    });
+  });
+
+it("puts the caret in an empty Chapter after a click in the empty area at the bottom of the panel", async () => {
+  const { editor, panel } = await showEditor(paragraphs(""));
+  await clickBelowBlocks(editor, panel, 10);
+  expect({ focused: document.activeElement === editor, caret: caret(editor), text: editor.textContent })
+    .toEqual({ focused: true, caret: { block: "", offset: 0 }, text: "" });
+});
+
+it("puts the caret at the end of the last block after a click below it, and changes no text", async () => {
+  const { editor, panel } = await showEditor(paragraphs("第一段。", "第二段。", "第三段。"));
+  await clickBelowBlocks(editor, panel, 120);
+  expect({ focused: document.activeElement === editor, caret: caret(editor),
+    text: [...editor.querySelectorAll(":scope > p")].map((block) => block.textContent) })
+    .toEqual({ focused: true, caret: { block: "第三段。", offset: 4 }, text: ["第一段。", "第二段。", "第三段。"] });
+});
+
+it("keeps the caret where the author clicks in the text of a block", async () => {
+  const { editor } = await showEditor(paragraphs("第一段。", "第二段。", "第三段。"));
+  const first = editor.querySelector(":scope > p")!;
+  const box = first.getBoundingClientRect();
+  await userEvent.click(first, { position: { x: 1, y: box.height / 2 } });
+  expect(caret(editor)).toEqual({ block: "第一段。", offset: 0 });
+});
+
+it("gives a read-only editor no caret after a click below the last block", async () => {
+  const { editor, panel } = await showEditor(paragraphs("第一段。"), { editable: false });
+  await clickBelowBlocks(editor, panel, 10);
+  // The click keeps the behaviour of the browser: a text that is not editable shows no caret.
+  expect({ focused: document.activeElement === editor, editable: editor.getAttribute("contenteditable") })
+    .toEqual({ focused: false, editable: "false" });
+});
+
+/** Selects the text of the second paragraph from `from` to `to`, as a mouse selection does, and gives the bubble. */
+async function selectSecond(editor: HTMLElement, from: number, to: number) {
+  editor.focus({ preventScroll: true });
+  const text = editor.querySelectorAll(":scope > p")[1]!.firstChild as Text;
+  document.getSelection()!.setBaseAndExtent(text, from, text, to);
+  await expect.poll(() => document.querySelector("[data-add-selection-reference]")?.tagName).toBe("BUTTON");
+  return text;
+}
+
+const bubble = () => document.querySelector("[data-add-selection-reference]")!.getBoundingClientRect();
+
+it("shows the bubble above the first selected line, with no overlap of a selected line or the next line", async () => {
+  const { editor } = await showEditor(paragraphs(LINE, LINE.repeat(4), LINE));
+  const text = await selectSecond(editor, 2, LINE.length * 2);
+  const selected = lineBoxes(text, 2, LINE.length * 2);
+  const last = selected.at(-1)!;
+  const next = new DOMRect(text.parentElement!.getBoundingClientRect().left, last.bottom,
+    text.parentElement!.getBoundingClientRect().width, last.height);
+  await expect.poll(() => [...selected, next].some((line) => overlaps(bubble(), line))).toBe(false);
+  expect(bubble().bottom).toBeLessThanOrEqual(selected[0]!.top);
+});
+
+it("shows the bubble below the last selected line when the top of the panel has no room for it", async () => {
+  const { editor, panel } = await showEditor(paragraphs(LINE.repeat(8), LINE.repeat(4), LINE.repeat(8)));
+  const text = editor.querySelectorAll(":scope > p")[1]!.firstChild as Text;
+  const [firstLine] = lineBoxes(text, 0, 1);
+  panel.scrollTop += firstLine!.top - panel.getBoundingClientRect().top;
+  await selectSecond(editor, 0, LINE.length);
+  const selected = lineBoxes(text, 0, LINE.length);
+  await expect.poll(() => bubble().top).toBeGreaterThanOrEqual(selected.at(-1)!.bottom);
+  expect(selected.some((line) => overlaps(bubble(), line))).toBe(false);
+});

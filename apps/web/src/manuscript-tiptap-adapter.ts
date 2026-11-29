@@ -5,7 +5,7 @@ import Heading from "@tiptap/extension-heading";
 import Paragraph from "@tiptap/extension-paragraph";
 import Text from "@tiptap/extension-text";
 import UniqueID from "@tiptap/extension-unique-id";
-import { Plugin, PluginKey, TextSelection, type EditorState, type Transaction } from "@tiptap/pm/state";
+import { Plugin, PluginKey, Selection, TextSelection, type EditorState, type Transaction } from "@tiptap/pm/state";
 import { ReplaceStep } from "@tiptap/pm/transform";
 import type { EditorView } from "@tiptap/pm/view";
 
@@ -363,6 +363,18 @@ export function storyosEditorProps(blockId: string) {
         if (!narrowToFirstOwner(view)) return false;
         event.preventDefault();
         view.dispatch(view.state.tr.insertText(event.data));
+        return true;
+      },
+      // A click in the empty area below the last block puts the caret at its end (ADR 0108 section 2).
+      mousedown: (view: EditorView, event: Event) => {
+        if (!(event instanceof MouseEvent) || event.button !== 0 || event.target !== view.dom || !view.editable) {
+          return false;
+        }
+        const end = Selection.atEnd(view.state.doc);
+        if (event.clientY <= view.coordsAtPos(end.head).bottom) return false;
+        event.preventDefault();
+        view.dispatch(view.state.tr.setSelection(end));
+        view.focus();
         return true;
       },
       dragover: (_view: EditorView, event: Event) => {
