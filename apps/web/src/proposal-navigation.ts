@@ -55,9 +55,8 @@ export function navigateProposal(options: {
   navigation.queue = navigation.queue.then(async () => {
     if (!latest()) return;
     try {
-      // After an earlier navigation moved the base, this editor accepts no input, and the quiet check of that
-      // navigation settled the input before its command. A reopen of that navigation can also replace the Journal base,
-      // so a new quiet check of this editor can only refuse (#1911).
+      // The editor of a base that an earlier navigation moved is read-only and was quiet before that command, and the
+      // reopen of that navigation wrote a new base to the Local Edit Journal, so it needs no new check (#1911).
       const moved = options.writing !== undefined && navigation.movedBy === options.writing;
       const quiet = moved ? { kind: "ran" as const }
         : await options.writing?.runAfterQuiesce("settled", async () => undefined);
