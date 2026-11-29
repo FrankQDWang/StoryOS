@@ -163,7 +163,7 @@ function readReference(scope: ProjectScope): RequestReference | undefined {
         || !ref.history.every((exchange) => exchange !== null && typeof exchange === "object"
           && UUID.test(exchange.requestId) && UUID.test(exchange.conversationId)
           && (exchange.runId === undefined || UUID.test(exchange.runId))
-          && typeof exchange.message === "string" && Object.hasOwn(runLabels, exchange.status)
+          && typeof exchange.message === "string" && RUN_STATUSES.includes(exchange.status)
           && (exchange.result === undefined || typeof exchange.result === "string"))))) return undefined;
     return ref;
   } catch {
@@ -296,15 +296,12 @@ function AuthorMessages({ message, labels, skills, run, guidance }: {
   </>;
 }
 
-const runLabels: Record<GetAgentRunResponse["status"], string> = {
-  queued: "等待开始",
-  claimed: "正在处理",
-  waiting: "等待继续",
-  paused: "已暂停",
-  completed: "已完成",
-  refused: "无法完成",
-  cancelled: "已取消",
-};
+/** Each status of a Run. A stored exchange with another status is not valid. */
+const RUN_STATUSES: readonly unknown[] = [
+  "queued", "claimed", "waiting", "paused", "completed", "refused", "cancelled",
+] satisfies readonly GetAgentRunResponse["status"][];
+/** The one status word of a Run that is not settled (ADR 0108 section 1). */
+const PROCESSING_WORDS = "正在处理…";
 
 export function WritingAssistantPanel({
   collapsed, context, onOpenedProposal, onNavigateProposal, scheduleRefresh = scheduleRunRefresh,
@@ -460,7 +457,11 @@ export function WritingAssistantPanel({
     setReference(current);
     if (read > runReads.current.applied) {
       runReads.current.applied = read;
-      setRun(result);
+      // Between two steps of a Run, a read has no decision (the next step has none yet). The panel keeps the
+      // decision that it shows until a read with a decision or the settled read. A send and the open of a
+      // Conversation clear the shown Run, so the kept decision is always of this Run.
+      setRun((shown) => shown !== undefined && shown.decision.kind !== "absent" && result.decision.kind === "absent"
+        && !settledRun(result) ? { ...result, decision: shown.decision } : result);
     }
     // The Run exists, so its references go from the composer also after a lost acknowledgement.
     clearDraftReferences(current.scope, current.referenceKeys ?? []);
@@ -925,7 +926,7 @@ export function WritingAssistantPanel({
                 skills={current.skillNames} run={currentRun} guidance={current.guidance} />
               {currentTerminal ? null : opening !== undefined && currentRun === undefined
                 ? <p className="assistant-status" data-assistant-result-loading="">{RESULT_LOADING_SENTENCE}</p>
-                : <p data-assistant-run-status="">{currentRun === undefined ? "请求结果待确认" : runLabels[currentRun.status]}</p>}
+                : <p data-assistant-run-status="">{PROCESSING_WORDS}</p>}
               {/* The plan and the Subruns are below the status line while the Run works, and above the first result
                 after it ends (ADR 0103). */}
               {currentRun === undefined ? null : <RunPlanList run={currentRun} />}
@@ -936,7 +937,8 @@ export function WritingAssistantPanel({
                   tree={context?.tree} sourceChapterId={current.chapterId} onNavigate={onNavigateProposal}>
                   {useResearch}</RunResultList>
                 : <>{answerText(currentRun) !== undefined ? <AnswerText text={answerText(currentRun)!} className="assistant-result" current />
-                  : <p className="assistant-result" data-assistant-result="">{resultText(currentRun) ?? "结果尚未生成。"}</p>}
+                  : resultText(currentRun) === undefined ? null
+                    : <p className="assistant-result" data-assistant-result="">{resultText(currentRun)}</p>}
                   <SkillUseList run={currentRun} />
                   <ManuscriptUseList run={currentRun} />
                   {context === undefined ? null
@@ -945,7 +947,7 @@ export function WritingAssistantPanel({
                     : <ProposalLocationLinks locations={currentRun.decision.locations ?? []} tree={context?.tree}
                       sourceChapterId={current.chapterId} onNavigate={onNavigateProposal} />}</>}
               {currentTerminal || opening !== undefined ? null : <button type="button" data-assistant-inspect=""
-                onClick={() => { void inspectResult(); }}>检查结果</button>}
+                onClick={() => { void inspectResult(); }}>刷新</button>}
               {resultUnavailable && opening === undefined ? <p role="status">请求结果暂不可读取，请稍后检查。</p> : null}
             </section>
           )}
