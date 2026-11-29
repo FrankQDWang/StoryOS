@@ -136,21 +136,29 @@ export function BlockProposalDisplay({
   const [recoveryCheck, setRecoveryCheck] = useState<{ workspace: EditorReadyState; generation: number }>();
   const refreshedAcceptance = useRef(new Set<string>());
   const acceptingRef = useRef(false);
-  // A settled decision of this display takes Operations of one Proposal revision out of pending. A Proposal read that
-  // started before the settlement still gives them as pending, so the display does not show them until a later Proposal
-  // read answers (#1979). `"*"` is each Operation of the revision. `readStart` is the last read start at the settlement.
+  // A settled decision of this display takes Operations of a Proposal out of pending. A Proposal read or a list of the
+  // open suggestions that started before the settlement can still show them, so the display does not show them until
+  // a later Proposal read and a later list read answer (#1979). A Withdrawal closes each Operation of each revision
+  // (`revisionId` undefined, `operationIds` "*"). `readStart` and `listStart` are the last read starts at the settlement.
   const proposalReadStarts = useRef(0);
+  const listReadStarts = useRef(0);
   const [shownReadStart, setShownReadStart] = useState(0);
-  const [settledOperations, setSettledOperations] = useState<{ key: string; readStart: number }[]>([]);
-  const settleOperations = (proposalId: string, revisionId: string, operationIds: readonly string[] | "*") => {
-    const readStart = proposalReadStarts.current;
-    setSettledOperations((current) => [...current.filter((item) => item.readStart >= shownReadStart),
-      ...(operationIds === "*" ? ["*"] : operationIds).map((id) => ({ key: `${proposalId}@${revisionId}:${id}`,
-        readStart }))]);
+  const [shownListStart, setShownListStart] = useState(0);
+  type SettledOperations = { proposalId: string; revisionId: string | undefined; operationIds: readonly string[] | "*";
+    readStart: number; listStart: number };
+  const [settledOperations, setSettledOperations] = useState<SettledOperations[]>([]);
+  const earlierReadsShown = (item: SettledOperations) => item.readStart >= shownReadStart
+    || item.listStart >= shownListStart;
+  const settleOperations = (proposalId: string, revisionId: string | undefined,
+    operationIds: readonly string[] | "*") => {
+    const settled = { proposalId, revisionId, operationIds, readStart: proposalReadStarts.current,
+      listStart: listReadStarts.current };
+    setSettledOperations((current) => [...current.filter(earlierReadsShown), settled]);
   };
   const settledEarlier = (proposal: BlockProposalInspect, operationId: string) => settledOperations.some((item) =>
-    item.readStart >= shownReadStart && (item.key === `${proposal.proposal_id}@${proposal.revision_id}:${operationId}`
-      || item.key === `${proposal.proposal_id}@${proposal.revision_id}:*`));
+    earlierReadsShown(item) && item.proposalId === proposal.proposal_id
+      && (item.revisionId === undefined || item.revisionId === proposal.revision_id)
+      && (item.operationIds === "*" || item.operationIds.includes(operationId)));
   const knownLocators = [...locators, ...(openList.kind === "listed" ? openList.locators : []).filter((item) =>
     !locators.some((locator) => locator.proposalId === item.proposalId))];
   const effectiveLocators = [...knownLocators, ...recoveredProposalIds.filter((id) =>
@@ -224,11 +232,14 @@ export function BlockProposalDisplay({
   useEffect(() => {
     let active = true;
     const record = startSuggestionReadRef.current?.();
+    listReadStarts.current += 1;
+    const listStart = listReadStarts.current;
     void readOpenProposalList(scope, chapterId, editorProps.baseUrl, editorProps.fetchImpl).then((next) => {
       if (!active) return;
       setOpenList((current) => canonical(current) === canonical(next) ? current : next);
       if (next.kind === "listed") record?.(next.complete ? next.heads : undefined);
       setSuggestionList({ heads: next.kind === "listed" && next.complete ? next.heads : undefined, refreshKey });
+      setShownListStart(listStart);
     });
     return () => { active = false; };
   }, [scope.owner_user_id, scope.project_id, chapterId, refreshKey, settlementRefresh, settlements,
@@ -778,7 +789,7 @@ export function BlockProposalDisplay({
     report: (proposalId: string, message: string) => setDecisionMessages((current) =>
       ({ ...current, [proposalId]: message })),
     refresh: () => setSettlementRefresh((value) => value + 1),
-    withdrawn: (proposalId: string, revisionId: string) => settleOperations(proposalId, revisionId, "*"),
+    withdrawn: (proposalId: string) => settleOperations(proposalId, undefined, "*"),
     // A withdrawal opens the Project with each check of the first open, as before #1875.
     onAccepted: () => onAccepted(false),
   };

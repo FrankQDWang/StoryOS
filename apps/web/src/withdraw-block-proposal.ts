@@ -222,8 +222,8 @@ type DisplayedWithdrawControl = {
   markIdle: () => void;
   report: (proposalId: string, message: string) => void;
   refresh: () => void;
-  /** A resolved Withdrawal closed this Proposal revision. Its Operations do not show from the reads before it (#1979). */
-  withdrawn: (proposalId: string, revisionId: string) => void;
+  /** A resolved Withdrawal closed this Proposal. Its Operations do not show from the reads before it (#1979). */
+  withdrawn: (proposalId: string) => void;
   onAccepted: () => Promise<void>;
 };
 
@@ -292,7 +292,7 @@ export function dispatchDisplayedWithdraw(input: DisplayedWithdrawControl & {
       }
       input.report(input.target.proposalId, withdrawEffectMessage(response.effect.kind));
       if (response.effect.kind === "resolved") {
-        input.withdrawn(response.receipt.proposal_id, response.receipt.proposal_revision_id);
+        input.withdrawn(response.receipt.proposal_id);
       }
       input.refresh();
       await input.onAccepted();
@@ -322,7 +322,7 @@ export function dispatchDisplayedWithdrawRetry(input: DisplayedWithdrawControl &
         ? "已撤回，正文保持不变。"
         : "撤回结果尚未确认。请重试同一操作。");
       if (response.effect.kind === "resolved") {
-        input.withdrawn(response.receipt.proposal_id, response.receipt.proposal_revision_id);
+        input.withdrawn(response.receipt.proposal_id);
       }
       input.refresh();
       await input.onAccepted();

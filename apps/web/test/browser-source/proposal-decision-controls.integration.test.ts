@@ -399,7 +399,8 @@ function answerWithdrawal(workspace: EditorReadyState, proposal: Proposal): type
  * A Server of one Proposal for one decision. It serves only the open Proposal list of the Chapter, the read of the
  * Proposal, a Challenge, and the `decision` command of the Proposal, which `answer` answers. It records each other
  * request in `unexpected` and throws. After the decision, the Proposal read gives `decided` and the open Proposal list
- * has no Proposal. The fake holds the first list read and the first Proposal read after the decision until `release`.
+ * has no Proposal. The fake holds the first list read and the first Proposal read after the decision until `release`
+ * of the read. `answered()` is true when the page read the body of the Proposal read after the decision.
  */
 function decisionServer(workspace: EditorReadyState, proposal: Proposal, decided: Proposal,
   decision: "acceptances" | "withdrawals", answer: typeof fetch) {
@@ -411,11 +412,13 @@ function decisionServer(workspace: EditorReadyState, proposal: Proposal, decided
   const state = { proposal, list: { proposals: [proposal], completeness: "complete" } as OpenProposalListAnswer,
     hold: [] as string[], decided: false };
   const unexpected: string[] = [];
-  const held: (() => void)[] = [];
+  const held: { name: string; resolve: () => void }[] = [];
+  let answered = false;
   const holdOnce = async (name: string) => {
-    if (!state.hold.includes(name)) return;
+    if (!state.hold.includes(name)) return false;
     state.hold = state.hold.filter((item) => item !== name);
-    await new Promise<void>((resolve) => { held.push(resolve); });
+    await new Promise<void>((resolve) => { held.push({ name, resolve }); });
+    return true;
   };
   const refuse = (name: string) => {
     unexpected.push(name);
@@ -428,9 +431,16 @@ function decisionServer(workspace: EditorReadyState, proposal: Proposal, decided
       return withOpenProposalList(async () => refuse(name), workspace, state.list)(input, init);
     }
     if (name === read) {
-      await holdOnce(read);
-      return jsonResponse({ ...proposalFixture, project_scope: workspace.partition.project_scope,
+      const after = await holdOnce(read);
+      const response = jsonResponse({ ...proposalFixture, project_scope: workspace.partition.project_scope,
         proposal: state.proposal });
+      const text = response.text.bind(response);
+      response.text = async () => {
+        const body = await text();
+        if (after) answered = true;
+        return body;
+      };
+      return response;
     }
     if (name !== challenge && name !== command) return refuse(name);
     const response = await answer(input, init);
@@ -440,8 +450,14 @@ function decisionServer(workspace: EditorReadyState, proposal: Proposal, decided
     }
     return response;
   };
-  return { fetchImpl, unexpected, decided: () => state.decided, held: () => held.length,
-    release() { for (const resolve of held.splice(0)) resolve(); } };
+  return { fetchImpl, unexpected, decided: () => state.decided, held: () => held.length, answered: () => answered,
+    list, read,
+    release(name: string) {
+      for (const entry of held.filter((item) => item.name === name)) {
+        held.splice(held.indexOf(entry), 1);
+        entry.resolve();
+      }
+    } };
 }
 
 it.each([
@@ -480,10 +496,17 @@ it.each([
       await act(async () => { card()?.querySelector<HTMLButtonElement>(`button[data-proposal-${button}]`)?.click(); });
       await expect.poll(server.held).toBe(2);
       const between = { card: card() !== null, shown: [...shownAfter] };
-      await act(async () => { server.release(); });
+      // The Proposal read answers before the list read, which still has the Proposal.
+      server.release(server.read);
+      await expect.poll(server.answered).toBe(true);
+      // After the body read, the display uses the answer in promise callbacks only. One timer turn runs them.
+      await act(async () => { await new Promise((resolve) => { setTimeout(resolve, 0); }); });
+      const afterRead = { card: card() !== null, shown: [...shownAfter] };
+      await act(async () => { server.release(server.list); });
       await expect.poll(card).toBeNull();
-      expect({ between, shownAfter, failures: tab.failures, unexpected: server.unexpected })
-        .toEqual({ between: { card: false, shown: [] }, shownAfter: [], failures: [], unexpected: [] });
+      expect({ between, afterRead, shownAfter, failures: tab.failures, unexpected: server.unexpected })
+        .toEqual({ between: { card: false, shown: [] }, afterRead: { card: false, shown: [] }, shownAfter: [],
+          failures: [], unexpected: [] });
     } finally {
       observer.disconnect();
       await tab.unmount(); await test.close();
