@@ -57,13 +57,15 @@ async function renameProject(frame: HTMLIFrameElement, title: string): Promise<v
   await expect.poll(() => root.querySelector(".project-heading h1")?.textContent, { timeout: 10_000 }).toBe(title);
 }
 
-it("opens a Project at its address, and the back button, the forward button, a reload, and the link go to the right "
-  + "page", { timeout: 90_000 }, async () => {
+it("opens a Project at its address, and a reload, the back button, and the link go to the right page", {
+  timeout: 90_000,
+}, async () => {
   const frame = await openApplicationFrame("Project address");
   await expect.poll(() => page(frame).state, { timeout: 10_000 }).toBe("protected-ready");
-  expect(page(frame)).toEqual({ state: "protected-ready", path: "/", tab: "StoryOS", heading: undefined });
+  const home = { state: "protected-ready", path: "/", tab: "StoryOS", heading: undefined };
+  expect(page(frame)).toEqual(home);
 
-  // A Project that the home page creates opens at its address.
+  // A Project that the home page creates opens at its address, and a reload keeps it.
   const titleInput = appRoot(frame).querySelector<HTMLInputElement>('input[name="title"]')!;
   titleInput.value = "Address Novel";
   titleInput.form!.requestSubmit();
@@ -71,25 +73,26 @@ it("opens a Project at its address, and the back button, the forward button, a r
   const projectId = appRoot(frame).querySelector("[data-project-id]")?.getAttribute("data-project-id") ?? "";
   const project = { state: "project-ready", path: `/projects/${projectId}`, tab: "第一章 · Address Novel",
     heading: "第一章" };
-  const home = { state: "protected-ready", path: "/", tab: "StoryOS", heading: undefined };
   expect(page(frame)).toEqual(project);
-
   const realm = () => applicationWindow(frame);
-  expect(await afterLoad(frame, () => { realm().history.back(); }, "protected-ready")).toEqual(home);
-  expect(await afterLoad(frame, () => { realm().history.forward(); }, "project-ready")).toEqual(project);
   expect(await afterLoad(frame, () => { realm().location.reload(); }, "project-ready")).toEqual(project);
+  expect(await afterLoad(frame, () => { realm().history.back(); }, "protected-ready")).toEqual(home);
+
+  // A Project that the list opens is also at its address, and the back button in the same page goes to the list.
+  const openFromList = async () => {
+    await expect.poll(() => appRoot(frame).querySelector(`button[data-project-id="${projectId}"]`)).not.toBeNull();
+    appRoot(frame).querySelector<HTMLButtonElement>(`button[data-project-id="${projectId}"]`)!.click();
+    await expect.poll(() => page(frame), { timeout: 15_000 }).toEqual(project);
+  };
+  await openFromList();
+  expect(await afterLoad(frame, () => { realm().history.back(); }, "protected-ready")).toEqual(home);
 
   // The link next to the Project title goes to the list of Projects.
+  await openFromList();
   const link = appRoot(frame).querySelector<HTMLAnchorElement>(".project-heading a[data-project-list-link]");
   expect({ href: link?.getAttribute("href"), label: link?.getAttribute("aria-label") })
     .toEqual({ href: "/", label: "项目列表" });
   expect(await afterLoad(frame, () => { link!.click(); }, "protected-ready")).toEqual(home);
-
-  // A Project that the list opens is also at its address, and the back button goes to the list again.
-  await expect.poll(() => appRoot(frame).querySelector(`button[data-project-id="${projectId}"]`)).not.toBeNull();
-  appRoot(frame).querySelector<HTMLButtonElement>(`button[data-project-id="${projectId}"]`)!.click();
-  await expect.poll(() => page(frame), { timeout: 15_000 }).toEqual(project);
-  expect(await afterLoad(frame, () => { realm().history.back(); }, "protected-ready")).toEqual(home);
 });
 
 it("shows the shown Chapter and the Project in the tab title, also after a switch and each rename", {

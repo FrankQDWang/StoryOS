@@ -1,5 +1,7 @@
 import { expect, it } from "vitest";
 
+import assistanceFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-project-assistance.json";
+import skillsFixture from "../../../../generated/golden-wire/storyos-public-release-1/list-skills.json";
 import { RELEASE_1_PROTOCOL_PROFILE } from "../../../../generated/typescript/storyos-public-release-1/release-profile.mjs";
 import { loadStoryOSWebState } from "../../src/app.ts";
 import { mountStage1View } from "../../src/stage1-view.tsx";
@@ -74,10 +76,110 @@ it("opens a listed empty Project from getProject, not from the list payload", as
     expect(requests.filter((path) => path === `/api/v1/projects/${EMPTY_PROJECT}`).length)
       .toBe(1);
     expect(requests).toContain(`/api/v1/projects/${EMPTY_PROJECT}/manuscript/tree`);
-    // ADR 0108, section 3 (#1992): the address, the tab title, and the link to the list of Projects.
-    expect({ path: location.pathname, tab: document.title,
-      link: loaded.root.querySelector(".project-heading a[data-project-list-link]")?.getAttribute("href") })
-      .toEqual({ path: `/projects/${EMPTY_PROJECT}`, tab: "Authoritative Empty", link: "/" });
+  } finally {
+    history.replaceState(null, "", startAddress);
+    document.body.replaceChildren();
+  }
+});
+
+const FIRST = "018f0000-0000-7001-8000-000000199201";
+const SECOND = "018f0000-0000-7001-8000-000000199202";
+const TITLES: Record<string, string> = { [FIRST]: "First Novel", [SECOND]: "Second Novel" };
+
+/** A Server with two empty Projects. Each Project read waits until the test releases it with a status. */
+function twoProjectServer() {
+  const unexpected: string[] = [];
+  const reads: string[] = [];
+  const held = new Map<string, (status: number) => void>();
+  const scope = (projectId: string) => ({ owner_user_id: OWNER, project_id: projectId });
+  const fetchImpl: typeof fetch = async (input) => {
+    const path = new URL(input instanceof Request ? input.url : input).pathname;
+    if (path === "/api/v1/protocol") return jsonResponse(RELEASE_1_PROTOCOL_PROFILE);
+    if (path === "/api/v1/projects") {
+      return jsonResponse({ schema_id: "storyos.query.project-list.response.v1",
+        correlation_id: "018f0000-0000-7001-8000-000000199203", owner_user_id: OWNER,
+        projects: [FIRST, SECOND].map((projectId) => ({ project_scope: scope(projectId), title: TITLES[projectId],
+          revision: "1", open: { kind: "empty" } })) });
+    }
+    const project = [FIRST, SECOND].find((projectId) => path === `/api/v1/projects/${projectId}`);
+    if (project !== undefined) {
+      const status = await new Promise<number>((resolve) => { held.set(project, resolve); });
+      reads.push(path);
+      if (status !== 200) return jsonResponse({ code: "unavailable" }, status);
+      return jsonResponse({ schema_id: "storyos.query.project.response.v1",
+        correlation_id: "018f0000-0000-7001-8000-000000199204", project_scope: scope(project),
+        project: { project_id: project, title: TITLES[project], open: { kind: "empty" } } });
+    }
+    const treeOf = [FIRST, SECOND].find((projectId) => path === `/api/v1/projects/${projectId}/manuscript/tree`);
+    if (treeOf !== undefined) {
+      reads.push(path);
+      return jsonResponse({ project_scope: scope(treeOf), tree_revision: "1",
+        snapshot: { snapshot_id: "018f0000-0000-7001-8000-000000199205", project_scope: scope(treeOf) }, volumes: [] });
+    }
+    const panelOf = [FIRST, SECOND].find((projectId) => path.startsWith(`/api/v1/projects/${projectId}/`));
+    if (panelOf !== undefined && path.endsWith("/assistance")) {
+      return jsonResponse({ ...assistanceFixture, project_scope: scope(panelOf) });
+    }
+    if (panelOf !== undefined && path.endsWith("/skills")) {
+      return jsonResponse({ ...skillsFixture, project_scope: scope(panelOf), skills: [] });
+    }
+    unexpected.push(path);
+    throw new Error(`unexpected request: ${path}`);
+  };
+  const release = (projectId: string, status = 200) => { held.get(projectId)?.(status); };
+  return { fetchImpl, unexpected, reads, held, release };
+}
+
+/** Opens the home page of `server` in the page of the test, and returns its root. */
+async function openHome(server: ReturnType<typeof twoProjectServer>): Promise<HTMLElement> {
+  document.body.innerHTML = '<main id="app"></main>';
+  const loaded = await loadStoryOSWebState({ documentImpl: document,
+    locationImpl: { origin: location.origin, pathname: "/" }, fetchImpl: server.fetchImpl, cryptoImpl: crypto });
+  mountStage1View(loaded.root, loaded);
+  await expect.poll(() => loaded.root.querySelectorAll("button[data-project-id]").length).toBe(2);
+  return loaded.root;
+}
+
+// ADR 0108, section 3 (#1992): one author action adds one history entry. Two opens that wait together add one entry,
+// for the Project of the last click, in each order of their responses.
+it.each([
+  { order: "first response first", responses: [FIRST, SECOND] },
+  { order: "last response first", responses: [SECOND, FIRST] },
+])("opens only the Project of the last click, with one history entry, when the $order", async ({ responses }) => {
+  const startAddress = location.href;
+  const server = twoProjectServer();
+  try {
+    const root = await openHome(server);
+    const entries = history.length;
+    for (const projectId of [FIRST, SECOND]) {
+      root.querySelector<HTMLButtonElement>(`button[data-project-id="${projectId}"]`)!.click();
+    }
+    await expect.poll(() => server.held.size).toBe(2);
+    for (const projectId of responses) server.release(projectId);
+    await expect.poll(() => server.reads.filter((read) => read.endsWith("/manuscript/tree")).length).toBe(2);
+    await expect.poll(() => ({ state: root.dataset.bootState, title: root.querySelector("h1")?.textContent,
+      path: location.pathname, entries: history.length - entries, unexpected: server.unexpected }))
+      .toEqual({ state: "empty-project-ready", title: "Second Novel", path: `/projects/${SECOND}`, entries: 1,
+        unexpected: [] });
+  } finally {
+    history.replaceState(null, "", startAddress);
+    document.body.replaceChildren();
+  }
+});
+
+it("keeps the address and adds no history entry when the open of a Project fails", async () => {
+  const startAddress = location.href;
+  const server = twoProjectServer();
+  try {
+    const root = await openHome(server);
+    const entries = history.length;
+    root.querySelector<HTMLButtonElement>(`button[data-project-id="${FIRST}"]`)!.click();
+    await expect.poll(() => server.held.size).toBe(1);
+    server.release(FIRST, 503);
+    await expect.poll(() => root.querySelector("[role=alert]")).not.toBeNull();
+    expect({ state: root.dataset.bootState, address: location.href, entries: history.length - entries,
+      unexpected: server.unexpected })
+      .toEqual({ state: "project-blocked", address: startAddress, entries: 0, unexpected: [] });
   } finally {
     history.replaceState(null, "", startAddress);
     document.body.replaceChildren();

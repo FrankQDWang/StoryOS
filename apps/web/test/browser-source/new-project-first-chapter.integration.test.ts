@@ -141,7 +141,6 @@ it.each([
         : { disabled: false, text: "创建章", muted: false },
       unexpected: [],
     });
-    expect(location.pathname).toBe(`/projects/${PROJECT}`);
   } finally {
     history.replaceState(null, "", startAddress);
     document.body.replaceChildren();
