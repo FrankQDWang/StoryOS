@@ -68,8 +68,8 @@ type Setup = {
   stored?: StoredRun;
   /** The routes that are held from the start. */
   held?: readonly string[];
-  /** The Runs whose row in the read of their Conversation says that they work. */
-  working?: readonly string[];
+  /** The status of a row in the read of a Conversation, by Run. Each other row is completed. */
+  rows?: Readonly<Record<string, "queued" | "claimed" | "paused">>;
 };
 
 /**
@@ -77,7 +77,7 @@ type Setup = {
  * `conversations`, with the Project in the path. A held request answers only after `release`.
  */
 async function openPanel({ conversations, answers = {}, stored: storedRun = STORED, held: heldAtStart = [],
-  working = [] }: Setup) {
+  rows = {} }: Setup) {
   seedProseRequest({ scope, message: storedRun.message, chapterId: CHAPTER, correlationId: id("e6c"),
     idempotencyKey: id("e6d"), snapshotId: id("e6e"), runId: storedRun.runId, conversationId: B });
   const runRead = (stored: StoredRun) => jsonResponse({ ...agentRunFixture, project_scope: scope, run_id: stored.runId,
@@ -88,7 +88,7 @@ async function openPanel({ conversations, answers = {}, stored: storedRun = STOR
   const conversationRead = (conversationId: string) => jsonResponse({ ...conversationFixture, project_scope: scope,
     conversation_id: conversationId, completeness: "complete", runs: runsOf(conversationId).map((stored) => ({
       run_id: stored.runId, author_message: stored.message, chapter_id: CHAPTER,
-      status: working.includes(stored.runId) ? "claimed" : "completed", created_at: "2026-11-27T09:30:00.000Z" })) });
+      status: rows[stored.runId] ?? "completed", created_at: "2026-11-27T09:30:00.000Z" })) });
   const proposalRead = (proposalId: string) => jsonResponse({ ...proposalFixture, project_scope: scope,
     proposal: { ...proposalFixture.proposal, proposal_id: proposalId,
       source: { kind: "agent_run_decision", run_id: PROSE.runId, decision_id: id("e6b") } } });
@@ -284,22 +284,23 @@ it("shows the author messages of the selected Conversation before its Runs answe
 
 // ADR 0108 section 1: a Run that works shows `正在处理…`, also before its Run read answers. The test above shows the
 // line of a result that loads for a Run whose row is completed.
-it("shows `正在处理…` for the newest Run of a selected Conversation whose row says that it works", async () => {
-  const panel = await openPanel({ conversations: [A], working: [RUNS[2]!.runId] });
-  panel.hold(A3);
-  await panel.select(A);
-  await expect.poll(panel.exchanges)
-    .toEqual([["A first", "Answer to A first"], ["A second", "Answer to A second"], ["A third"]]);
-  const held = panel.currentSection()?.querySelector("[data-assistant-run-status]")?.textContent ?? null;
-  await panel.release(A3);
+it.each(["queued", "claimed", "paused"] as const)(
+  "shows `正在处理…` for the newest Run of a selected Conversation whose row is %s", async (status) => {
+    const panel = await openPanel({ conversations: [A], rows: { [RUNS[2]!.runId]: status } });
+    panel.hold(A3);
+    await panel.select(A);
+    await expect.poll(panel.exchanges)
+      .toEqual([["A first", "Answer to A first"], ["A second", "Answer to A second"], ["A third"]]);
+    const held = panel.currentSection()?.querySelector("[data-assistant-run-status]")?.textContent ?? null;
+    await panel.release(A3);
 
-  expect({ held, opened: panel.exchanges(), unexpected: panel.unexpected, unused: panel.unused() }).toEqual({
-    held: "正在处理…",
-    opened: A_SHOWN,
-    unexpected: [],
-    unused: [],
+    expect({ held, opened: panel.exchanges(), unexpected: panel.unexpected, unused: panel.unused() }).toEqual({
+      held: "正在处理…",
+      opened: A_SHOWN,
+      unexpected: [],
+      unused: [],
+    });
   });
-});
 
 it("starts the reads of the three Runs of a Conversation at the same time", async () => {
   const panel = await openPanel({ conversations: [A] });
