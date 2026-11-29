@@ -13,7 +13,7 @@ import {
   sentDraftEntries, useReferenceDraft, type DraftReference,
 } from "./selection-reference-draft.ts";
 import type { SelectionReference } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
-import { useSkillPicker } from "./skill-picker.tsx";
+import { composing, useSkillPicker } from "./skill-picker.tsx";
 
 
 /** The references, the labels, and the keys of the draft references that a message sends. */
@@ -27,7 +27,7 @@ export function AssistantComposer({ context, available, sending, current, run, s
   sending: boolean;
   current?: { runId?: string; conversationId?: string } | undefined;
   run?: GetAgentRunResponse | undefined;
-  /** The Skills of the deployment for the `$` picker, or `undefined` when the read failed. */
+  /** The Skills of the deployment for the Skill picker, or `undefined` when the read failed. */
   skills?: readonly SkillCatalogEntry[] | undefined;
   onSend: (message: string, acknowledged: () => void, frozen?: SentReferences, recorded?: () => void,
     selected?: SentSkills) => void;
@@ -174,22 +174,27 @@ export function AssistantComposer({ context, available, sending, current, run, s
     }
   }, [context?.scope.owner_user_id, context?.scope.project_id, available]);
 
+  // The action of the send button: a pause for an empty field during a Run in progress, else a send of the message.
+  const submit = () => {
+    if (!enabled) return;
+    if (active && context !== undefined) {
+      if (pause || message.trim().length > 0) void submitControl(freezeRunControl(context, run,
+        pause ? { kind: "pause" } : { kind: "guidance", text: message.trim(),
+          ...sentReferences(sentDraftEntries(draft.entries)) }));
+    } else if (message.trim().length > 0) {
+      onSend(message.trim(), () => {
+        setMessage("");
+        picker.clear();
+      }, undefined, recorded, picker.selected.length === 0 ? undefined
+        : { references: picker.selected, unavailable: picker.clear });
+    }
+  };
+
   return <div className="composer-dock">
     {picker.list}
     <form className="composer" data-writing-assistant-composer="" onSubmit={(event) => {
       event.preventDefault();
-      if (!enabled) return;
-      if (active && context !== undefined) {
-        if (pause || message.trim().length > 0) void submitControl(freezeRunControl(context, run,
-          pause ? { kind: "pause" } : { kind: "guidance", text: message.trim(),
-            ...sentReferences(sentDraftEntries(draft.entries)) }));
-      } else if (message.trim().length > 0) {
-        onSend(message.trim(), () => {
-          setMessage("");
-          picker.clear();
-        }, undefined, recorded, picker.selected.length === 0 ? undefined
-          : { references: picker.selected, unavailable: picker.clear });
-      }
+      submit();
     }}>
       {(draft.entries.length === 0 && picker.selected.length === 0) || context === undefined ? null
         : <ul className="composer-references">
@@ -210,6 +215,15 @@ export function AssistantComposer({ context, available, sending, current, run, s
       </ul>}
       <textarea name="assistant-message" aria-label="给写作助手的消息" rows={2} maxLength={4000}
         {...picker.field}
+        // Enter and Cmd+Enter (Ctrl+Enter) send the message, and Shift+Enter adds a line (ADR 0108 section 1). An
+        // Enter adds no line also when the composer cannot send. The key goes to an open picker or an input method.
+        onKeyDown={(event) => {
+          picker.field.onKeyDown(event);
+          if (event.defaultPrevented || event.key !== "Enter" || event.shiftKey || composing(event)) return;
+          event.preventDefault();
+          // Enter does not pause a Run, because the field has no message.
+          if (message.trim().length > 0) submit();
+        }}
         value={message} onChange={(event) => {
           setMessage(event.currentTarget.value);
           picker.edited(event.currentTarget.value, event.currentTarget.selectionStart);

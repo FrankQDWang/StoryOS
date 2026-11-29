@@ -1,5 +1,6 @@
 import { act, createElement } from "react";
 import { afterEach, expect, it } from "vitest";
+import { userEvent } from "vitest/browser";
 import agentRunFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-agent-run.json";
 import assistanceFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-project-assistance.json";
 import challengeFixture from "../../../../generated/golden-wire/storyos-public-release-1/create-project-command-challenge.json";
@@ -18,7 +19,8 @@ import { applyTrustedInput } from "../support/browser-command-client.ts";
 import { openPanelHost, seedProseRequest } from "./assistant-panel-harness.ts";
 import { BLOCK, CHAPTER, OWNER, PROJECT, REVISION, jsonResponse } from "./scenario.ts";
 
-// ADR 0089 sections 5, 7, and 8: the author selects Skills with the $ picker, and no view shows a digest.
+// ADR 0089 sections 5, 7, and 8 and ADR 0108 section 1: the author selects Skills with the $ or / picker, Enter sends
+// the message, and no view shows a digest.
 const scope = { owner_user_id: OWNER, project_id: PROJECT };
 const CONVERSATION = agentRunFixture.conversation_id;
 const RUN_IN_PROGRESS = "018f0000-0000-7001-8000-000000000c81";
@@ -58,7 +60,7 @@ afterEach(async () => {
  * Opens the panel on a fake Server. `skills` is the answer of listSkills, `claimed` stores a Run in
  * progress, and `create` gives the answer of each createAgentRun in order (the default admits the Run).
  */
-async function openPanel(setup: { skills?: SkillCatalogEntry[] | "failed"; claimed?: boolean;
+async function openPanel(setup: { skills?: SkillCatalogEntry[] | "failed"; claimed?: boolean; readOnly?: boolean;
   create?: Array<"unavailable" | "refused">; uses?: SkillUseInspect[] } = {}) {
   if (setup.claimed === true) {
     seedProseRequest({
@@ -109,7 +111,7 @@ async function openPanel(setup: { skills?: SkillCatalogEntry[] | "failed"; claim
     await act(async () => {
       panelHost.root.render(createElement(WritingAssistantPanel, {
         collapsed: false, scheduleRefresh: () => () => {},
-        context: { scope, chapterId: CHAPTER, canSubmit: true, baseUrl: location.origin, fetchImpl, cryptoImpl: crypto },
+        context: { scope, chapterId: CHAPTER, canSubmit: setup.readOnly !== true, baseUrl: location.origin, fetchImpl, cryptoImpl: crypto },
       }));
     });
     await settle();
@@ -131,10 +133,20 @@ async function openPanel(setup: { skills?: SkillCatalogEntry[] | "failed"; claim
       await applyTrustedInput({ operation: "enter" });
       await settle();
     },
-    key: async (key: string, isComposing = false) => {
-      await act(async () => {
-        field().dispatchEvent(new KeyboardEvent("keydown", { key, isComposing, bubbles: true, cancelable: true }));
-      });
+    /** Presses keys with the trusted keyboard of the browser, in the syntax of `userEvent.keyboard`. */
+    keys: async (keys: string) => {
+      field().focus();
+      await userEvent.keyboard(keys);
+      await settle();
+    },
+    /** Dispatches a key that the page makes, and gives true when a handler stopped its default. */
+    key: async (key: string, isComposing = false, keyCode?: number) => {
+      const event = new KeyboardEvent("keydown", { key, isComposing, bubbles: true, cancelable: true });
+      // The constructor of the browser ignores a key code.
+      if (keyCode !== undefined) Object.defineProperty(event, "keyCode", { value: keyCode });
+      await act(async () => { field().dispatchEvent(event); });
+      await settle();
+      return event.defaultPrevented;
     },
     click: async (selector: string) => {
       await act(async () => {
@@ -197,6 +209,10 @@ it.each([
   ["a $ at the start of the message", {}, "$", true],
   ["a ￥ after white space", {}, "Help ￥", true],
   ["a $ after a letter", {}, "US$", false],
+  ["a / at the start of the message", {}, "/", true],
+  ["a / after a space", {}, "Help /", true],
+  ["a / after a line feed", {}, "Help\n/", true],
+  ["a / after a letter", {}, "and/or", false],
   ["an empty Skill list", { skills: [] }, "$", false],
   ["a failed read of the Skills", { skills: "failed" as const }, "$", false],
   ["a steering message for a Run in progress", { claimed: true }, "$", false],
@@ -240,12 +256,12 @@ it("moves the active entry with the arrow keys, takes no key during a compositio
   active();
   await panel.key("ArrowUp");
   active();
-  await panel.key("Enter");
+  await panel.enter();
   const selected = panel.view();
   await panel.type("$");
 
   expect({ steps, picker: selected.picker, text: selected.text, chips: selected.chips, focused: selected.focused,
-    activeDescendant: selected.activeDescendant, left: panel.view().picker?.options }).toEqual({
+    activeDescendant: selected.activeDescendant, left: panel.view().picker?.options, posts: panel.posts }).toEqual({
     steps: [
       ["skill-option-internal-comms", "skill-option-internal-comms"],
       ["skill-option-internal-comms", "skill-option-internal-comms"],
@@ -255,10 +271,12 @@ it("moves the active entry with the arrow keys, takes no key during a compositio
     picker: null, text: "Help ", chips: [["$internal-comms", "移除技能"]], focused: true, activeDescendant: null,
     // A Skill with a chip is not in the picker.
     left: [["dialogue-style-guide", DIALOGUE.description]],
+    // The Enter that selects a Skill sends no message.
+    posts: [],
   });
 });
 
-it("closes the picker with Escape and keeps the text, selects with a click, and keeps Enter for a new line", async () => {
+it("closes the picker with Escape and keeps the text, and selects with a click", async () => {
   const panel = await openPanel();
   await panel.type("Use $");
   await panel.key("Escape");
@@ -266,15 +284,82 @@ it("closes the picker with Escape and keeps the text, selects with a click, and 
   await panel.type(" $");
   await panel.click("[data-skill-option=internal-comms]");
   const clicked = panel.view();
-  await panel.enter();
 
   expect({ escaped: [escaped.picker, escaped.text], clicked: [clicked.text, clicked.chips, clicked.focused],
-    closed: panel.view().text, posts: panel.posts }).toEqual({
+    posts: panel.posts }).toEqual({
     escaped: [null, "Use $"],
     clicked: ["Use $ ", [["$internal-comms", "移除技能"]], true],
-    closed: "Use $ \n",
     posts: [],
   });
+});
+
+it("finds a Skill by a part of its description, with no case difference", async () => {
+  const panel = await openPanel({ skills: [{ ...DIALOGUE, description: "对白的写法。" },
+    { ...COMMS, description: "The Tone of Memos." }] });
+  await panel.type("/对白");
+  const dialogue = panel.view().picker?.options;
+  await panel.keys("{Escape}");
+  await panel.type(" $memo");
+
+  expect({ dialogue, memo: panel.view().picker?.options }).toEqual({
+    dialogue: [["dialogue-style-guide", "对白的写法。"]],
+    memo: [["internal-comms", "The Tone of Memos."]],
+  });
+});
+
+/** The author message of each createAgentRun request. */
+const sentMessages = (posts: Post[]) => posts.filter((post) => post.route === "agent-runs")
+  .map((post) => post.body.create_agent_run_input?.author_message.text);
+
+it("adds a line with Shift+Enter, sends with Enter as the send button does, and empties the field", async () => {
+  const panel = await openPanel();
+  await panel.type("First");
+  await panel.keys("{Shift>}{Enter}{/Shift}");
+  await panel.type("line");
+  const typed = [panel.view().text, sentMessages(panel.posts)];
+  await panel.enter();
+
+  expect({ typed, sent: sentMessages(panel.posts), text: panel.view().text,
+    current: panel.view().current }).toEqual({
+    typed: ["First\nline", []],
+    sent: ["First\nline"],
+    text: "",
+    current: [],
+  });
+});
+
+it.each([["Cmd+Enter", "{Meta>}{Enter}{/Meta}"], ["Ctrl+Enter", "{Control>}{Enter}{/Control}"]])(
+  "sends with %s", async (_, keys) => {
+    const panel = await openPanel();
+    await panel.type("Help.");
+    await panel.keys(keys);
+
+    expect({ sent: sentMessages(panel.posts), text: panel.view().text }).toEqual({ sent: ["Help."], text: "" });
+  });
+
+it.each([
+  ["an input-method composition", true, undefined],
+  ["the key code 229 of an input method", false, 229],
+])("leaves Enter to the input method during %s", async (_, isComposing, keyCode) => {
+  const panel = await openPanel();
+  await panel.type("Help.");
+  const prevented = await panel.key("Enter", isComposing, keyCode);
+
+  expect({ prevented, posts: panel.posts, text: panel.view().text }).toEqual({
+    prevented: false, posts: [], text: "Help." });
+});
+
+it.each([
+  ["a message of only white space", {}, "  "],
+  ["a composer with no write permission", { readOnly: true }, "Help."],
+  // The send button is the pause button then, and Enter does not pause the Run.
+  ["an empty field during a Run in progress", { claimed: true }, ""],
+])("does not send and adds no line at Enter for %s", async (_, setup, text) => {
+  const panel = await openPanel(setup);
+  if (text.length > 0) await panel.type(text);
+  await panel.enter();
+
+  expect({ posts: panel.posts, text: panel.view().text }).toEqual({ posts: [], text });
 });
 
 it("opens no picker with 8 chips, removes a chip, and drops the chips at a reload", async () => {
