@@ -334,9 +334,13 @@ export function storyosEditorProps(blockId: string) {
     },
     handleDrop: (view: EditorView, event: DragEvent) => {
       event.preventDefault();
-      // A drop on the empty surfaces of the editor goes to the end of the block above it (ADR 0108 section 2).
-      const above = event.target === view.dom ? endOfBlockAbove(view, event.clientY) : undefined;
-      const dropPos = view.posAtCoords({ left: event.clientX, top: event.clientY });
+      // A drop on the empty surfaces of the editor goes to the end of the block above it (ADR 0108 section 2). A drop in
+      // the side padding beside a block goes to the line beside it, as a drop in text does.
+      const beside = event.target === view.dom ? blockBeside(view, event.clientY) : undefined;
+      const above = event.target === view.dom && beside === undefined ? endOfBlockAbove(view, event.clientY) : undefined;
+      const left = beside === undefined ? event.clientX
+        : Math.min(Math.max(event.clientX, beside.left + 1), beside.right - 1);
+      const dropPos = view.posAtCoords({ left, top: event.clientY });
       if (above !== undefined) {
         view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, above)));
       } else if (dropPos !== null) {
@@ -399,6 +403,17 @@ export function storyosEditorProps(blockId: string) {
       },
     },
   };
+}
+
+/** The box of the block of the editor whose vertical span contains `clientY`, if one does. */
+function blockBeside(view: EditorView, clientY: number): DOMRect | undefined {
+  let beside: DOMRect | undefined;
+  view.state.doc.forEach((_node, offset) => {
+    const shown = view.nodeDOM(offset);
+    const box = shown instanceof HTMLElement ? shown.getBoundingClientRect() : undefined;
+    if (box !== undefined && box.top <= clientY && clientY <= box.bottom) beside = box;
+  });
+  return beside;
 }
 
 /**

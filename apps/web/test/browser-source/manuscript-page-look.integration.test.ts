@@ -195,8 +195,11 @@ it("leaves a press of another mouse button below the last block to the browser",
   expect(cancelled).toEqual([false]);
 });
 
-/** Drops 「雨」 on the editor at `clientY` while 「第一」 of the first paragraph is selected, and gives the paragraphs. */
-async function dropWithSelection(editor: HTMLElement, clientY: number) {
+/**
+ * Drops 「雨」 on the editor at `clientY`, `left` px from its left edge, while 「第一」 of the first paragraph is selected,
+ * and gives the paragraphs.
+ */
+async function dropWithSelection(editor: HTMLElement, clientY: number, left = 120) {
   editor.focus({ preventScroll: true });
   const first = editor.querySelector(":scope > p")!.firstChild!;
   document.getSelection()!.setBaseAndExtent(first, 0, first, 2);
@@ -205,7 +208,7 @@ async function dropWithSelection(editor: HTMLElement, clientY: number) {
   const transfer = new DataTransfer();
   transfer.setData("text/plain", "雨");
   editor.dispatchEvent(new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer: transfer,
-    clientX: editor.getBoundingClientRect().left + 120, clientY }));
+    clientX: editor.getBoundingClientRect().left + left, clientY }));
   return () => [...editor.querySelectorAll(":scope > p")].map((block) => block.textContent);
 }
 
@@ -215,6 +218,22 @@ it("puts a drop in the gap after a block at the end of that block, and replaces 
   const shown = await dropWithSelection(editor, second.bottom + 8);
   await expect.poll(shown).toEqual(["第一段。", "第二段。雨", "第三段。"]);
 });
+
+// The selection is in the first paragraph, so a drop that keeps it replaces 「第一」.
+it.each([
+  { side: "left", block: 0, at: "start", text: ["雨第一段。", "第二段。"] },
+  { side: "right", block: 1, at: "end", text: ["第一段。", "第二段。雨"] },
+])("puts a drop in the $side padding beside a block at the $at of the line beside it, as a drop in text",
+  async ({ side, block, text }) => {
+    const { editor } = await showEditor(paragraphs("第一段。", "第二段。"));
+    const shown = editor.querySelectorAll(":scope > p")[block]!.getBoundingClientRect();
+    const box = editor.getBoundingClientRect();
+    // The drop is 20 px from the edge of the editor, in its side padding.
+    expect([shown.left - box.left, box.right - shown.right].every((padding) => padding > 20)).toBe(true);
+    const paragraphsAfter = await dropWithSelection(editor, shown.top + shown.height / 2,
+      side === "left" ? 20 : box.width - 20);
+    await expect.poll(paragraphsAfter).toEqual(text);
+  });
 
 it("puts a drop below the last block at the end of that block, and replaces no selected text", async () => {
   const { editor, panel } = await showEditor(paragraphs("第一段。", "第二段。"));

@@ -377,12 +377,6 @@ input:focus-visible {
 
 .assistant-conversation-list .assistant-status { padding: 6px 8px; }
 
-.assistant-conversation-boundary {
-  color: var(--muted);
-  font-size: 12px;
-  text-align: center;
-}
-
 .assistant-status {
   padding: 24px 28px;
   color: var(--muted);
