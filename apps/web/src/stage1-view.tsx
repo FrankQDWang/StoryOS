@@ -232,6 +232,15 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
   }, [tree, state.project.project_scope]);
 
   const selectChapter = (chapterId: string) => editor.current?.selectChapter(chapterId) ?? Promise.resolve(false);
+  // A new Chapter opens with the caret at its start (#1991). A new Chapter has no copy, so the selection has no Arriving
+  // Chapter. The next editor part takes the caret. When no editor part took it, it does not go to a later editor part.
+  const openCreatedChapter = (chapterId: string) => {
+    readTree();
+    caretStore.current = CHAPTER_START;
+    void selectChapter(chapterId).finally(() => {
+      if (caretStore.current === CHAPTER_START) caretStore.current = undefined;
+    });
+  };
   const canChangeCurrentChapter = state.editor.kind === "editor-ready";
   const holdAddressConversation = useAddressChapter({ tree, currentChapterId, open: selectChapter,
     canChangeCurrentChapter,
@@ -280,7 +289,7 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
               selectedChapterId={status.selectedChapterId}
               onSelectChapter={(chapterId) => { void editor.current?.selectChapter(chapterId, true); }}
               onChapterPointer={canChangeCurrentChapter ? copies.pointer : undefined}
-              onChapterCreated={readTree}
+              onChapterCreated={openCreatedChapter}
               onVolumeUpdated={readTree}
               onRemoveChapter={(chapterId) => editor.current?.removeChapter(chapterId)}
               onRemoveVolume={(volumeId) => editor.current?.removeVolume(volumeId)}
@@ -1629,7 +1638,8 @@ function Stage1View({
   const [proposalNotice, setProposalNotice] = useState<string>();
   const proposalNavigation = useRef<ProposalNavigation>({ sequence: 0, queue: Promise.resolve() });
   const proposalLocatorStore = useRef(new Map<string, ProposalLocator[]>());
-  // The Project that the home page created. Its first editor starts with the caret at the start of the Chapter.
+  // The Project that the home page created, or whose first Chapter the author created. Its first editor starts with the
+  // caret at the start of the Chapter.
   const [createdProjectId, setCreatedProjectId] = useState<string>();
   useEffect(() => { setBootState(current.kind); }, [current, setBootState]);
   if (current.kind === "project-ready") {
@@ -1685,6 +1695,7 @@ function Stage1View({
           }).then(take);
         }}
         onChapterCreated={() => {
+          setCreatedProjectId(current.project.project.project_id);
           void openControlledProject({
             baseUrl,
             projectId: current.project.project.project_id,

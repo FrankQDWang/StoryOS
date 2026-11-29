@@ -6,7 +6,7 @@ import { HISTORICAL_ACKNOWLEDGEMENT_MESSAGE, historicalAcknowledgementUnavailabl
 export function InlineCreateChapter(props: {
   projectId: string; volumeId: string; treeRevision: string; placement?: CreateChapterPlacement | undefined;
   onPendingChanged: (pending: boolean) => void;
-  baseUrl: string; fetchImpl: typeof fetch; cryptoImpl: Crypto; onCreated: () => void; onCancel: () => void;
+  baseUrl: string; fetchImpl: typeof fetch; cryptoImpl: Crypto; onCreated: (chapterId: string) => void; onCancel: () => void;
 }) {
   const pending = useRef(false);
   const closed = useRef(false);
@@ -19,7 +19,7 @@ export function InlineCreateChapter(props: {
       .then((created) => {
         if (created.effect.kind === "authoritative_applied") {
           closed.current = true;
-          props.onCreated();
+          props.onCreated(created.effect.chapter_id);
         } else setError(created.effect.kind === "conflicted" ? "目录已改变，请取消后重新选择位置。" : "无法在此位置创建章，请检查目录。" );
       }).catch((cause: unknown) => {
         setError(historicalAcknowledgementUnavailable(cause) ? HISTORICAL_ACKNOWLEDGEMENT_MESSAGE : "创建未确认，标题已保留。请按 Enter 重试。");
