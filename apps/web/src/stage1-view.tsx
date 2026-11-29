@@ -65,6 +65,7 @@ import { SkippedCurrentChapterError, UnknownCurrentChapterResultError, setOwnedC
 import { navigateProposal, type ProposalDestination, type ProposalFocus, type ProposalNavigation }
   from "./proposal-navigation.ts";
 import { ProjectSettingsLink, ProjectSettingsView } from "./project-settings.tsx";
+import { ProjectListLink, projectPath, useTabTitle, workspaceTabTitle } from "./project-address.tsx";
 import { WritingWorkspace } from "./writing-workspace.tsx";
 import { ADDRESS_CHAPTER_NOT_FOUND_SENTENCE, useAddressChapter } from "./address-chapter.ts";
 import { SECURITY_POLICY_REVISION, uuidV7 } from "./client-identity.ts";
@@ -211,6 +212,12 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
     setRevision(state.revision);
     setStatus((current) => ({ ...current, selectedChapterId: state.chapter.chapter.chapter_id }));
   }
+  // The tab title shows the shown Chapter. Its title comes from the tree, because a rename does not change the heading
+  // of the editor. Before the first tree read, the opened Chapter has its own title.
+  const shownChapter = status.selectedChapterId;
+  useTabTitle(workspaceTabTitle(title, tree?.volumes.flatMap((volume) => volume.chapters)
+    .find((chapter) => chapter.chapter_id === shownChapter)?.title
+    ?? (shownChapter === state.chapter.chapter.chapter_id ? state.chapter.chapter.title : undefined)));
   const currentChapterId = state.project.project.open.kind === "current_chapter"
     ? state.project.project.open.current_chapter_id
     : state.chapter.chapter.chapter_id;
@@ -1313,6 +1320,7 @@ function RenameProjectForm({
     <div className={workspace ? "project-heading" : undefined} data-project-id={projectId} onContextMenu={(event) => {
       event.preventDefault(); setMenu({ x: event.clientX, y: event.clientY });
     }}>
+      {workspace ? <ProjectListLink /> : null}
       {editing ?
     <form
       data-rename={projectId}
@@ -1369,6 +1377,7 @@ function EmptyProjectReadyView({
     setTitle(project.project.title);
     setRevision(openedRevision);
   }
+  useTabTitle(workspaceTabTitle(title, undefined));
   const [volumeRemoval, setVolumeRemoval] = useState<string>();
   const [addressNotice, setAddressNotice] = useState<string>();
   // A Project with no Chapter has no Chapter to open from the address.
@@ -1663,6 +1672,20 @@ function Stage1View({
   // caret at the start of the Chapter.
   const [createdProjectId, setCreatedProjectId] = useState<string>();
   useEffect(() => { setBootState(current.kind); }, [current, setBootState]);
+  // A Project that the home page opens or creates is at its address, so a reload keeps it. Each address has its own
+  // page, so the back button and the forward button load the page of the new address (ADR 0108, section 3).
+  const shownPath = useRef(globalThis.location.pathname);
+  const openedFromHome = (next: ControlledProjectState) => {
+    const name = projectName(next);
+    if (name === undefined) return;
+    shownPath.current = projectPath(name.projectId);
+    globalThis.history.pushState(null, "", shownPath.current);
+  };
+  useEffect(() => {
+    const moved = () => { if (globalThis.location.pathname !== shownPath.current) globalThis.location.reload(); };
+    globalThis.addEventListener("popstate", moved);
+    return () => { globalThis.removeEventListener("popstate", moved); };
+  }, []);
   if (current.kind === "project-ready") {
     // The workspace stays through each command of one Project. Volume removal keeps the current Chapter, so the chapter
     // key stays put. A deletion of the Chapter of the base moves the base, and the new base snapshot starts the editor
@@ -1738,8 +1761,8 @@ function Stage1View({
         baseUrl={baseUrl}
         fetchImpl={fetchImpl}
         cryptoImpl={cryptoImpl}
-        setCurrent={take}
-        onCreated={(next) => { setCreatedProjectId(projectName(next)?.projectId); take(next); }}
+        setCurrent={(next) => { openedFromHome(next); take(next); }}
+        onCreated={(next) => { openedFromHome(next); setCreatedProjectId(projectName(next)?.projectId); take(next); }}
       />
     );
   }
