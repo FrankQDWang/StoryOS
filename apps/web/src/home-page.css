@@ -7,6 +7,7 @@
 .project-row + .project-row { border-top: 1px solid var(--line); }
 .project-row:hover { background: var(--hover); }
 .project-row > button[data-project-id] { flex: 1; min-width: 0; align-self: stretch; padding: 0 12px; border: 0; background: transparent; color: var(--ink); text-align: left; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font: 14px "Noto Serif SC", "Songti SC", serif; cursor: pointer; }
+.project-row > button[data-project-id]:disabled { color: var(--muted); cursor: default; }
 .project-row > div { display: flex; align-items: center; gap: 8px; }
 /* During a rename, the input takes the place of the title. */
 .project-row:has(form[data-rename]) > button[data-project-id] { display: none; }
@@ -19,3 +20,5 @@
 .project-create label { flex: 1; display: grid; gap: 6px; color: var(--muted); font-size: 12px; }
 .project-create input { padding: 8px 10px; border: 1px solid #dfdcd7; border-radius: 6px; background: white; color: var(--ink); font-size: 13px; }
 .project-create button { padding: 8px 16px; border: 0; border-radius: 6px; background: #34332f; color: var(--canvas); cursor: pointer; }
+/* While a Project opens or is created, the home page starts no other one (#1992), and its buttons look disabled. */
+.project-create button:disabled { background: #a39f96; cursor: default; }

@@ -42,7 +42,9 @@ function centre(element: Element): number {
 /** Opens the home page of a Server with three Projects, and returns its root and the requests that it did not serve. */
 async function openHome() {
   const unexpected: string[] = [];
-  const routes = new Map<string, () => Response>([
+  // The read of the first Project waits until the end of the test, so its open stays in progress.
+  const routes = new Map<string, () => Response | Promise<Response>>([
+    [`GET /api/v1/projects/${PROJECTS[0][0]}`, () => new Promise<Response>(() => {})],
     ["GET /api/v1/protocol", () => jsonResponse(RELEASE_1_PROTOCOL_PROFILE)],
     ["GET /api/v1/projects", () => jsonResponse({ schema_id: "storyos.query.project-list.response.v1",
       correlation_id: "018f0000-0000-7001-8000-000000199304", owner_user_id: OWNER,
@@ -136,6 +138,28 @@ it("shows the menu of a row on keyboard focus and on hover, and the rename input
     focused: { active: true, menu: "1" },
     hovered: { menu: "1", row: HOVER },
     renaming: { title: "none", value: "First Novel", font: true, wide: true, inline: true },
+    unexpected: [],
+  });
+});
+
+it("shows the title buttons and the create button as disabled while a Project opens", async () => {
+  const { root, unexpected } = await openHome();
+  const titles = [...root.querySelectorAll<HTMLButtonElement>(".project-row > button[data-project-id]")];
+  const create = root.querySelector<HTMLButtonElement>(".project-create button")!;
+  const look = () => ({
+    titles: titles.map((title) => ({ disabled: title.disabled, colour: getComputedStyle(title).color,
+      cursor: getComputedStyle(title).cursor })),
+    create: { disabled: create.disabled, background: getComputedStyle(create).backgroundColor,
+      cursor: getComputedStyle(create).cursor },
+  });
+  const before = look();
+  titles[0]!.click();
+  await expect.poll(() => create.disabled).toBe(true);
+  expect({ before, waiting: look(), unexpected }).toEqual({
+    before: { titles: titles.map(() => ({ disabled: false, colour: INK, cursor: "pointer" })),
+      create: { disabled: false, background: "rgb(52, 51, 47)", cursor: "pointer" } },
+    waiting: { titles: titles.map(() => ({ disabled: true, colour: MUTED, cursor: "default" })),
+      create: { disabled: true, background: "rgb(163, 159, 150)", cursor: "default" } },
     unexpected: [],
   });
 });
