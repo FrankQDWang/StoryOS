@@ -101,8 +101,8 @@ interface ProjectReadyViewProps extends Omit<Stage1ViewProps, "state"> {
 interface ProjectEditorHandle {
   /** `contents` is true for a selection in the contents: the selected Chapter is on the screen at once (ADR 0105). */
   selectChapter: (chapterId: string, contents?: boolean) => Promise<boolean>;
-  /** Opens a new Chapter. The result is false when it does not open; then the caller reads the tree. */
-  openCreatedChapter: (chapterId: string) => Promise<boolean>;
+  /** Opens a new Chapter, when no other structure command prevents it. */
+  openCreatedChapter: (chapterId: string) => void;
   removeChapter: (chapterId: string) => void;
   removeVolume: (volumeId: string) => void;
   navigateProposal: (destination: ProposalDestination) => void;
@@ -238,13 +238,12 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
   }, [tree, state.project.project_scope]);
 
   const selectChapter = (chapterId: string) => editor.current?.selectChapter(chapterId) ?? Promise.resolve(false);
-  // A new Chapter opens with the caret at its start (ADR 0108, #1991). The open reads the tree, so the tree is read
-  // here only when the Chapter does not open.
+  // A new Chapter opens with the caret at its start (ADR 0108, #1991). The tree is read at once, so the new Chapter is in
+  // the tree also when it does not open, or when a later click or a failure ends its switch.
   const openCreatedChapter = (chapterId: string) => {
     caretStore.current = { chapterId, selection: CHAPTER_START };
-    void (editor.current?.openCreatedChapter(chapterId) ?? Promise.resolve(false)).then((opened) => {
-      if (!opened) readTree();
-    });
+    readTree();
+    editor.current?.openCreatedChapter(chapterId);
   };
   const canChangeCurrentChapter = state.editor.kind === "editor-ready";
   const holdAddressConversation = useAddressChapter({ tree, currentChapterId, open: selectChapter,
@@ -943,17 +942,18 @@ function ProjectEditorView({
 
   // A new Chapter has no copy, so its own selection has no Arriving Chapter. During a switch in the contents with no
   // Arrival Input, the new Chapter is the newest selection of that switch, as a later click is (ADR 0105, section 6).
-  // During another structure command, the new Chapter does not open.
-  const openCreatedChapter = (chapterId: string): Promise<boolean> => {
+  // During a deletion, a switch with Arrival Input, or a switch that keeps the earlier editor, the new Chapter does not
+  // open: the tree shows it, and one click opens it (a known limit of #1991).
+  const openCreatedChapter = (chapterId: string) => {
     if (structureInFlightRef.current && switchWaitRef.current?.waiting !== true) {
-      if (newestRef.current === undefined || arrivalInputExists()) return Promise.resolve(false);
+      if (newestRef.current === undefined || arrivalInputExists()) return;
       waitingStore.current = undefined;
       newestRef.current = chapterId;
       proposalNavigation.sequence += 1;
       setArrival(chapterId);
-      return Promise.resolve(true);
+      return;
     }
-    return selectChapter(chapterId);
+    void selectChapter(chapterId);
   };
   const arrivalInputExists = () => inputRef.current?.hasInput() === true || inputRef.current?.composing() === true;
   // A later selection replaces a waiting selection. A selection of the Chapter that the tab goes to ends it. The
