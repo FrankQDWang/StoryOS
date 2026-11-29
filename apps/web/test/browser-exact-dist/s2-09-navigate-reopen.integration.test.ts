@@ -8,11 +8,7 @@ import {
   closeApplicationFrame,
   nextFrameLoad,
   openApplicationFrame,
-  openFirstChapterForm,
-  submitChapterForm,
-  openEmptyProject,
-  submitVolumeForm,
-  waitLastChapter,
+  openProjectWithChapters,
 } from "../support/exact-dist-frame.ts";
 import { manuscriptBody, manuscriptIsEditable, MANUSCRIPT_EDITOR_SELECTOR }
   from "../support/manuscript-surface.ts";
@@ -24,13 +20,7 @@ afterEach(async () => {
 });
 
 async function createThreeChapterProject(frame: HTMLIFrameElement): Promise<void> {
-  await openEmptyProject(frame, "Navigate Reopen Novel");
-  await submitVolumeForm(frame, "Volume A");
-  await openFirstChapterForm(frame);
-  for (const name of ["Chapter A", "Chapter B", "Chapter C"] as const) {
-    await submitChapterForm(frame, name);
-    await waitLastChapter(frame, name);
-  }
+  await openProjectWithChapters(frame, "Navigate Reopen Novel", ["Chapter A", "Chapter B", "Chapter C"]);
 }
 
 it("the author opens each Chapter from the tree and reopens the current Chapter", async () => {

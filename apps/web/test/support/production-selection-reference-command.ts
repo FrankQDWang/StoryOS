@@ -194,18 +194,19 @@ async function verifyNewChapterSelection(context: BrowserContext, origin: string
     await createChapter("渡口");
     await expect(page.locator("h2")).toHaveText("渡口");
     await typeInEditor(PARAGRAPHS[0]!);
-    await createChapter("灯塔");
-    const newChapter = page.locator('nav[aria-label="稿件目录"] button[data-chapter-id]', { hasText: "灯塔" });
-    await newChapter.waitFor();
-    // The workspace of the new Chapter loses the response of its first outline read. Before #1175 the
-    // control then stayed absent until a reload.
+    // The new Chapter opens at once (#1991). Its workspace loses the response of its first outline read after the Set
+    // Current Chapter request. Before #1175 the control then stayed absent until a reload.
+    let switched = false;
+    page.on("request", (request) => {
+      if (request.url().endsWith("/current-chapter") && request.method() === "PUT") switched = true;
+    });
     let lostTreeRead = false;
     await page.route((url) => url.pathname.endsWith("/manuscript/tree"), async (route) => {
-      if (lostTreeRead) return route.continue();
+      if (!switched || lostTreeRead) return route.continue();
       lostTreeRead = true;
       return route.abort("failed");
     });
-    await newChapter.click();
+    await createChapter("灯塔");
     await expect(page.locator("h2")).toHaveText("灯塔");
     await typeInEditor("海上起雾。");
     await page.keyboard.press("Home");

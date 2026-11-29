@@ -11,19 +11,15 @@ import {
   MANUSCRIPT_EDITOR_SELECTOR,
 } from "../support/manuscript-surface.ts";
 import {
-  appRoot,
   applicationWindow,
+  appRoot,
   chapterButton,
   closeApplicationFrame,
   destroyApplicationFrame,
   nextFrameLoad,
   openApplicationFrame,
   openChapterEditor,
-  openFirstChapterForm,
-  submitChapterForm,
-  openEmptyProject,
-  submitVolumeForm,
-  waitLastChapter,
+  openProjectWithChapters,
   waitSaved,
 } from "../support/exact-dist-frame.ts";
 
@@ -49,13 +45,7 @@ async function waitSaveState(root: Element): Promise<void> {
 
 it("shows pending, saving, and saved without calling local input saved, across Chapters", async () => {
   const frame = await openApplicationFrame("StoryOS exact-dist save truth");
-  await openEmptyProject(frame, "Save Truth Novel");
-  await submitVolumeForm(frame, "Volume A");
-  await openFirstChapterForm(frame);
-  for (const name of ["Chapter A", "Chapter B"] as const) {
-    await submitChapterForm(frame, name);
-    await waitLastChapter(frame, name);
-  }
+  await openProjectWithChapters(frame, "Save Truth Novel", ["Chapter A", "Chapter B"]);
 
   const root = appRoot(frame);
   expect(root.querySelector("h2")?.textContent).toBe("Chapter A");

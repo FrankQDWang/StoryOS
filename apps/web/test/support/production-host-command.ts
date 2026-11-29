@@ -337,10 +337,10 @@ export async function verifyProductionChapterSwitchLoad(sharedContext: BrowserCo
     }
 
     if (held === "clock") await typeAndSave(observer, "start", "Later: ");
-    await addChapter("Chapter B");
+    // The new Chapter opens at once, so its creation makes it the Current Chapter (#1991).
     const selected = observer.waitForResponse((response) =>
       response.url().endsWith("/current-chapter") && response.request().method() === "PUT");
-    await observer.locator("button[data-chapter-id]", { hasText: "Chapter B" }).click();
+    await addChapter("Chapter B");
     assert.equal((await selected).status(), 200);
 
     // The commands of page 1 after this point.

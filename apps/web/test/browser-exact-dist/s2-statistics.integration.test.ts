@@ -8,12 +8,8 @@ import {
   chapterButton,
   closeApplicationFrame,
   openApplicationFrame,
-  openFirstChapterForm,
-  submitChapterForm,
-  openEmptyProject,
-  submitVolumeForm,
+  openProjectWithChapters,
   typeIntoCurrent,
-  waitLastChapter,
 } from "../support/exact-dist-frame.ts";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
@@ -61,13 +57,7 @@ async function waitStatistics(
 
 it("rebuilds Chapter and manuscript statistics after edit, switch, and deletion", { timeout: 120_000 }, async () => {
   const frame = await openApplicationFrame("StoryOS exact-dist manuscript statistics");
-  await openEmptyProject(frame, "Statistics Novel");
-  await submitVolumeForm(frame, "Volume A");
-  await openFirstChapterForm(frame);
-  for (const name of ["Chapter A", "Chapter B"] as const) {
-    await submitChapterForm(frame, name);
-    await waitLastChapter(frame, name);
-  }
+  await openProjectWithChapters(frame, "Statistics Novel", ["Chapter A", "Chapter B"]);
 
   const root = appRoot(frame);
   const chapterAId = chapterButton(root, "Chapter A")?.getAttribute("data-chapter-id");

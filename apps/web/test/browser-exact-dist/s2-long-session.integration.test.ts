@@ -13,18 +13,14 @@ import {
   MANUSCRIPT_EDITOR_SELECTOR,
 } from "../support/manuscript-surface.ts";
 import {
-  appRoot,
   applicationWindow,
+  appRoot,
   chapterButton,
   closeApplicationFrame,
   makeCurrent,
   nextFrameLoad,
   openApplicationFrame,
-  openFirstChapterForm,
-  submitChapterForm,
-  openEmptyProject,
-  submitVolumeForm,
-  waitLastChapter,
+  openProjectWithChapters,
   waitSaved,
 } from "../support/exact-dist-frame.ts";
 
@@ -62,13 +58,7 @@ it("repeats Chapter switching, Undo, search, and reload without losing work", {
 }, async () => {
   const started = performance.now();
   const frame = await openApplicationFrame("StoryOS exact-dist long session");
-  await openEmptyProject(frame, "Long Session Novel");
-  await submitVolumeForm(frame, "Volume A");
-  await openFirstChapterForm(frame);
-  for (const name of ["Chapter A", "Chapter B"] as const) {
-    await submitChapterForm(frame, name);
-    await waitLastChapter(frame, name);
-  }
+  await openProjectWithChapters(frame, "Long Session Novel", ["Chapter A", "Chapter B"]);
   const coldOpenMs = Math.round(performance.now() - started);
 
   const root = appRoot(frame);

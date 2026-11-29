@@ -11,9 +11,16 @@ import {
   focusManuscriptEnd, manuscriptBody, manuscriptEditor, manuscriptIsEditable,
 } from "../support/manuscript-surface.ts";
 import {
-  appRoot, applicationWindow, chapterButton, closeApplicationFrame, nextFrameLoad, openApplicationFrame,
-  openFirstChapterForm, reloadProject, submitChapterForm, openEmptyProject, submitVolumeForm, typeIntoCurrent,
-  waitLastChapter, waitSaved,
+  applicationWindow,
+  appRoot,
+  chapterButton,
+  closeApplicationFrame,
+  nextFrameLoad,
+  openApplicationFrame,
+  openProjectWithChapters,
+  reloadProject,
+  typeIntoCurrent,
+  waitSaved,
 } from "../support/exact-dist-frame.ts";
 
 // The Arriving Chapter of a selection in the contents, with the real Server (ADR 0105). ICS-03 and ICS-04 add their
@@ -60,13 +67,7 @@ function caretAtStart(editor: HTMLElement, index: number, realm: Window & typeof
 it("stores the input of the earlier Chapter at the selection, stores the keys in the Arriving Chapter one time after the hand-over, and runs a second selection after it",
   async () => {
     const frame = await openApplicationFrame("Chapter arrival");
-    await openEmptyProject(frame, "Chapter arrival");
-    await submitVolumeForm(frame, "Volume A");
-    await openFirstChapterForm(frame);
-    for (const name of ["Chapter A", "Chapter B", "Chapter C"] as const) {
-      await submitChapterForm(frame, name);
-      await waitLastChapter(frame, name);
-    }
+    await openProjectWithChapters(frame, "Chapter arrival", ["Chapter A", "Chapter B", "Chapter C"]);
     const root = () => appRoot(frame);
     const win = applicationWindow(frame);
     const projectId = root().querySelector("[data-project-id]")?.getAttribute("data-project-id") ?? "";

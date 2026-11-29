@@ -10,18 +10,14 @@ import {
   MANUSCRIPT_EDITOR_SELECTOR,
 } from "../support/manuscript-surface.ts";
 import {
-  appRoot,
   applicationWindow,
+  appRoot,
   chapterButton,
   closeApplicationFrame,
   nextFrameLoad,
   openApplicationFrame,
-  openFirstChapterForm,
-  submitChapterForm,
-  openEmptyProject,
-  submitVolumeForm,
+  openProjectWithChapters,
   typeIntoCurrent,
-  waitLastChapter,
 } from "../support/exact-dist-frame.ts";
 
 afterEach(async () => {
@@ -32,13 +28,7 @@ afterEach(async () => {
 
 it("writes in each selected Chapter, undoes a chapter switch, and reopens the Current Chapter", async () => {
   const frame = await openApplicationFrame("StoryOS exact-dist current Chapter");
-  await openEmptyProject(frame, "Current Chapter Novel");
-  await submitVolumeForm(frame, "Volume A");
-  await openFirstChapterForm(frame);
-  for (const name of ["Chapter A", "Chapter B"] as const) {
-    await submitChapterForm(frame, name);
-    await waitLastChapter(frame, name);
-  }
+  await openProjectWithChapters(frame, "Current Chapter Novel", ["Chapter A", "Chapter B"]);
 
   const root = appRoot(frame);
   expect(root.querySelector("h2")?.textContent).toBe("Chapter A");
