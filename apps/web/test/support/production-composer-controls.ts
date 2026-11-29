@@ -171,9 +171,9 @@ export async function verifyProductionComposerControls(context: BrowserContext, 
       return new Response(response.body, { status: response.status, headers: response.headers });
     };
     // The author cancels the queued Run in the panel (#1425).
-    await page.getByRole("button", { name: "取消任务", exact: true }).click();
+    await page.getByRole("button", { name: "停止", exact: true }).click();
     await expect(page.getByRole("status")).toHaveText("任务已取消。");
-    await expect(page.getByRole("button", { name: "取消任务", exact: true })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "停止", exact: true })).toHaveCount(0);
     const cancelOptions = { ...options, fetchImpl: browserFetch };
     await page.reload();
     await expect(page.locator('[data-assistant-inspect]')).toHaveCount(0);

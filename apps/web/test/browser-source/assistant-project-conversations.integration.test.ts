@@ -280,7 +280,7 @@ it("follows the newest Run of an opened Conversation until it settles, with the 
     await panel.refresh();
 
     expect({ inProgress, settled: panel.exchanges().at(-1), history: panel.historyButton().disabled }).toEqual({
-      inProgress: { runStatus: "正在处理", history: true, cancel: true, send: "暂停" },
+      inProgress: { runStatus: "正在处理…", history: true, cancel: true, send: "暂停" },
       settled: ["A in progress", "Answer to A in progress"],
       history: false,
     });

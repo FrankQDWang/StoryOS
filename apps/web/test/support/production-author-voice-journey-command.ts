@@ -220,8 +220,8 @@ export async function verifyProductionAuthorVoiceJourney(context: BrowserContext
     await expect(page.locator("[data-assistant-history-run]")).toHaveCount(0);
     await expect(page.locator(".assistant-conversation-boundary")).toHaveCount(0);
     await expect(page.locator("[data-assistant-current-run] [data-sent-skill-label]")).toHaveText(["$conflict-check"]);
-    await expect(page.locator("[data-assistant-current-run] [data-assistant-skill-uses] li"))
-      .toHaveText(["使用了你选择的技能「conflict-check」"]);
+    await expect(page.locator("[data-assistant-current-run] [data-assistant-skill-uses]"))
+      .toHaveText(["用了技能：conflict-check"]);
     await expect(page.locator("[data-assistant-current-run] [data-proposal-location]")).toHaveCount(0);
     await expect(page.locator("[data-manuscript-editor] [data-proposal-id]")).toHaveCount(0);
     // The Project has only the Proposal of the first Run.

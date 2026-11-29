@@ -20,7 +20,7 @@ const scope = { owner_user_id: OWNER, project_id: PROJECT };
 type RunState = "claimed" | "paused" | "completed" | "unread";
 
 /**
- * The panel reads the Run in `state`, and the author presses "取消任务" when the panel shows it. A
+ * The panel reads the Run in `state`, and the author presses "停止" when the panel shows it. A
  * `lost` acknowledgement is a cancel request that the Server records but whose response does not
  * arrive. Then the page reloads.
  */
@@ -117,7 +117,7 @@ it.each([
 ])("sends cancelAgentRun one time for %s and shows the cancelled Run", async (_, state, sendLabel) => {
   const result = await cancelFrom(state);
 
-  expect(result.before).toEqual({ control: { text: "取消任务", disabled: false }, sendLabel, status: null,
+  expect(result.before).toEqual({ control: { text: "停止", disabled: false }, sendLabel, status: null,
     dispatch: state, retainedIntent: false });
   expect(result.commands).toHaveLength(1);
   const [command] = result.commands;
@@ -131,7 +131,7 @@ it.each([
 it("sends the same cancellation one time again after a lost acknowledgement and a reload", async () => {
   const result = await cancelFrom("claimed", "lost");
 
-  expect(result.unacknowledged).toEqual({ control: { text: "取消任务", disabled: true }, sendLabel: "暂停",
+  expect(result.unacknowledged).toEqual({ control: { text: "停止", disabled: true }, sendLabel: "暂停",
     status: PENDING, dispatch: "claimed", retainedIntent: true });
   // The resend has the idempotency key and the body of the first request, so the Server gives its one Receipt.
   expect(result.commands).toHaveLength(2);

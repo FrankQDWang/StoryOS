@@ -39,10 +39,10 @@ function completedRun(runId: string, results: readonly object[]) {
 }
 
 const ALL = completedRun(artifactFixture.artifact.lineage.run_id, [research, proposal, answer]);
-// ADR 0089 section 8: the Skills of the turn go after its first result, before the place of the research sources.
+// ADR 0108 section 1: one line names the Skills of the turn, after its first result and before the research sources.
 const WITH_SKILLS = { ...ALL, skill_uses: [{ provenance: "author_selected", name: "dialogue-style-guide" },
   { provenance: "agent_selected", name: "internal-comms", reason: "The request asks for an update." }] };
-const SKILL_LINES = ["使用了你选择的技能「dialogue-style-guide」", "使用了技能「internal-comms」：The request asks for an update."];
+const SKILL_LINES = ["用了技能：dialogue-style-guide、internal-comms"];
 // ADR 0095 section 1: the manuscript Tool uses of the turn go after its Skills.
 const WITH_USES = { ...WITH_SKILLS, manuscript_uses: [{ kind: "keyword_search", query: "Lin" },
   { kind: "hybrid_search", question: "谁在渡口等船？" }, { kind: "chapter_read", chapter_id: CHAPTER, title: "Fog" }] };
@@ -90,7 +90,7 @@ async function renderPanel(runs: readonly { run_id: string }[], stored: object) 
 
 /** The result lines of one exchange in their order, with the controls that go with them. */
 function shownResults(section: Element | null) {
-  return [...section?.querySelectorAll(".assistant-result, [data-assistant-skill-uses] li, "
+  return [...section?.querySelectorAll(".assistant-result, [data-assistant-skill-uses], "
     + "[data-assistant-manuscript-uses] li, "
     + "[data-assistant-research-artifact] p, [data-assistant-research-artifact] li, [data-assistant-use-research], "
     + "[data-proposal-location]") ?? []]

@@ -199,10 +199,10 @@ async function openPanel(setup: { skills?: SkillCatalogEntry[] | "failed"; claim
      * elements in it that are not a line, and whether a digest shows. */
     skillTurns: () => ({
       turns: [...host.querySelectorAll("[data-assistant-history-run], [data-assistant-current-run]")].map((section) =>
-        [...section.querySelectorAll(".assistant-result, [data-assistant-skill-uses] li")]
+        [...section.querySelectorAll(".assistant-result, [data-assistant-skill-uses]")]
           .map((line) => line.textContent)),
       lists: [...host.querySelectorAll("[data-assistant-skill-uses]")].map((list) =>
-        [list.getAttribute("aria-label"), list.querySelectorAll(":scope > :not(li), li *").length]),
+        [list.tagName, list.querySelectorAll("*").length]),
       digestShown: panel.view().digestShown,
     }),
     view: () => {
@@ -569,12 +569,11 @@ it("names the Skills of a turn after its outcome sentence as plain text, and its
     await panel.type("Next.");
     await panel.send();
     await panel.reload();
-    const lines = ["Keep the second sentence.", "使用了你选择的技能「dialogue-style-guide」",
-      `使用了技能「internal-comms」：${reason}`];
+    const lines = ["Keep the second sentence.", "用了技能：dialogue-style-guide、internal-comms"];
 
     // The second Run used no Skill, so its turn shows no list.
     expect({ current, reloaded: panel.skillTurns() }).toEqual({
-      current: { turns: [lines], lists: [["本次使用的技能", 0]], digestShown: false },
-      reloaded: { turns: [lines, ["Keep the second sentence."]], lists: [["本次使用的技能", 0]], digestShown: false },
+      current: { turns: [lines], lists: [["P", 0]], digestShown: false },
+      reloaded: { turns: [lines, ["Keep the second sentence."]], lists: [["P", 0]], digestShown: false },
     });
   });
