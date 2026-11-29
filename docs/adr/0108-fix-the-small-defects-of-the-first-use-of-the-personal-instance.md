@@ -9,7 +9,7 @@ The author decided this on 2026-11-29 in conversation, after a review of the iss
 ## Context
 
 - The author writes a novel on the personal instance each day. Many small defects make a correct product look broken: Enter does not send, Markdown shows as characters, `新对话` keeps the earlier Conversation on the screen, the word count is stale after an undo, a new Project opens a workspace with no next step, paragraphs have no gap and no indent, and more.
-- [ADR 0089](0089-deliver-stage-6-with-standard-skills-that-the-agent-loads-with-a-host-tool.md) section 5 names the `$` picker, and section 8 says that the panel gives the reason of the Agent for a loaded Skill.
+- [ADR 0089](0089-deliver-standard-skills-from-the-deployment-and-load-them-with-host-tools.md) section 5 names the `$` picker, and section 8 says that the panel gives the reason of the Agent for a loaded Skill.
 - The word count comes from the Server statistics (`storyos.statistics.unicode-16.0.0.v1`). The Web client reads it again only at some events, so it is stale after an undo and during typing.
 
 ## Decision
