@@ -349,7 +349,8 @@ export function WritingAssistantPanel({
   const reveal = (view: HTMLElement) => {
     const line = revealSteering.current === undefined ? null
       : view.querySelector(`[data-steering-input="${revealSteering.current}"]`);
-    if (line === null) return false;
+    // A collapsed panel has no layout, so the input waits until the panel opens.
+    if (line === null || view.getClientRects().length === 0) return false;
     revealSteering.current = undefined;
     // The browser stops at the bottom. The scroll event then sets `followNewest` from the place.
     view.scrollTop += line.getBoundingClientRect().top - view.getBoundingClientRect().top;
@@ -376,10 +377,10 @@ export function WritingAssistantPanel({
     view.scrollTop = 0;
   }, [listOpen]);
   // The panel shows the newest message before its first paint. A collapsed panel does not scroll, so it also shows
-  // the newest message when it opens again.
+  // the newest message, or a steering input that came in, when it opens again.
   useLayoutEffect(() => {
     const view = conversationView.current;
-    if (!collapsed && view !== null && followNewest.current) view.scrollTop = view.scrollHeight;
+    if (!collapsed && view !== null && !reveal(view) && followNewest.current) view.scrollTop = view.scrollHeight;
   }, [collapsed]);
   // The address opens its Conversation only after the panel read the stored request, so that it knows its state.
   const [storedReadDone, setStoredReadDone] = useState(reference === undefined);
