@@ -565,14 +565,23 @@ export function BlockProposalDisplay({
           setAcceptanceRefusals((current) => ({ ...current, [target.proposalId]: refusal }));
         }
         // The reopen of an applied Acceptance shows a new editor part, which reads the open suggestions and the
-        // Proposals. This display reads them again only when it stays (#1937).
-        const reopens = refresh && response.effect.kind === "applied";
-        if (!reopens) setSettlementRefresh((value) => value + 1);
+        // Proposals. This display reads them again only when it stays (#1937). When it stays, the accepted Operations
+        // do not show from the reads before the Acceptance (#1979).
+        const applied = response.effect.kind === "applied";
+        const reopens = refresh && applied;
+        const readAgain = () => {
+          if (applied) {
+            settleOperations(target.proposalId, response.receipt.proposal_revision_id,
+              response.receipt.selected_operation_ids);
+          }
+          setSettlementRefresh((value) => value + 1);
+        };
+        if (!reopens) readAgain();
         try { if (refresh) await onAccepted(true, response); } catch {
           setDecisionMessages((current) => ({ ...current,
             [target.proposalId]: "接受结果已记录。请刷新查看当前正文。" }));
         }
-        if (reopens) setSettlementRefresh((value) => value + 1);
+        if (reopens) readAgain();
       } catch (error) {
         setDecisionMessages((current) => ({ ...current,
           [target.proposalId]: historicalAcknowledgementUnavailable(error)
@@ -632,6 +641,9 @@ export function BlockProposalDisplay({
           setAcceptanceRefusals((current) => ({ ...current, [proposalId]: refusal }));
         }
         if (refresh) await onAccepted(true, response);
+        if (response.effect.kind === "applied") {
+          settleOperations(proposalId, response.receipt.proposal_revision_id, response.receipt.selected_operation_ids);
+        }
         setSettlementRefresh((value) => value + 1);
       } catch {
         setDecisionMessages((current) => ({ ...current,
@@ -766,6 +778,7 @@ export function BlockProposalDisplay({
     report: (proposalId: string, message: string) => setDecisionMessages((current) =>
       ({ ...current, [proposalId]: message })),
     refresh: () => setSettlementRefresh((value) => value + 1),
+    withdrawn: (proposalId: string, revisionId: string) => settleOperations(proposalId, revisionId, "*"),
     // A withdrawal opens the Project with each check of the first open, as before #1875.
     onAccepted: () => onAccepted(false),
   };
