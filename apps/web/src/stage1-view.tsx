@@ -1591,13 +1591,12 @@ function ProtectedReadyView({
       .catch(() => {});
   };
   return (
-    <section>
+    <section className="home-page">
       <h1>StoryOS</h1>
-      <p>本地写作已就绪。</p>
       {library !== null && library.length > 0 ? (
-        <ul>
+        <ul className="project-list">
           {library.map((item) => (
-            <li key={item.project_scope.project_id}>
+            <li key={item.project_scope.project_id} className="project-row">
               <button
                 type="button"
                 data-project-id={item.project_scope.project_id}
@@ -1629,6 +1628,7 @@ function ProtectedReadyView({
         </ul>
       ) : null}
       <form
+        className="project-create"
         onSubmit={(event) => {
           event.preventDefault();
           const title = String(new FormData(event.currentTarget).get("title") ?? "").trim();
