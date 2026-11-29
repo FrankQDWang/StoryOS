@@ -18,6 +18,7 @@ import { verifyProductionFirstOwnerEdit } from "./production-first-owner-edit-co
 import { queryStoryOSPostgres, runStoryOSWorker, sessionFetch, startStoryOSServer, stopStoryOSServer } from "./node-integration";
 import { assertProjectReceipts } from "./project-receipts.ts";
 import { SECURITY_POLICY_REVISION, uuidV7 } from "../../src/client-identity.ts";
+import { openEmptyProjectPage } from "./empty-project.ts";
 
 const repositoryRoot = fileURLToPath(new URL("../../../..", import.meta.url));
 const USER = "018f0000-0000-7001-8000-000000000001";
@@ -40,9 +41,7 @@ export async function verifyProductionProseRequest(context: BrowserContext, scen
   try {
     assert.equal((await page.goto(origin))?.status(), 200);
     await page.locator('#app[data-boot-state="protected-ready"]').waitFor();
-    await page.locator('input[name="title"]').fill(`${scenario === "first_owner_edit" ? "First owner edit" : "Prose request"} ${uuidV7()}`);
-    await page.locator('input[name="title"]').press("Enter");
-    await page.locator('#app[data-boot-state="empty-project-ready"]').waitFor();
+    await openEmptyProjectPage(page, origin, `${scenario === "first_owner_edit" ? "First owner edit" : "Prose request"} ${uuidV7()}`);
     await page.locator("[data-project-id]").waitFor();
     const projectId = await page.locator("[data-project-id]").getAttribute("data-project-id");
     assert.ok(projectId !== null && UUID.test(projectId), `Project id: ${projectId}`);

@@ -3,7 +3,7 @@ import { beginInlineChapterCreation, beginInlineVolumeCreation } from "../suppor
 import { afterEach, expect, it } from "vitest";
 
 import { updateClientSessionCookie } from "../support/browser-command-client.ts";
-import { destroyApplicationFrame, nextFrameLoad } from "../support/exact-dist-frame.ts";
+import { destroyApplicationFrame, nextFrameLoad, openEmptyProject } from "../support/exact-dist-frame.ts";
 import { manuscriptBody, MANUSCRIPT_EDITOR_SELECTOR }
   from "../support/manuscript-surface.ts";
 
@@ -48,16 +48,7 @@ it("the author creates Chapters at inline menu positions and keeps the first cur
     message: "本地写作已就绪。",
     editor: false,
   });
-  const title = frame.contentDocument?.querySelector<HTMLInputElement>('#app input[name="title"]');
-  const form = title?.form;
-  if (title === null || title === undefined || form === null || form === undefined) {
-    throw new Error("the protected-ready form is missing");
-  }
-  title.value = "Empty Novel";
-  form.requestSubmit();
-  await expect.poll(() =>
-    frame.contentDocument?.querySelector("#app")?.getAttribute("data-boot-state")
-  ).toBe("empty-project-ready");
+  await openEmptyProject(frame, "Empty Novel");
 
   await beginInlineVolumeCreation(frame.contentDocument);
   const volumeTitle = frame.contentDocument?.querySelector<HTMLInputElement>(

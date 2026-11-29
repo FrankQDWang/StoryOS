@@ -18,7 +18,7 @@ import {
   openFirstChapterForm,
   reloadProject,
   submitChapterForm,
-  submitProjectForm,
+  openEmptyProject,
   submitVolumeForm,
   waitLastChapter,
   waitSaved,
@@ -57,7 +57,7 @@ it("runs the AI-disabled production journey without losing Chapter work", {
   timeout: 90_000,
 }, async () => {
   const frame = await openApplicationFrame("StoryOS exact-dist Stage 2 journey");
-  await submitProjectForm(frame, "Stage 2 Journey");
+  await openEmptyProject(frame, "Stage 2 Journey");
   await submitVolumeForm(frame, "Volume A");
   await openFirstChapterForm(frame);
   for (const name of ["Chapter A", "Chapter B"] as const) {

@@ -1,6 +1,7 @@
 import { expect } from "vitest";
 
 import { applyTrustedInput } from "./browser-command-client.ts";
+import { createEmptyProject } from "./empty-project.ts";
 import { beginInlineChapterCreation, beginInlineVolumeCreation, selectTreeChapter } from "./inline-chapter-creation.ts";
 import {
   focusManuscriptEnd,
@@ -156,18 +157,17 @@ export async function typeIntoCurrent(frame: HTMLIFrameElement, text: string, bo
   });
 }
 
-/** Submits the protected-ready form and waits for the empty Project. */
-export async function submitProjectForm(frame: HTMLIFrameElement, projectTitle: string): Promise<void> {
+/** Creates an empty Project with the session of the ready home page in `frame`, and opens its page. */
+export async function openEmptyProject(frame: HTMLIFrameElement, projectTitle: string): Promise<void> {
   await expect.poll(() =>
-    frame.contentDocument?.querySelector('#app input[name="title"]')?.tagName
-  ).toBe("INPUT");
-  const title = frame.contentDocument?.querySelector<HTMLInputElement>('#app input[name="title"]');
-  const form = title?.form;
-  if (title === null || title === undefined || form === null || form === undefined) {
-    throw new Error("the protected-ready form is missing");
-  }
-  title.value = projectTitle;
-  form.requestSubmit();
+    frame.contentDocument?.querySelector("#app")?.getAttribute("data-boot-state")
+  ).toBe("protected-ready");
+  const realm = applicationWindow(frame);
+  const projectId = await createEmptyProject({ baseUrl: realm.location.origin, fetchImpl: realm.fetch.bind(realm) },
+    projectTitle);
+  const loaded = nextFrameLoad(frame);
+  frame.src = `/projects/${projectId}`;
+  await loaded;
   await expect.poll(() =>
     frame.contentDocument?.querySelector("#app")?.getAttribute("data-boot-state")
   ).toBe("empty-project-ready");
@@ -226,7 +226,7 @@ export async function openChapterEditor(frameTitle: string, projectTitle: string
   chapterId: string;
 }> {
   const frame = await openApplicationFrame(frameTitle);
-  await submitProjectForm(frame, projectTitle);
+  await openEmptyProject(frame, projectTitle);
   await submitVolumeForm(frame, "Volume A");
   await openFirstChapterForm(frame);
   await submitChapterForm(frame, "Chapter A");

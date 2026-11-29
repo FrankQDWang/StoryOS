@@ -22,7 +22,7 @@ import {
   openApplicationFrame,
   openFirstChapterForm,
   submitChapterForm,
-  submitProjectForm,
+  openEmptyProject,
   submitVolumeForm,
   waitLastChapter,
   waitSaved,
@@ -62,7 +62,7 @@ it("repeats Chapter switching, Undo, search, and reload without losing work", {
 }, async () => {
   const started = performance.now();
   const frame = await openApplicationFrame("StoryOS exact-dist long session");
-  await submitProjectForm(frame, "Long Session Novel");
+  await openEmptyProject(frame, "Long Session Novel");
   await submitVolumeForm(frame, "Volume A");
   await openFirstChapterForm(frame);
   for (const name of ["Chapter A", "Chapter B"] as const) {

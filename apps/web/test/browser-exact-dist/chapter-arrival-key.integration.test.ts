@@ -6,7 +6,7 @@ import { selectTreeChapter } from "../support/inline-chapter-creation.ts";
 import { focusManuscriptEnd, manuscriptBody, manuscriptEditor, manuscriptIsEditable } from "../support/manuscript-surface.ts";
 import {
   appRoot, applicationWindow, chapterButton, closeApplicationFrame, openApplicationFrame, openFirstChapterForm,
-  reloadProject, submitChapterForm, submitProjectForm, submitVolumeForm, waitLastChapter,
+  reloadProject, submitChapterForm, openEmptyProject, submitVolumeForm, waitLastChapter,
 } from "../support/exact-dist-frame.ts";
 
 // #1960, with the real Server: the switch finds no Arrival Input and changes the editor. A key in the Arriving Chapter
@@ -41,7 +41,7 @@ it("stores a key typed in an Arriving Chapter after the switch found no Arrival 
   timeout: 90_000,
 }, async () => {
   const frame = await openApplicationFrame("Chapter arrival key");
-  await submitProjectForm(frame, "Chapter arrival key");
+  await openEmptyProject(frame, "Chapter arrival key");
   await submitVolumeForm(frame, "Volume A");
   await openFirstChapterForm(frame);
   for (const name of ["Chapter A", "Chapter B"] as const) {
