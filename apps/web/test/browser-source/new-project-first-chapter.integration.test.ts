@@ -10,20 +10,28 @@ import { jsonResponse } from "./scenario.ts";
 const OWNER = "018f0000-0000-7001-8000-000000199001";
 const PROJECT = "018f0000-0000-7001-8000-000000199002";
 const VOLUME = "018f0000-0000-7001-8000-000000199003";
+const OTHER_VOLUME = "018f0000-0000-7001-8000-000000199004";
 const P = `/api/v1/projects/${PROJECT}`;
 const SCOPE = { owner_user_id: OWNER, project_id: PROJECT };
 const NO_CHAPTER_LINE = "还没有章。请在左侧目录的 ＋ 菜单中先创建卷，再创建章。";
 
-/** A Server with no Project. Create Volume has an effect when `volumeApplied`, and Create Chapter always fails. */
-function fakeServer(volumeApplied: boolean) {
-  const sent: string[] = [];
+/**
+ * A Server with no Project. Create Chapter always fails. Create Volume fails with `"unavailable"`. With `"other tab"`,
+ * another tab creates a Volume after the first tree read, so Create Volume with the revision of that read conflicts.
+ */
+function fakeServer(volumeStep: "applied" | "unavailable" | "other tab") {
+  const keys: Record<string, (string | null)[]> = { volume: [], chapter: [] };
   const unexpected: string[] = [];
   let created = false;
-  let volume = false;
+  let revision = 1;
+  const volumes: { volume_id: string; title: string; order: string; chapters: [] }[] = [];
+  const addVolume = (volumeId: string, title: string) => {
+    volumes.push({ volume_id: volumeId, title, order: String(volumes.length + 1), chapters: [] });
+    revision += 1;
+  };
   const fetchImpl: typeof fetch = async (input, init) => {
     const path = new URL(input instanceof Request ? input.url : input).pathname;
     const request = `${init?.method ?? "GET"} ${path}`;
-    sent.push(request);
     switch (request) {
       case "GET /api/v1/protocol": return jsonResponse(RELEASE_1_PROTOCOL_PROFILE);
       case "GET /api/v1/projects": return jsonResponse({ schema_id: "storyos.query.project-list.response.v1",
@@ -39,25 +47,39 @@ function fakeServer(volumeApplied: boolean) {
       case `GET ${P}`: return jsonResponse({ schema_id: "storyos.query.project.response.v1",
         correlation_id: "018f0000-0000-7001-8000-000000199011", project_scope: SCOPE,
         project: { project_id: PROJECT, title: "New Novel", open: { kind: "empty" } } });
-      case `GET ${P}/manuscript/tree`: return jsonResponse({ project_scope: SCOPE, tree_revision: volume ? "2" : "1",
-        snapshot: { snapshot_id: "018f0000-0000-7001-8000-000000199012", project_scope: SCOPE },
-        volumes: volume ? [{ volume_id: VOLUME, title: "第一卷", order: "1", chapters: [] }] : [] });
+      case `GET ${P}/manuscript/tree`: {
+        const read = jsonResponse({ project_scope: SCOPE, tree_revision: String(revision),
+          snapshot: { snapshot_id: "018f0000-0000-7001-8000-000000199012", project_scope: SCOPE }, volumes });
+        if (volumeStep === "other tab" && volumes.length === 0) addVolume(OTHER_VOLUME, "另一卷");
+        return read;
+      }
       case `GET ${P}/assistance`: return jsonResponse({ ...assistanceFixture, project_scope: SCOPE });
       case `GET ${P}/skills`: return jsonResponse({ ...skillsFixture, project_scope: SCOPE, skills: [] });
       case `POST ${P}/anti-forgery-challenges`: return jsonResponse({ nonce: "a".repeat(64),
         expires_at: "2026-12-01T00:00:00.000Z", limit_profile_revision: "storyos.foundation.absolute.v1" });
-      case `POST ${P}/volumes`:
-        volume = volumeApplied;
-        return jsonResponse({ effect: volumeApplied ? { kind: "authoritative_applied", volume_id: VOLUME,
-          title: "第一卷", tree_revision: "2", order: "1", project_activity_position: "2" }
-          : { kind: "conflicted", reason: "stale_tree_revision" } });
-      case `POST ${P}/volumes/${VOLUME}/chapters`: return jsonResponse({ code: "unavailable" }, 503);
+      case `POST ${P}/volumes`: {
+        keys.volume!.push(new Headers(init?.headers).get("idempotency-key"));
+        if (volumeStep === "unavailable") return jsonResponse({ code: "unavailable" }, 503);
+        const input = (JSON.parse(String(init?.body)) as { create_volume_input: { expected_tree_revision: string } })
+          .create_volume_input;
+        if (input.expected_tree_revision !== String(revision)) {
+          return jsonResponse({ effect: { kind: "conflicted", reason: "stale_tree_revision" } });
+        }
+        addVolume(VOLUME, "第一卷");
+        return jsonResponse({ effect: { kind: "authoritative_applied", volume_id: VOLUME, title: "第一卷",
+          tree_revision: String(revision), order: "1", project_activity_position: "2" } });
+      }
+      case `POST ${P}/volumes/${VOLUME}/chapters`:
+        keys.chapter!.push(new Headers(init?.headers).get("idempotency-key"));
+        return jsonResponse({ code: "unavailable" }, 503);
       default:
         unexpected.push(request);
         throw new Error(`unexpected request: ${request}`);
     }
   };
-  return { fetchImpl, sent, unexpected };
+  // The number of sends of one command and the number of its idempotency keys.
+  const sends = (command: string) => ({ sends: keys[command]!.length, keys: new Set(keys[command]).size });
+  return { fetchImpl, sends, unexpected };
 }
 
 beforeAll(async () => {
@@ -69,12 +91,16 @@ beforeAll(async () => {
   }
 });
 
+// A failed send of an owned command gets one exact retry with the same idempotency key, and no new command (#1990).
 it.each([
-  { step: "Volume", volumeApplied: false, volumes: [], chapterPosts: 0 },
-  // The owned command sends the failed Create Chapter one more time with the same idempotency key, and no new command.
-  { step: "Chapter", volumeApplied: true, volumes: ["第一卷"], chapterPosts: 2 },
-])("opens the new Project as it is when the $step step fails", async ({ volumeApplied, volumes, chapterPosts }) => {
-  const server = fakeServer(volumeApplied);
+  { step: "Volume", volumeStep: "unavailable", volumes: [], volume: { sends: 2, keys: 1 },
+    chapter: { sends: 0, keys: 0 } },
+  { step: "conflicted Volume", volumeStep: "other tab", volumes: ["另一卷"], volume: { sends: 1, keys: 1 },
+    chapter: { sends: 0, keys: 0 } },
+  { step: "Chapter", volumeStep: "applied", volumes: ["第一卷"], volume: { sends: 1, keys: 1 },
+    chapter: { sends: 2, keys: 1 } },
+] as const)("opens the new Project as it is when the $step step fails", async ({ volumeStep, volumes, volume, chapter }) => {
+  const server = fakeServer(volumeStep);
   document.body.innerHTML = '<main id="app"></main>';
   try {
     const loaded = await loadStoryOSWebState({ documentImpl: document,
@@ -94,13 +120,13 @@ it.each([
     const createVolume = loaded.root.querySelector<HTMLButtonElement>("[data-create-volume-action]")!;
     expect({
       line: [...loaded.root.querySelectorAll("p")].some((line) => line.textContent === NO_CHAPTER_LINE),
-      volumePosts: server.sent.filter((request) => request === `POST ${P}/volumes`).length,
-      chapterPosts: server.sent.filter((request) => request.endsWith("/chapters")).length,
+      volume: server.sends("volume"),
+      chapter: server.sends("chapter"),
       append: { disabled: append.disabled, text: append.textContent,
         muted: getComputedStyle(append).color !== getComputedStyle(createVolume).color },
       unexpected: server.unexpected,
     }).toEqual({
-      line: true, volumePosts: 1, chapterPosts,
+      line: true, volume, chapter,
       append: volumes.length === 0 ? { disabled: true, text: "创建章（请先创建卷）", muted: true }
         : { disabled: false, text: "创建章", muted: false },
       unexpected: [],

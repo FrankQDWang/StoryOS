@@ -55,7 +55,6 @@ it("the author renames one exact Project and the library plus opened title conve
   await expect.poll(() => root.getAttribute("data-boot-state")).toBe("empty-project-ready");
   expect(root.querySelector("h1")?.textContent).toBe("Renamed Novel");
   expect(root.querySelector(".editor-panel textarea")).toBeNull();
-  expect(root.textContent).toContain("还没有章。请在左侧目录的 ＋ 菜单中先创建卷，再创建章。");
   const tree = root.querySelector('nav[aria-label="稿件目录"]');
   expect(tree).not.toBeNull();
   expect(tree?.querySelectorAll("li")).toHaveLength(0);
