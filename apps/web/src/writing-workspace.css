@@ -183,10 +183,17 @@ input:focus-visible {
 }
 
 
+/* The editor fills the panel, so that a click below the last block reaches it. */
+.manuscript-editor-frame {
+  display: flex;
+  flex: 1 0 auto;
+  flex-direction: column;
+}
+
 .manuscript-editor {
   display: block;
-  min-height: 50%;
-  margin-bottom: 48px;
+  flex: 1 0 auto;
+  padding-bottom: 48px;
   border: 0;
   resize: none;
   background: transparent;
@@ -201,8 +208,18 @@ input:focus-visible {
   margin: 0;
 }
 
+/* A first-line indent of two characters and a gap of half a line (ADR 0108 section 2). */
+.manuscript-editor > p {
+  margin-bottom: 1em;
+}
+
+.manuscript-editor > p,
+.manuscript-editor .block-proposal-text {
+  text-indent: 2em;
+}
+
 .manuscript-editor .block-proposal {
-  margin: 0 0 26px;
+  margin: 0 0 1em;
   color: #34322e;
   cursor: default;
   user-select: text;

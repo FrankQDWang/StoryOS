@@ -471,7 +471,7 @@ export function ManuscriptEditor({
 
   if (editor === null) return null;
   return <>
-    <EditorContent editor={editor} />
+    <EditorContent editor={editor} className="manuscript-editor-frame" />
     {referenceSource === undefined ? null
       : <AddReferenceControl editor={editor} source={referenceSource} tracked={trackedReferencesRef.current} />}
   </>;
