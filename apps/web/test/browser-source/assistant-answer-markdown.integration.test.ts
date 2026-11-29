@@ -115,12 +115,12 @@ function shape(node: Element): unknown[] {
 const blocksOf = async (text: string) => shape(await shownAnswer(text)).slice(1);
 
 it("shows bold, italic, a heading as a bold line, paragraphs, line breaks, a block quote, and lists", async () => {
-  const text = ["# 标题", "", "第一段有**粗体**、__粗体二__、*斜体*和_斜体二_。", "第二行。", "",
+  const text = ["# 标题", "", "第一段有**粗体**、__粗体二__、*斜体*、_斜体二_。", "第二行。", "",
     "> 引用一行", "> 引用二行", "", "- 甲", "- 乙", "", "3. 丁", "4. 戊"].join("\n");
 
   expect(await blocksOf(text)).toEqual([
     ["p", ["strong", "标题"]],
-    ["p", "第一段有", ["strong", "粗体"], "、", ["strong", "粗体二"], "、", ["em", "斜体"], "和", ["em", "斜体二"],
+    ["p", "第一段有", ["strong", "粗体"], "、", ["strong", "粗体二"], "、", ["em", "斜体"], "、", ["em", "斜体二"],
       "。\n第二行。"],
     ["blockquote", ["p", "引用一行\n引用二行"]],
     ["ul", ["li", "甲"], ["li", "乙"]],
@@ -129,29 +129,50 @@ it("shows bold, italic, a heading as a bold line, paragraphs, line breaks, a blo
 });
 
 it.each([
-  ["both at three delimiters", "***两者***与___两者二___",
-    [["p", ["strong", ["em", "两者"]], "与", ["strong", ["em", "两者二"]]]]],
+  ["both at three delimiters", "***两者***、___两者二___",
+    [["p", ["em", ["strong", "两者"]], "、", ["em", ["strong", "两者二"]]]]],
+  ["bold and italic that end together", "**粗与*斜***", [["p", ["strong", "粗与", ["em", "斜"]]]]],
+  ["bold that ends at Chinese punctuation", "**注意：**内容，**粗体，**后", [["p", ["strong", "注意："], "内容，",
+    ["strong", "粗体，"], "后"]]],
   ["emphasis over a line feed", "**第一行\n第二行**", [["p", ["strong", "第一行\n第二行"]]]],
-  ["an escape in bold", "**甲\\**乙**", [["p", ["strong", "甲**乙"]]]],
+  ["a hard line break", "甲\\\n乙  \n丙", [["p", "甲\n乙\n丙"]]],
+  ["an escape in bold", "**甲\\*乙**", [["p", ["strong", "甲*乙"]]]],
   ["a code span in bold", "**用 `a**b` 写**", [["p", ["strong", "用 `a**b` 写"]]]],
-  ["the lines of a text with CRLF", "> 引用\r\n- 项", [["blockquote", ["p", "引用"]], ["ul", ["li", "项"]]]],
+  ["the lines of a text with CRLF and CR", "甲\r\n乙\r丙\r\n\r\n> 引用\r\n- 项",
+    [["p", "甲\n乙\n丙"], ["blockquote", ["p", "引用"]], ["ul", ["li", "项"]]]],
   ["a closing sequence of a heading, and a # in the heading text", "## C# 的用法 ##\n# 标签#",
     [["p", ["strong", "C# 的用法"]], ["p", ["strong", "标签#"]]]],
   ["a list that ends at a heading, a quote, and an item of another kind",
     "- 甲\n# 标题\n- 乙\n> 引用\n1. 丙\n2) 丁\n* 戊\n续行",
     [["ul", ["li", "甲"]], ["p", ["strong", "标题"]], ["ul", ["li", "乙"]], ["blockquote", ["p", "引用"]],
       ["ol start=1", ["li", "丙"]], ["ol start=2", ["li", "丁"]], ["ul", ["li", "戊\n续行"]]]],
+  ["an item in an item", "- 父\n  - 子\n- 下一项", [["ul", ["li", "父", ["ul", ["li", "子"]]], ["li", "下一项"]]]],
+  ["a loose list", "- 甲\n\n- 乙", [["ul", ["li", ["p", "甲"]], ["li", ["p", "乙"]]]]],
+  ["a list with a blank line in an item", "- 甲\n\n  乙\n- 丙", [["ul", ["li", ["p", "甲"], ["p", "乙"]], ["li", ["p", "丙"]]]]],
+  ["a table before a heading with a pipe", "| 甲 |\n| --- |\n# 标题 | 乙",
+    [["p", "| 甲 |\n| --- |"], ["p", ["strong", "标题 | 乙"]]]],
+  ["a code fence in a quote, with no quote marks in it", "> ```\n> **代码**\n> ```",
+    [["blockquote", ["p", "```\n**代码**\n```"]]]],
 ])("shows %s", async (_, text, blocks) => {
   expect(await blocksOf(text)).toEqual(blocks);
 });
 
 it.each([
   ["HTML", "<b>粗</b><script>alert(1)</script><span title=\"*甲*\">乙</span><!-- **注释** -->"],
+  ["HTML with a greater-than sign in an attribute", "<span title=\"a>b **甲**\">乙</span>"],
+  ["an HTML comment with a blank line", "<!-- 甲\n\n**乙** -->"],
   ["a link and an image", "见 [**指南**](https://example.org/*a*) 和 ![_图_](https://example.org/_b_.png)。"],
+  ["a link with brackets in its label", "见 [甲 [乙] **丙**](https://example.org/)。"],
   ["an address", "见 https://example.org/a/_b_/c 。"],
   ["code", "用 `**不是粗体**` 和 ``_不是_斜体`` 写。"],
+  ["code that closes only at a run of the same length", "a``b```c ` **粗** ``后```"],
+  ["indented code", "    **不是粗体**"],
+  ["a thematic break", "- - -"],
   ["a table", "| **甲** | _乙_ |\n| --- | --- |\n| 1 | 2 |"],
+  ["a table of one column", "| **甲** |\n| --- |"],
   ["a code fence with a shorter fence in it", "````\n```\n- 不是列表\n**不是粗体**\n````"],
+  ["a code fence with text after a fence in it", "```\n``` 甲\n**不是粗体**\n```"],
+  ["a code fence with a fence of another character in it", "```\n~~~\n**不是粗体**\n```"],
   ["characters with no pair, a backslash, and an escape",
     "2 * 3 = 6，a * b* 与 *c *，snake_case_ 与 block_id_x 与 _init_x，C:\\用户，\\*不是斜体\\*，**没有结尾"],
 ])("shows %s as its text", async (_, text) => {

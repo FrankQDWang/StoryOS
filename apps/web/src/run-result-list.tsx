@@ -46,7 +46,7 @@ export function RunResultList({ run, results, context, history, tree, sourceChap
 }) {
   const researched = results.some(result => result.kind === "research_artifact");
   return <>{results.map((result, index) => <Fragment key={index}>
-    {result.kind === "answer" ? <AnswerText text={result.text} className="assistant-result" result={!history} />
+    {result.kind === "answer" ? <AnswerText text={result.text} className="assistant-result" current={!history} />
       : <p className="assistant-result" data-assistant-result={history ? undefined : ""}>{resultLine(result)}</p>}
     {index === 0 ? <><SkillUseList run={run} /><ManuscriptUseList run={run} /></> : null}
     {context !== undefined && (result.kind === "research_artifact" || (!history && !researched && index === 0))
