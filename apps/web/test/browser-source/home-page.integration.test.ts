@@ -16,6 +16,9 @@ const PROJECTS = [
 ] as const;
 const INK = "rgb(35, 34, 30)";
 const LINE = "rgb(236, 233, 229)";
+const MUTED = "rgb(119, 117, 110)";
+const CANVAS = "rgb(251, 251, 250)";
+const HOVER = "rgb(240, 238, 234)";
 
 beforeAll(async () => {
   // The style sheets of index.html, in its order.
@@ -29,6 +32,12 @@ beforeAll(async () => {
 });
 
 afterEach(() => { document.body.replaceChildren(); });
+
+/** The vertical centre of `element` on the screen. */
+function centre(element: Element): number {
+  const box = element.getBoundingClientRect();
+  return box.top + box.height / 2;
+}
 
 /** Opens the home page of a Server with three Projects, and returns its root and the requests that it did not serve. */
 async function openHome() {
@@ -61,46 +70,72 @@ it("shows the Projects as rows in the look of the workspace, with no ready line"
   const rows = [...root.querySelectorAll<HTMLElement>(".home-page ul.project-list > li.project-row")];
   const title = rows[0]!.querySelector<HTMLButtonElement>("button[data-project-id]")!;
   const create = root.querySelector<HTMLFormElement>(".home-page form.project-create")!;
+  const style = (selector: string) => getComputedStyle(root.querySelector(selector)!);
   const pageBox = page.getBoundingClientRect();
   const rootBox = root.getBoundingClientRect();
   expect({
     text: root.textContent?.includes("本地写作已就绪"),
     titles: rows.map((row) => row.querySelector("button[data-project-id]")?.textContent),
     column: { width: pageBox.width, centred: Math.abs((pageBox.left - rootBox.left) - (rootBox.right - pageBox.right)) <= 1 },
+    heading: style(".home-page h1").fontFamily.startsWith('"Noto Serif SC"'),
     title: { font: getComputedStyle(title).fontFamily.startsWith('"Noto Serif SC"'), colour: getComputedStyle(title).color },
-    list: getComputedStyle(root.querySelector(".project-list")!).borderTopColor,
+    rows: rows.map((row) => row.getBoundingClientRect().height >= 44),
+    list: style(".project-list").borderTopColor,
     between: getComputedStyle(rows[1]!).borderTopColor,
-    create: create.querySelector('input[name="title"]') !== null && create.querySelector('button[type="submit"]') !== null,
+    create: {
+      // The button is beside the input, on its line.
+      beside: Math.abs(create.querySelector("button")!.getBoundingClientRect().bottom
+        - create.querySelector("input")!.getBoundingClientRect().bottom) <= 1,
+      label: style(".project-create label").color,
+      input: style('.project-create input[name="title"]').borderTopColor,
+      button: { background: style(".project-create button").backgroundColor, colour: style(".project-create button").color },
+    },
     unexpected,
   }).toEqual({
     text: false,
     titles: PROJECTS.map(([, name]) => name),
     column: { width: 560, centred: true },
+    heading: true,
     title: { font: true, colour: INK },
+    rows: [true, true, true],
     list: LINE,
     between: LINE,
-    create: true,
+    create: { beside: true, label: MUTED, input: "rgb(223, 220, 215)",
+      button: { background: "rgb(52, 51, 47)", colour: CANVAS } },
     unexpected: [],
   });
 });
 
-it("shows the menu of a row on hover, and the rename input in the place of the title", async () => {
+it("shows the menu of a row on keyboard focus and on hover, and the rename input in the place of the title", async () => {
   const { root, unexpected } = await openHome();
   const row = root.querySelector<HTMLElement>(".project-row")!;
   const title = row.querySelector<HTMLButtonElement>("button[data-project-id]")!;
   const menu = row.querySelector<HTMLButtonElement>("[data-project-menu]")!;
-  const hidden = getComputedStyle(menu).opacity;
+  const hidden = { menu: getComputedStyle(menu).opacity, row: getComputedStyle(row).backgroundColor };
+  title.focus();
+  await userEvent.keyboard("{Tab}");
+  const focused = { active: document.activeElement === menu, menu: getComputedStyle(menu).opacity };
+  menu.blur();
   await userEvent.hover(title);
-  const shown = getComputedStyle(menu).opacity;
+  const hovered = { menu: getComputedStyle(menu).opacity, row: getComputedStyle(row).backgroundColor };
   menu.click();
   await expect.poll(() => root.querySelector("[data-begin-rename-project]")).not.toBeNull();
   root.querySelector<HTMLButtonElement>("[data-begin-rename-project]")!.click();
   await expect.poll(() => row.querySelector('form[data-rename] input[name="rename-title"]')).not.toBeNull();
   const input = row.querySelector<HTMLInputElement>('form[data-rename] input[name="rename-title"]')!;
-  expect({ hidden, shown, title: getComputedStyle(title).display,
-    input: { value: input.value, font: getComputedStyle(input).fontFamily.startsWith('"Noto Serif SC"') }, unexpected })
-    .toEqual({ hidden: "0", shown: "1", title: "none", input: { value: "First Novel", font: true }, unexpected: [] });
-  // Escape ends the rename with no request, so the removal of the page at the end of the test sends nothing.
+  const renaming = { title: getComputedStyle(title).display, value: input.value,
+    font: getComputedStyle(input).fontFamily.startsWith('"Noto Serif SC"'),
+    wide: input.getBoundingClientRect().width > row.getBoundingClientRect().width / 2,
+    // The menu stays on the line of the input.
+    inline: Math.abs(centre(menu) - centre(input)) <= 2 };
+  // Escape ends the rename with no request.
   await userEvent.keyboard("{Escape}");
   await expect.poll(() => getComputedStyle(title).display).not.toBe("none");
+  expect({ hidden, focused, hovered, renaming, unexpected }).toEqual({
+    hidden: { menu: "0", row: "rgba(0, 0, 0, 0)" },
+    focused: { active: true, menu: "1" },
+    hovered: { menu: "1", row: HOVER },
+    renaming: { title: "none", value: "First Novel", font: true, wide: true, inline: true },
+    unexpected: [],
+  });
 });
