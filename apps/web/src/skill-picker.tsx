@@ -6,9 +6,13 @@ import { filterSkills, SKILL_SELECTION_LIMIT, skillTrigger } from "./skill-selec
 const PICKER_ID = "skill-picker";
 const optionId = (name: string) => `skill-option-${name}`;
 
+/** True when the key is part of an input-method composition. Safari gives the key that ends one the key code 229. */
+export const composing = (event: KeyboardEvent<HTMLTextAreaElement>) =>
+  event.nativeEvent.isComposing || event.keyCode === 229;
+
 /**
- * The `$` picker of the composer (ADR 0089 section 5) and the Skills that the next message selects. The
- * selection is state of the composer only, so a reload of the page drops it.
+ * The Skill picker of the composer (ADR 0089 section 5, ADR 0108 section 1) and the Skills that the next message
+ * selects. The selection is state of the composer only, so a reload of the page drops it.
  */
 export function useSkillPicker({ skills, message, allowed, onMessage }: {
   /** The Skills of the deployment, or `undefined` when the read failed. */
@@ -59,12 +63,12 @@ export function useSkillPicker({ skills, message, allowed, onMessage }: {
       ref: field,
       onSelect: (event: SyntheticEvent<HTMLTextAreaElement>) => setCaret(event.currentTarget.selectionStart),
       onKeyDown: (event: KeyboardEvent<HTMLTextAreaElement>) => {
-        // Safari gives the key that ends a composition the key code 229.
-        if (entries.length === 0 || event.nativeEvent.isComposing || event.keyCode === 229) return;
+        if (entries.length === 0 || composing(event)) return;
         if (event.key === "ArrowDown" || event.key === "ArrowUp") {
           event.preventDefault();
           setActiveIndex((active + (event.key === "ArrowDown" ? 1 : entries.length - 1)) % entries.length);
-        } else if (event.key === "Enter") {
+        } else if (event.key === "Enter" && !event.shiftKey && !event.metaKey && !event.ctrlKey) {
+          // Shift+Enter and Cmd+Enter (Ctrl+Enter) go to the composer (ADR 0108). Alt+Enter selects, as Enter does.
           event.preventDefault();
           choose(entries[active]!);
         } else if (event.key === "Escape") {
