@@ -6,6 +6,7 @@ import assistanceFixture from "../../../../generated/golden-wire/storyos-public-
 import challengeFixture from "../../../../generated/golden-wire/storyos-public-release-1/create-project-command-challenge.json";
 import createFixture from "../../../../generated/golden-wire/storyos-public-release-1/create-agent-run.json";
 import skillsFixture from "../../../../generated/golden-wire/storyos-public-release-1/list-skills.json";
+import sourcesFixture from "../../../../generated/golden-wire/storyos-public-release-1/list-research-sources.json";
 import steerFixture from "../../../../generated/golden-wire/storyos-public-release-1/steer-agent-run.json";
 import treeFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-manuscript-tree.json";
 import { digestCreateAgentRun } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
@@ -78,29 +79,47 @@ async function openPanel(setup: { skills?: SkillCatalogEntry[] | "failed"; claim
   const held = setup.holdCreate === true ? new Promise<void>((resolve) => { release = resolve; }) : undefined;
   const advisory = { kind: "advisory", decision_id: "018f0000-0000-7001-8000-000000000c87", selected: true,
     text: "Keep the second sentence.", continuation: { kind: "absent" } };
+  // Each request that the fake does not serve. The cleanup asserts that it stays empty.
+  const unexpected: string[] = [];
+  const project = `/api/v1/projects/${PROJECT}`;
+  const runIds = [RUN_IN_PROGRESS, ...RUNS];
   const fetchImpl: typeof fetch = async (input, init) => {
     const path = new URL(input instanceof Request ? input.url : input).pathname;
-    if (path.endsWith("/assistance")) return jsonResponse({ ...assistanceFixture, project_scope: scope });
-    if (path.endsWith("/skills")) {
+    const method = init?.method ?? "GET";
+    const route = `${method} ${path}`;
+    if (route === `GET ${project}/assistance`) return jsonResponse({ ...assistanceFixture, project_scope: scope });
+    if (route === `GET ${project}/skills`) {
       skillReads += 1;
       return setup.skills === "failed" ? jsonResponse({ code: "service_unavailable" }, 503)
         : jsonResponse({ ...skillsFixture, project_scope: scope, skills: setup.skills ?? [DIALOGUE, COMMS] });
     }
-    if (path.endsWith("/manuscript/tree")) return jsonResponse({ ...treeFixture, project_scope: scope,
+    if (route === `GET ${project}/manuscript/tree`) return jsonResponse({ ...treeFixture, project_scope: scope,
       snapshot: { ...treeFixture.snapshot, project_scope: scope } });
-    if (init?.method === "GET") {
-      const runId = path.split("/").at(-1)!;
-      const inProgress = runId === RUN_IN_PROGRESS && !posts.some((post) => post.route === "steering-inputs");
+    // A Run that used no research tool has no sources.
+    const sources = runIds.find((id) => route === `GET ${project}/agent-runs/${id}/research-sources`);
+    if (sources !== undefined) return jsonResponse({ ...sourcesFixture, project_scope: scope, run_id: sources,
+      snapshots: [], gaps: [], unknown_calls: [] });
+    const readRun = runIds.find((id) => route === `GET ${project}/agent-runs/${id}`);
+    if (readRun !== undefined) {
+      const inProgress = readRun === RUN_IN_PROGRESS && !posts.some((post) => post.route === "steering-inputs");
       // The Run read of the first admitted Run gives `uses`.
-      return jsonResponse({ ...agentRunFixture, project_scope: scope, run_id: runId,
+      return jsonResponse({ ...agentRunFixture, project_scope: scope, run_id: readRun,
         status: inProgress ? "claimed" : "completed", decision: inProgress ? { kind: "absent" } : advisory,
-        ...runId === RUNS[0] && setup.uses !== undefined ? { skill_uses: setup.uses } : {} });
+        ...readRun === RUNS[0] && setup.uses !== undefined ? { skill_uses: setup.uses } : {} });
+    }
+    const served = route === `POST ${project}/anti-forgery-challenges`
+      || route === `POST ${project}/agent-runs/${RUN_IN_PROGRESS}/steering-inputs`
+      || route === `POST ${project}/agent-runs`;
+    if (!served) {
+      unexpected.push(route);
+      throw new TypeError(`unexpected request ${route}`);
     }
     posts.push({ route: path.split("/").at(-1)!, body: JSON.parse(String(init?.body)) as Post["body"] });
     if (path.endsWith("/anti-forgery-challenges")) return jsonResponse(challengeFixture);
     if (path.endsWith("/steering-inputs")) return jsonResponse({ ...steerFixture, project_scope: scope,
       receipt: { ...steerFixture.receipt, project_scope: scope }, effect: { kind: "conflicted", reason: "terminal_run" } });
-    if (held !== undefined && created === 0 && path === `/api/v1/projects/${PROJECT}/agent-runs`) await held;
+    // Only the createAgentRun route is left.
+    if (held !== undefined && created === 0) await held;
     const reply = replies.shift();
     if (reply === "unavailable") return jsonResponse({ code: "skill_selection_unavailable" }, 422);
     if (reply === "refused") return jsonResponse({ code: "invalid_request_shape" }, 422);
@@ -112,16 +131,21 @@ async function openPanel(setup: { skills?: SkillCatalogEntry[] | "failed"; claim
   const settle = async () => {
     for (let turn = 0; turn < 40; turn += 1) await act(async () => { await Promise.resolve(); });
   };
+  // The panel is ready when it shows the availability and read the Skills, and shows a stored Run in progress.
   const mount = async () => {
+    const reads = skillReads;
     await act(async () => {
       panelHost.root.render(createElement(WritingAssistantPanel, {
         collapsed: false, scheduleRefresh: () => () => {},
         context: { scope, chapterId: CHAPTER, canSubmit: true, baseUrl: location.origin, fetchImpl, cryptoImpl: crypto },
       }));
     });
-    await settle();
+    await expect.poll(() => host.querySelector("[data-assistant-availability=available]") !== null
+      && skillReads > reads && (setup.claimed !== true || host.querySelector("[data-cancel-agent-run]") !== null))
+      .toBe(true);
   };
   cleanup.push(() => panelHost.close());
+  cleanup.push(async () => { expect(unexpected).toEqual([]); });
   await mount();
   const field = () => host.querySelector("textarea")!;
   const panel = {
@@ -169,6 +193,7 @@ async function openPanel(setup: { skills?: SkillCatalogEntry[] | "failed"; claim
     reload: async () => {
       await panelHost.reload();
       await mount();
+      await settle();
     },
     /** The outcome sentence and the Skill lines of each turn, each Skill list as its label and the number of
      * elements in it that are not a line, and whether a digest shows. */
@@ -363,6 +388,19 @@ it("adds a line at Shift+Enter when the picker is open, and selects no Skill", a
   await expect.poll(() => panel.view().text).toBe("");
   expect({ open, text: pressed.text, chips: pressed.chips, creates: creates(panel.posts) }).toEqual({
     open: true, text: "Help $dia\n", chips: [], creates: [["Help $dia", null]] });
+});
+
+it("does not send at Alt+Enter when the picker is closed", async () => {
+  const panel = await openPanel();
+  await panel.type("Help.");
+  await panel.press("{Alt>}{Enter}{/Alt}");
+  const pressed = panel.view().text;
+  await panel.type(" More.");
+  await panel.press("{Enter}");
+
+  // A send at Alt+Enter would be the first request, with the message "Help.".
+  await expect.poll(() => creates(panel.posts).length).toBe(1);
+  expect(creates(panel.posts)).toEqual([[`${pressed} More.`.trim(), null]]);
 });
 
 it.each([

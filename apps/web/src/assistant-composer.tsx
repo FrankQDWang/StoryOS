@@ -217,9 +217,11 @@ export function AssistantComposer({ context, available, sending, current, run, s
         {...picker.field}
         // Enter and Cmd+Enter (Ctrl+Enter) send the message, and Shift+Enter adds a line (ADR 0108 section 1). An
         // Enter adds no line also when the composer cannot send. The key goes to an open picker or an input method.
+        // Alt+Enter is not a send key.
         onKeyDown={(event) => {
           picker.field.onKeyDown(event);
-          if (event.defaultPrevented || event.key !== "Enter" || event.shiftKey || composing(event)) return;
+          if (event.defaultPrevented || event.key !== "Enter" || event.shiftKey || event.altKey
+            || composing(event)) return;
           event.preventDefault();
           // Enter does not pause a Run, because the field has no message.
           if (message.trim().length > 0) submit();
