@@ -128,6 +128,8 @@ export type AssistantContext = {
   chapterId?: string;
   tree?: GetManuscriptTreeResponse | undefined;
   canSubmit: boolean;
+  /** True when only the automatic save in progress blocks a send. The composer then waits for it (ADR 0108). */
+  waitsForSave?: boolean;
   baseUrl: string;
   fetchImpl: typeof fetch;
   cryptoImpl: Crypto;

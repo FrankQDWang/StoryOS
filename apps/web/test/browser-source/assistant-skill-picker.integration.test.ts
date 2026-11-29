@@ -63,7 +63,9 @@ afterEach(async () => {
  * progress, and `create` gives the answer of each createAgentRun in order (the default admits the Run).
  */
 async function openPanel(setup: { skills?: SkillCatalogEntry[] | "failed"; claimed?: boolean; holdCreate?: boolean;
-  create?: Array<"unavailable" | "refused">; uses?: SkillUseInspect[] } = {}) {
+  create?: Array<"unavailable" | "refused">; uses?: SkillUseInspect[]; saving?: boolean; holdChallenge?: boolean } = {}) {
+  // With `saving`, the automatic save of the editor is in progress until `saved`.
+  let saving = setup.saving === true;
   if (setup.claimed === true) {
     seedProseRequest({
       scope, message: "Help with this passage.", chapterId: CHAPTER,
@@ -74,9 +76,12 @@ async function openPanel(setup: { skills?: SkillCatalogEntry[] | "failed"; claim
   const replies = [...setup.create ?? []];
   let skillReads = 0;
   let created = 0;
-  // `holdCreate` holds the answer of the first createAgentRun until `release`.
+  // `holdCreate` holds the answer of the first createAgentRun until `release`, and `holdChallenge` the answer of the
+  // first Command Challenge.
   let release = () => {};
-  const held = setup.holdCreate === true ? new Promise<void>((resolve) => { release = resolve; }) : undefined;
+  const held = setup.holdCreate === true || setup.holdChallenge === true
+    ? new Promise<void>((resolve) => { release = resolve; }) : undefined;
+  let challenges = 0;
   const advisory = { kind: "advisory", decision_id: "018f0000-0000-7001-8000-000000000c87", selected: true,
     text: "Keep the second sentence.", continuation: { kind: "absent" } };
   // Each request that the fake does not serve. The cleanup asserts that it stays empty.
@@ -115,11 +120,14 @@ async function openPanel(setup: { skills?: SkillCatalogEntry[] | "failed"; claim
       throw new TypeError(`unexpected request ${route}`);
     }
     posts.push({ route: path.split("/").at(-1)!, body: JSON.parse(String(init?.body)) as Post["body"] });
-    if (path.endsWith("/anti-forgery-challenges")) return jsonResponse(challengeFixture);
+    if (path.endsWith("/anti-forgery-challenges")) {
+      if (setup.holdChallenge === true && challenges++ === 0) await held;
+      return jsonResponse(challengeFixture);
+    }
     if (path.endsWith("/steering-inputs")) return jsonResponse({ ...steerFixture, project_scope: scope,
       receipt: { ...steerFixture.receipt, project_scope: scope }, effect: { kind: "conflicted", reason: "terminal_run" } });
     // Only the createAgentRun route is left.
-    if (held !== undefined && created === 0) await held;
+    if (setup.holdCreate === true && created === 0) await held;
     const reply = replies.shift();
     if (reply === "unavailable") return jsonResponse({ code: "skill_selection_unavailable" }, 422);
     if (reply === "refused") return jsonResponse({ code: "invalid_request_shape" }, 422);
@@ -132,14 +140,16 @@ async function openPanel(setup: { skills?: SkillCatalogEntry[] | "failed"; claim
     for (let turn = 0; turn < 40; turn += 1) await act(async () => { await Promise.resolve(); });
   };
   // The panel is ready when it shows the availability and read the Skills, and shows a stored Run in progress.
+  const render = () => act(async () => {
+    panelHost.root.render(createElement(WritingAssistantPanel, {
+      collapsed: false, scheduleRefresh: () => () => {},
+      context: { scope, chapterId: CHAPTER, canSubmit: !saving, waitsForSave: saving, baseUrl: location.origin, fetchImpl,
+        cryptoImpl: crypto },
+    }));
+  });
   const mount = async () => {
     const reads = skillReads;
-    await act(async () => {
-      panelHost.root.render(createElement(WritingAssistantPanel, {
-        collapsed: false, scheduleRefresh: () => () => {},
-        context: { scope, chapterId: CHAPTER, canSubmit: true, baseUrl: location.origin, fetchImpl, cryptoImpl: crypto },
-      }));
-    });
+    await render();
     await expect.poll(() => host.querySelector("[data-assistant-availability=available]") !== null
       && skillReads > reads && (setup.claimed !== true || host.querySelector("[data-cancel-agent-run]") !== null))
       .toBe(true);
@@ -189,6 +199,13 @@ async function openPanel(setup: { skills?: SkillCatalogEntry[] | "failed"; claim
       await act(async () => { host.querySelector<HTMLButtonElement>("button.send-button")!.click(); });
       await settle();
     },
+    /** The automatic save ends with no problem. */
+    saved: async () => {
+      saving = false;
+      await render();
+      await settle();
+    },
+    sendDisabled: () => host.querySelector<HTMLButtonElement>("button.send-button")!.disabled,
     /** A reload keeps `sessionStorage` and starts a new page. */
     reload: async () => {
       await panelHost.reload();
@@ -576,4 +593,40 @@ it("names the Skills of a turn after its outcome sentence as plain text, and its
       current: { turns: [lines], lists: [["P", 0]], digestShown: false },
       reloaded: { turns: [lines, ["Keep the second sentence."]], lists: [["P", 0]], digestShown: false },
     });
+  });
+
+// ADR 0108, section 1 (#1994): a message sent during the automatic save waits for that save.
+it("sends a message that waited for the save, and keeps a white-space edit of the wait in the field", async () => {
+  const panel = await openPanel({ saving: true });
+  await panel.type("Help.");
+  await panel.press("{Enter}");
+  await panel.press("{Shift>}{Enter}{/Shift}");
+  const waiting = [panel.view().text, panel.posts.length];
+  await panel.saved();
+  // The send button is available again after the admission and the first Run read.
+  await expect.poll(() => [creates(panel.posts), panel.sendDisabled()]).toEqual([[["Help.", null]], false]);
+
+  expect({ waiting, text: panel.view().text }).toEqual({ waiting: ["Help.\n", 0], text: "Help.\n" });
+});
+
+it("selects no Skill while a message waits for the save or goes to the Server, and clears its Skills at the admission",
+  async () => {
+    const panel = await openPanel({ saving: true, holdChallenge: true });
+    await panel.type("Help $dia");
+    await panel.key("Enter");
+    await panel.type("now.");
+    await panel.press("{Enter}");
+    await panel.type(" $");
+    const waiting = { picker: panel.view().picker, posts: panel.posts.length };
+    await panel.saved();
+    // The panel shows the request of the message only after the Command Challenge, which the fake holds.
+    await expect.poll(() => panel.posts.map((post) => post.route)).toEqual(["anti-forgery-challenges"]);
+    await panel.type(" $");
+    const admitting = panel.view().picker;
+    panel.release();
+    await expect.poll(() => [creates(panel.posts), panel.sendDisabled()])
+      .toEqual([[["Help now.", [DIALOGUE.reference]]], false]);
+
+    expect({ waiting, admitting, chips: panel.view().chips, text: panel.view().text }).toEqual({
+      waiting: { picker: null, posts: 0 }, admitting: null, chips: [], text: "Help now. $ $" });
   });

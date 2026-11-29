@@ -16,6 +16,22 @@ import type { SelectionReference } from "../../../generated/typescript/storyos-p
 import { composing, useSkillPicker } from "./skill-picker.tsx";
 
 
+/** The Conversation selection of the composer: the Run and the Conversation of the panel, or a new Conversation. */
+type ConversationSelection = { runId?: string; conversationId?: string; conversationChoice?: "new" };
+
+/**
+ * A message that waits for the automatic save (ADR 0108, section 1). It keeps the draft of its send, the message and
+ * its references and Skills, and its Conversation selection. `selected` gives false after the author opened another
+ * Conversation.
+ */
+type WaitingSend = { draft: string; text: string; references: SentReferences; skills: SentSkills | undefined;
+  selection: ConversationSelection | undefined; selected: () => boolean };
+
+/** True when `left` and `right` select the same Run and Conversation, or both a new Conversation. */
+const sameSelection = (left: ConversationSelection | undefined, right: ConversationSelection | undefined) =>
+  left?.runId === right?.runId && left?.conversationId === right?.conversationId
+    && left?.conversationChoice === right?.conversationChoice;
+
 /** The references, the labels, and the keys of the draft references that a message sends. */
 const sentReferences = (entries: readonly DraftReference[]) => ({ references: entries.map((entry) => entry.reference),
   labels: draftLabels(entries), keys: entries.map((entry) => entry.key) });
@@ -25,15 +41,16 @@ export function AssistantComposer({ context, available, sending, current, run, s
   context?: AssistantContext | undefined;
   available: boolean;
   sending: boolean;
-  current?: { runId?: string; conversationId?: string } | undefined;
+  current?: ConversationSelection | undefined;
   run?: GetAgentRunResponse | undefined;
   /** The Skills of the deployment for the Skill picker, or `undefined` when the read failed. */
   skills?: readonly SkillCatalogEntry[] | undefined;
   onSend: (message: string, acknowledged: () => void, frozen?: SentReferences, recorded?: () => void,
     selected?: SentSkills) => void;
   /**
-   * Starts a run control in the current Conversation selection. `refresh` reads the Run again. `selected` gives false
-   * after the author selected another Conversation, and the composer then shows no result of the run control.
+   * Starts a run control or a wait for the save in the current Conversation selection. `refresh` reads the Run again.
+   * `selected` gives false after the author selected another Conversation, and the composer then shows no result of the
+   * run control and sends no waiting message.
    */
   onRunControl: () => { refresh: () => Promise<void>; selected: () => boolean };
   onStatus: (status: string) => void;
@@ -62,15 +79,21 @@ export function AssistantComposer({ context, available, sending, current, run, s
     && run.conversation_id === current.conversationId;
   const active = known && !settledRun(run);
   const pause = active && run.status !== "paused" && message.trim().length === 0;
-  // The picker selects Skills only for a message that starts a new Run.
+  // A message that starts a new Run during the automatic save waits for that save, so that the AgentRun gets the saved
+  // text (ADR 0108, section 1). A pause, a guidance, and a cancellation do not wait. The send button is disabled during
+  // the wait.
+  const [waiting, setWaiting] = useState<WaitingSend>();
+  // The picker selects Skills only for a message that starts a new Run. It adds no Skill while a message waits for the
+  // save or goes to the Server, so the admission clears only the Skills of that message.
   const picker = useSkillPicker({ skills, message, allowed: context !== undefined && !active
-    && (current === undefined || known), onMessage: (text) => {
+    && (current === undefined || known) && !sending && waiting === undefined, onMessage: (text) => {
     setMessage(text);
     edited.current = true;
     if (context !== undefined) clearResendRunControl(context.scope);
   } });
-  const enabled = available && context?.canSubmit === true && context.chapterId !== undefined
-    && !sending && !busy && pending === undefined && (current === undefined || known);
+  const canWait = context?.waitsForSave === true && !active;
+  const enabled = available && (context?.canSubmit === true || canWait) && context.chapterId !== undefined
+    && !sending && !busy && pending === undefined && (current === undefined || known) && waiting === undefined;
   // The cancellation ends the Run and needs no chapter, so it shows for each known Run that is not settled.
   const cancellable = available && context?.canSubmit === true && !sending && !busy && pending === undefined;
 
@@ -177,6 +200,14 @@ export function AssistantComposer({ context, available, sending, current, run, s
   // The action of the send button: a pause for an empty field during a Run in progress, else a send of the message.
   const submit = () => {
     if (!enabled) return;
+    if (context?.canSubmit !== true) {
+      // The message, its references, its Skills, and its Conversation selection are the ones of this send.
+      if (message.trim().length > 0) setWaiting({ draft: message, text: message.trim(),
+        references: sentReferences(sentDraftEntries(draft.entries)),
+        skills: picker.selected.length === 0 ? undefined : { references: [...picker.selected], unavailable: picker.clear },
+        selection: current, selected: onRunControl().selected });
+      return;
+    }
     if (active && context !== undefined) {
       if (pause || message.trim().length > 0) void submitControl(freezeRunControl(context, run,
         pause ? { kind: "pause" } : { kind: "guidance", text: message.trim(),
@@ -189,6 +220,25 @@ export function AssistantComposer({ context, available, sending, current, run, s
         : { references: picker.selected, unavailable: picker.clear });
     }
   };
+
+  // At the end of the save, the waiting message goes with the new context. When the save ends in a problem, another
+  // reason blocks a send, or the author selected another Conversation, the wait ends with no send, and the message
+  // stays in the input.
+  const sendAfterSave = (send: WaitingSend) => {
+    onSend(send.text, () => {
+      // The selected Skills are the Skills of this message, because the picker added none since the send.
+      picker.clear();
+      // A draft that the author changed since the send stays in the input, also a change of white space only.
+      if (latestMessage.current === send.draft) setMessage("");
+    }, send.references, recorded, send.skills);
+  };
+  useEffect(() => {
+    if (waiting === undefined) return;
+    const selected = waiting.selected() && sameSelection(waiting.selection, current);
+    if (context?.canSubmit !== true && canWait && selected) return;
+    setWaiting(undefined);
+    if (context?.canSubmit === true && !active && selected) sendAfterSave(waiting);
+  }, [waiting, context?.canSubmit, canWait, active, current]);
 
   return <div className="composer-dock">
     {picker.list}
