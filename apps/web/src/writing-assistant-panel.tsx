@@ -202,7 +202,7 @@ function runFromActivity(body: string, ref: RequestReference): string | undefine
 
 /** The text of the answer of the model, which the panel shows with Markdown (ADR 0108 section 1), or `undefined`. */
 function answerText(run: GetAgentRunResponse): string | undefined {
-  return run.decision.kind === "advisory" && !stoppedWithoutResult(run) ? run.decision.text : undefined;
+  return run.decision.kind === "advisory" ? run.decision.text : undefined;
 }
 
 function resultText(run: GetAgentRunResponse): string | undefined {
@@ -869,7 +869,7 @@ export function WritingAssistantPanel({
                 : <>
                   {exchange.result === undefined ? null
                     : exchange.run !== undefined && answerText(exchange.run) !== undefined
-                      ? <AnswerText text={exchange.result} current={false} />
+                      ? <AnswerText text={exchange.result} className="assistant-result" />
                       : <p className="assistant-result">{exchange.result}</p>}
                   {exchange.run === undefined ? null
                     : <><SkillUseList run={exchange.run} /><ManuscriptUseList run={exchange.run} /></>}
@@ -900,7 +900,7 @@ export function WritingAssistantPanel({
                 ? <RunResultList run={currentRun} results={runResults(currentRun)!} context={context} history={false}
                   tree={context?.tree} sourceChapterId={current.chapterId} onNavigate={onNavigateProposal}>
                   {useResearch}</RunResultList>
-                : <>{answerText(currentRun) !== undefined ? <AnswerText text={answerText(currentRun)!} current />
+                : <>{answerText(currentRun) !== undefined ? <AnswerText text={answerText(currentRun)!} className="assistant-result" result />
                   : <p className="assistant-result" data-assistant-result="">{resultText(currentRun) ?? "结果尚未生成。"}</p>}
                   <SkillUseList run={currentRun} />
                   <ManuscriptUseList run={currentRun} />

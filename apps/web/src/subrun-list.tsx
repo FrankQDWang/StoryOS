@@ -5,6 +5,7 @@ import {
   type GetAgentRunResponse, type GetSubrunResponse, type SubrunStateInspect,
   type SubrunStepInspect,
 } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
+import { AnswerText } from "./answer-text.tsx";
 import type { AssistantContext } from "./writing-assistant-panel.tsx";
 
 /** The limit of RunSteps of a Subrun: `SUBRUN_MAX_RUN_STEPS` of `storyos-core`. */
@@ -136,7 +137,8 @@ function SubrunDrawer({ context, subrunId, cardWorking, scheduleRefresh, onClose
         </section>
         {record.state !== "completed" || record.answer === undefined ? null : <section>
           <h3>结论</h3>
-          <p className="subrun-drawer-text">{record.answer}</p>
+          {/* The conclusion is the answer of the model (ADR 0108 section 1). */}
+          <AnswerText text={record.answer} className="subrun-drawer-text" />
         </section>}
       </>}
     </div>

@@ -5,6 +5,7 @@ import agentRunFixture from "../../../../generated/golden-wire/storyos-public-re
 import assistanceFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-project-assistance.json";
 import skillsFixture from "../../../../generated/golden-wire/storyos-public-release-1/list-skills.json";
 import sourcesFixture from "../../../../generated/golden-wire/storyos-public-release-1/list-research-sources.json";
+import subrunFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-subrun.json";
 import type { AgentRunResultInspect } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { projectBlockProposals } from "../../src/block-proposal-decoration.ts";
 import { manuscriptJson } from "../../src/manuscript-doc.ts";
@@ -13,13 +14,14 @@ import { WritingAssistantPanel } from "../../src/writing-assistant-panel.tsx";
 import { openPanelHost, seedProseRequest } from "./assistant-panel-harness.ts";
 import { BLOCK, CHAPTER, OWNER, PROJECT, jsonResponse } from "./scenario.ts";
 
-// ADR 0108 section 1: the panel shows the answer of the assistant with a small set of Markdown, as React elements
-// only. Each other text of the panel and the candidate text of a suggestion stay text.
+// ADR 0108 section 1: the panel shows the answer of the model with a small set of Markdown, as React elements only.
+// Each other text of the panel and the candidate text of a Proposal stay text.
 const scope = { owner_user_id: OWNER, project_id: PROJECT };
 const CONVERSATION = agentRunFixture.conversation_id;
 const RUN = "018f0000-0000-7001-8000-000000000f61";
 const EARLIER_RUN = "018f0000-0000-7001-8000-000000000f62";
 const DECISION = "018f0000-0000-7001-8000-000000000f63";
+const SUBRUN = "018f0000-0000-7001-8000-000000000f69";
 
 let cleanup: Array<() => Promise<void>> = [];
 afterEach(async () => {
@@ -27,30 +29,34 @@ afterEach(async () => {
   cleanup = [];
 });
 
-/** A settled Run with an Advisory `text`, and with `results` when the Run has a result list. */
-const advisoryRun = (runId: string, text: string, results: AgentRunResultInspect[] = []) => ({
-  ...agentRunFixture, project_scope: scope, run_id: runId, status: "completed",
-  decision: { kind: "advisory", decision_id: DECISION, selected: true, text, continuation: { kind: "absent" } },
-  results,
-});
+/** One Run read of the fake Server. */
+type Run = Omit<typeof agentRunFixture, "decision" | "results"> & { decision: object; results: AgentRunResultInspect[];
+  subruns?: object[] };
 
-/** A reference of the panel for `run`, with one earlier turn for `earlier`. */
-function seed(run: ReturnType<typeof advisoryRun>, earlier?: ReturnType<typeof advisoryRun>) {
+/** A settled Run with an Advisory `text`, and with `results` when the Run has a result list. */
+function advisoryRun(runId: string, text: string, results: AgentRunResultInspect[] = []): Run {
+  return { ...agentRunFixture, project_scope: scope, run_id: runId, status: "completed",
+    decision: { kind: "advisory", decision_id: DECISION, selected: true, text, continuation: { kind: "absent" } },
+    results };
+}
+
+/** A reference of the panel for `run`, with one earlier turn for `earlier` and its result `result`. */
+function seed(run: Run, earlier?: { run: Run; result: string }) {
   seedProseRequest({
     scope, message: "Help.", chapterId: CHAPTER, correlationId: "018f0000-0000-7001-8000-000000000f64",
     idempotencyKey: "018f0000-0000-7001-8000-000000000f65", snapshotId: "018f0000-0000-7001-8000-000000000f66",
     runId: run.run_id, conversationId: CONVERSATION,
     ...(earlier === undefined ? {} : { history: [{ requestId: "018f0000-0000-7001-8000-000000000f67",
-      chapterId: CHAPTER, conversationId: CONVERSATION, runId: earlier.run_id, run: earlier, message: "Earlier.",
-      status: earlier.status, result: earlier.decision.text }] }),
+      chapterId: CHAPTER, conversationId: CONVERSATION, runId: earlier.run.run_id, run: earlier.run,
+      message: "Earlier.", status: earlier.run.status, result: earlier.result }] }),
   });
 }
 
 /**
- * Opens the panel on a fake Server that serves only the reads of the panel for `runs`, and waits until each
- * Run of the panel shows its first result.
+ * Opens the panel on a fake Server that serves only the reads of the panel for `runs` and the record `subrun`, and
+ * waits until each Run of the panel shows its first result.
  */
-async function openPanel(runs: Array<ReturnType<typeof advisoryRun>>) {
+async function openPanel(runs: Run[], subrun?: object) {
   const unexpected: string[] = [];
   const project = `/api/v1/projects/${PROJECT}`;
   const fetchImpl: typeof fetch = async (input, init) => {
@@ -58,6 +64,7 @@ async function openPanel(runs: Array<ReturnType<typeof advisoryRun>>) {
     const route = `${init?.method ?? "GET"} ${path}`;
     if (route === `GET ${project}/assistance`) return jsonResponse({ ...assistanceFixture, project_scope: scope });
     if (route === `GET ${project}/skills`) return jsonResponse({ ...skillsFixture, project_scope: scope, skills: [] });
+    if (subrun !== undefined && route === `GET ${project}/subruns/${SUBRUN}`) return jsonResponse(subrun);
     for (const run of runs) {
       if (route === `GET ${project}/agent-runs/${run.run_id}`) return jsonResponse(run);
       if (route === `GET ${project}/agent-runs/${run.run_id}/research-sources`) {
@@ -81,7 +88,13 @@ async function openPanel(runs: Array<ReturnType<typeof advisoryRun>>) {
   const turns = () => [...host.querySelectorAll("[data-assistant-history-run], [data-assistant-current-run]")];
   await expect.poll(() => turns().length === runs.length
     && turns().every((turn) => turn.querySelector(".assistant-result") !== null)).toBe(true);
-  return { host, turns };
+  return { host, answer: () => turns()[0]!.querySelector(".assistant-result")! };
+}
+
+/** Opens the panel with one current Run with the Advisory `text`, and gives the shown answer. */
+async function shownAnswer(text: string): Promise<Element> {
+  seed(advisoryRun(RUN, text));
+  return (await openPanel([advisoryRun(RUN, text)])).answer();
 }
 
 /**
@@ -99,53 +112,92 @@ function shape(node: Element): unknown[] {
   return [node.tagName.toLowerCase() + (start === null ? "" : ` start=${start}`), ...children];
 }
 
-const answer = (turn: Element) => turn.querySelector(".assistant-result")!;
+const blocksOf = async (text: string) => shape(await shownAnswer(text)).slice(1);
 
 it("shows bold, italic, a heading as a bold line, paragraphs, line breaks, a block quote, and lists", async () => {
   const text = ["# 标题", "", "第一段有**粗体**、__粗体二__、*斜体*和_斜体二_。", "第二行。", "",
-    "> 引用一行", "> 引用二行", "", "- 甲", "* 乙", "+ 丙", "", "3. 丁", "4) 戊"].join("\n");
-  seed(advisoryRun(RUN, text));
-  const panel = await openPanel([advisoryRun(RUN, text)]);
+    "> 引用一行", "> 引用二行", "", "- 甲", "- 乙", "", "3. 丁", "4. 戊"].join("\n");
 
-  expect(shape(answer(panel.turns()[0]!)).slice(1)).toEqual([
+  expect(await blocksOf(text)).toEqual([
     ["p", ["strong", "标题"]],
     ["p", "第一段有", ["strong", "粗体"], "、", ["strong", "粗体二"], "、", ["em", "斜体"], "和", ["em", "斜体二"],
       "。\n第二行。"],
     ["blockquote", ["p", "引用一行\n引用二行"]],
-    ["ul", ["li", "甲"], ["li", "乙"], ["li", "丙"]],
+    ["ul", ["li", "甲"], ["li", "乙"]],
     ["ol start=3", ["li", "丁"], ["li", "戊"]],
   ]);
 });
 
 it.each([
-  ["HTML", "<b>粗</b><script>alert(1)</script><img src=x onerror=alert(1)>"],
-  ["a link and an image", "见 [指南](https://example.org/guide) 和 ![图](https://example.org/a.png)。"],
-  ["code", "用 `**不是粗体**` 写。"],
-  ["a table", "| 甲 | 乙 |\n| --- | --- |\n| 1 | 2 |"],
-  ["a code fence", "```\n- 不是列表\n**不是粗体**\n```"],
-  ["characters with no pair or an escape", "2 * 3 = 6，a * b* 与 *c *，snake_case_ 与 block_id_x 与 _init_x，\\*不是斜体\\*，**没有结尾"],
+  ["both at three delimiters", "***两者***与___两者二___",
+    [["p", ["strong", ["em", "两者"]], "与", ["strong", ["em", "两者二"]]]]],
+  ["emphasis over a line feed", "**第一行\n第二行**", [["p", ["strong", "第一行\n第二行"]]]],
+  ["an escape in bold", "**甲\\**乙**", [["p", ["strong", "甲**乙"]]]],
+  ["a code span in bold", "**用 `a**b` 写**", [["p", ["strong", "用 `a**b` 写"]]]],
+  ["the lines of a text with CRLF", "> 引用\r\n- 项", [["blockquote", ["p", "引用"]], ["ul", ["li", "项"]]]],
+  ["a closing sequence of a heading, and a # in the heading text", "## C# 的用法 ##\n# 标签#",
+    [["p", ["strong", "C# 的用法"]], ["p", ["strong", "标签#"]]]],
+  ["a list that ends at a heading, a quote, and an item of another kind",
+    "- 甲\n# 标题\n- 乙\n> 引用\n1. 丙\n2) 丁\n* 戊\n续行",
+    [["ul", ["li", "甲"]], ["p", ["strong", "标题"]], ["ul", ["li", "乙"]], ["blockquote", ["p", "引用"]],
+      ["ol start=1", ["li", "丙"]], ["ol start=2", ["li", "丁"]], ["ul", ["li", "戊\n续行"]]]],
+])("shows %s", async (_, text, blocks) => {
+  expect(await blocksOf(text)).toEqual(blocks);
+});
+
+it.each([
+  ["HTML", "<b>粗</b><script>alert(1)</script><span title=\"*甲*\">乙</span><!-- **注释** -->"],
+  ["a link and an image", "见 [**指南**](https://example.org/*a*) 和 ![_图_](https://example.org/_b_.png)。"],
+  ["an address", "见 https://example.org/a/_b_/c 。"],
+  ["code", "用 `**不是粗体**` 和 ``_不是_斜体`` 写。"],
+  ["a table", "| **甲** | _乙_ |\n| --- | --- |\n| 1 | 2 |"],
+  ["a code fence with a shorter fence in it", "````\n```\n- 不是列表\n**不是粗体**\n````"],
+  ["characters with no pair, a backslash, and an escape",
+    "2 * 3 = 6，a * b* 与 *c *，snake_case_ 与 block_id_x 与 _init_x，C:\\用户，\\*不是斜体\\*，**没有结尾"],
 ])("shows %s as its text", async (_, text) => {
-  seed(advisoryRun(RUN, text));
-  const panel = await openPanel([advisoryRun(RUN, text)]);
-  const shown = answer(panel.turns()[0]!);
-  // An escape shows the character after the backslash.
+  const shown = await shownAnswer(text);
+  // An escape shows the character after the backslash. Another backslash shows as it is.
   const expected = text.replaceAll("\\*", "*");
 
   expect({ shape: shape(shown).slice(1), elements: shown.querySelectorAll("p *").length })
     .toEqual({ shape: [["p", expected]], elements: 0 });
 });
 
-it.each([
-  ["the result of an Advisory decision", (text: string) => [advisoryRun(RUN, text)]],
+it.each<[string, (text: string) => { runs: Run[]; result?: string }]>([
+  ["the result of an Advisory decision", (text: string) => ({ runs: [advisoryRun(RUN, text)] })],
   ["an answer result of a result list",
-    (text: string) => [advisoryRun(RUN, "未用。", [{ kind: "answer", decision_id: DECISION, text }])]],
-  ["the result of a history turn", (text: string) => [advisoryRun(EARLIER_RUN, text), advisoryRun(RUN, "当前。")]],
-])("shows the Markdown of %s", async (_, runs) => {
-  const shown = runs("**粗**");
-  seed(shown.at(-1)!, shown.length > 1 ? shown[0] : undefined);
-  const panel = await openPanel(shown);
+    (text: string) => ({ runs: [advisoryRun(RUN, "未用。", [{ kind: "answer", decision_id: DECISION, text }])] })],
+  ["the result of a history turn",
+    (text: string) => ({ runs: [advisoryRun(EARLIER_RUN, text), advisoryRun(RUN, "当前。")], result: text })],
+])("shows the Markdown of %s", async (_, shown) => {
+  const { runs, result } = shown("**粗**");
+  seed(runs.at(-1)!, result === undefined ? undefined : { run: runs[0]!, result });
+  const panel = await openPanel(runs);
 
-  expect(shape(answer(panel.turns()[0]!)).slice(1)).toEqual([["p", ["strong", "粗"]]]);
+  expect(shape(panel.answer()).slice(1)).toEqual([["p", ["strong", "粗"]]]);
+});
+
+it("shows the Markdown of the conclusion of a Subrun in its drawer", async () => {
+  const run = { ...advisoryRun(RUN, "当前。"), subruns: [{ subrun_id: SUBRUN, title: "通读前文", state: "completed" }] };
+  seed(run);
+  const panel = await openPanel([run], { ...subrunFixture, project_scope: scope, subrun_id: SUBRUN,
+    answer: "灯在**渡口**。" });
+  await act(async () => { panel.host.querySelector<HTMLElement>("[data-assistant-subrun]")!.click(); });
+  const conclusion = () => [...document.querySelectorAll("[data-subrun-drawer] section")]
+    .find((section) => section.querySelector("h3")?.textContent === "结论");
+  await expect.poll(() => conclusion() !== undefined).toBe(true);
+
+  expect(shape(conclusion()!.querySelector(".subrun-drawer-text")!).slice(1))
+    .toEqual([["p", "灯在", ["strong", "渡口"], "。"]]);
+});
+
+it("gives the blocks a gap, the lists an indent, and the block quote a line, and keeps line breaks", async () => {
+  const shown = await shownAnswer("甲\n乙\n\n- 丙\n\n> 丁");
+  const [paragraph, list, quote] = [...shown.children].map((block) => getComputedStyle(block));
+
+  expect({ breaks: getComputedStyle(shown).whiteSpace, first: paragraph!.marginTop, gap: parseFloat(list!.marginTop) > 0,
+    indent: parseFloat(list!.paddingLeft) > 0, line: quote!.borderLeftWidth }).toEqual({
+    breaks: "pre-wrap", first: "0px", gap: true, indent: true, line: "3px" });
 });
 
 it.each([
@@ -154,13 +206,13 @@ it.each([
   ["a tool request decision", { ...advisoryRun(RUN, "未用。"), decision: { kind: "tool_request", decision_id: DECISION,
     calls: [{ kind: "search", query: "**雨**", outcome: "settled" }] } }, "已联网搜索：**雨**"],
 ])("shows the sentence of %s, which is not an answer, as its text", async (_, run, sentence) => {
-  seed(run as ReturnType<typeof advisoryRun>);
-  const panel = await openPanel([run as ReturnType<typeof advisoryRun>]);
+  seed(run);
+  const panel = await openPanel([run]);
 
-  expect(shape(answer(panel.turns()[0]!))).toEqual(["p", sentence]);
+  expect(shape(panel.answer())).toEqual(["p", sentence]);
 });
 
-it("shows the candidate text of a suggestion with its Markdown characters as they are", () => {
+it("shows the candidate text of a Proposal with its Markdown characters as they are", () => {
   const text = "**粗体**、*斜体*、# 不是标题、<b>标签</b>";
   const host = document.createElement("div");
   document.body.append(host);
