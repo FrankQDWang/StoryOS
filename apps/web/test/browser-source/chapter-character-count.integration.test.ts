@@ -7,6 +7,8 @@ import undoFixture from "../../../../generated/golden-wire/storyos-public-releas
 import { RELEASE_1_PROTOCOL_PROFILE } from "../../../../generated/typescript/storyos-public-release-1/release-profile.mjs";
 import { loadStoryOSWebState } from "../../src/app.ts";
 import { mountStage1View } from "../../src/stage1-view.tsx";
+import { applyTrustedInput } from "../support/browser-command-client.ts";
+import { focusManuscriptEnd } from "../support/manuscript-surface.ts";
 import {
   CHAPTER,
   OWNER,
@@ -26,7 +28,8 @@ const UNDONE_REVISION = "018f0000-0000-7001-8000-0000001988a2";
 const ACTIVE_SESSION_KEY = `active_session:${OWNER}:${PROJECT}`;
 const P = `/api/v1/projects/${PROJECT}`;
 
-it("shows the count of the shown Chapter at once after an Author Undo, with no wait for the statistics", async () => {
+it("shows the count of the shown Chapter at once after an Author Undo and after typing, with no wait for the Server",
+  async () => {
   const scenario = createBrowserScenario();
   let undone = false;
   let statisticsReads = 0;
@@ -76,6 +79,8 @@ it("shows the count of the shown Chapter at once after an Author Undo, with no w
         correlation_id: "018f0000-0000-7001-8000-0000001988a6", project_scope: scope, chapter_id: CHAPTER,
         completeness: "complete", proposals: [] });
     }
+    // The Author Edit of the typing waits, so the count cannot come from a save.
+    if (path === `${P}/manuscript/author-edits` && method === "POST") return new Promise<Response>(() => {});
     if (path === `${P}/author-actions/undo` && method === "POST") {
       undone = true;
       return jsonResponse({ ...structuredClone(undoFixture),
@@ -109,7 +114,12 @@ it("shows the count of the shown Chapter at once after an Author Undo, with no w
     surface()!.dispatchEvent(new KeyboardEvent("keydown", { key: "z", code: "KeyZ", metaKey: mac, ctrlKey: !mac,
       bubbles: true, cancelable: true }));
     await expect.poll(() => loaded.root.querySelector("[data-manuscript-editor]")?.textContent).toBe("Ba");
-    expect({ count: count(), unexpected }).toEqual({ count: "本章 2 字", unexpected: [] });
+    expect(count()).toBe("本章 2 字");
+
+    focusManuscriptEnd(surface()!, window);
+    await applyTrustedInput({ operation: "insert_text", text: "雨" });
+    await expect.poll(() => loaded.root.querySelector("[data-manuscript-editor]")?.textContent).toBe("Ba雨");
+    expect({ count: count(), unexpected }).toEqual({ count: "本章 3 字", unexpected: [] });
   } finally {
     closeTrackedDatabases(openDatabases);
     document.body.replaceChildren();
