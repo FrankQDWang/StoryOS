@@ -24,6 +24,6 @@ export function ProposalLocationLinks({ locations, tree, sourceChapterId, onNavi
           <span className="location-reason">{location.explanation}</span></button></p>;
     })}
     {locations.length > 0 ? <button type="button" data-proposal-return=""
-      onClick={() => onNavigate?.({ chapterId: sourceChapterId })}>返回来源章节</button> : null}
+      onClick={() => onNavigate?.({ chapterId: sourceChapterId })}>回到原来的章节</button> : null}
   </div>;
 }

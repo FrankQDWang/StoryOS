@@ -242,7 +242,7 @@ export function AssistantComposer({ context, available, sending, current, run, s
         {active && context !== undefined ? <button className="cancel-run-button" type="button" data-cancel-agent-run=""
           disabled={!cancellable} onClick={() => {
             if (cancellable) void submitControl(freezeRunControl(context, run, { kind: "cancel" }));
-          }}>取消任务</button> : null}
+          }}>停止</button> : null}
         <button className="send-button" type="submit" aria-label={pause ? "暂停" : "发送"}
           disabled={!enabled || (!pause && message.trim().length === 0)}>{pause ? "■" : "↑"}</button>
       </div>

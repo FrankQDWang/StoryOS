@@ -71,8 +71,8 @@ it("reads a queued Run again after a failed read until it settles and shows the 
     await fire();
 
     expect([first, second, panelState()]).toEqual([
-      { reads: 1, pending: 1, status: "等待开始", inspect: true, result: "结果尚未生成。" },
-      { reads: 2, pending: 1, status: "等待开始", inspect: true, result: "结果尚未生成。" },
+      { reads: 1, pending: 1, status: "正在处理…", inspect: true, result: null },
+      { reads: 2, pending: 1, status: "正在处理…", inspect: true, result: null },
       { reads: 3, pending: 0, status: null, inspect: false, result: "Keep the second sentence." },
     ]);
   } finally {
