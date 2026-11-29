@@ -19,8 +19,11 @@ import { loadStoryOSWebState } from "../../src/app.ts";
 import { openControlledProject } from "../../src/boot.ts";
 import { POINTER_STAY_MS } from "../../src/chapter-copies.ts";
 import type { ChallengeAdmissionTimers } from "../../src/challenge-admission-wait.ts";
+import { AUTHOR_EDIT_BATCH_IDLE_MS } from "../../src/local-edit-journal.ts";
 import { mountStage1View } from "../../src/stage1-view.tsx";
+import { applyTrustedInput } from "../support/browser-command-client.ts";
 import { beginTreeAction } from "../support/inline-chapter-creation.ts";
+import { focusManuscriptEnd } from "../support/manuscript-surface.ts";
 import {
   BLOCK, CHAPTER, EDITOR_SNAPSHOT, OWNER, PROJECT, REVISION, SESSION, chapterRevision, closeTrackedDatabases,
   createBrowserScenario, deleteJournal, emptyActivityStream, jsonResponse, requestResult, trackDatabase,
@@ -30,7 +33,12 @@ import {
 const P = `/api/v1/projects/${PROJECT}`;
 const CHAPTER_B = setCurrentChapterFixture.project.open.current_chapter_id;
 const REVISION_B = "018f0000-0000-7001-8000-000000000805";
+// The Block of Chapter B. Each Block has its own identity on the Server.
+const BLOCK_B = "018f0000-0000-7001-8000-0000000008f8";
 const SWITCH_SNAPSHOT = "018f0000-0000-7001-8000-000000000831";
+// The Snapshots of the second to the fifth applied switch: each applied command of the Server settles a new Snapshot.
+const LATER_SWITCH_SNAPSHOTS = ["018f0000-0000-7001-8000-0000000008f1", "018f0000-0000-7001-8000-0000000008f2",
+  "018f0000-0000-7001-8000-0000000008f9", "018f0000-0000-7001-8000-0000000008fa"];
 // The Snapshot of a switch in another tab.
 const ELSEWHERE_SWITCH_SNAPSHOT = "018f0000-0000-7001-8000-000000000840";
 const ACCEPTANCE_SNAPSHOT = "018f0000-0000-7001-8000-000000000834";
@@ -59,6 +67,8 @@ const TREE = `GET ${P}/manuscript/tree`;
 const STATISTICS = `GET ${P}/manuscript/statistics`;
 const ACTIVITY_READ = `GET ${P}/activity`;
 const SWITCH = `PUT ${P}/current-chapter`;
+const AUTHOR_EDITS = `POST ${P}/manuscript/author-edits`;
+const authorEditOutcomeRead = (idempotencyKey: string) => `GET ${P}/manuscript/author-edit-outcomes/${idempotencyKey}`;
 const PROPOSAL = { ...proposalFixture.proposal, chapter_id: CHAPTER, manuscript_block_id: BLOCK,
   base_authoritative_revision_id: REVISION, operations: proposalFixture.proposal.operations
     .map((operation) => ({ ...operation, manuscript_block_id: BLOCK })) };
@@ -68,6 +78,12 @@ const OTHER = { ...PROPOSAL, proposal_id: "018f0000-0000-7001-8000-000000000894"
   revision_id: "018f0000-0000-7001-8000-000000000895", operations: PROPOSAL.operations
     .map((operation) => ({ ...operation, operation_id: "018f0000-0000-7001-8000-000000000896" })) };
 const OTHER_READ = `GET ${P}/proposals/${OTHER.proposal_id}`;
+// An open Proposal of Chapter B, which is a second location of the Run result with `locationB`.
+const PROPOSAL_B = { ...PROPOSAL, proposal_id: "018f0000-0000-7001-8000-0000000008f3", chapter_id: CHAPTER_B,
+  revision_id: "018f0000-0000-7001-8000-0000000008f4", base_authoritative_revision_id: REVISION_B,
+  manuscript_block_id: BLOCK_B, operations: PROPOSAL.operations.map((operation) => ({ ...operation,
+    operation_id: "018f0000-0000-7001-8000-0000000008f5", manuscript_block_id: BLOCK_B })) };
+const PROPOSAL_B_READ = `GET ${P}/proposals/${PROPOSAL_B.proposal_id}`;
 // The Proposal after another tab edited its candidate text: a new Proposal revision.
 const REVISED_TEXT = "Keep the narrator voice close in this passage.";
 const REVISED_PROPOSAL = { ...PROPOSAL, revision_id: "018f0000-0000-7001-8000-000000000898", candidate_text: REVISED_TEXT,
@@ -99,6 +115,7 @@ const REJECTION = `POST ${P}/proposals/${PROPOSAL.proposal_id}/rejections`;
 const CHALLENGE_ROUTES: Record<string, string> = {
   "POST /api/v1/projects/{project_id}/editor-sessions": SESSION_CREATE,
   "PUT /api/v1/projects/{project_id}/current-chapter": SWITCH,
+  "POST /api/v1/projects/{project_id}/manuscript/author-edits": AUTHOR_EDITS,
   "POST /api/v1/projects/{project_id}/proposals/{proposal_id}/acceptances": ACCEPTANCE,
   "POST /api/v1/projects/{project_id}/proposals/{proposal_id}/rejections": REJECTION,
   "PATCH /api/v1/projects/{project_id}/chapters/{chapter_id}": RENAME,
@@ -118,7 +135,8 @@ const CHALLENGE_ROUTES: Record<string, string> = {
  * the next request of each given name after the trigger request ends, until `release`. After
  * `answerBeforeHold(names)`, a held request of these names has the answer of the Server at its start. `holdEach` holds
  * each request until `release`. `unavailable` answers the given requests with a 503 problem. `lost` applies the given
- * requests and then loses their response. A `late` Acceptance applies at the first Proposal read after the next
+ * requests and then loses their response. When `unavailable` has the Author Edit command, the outcome read of each
+ * Author Edit that went out also answers a 503 problem, so the input has no known result. A `late` Acceptance applies at the first Proposal read after the next
  * Chapter A read and Editor Session read. `rejection` gives the effect of a Rejection. Before a `conflicted` Rejection,
  * another tab changes the text of Chapter A, and the Operation stays pending. Before a `refused` Rejection, another tab
  * applies the Operation. `decideElsewhere` is a change of the Proposal in another tab: a new Proposal revision, or a
@@ -131,7 +149,8 @@ const CHALLENGE_ROUTES: Record<string, string> = {
  * another tab, so the Session base follows the switch. `failNext(names)` answers the next request of each given name
  * with a 503 problem. `omitFromNextList()` gives the next list read with no Project, as after a deletion in another
  * tab. `releaseOnly(names)` releases only the held requests of the given names. With `proposalResult`,
- * the Run of the Conversation has a Proposal result with a change in Chapter A. With `third`, the Project also has
+ * the Run of the Conversation has a Proposal result with a change in Chapter A. With `locationB`, it also has a
+ * Proposal result with a change in Chapter B, which the open suggestions of Chapter B list. With `third`, the Project also has
  * Chapter C. After `earlierChapterB(true)`, a Chapter B read gives the text of an earlier Revision. With
  * `responseState`, an applied Acceptance gives the Editor Session state of this page in its response; with
  * `"other_session"`, the state of another Editor Session; with `"earlier_base"`, the base of this page before the
@@ -139,7 +158,7 @@ const CHALLENGE_ROUTES: Record<string, string> = {
  * `"other_chapter"`, a Project whose Current Chapter is Chapter B; with `"other_project"`, another Project.
  */
 function fakeServer({ reads, commands = [], proposals = false, acceptance = "refused", switchAfterAcceptance = false,
-  assistant, unavailable = [], lost = [], rejection = "resolved", other = false, proposalResult = false,
+  assistant, unavailable = [], lost = [], rejection = "resolved", other = false, proposalResult = false, locationB = false,
   third = false, sessions = [SESSION], statistics = false, responseState = false }: {
   reads: string[]; commands?: string[]; proposals?: boolean;
   /** An applied Acceptance has the Editor Session state of this page in its response (ADR 0106 section 3). */
@@ -150,12 +169,13 @@ function fakeServer({ reads, commands = [], proposals = false, acceptance = "ref
   /** The statistics read gives the counts of the Current Chapter at the time of the read. */
   statistics?: boolean;
   assistant?: "available" | "unavailable"; unavailable?: string[]; lost?: string[];
-  rejection?: "resolved" | "conflicted" | "refused"; other?: boolean; proposalResult?: boolean; third?: boolean;
+  rejection?: "resolved" | "conflicted" | "refused"; other?: boolean; proposalResult?: boolean; locationB?: boolean;
+  third?: boolean;
 }) {
   const scenario = createBrowserScenario();
   const scope = scenario.project.project_scope;
   const state = { current: CHAPTER, snapshot: { id: EDITOR_SNAPSHOT, position: "0" }, accepted: false,
-    rejected: false, revised: false, edited: false, title: "Chapter A", treeRevision: 3,
+    rejected: false, revised: false, edited: false, switches: 0, title: "Chapter A", treeRevision: 3,
     projectTitle: "Project A", projectRevision: 1, projectRenames: [] as string[],
     late: undefined as { chapter: boolean; session: boolean } | undefined, earlierB: false,
     storedBase: undefined as GetEditorSessionResponse | undefined };
@@ -171,6 +191,8 @@ function fakeServer({ reads, commands = [], proposals = false, acceptance = "ref
   const failing = new Set<string>();
   let omitList = false;
   const held: { name: string; resolve: () => void }[] = [];
+  // The Idempotency-Key of each Author Edit that went out.
+  const authorEditKeys: string[] = [];
   let creations = 0;
   const open = () => ({ kind: "current_chapter" as const, current_chapter_id: state.current });
   const current = () => state.revised ? REVISED_PROPOSAL : PROPOSAL;
@@ -182,7 +204,7 @@ function fakeServer({ reads, commands = [], proposals = false, acceptance = "ref
           : scenario.session.base_snapshot.materialized_payload_digest.value_hex_lowercase } }
       : { ...scenario.session.base_snapshot,
       chapter_id: CHAPTER_B, authoritative_head_revision_id: REVISION_B, target_refs: [`manuscript:${CHAPTER_B}`],
-      materialized_revision: chapterRevision(REVISION_B, CHAPTER_B_BODY),
+      materialized_revision: chapterRevision(REVISION_B, CHAPTER_B_BODY, BLOCK_B),
       materialized_payload_digest: { ...scenario.session.base_snapshot.materialized_payload_digest,
         value_hex_lowercase: CHAPTER_B_BODY_DIGEST } };
     return { ...scenario.session, schema_id: "storyos.query.editor-session.response.v2",
@@ -192,7 +214,7 @@ function fakeServer({ reads, commands = [], proposals = false, acceptance = "ref
     ? { ...scenario.chapter, project_activity_position: state.snapshot.position,
       chapter: { ...scenario.chapter.chapter, current_revision: revisionA() } }
     : { ...scenario.chapter, project_activity_position: state.snapshot.position,
-      chapter: { chapter_id: CHAPTER_B, title: "Chapter B", current_revision: chapterRevision(REVISION_B, CHAPTER_B_BODY) } };
+      chapter: { chapter_id: CHAPTER_B, title: "Chapter B", current_revision: chapterRevision(REVISION_B, CHAPTER_B_BODY, BLOCK_B) } };
   const canonical = (): SnapshotDescriptor => ({ snapshot_id: state.snapshot.id, project_scope: scope,
     snapshot_kind: "canonical", project_activity_position: state.snapshot.position, source_watermarks: {},
     projection_generations: {}, redaction_profile: "storyos.author.v1", schema_profile: "storyos.public.release.1",
@@ -201,11 +223,14 @@ function fakeServer({ reads, commands = [], proposals = false, acceptance = "ref
     state.snapshot = { id: snapshotId, position: String(Number(state.snapshot.position) + 1) };
   };
   const answer = async (name: string, init: RequestInit | undefined): Promise<Response> => {
-    if (name !== CHALLENGE && !reads.includes(name) && !commands.includes(name)) {
+    const outcomeRead = unavailable.includes(AUTHOR_EDITS)
+      && authorEditKeys.some((key) => name === authorEditOutcomeRead(key));
+    if (name !== CHALLENGE && !reads.includes(name) && !commands.includes(name) && !outcomeRead) {
       log.unexpected.push(name);
       throw new Error(`unexpected request: ${name}`);
     }
-    if (unavailable.includes(name) || failing.delete(name)) {
+    if (name === AUTHOR_EDITS) authorEditKeys.push(new Headers(init?.headers).get("idempotency-key") ?? "");
+    if (unavailable.includes(name) || outcomeRead || failing.delete(name)) {
       // The problem of a Server whose Project store is unavailable (`project_reader` of `storyos-server`).
       return jsonResponse({ schema_id: "storyos.problem.v1", code: "project_store_unavailable",
         message: "The Project store is unavailable." }, 503);
@@ -226,7 +251,7 @@ function fakeServer({ reads, commands = [], proposals = false, acceptance = "ref
     }
     if (name === chapterRead(CHAPTER_B) && state.earlierB) {
       return jsonResponse({ ...chapter(CHAPTER_B), chapter: { chapter_id: CHAPTER_B, title: "Chapter B",
-        current_revision: chapterRevision(EARLIER_REVISION_B, "Earlier text of Chapter B") } });
+        current_revision: chapterRevision(EARLIER_REVISION_B, "Earlier text of Chapter B", BLOCK_B) } });
     }
     if (name === chapterRead(CHAPTER_B)) return jsonResponse(chapter(CHAPTER_B));
     if (name === chapterRead(CHAPTER_C)) {
@@ -288,7 +313,14 @@ function fakeServer({ reads, commands = [], proposals = false, acceptance = "ref
             base_authoritative_revision_id: REVISION, candidate_text: PROPOSAL.candidate_text,
             explanation: "Keep the narrator voice.", current: null, outcome: { kind: "opened",
               proposal_id: PROPOSAL.proposal_id, operation_id: PROPOSAL.operations[0]!.operation_id,
-              revision_id: PROPOSAL.revision_id, validation_receipt_id: "018f0000-0000-7001-8000-000000000897" } }] }]
+              revision_id: PROPOSAL.revision_id, validation_receipt_id: "018f0000-0000-7001-8000-000000000897" } }] },
+        ...(locationB ? [{ kind: "proposal", decision_id: PROPOSAL_B.source.decision_id,
+          proposal_id: PROPOSAL_B.proposal_id, locations: [{ chapter_id: CHAPTER_B, manuscript_block_id: BLOCK_B,
+            base_authoritative_revision_id: REVISION_B, candidate_text: PROPOSAL_B.candidate_text,
+            explanation: "Keep the narrator voice.", current: null, outcome: { kind: "opened",
+              proposal_id: PROPOSAL_B.proposal_id, operation_id: PROPOSAL_B.operations[0]!.operation_id,
+              revision_id: PROPOSAL_B.revision_id, validation_receipt_id: "018f0000-0000-7001-8000-0000000008f6" } }] }]
+          : [])]
           : [], decision: { kind: "advisory", decision_id: "018f0000-0000-7001-8000-000000000893",
           selected: true, text: "Keep the voice of Chapter A.", continuation: { kind: "absent" } } });
     }
@@ -300,6 +332,15 @@ function fakeServer({ reads, commands = [], proposals = false, acceptance = "ref
     // A test that is not about these panels shows that their read is unavailable.
     if ([STATISTICS, ASSISTANCE, SKILLS].includes(name)) {
       return jsonResponse({ schema_id: "storyos.problem.v1", code: "service_unavailable", message: "Unavailable." }, 503);
+    }
+    if (locationB && name === openProposalsRead(CHAPTER_B)) {
+      return jsonResponse({ schema_id: "storyos.query.chapter-open-proposals.response.v1",
+        correlation_id: "018f0000-0000-7001-8000-0000000008f7", project_scope: scope, chapter_id: CHAPTER_B,
+        completeness: "complete", proposals: [PROPOSAL_B].map(({ proposal_id, revision_id, kind, source }) =>
+          ({ proposal_id, revision_id, kind, source })) });
+    }
+    if (locationB && name === PROPOSAL_B_READ) {
+      return jsonResponse({ ...proposalFixture, project_scope: scope, proposal: PROPOSAL_B });
     }
     if (name === `GET ${P}/chapters/${state.current}/open-proposals`) {
       return jsonResponse({ schema_id: "storyos.query.chapter-open-proposals.response.v1",
@@ -348,14 +389,26 @@ function fakeServer({ reads, commands = [], proposals = false, acceptance = "ref
         receipt: { ...updateProjectFixture.receipt, project_scope: scope } });
     }
     if (name === SWITCH) {
-      state.current = (JSON.parse(String(init?.body)) as { set_current_chapter_input: { chapter_id: string } })
-        .set_current_chapter_input.chapter_id;
-      settle(SWITCH_SNAPSHOT);
+      const input = (JSON.parse(String(init?.body)) as { set_current_chapter_input: { chapter_id: string;
+        expected_target_revision_id: string } }).set_current_chapter_input;
+      const target = input.chapter_id;
+      // As on the Server (`set_current_chapter.rs`), the Receipt names the head of the target Chapter of the request.
+      const heads = { expected_heads: [input.expected_target_revision_id], prior_heads: [input.expected_target_revision_id],
+        resulting_heads: [input.expected_target_revision_id] };
+      // A switch to the Current Chapter has no effect and settles nothing.
+      if (target === state.current) {
+        return jsonResponse({ ...setCurrentChapterFixture, project: project(),
+          effect: { kind: "no_effect", reason: "already_current" },
+          receipt: { ...setCurrentChapterFixture.receipt, result: "no_effect", ...heads } });
+      }
+      state.current = target;
+      // Each applied switch settles a new Snapshot.
+      const switchSnapshot = [SWITCH_SNAPSHOT, ...LATER_SWITCH_SNAPSHOTS][state.switches++]!;
+      settle(switchSnapshot);
       return jsonResponse({ ...setCurrentChapterFixture, project: project(),
-        effect: { ...setCurrentChapterFixture.effect, base_snapshot_id: SWITCH_SNAPSHOT,
+        effect: { ...setCurrentChapterFixture.effect, base_snapshot_id: switchSnapshot,
           current_chapter_id: state.current, project_activity_position: state.snapshot.position },
-        receipt: { ...setCurrentChapterFixture.receipt, expected_heads: [REVISION_B], prior_heads: [REVISION_B],
-          resulting_heads: [REVISION_B] } });
+        receipt: { ...setCurrentChapterFixture.receipt, ...heads } });
     }
     if (name === ACCEPTANCE) {
       // A refused Acceptance changes no head, so the Server keeps its Snapshot. An applied one settles a Snapshot.
@@ -1031,11 +1084,13 @@ it("keeps the title of a Project rename when a reopen brings the earlier title w
 
 it("keeps the title and the revision of a Project rename that settles while a Proposal link opens the Chapter",
   async () => {
+    // The link of the Chapter B location switches the Chapter. A switch to the Current Chapter has no effect.
     const server = fakeServer({ reads: [...OPEN_READS, SESSION_READ, snapshotRead(SWITCH_SNAPSHOT), PROPOSAL_READ,
-      CONVERSATION_READ, RUN_READ, SOURCES_READ], commands: [SESSION_CREATE, SWITCH, PROJECT_RENAME],
-    assistant: "available", proposalResult: true });
+      chapterRead(CHAPTER_B), openProposalsRead(CHAPTER_B), PROPOSAL_B_READ, CONVERSATION_READ, RUN_READ, SOURCES_READ],
+    commands: [SESSION_CREATE, SWITCH, PROJECT_RENAME], assistant: "available", proposalResult: true, locationB: true });
     const workspace = await openWorkspace(server, `?conversation=${CONVERSATION}`);
-    const link = () => workspace.root.querySelector<HTMLButtonElement>("button[data-proposal-location]");
+    const link = () => workspace.root.querySelector<HTMLButtonElement>(
+      `button[data-proposal-location="${PROPOSAL_B.operations[0]!.operation_id}"]`);
     await expect.poll(() => link()?.disabled).toBe(false);
     // The last open of the Proposal link has the Project read and the list read from before the rename.
     server.answerBeforeHold([PROJECT_READ, LIST]);
@@ -1047,7 +1102,7 @@ it("keeps the title and the revision of a Project rename that settles while a Pr
     const released = server.log.started.length;
     server.release();
     // The new editor part reads the open suggestions of the Chapter after the new view arrives.
-    await expect.poll(() => server.log.started.slice(released).includes(openProposalsRead(CHAPTER))).toBe(true);
+    await expect.poll(() => server.log.started.slice(released).includes(openProposalsRead(CHAPTER_B))).toBe(true);
     const shown = projectHeading(workspace.root);
     await renameProject(workspace.root, "Project A, renamed again");
 
@@ -1154,11 +1209,13 @@ it("reads the statistics again when a rename gives the first tree of the new vie
 });
 
 it("keeps the tree of a rename that the author makes while a Proposal link opens the Chapter", async () => {
+  // The link of the Chapter B location switches the Chapter. A switch to the Current Chapter has no effect.
   const server = fakeServer({ reads: [...OPEN_READS, SESSION_READ, snapshotRead(SWITCH_SNAPSHOT), PROPOSAL_READ,
-    CONVERSATION_READ, RUN_READ, SOURCES_READ], commands: [SESSION_CREATE, SWITCH, RENAME], assistant: "available",
-  proposalResult: true });
+    chapterRead(CHAPTER_B), openProposalsRead(CHAPTER_B), PROPOSAL_B_READ, CONVERSATION_READ, RUN_READ, SOURCES_READ],
+  commands: [SESSION_CREATE, SWITCH, RENAME], assistant: "available", proposalResult: true, locationB: true });
   const workspace = await openWorkspace(server, `?conversation=${CONVERSATION}`);
-  const link = () => workspace.root.querySelector<HTMLButtonElement>("button[data-proposal-location]");
+  const link = () => workspace.root.querySelector<HTMLButtonElement>(
+    `button[data-proposal-location="${PROPOSAL_B.operations[0]!.operation_id}"]`);
   const title = () => workspace.root.querySelector(`.tree-panel button[data-chapter-id="${CHAPTER}"]`)?.textContent;
   await expect.poll(() => link()?.disabled).toBe(false);
   await expect.poll(server.inFlight).toEqual([]);
@@ -1178,10 +1235,10 @@ it("keeps the tree of a rename that the author makes while a Proposal link opens
   server.release();
 
   // The new editor part reads the open suggestions of the Chapter after the new view arrives.
-  await expect.poll(() => server.log.started.slice(released).includes(openProposalsRead(CHAPTER))).toBe(true);
+  await expect.poll(() => server.log.started.slice(released).includes(openProposalsRead(CHAPTER_B))).toBe(true);
   await expect.poll(server.inFlight).toEqual([]);
   expect({ ...workspace.shown(), tree: title(), unexpected: server.log.unexpected })
-    .toEqual({ title: "Chapter A", save: "saved", failure: "", tree: "Chapter A, renamed", unexpected: [] });
+    .toEqual({ title: "Chapter B", save: "saved", failure: "", tree: "Chapter A, renamed", unexpected: [] });
 });
 
 it("reads only the suggestions after a rejection", async () => {
@@ -2029,3 +2086,72 @@ it("shows no card of a resolved rejection between the rejection response and the
     .toEqual({ between: { card: false, shown: [] }, shownAfter: [], card: null, title: "Chapter A", save: "saved",
       failure: "", unexpected: [] });
 });
+
+// #1911: a location click in Chapter A switches the Chapter and opens the Project again, but a second location click in
+// Chapter B stops it before it shows Chapter A. The Journal then has the base of the first switch, and the editor on the
+// screen is read-only.
+it("navigates at a second location click after the first navigation switched the Chapter, and checks a new editor",
+  async () => {
+    const server = fakeServer({ reads: [...OPEN_READS, SESSION_READ, chapterRead(CHAPTER_B),
+      openProposalsRead(CHAPTER_B), snapshotRead(SWITCH_SNAPSHOT), ...LATER_SWITCH_SNAPSHOTS.map(snapshotRead),
+      PROPOSAL_READ, PROPOSAL_B_READ, CONVERSATION_READ, RUN_READ, SOURCES_READ],
+    commands: [SESSION_CREATE, SWITCH, AUTHOR_EDITS], unavailable: [AUTHOR_EDITS], assistant: "available",
+    proposalResult: true, locationB: true });
+    // The idle timer of the Author Edit waits, so typed input stays in the Journal until a flush. Each other timer is a
+    // real timer.
+    const timers: ChallengeAdmissionTimers = {
+      setTimeoutImpl: (callback, timeout) => timeout === AUTHOR_EDIT_BATCH_IDLE_MS ? -1
+        : globalThis.setTimeout(callback, timeout),
+      clearTimeoutImpl: (timer) => { if (timer !== -1) globalThis.clearTimeout(timer); },
+    };
+    const workspace = await openWorkspace(server, `?conversation=${CONVERSATION}`, timers);
+    const link = (proposal: typeof PROPOSAL) => workspace.root.querySelector<HTMLButtonElement>(
+      `button[data-proposal-location="${proposal.operations[0]!.operation_id}"]`);
+    const alert = () => workspace.root.querySelector(".editor-panel [role='alert']")?.textContent;
+    const focused = () => [...workspace.root.querySelectorAll<HTMLElement>("[data-proposal-focused='true']")]
+      .map((card) => card.dataset.proposalId);
+    const editor = () => workspace.root.querySelector<HTMLElement>("[data-manuscript-editor]")!;
+    const composition = (type: "compositionstart" | "compositionend") => editor()
+      .dispatchEvent(new CompositionEvent(type, { bubbles: true, data: "" }));
+    const navigated = (switches: number) => expect.poll(() => ({ ...workspace.shown(), alert: alert(),
+      focused: focused(), switches: server.count(SWITCH), inFlight: server.inFlight() })).toEqual({ title: "Chapter B",
+      save: "saved", failure: "", alert: undefined, focused: [PROPOSAL_B.proposal_id], switches, inFlight: [] });
+    await expect.poll(() => [link(PROPOSAL)?.disabled, link(PROPOSAL_B)?.disabled]).toEqual([false, false]);
+    workspace.root.querySelector<HTMLButtonElement>(`button[data-chapter-id="${CHAPTER_B}"]`)!.click();
+    await expect.poll(() => ({ ...workspace.shown(), inFlight: server.inFlight() }))
+      .toEqual({ title: "Chapter B", save: "saved", failure: "", inFlight: [] });
+
+    // X switches to Chapter A, opens the Project again, and waits at its read of the Proposal. Y has no input, so it
+    // navigates.
+    server.holdAfter(SWITCH, [PROPOSAL_READ]);
+    link(PROPOSAL)!.click();
+    await expect.poll(server.held).toBe(1);
+    link(PROPOSAL_B)!.click();
+    server.release();
+    await navigated(3);
+
+    // In a second held window, an IME composition in the editor of Y, for example one that started after the quiet
+    // check of the second X, is input that is not complete, so the second Y refuses until its end.
+    server.holdAfter(SWITCH, [PROPOSAL_READ]);
+    link(PROPOSAL)!.click();
+    await expect.poll(server.held).toBe(1);
+    composition("compositionstart");
+    link(PROPOSAL_B)!.click();
+    server.release();
+    await expect.poll(() => ({ alert: alert(), switches: server.count(SWITCH), inFlight: server.inFlight() }))
+      .toEqual({ alert: "请先完成当前输入。", switches: 4, inFlight: [] });
+    composition("compositionend");
+    link(PROPOSAL_B)!.click();
+    await navigated(5);
+
+    // The editor of the second Y has a new writing controller, so a navigation does the full quiet check. Its typed
+    // input is in the Journal and goes out at the flush of the check, but the Author Edit has no known result.
+    focusManuscriptEnd(workspace.root.querySelector<HTMLElement>(".editor-panel [contenteditable='true']")!, window);
+    await applyTrustedInput({ operation: "insert_text", text: "雨" });
+    await expect.poll(() => editor().textContent?.includes("雨")).toBe(true);
+    expect(server.count(AUTHOR_EDITS)).toBe(0);
+    link(PROPOSAL)!.click();
+    await expect.poll(() => ({ alert: alert(), switches: server.count(SWITCH), authorEdits: server.count(AUTHOR_EDITS),
+      inFlight: server.inFlight() })).toEqual({ alert: "请先完成当前输入。", switches: 5, authorEdits: 1, inFlight: [] });
+    expect(server.log.unexpected).toEqual([]);
+  });
