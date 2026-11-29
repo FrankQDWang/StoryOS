@@ -29,7 +29,7 @@ The author decided this on 2026-11-29 in conversation, after a review of the iss
 
 - **Paragraph look.** Each paragraph has a first-line indent of two characters and a small gap after it.
 - **Empty Chapter.** A click in the empty area of the editor puts the caret in the Chapter.
-- **Selection bubble.** The bubble `添加到对话` does not cover the text of the next line.
+- **Selection bubble.** The bubble `添加到对话` shows above the first selected line and does not cover the text of the next line. When the top of the panel has no room for it, it shows directly below the last selected line, and it can cover the top part of the next line.
 - **Word count.** The Web client counts the characters of the shown Chapter with the profile `storyos.statistics.unicode-16.0.0.v1` and shows the count at once after each change, also after an undo. The Server statistics stay the stored count for the other statistics.
 
 ### 3. The workspace and the pages
