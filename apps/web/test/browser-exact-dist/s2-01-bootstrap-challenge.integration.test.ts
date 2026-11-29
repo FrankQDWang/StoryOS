@@ -29,7 +29,9 @@ it("a new local browser session reaches protected-ready without AI and acquires 
   const root = await waitForProtectedReady(frame);
   expect(root.getAttribute("data-boot-state")).toBe("protected-ready");
   expect(root.querySelector('[role="alert"]')).toBeNull();
-  expect(root.textContent).toContain("本地写作已就绪");
+  // The release page links the style sheet of the home page (#1993).
+  const homePage = root.querySelector(".home-page");
+  expect(homePage === null ? null : root.ownerDocument.defaultView?.getComputedStyle(homePage).maxWidth).toBe("560px");
   expect(root.textContent).not.toContain("模型");
   expect(root.textContent).not.toContain("Agent");
   expect(root.textContent).not.toContain("Provider");

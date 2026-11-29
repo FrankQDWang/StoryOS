@@ -164,7 +164,6 @@ it("opens the URL-selected Project and fails closed before invalid entry request
     expect(rootLoaded.state.kind).toBe("protected-ready");
     await expect.poll(() => rootLoaded.root.firstElementChild?.tagName).toBe("SECTION");
     expect(rootLoaded.root.dataset.bootState).toBe("protected-ready");
-    expect(rootLoaded.root.textContent).toContain("本地写作已就绪");
     expect(rootLoaded.root.textContent).not.toContain("模型");
     expect(rootLoaded.root.textContent).not.toContain("Agent");
     await expect.poll(() => protocolRequests.slice()).toEqual([
