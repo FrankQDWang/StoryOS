@@ -39,18 +39,21 @@ function centre(element: Element): number {
   return box.top + box.height / 2;
 }
 
-/** Opens the home page of a Server with three Projects, and returns its root and the requests that it did not serve. */
-async function openHome() {
+/**
+ * Opens the home page of a Server with three Projects, and returns its root and the requests that it did not serve.
+ * With `holdOpen`, the Server also serves the read of the first Project, which does not end, so its open stays in
+ * progress.
+ */
+async function openHome(holdOpen = false) {
   const unexpected: string[] = [];
-  // The read of the first Project waits until the end of the test, so its open stays in progress.
   const routes = new Map<string, () => Response | Promise<Response>>([
-    [`GET /api/v1/projects/${PROJECTS[0][0]}`, () => new Promise<Response>(() => {})],
     ["GET /api/v1/protocol", () => jsonResponse(RELEASE_1_PROTOCOL_PROFILE)],
     ["GET /api/v1/projects", () => jsonResponse({ schema_id: "storyos.query.project-list.response.v1",
       correlation_id: "018f0000-0000-7001-8000-000000199304", owner_user_id: OWNER,
       projects: PROJECTS.map(([projectId, title]) => ({ project_scope: { owner_user_id: OWNER, project_id: projectId },
         title, revision: "1", open: { kind: "empty" } })) })],
   ]);
+  if (holdOpen) routes.set(`GET /api/v1/projects/${PROJECTS[0][0]}`, () => new Promise<Response>(() => {}));
   const fetchImpl: typeof fetch = async (input, init) => {
     const request = `${init?.method ?? "GET"} ${new URL(input instanceof Request ? input.url : input).pathname}`;
     const route = routes.get(request);
@@ -143,7 +146,7 @@ it("shows the menu of a row on keyboard focus and on hover, and the rename input
 });
 
 it("shows the title buttons and the create button as disabled while a Project opens", async () => {
-  const { root, unexpected } = await openHome();
+  const { root, unexpected } = await openHome(true);
   const titles = [...root.querySelectorAll<HTMLButtonElement>(".project-row > button[data-project-id]")];
   const create = root.querySelector<HTMLButtonElement>(".project-create button")!;
   const look = () => ({
