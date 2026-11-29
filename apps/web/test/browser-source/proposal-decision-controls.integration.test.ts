@@ -396,50 +396,63 @@ function answerWithdrawal(workspace: EditorReadyState, proposal: Proposal): type
 }
 
 /**
- * A Server of one Proposal for one decision. `answer` answers the decision. After it, the Proposal read gives `decided`
- * and the open Proposal list has no Proposal. The fake holds the first list read and the first Proposal read after the
- * decision until `release`.
+ * A Server of one Proposal for one decision. It serves only the open Proposal list of the Chapter, the read of the
+ * Proposal, a Challenge, and the `decision` command of the Proposal, which `answer` answers. It records each other
+ * request in `unexpected` and throws. After the decision, the Proposal read gives `decided` and the open Proposal list
+ * has no Proposal. The fake holds the first list read and the first Proposal read after the decision until `release`.
  */
-function decisionServer(workspace: EditorReadyState, proposal: Proposal, decided: Proposal, decision: string,
-  answer: typeof fetch) {
+function decisionServer(workspace: EditorReadyState, proposal: Proposal, decided: Proposal,
+  decision: "acceptances" | "withdrawals", answer: typeof fetch) {
+  const project = `/api/v1/projects/${workspace.partition.project_scope.project_id}`;
+  const list = `GET ${project}/chapters/${workspace.session.base_snapshot.chapter_id}/open-proposals`;
+  const read = `GET ${project}/proposals/${proposal.proposal_id}`;
+  const challenge = `POST ${project}/anti-forgery-challenges`;
+  const command = `POST ${project}/proposals/${proposal.proposal_id}/${decision}`;
   const state = { proposal, list: { proposals: [proposal], completeness: "complete" } as OpenProposalListAnswer,
     hold: [] as string[], decided: false };
+  const unexpected: string[] = [];
   const held: (() => void)[] = [];
   const holdOnce = async (name: string) => {
     if (!state.hold.includes(name)) return;
     state.hold = state.hold.filter((item) => item !== name);
     await new Promise<void>((resolve) => { held.push(resolve); });
   };
-  const fetchImpl: typeof fetch = async (input, init) => {
-    const path = new URL(input instanceof Request ? input.url : input).pathname;
-    if (path.endsWith("/open-proposals")) await holdOnce("list");
-    return withOpenProposalList(async (request, options) => {
-      if (path.endsWith(`/proposals/${proposal.proposal_id}`)) {
-        await holdOnce("proposal");
-        return jsonResponse({ ...proposalFixture, project_scope: workspace.partition.project_scope,
-          proposal: state.proposal });
-      }
-      const response = await answer(request, options);
-      if (path.endsWith(decision) && response.ok) {
-        Object.assign(state, { proposal: decided, list: { proposals: [], completeness: "complete" },
-          hold: ["list", "proposal"], decided: true });
-      }
-      return response;
-    }, workspace, state.list)(input, init);
+  const refuse = (name: string) => {
+    unexpected.push(name);
+    throw new Error(`No request handler: ${name}`);
   };
-  return { fetchImpl, decided: () => state.decided, held: () => held.length,
+  const fetchImpl: typeof fetch = async (input, init) => {
+    const name = `${init?.method ?? "GET"} ${new URL(input instanceof Request ? input.url : input).pathname}`;
+    if (name === list) {
+      await holdOnce(list);
+      return withOpenProposalList(async () => refuse(name), workspace, state.list)(input, init);
+    }
+    if (name === read) {
+      await holdOnce(read);
+      return jsonResponse({ ...proposalFixture, project_scope: workspace.partition.project_scope,
+        proposal: state.proposal });
+    }
+    if (name !== challenge && name !== command) return refuse(name);
+    const response = await answer(input, init);
+    if (name === command && response.ok) {
+      Object.assign(state, { proposal: decided, list: { proposals: [], completeness: "complete" },
+        hold: [list, read], decided: true });
+    }
+    return response;
+  };
+  return { fetchImpl, unexpected, decided: () => state.decided, held: () => held.length,
     release() { for (const resolve of held.splice(0)) resolve(); } };
 }
 
 it.each([
-  { decision: "an applied Acceptance", command: "/acceptances", button: "accept", condition: undefined,
+  { decision: "an applied Acceptance", command: "acceptances" as const, button: "accept", condition: undefined,
     decided: (proposal: Proposal) => ({ ...proposal, operation_resolution: "applied",
       operations: proposal.operations.map((operation) => ({ ...operation, resolution: "applied" })) }),
     answer: (workspace: EditorReadyState, proposal: Proposal) => answerAcceptance(workspace, proposal, [{
       kind: "applied", author_action_sequence: "1", authoritative_commit_id: ACCEPTANCE_COMMIT,
       authoritative_revision: chapterRevision(ACCEPTED_REVISION, proposal.candidate_text,
         proposal.manuscript_block_id), project_activity_position: "1", target_resolution: "exact_base" }]) },
-  { decision: "a resolved Withdrawal", command: "/withdrawals", button: "withdraw",
+  { decision: "a resolved Withdrawal", command: "withdrawals" as const, button: "withdraw",
     condition: "proposal_recovery_conflict" as const,
     decided: (proposal: Proposal) => ({ ...proposal, closure: "withdrawn" }), answer: answerWithdrawal },
 ])("shows no card after $decision of a display that stays until the reads after it answer", async ({ command, button,
@@ -469,8 +482,8 @@ it.each([
       const between = { card: card() !== null, shown: [...shownAfter] };
       await act(async () => { server.release(); });
       await expect.poll(card).toBeNull();
-      expect({ between, shownAfter, failures: tab.failures })
-        .toEqual({ between: { card: false, shown: [] }, shownAfter: [], failures: [] });
+      expect({ between, shownAfter, failures: tab.failures, unexpected: server.unexpected })
+        .toEqual({ between: { card: false, shown: [] }, shownAfter: [], failures: [], unexpected: [] });
     } finally {
       observer.disconnect();
       await tab.unmount(); await test.close();
