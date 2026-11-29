@@ -31,7 +31,7 @@ it("a new local browser session reaches protected-ready without AI and acquires 
   expect(root.querySelector('[role="alert"]')).toBeNull();
   // The release page links the style sheet of the home page (#1993). Browser-source home-page tests its rules.
   expect([...root.ownerDocument.styleSheets].some((sheet) =>
-    [...sheet.cssRules].some((rule) => rule instanceof CSSStyleRule && rule.selectorText === ".home-page"))).toBe(true);
+    [...sheet.cssRules].some((rule) => (rule as CSSStyleRule).selectorText === ".home-page"))).toBe(true);
   expect(root.textContent).not.toContain("模型");
   expect(root.textContent).not.toContain("Agent");
   expect(root.textContent).not.toContain("Provider");
