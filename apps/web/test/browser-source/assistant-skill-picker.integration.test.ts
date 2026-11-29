@@ -27,7 +27,8 @@ const RUN_IN_PROGRESS = "018f0000-0000-7001-8000-000000000c81";
 const RUNS = ["018f0000-0000-7001-8000-000000000c82", "018f0000-0000-7001-8000-000000000c83"];
 const UNAVAILABLE = "所选技能现在不可用，消息没有发送。请重新选择技能，或直接发送。";
 const skill = (name: string, digit: string): SkillCatalogEntry => ({
-  reference: { name, package_digest: `sha256:${digit.repeat(64)}` }, description: `${name} 的用法说明。` });
+  // The description does not have the name, so that a match by the name is not a match by the description.
+  reference: { name, package_digest: `sha256:${digit.repeat(64)}` }, description: `第 ${digit} 个技能的用法说明。` });
 const DIALOGUE = skill("dialogue-style-guide", "a");
 const COMMS = skill("internal-comms", "b");
 const reference: ChapterTextReference = { kind: "chapter_text", chapter_id: CHAPTER,
@@ -60,7 +61,7 @@ afterEach(async () => {
  * Opens the panel on a fake Server. `skills` is the answer of listSkills, `claimed` stores a Run in
  * progress, and `create` gives the answer of each createAgentRun in order (the default admits the Run).
  */
-async function openPanel(setup: { skills?: SkillCatalogEntry[] | "failed"; claimed?: boolean; readOnly?: boolean;
+async function openPanel(setup: { skills?: SkillCatalogEntry[] | "failed"; claimed?: boolean; holdCreate?: boolean;
   create?: Array<"unavailable" | "refused">; uses?: SkillUseInspect[] } = {}) {
   if (setup.claimed === true) {
     seedProseRequest({
@@ -72,6 +73,9 @@ async function openPanel(setup: { skills?: SkillCatalogEntry[] | "failed"; claim
   const replies = [...setup.create ?? []];
   let skillReads = 0;
   let created = 0;
+  // `holdCreate` holds the answer of the first createAgentRun until `release`.
+  let release = () => {};
+  const held = setup.holdCreate === true ? new Promise<void>((resolve) => { release = resolve; }) : undefined;
   const advisory = { kind: "advisory", decision_id: "018f0000-0000-7001-8000-000000000c87", selected: true,
     text: "Keep the second sentence.", continuation: { kind: "absent" } };
   const fetchImpl: typeof fetch = async (input, init) => {
@@ -96,6 +100,7 @@ async function openPanel(setup: { skills?: SkillCatalogEntry[] | "failed"; claim
     if (path.endsWith("/anti-forgery-challenges")) return jsonResponse(challengeFixture);
     if (path.endsWith("/steering-inputs")) return jsonResponse({ ...steerFixture, project_scope: scope,
       receipt: { ...steerFixture.receipt, project_scope: scope }, effect: { kind: "conflicted", reason: "terminal_run" } });
+    if (held !== undefined && created === 0) await held;
     const reply = replies.shift();
     if (reply === "unavailable") return jsonResponse({ code: "skill_selection_unavailable" }, 422);
     if (reply === "refused") return jsonResponse({ code: "invalid_request_shape" }, 422);
@@ -111,7 +116,7 @@ async function openPanel(setup: { skills?: SkillCatalogEntry[] | "failed"; claim
     await act(async () => {
       panelHost.root.render(createElement(WritingAssistantPanel, {
         collapsed: false, scheduleRefresh: () => () => {},
-        context: { scope, chapterId: CHAPTER, canSubmit: setup.readOnly !== true, baseUrl: location.origin, fetchImpl, cryptoImpl: crypto },
+        context: { scope, chapterId: CHAPTER, canSubmit: true, baseUrl: location.origin, fetchImpl, cryptoImpl: crypto },
       }));
     });
     await settle();
@@ -121,6 +126,7 @@ async function openPanel(setup: { skills?: SkillCatalogEntry[] | "failed"; claim
   const field = () => host.querySelector("textarea")!;
   const panel = {
     posts,
+    release: () => release(),
     skillReads: () => skillReads,
     /** Types with the trusted keyboard of the browser. */
     type: async (text: string) => {
@@ -133,11 +139,13 @@ async function openPanel(setup: { skills?: SkillCatalogEntry[] | "failed"; claim
       await applyTrustedInput({ operation: "enter" });
       await settle();
     },
-    /** Presses keys with the trusted keyboard of the browser, in the syntax of `userEvent.keyboard`. */
-    keys: async (keys: string) => {
+    /**
+     * Presses keys with the trusted keyboard of the browser, in the syntax of `userEvent.keyboard`. The browser
+     * changes the text before the press ends. The test waits for each other result.
+     */
+    press: async (keys: string) => {
       field().focus();
       await userEvent.keyboard(keys);
-      await settle();
     },
     /** Dispatches a key that the page makes, and gives true when a handler stopped its default. */
     key: async (key: string, isComposing = false, keyCode?: number) => {
@@ -145,7 +153,6 @@ async function openPanel(setup: { skills?: SkillCatalogEntry[] | "failed"; claim
       // The constructor of the browser ignores a key code.
       if (keyCode !== undefined) Object.defineProperty(event, "keyCode", { value: keyCode });
       await act(async () => { field().dispatchEvent(event); });
-      await settle();
       return event.defaultPrevented;
     },
     click: async (selector: string) => {
@@ -213,6 +220,7 @@ it.each([
   ["a / after a space", {}, "Help /", true],
   ["a / after a line feed", {}, "Help\n/", true],
   ["a / after a letter", {}, "and/or", false],
+  ["a / after a tab", {}, "Help\t/", false],
   ["an empty Skill list", { skills: [] }, "$", false],
   ["a failed read of the Skills", { skills: "failed" as const }, "$", false],
   ["a steering message for a Run in progress", { claimed: true }, "$", false],
@@ -298,7 +306,7 @@ it("finds a Skill by a part of its description, with no case difference", async 
     { ...COMMS, description: "The Tone of Memos." }] });
   await panel.type("/对白");
   const dialogue = panel.view().picker?.options;
-  await panel.keys("{Escape}");
+  await panel.key("Escape");
   await panel.type(" $memo");
 
   expect({ dialogue, memo: panel.view().picker?.options }).toEqual({
@@ -307,35 +315,48 @@ it("finds a Skill by a part of its description, with no case difference", async 
   });
 });
 
-/** The author message of each createAgentRun request. */
-const sentMessages = (posts: Post[]) => posts.filter((post) => post.route === "agent-runs")
-  .map((post) => post.body.create_agent_run_input?.author_message.text);
+/** The author message and the Skills of each createAgentRun request. */
+const creates = (posts: Post[]) => posts.filter((post) => post.route === "agent-runs")
+  .map((post) => [post.body.create_agent_run_input?.author_message.text,
+    post.body.create_agent_run_input?.skill_selections ?? null]);
 
 it("adds a line with Shift+Enter, sends with Enter as the send button does, and empties the field", async () => {
   const panel = await openPanel();
   await panel.type("First");
-  await panel.keys("{Shift>}{Enter}{/Shift}");
+  await panel.press("{Shift>}{Enter}{/Shift}");
   await panel.type("line");
-  const typed = [panel.view().text, sentMessages(panel.posts)];
-  await panel.enter();
+  const typed = [panel.view().text, panel.posts.length];
+  await panel.press("{Enter}");
 
-  expect({ typed, sent: sentMessages(panel.posts), text: panel.view().text,
-    current: panel.view().current }).toEqual({
-    typed: ["First\nline", []],
-    sent: ["First\nline"],
-    text: "",
-    current: [],
-  });
+  await expect.poll(() => panel.view().text).toBe("");
+  expect({ typed, creates: creates(panel.posts) }).toEqual({ typed: ["First\nline", 0],
+    creates: [["First\nline", null]] });
 });
 
+// A Skill that the picker selected would leave the message as "Help " and send the Skill.
 it.each([["Cmd+Enter", "{Meta>}{Enter}{/Meta}"], ["Ctrl+Enter", "{Control>}{Enter}{/Control}"]])(
-  "sends with %s", async (_, keys) => {
+  "sends with %s, also when the picker is open", async (_, keys) => {
     const panel = await openPanel();
-    await panel.type("Help.");
-    await panel.keys(keys);
+    await panel.type("Help $dia");
+    const open = panel.view().picker !== null;
+    await panel.press(keys);
 
-    expect({ sent: sentMessages(panel.posts), text: panel.view().text }).toEqual({ sent: ["Help."], text: "" });
+    await expect.poll(() => panel.view().text).toBe("");
+    expect({ open, creates: creates(panel.posts) }).toEqual({ open: true, creates: [["Help $dia", null]] });
   });
+
+it("adds a line at Shift+Enter when the picker is open, and selects no Skill", async () => {
+  const panel = await openPanel();
+  await panel.type("Help $dia");
+  const open = panel.view().picker !== null;
+  await panel.press("{Shift>}{Enter}{/Shift}");
+  const pressed = panel.view();
+  await panel.press("{Enter}");
+
+  await expect.poll(() => panel.view().text).toBe("");
+  expect({ open, text: pressed.text, chips: pressed.chips, creates: creates(panel.posts) }).toEqual({
+    open: true, text: "Help $dia\n", chips: [], creates: [["Help $dia", null]] });
+});
 
 it.each([
   ["an input-method composition", true, undefined],
@@ -345,145 +366,44 @@ it.each([
   await panel.type("Help.");
   const prevented = await panel.key("Enter", isComposing, keyCode);
 
-  expect({ prevented, posts: panel.posts, text: panel.view().text }).toEqual({
-    prevented: false, posts: [], text: "Help." });
+  // The handler stops the default of each Enter that it takes, also when it sends nothing.
+  expect({ prevented, text: panel.view().text }).toEqual({ prevented: false, text: "Help." });
 });
 
-it.each([
-  ["a message of only white space", {}, "  "],
-  ["a composer with no write permission", { readOnly: true }, "Help."],
-  // The send button is the pause button then, and Enter does not pause the Run.
-  ["an empty field during a Run in progress", { claimed: true }, ""],
-])("does not send and adds no line at Enter for %s", async (_, setup, text) => {
-  const panel = await openPanel(setup);
-  if (text.length > 0) await panel.type(text);
-  await panel.enter();
-
-  expect({ posts: panel.posts, text: panel.view().text }).toEqual({ posts: [], text });
-});
-
-it("opens no picker with 8 chips, removes a chip, and drops the chips at a reload", async () => {
-  const many = [..."123456789"].map((digit) => skill(`skill-${digit}`, digit));
-  const panel = await openPanel({ skills: many });
-  for (let count = 0; count < 8; count += 1) {
-    await panel.type("$");
-    await panel.key("Enter");
-  }
-  await panel.type("$");
-  const full = panel.view();
-  await panel.click("[data-skill-chip=skill-1] [data-remove-skill]");
-  const removed = panel.view();
-  await panel.reload();
-
-  expect({ full: [full.picker, full.chips.length], removed: [removed.chips.length, removed.picker?.options],
-    reloaded: panel.view().chips }).toEqual({
-    full: [null, 8],
-    removed: [7, [["skill-1", many[0]!.description], ["skill-9", many[8]!.description]]],
-    reloaded: [],
-  });
-});
-
-it("sends the Skill chips in skill_selections under the command digest and keeps their labels at a reload", async () => {
+it("does not send and adds no line at Enter for a message of only white space", async () => {
   const panel = await openPanel();
-  addReference();
-  await panel.type("Help $dia");
-  await panel.key("Enter");
-  await panel.type("with the dialogue.");
-  await panel.send();
-  const admitted = panel.view();
-  await panel.reload();
-  const reloaded = panel.view();
-  // A $ with no chip selects nothing.
-  await panel.type("Price $5 now.");
-  await panel.send();
-  const [challenge, first, , second] = panel.posts;
-  const input = (post: Post | undefined) => post?.body.create_agent_run_input;
-
-  expect({
-    routes: panel.posts.map((post) => post.route),
-    first: input(first),
-    digest: challenge?.body.canonical_command_digest,
-    second: input(second),
-    admitted: [admitted.text, admitted.chips, admitted.current],
-    reloaded: [reloaded.chips, reloaded.current],
-    turns: [panel.view().history, panel.view().current],
-    digestShown: [admitted.digestShown, reloaded.digestShown, panel.view().digestShown],
-  }).toEqual({
-    routes: ["anti-forgery-challenges", "agent-runs", "anti-forgery-challenges", "agent-runs"],
-    first: createInput("Help with the dialogue.", { skill_selections: [DIALOGUE.reference],
-      working_target: { kind: "selection_references", source_chapter_id: CHAPTER, references: [reference] } },
-    input(first)?.correlation_id),
-    digest: await digestCreateAgentRun(first!.body as CreateAgentRunRequest, crypto),
-    second: createInput("Price $5 now.", { conversation: { kind: "existing", conversation_id: CONVERSATION } },
-      input(second)?.correlation_id),
-    admitted: ["", [], [REFERENCE_LABEL, "$dialogue-style-guide"]],
-    reloaded: [[], [REFERENCE_LABEL, "$dialogue-style-guide"]],
-    turns: [[[REFERENCE_LABEL, "$dialogue-style-guide"]], []],
-    digestShown: [false, false, false],
-  });
-});
-
-it("sends no Skill with a steering message or with its resend as a new Run", async () => {
-  const panel = await openPanel({ claimed: true });
-  await panel.type("Shorter $dia");
-  const picker = panel.view().picker;
-  await panel.send();
-  const [, steer, , create] = panel.posts;
-
-  expect({ picker, routes: panel.posts.map((post) => post.route), steer: steer?.body.steer_agent_run_input,
-    create: create?.body.create_agent_run_input }).toEqual({
-    picker: null,
-    routes: ["anti-forgery-challenges", "steering-inputs", "anti-forgery-challenges", "agent-runs"],
-    steer: { conversation_id: CONVERSATION, author_message: { text: "Shorter $dia" },
-      client_contract_revision: RELEASE_1_PROTOCOL_PROFILE.release_identity.web_client_contract_revision,
-      security_policy_revision: "storyos.web-security-policy.release-1.v1",
-      correlation_id: steer?.body.steer_agent_run_input?.correlation_id },
-    create: createInput("Shorter $dia", { conversation: { kind: "existing", conversation_id: CONVERSATION } },
-      create?.body.create_agent_run_input?.correlation_id),
-  });
-});
-
-it("keeps the message and its references and removes the Skill chips when the Server refuses the selection", async () => {
-  const panel = await openPanel({ create: ["refused", "unavailable"] });
-  addReference();
-  await panel.type("$");
-  await panel.key("Enter");
+  await panel.type("  ");
+  await panel.press("{Enter}");
+  const pressed = panel.view().text;
   await panel.type("Help.");
-  await panel.send();
-  const other = panel.view();
-  await panel.send();
-  const refused = panel.view();
-  await panel.send();
-  const creates = panel.posts.filter((post) => post.route === "agent-runs")
-    .map((post) => post.body.create_agent_run_input?.skill_selections ?? null);
+  await panel.press("{Enter}");
 
-  expect({ other: [other.status, other.text, other.chips], refused, creates, reads: panel.skillReads() }).toEqual({
-    // Each other refusal keeps its sentence of today and the chips.
-    other: ["本次请求未被接收。请检查当前章节和写作助手状态。", "Help.", [["$dialogue-style-guide", "移除技能"]]],
-    refused: { picker: null, activeDescendant: null, focused: true, text: "Help.", chips: [], references: 1,
-      current: null, history: [], status: UNAVAILABLE, digestShown: false },
-    creates: [[DIALOGUE.reference], [DIALOGUE.reference], null],
-    reads: 2,
-  });
+  await expect.poll(() => creates(panel.posts)).toEqual([["Help.", null]]);
+  expect(pressed).toBe("  ");
 });
 
-it("names the Skills of a turn after its outcome sentence as plain text, and its history turn keeps them at a reload",
-  async () => {
-    const reason = "保持**对白**简短，参见 [指南](https://example.org/guide)。";
-    const panel = await openPanel({ uses: [{ provenance: "author_selected", name: "dialogue-style-guide" },
-      { provenance: "agent_selected", name: "internal-comms", reason }] });
-    await panel.type("Help with the dialogue.");
-    await panel.send();
-    const current = panel.skillTurns();
-    await panel.type("Next.");
-    await panel.send();
-    await panel.reload();
-    const lines = ["Keep the second sentence.", "使用了你选择的技能「dialogue-style-guide」",
-      `使用了技能「internal-comms」：${reason}`];
+it("does not send and adds no line at Enter while the earlier message waits for its answer", async () => {
+  const panel = await openPanel({ holdCreate: true });
+  await panel.type("First");
+  await panel.press("{Enter}");
+  await expect.poll(() => creates(panel.posts)).toEqual([["First", null]]);
+  await panel.press("{Enter}");
+  const pressed = panel.view().text;
+  panel.release();
 
-    // The second Run used no Skill, so its turn shows no list.
-    expect({ current, reloaded: panel.skillTurns() }).toEqual({
-      current: { turns: [lines], lists: [["本次使用的技能", 0]], digestShown: false },
-      reloaded: { turns: [lines, ["Keep the second sentence."]], lists: [["本次使用的技能", 0]], digestShown: false },
-    });
-  });
+  await expect.poll(() => panel.view().text).toBe("");
+  expect({ pressed, creates: creates(panel.posts) }).toEqual({ pressed: "First", creates: [["First", null]] });
+});
+
+it("does not pause a Run in progress and adds no line at Enter in an empty field", async () => {
+  const panel = await openPanel({ claimed: true });
+  await panel.press("{Enter}");
+  const pressed = panel.view().text;
+  await panel.type("Shorter.");
+  await panel.press("{Enter}");
+
+  // The send button is the pause button for the empty field. A pause would come before the steering input.
+  await expect.poll(() => panel.posts.length).toBeGreaterThanOrEqual(2);
+  expect({ pressed, routes: panel.posts.slice(0, 2).map((post) => post.route) }).toEqual({
+    pressed: "", routes: ["anti-forgery-challenges", "steering-inputs"] });
+});

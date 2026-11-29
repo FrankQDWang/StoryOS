@@ -67,7 +67,8 @@ export function useSkillPicker({ skills, message, allowed, onMessage }: {
         if (event.key === "ArrowDown" || event.key === "ArrowUp") {
           event.preventDefault();
           setActiveIndex((active + (event.key === "ArrowDown" ? 1 : entries.length - 1)) % entries.length);
-        } else if (event.key === "Enter") {
+        } else if (event.key === "Enter" && !event.shiftKey && !event.metaKey && !event.ctrlKey && !event.altKey) {
+          // Only a plain Enter selects. Shift+Enter and Cmd+Enter (Ctrl+Enter) go to the composer (ADR 0108).
           event.preventDefault();
           choose(entries[active]!);
         } else if (event.key === "Escape") {

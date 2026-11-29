@@ -10,15 +10,19 @@ export const SKILL_UNAVAILABLE_SENTENCE = "所选技能现在不可用，消息�
 /** `￥` is the character that a Chinese input method types for the `$` key. `/` is the entry of ADR 0108. */
 const TRIGGERS = new Set(["$", "￥", "/"]);
 
+/** True when a trigger can start after `before`: white space for `$` and `￥`, a space or a line feed for `/`. */
+const opensAfter = (trigger: string, before: string) => trigger === "/" ? before === " " || before === "\n"
+  : /\s/.test(before);
+
 /**
  * The trigger of the Skill picker that ends at the caret: a trigger character at the start of the text or
- * after white space, and the characters after it up to the caret, with no white space.
+ * after the characters of `opensAfter`, and the characters after it up to the caret, with no white space.
  */
 export function skillTrigger(text: string, caret: number): { start: number; query: string } | undefined {
   for (let start = caret - 1; start >= 0; start -= 1) {
     const character = text[start]!;
     if (/\s/.test(character)) return undefined;
-    if (TRIGGERS.has(character) && (start === 0 || /\s/.test(text[start - 1]!))) {
+    if (TRIGGERS.has(character) && (start === 0 || opensAfter(character, text[start - 1]!))) {
       return { start, query: text.slice(start + 1, caret) };
     }
   }
