@@ -18,7 +18,7 @@ import {
   openApplicationFrame,
   openFirstChapterForm,
   submitChapterForm,
-  submitProjectForm,
+  openEmptyProject,
   submitVolumeForm,
   typeIntoCurrent,
   waitLastChapter,
@@ -32,7 +32,7 @@ afterEach(async () => {
 
 it("writes in each selected Chapter, undoes a chapter switch, and reopens the Current Chapter", async () => {
   const frame = await openApplicationFrame("StoryOS exact-dist current Chapter");
-  await submitProjectForm(frame, "Current Chapter Novel");
+  await openEmptyProject(frame, "Current Chapter Novel");
   await submitVolumeForm(frame, "Volume A");
   await openFirstChapterForm(frame);
   for (const name of ["Chapter A", "Chapter B"] as const) {

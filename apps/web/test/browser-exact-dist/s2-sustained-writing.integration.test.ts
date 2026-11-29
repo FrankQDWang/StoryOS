@@ -19,7 +19,7 @@ import {
   openApplicationFrame,
   openFirstChapterForm,
   submitChapterForm,
-  submitProjectForm,
+  openEmptyProject,
   submitVolumeForm,
   waitSaved,
 } from "../support/exact-dist-frame.ts";
@@ -39,7 +39,7 @@ it("saves sustained Chinese composition, idle pauses, and Block boundaries witho
   const frame = await openApplicationFrame("StoryOS exact-dist sustained writing");
   const childWindow = applicationWindow(frame);
   childWindow.performance.setResourceTimingBufferSize(2_000);
-  await submitProjectForm(frame, "Sustained Writing Novel");
+  await openEmptyProject(frame, "Sustained Writing Novel");
   await submitVolumeForm(frame, "Volume A");
   await openFirstChapterForm(frame);
   await submitChapterForm(frame, "Chapter A");

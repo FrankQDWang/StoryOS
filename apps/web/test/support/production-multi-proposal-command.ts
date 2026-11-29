@@ -11,6 +11,7 @@ import { RELEASE_1_PROTOCOL_PROFILE } from "../../../../generated/typescript/sto
 import { queryStoryOSPostgres, runStoryOSWorker, sessionFetch } from "./node-integration.ts";
 import { assertProjectReceipts } from "./project-receipts.ts";
 import { SECURITY_POLICY_REVISION, uuidV7 as id } from "../../src/client-identity.ts";
+import { openEmptyProjectPage } from "./empty-project.ts";
 
 const repositoryRoot = fileURLToPath(new URL("../../../..", import.meta.url));
 
@@ -21,9 +22,7 @@ export async function verifyProductionMultiProposal(context: BrowserContext, ori
   let phase = "setup";
   try {
     await page.goto(origin);
-    await page.locator('input[name="title"]').fill(`Multi-location ${id()}`);
-    await page.locator('input[name="title"]').press("Enter");
-    await page.locator('#app[data-boot-state="empty-project-ready"]').waitFor();
+    await openEmptyProjectPage(page, origin, `Multi-location ${id()}`);
     const projectId = await page.locator('.project-heading[data-project-id]').getAttribute('data-project-id');
     assert.ok(projectId);
     const options = { baseUrl: origin, projectId, fetchImpl: sessionFetch(origin, "session-a") };

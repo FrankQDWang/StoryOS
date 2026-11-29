@@ -10,7 +10,7 @@ import {
   openApplicationFrame,
   openFirstChapterForm,
   submitChapterForm,
-  submitProjectForm,
+  openEmptyProject,
   submitVolumeForm,
   waitLastChapter,
 } from "../support/exact-dist-frame.ts";
@@ -24,7 +24,7 @@ afterEach(async () => {
 });
 
 async function createThreeChapterProject(frame: HTMLIFrameElement): Promise<void> {
-  await submitProjectForm(frame, "Navigate Reopen Novel");
+  await openEmptyProject(frame, "Navigate Reopen Novel");
   await submitVolumeForm(frame, "Volume A");
   await openFirstChapterForm(frame);
   for (const name of ["Chapter A", "Chapter B", "Chapter C"] as const) {

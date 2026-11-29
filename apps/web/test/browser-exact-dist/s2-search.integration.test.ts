@@ -10,7 +10,7 @@ import {
   openApplicationFrame,
   openFirstChapterForm,
   submitChapterForm,
-  submitProjectForm,
+  openEmptyProject,
   submitVolumeForm,
   typeIntoCurrent,
   waitLastChapter,
@@ -68,7 +68,7 @@ function matchIdentities(outcome: Element): string[] {
 
 it("searches the current Chapter and manuscript with bounded Snapshot identity", { timeout: 90_000 }, async () => {
   const frame = await openApplicationFrame("StoryOS exact-dist manuscript search");
-  await submitProjectForm(frame, "Search Novel");
+  await openEmptyProject(frame, "Search Novel");
   await submitVolumeForm(frame, "Volume A");
   await openFirstChapterForm(frame);
   for (const name of ["Chapter A", "Chapter B"] as const) {

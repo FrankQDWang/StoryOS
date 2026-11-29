@@ -127,7 +127,8 @@ export function ManuscriptTree({
       {menu === undefined ? null : <ChapterCreationMenu point={menu} onClose={() => setMenu(undefined)}>
         <button type="button" data-create-volume-action onClick={() => { if (pendingCreation.current) return; setCreation(undefined); setCreatingVolume(true); }}>创建卷</button>
         <button type="button" data-chapter-placement="append" disabled={tree.volumes.length === 0}
-          onClick={() => begin(tree.volumes[tree.volumes.length - 1]!.volume_id)}>创建章</button>
+          onClick={() => begin(tree.volumes[tree.volumes.length - 1]!.volume_id)}>
+          创建章{tree.volumes.length === 0 ? "（请先创建卷）" : null}</button>
       </ChapterCreationMenu>}
       <ul>
         {tree.volumes.map((volume) => {

@@ -15,7 +15,7 @@ import {
   openApplicationFrame,
   openFirstChapterForm,
   submitChapterForm,
-  submitProjectForm,
+  openEmptyProject,
   submitVolumeForm,
 } from "../support/exact-dist-frame.ts";
 
@@ -36,7 +36,7 @@ function workspace(frame: HTMLIFrameElement): HTMLElement {
 
 it("the production page uses the approved workspace without losing writing state", async () => {
   const frame = await openApplicationFrame("StoryOS exact-dist writing workspace");
-  await submitProjectForm(frame, "Workspace Novel");
+  await openEmptyProject(frame, "Workspace Novel");
 
   const empty = appRoot(frame);
   const emptyWorkspace = workspace(frame);

@@ -4,6 +4,7 @@ import type { BrowserContext, Cookie, Page } from "playwright";
 import { manuscriptBody as visibleChapterBody } from "./manuscript-surface.ts";
 import { queryStoryOSPostgres as queryPostgres } from "./node-integration";
 import { assertProjectReceipts } from "./project-receipts.ts";
+import { openEmptyProjectPage } from "./empty-project.ts";
 
 const USER = "018f0000-0000-7001-8000-000000000001";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -152,9 +153,7 @@ export async function verifyProductionHostJourney(sharedContext: BrowserContext)
     await blockedEmbedding;
     assert.equal(await embedding.frameLocator("iframe").locator("#app").count(), 0);
 
-    await writer.locator('input[name="title"]').fill("Production host acceptance");
-    await writer.locator('input[name="title"]').press("Enter");
-    await writer.locator('#app[data-boot-state="empty-project-ready"]').waitFor();
+    await openEmptyProjectPage(writer, origin, "Production host acceptance");
     const projectId = await writer.locator("[data-project-id]").getAttribute("data-project-id");
     assert.ok(projectId !== null && UUID.test(projectId));
     await writer.locator("[data-add-chapter]").click();
@@ -280,9 +279,7 @@ export async function verifyProductionChapterSwitchLoad(sharedContext: BrowserCo
     }
     assert.equal((await observer.goto(`${origin}/`))?.status(), 200);
     await observer.locator('#app[data-boot-state="protected-ready"]').waitFor();
-    await observer.locator('input[name="title"]').fill("Chapter switch at a load");
-    await observer.locator('input[name="title"]').press("Enter");
-    await observer.locator('#app[data-boot-state="empty-project-ready"]').waitFor();
+    await openEmptyProjectPage(observer, origin, "Chapter switch at a load");
     const projectId = await observer.locator("[data-project-id]").getAttribute("data-project-id");
     assert.ok(projectId !== null && UUID.test(projectId));
     await observer.locator("[data-add-chapter]").click();
