@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import {
   activityStream, createAgentRun, createProjectCommandChallenge, digestCreateAgentRun,
@@ -340,6 +340,32 @@ export function WritingAssistantPanel({
   // A refused selection reads the Skills of the deployment again.
   const [skillReads, setSkillReads] = useState(0);
   const [listOpen, setListOpen] = useState(false);
+  const conversationView = useRef<HTMLDivElement>(null);
+  // True while the panel shows the bottom of the Conversation. Each change of the content then shows the newest
+  // message. A load, a send, and the selection of a Conversation set it. A scroll of the author sets it from the place.
+  const followNewest = useRef(true);
+  // A layout effect, so that the first content of a load shows at its bottom before the first paint.
+  useLayoutEffect(() => {
+    const view = conversationView.current;
+    if (view === null) return;
+    const placed = () => { followNewest.current = view.scrollHeight - view.scrollTop - view.clientHeight < 2; };
+    const follow = () => { if (followNewest.current) view.scrollTop = view.scrollHeight; };
+    const changed = new MutationObserver(follow);
+    follow();
+    view.addEventListener("scroll", placed);
+    changed.observe(view, { childList: true, subtree: true, characterData: true });
+    return () => {
+      changed.disconnect();
+      view.removeEventListener("scroll", placed);
+    };
+  }, []);
+  // The list of `历史对话` is at the top of the panel, so the panel goes to the top when the list opens.
+  useLayoutEffect(() => {
+    const view = conversationView.current;
+    if (!listOpen || view === null) return;
+    followNewest.current = false;
+    view.scrollTop = 0;
+  }, [listOpen]);
   // The address opens its Conversation only after the panel read the stored request, so that it knows its state.
   const [storedReadDone, setStoredReadDone] = useState(reference === undefined);
   const requestedOpened = useRef(false);
@@ -565,6 +591,7 @@ export function WritingAssistantPanel({
     const sequence = ++openSequence.current;
     const latest = () => sequence === openSequence.current;
     setListOpen(false);
+    followNewest.current = true;
     setStatus("");
     setOpenFailed(false);
     // A Run check of the earlier Conversation shows no result on this selection.
@@ -637,6 +664,7 @@ export function WritingAssistantPanel({
     const previous = reference;
     const previousRun = run;
     let storedNew = false;
+    followNewest.current = true;
     let commandSent = false;
     const restorePrevious = () => {
       if (previous === undefined) {
@@ -684,7 +712,8 @@ export function WritingAssistantPanel({
         ...(previous?.opened === undefined ? {} : { opened: previous.opened }),
         ...(previous?.conversationId === undefined || previous.conversationChoice === "new"
           ? {} : { conversationId: previous.conversationId }),
-        history: previous === undefined || previousRun === undefined ? [] : [
+        // A new Conversation has no exchange of the earlier Conversation.
+        history: previous === undefined || previousRun === undefined || previous.conversationChoice === "new" ? [] : [
           ...(previous.history ?? []), {
             requestId: previous.correlationId, chapterId: previous.chapterId, conversationId: previousRun.conversation_id,
             runId: previousRun.run_id, run: previousRun,
@@ -798,10 +827,12 @@ export function WritingAssistantPanel({
     ? <p className="assistant-status" data-assistant-earlier-hidden="">更早的消息没有显示。</p> : null;
   // A Conversation that opens is in place of the current one. Its newest Run is the current exchange from the start,
   // so that the controls of that Run stay when the open ends.
+  // After `新对话`, the panel shows an empty new Conversation until the next send (ADR 0108 section 1).
+  const fresh = opening === undefined && reference?.conversationChoice === "new";
   const shownHistory = opening !== undefined
     ? (opening.read?.rows ?? []).slice(0, -1).map((row) => openedExchange(row, opening.conversationId,
       opening.runs[row.run_id]))
-    : reference === undefined ? []
+    : reference === undefined || fresh ? []
       : (reference.history ?? []).map((exchange) => ({ ...exchange, chapterId: exchange.chapterId ?? reference.chapterId }));
   const newestRow = opening?.read?.rows.at(-1);
   const newestRun = newestRow === undefined ? undefined : opening?.runs[newestRow.run_id];
@@ -809,7 +840,7 @@ export function WritingAssistantPanel({
     ? newestRow === undefined ? undefined : { message: newestRow.author_message, chapterId: newestRow.chapter_id,
       runId: newestRow.run_id, conversationId: opening.conversationId,
       ...(newestRun === undefined ? {} : { run: newestRun, ...selectedSkillNames(newestRun) }) }
-    : reference === undefined ? undefined : { ...reference, ...(run === undefined ? {} : { run }) };
+    : reference === undefined || fresh ? undefined : { ...reference, ...(run === undefined ? {} : { run }) };
   const currentRun = current?.run;
   const currentTerminal = currentRun !== undefined && settledRun(currentRun);
   const busy = sending || opening !== undefined;
@@ -841,7 +872,7 @@ export function WritingAssistantPanel({
             disabled={context === undefined || unresolved || sending}
             onClick={() => setListOpen((open) => !open)}>历史对话</button>
         </header>
-        <div className="assistant-conversation" aria-live="polite">
+        <div className="assistant-conversation" aria-live="polite" ref={conversationView}>
           {listOpen && context !== undefined ? <ProjectConversationList scope={context.scope} baseUrl={context.baseUrl}
             fetchImpl={context.fetchImpl} currentConversationId={opening?.conversationId ?? reference?.conversationId}
             disabled={unresolved || sending}
@@ -850,11 +881,9 @@ export function WritingAssistantPanel({
           {availability === "unavailable" ? (
             <p className="assistant-status">写作助手当前不可用。你仍可以直接写作。</p>
           ) : null}
-          {shownHistory.map((exchange, index, history) => (
+          {shownHistory.map((exchange) => (
             <section className="assistant-exchange" key={exchange.requestId} data-assistant-history-run={exchange.runId}>
               {earlierHidden(exchange.runId)}
-              {index > 0 && history[index - 1]?.conversationId !== exchange.conversationId
-                ? <p className="assistant-conversation-boundary">新对话</p> : null}
               <AuthorMessages message={exchange.message} labels={exchange.referenceLabels}
                 skills={exchange.skillNames} run={exchange.run} guidance={exchange.guidance} />
               {opening !== undefined && exchange.run === undefined
@@ -884,8 +913,6 @@ export function WritingAssistantPanel({
           {current === undefined ? null : (
             <section className="assistant-exchange" data-assistant-current-run="">
               {earlierHidden(current.runId)}
-              {shownHistory.length > 0 && shownHistory.at(-1)?.conversationId !== current.conversationId
-                ? <p className="assistant-conversation-boundary">新对话</p> : null}
               <AuthorMessages message={current.message} labels={current.referenceLabels}
                 skills={current.skillNames} run={currentRun} guidance={current.guidance} />
               {currentTerminal ? null : opening !== undefined && currentRun === undefined
@@ -914,7 +941,8 @@ export function WritingAssistantPanel({
               {resultUnavailable && opening === undefined ? <p role="status">请求结果暂不可读取，请稍后检查。</p> : null}
             </section>
           )}
-          {(reference?.conversationChoice === "new" || (reference === undefined && openFailed)) && opening === undefined
+          {/* After a failed open, the panel has no Conversation, and the next message starts a new one. */}
+          {reference === undefined && openFailed && opening === undefined
             ? <p className="assistant-status">下一条消息将开始新对话。</p> : null}
           {status.length > 0 ? <p role="status">{status}</p> : null}
         </div>
