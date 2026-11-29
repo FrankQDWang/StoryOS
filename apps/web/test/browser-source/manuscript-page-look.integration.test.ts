@@ -3,6 +3,7 @@ import { userEvent } from "vitest/browser";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 
+import type { ArrivalSink } from "../../src/arrival-input.ts";
 import type { BlockProposalProjection } from "../../src/block-proposal-decoration.ts";
 import type { ManuscriptParagraph } from "../../src/manuscript-doc.ts";
 import { ManuscriptEditor } from "../../src/manuscript-editor.tsx";
@@ -42,7 +43,7 @@ function paragraphs(...texts: string[]): ManuscriptParagraph[] {
 
 /** Shows the editor in the editor panel of a workspace of 600 px height, with the title and the status line. */
 async function showEditor(blocks: ManuscriptParagraph[], options: { editable?: boolean;
-  proposals?: BlockProposalProjection[] } = {}) {
+  proposals?: BlockProposalProjection[]; arrival?: ArrivalSink } = {}) {
   const page = document.createElement("section");
   page.className = "workspace";
   page.style.height = "600px";
@@ -56,7 +57,7 @@ async function showEditor(blocks: ManuscriptParagraph[], options: { editable?: b
   await withActEnvironment(async () => {
     await act(async () => {
       root.render(createElement(ManuscriptEditor, {
-        blocks, editable: options.editable ?? true, proposals: options.proposals ?? [],
+        blocks, editable: options.editable ?? true, proposals: options.proposals ?? [], arrival: options.arrival,
         referenceSource: { scope: SCOPE, chapterId: CHAPTER, revisionId: REVISION, saved: true,
           tree: { volumes: [{ chapters: [{ chapter_id: CHAPTER, title: "第一章" }] }] } },
       }));
@@ -142,21 +143,35 @@ it("puts the caret at the end of the last block after a click below it, and chan
     .toEqual({ focused: true, caret: { block: "第三段。", offset: 4 }, text: ["第一段。", "第二段。", "第三段。"] });
 });
 
-it("keeps the caret where the author clicks in the text of a block", async () => {
+it("keeps the caret of the browser after a click beside a block that is not the last", async () => {
   const { editor } = await showEditor(paragraphs("第一段。", "第二段。", "第三段。"));
-  const first = editor.querySelector(":scope > p")!;
-  const box = first.getBoundingClientRect();
-  await userEvent.click(first, { position: { x: 1, y: box.height / 2 } });
+  const first = editor.querySelector(":scope > p")!.getBoundingClientRect();
+  const box = editor.getBoundingClientRect();
+  await userEvent.click(editor, { position: { x: 20, y: first.top + first.height / 2 - box.top } });
   expect(caret(editor)).toEqual({ block: "第一段。", offset: 0 });
 });
 
-it("gives a read-only editor no caret after a click below the last block", async () => {
-  const { editor, panel } = await showEditor(paragraphs("第一段。"), { editable: false });
-  await clickBelowBlocks(editor, panel, 10);
-  // The click keeps the behaviour of the browser: a text that is not editable shows no caret.
-  expect({ focused: document.activeElement === editor, editable: editor.getAttribute("contenteditable") })
-    .toEqual({ focused: false, editable: "false" });
+it("leaves a click on a control of a suggestion below the last block to that control", async () => {
+  const proposal: BlockProposalProjection = { proposalId: PROPOSAL, operationId: PROPOSAL, revisionId: PROPOSAL,
+    blockId: BLOCK_IDS[0]!, sourceRunId: PROPOSAL, sourceDecisionId: PROPOSAL, text: "第一段，改写。", eligible: true,
+    expectedHeads: [PROPOSAL] };
+  const { editor } = await showEditor(paragraphs("第一段。"), { proposals: [proposal] });
+  const accept = editor.querySelector<HTMLButtonElement>("[data-proposal-accept]")!;
+  await userEvent.click(accept);
+  expect(document.activeElement).toBe(accept);
 });
+
+it("leaves a click below the last block of a read-only editor to the browser, so an Arriving Chapter keeps the focus",
+  async () => {
+    const ignore = () => {};
+    const arrival: ArrivalSink = { capture: ignore, setComposing: ignore, fail: ignore, canAcceptInput: () => false,
+      abandonUndo: ignore, showSaving: ignore, accepts: () => false, select: ignore, focus: ignore };
+    const { editor, panel } = await showEditor(paragraphs("第一段。"), { editable: false, arrival });
+    await clickBelowBlocks(editor, panel, 10);
+    // A text that is not editable shows no caret. The focus of the click is for the caret at the start of input (#1934).
+    expect({ focused: document.activeElement === editor, editable: editor.getAttribute("contenteditable") })
+      .toEqual({ focused: true, editable: "false" });
+  });
 
 /** Selects the text of the second paragraph from `from` to `to`, as a mouse selection does, and gives the bubble. */
 async function selectSecond(editor: HTMLElement, from: number, to: number) {
