@@ -94,7 +94,11 @@ export function AddReferenceControl({ editor, source, tracked }: {
     editor.on("blur", hide);
     editor.view.dom.addEventListener("copy", copy);
     globalThis.addEventListener("scroll", update, true);
+    // A new width of the editor wraps the selected lines again.
+    const resize = new ResizeObserver(update);
+    resize.observe(editor.view.dom);
     return () => {
+      resize.disconnect();
       editor.off("selectionUpdate", update);
       editor.off("focus", update);
       editor.off("blur", hide);

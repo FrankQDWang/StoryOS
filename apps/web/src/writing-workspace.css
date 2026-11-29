@@ -219,7 +219,7 @@ input:focus-visible {
 }
 
 .manuscript-editor .block-proposal {
-  margin: 0 0 26px;
+  margin: 0 0 1em;
   color: #34322e;
   cursor: default;
   user-select: text;

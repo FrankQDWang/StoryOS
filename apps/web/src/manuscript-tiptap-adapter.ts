@@ -5,7 +5,7 @@ import Heading from "@tiptap/extension-heading";
 import Paragraph from "@tiptap/extension-paragraph";
 import Text from "@tiptap/extension-text";
 import UniqueID from "@tiptap/extension-unique-id";
-import { Plugin, PluginKey, Selection, TextSelection, type EditorState, type Transaction } from "@tiptap/pm/state";
+import { Plugin, PluginKey, TextSelection, type EditorState, type Transaction } from "@tiptap/pm/state";
 import { ReplaceStep } from "@tiptap/pm/transform";
 import type { EditorView } from "@tiptap/pm/view";
 
@@ -335,7 +335,10 @@ export function storyosEditorProps(blockId: string) {
     handleDrop: (view: EditorView, event: DragEvent) => {
       event.preventDefault();
       const dropPos = view.posAtCoords({ left: event.clientX, top: event.clientY });
-      if (dropPos !== null) {
+      const below = endBelowLastBlock(view, event);
+      if (below !== undefined) {
+        view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, below)));
+      } else if (dropPos !== null) {
         const $pos = view.state.doc.resolve(dropPos.pos);
         if ($pos.parent.type.name === "paragraph" || $pos.parent.type.name === "heading"
           || $pos.parent.type.name === "blockProposal") {
@@ -367,13 +370,11 @@ export function storyosEditorProps(blockId: string) {
       },
       // A click in the empty area below the last block puts the caret at its end (ADR 0108 section 2).
       mousedown: (view: EditorView, event: Event) => {
-        if (!(event instanceof MouseEvent) || event.button !== 0 || event.target !== view.dom || !view.editable) {
-          return false;
-        }
-        const end = Selection.atEnd(view.state.doc);
-        if (event.clientY <= view.coordsAtPos(end.head).bottom) return false;
+        if (!(event instanceof MouseEvent) || !view.editable) return false;
+        const end = endBelowLastBlock(view, event);
+        if (end === undefined) return false;
         event.preventDefault();
-        view.dispatch(view.state.tr.setSelection(end));
+        view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, end)));
         view.focus();
         return true;
       },
@@ -392,6 +393,19 @@ export function storyosEditorProps(blockId: string) {
       },
     },
   };
+}
+
+/**
+ * The end of the last block that takes a caret (a paragraph, a heading, or a candidate that the author can edit), when
+ * the pointer event is on the empty area of the editor below it.
+ */
+function endBelowLastBlock(view: EditorView, event: MouseEvent): number | undefined {
+  if (event.target !== view.dom) return undefined;
+  let end: number | undefined;
+  view.state.doc.forEach((node, offset) => {
+    if (node.type.name !== "blockProposal" || node.attrs.candidateEditable === true) end = offset + node.nodeSize - 1;
+  });
+  return end === undefined || event.clientY <= view.coordsAtPos(end).bottom ? undefined : end;
 }
 
 function dispatchPlainTextReplacement(
