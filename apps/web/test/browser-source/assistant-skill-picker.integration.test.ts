@@ -63,7 +63,7 @@ afterEach(async () => {
  * progress, and `create` gives the answer of each createAgentRun in order (the default admits the Run).
  */
 async function openPanel(setup: { skills?: SkillCatalogEntry[] | "failed"; claimed?: boolean; holdCreate?: boolean;
-  create?: Array<"unavailable" | "refused">; uses?: SkillUseInspect[]; saving?: boolean } = {}) {
+  create?: Array<"unavailable" | "refused">; uses?: SkillUseInspect[]; saving?: boolean; holdChallenge?: boolean } = {}) {
   // With `saving`, the automatic save of the editor is in progress until `saved`.
   let saving = setup.saving === true;
   if (setup.claimed === true) {
@@ -76,9 +76,12 @@ async function openPanel(setup: { skills?: SkillCatalogEntry[] | "failed"; claim
   const replies = [...setup.create ?? []];
   let skillReads = 0;
   let created = 0;
-  // `holdCreate` holds the answer of the first createAgentRun until `release`.
+  // `holdCreate` holds the answer of the first createAgentRun until `release`, and `holdChallenge` the answer of the
+  // first Command Challenge.
   let release = () => {};
-  const held = setup.holdCreate === true ? new Promise<void>((resolve) => { release = resolve; }) : undefined;
+  const held = setup.holdCreate === true || setup.holdChallenge === true
+    ? new Promise<void>((resolve) => { release = resolve; }) : undefined;
+  let challenges = 0;
   const advisory = { kind: "advisory", decision_id: "018f0000-0000-7001-8000-000000000c87", selected: true,
     text: "Keep the second sentence.", continuation: { kind: "absent" } };
   // Each request that the fake does not serve. The cleanup asserts that it stays empty.
@@ -117,11 +120,14 @@ async function openPanel(setup: { skills?: SkillCatalogEntry[] | "failed"; claim
       throw new TypeError(`unexpected request ${route}`);
     }
     posts.push({ route: path.split("/").at(-1)!, body: JSON.parse(String(init?.body)) as Post["body"] });
-    if (path.endsWith("/anti-forgery-challenges")) return jsonResponse(challengeFixture);
+    if (path.endsWith("/anti-forgery-challenges")) {
+      if (setup.holdChallenge === true && challenges++ === 0) await held;
+      return jsonResponse(challengeFixture);
+    }
     if (path.endsWith("/steering-inputs")) return jsonResponse({ ...steerFixture, project_scope: scope,
       receipt: { ...steerFixture.receipt, project_scope: scope }, effect: { kind: "conflicted", reason: "terminal_run" } });
     // Only the createAgentRun route is left.
-    if (held !== undefined && created === 0) await held;
+    if (setup.holdCreate === true && created === 0) await held;
     const reply = replies.shift();
     if (reply === "unavailable") return jsonResponse({ code: "skill_selection_unavailable" }, 422);
     if (reply === "refused") return jsonResponse({ code: "invalid_request_shape" }, 422);
@@ -603,9 +609,9 @@ it("sends a message that waited for the save, and keeps a white-space edit of th
   expect({ waiting, text: panel.view().text }).toEqual({ waiting: ["Help.\n", 0], text: "Help.\n" });
 });
 
-it("selects no Skill while a message waits for the save or its admission, and clears its Skills at the admission",
+it("selects no Skill while a message waits for the save or goes to the Server, and clears its Skills at the admission",
   async () => {
-    const panel = await openPanel({ saving: true, holdCreate: true });
+    const panel = await openPanel({ saving: true, holdChallenge: true });
     await panel.type("Help $dia");
     await panel.key("Enter");
     await panel.type("now.");
@@ -613,11 +619,13 @@ it("selects no Skill while a message waits for the save or its admission, and cl
     await panel.type(" $");
     const waiting = { picker: panel.view().picker, posts: panel.posts.length };
     await panel.saved();
-    await expect.poll(() => creates(panel.posts)).toEqual([["Help now.", [DIALOGUE.reference]]]);
+    // The panel shows the request of the message only after the Command Challenge, which the fake holds.
+    await expect.poll(() => panel.posts.map((post) => post.route)).toEqual(["anti-forgery-challenges"]);
     await panel.type(" $");
     const admitting = panel.view().picker;
     panel.release();
-    await expect.poll(() => panel.sendDisabled()).toBe(false);
+    await expect.poll(() => [creates(panel.posts), panel.sendDisabled()])
+      .toEqual([[["Help now.", [DIALOGUE.reference]]], false]);
 
     expect({ waiting, admitting, chips: panel.view().chips, text: panel.view().text }).toEqual({
       waiting: { picker: null, posts: 0 }, admitting: null, chips: [], text: "Help now. $ $" });

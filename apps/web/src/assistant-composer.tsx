@@ -84,10 +84,9 @@ export function AssistantComposer({ context, available, sending, current, run, s
   // the wait.
   const [waiting, setWaiting] = useState<WaitingSend>();
   // The picker selects Skills only for a message that starts a new Run. It adds no Skill while a message waits for the
-  // save. During the admission of a message the panel shows its request with no known Run, so the picker adds none
-  // then either, and the admission clears only the Skills of that message.
+  // save or goes to the Server, so the admission clears only the Skills of that message.
   const picker = useSkillPicker({ skills, message, allowed: context !== undefined && !active
-    && (current === undefined || known) && waiting === undefined, onMessage: (text) => {
+    && (current === undefined || known) && !sending && waiting === undefined, onMessage: (text) => {
     setMessage(text);
     edited.current = true;
     if (context !== undefined) clearResendRunControl(context.scope);

@@ -150,6 +150,13 @@ async function openPanel(setup: Setup) {
       await mount();
     },
     text: () => host.querySelector("textarea")!.value,
+    /** The Run reads that the panel scheduled, each with the reference of its render. */
+    scheduled: () => [...scheduled],
+    /** Runs a Run read that `scheduled` gave. */
+    read: async (refresh: () => void) => {
+      await act(async () => { refresh(); });
+      await settle();
+    },
     refresh: async () => {
       await act(async () => { scheduled.shift()!(); });
       await settle();
@@ -342,4 +349,24 @@ it.each([
     expect({ waiting, opened, saved, conversation: panel.creates[0]!.create_agent_run_input.conversation.kind }).toEqual({
       waiting: 0, opened: status, saved: { creates: 0, text: "Help." },
       conversation: status === null ? "existing" : "new" });
+  });
+
+it("sends a message that waited for the save one time when a later Run read gives the same Run and Conversation",
+  async () => {
+    const stored = run(id("f16"), B, "B first", { status: "claimed" });
+    const panel = await openPanel({ stored, saving: true });
+    // A read of the Run that answers after the read that settles it.
+    const later = panel.scheduled()[0]!;
+    stored.status = "completed";
+    await panel.refresh();
+    await panel.send("Help.");
+    const waiting = panel.creates.length;
+    // The read makes a new reference of the same Run and Conversation.
+    await panel.read(later);
+    await panel.saved();
+    await expect.poll(() => panel.creates.length).toBe(1);
+
+    expect({ waiting, creates: panel.creates.map((create) => [create.create_agent_run_input.author_message.text,
+      create.create_agent_run_input.conversation]) }).toEqual({
+      waiting: 0, creates: [["Help.", { kind: "existing", conversation_id: B }]] });
   });
