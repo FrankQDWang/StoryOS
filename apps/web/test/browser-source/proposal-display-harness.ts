@@ -16,7 +16,9 @@ export function candidateFor(workspace: EditorReadyState): Proposal {
 }
 
 // One tab of the author: the display gets only the locators of this tab and reads the rest from the transport.
-export async function renderTab(workspace: EditorReadyState, locators: ProposalLocator[], fetchImpl: typeof fetch) {
+// `onAccepted` is the reopen after a decision; by default it does nothing.
+export async function renderTab(workspace: EditorReadyState, locators: ProposalLocator[], fetchImpl: typeof fetch,
+  onAccepted: (settled: boolean) => Promise<void> = async () => {}) {
   const host = document.createElement("div"); document.body.append(host);
   const root = createRoot(host);
   const failures: unknown[] = [];
@@ -26,7 +28,7 @@ export async function renderTab(workspace: EditorReadyState, locators: ProposalL
     const { projection } = useSyncExternalStore(writing.subscribe, writing.snapshot);
     return createElement(BlockProposalDisplay, { scope: workspace.partition.project_scope,
       chapterId: workspace.session.base_snapshot.chapter_id, authoritativeRevisionId: projection.authoritative_revision_id,
-      locators, refreshKey: 0, safeToProject: true, onAccepted: async () => {},
+      locators, refreshKey: 0, safeToProject: true, onAccepted,
       blocks: projection.blocks, editable: true, persistWorkspace: workspace, writing, baseUrl: location.origin, fetchImpl,
       cryptoImpl: crypto, onFailure: (error) => { failures.push(error); } });
   }

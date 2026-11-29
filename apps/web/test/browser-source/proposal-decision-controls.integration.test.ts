@@ -1,15 +1,16 @@
 import { act } from "react";
 import { expect, it } from "vitest";
-import { digestAcceptProposal, digestRejectProposalOperations }
+import { digestAcceptProposal, digestRejectProposalOperations, digestWithdrawProposal }
   from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
-import type { AcceptProposalEffect, AcceptProposalRequest, RejectProposalOperationsRequest }
+import type { AcceptProposalEffect, AcceptProposalRequest, RejectProposalOperationsRequest, WithdrawProposalRequest }
   from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import rejectionFixture from "../../../../generated/golden-wire/storyos-public-release-1/reject-proposal-operations.json";
+import withdrawalFixture from "../../../../generated/golden-wire/storyos-public-release-1/withdraw-proposal.json";
 import type { EditorReadyState } from "../../src/editor-types.ts";
 import { openJournalAppendTestWorkspace } from "./local-edit-journal-append-fixture.ts";
 import { candidateFor, proposalTransport, renderTab, withActEnvironment, type Proposal }
   from "./proposal-display-harness.ts";
-import { jsonResponse, withOpenProposalList, type OpenProposalListAnswer } from "./scenario.ts";
+import { chapterRevision, jsonResponse, withOpenProposalList, type OpenProposalListAnswer } from "./scenario.ts";
 import proposalFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-proposal.json";
 
 const EARLIER_BASE = "018f0000-0000-7001-8000-000000000e01";
@@ -362,6 +363,194 @@ it("rejects an open Block Proposal whose target Block is not in the Chapter Head
         [value.proposal_revision_id, value.selected_pending_operation_ids]), failures: tab.failures })
         .toEqual({ rejections: [[open.revision_id, [open.operations[0]!.operation_id]]], failures: [] });
     } finally {
+      await tab.unmount(); await test.close();
+    }
+  });
+});
+
+// The commit and the Chapter revision of an applied Acceptance.
+const ACCEPTANCE_COMMIT = "018f0000-0000-7001-8000-000000001971";
+const ACCEPTED_REVISION = "018f0000-0000-7001-8000-000000001972";
+
+// Answers one Withdrawal that closes the Proposal.
+function answerWithdrawal(workspace: EditorReadyState, proposal: Proposal): typeof fetch {
+  return async (input, init) => {
+    const path = new URL(input instanceof Request ? input.url : input).pathname;
+    if (path.endsWith("/anti-forgery-challenges")) {
+      return jsonResponse({ nonce: "b".repeat(64), expires_at: "2026-12-13T08:05:00.000Z" });
+    }
+    if (!path.endsWith("/withdrawals")) return jsonResponse({ code: "service_unavailable" }, 503);
+    const request = JSON.parse(String(init?.body)) as WithdrawProposalRequest;
+    const input_ = request.withdraw_proposal_input;
+    const scope = workspace.partition.project_scope;
+    return jsonResponse({ ...withdrawalFixture, correlation_id: input_.correlation_id, project_scope: scope,
+      project: { project_id: scope.project_id, title: "Project A",
+        open: { kind: "current_chapter", current_chapter_id: workspace.session.base_snapshot.chapter_id } },
+      receipt: { ...withdrawalFixture.receipt, project_scope: scope, proposal_id: proposal.proposal_id,
+        proposal_revision_id: input_.proposal_revision_id, command_digest: await digestWithdrawProposal(request, crypto),
+        idempotency_key: new Headers(init?.headers).get("idempotency-key") ?? "",
+        expected_target_revisions: input_.expected_target_revisions,
+        prior_authoritative_revision_ids: input_.expected_target_revisions,
+        resulting_authoritative_revision_ids: input_.expected_target_revisions } });
+  };
+}
+
+/**
+ * A Server of one Proposal for one decision. It serves only the open Proposal list of the Chapter, the read of the
+ * Proposal, a Challenge, and the `decision` command of the Proposal, which `answer` answers. It records each other
+ * request in `unexpected` and throws. After the decision, the Proposal read gives `decided` and the list read gives
+ * `listAfter`. The fake holds the first list read and the first Proposal read after the decision until `release` of
+ * the read. `answered(name)` is true when the page read the body of that read after the decision.
+ */
+function decisionServer(workspace: EditorReadyState, proposal: Proposal, decided: Proposal,
+  decision: "acceptances" | "withdrawals", answer: typeof fetch, listAfter: OpenProposalListAnswer) {
+  const project = `/api/v1/projects/${workspace.partition.project_scope.project_id}`;
+  const list = `GET ${project}/chapters/${workspace.session.base_snapshot.chapter_id}/open-proposals`;
+  const read = `GET ${project}/proposals/${proposal.proposal_id}`;
+  const challenge = `POST ${project}/anti-forgery-challenges`;
+  const command = `POST ${project}/proposals/${proposal.proposal_id}/${decision}`;
+  const state = { proposal, list: { proposals: [proposal], completeness: "complete" } as OpenProposalListAnswer,
+    hold: [] as string[], decided: false };
+  const unexpected: string[] = [];
+  const held: { name: string; resolve: () => void }[] = [];
+  const answered = new Set<string>();
+  const holdOnce = async (name: string) => {
+    if (!state.hold.includes(name)) return false;
+    state.hold = state.hold.filter((item) => item !== name);
+    await new Promise<void>((resolve) => { held.push({ name, resolve }); });
+    return true;
+  };
+  const refuse = (name: string) => {
+    unexpected.push(name);
+    throw new Error(`No request handler: ${name}`);
+  };
+  // Records the body read of a held read.
+  const recorded = (name: string, after: boolean, response: Response) => {
+    const text = response.text.bind(response);
+    response.text = async () => {
+      const body = await text();
+      if (after) answered.add(name);
+      return body;
+    };
+    return response;
+  };
+  const fetchImpl: typeof fetch = async (input, init) => {
+    const name = `${init?.method ?? "GET"} ${new URL(input instanceof Request ? input.url : input).pathname}`;
+    if (name === list) {
+      const after = await holdOnce(list);
+      return recorded(list, after, await withOpenProposalList(async () => refuse(name), workspace,
+        state.list)(input, init));
+    }
+    if (name === read) {
+      const after = await holdOnce(read);
+      return recorded(read, after, jsonResponse({ ...proposalFixture, project_scope: workspace.partition.project_scope,
+        proposal: state.proposal }));
+    }
+    if (name !== challenge && name !== command) return refuse(name);
+    const response = await answer(input, init);
+    if (name === command && response.ok) {
+      Object.assign(state, { proposal: decided, list: listAfter, hold: [list, read], decided: true });
+    }
+    return response;
+  };
+  return { fetchImpl, unexpected, decided: () => state.decided, held: () => held.length,
+    answered: (name: string) => answered.has(name), list, read,
+    release(name: string) {
+      for (const entry of held.filter((item) => item.name === name)) {
+        held.splice(held.indexOf(entry), 1);
+        entry.resolve();
+      }
+    } };
+}
+
+const APPLIED: AcceptProposalEffect = { kind: "applied", author_action_sequence: "1",
+  authoritative_commit_id: ACCEPTANCE_COMMIT, authoritative_revision: chapterRevision(ACCEPTED_REVISION,
+    proposalFixture.proposal.candidate_text), project_activity_position: "1", target_resolution: "exact_base" };
+const appliedProposal = (proposal: Proposal) => ({ ...proposal, operation_resolution: "applied",
+  operations: proposal.operations.map((operation) => ({ ...operation, resolution: "applied" })) });
+const withdrawnProposal = (proposal: Proposal) => ({ ...proposal, closure: "withdrawn" });
+const NO_PROPOSAL: OpenProposalListAnswer = { proposals: [], completeness: "complete" };
+// Clicks the control of the card once it shows.
+const clickControl = (button: string) => async (card: () => HTMLElement | null) => {
+  await expect.poll(() => card()?.querySelectorAll(`button[data-proposal-${button}]`).length).toBe(1);
+  await act(async () => { card()?.querySelector<HTMLButtonElement>(`button[data-proposal-${button}]`)?.click(); });
+};
+
+it.each([
+  { decision: "an applied Acceptance", command: "acceptances" as const, condition: undefined,
+    decided: appliedProposal, listAfter: NO_PROPOSAL, reopenFails: false,
+    answer: (workspace: EditorReadyState, proposal: Proposal) => answerAcceptance(workspace, proposal, [APPLIED]),
+    decide: clickControl("accept") },
+  { decision: "a resolved Withdrawal", command: "withdrawals" as const, condition: "proposal_recovery_conflict" as const,
+    decided: withdrawnProposal, listAfter: NO_PROPOSAL, reopenFails: false, answer: answerWithdrawal,
+    decide: clickControl("withdraw") },
+  // A failed list read leaves the open suggestions unknown, so it does not end the rule.
+  { decision: "a resolved Withdrawal with a failed list read after it", command: "withdrawals" as const,
+    condition: "proposal_recovery_conflict" as const, decided: withdrawnProposal,
+    listAfter: "failed" as OpenProposalListAnswer, reopenFails: false, answer: answerWithdrawal,
+    decide: clickControl("withdraw") },
+  // The first Acceptance and its one automatic resend get no response. The retry of the author applies it, and the
+  // reopen after it fails.
+  { decision: "an applied Acceptance retry with a failed reopen", command: "acceptances" as const,
+    condition: undefined, decided: appliedProposal, listAfter: NO_PROPOSAL, reopenFails: true,
+    answer: (workspace: EditorReadyState, proposal: Proposal): typeof fetch => {
+      const applied = answerAcceptance(workspace, proposal, [APPLIED]);
+      let sent = 0;
+      return async (input, init) => {
+        const path = new URL(input instanceof Request ? input.url : input).pathname;
+        if (path.endsWith("/acceptances") && sent++ < 2) throw new TypeError("Failed to fetch");
+        return applied(input, init);
+      };
+    },
+    decide: async (card: () => HTMLElement | null, host: HTMLElement) => {
+      await clickControl("accept")(card);
+      const retry = () => host.querySelector<HTMLButtonElement>("[data-proposal-decision] button");
+await expect.poll(() => ({ text: retry()?.textContent, disabled: retry()?.disabled }))
+        .toEqual({ text: "重试接受", disabled: false });
+      await act(async () => { retry()?.click(); });
+    } },
+])("shows no card after $decision of a display that stays until the reads after it answer", async ({ command,
+  condition, decided, listAfter, reopenFails, answer, decide }) => {
+  const test = await openJournalAppendTestWorkspace();
+  const workspace = test.workspace;
+  const base = candidateFor(workspace);
+  const proposal = condition === undefined ? base : withCondition(base, condition);
+  const server = decisionServer(workspace, proposal, decided(proposal) as Proposal, command,
+    answer(workspace, proposal), listAfter);
+  const locator = { proposalId: proposal.proposal_id, runId: proposal.source.run_id,
+    decisionId: proposal.source.decision_id };
+  await withActEnvironment(async () => {
+    // The display has no reopen, as after a failed reopen.
+    const tab = await renderTab(workspace, [locator], server.fetchImpl, async (settled) => {
+      if (settled && reopenFails) throw new Error("The reopen failed.");
+    });
+    const card = () => tab.host.querySelector<HTMLElement>(`.block-proposal[data-proposal-id="${proposal.proposal_id}"]`);
+    // The buttons of the card at each change of the page after the decision response, when the card has buttons (#1979).
+    const shownAfter: number[] = [];
+    const observer = new MutationObserver(() => {
+      const buttons = card()?.querySelectorAll("button").length ?? 0;
+      if (buttons > 0 && server.decided()) shownAfter.push(buttons);
+    });
+    // After the body read, the display uses the answer in promise callbacks only. One timer turn runs them.
+    const answer_ = async (name: string) => {
+      server.release(name);
+      await expect.poll(() => server.answered(name)).toBe(true);
+      await act(async () => { await new Promise((resolve) => { setTimeout(resolve, 0); }); });
+      return { card: card() !== null, shown: [...shownAfter] };
+    };
+    try {
+      observer.observe(tab.host, { subtree: true, childList: true, attributes: true });
+      await decide(card, tab.host);
+      await expect.poll(server.held).toBe(2);
+      const between = { card: card() !== null, shown: [...shownAfter] };
+      // The Proposal read answers before the list read, which still has the Proposal.
+      const afterRead = await answer_(server.read);
+      const afterList = await answer_(server.list);
+      expect({ between, afterRead, afterList, failures: tab.failures, unexpected: server.unexpected })
+        .toEqual({ between: { card: false, shown: [] }, afterRead: { card: false, shown: [] },
+          afterList: { card: false, shown: [] }, failures: [], unexpected: [] });
+    } finally {
+      observer.disconnect();
       await tab.unmount(); await test.close();
     }
   });

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 
 import { getProposal, listChapterOpenProposals } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import type {
-  AcceptProposalResponse, BlockProposalInspect, ProjectScope,
+  AcceptProposalResponse, BlockProposalInspect, ProjectScope, RejectProposalOperationsResponse,
 } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import type { ArrivalSink } from "./arrival-input.ts";
 import { ManuscriptEditor, type ManuscriptEditorProps } from "./manuscript-editor.tsx";
@@ -136,6 +136,31 @@ export function BlockProposalDisplay({
   const [recoveryCheck, setRecoveryCheck] = useState<{ workspace: EditorReadyState; generation: number }>();
   const refreshedAcceptance = useRef(new Set<string>());
   const acceptingRef = useRef(false);
+  // A settled decision of this display takes Operations of a Proposal out of the shown suggestions. A Proposal read or a
+  // list of the open suggestions that started before the settlement can still show them, so the display does not show
+  // them until a later Proposal read and a later complete list answer (#1979). A failed or truncated list does not
+  // tell which Proposals are open, so it does not end the rule. A Withdrawal closes the Proposal, so its rule covers
+  // each Operation of each revision (`revisionId` undefined, `operationIds` "*"). `readStart` and `listStart` are the
+  // last read starts at the settlement.
+  const proposalReadStarts = useRef(0);
+  const listReadStarts = useRef(0);
+  const [shownReadStart, setShownReadStart] = useState(0);
+  const [shownListStart, setShownListStart] = useState(0);
+  type SettledOperations = { proposalId: string; revisionId: string | undefined; operationIds: readonly string[] | "*";
+    readStart: number; listStart: number };
+  const [settledOperations, setSettledOperations] = useState<SettledOperations[]>([]);
+  const earlierReadsShown = (item: SettledOperations) => item.readStart >= shownReadStart
+    || item.listStart >= shownListStart;
+  const settleOperations = (proposalId: string, revisionId: string | undefined,
+    operationIds: readonly string[] | "*") => {
+    const settled = { proposalId, revisionId, operationIds, readStart: proposalReadStarts.current,
+      listStart: listReadStarts.current };
+    setSettledOperations((current) => [...current.filter(earlierReadsShown), settled]);
+  };
+  const settledEarlier = (proposal: BlockProposalInspect, operationId: string) => settledOperations.some((item) =>
+    earlierReadsShown(item) && item.proposalId === proposal.proposal_id
+      && (item.revisionId === undefined || item.revisionId === proposal.revision_id)
+      && (item.operationIds === "*" || item.operationIds.includes(operationId)));
   const knownLocators = [...locators, ...(openList.kind === "listed" ? openList.locators : []).filter((item) =>
     !locators.some((locator) => locator.proposalId === item.proposalId))];
   const effectiveLocators = [...knownLocators, ...recoveredProposalIds.filter((id) =>
@@ -209,11 +234,14 @@ export function BlockProposalDisplay({
   useEffect(() => {
     let active = true;
     const record = startSuggestionReadRef.current?.();
+    listReadStarts.current += 1;
+    const listStart = listReadStarts.current;
     void readOpenProposalList(scope, chapterId, editorProps.baseUrl, editorProps.fetchImpl).then((next) => {
       if (!active) return;
       setOpenList((current) => canonical(current) === canonical(next) ? current : next);
       if (next.kind === "listed") record?.(next.complete ? next.heads : undefined);
       setSuggestionList({ heads: next.kind === "listed" && next.complete ? next.heads : undefined, refreshKey });
+      if (next.kind === "listed" && next.complete) setShownListStart(listStart);
     });
     return () => { active = false; };
   }, [scope.owner_user_id, scope.project_id, chapterId, refreshKey, settlementRefresh, settlements,
@@ -241,6 +269,8 @@ export function BlockProposalDisplay({
     const known = earlier !== undefined && earlier.refresh.every((value, index) => Object.is(value, refresh[index]))
       ? earlier.reads : new Map<string, { locator: ProposalLocator; read: Promise<ProposalRead> }>();
     proposalReads.current = { refresh, reads: known };
+    proposalReadStarts.current += 1;
+    const readStart = proposalReadStarts.current;
     const readOnce = (locator: ProposalLocator): Promise<ProposalRead> => {
       const entry = known.get(locator.proposalId);
       if (entry !== undefined && entry.locator.runId === locator.runId
@@ -284,7 +314,9 @@ export function BlockProposalDisplay({
       // Navigation can reorder the same locators. If the result does not change, no new Acceptance check is necessary.
       const unordered = (items: readonly ProposalRead[]) => canonical([...items].sort((left, right) =>
         left.locator.proposalId.localeCompare(right.locator.proposalId)));
-      if (active) setReads((current) => unordered(current) === unordered(result) ? current : result);
+      if (!active) return;
+      setReads((current) => unordered(current) === unordered(result) ? current : result);
+      setShownReadStart(readStart);
     });
     return () => { active = false; };
   }, [scope.owner_user_id, scope.project_id, chapterId, locatorKey, refreshKey,
@@ -386,8 +418,8 @@ export function BlockProposalDisplay({
   const shownReads = reads.filter(({ proposal }) => proposal?.kind !== "inline_edit");
   const pendingOperations = shownReads.flatMap<ProposalRead & { operation: BlockProposalInspect["operations"][number] | undefined }>(({ locator, proposal }) => proposal === undefined
     ? [{ locator, proposal, operation: undefined }]
-    : proposal.operations.filter((item) => item.resolution === "pending")
-      .map((operation) => ({ locator, proposal, operation })));
+    : proposal.operations.filter((item) => item.resolution === "pending"
+      && !settledEarlier(proposal, item.operation_id)).map((operation) => ({ locator, proposal, operation })));
   // The complete Server list decides which Proposals the editor shows. A locator only causes an earlier list read (ADR 0063).
   const listedIds = openList.kind === "listed" && openList.complete
     ? new Set(openList.locators.map((item) => item.proposalId)) : undefined;
@@ -546,14 +578,23 @@ export function BlockProposalDisplay({
           setAcceptanceRefusals((current) => ({ ...current, [target.proposalId]: refusal }));
         }
         // The reopen of an applied Acceptance shows a new editor part, which reads the open suggestions and the
-        // Proposals. This display reads them again only when it stays (#1937).
-        const reopens = refresh && response.effect.kind === "applied";
-        if (!reopens) setSettlementRefresh((value) => value + 1);
+        // Proposals. This display reads them again only when it stays (#1937). When it stays, the accepted Operations
+        // do not show from the reads before the Acceptance (#1979).
+        const applied = response.effect.kind === "applied";
+        const reopens = refresh && applied;
+        const readAgain = () => {
+          if (applied) {
+            settleOperations(target.proposalId, response.receipt.proposal_revision_id,
+              response.receipt.selected_operation_ids);
+          }
+          setSettlementRefresh((value) => value + 1);
+        };
+        if (!reopens) readAgain();
         try { if (refresh) await onAccepted(true, response); } catch {
           setDecisionMessages((current) => ({ ...current,
             [target.proposalId]: "接受结果已记录。请刷新查看当前正文。" }));
         }
-        if (reopens) setSettlementRefresh((value) => value + 1);
+        if (reopens) readAgain();
       } catch (error) {
         setDecisionMessages((current) => ({ ...current,
           [target.proposalId]: historicalAcknowledgementUnavailable(error)
@@ -612,7 +653,12 @@ export function BlockProposalDisplay({
             reason: response.effect.reason, earlier: false };
           setAcceptanceRefusals((current) => ({ ...current, [proposalId]: refusal }));
         }
-        if (refresh) await onAccepted(true, response);
+        // Also when the reopen fails, the accepted Operations do not show from the reads before the Acceptance.
+        try { if (refresh) await onAccepted(true, response); } finally {
+          if (response.effect.kind === "applied") {
+            settleOperations(proposalId, response.receipt.proposal_revision_id, response.receipt.selected_operation_ids);
+          }
+        }
         setSettlementRefresh((value) => value + 1);
       } catch {
         setDecisionMessages((current) => ({ ...current,
@@ -627,16 +673,18 @@ export function BlockProposalDisplay({
 
   /**
    * Shows a settled Rejection (#1876). A resolved Rejection does not change the Chapter text, so the view reads the
-   * open suggestions again. A changed Chapter Head or a refusal opens the Project again: another tab can have applied
-   * the Operation. A refusal also reads the Proposal again before the reopen, as a refused acceptance does, so the
-   * card shows its current revision (#1900).
+   * open suggestions again, and the rejected Operations do not show from the reads before it (#1979). A changed Chapter
+   * Head or a refusal opens the Project again: another tab can have applied the Operation. A refusal also reads the
+   * Proposal again before the reopen, as a refused acceptance does, so the card shows its current revision (#1900).
    */
-  const showRejection = async (effect: "resolved" | "conflicted" | "refused") => {
-    if (effect !== "resolved") {
-      if (effect === "refused") setSettlementRefresh((value) => value + 1);
+  const showRejection = async (response: RejectProposalOperationsResponse) => {
+    if (response.effect.kind !== "resolved") {
+      if (response.effect.kind === "refused") setSettlementRefresh((value) => value + 1);
       await onAccepted(true);
       return;
     }
+    settleOperations(response.receipt.proposal_id, response.receipt.proposal_revision_id,
+      response.receipt.selected_pending_operation_ids);
     setSettlementRefresh((value) => value + 1);
   };
 
@@ -688,7 +736,7 @@ export function BlockProposalDisplay({
           conflicted: "正文已变化，拒绝结果请检查。",
           refused: "此次拒绝未生效，请检查当前候选文字。" }[response.effect.kind];
         setDecisionMessages((current) => ({ ...current, [target.proposalId]: message }));
-        await showRejection(response.effect.kind);
+        await showRejection(response);
       } catch (error) {
         setDecisionMessages((current) => ({ ...current,
           [target.proposalId]: historicalAcknowledgementUnavailable(error)
@@ -723,7 +771,7 @@ export function BlockProposalDisplay({
           conflicted: "正文已变化，拒绝结果请检查。",
           refused: "此次拒绝未生效，请检查当前候选文字。",
         }[response.effect.kind] }));
-        await showRejection(response.effect.kind);
+        await showRejection(response);
       } catch {
         setDecisionMessages((current) => ({ ...current,
           [proposalId]: "拒绝结果暂不可确认。请重试同一操作。" }));
@@ -745,6 +793,7 @@ export function BlockProposalDisplay({
     report: (proposalId: string, message: string) => setDecisionMessages((current) =>
       ({ ...current, [proposalId]: message })),
     refresh: () => setSettlementRefresh((value) => value + 1),
+    withdrawn: (proposalId: string) => settleOperations(proposalId, undefined, "*"),
     // A withdrawal opens the Project with each check of the first open, as before #1875.
     onAccepted: () => onAccepted(false),
   };
