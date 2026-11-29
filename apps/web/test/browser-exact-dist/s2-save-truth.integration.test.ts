@@ -21,7 +21,7 @@ import {
   openChapterEditor,
   openFirstChapterForm,
   submitChapterForm,
-  submitProjectForm,
+  openEmptyProject,
   submitVolumeForm,
   waitLastChapter,
   waitSaved,
@@ -49,7 +49,7 @@ async function waitSaveState(root: Element): Promise<void> {
 
 it("shows pending, saving, and saved without calling local input saved, across Chapters", async () => {
   const frame = await openApplicationFrame("StoryOS exact-dist save truth");
-  await submitProjectForm(frame, "Save Truth Novel");
+  await openEmptyProject(frame, "Save Truth Novel");
   await submitVolumeForm(frame, "Volume A");
   await openFirstChapterForm(frame);
   for (const name of ["Chapter A", "Chapter B"] as const) {

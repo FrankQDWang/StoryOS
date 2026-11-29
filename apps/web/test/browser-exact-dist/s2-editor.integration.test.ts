@@ -14,7 +14,7 @@ import {
   openApplicationFrame,
   openFirstChapterForm,
   submitChapterForm,
-  submitProjectForm,
+  openEmptyProject,
   submitVolumeForm,
 } from "../support/exact-dist-frame.ts";
 
@@ -48,7 +48,7 @@ async function readChapter(frame: HTMLIFrameElement, projectId: string, chapterI
 
 it("hydrates production Tiptap for one paragraph Block without a textarea write path", async () => {
   const frame = await openApplicationFrame("StoryOS exact-dist Tiptap Block replacement");
-  await submitProjectForm(frame, "Tiptap Novel");
+  await openEmptyProject(frame, "Tiptap Novel");
   expect(appRoot(frame).querySelector(".editor-panel textarea")).toBeNull();
   expect(appRoot(frame).querySelector(MANUSCRIPT_EDITOR_SELECTOR)).toBeNull();
 

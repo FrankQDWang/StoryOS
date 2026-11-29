@@ -12,6 +12,7 @@ import { RELEASE_1_PROTOCOL_PROFILE } from "../../../../generated/typescript/sto
 import { runStoryOSWorker, sessionFetch } from "./node-integration.ts";
 import { assertProjectReceipts } from "./project-receipts.ts";
 import { SECURITY_POLICY_REVISION, uuidV7 } from "../../src/client-identity.ts";
+import { openEmptyProjectPage } from "./empty-project.ts";
 
 const repositoryRoot = fileURLToPath(new URL("../../../..", import.meta.url));
 const PARAGRAPHS = ["雨夜。渡口无人。", "船夫在等着。", "灯灭了。"];
@@ -37,9 +38,7 @@ export async function verifyProductionSelectionReference(context: BrowserContext
   try {
     assert.equal((await page.goto(origin))?.status(), 200);
     await page.locator('#app[data-boot-state="protected-ready"]').waitFor();
-    await page.locator('input[name="title"]').fill(`Selection reference ${uuidV7()}`);
-    await page.locator('input[name="title"]').press("Enter");
-    await page.locator('#app[data-boot-state="empty-project-ready"]').waitFor();
+    await openEmptyProjectPage(page, origin, `Selection reference ${uuidV7()}`);
     const projectId = await page.locator("[data-project-id]").getAttribute("data-project-id");
     assert.ok(projectId);
     const options = { baseUrl: origin, projectId, fetchImpl: sessionFetch(origin, "session-a") };
@@ -174,9 +173,7 @@ async function verifyNewChapterSelection(context: BrowserContext, origin: string
   try {
     assert.equal((await page.goto(origin))?.status(), 200);
     await page.locator('#app[data-boot-state="protected-ready"]').waitFor();
-    await page.locator('input[name="title"]').fill(`New Chapter reference ${uuidV7()}`);
-    await page.locator('input[name="title"]').press("Enter");
-    await page.locator('#app[data-boot-state="empty-project-ready"]').waitFor();
+    await openEmptyProjectPage(page, origin, `New Chapter reference ${uuidV7()}`);
     await page.locator("[data-add-chapter]").click();
     await page.locator("[data-create-volume-action]").click();
     await page.locator('input[name="volume-title"]').fill("渡口卷");

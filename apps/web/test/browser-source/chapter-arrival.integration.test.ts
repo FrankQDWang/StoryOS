@@ -3184,7 +3184,7 @@ it.each([
   } else {
     // The ready screen of a Project with no Current Chapter.
     await expect.poll(() => ({ editor: workspace.root.querySelector("[data-manuscript-editor]"),
-      empty: [...workspace.root.querySelectorAll("p")].some((line) => line.textContent === "空工作区"),
+      empty: [...workspace.root.querySelectorAll("p")].some((line) => line.textContent === "还没有章。请在左侧目录的 ＋ 菜单中先创建卷，再创建章。"),
       alert: workspace.root.querySelector('[role="alert"]')?.textContent }))
       .toEqual({ editor: null, empty: true, alert: undefined });
     // The open of a Project with no Current Chapter reads with no order between the reads.

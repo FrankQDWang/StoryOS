@@ -14,6 +14,7 @@ import { queryStoryOSPostgres, sessionFetch, startStoryOSServer, stopStoryOSServ
   from "./node-integration.ts";
 import { assertProjectReceipts } from "./project-receipts.ts";
 import { SECURITY_POLICY_REVISION, uuidV7 } from "../../src/client-identity.ts";
+import { openEmptyProjectPage } from "./empty-project.ts";
 
 const repositoryRoot = fileURLToPath(new URL("../../../..", import.meta.url));
 const USER = "018f0000-0000-7001-8000-000000000001";
@@ -38,9 +39,7 @@ export async function verifyProductionCapturedMemory(context: BrowserContext): P
     page.setDefaultTimeout(10_000);
     await page.goto(owned.baseUrl);
     await page.locator('#app[data-boot-state="protected-ready"]').waitFor();
-    await page.locator('input[name="title"]').fill(`Captured Memory acceptance ${uuidV7()}`);
-    await page.locator('input[name="title"]').press("Enter");
-    await page.locator('#app[data-boot-state="empty-project-ready"]').waitFor();
+    await openEmptyProjectPage(page, owned.baseUrl, `Captured Memory acceptance ${uuidV7()}`);
     const projectId = await page.locator("[data-project-id]").getAttribute("data-project-id");
     assert.ok(projectId);
     const options = { baseUrl: owned.baseUrl, projectId, fetchImpl: sessionFetch(owned.baseUrl, "session-a") };

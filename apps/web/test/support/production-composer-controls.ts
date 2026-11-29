@@ -12,6 +12,7 @@ import { createProjectCommandChallenge, digestUpdateProjectAssistance, getAgentR
 import { RELEASE_1_PROTOCOL_PROFILE } from "../../../../generated/typescript/storyos-public-release-1/release-profile.mjs";
 import { runStoryOSWorker, queryStoryOSPostgres, sessionFetch } from "./node-integration.ts";
 import { assertProjectReceipts } from "./project-receipts.ts";
+import { openEmptyProjectPage } from "./empty-project.ts";
 
 const repositoryRoot = fileURLToPath(new URL("../../../..", import.meta.url));
 const id = () => uuidV7(globalThis.crypto);
@@ -26,9 +27,7 @@ export async function verifyProductionComposerControls(context: BrowserContext, 
   let held: Promise<unknown> | undefined;
   try {
     await page.goto(origin);
-    await page.locator('input[name="title"]').fill(`Composer ${id()}`);
-    await page.locator('input[name="title"]').press("Enter");
-    await page.locator('#app[data-boot-state="empty-project-ready"]').waitFor();
+    await openEmptyProjectPage(page, origin, `Composer ${id()}`);
     const projectId = await page.locator('[data-project-id]').getAttribute("data-project-id");
     assert.ok(projectId);
     const options = { baseUrl: origin, projectId, fetchImpl: sessionFetch(origin, "session-a") };

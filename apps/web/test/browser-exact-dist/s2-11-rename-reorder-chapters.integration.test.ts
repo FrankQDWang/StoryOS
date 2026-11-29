@@ -8,7 +8,7 @@ import {
   destroyApplicationFrame,
   openApplicationFrame,
   submitChapterForm,
-  submitProjectForm,
+  openEmptyProject,
   submitVolumeForm,
 } from "../support/exact-dist-frame.ts";
 
@@ -36,7 +36,7 @@ afterEach(async () => {
 
 it("the author renames and reorders Chapters from the canonical tree and they survive reopen", async () => {
   const created = await openApplicationFrame("StoryOS exact-dist create for chapter update");
-  await submitProjectForm(created, "Chapter Update Novel");
+  await openEmptyProject(created, "Chapter Update Novel");
   const createdRoot = created.contentDocument;
   if (createdRoot === null || createdRoot === undefined) {
     throw new Error("the empty Project document is missing");
