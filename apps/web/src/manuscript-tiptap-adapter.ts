@@ -334,8 +334,12 @@ export function storyosEditorProps(blockId: string) {
     },
     handleDrop: (view: EditorView, event: DragEvent) => {
       event.preventDefault();
+      // A drop on the empty surfaces of the editor goes to the end of the block above it (ADR 0108 section 2).
+      const above = event.target === view.dom ? endOfBlockAbove(view, event.clientY) : undefined;
       const dropPos = view.posAtCoords({ left: event.clientX, top: event.clientY });
-      if (dropPos !== null) {
+      if (above !== undefined) {
+        view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, above)));
+      } else if (dropPos !== null) {
         const $pos = view.state.doc.resolve(dropPos.pos);
         if ($pos.parent.type.name === "paragraph" || $pos.parent.type.name === "heading"
           || $pos.parent.type.name === "blockProposal") {
@@ -370,7 +374,10 @@ export function storyosEditorProps(blockId: string) {
         if (!(event instanceof MouseEvent) || event.button !== 0 || event.target !== view.dom || !view.editable) {
           return false;
         }
-        const end = endBelowLastBlock(view, event.clientY);
+        const { doc } = view.state;
+        const last = doc.lastChild === null ? null : view.nodeDOM(doc.content.size - doc.lastChild.nodeSize);
+        if (!(last instanceof HTMLElement) || event.clientY <= last.getBoundingClientRect().bottom) return false;
+        const end = endOfBlockAbove(view, event.clientY);
         if (end === undefined) return false;
         event.preventDefault();
         view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, end)));
@@ -395,16 +402,15 @@ export function storyosEditorProps(blockId: string) {
 }
 
 /**
- * The end of the last block that takes a caret (a paragraph, a heading, or a candidate that the author can edit), when
- * `clientY` is below the last shown block.
+ * The end of the last block that takes a caret (a paragraph, a heading, or a candidate that the author can edit) and
+ * starts above `clientY`.
  */
-function endBelowLastBlock(view: EditorView, clientY: number): number | undefined {
-  const { doc } = view.state;
-  const last = doc.lastChild === null ? null : view.nodeDOM(doc.content.size - doc.lastChild.nodeSize);
-  if (!(last instanceof HTMLElement) || clientY <= last.getBoundingClientRect().bottom) return undefined;
+function endOfBlockAbove(view: EditorView, clientY: number): number | undefined {
   let end: number | undefined;
-  doc.forEach((node, offset) => {
-    if (node.type.name !== "blockProposal" || node.attrs.candidateEditable === true) end = offset + node.nodeSize - 1;
+  view.state.doc.forEach((node, offset) => {
+    if (node.type.name === "blockProposal" && node.attrs.candidateEditable !== true) return;
+    const shown = view.nodeDOM(offset);
+    if (shown instanceof HTMLElement && shown.getBoundingClientRect().top < clientY) end = offset + node.nodeSize - 1;
   });
   return end;
 }

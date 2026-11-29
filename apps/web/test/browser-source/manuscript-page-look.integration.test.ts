@@ -195,6 +195,33 @@ it("leaves a press of another mouse button below the last block to the browser",
   expect(cancelled).toEqual([false]);
 });
 
+/** Drops 「雨」 on the editor at `clientY` while 「第一」 of the first paragraph is selected, and gives the paragraphs. */
+async function dropWithSelection(editor: HTMLElement, clientY: number) {
+  editor.focus({ preventScroll: true });
+  const first = editor.querySelector(":scope > p")!.firstChild!;
+  document.getSelection()!.setBaseAndExtent(first, 0, first, 2);
+  document.dispatchEvent(new Event("selectionchange"));
+  await expect.poll(() => editor.ownerDocument.getSelection()!.toString()).toBe("第一");
+  const transfer = new DataTransfer();
+  transfer.setData("text/plain", "雨");
+  editor.dispatchEvent(new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer: transfer,
+    clientX: editor.getBoundingClientRect().left + 120, clientY }));
+  return () => [...editor.querySelectorAll(":scope > p")].map((block) => block.textContent);
+}
+
+it("puts a drop in the gap after a block at the end of that block, and replaces no selected text", async () => {
+  const { editor } = await showEditor(paragraphs("第一段。", "第二段。", "第三段。"));
+  const second = editor.querySelectorAll(":scope > p")[1]!.getBoundingClientRect();
+  const shown = await dropWithSelection(editor, second.bottom + 8);
+  await expect.poll(shown).toEqual(["第一段。", "第二段。雨", "第三段。"]);
+});
+
+it("puts a drop below the last block at the end of that block, and replaces no selected text", async () => {
+  const { editor, panel } = await showEditor(paragraphs("第一段。", "第二段。"));
+  const shown = await dropWithSelection(editor, panel.querySelector(".editor-status")!.getBoundingClientRect().top - 10);
+  await expect.poll(shown).toEqual(["第一段。", "第二段。雨"]);
+});
+
 /** Selects the text of the second paragraph from `from` to `to`, as a mouse selection does, and gives the bubble. */
 async function selectSecond(editor: HTMLElement, from: number, to: number) {
   editor.focus({ preventScroll: true });
