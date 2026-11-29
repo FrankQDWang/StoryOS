@@ -9,6 +9,8 @@ const OWNER = "018f0000-0000-7001-8000-000000000001";
 const EMPTY_PROJECT = "018f0000-0000-7001-8000-000000000012";
 
 it("opens a listed empty Project from getProject, not from the list payload", async () => {
+  // The open sets the address of the Project in the page of the test, so the test restores its address.
+  const startAddress = location.href;
   const requests: string[] = [];
   const fetchImpl: typeof fetch = async (input) => {
     const path = new URL(input instanceof Request ? input.url : input).pathname;
@@ -72,7 +74,12 @@ it("opens a listed empty Project from getProject, not from the list payload", as
     expect(requests.filter((path) => path === `/api/v1/projects/${EMPTY_PROJECT}`).length)
       .toBe(1);
     expect(requests).toContain(`/api/v1/projects/${EMPTY_PROJECT}/manuscript/tree`);
+    // ADR 0108, section 3 (#1992): the address, the tab title, and the link to the list of Projects.
+    expect({ path: location.pathname, tab: document.title,
+      link: loaded.root.querySelector(".project-heading a[data-project-list-link]")?.getAttribute("href") })
+      .toEqual({ path: `/projects/${EMPTY_PROJECT}`, tab: "Authoritative Empty", link: "/" });
   } finally {
+    history.replaceState(null, "", startAddress);
     document.body.replaceChildren();
   }
 });
