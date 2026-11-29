@@ -70,7 +70,8 @@ async function sha256(body: string): Promise<string> {
  * switch requests. A switch to a Chapter in `conflicts` has the conflict `wrong_target_head`. With `deleteChapter`, the
  * removal of Chapter C applies.
  * `holdAnswer(name)` holds the response of the next request of that name, after the fake answered it, until
- * `release(name)`. A name in `refuse` of the Activity read, the Project read, the Editor Session read, or the Command
+ * `release(name)`. With `reconfirmEdits`, the response of each Author Edit does not arrive, and the read of its outcome
+ * gives `requires_reconfirmation`. A name in `refuse` of the Activity read, the Project read, the Editor Session read, or the Command
  * Challenge has no answer.
  */
 function arrivalServer() {
@@ -89,6 +90,8 @@ function arrivalServer() {
   const wait = (name: string) => new Promise<void>((resolve) => { held.set(name, [...held.get(name) ?? [], resolve]); });
   // The idempotency keys of the Author Edit commands that the network refused.
   const editKeys = new Set<string>();
+  // The idempotency keys of the Author Edit commands whose outcome needs a reconfirmation.
+  const reconfirmKeys = new Set<string>();
   // The command digest that the Challenge of the next Author Edit names.
   let editDigest: ReturnType<typeof requireDigestValue> | undefined;
   // The response of each applied switch, by its idempotency key.
@@ -99,7 +102,7 @@ function arrivalServer() {
     answered: [] as string[], acceptEdits: false, editRequests: [] as Record<string, unknown>[], truncated: false,
     run: undefined as ({ run_id: string } & Record<string, unknown>) | undefined, switches: [] as string[][],
     lostSwitch: 0, unreachableSwitch: 0, conflicts: new Set<string>(), deleteChapter: false, createChapter: false,
-    conflictEdits: false, acceptRuns: false, admitRuns: false, runRequests: [] as { body: Record<string, unknown>; answered: string[] }[],
+    reconfirmEdits: false, acceptRuns: false, admitRuns: false, runRequests: [] as { body: Record<string, unknown>; answered: string[] }[],
     hold(name: string) { holding.add(name); },
     holdAnswer(name: string) { holdingAnswers.add(name); },
     /** Another tab makes `chapterId` the Current Chapter. */
@@ -220,15 +223,12 @@ function arrivalServer() {
         commandDigest: editDigest!,
         idempotencyKey: requestHeaders(init).get("idempotency-key") ?? "" }));
     }
-    if (name === AUTHOR_EDITS && server.conflictEdits) {
-      const request = JSON.parse(String(init?.body)) as Record<string, unknown>;
-      const applied = createAppliedAuthorEditResponse({ request, commandDigest: editDigest!,
-        idempotencyKey: requestHeaders(init).get("idempotency-key") ?? "" });
-      // As the Server answers a conflicted Author Edit: no resulting Revision and no Author Action.
-      return jsonResponse({ ...applied, receipt: { ...applied.receipt, result: "conflicted",
-        resulting_heads: applied.receipt.prior_heads, authoritative_revision_ids: [], authoritative_commit_ids: [],
-        author_action_sequence: null },
-      effect: { kind: "conflicted", reason: "ownership_changed", current_authoritative_revision_id: REVISION } });
+    if ([...reconfirmKeys].some((key) => name === `GET ${P}/manuscript/author-edit-outcomes/${key}`)) {
+      return jsonResponse({ schema_id: "storyos.query.apply-author-edit-outcome.response.v1",
+        correlation_id: "018f0000-0000-7001-8000-000000199401", project_scope: scope,
+        outcome: { outcome_kind: "requires_reconfirmation", command_id: "018f0000-0000-7001-8000-000000199402",
+          author_command_admission_id: "018f0000-0000-7001-8000-000000199403",
+          reconfirmation_reason: "direct_edit_intent_unrecoverable" } });
     }
     // With `acceptRuns`, the request of each new AgentRun is recorded with the responses that the fake gave before
     // it. It gets no response. With `admitRuns` also, the fake admits it as the claimed Run `RUN`.
@@ -236,9 +236,14 @@ function arrivalServer() {
       server.runRequests.push({ body: JSON.parse(String(init?.body)) as Record<string, unknown>,
         answered: [...server.answered] });
       if (!server.admitRuns) return new Promise<Response>(() => {});
+      // As the Server answers: the correlation ID of the request, and one Run and Conversation in each field.
+      const input = server.runRequests.at(-1)!.body.create_agent_run_input as { correlation_id: string };
+      const conversation = agentRunFixture.conversation_id;
       server.run = { ...agentRunFixture, project_scope: scope, run_id: RUN, status: "claimed", decision: { kind: "absent" } };
-      return jsonResponse({ ...createRunFixture, project_scope: scope, effect: { ...createRunFixture.effect, run_id: RUN } },
-        202);
+      return jsonResponse({ ...createRunFixture, correlation_id: input.correlation_id, project_scope: scope,
+        project: { ...scenario.project.project, open: open() }, conversation_id: conversation,
+        operation_ref: { kind: "agent_run", run_id: RUN },
+        effect: { ...createRunFixture.effect, run_id: RUN, conversation_id: conversation } }, 202);
     }
     if (server.run !== undefined && name === `GET ${P}/agent-runs/${server.run.run_id}`) return jsonResponse(server.run);
     if (server.run !== undefined && name === `GET ${P}/agent-runs/${server.run.run_id}/research-sources`) {
@@ -317,12 +322,17 @@ function arrivalServer() {
       server.unreachableSwitch -= 1;
       throw new TypeError("Failed to fetch");
     }
-    const response = await answer(name, init);
+    const lostEdit = name === AUTHOR_EDITS && server.reconfirmEdits;
+    const response = lostEdit ? undefined : await answer(name, init);
     if (name === SWITCH && server.lostSwitch > 0) {
       server.lostSwitch -= 1;
       throw new TypeError("Failed to fetch");
     }
     if (holdingAnswers.delete(name)) await wait(name);
+    if (response === undefined) {
+      reconfirmKeys.add(requestHeaders(init).get("idempotency-key") ?? "");
+      throw new TypeError("Failed to fetch");
+    }
     server.answered.push(name);
     return response;
   };
@@ -3444,15 +3454,26 @@ it.each([
     });
   });
 
-it("keeps the message in the input and sends no AgentRun when the save of a send ends in a problem", async () => {
-  const { workspace, message, send, sent } = await sendDuringSave((server) => { server.conflictEdits = true; });
+it("ends the wait of a send whose save ends in a problem, and sends only a new send after the recovery", async () => {
+  const { workspace, message, send } = await sendDuringSave((server) => { server.reconfirmEdits = true; });
   workspace.server.release(AUTHOR_EDITS);
   await expect.poll(workspace.saveState).toBe("needs_attention");
-  // The page refuses a switch of the Chapter in this state, so only a new load goes on. The test of a switch during the
-  // wait shows that a wait that ended sends nothing later.
-  expect({ message: message.value, disabled: send().disabled, footer: workspace.footer(),
-    steps: sendSteps(workspace.server, sent) }).toEqual({
-    message: "Help.", disabled: true, footer: "需要处理", steps: [] });
+  const problem = { message: message.value, disabled: send().disabled, footer: workspace.footer() };
+  // The author keeps the recovery content and goes on with the current text. The editor opens again, and the assistant
+  // stays, so a wait that the problem did not end would send now.
+  workspace.server.reconfirmEdits = false;
+  await expect.poll(() => workspace.root.querySelector("[data-local-recovery-continue]")).not.toBeNull();
+  workspace.root.querySelector<HTMLButtonElement>("[data-local-recovery-continue]")!.click();
+  await expect.poll(() => ({ save: workspace.saveState(), disabled: send().disabled }))
+    .toEqual({ save: "saved", disabled: false });
+  const recovered = { runs: runStarts(workspace.server).length, message: message.value };
+  message.focus();
+  await userEvent.keyboard("{Enter}");
+  await expect.poll(() => runStarts(workspace.server).length).toBe(1);
+  expect({ problem, recovered, message: runStarts(workspace.server)[0]!.message }).toEqual({
+    problem: { message: "Help.", disabled: true, footer: "需要处理" },
+    recovered: { runs: 0, message: "Help." },
+    message: "Help." });
 });
 
 it("keeps the send button disabled during the automatic save while an arrival also blocks a send", async () => {
