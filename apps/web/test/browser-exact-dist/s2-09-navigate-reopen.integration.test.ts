@@ -66,6 +66,10 @@ it("the author opens each Chapter from the tree and reopens the current Chapter"
     throw new Error("the Project or Chapter identity is missing");
   }
   childWindow.localStorage.setItem("current_chapter", chapterBId);
+  // The frame shows the page of the Project, and a change of the fragment alone does not load that page again.
+  const left = nextFrameLoad(frame);
+  frame.src = "about:blank";
+  await left;
   const reopened = nextFrameLoad(frame);
   // A stale Chapter in the local storage or in the fragment does not change the Current Chapter of the reopen. The
   // address `?chapter=` opens its Chapter (ADR 0094 section 9), so the reopen does not use it.
