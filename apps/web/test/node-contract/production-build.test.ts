@@ -52,3 +52,12 @@ test("the Vite production build emits hashed Protected Web Client assets", async
   );
   assert.match(html, /assets\/[^"]+\.js/);
 });
+
+test("the production build decodes a named character reference with no write to innerHTML", () => {
+  const assets = readdirSync(join(distDir, "assets")).filter((name) => name.endsWith(".js"));
+  const code = assets.map((name) => readFileSync(join(distDir, "assets", name), "utf8")).join("\n");
+  // ADR 0016 enforces Trusted Types with no default policy, so a write of a string to innerHTML throws. The browser
+  // build of decode-named-character-reference writes the reference to innerHTML; the default build has a table.
+  assert.doesNotMatch(code, /"&"\+[\w$]+\+";";[\w$]+\.innerHTML=/);
+  assert.match(code, /AElig:"Æ"/);
+});
