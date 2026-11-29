@@ -153,6 +153,14 @@ it.each([
     [["p", "| 甲 |\n| --- |"], ["p", ["strong", "标题 | 乙"]]]],
   ["a code fence in a quote, with no quote marks in it", "> ```\n> **代码**\n> ```",
     [["blockquote", ["p", "```\n**代码**\n```"]]]],
+  ["a code fence in a quote, with a greater-than sign of the code", "> ```\n>> 乙\n> ```",
+    [["blockquote", ["p", "```\n> 乙\n```"]]]],
+  ["a code fence in a list item, with no indent of the item in it", "1.  甲\n    ```\n    > 乙\n    ```",
+    [["ol start=1", ["li", "甲", ["p", "```\n> 乙\n```"]]]]],
+  ["a code fence that starts an item on the line after the marker", "-\n  ```\n  > 乙\n  ```",
+    [["ul", ["li", ["p", "```\n> 乙\n```"]]]]],
+  ["an email address with a character reference, and an address with an escape",
+    "写信到 author&#64;example.org，见 www\\.example.com 。", [["p", "写信到 author@example.org，见 www.example.com 。"]]],
 ])("shows %s", async (_, text, blocks) => {
   expect(await blocksOf(text)).toEqual(blocks);
 });
@@ -163,6 +171,7 @@ it.each([
   ["an HTML comment with a blank line", "<!-- 甲\n\n**乙** -->"],
   ["a link and an image", "见 [**指南**](https://example.org/*a*) 和 ![_图_](https://example.org/_b_.png)。"],
   ["a link with brackets in its label", "见 [甲 [乙] **丙**](https://example.org/)。"],
+  ["a link with a label of two lines", "见 [甲\n  **乙**](https://example.org/)。"],
   ["an address", "见 https://example.org/a/_b_/c 。"],
   ["code", "用 `**不是粗体**` 和 ``_不是_斜体`` 写。"],
   ["code that closes only at a run of the same length", "a``b```c ` **粗** ``后```"],

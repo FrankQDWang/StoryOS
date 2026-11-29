@@ -1,5 +1,5 @@
 /// <reference types="vite/client" />
-import type { Nodes, Parent } from "mdast";
+import type { ListItem, Nodes, Parent } from "mdast";
 import { fromMarkdown } from "mdast-util-from-markdown";
 import { gfmAutolinkLiteralFromMarkdown } from "mdast-util-gfm-autolink-literal";
 import { gfmTableFromMarkdown } from "mdast-util-gfm-table";
@@ -27,52 +27,88 @@ export function AnswerText({ text, className, current = false }: { text: string;
       extensions: [gfmTable(), gfmAutolinkLiteral(), cjkFriendlyExtension()],
       mdastExtensions: [gfmTableFromMarkdown(), gfmAutolinkLiteralFromMarkdown()],
     });
-    return children(tree, source, true);
+    return children(tree, { source, around: [] }, true);
   }, [text]);
   return <div className={`${className} assistant-answer`} data-assistant-result={current ? "" : undefined}>{shown}</div>;
 }
 
+/**
+ * The source text, and the steps that remove the marks of each quote and list around a node from a line. A step
+ * removes the marks of one container, from the outer container to the inner container.
+ */
+type Context = { source: string; around: Array<(line: string) => string> };
+
+// The marks of one quote: up to three spaces, `>`, and one optional space. A lazy line has no marks.
+const quoteMarks = (line: string) => line.replace(/^ {0,3}> ?/, "");
+
 /** The children of `parent`. `blocks` is true when they are blocks: a node shown as text then gets a paragraph. */
-function children(parent: Parent, source: string, blocks: boolean, tight = false): ReactNode[] {
-  return parent.children.map((child, key) => node(child, source, key, blocks, tight));
+function children(parent: Parent, context: Context, blocks: boolean, tight = false): ReactNode[] {
+  return parent.children.map((child, key) => node(child, context, key, blocks, tight));
 }
 
-function node(shown: Nodes, source: string, key: number, block: boolean, tight: boolean): ReactNode {
+function node(shown: Nodes, context: Context, key: number, block: boolean, tight: boolean): ReactNode {
   switch (shown.type) {
     case "paragraph":
       // The paragraph of an item of a tight list has no element of its own.
-      return tight ? <Fragment key={key}>{children(shown, source, false)}</Fragment>
-        : <p key={key}>{children(shown, source, false)}</p>;
+      return tight ? <Fragment key={key}>{children(shown, context, false)}</Fragment>
+        : <p key={key}>{children(shown, context, false)}</p>;
     case "heading":
-      return <p key={key}><strong>{children(shown, source, false)}</strong></p>;
+      return <p key={key}><strong>{children(shown, context, false)}</strong></p>;
     case "blockquote":
-      return <blockquote key={key}>{children(shown, source, true)}</blockquote>;
+      return <blockquote key={key}>
+        {children(shown, { ...context, around: [...context.around, quoteMarks] }, true)}
+      </blockquote>;
     case "list": {
       // A list is tight when no blank line is between its items or in an item (CommonMark).
       const tight = shown.spread !== true && shown.children.every((item) => item.spread !== true);
-      const items = shown.children.map((item, at) => <li key={at}>{children(item, source, true, tight)}</li>);
+      const items = shown.children.map((item, at) => <li key={at}>
+        {children(item, { ...context, around: [...context.around, itemIndent(item, context)] }, true, tight)}
+      </li>);
       return shown.ordered === true ? <ol key={key} start={shown.start ?? 1}>{items}</ol> : <ul key={key}>{items}</ul>;
     }
     case "strong":
-      return <strong key={key}>{children(shown, source, false)}</strong>;
+      return <strong key={key}>{children(shown, context, false)}</strong>;
     case "emphasis":
-      return <em key={key}>{children(shown, source, false)}</em>;
+      return <em key={key}>{children(shown, context, false)}</em>;
     case "text":
       return shown.value;
     case "break":
       return "\n";
     default:
-      return block ? <p key={key}>{literal(shown, source)}</p> : literal(shown, source);
+      return block ? <p key={key}>{literal(shown, context)}</p> : literal(shown, context);
   }
 }
 
+/** `line` with the marks of the containers of `context` removed. */
+const inside = (line: string, context: Context) => context.around.reduce((rest, step) => step(rest), line);
+
 /**
- * The source text of `shown`. A line after the first loses the white space and `>` marks of the quotes and lists
- * around the node, up to the column where the node starts.
+ * The step that removes the indent of the content of `item` from a line: the spaces before the marker, the marker,
+ * and the spaces up to the first child (one space when the first child starts on a later line).
  */
-function literal(shown: Nodes, source: string): string {
-  const { start, end } = shown.position!;
-  const around = new RegExp(`^[ \\t>]{0,${start.column - 1}}`);
-  return source.slice(start.offset, end.offset).split("\n")
-    .map((line, at) => at === 0 ? line : line.replace(around, "")).join("\n");
+function itemIndent(item: ListItem, context: Context): (line: string) => string {
+  const { start } = item.position!;
+  const line = inside(context.source.split("\n")[start.line - 1]!, context);
+  const marker = /^( *)([-*+]|\d{1,9}[.)])/.exec(line);
+  const first = item.children[0]?.position?.start;
+  const width = first !== undefined && first.line === start.line ? (marker?.[1]!.length ?? 0) + first.column - start.column
+    : (marker?.[0].length ?? 0) + 1;
+  const indent = new RegExp(`^ {0,${width}}`);
+  return (rest) => rest.replace(indent, "");
+}
+
+/**
+ * The source text of `shown`. A line after the first loses only the marks of the quotes and lists around the node.
+ * A node that a transform of the parser made (an email address) has no position: it shows the text in it.
+ */
+function literal(shown: Nodes, context: Context): string {
+  if (shown.position === undefined) return plain(shown);
+  const { start, end } = shown.position;
+  return context.source.slice(start.offset, end.offset).split("\n")
+    .map((line, at) => at === 0 ? line : inside(line, context)).join("\n");
+}
+
+/** The text in `shown`. */
+function plain(shown: Nodes): string {
+  return "value" in shown ? shown.value : "children" in shown ? shown.children.map(plain).join("") : "";
 }
