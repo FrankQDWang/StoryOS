@@ -99,8 +99,11 @@ interface ProjectReadyViewProps extends Omit<Stage1ViewProps, "state"> {
 
 /** The commands of the editor part that the contents list and the assistant panel start. */
 interface ProjectEditorHandle {
-  /** `contents` is true for a selection in the contents: the selected Chapter is on the screen at once (ADR 0105). */
-  selectChapter: (chapterId: string, contents?: boolean) => Promise<boolean>;
+  /**
+   * `contents` is true for a selection in the contents: the selected Chapter is on the screen at once (ADR 0105). With
+   * `waits`, a selection during a switch waits until the switch ended, and does not stop.
+   */
+  selectChapter: (chapterId: string, contents?: boolean, waits?: boolean) => Promise<boolean>;
   removeChapter: (chapterId: string) => void;
   removeVolume: (volumeId: string) => void;
   navigateProposal: (destination: ProposalDestination) => void;
@@ -125,11 +128,14 @@ interface ProjectEditorViewProps extends ProjectReadyViewProps {
   copies: ChapterCopies;
   /** The Arrival Input that a switch gives to the next editor part for its hand-over (ADR 0105, section 4). */
   handOverStore: { current: ArrivalInput | undefined };
-  /** The caret of a focused Arriving Chapter with no Arrival Input, which the editor of the next editor part takes. */
-  caretStore: { current: EditorSelection | undefined };
+  /** The caret that the next editor part of its Chapter takes: of a focused Arriving Chapter, or of a new Chapter. */
+  caretStore: { current: ChapterCaret | undefined };
   /** The waiting selection. It stays through the change of the editor part (ADR 0105, section 6). */
   waitingStore: { current: WaitingSelection | undefined };
 }
+
+/** A caret for the editor of one Chapter. */
+type ChapterCaret = { chapterId: string; selection: EditorSelection };
 
 /** A selection that waits until the switch or the hand-over of Arrival Input ended. */
 type WaitingSelection = { chapterId: string; contents: boolean };
@@ -190,7 +196,8 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
     timers: props.writingTimers }));
   useEffect(() => () => { copies.close(); }, [copies]);
   const handOverStore = useRef<ArrivalInput | undefined>(undefined);
-  const caretStore = useRef<EditorSelection | undefined>(props.startCaret);
+  const caretStore = useRef<ChapterCaret | undefined>(props.startCaret === undefined ? undefined
+    : { chapterId: state.chapter.chapter.chapter_id, selection: props.startCaret });
   const waitingStore = useRef<WaitingSelection | undefined>(undefined);
   // The start of the read of an open is not known here, so the open writes only a copy that does not exist.
   useEffect(() => {
@@ -232,13 +239,13 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
   }, [tree, state.project.project_scope]);
 
   const selectChapter = (chapterId: string) => editor.current?.selectChapter(chapterId) ?? Promise.resolve(false);
-  // A new Chapter opens with the caret at its start (#1991). A new Chapter has no copy, so the selection has no Arriving
-  // Chapter. The next editor part takes the caret. When no editor part took it, it does not go to a later editor part.
+  // A new Chapter opens with the caret at its start (ADR 0108, #1991). A new Chapter has no copy, so the selection has
+  // no Arriving Chapter. During a switch, the selection waits for its end. The open reads the tree, so the tree is read
+  // here only when the selection did not open the Chapter.
   const openCreatedChapter = (chapterId: string) => {
-    readTree();
-    caretStore.current = CHAPTER_START;
-    void selectChapter(chapterId).finally(() => {
-      if (caretStore.current === CHAPTER_START) caretStore.current = undefined;
+    caretStore.current = { chapterId, selection: CHAPTER_START };
+    void (editor.current?.selectChapter(chapterId, false, true) ?? Promise.resolve(false)).then((opened) => {
+      if (!opened) readTree();
     });
   };
   const canChangeCurrentChapter = state.editor.kind === "editor-ready";
@@ -387,8 +394,9 @@ function ProjectEditorView({
   const handOverRef = useRef(handOver);
   const [caret] = useState(() => {
     const given = caretStore.current;
+    if (given?.chapterId !== state.chapter.chapter.chapter_id) return undefined;
     caretStore.current = undefined;
-    return given;
+    return given.selection;
   });
   useSyncExternalStore(handOver?.subscribe ?? noChanges, () => handOver?.version());
   // Each end of an arrival with no hand-over shows the Arrival Input as text that is not saved.
@@ -633,7 +641,7 @@ function ProjectEditorView({
 
   // The author edits the selected Chapter, so the selection sets the Current Chapter (ADR 0026). The result is true
   // when the command changed the Current Chapter and the workspace opens again at the Chapter.
-  const selectChapter = (chapterId: string, contents = false): Promise<boolean> => {
+  const selectChapter = (chapterId: string, contents = false, waits = false): Promise<boolean> => {
     // The latest click of the author wins: with no Arrival Input, a click ends the wait of an earlier switch (#1679).
     const earlier = switchWaitRef.current;
     if (structureInFlightRef.current && earlier?.waiting !== true) {
@@ -649,7 +657,9 @@ function ProjectEditorView({
           proposalNavigation.sequence += 1;
           setArrival(chapterId);
         }
+        return Promise.resolve(false);
       }
+      if (waits) return waitFor({ chapterId, contents }, undefined);
       return Promise.resolve(false);
     }
     // Arrival Input from before the wait for a rate limit stays until the switch ends (ADR 0105, section 7).
@@ -887,7 +897,8 @@ function ProjectEditorView({
                   handOverStore.current = typed;
                 } else if (!typed.hasInput() && typed.focused() && next.chapter.chapter.chapter_id === typed.chapterId) {
                   // The editor of the Chapter keeps the focus and the caret of a click in the Arriving Chapter (#1934).
-                  caretStore.current = typed.selection();
+                  const selection = typed.selection();
+                  caretStore.current = selection === undefined ? undefined : { chapterId: typed.chapterId, selection };
                 }
               }
               handedOff = true;

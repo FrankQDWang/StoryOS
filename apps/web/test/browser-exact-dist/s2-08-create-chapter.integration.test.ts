@@ -1,12 +1,15 @@
 import { page } from "vitest/browser";
 import { getChapter } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
-import { beginInlineChapterCreation, beginInlineVolumeCreation } from "../support/inline-chapter-creation.ts";
+import { beginInlineChapterCreation, beginInlineVolumeCreation, selectTreeChapter }
+  from "../support/inline-chapter-creation.ts";
 import { afterEach, expect, it } from "vitest";
 
-import { applyTrustedInput, updateClientSessionCookie } from "../support/browser-command-client.ts";
+import { applyTrustedInput, updateAuthorEditSubmissionHold, updateClientSessionCookie }
+  from "../support/browser-command-client.ts";
 import {
   appRoot,
   applicationWindow,
+  chapterButton,
   destroyApplicationFrame,
   nextFrameLoad,
   openApplicationFrame,
@@ -23,6 +26,7 @@ let applicationFrame: HTMLIFrameElement | undefined;
 afterEach(async () => {
   if (applicationFrame !== undefined) await destroyApplicationFrame(applicationFrame);
   applicationFrame = undefined;
+  await updateAuthorEditSubmissionHold({ action: "release" });
   await updateClientSessionCookie({ action: "clear" });
   document.body.replaceChildren();
 });
@@ -160,15 +164,17 @@ it("the author creates Chapters from the Volume row of an empty Project and from
     await expect.poll(() => [menu.getBoundingClientRect().left, menu.getBoundingClientRect().top])
       .toEqual(pointer ? [180, 240] : [rect.left, rect.bottom + 4]);
     expect(documentRoot.defaultView!.getComputedStyle(menu).fontSize).toBe("12px");
-    return [...menu.querySelectorAll<HTMLButtonElement>("button[data-chapter-placement]")].map((button) => button.dataset.chapterPlacement);
+    return [...menu.querySelectorAll<HTMLButtonElement>("button[data-chapter-placement]")]
+      .map((button) => `${button.dataset.chapterPlacement}:${button.textContent}`);
   };
-  // The menu of each Chapter row has both actions: the only Chapter, the last Chapter, and the first Chapter (#1991).
-  expect(await open(0, true)).toEqual(["before", "after"]);
+  // The menu of each Chapter row has both actions (ADR 0108, #1991): the only, the last, and the first Chapter.
+  const bothActions = ["before:在上方创建章", "after:在下方创建章"];
+  expect(await open(0, true)).toEqual(bothActions);
   await page.screenshot({ element: frame, path: "../../../../target/issue-254/chapter-pointer-menu.png" });
   documentRoot.querySelector<HTMLButtonElement>('[data-chapter-placement="after"]')!.click();
   await create(frame, "Chapter B", ["Chapter A", "Chapter B"]);
   await typeIntoNew(frame, "Chapter B", "Bravo.");
-  expect(await open(1)).toEqual(["before", "after"]);
+  expect(await open(1)).toEqual(bothActions);
   await page.screenshot({ element: frame, path: "../../../../target/issue-254/chapter-overflow-menu.png" });
   documentRoot.querySelector<HTMLButtonElement>('[data-chapter-placement="before"]')!.click();
   await expect.poll(() => documentRoot.querySelector(".inline-chapter-creation")?.tagName).toBe("LI");
@@ -178,8 +184,8 @@ it("the author creates Chapters from the Volume row of an empty Project and from
   await page.screenshot({ element: frame, path: "../../../../target/issue-254/chapter-inline-title.png" });
   await create(frame, "Chapter C", ["Chapter A", "Chapter C", "Chapter B"]);
   await typeIntoNew(frame, "Chapter C", "Charlie.");
-  expect(await open(0)).toEqual(["before", "after"]);
-  expect(await open(2)).toEqual(["before", "after"]);
+  expect(await open(0)).toEqual(bothActions);
+  expect(await open(2)).toEqual(bothActions);
   documentRoot.querySelector<HTMLButtonElement>('[data-chapter-placement="after"]')!.click();
   await expect.poll(() => documentRoot.querySelector("form[data-create-chapter] input")?.tagName).toBe("INPUT");
   documentRoot.querySelector<HTMLInputElement>('form[data-create-chapter] input')!
@@ -220,4 +226,26 @@ it("the author creates Chapters from the top menu and the Volume row of a ready 
   expect(chapterItems.map((item) => item.getAttribute("data-chapter-order"))).toEqual(["1", "2", "1"]);
   expect(await afterNewLoad(frame)).toEqual({ shown: ["Chapter E", "Echo."],
     stored: { "Chapter A": "", "Chapter E": "Echo.", "Chapter D": "Delta." } });
+});
+
+// A Chapter that the author creates while a Chapter switch waits opens when that switch ended (#1991). The other order,
+// a creation after the end of a switch, is in the tests above.
+it("a Chapter created during a Chapter switch opens after that switch", async () => {
+  const frame = await openApplicationFrame("StoryOS exact-dist Create Chapter during a switch");
+  applicationFrame = frame;
+  await openProjectWithChapters(frame, "Switch Novel", ["Chapter A", "Chapter B"]);
+  const root = appRoot(frame);
+  const realm = applicationWindow(frame);
+  await updateAuthorEditSubmissionHold({ action: "hold_set_current_chapter" });
+  await selectTreeChapter(root, chapterButton(root, "Chapter B")!.getAttribute("data-chapter-id")!,
+    { arrival: "in-progress" });
+  await expect.poll(() => realm.document.documentElement.dataset.storyosHeldRequests, { timeout: 15_000 }).toBe("1");
+  await beginInlineChapterCreation(frame.contentDocument);
+  await create(frame, "Chapter C", ["Chapter A", "Chapter B", "Chapter C"]);
+  expect({ held: realm.document.documentElement.dataset.storyosHeldRequests,
+    heading: root.querySelector("h2")?.textContent === "Chapter C" }).toEqual({ held: "1", heading: false });
+  await updateAuthorEditSubmissionHold({ action: "release" });
+  await typeIntoNew(frame, "Chapter C", "Charlie.");
+  expect(await afterNewLoad(frame)).toEqual({ shown: ["Chapter C", "Charlie."],
+    stored: { "Chapter A": "", "Chapter B": "", "Chapter C": "Charlie." } });
 });

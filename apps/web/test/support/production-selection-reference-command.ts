@@ -201,6 +201,10 @@ async function verifyNewChapterSelection(context: BrowserContext, origin: string
       if (request.url().endsWith("/current-chapter") && request.method() === "PUT") switched = true;
     });
     let lostTreeRead = false;
+    let recoveredTreeRead = false;
+    page.on("response", (response) => {
+      if (lostTreeRead && response.url().endsWith("/manuscript/tree") && response.ok()) recoveredTreeRead = true;
+    });
     await page.route((url) => url.pathname.endsWith("/manuscript/tree"), async (route) => {
       if (!switched || lostTreeRead) return route.continue();
       lostTreeRead = true;
@@ -214,7 +218,7 @@ async function verifyNewChapterSelection(context: BrowserContext, origin: string
     await page.locator("[data-add-selection-reference]").click();
     await expect(page.locator("[data-selection-reference-label]")).toHaveCount(1);
     await expect(page.locator('[data-selection-reference-label="第 2 章 灯塔（第 1 段）"]')).toHaveCount(1);
-    assert.equal(lostTreeRead, true);
+    assert.deepEqual({ lostTreeRead, recoveredTreeRead }, { lostTreeRead: true, recoveredTreeRead: true });
     assert.deepEqual(errors, []);
   } finally {
     await page.close();
