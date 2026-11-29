@@ -28,8 +28,18 @@ const UNDONE_REVISION = "018f0000-0000-7001-8000-0000001988a2";
 const ACTIVE_SESSION_KEY = `active_session:${OWNER}:${PROJECT}`;
 const P = `/api/v1/projects/${PROJECT}`;
 
-it("shows the count of the shown Chapter at once after an Author Undo and after typing, with no wait for the Server",
-  async () => {
+// The first statistics read of the open. Each later read waits, so the count cannot come from it.
+const FIRST_STATISTICS: Record<string, () => Promise<Response>> = {
+  // The Server statistics of the open count 5 characters.
+  ready: async () => jsonResponse(statisticsFixture),
+  waits: () => new Promise<Response>(() => {}),
+  projection_not_ready: async () => jsonResponse({ code: "projection_not_ready" }, 503),
+  unavailable: async () => jsonResponse({ code: "internal" }, 500),
+};
+
+it.each(Object.keys(FIRST_STATISTICS))(
+  "shows the count of the shown Chapter at once after an Author Undo and after typing (statistics read: %s)",
+  async (first) => {
   const scenario = createBrowserScenario();
   let undone = false;
   let statisticsReads = 0;
@@ -37,16 +47,17 @@ it("shows the count of the shown Chapter at once after an Author Undo and after 
   const fetchImpl: typeof fetch = async (input, init) => {
     const path = new URL(input instanceof Request ? input.url : input).pathname;
     const method = init?.method ?? "GET";
-    if (path === "/api/v1/protocol") return jsonResponse(RELEASE_1_PROTOCOL_PROFILE);
-    if (path === "/api/v1/projects") {
+    const route = `${method} ${path}`;
+    if (route === "GET /api/v1/protocol") return jsonResponse(RELEASE_1_PROTOCOL_PROFILE);
+    if (route === "GET /api/v1/projects") {
       return jsonResponse({ schema_id: "storyos.query.project-list.response.v1",
         correlation_id: "018f0000-0000-7001-8000-0000001988a3", owner_user_id: OWNER,
         projects: [{ project_scope: scenario.project.project_scope, title: "Project A", revision: "1",
           open: { kind: "current_chapter", current_chapter_id: CHAPTER } }] });
     }
-    if (path === P) return jsonResponse(scenario.project);
-    if (path === `${P}/chapters/${CHAPTER}`) return jsonResponse(scenario.chapter);
-    if (path === `${P}/manuscript/tree`) {
+    if (route === `GET ${P}`) return jsonResponse(scenario.project);
+    if (route === `GET ${P}/chapters/${CHAPTER}`) return jsonResponse(scenario.chapter);
+    if (route === `GET ${P}/manuscript/tree`) {
       return jsonResponse({ schema_id: "storyos.query.manuscript-tree.response.v1",
         correlation_id: "018f0000-0000-7001-8000-0000001988a4", project_scope: scenario.project.project_scope,
         tree_revision: "2", snapshot: { snapshot_id: "018f0000-0000-7001-8000-0000001988a5",
@@ -54,43 +65,43 @@ it("shows the count of the shown Chapter at once after an Author Undo and after 
         volumes: [{ volume_id: VOLUME, title: "Volume A", order: "1",
           chapters: [{ chapter_id: CHAPTER, title: "Chapter A", order: "1" }] }] });
     }
-    if (path === `${P}/manuscript/statistics`) {
+    if (route === `GET ${P}/manuscript/statistics`) {
       statisticsReads += 1;
-      // The Server statistics of the open count 5 characters. Each later read waits, so the count cannot come from it.
-      return statisticsReads === 1 ? jsonResponse(statisticsFixture) : new Promise<Response>(() => {});
+      return statisticsReads === 1 ? FIRST_STATISTICS[first]!() : new Promise<Response>(() => {});
     }
-    if (path.endsWith("/anti-forgery-challenges")) {
+    if (route === `POST ${P}/anti-forgery-challenges`) {
       return jsonResponse({ nonce: "a".repeat(64), expires_at: "2026-11-29T09:00:00.000Z",
         limit_profile_revision: "storyos.foundation.absolute.v1" });
     }
-    if (path === `${P}/editor-sessions` && method === "POST") return jsonResponse(scenario.session);
-    if (path === `${P}/editor-sessions/${SESSION}`) {
+    if (route === `POST ${P}/editor-sessions`) return jsonResponse(scenario.session);
+    if (route === `GET ${P}/editor-sessions/${SESSION}`) {
       const base = undone ? { ...scenario.session.base_snapshot, authoritative_head_revision_id: UNDONE_REVISION,
         materialized_revision: chapterRevision(UNDONE_REVISION, "Ba") } : scenario.session.base_snapshot;
       return jsonResponse({ ...scenario.session, schema_id: "storyos.query.editor-session.response.v2",
         base_snapshot: base, author_undo_frontier_sequence: undone ? "0" : "1" });
     }
-    if (path === `${P}/activity`) return emptyActivityStream();
+    if (route === `GET ${P}/activity`) return emptyActivityStream();
     const scope = scenario.project.project_scope;
-    if (path === `${P}/assistance`) return jsonResponse({ ...assistanceFixture, project_scope: scope });
-    if (path === `${P}/skills`) return jsonResponse({ ...skillsFixture, project_scope: scope, skills: [] });
-    if (path === `${P}/chapters/${CHAPTER}/open-proposals`) {
+    if (route === `GET ${P}/assistance`) return jsonResponse({ ...assistanceFixture, project_scope: scope });
+    if (route === `GET ${P}/skills`) return jsonResponse({ ...skillsFixture, project_scope: scope, skills: [] });
+    if (route === `GET ${P}/chapters/${CHAPTER}/open-proposals`) {
       return jsonResponse({ schema_id: "storyos.query.chapter-open-proposals.response.v1",
         correlation_id: "018f0000-0000-7001-8000-0000001988a6", project_scope: scope, chapter_id: CHAPTER,
         completeness: "complete", proposals: [] });
     }
     // The Author Edit of the typing waits, so the count cannot come from a save.
-    if (path === `${P}/manuscript/author-edits` && method === "POST") return new Promise<Response>(() => {});
-    if (path === `${P}/author-actions/undo` && method === "POST") {
+    if (route === `POST ${P}/manuscript/author-edits`) return new Promise<Response>(() => {});
+    if (route === `POST ${P}/author-actions/undo`) {
       undone = true;
       return jsonResponse({ ...structuredClone(undoFixture),
         project: { ...undoFixture.project, open: { kind: "current_chapter", current_chapter_id: CHAPTER } } });
     }
-    unexpected.push(`${method} ${path}`);
-    throw new Error(`unexpected request: ${method} ${path}`);
+    unexpected.push(route);
+    throw new Error(`unexpected request: ${route}`);
   };
 
   const openDatabases = new Set<IDBDatabase>();
+  let view: ReturnType<typeof mountStage1View> | undefined;
   await deleteJournal(scenario.journalName);
   sessionStorage.removeItem(ACTIVE_SESSION_KEY);
   try {
@@ -98,16 +109,18 @@ it("shows the count of the shown Chapter at once after an Author Undo and after 
     const loaded = await loadStoryOSWebState({ documentImpl: document,
       locationImpl: { origin: location.origin, pathname: `/projects/${PROJECT}` },
       fetchImpl, indexedDBImpl: indexedDB, cryptoImpl: crypto });
-    mountStage1View(loaded.root, loaded);
+    view = mountStage1View(loaded.root, loaded);
     if (loaded.state.kind === "project-ready" && loaded.state.editor.kind === "editor-ready") {
       trackDatabase(loaded.state.editor.database, openDatabases);
       loaded.state.editor.session = { ...loaded.state.editor.session, author_undo_frontier_sequence: "1" };
     }
-    const count = () => loaded.root.querySelector("[data-manuscript-statistics]")?.textContent;
+    const count = () => loaded.root.querySelector("[data-manuscript-statistics] > span")?.textContent;
     const surface = () => loaded.root.querySelector<HTMLElement>("[contenteditable='true']");
     await expect.poll(() => surface() !== null && statisticsReads >= 1).toBe(true);
-    // The Chapter text 「Base」 has 4 characters. The Server statistics of the open say 5.
+    // The Chapter text 「Base」 has 4 characters.
     await expect.poll(count).toBe("本章 4 字");
+    const outcome = () => loaded.root.querySelector("[data-manuscript-statistics]")?.getAttribute("data-statistics-outcome");
+    await expect.poll(outcome).toBe(first === "waits" ? null : first);
 
     surface()!.focus();
     const mac = navigator.platform.includes("Mac");
@@ -121,6 +134,8 @@ it("shows the count of the shown Chapter at once after an Author Undo and after 
     await expect.poll(() => loaded.root.querySelector("[data-manuscript-editor]")?.textContent).toBe("Ba雨");
     expect({ count: count(), unexpected }).toEqual({ count: "本章 3 字", unexpected: [] });
   } finally {
+    // The unmount closes the Editor Session controller and its save timer before the databases close.
+    view?.unmount();
     closeTrackedDatabases(openDatabases);
     document.body.replaceChildren();
     sessionStorage.removeItem(ACTIVE_SESSION_KEY);

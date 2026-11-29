@@ -95,18 +95,20 @@ export function ManuscriptStatisticsPanel({
     })();
   }, [baseUrl, currentChapterId, fetchImpl, projectId, saveState, treeRevision, openTree, open]);
 
-  if (outcome === undefined) return null;
+  // The count of the shown Chapter does not wait for the Server statistics, and a failed read does not hide it.
+  const count = <span>本章 {shownCount ?? "—"} 字</span>;
+  if (outcome === undefined) return <section data-manuscript-statistics="">{count}</section>;
   if (outcome.kind === "projection_not_ready") {
     return (
       <section data-manuscript-statistics="" data-statistics-outcome="projection_not_ready">
-        统计投影尚未就绪。
+        {count} <span>统计投影尚未就绪。</span>
       </section>
     );
   }
   if (outcome.kind === "unavailable") {
     return (
       <section data-manuscript-statistics="" data-statistics-outcome="unavailable">
-        无法读取写作统计。
+        {count} <span>无法读取写作统计。</span>
       </section>
     );
   }
@@ -127,7 +129,7 @@ export function ManuscriptStatisticsPanel({
       data-statistics-manuscript-words={page.manuscript.word_count}
       data-statistics-manuscript-characters={page.manuscript.character_count}
     >
-      <span>本章 {shownCount ?? "—"} 字</span>
+      {count}
     </section>
   );
 }
