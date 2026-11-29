@@ -5,6 +5,7 @@ import {
   StoryOSProtocolError,
   type GetStatisticsResponse,
 } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
+import { useShownChapterCharacterCount } from "./chapter-character-count.ts";
 import type { ProjectReads } from "./project-reads.ts";
 
 type StatisticsOutcome =
@@ -49,6 +50,7 @@ export function ManuscriptStatisticsPanel({
   reads?: ProjectReads | undefined;
 }) {
   const [outcome, setOutcome] = useState<StatisticsOutcome | undefined>(undefined);
+  const shownCount = useShownChapterCharacterCount();
   // The open, the Chapter, the tree revision, and the save state of the last read, and `saving` when a save started
   // after it. Only the latest read sets the outcome.
   const last = useRef<{ open: unknown; chapterId: string; treeRevision: string | undefined; saveState: string;
@@ -93,18 +95,20 @@ export function ManuscriptStatisticsPanel({
     })();
   }, [baseUrl, currentChapterId, fetchImpl, projectId, saveState, treeRevision, openTree, open]);
 
-  if (outcome === undefined) return null;
+  // The count of the shown Chapter does not wait for the Server statistics, and a failed read does not hide it.
+  const count = <span>本章 {shownCount ?? "—"} 字</span>;
+  if (outcome === undefined) return <section data-manuscript-statistics="">{count}</section>;
   if (outcome.kind === "projection_not_ready") {
     return (
       <section data-manuscript-statistics="" data-statistics-outcome="projection_not_ready">
-        统计投影尚未就绪。
+        {count} <span>统计投影尚未就绪。</span>
       </section>
     );
   }
   if (outcome.kind === "unavailable") {
     return (
       <section data-manuscript-statistics="" data-statistics-outcome="unavailable">
-        无法读取写作统计。
+        {count} <span>无法读取写作统计。</span>
       </section>
     );
   }
@@ -125,7 +129,7 @@ export function ManuscriptStatisticsPanel({
       data-statistics-manuscript-words={page.manuscript.word_count}
       data-statistics-manuscript-characters={page.manuscript.character_count}
     >
-      <span>本章 {chapter === null || chapter === undefined ? "—" : chapter.character_count} 字</span>
+      {count}
     </section>
   );
 }
