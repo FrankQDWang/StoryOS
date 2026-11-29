@@ -16,6 +16,10 @@ import type { SelectionReference } from "../../../generated/typescript/storyos-p
 import { composing, useSkillPicker } from "./skill-picker.tsx";
 
 
+/** A message that waits for the automatic save, with the Conversation selection of its send (ADR 0108, section 1). */
+type WaitingSend = { text: string; current: { runId?: string; conversationId?: string } | undefined;
+  references: SentReferences; skills: SentSkills | undefined };
+
 /** The references, the labels, and the keys of the draft references that a message sends. */
 const sentReferences = (entries: readonly DraftReference[]) => ({ references: entries.map((entry) => entry.reference),
   labels: draftLabels(entries), keys: entries.map((entry) => entry.key) });
@@ -69,12 +73,13 @@ export function AssistantComposer({ context, available, sending, current, run, s
     edited.current = true;
     if (context !== undefined) clearResendRunControl(context.scope);
   } });
-  // A send during the automatic save waits for that save, so that the AgentRun gets the saved text (ADR 0108, section
-  // 1). The send button is disabled during the wait.
-  const [waitingForSave, setWaitingForSave] = useState(false);
-  const ready = available && (context?.canSubmit === true || context?.waitsForSave === true)
-    && context.chapterId !== undefined && !sending && !busy && pending === undefined && (current === undefined || known);
-  const enabled = ready && !waitingForSave;
+  // A message that starts a new Run during the automatic save waits for that save, so that the AgentRun gets the saved
+  // text (ADR 0108, section 1). A pause, a guidance, and a cancellation do not wait. The send button is disabled during
+  // the wait.
+  const [waiting, setWaiting] = useState<WaitingSend>();
+  const canWait = context?.waitsForSave === true && !active;
+  const enabled = available && (context?.canSubmit === true || canWait) && context.chapterId !== undefined
+    && !sending && !busy && pending === undefined && (current === undefined || known) && waiting === undefined;
   // The cancellation ends the Run and needs no chapter, so it shows for each known Run that is not settled.
   const cancellable = available && context?.canSubmit === true && !sending && !busy && pending === undefined;
 
@@ -179,11 +184,13 @@ export function AssistantComposer({ context, available, sending, current, run, s
   }, [context?.scope.owner_user_id, context?.scope.project_id, available]);
 
   // The action of the send button: a pause for an empty field during a Run in progress, else a send of the message.
-  // `afterSave` is the send at the end of the wait for the automatic save.
-  const submit = (afterSave = false) => {
-    if (!(afterSave ? ready : enabled)) return;
+  const submit = () => {
+    if (!enabled) return;
     if (context?.canSubmit !== true) {
-      setWaitingForSave(true);
+      // The message, its references, its Skills, and its Conversation selection are the ones of this send.
+      if (message.trim().length > 0) setWaiting({ text: message.trim(), current,
+        references: sentReferences(sentDraftEntries(draft.entries)),
+        skills: picker.selected.length === 0 ? undefined : { references: [...picker.selected], unavailable: picker.clear } });
       return;
     }
     if (active && context !== undefined) {
@@ -199,18 +206,26 @@ export function AssistantComposer({ context, available, sending, current, run, s
     }
   };
 
-  // At the end of the save, the send goes with the new context. A save that ends in a problem ends the wait, and the
-  // message stays in the input.
+  // At the end of the save, the waiting message goes with the new context. When the save ends in a problem, another
+  // reason blocks a send, or the author selected another Conversation, the wait ends with no send, and the message
+  // stays in the input.
+  const sendAfterSave = (send: WaitingSend) => {
+    onSend(send.text, () => {
+      // Text that the author typed during the wait stays in the input.
+      if (latestMessage.current.trim() !== send.text) return;
+      setMessage("");
+      picker.clear();
+    }, send.references, recorded, send.skills);
+  };
   useEffect(() => {
-    if (!waitingForSave) return;
-    if (context?.canSubmit === true || context?.waitsForSave !== true) setWaitingForSave(false);
-    if (context?.canSubmit === true) submit(true);
-  }, [waitingForSave, context?.canSubmit, context?.waitsForSave]);
+    if (waiting === undefined || (context?.canSubmit !== true && canWait && waiting.current === current)) return;
+    setWaiting(undefined);
+    if (context?.canSubmit === true && !active && waiting.current === current) sendAfterSave(waiting);
+  }, [waiting, context?.canSubmit, canWait, active, current]);
 
   return <div className="composer-dock">
     {picker.list}
-    <form className="composer" data-writing-assistant-composer=""
-      data-waiting-for-save={waitingForSave ? "" : undefined} onSubmit={(event) => {
+    <form className="composer" data-writing-assistant-composer="" onSubmit={(event) => {
       event.preventDefault();
       submit();
     }}>
