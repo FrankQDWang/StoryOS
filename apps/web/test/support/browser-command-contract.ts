@@ -22,11 +22,14 @@ export type ImeCompositionRequest = { readonly operation: "cancel" } | {
 type TrustedKey = "backspace" | "cut" | "delete" | "enter" | "paste"
   | "move_block_up" | "move_block_down" | "retype_block" | "select_all" | "undo_latest_author_action";
 
-/** `click_block_end` clicks at the end of the manuscript block at `block`, then presses `key` at once. */
+/**
+ * `click_block_end` and `click_block_start` click at the end or at the start of the manuscript block at `block`, then
+ * press `key` at once.
+ */
 export type TrustedInputRequest =
   | Readonly<{ operation: TrustedKey }>
   | Readonly<{ operation: "insert_text"; text: string }>
-  | Readonly<{ operation: "click_block_end"; block: number; key: TrustedKey }>;
+  | Readonly<{ operation: "click_block_end" | "click_block_start"; block: number; key: TrustedKey }>;
 
 export type ClipboardPermissionRequest = Readonly<{ action: "clear" | "grant" }>;
 
@@ -155,7 +158,7 @@ export function parseTrustedInputRequest(value: unknown): TrustedInputRequest {
       text: boundedText(property(request, "text"), "trusted input text"),
     };
   }
-  if (operation === "click_block_end") {
+  if (operation === "click_block_end" || operation === "click_block_start") {
     const request = exactObject(value, ["operation", "block", "key"], "trusted input request");
     return { operation, block: boundedIndex(property(request, "block"), 1_048_576, "trusted input block"),
       key: trustedKey(property(request, "key")) };

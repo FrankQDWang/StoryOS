@@ -216,6 +216,18 @@ function deleteNonEmptySelection(view: EditorView): boolean {
   return true;
 }
 
+/** The default join removes an empty first block, but the first block keeps its identity and kind (#2021, ADR 0017). */
+function joinIntoEmptyFirstBlock(view: EditorView, key: "Backspace" | "Delete"): boolean {
+  const { doc, selection } = view.state;
+  const first = doc.firstChild;
+  if (!selection.empty || first === null || doc.childCount < 2 || !isBlockNode(first.type.name)
+    || first.content.size !== 0 || !isBlockNode(doc.child(1).type.name)) return false;
+  const boundary = first.nodeSize;
+  if (selection.from !== (key === "Delete" ? 1 : boundary + 1)) return false;
+  view.dispatch(view.state.tr.delete(1, boundary + 1).scrollIntoView());
+  return true;
+}
+
 function moveCurrentBlock(view: EditorView, delta: -1 | 1): boolean {
   const blocks = readManuscriptParagraphs(view.state.doc);
   if (blocks === undefined) return true;
@@ -361,10 +373,11 @@ export function storyosEditorProps(blockId: string) {
       if (plain && (event.key === "Enter" || event.key === "Backspace" || event.key === "Delete")) {
         adoptPageSelection(view);
       }
-      if (event.key !== "Backspace" && event.key !== "Delete") return false;
+      const { key } = event;
+      if (key !== "Backspace" && key !== "Delete") return false;
       if (view.state.selection instanceof AllSelection) return deleteSelectAll(view);
       narrowToFirstOwner(view);
-      return plain && deleteNonEmptySelection(view);
+      return plain && (deleteNonEmptySelection(view) || joinIntoEmptyFirstBlock(view, key));
     },
     handlePaste: (view: EditorView, event: ClipboardEvent) => {
       event.preventDefault();
