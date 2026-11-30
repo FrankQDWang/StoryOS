@@ -7,9 +7,11 @@ import {
 } from "../../src/manuscript-doc.ts";
 import { createArrivalInput } from "../../src/arrival-input.ts";
 import {
+  capturedManuscriptEditFromTransaction,
   storyosManuscriptExtensions,
   storyosEditorProps,
 } from "../../src/manuscript-tiptap-adapter.ts";
+import { applyTrustedInput, updateClipboardPermission } from "../support/browser-command-client.ts";
 
 const BLOCK_ID = "11111111-1111-4111-8111-111111111111";
 
@@ -123,4 +125,87 @@ it("refuses a block move, a block retype, a cut, and a drop in an Arriving Chapt
   });
 
   expect(texts).toEqual(["Hello", "Hello", "Hello", "Hello", "!Hello", "!!Hello"]);
+});
+
+it("changes no block on a move key or a retype key when the selection of the page is not in the editor", async () => {
+  const host = document.createElement("div");
+  const outside = document.createElement("p");
+  outside.textContent = "Outside";
+  document.body.append(host, outside);
+  const ids = [BLOCK_ID, "22222222-2222-4222-8222-222222222222", "33333333-3333-4333-8333-333333333333"];
+  const current = new Editor({ element: host, injectCSS: false, editorProps: storyosEditorProps(BLOCK_ID),
+    extensions: storyosManuscriptExtensions(BLOCK_ID),
+    content: { type: "doc", content: ["One", "Two", "Three"].map((text, index) => ({ type: "paragraph",
+      attrs: { id: ids[index] }, content: [{ type: "text", text }] })) } });
+  editor = current;
+  // The caret of the editor is in "Two", and the selection of the page is out of the editor. The editor has no focus, so
+  // no focus check of the editor writes its selection to the page.
+  current.commands.setTextSelection(7);
+  getSelection()?.collapse(outside.firstChild, 0);
+  const mod = /Mac|iP(hone|[oa]d)/.test(navigator.platform) ? { metaKey: true } : { ctrlKey: true };
+  const handled = [{ key: "ArrowDown", ...mod }, { key: "1", altKey: true, ...mod }].map((init) =>
+    current.view.someProp("handleKeyDown", (handler) =>
+      handler(current.view, new KeyboardEvent("keydown", { ...init, bubbles: true, cancelable: true }))));
+
+  expect(handled).toEqual([true, true]);
+  expect(readManuscriptParagraphs(current.state.doc)).toEqual(ids.map((id, index) => ({ manuscript_block_id: id,
+    block_kind: "paragraph", text: ["One", "Two", "Three"][index] })));
+});
+
+const SECOND_ID = "22222222-2222-4222-8222-222222222222";
+const THIRD_ID = "33333333-3333-4333-8333-333333333333";
+
+/** An editor with the blocks `[id, kind, text]` that records the kind of each captured Chapter edit. */
+function openBlocks(blocks: readonly (readonly [string, "paragraph" | "heading", string])[], captured: string[]) {
+  const host = document.createElement("div");
+  document.body.append(host);
+  const current = new Editor({ element: host, injectCSS: false, editorProps: storyosEditorProps(BLOCK_ID),
+    extensions: storyosManuscriptExtensions(BLOCK_ID),
+    content: { type: "doc", content: blocks.map(([id, kind, text]) => ({ type: kind,
+      attrs: kind === "heading" ? { id, level: 1 } : { id }, ...(text === "" ? {} : { content: [{ type: "text", text }] }) })) },
+    onTransaction({ transaction }) {
+      const edit = capturedManuscriptEditFromTransaction(transaction);
+      if (edit !== undefined) captured.push(edit.kind);
+    } });
+  editor = current;
+  return current;
+}
+
+it.each([
+  { name: "a heading stays a heading", blocks: [[BLOCK_ID, "heading", "Title"], [SECOND_ID, "paragraph", "Body"]] as const,
+    kind: "heading" as const },
+  { name: "the first block and the last block are empty",
+    blocks: [[BLOCK_ID, "paragraph", ""], [SECOND_ID, "paragraph", "Text"], [THIRD_ID, "paragraph", ""]] as const,
+    kind: "paragraph" as const },
+])("leaves one empty block of the kind of the first block after a select-all and Backspace: $name", async ({ blocks, kind }) => {
+  const captured: string[] = [];
+  const current = openBlocks(blocks, captured);
+  current.view.focus();
+
+  await applyTrustedInput({ operation: "select_all" });
+  await applyTrustedInput({ operation: "backspace" });
+
+  expect({ blocks: readManuscriptParagraphs(current.state.doc), captured })
+    .toEqual({ blocks: [{ manuscript_block_id: BLOCK_ID, block_kind: kind, text: "" }], captured: ["contiguous_replacement"] });
+});
+
+it.each([
+  { name: "Backspace", input: () => applyTrustedInput({ operation: "backspace" }) },
+  { name: "cut", input: async () => {
+    await updateClipboardPermission({ action: "grant" });
+    await applyTrustedInput({ operation: "cut" });
+  } },
+])("deletes all blocks after an unchanged block with $name (#2015)", async ({ input }) => {
+  const captured: string[] = [];
+  const current = openBlocks([[BLOCK_ID, "paragraph", "Hello"], [SECOND_ID, "paragraph", "World"],
+    [THIRD_ID, "paragraph", "Third"]], captured);
+  // From the end of "Hello" to the end of "Third".
+  current.commands.setTextSelection({ from: 6, to: 20 });
+  current.view.focus();
+
+  await input();
+
+  expect({ blocks: readManuscriptParagraphs(current.state.doc), captured })
+    .toEqual({ blocks: [{ manuscript_block_id: BLOCK_ID, block_kind: "paragraph", text: "Hello" }],
+      captured: ["contiguous_replacement"] });
 });

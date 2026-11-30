@@ -5,7 +5,7 @@ import Heading from "@tiptap/extension-heading";
 import Paragraph from "@tiptap/extension-paragraph";
 import Text from "@tiptap/extension-text";
 import UniqueID from "@tiptap/extension-unique-id";
-import { Plugin, PluginKey, TextSelection, type EditorState, type Transaction } from "@tiptap/pm/state";
+import { AllSelection, Plugin, PluginKey, TextSelection, type EditorState, type Transaction } from "@tiptap/pm/state";
 import { ReplaceStep } from "@tiptap/pm/transform";
 import type { EditorView } from "@tiptap/pm/view";
 
@@ -184,12 +184,25 @@ function replaceWithLinesTransaction(
   return transaction.setSelection(TextSelection.create(transaction.doc, position));
 }
 
+/**
+ * The selection of the page, or undefined when it is not in the editor. A key that comes at once after a click can come
+ * before the editor reads the new selection of the page (#1914).
+ */
+function pageSelection(view: EditorView): TextSelection | undefined {
+  const selection = view.dom.ownerDocument.getSelection();
+  const { anchorNode, focusNode } = selection ?? {};
+  if (selection === null || anchorNode == null || focusNode == null
+    || !view.dom.contains(anchorNode) || !view.dom.contains(focusNode)) return undefined;
+  return TextSelection.create(view.state.doc, view.posAtDOM(anchorNode, selection.anchorOffset),
+    view.posAtDOM(focusNode, selection.focusOffset));
+}
+
 function moveCurrentBlock(view: EditorView, delta: -1 | 1): boolean {
   const blocks = readManuscriptParagraphs(view.state.doc);
   if (blocks === undefined) return true;
-  const $from = view.state.selection.$from;
-  if (!isBlockNode($from.parent.type.name)) return true;
-  const fromIndex = manuscriptIndex(view.state.doc, $from.index(0));
+  const selection = pageSelection(view);
+  if (selection === undefined || !isBlockNode(selection.$from.parent.type.name)) return true;
+  const fromIndex = manuscriptIndex(view.state.doc, selection.$from.index(0));
   const toIndex = fromIndex + delta;
   if (toIndex < 0 || toIndex >= blocks.length) return true;
   const next = blocks.map((block) => ({ ...block }));
@@ -204,8 +217,9 @@ function moveCurrentBlock(view: EditorView, delta: -1 | 1): boolean {
 }
 
 function retypeCurrentBlock(view: EditorView): boolean {
-  const $from = view.state.selection.$from;
-  if (!isBlockNode($from.parent.type.name)) return true;
+  const selection = pageSelection(view);
+  if (selection === undefined || !isBlockNode(selection.$from.parent.type.name)) return true;
+  const { $from } = selection;
   const heading = view.state.schema.nodes.heading;
   const paragraph = view.state.schema.nodes.paragraph;
   if (heading === undefined || paragraph === undefined) return true;
@@ -213,7 +227,8 @@ function retypeCurrentBlock(view: EditorView): boolean {
   const attrs = nextType.name === "heading"
     ? { ...$from.parent.attrs, level: 1 }
     : { id: $from.parent.attrs.id };
-  const transaction = view.state.tr.setNodeMarkup($from.before($from.depth), nextType, attrs);
+  // The retype starts from the selection of the page, so the editor does not write its earlier selection to the page.
+  const transaction = view.state.tr.setSelection(selection).setNodeMarkup($from.before($from.depth), nextType, attrs);
   transaction.setMeta(STORYOS_ORIGIN, "retype_block");
   view.dispatch(transaction);
   return true;
@@ -320,7 +335,9 @@ export function storyosEditorProps(blockId: string) {
       "data-manuscript-block-id": blockId,
     },
     handleKeyDown: (view: EditorView, event: KeyboardEvent) => {
-      if (event.key === "Backspace" || event.key === "Delete") narrowToFirstOwner(view);
+      if (event.key !== "Backspace" && event.key !== "Delete") return false;
+      if (view.state.selection instanceof AllSelection) return deleteSelectAll(view);
+      narrowToFirstOwner(view);
       return false;
     },
     handlePaste: (view: EditorView, event: ClipboardEvent) => {
@@ -403,6 +420,27 @@ export function storyosEditorProps(blockId: string) {
       },
     },
   };
+}
+
+/** Deletes a select-all and keeps the first block with its identity and kind (#2015, ADR 0072). */
+function deleteSelectAll(view: EditorView): boolean {
+  const { doc } = view.state;
+  let candidateFirst = false;
+  let textFound = false;
+  doc.descendants((node) => {
+    if (candidateFirst || textFound) return false;
+    candidateFirst = node.type.name === "blockProposal";
+    textFound = node.isText;
+    return !candidateFirst;
+  });
+  const start = !candidateFirst && isBlockNode(doc.firstChild?.type.name ?? "") ? 1 : 0;
+  const end = isBlockNode(doc.lastChild?.type.name ?? "") ? doc.content.size - 1 : doc.content.size;
+  view.dispatch(view.state.tr.setSelection(TextSelection.create(doc, start, end)));
+  narrowToFirstOwner(view);
+  const { from, to, $from, $to } = view.state.selection;
+  if (from === to || !isBlockNode($from.parent.type.name) || !isBlockNode($to.parent.type.name)) return false;
+  view.dispatch(view.state.tr.delete(from, to).scrollIntoView());
+  return true;
 }
 
 /** The box of the block of the editor whose vertical span contains `clientY`, if one does. */
