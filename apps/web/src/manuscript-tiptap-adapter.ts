@@ -5,7 +5,7 @@ import Heading from "@tiptap/extension-heading";
 import Paragraph from "@tiptap/extension-paragraph";
 import Text from "@tiptap/extension-text";
 import UniqueID from "@tiptap/extension-unique-id";
-import { Plugin, PluginKey, TextSelection, type EditorState, type Transaction } from "@tiptap/pm/state";
+import { AllSelection, Plugin, PluginKey, TextSelection, type EditorState, type Transaction } from "@tiptap/pm/state";
 import { ReplaceStep } from "@tiptap/pm/transform";
 import type { EditorView } from "@tiptap/pm/view";
 
@@ -336,15 +336,9 @@ export function storyosEditorProps(blockId: string) {
     },
     handleKeyDown: (view: EditorView, event: KeyboardEvent) => {
       if (event.key !== "Backspace" && event.key !== "Delete") return false;
-      selectInChapterBlocks(view);
+      if (view.state.selection instanceof AllSelection) return deleteSelectAll(view);
       narrowToFirstOwner(view);
-      // The default deletion removes a first block that the selection starts at the start of, with its identity. A
-      // deletion that keeps the first block and joins the last block into it is a Chapter edit (#2015).
-      const { from, to, $from, $to } = view.state.selection;
-      if (from === to || $from.sameParent($to)
-        || !isBlockNode($from.parent.type.name) || !isBlockNode($to.parent.type.name)) return false;
-      view.dispatch(view.state.tr.delete(from, to).scrollIntoView());
-      return true;
+      return false;
     },
     handlePaste: (view: EditorView, event: ClipboardEvent) => {
       event.preventDefault();
@@ -428,13 +422,29 @@ export function storyosEditorProps(blockId: string) {
   };
 }
 
-/** Moves an end of the selection at the document level, as a select-all gives, into the Chapter block next to it (#2015). */
-function selectInChapterBlocks(view: EditorView): void {
+/**
+ * Deletes a select-all of the Chapter text as one Chapter edit that keeps the first block and its kind (#2015). The
+ * default deletion removes the first block with its identity, and the editor refuses that change. A select-all that
+ * starts in a candidate keeps the rule of ADR 0072.
+ */
+function deleteSelectAll(view: EditorView): boolean {
+  const { doc } = view.state;
+  let candidateFirst = false;
+  let textFound = false;
+  doc.descendants((node) => {
+    if (candidateFirst || textFound) return false;
+    candidateFirst = node.type.name === "blockProposal";
+    textFound = node.isText;
+    return !candidateFirst;
+  });
+  const start = !candidateFirst && isBlockNode(doc.firstChild?.type.name ?? "") ? 1 : 0;
+  const end = isBlockNode(doc.lastChild?.type.name ?? "") ? doc.content.size - 1 : doc.content.size;
+  view.dispatch(view.state.tr.setSelection(TextSelection.create(doc, start, end)));
+  narrowToFirstOwner(view);
   const { from, to, $from, $to } = view.state.selection;
-  const start = isBlockNode($from.parent.type.name) || !isBlockNode($from.nodeAfter?.type.name ?? "") ? from : from + 1;
-  const end = isBlockNode($to.parent.type.name) || !isBlockNode($to.nodeBefore?.type.name ?? "") ? to : to - 1;
-  if (from === to || start === from && end === to) return;
-  view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, start, Math.max(start, end))));
+  if (from === to || !isBlockNode($from.parent.type.name) || !isBlockNode($to.parent.type.name)) return false;
+  view.dispatch(view.state.tr.delete(from, to).scrollIntoView());
+  return true;
 }
 
 /** The box of the block of the editor whose vertical span contains `clientY`, if one does. */

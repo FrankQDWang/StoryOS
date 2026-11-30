@@ -32,6 +32,10 @@ const TWO: JSONContent = { type: "doc", content: [paragraph(LEFT, ...text("Hello
   { type: "blockProposal", attrs: candidate(FIRST), content: text("One") },
   { type: "blockProposal", attrs: candidate(SECOND), content: text("Two") }] };
 
+// [] / [empty candidate] / Body. The first selected character is in Body.
+const EMPTY_FIRST: JSONContent = { type: "doc", content: [{ type: "paragraph", attrs: { id: LEFT } },
+  { type: "blockProposal", attrs: candidate(FIRST) }, paragraph(RIGHT, ...text("Body"))] };
+
 let editor: Editor | undefined;
 
 afterEach(async () => {
@@ -113,6 +117,15 @@ it.each([
   expect(await edit(BLOCK, anchor, head, input)).toEqual({ chapter, candidates,
     selection: { anchor: caret, head: caret },
     captured: [captured === "chapter" ? "chapter replace_block_selection" : `candidate ${FIRST}`] });
+});
+
+it("Backspace after a select-all deletes the text of the first selected character after an empty candidate", async () => {
+  const selectAllBackspace = async () => {
+    await applyTrustedInput({ operation: "select_all" });
+    await applyTrustedInput({ operation: "backspace" });
+  };
+  const { selection: _selection, ...changed } = await edit(EMPTY_FIRST, 1, 1, selectAllBackspace);
+  expect(changed).toEqual({ chapter: ["", ""], candidates: [""], captured: ["chapter replace_block_selection"] });
 });
 
 it("cut from Chapter text into a candidate removes and copies only the Chapter text", async () => {
