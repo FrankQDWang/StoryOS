@@ -422,11 +422,7 @@ export function storyosEditorProps(blockId: string) {
   };
 }
 
-/**
- * Deletes a select-all of the Chapter text as one Chapter edit that keeps the first block and its kind (#2015). The
- * default deletion removes the first block with its identity, and the editor refuses that change. A select-all that
- * starts in a candidate keeps the rule of ADR 0072.
- */
+/** Deletes a select-all and keeps the first block with its identity and kind (#2015, ADR 0072). */
 function deleteSelectAll(view: EditorView): boolean {
   const { doc } = view.state;
   let candidateFirst = false;

@@ -36,6 +36,10 @@ const TWO: JSONContent = { type: "doc", content: [paragraph(LEFT, ...text("Hello
 const EMPTY_FIRST: JSONContent = { type: "doc", content: [{ type: "paragraph", attrs: { id: LEFT } },
   { type: "blockProposal", attrs: candidate(FIRST) }, paragraph(RIGHT, ...text("Body"))] };
 
+// [] / [Cand] / Body. The first selected character is in the candidate.
+const CANDIDATE_FIRST: JSONContent = { type: "doc", content: [{ type: "paragraph", attrs: { id: LEFT } },
+  { type: "blockProposal", attrs: candidate(FIRST), content: text("Cand") }, paragraph(RIGHT, ...text("Body"))] };
+
 let editor: Editor | undefined;
 
 afterEach(async () => {
@@ -119,13 +123,26 @@ it.each([
     captured: [captured === "chapter" ? "chapter replace_block_selection" : `candidate ${FIRST}`] });
 });
 
+const selectAllBackspace = async () => {
+  await applyTrustedInput({ operation: "select_all" });
+  await applyTrustedInput({ operation: "backspace" });
+};
+
 it("Backspace after a select-all deletes the text of the first selected character after an empty candidate", async () => {
-  const selectAllBackspace = async () => {
-    await applyTrustedInput({ operation: "select_all" });
-    await applyTrustedInput({ operation: "backspace" });
-  };
   const { selection: _selection, ...changed } = await edit(EMPTY_FIRST, 1, 1, selectAllBackspace);
   expect(changed).toEqual({ chapter: ["", ""], candidates: [""], captured: ["chapter replace_block_selection"] });
+});
+
+it("Backspace after a select-all that starts in a candidate deletes only the candidate text", async () => {
+  let chapterHandled: boolean | undefined;
+  const { selection: _selection, ...changed } = await edit(CANDIDATE_FIRST, 1, 1, async () => {
+    await applyTrustedInput({ operation: "select_all" });
+    // The Chapter handler does not delete a select-all that starts in a candidate.
+    chapterHandled = storyosEditorProps(LEFT).handleKeyDown(editor!.view, new KeyboardEvent("keydown", { key: "Backspace" }));
+    await applyTrustedInput({ operation: "backspace" });
+  });
+  expect({ chapterHandled, ...changed })
+    .toEqual({ chapterHandled: false, chapter: ["", "Body"], candidates: [""], captured: [`candidate ${FIRST}`] });
 });
 
 it("cut from Chapter text into a candidate removes and copies only the Chapter text", async () => {
