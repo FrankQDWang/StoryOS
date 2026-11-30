@@ -19,12 +19,14 @@ export type ImeCompositionRequest = { readonly operation: "cancel" } | {
   readonly text: string;
 }
 
+type TrustedKey = "backspace" | "cut" | "delete" | "enter" | "paste"
+  | "move_block_up" | "move_block_down" | "retype_block" | "select_all" | "undo_latest_author_action";
+
+/** `click_block_end` clicks at the end of the manuscript block at `block`, then presses `key` at once. */
 export type TrustedInputRequest =
-  | Readonly<{
-    operation: "backspace" | "cut" | "delete" | "enter" | "paste"
-      | "move_block_up" | "move_block_down" | "retype_block" | "undo_latest_author_action";
-  }>
-  | Readonly<{ operation: "insert_text"; text: string }>;
+  | Readonly<{ operation: TrustedKey }>
+  | Readonly<{ operation: "insert_text"; text: string }>
+  | Readonly<{ operation: "click_block_end"; block: number; key: TrustedKey }>;
 
 export type ClipboardPermissionRequest = Readonly<{ action: "clear" | "grant" }>;
 
@@ -153,12 +155,21 @@ export function parseTrustedInputRequest(value: unknown): TrustedInputRequest {
       text: boundedText(property(request, "text"), "trusted input text"),
     };
   }
-  if (operation === "backspace" || operation === "cut" || operation === "delete"
-    || operation === "enter" || operation === "paste"
-    || operation === "move_block_up" || operation === "move_block_down"
-    || operation === "retype_block" || operation === "undo_latest_author_action") {
-    exactObject(value, ["operation"], "trusted input request");
-    return { operation };
+  if (operation === "click_block_end") {
+    const request = exactObject(value, ["operation", "block", "key"], "trusted input request");
+    return { operation, block: boundedIndex(property(request, "block"), 1_048_576, "trusted input block"),
+      key: trustedKey(property(request, "key")) };
+  }
+  exactObject(value, ["operation"], "trusted input request");
+  return { operation: trustedKey(operation) };
+}
+
+function trustedKey(value: unknown): TrustedKey {
+  if (value === "backspace" || value === "cut" || value === "delete"
+    || value === "enter" || value === "paste"
+    || value === "move_block_up" || value === "move_block_down"
+    || value === "retype_block" || value === "select_all" || value === "undo_latest_author_action") {
+    return value;
   }
   throw new TypeError("trusted input operation is unsupported");
 }

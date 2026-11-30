@@ -75,6 +75,29 @@ async function focusedApplicationFrame(context: BrowserCommandContext) {
   throw new Error("the privileged input target must be inside the application frame");
 }
 
+const modifier = process.platform === "darwin" ? "Meta" : "Control";
+const trustedKeys = {
+  backspace: "Backspace",
+  cut: `${modifier}+X`,
+  delete: "Delete",
+  enter: "Enter",
+  paste: `${modifier}+V`,
+  move_block_up: `${modifier}+ArrowUp`,
+  move_block_down: `${modifier}+ArrowDown`,
+  retype_block: `${modifier}+Alt+1`,
+  select_all: `${modifier}+A`,
+  undo_latest_author_action: `${modifier}+Z`,
+} as const;
+
+/** The test frame or its application frame, whichever holds the manuscript editor. */
+async function editorFrame(context: BrowserCommandContext) {
+  const testFrame = await context.frame();
+  for (const frame of [testFrame, ...testFrame.childFrames()]) {
+    if (await frame.locator("[data-manuscript-editor]").count() > 0) return frame;
+  }
+  throw new Error("no frame holds the manuscript editor");
+}
+
 export const storyOSBrowserCommands = {
   [storyOSBrowserCommandNames.authorEditSubmissionHold]: defineBrowserCommand<[request: unknown]>(
     async (context, value) => {
@@ -249,22 +272,20 @@ export const storyOSBrowserCommands = {
   [storyOSBrowserCommandNames.trustedInput]: defineBrowserCommand<[request: unknown]>(
     async (context, value) => {
       const request = parseTrustedInputRequest(value);
+      if (request.operation === "click_block_end") {
+        const block = (await editorFrame(context)).locator("[data-manuscript-editor] > :is(p, h1)").nth(request.block);
+        const box = await block.boundingBox();
+        if (box === null) throw new Error("the manuscript block is not on the screen");
+        // A click to the right of the text of the line puts the caret at its end. The key comes with no wait (#1914).
+        await block.click({ position: { x: box.width - 2, y: box.height / 2 } });
+        await context.page.keyboard.press(trustedKeys[request.key]);
+        return { kind: "trusted_input_applied" } as const;
+      }
       await focusedApplicationFrame(context);
       if (request.operation === "insert_text") {
         await context.page.keyboard.insertText(request.text);
       } else {
-        const key = {
-          backspace: "Backspace",
-          cut: process.platform === "darwin" ? "Meta+X" : "Control+X",
-          delete: "Delete",
-          enter: "Enter",
-          paste: process.platform === "darwin" ? "Meta+V" : "Control+V",
-          move_block_up: process.platform === "darwin" ? "Meta+ArrowUp" : "Control+ArrowUp",
-          move_block_down: process.platform === "darwin" ? "Meta+ArrowDown" : "Control+ArrowDown",
-          retype_block: process.platform === "darwin" ? "Meta+Alt+1" : "Control+Alt+1",
-          undo_latest_author_action: process.platform === "darwin" ? "Meta+Z" : "Control+Z",
-        }[request.operation];
-        await context.page.keyboard.press(key);
+        await context.page.keyboard.press(trustedKeys[request.operation]);
       }
       return { kind: "trusted_input_applied" } as const;
     },

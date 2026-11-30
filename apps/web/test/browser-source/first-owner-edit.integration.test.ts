@@ -101,6 +101,11 @@ it.each([
   { name: "Delete from a candidate into Chapter text deletes only the candidate text", anchor: 12, head: 21,
     input: () => applyTrustedInput({ operation: "delete" }), chapter: ["Hello", "World"],
     candidates: ["Cand"], caret: 12, captured: "candidate" },
+  { name: "Backspace after a select-all deletes only the Chapter text before the first candidate", anchor: 3, head: 3,
+    input: async () => {
+      await applyTrustedInput({ operation: "select_all" });
+      await applyTrustedInput({ operation: "backspace" });
+    }, chapter: ["", "World"], candidates: ["Candidate"], caret: 1, captured: "chapter" },
   { name: "Enter from a candidate into Chapter text breaks only the candidate line", anchor: 12, head: 21,
     input: () => applyTrustedInput({ operation: "enter" }), chapter: ["Hello", "World"],
     candidates: ["Cand\n"], caret: 13, captured: "candidate" },

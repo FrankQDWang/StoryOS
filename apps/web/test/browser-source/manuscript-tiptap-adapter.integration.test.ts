@@ -6,6 +6,7 @@ import {
   readManuscriptParagraphs,
 } from "../../src/manuscript-doc.ts";
 import { createArrivalInput } from "../../src/arrival-input.ts";
+import { applyTrustedInput } from "../support/browser-command-client.ts";
 import {
   storyosManuscriptExtensions,
   storyosEditorProps,
@@ -123,4 +124,28 @@ it("refuses a block move, a block retype, a cut, and a drop in an Arriving Chapt
   });
 
   expect(texts).toEqual(["Hello", "Hello", "Hello", "Hello", "!Hello", "!!Hello"]);
+});
+
+it("changes no block on a move key or a retype key when the selection of the page is not in the editor", async () => {
+  const host = document.createElement("div");
+  const outside = document.createElement("p");
+  outside.textContent = "Outside";
+  document.body.append(host, outside);
+  const ids = [BLOCK_ID, "22222222-2222-4222-8222-222222222222", "33333333-3333-4333-8333-333333333333"];
+  const current = new Editor({ element: host, injectCSS: false, editorProps: storyosEditorProps(BLOCK_ID),
+    extensions: storyosManuscriptExtensions(BLOCK_ID),
+    content: { type: "doc", content: ["One", "Two", "Three"].map((text, index) => ({ type: "paragraph",
+      attrs: { id: ids[index] }, content: [{ type: "text", text }] })) } });
+  editor = current;
+  // The caret of the editor is in "Two", and the selection of the page moves out of the editor, which keeps the focus.
+  current.commands.setTextSelection(7);
+  current.view.focus();
+  getSelection()?.collapse(outside.firstChild, 0);
+  expect(document.activeElement).toBe(current.view.dom);
+
+  await applyTrustedInput({ operation: "move_block_down" });
+  await applyTrustedInput({ operation: "retype_block" });
+
+  expect(readManuscriptParagraphs(current.state.doc)).toEqual(ids.map((id, index) => ({ manuscript_block_id: id,
+    block_kind: "paragraph", text: ["One", "Two", "Three"][index] })));
 });
