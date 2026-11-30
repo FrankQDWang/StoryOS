@@ -1,5 +1,5 @@
 import { Extension, type Editor } from "@tiptap/core";
-import { Fragment, type Node as ProseMirrorNode } from "@tiptap/pm/model";
+import { Fragment, type Node as ProseMirrorNode, type ResolvedPos } from "@tiptap/pm/model";
 import Document from "@tiptap/extension-document";
 import Heading from "@tiptap/extension-heading";
 import Paragraph from "@tiptap/extension-paragraph";
@@ -184,11 +184,24 @@ function replaceWithLinesTransaction(
   return transaction.setSelection(TextSelection.create(transaction.doc, position));
 }
 
+/**
+ * The start of the selection of the page, or undefined when it is not in the editor. A key that comes at once after a
+ * click can come before the editor reads the new selection of the page (#1914).
+ */
+function pageSelectionFrom(view: EditorView): ResolvedPos | undefined {
+  const selection = view.dom.ownerDocument.getSelection();
+  const { anchorNode, focusNode } = selection ?? {};
+  if (selection === null || anchorNode == null || focusNode == null
+    || !view.dom.contains(anchorNode) || !view.dom.contains(focusNode)) return undefined;
+  return view.state.doc.resolve(Math.min(view.posAtDOM(anchorNode, selection.anchorOffset),
+    view.posAtDOM(focusNode, selection.focusOffset)));
+}
+
 function moveCurrentBlock(view: EditorView, delta: -1 | 1): boolean {
   const blocks = readManuscriptParagraphs(view.state.doc);
   if (blocks === undefined) return true;
-  const $from = view.state.selection.$from;
-  if (!isBlockNode($from.parent.type.name)) return true;
+  const $from = pageSelectionFrom(view);
+  if ($from === undefined || !isBlockNode($from.parent.type.name)) return true;
   const fromIndex = manuscriptIndex(view.state.doc, $from.index(0));
   const toIndex = fromIndex + delta;
   if (toIndex < 0 || toIndex >= blocks.length) return true;
@@ -204,8 +217,8 @@ function moveCurrentBlock(view: EditorView, delta: -1 | 1): boolean {
 }
 
 function retypeCurrentBlock(view: EditorView): boolean {
-  const $from = view.state.selection.$from;
-  if (!isBlockNode($from.parent.type.name)) return true;
+  const $from = pageSelectionFrom(view);
+  if ($from === undefined || !isBlockNode($from.parent.type.name)) return true;
   const heading = view.state.schema.nodes.heading;
   const paragraph = view.state.schema.nodes.paragraph;
   if (heading === undefined || paragraph === undefined) return true;
@@ -320,8 +333,15 @@ export function storyosEditorProps(blockId: string) {
       "data-manuscript-block-id": blockId,
     },
     handleKeyDown: (view: EditorView, event: KeyboardEvent) => {
-      if (event.key === "Backspace" || event.key === "Delete") narrowToFirstOwner(view);
-      return false;
+      if (event.key !== "Backspace" && event.key !== "Delete") return false;
+      narrowToFirstOwner(view);
+      // The default deletion removes a first block that the selection starts at the start of, with its identity. A
+      // deletion that keeps the first block and joins the last block into it is a Chapter edit (#2015).
+      const { from, to, $from, $to } = view.state.selection;
+      if (from === to || $from.sameParent($to)
+        || !isBlockNode($from.parent.type.name) || !isBlockNode($to.parent.type.name)) return false;
+      view.dispatch(view.state.tr.delete(from, to).scrollIntoView());
+      return true;
     },
     handlePaste: (view: EditorView, event: ClipboardEvent) => {
       event.preventDefault();
