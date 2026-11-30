@@ -216,11 +216,7 @@ function deleteNonEmptySelection(view: EditorView): boolean {
   return true;
 }
 
-/**
- * Joins the next block into an empty first block, for a collapsed Delete in that block or a collapsed Backspace at the
- * start of the next block. The default join removes the empty first block, so the next block keeps its identity and
- * kind (#2021, ADR 0017).
- */
+/** The default join removes an empty first block, but the first block keeps its identity and kind (#2021, ADR 0017). */
 function joinIntoEmptyFirstBlock(view: EditorView, key: "Backspace" | "Delete"): boolean {
   const { doc, selection } = view.state;
   const first = doc.firstChild;

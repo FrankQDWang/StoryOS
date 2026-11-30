@@ -293,8 +293,12 @@ it.each([
   await clickBlockAndPress(frame, "start", block, key);
   const joined = await waitSaved(root(), opened);
   expect(authorEditCount(await recordFrameRequests({ action: "read" }), projectId)).toBe(1);
+  expect(await reloadedChapter(frame, projectId, chapterA)).toEqual({ body: "一甲\n二乙", kinds: `${kind} paragraph`,
+    stored: [[kind, "一甲"], ["paragraph", "二乙"]] });
   expect(await blocks()).toEqual([{ ...first, text: "一甲" }, third]);
 
+  // The new load gives a new editor with no focus.
+  focusManuscriptEnd(manuscriptEditor(root(), applicationWindow(frame)), applicationWindow(frame));
   await applyTrustedInput({ operation: "undo_latest_author_action" });
   const undone = await waitSaved(root(), joined);
   expect(await blocks()).toEqual([first, second, third]);
