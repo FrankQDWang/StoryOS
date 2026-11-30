@@ -33,6 +33,8 @@ type Setup = {
   conversationOverride?: Record<string, unknown>;
   runOverride?: Record<string, unknown>;
   requested?: string;
+  /** The automatic save of the editor is in progress until `saved`. */
+  saving?: boolean;
 };
 
 const entry = (conversationId: string, label: string, newest: string): ProjectConversationEntry => ({
@@ -49,6 +51,7 @@ afterEach(async () => {
 /** Opens the panel on a fake Server that holds `runs`, the oldest first. */
 async function openPanel(setup: Setup) {
   const runs = [...setup.runs ?? []];
+  let saving = setup.saving === true;
   if (setup.stored !== undefined) {
     runs.push(setup.stored);
     seedProseRequest({
@@ -114,7 +117,8 @@ async function openPanel(setup: Setup) {
           scheduled.push(refresh);
           return () => { scheduled.splice(scheduled.indexOf(refresh) >>> 0, 1); };
         },
-        context: { scope, chapterId: CHAPTER, canSubmit: true, baseUrl: location.origin, fetchImpl, cryptoImpl: crypto },
+        context: { scope, chapterId: CHAPTER, canSubmit: !saving, waitsForSave: saving, baseUrl: location.origin, fetchImpl,
+          cryptoImpl: crypto },
       }));
     });
     await settle();
@@ -138,6 +142,19 @@ async function openPanel(setup: Setup) {
       await applyTrustedInput({ operation: "insert_text", text });
       await settle();
       await act(async () => { host.querySelector<HTMLButtonElement>("button.send-button")!.click(); });
+      await settle();
+    },
+    /** The automatic save ends with no problem. */
+    saved: async () => {
+      saving = false;
+      await mount();
+    },
+    text: () => host.querySelector("textarea")!.value,
+    /** The Run reads that the panel scheduled, each with the reference of its render. */
+    scheduled: () => [...scheduled],
+    /** Runs a Run read that `scheduled` gave. */
+    read: async (refresh: () => void) => {
+      await act(async () => { refresh(); });
       await settle();
     },
     refresh: async () => {
@@ -280,7 +297,7 @@ it("follows the newest Run of an opened Conversation until it settles, with the 
     await panel.refresh();
 
     expect({ inProgress, settled: panel.exchanges().at(-1), history: panel.historyButton().disabled }).toEqual({
-      inProgress: { runStatus: "正在处理", history: true, cancel: true, send: "暂停" },
+      inProgress: { runStatus: "正在处理…", history: true, cancel: true, send: "暂停" },
       settled: ["A in progress", "Answer to A in progress"],
       history: false,
     });
@@ -311,3 +328,45 @@ it.each([
   expect({ requests: panel.requests, status: panel.status(), shown: shown.length }).toEqual({
     requests, status, shown: status === null ? 2 : 0 });
 });
+
+// ADR 0108, section 1 (#1994): a message sent during the automatic save waits for that save.
+it.each([
+  ["opens", A, null],
+  ["fails to open", id("f04"), "无法打开这段对话，请稍后再试。"],
+] as const)("sends no message that waited for the save after the author %s a Conversation from the history",
+  async (_, conversationId, status) => {
+    const panel = await openPanel({ runs: earlier, saving: true, list: [entry(conversationId, "A first",
+      "2026-11-16T09:45:00.000Z")] });
+    await panel.send("Help.");
+    const waiting = panel.creates.length;
+    await panel.open(conversationId);
+    const opened = panel.status();
+    await panel.saved();
+    const saved = { creates: panel.creates.length, text: panel.text() };
+    await panel.click("button.send-button");
+    await expect.poll(() => panel.creates.length).toBe(1);
+
+    expect({ waiting, opened, saved, conversation: panel.creates[0]!.create_agent_run_input.conversation.kind }).toEqual({
+      waiting: 0, opened: status, saved: { creates: 0, text: "Help." },
+      conversation: status === null ? "existing" : "new" });
+  });
+
+it("sends a message that waited for the save one time when a later Run read gives the same Run and Conversation",
+  async () => {
+    const stored = run(id("f16"), B, "B first", { status: "claimed" });
+    const panel = await openPanel({ stored, saving: true });
+    // A read of the Run that answers after the read that settles it.
+    const later = panel.scheduled()[0]!;
+    stored.status = "completed";
+    await panel.refresh();
+    await panel.send("Help.");
+    const waiting = panel.creates.length;
+    // The read makes a new reference of the same Run and Conversation.
+    await panel.read(later);
+    await panel.saved();
+    await expect.poll(() => panel.creates.length).toBe(1);
+
+    expect({ waiting, creates: panel.creates.map((create) => [create.create_agent_run_input.author_message.text,
+      create.create_agent_run_input.conversation]) }).toEqual({
+      waiting: 0, creates: [["Help.", { kind: "existing", conversation_id: B }]] });
+  });

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import {
   activityStream, createAgentRun, createProjectCommandChallenge, digestCreateAgentRun,
@@ -14,6 +14,7 @@ import { RELEASE_1_PROTOCOL_PROFILE } from "../../../generated/typescript/storyo
 import {
   HISTORICAL_ACKNOWLEDGEMENT_MESSAGE, historicalAcknowledgementUnavailable,
 } from "./historical-acknowledgement.ts";
+import { AnswerText } from "./answer-text.tsx";
 import { AssistantComposer } from "./assistant-composer.tsx";
 import { createChallengeAdmissionWait, type ChallengeAdmissionTimers, type ChallengeAdmissionWait }
   from "./challenge-admission-wait.ts";
@@ -127,6 +128,8 @@ export type AssistantContext = {
   chapterId?: string;
   tree?: GetManuscriptTreeResponse | undefined;
   canSubmit: boolean;
+  /** True when only the automatic save in progress blocks a send. The composer then waits for it (ADR 0108). */
+  waitsForSave?: boolean;
   baseUrl: string;
   fetchImpl: typeof fetch;
   cryptoImpl: Crypto;
@@ -162,7 +165,7 @@ function readReference(scope: ProjectScope): RequestReference | undefined {
         || !ref.history.every((exchange) => exchange !== null && typeof exchange === "object"
           && UUID.test(exchange.requestId) && UUID.test(exchange.conversationId)
           && (exchange.runId === undefined || UUID.test(exchange.runId))
-          && typeof exchange.message === "string" && Object.hasOwn(runLabels, exchange.status)
+          && typeof exchange.message === "string" && RUN_STATUSES.includes(exchange.status)
           && (exchange.result === undefined || typeof exchange.result === "string"))))) return undefined;
     return ref;
   } catch {
@@ -197,6 +200,11 @@ function runFromActivity(body: string, ref: RequestReference): string | undefine
     }
   }
   return undefined;
+}
+
+/** The text of the answer of the model, which the panel shows with Markdown (ADR 0108 section 1), or `undefined`. */
+function answerText(run: GetAgentRunResponse): string | undefined {
+  return run.decision.kind === "advisory" ? run.decision.text : undefined;
 }
 
 function resultText(run: GetAgentRunResponse): string | undefined {
@@ -283,22 +291,19 @@ function AuthorMessages({ message, labels, skills, run, guidance }: {
   return <>
     <p className="assistant-author-message">{message}</p>
     <ReferenceLabels labels={labels} skills={skills} />
-    {run?.steering_inputs?.map((input) => <div key={input.steering_input_id}>
+    {run?.steering_inputs?.map((input) => <div key={input.steering_input_id} data-steering-input={input.steering_input_id}>
       <p className="assistant-author-message">{input.author_message}</p>
       <ReferenceLabels labels={guidance?.find((item) => item.steeringInputId === input.steering_input_id)?.labels} />
     </div>)}
   </>;
 }
 
-const runLabels: Record<GetAgentRunResponse["status"], string> = {
-  queued: "等待开始",
-  claimed: "正在处理",
-  waiting: "等待继续",
-  paused: "已暂停",
-  completed: "已完成",
-  refused: "无法完成",
-  cancelled: "已取消",
-};
+/** Each status of a Run. A stored exchange with another status is not valid. */
+const RUN_STATUSES: readonly unknown[] = [
+  "queued", "claimed", "waiting", "paused", "completed", "refused", "cancelled",
+] satisfies readonly GetAgentRunResponse["status"][];
+/** The one status word of a Run that is not settled (ADR 0108 section 1). */
+const PROCESSING_WORDS = "正在处理…";
 
 export function WritingAssistantPanel({
   collapsed, context, onOpenedProposal, onNavigateProposal, scheduleRefresh = scheduleRunRefresh,
@@ -334,6 +339,49 @@ export function WritingAssistantPanel({
   // A refused selection reads the Skills of the deployment again.
   const [skillReads, setSkillReads] = useState(0);
   const [listOpen, setListOpen] = useState(false);
+  const conversationView = useRef<HTMLDivElement>(null);
+  // True while the panel shows the bottom of the Conversation. Each change of the content then shows the newest
+  // message. A load, a send, and the selection of a Conversation set it. A scroll of the author sets it from the place.
+  const followNewest = useRef(true);
+  // The steering input that the panel shows when it comes in. It is above the shown result of its Run, so the panel
+  // puts it at the top of the view, or at the bottom of the panel when the content after it is lower than the view.
+  const revealSteering = useRef<string>(undefined);
+  const reveal = (view: HTMLElement) => {
+    const line = revealSteering.current === undefined ? null
+      : view.querySelector(`[data-steering-input="${revealSteering.current}"]`);
+    // A collapsed panel has no layout, so the input waits until the panel opens.
+    if (line === null || view.getClientRects().length === 0) return false;
+    revealSteering.current = undefined;
+    // The browser stops at the bottom. The scroll event then sets `followNewest` from the place.
+    view.scrollTop += line.getBoundingClientRect().top - view.getBoundingClientRect().top;
+    return true;
+  };
+  useLayoutEffect(() => {
+    const view = conversationView.current;
+    if (view === null) return;
+    const placed = () => { followNewest.current = view.scrollHeight - view.scrollTop - view.clientHeight < 2; };
+    const follow = () => { if (!reveal(view) && followNewest.current) view.scrollTop = view.scrollHeight; };
+    const changed = new MutationObserver(follow);
+    view.addEventListener("scroll", placed);
+    changed.observe(view, { childList: true, subtree: true, characterData: true });
+    return () => {
+      changed.disconnect();
+      view.removeEventListener("scroll", placed);
+    };
+  }, []);
+  // The list of `历史对话` is at the top of the panel, so the panel goes to the top when the list opens.
+  useLayoutEffect(() => {
+    const view = conversationView.current;
+    if (!listOpen || view === null) return;
+    followNewest.current = false;
+    view.scrollTop = 0;
+  }, [listOpen]);
+  // The panel shows the newest message before its first paint. A collapsed panel does not scroll, so it also shows
+  // the newest message, or a steering input that came in, when it opens again.
+  useLayoutEffect(() => {
+    const view = conversationView.current;
+    if (!collapsed && view !== null && !reveal(view) && followNewest.current) view.scrollTop = view.scrollHeight;
+  }, [collapsed]);
   // The address opens its Conversation only after the panel read the stored request, so that it knows its state.
   const [storedReadDone, setStoredReadDone] = useState(reference === undefined);
   const requestedOpened = useRef(false);
@@ -424,7 +472,11 @@ export function WritingAssistantPanel({
     setReference(current);
     if (read > runReads.current.applied) {
       runReads.current.applied = read;
-      setRun(result);
+      // Between two steps of a Run, a read has no decision (the next step has none yet). The panel keeps the
+      // decision that it shows until a read with a decision or the settled read. A send and the open of a
+      // Conversation clear the shown Run, so the kept decision is always of this Run.
+      setRun((shown) => shown !== undefined && shown.decision.kind !== "absent" && result.decision.kind === "absent"
+        && !settledRun(result) ? { ...result, decision: shown.decision } : result);
     }
     // The Run exists, so its references go from the composer also after a lost acknowledgement.
     clearDraftReferences(current.scope, current.referenceKeys ?? []);
@@ -559,6 +611,7 @@ export function WritingAssistantPanel({
     const sequence = ++openSequence.current;
     const latest = () => sequence === openSequence.current;
     setListOpen(false);
+    followNewest.current = true;
     setStatus("");
     setOpenFailed(false);
     // A Run check of the earlier Conversation shows no result on this selection.
@@ -678,7 +731,8 @@ export function WritingAssistantPanel({
         ...(previous?.opened === undefined ? {} : { opened: previous.opened }),
         ...(previous?.conversationId === undefined || previous.conversationChoice === "new"
           ? {} : { conversationId: previous.conversationId }),
-        history: previous === undefined || previousRun === undefined ? [] : [
+        // A new Conversation has no exchange of the earlier Conversation.
+        history: previous === undefined || previousRun === undefined || previous.conversationChoice === "new" ? [] : [
           ...(previous.history ?? []), {
             requestId: previous.correlationId, chapterId: previous.chapterId, conversationId: previousRun.conversation_id,
             runId: previousRun.run_id, run: previousRun,
@@ -730,6 +784,8 @@ export function WritingAssistantPanel({
       saveReference(current);
       onRecorded?.();
       storedNew = true;
+      // The author can scroll during the wait for the Challenge. The sent message shows at the bottom all the same.
+      followNewest.current = true;
       setReference(current);
       setRun(undefined);
       commandSent = true;
@@ -792,18 +848,22 @@ export function WritingAssistantPanel({
     ? <p className="assistant-status" data-assistant-earlier-hidden="">更早的消息没有显示。</p> : null;
   // A Conversation that opens is in place of the current one. Its newest Run is the current exchange from the start,
   // so that the controls of that Run stay when the open ends.
+  // After `新对话`, the panel shows an empty new Conversation until the next send (ADR 0108 section 1).
+  const fresh = opening === undefined && reference?.conversationChoice === "new";
   const shownHistory = opening !== undefined
     ? (opening.read?.rows ?? []).slice(0, -1).map((row) => openedExchange(row, opening.conversationId,
       opening.runs[row.run_id]))
-    : reference === undefined ? []
-      : (reference.history ?? []).map((exchange) => ({ ...exchange, chapterId: exchange.chapterId ?? reference.chapterId }));
+    : reference === undefined || fresh ? []
+      // A browser session of an earlier version can hold exchanges of an earlier Conversation. They do not show.
+      : (reference.history ?? []).filter((exchange) => exchange.conversationId === reference.conversationId)
+        .map((exchange) => ({ ...exchange, chapterId: exchange.chapterId ?? reference.chapterId }));
   const newestRow = opening?.read?.rows.at(-1);
   const newestRun = newestRow === undefined ? undefined : opening?.runs[newestRow.run_id];
   const current: CurrentExchange | undefined = opening !== undefined
     ? newestRow === undefined ? undefined : { message: newestRow.author_message, chapterId: newestRow.chapter_id,
       runId: newestRow.run_id, conversationId: opening.conversationId,
       ...(newestRun === undefined ? {} : { run: newestRun, ...selectedSkillNames(newestRun) }) }
-    : reference === undefined ? undefined : { ...reference, ...(run === undefined ? {} : { run }) };
+    : reference === undefined || fresh ? undefined : { ...reference, ...(run === undefined ? {} : { run }) };
   const currentRun = current?.run;
   const currentTerminal = currentRun !== undefined && settledRun(currentRun);
   const busy = sending || opening !== undefined;
@@ -835,20 +895,19 @@ export function WritingAssistantPanel({
             disabled={context === undefined || unresolved || sending}
             onClick={() => setListOpen((open) => !open)}>历史对话</button>
         </header>
-        <div className="assistant-conversation" aria-live="polite">
+        <div className="assistant-conversation" aria-live="polite" ref={conversationView}>
           {listOpen && context !== undefined ? <ProjectConversationList scope={context.scope} baseUrl={context.baseUrl}
-            fetchImpl={context.fetchImpl} currentConversationId={opening?.conversationId ?? reference?.conversationId}
+            fetchImpl={context.fetchImpl}
+            currentConversationId={fresh ? undefined : opening?.conversationId ?? reference?.conversationId}
             disabled={unresolved || sending}
             onSelect={(conversationId) => void openConversation(conversationId, CONVERSATION_OPEN_FAILED_SENTENCE)} />
             : null}
           {availability === "unavailable" ? (
             <p className="assistant-status">写作助手当前不可用。你仍可以直接写作。</p>
           ) : null}
-          {shownHistory.map((exchange, index, history) => (
+          {shownHistory.map((exchange) => (
             <section className="assistant-exchange" key={exchange.requestId} data-assistant-history-run={exchange.runId}>
               {earlierHidden(exchange.runId)}
-              {index > 0 && history[index - 1]?.conversationId !== exchange.conversationId
-                ? <p className="assistant-conversation-boundary">新对话</p> : null}
               <AuthorMessages message={exchange.message} labels={exchange.referenceLabels}
                 skills={exchange.skillNames} run={exchange.run} guidance={exchange.guidance} />
               {opening !== undefined && exchange.run === undefined
@@ -861,7 +920,10 @@ export function WritingAssistantPanel({
                 ? <RunResultList run={exchange.run} results={runResults(exchange.run)!} context={context} history
                   tree={context?.tree} sourceChapterId={exchange.chapterId} onNavigate={onNavigateProposal} />
                 : <>
-                  {exchange.result === undefined ? null : <p className="assistant-result">{exchange.result}</p>}
+                  {exchange.result === undefined ? null
+                    : exchange.run !== undefined && answerText(exchange.run) !== undefined
+                      ? <AnswerText text={exchange.result} className="assistant-result" />
+                      : <p className="assistant-result">{exchange.result}</p>}
                   {exchange.run === undefined ? null
                     : <><SkillUseList run={exchange.run} /><ManuscriptUseList run={exchange.run} /></>}
                   {exchange.run === undefined || context === undefined || !researchDecision(exchange.run) ? null
@@ -875,13 +937,14 @@ export function WritingAssistantPanel({
           {current === undefined ? null : (
             <section className="assistant-exchange" data-assistant-current-run="">
               {earlierHidden(current.runId)}
-              {shownHistory.length > 0 && shownHistory.at(-1)?.conversationId !== current.conversationId
-                ? <p className="assistant-conversation-boundary">新对话</p> : null}
               <AuthorMessages message={current.message} labels={current.referenceLabels}
                 skills={current.skillNames} run={currentRun} guidance={current.guidance} />
+              {/* Before the Run read answers, the row of a Conversation tells if its newest Run is not settled. A
+                waiting Run can be settled with no result, which the row does not tell. */}
               {currentTerminal ? null : opening !== undefined && currentRun === undefined
+                && !["queued", "claimed", "paused"].includes(newestRow?.status ?? "")
                 ? <p className="assistant-status" data-assistant-result-loading="">{RESULT_LOADING_SENTENCE}</p>
-                : <p data-assistant-run-status="">{currentRun === undefined ? "请求结果待确认" : runLabels[currentRun.status]}</p>}
+                : <p data-assistant-run-status="">{PROCESSING_WORDS}</p>}
               {/* The plan and the Subruns are below the status line while the Run works, and above the first result
                 after it ends (ADR 0103). */}
               {currentRun === undefined ? null : <RunPlanList run={currentRun} />}
@@ -891,7 +954,9 @@ export function WritingAssistantPanel({
                 ? <RunResultList run={currentRun} results={runResults(currentRun)!} context={context} history={false}
                   tree={context?.tree} sourceChapterId={current.chapterId} onNavigate={onNavigateProposal}>
                   {useResearch}</RunResultList>
-                : <><p className="assistant-result" data-assistant-result="">{resultText(currentRun) ?? "结果尚未生成。"}</p>
+                : <>{answerText(currentRun) !== undefined ? <AnswerText text={answerText(currentRun)!} className="assistant-result" current />
+                  : resultText(currentRun) === undefined ? null
+                    : <p className="assistant-result" data-assistant-result="">{resultText(currentRun)}</p>}
                   <SkillUseList run={currentRun} />
                   <ManuscriptUseList run={currentRun} />
                   {context === undefined ? null
@@ -900,11 +965,12 @@ export function WritingAssistantPanel({
                     : <ProposalLocationLinks locations={currentRun.decision.locations ?? []} tree={context?.tree}
                       sourceChapterId={current.chapterId} onNavigate={onNavigateProposal} />}</>}
               {currentTerminal || opening !== undefined ? null : <button type="button" data-assistant-inspect=""
-                onClick={() => { void inspectResult(); }}>检查结果</button>}
+                onClick={() => { void inspectResult(); }}>刷新</button>}
               {resultUnavailable && opening === undefined ? <p role="status">请求结果暂不可读取，请稍后检查。</p> : null}
             </section>
           )}
-          {(reference?.conversationChoice === "new" || (reference === undefined && openFailed)) && opening === undefined
+          {/* After a failed open, the panel has no Conversation, and the next message starts a new one. */}
+          {reference === undefined && openFailed && opening === undefined
             ? <p className="assistant-status">下一条消息将开始新对话。</p> : null}
           {status.length > 0 ? <p role="status">{status}</p> : null}
         </div>
@@ -920,6 +986,9 @@ export function WritingAssistantPanel({
             };
           }}
           onGuidanceRetained={(steeringInputId, labels, references) => {
+            // The panel shows the steering input, as it shows a sent request. A Run read can show it before this
+            // reply or after it. The status line of the reply comes after it, so the panel shows it at that change.
+            revealSteering.current = steeringInputId;
             const latest = context === undefined ? undefined : readReference(context.scope);
             if (latest === undefined || (labels.length === 0 && references.length === 0)) return;
             const next = { ...latest, guidance: [...latest.guidance ?? [], { steeringInputId, labels, references }] };

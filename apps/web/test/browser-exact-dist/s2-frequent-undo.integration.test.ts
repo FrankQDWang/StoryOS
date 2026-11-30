@@ -15,7 +15,7 @@ import {
   openApplicationFrame,
   openFirstChapterForm,
   submitChapterForm,
-  submitProjectForm,
+  openEmptyProject,
   submitVolumeForm,
   waitSaved,
 } from "../support/exact-dist-frame.ts";
@@ -33,8 +33,9 @@ it("keeps the editor writable through frequent Author Undo between Author Edit b
 }, async () => {
   const frame = await openApplicationFrame("StoryOS exact-dist frequent undo");
   const childWindow = applicationWindow(frame);
+  await openEmptyProject(frame, "Frequent Undo Novel");
+  // The page of the Project is a new document, so its resource timing buffer starts at the default size.
   childWindow.performance.setResourceTimingBufferSize(2_000);
-  await submitProjectForm(frame, "Frequent Undo Novel");
   await submitVolumeForm(frame, "Volume A");
   await openFirstChapterForm(frame);
   await submitChapterForm(frame, "Chapter A");

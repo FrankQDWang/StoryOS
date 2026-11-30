@@ -8,11 +8,7 @@ import {
   closeApplicationFrame,
   nextFrameLoad,
   openApplicationFrame,
-  openFirstChapterForm,
-  submitChapterForm,
-  submitProjectForm,
-  submitVolumeForm,
-  waitLastChapter,
+  openProjectWithChapters,
 } from "../support/exact-dist-frame.ts";
 import { manuscriptBody, manuscriptIsEditable, MANUSCRIPT_EDITOR_SELECTOR }
   from "../support/manuscript-surface.ts";
@@ -24,13 +20,7 @@ afterEach(async () => {
 });
 
 async function createThreeChapterProject(frame: HTMLIFrameElement): Promise<void> {
-  await submitProjectForm(frame, "Navigate Reopen Novel");
-  await submitVolumeForm(frame, "Volume A");
-  await openFirstChapterForm(frame);
-  for (const name of ["Chapter A", "Chapter B", "Chapter C"] as const) {
-    await submitChapterForm(frame, name);
-    await waitLastChapter(frame, name);
-  }
+  await openProjectWithChapters(frame, "Navigate Reopen Novel", ["Chapter A", "Chapter B", "Chapter C"]);
 }
 
 it("the author opens each Chapter from the tree and reopens the current Chapter", async () => {
@@ -66,6 +56,10 @@ it("the author opens each Chapter from the tree and reopens the current Chapter"
     throw new Error("the Project or Chapter identity is missing");
   }
   childWindow.localStorage.setItem("current_chapter", chapterBId);
+  // The frame shows the page of the Project, and a change of the fragment alone does not load that page again.
+  const left = nextFrameLoad(frame);
+  frame.src = "about:blank";
+  await left;
   const reopened = nextFrameLoad(frame);
   // A stale Chapter in the local storage or in the fragment does not change the Current Chapter of the reopen. The
   // address `?chapter=` opens its Chapter (ADR 0094 section 9), so the reopen does not use it.

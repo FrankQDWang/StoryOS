@@ -39,10 +39,10 @@ function completedRun(runId: string, results: readonly object[]) {
 }
 
 const ALL = completedRun(artifactFixture.artifact.lineage.run_id, [research, proposal, answer]);
-// ADR 0089 section 8: the Skills of the turn go after its first result, before the place of the research sources.
+// ADR 0108 section 1: one line names the Skills of the turn, after its first result and before the research sources.
 const WITH_SKILLS = { ...ALL, skill_uses: [{ provenance: "author_selected", name: "dialogue-style-guide" },
   { provenance: "agent_selected", name: "internal-comms", reason: "The request asks for an update." }] };
-const SKILL_LINES = ["使用了你选择的技能「dialogue-style-guide」", "使用了技能「internal-comms」：The request asks for an update."];
+const SKILL_LINES = ["用了技能：dialogue-style-guide、internal-comms"];
 // ADR 0095 section 1: the manuscript Tool uses of the turn go after its Skills.
 const WITH_USES = { ...WITH_SKILLS, manuscript_uses: [{ kind: "keyword_search", query: "Lin" },
   { kind: "hybrid_search", question: "谁在渡口等船？" }, { kind: "chapter_read", chapter_id: CHAPTER, title: "Fog" }] };
@@ -84,13 +84,13 @@ async function renderPanel(runs: readonly { run_id: string }[], stored: object) 
       scheduleRefresh: () => () => {},
     }));
   });
-  for (let turn = 0; turn < 40; turn += 1) await act(async () => { await Promise.resolve(); });
+  // Each test waits for the results that it reads.
   return { host: host.host, opened, remove: () => host.close() };
 }
 
 /** The result lines of one exchange in their order, with the controls that go with them. */
 function shownResults(section: Element | null) {
-  return [...section?.querySelectorAll(".assistant-result, [data-assistant-skill-uses] li, "
+  return [...section?.querySelectorAll(".assistant-result, [data-assistant-skill-uses], "
     + "[data-assistant-manuscript-uses] li, "
     + "[data-assistant-research-artifact] p, [data-assistant-research-artifact] li, [data-assistant-use-research], "
     + "[data-proposal-location]") ?? []]
@@ -114,8 +114,8 @@ it.each([
       correlationId: "018f0000-0000-7001-8000-000000000d11", idempotencyKey: "018f0000-0000-7001-8000-000000000d12",
       snapshotId: "018f0000-0000-7001-8000-000000000d13", runId: run.run_id });
     try {
-      expect({ results: shownResults(panel.host.querySelector("[data-assistant-current-run]")), opened: panel.opened })
-        .toEqual({ results: expected, opened: [PROPOSAL] });
+      await expect.poll(() => ({ results: shownResults(panel.host.querySelector("[data-assistant-current-run]")),
+        opened: [...panel.opened] })).toEqual({ results: expected, opened: [PROPOSAL] });
     } finally {
       await panel.remove();
     }
@@ -137,7 +137,7 @@ it.each([
         result: PROPOSAL_SENTENCE }] });
     try {
       // The button "用到故事里" stays with the current Run (#1427).
-      expect(shownResults(panel.host.querySelector(`[data-assistant-history-run="${earlier.run_id}"]`)))
+      await expect.poll(() => shownResults(panel.host.querySelector(`[data-assistant-history-run="${earlier.run_id}"]`)))
         .toEqual([RESEARCH_SYNTHESIS_SENTENCE, ...lines, ...ARTIFACT_LINES, PROPOSAL_SENTENCE, LOCATION, ANSWER]);
     } finally {
       await panel.remove();
@@ -159,9 +159,10 @@ it("shows the line of a search by meaning with no error, in the current turn and
       history: [{ requestId: "018f0000-0000-7001-8000-000000000d1f", chapterId: CHAPTER, conversationId: CONVERSATION,
         runId: earlier.run_id, run: earlier, message: "钟声从哪里来？", status: "completed", result: ANSWER }] });
     try {
-      const turns = [panel.host.querySelector(`[data-assistant-history-run="${earlier.run_id}"]`),
+      const turns = () => [panel.host.querySelector(`[data-assistant-history-run="${earlier.run_id}"]`),
         panel.host.querySelector("[data-assistant-current-run]")];
-      expect(turns.map(turn => [shownResults(turn), turn?.querySelectorAll("[role=alert], [role=status]").length,
+      await expect.poll(() => turns().map(turn => [shownResults(turn),
+        turn?.querySelectorAll("[role=alert], [role=status]").length,
         turn?.querySelector("[data-assistant-manuscript-uses]")?.querySelectorAll("a, button").length]))
         .toEqual([0, 1].map(() => [[ANSWER, "按意思在全书中搜索了「钟声从哪里来？」"], 0, 0]));
     } finally {
@@ -183,11 +184,11 @@ it("shows a Memory write as the result of a Run with no other result, also of a 
         history: [{ requestId: "018f0000-0000-7001-8000-000000000d1b", chapterId: CHAPTER, conversationId: CONVERSATION,
           runId: earlier.run_id, run: earlier, message: "改成铜铃声。", status: "cancelled" }] });
       try {
-        const history = panel.host.querySelector(`[data-assistant-history-run="${earlier.run_id}"]`);
-        const turn = panel.host.querySelector("[data-assistant-current-run]");
+        const history = () => panel.host.querySelector(`[data-assistant-history-run="${earlier.run_id}"]`);
+        const turn = () => panel.host.querySelector("[data-assistant-current-run]");
         // The line has no control and no link, and the sentence for a Run with no result is not there.
-        expect([shownResults(history), shownResults(turn),
-          [history, turn].map(section => section?.querySelectorAll("a, button").length)])
+        await expect.poll(() => [shownResults(history()), shownResults(turn()),
+          [history(), turn()].map(section => section?.querySelectorAll("a, button").length)])
           .toEqual([["已记住：铜铃声"], ["已记住：铜铃"], [0, 0]]);
       } finally {
         await panel.remove();

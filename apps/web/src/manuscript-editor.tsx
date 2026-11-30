@@ -1,11 +1,12 @@
 import { useEffect, useRef, useSyncExternalStore } from "react";
 import { EditorContent, useEditor } from "@tiptap/react";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
-import { TextSelection } from "@tiptap/pm/state";
+import { TextSelection, type Transaction } from "@tiptap/pm/state";
 
 import { firstOwnerRange } from "./first-owner-range.ts";
 
 import type { ArrivalSink, EditorSelection } from "./arrival-input.ts";
+import { chapterCharacterCount, showChapterCharacterCount } from "./chapter-character-count.ts";
 import type { EditorSessionWritingController } from "./editor-session-writing.ts";
 import {
   captureManuscriptChange,
@@ -263,6 +264,23 @@ export function ManuscriptEditor({
     return true;
   };
 
+  // The statistics panel shows the count of the Chapter on the screen at once after each change (ADR 0108 section 2).
+  useEffect(() => {
+    if (editor === null) return;
+    const show = () => {
+      const blocks = readManuscriptParagraphs(editor.state.doc);
+      showChapterCharacterCount(blocks === undefined ? undefined
+        : chapterCharacterCount(blocks.map((block) => block.text)));
+    };
+    const changed = ({ transaction }: { transaction: Transaction }) => { if (transaction.docChanged) show(); };
+    show();
+    editor.on("transaction", changed);
+    return () => {
+      editor.off("transaction", changed);
+      showChapterCharacterCount(undefined);
+    };
+  }, [editor]);
+
   useEffect(() => {
     editor?.setEditable(editable);
     // A read-only Arriving Chapter keeps the focus of a click, for the caret at the start of input (#1934).
@@ -471,7 +489,7 @@ export function ManuscriptEditor({
 
   if (editor === null) return null;
   return <>
-    <EditorContent editor={editor} />
+    <EditorContent editor={editor} className="manuscript-editor-frame" />
     {referenceSource === undefined ? null
       : <AddReferenceControl editor={editor} source={referenceSource} tracked={trackedReferencesRef.current} />}
   </>;

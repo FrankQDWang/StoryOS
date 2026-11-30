@@ -14,7 +14,7 @@ import {
   openApplicationFrame,
   openFirstChapterForm,
   submitChapterForm,
-  submitProjectForm,
+  openEmptyProject,
   submitVolumeForm,
   typeIntoCurrent,
 } from "../support/exact-dist-frame.ts";
@@ -69,7 +69,7 @@ async function requestExport(root: Element): Promise<void> {
 
 it("exports a durable human-readable manuscript through the Worker", { timeout: 120_000 }, async () => {
   const frame = await openApplicationFrame("StoryOS exact-dist readable export");
-  await submitProjectForm(frame, "Readable Export Novel");
+  await openEmptyProject(frame, "Readable Export Novel");
   await submitVolumeForm(frame, "Volume A");
   await openFirstChapterForm(frame);
   await submitChapterForm(frame, "Chapter A");

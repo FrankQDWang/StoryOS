@@ -4,6 +4,7 @@ import type { BrowserContext, Cookie, Page } from "playwright";
 import { manuscriptBody as visibleChapterBody } from "./manuscript-surface.ts";
 import { queryStoryOSPostgres as queryPostgres } from "./node-integration";
 import { assertProjectReceipts } from "./project-receipts.ts";
+import { openEmptyProjectPage } from "./empty-project.ts";
 
 const USER = "018f0000-0000-7001-8000-000000000001";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -152,9 +153,7 @@ export async function verifyProductionHostJourney(sharedContext: BrowserContext)
     await blockedEmbedding;
     assert.equal(await embedding.frameLocator("iframe").locator("#app").count(), 0);
 
-    await writer.locator('input[name="title"]').fill("Production host acceptance");
-    await writer.locator('input[name="title"]').press("Enter");
-    await writer.locator('#app[data-boot-state="empty-project-ready"]').waitFor();
+    await openEmptyProjectPage(writer, origin, "Production host acceptance");
     const projectId = await writer.locator("[data-project-id]").getAttribute("data-project-id");
     assert.ok(projectId !== null && UUID.test(projectId));
     await writer.locator("[data-add-chapter]").click();
@@ -280,9 +279,7 @@ export async function verifyProductionChapterSwitchLoad(sharedContext: BrowserCo
     }
     assert.equal((await observer.goto(`${origin}/`))?.status(), 200);
     await observer.locator('#app[data-boot-state="protected-ready"]').waitFor();
-    await observer.locator('input[name="title"]').fill("Chapter switch at a load");
-    await observer.locator('input[name="title"]').press("Enter");
-    await observer.locator('#app[data-boot-state="empty-project-ready"]').waitFor();
+    await openEmptyProjectPage(observer, origin, "Chapter switch at a load");
     const projectId = await observer.locator("[data-project-id]").getAttribute("data-project-id");
     assert.ok(projectId !== null && UUID.test(projectId));
     await observer.locator("[data-add-chapter]").click();
@@ -340,10 +337,10 @@ export async function verifyProductionChapterSwitchLoad(sharedContext: BrowserCo
     }
 
     if (held === "clock") await typeAndSave(observer, "start", "Later: ");
-    await addChapter("Chapter B");
+    // The new Chapter opens at once, so its creation makes it the Current Chapter (#1991).
     const selected = observer.waitForResponse((response) =>
       response.url().endsWith("/current-chapter") && response.request().method() === "PUT");
-    await observer.locator("button[data-chapter-id]", { hasText: "Chapter B" }).click();
+    await addChapter("Chapter B");
     assert.equal((await selected).status(), 200);
 
     // The commands of page 1 after this point.
@@ -376,11 +373,14 @@ export async function verifyProductionChapterSwitchLoad(sharedContext: BrowserCo
       assert.equal(await manuscriptBody(writer), "");
       await writer.locator("button[data-chapter-id]", { hasText: "Chapter A" }).click();
     }
+    // The Arriving Chapter shows the same text before its switch ends, and the end of the switch can move the caret. So the
+    // input waits for the end of the switch (ADR 0105).
     await writer.waitForFunction((expected) => {
       const status = document.querySelector('[data-save-state="saved"][data-unsettled-intent-count="0"]');
       const shown = [...document.querySelectorAll("[data-manuscript-editor] > p, [data-manuscript-editor] > h1")]
         .map((block) => block.textContent ?? "").join("\n");
-      return status !== null && status.getAttribute("data-editor-failure") === "" && shown === expected;
+      return status !== null && status.getAttribute("data-editor-failure") === ""
+        && status.getAttribute("data-arrival-no-open-suggestion") === "" && shown === expected;
     }, afterLoad);
     if (held === "outcome_unavailable") {
       // The Project keeps Chapter B current, so the reload opens B. Chapter A has the text on the Server.

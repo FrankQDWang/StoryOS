@@ -1,0 +1,168 @@
+import { afterEach, beforeAll, expect, it } from "vitest";
+import { userEvent } from "vitest/browser";
+
+import { RELEASE_1_PROTOCOL_PROFILE } from "../../../../generated/typescript/storyos-public-release-1/release-profile.mjs";
+import { loadStoryOSWebState } from "../../src/app.ts";
+import { mountStage1View } from "../../src/stage1-view.tsx";
+import { jsonResponse } from "./scenario.ts";
+
+// ADR 0108, section 3 (#1993): the home page has the fonts, the colours, and the spacing of the workspace.
+
+const OWNER = "018f0000-0000-7001-8000-000000000001";
+const PROJECTS = [
+  ["018f0000-0000-7001-8000-000000199301", "First Novel"],
+  ["018f0000-0000-7001-8000-000000199302", "Second Novel"],
+  ["018f0000-0000-7001-8000-000000199303", "Third Novel"],
+] as const;
+const INK = "rgb(35, 34, 30)";
+const LINE = "rgb(236, 233, 229)";
+const MUTED = "rgb(119, 117, 110)";
+const CANVAS = "rgb(251, 251, 250)";
+const HOVER = "rgb(240, 238, 234)";
+
+beforeAll(async () => {
+  // The style sheets of index.html, in its order.
+  for (const href of ["/src/writing-workspace.css", "/src/new-project.css", "/src/project-address.css",
+    "/src/home-page.css"]) {
+    const styles = Object.assign(document.createElement("link"), { rel: "stylesheet", href });
+    const loaded = new Promise((resolve, reject) => { styles.onload = resolve; styles.onerror = reject; });
+    document.head.append(styles);
+    await loaded;
+  }
+});
+
+afterEach(() => { document.body.replaceChildren(); });
+
+/** The vertical centre of `element` on the screen. */
+function centre(element: Element): number {
+  const box = element.getBoundingClientRect();
+  return box.top + box.height / 2;
+}
+
+/**
+ * Opens the home page of a Server with three Projects, and returns its root and the requests that it did not serve.
+ * With `holdOpen`, the Server also serves the read of the first Project, which does not end, so its open stays in
+ * progress.
+ */
+async function openHome(holdOpen = false) {
+  const unexpected: string[] = [];
+  const routes = new Map<string, () => Response | Promise<Response>>([
+    ["GET /api/v1/protocol", () => jsonResponse(RELEASE_1_PROTOCOL_PROFILE)],
+    ["GET /api/v1/projects", () => jsonResponse({ schema_id: "storyos.query.project-list.response.v1",
+      correlation_id: "018f0000-0000-7001-8000-000000199304", owner_user_id: OWNER,
+      projects: PROJECTS.map(([projectId, title]) => ({ project_scope: { owner_user_id: OWNER, project_id: projectId },
+        title, revision: "1", open: { kind: "empty" } })) })],
+  ]);
+  if (holdOpen) routes.set(`GET /api/v1/projects/${PROJECTS[0][0]}`, () => new Promise<Response>(() => {}));
+  const fetchImpl: typeof fetch = async (input, init) => {
+    const request = `${init?.method ?? "GET"} ${new URL(input instanceof Request ? input.url : input).pathname}`;
+    const route = routes.get(request);
+    if (route !== undefined) return route();
+    unexpected.push(request);
+    throw new Error(`unexpected request: ${request}`);
+  };
+  document.body.innerHTML = '<main id="app"></main>';
+  const loaded = await loadStoryOSWebState({ documentImpl: document,
+    locationImpl: { origin: location.origin, pathname: "/" }, fetchImpl, cryptoImpl: crypto });
+  mountStage1View(loaded.root, loaded);
+  await expect.poll(() => loaded.root.querySelectorAll("button[data-project-id]").length).toBe(3);
+  return { root: loaded.root, unexpected };
+}
+
+it("shows the Projects as rows in the look of the workspace, with no ready line", async () => {
+  const { root, unexpected } = await openHome();
+  const page = root.querySelector<HTMLElement>("section.home-page")!;
+  const rows = [...root.querySelectorAll<HTMLElement>(".home-page ul.project-list > li.project-row")];
+  const title = rows[0]!.querySelector<HTMLButtonElement>("button[data-project-id]")!;
+  const create = root.querySelector<HTMLFormElement>(".home-page form.project-create")!;
+  const style = (selector: string) => getComputedStyle(root.querySelector(selector)!);
+  const pageBox = page.getBoundingClientRect();
+  const rootBox = root.getBoundingClientRect();
+  expect({
+    text: root.textContent?.includes("本地写作已就绪"),
+    titles: rows.map((row) => row.querySelector("button[data-project-id]")?.textContent),
+    column: { width: pageBox.width, centred: Math.abs((pageBox.left - rootBox.left) - (rootBox.right - pageBox.right)) <= 1 },
+    heading: style(".home-page h1").fontFamily.startsWith('"Noto Serif SC"'),
+    title: { font: getComputedStyle(title).fontFamily.startsWith('"Noto Serif SC"'), colour: getComputedStyle(title).color },
+    rows: rows.map((row) => row.getBoundingClientRect().height >= 44),
+    list: style(".project-list").borderTopColor,
+    between: getComputedStyle(rows[1]!).borderTopColor,
+    create: {
+      // The button is beside the input, on its line.
+      beside: Math.abs(create.querySelector("button")!.getBoundingClientRect().bottom
+        - create.querySelector("input")!.getBoundingClientRect().bottom) <= 1,
+      label: style(".project-create label").color,
+      input: style('.project-create input[name="title"]').borderTopColor,
+      button: { background: style(".project-create button").backgroundColor, colour: style(".project-create button").color },
+    },
+    unexpected,
+  }).toEqual({
+    text: false,
+    titles: PROJECTS.map(([, name]) => name),
+    column: { width: 560, centred: true },
+    heading: true,
+    title: { font: true, colour: INK },
+    rows: [true, true, true],
+    list: LINE,
+    between: LINE,
+    create: { beside: true, label: MUTED, input: "rgb(223, 220, 215)",
+      button: { background: "rgb(52, 51, 47)", colour: CANVAS } },
+    unexpected: [],
+  });
+});
+
+it("shows the menu of a row on keyboard focus and on hover, and the rename input in the place of the title", async () => {
+  const { root, unexpected } = await openHome();
+  const row = root.querySelector<HTMLElement>(".project-row")!;
+  const title = row.querySelector<HTMLButtonElement>("button[data-project-id]")!;
+  const menu = row.querySelector<HTMLButtonElement>("[data-project-menu]")!;
+  const hidden = { menu: getComputedStyle(menu).opacity, row: getComputedStyle(row).backgroundColor };
+  title.focus();
+  await userEvent.keyboard("{Tab}");
+  const focused = { active: document.activeElement === menu, menu: getComputedStyle(menu).opacity };
+  menu.blur();
+  await userEvent.hover(title);
+  const hovered = { menu: getComputedStyle(menu).opacity, row: getComputedStyle(row).backgroundColor };
+  menu.click();
+  await expect.poll(() => root.querySelector("[data-begin-rename-project]")).not.toBeNull();
+  root.querySelector<HTMLButtonElement>("[data-begin-rename-project]")!.click();
+  await expect.poll(() => row.querySelector('form[data-rename] input[name="rename-title"]')).not.toBeNull();
+  const input = row.querySelector<HTMLInputElement>('form[data-rename] input[name="rename-title"]')!;
+  const renaming = { title: getComputedStyle(title).display, value: input.value,
+    font: getComputedStyle(input).fontFamily.startsWith('"Noto Serif SC"'),
+    wide: input.getBoundingClientRect().width > row.getBoundingClientRect().width / 2,
+    // The menu stays on the line of the input.
+    inline: Math.abs(centre(menu) - centre(input)) <= 2 };
+  // Escape ends the rename with no request.
+  await userEvent.keyboard("{Escape}");
+  await expect.poll(() => getComputedStyle(title).display).not.toBe("none");
+  expect({ hidden, focused, hovered, renaming, unexpected }).toEqual({
+    hidden: { menu: "0", row: "rgba(0, 0, 0, 0)" },
+    focused: { active: true, menu: "1" },
+    hovered: { menu: "1", row: HOVER },
+    renaming: { title: "none", value: "First Novel", font: true, wide: true, inline: true },
+    unexpected: [],
+  });
+});
+
+it("shows the title buttons and the create button as disabled while a Project opens", async () => {
+  const { root, unexpected } = await openHome(true);
+  const titles = [...root.querySelectorAll<HTMLButtonElement>(".project-row > button[data-project-id]")];
+  const create = root.querySelector<HTMLButtonElement>(".project-create button")!;
+  const look = () => ({
+    titles: titles.map((title) => ({ disabled: title.disabled, colour: getComputedStyle(title).color,
+      cursor: getComputedStyle(title).cursor })),
+    create: { disabled: create.disabled, background: getComputedStyle(create).backgroundColor,
+      cursor: getComputedStyle(create).cursor },
+  });
+  const before = look();
+  titles[0]!.click();
+  await expect.poll(() => create.disabled).toBe(true);
+  expect({ before, waiting: look(), unexpected }).toEqual({
+    before: { titles: titles.map(() => ({ disabled: false, colour: INK, cursor: "pointer" })),
+      create: { disabled: false, background: "rgb(52, 51, 47)", cursor: "pointer" } },
+    waiting: { titles: titles.map(() => ({ disabled: true, colour: MUTED, cursor: "default" })),
+      create: { disabled: true, background: "rgb(163, 159, 150)", cursor: "default" } },
+    unexpected: [],
+  });
+});

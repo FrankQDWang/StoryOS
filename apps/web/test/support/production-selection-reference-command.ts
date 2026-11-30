@@ -12,6 +12,7 @@ import { RELEASE_1_PROTOCOL_PROFILE } from "../../../../generated/typescript/sto
 import { runStoryOSWorker, sessionFetch } from "./node-integration.ts";
 import { assertProjectReceipts } from "./project-receipts.ts";
 import { SECURITY_POLICY_REVISION, uuidV7 } from "../../src/client-identity.ts";
+import { openEmptyProjectPage } from "./empty-project.ts";
 
 const repositoryRoot = fileURLToPath(new URL("../../../..", import.meta.url));
 const PARAGRAPHS = ["雨夜。渡口无人。", "船夫在等着。", "灯灭了。"];
@@ -37,9 +38,7 @@ export async function verifyProductionSelectionReference(context: BrowserContext
   try {
     assert.equal((await page.goto(origin))?.status(), 200);
     await page.locator('#app[data-boot-state="protected-ready"]').waitFor();
-    await page.locator('input[name="title"]').fill(`Selection reference ${uuidV7()}`);
-    await page.locator('input[name="title"]').press("Enter");
-    await page.locator('#app[data-boot-state="empty-project-ready"]').waitFor();
+    await openEmptyProjectPage(page, origin, `Selection reference ${uuidV7()}`);
     const projectId = await page.locator("[data-project-id]").getAttribute("data-project-id");
     assert.ok(projectId);
     const options = { baseUrl: origin, projectId, fetchImpl: sessionFetch(origin, "session-a") };
@@ -174,9 +173,7 @@ async function verifyNewChapterSelection(context: BrowserContext, origin: string
   try {
     assert.equal((await page.goto(origin))?.status(), 200);
     await page.locator('#app[data-boot-state="protected-ready"]').waitFor();
-    await page.locator('input[name="title"]').fill(`New Chapter reference ${uuidV7()}`);
-    await page.locator('input[name="title"]').press("Enter");
-    await page.locator('#app[data-boot-state="empty-project-ready"]').waitFor();
+    await openEmptyProjectPage(page, origin, `New Chapter reference ${uuidV7()}`);
     await page.locator("[data-add-chapter]").click();
     await page.locator("[data-create-volume-action]").click();
     await page.locator('input[name="volume-title"]').fill("渡口卷");
@@ -197,18 +194,23 @@ async function verifyNewChapterSelection(context: BrowserContext, origin: string
     await createChapter("渡口");
     await expect(page.locator("h2")).toHaveText("渡口");
     await typeInEditor(PARAGRAPHS[0]!);
-    await createChapter("灯塔");
-    const newChapter = page.locator('nav[aria-label="稿件目录"] button[data-chapter-id]', { hasText: "灯塔" });
-    await newChapter.waitFor();
-    // The workspace of the new Chapter loses the response of its first outline read. Before #1175 the
-    // control then stayed absent until a reload.
+    // The new Chapter opens at once (#1991). Its workspace loses the response of its first outline read after the Set
+    // Current Chapter request. Before #1175 the control then stayed absent until a reload.
+    let switched = false;
+    page.on("request", (request) => {
+      if (request.url().endsWith("/current-chapter") && request.method() === "PUT") switched = true;
+    });
     let lostTreeRead = false;
+    let recoveredTreeRead = false;
+    page.on("response", (response) => {
+      if (lostTreeRead && response.url().endsWith("/manuscript/tree") && response.ok()) recoveredTreeRead = true;
+    });
     await page.route((url) => url.pathname.endsWith("/manuscript/tree"), async (route) => {
-      if (lostTreeRead) return route.continue();
+      if (!switched || lostTreeRead) return route.continue();
       lostTreeRead = true;
       return route.abort("failed");
     });
-    await newChapter.click();
+    await createChapter("灯塔");
     await expect(page.locator("h2")).toHaveText("灯塔");
     await typeInEditor("海上起雾。");
     await page.keyboard.press("Home");
@@ -216,7 +218,7 @@ async function verifyNewChapterSelection(context: BrowserContext, origin: string
     await page.locator("[data-add-selection-reference]").click();
     await expect(page.locator("[data-selection-reference-label]")).toHaveCount(1);
     await expect(page.locator('[data-selection-reference-label="第 2 章 灯塔（第 1 段）"]')).toHaveCount(1);
-    assert.equal(lostTreeRead, true);
+    assert.deepEqual({ lostTreeRead, recoveredTreeRead }, { lostTreeRead: true, recoveredTreeRead: true });
     assert.deepEqual(errors, []);
   } finally {
     await page.close();

@@ -18,6 +18,7 @@ import { verifyProductionFirstOwnerEdit } from "./production-first-owner-edit-co
 import { queryStoryOSPostgres, runStoryOSWorker, sessionFetch, startStoryOSServer, stopStoryOSServer } from "./node-integration";
 import { assertProjectReceipts } from "./project-receipts.ts";
 import { SECURITY_POLICY_REVISION, uuidV7 } from "../../src/client-identity.ts";
+import { openEmptyProjectPage } from "./empty-project.ts";
 
 const repositoryRoot = fileURLToPath(new URL("../../../..", import.meta.url));
 const USER = "018f0000-0000-7001-8000-000000000001";
@@ -40,9 +41,7 @@ export async function verifyProductionProseRequest(context: BrowserContext, scen
   try {
     assert.equal((await page.goto(origin))?.status(), 200);
     await page.locator('#app[data-boot-state="protected-ready"]').waitFor();
-    await page.locator('input[name="title"]').fill(`${scenario === "first_owner_edit" ? "First owner edit" : "Prose request"} ${uuidV7()}`);
-    await page.locator('input[name="title"]').press("Enter");
-    await page.locator('#app[data-boot-state="empty-project-ready"]').waitFor();
+    await openEmptyProjectPage(page, origin, `${scenario === "first_owner_edit" ? "First owner edit" : "Prose request"} ${uuidV7()}`);
     await page.locator("[data-project-id]").waitFor();
     const projectId = await page.locator("[data-project-id]").getAttribute("data-project-id");
     assert.ok(projectId !== null && UUID.test(projectId), `Project id: ${projectId}`);
@@ -666,7 +665,9 @@ export async function verifyProductionProseRequest(context: BrowserContext, scen
     await page.screenshot({ path: join(repositoryRoot, "target", "issue-851-follow-up.png"), fullPage: true });
     await page.locator("[data-assistant-new-conversation]").click();
     await page.reload();
-    await page.getByText("下一条消息将开始新对话。").waitFor();
+    // The new Conversation is empty until the next send (ADR 0108 section 1).
+    await page.locator('[data-assistant-availability="available"]').waitFor();
+    await expect(page.locator("[data-assistant-current-run]")).toHaveCount(0);
     const newResponse = page.waitForResponse((response) =>
       new URL(response.url()).pathname.endsWith("/agent-runs") && response.request().method() === "POST");
     await page.locator('[name="assistant-message"]').fill("Help with this passage.");
@@ -699,7 +700,7 @@ export async function verifyProductionProseRequest(context: BrowserContext, scen
     await page.reload();
     await page.locator('[data-assistant-dispatch="completed"]').waitFor();
     assert.deepEqual(await page.locator(".assistant-author-message").allTextContents(),
-      [MESSAGE, CORRECTION, "Help with this passage."]);
+      ["Help with this passage."]);
     assert.deepEqual((await getChapter({ ...options, chapterId })).chapter, acceptedChapter.chapter);
     await page.screenshot({ path: join(repositoryRoot, "target", "issue-851-new-conversation.png"), fullPage: true });
     const freshChapter = acceptedChapter;
@@ -728,7 +729,7 @@ export async function verifyProductionProseRequest(context: BrowserContext, scen
     await page.reload();
     await page.locator('[data-assistant-dispatch="completed"]').waitFor();
     assert.deepEqual(await page.locator(".assistant-author-message").allTextContents(),
-      [MESSAGE, CORRECTION, "Help with this passage.", followUp]);
+      ["Help with this passage.", followUp]);
     assert.deepEqual((await getChapter({ ...options, chapterId })).chapter, freshChapter.chapter);
     await page.screenshot({ path: join(repositoryRoot, "target", "issue-851-plain-follow-up.png"), fullPage: true });
     await assertProjectReceipts([projectId], { projects: 1, receipts: { createProject: 1, createVolume: 1,

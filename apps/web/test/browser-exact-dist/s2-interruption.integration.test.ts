@@ -16,7 +16,7 @@ import {
   openFirstChapterForm,
   reloadProject,
   submitChapterForm,
-  submitProjectForm,
+  openEmptyProject,
   submitVolumeForm,
   waitSaved,
 } from "../support/exact-dist-frame.ts";
@@ -45,7 +45,7 @@ async function journalRecordCount(realm: Window, projectId: string): Promise<num
 
 it("recovers Local Edit Journal text after reload without a second Author Edit", async () => {
   const frame = await openApplicationFrame("StoryOS exact-dist Local Edit Journal recovery");
-  await submitProjectForm(frame, "Journal Recovery Novel");
+  await openEmptyProject(frame, "Journal Recovery Novel");
   await submitVolumeForm(frame, "Volume A");
   await openFirstChapterForm(frame);
   await submitChapterForm(frame, "Chapter A");

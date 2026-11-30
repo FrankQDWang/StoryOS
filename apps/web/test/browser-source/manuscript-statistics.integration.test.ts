@@ -91,7 +91,7 @@ it("reads the statistics again when the first tree of an open is not the tree re
   expect({ all: panel.requests.length, unexpected: panel.unexpected }).toEqual({ all: 2, unexpected: [] });
 });
 
-it("shows no Chapter count when the statistics give the count of another Chapter", async () => {
+it("gives no Server Chapter count for the count of another Chapter, and shows no count with no editor", async () => {
   const panel = await mountPanel();
 
   // The fixture gives the count of the Chapter CHAPTER.

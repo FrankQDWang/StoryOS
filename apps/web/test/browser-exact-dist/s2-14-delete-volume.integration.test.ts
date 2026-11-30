@@ -5,7 +5,7 @@ import { updateClientSessionCookie } from "../support/browser-command-client.ts"
 import {
   closeApplicationFrame,
   openApplicationFrame,
-  submitProjectForm,
+  openEmptyProject,
   submitVolumeForm,
 } from "../support/exact-dist-frame.ts";
 
@@ -49,7 +49,7 @@ async function confirmDeleteVolume(frame: HTMLIFrameElement, title: string): Pro
 it("the author cannot remove a nonempty Volume, then removes an empty Volume", { timeout: 90_000 }, async () => {
   const frame = await openApplicationFrame("StoryOS exact-dist Delete Volume");
 
-  await submitProjectForm(frame, "Delete Volume Novel");
+  await openEmptyProject(frame, "Delete Volume Novel");
 
   for (const [name, expected] of [
     ["Volume A", "Volume A"],

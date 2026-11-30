@@ -1,0 +1,4 @@
+/* The workspace of a new Project and of a Project with no Chapter (ADR 0108, section 3). */
+.chapter-creation-menu button:disabled { color: #a39f96; cursor: default; }
+.chapter-creation-menu button:disabled:hover { background: transparent; }
+.no-chapter-line { margin: 64px auto 0; padding: 0 24px; max-width: 36em; color: #6f6b63; font-size: 14px; line-height: 1.7; text-align: center; }

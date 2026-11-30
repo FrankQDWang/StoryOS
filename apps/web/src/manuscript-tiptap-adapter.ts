@@ -334,8 +334,16 @@ export function storyosEditorProps(blockId: string) {
     },
     handleDrop: (view: EditorView, event: DragEvent) => {
       event.preventDefault();
-      const dropPos = view.posAtCoords({ left: event.clientX, top: event.clientY });
-      if (dropPos !== null) {
+      // A drop on the empty surfaces of the editor goes to the end of the block above it (ADR 0108 section 2). A drop in
+      // the side padding beside a block goes to the line beside it, as a drop in text does.
+      const beside = event.target === view.dom ? blockBeside(view, event.clientY) : undefined;
+      const above = event.target === view.dom && beside === undefined ? endOfBlockAbove(view, event.clientY) : undefined;
+      const left = beside === undefined ? event.clientX
+        : Math.min(Math.max(event.clientX, beside.left + 1), beside.right - 1);
+      const dropPos = view.posAtCoords({ left, top: event.clientY });
+      if (above !== undefined) {
+        view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, above)));
+      } else if (dropPos !== null) {
         const $pos = view.state.doc.resolve(dropPos.pos);
         if ($pos.parent.type.name === "paragraph" || $pos.parent.type.name === "heading"
           || $pos.parent.type.name === "blockProposal") {
@@ -365,6 +373,21 @@ export function storyosEditorProps(blockId: string) {
         view.dispatch(view.state.tr.insertText(event.data));
         return true;
       },
+      // A click in the empty area below the last block puts the caret at its end (ADR 0108 section 2).
+      mousedown: (view: EditorView, event: Event) => {
+        if (!(event instanceof MouseEvent) || event.button !== 0 || event.target !== view.dom || !view.editable) {
+          return false;
+        }
+        const { doc } = view.state;
+        const last = doc.lastChild === null ? null : view.nodeDOM(doc.content.size - doc.lastChild.nodeSize);
+        if (!(last instanceof HTMLElement) || event.clientY <= last.getBoundingClientRect().bottom) return false;
+        const end = endOfBlockAbove(view, event.clientY);
+        if (end === undefined) return false;
+        event.preventDefault();
+        view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, end)));
+        view.focus();
+        return true;
+      },
       dragover: (_view: EditorView, event: Event) => {
         event.preventDefault();
         return true;
@@ -380,6 +403,31 @@ export function storyosEditorProps(blockId: string) {
       },
     },
   };
+}
+
+/** The box of the block of the editor whose vertical span contains `clientY`, if one does. */
+function blockBeside(view: EditorView, clientY: number): DOMRect | undefined {
+  let beside: DOMRect | undefined;
+  view.state.doc.forEach((_node, offset) => {
+    const shown = view.nodeDOM(offset);
+    const box = shown instanceof HTMLElement ? shown.getBoundingClientRect() : undefined;
+    if (box !== undefined && box.top <= clientY && clientY <= box.bottom) beside = box;
+  });
+  return beside;
+}
+
+/**
+ * The end of the last block that takes a caret (a paragraph, a heading, or a candidate that the author can edit) and
+ * starts above `clientY`.
+ */
+function endOfBlockAbove(view: EditorView, clientY: number): number | undefined {
+  let end: number | undefined;
+  view.state.doc.forEach((node, offset) => {
+    if (node.type.name === "blockProposal" && node.attrs.candidateEditable !== true) return;
+    const shown = view.nodeDOM(offset);
+    if (shown instanceof HTMLElement && shown.getBoundingClientRect().top < clientY) end = offset + node.nodeSize - 1;
+  });
+  return end;
 }
 
 function dispatchPlainTextReplacement(

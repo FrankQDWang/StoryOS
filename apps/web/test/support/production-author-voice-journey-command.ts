@@ -216,11 +216,12 @@ export async function verifyProductionAuthorVoiceJourney(context: BrowserContext
     await page.locator(`[data-assistant-run-id="${check.body.effect.run_id}"][data-assistant-dispatch="completed"]`)
       .waitFor();
     await expect(page.locator("[data-assistant-current-run] .assistant-result")).toHaveText(ADVICE);
-    // The panel keeps the earlier exchange above the boundary of the new Conversation.
-    await expect(page.locator("[data-assistant-current-run] .assistant-conversation-boundary")).toHaveText("新对话");
+    // The new Conversation shows only its own exchange, with no divider (ADR 0108 section 1).
+    await expect(page.locator("[data-assistant-history-run]")).toHaveCount(0);
+    await expect(page.locator(".assistant-conversation-boundary")).toHaveCount(0);
     await expect(page.locator("[data-assistant-current-run] [data-sent-skill-label]")).toHaveText(["$conflict-check"]);
-    await expect(page.locator("[data-assistant-current-run] [data-assistant-skill-uses] li"))
-      .toHaveText(["使用了你选择的技能「conflict-check」"]);
+    await expect(page.locator("[data-assistant-current-run] [data-assistant-skill-uses]"))
+      .toHaveText(["用了技能：conflict-check"]);
     await expect(page.locator("[data-assistant-current-run] [data-proposal-location]")).toHaveCount(0);
     await expect(page.locator("[data-manuscript-editor] [data-proposal-id]")).toHaveCount(0);
     // The Project has only the Proposal of the first Run.

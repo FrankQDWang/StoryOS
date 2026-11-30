@@ -9,6 +9,11 @@ const repositoryRoot = resolve(webRoot, "../..");
 export default defineConfig({
   plugins: [react()],
   root: webRoot,
+  resolve: {
+    // ADR 0016 enforces Trusted Types with no default policy. The browser build of this package writes
+    // `innerHTML`, so the build uses its default build, which has no DOM write.
+    alias: { "decode-named-character-reference": fileURLToPath(import.meta.resolve("decode-named-character-reference")) },
+  },
   build: {
     target: "es2022",
     outDir: "dist",
