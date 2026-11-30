@@ -1341,8 +1341,12 @@ it.each([
   expect(server.log.started.slice(from)).toEqual([CHALLENGE, command]);
   server.releaseOnly([command]);
   await expect.poll(() => settled(workspace.root)).toBe(true);
+  // A read of the reopen can start only after another read answers, so the page can have no request in flight
+  // before the last read starts. Wait for the expected reads, then for their end (#2013).
+  const afterCommand = () => sorted(server.log.started.slice(from + 2));
+  await expect.poll(afterCommand).toEqual(sorted(after));
   await expect.poll(server.inFlight).toEqual([]);
-  expect({ after: sorted(server.log.started.slice(from + 2)), unexpected: server.log.unexpected })
+  expect({ after: afterCommand(), unexpected: server.log.unexpected })
     .toEqual({ after: sorted(after), unexpected: [] });
 });
 
