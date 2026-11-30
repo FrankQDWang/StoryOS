@@ -6,7 +6,6 @@ import {
   readManuscriptParagraphs,
 } from "../../src/manuscript-doc.ts";
 import { createArrivalInput } from "../../src/arrival-input.ts";
-import { applyTrustedInput } from "../support/browser-command-client.ts";
 import {
   storyosManuscriptExtensions,
   storyosEditorProps,
@@ -137,15 +136,16 @@ it("changes no block on a move key or a retype key when the selection of the pag
     content: { type: "doc", content: ["One", "Two", "Three"].map((text, index) => ({ type: "paragraph",
       attrs: { id: ids[index] }, content: [{ type: "text", text }] })) } });
   editor = current;
-  // The caret of the editor is in "Two", and the selection of the page moves out of the editor, which keeps the focus.
+  // The caret of the editor is in "Two", and the selection of the page is out of the editor. The editor has no focus, so
+  // no focus check of the editor writes its selection to the page.
   current.commands.setTextSelection(7);
-  current.view.focus();
   getSelection()?.collapse(outside.firstChild, 0);
-  expect(document.activeElement).toBe(current.view.dom);
+  const mod = /Mac|iP(hone|[oa]d)/.test(navigator.platform) ? { metaKey: true } : { ctrlKey: true };
+  const handled = [{ key: "ArrowDown", ...mod }, { key: "1", altKey: true, ...mod }].map((init) =>
+    current.view.someProp("handleKeyDown", (handler) =>
+      handler(current.view, new KeyboardEvent("keydown", { ...init, bubbles: true, cancelable: true }))));
 
-  await applyTrustedInput({ operation: "move_block_down" });
-  await applyTrustedInput({ operation: "retype_block" });
-
+  expect(handled).toEqual([true, true]);
   expect(readManuscriptParagraphs(current.state.doc)).toEqual(ids.map((id, index) => ({ manuscript_block_id: id,
     block_kind: "paragraph", text: ["One", "Two", "Three"][index] })));
 });

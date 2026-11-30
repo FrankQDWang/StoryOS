@@ -6,10 +6,6 @@ function isCandidate(node: ProseMirrorNode): boolean {
   return node.type.name === "blockProposal";
 }
 
-function isChapterBlock(node: ProseMirrorNode | null): boolean {
-  return node?.type.name === "paragraph" || node?.type.name === "heading";
-}
-
 /**
  * The part of a selection in its first owner (ADR 0072). The first owner is the Chapter text or the
  * candidate of the first selected character in document order. The part stops at the next text of another
@@ -30,10 +26,8 @@ export function firstOwnerRange(doc: ProseMirrorNode, from: number, to: number):
       return { from: Math.max(from, $first.start(depth)), to: Math.min(to, $first.end(depth)) };
     }
   }
-  const start = isChapterBlock(doc.resolve(from).parent) ? from : first;
-  // An end after a Chapter block at the document level, as a select-all gives, goes to the end of that block (#2015).
-  const $to = doc.resolve(to);
-  const last = isChapterBlock($to.parent) || !isChapterBlock($to.nodeBefore) ? to : to - 1;
+  const parent = doc.resolve(from).parent.type.name;
+  const start = parent === "paragraph" || parent === "heading" ? from : first;
   let end: number | undefined;
   doc.nodesBetween(start, to, (node, position) => {
     if (end === undefined && isCandidate(node) && position >= start) {
@@ -42,7 +36,7 @@ export function firstOwnerRange(doc: ProseMirrorNode, from: number, to: number):
     }
     return end === undefined;
   });
-  return { from: start, to: end ?? last };
+  return { from: start, to: end ?? to };
 }
 
 /** Narrows a selection that crosses owners to the part in its first owner. Returns true when it narrowed it. */

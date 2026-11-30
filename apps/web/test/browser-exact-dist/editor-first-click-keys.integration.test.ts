@@ -42,7 +42,7 @@ async function typeParagraphs(frame: HTMLIFrameElement, paragraphs: readonly str
  * of the browser, which can come after a key that comes at once (#1914). The hold makes this order certain.
  */
 async function clickBlockEndAndPress(frame: HTMLIFrameElement, block: number,
-  key: "move_block_down" | "retype_block" | "select_all"): Promise<void> {
+  key: "move_block_down" | "move_block_up" | "retype_block"): Promise<void> {
   const realm = applicationWindow(frame);
   const hold = (event: Event) => { event.stopImmediatePropagation(); };
   realm.addEventListener("selectionchange", hold, true);
@@ -55,7 +55,7 @@ async function clickBlockEndAndPress(frame: HTMLIFrameElement, block: number,
 }
 
 it("moves and retypes the block that has the caret, right after the first click into an editor with no focus (#1914)", {
-  timeout: 90_000,
+  timeout: 120_000,
 }, async () => {
   const frame = await openApplicationFrame("Editor first click keys");
   const projectId = await openProjectWithChapters(frame, "Editor first click keys", ["Chapter A", "Chapter B"]);
@@ -71,23 +71,38 @@ it("moves and retypes the block that has the caret, right after the first click 
     return waitSaved(root());
   };
 
-  const kinds = () => manuscriptEditor(root(), applicationWindow(frame)).getAttribute("data-manuscript-block-kinds");
-  const shown = async () => ({ body: manuscriptBody(manuscriptEditor(root(), applicationWindow(frame))), kinds: kinds(),
-    stored: (await storedBlocks(frame, projectId, chapterA)).map(({ block_kind, text }) => [block_kind, text]) });
+  // The proof of the stored text reads it after a new load.
+  const reloaded = async () => {
+    const loaded = await reloadProject(frame, projectId);
+    const editor = manuscriptEditor(loaded, applicationWindow(frame));
+    return { body: manuscriptBody(editor), kinds: editor.getAttribute("data-manuscript-block-kinds"),
+      stored: (await storedBlocks(frame, projectId, chapterA)).map(({ block_kind, text }) => [block_kind, text]) };
+  };
 
   // The last block cannot move down, so the key changes nothing. The typed text after it shows where the caret is.
   const opened = await switchAwayAndBack();
   await clickBlockEndAndPress(frame, 2, "move_block_down");
   await applyTrustedInput({ operation: "insert_text", text: "!" });
   await waitSaved(root(), opened);
-  expect(await shown()).toEqual({ body: "甲段。\n乙段。\n丙段。!", kinds: "paragraph paragraph paragraph",
+  expect(await reloaded()).toEqual({ body: "甲段。\n乙段。\n丙段。!", kinds: "paragraph paragraph paragraph",
     stored: [["paragraph", "甲段。"], ["paragraph", "乙段。"], ["paragraph", "丙段。!"]] });
+
+  // The caret stays in the moved block and in the retyped block, so the typed text after each key goes to its end.
+  const moving = await switchAwayAndBack();
+  await clickBlockEndAndPress(frame, 2, "move_block_up");
+  const moved = await waitSaved(root(), moving);
+  await applyTrustedInput({ operation: "insert_text", text: "#" });
+  await waitSaved(root(), moved);
+  expect(await reloaded()).toEqual({ body: "甲段。\n丙段。!#\n乙段。", kinds: "paragraph paragraph paragraph",
+    stored: [["paragraph", "甲段。"], ["paragraph", "丙段。!#"], ["paragraph", "乙段。"]] });
 
   const reopened = await switchAwayAndBack();
   await clickBlockEndAndPress(frame, 2, "retype_block");
-  await waitSaved(root(), reopened);
-  expect(await shown()).toEqual({ body: "甲段。\n乙段。\n丙段。!", kinds: "paragraph paragraph heading",
-    stored: [["paragraph", "甲段。"], ["paragraph", "乙段。"], ["heading", "丙段。!"]] });
+  const retyped = await waitSaved(root(), reopened);
+  await applyTrustedInput({ operation: "insert_text", text: "?" });
+  await waitSaved(root(), retyped);
+  expect(await reloaded()).toEqual({ body: "甲段。\n丙段。!#\n乙段。?", kinds: "paragraph paragraph heading",
+    stored: [["paragraph", "甲段。"], ["paragraph", "丙段。!#"], ["heading", "乙段。?"]] });
 });
 
 it("removes the selected text of the Chapter with Backspace after a select-all, as one Author Edit (#2015)", {
