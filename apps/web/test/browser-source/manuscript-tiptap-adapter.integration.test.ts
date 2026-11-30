@@ -127,33 +127,65 @@ it("refuses a block move, a block retype, a cut, and a drop in an Arriving Chapt
   expect(texts).toEqual(["Hello", "Hello", "Hello", "Hello", "!Hello", "!!Hello"]);
 });
 
-it("changes no block on a move key or a retype key when the selection of the page is not in the editor", async () => {
+const IDS = [BLOCK_ID, "22222222-2222-4222-8222-222222222222", "33333333-3333-4333-8333-333333333333"] as const;
+
+/**
+ * An editor with the blocks "One", "Two", and "Three", the caret of the editor in "Two" after "T", and the selection of
+ * the page out of the editor. The editor has no focus, so no focus check of the editor writes its selection to the page.
+ */
+function openWithPageSelectionOutside(): Editor {
   const host = document.createElement("div");
   const outside = document.createElement("p");
   outside.textContent = "Outside";
   document.body.append(host, outside);
-  const ids = [BLOCK_ID, "22222222-2222-4222-8222-222222222222", "33333333-3333-4333-8333-333333333333"];
   const current = new Editor({ element: host, injectCSS: false, editorProps: storyosEditorProps(BLOCK_ID),
     extensions: storyosManuscriptExtensions(BLOCK_ID),
     content: { type: "doc", content: ["One", "Two", "Three"].map((text, index) => ({ type: "paragraph",
-      attrs: { id: ids[index] }, content: [{ type: "text", text }] })) } });
+      attrs: { id: IDS[index] }, content: [{ type: "text", text }] })) } });
   editor = current;
-  // The caret of the editor is in "Two", and the selection of the page is out of the editor. The editor has no focus, so
-  // no focus check of the editor writes its selection to the page.
   current.commands.setTextSelection(7);
   getSelection()?.collapse(outside.firstChild, 0);
+  return current;
+}
+
+function handleKey(current: Editor, init: KeyboardEventInit): boolean | void {
+  return current.view.someProp("handleKeyDown", (handler) =>
+    handler(current.view, new KeyboardEvent("keydown", { ...init, bubbles: true, cancelable: true })));
+}
+
+it("changes no block on a move key or a retype key when the selection of the page is not in the editor", async () => {
+  const current = openWithPageSelectionOutside();
   const mod = /Mac|iP(hone|[oa]d)/.test(navigator.platform) ? { metaKey: true } : { ctrlKey: true };
-  const handled = [{ key: "ArrowDown", ...mod }, { key: "1", altKey: true, ...mod }].map((init) =>
-    current.view.someProp("handleKeyDown", (handler) =>
-      handler(current.view, new KeyboardEvent("keydown", { ...init, bubbles: true, cancelable: true }))));
+  const handled = [{ key: "ArrowDown", ...mod }, { key: "1", altKey: true, ...mod }].map((init) => handleKey(current, init));
 
   expect(handled).toEqual([true, true]);
-  expect(readManuscriptParagraphs(current.state.doc)).toEqual(ids.map((id, index) => ({ manuscript_block_id: id,
+  expect(readManuscriptParagraphs(current.state.doc)).toEqual(IDS.map((id, index) => ({ manuscript_block_id: id,
     block_kind: "paragraph", text: ["One", "Two", "Three"][index] })));
 });
 
-const SECOND_ID = "22222222-2222-4222-8222-222222222222";
-const THIRD_ID = "33333333-3333-4333-8333-333333333333";
+it("splits at the selection of the editor on Enter when the selection of the page is not in the editor (#2019)", () => {
+  const current = openWithPageSelectionOutside();
+
+  expect(handleKey(current, { key: "Enter" })).toBe(true);
+  expect(readManuscriptParagraphs(current.state.doc)?.map(({ text }) => text)).toEqual(["One", "T", "wo", "Three"]);
+});
+
+it("keeps the earlier handling of Shift-Enter and Shift-Delete (#2018, #2019)", () => {
+  const current = openWithPageSelectionOutside();
+  const texts = () => readManuscriptParagraphs(current.state.doc)?.map(({ text }) => text);
+  // The selection of the page is in "Three", and the editor did not read it.
+  getSelection()?.collapse(current.view.dom.querySelectorAll("p")[2]?.firstChild ?? null, 2);
+  expect(handleKey(current, { key: "Enter", shiftKey: true })).toBe(true);
+  expect(texts()).toEqual(["One", "T\nwo", "Three"]);
+
+  // From the start of "One" into the second block. Shift-Delete goes to the browser, which cuts the selection on Windows.
+  current.commands.setTextSelection({ from: 1, to: 7 });
+  const shiftDelete = new KeyboardEvent("keydown", { key: "Delete", shiftKey: true, bubbles: true, cancelable: true });
+  expect(storyosEditorProps(BLOCK_ID).handleKeyDown(current.view, shiftDelete)).toBe(false);
+  expect(texts()).toEqual(["One", "T\nwo", "Three"]);
+});
+
+const [, SECOND_ID, THIRD_ID] = IDS;
 
 /** An editor with the blocks `[id, kind, text]` that records the kind of each captured Chapter edit. */
 function openBlocks(blocks: readonly (readonly [string, "paragraph" | "heading", string])[], captured: string[]) {

@@ -197,6 +197,25 @@ function pageSelection(view: EditorView): TextSelection | undefined {
     view.posAtDOM(focusNode, selection.focusOffset));
 }
 
+/** Takes the selection of the page when it is in the editor and the text selection of the editor is different (#2019). */
+function adoptPageSelection(view: EditorView): void {
+  const selection = pageSelection(view);
+  if (selection !== undefined && view.state.selection instanceof TextSelection && !selection.eq(view.state.selection)) {
+    view.dispatch(view.state.tr.setSelection(selection));
+  }
+}
+
+/**
+ * Deletes a selection that is not empty. The first block keeps its identity and kind, also for a selection from its
+ * start, where the default deletion removes the first block (#2018, ADR 0017).
+ */
+function deleteNonEmptySelection(view: EditorView): boolean {
+  const { from, to, empty } = view.state.selection;
+  if (empty) return false;
+  view.dispatch(view.state.tr.delete(from, to).scrollIntoView());
+  return true;
+}
+
 function moveCurrentBlock(view: EditorView, delta: -1 | 1): boolean {
   const blocks = readManuscriptParagraphs(view.state.doc);
   if (blocks === undefined) return true;
@@ -211,6 +230,8 @@ function moveCurrentBlock(view: EditorView, delta: -1 | 1): boolean {
   next.splice(toIndex, 0, block);
   const content = manuscriptContentWithCandidates(view.state.doc, next);
   const transaction = view.state.tr.replaceWith(0, view.state.doc.content.size, content);
+  transaction.setSelection(TextSelection.create(transaction.doc,
+    manuscriptPosition(transaction.doc, toIndex, selection.$from.parentOffset)));
   transaction.setMeta(STORYOS_ORIGIN, "move_block");
   view.dispatch(transaction);
   return true;
@@ -335,10 +356,15 @@ export function storyosEditorProps(blockId: string) {
       "data-manuscript-block-id": blockId,
     },
     handleKeyDown: (view: EditorView, event: KeyboardEvent) => {
+      // A key with a modifier keeps its earlier handling, for example Shift-Delete, the cut of Windows.
+      const plain = !event.shiftKey && !event.altKey && !event.ctrlKey && !event.metaKey;
+      if (plain && (event.key === "Enter" || event.key === "Backspace" || event.key === "Delete")) {
+        adoptPageSelection(view);
+      }
       if (event.key !== "Backspace" && event.key !== "Delete") return false;
       if (view.state.selection instanceof AllSelection) return deleteSelectAll(view);
       narrowToFirstOwner(view);
-      return false;
+      return plain && deleteNonEmptySelection(view);
     },
     handlePaste: (view: EditorView, event: ClipboardEvent) => {
       event.preventDefault();

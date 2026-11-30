@@ -1,7 +1,12 @@
 import { afterEach, expect, it } from "vitest";
 
 import { getChapter } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
-import { applyTrustedInput, recordFrameRequests, updateClientSessionCookie } from "../support/browser-command-client.ts";
+import {
+  applyTrustedInput,
+  recordFrameRequests,
+  updateClientSessionCookie,
+  updateClipboardPermission,
+} from "../support/browser-command-client.ts";
 import { focusManuscriptEnd, manuscriptBody, manuscriptEditor } from "../support/manuscript-surface.ts";
 import {
   appRoot,
@@ -19,6 +24,7 @@ import {
 afterEach(async () => {
   await closeApplicationFrame();
   await updateClientSessionCookie({ action: "clear" });
+  await updateClipboardPermission({ action: "clear" });
   document.body.replaceChildren();
 });
 
@@ -29,11 +35,12 @@ async function storedBlocks(frame: HTMLIFrameElement, projectId: string, chapter
   return chapter.chapter.current_revision.blocks;
 }
 
-/** Types the paragraphs at the end of the Current Chapter, one Enter between two of them. */
+/** Types the paragraphs at the end of the Current Chapter, one Enter between two of them. The first can be empty. */
 async function typeParagraphs(frame: HTMLIFrameElement, paragraphs: readonly string[]): Promise<void> {
   for (const [index, text] of paragraphs.entries()) {
     if (index > 0) await applyTrustedInput({ operation: "enter" });
-    await typeIntoCurrent(frame, text, paragraphs.slice(0, index + 1).join("\n"));
+    else focusManuscriptEnd(manuscriptEditor(appRoot(frame), applicationWindow(frame)), applicationWindow(frame));
+    if (text !== "") await typeIntoCurrent(frame, text, paragraphs.slice(0, index + 1).join("\n"));
   }
 }
 
@@ -42,7 +49,7 @@ async function typeParagraphs(frame: HTMLIFrameElement, paragraphs: readonly str
  * of the browser, which can come after a key that comes at once (#1914). The hold makes this order certain.
  */
 async function clickBlockEndAndPress(frame: HTMLIFrameElement, block: number,
-  key: "move_block_down" | "move_block_up" | "retype_block"): Promise<void> {
+  key: "backspace" | "delete" | "enter" | "move_block_down" | "move_block_up" | "retype_block"): Promise<void> {
   const realm = applicationWindow(frame);
   const hold = (event: Event) => { event.stopImmediatePropagation(); };
   realm.addEventListener("selectionchange", hold, true);
@@ -54,6 +61,40 @@ async function clickBlockEndAndPress(frame: HTMLIFrameElement, block: number,
   }
 }
 
+/** Focuses the editor and puts the selection of the page from `from` to `to`, each a block index and an offset. */
+function selectInEditor(frame: HTMLIFrameElement, from: readonly [number, number], to = from): void {
+  const realm = applicationWindow(frame);
+  const editor = manuscriptEditor(appRoot(frame), realm);
+  const point = ([block, offset]: readonly [number, number]) => {
+    const element = editor.querySelectorAll(":scope > p, :scope > h1")[block];
+    if (element?.firstChild == null) throw new Error("the block has no text");
+    return [element.firstChild, offset] as const;
+  };
+  editor.focus();
+  realm.getSelection()?.setBaseAndExtent(...point(from), ...point(to));
+  realm.document.dispatchEvent(new realm.Event("selectionchange"));
+}
+
+/** Makes `away` and then `back` the Current Chapter, so the editor of `back` has no focus. Returns the saved revision. */
+async function reopenWithNoFocus(frame: HTMLIFrameElement, away: string, back: string): Promise<string> {
+  await makeCurrent(frame, away, "Chapter B");
+  await makeCurrent(frame, back, "Chapter A");
+  expect(frame.contentDocument?.activeElement?.closest("[data-manuscript-editor]") ?? null).toBe(null);
+  return waitSaved(appRoot(frame));
+}
+
+/** The text and the kinds of the editor and the stored blocks of the Chapter, after a new load. */
+async function reloadedChapter(frame: HTMLIFrameElement, projectId: string, chapterId: string) {
+  const loaded = await reloadProject(frame, projectId);
+  const editor = manuscriptEditor(loaded, applicationWindow(frame));
+  return { body: manuscriptBody(editor), kinds: editor.getAttribute("data-manuscript-block-kinds"),
+    stored: (await storedBlocks(frame, projectId, chapterId)).map(({ block_kind, text }) => [block_kind, text]) };
+}
+
+function savedRevision(frame: HTMLIFrameElement): string {
+  return appRoot(frame).querySelector("[data-save-state]")?.getAttribute("data-authoritative-revision-id") ?? "";
+}
+
 it("moves and retypes the block that has the caret, right after the first click into an editor with no focus (#1914)", {
   timeout: 120_000,
 }, async () => {
@@ -63,21 +104,9 @@ it("moves and retypes the block that has the caret, right after the first click 
   const [chapterA = "", chapterB = ""] = ["Chapter A", "Chapter B"]
     .map((title) => chapterButton(root(), title)?.getAttribute("data-chapter-id") ?? "");
   await typeParagraphs(frame, ["甲段。", "乙段。", "丙段。"]);
-
-  const switchAwayAndBack = async () => {
-    await makeCurrent(frame, chapterB, "Chapter B");
-    await makeCurrent(frame, chapterA, "Chapter A");
-    expect(frame.contentDocument?.activeElement?.closest("[data-manuscript-editor]") ?? null).toBe(null);
-    return waitSaved(root());
-  };
-
+  const switchAwayAndBack = () => reopenWithNoFocus(frame, chapterB, chapterA);
   // The proof of the stored text reads it after a new load.
-  const reloaded = async () => {
-    const loaded = await reloadProject(frame, projectId);
-    const editor = manuscriptEditor(loaded, applicationWindow(frame));
-    return { body: manuscriptBody(editor), kinds: editor.getAttribute("data-manuscript-block-kinds"),
-      stored: (await storedBlocks(frame, projectId, chapterA)).map(({ block_kind, text }) => [block_kind, text]) };
-  };
+  const reloaded = () => reloadedChapter(frame, projectId, chapterA);
 
   // The last block cannot move down, so the key changes nothing. The typed text after it shows where the caret is.
   const opened = await switchAwayAndBack();
@@ -144,4 +173,89 @@ it("removes the selected text of the Chapter with Backspace after a select-all, 
   const three = await waitSaved(root(), typedText);
   expect((await storedBlocks(frame, projectId, chapterA)).map(({ text }) => text)).toEqual(["", "正文", ""]);
   expect(await clearAll(1, three)).toEqual({ body: "", authorEdits: 1, stored: [{ ...first, text: "" }] });
+});
+
+// After a Chapter switch, the selection of the editor is at the start of the Chapter. The keys that act there differ from
+// the keys that act at the clicked place. Delete differs only when the first block is empty.
+it.each([
+  { key: "enter" as const, paragraphs: ["一甲", "二乙", "三丙"], block: 1, body: "一甲\n二乙\n\n三丙" },
+  { key: "backspace" as const, paragraphs: ["一甲", "二乙", "三丙"], block: 1, body: "一甲\n二\n三丙" },
+  { key: "delete" as const, paragraphs: ["", "二乙", "三丙"], block: 1, body: "\n二乙三丙" },
+])("acts at the clicked place with $key right after the first click into an editor with no focus (#2019)", {
+  timeout: 120_000,
+}, async ({ key, paragraphs, block, body }) => {
+  const frame = await openApplicationFrame("Editor first click edit keys");
+  const projectId = await openProjectWithChapters(frame, "Editor first click edit keys", ["Chapter A", "Chapter B"]);
+  const [chapterA = "", chapterB = ""] = ["Chapter A", "Chapter B"]
+    .map((title) => chapterButton(appRoot(frame), title)?.getAttribute("data-chapter-id") ?? "");
+  await typeParagraphs(frame, paragraphs);
+
+  const opened = await reopenWithNoFocus(frame, chapterB, chapterA);
+  await clickBlockEndAndPress(frame, block, key);
+  await waitSaved(appRoot(frame), opened);
+
+  const texts = body.split("\n");
+  expect(await reloadedChapter(frame, projectId, chapterA)).toEqual({ body,
+    kinds: texts.map(() => "paragraph").join(" "), stored: texts.map((text) => ["paragraph", text]) });
+});
+
+it("keeps the caret at its place in the moved block after a move key (#2019)", { timeout: 120_000 }, async () => {
+  const frame = await openApplicationFrame("Editor move caret");
+  const projectId = await openProjectWithChapters(frame, "Editor move caret", ["Chapter A"]);
+  const chapterA = chapterButton(appRoot(frame), "Chapter A")?.getAttribute("data-chapter-id") ?? "";
+  await typeParagraphs(frame, ["一甲", "二乙", "三丙"]);
+
+  // The typed text after the key shows where the caret is.
+  for (const [key, text] of [["move_block_up", "!"], ["move_block_down", "?"]] as const) {
+    selectInEditor(frame, [1, 1]);
+    const before = savedRevision(frame);
+    await applyTrustedInput({ operation: key });
+    const moved = await waitSaved(appRoot(frame), before);
+    await applyTrustedInput({ operation: "insert_text", text });
+    await waitSaved(appRoot(frame), moved);
+  }
+
+  expect(await reloadedChapter(frame, projectId, chapterA)).toEqual({ body: "二!乙\n三丙\n一?甲",
+    kinds: "paragraph paragraph paragraph",
+    stored: [["paragraph", "二!乙"], ["paragraph", "三丙"], ["paragraph", "一?甲"]] });
+});
+
+it("removes a selection from the start of a block into a later block with Backspace, Delete, and cut, as one Author Edit each (#2018)", {
+  timeout: 120_000,
+}, async () => {
+  const frame = await openApplicationFrame("Editor delete from block start");
+  const projectId = await openProjectWithChapters(frame, "Editor delete from block start", ["Chapter A"]);
+  const root = () => appRoot(frame);
+  const chapterA = chapterButton(root(), "Chapter A")?.getAttribute("data-chapter-id") ?? "";
+  await typeParagraphs(frame, ["一甲", "二乙", "三丙", "四丁", "五戊", "六己"]);
+  // The block after the start of the first selection is a heading, so the result shows the kind that stays.
+  selectInEditor(frame, [2, 1]);
+  const typed = savedRevision(frame);
+  await applyTrustedInput({ operation: "retype_block" });
+  await waitSaved(root(), typed);
+  const [first, second, , fourth, fifth, sixth] = await storedBlocks(frame, projectId, chapterA);
+  await updateClipboardPermission({ action: "grant" });
+
+  /** Selects from `from` to `to`, removes the selection with `key`, and reads the result after a new load. */
+  const removeSelection = async (from: readonly [number, number], to: readonly [number, number],
+    key: "backspace" | "cut" | "delete") => {
+    const saved = savedRevision(frame);
+    await recordFrameRequests({ action: "start" });
+    selectInEditor(frame, from, to);
+    await applyTrustedInput({ operation: key });
+    await waitSaved(root(), saved);
+    const requests = await recordFrameRequests({ action: "read" });
+    const loaded = await reloadProject(frame, projectId);
+    return { body: manuscriptBody(manuscriptEditor(loaded, applicationWindow(frame))),
+      authorEdits: requests.filter((request) => request === `POST /api/v1/projects/${projectId}/manuscript/author-edits`)
+        .length,
+      stored: await storedBlocks(frame, projectId, chapterA) };
+  };
+
+  expect(await removeSelection([1, 0], [2, 1], "backspace")).toEqual({ body: "一甲\n丙\n四丁\n五戊\n六己", authorEdits: 1,
+    stored: [first, { ...second, text: "丙" }, fourth, fifth, sixth] });
+  expect(await removeSelection([2, 0], [3, 1], "delete")).toEqual({ body: "一甲\n丙\n戊\n六己", authorEdits: 1,
+    stored: [first, { ...second, text: "丙" }, { ...fourth, text: "戊" }, sixth] });
+  expect(await removeSelection([0, 0], [3, 1], "cut")).toEqual({ body: "己", authorEdits: 1,
+    stored: [{ ...first, text: "己" }] });
 });
