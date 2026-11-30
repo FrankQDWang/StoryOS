@@ -428,11 +428,13 @@ export function storyosEditorProps(blockId: string) {
   };
 }
 
-/** Moves an end of the selection after a Chapter block at the document level, as a select-all gives, into it (#2015). */
+/** Moves an end of the selection at the document level, as a select-all gives, into the Chapter block next to it (#2015). */
 function selectInChapterBlocks(view: EditorView): void {
-  const { from, to, $to } = view.state.selection;
-  if (from === to || isBlockNode($to.parent.type.name) || !isBlockNode($to.nodeBefore?.type.name ?? "")) return;
-  view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, from, to - 1)));
+  const { from, to, $from, $to } = view.state.selection;
+  const start = isBlockNode($from.parent.type.name) || !isBlockNode($from.nodeAfter?.type.name ?? "") ? from : from + 1;
+  const end = isBlockNode($to.parent.type.name) || !isBlockNode($to.nodeBefore?.type.name ?? "") ? to : to - 1;
+  if (from === to || start === from && end === to) return;
+  view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, start, Math.max(start, end))));
 }
 
 /** The box of the block of the editor whose vertical span contains `clientY`, if one does. */
