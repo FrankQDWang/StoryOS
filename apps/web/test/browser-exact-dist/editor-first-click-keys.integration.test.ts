@@ -48,13 +48,13 @@ async function typeParagraphs(frame: HTMLIFrameElement, paragraphs: readonly str
  * Holds the selection reports of the page from the click to the key. The editor reads a click from the selection report
  * of the browser, which can come after a key that comes at once (#1914). The hold makes this order certain.
  */
-async function clickBlockEndAndPress(frame: HTMLIFrameElement, block: number,
+async function clickBlockAndPress(frame: HTMLIFrameElement, place: "end" | "start", block: number,
   key: "backspace" | "delete" | "enter" | "move_block_down" | "move_block_up" | "retype_block"): Promise<void> {
   const realm = applicationWindow(frame);
   const hold = (event: Event) => { event.stopImmediatePropagation(); };
   realm.addEventListener("selectionchange", hold, true);
   try {
-    await applyTrustedInput({ operation: "click_block_end", block, key });
+    await applyTrustedInput({ operation: place === "end" ? "click_block_end" : "click_block_start", block, key });
   } finally {
     realm.removeEventListener("selectionchange", hold, true);
     realm.document.dispatchEvent(new realm.Event("selectionchange"));
@@ -81,6 +81,11 @@ async function reopenWithNoFocus(frame: HTMLIFrameElement, away: string, back: s
   await makeCurrent(frame, back, "Chapter A");
   expect(frame.contentDocument?.activeElement?.closest("[data-manuscript-editor]") ?? null).toBe(null);
   return waitSaved(appRoot(frame));
+}
+
+/** The number of Author Edit requests in the recorded requests of the frame. */
+function authorEditCount(requests: readonly string[], projectId: string): number {
+  return requests.filter((request) => request === `POST /api/v1/projects/${projectId}/manuscript/author-edits`).length;
 }
 
 /** The text and the kinds of the editor and the stored blocks of the Chapter, after a new load. */
@@ -110,21 +115,21 @@ it("moves and retypes the block that has the caret, right after the first click 
 
   // The last block cannot move down, so the key changes nothing. The typed text after it shows where the caret is.
   const opened = await switchAwayAndBack();
-  await clickBlockEndAndPress(frame, 2, "move_block_down");
+  await clickBlockAndPress(frame, "end", 2, "move_block_down");
   await applyTrustedInput({ operation: "insert_text", text: "!" });
   await waitSaved(root(), opened);
   expect(await reloaded()).toEqual({ body: "甲段。\n乙段。\n丙段。!", kinds: "paragraph paragraph paragraph",
     stored: [["paragraph", "甲段。"], ["paragraph", "乙段。"], ["paragraph", "丙段。!"]] });
 
   const moving = await switchAwayAndBack();
-  await clickBlockEndAndPress(frame, 2, "move_block_up");
+  await clickBlockAndPress(frame, "end", 2, "move_block_up");
   await waitSaved(root(), moving);
   expect(await reloaded()).toEqual({ body: "甲段。\n丙段。!\n乙段。", kinds: "paragraph paragraph paragraph",
     stored: [["paragraph", "甲段。"], ["paragraph", "丙段。!"], ["paragraph", "乙段。"]] });
 
   // The caret stays in the retyped block, so the typed text after the key goes to its end.
   const reopened = await switchAwayAndBack();
-  await clickBlockEndAndPress(frame, 2, "retype_block");
+  await clickBlockAndPress(frame, "end", 2, "retype_block");
   const retyped = await waitSaved(root(), reopened);
   await applyTrustedInput({ operation: "insert_text", text: "?" });
   await waitSaved(root(), retyped);
@@ -158,8 +163,7 @@ it("removes the selected text of the Chapter with Backspace after a select-all, 
     const requests = await recordFrameRequests({ action: "read" });
     const reloaded = await reloadProject(frame, projectId);
     return { body: manuscriptBody(manuscriptEditor(reloaded, applicationWindow(frame))),
-      authorEdits: requests.filter((request) => request === `POST /api/v1/projects/${projectId}/manuscript/author-edits`)
-        .length,
+      authorEdits: authorEditCount(requests, projectId),
       stored: await storedBlocks(frame, projectId, chapterA) };
   };
   expect(await clearAll(0, split)).toEqual({ body: "", authorEdits: 1, stored: [{ ...first, text: "" }] });
@@ -191,7 +195,7 @@ it.each([
   await typeParagraphs(frame, paragraphs);
 
   const opened = await reopenWithNoFocus(frame, chapterB, chapterA);
-  await clickBlockEndAndPress(frame, block, key);
+  await clickBlockAndPress(frame, "end", block, key);
   await waitSaved(appRoot(frame), opened);
 
   const texts = body.split("\n");
@@ -247,8 +251,7 @@ it("removes a selection from the start of a block into a later block with Backsp
     const requests = await recordFrameRequests({ action: "read" });
     const loaded = await reloadProject(frame, projectId);
     return { body: manuscriptBody(manuscriptEditor(loaded, applicationWindow(frame))),
-      authorEdits: requests.filter((request) => request === `POST /api/v1/projects/${projectId}/manuscript/author-edits`)
-        .length,
+      authorEdits: authorEditCount(requests, projectId),
       stored: await storedBlocks(frame, projectId, chapterA) };
   };
 
@@ -258,4 +261,69 @@ it("removes a selection from the start of a block into a later block with Backsp
     stored: [first, { ...second, text: "丙" }, { ...fourth, text: "戊" }, sixth] });
   expect(await removeSelection([0, 0], [3, 1], "cut")).toEqual({ body: "己", authorEdits: 1,
     stored: [{ ...first, text: "己" }] });
+});
+
+// The default join of the editor removes an empty first block, and the next block keeps its identity. The first block
+// must keep its identity and kind (#2021, ADR 0017).
+it.each([
+  { key: "delete" as const, block: 0, kind: "paragraph" },
+  { key: "backspace" as const, block: 1, kind: "paragraph" },
+  { key: "delete" as const, block: 0, kind: "heading" },
+  { key: "backspace" as const, block: 1, kind: "heading" },
+])("joins the next block into an empty first $kind with $key right after the first click, as one Author Edit (#2021)", {
+  timeout: 120_000,
+}, async ({ key, block, kind }) => {
+  const frame = await openApplicationFrame("Editor empty first block");
+  const projectId = await openProjectWithChapters(frame, "Editor empty first block", ["Chapter A", "Chapter B"]);
+  const root = () => appRoot(frame);
+  const [chapterA = "", chapterB = ""] = ["Chapter A", "Chapter B"]
+    .map((title) => chapterButton(root(), title)?.getAttribute("data-chapter-id") ?? "");
+  await typeParagraphs(frame, ["", "一甲", "二乙"]);
+  if (kind === "heading") {
+    const typed = savedRevision(frame);
+    await applyTrustedInput({ operation: "click_block_start", block: 0, key: "retype_block" });
+    await waitSaved(root(), typed);
+  }
+  const blocks = () => storedBlocks(frame, projectId, chapterA);
+  const [first, second, third] = await blocks();
+  expect([first?.block_kind, first?.text, second?.text, third?.text]).toEqual([kind, "", "一甲", "二乙"]);
+
+  const opened = await reopenWithNoFocus(frame, chapterB, chapterA);
+  await recordFrameRequests({ action: "start" });
+  await clickBlockAndPress(frame, "start", block, key);
+  const joined = await waitSaved(root(), opened);
+  expect(authorEditCount(await recordFrameRequests({ action: "read" }), projectId)).toBe(1);
+  expect(await blocks()).toEqual([{ ...first, text: "一甲" }, third]);
+
+  await applyTrustedInput({ operation: "undo_latest_author_action" });
+  const undone = await waitSaved(root(), joined);
+  expect(await blocks()).toEqual([first, second, third]);
+
+  // The typed text after the key shows that the caret is at the start of 一甲.
+  await clickBlockAndPress(frame, "start", block, key);
+  const again = await waitSaved(root(), undone);
+  await applyTrustedInput({ operation: "insert_text", text: "!" });
+  await waitSaved(root(), again);
+  expect(await reloadedChapter(frame, projectId, chapterA)).toEqual({ body: "!一甲\n二乙", kinds: `${kind} paragraph`,
+    stored: [[kind, "!一甲"], ["paragraph", "二乙"]] });
+  expect(await blocks()).toEqual([{ ...first, text: "!一甲" }, third]);
+});
+
+it.each([
+  { key: "delete" as const, block: 1 },
+  { key: "backspace" as const, block: 2 },
+])("removes an empty block after another block with one $key, as before (#2021)", {
+  timeout: 120_000,
+}, async ({ key, block }) => {
+  const frame = await openApplicationFrame("Editor empty middle block");
+  const projectId = await openProjectWithChapters(frame, "Editor empty middle block", ["Chapter A"]);
+  const chapterA = chapterButton(appRoot(frame), "Chapter A")?.getAttribute("data-chapter-id") ?? "";
+  await typeParagraphs(frame, ["一甲", "", "二乙"]);
+  const typed = savedRevision(frame);
+  await recordFrameRequests({ action: "start" });
+  await applyTrustedInput({ operation: "click_block_start", block, key });
+  await waitSaved(appRoot(frame), typed);
+  expect(authorEditCount(await recordFrameRequests({ action: "read" }), projectId)).toBe(1);
+  expect(await reloadedChapter(frame, projectId, chapterA)).toEqual({ body: "一甲\n二乙", kinds: "paragraph paragraph",
+    stored: [["paragraph", "一甲"], ["paragraph", "二乙"]] });
 });

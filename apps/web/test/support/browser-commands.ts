@@ -272,16 +272,31 @@ export const storyOSBrowserCommands = {
   [storyOSBrowserCommandNames.trustedInput]: defineBrowserCommand<[request: unknown]>(
     async (context, value) => {
       const request = parseTrustedInputRequest(value);
-      if (request.operation === "click_block_end") {
+      if (request.operation === "click_block_end" || request.operation === "click_block_start") {
         const block = (await editorFrame(context)).locator("[data-manuscript-editor] > :is(p, h1)").nth(request.block);
-        // A click just to the right of the last character puts the caret at the end. The key comes with no wait (#1914).
-        const position = await block.evaluate((element) => {
-          const range = element.ownerDocument.createRange();
-          range.selectNodeContents(element);
-          const end = [...range.getClientRects()].at(-1) ?? element.getBoundingClientRect();
+        // A click just to the right of the last character puts the caret at the end. A click on the left quarter of the
+        // first character puts it at the start. The key comes with no wait (#1914).
+        const point = await block.evaluate((element, atStart) => {
           const box = element.getBoundingClientRect();
-          return { x: end.right - box.left + 2, y: (end.top + end.bottom) / 2 - box.top };
-        });
+          const range = element.ownerDocument.createRange();
+          const text = element.firstChild;
+          if (!atStart) {
+            range.selectNodeContents(element);
+            const end = [...range.getClientRects()].at(-1) ?? box;
+            return { x: end.right - box.left + 2, y: (end.top + end.bottom) / 2 - box.top, width: box.width };
+          }
+          if (text?.nodeType !== Node.TEXT_NODE || text.textContent === "") {
+            return { x: 2, y: box.height / 2, width: box.width };
+          }
+          range.setStart(text, 0);
+          range.setEnd(text, 1);
+          const first = range.getBoundingClientRect();
+          return { x: first.left - box.left + first.width / 4, y: (first.top + first.bottom) / 2 - box.top,
+            width: box.width };
+        }, request.operation === "click_block_start");
+        // The test frame can be scaled, and a click position is in the pixels of the page, not of the element.
+        const scale = ((await block.boundingBox())?.width ?? point.width) / point.width;
+        const position = { x: point.x * scale, y: point.y * scale };
         await block.click({ position });
         await context.page.keyboard.press(trustedKeys[request.key]);
         return { kind: "trusted_input_applied" } as const;
