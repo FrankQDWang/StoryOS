@@ -230,7 +230,6 @@ function moveCurrentBlock(view: EditorView, delta: -1 | 1): boolean {
   next.splice(toIndex, 0, block);
   const content = manuscriptContentWithCandidates(view.state.doc, next);
   const transaction = view.state.tr.replaceWith(0, view.state.doc.content.size, content);
-  // The caret stays at its place in the moved block (#2019).
   transaction.setSelection(TextSelection.create(transaction.doc,
     manuscriptPosition(transaction.doc, toIndex, selection.$from.parentOffset)));
   transaction.setMeta(STORYOS_ORIGIN, "move_block");
@@ -357,12 +356,15 @@ export function storyosEditorProps(blockId: string) {
       "data-manuscript-block-id": blockId,
     },
     handleKeyDown: (view: EditorView, event: KeyboardEvent) => {
-      if (event.key !== "Enter" && event.key !== "Backspace" && event.key !== "Delete") return false;
-      adoptPageSelection(view);
-      if (event.key === "Enter") return false;
+      // A key with a modifier keeps its earlier handling, for example Shift-Delete, the cut of Windows.
+      const plain = !event.shiftKey && !event.altKey && !event.ctrlKey && !event.metaKey;
+      if (plain && (event.key === "Enter" || event.key === "Backspace" || event.key === "Delete")) {
+        adoptPageSelection(view);
+      }
+      if (event.key !== "Backspace" && event.key !== "Delete") return false;
       if (view.state.selection instanceof AllSelection) return deleteSelectAll(view);
       narrowToFirstOwner(view);
-      return deleteNonEmptySelection(view);
+      return plain && deleteNonEmptySelection(view);
     },
     handlePaste: (view: EditorView, event: ClipboardEvent) => {
       event.preventDefault();

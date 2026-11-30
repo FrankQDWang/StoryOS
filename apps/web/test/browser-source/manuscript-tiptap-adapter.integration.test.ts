@@ -170,6 +170,21 @@ it("splits at the selection of the editor on Enter when the selection of the pag
   expect(readManuscriptParagraphs(current.state.doc)?.map(({ text }) => text)).toEqual(["One", "T", "wo", "Three"]);
 });
 
+it("keeps the earlier handling of Shift-Enter and Shift-Delete (#2018, #2019)", () => {
+  const current = openWithPageSelectionOutside();
+  const texts = () => readManuscriptParagraphs(current.state.doc)?.map(({ text }) => text);
+  // The selection of the page is in "Three", and the editor did not read it.
+  getSelection()?.collapse(current.view.dom.querySelectorAll("p")[2]?.firstChild ?? null, 2);
+  expect(handleKey(current, { key: "Enter", shiftKey: true })).toBe(true);
+  expect(texts()).toEqual(["One", "T\nwo", "Three"]);
+
+  // From the start of "One" into the second block. Shift-Delete goes to the browser, which cuts the selection on Windows.
+  current.commands.setTextSelection({ from: 1, to: 7 });
+  const shiftDelete = new KeyboardEvent("keydown", { key: "Delete", shiftKey: true, bubbles: true, cancelable: true });
+  expect(storyosEditorProps(BLOCK_ID).handleKeyDown(current.view, shiftDelete)).toBe(false);
+  expect(texts()).toEqual(["One", "T\nwo", "Three"]);
+});
+
 const [, SECOND_ID, THIRD_ID] = IDS;
 
 /** An editor with the blocks `[id, kind, text]` that records the kind of each captured Chapter edit. */
