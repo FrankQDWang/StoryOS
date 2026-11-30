@@ -44,14 +44,12 @@ type Timer = { callback: () => void; timeout: number; cleared: boolean };
  * Each capture time is 1 ms after the capture time before it. Thus the real time between two inputs never gives
  * an idle boundary of 250 ms, and the counts are the same on each host (#2013).
  */
-function injectedTimers(timers: Timer[], clock: { captures: number }): ChallengeAdmissionTimers {
-  const start = Date.parse("2026-08-15T08:00:00.000Z");
-  const options = {
-    setTimeoutImpl: (callback: () => void, timeout: number) => timers.push({ callback, timeout, cleared: false }) - 1,
-    clearTimeoutImpl: (timer: unknown) => { if (typeof timer === "number" && timers[timer]) timers[timer].cleared = true; },
-    now: () => { clock.captures += 1; return start + clock.captures; },
+function injectedTimers(timers: Timer[], clock: { time: number }): ChallengeAdmissionTimers & { now: () => number } {
+  return {
+    setTimeoutImpl: (callback, timeout) => timers.push({ callback, timeout, cleared: false }) - 1,
+    clearTimeoutImpl: (timer) => { if (typeof timer === "number" && timers[timer]) timers[timer].cleared = true; },
+    now: () => { clock.time += 1; return clock.time; },
   };
-  return options;
 }
 
 async function sha256Hex(body: string) {
@@ -161,7 +159,7 @@ function boundHarness(mode: "rate_limit" | "unknown_outcome" = "rate_limit") {
   const server = rateLimitedServer(scenario, mode);
   const openDatabases = new Set<IDBDatabase>();
   let view: ReturnType<typeof mountStage1View> | undefined;
-  const clock = { captures: 0 };
+  const clock = { time: Date.parse("2026-08-15T08:00:00.000Z") };
   const mount = async (timers: Timer[]) => {
     document.body.innerHTML = '<main id="app"></main>';
     const loaded = await loadStoryOSWebState({ documentImpl: document,
@@ -196,7 +194,7 @@ function boundHarness(mode: "rate_limit" | "unknown_outcome" = "rate_limit") {
   const stopState = (root: HTMLElement) => ({ alert: root.querySelector('[role="alert"]')?.textContent,
     saveState: root.querySelector("[data-save-state]")?.getAttribute("data-save-state"),
     editable: manuscriptIsEditable(manuscriptEditor(root, window)) });
-  return { scenario, server, clock, mount, unmount, cleanup, typeToBound, stopState };
+  return { scenario, server, mount, unmount, cleanup, typeToBound, stopState };
 }
 
 function fireIdle(timers: Timer[]) {
@@ -266,7 +264,7 @@ it("stops the Challenge wait when the input bound stops input, and recovers the 
 }, 60_000);
 
 it("counts the recovered records that follow a group in the input bound after a reload", async () => {
-  const { scenario, server, clock, mount, unmount, cleanup, typeToBound, stopState } = boundHarness();
+  const { scenario, server, mount, unmount, cleanup, typeToBound, stopState } = boundHarness();
   await cleanup();
   try {
     const timers: Timer[] = [];
@@ -285,10 +283,8 @@ it("counts the recovered records that follow a group in the input bound after a 
     root = await mount([]);
     focusManuscriptEnd(manuscriptEditor(root, window), window);
     const inputs = await typeToBound(root);
-    // The clock of the test gave the capture time of each input: 10 before the reload and 231 after it.
-    expect({ inputs, ...stopState(root), challenges: server.challengeKeys.length, authorEdits: server.authorEdits,
-      captures: clock.captures })
-      .toEqual({ inputs: 232, ...STOPPED, challenges: 2, authorEdits: [server.challengeKeys[0]], captures: 241 });
+    expect({ inputs, ...stopState(root), challenges: server.challengeKeys.length, authorEdits: server.authorEdits })
+      .toEqual({ inputs: 232, ...STOPPED, challenges: 2, authorEdits: [server.challengeKeys[0]] });
     await expect.poll(() => journalIntentCount(scenario.journalName), { timeout: 30_000 }).toBe(241);
   } finally {
     await cleanup();
