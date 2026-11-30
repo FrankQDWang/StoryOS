@@ -37,6 +37,23 @@ async function typeParagraphs(frame: HTMLIFrameElement, paragraphs: readonly str
   }
 }
 
+/**
+ * Holds the selection reports of the page from the click to the key. The editor reads a click from the selection report
+ * of the browser, which can come after a key that comes at once (#1914). The hold makes this order certain.
+ */
+async function clickBlockEndAndPress(frame: HTMLIFrameElement, block: number,
+  key: "move_block_down" | "retype_block" | "select_all"): Promise<void> {
+  const realm = applicationWindow(frame);
+  const hold = (event: Event) => { event.stopImmediatePropagation(); };
+  realm.addEventListener("selectionchange", hold, true);
+  try {
+    await applyTrustedInput({ operation: "click_block_end", block, key });
+  } finally {
+    realm.removeEventListener("selectionchange", hold, true);
+    realm.document.dispatchEvent(new realm.Event("selectionchange"));
+  }
+}
+
 it("moves and retypes the block that has the caret, right after the first click into an editor with no focus (#1914)", {
   timeout: 90_000,
 }, async () => {
@@ -60,14 +77,14 @@ it("moves and retypes the block that has the caret, right after the first click 
 
   // The last block cannot move down, so the key changes nothing. The typed text after it shows where the caret is.
   const opened = await switchAwayAndBack();
-  await applyTrustedInput({ operation: "click_block_end", block: 2, key: "move_block_down" });
+  await clickBlockEndAndPress(frame, 2, "move_block_down");
   await applyTrustedInput({ operation: "insert_text", text: "!" });
   await waitSaved(root(), opened);
   expect(await shown()).toEqual({ body: "甲段。\n乙段。\n丙段。!", kinds: "paragraph paragraph paragraph",
     stored: [["paragraph", "甲段。"], ["paragraph", "乙段。"], ["paragraph", "丙段。!"]] });
 
   const reopened = await switchAwayAndBack();
-  await applyTrustedInput({ operation: "click_block_end", block: 2, key: "retype_block" });
+  await clickBlockEndAndPress(frame, 2, "retype_block");
   await waitSaved(root(), reopened);
   expect(await shown()).toEqual({ body: "甲段。\n乙段。\n丙段。!", kinds: "paragraph paragraph heading",
     stored: [["paragraph", "甲段。"], ["paragraph", "乙段。"], ["heading", "丙段。!"]] });

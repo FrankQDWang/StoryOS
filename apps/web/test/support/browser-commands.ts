@@ -274,10 +274,15 @@ export const storyOSBrowserCommands = {
       const request = parseTrustedInputRequest(value);
       if (request.operation === "click_block_end") {
         const block = (await editorFrame(context)).locator("[data-manuscript-editor] > :is(p, h1)").nth(request.block);
-        const box = await block.boundingBox();
-        if (box === null) throw new Error("the manuscript block is not on the screen");
-        // A click to the right of the text of the line puts the caret at its end. The key comes with no wait (#1914).
-        await block.click({ position: { x: box.width - 2, y: box.height / 2 } });
+        // A click just to the right of the last character puts the caret at the end. The key comes with no wait (#1914).
+        const position = await block.evaluate((element) => {
+          const range = element.ownerDocument.createRange();
+          range.selectNodeContents(element);
+          const end = [...range.getClientRects()].at(-1) ?? element.getBoundingClientRect();
+          const box = element.getBoundingClientRect();
+          return { x: end.right - box.left + 2, y: (end.top + end.bottom) / 2 - box.top };
+        });
+        await block.click({ position });
         await context.page.keyboard.press(trustedKeys[request.key]);
         return { kind: "trusted_input_applied" } as const;
       }
