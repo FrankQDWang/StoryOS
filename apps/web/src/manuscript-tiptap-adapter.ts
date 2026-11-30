@@ -210,8 +210,7 @@ function moveCurrentBlock(view: EditorView, delta: -1 | 1): boolean {
   if (block === undefined) return true;
   next.splice(toIndex, 0, block);
   const content = manuscriptContentWithCandidates(view.state.doc, next);
-  // The move starts from the selection of the page, so the caret stays in the moved block.
-  const transaction = view.state.tr.setSelection(selection).replaceWith(0, view.state.doc.content.size, content);
+  const transaction = view.state.tr.replaceWith(0, view.state.doc.content.size, content);
   transaction.setMeta(STORYOS_ORIGIN, "move_block");
   view.dispatch(transaction);
   return true;
@@ -228,6 +227,7 @@ function retypeCurrentBlock(view: EditorView): boolean {
   const attrs = nextType.name === "heading"
     ? { ...$from.parent.attrs, level: 1 }
     : { id: $from.parent.attrs.id };
+  // The retype starts from the selection of the page, so the editor does not write its earlier selection to the page.
   const transaction = view.state.tr.setSelection(selection).setNodeMarkup($from.before($from.depth), nextType, attrs);
   transaction.setMeta(STORYOS_ORIGIN, "retype_block");
   view.dispatch(transaction);

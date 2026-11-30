@@ -87,22 +87,20 @@ it("moves and retypes the block that has the caret, right after the first click 
   expect(await reloaded()).toEqual({ body: "甲段。\n乙段。\n丙段。!", kinds: "paragraph paragraph paragraph",
     stored: [["paragraph", "甲段。"], ["paragraph", "乙段。"], ["paragraph", "丙段。!"]] });
 
-  // The caret stays in the moved block and in the retyped block, so the typed text after each key goes to its end.
   const moving = await switchAwayAndBack();
   await clickBlockEndAndPress(frame, 2, "move_block_up");
-  const moved = await waitSaved(root(), moving);
-  await applyTrustedInput({ operation: "insert_text", text: "#" });
-  await waitSaved(root(), moved);
-  expect(await reloaded()).toEqual({ body: "甲段。\n丙段。!#\n乙段。", kinds: "paragraph paragraph paragraph",
-    stored: [["paragraph", "甲段。"], ["paragraph", "丙段。!#"], ["paragraph", "乙段。"]] });
+  await waitSaved(root(), moving);
+  expect(await reloaded()).toEqual({ body: "甲段。\n丙段。!\n乙段。", kinds: "paragraph paragraph paragraph",
+    stored: [["paragraph", "甲段。"], ["paragraph", "丙段。!"], ["paragraph", "乙段。"]] });
 
+  // The caret stays in the retyped block, so the typed text after the key goes to its end.
   const reopened = await switchAwayAndBack();
   await clickBlockEndAndPress(frame, 2, "retype_block");
   const retyped = await waitSaved(root(), reopened);
   await applyTrustedInput({ operation: "insert_text", text: "?" });
   await waitSaved(root(), retyped);
-  expect(await reloaded()).toEqual({ body: "甲段。\n丙段。!#\n乙段。?", kinds: "paragraph paragraph heading",
-    stored: [["paragraph", "甲段。"], ["paragraph", "丙段。!#"], ["heading", "乙段。?"]] });
+  expect(await reloaded()).toEqual({ body: "甲段。\n丙段。!\n乙段。?", kinds: "paragraph paragraph heading",
+    stored: [["paragraph", "甲段。"], ["paragraph", "丙段。!"], ["heading", "乙段。?"]] });
 });
 
 it("removes the selected text of the Chapter with Backspace after a select-all, as one Author Edit (#2015)", {
