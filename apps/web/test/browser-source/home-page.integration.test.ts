@@ -116,6 +116,9 @@ it("shows the menu of a row on keyboard focus and on hover, and the rename input
   const row = root.querySelector<HTMLElement>(".project-row")!;
   const title = row.querySelector<HTMLButtonElement>("button[data-project-id]")!;
   const menu = row.querySelector<HTMLButtonElement>("[data-project-menu]")!;
+  // An earlier step or test can leave the pointer over the row. Move it to the heading, outside each row (#2013).
+  await userEvent.hover(root.querySelector(".home-page h1")!);
+  await expect.poll(() => root.querySelector(".project-row:hover")).toBeNull();
   const hidden = { menu: getComputedStyle(menu).opacity, row: getComputedStyle(row).backgroundColor };
   title.focus();
   await userEvent.keyboard("{Tab}");

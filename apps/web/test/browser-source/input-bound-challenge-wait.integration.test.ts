@@ -39,10 +39,16 @@ const INPUT_BOUND_MESSAGE = "等待保存时输入过多，编辑器已停止输
 
 type Timer = { callback: () => void; timeout: number; cleared: boolean };
 
-function injectedTimers(timers: Timer[]): ChallengeAdmissionTimers {
+/**
+ * The timers and the clock of the writing controller. The view gives each option to the controller, also `now`.
+ * Each capture time is 1 ms after the capture time before it. Thus the real time between two inputs never gives
+ * an idle boundary of 250 ms, and the counts are the same on each host (#2013).
+ */
+function injectedTimers(timers: Timer[], clock: { time: number }): ChallengeAdmissionTimers & { now: () => number } {
   return {
     setTimeoutImpl: (callback, timeout) => timers.push({ callback, timeout, cleared: false }) - 1,
     clearTimeoutImpl: (timer) => { if (typeof timer === "number" && timers[timer]) timers[timer].cleared = true; },
+    now: () => { clock.time += 1; return clock.time; },
   };
 }
 
@@ -153,12 +159,13 @@ function boundHarness(mode: "rate_limit" | "unknown_outcome" = "rate_limit") {
   const server = rateLimitedServer(scenario, mode);
   const openDatabases = new Set<IDBDatabase>();
   let view: ReturnType<typeof mountStage1View> | undefined;
+  const clock = { time: Date.parse("2026-08-15T08:00:00.000Z") };
   const mount = async (timers: Timer[]) => {
     document.body.innerHTML = '<main id="app"></main>';
     const loaded = await loadStoryOSWebState({ documentImpl: document,
       locationImpl: { origin: location.origin, pathname: `/projects/${PROJECT}` },
       fetchImpl: server.fetchImpl, indexedDBImpl: indexedDB, cryptoImpl: crypto });
-    view = mountStage1View(loaded.root, { ...loaded, writingTimers: injectedTimers(timers) });
+    view = mountStage1View(loaded.root, { ...loaded, writingTimers: injectedTimers(timers, clock) });
     if (loaded.state.kind === "project-ready" && loaded.state.editor.kind === "editor-ready") {
       trackDatabase(loaded.state.editor.database, openDatabases);
     }
