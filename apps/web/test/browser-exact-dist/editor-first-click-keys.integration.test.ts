@@ -35,11 +35,12 @@ async function storedBlocks(frame: HTMLIFrameElement, projectId: string, chapter
   return chapter.chapter.current_revision.blocks;
 }
 
-/** Types the paragraphs at the end of the Current Chapter, one Enter between two of them. */
+/** Types the paragraphs at the end of the Current Chapter, one Enter between two of them. The first can be empty. */
 async function typeParagraphs(frame: HTMLIFrameElement, paragraphs: readonly string[]): Promise<void> {
   for (const [index, text] of paragraphs.entries()) {
     if (index > 0) await applyTrustedInput({ operation: "enter" });
-    await typeIntoCurrent(frame, text, paragraphs.slice(0, index + 1).join("\n"));
+    else focusManuscriptEnd(manuscriptEditor(appRoot(frame), applicationWindow(frame)), applicationWindow(frame));
+    if (text !== "") await typeIntoCurrent(frame, text, paragraphs.slice(0, index + 1).join("\n"));
   }
 }
 
@@ -174,32 +175,28 @@ it("removes the selected text of the Chapter with Backspace after a select-all, 
   expect(await clearAll(1, three)).toEqual({ body: "", authorEdits: 1, stored: [{ ...first, text: "" }] });
 });
 
-it("splits and deletes at the clicked place with Enter, Backspace, and Delete right after the first click (#2019)", {
+// After a Chapter switch, the selection of the editor is at the start of the Chapter. The keys that act there differ from
+// the keys that act at the clicked place. Delete differs only when the first block is empty.
+it.each([
+  { key: "enter" as const, paragraphs: ["一甲", "二乙", "三丙"], block: 1, body: "一甲\n二乙\n\n三丙" },
+  { key: "backspace" as const, paragraphs: ["一甲", "二乙", "三丙"], block: 1, body: "一甲\n二\n三丙" },
+  { key: "delete" as const, paragraphs: ["", "二乙", "三丙"], block: 1, body: "\n二乙三丙" },
+])("acts at the clicked place with $key right after the first click into an editor with no focus (#2019)", {
   timeout: 120_000,
-}, async () => {
+}, async ({ key, paragraphs, block, body }) => {
   const frame = await openApplicationFrame("Editor first click edit keys");
   const projectId = await openProjectWithChapters(frame, "Editor first click edit keys", ["Chapter A", "Chapter B"]);
-  const root = () => appRoot(frame);
   const [chapterA = "", chapterB = ""] = ["Chapter A", "Chapter B"]
-    .map((title) => chapterButton(root(), title)?.getAttribute("data-chapter-id") ?? "");
-  await typeParagraphs(frame, ["一甲", "二乙", "三丙"]);
+    .map((title) => chapterButton(appRoot(frame), title)?.getAttribute("data-chapter-id") ?? "");
+  await typeParagraphs(frame, paragraphs);
 
-  /** Clicks at the end of the block `block` right after a Chapter switch and presses `key`. */
-  const pressAfterFirstClick = async (block: number, key: "backspace" | "delete" | "enter") => {
-    const opened = await reopenWithNoFocus(frame, chapterB, chapterA);
-    await clickBlockEndAndPress(frame, block, key);
-    await waitSaved(root(), opened);
-    return reloadedChapter(frame, projectId, chapterA);
-  };
+  const opened = await reopenWithNoFocus(frame, chapterB, chapterA);
+  await clickBlockEndAndPress(frame, block, key);
+  await waitSaved(appRoot(frame), opened);
 
-  expect(await pressAfterFirstClick(1, "enter")).toEqual({ body: "一甲\n二乙\n\n三丙",
-    kinds: "paragraph paragraph paragraph paragraph",
-    stored: [["paragraph", "一甲"], ["paragraph", "二乙"], ["paragraph", ""], ["paragraph", "三丙"]] });
-  expect(await pressAfterFirstClick(1, "backspace")).toEqual({ body: "一甲\n二\n\n三丙",
-    kinds: "paragraph paragraph paragraph paragraph",
-    stored: [["paragraph", "一甲"], ["paragraph", "二"], ["paragraph", ""], ["paragraph", "三丙"]] });
-  expect(await pressAfterFirstClick(0, "delete")).toEqual({ body: "一甲二\n\n三丙", kinds: "paragraph paragraph paragraph",
-    stored: [["paragraph", "一甲二"], ["paragraph", ""], ["paragraph", "三丙"]] });
+  const texts = body.split("\n");
+  expect(await reloadedChapter(frame, projectId, chapterA)).toEqual({ body,
+    kinds: texts.map(() => "paragraph").join(" "), stored: texts.map((text) => ["paragraph", text]) });
 });
 
 it("keeps the caret at its place in the moved block after a move key (#2019)", { timeout: 120_000 }, async () => {
