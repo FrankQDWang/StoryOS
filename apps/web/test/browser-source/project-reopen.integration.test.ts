@@ -2021,11 +2021,14 @@ it.each([
 
   control()!.click();
 
-  await expect.poll(() => canonicalCards(workspace.root)).toBe(OTHER.proposal_id);
+  // The card of the other Proposal shows its text before its status and its buttons, so the test waits for the
+  // complete screen (#2039).
+  const expected = { title: "Chapter A", save: "saved", revision, cards: [card], chapters: ["Chapter A", "Chapter B"],
+    statistics: "ready", count: CHAPTER_COUNTS[CHAPTER] };
+  await expect.poll(() => screenState(workspace.root)).toEqual(expected);
   await expect.poll(server.inFlight).toEqual([]);
-  expect({ screen: screenState(workspace.root), unexpected: server.log.unexpected }).toEqual({
-    screen: { title: "Chapter A", save: "saved", revision, cards: [card], chapters: ["Chapter A", "Chapter B"],
-      statistics: "ready", count: CHAPTER_COUNTS[CHAPTER] }, unexpected: [] });
+  expect({ screen: screenState(workspace.root), unexpected: server.log.unexpected })
+    .toEqual({ screen: expected, unexpected: [] });
 });
 
 /** The number of tree reads and statistics reads from the request `from`. */
@@ -2163,8 +2166,10 @@ it("navigates at a second location click after the first navigation switched the
     const navigated = (switches: number) => expect.poll(() => ({ ...workspace.shown(), alert: alert(),
       focused: focused(), switches: server.count(SWITCH), inFlight: server.inFlight() })).toEqual({ title: "Chapter B",
       save: "saved", failure: "", alert: undefined, focused: [PROPOSAL_B.proposal_id], switches, inFlight: [] });
-    await expect.poll(() => [link(PROPOSAL)?.disabled, link(PROPOSAL_B)?.disabled]).toEqual([false, false]);
-    workspace.root.querySelector<HTMLButtonElement>(`button[data-chapter-id="${CHAPTER_B}"]`)!.click();
+    // The tree can give the button of Chapter B after the two Proposal links (#2039).
+    await expect.poll(() => [link(PROPOSAL)?.disabled, link(PROPOSAL_B)?.disabled, chapterB(workspace.root)?.disabled])
+      .toEqual([false, false, false]);
+    chapterB(workspace.root)!.click();
     await expect.poll(() => ({ ...workspace.shown(), inFlight: server.inFlight() }))
       .toEqual({ title: "Chapter B", save: "saved", failure: "", inFlight: [] });
 
