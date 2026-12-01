@@ -81,8 +81,9 @@ async fn a_run_sends_its_effort_in_each_request_and_a_steering_input_does_not_ch
     )
     .await;
 
-    // RunStep 3 reads the steering input. The request of RunStep 4 is the closing request, with
-    // no Tool choice.
+    // The steering input stops the prepared request of RunStep 2 before its dispatch, so RunStep
+    // 2 has no Model Attempt. RunStep 3 reads the input. The request of RunStep 4 is the closing
+    // request, with no Tool choice.
     assert_eq!(
         (
             author.answers.into_inner().unwrap(),
@@ -98,7 +99,6 @@ async fn a_run_sends_its_effort_in_each_request_and_a_steering_input_does_not_ch
                     &[
                         (0, "required"),
                         (1, "required"),
-                        (2, "required"),
                         (3, "required"),
                         (4, "none"),
                     ],
@@ -185,7 +185,10 @@ async fn a_subrun_sends_the_effort_of_its_parent() {
                 "low",
                 decisions(&[(0, "required"), (1, "required"), (2, "none")], "low")
             ]),
-            json!(["low", decisions(&[(0, "required"), (1, "required")], "low")]),
+            json!([
+                "low",
+                decisions(&[(0, "required"), (1, "required"), (2, "none")], "low")
+            ]),
         ]
     );
 }
