@@ -1,0 +1,30 @@
+[
+  {
+    "at": "2026-12-01T10:01:14.467123+00:00",
+    "kind": "run",
+    "ref": "01a2310d-23e0-75e1-9ea2-c234b1d85afc",
+    "role": "author",
+    "position": null
+  },
+  {
+    "at": "2026-12-01T10:01:14.534888+00:00",
+    "kind": "model",
+    "ref": "01a2310d-242a-7252-aec7-8c14b43d7303",
+    "role": "decision",
+    "position": 0
+  },
+  {
+    "at": "2026-12-01T10:01:18.021282+00:00",
+    "kind": "model",
+    "ref": "01a2310d-31c4-72e0-8605-5984ea646491",
+    "role": "decision",
+    "position": 1
+  },
+  {
+    "at": "2026-12-01T10:01:20.818456+00:00",
+    "kind": "model",
+    "ref": "01a2310d-3caf-7242-a892-b669d2e77972",
+    "role": "decision",
+    "position": 2
+  }
+]

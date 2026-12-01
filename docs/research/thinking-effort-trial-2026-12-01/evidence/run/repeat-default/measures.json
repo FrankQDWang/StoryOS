@@ -1,0 +1,78 @@
+{
+  "level": "default",
+  "runs": [
+    {
+      "label": "A",
+      "run_id": "01a2310b-e6f0-7273-a8fb-57713895f779",
+      "text": "沈知遥在第一章里是怎么到临水街的？请用三句话回答。",
+      "sent_at": "2026-12-01T09:59:53.323Z",
+      "first_preview_ms": 13555,
+      "first_result_ms": 14577,
+      "settled_ms": 14577,
+      "status": "completed",
+      "results": [
+        {
+          "kind": "answer",
+          "decision_id": "01a2310c-1c65-7a53-be35-94e8b12745a2",
+          "text": "她坐 G7351 次高铁到青溪站，下车时正下着大雨，出站口没人接（父亲从杭州开车过来要晚到）。她在站外打了一辆出租车，报了地址“青溪镇，临水街”。因为临水街路面太窄出租车开不进去，她在镇口下车，拖着那只坏了一个轮子的行李箱，踩着被雨水泡亮的石板路走到街最里头的临水茶馆。"
+        }
+      ]
+    }
+  ],
+  "requests": [
+    {
+      "run_id": "01a2310b-e6f0-7273-a8fb-57713895f779",
+      "model_attempt_id": "01a2310b-e731-7451-b5d4-c28eea1daba3",
+      "decision_position": 0,
+      "attempt_role": "decision",
+      "dispatch_state": "settled",
+      "input_tokens": 12850,
+      "output_tokens": 110,
+      "decision": "tool_request"
+    },
+    {
+      "run_id": "01a2310b-e6f0-7273-a8fb-57713895f779",
+      "model_attempt_id": "01a2310b-f4ea-7b10-a54d-0f4f030ae583",
+      "decision_position": 1,
+      "attempt_role": "decision",
+      "dispatch_state": "settled",
+      "input_tokens": 15957,
+      "output_tokens": 212,
+      "decision": "tool_request"
+    },
+    {
+      "run_id": "01a2310b-e6f0-7273-a8fb-57713895f779",
+      "model_attempt_id": "01a2310c-0d50-7df3-b5b9-964cdc3ca3e2",
+      "decision_position": 2,
+      "attempt_role": "decision",
+      "dispatch_state": "settled",
+      "input_tokens": 16218,
+      "output_tokens": 112,
+      "decision": "advisory"
+    }
+  ],
+  "calls": [
+    {
+      "run_id": "01a2310b-e6f0-7273-a8fb-57713895f779",
+      "decision_position": 0,
+      "call_position": 0,
+      "function_name": "read_chapter",
+      "state": "settled",
+      "refusal": null,
+      "arguments": {
+        "chapter": 1,
+        "last_block": null,
+        "first_block": null
+      }
+    },
+    {
+      "run_id": "01a2310b-e6f0-7273-a8fb-57713895f779",
+      "decision_position": 1,
+      "call_position": 0,
+      "function_name": "finish",
+      "state": "settled",
+      "refusal": null,
+      "arguments": {}
+    }
+  ]
+}

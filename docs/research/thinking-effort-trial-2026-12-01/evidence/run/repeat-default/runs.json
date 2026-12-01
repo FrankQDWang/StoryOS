@@ -1,0 +1,26 @@
+[
+  {
+    "owner_user_id": "018f0000-0000-7001-8000-000000000001",
+    "project_id": "01a2310a-f837-7f13-a53e-82fd201f8191",
+    "run_id": "01a2310b-e6f0-7273-a8fb-57713895f779",
+    "project_agent_id": "01a2310b-e6f0-7273-a8fb-578522d1658c",
+    "conversation_id": "01a2310b-e6f0-7273-a8fb-576b3b36cb24",
+    "memory_settings_revision": "01a2310b-e6f9-7fb1-a12c-24cc49dabe3d",
+    "grant_id": "01a2310a-f88b-7e73-a631-af474484688e",
+    "project_model_use_binding_revision": "01a2310a-f88b-7e73-a631-af520d417205",
+    "chapter_id": "01a2310b-e4f1-7360-93e9-d96936227683",
+    "author_message": "沈知遥在第一章里是怎么到临水街的？请用三句话回答。",
+    "status": "completed",
+    "receipt_id": "01a2310b-e6f0-7273-a8fb-57b9d16d94a2",
+    "claim_generation": 1,
+    "fence_token": 1,
+    "lease_expires_at": null,
+    "wakeup_pending": false,
+    "settlement": null,
+    "predecessor_run_id": null,
+    "active_decision_position": 2,
+    "model_registration_revision": "018f0000-0000-7001-8000-00000000fa30",
+    "project_instruction_revision_id": null,
+    "run_kind": "author"
+  }
+]

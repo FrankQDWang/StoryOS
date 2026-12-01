@@ -1,0 +1,306 @@
+[
+  {
+    "model_attempt_id": "01a23105-fa53-7411-b8e4-5c350ede7be8",
+    "run_id": "01a23105-fa17-79a0-bd05-e0eee9bb66b4",
+    "run_kind": "author",
+    "model_registration_revision": "018f0000-0000-7001-8000-00000000fa30",
+    "decision_position": 0,
+    "attempt_role": "decision",
+    "dispatch_state": "settled",
+    "mapping_revision": "storyos.volcengine-agent-plan.responses.create.v16",
+    "response_reference": "resp_021796118805319ae6318468bf21c205ef1b6073bcf128e48f6ed",
+    "usage": {
+      "kind": "reported",
+      "input_tokens": 13074,
+      "output_tokens": 61
+    },
+    "decision": {
+      "kind": "tool_request",
+      "call_ids": [
+        "call_278ovepsj9wel3sru6f794t4"
+      ],
+      "selected": true,
+      "decision_id": "01a23106-88c6-70f0-b5ff-e5b6f2f898af",
+      "authoritative": false,
+      "advances_continuation": false
+    }
+  },
+  {
+    "model_attempt_id": "01a23106-8923-71b3-a288-f0e90e3a3e1e",
+    "run_id": "01a23105-fa17-79a0-bd05-e0eee9bb66b4",
+    "run_kind": "author",
+    "model_registration_revision": "018f0000-0000-7001-8000-00000000fa30",
+    "decision_position": 1,
+    "attempt_role": "decision",
+    "dispatch_state": "settled",
+    "mapping_revision": "storyos.volcengine-agent-plan.responses.create.v16",
+    "response_reference": "resp_021796118841888d149d438981750241ae32fbb8f619df0f442ac",
+    "usage": {
+      "kind": "reported",
+      "input_tokens": 16135,
+      "output_tokens": 18
+    },
+    "decision": {
+      "kind": "tool_request",
+      "call_ids": [
+        "call_ppsp92ivjk7njhg61t6eki6e"
+      ],
+      "selected": true,
+      "decision_id": "01a23107-141e-77c3-91dd-279802360a8a",
+      "authoritative": false,
+      "advances_continuation": false
+    }
+  },
+  {
+    "model_attempt_id": "01a23107-146e-7131-98e1-849487d10e92",
+    "run_id": "01a23105-fa17-79a0-bd05-e0eee9bb66b4",
+    "run_kind": "author",
+    "model_registration_revision": "018f0000-0000-7001-8000-00000000fa30",
+    "decision_position": 2,
+    "attempt_role": "decision",
+    "dispatch_state": "settled",
+    "mapping_revision": "storyos.volcengine-agent-plan.responses.create.v16",
+    "response_reference": "resp_0217961188775484afaa2236f2cb81a3ab05472c14d236abb0082",
+    "usage": {
+      "kind": "reported",
+      "input_tokens": 16202,
+      "output_tokens": 89
+    },
+    "decision": {
+      "kind": "advisory",
+      "text": "沈知遥是坐 G7351 次高铁到青溪站的，爷爷去世后，她从上海赶回来奔丧。出站后没人接，她在出租车上报了地址“青溪镇，临水街”。车到镇口因临水街太窄开不进去，她拖着坏了一个轮子的行李箱，自己沿石板路走进街里，一直走到最里头的临水茶馆。",
+      "selected": true,
+      "decision_id": "01a23107-25a2-7fe0-b280-d75508f593de",
+      "authoritative": false,
+      "advances_continuation": true
+    }
+  },
+  {
+    "model_attempt_id": "01a23107-2847-7ac0-a8e0-7f2d6ba87686",
+    "run_id": "01a23107-280a-71a3-8990-7fcdb65289ed",
+    "run_kind": "author",
+    "model_registration_revision": "018f0000-0000-7001-8000-00000000fa30",
+    "decision_position": 0,
+    "attempt_role": "decision",
+    "dispatch_state": "settled",
+    "mapping_revision": "storyos.volcengine-agent-plan.responses.create.v16",
+    "response_reference": "resp_021796118882608b0da9397d5dde97d2efee638067b547c36ed7d",
+    "usage": {
+      "kind": "reported",
+      "input_tokens": 13356,
+      "output_tokens": 154
+    },
+    "decision": {
+      "kind": "tool_request",
+      "call_ids": [
+        "call_9vfw9o3ctsawxa9m9x34yloh"
+      ],
+      "selected": true,
+      "decision_id": "01a23107-3727-72f2-a16a-9dad6583e764",
+      "authoritative": false,
+      "advances_continuation": false
+    }
+  },
+  {
+    "model_attempt_id": "01a23107-378f-7841-8a67-05dce013d48b",
+    "run_id": "01a23107-280a-71a3-8990-7fcdb65289ed",
+    "run_kind": "author",
+    "model_registration_revision": "018f0000-0000-7001-8000-00000000fa30",
+    "decision_position": 1,
+    "attempt_role": "decision",
+    "dispatch_state": "settled",
+    "mapping_revision": "storyos.volcengine-agent-plan.responses.create.v16",
+    "response_reference": "resp_0217961188865357bec5eccb584f4f1ab9c96d39c0313786b07f3",
+    "usage": {
+      "kind": "reported",
+      "input_tokens": 21669,
+      "output_tokens": 18
+    },
+    "decision": {
+      "kind": "tool_request",
+      "call_ids": [
+        "call_8scmslri5ijczy1e0hra8pd1"
+      ],
+      "selected": true,
+      "decision_id": "01a23107-4680-7a11-ba57-46d33fab61d6",
+      "authoritative": false,
+      "advances_continuation": false
+    }
+  },
+  {
+    "model_attempt_id": "01a23107-46cd-7b81-a49e-befef6408c2a",
+    "run_id": "01a23107-280a-71a3-8990-7fcdb65289ed",
+    "run_kind": "author",
+    "model_registration_revision": "018f0000-0000-7001-8000-00000000fa30",
+    "decision_position": 2,
+    "attempt_role": "decision",
+    "dispatch_state": "settled",
+    "mapping_revision": "storyos.volcengine-agent-plan.responses.create.v16",
+    "response_reference": "resp_021796118890432cabb32cc2b1ab4e6c21fe3786b46709ce39003",
+    "usage": {
+      "kind": "reported",
+      "input_tokens": 21736,
+      "output_tokens": 35
+    },
+    "decision": {
+      "kind": "advisory",
+      "text": "已按要求提出修改：第一段改为“沈知遥下高铁的时候，雨下得正紧。”其余内容未动。请决定是否接受该提案。",
+      "selected": true,
+      "decision_id": "01a23107-5183-76f0-9899-811c5343e016",
+      "authoritative": false,
+      "advances_continuation": true
+    }
+  },
+  {
+    "model_attempt_id": "01a23107-564a-7bf2-859b-c1647c9197dd",
+    "run_id": "01a23107-5609-7640-88af-6bd5ebd55d95",
+    "run_kind": "author",
+    "model_registration_revision": "018f0000-0000-7001-8000-00000000fa30",
+    "decision_position": 0,
+    "attempt_role": "decision",
+    "dispatch_state": "settled",
+    "mapping_revision": "storyos.volcengine-agent-plan.responses.create.v16",
+    "response_reference": "resp_021796118894391c53d9a47ba265d3b497384fba5f3e8fed71cd0",
+    "usage": {
+      "kind": "reported",
+      "input_tokens": 12454,
+      "output_tokens": 223
+    },
+    "decision": {
+      "kind": "tool_request",
+      "call_ids": [
+        "call_ntk7q43kv26eepmbr9ca8gjo"
+      ],
+      "selected": true,
+      "decision_id": "01a23107-7247-7052-a18b-b009848aae39",
+      "authoritative": false,
+      "advances_continuation": false
+    }
+  },
+  {
+    "model_attempt_id": "01a23107-7275-7b23-b599-0ab662b49316",
+    "run_id": "01a23107-5609-7640-88af-6bd5ebd55d95",
+    "run_kind": "author",
+    "model_registration_revision": "018f0000-0000-7001-8000-00000000fa30",
+    "decision_position": 1,
+    "attempt_role": "decision",
+    "dispatch_state": "settled",
+    "mapping_revision": "storyos.volcengine-agent-plan.responses.create.v16",
+    "response_reference": "resp_02179611890160083236ed7e14891c8f88f0a72f9e042e4b82631",
+    "usage": {
+      "kind": "reported",
+      "input_tokens": 19922,
+      "output_tokens": 18
+    },
+    "decision": {
+      "kind": "tool_request",
+      "call_ids": [
+        "call_c6iha9ke17qiwt58ze6iwhzv"
+      ],
+      "selected": true,
+      "decision_id": "01a23107-8852-77c0-bc3e-7d3dac4143b3",
+      "authoritative": false,
+      "advances_continuation": false
+    }
+  },
+  {
+    "model_attempt_id": "01a23107-88a9-7a83-ab05-28287002837d",
+    "run_id": "01a23107-5609-7640-88af-6bd5ebd55d95",
+    "run_kind": "author",
+    "model_registration_revision": "018f0000-0000-7001-8000-00000000fa30",
+    "decision_position": 2,
+    "attempt_role": "decision",
+    "dispatch_state": "settled",
+    "mapping_revision": "storyos.volcengine-agent-plan.responses.create.v16",
+    "response_reference": "resp_02179611890729555d4e9e2526b5e40e1d86b3911725499266ab3",
+    "usage": {
+      "kind": "reported",
+      "input_tokens": 19990,
+      "output_tokens": 94
+    },
+    "decision": {
+      "kind": "advisory",
+      "text": "已按要求改写该段，并提交为待确认的修改建议：\n\n“知遥站在灵堂一侧。白烛跳了一下，照得棺木半明半暗。门外的话音断断续续飘进来，门板、茶钱、那场自己先笑了的架——她像在听一个素不相识的人。”\n\n这版用白烛、光影和门外断续的人声增强画面感，约60字。",
+      "selected": true,
+      "decision_id": "01a23107-96fa-7ca0-bea0-93cd64b9e231",
+      "authoritative": false,
+      "advances_continuation": true
+    }
+  },
+  {
+    "model_attempt_id": "01a23107-98bc-7f72-8db8-fe7f4e74a6ef",
+    "run_id": "01a23107-9888-7231-b4f3-a4be574b743f",
+    "run_kind": "author",
+    "model_registration_revision": "018f0000-0000-7001-8000-00000000fa30",
+    "decision_position": 0,
+    "attempt_role": "decision",
+    "dispatch_state": "settled",
+    "mapping_revision": "storyos.volcengine-agent-plan.responses.create.v16",
+    "response_reference": "resp_021796118911345d149d438981750241ae32fbb8f619df032428c",
+    "usage": {
+      "kind": "reported",
+      "input_tokens": 13076,
+      "output_tokens": 291
+    },
+    "decision": {
+      "kind": "tool_request",
+      "call_ids": [
+        "call_1ei338auah6xb2pgehsn4c8k"
+      ],
+      "selected": true,
+      "decision_id": "01a23107-ba15-7aa2-9d21-050a7c18c0bf",
+      "authoritative": false,
+      "advances_continuation": false
+    }
+  },
+  {
+    "model_attempt_id": "01a23107-ba73-7612-9768-5b1131f8e4c6",
+    "run_id": "01a23107-9888-7231-b4f3-a4be574b743f",
+    "run_kind": "author",
+    "model_registration_revision": "018f0000-0000-7001-8000-00000000fa30",
+    "decision_position": 1,
+    "attempt_role": "decision",
+    "dispatch_state": "settled",
+    "mapping_revision": "storyos.volcengine-agent-plan.responses.create.v16",
+    "response_reference": "resp_021796118919986c2b25686f780e1c264bf1c7b1e435c8f9ebf51",
+    "usage": {
+      "kind": "reported",
+      "input_tokens": 21229,
+      "output_tokens": 18
+    },
+    "decision": {
+      "kind": "tool_request",
+      "call_ids": [
+        "call_kvb1iks4wui3nkwqg3h9u7bl"
+      ],
+      "selected": true,
+      "decision_id": "01a23107-ca1f-78d2-9bc8-f84bf2bf9c6c",
+      "authoritative": false,
+      "advances_continuation": false
+    }
+  },
+  {
+    "model_attempt_id": "01a23107-ca73-7433-aff7-6794416dd241",
+    "run_id": "01a23107-9888-7231-b4f3-a4be574b743f",
+    "run_kind": "author",
+    "model_registration_revision": "018f0000-0000-7001-8000-00000000fa30",
+    "decision_position": 2,
+    "attempt_role": "decision",
+    "dispatch_state": "settled",
+    "mapping_revision": "storyos.volcengine-agent-plan.responses.create.v16",
+    "response_reference": "resp_021796118924080ae6318468bf21c205ef1b6073bcf128ec05c4b",
+    "usage": {
+      "kind": "reported",
+      "input_tokens": 21298,
+      "output_tokens": 53
+    },
+    "decision": {
+      "kind": "advisory",
+      "text": "续写建议已提交为待审修改：保留原结尾，并在其后加入三段，承接“初九寄二百”的账本线索，以二〇〇三年断汇和夜间楼上的声响收束悬念。您可以逐条接受、修改或拒绝。",
+      "selected": true,
+      "decision_id": "01a23107-d3d0-7853-a946-9d80f887ab12",
+      "authoritative": false,
+      "advances_continuation": true
+    }
+  }
+]

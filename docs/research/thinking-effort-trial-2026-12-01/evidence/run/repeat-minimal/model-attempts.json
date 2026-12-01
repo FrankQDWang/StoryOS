@@ -1,0 +1,78 @@
+[
+  {
+    "model_attempt_id": "01a2310d-242a-7252-aec7-8c14b43d7303",
+    "run_id": "01a2310d-23e0-75e1-9ea2-c234b1d85afc",
+    "run_kind": "author",
+    "model_registration_revision": "018f0000-0000-7001-8000-00000000fa30",
+    "decision_position": 0,
+    "attempt_role": "decision",
+    "dispatch_state": "settled",
+    "mapping_revision": "storyos.volcengine-agent-plan.responses.create.v16",
+    "response_reference": "resp_02179611927472541972fca2facecb9246a3112eb9e66b8cc430c",
+    "usage": {
+      "kind": "reported",
+      "input_tokens": 13004,
+      "output_tokens": 61
+    },
+    "decision": {
+      "kind": "tool_request",
+      "call_ids": [
+        "call_1sk1rvsfivchqx7qbzlylohz"
+      ],
+      "selected": true,
+      "decision_id": "01a2310d-3168-76b3-8b96-8c37eda4f434",
+      "authoritative": false,
+      "advances_continuation": false
+    }
+  },
+  {
+    "model_attempt_id": "01a2310d-31c4-72e0-8605-5984ea646491",
+    "run_id": "01a2310d-23e0-75e1-9ea2-c234b1d85afc",
+    "run_kind": "author",
+    "model_registration_revision": "018f0000-0000-7001-8000-00000000fa30",
+    "decision_position": 1,
+    "attempt_role": "decision",
+    "dispatch_state": "settled",
+    "mapping_revision": "storyos.volcengine-agent-plan.responses.create.v16",
+    "response_reference": "resp_0217961192782064b0fb6e7eebfcf680b12020cd778a6f7c7aaae",
+    "usage": {
+      "kind": "reported",
+      "input_tokens": 16065,
+      "output_tokens": 18
+    },
+    "decision": {
+      "kind": "tool_request",
+      "call_ids": [
+        "call_843mucuuf0pkfbdp1h95ha89"
+      ],
+      "selected": true,
+      "decision_id": "01a2310d-3c65-7c90-ac8e-9f0b2f5c7d31",
+      "authoritative": false,
+      "advances_continuation": false
+    }
+  },
+  {
+    "model_attempt_id": "01a2310d-3caf-7242-a892-b669d2e77972",
+    "run_id": "01a2310d-23e0-75e1-9ea2-c234b1d85afc",
+    "run_kind": "author",
+    "model_registration_revision": "018f0000-0000-7001-8000-00000000fa30",
+    "decision_position": 2,
+    "attempt_role": "decision",
+    "dispatch_state": "settled",
+    "mapping_revision": "storyos.volcengine-agent-plan.responses.create.v16",
+    "response_reference": "resp_02179611928099483236ed7e14891c8f88f0a72f9e042e46bbfb6",
+    "usage": {
+      "kind": "reported",
+      "input_tokens": 16135,
+      "output_tokens": 93
+    },
+    "decision": {
+      "kind": "advisory",
+      "text": "她在上海接到爷爷去世的电话后，坐 G7351 次高铁到青溪站，出站打车报了“青溪镇，临水街”。因为临水街路面太窄，出租车只能在镇口停下，她便拖着坏了一个轮子的行李箱，沿雨后的石板路走进街里。她一直走到街最里头、正对青溪的临水茶馆，顾青禾开门把她接了进去。",
+      "selected": true,
+      "decision_id": "01a2310d-475f-7410-8078-cf40f16fe8ad",
+      "authoritative": false,
+      "advances_continuation": true
+    }
+  }
+]

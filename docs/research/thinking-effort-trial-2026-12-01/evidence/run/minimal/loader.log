@@ -1,0 +1,60 @@
+2026-12-01T09:52:24.147Z level minimal
+2026-12-01T09:52:24.147Z command createProject
+2026-12-01T09:52:24.208Z project 01a23105-0c60-7612-89ad-b6d7bd4eb680
+2026-12-01T09:52:24.209Z command updateProjectAssistance
+2026-12-01T09:52:24.225Z command createVolume
+2026-12-01T09:52:24.245Z command createChapter 第一章 归
+2026-12-01T09:52:24.260Z command createEditorSession
+2026-12-01T09:52:24.273Z command applyAuthorEdit chapter-01.md text
+2026-12-01T09:52:24.293Z command applyAuthorEdit chapter-01.md paragraphs
+2026-12-01T09:52:24.310Z command createChapter 第二章 箱
+2026-12-01T09:53:24.649Z command setCurrentChapter 2
+2026-12-01T09:53:24.711Z command applyAuthorEdit chapter-02.md text
+2026-12-01T09:53:24.747Z command applyAuthorEdit chapter-02.md paragraphs
+2026-12-01T09:53:24.771Z command createChapter 第三章 账
+2026-12-01T09:53:24.795Z command setCurrentChapter 3
+2026-12-01T09:53:24.808Z command applyAuthorEdit chapter-03.md text
+2026-12-01T09:53:24.823Z command applyAuthorEdit chapter-03.md paragraphs
+2026-12-01T09:53:24.948Z check after the Chapters: {"requests":0,"request_max":null,"other_runs":0,"failed":0}
+2026-12-01T09:53:25.011Z check after before Run A: {"requests":0,"request_max":null,"other_runs":0,"failed":0}
+2026-12-01T09:53:25.011Z command createAgentRun A
+2026-12-01T09:53:25.039Z run A 01a23105-fa17-79a0-bd05-e0eee9bb66b4
+2026-12-01T09:53:25.047Z run A status queued at 35 ms
+2026-12-01T09:53:26.069Z run A status claimed at 1057 ms
+2026-12-01T09:54:41.103Z run A first preview at 76090 ms
+2026-12-01T09:54:42.121Z run A first result at 77109 ms
+2026-12-01T09:54:42.121Z run A status completed at 77109 ms
+2026-12-01T09:54:42.226Z check after Run A: {"requests":3,"request_max":16202,"other_runs":0,"failed":0}
+2026-12-01T09:54:42.235Z command setCurrentChapter 1
+2026-12-01T09:54:42.310Z check after before Run B: {"requests":3,"request_max":16202,"other_runs":0,"failed":0}
+2026-12-01T09:54:42.310Z command createAgentRun B
+2026-12-01T09:54:42.334Z run B 01a23107-280a-71a3-8990-7fcdb65289ed
+2026-12-01T09:54:42.340Z run B status queued at 30 ms
+2026-12-01T09:54:43.360Z run B status claimed at 1050 ms
+2026-12-01T09:54:46.433Z run B first result at 4123 ms
+2026-12-01T09:54:52.859Z run B first preview at 10549 ms
+2026-12-01T09:54:53.880Z run B status completed at 11570 ms
+2026-12-01T09:54:53.997Z check after Run B: {"requests":6,"request_max":21736,"other_runs":0,"failed":0}
+2026-12-01T09:54:54.003Z command setCurrentChapter 2
+2026-12-01T09:54:54.086Z check after before Run C: {"requests":6,"request_max":21736,"other_runs":0,"failed":0}
+2026-12-01T09:54:54.086Z command createAgentRun C
+2026-12-01T09:54:54.102Z run C 01a23107-5609-7640-88af-6bd5ebd55d95
+2026-12-01T09:54:54.105Z run C status queued at 19 ms
+2026-12-01T09:54:55.127Z run C status claimed at 1041 ms
+2026-12-01T09:54:59.289Z run C first preview at 5203 ms
+2026-12-01T09:55:02.341Z run C first result at 8255 ms
+2026-12-01T09:55:10.898Z run C status completed at 16812 ms
+2026-12-01T09:55:11.010Z check after Run C: {"requests":9,"request_max":21736,"other_runs":0,"failed":0}
+2026-12-01T09:55:11.018Z command setCurrentChapter 3
+2026-12-01T09:55:11.108Z check after before Run D: {"requests":9,"request_max":21736,"other_runs":0,"failed":0}
+2026-12-01T09:55:11.109Z command createAgentRun D
+2026-12-01T09:55:11.126Z run D 01a23107-9888-7231-b4f3-a4be574b743f
+2026-12-01T09:55:11.130Z run D status queued at 21 ms
+2026-12-01T09:55:12.146Z run D status claimed at 1037 ms
+2026-12-01T09:55:14.181Z run D first preview at 3072 ms
+2026-12-01T09:55:20.397Z run D first result at 9288 ms
+2026-12-01T09:55:26.721Z run D status completed at 15612 ms
+2026-12-01T09:55:26.821Z check after Run D: {"requests":12,"request_max":21736,"other_runs":0,"failed":0}
+2026-12-01T09:55:26.821Z Worker stopped
+2026-12-01T09:55:27.600Z raw evidence written
+2026-12-01T09:55:27.689Z measures written

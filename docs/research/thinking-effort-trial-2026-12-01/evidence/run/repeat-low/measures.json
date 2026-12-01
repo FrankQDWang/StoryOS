@@ -1,0 +1,178 @@
+{
+  "level": "low",
+  "runs": [
+    {
+      "label": "B",
+      "run_id": "01a2310f-3696-7eb1-b08a-cc42aa9aaca8",
+      "text": "把本章第一段里的“雨正下得紧”改成“雨下得正紧”，别的不要动。",
+      "sent_at": "2026-12-01T10:03:30.304Z",
+      "first_preview_ms": 7646,
+      "first_result_ms": 8673,
+      "settled_ms": 16083,
+      "status": "completed",
+      "results": [
+        {
+          "kind": "proposal",
+          "decision_id": "01a2310f-55e2-7142-89c4-374fdf350000",
+          "proposal_id": "01a2310f-55fe-7a21-bb8e-5c1eeda0ea55",
+          "locations": [
+            {
+              "chapter_id": "01a2310d-5e34-7f03-bea9-f2a4d1f29cd7",
+              "manuscript_block_id": "01a2310d-5e35-7a23-8cd6-840454d59e86",
+              "base_authoritative_revision_id": "01a2310d-5e5f-7a61-b170-58c43452bc80",
+              "candidate_text": "沈知遥下高铁的时候，雨下得正紧。",
+              "explanation": "按作者要求把“雨正下得紧”改为“雨下得正紧”，其余文字不动。",
+              "outcome": {
+                "kind": "opened",
+                "proposal_id": "01a2310f-55fe-7a21-bb8e-5c1eeda0ea55",
+                "operation_id": "01a2310f-5606-7423-8328-0ab327d52da3",
+                "revision_id": "01a2310f-55fe-7a21-bb8e-5c25c885369e",
+                "validation_receipt_id": "01a2310f-55fe-7a21-bb8e-5c31e42729e1"
+              },
+              "current": {
+                "revision_id": "01a2310f-55fe-7a21-bb8e-5c25c885369e",
+                "generation": "ready",
+                "validation": "valid",
+                "closure": "open",
+                "resolution": "pending",
+                "reservation_state": "unresolved"
+              }
+            }
+          ]
+        },
+        {
+          "kind": "answer",
+          "decision_id": "01a2310f-74e3-7d71-8803-a19d97042559",
+          "text": "已按你的要求提出修改：第一章第一段改为“沈知遥下高铁的时候，雨下得正紧。”其余内容未动。请在待决定的 Proposal 中接受这条修改。"
+        }
+      ]
+    },
+    {
+      "label": "D",
+      "run_id": "01a2310f-766d-7d52-ab72-7b090e1bffe9",
+      "text": "请接着本章结尾往下续写三段，每段不超过100字，作为修改建议。",
+      "sent_at": "2026-12-01T10:03:46.666Z",
+      "first_preview_ms": 3077,
+      "first_result_ms": 39685,
+      "settled_ms": 39685,
+      "status": "completed",
+      "results": [
+        {
+          "kind": "answer",
+          "decision_id": "01a23110-0d5a-7650-b9bc-37cf73c3cf2b",
+          "text": "续写三段如下（每段均在100字以内），供参考：\n\n黑暗里，楼上传来三下响声。像是什么东西碰了一下衣柜的门，接着没了动静。她坐着没动，等了一会儿，响声再没有来。\n\n她拿起手机照路，重新上楼。衣柜的门开着一条缝，她明明记得下午关好的。最里面那一格，床单下面空出一块，像少了一本的形状。\n\n她数了两遍。十一本账本，一本不少，最薄的那本却换了位置，书脊朝外，白线缝过的地方对着她。她把它抽出来，封面底下夹着一张汇款回执，收款人那一栏写着：陈月。"
+        }
+      ]
+    }
+  ],
+  "requests": [
+    {
+      "run_id": "01a2310f-3696-7eb1-b08a-cc42aa9aaca8",
+      "model_attempt_id": "01a2310f-3723-7f51-9067-221f2374fde8",
+      "decision_position": 0,
+      "attempt_role": "decision",
+      "dispatch_state": "settled",
+      "input_tokens": 13360,
+      "output_tokens": 155,
+      "decision": "tool_request"
+    },
+    {
+      "run_id": "01a2310f-3696-7eb1-b08a-cc42aa9aaca8",
+      "model_attempt_id": "01a2310f-5652-7d13-8e58-453e0b69962d",
+      "decision_position": 1,
+      "attempt_role": "decision",
+      "dispatch_state": "settled",
+      "input_tokens": 21664,
+      "output_tokens": 143,
+      "decision": "tool_request"
+    },
+    {
+      "run_id": "01a2310f-3696-7eb1-b08a-cc42aa9aaca8",
+      "model_attempt_id": "01a2310f-6d39-72b0-b2b0-755fc65b9710",
+      "decision_position": 2,
+      "attempt_role": "decision",
+      "dispatch_state": "settled",
+      "input_tokens": 21856,
+      "output_tokens": 43,
+      "decision": "advisory"
+    },
+    {
+      "run_id": "01a2310f-766d-7d52-ab72-7b090e1bffe9",
+      "model_attempt_id": "01a2310f-7696-7961-a3ef-15ab9c5661d4",
+      "decision_position": 0,
+      "attempt_role": "decision",
+      "dispatch_state": "settled",
+      "input_tokens": 13082,
+      "output_tokens": 189,
+      "decision": null
+    },
+    {
+      "run_id": "01a2310f-766d-7d52-ab72-7b090e1bffe9",
+      "model_attempt_id": "01a2310f-947f-78a2-8c23-0f90bea8b30c",
+      "decision_position": 1,
+      "attempt_role": "decision",
+      "dispatch_state": "settled",
+      "input_tokens": 21033,
+      "output_tokens": 224,
+      "decision": null
+    },
+    {
+      "run_id": "01a2310f-766d-7d52-ab72-7b090e1bffe9",
+      "model_attempt_id": "01a2310f-b3d4-74a1-ab11-830dc95f85fa",
+      "decision_position": 2,
+      "attempt_role": "decision",
+      "dispatch_state": "settled",
+      "input_tokens": 28966,
+      "output_tokens": 439,
+      "decision": "tool_request"
+    },
+    {
+      "run_id": "01a2310f-766d-7d52-ab72-7b090e1bffe9",
+      "model_attempt_id": "01a2310f-f2f6-78f3-98b6-6f62319584ac",
+      "decision_position": 3,
+      "attempt_role": "decision",
+      "dispatch_state": "settled",
+      "input_tokens": 29474,
+      "output_tokens": 159,
+      "decision": "advisory"
+    }
+  ],
+  "calls": [
+    {
+      "run_id": "01a2310f-3696-7eb1-b08a-cc42aa9aaca8",
+      "decision_position": 0,
+      "call_position": 0,
+      "function_name": "propose_edit",
+      "state": "settled",
+      "refusal": null,
+      "arguments": {
+        "changes": [
+          {
+            "block_id": "01a2310d-5e35-7a23-8cd6-840454d59e86",
+            "explanation": "按作者要求把“雨正下得紧”改为“雨下得正紧”，其余文字不动。",
+            "candidate_text": "沈知遥下高铁的时候，雨下得正紧。"
+          }
+        ],
+        "summary": "将第一章首句改为“雨下得正紧”。"
+      }
+    },
+    {
+      "run_id": "01a2310f-3696-7eb1-b08a-cc42aa9aaca8",
+      "decision_position": 1,
+      "call_position": 0,
+      "function_name": "finish",
+      "state": "settled",
+      "refusal": null,
+      "arguments": {}
+    },
+    {
+      "run_id": "01a2310f-766d-7d52-ab72-7b090e1bffe9",
+      "decision_position": 2,
+      "call_position": 0,
+      "function_name": "finish",
+      "state": "settled",
+      "refusal": null,
+      "arguments": {}
+    }
+  ]
+}
