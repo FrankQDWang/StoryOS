@@ -173,6 +173,10 @@ pub(super) async fn update_project_assistance(
 }
 
 fn contract_assistance(record: &ProjectAssistanceRecord) -> contracts::ProjectAssistanceBinding {
+    // The constants of the build give the name and the values, so that they are the values that
+    // admission accepts. No stored Registration or profile row gives them (ADR 0110 section 3).
+    let registration = record.destination.registration();
+    let efforts = registration.capability_profile.reasoning_efforts;
     contracts::ProjectAssistanceBinding {
         availability: contract_availability(record.availability),
         revision: record.revision.to_string(),
@@ -196,6 +200,11 @@ fn contract_assistance(record: &ProjectAssistanceRecord) -> contracts::ProjectAs
                 contracts::ModelRuntimeQualification::QualificationAuthorized
             }
         },
+        model_display_name: registration.display_name.to_owned(),
+        reasoning_efforts: (efforts.values.iter())
+            .map(|effort| effort.as_str().to_owned())
+            .collect(),
+        default_reasoning_effort: efforts.default.as_str().to_owned(),
     }
 }
 

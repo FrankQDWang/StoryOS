@@ -88,6 +88,15 @@ pub struct ProjectAssistanceBinding {
     pub external_compatibility_decision: String,
     pub destination: ProjectModelDestination,
     pub runtime_qualification: ModelRuntimeQualification,
+    // The name of the model of the destination for the author (ADR 0110 section 3).
+    #[schemars(length(min = 1, max = 64))]
+    pub model_display_name: String,
+    // The Reasoning Effort values of the model, in the order of its profile.
+    #[schemars(length(min = 1, max = 8), inner(length(min = 1, max = 32)))]
+    pub reasoning_efforts: Vec<String>,
+    // The Reasoning Effort that a Run gets when its request has none.
+    #[schemars(length(min = 1, max = 32))]
+    pub default_reasoning_effort: String,
 }
 
 /// The kind of the Processing Destination Identity of the current binding.
