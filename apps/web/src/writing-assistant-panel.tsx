@@ -337,8 +337,8 @@ export function WritingAssistantPanel({
   const [refused, setRefused] = useState(false);
   const [resultUnavailable, setResultUnavailable] = useState(false);
   const inspectSequence = useRef(0);
-  // The Run read that is open, which ends with its answer, and the number of the Run reads that ended.
-  const openRead = useRef<Promise<void> | undefined>(undefined);
+  // The Run read that is open and its answer, `undefined` for a failure, and the number of the Run reads that ended.
+  const openRead = useRef<{ runId: string; answer: Promise<GetAgentRunResponse | undefined> } | undefined>(undefined);
   const [endedReads, setEndedReads] = useState(0);
   const [skills, setSkills] = useState<SkillCatalogEntry[]>();
   // A refused selection reads the Skills of the deployment again.
@@ -437,18 +437,24 @@ export function WritingAssistantPanel({
   }, [context?.baseUrl, context?.fetchImpl, context?.scope.owner_user_id, context?.scope.project_id, skillReads]);
 
   /**
-   * Sends one Run read when no Run read is open, so one Run read is open at a time (ADR 0109 section 3). The answer of
-   * each read, also a failure, schedules the next scheduled read.
+   * Sends one read of the Run `runId` when no Run read is open, so one Run read is open at a time (ADR 0109 section 3).
+   * The answer of each read, also a failure, schedules the next scheduled read. A read that waited for an open read of
+   * the same Run that found it settled sends no read, and gives that settled Run as `shown`: the open read showed it.
    */
-  const readRun = async (read: () => Promise<GetAgentRunResponse>): Promise<GetAgentRunResponse> => {
-    while (openRead.current !== undefined) await openRead.current;
+  const readRun = async (runId: string, read: () => Promise<GetAgentRunResponse>):
+    Promise<{ run: GetAgentRunResponse; shown: boolean }> => {
+    while (openRead.current !== undefined) {
+      const open = openRead.current;
+      const answer = await open.answer;
+      if (open.runId === runId && answer !== undefined && settledRun(answer)) return { run: answer, shown: true };
+    }
     const pending = read();
-    const ended = pending.then(() => {}, () => {});
-    openRead.current = ended;
+    const entry = { runId, answer: pending.then((answer) => answer, () => undefined) };
+    openRead.current = entry;
     try {
-      return await pending;
+      return { run: await pending, shown: false };
     } finally {
-      if (openRead.current === ended) openRead.current = undefined;
+      if (openRead.current === entry) openRead.current = undefined;
       setEndedReads((count) => count + 1);
     }
   };
@@ -478,8 +484,9 @@ export function WritingAssistantPanel({
       saveReference(current);
       setReference(current);
     }
-    const result = await readRun(() => getAgentRun({ baseUrl: context.baseUrl, fetchImpl: context.fetchImpl,
-      projectId: current.scope.project_id, runId }));
+    const { run: result, shown } = await readRun(runId, () => getAgentRun({ baseUrl: context.baseUrl,
+      fetchImpl: context.fetchImpl, projectId: current.scope.project_id, runId }));
+    if (shown) return result;
     if (!stillCurrent()) return;
     if (result.project_scope.owner_user_id !== current.scope.owner_user_id
       || result.project_scope.project_id !== current.scope.project_id

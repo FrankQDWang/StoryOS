@@ -32,12 +32,12 @@ function read(status: "claimed" | "completed", steps?: readonly object[]) {
     ...(steps === undefined ? {} : { plan: steps }) };
 }
 
-/** The text, the state attribute, and the accessible name of the mark of each step of the list in `section`. */
 /** The count of the Run reads in `requests`. */
 function runReads(requests: readonly string[]) {
   return requests.filter((request) => /^GET .*\/agent-runs\/[^/]+$/.test(request)).length;
 }
 
+/** The text, the state attribute, and the accessible name of the mark of each step of the list in `section`. */
 function shownPlan(section: Element | null | undefined) {
   return [...section?.querySelectorAll("[data-assistant-plan] > li") ?? []].map(step => [
     step.textContent, step.getAttribute("data-plan-step-status"),

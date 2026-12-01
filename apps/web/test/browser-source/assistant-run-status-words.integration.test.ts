@@ -198,6 +198,22 @@ it("shows each decision in order when the author presses `刷新` while a schedu
   expect([whileOpen, first, second]).toEqual([2, ["较早的回答。"], ["较新的回答。"]]);
 });
 
+// Reads stop when the Run settles (ADR 0109 section 3). A check of `刷新` that waited for an open read that found the
+// Run settled sends no read.
+it("sends no Run read for a check of `刷新` that waited for a read that found the Run settled", async () => {
+  const panel = await openPanel([{ status: "claimed", decision: advisory(DECISION, "先看第二句。") }, settled],
+    { held: [1] });
+  await expect.poll(() => panel.shown().results).toEqual(["先看第二句。"]);
+  await expect.poll(panel.pending).toBe(1);
+  await panel.fire();
+  await panel.press();
+  await panel.answer(1);
+
+  await expect.poll(() => panel.shown().results).toEqual(["最后的回答。"]);
+  expect({ requested: panel.requested(), unavailable: panel.text().includes("请求结果暂不可读取") })
+    .toEqual({ requested: 2, unavailable: false });
+});
+
 it.each(["queued", "claimed", "paused"] as const)(
   "shows only `正在处理…` and the button `刷新` for a %s Run with no decision",
   async (status) => {
