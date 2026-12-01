@@ -173,6 +173,11 @@ async function openPanel({ conversations, answers = {}, stored: storedRun = STOR
     };
     return response;
   };
+  // As the fetch of the browser, the fake refuses a receiver other than the global object.
+  const browserFetch = function (this: unknown, ...request: Parameters<typeof fetch>) {
+    if (this !== undefined && this !== globalThis) throw new TypeError("Illegal invocation");
+    return fetchImpl(...request);
+  };
   const opened: string[] = [];
   const scheduled: Array<() => void> = [];
   const panelHost = openPanelHost();
@@ -193,7 +198,8 @@ async function openPanel({ conversations, answers = {}, stored: storedRun = STOR
         return () => { scheduled.splice(scheduled.indexOf(refresh) >>> 0, 1); };
       },
       onOpenedProposal: (locator) => { opened.push(locator.proposalId); },
-      context: { scope, chapterId: CHAPTER, canSubmit: true, baseUrl: location.origin, fetchImpl, cryptoImpl: crypto },
+      context: { scope, chapterId: CHAPTER, canSubmit: true, baseUrl: location.origin, fetchImpl: browserFetch,
+        cryptoImpl: crypto },
     }));
   });
   await render();
