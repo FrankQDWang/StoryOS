@@ -54,11 +54,8 @@ impl Scan<'_> {
                         *value = false;
                     }
                 }
-                '"' => {
-                    if !self.string() {
-                        return;
-                    }
-                }
+                // The text stops in the string.
+                '"' if !self.string() => return,
                 _ => {}
             }
         }

@@ -55,10 +55,13 @@ fn predecessor_stream() -> Vec<NativeStreamItem> {
     ]
 }
 
-/// The items that the successor Create commits before it completes. The text and the newest
-/// `propose_edit` arguments hold U+0000, so their stored forms are escaped. The arguments stop in
-/// the second change.
-fn successor_stream() -> Vec<NativeStreamItem> {
+/// The arguments of the newest `propose_edit` call of the successor. They hold U+0000, so their
+/// stored form is escaped.
+const NEW_ARGUMENTS: &str = "{\"summary\":\"Shorter.\",\"changes\":[{\"block_id\":\"b1\",\"candidate_text\":\"Rain\0 hit\\\\ the roof.\",\"explanation\":\"Shorter.\"},{\"block_id\":\"b2\",\"candidate_text\":\"Wind.\",\"explanation\":\"Shorter.\"}]}";
+
+/// The items of the successor response, with the newest `propose_edit` arguments up to `end`.
+/// The text holds U+0000 too.
+fn successor_items(end: usize) -> Vec<NativeStreamItem> {
     vec![
         reasoning("rs_02", "I plan the change."),
         message("msg_02", "Kept\\ the\0 voice."),
@@ -72,17 +75,33 @@ fn successor_stream() -> Vec<NativeStreamItem> {
             "propose_edit",
             r#"{"summary":"Old.","changes":[{"block_id":"b0","candidate_text":"Old.","explanation":"Old."}]}"#,
         ),
-        call(
-            "call_new",
-            "propose_edit",
-            "{\"summary\":\"Shorter.\",\"changes\":[{\"block_id\":\"b1\",\"candidate_text\":\"Rain\0 hit\\\\ the roof.\",\"explanation\":\"Shorter.\"},{\"block_id\":\"b2\",\"candidate_text\":\"Wi",
-        ),
+        call("call_new", "propose_edit", &NEW_ARGUMENTS[..end]),
     ]
+}
+
+/// The items that the successor Create commits before it completes: the arguments stop in the
+/// second change.
+fn successor_stream() -> Vec<NativeStreamItem> {
+    successor_items(NEW_ARGUMENTS.find("Wind").unwrap() + "Wi".len())
+}
+
+/// The complete successor response, with a `finish` call. The Tool Gateway refuses its other
+/// calls, so the next request is not the closing request.
+fn successor_response() -> Vec<NativeStreamItem> {
+    let mut items: Vec<_> = successor_items(NEW_ARGUMENTS.len())
+        .into_iter()
+        .map(|item| NativeStreamItem {
+            state: StreamItemState::Complete,
+            ..item
+        })
+        .collect();
+    items.push(finish_item("call_finish"));
+    items
 }
 
 /// An Agent Plan route whose first Create outcome stays unknown, so that a successor Create runs
 /// at the same decision position. Each of these two Creates commits its stream and then reads the
-/// Run before its outcome. The successor gives a `finish` call, and the closing request a text.
+/// Run before its outcome. A later request gives a `finish` call, and the closing request a text.
 struct PreviewRoute<'a> {
     store: &'a PostgresProjectReader,
     scope: ProjectScope,
@@ -114,7 +133,7 @@ impl ModelProviderAdapter for PreviewRoute<'_> {
     ) -> Result<PreparedRequest<Self::Prepared>, PreDispatchRefusal> {
         let prepared = match request {
             DestinationRequest::Create(create) if create.successor_of.is_some() => {
-                (successor_stream(), Some(vec![finish_item("call_finish")]))
+                (successor_stream(), Some(successor_response()))
             }
             DestinationRequest::Create(_) if !self.created.swap(true, Ordering::SeqCst) => {
                 (predecessor_stream(), None)

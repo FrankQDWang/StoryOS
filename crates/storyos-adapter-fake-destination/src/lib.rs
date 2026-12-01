@@ -16,6 +16,7 @@ mod research_plan;
 mod search_manuscript_plan;
 mod search_memory_plan;
 mod skill_resource_plan;
+mod stream_preview_plan;
 mod subrun_plan;
 mod tool_loop_plan;
 mod update_plan_plan;
@@ -49,7 +50,12 @@ pub struct FakeDestination;
 pub struct FakeExchange(FakePlan);
 
 enum FakePlan {
-    Create(create_plan::FakeCreate, String),
+    /// The planned response, its reference, and the partial items that the fake commits first.
+    Create(
+        create_plan::FakeCreate,
+        String,
+        Vec<storyos_core::NativeStreamItem>,
+    ),
     UnknownCreate(Option<ResponseReference>),
     Observed(Observation),
 }
@@ -220,7 +226,7 @@ impl ModelProviderAdapter for FakeDestination {
             }),
             (None, Some(reference)) => FakePlan::UnknownCreate(reference),
             (None, None) => {
-                let planned = match create.purpose {
+                let mut planned = match create.purpose {
                     CreatePurpose::MemoryCapture(_) => capture_plan::plan(create),
                     CreatePurpose::MemoryConsolidation => consolidation_plan::plan(create),
                     CreatePurpose::IntentPass => intent_plan::plan(create),
@@ -228,6 +234,7 @@ impl ModelProviderAdapter for FakeDestination {
                     CreatePurpose::CompactionSummary => tool_loop_plan::plan(create),
                     CreatePurpose::ToolQualification(_) => tool_loop_plan::plan(create),
                 };
+                let preview = stream_preview_plan::apply(create, &mut planned);
                 let reference = recovery_plan::mint_response_reference(
                     &projection.digest,
                     match create.successor_of {
@@ -236,7 +243,7 @@ impl ModelProviderAdapter for FakeDestination {
                     },
                     &planned.items,
                 );
-                FakePlan::Create(planned, reference)
+                FakePlan::Create(planned, reference, preview)
             }
         };
         Ok(PreparedRequest {
@@ -251,17 +258,20 @@ impl ModelProviderAdapter for FakeDestination {
         prepared: FakeExchange,
         sink: &mut impl ModelStreamSink,
     ) -> Observation {
-        let (planned, reference) = match prepared.0 {
-            FakePlan::Create(planned, reference) => (planned, reference),
+        let (planned, reference, preview) = match prepared.0 {
+            FakePlan::Create(planned, reference, preview) => (planned, reference, preview),
             FakePlan::UnknownCreate(response_reference) => {
                 return Observation::OutcomeUnknown { response_reference };
             }
             FakePlan::Observed(observation) => return observation,
         };
-        if sink.append(&planned.items).await == StreamControl::Stop {
-            return Observation::OutcomeUnknown {
-                response_reference: None,
-            };
+        let partial = (!preview.is_empty()).then_some(preview.as_slice());
+        for events in partial.into_iter().chain([planned.items.as_slice()]) {
+            if sink.append(events).await == StreamControl::Stop {
+                return Observation::OutcomeUnknown {
+                    response_reference: None,
+                };
+            }
         }
         Observation::Terminal(ModelResponse {
             state: storyos_core::StreamItemState::Complete,
