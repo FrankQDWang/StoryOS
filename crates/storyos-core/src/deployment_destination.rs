@@ -45,6 +45,15 @@ impl DestinationKind {
             .find(|kind| kind.as_str() == value)
     }
 
+    /// The head Registration of this kind in the build: the Registration that admission binds
+    /// and whose profile gives the Reasoning Effort values (ADR 0110 sections 1 and 3).
+    pub fn registration(self) -> &'static ModelRegistration {
+        match self {
+            Self::HostFake => &crate::HOST_FAKE_TOOL_LOOP_REGISTRATION,
+            Self::VolcengineAgentPlan => &AGENT_PLAN_REGISTRATION,
+        }
+    }
+
     /// The Credential Reference of the operator quota. The fake destination needs none.
     pub fn credential_reference(self) -> Option<&'static str> {
         match self {
@@ -163,10 +172,7 @@ impl DeploymentDestination {
     }
 
     pub fn registration(&self) -> &'static ModelRegistration {
-        match self {
-            Self::HostFakeToolLoop => &crate::HOST_FAKE_TOOL_LOOP_REGISTRATION,
-            Self::VolcengineAgentPlan { .. } => &AGENT_PLAN_REGISTRATION,
-        }
+        self.kind().registration()
     }
 
     /// The qualification of a new compatibility Decision for this destination. The link

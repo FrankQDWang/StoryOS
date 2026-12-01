@@ -10,8 +10,8 @@ use crate::release1_operation_registry::RegisteredOperation;
 use crate::release1_project_activity::ProjectActivityKind;
 use crate::release1_project_assistance::{
     GET_PROJECT_ASSISTANCE, GetProjectAssistanceResponse, ModelRuntimeQualification,
-    ProjectAssistanceAvailability, ProjectAssistanceBinding, ProjectModelDestination,
-    UPDATE_PROJECT_ASSISTANCE, UpdateProjectAssistanceConflictReason,
+    ProjectAssistanceAvailability, ProjectAssistanceBinding, ProjectAssistanceModel,
+    ProjectModelDestination, UPDATE_PROJECT_ASSISTANCE, UpdateProjectAssistanceConflictReason,
     UpdateProjectAssistanceEffect, UpdateProjectAssistanceInput,
     UpdateProjectAssistanceNoEffectReason, UpdateProjectAssistanceRequest,
     UpdateProjectAssistanceResponse,
@@ -134,6 +134,7 @@ pub(super) const GET_PROJECT_ASSISTANCE_ROW: OperationRow = OperationRow {
         ProjectModelDestination::decl,
         ModelRuntimeQualification::decl,
         ProjectAssistanceBinding::decl,
+        ProjectAssistanceModel::decl,
         GetProjectAssistanceResponse::decl,
     ],
     fixture: Fixture::Json(
@@ -150,6 +151,11 @@ pub(super) const GET_PROJECT_ASSISTANCE_ROW: OperationRow = OperationRow {
         "runtime_qualification": "pending"
       },
       "correlation_id": "018f0000-0000-7001-8000-000000000920",
+      "model": {
+        "default_reasoning_effort": "medium",
+        "display_name": "doubao-seed-2.1-pro",
+        "reasoning_efforts": ["minimal", "low", "medium", "high"]
+      },
       "project_scope": {
         "owner_user_id": "018f0000-0000-7001-8000-000000000001",
         "project_id": "018f0000-0000-7001-8000-000000000201"

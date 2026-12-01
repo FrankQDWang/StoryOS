@@ -162,3 +162,29 @@ fn the_profile_lists_the_effort_values_and_the_default_and_the_fake_lists_the_sa
         (vec!["minimal", "low", "medium", "high"], "medium", efforts)
     );
 }
+
+/// ADR 0110 section 3: each destination kind reads the head Registration of the build, and the
+/// display name of the current Agent Plan model is `doubao-seed-2.1-pro`. The HTTP test of the
+/// read owns the display name of the fake.
+#[test]
+fn each_destination_kind_gives_its_head_registration_and_agent_plan_has_its_display_name() {
+    use crate::DestinationKind;
+
+    assert_eq!(
+        (
+            [
+                DestinationKind::VolcengineAgentPlan,
+                DestinationKind::HostFake
+            ]
+            .map(|kind| kind.registration().revision),
+            AGENT_PLAN_REGISTRATION.display_name,
+        ),
+        (
+            [
+                AGENT_PLAN_REGISTRATION.revision,
+                HOST_FAKE_TOOL_LOOP_REGISTRATION.revision,
+            ],
+            "doubao-seed-2.1-pro",
+        )
+    );
+}
