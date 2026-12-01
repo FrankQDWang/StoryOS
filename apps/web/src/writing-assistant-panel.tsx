@@ -669,7 +669,8 @@ export function WritingAssistantPanel({
     inspectSequence.current += 1;
     setResultUnavailable(false);
     setOpening({ sequence, conversationId, runs: {} });
-    // The errors of the reads that got no answer or lost the body of their answer.
+    // The errors of the reads that got no answer or lost the body of an answer of success. The status of a failure is
+    // an answer (#1966).
     const unanswered = new WeakSet<object>();
     const record = (error: unknown): never => {
       if (error instanceof Object) unanswered.add(error);
@@ -678,8 +679,10 @@ export function WritingAssistantPanel({
     const send = context.fetchImpl;
     const fetchImpl: typeof fetch = async (input, init) => {
       const response = await send(input, init).catch(record);
-      const text = response.text.bind(response);
-      response.text = () => text().catch(record);
+      if (response.ok) {
+        const text = response.text.bind(response);
+        response.text = () => text().catch(record);
+      }
       return response;
     };
     try {
