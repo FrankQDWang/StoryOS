@@ -332,7 +332,7 @@ async fn no_call_run(prefix: &str, message: &str, steering_input: Option<&str>) 
 async fn the_request_after_a_response_with_no_function_call_sends_the_host_sentence() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let run = no_call_run(
-        "5b4",
+        "150",
         "Revise these passages in the narrator voice. SCRIPT:propose_text_before_finish",
         None,
     )
@@ -393,7 +393,7 @@ async fn the_request_after_a_response_with_no_function_call_sends_the_host_sente
 #[ignore = "run through scripts/verify-project-scope.sh"]
 async fn a_run_with_no_settled_tool_call_does_not_send_the_author_request_again() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
-    let run = no_call_run("5b5", "SCRIPT:text_first", None).await;
+    let run = no_call_run("151", "SCRIPT:text_first", None).await;
 
     assert_eq!(
         (run.requests, run.status),
@@ -417,7 +417,7 @@ async fn a_run_with_no_settled_tool_call_does_not_send_the_author_request_again(
 async fn a_steering_input_goes_before_the_host_sentence() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let run = no_call_run(
-        "5b6",
+        "152",
         "Revise these passages in the narrator voice. SCRIPT:propose_text_before_finish",
         Some("Keep the voice."),
     )
@@ -460,7 +460,7 @@ async fn a_steering_input_goes_before_the_host_sentence() {
 #[ignore = "run through scripts/verify-project-scope.sh"]
 async fn a_model_that_never_calls_a_function_stops_at_the_limit_of_24_run_steps() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
-    let run = no_call_run("5b7", "SCRIPT:always_text", None).await;
+    let run = no_call_run("153", "SCRIPT:always_text", None).await;
     let mut expected = vec![json!(["decision", false, ["message"]])];
     expected.extend(vec![json!(["decision", true, ["no_function_call"]]); 23]);
 
