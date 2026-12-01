@@ -35,6 +35,8 @@ pub struct ModelRegistration {
     /// The exact provider model identifier. When the provider publishes dated versions, it is a
     /// dated version identifier, never an undated name or an alias such as "latest" (ADR 0059).
     pub provider_model_id: &'static str,
+    /// The name of the model for the author (ADR 0110 section 3). The database does not store it.
+    pub display_name: &'static str,
     /// The exact wire mapping revision of the adapter.
     pub mapping_revision: &'static str,
     /// The capabilities that the mapping uses in each Create request.

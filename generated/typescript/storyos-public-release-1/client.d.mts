@@ -61,7 +61,9 @@ export type ModelRuntimeQualification = "qualified" | "pending" | "qualification
 
 export type ProjectAssistanceBinding = { availability: ProjectAssistanceAvailability, revision: string, model_registration_revision: string, processing_destination_identity: string, processing_destination_identity_evidence_revision: string, project_model_use_binding_revision: string, external_compatibility_decision: string, destination: ProjectModelDestination, runtime_qualification: ModelRuntimeQualification, };
 
-export type GetProjectAssistanceResponse = { schema_id: string, correlation_id: string, project_scope: ProjectScope, assistance: ProjectAssistanceBinding | null, };
+export type ProjectAssistanceModel = { display_name: string, reasoning_efforts: Array<string>, default_reasoning_effort: string, };
+
+export type GetProjectAssistanceResponse = { schema_id: string, correlation_id: string, project_scope: ProjectScope, assistance: ProjectAssistanceBinding | null, model: ProjectAssistanceModel, };
 
 export type UpdateProjectAssistanceInput = { availability: ProjectAssistanceAvailability, expected_assistance_revision: string, client_contract_revision: string, security_policy_revision: string, correlation_id: string, };
 

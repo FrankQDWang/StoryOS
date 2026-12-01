@@ -90,6 +90,22 @@ pub struct ProjectAssistanceBinding {
     pub runtime_qualification: ModelRuntimeQualification,
 }
 
+/// The display name of a model, its Reasoning Effort values in the order of its profile, and the
+/// default value (ADR 0110 section 3).
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
+#[serde(deny_unknown_fields)]
+pub struct ProjectAssistanceModel {
+    // The name of the model for the author.
+    #[schemars(length(min = 1, max = 64))]
+    pub display_name: String,
+    // The Reasoning Effort values of the model, in the order of its profile.
+    #[schemars(length(min = 1, max = 8), inner(length(min = 1, max = 32)))]
+    pub reasoning_efforts: Vec<String>,
+    // The Reasoning Effort that a Run gets when its request has none.
+    #[schemars(length(min = 1, max = 32))]
+    pub default_reasoning_effort: String,
+}
+
 /// The kind of the Processing Destination Identity of the current binding.
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
 #[serde(rename_all = "snake_case")]
@@ -115,6 +131,10 @@ pub struct GetProjectAssistanceResponse {
     pub project_scope: crate::release1::ProjectScope,
     #[schemars(required)]
     pub assistance: Option<ProjectAssistanceBinding>,
+    // The model of the destination of the binding. A Project with no binding gets the model of the
+    // deployment destination, which its first Run binds (ADR 0048). A read with neither is
+    // refused, so each read gives the model.
+    pub model: ProjectAssistanceModel,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
