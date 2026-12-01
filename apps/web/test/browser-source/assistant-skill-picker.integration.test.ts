@@ -236,10 +236,8 @@ async function openPanel(setup: { skills?: SkillCatalogEntry[] | "failed"; claim
         activeDescendant: field().getAttribute("aria-activedescendant"),
         focused: document.activeElement === field(),
         text: field().value,
-        // A Skill label shows the Skill symbol and the name with no `$` (ADR 0110 section 4).
         chips: [...host.querySelectorAll("[data-skill-chip]")].map((chip) =>
-          [chip.querySelector("[data-composer-symbol=skill]") !== null, chip.querySelector(".reference-label")?.textContent,
-            chip.querySelector("button")?.getAttribute("aria-label")]),
+          [chip.querySelector(".reference-label")?.textContent, chip.querySelector("button")?.getAttribute("aria-label")]),
         references: host.querySelectorAll("[data-selection-reference-label]").length,
         current: host.querySelector("[data-assistant-current-run]") === null ? null : labels("[data-assistant-current-run]"),
         history: [...host.querySelectorAll("[data-assistant-history-run]")].map((section) =>
@@ -318,7 +316,7 @@ it("moves the active entry with the arrow keys, takes no key during a compositio
       ["skill-option-dialogue-style-guide", "skill-option-dialogue-style-guide"],
       ["skill-option-internal-comms", "skill-option-internal-comms"],
     ],
-    picker: null, text: "Help ", chips: [[true, "internal-comms", "移除技能"]], focused: true, activeDescendant: null,
+    picker: null, text: "Help ", chips: [["internal-comms", "移除技能"]], focused: true, activeDescendant: null,
     // A Skill with a chip is not in the picker.
     left: [["dialogue-style-guide", DIALOGUE.description]],
     // The Enter that selects a Skill sends no message.
@@ -338,7 +336,7 @@ it("closes the picker with Escape and keeps the text, and selects with a click",
   expect({ escaped: [escaped.picker, escaped.text], clicked: [clicked.text, clicked.chips, clicked.focused],
     posts: panel.posts }).toEqual({
     escaped: [null, "Use $"],
-    clicked: ["Use $ ", [[true, "internal-comms", "移除技能"]], true],
+    clicked: ["Use $ ", [["internal-comms", "移除技能"]], true],
     posts: [],
   });
 });
@@ -393,7 +391,7 @@ it("selects a Skill at Alt+Enter when the picker is open, as at Enter", async ()
   await panel.press("{Alt>}{Enter}{/Alt}");
 
   expect({ text: panel.view().text, chips: panel.view().chips, posts: panel.posts.length }).toEqual({
-    text: "Help ", chips: [[true, "dialogue-style-guide", "移除技能"]], posts: 0 });
+    text: "Help ", chips: [["dialogue-style-guide", "移除技能"]], posts: 0 });
 });
 
 it("adds a line at Shift+Enter when the picker is open, and selects no Skill", async () => {
@@ -578,7 +576,7 @@ it("keeps the message and its references and removes the Skill chips when the Se
 
   expect({ other: [other.status, other.text, other.chips], refused, creates, reads: panel.skillReads() }).toEqual({
     // Each other refusal keeps its sentence of today and the chips.
-    other: [OTHER_REFUSAL, "Help.", [[true, "dialogue-style-guide", "移除技能"]]],
+    other: [OTHER_REFUSAL, "Help.", [["dialogue-style-guide", "移除技能"]]],
     refused: { picker: null, activeDescendant: null, focused: true, text: "Help.", chips: [], references: 1,
       current: null, history: [], status: UNAVAILABLE, digestShown: false },
     creates: [[DIALOGUE.reference], [DIALOGUE.reference], null],

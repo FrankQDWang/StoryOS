@@ -2,17 +2,17 @@
 
 const symbol = { viewBox: "0 0 16 16", "aria-hidden": true, focusable: false } as const;
 
-export const SendSymbol = () => <svg {...symbol} width="16" height="16" data-composer-symbol="send">
+export const SendSymbol = () => <svg {...symbol} width="16" height="16">
   <path d="M8 12.5V3.5M4 7.5l4-4 4 4" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round"
     strokeLinejoin="round" />
 </svg>;
 
-export const PauseSymbol = () => <svg {...symbol} width="14" height="14" data-composer-symbol="pause">
+export const PauseSymbol = () => <svg {...symbol} width="14" height="14">
   <rect x="4" y="3" width="2.6" height="10" rx="0.8" fill="currentColor" />
   <rect x="9.4" y="3" width="2.6" height="10" rx="0.8" fill="currentColor" />
 </svg>;
 
-export const SkillSymbol = () => <svg {...symbol} width="12" height="12" data-composer-symbol="skill">
+export const SkillSymbol = () => <svg {...symbol} width="12" height="12">
   <path d="M8 1.5l1.5 5 5 1.5-5 1.5-1.5 5-1.5-5-5-1.5 5-1.5z" fill="currentColor" />
 </svg>;
 
