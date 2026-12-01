@@ -361,7 +361,7 @@ export type AssistanceCause = { "kind": "author_request" };
 
 export type SkillPackageReference = { name: string, package_digest: string, };
 
-export type CreateAgentRunInput = { conversation: ConversationSelection, author_message: AuthorMessage, working_target: AssistanceWorkingTarget, instruction: InstructionBinding, cause: AssistanceCause, skill_selections?: Array<SkillPackageReference>, client_contract_revision: string, security_policy_revision: string, correlation_id: string, };
+export type CreateAgentRunInput = { conversation: ConversationSelection, author_message: AuthorMessage, working_target: AssistanceWorkingTarget, instruction: InstructionBinding, cause: AssistanceCause, skill_selections?: Array<SkillPackageReference>, reasoning_effort?: string, client_contract_revision: string, security_policy_revision: string, correlation_id: string, };
 
 export type CreateAgentRunRequest = { command_schema: string, create_agent_run_input: CreateAgentRunInput, };
 

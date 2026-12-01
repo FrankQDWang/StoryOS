@@ -24,6 +24,7 @@ pub(crate) fn capture(
             endpoint: None,
             credential_reference: None,
             bounds: None,
+            reasoning_effort: None,
         },
         author_message: String::new(),
         chapter_id: String::new(),

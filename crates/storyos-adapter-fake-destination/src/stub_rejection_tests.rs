@@ -37,6 +37,7 @@ fn later_request(tool_outputs: Vec<ToolOutput>) -> DestinationRequest {
             endpoint: None,
             credential_reference: None,
             bounds: None,
+            reasoning_effort: None,
         },
         author_message: "Help with this passage.".to_owned(),
         chapter_id: "chapter-1".to_owned(),

@@ -182,6 +182,7 @@ pub(crate) fn route(endpoint: &str) -> RequestRoute {
             max_output_tokens: 8192,
             timeout: Duration::from_secs(/*secs*/ 1),
         }),
+        reasoning_effort: None,
     }
 }
 

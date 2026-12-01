@@ -86,6 +86,7 @@ pub(crate) fn run_command(
             embedding: None,
             skills: Default::default(),
             skill_selections: Vec::new(),
+            reasoning_effort: Some(storyos_core::ReasoningEffort::Medium),
         },
     )
 }

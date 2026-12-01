@@ -372,6 +372,7 @@ fn retrieve() -> RetrieveRequest {
             endpoint: None,
             credential_reference: None,
             bounds: None,
+            reasoning_effort: None,
         },
         purpose: RetrievePurpose::OriginalResult,
         original_model_attempt_id: "attempt".to_owned(),

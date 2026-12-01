@@ -28,7 +28,7 @@ const STAGE_3_PROOF: CapabilityEvidence = CapabilityEvidence::Qualified {
 };
 
 pub const HOST_FAKE_TOOL_LOOP_CAPABILITY_PROFILE: ModelCapabilityProfile = ModelCapabilityProfile {
-    revision: "storyos.host-fake.capability.v2",
+    revision: "storyos.host-fake.capability.v3",
     entries: CapabilityEntries {
         transport: STAGE_3_PROOF,
         native_text: STAGE_3_PROOF,
@@ -58,6 +58,7 @@ pub const HOST_FAKE_TOOL_LOOP_CAPABILITY_PROFILE: ModelCapabilityProfile = Model
         ],
         evidence: STAGE_3_PROOF,
     }],
+    reasoning_efforts: crate::AGENT_PLAN_REASONING_EFFORTS,
 };
 
 /// The fake model Registration of the Host fake destination and of the journeys.

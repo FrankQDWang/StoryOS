@@ -122,6 +122,19 @@ fn create_agent_run_input(
     };
     valid_uuid(chapter_id)?;
     let skill_selections = super::skill_selections::resolve(input.skill_selections.as_deref())?;
+    // The profile of the destination lists the values. An unlisted value refuses the request
+    // before admission, so no AgentRun exists (ADR 0110 section 1).
+    let reasoning_effort = destination
+        .as_ref()
+        .map(|destination| {
+            destination
+                .registration()
+                .capability_profile
+                .reasoning_efforts
+                .admit(input.reasoning_effort.as_deref())
+        })
+        .transpose()
+        .map_err(|storyos_core::UnlistedReasoningEffort| invalid_request_shape())?;
     Ok(CreateAgentRunInput {
         conversation: match &input.conversation {
             contracts::ConversationSelection::New => ConversationSelection::New,
@@ -147,6 +160,7 @@ fn create_agent_run_input(
         embedding,
         skills,
         skill_selections,
+        reasoning_effort,
     })
 }
 

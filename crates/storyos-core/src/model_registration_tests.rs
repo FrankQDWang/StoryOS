@@ -25,6 +25,7 @@ fn qualified_entries(combinations: &'static [CapabilityCombination]) -> ModelCap
         },
         combinations,
         context_window: None,
+        reasoning_efforts: crate::AGENT_PLAN_REASONING_EFFORTS,
     }
 }
 
@@ -135,7 +136,52 @@ fn only_the_current_registrations_resolve_and_the_head_pins_a_dated_version() {
             ],
             "doubao-seed-2-1-pro-260915",
             "storyos.volcengine-agent-plan.responses.create.v17",
-            "storyos.volcengine-agent-plan.doubao-seed-2-1-pro-260915.capability.v4",
+            "storyos.volcengine-agent-plan.doubao-seed-2-1-pro-260915.capability.v5",
+        )
+    );
+}
+
+/// ADR 0110 sections 1 and 2: admission records the requested value when the profile lists it, or
+/// the default when the request has none, and refuses an unlisted value. The fake profile lists
+/// the same values as the Agent Plan profile.
+#[test]
+fn the_profile_admits_a_listed_effort_or_the_default_and_refuses_an_unlisted_one() {
+    let efforts = AGENT_PLAN_REGISTRATION.capability_profile.reasoning_efforts;
+    let admitted: Vec<_> = [
+        None,
+        Some("low"),
+        Some("high"),
+        Some("max"),
+        Some("Low"),
+        Some(""),
+    ]
+    .into_iter()
+    .map(|requested| efforts.admit(requested).map(ReasoningEffort::as_str))
+    .collect();
+
+    assert_eq!(
+        (
+            admitted,
+            efforts
+                .values
+                .iter()
+                .map(|effort| effort.as_str())
+                .collect::<Vec<_>>(),
+            HOST_FAKE_TOOL_LOOP_REGISTRATION
+                .capability_profile
+                .reasoning_efforts,
+        ),
+        (
+            vec![
+                Ok("medium"),
+                Ok("low"),
+                Ok("high"),
+                Err(UnlistedReasoningEffort),
+                Err(UnlistedReasoningEffort),
+                Err(UnlistedReasoningEffort),
+            ],
+            vec!["minimal", "low", "medium", "high"],
+            efforts,
         )
     );
 }

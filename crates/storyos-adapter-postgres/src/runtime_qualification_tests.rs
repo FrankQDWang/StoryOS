@@ -235,6 +235,7 @@ async fn a_qualified_registration_rebinds_the_project_and_dispatches_each_reques
             REFERENCE.to_owned(),
         )),
         bounds: BudgetBounds::AgentPlanRequestV2.request_bounds(),
+        reasoning_effort: None,
     };
     let sent = |adapter: ScriptedAgentPlan| {
         adapter
