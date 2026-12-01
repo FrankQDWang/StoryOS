@@ -47,7 +47,7 @@ export async function verifyProductionProseRequest(context: BrowserContext, scen
     assert.ok(projectId !== null && UUID.test(projectId), `Project id: ${projectId}`);
     // The deployment offers the fake destination, so a Project without a binding is available (ADR 0048).
     await page.locator('[data-assistant-availability="available"]').waitFor();
-    assert.equal(await page.locator(".composer button").isDisabled(), true);
+    assert.equal(await page.locator(".composer button.send-button").isDisabled(), true);
     await page.locator("[data-add-chapter]").click();
     await page.locator("[data-create-volume-action]").click();
     await page.locator('input[name="volume-title"]').fill("Request Volume");
@@ -142,7 +142,7 @@ export async function verifyProductionProseRequest(context: BrowserContext, scen
       }
     });
     await page.locator('[name="assistant-message"]').fill(MESSAGE);
-    await page.locator(".composer button").click();
+    await page.locator(".composer button.send-button").click();
     await page.locator('[data-assistant-dispatch="uncertain"]').waitFor();
     assert.ok(admitted !== undefined && admitted.effect.kind === "admitted");
     const runId = admitted.effect.run_id;
@@ -151,7 +151,7 @@ export async function verifyProductionProseRequest(context: BrowserContext, scen
       `prose_request:${USER}:${projectId}`);
     assert.ok(pendingRef);
     assert.equal(JSON.parse(pendingRef).correlationId, correlationId);
-    assert.equal(await page.locator(".composer button").isDisabled(), true);
+    assert.equal(await page.locator(".composer button.send-button").isDisabled(), true);
     await page.reload();
     await page.locator('[data-assistant-run-id]').waitFor();
     await page.locator('[data-assistant-run-id="' + runId + '"]').waitFor();
@@ -250,13 +250,13 @@ export async function verifyProductionProseRequest(context: BrowserContext, scen
     `);
     delivery = "refused";
     await page.locator('[name="assistant-message"]').fill(CORRECTION);
-    await page.locator(".composer button").click();
+    await page.locator(".composer button.send-button").click();
     await page.getByText("本次请求未被接收。请检查当前章节和写作助手状态。").waitFor();
     assert.equal(await page.locator("[data-assistant-run-id]").getAttribute("data-assistant-run-id"), runId);
     assert.equal(posted, 1, "safe refusal must not admit duplicate work");
     delivery = "historical";
     await page.locator('[name="assistant-message"]').fill(CORRECTION);
-    await page.locator(".composer button").click();
+    await page.locator(".composer button.send-button").click();
     await page.getByText("原始回复无法恢复。请刷新后查看当前结果。").waitFor();
     assert.ok(admitted !== undefined && admitted.effect.kind === "admitted");
     const secondRunId = admitted.effect.run_id;
@@ -671,7 +671,7 @@ export async function verifyProductionProseRequest(context: BrowserContext, scen
     const newResponse = page.waitForResponse((response) =>
       new URL(response.url()).pathname.endsWith("/agent-runs") && response.request().method() === "POST");
     await page.locator('[name="assistant-message"]').fill("Help with this passage.");
-    await page.locator(".composer button").click();
+    await page.locator(".composer button.send-button").click();
     const newAcknowledgement = await (await newResponse).json() as CreateAgentRunResponse;
     assert.notEqual(newAcknowledgement.conversation_id, completed.conversation_id);
     assert.equal(newAcknowledgement.project_agent_id, completed.project_agent_id);
@@ -708,7 +708,7 @@ export async function verifyProductionProseRequest(context: BrowserContext, scen
       new URL(response.url()).pathname.endsWith("/agent-runs") && response.request().method() === "POST");
     const followUp = "Keep the voice in this current passage.";
     await page.locator('[name="assistant-message"]').fill(followUp);
-    await page.locator(".composer button").click();
+    await page.locator(".composer button.send-button").click();
     const followUpAcknowledgement = await (await followUpResponse).json() as CreateAgentRunResponse;
     assert.equal(followUpAcknowledgement.conversation_id, separate.conversation_id);
     const followUpRunId = followUpAcknowledgement.effect.run_id;

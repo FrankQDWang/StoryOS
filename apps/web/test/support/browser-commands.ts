@@ -28,6 +28,7 @@ import { verifyProductionMultiProposal } from "./production-multi-proposal-comma
 import { verifyProductionSelectionReference } from "./production-selection-reference-command.ts";
 import { verifyProductionResearchJourney } from "./production-research-journey-command.ts";
 import { verifyProductionSkillJourney } from "./production-skill-journey-command.ts";
+import { verifyProductionEffortJourney } from "./production-effort-journey-command.ts";
 import { verifyProductionPlanJourney } from "./production-plan-journey-command.ts";
 import { verifyProductionRunPreviewJourney } from "./production-run-preview-journey-command.ts";
 import { verifyProductionSubrunJourney } from "./production-subrun-journey-command.ts";
@@ -240,6 +241,8 @@ export const storyOSBrowserCommands = {
         await verifyProductionAuthorVoiceJourney(context.context);
       } else if (request.scenario === "stage11_journey") {
         await verifyProductionStage11Journey(context.context);
+      } else if (request.scenario === "effort_journey") {
+        await verifyProductionEffortJourney(context.context);
       } else if (request.scenario === "chapter_switch_load" || request.scenario === "chapter_switch_load_challenge"
         || request.scenario === "chapter_switch_load_outcome"
         || request.scenario === "chapter_switch_load_outcome_unavailable") {

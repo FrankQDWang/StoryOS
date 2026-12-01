@@ -19,3 +19,8 @@ export const SkillSymbol = () => <svg {...symbol} width="12" height="12">
 export const RemoveSymbol = () => <svg {...symbol} width="10" height="10">
   <path d="M4 4l8 8M12 4l-8 8" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
 </svg>;
+
+export const CheckSymbol = () => <svg {...symbol} width="12" height="12">
+  <path d="M3.5 8.5l3 3 6-7" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round"
+    strokeLinejoin="round" />
+</svg>;

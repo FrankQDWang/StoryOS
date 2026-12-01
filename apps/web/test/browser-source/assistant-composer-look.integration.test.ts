@@ -29,11 +29,8 @@ beforeAll(async () => {
 
 type Ink = (x: number, y: number) => boolean;
 
-/**
- * The screenshot of `element` as the browser shows it. The result is true at a point (in CSS pixels of the element) where
- * the luma of the pixel differs by more than 40 from the luma at `background`.
- */
-async function inkOf(element: Element, background: [number, number]): Promise<Ink> {
+/** The luma of the screenshot of `element` as the browser shows it, at a point in CSS pixels of the element. */
+async function lumaOf(element: Element) {
   const image = new Image();
   image.src = `data:image/png;base64,${await page.screenshot({ element, save: false })}`;
   await image.decode();
@@ -46,6 +43,12 @@ async function inkOf(element: Element, background: [number, number]): Promise<In
     const at = (Math.floor(y * scale) * image.width + Math.floor(x * scale)) * 4;
     return 0.299 * data[at]! + 0.587 * data[at + 1]! + 0.114 * data[at + 2]!;
   };
+  return luma;
+}
+
+/** True at a point of `element` where the luma differs by more than 40 from the luma at `background`. */
+async function inkOf(element: Element, background: [number, number]): Promise<Ink> {
+  const luma = await lumaOf(element);
   const ground = luma(...background);
   return (x, y) => Math.abs(luma(x, y) - ground) > 40;
 }
@@ -218,3 +221,33 @@ it("gives a reference label and a Skill label one look, and shows the Skill with
     await composer.close();
   }
 });
+
+// The luma of the text colour of the panel (`--ink`, #23221e) and of the muted colour (`--muted`, #77756e).
+const INK_LUMA = 0.299 * 0x23 + 0.587 * 0x22 + 0.114 * 0x1e;
+const MUTED_LUMA = 0.299 * 0x77 + 0.587 * 0x75 + 0.114 * 0x6e;
+
+it("shows the remove symbol of a label in the text colour of its control while the pointer is on the control",
+  async () => {
+    const composer = await renderComposer("no-run");
+    const keys = addDraftReferences(scope, [{ reference, moved: false,
+      label: { chapter: "第 1 章 渡口", part: { kind: "paragraphs", first: 1, last: 1 } } }]) ?? [];
+    try {
+      await expect.poll(() => composer.host.querySelector("[data-remove-selection-reference]") !== null).toBe(true);
+      const remove = composer.host.querySelector<HTMLButtonElement>("[data-remove-selection-reference]")!;
+      await userEvent.hover(remove);
+      // The colour of the darkest point of the symbol, as the browser shows it. A thin stroke has no point darker than
+      // its colour.
+      const colour = async () => {
+        const luma = await lumaOf(remove);
+        let darkest = 255;
+        for (let y = 3; y <= 13; y += 0.5) for (let x = 3; x <= 13; x += 0.5) darkest = Math.min(darkest, luma(x, y));
+        return Math.abs(darkest - INK_LUMA) < Math.abs(darkest - MUTED_LUMA) ? "ink" : "muted";
+      };
+
+      await expect.poll(colour).toBe("ink");
+      expect(composer.unexpected).toEqual([]);
+    } finally {
+      clearDraftReferences(scope, keys);
+      await composer.close();
+    }
+  });
