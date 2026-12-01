@@ -669,12 +669,18 @@ export function WritingAssistantPanel({
     inspectSequence.current += 1;
     setResultUnavailable(false);
     setOpening({ sequence, conversationId, runs: {} });
-    // The errors of the reads that got no answer.
+    // The errors of the reads that got no answer or lost the body of their answer.
     const unanswered = new WeakSet<object>();
-    const fetchImpl: typeof fetch = (input, init) => context.fetchImpl(input, init).catch((error: unknown) => {
+    const record = (error: unknown): never => {
       if (error instanceof Object) unanswered.add(error);
       throw error;
-    });
+    };
+    const fetchImpl: typeof fetch = async (input, init) => {
+      const response = await context.fetchImpl(input, init).catch(record);
+      const text = response.text.bind(response);
+      response.text = () => text().catch(record);
+      return response;
+    };
     try {
       const options = { scope: context.scope, baseUrl: context.baseUrl, fetchImpl, conversationId };
       const read = await readConversationRows(options);

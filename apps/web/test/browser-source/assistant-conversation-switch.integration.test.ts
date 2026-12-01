@@ -421,29 +421,33 @@ it.each([
 
 // A read that fails with no answer, as the reads of a page that goes away fail in Chrome.
 const NO_ANSWER = () => { throw new TypeError("Failed to fetch"); };
+// An answer that loses its body, as an answer of a page that goes away after its headers.
+const BODY_LOST = () => new Response(new ReadableStream({
+  start: (controller) => { controller.error(new TypeError("network error")); } }), { status: 200 });
 
 const pageEvent = (event: string) => act(async () => { globalThis.dispatchEvent(new PageTransitionEvent(event)); });
 
 // #2046: when the page goes away, Chrome fires `pagehide`, and then each open read of the page fails with no answer.
 // The panel keeps the stored request and shows it again, so the page that comes back from the back-forward cache and
 // the next page show the same Conversation, and the author can start a new one.
-it("keeps and shows the stored request when an open read gets no answer after the page goes away", async () => {
-  const panel = await openPanel({ conversations: [A], answers: { [A2]: NO_ANSWER } });
-  const stored = panel.stored();
-  panel.hold(A2);
-  await panel.select(A);
-  await pageEvent("pagehide");
-  await panel.release(A2);
-  await pageEvent("pageshow");
-  const aborted = { stored: panel.stored(), status: panel.status(), shown: panel.exchanges(),
-    controls: panel.controls() };
-  await panel.reload();
+it.each([["gets no answer", NO_ANSWER], ["loses the body of its answer", BODY_LOST]] as const)(
+  "keeps and shows the stored request when an open read %s after the page goes away", async (_, answer) => {
+    const panel = await openPanel({ conversations: [A], answers: { [A2]: answer } });
+    const stored = panel.stored();
+    panel.hold(A2);
+    await panel.select(A);
+    await pageEvent("pagehide");
+    await panel.release(A2);
+    await pageEvent("pageshow");
+    const aborted = { stored: panel.stored(), status: panel.status(), shown: panel.exchanges(),
+      controls: panel.controls() };
+    await panel.reload();
 
-  const shown = { status: null, shown: B_SHOWN, controls: { send: false, newConversation: true, history: true } };
-  expect({ aborted, reloaded: { stored: panel.stored(), shown: panel.exchanges() }, unexpected: panel.unexpected,
-    unused: panel.unused() }).toEqual({ aborted: { stored, ...shown }, reloaded: { stored, shown: B_SHOWN },
-    unexpected: [], unused: [] });
-});
+    const shown = { status: null, shown: B_SHOWN, controls: { send: false, newConversation: true, history: true } };
+    expect({ aborted, reloaded: { stored: panel.stored(), shown: panel.exchanges() }, unexpected: panel.unexpected,
+      unused: panel.unused() }).toEqual({ aborted: { stored, ...shown }, reloaded: { stored, shown: B_SHOWN },
+      unexpected: [], unused: [] });
+  });
 
 // When the panel goes away during an open, the answers of the open change nothing.
 it("keeps the stored request when an open read fails after the panel goes away", async () => {
