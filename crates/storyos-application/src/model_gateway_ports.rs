@@ -268,6 +268,13 @@ pub struct DeclaredTarget {
 }
 
 impl CreateRequest {
+    /// The Host sentence of a request that continues its prior response (ADR 0110 section 5).
+    pub fn host_sentence(&self) -> Option<&'static str> {
+        self.previous_response_reference
+            .as_ref()
+            .and(self.prior_response.host_sentence())
+    }
+
     /// The input of this request that the model reads, other than the Tool outputs and the Host
     /// instructions.
     pub fn current_input(&self) -> CurrentInput<'_> {

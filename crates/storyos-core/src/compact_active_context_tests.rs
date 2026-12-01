@@ -561,16 +561,16 @@ fn the_expected_input_counts_the_chapter_list_with_the_current_input() {
 }
 
 /// ADR 0056 and ADR 0110 section 5: after a response of the Run with no function call, the
-/// expected input is the Host sentence, after the current input only when it replaced the earlier
-/// input.
+/// expected input is the Host sentence of the RunStep, after the current input only when it
+/// replaced the earlier input. The last RunStep counts only the two facts.
 #[test]
 fn the_expected_input_after_a_response_with_no_function_call_counts_the_host_sentence() {
     let decision =
         crate::assemble_current_passage_context(&passage_assembly("Write the quarrel.", "Rain."));
     let current: u64 = decision.selected.iter().map(|item| item.token_count).sum();
-    let sentence =
-        crate::assemble_context::count_context_item_tokens(crate::NO_FUNCTION_CALL_INPUT);
-    let sent = |prior_input| {
+    let [sentence, facts] = [crate::NO_FUNCTION_CALL_INPUT, crate::NO_FUNCTION_CALL_FACTS]
+        .map(crate::assemble_context::count_context_item_tokens);
+    let sent = |prior_input, prior_response| {
         CompactionTrigger::from_facts(&super::CompactionRequestFacts {
             model_registration_revision: crate::AGENT_PLAN_REGISTRATION.revision,
             budget_bounds: crate::BudgetBounds::AgentPlanRequestV2.as_str(),
@@ -580,19 +580,25 @@ fn the_expected_input_after_a_response_with_no_function_call_counts_the_host_sen
             prior_reported_tokens: Some(0),
             prior_decision_id: None,
             prior_input,
-            prior_response: crate::PriorResponseCalls::NoFunctionCall,
+            prior_response,
             decision_position: "1",
             compacted_earlier: false,
         })
         .sent_input_tokens
     };
+    let (open, last) = (
+        crate::PriorResponseCalls::NoFunctionCall,
+        crate::PriorResponseCalls::NoFunctionCallInLastStep,
+    );
 
     assert_eq!(
         [
-            sent(crate::PriorInput::Current),
-            sent(crate::PriorInput::Replaced)
+            sent(crate::PriorInput::Current, open),
+            sent(crate::PriorInput::Replaced, open),
+            sent(crate::PriorInput::Current, last),
+            sent(crate::PriorInput::Replaced, last),
         ],
-        [sentence, current + sentence]
+        [sentence, current + sentence, facts, current + facts]
     );
 }
 

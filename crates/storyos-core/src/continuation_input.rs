@@ -15,16 +15,46 @@ pub enum PriorInput {
     Replaced,
 }
 
-/// What the prior response of a request called (ADR 0110 section 5).
+/// What the prior response of a request called, and so the Host sentence of the request (ADR
+/// 0110 section 5).
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub enum PriorResponseCalls {
     /// The request names no prior response, the prior response has a function call, or it is a
     /// response of an earlier Run.
     #[default]
     Other,
-    /// A response of an earlier RunStep of this Run with no function call. The request sends
-    /// `NO_FUNCTION_CALL_INPUT` in place of an empty input or of the full author request.
+    /// A response of an earlier RunStep of this Run with no function call, and the request is of a
+    /// RunStep before the last. The request sends `NO_FUNCTION_CALL_INPUT` in place of an empty
+    /// input or of the full author request.
     NoFunctionCall,
+    /// The same response, and the request is of the last RunStep. The request sends
+    /// `NO_FUNCTION_CALL_FACTS`.
+    NoFunctionCallInLastStep,
+}
+
+impl PriorResponseCalls {
+    /// The value for a stored prior response: whether it is a response of the claimed Run, and the
+    /// count of its function calls, for a request at `place`. Only an earlier RunStep with
+    /// `tool_choice: "required"` gives such a response that a request names: another response with
+    /// no function call ends its Run.
+    pub fn of(of_claimed_run: bool, function_calls: usize, place: crate::RunStepPlace) -> Self {
+        if !of_claimed_run || function_calls > 0 {
+            return Self::Other;
+        }
+        match crate::RunStepLimit::within(place.max_run_steps, place.decision_position) {
+            crate::RunStepLimit::Open => Self::NoFunctionCall,
+            crate::RunStepLimit::Last => Self::NoFunctionCallInLastStep,
+        }
+    }
+
+    /// The Host sentence of the request, or `None`.
+    pub fn host_sentence(self) -> Option<&'static str> {
+        match self {
+            Self::Other => None,
+            Self::NoFunctionCall => Some(crate::NO_FUNCTION_CALL_INPUT),
+            Self::NoFunctionCallInLastStep => Some(crate::NO_FUNCTION_CALL_FACTS),
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

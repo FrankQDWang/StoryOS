@@ -14,7 +14,8 @@ use storyos_application::{
 };
 use storyos_contracts::ProseChangeLocationOutcome;
 use storyos_core::{
-    ACTIVE_COMPACTION_REQUEST_PREFIX, ADVISORY_TEXT, AgentRunStatus, RequestBounds,
+    ACTIVE_COMPACTION_REQUEST_PREFIX, ADVISORY_TEXT, AgentRunStatus, NO_FUNCTION_CALL_FACTS,
+    NO_FUNCTION_CALL_INPUT, RequestBounds,
 };
 
 use crate::shared_tests::agent_run_finish_rule::tool_loop_run;
@@ -31,12 +32,8 @@ struct RealWire<A> {
     inner: A,
     bodies: Mutex<Vec<Value>>,
     inputs: Mutex<Vec<Value>>,
+    tool_choices: Mutex<Vec<Value>>,
 }
-
-/// The Host sentence that ADR 0110 section 5 requires, written here apart from the constant that
-/// builds the request.
-const HOST_SENTENCE: &str = "Your last response had no function call, and the author does not \
-see its text: call a Tool, or call finish and then write the final answer.";
 
 impl<A> RealWire<A> {
     fn new(inner: A) -> Self {
@@ -44,7 +41,13 @@ impl<A> RealWire<A> {
             inner,
             bodies: Mutex::new(Vec::new()),
             inputs: Mutex::new(Vec::new()),
+            tool_choices: Mutex::new(Vec::new()),
         }
+    }
+
+    /// The `tool_choice` of the body of each Create request, in order.
+    fn tool_choices(&self) -> Vec<Value> {
+        self.tool_choices.lock().unwrap().clone()
     }
 
     /// The `input` of the body of each Create request, in order.
@@ -54,7 +57,8 @@ impl<A> RealWire<A> {
 
     /// For each Create request in order: its purpose, whether it names a prior response, and
     /// each input item as `message`, `no_function_call` (the Host sentence of ADR 0110 section
-    /// 5), `[output, call_id]`, `[unexecuted, call_id]`, or `[call, call_id]`.
+    /// 5), `no_function_call_facts` (the Host sentence of the last RunStep), `[output, call_id]`,
+    /// `[unexecuted, call_id]`, or `[call, call_id]`.
     fn requests(self) -> Value {
         Value::Array(self.bodies.into_inner().unwrap())
     }
@@ -103,8 +107,11 @@ impl<A: ModelProviderAdapter + Sync> ModelProviderAdapter for RealWire<A> {
                     }
                     Some("function_call_output") => json!(["output", item["call_id"]]),
                     Some("function_call") => json!(["call", item["call_id"]]),
-                    _ if item["content"][0]["text"] == HOST_SENTENCE => {
+                    _ if item["content"][0]["text"] == NO_FUNCTION_CALL_INPUT => {
                         json!("no_function_call")
+                    }
+                    _ if item["content"][0]["text"] == NO_FUNCTION_CALL_FACTS => {
+                        json!("no_function_call_facts")
                     }
                     _ => json!("message"),
                 })
@@ -119,6 +126,10 @@ impl<A: ModelProviderAdapter + Sync> ModelProviderAdapter for RealWire<A> {
                 | CreatePurpose::Subrun => "decision",
             };
             self.inputs.lock().unwrap().push(body["input"].clone());
+            self.tool_choices
+                .lock()
+                .unwrap()
+                .push(body["tool_choice"].clone());
             self.bodies.lock().unwrap().push(json!([
                 purpose,
                 body["previous_response_id"].is_string(),
@@ -265,6 +276,11 @@ struct NoCallRun {
     requests: Value,
     /// The `input` of each request.
     inputs: Vec<Value>,
+    /// The `tool_choice` of each request.
+    tool_choices: Vec<Value>,
+    /// For each decision Model Attempt in order, the payload that the fake destination recorded:
+    /// whether it has the author request, and its Host sentence.
+    recorded: Value,
     status: AgentRunStatus,
     decision: AgentRunDecisionInspect,
     /// The text of the response of the last RunStep.
@@ -315,8 +331,22 @@ async fn no_call_run(prefix: &str, message: &str, steering_input: Option<&str>) 
         )
         .await
         .unwrap();
+    let recorded: String = admin
+        .query_one(
+            "SELECT jsonb_agg(jsonb_build_array(wire ? 'author_message', wire ->> 'host_sentence')
+                              ORDER BY decision_position)::text
+               FROM storyos.model_attempts,
+                    LATERAL (SELECT (payload #>> '{wire,serialized_payload}')::jsonb) AS w(wire)
+              WHERE run_id = $1::text::uuid AND attempt_role = 'decision'",
+            &[&run_id],
+        )
+        .await
+        .unwrap()
+        .get(/*idx*/ 0);
     NoCallRun {
         inputs: adapter.inputs(),
+        tool_choices: adapter.tool_choices(),
+        recorded: serde_json::from_str(&recorded).unwrap(),
         requests: adapter.requests(),
         status: record.status,
         decision: record.decision,
@@ -395,14 +425,17 @@ async fn a_run_with_no_settled_tool_call_does_not_send_the_author_request_again(
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let run = no_call_run("151", "SCRIPT:text_first", None).await;
 
+    // The fake destination records the same input as the real wire: the request of RunStep 1 has
+    // the Host sentence and not the author request.
     assert_eq!(
-        (run.requests, run.status),
+        (run.requests, run.recorded, run.status),
         (
             json!([
                 ["decision", false, ["message"]],
                 ["decision", true, ["no_function_call"]],
                 ["decision", true, [["output", "call_finish"]]],
             ]),
+            json!([[true, null], [false, NO_FUNCTION_CALL_INPUT], [false, null]]),
             AgentRunStatus::Completed,
         )
     );
@@ -462,12 +495,26 @@ async fn a_model_that_never_calls_a_function_stops_at_the_limit_of_24_run_steps(
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let run = no_call_run("153", "SCRIPT:always_text", None).await;
     let mut expected = vec![json!(["decision", false, ["message"]])];
-    expected.extend(vec![json!(["decision", true, ["no_function_call"]]); 23]);
+    expected.extend(vec![json!(["decision", true, ["no_function_call"]]); 22]);
+    expected.push(json!(["decision", true, ["no_function_call_facts"]]));
+    let last = (run.inputs.last().cloned(), run.tool_choices.last().cloned());
 
-    // The last RunStep gives its text as the final answer, as the limit does for each Run.
+    // The last RunStep gives its text as the final answer, as the limit does for each Run. Its
+    // instructions give the one action that is left, so its input has only the two facts (ADR
+    // 0110 section 5).
     assert_eq!(
-        (run.requests, run.status),
-        (Value::Array(expected), AgentRunStatus::Completed)
+        (run.requests, last, run.status),
+        (
+            Value::Array(expected),
+            (
+                Some(json!([{
+                    "role": "user",
+                    "content": [{"type": "input_text", "text": NO_FUNCTION_CALL_FACTS}],
+                }])),
+                Some(json!("none"))
+            ),
+            AgentRunStatus::Completed
+        )
     );
     assert!(matches!(
         run.decision,

@@ -65,7 +65,7 @@ pub(crate) struct PriorChain {
     pub decision_id: Option<String>,
     /// Whether the prior response read the current input of the request.
     pub prior_input: storyos_application::PriorInput,
-    /// Whether the prior response is a response of this Run with no function call.
+    /// What the prior response called, for the RunStep of the request.
     pub prior_response: storyos_application::PriorResponseCalls,
 }
 
@@ -122,7 +122,7 @@ pub(crate) async fn prior_chain(
         crate::agent_run_prior_response::PriorKey::Binding(&binding),
     )
     .await?
-    .calls(claim);
+    .calls(claim, crate::agent_run_finish_rule::run_step_place(run)?);
     Ok(Some(PriorChain {
         model_attempt_id: row.get(/*idx*/ 0),
         reference: row.get(/*idx*/ 1),

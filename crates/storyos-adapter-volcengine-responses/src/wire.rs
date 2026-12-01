@@ -1,8 +1,6 @@
 //! The exact request body of one Agent Plan Responses Create request.
 
-use storyos_application::{
-    CreateRequest, PriorInput, PriorResponseCalls, RequestBounds, ToolOutput, ToolOutputOrigin,
-};
+use storyos_application::{CreateRequest, PriorInput, RequestBounds, ToolOutput, ToolOutputOrigin};
 use storyos_core::{ContextSourceClass, DeclaredTargetKind, SelectionReference};
 
 /// The first Host instructions (ADR 0091): the role and the steps. The paragraph of the limit of
@@ -474,10 +472,8 @@ pub(crate) fn input(request: &CreateRequest, text: &str) -> serde_json::Value {
         false => message(text.to_owned()),
     };
     let output = |call_id: &str, output: &str| serde_json::json!({"type": "function_call_output", "call_id": call_id, "output": output});
-    if request.previous_response_reference.is_some()
-        && request.prior_response == PriorResponseCalls::NoFunctionCall
-    {
-        let sentence = message(storyos_core::NO_FUNCTION_CALL_INPUT.to_owned());
+    if let Some(sentence) = request.host_sentence() {
+        let sentence = message(sentence.to_owned());
         return replaced
             .then(current)
             .into_iter()
