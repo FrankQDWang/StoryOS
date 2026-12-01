@@ -8,7 +8,8 @@
 //!   (`propose_edit_plan`), and then the text of `SCRIPT:text_before_finish`.
 //! - `SCRIPT:text_first` gets a text with no function call in the first request.
 //! - `SCRIPT:always_text` gets a text with no function call in each request. The fake rejects
-//!   its closing request before the last RunStep.
+//!   a closing request before the last RunStep, and a request of the last RunStep that is not
+//!   a closing request.
 //! - `SCRIPT:finish_twice` gets a second `finish` call in the first closing request.
 //! - `SCRIPT:empty_final_answer` gets a closing response with an empty text.
 //! - `SCRIPT:refuse <name> <arguments>` gets a call of `<name>` with the `<arguments>` text
@@ -49,15 +50,15 @@ pub const LIMIT_ANSWER: &str = "I stop here at the step limit.";
 /// The reason of the rejection of a request that `SCRIPT:always_text` does not script.
 pub(crate) const UNSCRIPTED_REQUEST_REASON: &str = "unscripted_request";
 
-/// Whether `request` is a closing request of `SCRIPT:always_text` before the last RunStep. That
-/// script calls no function, so only the last RunStep has `tool_choice: "none"`.
+/// Whether `request` is outside `SCRIPT:always_text`. That script calls no function, so each
+/// RunStep before the last has `tool_choice: "required"`, and only the last has `"none"`.
 pub(crate) fn outside_script(request: &CreateRequest) -> bool {
+    let last = storyos_core::RunStepLimit::within(
+        request.run_step.max_run_steps,
+        request.run_step.decision_position,
+    ) == storyos_core::RunStepLimit::Last;
     request.author_message.lines().next() == Some("SCRIPT:always_text")
-        && request.tool_choice == ToolChoice::None
-        && storyos_core::RunStepLimit::within(
-            request.run_step.max_run_steps,
-            request.run_step.decision_position,
-        ) != storyos_core::RunStepLimit::Last
+        && (request.tool_choice == ToolChoice::None) != last
 }
 
 /// The function name of `SCRIPT:never_finish` that no Run exposes.

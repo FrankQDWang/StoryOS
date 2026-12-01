@@ -116,21 +116,29 @@ async fn the_fake_refuses_a_stub_that_names_a_call_that_the_request_does_not_sen
 }
 
 #[tokio::test]
-async fn the_fake_refuses_a_closing_request_of_always_text_before_the_last_run_step() {
-    let closing = |decision_position| {
+async fn the_fake_refuses_a_request_of_always_text_with_the_tool_choice_of_another_run_step() {
+    let request = |decision_position, tool_choice| {
         let DestinationRequest::Create(request) = later_request(Vec::new()) else {
             unreachable!("later_request makes a Create request")
         };
         DestinationRequest::Create(CreateRequest {
             author_message: "SCRIPT:always_text".to_owned(),
-            tool_choice: ToolChoice::None,
+            tool_choice,
             run_step: storyos_core::AgentRunKind::Author.run_step_place(decision_position),
             ..request
         })
     };
 
+    let refused = Some(UNSCRIPTED_REQUEST_REASON.to_owned());
+
+    // Position 23 is the last of the 24 RunSteps.
     assert_eq!(
-        [rejection(closing(5)).await, rejection(closing(23)).await],
-        [Some(UNSCRIPTED_REQUEST_REASON.to_owned()), None]
+        [
+            rejection(request(5, ToolChoice::Required)).await,
+            rejection(request(5, ToolChoice::None)).await,
+            rejection(request(23, ToolChoice::None)).await,
+            rejection(request(23, ToolChoice::Required)).await,
+        ],
+        [None, refused.clone(), None, refused]
     );
 }
