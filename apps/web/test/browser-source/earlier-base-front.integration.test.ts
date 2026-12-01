@@ -300,10 +300,7 @@ function fakeServer(applies?: Revision | Revision[]) {
 }
 
 const clock = { time: Date.now() };
-/**
- * Timers that never fire, so the input of the tab stays unsent until the tab comes to the front. Each read of the clock
- * is 1 ms after the read before it, so a slow machine does not end a group at the idle boundary between two inputs.
- */
+// The timers never fire, so the input stays unsent; the clock adds 1 ms at each read, so a slow machine splits no group.
 const heldTimers: ChallengeAdmissionTimers & { now: () => number } = {
   setTimeoutImpl: () => 0, clearTimeoutImpl: () => {}, now: () => { clock.time += 1; return clock.time; } };
 

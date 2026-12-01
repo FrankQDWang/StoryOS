@@ -55,10 +55,7 @@ type Mode = "no_effect" | "changed_no_effect" | "challenge_wait";
 
 type Timer = { callback: () => void; timeout: number; cleared: boolean };
 
-/**
- * The writing timers and the clock of the test. Each read of the clock is 1 ms after the read before it, so the idle
- * boundary between two inputs (250 ms) does not depend on the speed of the machine, and only `fire` ends a group.
- */
+// The clock of the test adds 1 ms at each read, so a slow machine does not split a group at the idle boundary.
 function injectedTimers(timers: Timer[], clock: { time: number }): ChallengeAdmissionTimers & { now: () => number } {
   return {
     setTimeoutImpl: (callback, timeout) => timers.push({ callback, timeout, cleared: false }) - 1,
@@ -309,7 +306,7 @@ function harness(mode: Mode) {
   const scenario = createBrowserScenario();
   const server = writingServer(scenario, mode);
   const openDatabases = new Set<IDBDatabase>();
-  // One clock for each mount of the test, so that the inputs after a reload are later than the inputs before it.
+  // A reload keeps the same clock, so the inputs after it are later than the inputs before it.
   const clock = { time: Date.now() };
   let view: ReturnType<typeof mountStage1View> | undefined;
   let openSpy: { mockRestore: () => void } | undefined;
