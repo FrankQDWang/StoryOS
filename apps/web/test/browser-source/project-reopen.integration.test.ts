@@ -623,6 +623,16 @@ const openReads = (requests: string[]) => requests.filter((name) => [PROTOCOL, L
 const reopenReads = (chapterId: string) => [PROJECT_READ, LIST, chapterRead(chapterId), SESSION_READ];
 
 /**
+ * Waits until `requests()` gives `expected`, and then until no request is in flight. A read of the page can start only
+ * after another read answers. Thus a shown element, or a moment with no request in flight, can come before the last
+ * compared read starts (#2013, #2039). The test then compares `requests()` with its other facts exactly.
+ */
+async function settledRequests<T>(server: ReturnType<typeof fakeServer>, requests: () => T, expected: T) {
+  await expect.poll(requests).toEqual(expected);
+  await expect.poll(server.inFlight).toEqual([]);
+}
+
+/**
  * Proves the one step of a reopen after `command` (#1898): the fake holds the Project read, the list read, the Chapter
  * read, and the Editor Session read, and sees the four in flight before it answers one of them. Then it releases them.
  */
@@ -764,12 +774,16 @@ it("opens the Current Chapter of the Project read after another tab switched the
     // Chapter A with the Project read, discards it, and reads Chapter B (#1898). The stored Editor Session has its base
     // on Chapter A, so the reopen creates a new Editor Session on Chapter B.
     await expect.poll(() => workspace.shown().title).toBe("Chapter B");
-    const later = server.log.started.slice(server.log.started.indexOf(ACCEPTANCE, before));
-    expect({ open: openReads(later).sort(), chapters: later.filter((name) => name.startsWith(`GET ${P}/chapters/`)
-      && !name.endsWith("/open-proposals")), creations: later.filter((name) => name === SESSION_CREATE).length,
-    stored: sessionStorage.getItem(`active_session:${OWNER}:${PROJECT}`), unexpected: server.log.unexpected })
-      .toEqual({ open: [LIST, PROJECT_READ].sort(), chapters: [chapterRead(CHAPTER), chapterRead(CHAPTER_B)],
-        creations: 1, stored: LATER_SESSION, unexpected: [] });
+    const requests = () => {
+      const later = server.log.started.slice(server.log.started.indexOf(ACCEPTANCE, before));
+      return { open: openReads(later).sort(), chapters: later.filter((name) => name.startsWith(`GET ${P}/chapters/`)
+        && !name.endsWith("/open-proposals")), creations: later.filter((name) => name === SESSION_CREATE).length };
+    };
+    const expected = { open: [LIST, PROJECT_READ].sort(), chapters: [chapterRead(CHAPTER), chapterRead(CHAPTER_B)],
+      creations: 1 };
+    await settledRequests(server, requests, expected);
+    expect({ ...requests(), stored: sessionStorage.getItem(`active_session:${OWNER}:${PROJECT}`),
+      unexpected: server.log.unexpected }).toEqual({ ...expected, stored: LATER_SESSION, unexpected: [] });
   });
 
 /** The button of Chapter B in the contents. */
@@ -856,20 +870,22 @@ it.each([
 
     await expect.poll(() => ({ ...workspace.shown(), inFlight: server.inFlight() }))
       .toEqual({ title: "Chapter A", save: "saved", failure: "", inFlight: [] });
+    // The four reads of each open start at the same time. The panels of the editor part read with no order.
+    const requests = () => {
+      const later = server.log.started.slice(before);
+      return [...later.slice(0, 4), later.slice(4, 8).sort(), ...later.slice(8, 10), later.slice(10).sort()];
+    };
+    // Chapter B has no copy, so the switch reads its open suggestions together with its Chapter read (#1934).
+    const expected = [openProposalsRead(CHAPTER_B), chapterRead(CHAPTER_B), CHALLENGE, SWITCH,
+      reopenReads(CHAPTER_B).sort(), chapterRead(CHAPTER), SESSION_READ,
+      [openProposalsRead(CHAPTER), TREE, `GET ${P}/activity`, STATISTICS].sort()];
+    await settledRequests(server, requests, expected);
     observer.disconnect();
-    const later = server.log.started.slice(before);
-    expect({ shown: [...shownChapters], discardedShown: [...discardedShown], journal: discarded,
-      // The four reads of each open start at the same time. The panels of the editor part read with no order.
-      later: [...later.slice(0, 4), later.slice(4, 8).sort(), ...later.slice(8, 10), later.slice(10).sort()],
+    expect({ shown: [...shownChapters], discardedShown: [...discardedShown], journal: discarded, later: requests(),
       unexpected: server.log.unexpected }).toEqual({
       // With no copy, the editor part shows the earlier text read-only until the Chapter read of the switch answers.
       shown: [JSON.stringify(["Chapter A", "Base", REVISION]), JSON.stringify(["Chapter B", CHAPTER_B_BODY, REVISION])],
-      discardedShown: [], journal,
-      // Chapter B has no copy, so the switch reads its open suggestions together with its Chapter read (#1934).
-      later: [openProposalsRead(CHAPTER_B), chapterRead(CHAPTER_B), CHALLENGE, SWITCH, reopenReads(CHAPTER_B).sort(),
-        chapterRead(CHAPTER), SESSION_READ,
-        [openProposalsRead(CHAPTER), TREE, `GET ${P}/activity`, STATISTICS].sort()],
-      unexpected: [] });
+      discardedShown: [], journal, later: expected, unexpected: [] });
   });
 
 it.each([
@@ -903,7 +919,8 @@ it("reads the list of Projects, the tree, and the statistics one time for one op
   const workspace = await openWorkspace(server);
   await expect.poll(server.inFlight).toContain(TREE);
   // The statistics do not wait for the tree read (#1937), and the view uses the list of the open.
-  expect({ list: server.count(LIST), statistics: server.count(STATISTICS) }).toEqual({ list: 1, statistics: 1 });
+  await expect.poll(() => ({ list: server.count(LIST), statistics: server.count(STATISTICS) }))
+    .toEqual({ list: 1, statistics: 1 });
   server.release();
 
   await expect.poll(() => workspace.root.querySelector("[data-manuscript-statistics]")).not.toBeNull();
@@ -917,10 +934,10 @@ it("reads the statistics one time when the tree read fails", async () => {
   await openWorkspace(server);
 
   // The tree read tries three times, with waits of 0.5 s and 1 s.
-  await expect.poll(() => server.count(TREE), { timeout: 5_000 }).toBe(3);
+  const reads = () => ({ tree: server.count(TREE), statistics: server.count(STATISTICS) });
+  await expect.poll(reads, { timeout: 5_000 }).toEqual({ tree: 3, statistics: 1 });
   await expect.poll(server.inFlight).toEqual([]);
-  expect({ statistics: server.count(STATISTICS), unexpected: server.log.unexpected })
-    .toEqual({ statistics: 1, unexpected: [] });
+  expect({ ...reads(), unexpected: server.log.unexpected }).toEqual({ tree: 3, statistics: 1, unexpected: [] });
 });
 
 it("opens the Project with each check of the first open after a decision that did not settle", async () => {
@@ -1255,14 +1272,14 @@ it("reads only the suggestions after a rejection", async () => {
   reject()!.click();
 
   await expect.poll(card).toBeNull();
-  await expect.poll(server.inFlight).toEqual([]);
-  const later = server.log.started.slice(server.log.started.indexOf(REJECTION, before) + 1);
   // The Chapter text does not change, so the page reads the open suggestions again: the list and each Proposal. It
   // reads no Project, list of Projects, Chapter, Editor Session, or tree. The other suggestion stays.
-  expect({ ...workspace.shown(), later: [...new Set(later.filter((entry) => entry !== CHALLENGE
-    && entry !== STATISTICS))].sort(), other: otherCard() !== null,
-    unexpected: server.log.unexpected }).toEqual({ title: "Chapter A", save: "saved", failure: "",
-    later: [openProposalsRead(CHAPTER), PROPOSAL_READ, OTHER_READ].sort(), other: true, unexpected: [] });
+  const later = () => [...new Set(server.log.started.slice(server.log.started.indexOf(REJECTION, before) + 1)
+    .filter((entry) => entry !== CHALLENGE && entry !== STATISTICS))].sort();
+  const expected = [openProposalsRead(CHAPTER), PROPOSAL_READ, OTHER_READ].sort();
+  await settledRequests(server, later, expected);
+  expect({ ...workspace.shown(), later: later(), other: otherCard() !== null, unexpected: server.log.unexpected })
+    .toEqual({ title: "Chapter A", save: "saved", failure: "", later: expected, other: true, unexpected: [] });
 });
 
 it("opens the Project again after a rejection that found a changed Chapter Head", async () => {
@@ -1303,8 +1320,9 @@ it("opens the Project again after a rejection that the Server refused because an
     ?.getAttribute("data-authoritative-revision-id");
   await expect.poll(() => ({ ...workspace.shown(), revision: revision() }))
     .toEqual({ title: "Chapter A", save: "saved", failure: "", revision: ACCEPTED_REVISION });
-  await expect.poll(server.inFlight).toEqual([]);
-  expect({ open: openReads(server.log.started.slice(before)).sort(), unexpected: server.log.unexpected })
+  const open = () => openReads(server.log.started.slice(before)).sort();
+  await settledRequests(server, open, [LIST, PROJECT_READ].sort());
+  expect({ open: open(), unexpected: server.log.unexpected })
     .toEqual({ open: [LIST, PROJECT_READ].sort(), unexpected: [] });
 });
 
@@ -1387,8 +1405,9 @@ it("shows the sentence of a refused rejection of an earlier Proposal revision un
     text: view.card()?.textContent?.includes(REVISED_TEXT),
     earlierText: view.card()?.textContent?.includes(PROPOSAL.candidate_text) })).toEqual({ status: REFUSED_REJECTION,
     revision: REVISED_PROPOSAL.revision_id, text: true, earlierText: false });
-  await expect.poll(server.inFlight).toEqual([]);
-  const refused = sorted(server.log.started.slice(from));
+  const refusedRequests = () => sorted(server.log.started.slice(from));
+  await settledRequests(server, refusedRequests, sorted(REFUSED_LATER));
+  const refused = refusedRequests();
   expect({ ...workspace.shown(), revision: view.revision(), text: view.text(), status: view.status() })
     .toEqual({ title: "Chapter A", save: "saved", failure: "", revision: REVISION, text: shownText,
       status: REFUSED_REJECTION });
@@ -1418,7 +1437,7 @@ it("shows the sentence of a refused rejection when another tab rejected the Oper
 
   await expect.poll(() => ({ status: view.status(), card: view.card() })).toEqual({ status: REFUSED_REJECTION,
     card: null });
-  await expect.poll(server.inFlight).toEqual([]);
+  await settledRequests(server, () => sorted(server.log.started.slice(from)), sorted(REFUSED_LATER));
   // With no open suggestion of this Proposal, the view does not read it again: the read before the reopen is of the
   // same decision and has the Rejection of the other tab (#1937).
   expect({ ...workspace.shown(), revision: view.revision(), text: view.text(), status: view.status(),
@@ -1466,6 +1485,14 @@ it("opens the Project again one time after an applied acceptance", async () => {
 });
 
 const VIEW_READS = [openProposalsRead(CHAPTER), STATISTICS, TREE, ACTIVITY_READ, PROPOSAL_READ];
+/**
+ * The requests from `before`: the first `steps` requests in their order, and then the reads of the view sorted, because
+ * they start at the same time.
+ */
+function stepsThenView(server: ReturnType<typeof fakeServer>, before: number, steps: number) {
+  const requests = server.log.started.slice(before);
+  return { steps: requests.slice(0, steps), view: requests.slice(steps).sort() };
+}
 // The reads of the view that the editor does not wait for. The editor waits for the read of the decided Proposal, as
 // after an open of the Project: it opens for input after the check of the Proposal input.
 const UNAWAITED_READS = [openProposalsRead(CHAPTER), STATISTICS, TREE, ACTIVITY_READ];
@@ -1530,12 +1557,12 @@ it("shows the title of a Project rename in another tab after an applied acceptan
     .querySelector("[data-authoritative-revision-id]")?.getAttribute("data-authoritative-revision-id"),
   editable: workspace.root.querySelector("[data-manuscript-editor]")?.getAttribute("contenteditable") });
   await expect.poll(shown).toEqual({ heading: "Project A, other tab", revision: ACCEPTED_REVISION, editable: "true" });
-  await expect.poll(server.inFlight).toEqual([]);
   // The Challenge, the command, and the list read for the Project revision, in this order. The reads of the view
   // start after them. No read of the Project, the Chapter, or the Editor Session follows.
-  const requests = server.log.started.slice(before);
-  expect({ steps: requests.slice(0, 3), view: requests.slice(3).sort(), unexpected: server.log.unexpected })
-    .toEqual({ steps: [CHALLENGE, ACCEPTANCE, LIST], view: [...VIEW_READS].sort(), unexpected: [] });
+  const requests = () => stepsThenView(server, before, 3);
+  const expected = { steps: [CHALLENGE, ACCEPTANCE, LIST], view: [...VIEW_READS].sort() };
+  await settledRequests(server, requests, expected);
+  expect({ ...requests(), unexpected: server.log.unexpected }).toEqual({ ...expected, unexpected: [] });
 
   await renameProject(workspace.root, "Project A, renamed");
   expect({ revisions: server.projectRenames, unexpected: server.log.unexpected })
@@ -1567,13 +1594,16 @@ it.each([["fails", "failed", PROJECT_READ], ["fails", "failed", LIST], ["has no 
   await expect.poll(() => server.held()).toBe(1);
   server.release();
   await expect.poll(() => projectHeading(workspace.root)).toBe("Project A, other tab");
-  await expect.poll(server.inFlight).toEqual([]);
   // Each request from the click: the Challenge, the command, and the list read, in this order. Then the four reads of
   // the open start at the same time, and the reads of the view start after them.
-  const requests = server.log.started.slice(before);
-  expect({ steps: requests.slice(0, 3), open: requests.slice(3, 7).sort(), view: requests.slice(7).sort(),
-    unexpected: server.log.unexpected }).toEqual({ steps: [CHALLENGE, ACCEPTANCE, LIST],
-    open: reopenReads(CHAPTER).sort(), view: [...VIEW_READS].sort(), unexpected: [] });
+  const requests = () => {
+    const started = server.log.started.slice(before);
+    return { steps: started.slice(0, 3), open: started.slice(3, 7).sort(), view: started.slice(7).sort() };
+  };
+  const expected = { steps: [CHALLENGE, ACCEPTANCE, LIST], open: reopenReads(CHAPTER).sort(),
+    view: [...VIEW_READS].sort() };
+  await settledRequests(server, requests, expected);
+  expect({ ...requests(), unexpected: server.log.unexpected }).toEqual({ ...expected, unexpected: [] });
 
   await renameProject(workspace.root, "Project A, renamed");
   expect({ revisions: server.projectRenames, unexpected: server.log.unexpected })
@@ -1598,10 +1628,10 @@ it("shows the title of a rename back in another tab after an applied acceptance 
   await expect.poll(() => ({ heading: projectHeading(workspace.root), revision: workspace.root
     .querySelector("[data-authoritative-revision-id]")?.getAttribute("data-authoritative-revision-id") }))
     .toEqual({ heading: "Project A", revision: ACCEPTED_REVISION });
-  await expect.poll(server.inFlight).toEqual([]);
-  const requests = server.log.started.slice(before);
-  expect({ steps: requests.slice(0, 3), view: requests.slice(3).sort(), unexpected: server.log.unexpected })
-    .toEqual({ steps: [CHALLENGE, ACCEPTANCE, LIST], view: [...VIEW_READS].sort(), unexpected: [] });
+  const requests = () => stepsThenView(server, before, 3);
+  const expected = { steps: [CHALLENGE, ACCEPTANCE, LIST], view: [...VIEW_READS].sort() };
+  await settledRequests(server, requests, expected);
+  expect({ ...requests(), unexpected: server.log.unexpected }).toEqual({ ...expected, unexpected: [] });
 
   await renameProject(workspace.root, "Project A, renamed again");
   expect({ revisions: server.projectRenames, unexpected: server.log.unexpected })
@@ -1628,8 +1658,9 @@ it.each([["another Editor Session", "other_session"], ["the earlier base of the 
     await expect.poll(revision).toBe(ACCEPTED_REVISION);
     await expect.poll(() => workspace.root.querySelector("[data-manuscript-editor]")?.getAttribute("contenteditable"))
       .toBe("true");
-    await expect.poll(server.inFlight).toEqual([]);
-    expect({ open: openReads(server.log.started.slice(before)).sort(), unexpected: server.log.unexpected })
+    const open = () => openReads(server.log.started.slice(before)).sort();
+    await settledRequests(server, open, [LIST, PROJECT_READ].sort());
+    expect({ open: open(), unexpected: server.log.unexpected })
       .toEqual({ open: [LIST, PROJECT_READ].sort(), unexpected: [] });
   });
 
@@ -1676,7 +1707,9 @@ it("opens the Project one time after an applied acceptance whose response was lo
     ?.getAttribute("data-authoritative-revision-id");
   await expect.poll(revision).toBe(ACCEPTED_REVISION);
   await journalChecked(workspace.root, server);
-  expect({ open: openReads(server.log.started.slice(before)).sort(), revision: revision(),
+  const open = () => openReads(server.log.started.slice(before)).sort();
+  await settledRequests(server, open, [PROTOCOL, LIST, PROJECT_READ].sort());
+  expect({ open: open(), revision: revision(),
     unexpected: server.log.unexpected }).toEqual({ open: [PROTOCOL, LIST, PROJECT_READ].sort(),
     revision: ACCEPTED_REVISION, unexpected: [] });
 });
@@ -1702,7 +1735,9 @@ it("opens the Project again when a reload read the Chapter before the Server app
     ?.getAttribute("data-authoritative-revision-id");
   await expect.poll(revision).toBe(ACCEPTED_REVISION);
   await journalChecked(reloaded, server);
-  expect({ open: openReads(server.log.started.slice(before)).sort(), revision: revision(),
+  const open = () => openReads(server.log.started.slice(before)).sort();
+  await settledRequests(server, open, [PROTOCOL, LIST, LIST, PROJECT_READ, PROJECT_READ].sort());
+  expect({ open: open(), revision: revision(),
     // The reload opens the Project with each check of the first open. The Journal finds the applied Acceptance, which
     // the editor does not show, so the page reopens the Project after it.
     unexpected: server.log.unexpected }).toEqual({ open: [PROTOCOL, LIST, LIST, PROJECT_READ, PROJECT_READ].sort(),
@@ -1986,12 +2021,22 @@ it.each([
 
   control()!.click();
 
-  await expect.poll(() => canonicalCards(workspace.root)).toBe(OTHER.proposal_id);
+  // The card of the other Proposal shows its text before its status and its buttons, so the test waits for the
+  // complete screen (#2039).
+  const expected = { title: "Chapter A", save: "saved", revision, cards: [card], chapters: ["Chapter A", "Chapter B"],
+    statistics: "ready", count: CHAPTER_COUNTS[CHAPTER] };
+  await expect.poll(() => screenState(workspace.root)).toEqual(expected);
   await expect.poll(server.inFlight).toEqual([]);
-  expect({ screen: screenState(workspace.root), unexpected: server.log.unexpected }).toEqual({
-    screen: { title: "Chapter A", save: "saved", revision, cards: [card], chapters: ["Chapter A", "Chapter B"],
-      statistics: "ready", count: CHAPTER_COUNTS[CHAPTER] }, unexpected: [] });
+  expect({ screen: screenState(workspace.root), unexpected: server.log.unexpected })
+    .toEqual({ screen: expected, unexpected: [] });
 });
+
+/** The number of tree reads and statistics reads from the request `from`. */
+function readsFrom(server: ReturnType<typeof fakeServer>, from: number) {
+  const after = server.log.started.slice(from);
+  return { tree: after.filter((name) => name === TREE).length,
+    statistics: after.filter((name) => name === STATISTICS).length };
+}
 
 it("reads the statistics one time at a reopen whose first tree has a new tree revision", async () => {
   const server = fakeServer({ reads: [...OPEN_READS, PROPOSAL_READ, SESSION_READ], commands: [SESSION_CREATE, REJECTION],
@@ -2010,11 +2055,10 @@ it("reads the statistics one time at a reopen whose first tree has a new tree re
   view.reject()!.click();
 
   await expect.poll(view.status).toBe(REFUSED_REJECTION);
-  await expect.poll(server.inFlight).toEqual([]);
-  const after = server.log.started.slice(from);
-  expect({ tree: after.filter((name) => name === TREE).length,
-    statistics: after.filter((name) => name === STATISTICS).length, screen: screenState(workspace.root).statistics,
-    unexpected: server.log.unexpected }).toEqual({ tree: 1, statistics: 1, screen: "ready", unexpected: [] });
+  const reads = () => readsFrom(server, from);
+  await settledRequests(server, reads, { tree: 1, statistics: 1 });
+  expect({ ...reads(), screen: screenState(workspace.root).statistics, unexpected: server.log.unexpected })
+    .toEqual({ tree: 1, statistics: 1, screen: "ready", unexpected: [] });
 });
 
 it("reads the statistics at a reopen that keeps the editor part when each tree read fails", async () => {
@@ -2024,6 +2068,9 @@ it("reads the statistics at a reopen that keeps the editor part when each tree r
   const view = proposalView(workspace.root);
   await expect.poll(() => view.reject()?.disabled).toBe(false);
   await expect.poll(() => screenState(workspace.root).statistics).toBe("ready");
+  // The tree read tries three times, with waits of 0.5 s and 1 s. The page has no request in flight in each wait, so
+  // the test waits for the third tree read of the open (#2039).
+  await expect.poll(() => server.count(TREE), { timeout: 5_000 }).toBe(3);
   await expect.poll(server.inFlight).toEqual([]);
   // The rejection is refused, so the page reopens with the same base of the Editor Session. No tree arrives.
   server.decideElsewhere("revised");
@@ -2032,11 +2079,10 @@ it("reads the statistics at a reopen that keeps the editor part when each tree r
   view.reject()!.click();
 
   await expect.poll(view.status).toBe(REFUSED_REJECTION);
+  const reads = () => readsFrom(server, from);
+  await expect.poll(reads, { timeout: 5_000 }).toEqual({ tree: 3, statistics: 1 });
   await expect.poll(server.inFlight).toEqual([]);
-  const after = server.log.started.slice(from);
-  expect({ tree: after.filter((name) => name === TREE).length,
-    statistics: after.filter((name) => name === STATISTICS).length, unexpected: server.log.unexpected })
-    .toEqual({ tree: 1, statistics: 1, unexpected: [] });
+  expect({ ...reads(), unexpected: server.log.unexpected }).toEqual({ tree: 3, statistics: 1, unexpected: [] });
 });
 
 it("reads a Proposal again at a change of its locator when its read in the same refresh failed", async () => {
@@ -2120,8 +2166,10 @@ it("navigates at a second location click after the first navigation switched the
     const navigated = (switches: number) => expect.poll(() => ({ ...workspace.shown(), alert: alert(),
       focused: focused(), switches: server.count(SWITCH), inFlight: server.inFlight() })).toEqual({ title: "Chapter B",
       save: "saved", failure: "", alert: undefined, focused: [PROPOSAL_B.proposal_id], switches, inFlight: [] });
-    await expect.poll(() => [link(PROPOSAL)?.disabled, link(PROPOSAL_B)?.disabled]).toEqual([false, false]);
-    workspace.root.querySelector<HTMLButtonElement>(`button[data-chapter-id="${CHAPTER_B}"]`)!.click();
+    // The tree can give the button of Chapter B after the two Proposal links (#2039).
+    await expect.poll(() => [link(PROPOSAL)?.disabled, link(PROPOSAL_B)?.disabled, chapterB(workspace.root)?.disabled])
+      .toEqual([false, false, false]);
+    chapterB(workspace.root)!.click();
     await expect.poll(() => ({ ...workspace.shown(), inFlight: server.inFlight() }))
       .toEqual({ title: "Chapter B", save: "saved", failure: "", inFlight: [] });
 
@@ -2149,8 +2197,11 @@ it("navigates at a second location click after the first navigation switched the
     await navigated(5);
 
     // The editor of the second Y has a new writing controller, so a navigation does the full quiet check. Its typed
-    // input is in the Journal and goes out at the flush of the check, but the Author Edit has no known result.
-    focusManuscriptEnd(workspace.root.querySelector<HTMLElement>(".editor-panel [contenteditable='true']")!, window);
+    // input is in the Journal and goes out at the flush of the check, but the Author Edit has no known result. The new
+    // editor opens for input after the checks of its view, which can end after the last request (#2039).
+    const writable = () => workspace.root.querySelector<HTMLElement>(".editor-panel [contenteditable='true']");
+    await expect.poll(writable).not.toBeNull();
+    focusManuscriptEnd(writable()!, window);
     await applyTrustedInput({ operation: "insert_text", text: "雨" });
     await expect.poll(() => editor().textContent?.includes("雨")).toBe(true);
     expect(server.count(AUTHOR_EDITS)).toBe(0);
