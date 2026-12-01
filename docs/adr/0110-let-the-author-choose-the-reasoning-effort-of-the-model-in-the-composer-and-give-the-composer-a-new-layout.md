@@ -68,7 +68,7 @@ This section amends [ADR 0085](0085-reenter-each-settled-tool-result-through-con
 
 ### 6. Live check and installation
 
-- One ticket after the first slice that sends `reasoning.effort` runs the live check on the real route: one Run with each of the four values, two Runs with different values in one Project Conversation, one Run with a Subrun, and one background Run of each kind. It records the time of each Run and the reported reasoning tokens. It makes no new calibration of the Memory entries: it shows that each background Run settles with a valid result.
+- One ticket after the first slice that sends `reasoning.effort` runs the live check on the real route: one Run with each of the four values, two Runs with different values in one Project Conversation, one Run with a Subrun, and one background Run of each kind. It records the time of each Run and the reported output tokens. (Amended on 2026-12-01 with the record of #2035: the first text required the reported reasoning tokens, but the product keeps no count of them. The output tokens include the reasoning tokens.) It makes no new calibration of the Memory entries: it shows that each background Run settles with a valid result.
 - The installation on the personal instance is the first change of the Registration on a database that holds Conversations of the author. The rehearsal of the upgrade continues a Project Conversation from before the upgrade with one new Run.
 - Before the upgrade, the installation does the check of ADR 0097: a read shows that no Run that can continue (queued, paused, or working) exists on the instance. The code has no check for this (section 2).
 

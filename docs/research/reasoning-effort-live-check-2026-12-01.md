@@ -55,11 +55,13 @@ Each of the 13 requests of these four Runs has `"reasoning": {"effort": "<value>
 
 ### Three values in one Project Conversation
 
-| Run | Value | Settlement | Requests | Output tokens | Continues the prior response |
-| --- | --- | --- | --- | --- | --- |
-| Conversation 1 | `medium` | 14.9 s | 4 | 395 | no (first Run) |
-| Conversation 2 | `minimal` | 6.6 s | 2 | 63 | yes, from the Run with `medium` |
-| Conversation 3 | `high` | 9.4 s | 2 | 96 | yes, from the Run with `minimal` |
+| Run | Value | First preview | First result | Settlement | Requests | Output tokens | Continues the prior response |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Conversation 1 | `medium` | 13.9 s | 14.9 s | 14.9 s | 4 | 395 | no (first Run) |
+| Conversation 2 | `minimal` | none seen | 6.6 s | 6.6 s | 2 | 63 | yes, from the Run with `medium` |
+| Conversation 3 | `high` | none seen | 9.4 s | 9.4 s | 2 | 96 | yes, from the Run with `minimal` |
+
+The result of each of these Runs is its final answer. The script reads the Run each second, and the first read with the result is also the first read with the status `completed`. So the first result and the settlement have the same time.
 
 The first request of Conversation 2 and of Conversation 3 has `previous_response_id` and the new value. The route accepted each one. Each answer agrees with the earlier answer of the Conversation.
 
@@ -75,28 +77,30 @@ The model then called `finish`, and the Run settled `completed` with its final a
 
 The request of the Subrun Run has no `reasoning_effort`. Admission recorded `medium`. The model called `start_subrun` in its first request. The Subrun got `medium` from its parent.
 
-| Run | Value | Requests | Output tokens |
-| --- | --- | --- | --- |
-| Parent Run of the author | `medium` (default) | 3 | 1,167 |
-| Subrun | `medium` (from the parent) | 5 | 4,450 |
+| Run | Value | Requests | Output tokens | Times from the send of the command of the parent |
+| --- | --- | --- | --- | --- |
+| Parent Run of the author | `medium` (default) | 3 | 1,167 | first preview 98.4 s; first result 109.1 s; settlement 109.1 s (the same read) |
+| Subrun | `medium` (from the parent) | 5 | 4,450 | AgentRun made at 12.0 s; first read with the state `working` at 12.6 s; first read with the state `completed` at 93.2 s |
 
-The parent Run settled after 109.1 s. The Subrun read the three Chapters with one `read_chapter` call in each of three requests and then called `finish`. Its last two requests have 1,867 and 1,626 output tokens.
+A Subrun gives no result to the author: its result is the ToolCall result of `start_subrun` in the parent Run. So it has no first result. It worked for about 81 s. The time of its AgentRun is from the log of the request guard, and the other times are from the reads of the script each second.
+
+The Subrun read the three Chapters with one `read_chapter` call in each of three requests and then called `finish`. Its last two requests have 1,867 and 1,626 output tokens.
 
 ### One background Run of each kind
 
 Each background Run has the default `medium` of its Registration, and its one request has the field.
 
-| Kind | Value | Requests | Output tokens | ToolCall | Outcome | Time from due to settled |
-| --- | --- | --- | --- | --- | --- | --- |
-| Memory capture (Chapter 1) | `medium` | 1 | 1,416 | `record_memory_observations` | `observations_recorded` | 36.5 s |
-| Memory consolidation | `medium` | 1 | 1,819 | `apply_memory_operations` | `applied` | 36.4 s |
-| Intent pass | `medium` | 1 | 561 | `record_character_intent` | `recorded` | 15.5 s |
+| Kind | Value | Requests | Output tokens | ToolCall | Outcome | AgentRun made (UTC) | Outcome first read (UTC) | Interval |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Memory capture (Chapter 1) | `medium` | 1 | 1,416 | `record_memory_observations` | `observations_recorded` | 15:18:36.3 | 15:19:12.8 | 36.5 s |
+| Memory consolidation | `medium` | 1 | 1,819 | `apply_memory_operations` | `applied` | 15:19:11.0 | 15:19:49.3 | 38.3 s |
+| Intent pass | `medium` | 1 | 561 | `record_character_intent` | `recorded` | 15:19:47.8 | 15:20:04.8 | 17.0 s |
 
-The times include the wait for the claim by the Worker and the poll interval of the script (5 s).
+A background Run gives no result to the author, so it has no first result. The table gives two events for each Run: the insert of its AgentRun (the log of the request guard), and the first read of the script that found its outcome. The script reads each 5 s, and it started the wait for a pass only after it found the outcome of the step before it. So each interval is an upper limit of the time of the Run, and it is at most 5 s too long. The statement of `due.sql` made the capture due at 15:18:36.3. The AgentRun of the consolidation pass was made 34.7 s after the AgentRun of the capture, and the AgentRun of the intent pass 36.8 s after the AgentRun of the consolidation pass; the rules of the Worker start each one after the settlement of the step before it.
 
 ## Findings
 
-1. **The route accepts each of the four values in each kind of Run.** Each of the 32 requests has the expected `reasoning.effort`, and the route refused none: Runs of the author, the closing requests, a Subrun, a capture, a consolidation pass, and an intent pass.
+1. **The route accepted each `reasoning.effort` that the run sent.** Each of the 32 requests has the expected field, and the route refused none. Runs of the author sent each of the four values, in the requests with `tool_choice: "required"` and in the closing requests. The Subrun, the capture, the consolidation pass, and the intent pass sent `medium` only; the run did not send another value in those kinds of Run.
 2. **A Run can have another value than the earlier Run of its Conversation.** The route accepted a request that continues from a prior response with a different value, in the two directions (`medium` to `minimal`, `minimal` to `high`). ADR 0110 section 1 needs no amendment.
 3. **`medium` gives the suggestion card of the rewrite after 18.9 s and ends after 24.2 s.** `high` needs 44.9 s and 59.1 s for the same request, and `minimal` 9.8 s and 17.2 s. The output tokens are 796, 2,713, and 401. This is one Run for each value, so the numbers show the order of the values and not a mean.
 4. **The Host sentence of ADR 0110 section 5 works on the real route.** A response with text and no function call occurred at `medium`, the next request had the Host sentence, and the Run completed. The response with text and no function call is thus not only an effect of `low`.
@@ -106,6 +110,6 @@ The times include the wait for the claim by the Worker and the poll interval of 
 ## Limits
 
 - One Run for each case. The run does not measure the spread of the times.
-- The product keeps no count of reasoning tokens: the usage of a Model Attempt has the input tokens and the output tokens. The tables give the output tokens. The trial of 2026-12-01 showed that the route reports `output_tokens_details.reasoning_tokens`; a later ticket can store it.
+- **No count of reasoning tokens.** The first text of ADR 0110 section 6 and of #2035 required the reported reasoning tokens. The release package cannot give them: the usage of a Model Attempt has the input tokens and the output tokens only, and the check used the release package with no change. So the tables give the reported output tokens, which include the reasoning tokens, and this pull request amends ADR 0110 section 6. The trial of 2026-12-01 used a changed build that wrote the reported usage to the log: there the route reported `output_tokens_details.reasoning_tokens`.
 - The check did not compare the quality of the texts. The author judged on 2026-12-01 that the quality depends on the model and the prompt more than on the value.
 - The Conversation capture did not run: the script stopped the Worker before the quiet time of 30 minutes ended.
