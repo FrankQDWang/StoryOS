@@ -299,8 +299,13 @@ function fakeServer(applies?: Revision | Revision[]) {
   return { fetchImpl, requests, unexpected, switches, edits, keys, gates, hooks, writeInOtherTab, setCurrentInOtherTab };
 }
 
-/** Timers that never fire, so the input of the tab stays unsent until the tab comes to the front. */
-const heldTimers: ChallengeAdmissionTimers = { setTimeoutImpl: () => 0, clearTimeoutImpl: () => {} };
+const clock = { time: Date.now() };
+/**
+ * Timers that never fire, so the input of the tab stays unsent until the tab comes to the front. Each read of the clock
+ * is 1 ms after the read before it, so a slow machine does not end a group at the idle boundary between two inputs.
+ */
+const heldTimers: ChallengeAdmissionTimers & { now: () => number } = {
+  setTimeoutImpl: () => 0, clearTimeoutImpl: () => {}, now: () => { clock.time += 1; return clock.time; } };
 
 /** Timers that fire only when the test calls `fire`, so the test starts the save of the input. */
 function manualTimers() {
@@ -354,7 +359,7 @@ async function closeDuringLoad(server: ReturnType<typeof fakeServer>, stopped: (
  * so the cleanup closes each connection, and the deletion of the Journal is not blocked.
  */
 async function withView(server: ReturnType<typeof fakeServer>, act: (root: HTMLElement) => Promise<void>,
-  writingTimers = heldTimers, reload = false) {
+  writingTimers: ChallengeAdmissionTimers = heldTimers, reload = false) {
   if (!reload) sessionStorage.removeItem(ACTIVE_KEY);
   const { databases, openSpy } = trackOpens();
   try {

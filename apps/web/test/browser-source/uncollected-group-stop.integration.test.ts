@@ -55,10 +55,15 @@ type Mode = "no_effect" | "changed_no_effect" | "challenge_wait";
 
 type Timer = { callback: () => void; timeout: number; cleared: boolean };
 
-function injectedTimers(timers: Timer[]): ChallengeAdmissionTimers {
+/**
+ * The writing timers and the clock of the test. Each read of the clock is 1 ms after the read before it, so the idle
+ * boundary between two inputs (250 ms) does not depend on the speed of the machine, and only `fire` ends a group.
+ */
+function injectedTimers(timers: Timer[], clock: { time: number }): ChallengeAdmissionTimers & { now: () => number } {
   return {
     setTimeoutImpl: (callback, timeout) => timers.push({ callback, timeout, cleared: false }) - 1,
     clearTimeoutImpl: (timer) => { if (typeof timer === "number" && timers[timer]) timers[timer].cleared = true; },
+    now: () => { clock.time += 1; return clock.time; },
   };
 }
 
@@ -304,6 +309,8 @@ function harness(mode: Mode) {
   const scenario = createBrowserScenario();
   const server = writingServer(scenario, mode);
   const openDatabases = new Set<IDBDatabase>();
+  // One clock for each mount of the test, so that the inputs after a reload are later than the inputs before it.
+  const clock = { time: Date.now() };
   let view: ReturnType<typeof mountStage1View> | undefined;
   let openSpy: { mockRestore: () => void } | undefined;
   const mount = async (timers: Timer[]) => {
@@ -318,7 +325,7 @@ function harness(mode: Mode) {
     const loaded = await loadStoryOSWebState({ documentImpl: document,
       locationImpl: { origin: location.origin, pathname: `/projects/${PROJECT}` },
       fetchImpl: server.fetchImpl, indexedDBImpl: indexedDB, cryptoImpl: crypto });
-    view = mountStage1View(loaded.root, { ...loaded, writingTimers: injectedTimers(timers) });
+    view = mountStage1View(loaded.root, { ...loaded, writingTimers: injectedTimers(timers, clock) });
     if (loaded.state.kind === "project-ready" && loaded.state.editor.kind === "editor-ready") {
       trackDatabase(loaded.state.editor.database, openDatabases);
     }
