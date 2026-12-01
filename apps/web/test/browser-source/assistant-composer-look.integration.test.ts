@@ -67,13 +67,24 @@ function runs(ink: Ink, y: number, left: number, right: number) {
   return count;
 }
 
+/** The width of the ink on the row `y` from `left` to `right`, from its first point to its last point. */
+function inkWidth(ink: Ink, y: number, left: number, right: number) {
+  const points: number[] = [];
+  for (let x = left; x <= right; x += 0.5) if (ink(x, y)) points.push(x);
+  return points.length === 0 ? 0 : points[points.length - 1]! - points[0]! + 0.5;
+}
+
 /**
- * The symbol of the round button of 28 px as the browser shows it: ink in its middle, and two separate bars on three
- * rows across its middle. A point inside the circle and outside the symbol gives the background.
+ * The symbol of the round button of 28 px as the browser shows it: ink in its middle, two separate bars on three rows
+ * across its middle, or an arrow up: one narrow stem on a low row and a head at least 4 px wider on a high row. A point
+ * inside the circle and outside the symbol gives the background.
  */
 async function roundSymbol(button: Element) {
   const ink = await inkOf(button, [7, 7]);
-  return { drawn: inked(ink, [6, 6, 22, 22]), twoBars: [11, 14, 17].every((y) => runs(ink, y, 6, 22) === 2) };
+  const head = inkWidth(ink, 12, 6, 22);
+  const stem = inkWidth(ink, 17, 6, 22);
+  return { drawn: inked(ink, [6, 6, 22, 22]), twoBars: [11, 14, 17].every((y) => runs(ink, y, 6, 22) === 2),
+    arrowUp: runs(ink, 17, 6, 22) === 1 && stem <= 3 && head >= stem + 4 };
 }
 
 /** The marks of a label as the browser shows them: ink left of the name, and ink in the remove control. */
@@ -134,7 +145,7 @@ async function renderComposer(runState: "no-run" | "run-works") {
   return { host, field, view, unexpected, close: () => panel.close() };
 }
 
-const ARROW = { drawn: true, twoBars: false };
+const ARROW = { drawn: true, twoBars: false, arrowUp: true };
 
 it("shows a dark filled send button when the composer can send and an outlined one when it cannot", async () => {
   const composer = await renderComposer("no-run");
@@ -166,7 +177,7 @@ it("shows a pause symbol of two bars and the text button 停止 at its left whil
     expect({ working, stopText: stop?.text, clearGap: stop !== null && stop.gap >= 8,
       unexpected: composer.unexpected }).toEqual({
       working: { placeholder: "给写作助手发消息…", send: { label: "暂停", disabled: false, text: "",
-        symbol: { drawn: true, twoBars: true }, fill: "rgb(35, 34, 30)", border: "rgb(35, 34, 30)",
+        symbol: { drawn: true, twoBars: true, arrowUp: false }, fill: "rgb(35, 34, 30)", border: "rgb(35, 34, 30)",
         arrow: "rgb(251, 251, 250)", opacity: "1" },
       width: 350, overflow: false, freeStart: true },
       stopText: "停止",
