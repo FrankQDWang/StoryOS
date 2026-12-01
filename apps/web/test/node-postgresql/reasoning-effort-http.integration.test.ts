@@ -51,25 +51,29 @@ test("createAgentRun records the requested or the default effort and refuses an 
 });
 
 // ADR 0110 section 3: the read of the Project assistance gives the display name of the model, its
-// Reasoning Effort values in the order of the profile, and the default. Each value of the read
-// admits a Run with that value.
+// Reasoning Effort values in the order of the profile, and the default. A new Project has no binding
+// yet, so the read gives the model of the deployment destination, which its first Run binds (ADR
+// 0048). Each value of the read admits a Run with that value, and then the binding gives the same
+// model.
 test("the read of the Project assistance gives the model name and the effort values that admission accepts", async () => {
   await drainLeftoverWork();
-  const story = await createStory(server, { title: "Effort Read Novel", assistance: true });
-  const read = await getProjectAssistance({ baseUrl: server.baseUrl, projectId: story.projectId,
+  const story = await createStory(server, { title: "Effort Read Novel" });
+  const read = () => getProjectAssistance({ baseUrl: server.baseUrl, projectId: story.projectId,
     fetchImpl: story.fetchImpl });
-  const model = read.model;
-  assert.ok(read.assistance && model);
+  const unbound = await read();
   const send = sender(story);
   const runs = [];
-  for (const effort of model.reasoning_efforts) {
+  for (const effort of unbound.model.reasoning_efforts) {
     runs.push([await send(effort), effort]);
   }
   const recorded = await efforts(story);
+  const bound = await read();
   await drainLeftoverWork();
 
   assert.deepEqual(
-    [read.assistance.destination, model.display_name, model.reasoning_efforts, model.default_reasoning_effort],
-    ["host_fake", "StoryOS fake model", ["minimal", "low", "medium", "high"], "medium"]);
+    [unbound.assistance, unbound.model],
+    [null, { display_name: "StoryOS fake model", reasoning_efforts: ["minimal", "low", "medium", "high"],
+      default_reasoning_effort: "medium" }]);
   assert.deepEqual(recorded, runs);
+  assert.deepEqual([bound.assistance?.destination, bound.model], ["host_fake", unbound.model]);
 });

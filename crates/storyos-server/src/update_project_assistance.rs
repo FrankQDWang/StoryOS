@@ -35,10 +35,13 @@ pub(super) async fn get_project_assistance(
     let record = open_project_assistance(&reader, &scope)
         .await
         .map_err(service_unavailable)?;
-    // A Project without a binding uses the deployment destination by default (ADR 0048).
-    if record.is_none() && state.config.model_destination.is_none() {
-        return Err(resource_unavailable());
-    }
+    // A Project without a binding uses the deployment destination by default (ADR 0048), and its
+    // first Run binds that destination. So the read gives the model of that destination.
+    let destination = match (&record, &state.config.model_destination) {
+        (Some(record), _) => record.destination,
+        (None, Some(destination)) => destination.kind(),
+        (None, None) => return Err(resource_unavailable()),
+    };
     let assistance = record
         .as_ref()
         .map(contract_assistance)
@@ -54,7 +57,7 @@ pub(super) async fn get_project_assistance(
         schema_id: contracts::GET_PROJECT_ASSISTANCE_RESPONSE_SCHEMA_ID.to_owned(),
         correlation_id: Uuid::now_v7().to_string(),
         project_scope: contract_scope(&scope),
-        model: record.as_ref().map(contract_model),
+        model: contract_model(destination),
         assistance,
     }))
 }
@@ -200,11 +203,11 @@ fn contract_assistance(record: &ProjectAssistanceRecord) -> contracts::ProjectAs
     }
 }
 
-/// The model of the destination of the binding. The constants of the build give the name and
+/// The model of the destination `destination`. The constants of the build give the name and
 /// the values, so that they are the values that admission accepts. No stored Registration or
 /// profile row gives them (ADR 0110 section 3).
-fn contract_model(record: &ProjectAssistanceRecord) -> contracts::ProjectAssistanceModel {
-    let registration = record.destination.registration();
+fn contract_model(destination: DestinationKind) -> contracts::ProjectAssistanceModel {
+    let registration = destination.registration();
     let efforts = registration.capability_profile.reasoning_efforts;
     contracts::ProjectAssistanceModel {
         display_name: registration.display_name.to_owned(),

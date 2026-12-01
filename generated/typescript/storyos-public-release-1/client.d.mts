@@ -63,7 +63,7 @@ export type ProjectAssistanceBinding = { availability: ProjectAssistanceAvailabi
 
 export type ProjectAssistanceModel = { display_name: string, reasoning_efforts: Array<string>, default_reasoning_effort: string, };
 
-export type GetProjectAssistanceResponse = { schema_id: string, correlation_id: string, project_scope: ProjectScope, assistance: ProjectAssistanceBinding | null, model: ProjectAssistanceModel | null, };
+export type GetProjectAssistanceResponse = { schema_id: string, correlation_id: string, project_scope: ProjectScope, assistance: ProjectAssistanceBinding | null, model: ProjectAssistanceModel, };
 
 export type UpdateProjectAssistanceInput = { availability: ProjectAssistanceAvailability, expected_assistance_revision: string, client_contract_revision: string, security_policy_revision: string, correlation_id: string, };
 

@@ -404,10 +404,6 @@ const GET_PROJECT_ASSISTANCE_RESPONSE: &[Patch] = &[
         &["/properties/assistance"],
     ),
     Patch(
-        Edit::NullableDefinition("ProjectAssistanceModel"),
-        &["/properties/model"],
-    ),
-    Patch(
         UUID,
         &[
             "/$defs/ProjectAssistanceBinding/properties/external_compatibility_decision",

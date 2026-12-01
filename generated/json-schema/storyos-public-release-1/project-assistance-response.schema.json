@@ -68,7 +68,7 @@
     },
     "ProjectAssistanceModel": {
       "additionalProperties": false,
-      "description": "The model of the destination of the binding, from the build (ADR 0110 section 3). Only the read\ngives it, so the replay of an earlier `updateProjectAssistance` does not change.",
+      "description": "The display name of a model, its Reasoning Effort values in the order of its profile, and the\ndefault value (ADR 0110 section 3).",
       "properties": {
         "default_reasoning_effort": {
           "maxLength": 32,
@@ -144,14 +144,7 @@
       "type": "string"
     },
     "model": {
-      "anyOf": [
-        {
-          "$ref": "#/$defs/ProjectAssistanceModel"
-        },
-        {
-          "type": "null"
-        }
-      ]
+      "$ref": "#/$defs/ProjectAssistanceModel"
     },
     "project_scope": {
       "$ref": "#/$defs/ProjectScope"

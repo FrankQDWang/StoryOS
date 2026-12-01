@@ -90,8 +90,8 @@ pub struct ProjectAssistanceBinding {
     pub runtime_qualification: ModelRuntimeQualification,
 }
 
-/// The model of the destination of the binding, from the build (ADR 0110 section 3). Only the read
-/// gives it, so the replay of an earlier `updateProjectAssistance` does not change.
+/// The display name of a model, its Reasoning Effort values in the order of its profile, and the
+/// default value (ADR 0110 section 3).
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
 #[serde(deny_unknown_fields)]
 pub struct ProjectAssistanceModel {
@@ -131,9 +131,10 @@ pub struct GetProjectAssistanceResponse {
     pub project_scope: crate::release1::ProjectScope,
     #[schemars(required)]
     pub assistance: Option<ProjectAssistanceBinding>,
-    // `null` exactly when `assistance` is `null`.
-    #[schemars(required)]
-    pub model: Option<ProjectAssistanceModel>,
+    // The model of the destination of the binding. A Project with no binding gets the model of the
+    // deployment destination, which its first Run binds (ADR 0048). A read with neither is
+    // refused, so each read gives the model.
+    pub model: ProjectAssistanceModel,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
