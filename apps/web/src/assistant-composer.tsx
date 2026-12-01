@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { StoryOSProtocolError } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
-import type { GetAgentRunResponse, SkillCatalogEntry }
+import type { GetAgentRunResponse, ProjectAssistanceModel, SkillCatalogEntry }
   from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import type { AssistantContext, SentReferences, SentSkills } from "./writing-assistant-panel.tsx";
 import { settledRun } from "./assistant-run-outcome.ts";
@@ -15,6 +15,7 @@ import {
 import type { SelectionReference } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { composing, useSkillPicker } from "./skill-picker.tsx";
 import { PauseSymbol, RemoveSymbol, SendSymbol, SkillSymbol } from "./composer-symbols.tsx";
+import { useChoiceMenu } from "./composer-choice.tsx";
 import "./assistant-composer.css";
 
 
@@ -38,8 +39,8 @@ const sameSelection = (left: ConversationSelection | undefined, right: Conversat
 const sentReferences = (entries: readonly DraftReference[]) => ({ references: entries.map((entry) => entry.reference),
   labels: draftLabels(entries), keys: entries.map((entry) => entry.key) });
 
-export function AssistantComposer({ context, available, sending, current, run, skills, onSend, onRunControl, onStatus,
-  onGuidanceRetained }: {
+export function AssistantComposer({ context, available, sending, current, run, skills, model, effort, onEffort, onSend,
+  onRunControl, onStatus, onGuidanceRetained }: {
   context?: AssistantContext | undefined;
   available: boolean;
   sending: boolean;
@@ -47,6 +48,11 @@ export function AssistantComposer({ context, available, sending, current, run, s
   run?: GetAgentRunResponse | undefined;
   /** The Skills of the deployment for the Skill picker, or `undefined` when the read failed. */
   skills?: readonly SkillCatalogEntry[] | undefined;
+  /** The model of the Project for the choice button, or `undefined` when the composer shows no choice button. */
+  model?: ProjectAssistanceModel | undefined;
+  /** The Reasoning Effort of the next Run. */
+  effort?: string | undefined;
+  onEffort?: (value: string) => void;
   onSend: (message: string, acknowledged: () => void, frozen?: SentReferences, recorded?: () => void,
     selected?: SentSkills) => void;
   /**
@@ -87,7 +93,9 @@ export function AssistantComposer({ context, available, sending, current, run, s
   const [waiting, setWaiting] = useState<WaitingSend>();
   // The picker selects Skills only for a message that starts a new Run. It adds no Skill while a message waits for the
   // save or goes to the Server, so the admission clears only the Skills of that message.
-  const picker = useSkillPicker({ skills, message, allowed: context !== undefined && !active
+  const choice = useChoiceMenu({ model, effort, onEffort: (value) => onEffort?.(value) });
+  // The menu and the Skill list have one place above the composer, so the list shows no entry while the menu is open.
+  const picker = useSkillPicker({ skills, message, allowed: context !== undefined && !active && !choice.open
     && (current === undefined || known) && !sending && waiting === undefined, onMessage: (text) => {
     setMessage(text);
     edited.current = true;
@@ -244,6 +252,7 @@ export function AssistantComposer({ context, available, sending, current, run, s
 
   return <div className="composer-dock">
     {picker.list}
+    {choice.menu}
     <form className="composer" data-writing-assistant-composer="" onSubmit={(event) => {
       event.preventDefault();
       submit();
@@ -292,6 +301,7 @@ export function AssistantComposer({ context, available, sending, current, run, s
         }}
         placeholder="给写作助手发消息…" />
       <div className="composer-controls">
+        {choice.button}
         <div className="composer-actions">
           {active && context !== undefined ? <button className="cancel-run-button" type="button"
             data-cancel-agent-run="" disabled={!cancellable} onClick={() => {

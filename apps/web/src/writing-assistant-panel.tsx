@@ -7,8 +7,8 @@ import {
 } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import type {
   CreateAgentRunRequest, CreateAgentRunResponse, GetAgentRunResponse, GetManuscriptTreeResponse, GetProposalResponse,
-  ProjectConversationRun, ProjectScope, ProseChangeLocationInspect, SelectionReference, SkillCatalogEntry,
-  SkillPackageReference,
+  ProjectAssistanceModel, ProjectConversationRun, ProjectScope, ProseChangeLocationInspect, SelectionReference,
+  SkillCatalogEntry, SkillPackageReference,
 } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { RELEASE_1_PROTOCOL_PROFILE } from "../../../generated/typescript/storyos-public-release-1/release-profile.mjs";
 import {
@@ -44,6 +44,7 @@ import {
 } from "./selection-reference-draft.ts";
 import { SKILL_UNAVAILABLE_SENTENCE, skillSelectionUnavailable } from "./skill-selection.ts";
 import { SECURITY_POLICY_REVISION, uuidV7 } from "./client-identity.ts";
+import { chosenEffort, keepEffort, readKeptEffort } from "./reasoning-effort-choice.ts";
 import type { ProjectReads } from "./project-reads.ts";
 
 const CONVERSATION_NOT_FOUND_SENTENCE = "找不到这段对话。";
@@ -342,6 +343,9 @@ export function WritingAssistantPanel({
   const [endedReads, setEndedReads] = useState(0);
   const openInspect = useRef<{ runId: string; outcome: Promise<GetAgentRunResponse | undefined> } | undefined>(undefined);
   const [skills, setSkills] = useState<SkillCatalogEntry[]>();
+  // The model of the assistance read and the last effort that the author selected in the Project (ADR 0110 section 4).
+  const [model, setModel] = useState<ProjectAssistanceModel>();
+  const [keptEffort, setKeptEffort] = useState(() => context === undefined ? undefined : readKeptEffort(context.scope));
   // A refused selection reads the Skills of the deployment again.
   const [skillReads, setSkillReads] = useState(0);
   const [listOpen, setListOpen] = useState(false);
@@ -405,10 +409,12 @@ export function WritingAssistantPanel({
   }, [context?.scope.owner_user_id, context?.scope.project_id]);
 
   useEffect(() => {
+    setModel(undefined);
     if (context === undefined) {
       setAvailability("unavailable");
       return;
     }
+    setKeptEffort(readKeptEffort(context.scope));
     let active = true;
     void (context.reads?.take("assistance") ?? getProjectAssistance({
       baseUrl: context.baseUrl, fetchImpl: context.fetchImpl,
@@ -418,6 +424,7 @@ export function WritingAssistantPanel({
       const owned = response.project_scope.owner_user_id === context.scope.owner_user_id
         && response.project_scope.project_id === context.scope.project_id;
       setAvailability(owned ? response.assistance?.availability ?? "available" : "unavailable");
+      setModel(owned ? response.model : undefined);
     }).catch(() => {
       if (active) setAvailability("unavailable");
     });
@@ -745,6 +752,8 @@ export function WritingAssistantPanel({
         setStatus("写作助手当前不可用。你仍可以直接写作。");
         return;
       }
+      // The effort goes with the model of this read, so a value that the profile no longer lists becomes the default.
+      const sentModel: ProjectAssistanceModel | undefined = assistance.model;
       const tree = await getManuscriptTree({
         baseUrl: context.baseUrl, fetchImpl: context.fetchImpl,
         projectId: context.scope.project_id,
@@ -797,6 +806,7 @@ export function WritingAssistantPanel({
           instruction: { kind: "absent" },
           cause: { kind: "author_request" },
           ...(selected === undefined ? {} : { skill_selections: selected.references }),
+          ...(sentModel === undefined ? {} : { reasoning_effort: chosenEffort(sentModel, keptEffort) }),
           client_contract_revision: RELEASE_1_PROTOCOL_PROFILE.release_identity.web_client_contract_revision,
           security_policy_revision: SECURITY_POLICY_REVISION,
           correlation_id: current.correlationId,
@@ -1019,7 +1029,12 @@ export function WritingAssistantPanel({
         </div>
         <AssistantComposer key={context === undefined ? "none" : `${context.scope.owner_user_id}:${context.scope.project_id}`}
           context={context} available={availability === "available"} sending={busy} current={reference} run={run}
-          skills={skills}
+          skills={skills} model={availability === "available" ? model : undefined}
+          effort={model === undefined ? undefined : chosenEffort(model, keptEffort)} onEffort={(value) => {
+            if (context === undefined) return;
+            setKeptEffort(value);
+            keepEffort(context.scope, value);
+          }}
           onSend={submit} onRunControl={() => {
             const selection = openSequence.current;
             const current = reference;

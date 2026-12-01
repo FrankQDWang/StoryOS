@@ -1,4 +1,3 @@
-/* The composer of the assistant panel (ADR 0110 section 4). */
 .composer-dock { position: relative; padding: 0 20px 14px; background: var(--assistant-panel); }
 .composer-dock::before { content: ""; position: absolute; right: 0; bottom: 100%; left: 0; height: 32px; background: linear-gradient(to bottom, rgba(249, 248, 247, 0), var(--assistant-panel)); pointer-events: none; }
 .composer { margin: 0; border: 1px solid #dfdcd7; border-radius: 14px; background: rgba(255, 255, 255, 0.72); box-shadow: 0 10px 30px rgba(54, 51, 46, 0.07), 0 1px 2px rgba(54, 51, 46, 0.04); overflow: hidden; }
@@ -6,17 +5,17 @@
 .composer textarea { display: block; width: 100%; box-sizing: border-box; field-sizing: content; min-block-size: calc(2lh + 14px); max-block-size: calc(10lh + 14px); resize: none; overflow-y: auto; border: 0; background: transparent; padding: 10px 14px 4px; outline: none; color: #3f3d38; font-size: 13px; line-height: 1.6; }
 .composer textarea::placeholder { color: #aaa7a0; }
 
-/* The labels of the references and the Skills of the next message. */
 .composer-references { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 10px 10px 0; list-style: none; }
 .composer-references li { display: flex; align-items: center; gap: 3px; box-sizing: border-box; max-width: 100%; height: 24px; padding: 0 1px 0 7px; border: 1px solid var(--line); border-radius: 6px; background: #f5f4f1; color: #3f3d38; font-size: 12px; }
-.composer-references li svg { flex: none; color: var(--muted); }
+.composer-references li > svg { flex: none; color: var(--muted); }
 .composer-references .reference-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .composer-references .reference-heading { display: inline-block; max-width: 10em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; }
 .composer-references button { display: grid; flex: none; place-items: center; width: 16px; height: 16px; margin: 0; padding: 0; border: 0; border-radius: 4px; background: transparent; color: #8a8780; }
 .composer-references button:hover { background: var(--hover); color: var(--ink); }
 
-/* The bottom row. Its left end stays free for the choice of the model. */
-.composer-controls { display: flex; align-items: center; min-height: 28px; padding: 2px 8px 8px; }
+.composer-controls { display: flex; align-items: center; gap: 8px; min-height: 28px; padding: 2px 8px 8px; }
+.composer-controls .choice-button { display: block; min-width: 0; height: 28px; margin: 0; padding: 0 8px; overflow: hidden; border: 0; border-radius: 8px; background: transparent; color: var(--muted); font-size: 12px; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
+.composer-controls .choice-button:hover, .composer-controls .choice-button[aria-expanded="true"] { background: var(--hover); color: var(--ink); }
 .composer-actions { display: flex; align-items: center; gap: 10px; margin-left: auto; }
 .composer-controls .send-button { display: grid; place-items: center; box-sizing: border-box; width: 28px; height: 28px; margin: 0; padding: 0; border: 1px solid var(--ink); border-radius: 50%; background: var(--ink); color: var(--canvas); cursor: pointer; }
 .composer-controls .send-button:hover:not(:disabled) { border-color: #45433d; background: #45433d; }
@@ -25,9 +24,13 @@
 .composer-controls .cancel-run-button:hover:not(:disabled) { border-color: #cfcbc4; background: var(--hover); color: var(--ink); }
 .composer-controls .cancel-run-button:disabled { color: #aaa7a0; cursor: default; }
 
-/* The list of the Skills that opens above the composer. */
-.skill-picker { position: absolute; right: 20px; bottom: calc(100% + 4px); left: 20px; z-index: 2; max-height: 240px; margin: 0; padding: 4px; overflow-y: auto; border: 1px solid #dfdcd7; border-radius: 10px; background: white; box-shadow: 0 10px 30px rgba(54, 51, 46, 0.12); list-style: none; }
+.skill-picker, .choice-menu { position: absolute; right: 20px; bottom: calc(100% + 4px); left: 20px; z-index: 2; margin: 0; padding: 4px; border: 1px solid #dfdcd7; border-radius: 10px; background: white; box-shadow: 0 10px 30px rgba(54, 51, 46, 0.12); }
+.skill-picker { max-height: 240px; overflow-y: auto; list-style: none; }
 .skill-picker li { display: flex; flex-direction: column; gap: 2px; padding: 6px 8px; border-radius: 6px; cursor: pointer; }
 .skill-picker li[aria-selected="true"] { background: #efede9; }
 .skill-picker .skill-name { color: #3f3d38; font-size: 12px; }
 .skill-picker .skill-description { overflow: hidden; color: #8a8780; font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
+.choice-section + .choice-section { margin-top: 4px; padding-top: 4px; border-top: 1px solid var(--line); }
+.choice-heading { padding: 6px 8px 2px; color: #8a8780; font-size: 11px; }
+.choice-menu button { display: flex; align-items: center; justify-content: space-between; width: 100%; margin: 0; padding: 6px 8px; border: 0; border-radius: 6px; background: transparent; color: #3f3d38; font-size: 12px; text-align: left; cursor: pointer; }
+.choice-menu button:hover { background: #efede9; }
