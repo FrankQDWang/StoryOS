@@ -629,8 +629,8 @@ export function WritingAssistantPanel({
   }, [reference?.runId, terminal, endedReads]);
   const unresolved = reference !== undefined && (!terminal || reference.conversationId === undefined);
 
-  // When the page goes away, the browser fires `pagehide` and then stops each open read with no answer (#2046). When
-  // the panel goes away, the answers of its open change nothing.
+  // When the page starts to go away, the browser fires `pagehide`, and a failure of an open after it changes nothing
+  // (#2046). When the panel goes away, the answers of its open change nothing.
   const pageHidden = useRef(false);
   useEffect(() => {
     const hide = () => { pageHidden.current = true; };
@@ -650,8 +650,8 @@ export function WritingAssistantPanel({
    * Run with its Run read. The Run reads go together. The newest Run is the current exchange. When all Run reads
    * answered, the panel records the Conversation as the current request.
    * A failure shows no Conversation, and the next message starts a new one (#1966). The answers of an earlier
-   * selection change nothing. A read that the browser stopped after the page went away has no answer: the stored
-   * record stays for the next page, and the panel shows it again (#2046).
+   * selection change nothing. A failure after the page started to go away changes nothing: the panel and the stored
+   * record stay on the earlier Conversation, so no message goes into a Conversation off the screen (#2046).
    */
   const openConversation = async (conversationId: string, failure: string) => {
     if (context === undefined) return;
@@ -669,24 +669,8 @@ export function WritingAssistantPanel({
     inspectSequence.current += 1;
     setResultUnavailable(false);
     setOpening({ sequence, conversationId, runs: {} });
-    // The errors of the reads that got no answer or lost the body of an answer of success. The status of a failure is
-    // an answer (#1966).
-    const unanswered = new WeakSet<object>();
-    const record = (error: unknown): never => {
-      if (error instanceof Object) unanswered.add(error);
-      throw error;
-    };
-    const send = context.fetchImpl;
-    const fetchImpl: typeof fetch = async (input, init) => {
-      const response = await send(input, init).catch(record);
-      if (response.ok) {
-        const text = response.text.bind(response);
-        response.text = () => text().catch(record);
-      }
-      return response;
-    };
     try {
-      const options = { scope: context.scope, baseUrl: context.baseUrl, fetchImpl, conversationId };
+      const options = { scope: context.scope, baseUrl: context.baseUrl, fetchImpl: context.fetchImpl, conversationId };
       const read = await readConversationRows(options);
       if (!latest()) return;
       setOpening({ sequence, conversationId, read, runs: {} });
@@ -715,9 +699,9 @@ export function WritingAssistantPanel({
       setReference(next);
       setRun(newest.run);
       void showProposals(next, newest.run).catch(() => {});
-    } catch (error) {
+    } catch {
       if (!latest()) return;
-      if (pageHidden.current && error instanceof Object && unanswered.has(error)) {
+      if (pageHidden.current) {
         setOpening(undefined);
         return;
       }
