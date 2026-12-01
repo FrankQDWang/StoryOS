@@ -813,10 +813,13 @@ pub use prose_change_locations::{
     prose_change_refusal,
 };
 mod propose_edit;
+mod propose_edit_preview;
 pub use propose_edit::{
     BlockChange, MAX_REFUSED_PROPOSE_EDIT_CALLS, PROPOSAL_WAITS_RESULT, ProposeEditHistory,
     ProposeEditRefusal, ProposedEdit, propose_edit_parameters, screen_proposed_edits,
 };
+mod run_preview;
+pub use run_preview::RunPreview;
 mod selection_reference;
 pub use selection_reference::{
     AdmittedSelection, ChapterHeadPlace, CurrentCandidate, GrownCandidate,

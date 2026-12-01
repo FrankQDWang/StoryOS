@@ -2,7 +2,7 @@ use storyos_application::{
     AgentRunDecisionInspect, AgentRunEvidence, AgentRunModelInspect, AgentRunRecord,
     AgentRunStreamItem, CreateAgentRunError, EvidenceAvailability, ProjectScope,
 };
-use storyos_core::{AgentRunKind, AgentRunStatus};
+use storyos_core::{AgentRunKind, AgentRunStatus, RunPreview};
 
 use super::{agent_run_database_error, agent_run_parse_error};
 
@@ -171,6 +171,7 @@ pub(super) async fn load_agent_run(
         manuscript_uses: None,
         plan: None,
         subruns: None,
+        run_preview: None,
         model,
         compactions: crate::agent_run_compaction::load_compactions(client, scope, run_id).await?,
         reference_recovery: crate::agent_run_expiry::load_reference_recovery(client, scope, run_id)
@@ -221,6 +222,11 @@ pub(super) async fn load_agent_run(
             Some(crate::agent_run_manuscript_uses::load(client, scope, run_id).await?);
         record.plan = crate::agent_run_manuscript_uses::load_plan(client, scope, run_id).await?;
         record.subruns = crate::subrun_read::load_entries(client, scope, run_id).await?;
+        if RunPreview::shown_for(status) {
+            record.run_preview =
+                crate::agent_run_preview::load(client, scope, run_id, &row.get::<_, String>(16))
+                    .await?;
+        }
         crate::agent_run_propose_edit::public_decision(client, scope, run_id, &mut record.decision)
             .await?;
     }

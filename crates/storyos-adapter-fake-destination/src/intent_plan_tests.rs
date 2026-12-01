@@ -41,7 +41,7 @@ fn intent_pass(manuscript_text: &str) -> CreateRequest {
 async fn calls(request: CreateRequest) -> Vec<(Option<String>, Option<String>)> {
     let request = DestinationRequest::Create(request);
     let prepared = FakeDestination.prepare(&request).await.ok().unwrap();
-    let FakeExchange(FakePlan::Create(planned, _)) = prepared.prepared else {
+    let FakeExchange(FakePlan::Create(planned, _, _)) = prepared.prepared else {
         panic!("the fake must plan a response");
     };
     (planned.items.into_iter())

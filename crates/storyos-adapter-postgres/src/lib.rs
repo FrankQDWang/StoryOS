@@ -118,6 +118,7 @@ mod agent_run_lease;
 mod agent_run_load_skill;
 mod agent_run_manuscript_uses;
 mod agent_run_observation;
+mod agent_run_preview;
 mod agent_run_prior_response;
 mod agent_run_propose_edit;
 mod agent_run_read_chapter;

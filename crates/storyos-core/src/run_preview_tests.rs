@@ -1,0 +1,142 @@
+use super::RunPreview;
+use crate::{FUNCTION_CALL_NATIVE_TYPE, NativeStreamItem, StreamItemRole, StreamItemState};
+
+fn message(text: &str) -> NativeStreamItem {
+    NativeStreamItem {
+        item_id: "msg".to_owned(),
+        role: StreamItemRole::Assistant,
+        state: StreamItemState::Provisional,
+        text: Some(text.to_owned()),
+        summary: None,
+        call_id: None,
+        arguments: None,
+        refusal: None,
+        native_type: None,
+        name: None,
+    }
+}
+
+fn reasoning(summary: &str) -> NativeStreamItem {
+    NativeStreamItem {
+        text: None,
+        summary: Some(summary.to_owned()),
+        ..message("")
+    }
+}
+
+fn refusal(text: &str) -> NativeStreamItem {
+    NativeStreamItem {
+        text: None,
+        refusal: Some(text.to_owned()),
+        ..message("")
+    }
+}
+
+/// A Tool item of `native_type` named `name` with `arguments`.
+fn native(native_type: &str, name: &str, arguments: &str) -> NativeStreamItem {
+    NativeStreamItem {
+        role: StreamItemRole::Tool,
+        text: None,
+        call_id: Some(format!("call_{name}")),
+        arguments: Some(arguments.to_owned()),
+        native_type: Some(native_type.to_owned()),
+        name: Some(name.to_owned()),
+        ..message("")
+    }
+}
+
+fn call(name: &str, arguments: &str) -> NativeStreamItem {
+    native(FUNCTION_CALL_NATIVE_TYPE, name, arguments)
+}
+
+fn preview(answer_text: Option<&str>, change_texts: Option<&[&str]>) -> Option<RunPreview> {
+    Some(RunPreview {
+        answer_text: answer_text.map(str::to_owned),
+        change_texts: change_texts.map(|texts| texts.iter().map(|&text| text.to_owned()).collect()),
+    })
+}
+
+/// ADR 0109 section 1: the answer text of each message item in item order, and the change texts
+/// of the newest `propose_edit` call. No reasoning summary, no refusal, and no arguments of
+/// another Tool.
+#[test]
+fn the_messages_and_the_newest_propose_edit_call_give_the_preview() {
+    let items = [
+        reasoning("I read the request."),
+        message("I revise"),
+        call("web_search", r#"{"query":"\"candidate_text\":\"Sea\""}"#),
+        call(
+            "propose_edit",
+            r#"{"summary":"Old.","changes":[{"block_id":"b0","candidate_text":"Old."}]}"#,
+        ),
+        refusal("I refuse."),
+        message("the passage."),
+        call(
+            "propose_edit",
+            r#"{"summary":"Shorter.","changes":[{"block_id":"b1","candidate_text":"Rain.","explanation":"Why."},{"block_id":"b2","candidate_text":"Wi"#,
+        ),
+    ];
+
+    assert_eq!(
+        RunPreview::of_items(&items),
+        preview(Some("I revise\n\nthe passage."), Some(&["Rain.", "Wi"]))
+    );
+}
+
+/// A change that started with no character yet keeps its place beside an answer text.
+#[test]
+fn a_started_empty_change_stays_beside_an_answer_text() {
+    let items = [
+        message("I revise the passage."),
+        call(
+            "propose_edit",
+            r#"{"summary":"Shorter.","changes":[{"block_id":"b1","candidate_text": ""#,
+        ),
+    ];
+
+    assert_eq!(
+        RunPreview::of_items(&items),
+        preview(Some("I revise the passage."), Some(&[""]))
+    );
+}
+
+/// A native item named `propose_edit` that is not a function call gives no change text.
+#[test]
+fn only_a_function_call_named_propose_edit_gives_change_texts() {
+    let items = [
+        call(
+            "propose_edit",
+            r#"{"changes":[{"block_id":"b1","candidate_text":"Rain."}]}"#,
+        ),
+        native(
+            "custom_tool_call",
+            "propose_edit",
+            r#"{"changes":[{"block_id":"b1","candidate_text":"Other."}]}"#,
+        ),
+    ];
+
+    assert_eq!(
+        RunPreview::of_items(&items),
+        preview(None, Some(&["Rain."]))
+    );
+}
+
+/// A Run Preview needs one text that is not empty.
+#[test]
+fn items_with_no_text_give_no_preview() {
+    let cases = [
+        Vec::new(),
+        vec![reasoning("I read the request."), refusal("I refuse.")],
+        vec![message("")],
+        vec![call("web_search", r#"{"query":"Sea"}"#)],
+        vec![call(
+            "propose_edit",
+            r#"{"summary":"Shorter.","changes":[{"block_id":"b1","candidate_text":""#,
+        )],
+    ];
+
+    assert_eq!(
+        cases.map(|items| RunPreview::of_items(&items)),
+        [None, None, None, None, None]
+    );
+}

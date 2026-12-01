@@ -269,6 +269,7 @@ pub(super) async fn get_agent_run(
                 })
                 .collect()
         }),
+        run_preview: record.run_preview,
         model_attempt: inspect_model(record.model.as_ref()),
         active_compaction: inspect_active_compaction(record.compactions.last()),
         compactions: (!record.compactions.is_empty()).then(|| {

@@ -2229,6 +2229,28 @@
       ],
       "type": "string"
     },
+    "RunPreviewInspect": {
+      "additionalProperties": false,
+      "description": "The provisional text of the Model Attempt that runs now (ADR 0109 section 1). It is a display\nonly, and no command uses it.",
+      "properties": {
+        "answer_text": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "change_texts": {
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
     "SelectionCoordinateProfile": {
       "enum": [
         "storyos.editor.utf16-code-unit.v1"
@@ -2709,6 +2731,16 @@
     "run_id": {
       "format": "uuid",
       "type": "string"
+    },
+    "run_preview": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/RunPreviewInspect"
+        },
+        {
+          "type": "null"
+        }
+      ]
     },
     "schema_id": {
       "const": "storyos.query.agent-run.response.v2",

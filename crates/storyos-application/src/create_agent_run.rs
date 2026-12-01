@@ -105,6 +105,8 @@ pub struct AgentRunRecord {
     /// Each Subrun Request of the Run, in the order of its calls (ADR 0103 section 3A). Only the
     /// Run read has it, and a Run with no Subrun Request has none.
     pub subruns: Option<Vec<SubrunEntry>>,
+    /// The Run Preview (ADR 0109 section 1). Only the Run read of a Run that works has it.
+    pub run_preview: Option<storyos_contracts::RunPreviewInspect>,
     pub model: Option<AgentRunModelInspect>,
     /// Each compaction record of the Run, in RunStep order (ADR 0093).
     pub compactions: Vec<ActiveCompactionInspect>,

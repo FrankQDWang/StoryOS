@@ -1,0 +1,58 @@
+//! The Run Preview (ADR 0109 sections 1 and 4): the provisional text of the Model Attempt that
+//! runs now. It is a display only: not a result, not a Proposal, and not evidence.
+
+use crate::{
+    AgentRunStatus, FUNCTION_CALL_NATIVE_TYPE, NativeStreamItem, StreamItemRole, ToolOperation,
+};
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct RunPreview {
+    pub answer_text: Option<String>,
+    /// The text of each started `candidate_text` of the newest `propose_edit` call, in item order.
+    pub change_texts: Option<Vec<String>>,
+}
+
+impl RunPreview {
+    /// Whether the Run read of a Run in `status` gives a Run Preview: only while the Run works.
+    pub fn shown_for(status: AgentRunStatus) -> bool {
+        match status {
+            AgentRunStatus::Queued
+            | AgentRunStatus::Claimed
+            | AgentRunStatus::Waiting
+            | AgentRunStatus::Paused => true,
+            AgentRunStatus::Completed | AgentRunStatus::Refused | AgentRunStatus::Cancelled => {
+                false
+            }
+        }
+    }
+
+    /// The Run Preview of the items of one Model Attempt: the text of its message items in item
+    /// order, and the change texts of its newest `propose_edit` function call. No reasoning
+    /// summary, no refusal, and no other Tool arguments. `None` when no text is there.
+    pub fn of_items(items: &[NativeStreamItem]) -> Option<Self> {
+        let answer_text = (items.iter())
+            .filter(|item| item.role == StreamItemRole::Assistant)
+            .filter_map(|item| item.text.as_deref())
+            .filter(|text| !text.is_empty())
+            .collect::<Vec<_>>()
+            .join("\n\n");
+        let change_texts = (items.iter().rev())
+            .find(|item| {
+                item.role == StreamItemRole::Tool
+                    && item.native_type.as_deref() == Some(FUNCTION_CALL_NATIVE_TYPE)
+                    && item.name.as_deref() == Some(ToolOperation::ProposeEdit.function_name())
+            })
+            .and_then(|item| item.arguments.as_deref())
+            .map(crate::propose_edit_preview::started_candidate_texts)
+            .unwrap_or_default();
+        let has_text = !answer_text.is_empty() || change_texts.iter().any(|text| !text.is_empty());
+        has_text.then(|| Self {
+            answer_text: (!answer_text.is_empty()).then_some(answer_text),
+            change_texts: (!change_texts.is_empty()).then_some(change_texts),
+        })
+    }
+}
+
+#[cfg(test)]
+#[path = "run_preview_tests.rs"]
+mod tests;

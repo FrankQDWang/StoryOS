@@ -104,6 +104,10 @@ _Avoid_: Run Pause, Run Cancellation, process kill, Subrun Follow-up
 An author control that immediately creates a Run Hold, prevents new work from starting, and requests cooperative interruption of work that remains safe to cancel. The Hold propagates to descendant Subruns and preserves confirmed or uncertain effects; resuming the parent clears only the inherited Hold, not a child's own Hold or Wait.
 _Avoid_: Run Wait, process kill, Run Cancellation
 
+**Run Preview**:
+The provisional answer text of the Model Attempt that runs now, and the provisional `candidate_text` of each started change of its newest `propose_edit` call. The Run read gives it while a Run works, and the assistant panel shows it. It is a display only: it is not a result, a Proposal, or evidence, and no command uses it ([ADR 0109](../adr/0109-show-the-text-that-the-model-writes-in-the-assistant-panel-while-a-run-works.md)).
+_Avoid_: Proposal, streamed Proposal generation, partial result
+
 **Run Cancellation**:
 An irreversible intent to stop an AgentRun that immediately prevents new work and propagates cancellation through its in-flight work and descendant Subruns. The AgentRun records a cancelled Run Outcome only after every affected operation has reached a confirmed terminal or outcome-unknown boundary; cancellation never rolls back an effect.
 _Avoid_: Run Pause, process kill, rollback

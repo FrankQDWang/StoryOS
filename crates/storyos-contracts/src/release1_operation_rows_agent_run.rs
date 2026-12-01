@@ -24,8 +24,8 @@ use crate::release1_agent_run::{
     OptionalUnknownCreateSuccessorInspect, OriginalResultRetrievalDisposition, PassageTarget,
     ProjectionMode, ProposalCandidateTarget, ProseChangeLocationCurrent,
     ProseChangeLocationInspect, ProseChangeLocationOutcome, ReferenceRecoveryDisposition,
-    SkillPackageReference, SourceAvailability, TokenCountingProfileInspect, ToolCallInspect,
-    ToolCallOutcomeInspect, UnknownCreateSuccessorDisposition,
+    RunPreviewInspect, SkillPackageReference, SourceAvailability, TokenCountingProfileInspect,
+    ToolCallInspect, ToolCallOutcomeInspect, UnknownCreateSuccessorDisposition,
 };
 use crate::release1_manuscript_use::ManuscriptUseInspect;
 use crate::release1_operation_registry::{ClientOverride, RegisteredOperation};
@@ -202,6 +202,7 @@ pub(super) const GET_AGENT_RUN_ROW: OperationRow = OperationRow {
         ReferenceRecoveryDisposition::decl,
         OptionalReferenceRecoveryInspect::decl,
         AgentRunStreamItemInspect::decl,
+        RunPreviewInspect::decl,
         AgentRunUsageInspect::decl,
         AttemptCacheInspect::decl,
         GetAgentRunRequest::decl,

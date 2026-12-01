@@ -1,0 +1,341 @@
+//! The Run Preview of the Run read (ADR 0109 section 1). Test prefix `e8b`.
+
+use std::sync::Mutex;
+
+use storyos_application::{
+    AgentRunReadSelection, AgentRunReadStore, CacheUse, CreatePurpose, DestinationRequest,
+    DispatchClaim, ModelProviderAdapter, ModelResponse, ModelStreamSink, ModelUsage,
+    NoContractFaults, Observation, PreDispatchRefusal, PreparedRequest, ProjectScope,
+    ReferenceRetrieval, ReportedBinding, RequestAttempt, RequestRoute, ResponseReference,
+    RetrievePurpose, StreamControl, WirePayloadProjection, complete_agent_run,
+};
+use storyos_contracts::RunPreviewInspect;
+use storyos_core::{
+    AGENT_PLAN_REGISTRATION, AGENT_PLAN_START_SUBRUN_MAPPING_REVISION, AgentRunStatus,
+    DeploymentDestination, ModelAdapter, NativeStreamItem, RetrievalBounds, StreamItemState,
+    ToolChoice,
+};
+
+use crate::PostgresProjectReader;
+use crate::shared_tests::agent_run_finish_rule::{finish_item, text_item};
+use crate::shared_tests::author_edit::AUTHOR_EDIT_TEST_LOCK;
+use crate::shared_tests::command_sequence_support::stores;
+use crate::shared_tests::model_gateway::{RuntimeClock, claim_run, queued_run};
+
+/// The requests of the Run, in order: the first Create, whose outcome stays unknown, the
+/// Retrieve of its original result, the successor Create at the same decision position, the
+/// Retrieve of the late result of the first Create, the next request after the refused
+/// `propose_edit` call, and the closing request.
+const REQUESTS: [&str; 6] = [
+    "create",
+    "original_result",
+    "successor",
+    "late_result",
+    "required",
+    "closing",
+];
+
+/// The response reference that the route reports.
+const REFERENCE: &str = "resp_e8b";
+
+fn message(item_id: &str, text: &str) -> NativeStreamItem {
+    NativeStreamItem {
+        item_id: item_id.to_owned(),
+        state: StreamItemState::Provisional,
+        ..text_item(text)
+    }
+}
+
+/// The arguments of the `propose_edit` call of the successor. They hold U+0000, so their stored
+/// form is escaped. The Tool Gateway refuses the call.
+const ARGUMENTS: &str = "{\"summary\":\"Shorter.\",\"changes\":[{\"block_id\":\"b1\",\"candidate_text\":\"Rain\0 hit\\\\ the roof.\",\"explanation\":\"Shorter.\"},{\"block_id\":\"b2\",\"candidate_text\":\"Wind.\",\"explanation\":\"Shorter.\"}]}";
+
+/// The successor items in `state`, with the `propose_edit` arguments up to `end`. The text holds
+/// U+0000 too.
+fn successor_items(end: usize, state: StreamItemState) -> Vec<NativeStreamItem> {
+    let call = NativeStreamItem {
+        arguments: Some(ARGUMENTS[..end].to_owned()),
+        name: Some("propose_edit".to_owned()),
+        ..finish_item("call_propose")
+    };
+    [message("msg_02", "Kept\\ the\0 voice."), call]
+        .map(|item| NativeStreamItem { state, ..item })
+        .into()
+}
+
+/// The prepared form of one request: the streamed items, and the complete items or `None` for
+/// an unknown outcome.
+type Planned = (Vec<NativeStreamItem>, Option<Vec<NativeStreamItem>>);
+
+/// An Agent Plan route that serves only the requests of `REQUESTS`, in order, and refuses each
+/// other request. The first Create and the successor Create commit their streams and then read
+/// the Run before their outcome.
+struct PreviewRoute<'a> {
+    store: &'a PostgresProjectReader,
+    scope: ProjectScope,
+    run_id: String,
+    requests: Mutex<Vec<&'static str>>,
+    /// Each request that the Run sent.
+    sent: Mutex<Vec<DestinationRequest>>,
+    previews: Mutex<Vec<[Option<RunPreviewInspect>; 2]>>,
+}
+
+impl PreviewRoute<'_> {
+    /// The Run Preview of the Run read, and of the read of the current Model Attempt.
+    async fn previews(&self) -> [Option<RunPreviewInspect>; 2] {
+        let read = |selection| async move {
+            (self.store)
+                .read_agent_run(&self.scope, &self.run_id, &selection)
+                .await
+                .unwrap()
+                .unwrap()
+        };
+        let run = read(AgentRunReadSelection::Current).await;
+        let attempt = run.model.as_ref().unwrap().model_attempt_id.clone();
+        let attempt = read(AgentRunReadSelection::ModelAttempt(attempt)).await;
+        [run.run_preview, attempt.run_preview]
+    }
+}
+
+/// The plan of the request `name` of `REQUESTS`.
+fn plan(name: &'static str) -> Planned {
+    let end = ARGUMENTS.find("Wind").unwrap() + "Wi".len();
+    match name {
+        "create" => (vec![message("msg_01", "Before the cut.")], None),
+        "successor" => {
+            let mut complete = successor_items(ARGUMENTS.len(), StreamItemState::Complete);
+            complete.push(finish_item("call_finish"));
+            (
+                successor_items(end, StreamItemState::Provisional),
+                Some(complete),
+            )
+        }
+        "required" => (Vec::new(), Some(vec![finish_item("call_finish_2")])),
+        "closing" => (Vec::new(), Some(vec![text_item("Shorter.")])),
+        _ => (Vec::new(), None),
+    }
+}
+
+/// The name of `request` in `REQUESTS`, or `None` for a request that the real route refuses or
+/// cannot answer with a new stream, or that the Run must not send: a Create that is not a
+/// decision, a successor that is a closing request, a Retrieve of another reference, an Abort, a
+/// claimed attempt, or a route that is not current or has no endpoint, bounds, or credential
+/// reference (ADR 0097).
+fn request_name(request: &DestinationRequest) -> Option<&'static str> {
+    let (name, route, attempt) = match request {
+        DestinationRequest::Create(create) if create.purpose == CreatePurpose::Decision => (
+            match (create.successor_of.is_some(), create.tool_choice) {
+                (true, ToolChoice::Required) => "successor",
+                (true, ToolChoice::None) => return None,
+                (false, ToolChoice::None) => "closing",
+                (false, ToolChoice::Required) if create.tool_outputs.is_empty() => "create",
+                (false, ToolChoice::Required) => "required",
+            },
+            &create.route,
+            &create.attempt,
+        ),
+        DestinationRequest::Retrieve(retrieve) if retrieve.response_reference == REFERENCE => (
+            match retrieve.purpose {
+                RetrievePurpose::OriginalResult => "original_result",
+                RetrievePurpose::LateResult => "late_result",
+            },
+            &retrieve.route,
+            &retrieve.attempt,
+        ),
+        DestinationRequest::Create(_)
+        | DestinationRequest::Retrieve(_)
+        | DestinationRequest::Abort(_) => return None,
+    };
+    let served = matches!(attempt, RequestAttempt::New)
+        && route.mapping_revision == AGENT_PLAN_START_SUBRUN_MAPPING_REVISION
+        && route.endpoint.is_some()
+        && route.bounds.is_some()
+        && route.credential_reference.is_some();
+    served.then_some(name)
+}
+
+/// The names of the copies of `request` that the route must refuse: the copy as a claimed
+/// attempt, the copy with no credential reference, and for a successor, the copy as a closing
+/// request.
+fn refused_copies(request: &DestinationRequest) -> Vec<Option<&'static str>> {
+    let copy =
+        |change: &dyn Fn(&mut RequestAttempt, &mut RequestRoute, Option<&mut ToolChoice>)| {
+            let mut copy = request.clone();
+            match &mut copy {
+                DestinationRequest::Create(create) => {
+                    let successor = create.successor_of.is_some();
+                    change(
+                        &mut create.attempt,
+                        &mut create.route,
+                        successor.then_some(&mut create.tool_choice),
+                    );
+                }
+                DestinationRequest::Retrieve(retrieve) => {
+                    change(&mut retrieve.attempt, &mut retrieve.route, None);
+                }
+                DestinationRequest::Abort(_) => {}
+            }
+            request_name(&copy)
+        };
+    let mut copies = vec![
+        copy(&|attempt, _, _| {
+            *attempt = RequestAttempt::Claimed(DispatchClaim {
+                model_attempt_id: "attempt_e8b".to_owned(),
+            });
+        }),
+        copy(&|_, route, _| route.credential_reference = None),
+    ];
+    if matches!(request, DestinationRequest::Create(create) if create.successor_of.is_some()) {
+        copies.push(copy(&|_, _, choice| {
+            if let Some(choice) = choice {
+                *choice = ToolChoice::None;
+            }
+        }));
+    }
+    copies
+}
+
+impl ModelProviderAdapter for PreviewRoute<'_> {
+    const ADAPTERS: &'static [ModelAdapter] = &[ModelAdapter::VolcengineAgentPlanResponses];
+    type Prepared = Planned;
+
+    async fn prepare(
+        &self,
+        request: &DestinationRequest,
+    ) -> Result<PreparedRequest<Self::Prepared>, PreDispatchRefusal> {
+        let name = request_name(request);
+        self.sent.lock().unwrap().push(request.clone());
+        let mut requests = self.requests.lock().unwrap();
+        let expected = REQUESTS.get(requests.len()).copied();
+        requests.push(name.unwrap_or("refused"));
+        let Some(name) = name.filter(|name| Some(*name) == expected) else {
+            return Err(PreDispatchRefusal::UnsupportedRequest);
+        };
+        Ok(PreparedRequest {
+            projection: WirePayloadProjection {
+                execution_profile: "storyos.volcengine-agent-plan.execution.v1".to_owned(),
+                mapping_revision: AGENT_PLAN_REGISTRATION.mapping_revision.to_owned(),
+                digest: "sha256:create".to_owned(),
+                serialized_payload: None,
+                cache_setting: None,
+            },
+            prepared: plan(name),
+        })
+    }
+
+    async fn exchange(
+        &self,
+        (streamed, complete): Self::Prepared,
+        sink: &mut impl ModelStreamSink,
+    ) -> Observation {
+        if !streamed.is_empty() {
+            if sink.append(&streamed).await == StreamControl::Stop {
+                return Observation::OutcomeUnknown {
+                    response_reference: None,
+                };
+            }
+            let previews = self.previews().await;
+            self.previews.lock().unwrap().push(previews);
+        }
+        let reference = ResponseReference {
+            reference_id: REFERENCE.to_owned(),
+            retrieval: ReferenceRetrieval::Supported {
+                bounds: RetrievalBounds::DeclaredReadOnly,
+            },
+            reported_binding: ReportedBinding {
+                owner_user_id: None,
+                conversation_id: None,
+                destination_identity: None,
+                mapping_revision: AGENT_PLAN_REGISTRATION.mapping_revision.to_owned(),
+            },
+        };
+        let Some(items) = complete else {
+            return Observation::OutcomeUnknown {
+                response_reference: Some(reference),
+            };
+        };
+        Observation::Terminal(ModelResponse {
+            state: StreamItemState::Complete,
+            items,
+            usage: ModelUsage::Unknown,
+            cache_use: CacheUse::Unknown,
+            response_reference: Some(reference.reference_id),
+        })
+    }
+}
+
+/// The Run read gives the texts of the attempt that runs now: the decision attempt, then its
+/// successor at the same position, which gives only its own texts. A field in `escaped_fields`
+/// comes back decoded. The read of one Model Attempt gives none, and the read of the settled Run
+/// gives none.
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn the_run_read_gives_the_texts_of_the_attempt_that_runs_now_until_the_run_settles() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, admin) = stores().await;
+    let (scope, _, run_id) = queued_run(
+        &store,
+        "e8b",
+        DeploymentDestination::VolcengineAgentPlan {
+            qualification_authorization: None,
+        },
+    )
+    .await;
+    let route = PreviewRoute {
+        store: &store,
+        scope: scope.clone(),
+        run_id: run_id.clone(),
+        requests: Mutex::new(Vec::new()),
+        sent: Mutex::new(Vec::new()),
+        previews: Mutex::new(Vec::new()),
+    };
+    let claim = claim_run(&admin, scope.clone(), run_id.clone()).await;
+
+    complete_agent_run(&store, &route, &NoContractFaults, &RuntimeClock, &claim)
+        .await
+        .unwrap();
+
+    let settled = store
+        .read_agent_run(&scope, &run_id, &AgentRunReadSelection::Current)
+        .await
+        .unwrap()
+        .unwrap();
+    let preview = |answer: &str, changes: Option<Vec<&str>>| {
+        Some(RunPreviewInspect {
+            answer_text: Some(answer.to_owned()),
+            change_texts: changes.map(|texts| texts.into_iter().map(str::to_owned).collect()),
+        })
+    };
+    assert_eq!(
+        (
+            route.requests.into_inner().unwrap(),
+            (route.sent.into_inner().unwrap().iter())
+                .map(refused_copies)
+                .collect::<Vec<_>>()
+                .try_into()
+                .ok(),
+            route.previews.into_inner().unwrap(),
+            settled.status,
+            settled.run_preview,
+        ),
+        (
+            REQUESTS.to_vec(),
+            Some(REQUESTS.map(|name| match name {
+                "successor" => vec![None; 3],
+                _ => vec![None; 2],
+            })),
+            vec![
+                [preview("Before the cut.", None), None],
+                [
+                    preview(
+                        "Kept\\ the\0 voice.",
+                        Some(vec!["Rain\0 hit\\ the roof.", "Wi"])
+                    ),
+                    None,
+                ],
+            ],
+            AgentRunStatus::Completed,
+            None,
+        )
+    );
+}
