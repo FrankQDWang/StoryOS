@@ -481,6 +481,24 @@ it.each([
         unexpected: [], unused: [] });
   });
 
+// A run control that waits for an open check of the same Run ends after the whole check, also after its Proposal
+// read, so the check does not clear the sentence of the run control.
+it("keeps the sentence of a run control that waited for an open check until the Proposal read of the check", async () => {
+  const panel = await openPanel({ conversations: [], stored: RUNNING, answers: { "GET /conversations": null } });
+  const heldRead = `${runRoute(RUNNING)}#2`;
+  panel.hold(heldRead, PROPOSAL_READ_1);
+  await panel.click(CHECK);
+  await panel.click(CONTROL);
+  await panel.release(heldRead);
+  const beforeProposal = { status: panel.status(), opened: [...panel.opened] };
+  await panel.release(PROPOSAL_READ_1);
+
+  expect({ beforeProposal, status: panel.status(), opened: panel.opened, dispatch: panel.dispatch(),
+    unexpected: panel.unexpected, unused: panel.unused() }).toEqual({
+    beforeProposal: { status: "正在确认任务操作…", opened: [] }, status: "任务已取消。", opened: [PROPOSAL_1], dispatch: "completed",
+    unexpected: [], unused: [] });
+});
+
 it.each(["the Run read", "the later selection"] as const)(
   "gives no Proposal to the editor from a Run read of a run control that started before a selection, with %s first",
   async (first) => {

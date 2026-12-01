@@ -214,6 +214,22 @@ it("sends no Run read for a check of `刷新` that waited for a read that found 
     .toEqual({ requested: 2, unavailable: false });
 });
 
+// A check of `刷新` that waited for an open check of the same Run uses only an outcome that passed the checks of the
+// read. A Run of another Project is a failure, so the second check reads the Run itself and shows its failure.
+it("shows the failure of a check of `刷新` that waited for a check that found a Run of another Project", async () => {
+  const other = { ...settled, project_scope: { ...scope, project_id: id("fae") } };
+  const panel = await openPanel([{ status: "claimed", decision: advisory(DECISION, "先看第二句。") }, other, other],
+    { held: [1] });
+  await expect.poll(() => panel.shown().results).toEqual(["先看第二句。"]);
+  await panel.press();
+  await panel.press();
+  await panel.answer(1);
+
+  await expect.poll(panel.answered).toBe(3);
+  await expect.poll(() => panel.text().includes("请求结果暂不可读取")).toBe(true);
+  expect(panel.requested()).toBe(3);
+});
+
 it.each(["queued", "claimed", "paused"] as const)(
   "shows only `正在处理…` and the button `刷新` for a %s Run with no decision",
   async (status) => {

@@ -337,9 +337,10 @@ export function WritingAssistantPanel({
   const [refused, setRefused] = useState(false);
   const [resultUnavailable, setResultUnavailable] = useState(false);
   const inspectSequence = useRef(0);
-  // The Run read that is open and its answer, `undefined` for a failure, and the number of the Run reads that ended.
-  const openRead = useRef<{ runId: string; answer: Promise<GetAgentRunResponse | undefined> } | undefined>(undefined);
+  // The Run read that is open, the number of the Run reads that ended, and the open read of the Run with its outcome.
+  const openRead = useRef<Promise<void> | undefined>(undefined);
   const [endedReads, setEndedReads] = useState(0);
+  const openInspect = useRef<{ runId: string; outcome: Promise<GetAgentRunResponse | undefined> } | undefined>(undefined);
   const [skills, setSkills] = useState<SkillCatalogEntry[]>();
   // A refused selection reads the Skills of the deployment again.
   const [skillReads, setSkillReads] = useState(0);
@@ -437,29 +438,44 @@ export function WritingAssistantPanel({
   }, [context?.baseUrl, context?.fetchImpl, context?.scope.owner_user_id, context?.scope.project_id, skillReads]);
 
   /**
-   * Sends one read of the Run `runId` when no Run read is open, so one Run read is open at a time (ADR 0109 section 3).
-   * The answer of each read, also a failure, schedules the next scheduled read. A read that waited for an open read of
-   * the same Run that found it settled sends no read, and gives that settled Run as `shown`: the open read showed it.
+   * Sends one Run read when no Run read is open, so one Run read is open at a time (ADR 0109 section 3). The answer of
+   * each read, also a failure, schedules the next scheduled read.
    */
-  const readRun = async (runId: string, read: () => Promise<GetAgentRunResponse>):
-    Promise<{ run: GetAgentRunResponse; shown: boolean }> => {
-    while (openRead.current !== undefined) {
-      const open = openRead.current;
-      const answer = await open.answer;
-      if (open.runId === runId && answer !== undefined && settledRun(answer)) return { run: answer, shown: true };
-    }
+  const readRun = async (read: () => Promise<GetAgentRunResponse>): Promise<GetAgentRunResponse> => {
+    while (openRead.current !== undefined) await openRead.current;
     const pending = read();
-    const entry = { runId, answer: pending.then((answer) => answer, () => undefined) };
-    openRead.current = entry;
+    const ended = pending.then(() => {}, () => {});
+    openRead.current = ended;
     try {
-      return { run: await pending, shown: false };
+      return await pending;
     } finally {
-      if (openRead.current === entry) openRead.current = undefined;
+      if (openRead.current === ended) openRead.current = undefined;
       setEndedReads((count) => count + 1);
     }
   };
 
+  /**
+   * Reads the Run of `current` and shows it. A read that comes while a read of the same Run is open waits for the whole
+   * outcome of that read, with its checks and its Proposals. When that read showed the Run settled, this read gives
+   * it and sends no request, because reads stop when the Run settles (ADR 0109 section 3).
+   */
   const inspect = async (current: RequestReference): Promise<GetAgentRunResponse | undefined> => {
+    const open = openInspect.current;
+    if (open !== undefined && open.runId === current.runId) {
+      const outcome = await open.outcome.catch(() => undefined);
+      if (outcome !== undefined && settledRun(outcome)) return outcome;
+    }
+    const outcome = inspectRun(current);
+    const entry = current.runId === undefined ? undefined : { runId: current.runId, outcome };
+    if (entry !== undefined) openInspect.current = entry;
+    try {
+      return await outcome;
+    } finally {
+      if (entry !== undefined && openInspect.current === entry) openInspect.current = undefined;
+    }
+  };
+
+  const inspectRun = async (current: RequestReference): Promise<GetAgentRunResponse | undefined> => {
     if (context === undefined) return;
     const selection = openSequence.current;
     // A later selection ends the read before the record check, because a full browser storage keeps the earlier
@@ -484,9 +500,8 @@ export function WritingAssistantPanel({
       saveReference(current);
       setReference(current);
     }
-    const { run: result, shown } = await readRun(runId, () => getAgentRun({ baseUrl: context.baseUrl,
-      fetchImpl: context.fetchImpl, projectId: current.scope.project_id, runId }));
-    if (shown) return result;
+    const result = await readRun(() => getAgentRun({ baseUrl: context.baseUrl, fetchImpl: context.fetchImpl,
+      projectId: current.scope.project_id, runId }));
     if (!stillCurrent()) return;
     if (result.project_scope.owner_user_id !== current.scope.owner_user_id
       || result.project_scope.project_id !== current.scope.project_id
