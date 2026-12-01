@@ -117,6 +117,14 @@ fn item_state(item: &Value, response_state: StreamItemState) -> StreamItemState 
 
 /// Reported only when the destination reports both counts. Absent usage is unknown, never zero.
 fn usage(response: &Value) -> ModelUsage {
+    // TRIAL-7c1e: the thinking effort trial of 2026-12-01 logs the reported usage, which has the
+    // count of the reasoning tokens. This branch is never merged.
+    if let Some(reported) = response.get("usage") {
+        eprintln!(
+            "[TRIAL-7c1e] usage {reported} reasoning {}",
+            response.get("reasoning").unwrap_or(&Value::Null)
+        );
+    }
     let count = |field: &str| response.get("usage")?.get(field)?.as_u64();
     match (count("input_tokens"), count("output_tokens")) {
         (Some(input_tokens), Some(output_tokens)) => ModelUsage::Reported {

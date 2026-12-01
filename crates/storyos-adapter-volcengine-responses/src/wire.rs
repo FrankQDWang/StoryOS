@@ -428,6 +428,11 @@ pub(crate) fn create_body(
         "stream": true,
         "store": true,
     });
+    // TRIAL-7c1e: the thinking effort trial of 2026-12-01 sets the reasoning effort of each request
+    // of a Run from the process environment. This branch is never merged.
+    if let Ok(effort) = std::env::var("STORYOS_TRIAL_REASONING_EFFORT") {
+        body["reasoning"] = serde_json::json!({ "effort": effort });
+    }
     if let Some(reference) = &request.previous_response_reference {
         body["previous_response_id"] = serde_json::json!(reference);
     }
