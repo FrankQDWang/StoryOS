@@ -821,6 +821,20 @@ pub struct AgentRunStreamItemInspect {
     pub refusal: Option<String>,
 }
 
+/// The provisional text of the Model Attempt that runs now (ADR 0109 section 1). It is a display
+/// only, and no command uses it.
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
+#[serde(deny_unknown_fields)]
+pub struct RunPreviewInspect {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub answer_text: Option<String>,
+    // The text of each started `candidate_text` of the newest `propose_edit` call, in item order.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub change_texts: Option<Vec<String>>,
+}
+
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
 #[serde(deny_unknown_fields)]
 pub struct AgentRunUsageInspect {
@@ -909,6 +923,11 @@ pub struct GetAgentRunResponse {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub subruns: Option<Vec<crate::SubrunEntryInspect>>,
+    // Only the Run read has it, while the Run works and when a text is not empty (ADR 0109
+    // section 1).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub run_preview: Option<RunPreviewInspect>,
     pub model_attempt: OptionalModelAttemptInspect,
     // The last compaction record of the Run.
     pub active_compaction: OptionalActiveCompactionInspect,
