@@ -55,10 +55,12 @@ type Mode = "no_effect" | "changed_no_effect" | "challenge_wait";
 
 type Timer = { callback: () => void; timeout: number; cleared: boolean };
 
-function injectedTimers(timers: Timer[]): ChallengeAdmissionTimers {
+// The clock of the test adds 1 ms at each read, so a slow machine does not split a group at the idle boundary.
+function injectedTimers(timers: Timer[], clock: { time: number }): ChallengeAdmissionTimers & { now: () => number } {
   return {
     setTimeoutImpl: (callback, timeout) => timers.push({ callback, timeout, cleared: false }) - 1,
     clearTimeoutImpl: (timer) => { if (typeof timer === "number" && timers[timer]) timers[timer].cleared = true; },
+    now: () => { clock.time += 1; return clock.time; },
   };
 }
 
@@ -304,6 +306,8 @@ function harness(mode: Mode) {
   const scenario = createBrowserScenario();
   const server = writingServer(scenario, mode);
   const openDatabases = new Set<IDBDatabase>();
+  // A reload keeps the same clock, so the inputs after it are later than the inputs before it.
+  const clock = { time: Date.now() };
   let view: ReturnType<typeof mountStage1View> | undefined;
   let openSpy: { mockRestore: () => void } | undefined;
   const mount = async (timers: Timer[]) => {
@@ -318,7 +322,7 @@ function harness(mode: Mode) {
     const loaded = await loadStoryOSWebState({ documentImpl: document,
       locationImpl: { origin: location.origin, pathname: `/projects/${PROJECT}` },
       fetchImpl: server.fetchImpl, indexedDBImpl: indexedDB, cryptoImpl: crypto });
-    view = mountStage1View(loaded.root, { ...loaded, writingTimers: injectedTimers(timers) });
+    view = mountStage1View(loaded.root, { ...loaded, writingTimers: injectedTimers(timers, clock) });
     if (loaded.state.kind === "project-ready" && loaded.state.editor.kind === "editor-ready") {
       trackDatabase(loaded.state.editor.database, openDatabases);
     }
