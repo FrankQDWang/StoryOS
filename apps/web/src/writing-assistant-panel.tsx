@@ -675,8 +675,9 @@ export function WritingAssistantPanel({
       if (error instanceof Object) unanswered.add(error);
       throw error;
     };
+    const send = context.fetchImpl;
     const fetchImpl: typeof fetch = async (input, init) => {
-      const response = await context.fetchImpl(input, init).catch(record);
+      const response = await send(input, init).catch(record);
       const text = response.text.bind(response);
       response.text = () => text().catch(record);
       return response;
