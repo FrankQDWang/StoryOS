@@ -1,0 +1,29 @@
+{
+  "author_message": "",
+  "chapter_id": "",
+  "context": [
+    {
+      "content": "SCRIPT:read_chapter 1",
+      "source_class": "subrun_brief"
+    },
+    {
+      "content": "{\"volume\":\"第一卷\"}\n[1,3085,\"第一章 归\"]\n[2,2718,\"第二章 箱\"]\n[3,2867,\"第三章 账\"]",
+      "source_class": "chapter_list"
+    }
+  ],
+  "declared_targets": [],
+  "mapping_revision": "storyos.host-fake.mapping.v2",
+  "purpose": "subrun",
+  "reasoning": {
+    "effort": "medium"
+  },
+  "tool_choice": "required",
+  "tool_outputs": [],
+  "tools": [
+    "read_chapter",
+    "search_manuscript",
+    "read_memory_entry",
+    "search_memory",
+    "finish"
+  ]
+}

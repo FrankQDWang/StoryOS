@@ -1,0 +1,78 @@
+[
+  {
+    "model_attempt_id": "01a2322a-f208-7c82-8498-403229088499",
+    "run_id": "01a2322a-f1d1-7840-8377-a37bc8761693",
+    "run_kind": "author",
+    "model_registration_revision": "018f0000-0000-7001-8000-00000000fa31",
+    "decision_position": 0,
+    "attempt_role": "decision",
+    "dispatch_state": "settled",
+    "mapping_revision": "storyos.volcengine-agent-plan.responses.create.v17",
+    "response_reference": "resp_021796138005117b3a68ef439929160763250dd9c6a94f4f10ffb",
+    "usage": {
+      "kind": "reported",
+      "input_tokens": 12392,
+      "output_tokens": 2129
+    },
+    "decision": {
+      "kind": "tool_request",
+      "call_ids": [
+        "call_otkj6p53wo5mllqbb2o5x3qz"
+      ],
+      "selected": true,
+      "decision_id": "01a2322b-9fe9-7d73-948a-68b9ddee30ca",
+      "authoritative": false,
+      "advances_continuation": false
+    }
+  },
+  {
+    "model_attempt_id": "01a2322b-a01f-7602-83d4-c8ace3173798",
+    "run_id": "01a2322a-f1d1-7840-8377-a37bc8761693",
+    "run_kind": "author",
+    "model_registration_revision": "018f0000-0000-7001-8000-00000000fa31",
+    "decision_position": 1,
+    "attempt_role": "decision",
+    "dispatch_state": "settled",
+    "mapping_revision": "storyos.volcengine-agent-plan.responses.create.v17",
+    "response_reference": "resp_0217961380496815552744832429bb942bf603259031d8768a134",
+    "usage": {
+      "kind": "reported",
+      "input_tokens": 19847,
+      "output_tokens": 366
+    },
+    "decision": {
+      "kind": "tool_request",
+      "call_ids": [
+        "call_td7ghv7ni5h449hmuts5iezm"
+      ],
+      "selected": true,
+      "decision_id": "01a2322b-c1f3-7a51-83e4-da8aeea0dc55",
+      "authoritative": false,
+      "advances_continuation": false
+    }
+  },
+  {
+    "model_attempt_id": "01a2322b-c215-7341-8f6a-452a51781613",
+    "run_id": "01a2322a-f1d1-7840-8377-a37bc8761693",
+    "run_kind": "author",
+    "model_registration_revision": "018f0000-0000-7001-8000-00000000fa31",
+    "decision_position": 2,
+    "attempt_role": "decision",
+    "dispatch_state": "settled",
+    "mapping_revision": "storyos.volcengine-agent-plan.responses.create.v17",
+    "response_reference": "resp_0217961380583679edf0e0ee26768cc2671203f92c942c0da455f",
+    "usage": {
+      "kind": "reported",
+      "input_tokens": 20262,
+      "output_tokens": 218
+    },
+    "decision": {
+      "kind": "advisory",
+      "text": "已按要求改写“知遥站在灵堂一侧”这一段，改写建议已提交，等你决定是否接受：\n\n**改写后（约90字）：**\n\n> 知遥站在灵堂一侧，离棺木几步远，没有上前。香案上两根白烛静静烧着，火苗偶尔晃一下。门外屋檐下的说话声压得很低，一阵一阵飘进来，说的全是她不知道的爷爷。她垂着手站在那里，像个来吊唁的外人。\n\n处理思路：用“离棺木几步远、没有上前”的站位、香案白烛和飘进来的低语等具体画面，替代原来“觉得爷爷好像是一个陌生人”的抽象心理，把疏离感落在可见的细节上。你可以接受、修改或拒绝这条建议。",
+      "selected": true,
+      "decision_id": "01a2322b-d880-7360-873a-69912adbd6da",
+      "authoritative": false,
+      "advances_continuation": true
+    }
+  }
+]

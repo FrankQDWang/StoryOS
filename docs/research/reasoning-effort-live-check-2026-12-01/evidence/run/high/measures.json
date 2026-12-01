@@ -1,0 +1,138 @@
+{
+  "scenario": "high",
+  "runs": [
+    {
+      "label": "rewrite high",
+      "run_id": "01a2322a-f1d1-7840-8377-a37bc8761693",
+      "conversation_id": "01a2322a-f1d1-7840-8377-a368aac9455c",
+      "effort": "high",
+      "text": "请改写本章里以“知遥站在灵堂一侧”开头的那一段，让它更有画面感，不超过120字。",
+      "sent_at": "2026-12-01T15:13:24.937Z",
+      "first_preview_ms": 42837,
+      "first_result_ms": 44857,
+      "settled_ms": 59123,
+      "status": "completed",
+      "subruns": null,
+      "results": [
+        {
+          "kind": "proposal",
+          "decision_id": "01a2322b-9fe9-7d73-948a-68b9ddee30ca",
+          "proposal_id": "01a2322b-9ff6-74b0-b295-aaf9d717174c",
+          "locations": [
+            {
+              "chapter_id": "01a23229-1a9e-73d2-a6de-4fcd82016895",
+              "manuscript_block_id": "018f0000-0000-7001-8000-2aaf8103005c",
+              "base_authoritative_revision_id": "01a2322a-059f-73b1-a17b-31e3975c8661",
+              "candidate_text": "知遥站在灵堂一侧，离棺木几步远，没有上前。香案上两根白烛静静烧着，火苗偶尔晃一下。门外屋檐下的说话声压得很低，一阵一阵飘进来，说的全是她不知道的爷爷。她垂着手站在那里，像个来吊唁的外人。",
+              "explanation": "用空间距离（离棺木几步远、没有上前）、白烛火苗和飘进来的说话声等具体画面，替代原来抽象的心理概述，并以“像个来吊唁的外人”收束她与爷爷的疏离感；全段约90字，符合不超过120字的要求。",
+              "outcome": {
+                "kind": "opened",
+                "proposal_id": "01a2322b-9ff6-74b0-b295-aaf9d717174c",
+                "operation_id": "01a2322b-9ffa-75a1-9019-07662663f514",
+                "revision_id": "01a2322b-9ff6-74b0-b295-ab00b4f2e7bd",
+                "validation_receipt_id": "01a2322b-9ff6-74b0-b295-ab167d44beae"
+              },
+              "current": {
+                "revision_id": "01a2322b-9ff6-74b0-b295-ab00b4f2e7bd",
+                "generation": "ready",
+                "validation": "valid",
+                "closure": "open",
+                "resolution": "pending",
+                "reservation_state": "unresolved"
+              }
+            }
+          ]
+        },
+        {
+          "kind": "answer",
+          "decision_id": "01a2322b-d880-7360-873a-69912adbd6da",
+          "text": "已按要求改写“知遥站在灵堂一侧”这一段，改写建议已提交，等你决定是否接受：\n\n**改写后（约90字）：**\n\n> 知遥站在灵堂一侧，离棺木几步远，没有上前。香案上两根白烛静静烧着，火苗偶尔晃一下。门外屋檐下的说话声压得很低，一阵一阵飘进来，说的全是她不知道的爷爷。她垂着手站在那里，像个来吊唁的外人。\n\n处理思路：用“离棺木几步远、没有上前”的站位、香案白烛和飘进来的低语等具体画面，替代原来“觉得爷爷好像是一个陌生人”的抽象心理，把疏离感落在可见的细节上。你可以接受、修改或拒绝这条建议。"
+        }
+      ]
+    }
+  ],
+  "stored_runs": [
+    {
+      "run_id": "01a2322a-f1d1-7840-8377-a37bc8761693",
+      "run_kind": "author",
+      "status": "completed",
+      "reasoning_effort": "high",
+      "model_registration_revision": "018f0000-0000-7001-8000-00000000fa31"
+    }
+  ],
+  "requests": [
+    {
+      "run_id": "01a2322a-f1d1-7840-8377-a37bc8761693",
+      "run_kind": "author",
+      "run_effort": "high",
+      "model_attempt_id": "01a2322a-f208-7c82-8498-403229088499",
+      "decision_position": 0,
+      "attempt_role": "decision",
+      "dispatch_state": "settled",
+      "input_tokens": 12392,
+      "output_tokens": 2129,
+      "decision": "tool_request",
+      "wire_reasoning": {
+        "effort": "high"
+      },
+      "wire_model": "doubao-seed-2-1-pro-260915",
+      "wire_previous_response": false,
+      "wire_tool_choice": "required"
+    },
+    {
+      "run_id": "01a2322a-f1d1-7840-8377-a37bc8761693",
+      "run_kind": "author",
+      "run_effort": "high",
+      "model_attempt_id": "01a2322b-a01f-7602-83d4-c8ace3173798",
+      "decision_position": 1,
+      "attempt_role": "decision",
+      "dispatch_state": "settled",
+      "input_tokens": 19847,
+      "output_tokens": 366,
+      "decision": "tool_request",
+      "wire_reasoning": {
+        "effort": "high"
+      },
+      "wire_model": "doubao-seed-2-1-pro-260915",
+      "wire_previous_response": true,
+      "wire_tool_choice": "required"
+    },
+    {
+      "run_id": "01a2322a-f1d1-7840-8377-a37bc8761693",
+      "run_kind": "author",
+      "run_effort": "high",
+      "model_attempt_id": "01a2322b-c215-7341-8f6a-452a51781613",
+      "decision_position": 2,
+      "attempt_role": "decision",
+      "dispatch_state": "settled",
+      "input_tokens": 20262,
+      "output_tokens": 218,
+      "decision": "advisory",
+      "wire_reasoning": {
+        "effort": "high"
+      },
+      "wire_model": "doubao-seed-2-1-pro-260915",
+      "wire_previous_response": true,
+      "wire_tool_choice": "none"
+    }
+  ],
+  "calls": [
+    {
+      "run_id": "01a2322a-f1d1-7840-8377-a37bc8761693",
+      "decision_position": 0,
+      "call_position": 0,
+      "function_name": "propose_edit",
+      "state": "settled",
+      "refusal": null
+    },
+    {
+      "run_id": "01a2322a-f1d1-7840-8377-a37bc8761693",
+      "decision_position": 1,
+      "call_position": 0,
+      "function_name": "finish",
+      "state": "settled",
+      "refusal": null
+    }
+  ],
+  "background": []
+}

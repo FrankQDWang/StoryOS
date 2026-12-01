@@ -1,0 +1,13 @@
+[
+  {
+    "tool_call_id": "01a2321f-2c6a-7041-9f68-b982030e196f",
+    "run_id": "01a2321f-2c0d-7b12-b3eb-bf46f2f6762c",
+    "decision_position": 0,
+    "call_position": 0,
+    "function_name": "finish",
+    "state": "settled",
+    "refusal": null,
+    "arguments": {},
+    "result_text": ""
+  }
+]

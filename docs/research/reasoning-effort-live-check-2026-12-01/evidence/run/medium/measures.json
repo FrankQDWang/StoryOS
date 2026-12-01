@@ -1,0 +1,138 @@
+{
+  "scenario": "medium",
+  "runs": [
+    {
+      "label": "rewrite medium",
+      "run_id": "01a23228-a48a-7a72-af49-4281d0f31f27",
+      "conversation_id": "01a23228-a48a-7a72-af49-427c40a38f82",
+      "effort": "medium",
+      "text": "请改写本章里以“知遥站在灵堂一侧”开头的那一段，让它更有画面感，不超过120字。",
+      "sent_at": "2026-12-01T15:10:54.064Z",
+      "first_preview_ms": 16872,
+      "first_result_ms": 18909,
+      "settled_ms": 24242,
+      "status": "completed",
+      "subruns": null,
+      "results": [
+        {
+          "kind": "proposal",
+          "decision_id": "01a23228-ebcc-7350-a4c5-ac85e0021ccd",
+          "proposal_id": "01a23228-ebe1-7a10-bdfe-82872ad4173b",
+          "locations": [
+            {
+              "chapter_id": "01a23226-cc67-7520-a41a-8bba41649e55",
+              "manuscript_block_id": "018f0000-0000-7001-8000-538fe241005c",
+              "base_authoritative_revision_id": "01a23227-b88a-74d1-b688-c7ad634b1d1e",
+              "candidate_text": "知遥站在灵堂一侧。香案上的白烛淌着蜡油，穿堂风一过，火苗歪向一边。门外的话音低低地飘进来，说的全是她不知道的爷爷。她望着棺木，忽然觉得里面躺的是个陌生人。",
+              "explanation": "用白烛、蜡油、穿堂风、火苗等灵堂里的具体物象替代直接的心理陈述，让陌生感通过画面和动作呈现，约70字，符合不超过120字的要求。",
+              "outcome": {
+                "kind": "opened",
+                "proposal_id": "01a23228-ebe1-7a10-bdfe-82872ad4173b",
+                "operation_id": "01a23228-ebe5-7d52-9cef-9aa620b52c98",
+                "revision_id": "01a23228-ebe1-7a10-bdfe-8291b237050b",
+                "validation_receipt_id": "01a23228-ebe1-7a10-bdfe-82a6f8ffe887"
+              },
+              "current": {
+                "revision_id": "01a23228-ebe1-7a10-bdfe-8291b237050b",
+                "generation": "ready",
+                "validation": "valid",
+                "closure": "open",
+                "resolution": "pending",
+                "reservation_state": "unresolved"
+              }
+            }
+          ]
+        },
+        {
+          "kind": "answer",
+          "decision_id": "01a23228-ffd3-7871-ad80-ed3a970b9b6a",
+          "text": "已改写该段，加入白烛、蜡油、穿堂风等灵堂具体物象，约70字，控制在120字以内。请决定是否接受此修改。"
+        }
+      ]
+    }
+  ],
+  "stored_runs": [
+    {
+      "run_id": "01a23228-a48a-7a72-af49-4281d0f31f27",
+      "run_kind": "author",
+      "status": "completed",
+      "reasoning_effort": "medium",
+      "model_registration_revision": "018f0000-0000-7001-8000-00000000fa31"
+    }
+  ],
+  "requests": [
+    {
+      "run_id": "01a23228-a48a-7a72-af49-4281d0f31f27",
+      "run_kind": "author",
+      "run_effort": "medium",
+      "model_attempt_id": "01a23228-a4fd-71d3-9f27-447b758d0a88",
+      "decision_position": 0,
+      "attempt_role": "decision",
+      "dispatch_state": "settled",
+      "input_tokens": 12395,
+      "output_tokens": 735,
+      "decision": "tool_request",
+      "wire_reasoning": {
+        "effort": "medium"
+      },
+      "wire_model": "doubao-seed-2-1-pro-260915",
+      "wire_previous_response": false,
+      "wire_tool_choice": "required"
+    },
+    {
+      "run_id": "01a23228-a48a-7a72-af49-4281d0f31f27",
+      "run_kind": "author",
+      "run_effort": "medium",
+      "model_attempt_id": "01a23228-ec05-7713-8687-6ae9e4c358ac",
+      "decision_position": 1,
+      "attempt_role": "decision",
+      "dispatch_state": "settled",
+      "input_tokens": 19813,
+      "output_tokens": 19,
+      "decision": "tool_request",
+      "wire_reasoning": {
+        "effort": "medium"
+      },
+      "wire_model": "doubao-seed-2-1-pro-260915",
+      "wire_previous_response": true,
+      "wire_tool_choice": "required"
+    },
+    {
+      "run_id": "01a23228-a48a-7a72-af49-4281d0f31f27",
+      "run_kind": "author",
+      "run_effort": "medium",
+      "model_attempt_id": "01a23228-f860-7121-9588-89c13e845d38",
+      "decision_position": 2,
+      "attempt_role": "decision",
+      "dispatch_state": "settled",
+      "input_tokens": 19883,
+      "output_tokens": 42,
+      "decision": "advisory",
+      "wire_reasoning": {
+        "effort": "medium"
+      },
+      "wire_model": "doubao-seed-2-1-pro-260915",
+      "wire_previous_response": true,
+      "wire_tool_choice": "none"
+    }
+  ],
+  "calls": [
+    {
+      "run_id": "01a23228-a48a-7a72-af49-4281d0f31f27",
+      "decision_position": 0,
+      "call_position": 0,
+      "function_name": "propose_edit",
+      "state": "settled",
+      "refusal": null
+    },
+    {
+      "run_id": "01a23228-a48a-7a72-af49-4281d0f31f27",
+      "decision_position": 1,
+      "call_position": 0,
+      "function_name": "finish",
+      "state": "settled",
+      "refusal": null
+    }
+  ],
+  "background": []
+}

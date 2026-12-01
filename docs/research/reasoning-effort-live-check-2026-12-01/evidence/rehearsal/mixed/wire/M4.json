@@ -1,0 +1,31 @@
+{
+  "mapping_revision": "storyos.host-fake.mapping.v2",
+  "previous_response_reference": "d59c58ed-31ca-79fa-907a-005cb0a81abc",
+  "reasoning": {
+    "effort": "minimal"
+  },
+  "tool_choice": "none",
+  "tool_outputs": [
+    {
+      "call_id": "call_finish",
+      "output": "<tool_result source=\"call_finish\" state=\"empty\">The tool answered with no entry.</tool_result>"
+    }
+  ],
+  "tools": [
+    "web_search",
+    "web_fetch",
+    "propose_edit",
+    "submit_research",
+    "read_tool_result",
+    "load_skill",
+    "read_skill_resource",
+    "read_chapter",
+    "search_manuscript",
+    "write_memory",
+    "read_memory_entry",
+    "search_memory",
+    "update_plan",
+    "start_subrun",
+    "finish"
+  ]
+}

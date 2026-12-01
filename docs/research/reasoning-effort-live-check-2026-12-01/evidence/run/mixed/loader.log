@@ -1,0 +1,59 @@
+2026-12-01T15:14:29.344Z scenario mixed
+2026-12-01T15:14:29.345Z command createProject
+2026-12-01T15:14:29.383Z project 01a2322b-ed6d-75b2-a187-4dc3eb24021f
+2026-12-01T15:14:29.383Z command updateProjectAssistance
+2026-12-01T15:14:29.404Z command createVolume
+2026-12-01T15:14:29.423Z command createChapter 第一章 归
+2026-12-01T15:14:29.437Z command createEditorSession
+2026-12-01T15:14:29.448Z command applyAuthorEdit chapter-01.md text
+2026-12-01T15:14:29.470Z command applyAuthorEdit chapter-01.md paragraphs
+2026-12-01T15:14:29.488Z command createChapter 第二章 箱
+2026-12-01T15:15:29.849Z command setCurrentChapter 2
+2026-12-01T15:15:29.918Z command applyAuthorEdit chapter-02.md text
+2026-12-01T15:15:29.949Z command applyAuthorEdit chapter-02.md paragraphs
+2026-12-01T15:15:29.977Z command createChapter 第三章 账
+2026-12-01T15:15:29.999Z command setCurrentChapter 3
+2026-12-01T15:15:30.014Z command applyAuthorEdit chapter-03.md text
+2026-12-01T15:15:30.031Z command applyAuthorEdit chapter-03.md paragraphs
+2026-12-01T15:15:30.299Z check after the Chapters: {"requests":0,"request_max":null,"other_runs":0,"failed":0}
+2026-12-01T15:15:30.360Z check after before Run conversation 1 medium: {"requests":0,"request_max":null,"other_runs":0,"failed":0}
+2026-12-01T15:15:30.360Z command createAgentRun conversation 1 medium
+2026-12-01T15:15:30.386Z run conversation 1 medium 01a2322c-dbbc-71e1-b012-71f43ee1e31a effort medium
+2026-12-01T15:15:30.455Z run conversation 1 medium status claimed at 94 ms
+2026-12-01T15:15:44.276Z run conversation 1 medium first preview at 13915 ms
+2026-12-01T15:15:45.302Z run conversation 1 medium first result at 14941 ms
+2026-12-01T15:15:45.303Z run conversation 1 medium status completed at 14941 ms
+2026-12-01T15:15:45.428Z check after Run conversation 1 medium: {"requests":4,"request_max":16277,"other_runs":0,"failed":0}
+2026-12-01T15:15:45.508Z check after before Run conversation 2 minimal: {"requests":4,"request_max":16277,"other_runs":0,"failed":0}
+2026-12-01T15:16:30.352Z command createAgentRun conversation 2 minimal
+2026-12-01T15:16:30.425Z run conversation 2 minimal 01a2322d-c631-7f13-ba40-64e8c3c67899 effort minimal
+2026-12-01T15:16:30.763Z run conversation 2 minimal status claimed at 406 ms
+2026-12-01T15:16:36.994Z run conversation 2 minimal first result at 6635 ms
+2026-12-01T15:16:36.998Z run conversation 2 minimal status completed at 6635 ms
+2026-12-01T15:16:37.187Z check after Run conversation 2 minimal: {"requests":6,"request_max":24101,"other_runs":0,"failed":0}
+2026-12-01T15:16:37.265Z check after before Run conversation 3 high: {"requests":6,"request_max":24101,"other_runs":0,"failed":0}
+2026-12-01T15:16:37.266Z command createAgentRun conversation 3 high
+2026-12-01T15:16:37.285Z run conversation 3 high 01a2322d-e116-7b31-8724-021158dc543e effort high
+2026-12-01T15:16:37.361Z run conversation 3 high status claimed at 95 ms
+2026-12-01T15:16:46.641Z run conversation 3 high first result at 9374 ms
+2026-12-01T15:16:46.643Z run conversation 3 high status completed at 9374 ms
+2026-12-01T15:16:46.810Z check after Run conversation 3 high: {"requests":8,"request_max":31952,"other_runs":0,"failed":0}
+2026-12-01T15:16:46.815Z command setCurrentChapter 1
+2026-12-01T15:16:46.888Z check after before Run subrun default: {"requests":8,"request_max":31952,"other_runs":0,"failed":0}
+2026-12-01T15:16:46.888Z command createAgentRun subrun default
+2026-12-01T15:16:46.903Z run subrun default 01a2322e-06ac-7f33-b455-ce86016b7af4 effort none
+2026-12-01T15:16:46.966Z run subrun default status claimed at 77 ms
+2026-12-01T15:16:59.523Z run subrun default subruns [{"subrun_id":"01a2322e-3593-7d72-b555-41bd9167a6d2","title":"逐章梳理第一至三章地名","state":"working"}] at 12634 ms
+2026-12-01T15:18:20.068Z run subrun default subruns [{"subrun_id":"01a2322e-3593-7d72-b555-41bd9167a6d2","title":"逐章梳理第一至三章地名","state":"completed"}] at 93179 ms
+2026-12-01T15:18:25.298Z run subrun default first preview at 98409 ms
+2026-12-01T15:18:35.948Z run subrun default first result at 109059 ms
+2026-12-01T15:18:35.951Z run subrun default status completed at 109059 ms
+2026-12-01T15:18:36.169Z check after Run subrun default: {"requests":16,"request_max":31952,"other_runs":0,"failed":0}
+2026-12-01T15:18:36.298Z due chapter_capture 01a2322b-edb7-7a83-937e-3b9d8cf76972: 1 row
+2026-12-01T15:19:12.798Z done capture after 36499 ms
+2026-12-01T15:19:12.909Z consolidation row none, passes 1
+2026-12-01T15:19:49.278Z done consolidation pass after 36369 ms
+2026-12-01T15:20:04.788Z done intent pass after 15510 ms
+2026-12-01T15:20:04.789Z Worker stopped
+2026-12-01T15:20:06.072Z raw evidence written
+2026-12-01T15:20:06.255Z measures written

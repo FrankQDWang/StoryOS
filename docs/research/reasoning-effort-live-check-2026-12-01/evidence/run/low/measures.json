@@ -1,0 +1,138 @@
+{
+  "scenario": "low",
+  "runs": [
+    {
+      "label": "rewrite low",
+      "run_id": "01a23226-619a-7050-b1ba-c6f00a73184b",
+      "conversation_id": "01a23226-619a-7050-b1ba-c6e5626259f8",
+      "effort": "low",
+      "text": "请改写本章里以“知遥站在灵堂一侧”开头的那一段，让它更有画面感，不超过120字。",
+      "sent_at": "2026-12-01T15:08:25.861Z",
+      "first_preview_ms": 11153,
+      "first_result_ms": 13199,
+      "settled_ms": 21643,
+      "status": "completed",
+      "subruns": null,
+      "results": [
+        {
+          "kind": "proposal",
+          "decision_id": "01a23226-928f-7df2-9bd1-e619a317eba8",
+          "proposal_id": "01a23226-92aa-7b92-9513-40d537e607e1",
+          "locations": [
+            {
+              "chapter_id": "01a23224-89f0-7573-82d7-532f08ff41e8",
+              "manuscript_block_id": "018f0000-0000-7001-8000-0347b47c005c",
+              "base_authoritative_revision_id": "01a23225-758f-7a63-b098-2a517a8852da",
+              "candidate_text": "知遥站在灵堂一侧，白烛的火苗被穿堂风吹得一偏，香烟绕过她的脸。门外的低语飘进来：门板、茶钱、吵到一半先笑出声的人。她手里的白菊被攥出了褶子。棺木里躺着的是她爷爷，可这些话里的那个人，她一个也不认识。",
+              "explanation": "用烛火、香烟、白菊等灵堂可见可感的细节替代直接概括，陌生感落在最后一句，全段约一百字。",
+              "outcome": {
+                "kind": "opened",
+                "proposal_id": "01a23226-92aa-7b92-9513-40d537e607e1",
+                "operation_id": "01a23226-92b1-77f2-9735-2fb897dc6dd3",
+                "revision_id": "01a23226-92aa-7b92-9513-40e423f68316",
+                "validation_receipt_id": "01a23226-92aa-7b92-9513-40f74d8fb2e6"
+              },
+              "current": {
+                "revision_id": "01a23226-92aa-7b92-9513-40e423f68316",
+                "generation": "ready",
+                "validation": "valid",
+                "closure": "open",
+                "resolution": "pending",
+                "reservation_state": "unresolved"
+              }
+            }
+          ]
+        },
+        {
+          "kind": "answer",
+          "decision_id": "01a23226-b5e6-7b20-921f-7c0481700302",
+          "text": "改写建议已提交为待确认的修改方案，原文那一段将替换为：\n\n> 知遥站在灵堂一侧，白烛的火苗被穿堂风吹得一偏，香烟绕过她的脸。门外的低语飘进来：门板、茶钱、吵到一半先笑出声的人。她手里的白菊被攥出了褶子。棺木里躺着的是她爷爷，可这些话里的那个人，她一个也不认识。\n\n全段约一百字，用烛火、香烟、低语和被攥皱的白菊来呈现画面，陌生感收在最后一句。您可以接受、修改或拒绝这一方案。"
+        }
+      ]
+    }
+  ],
+  "stored_runs": [
+    {
+      "run_id": "01a23226-619a-7050-b1ba-c6f00a73184b",
+      "run_kind": "author",
+      "status": "completed",
+      "reasoning_effort": "low",
+      "model_registration_revision": "018f0000-0000-7001-8000-00000000fa31"
+    }
+  ],
+  "requests": [
+    {
+      "run_id": "01a23226-619a-7050-b1ba-c6f00a73184b",
+      "run_kind": "author",
+      "run_effort": "low",
+      "model_attempt_id": "01a23226-622b-73f1-997f-82db6583b9df",
+      "decision_position": 0,
+      "attempt_role": "decision",
+      "dispatch_state": "settled",
+      "input_tokens": 12458,
+      "output_tokens": 471,
+      "decision": "tool_request",
+      "wire_reasoning": {
+        "effort": "low"
+      },
+      "wire_model": "doubao-seed-2-1-pro-260915",
+      "wire_previous_response": false,
+      "wire_tool_choice": "required"
+    },
+    {
+      "run_id": "01a23226-619a-7050-b1ba-c6f00a73184b",
+      "run_kind": "author",
+      "run_effort": "low",
+      "model_attempt_id": "01a23226-92f5-7b50-99f7-f8c51f289c6e",
+      "decision_position": 1,
+      "attempt_role": "decision",
+      "dispatch_state": "settled",
+      "input_tokens": 19937,
+      "output_tokens": 63,
+      "decision": "tool_request",
+      "wire_reasoning": {
+        "effort": "low"
+      },
+      "wire_model": "doubao-seed-2-1-pro-260915",
+      "wire_previous_response": true,
+      "wire_tool_choice": "required"
+    },
+    {
+      "run_id": "01a23226-619a-7050-b1ba-c6f00a73184b",
+      "run_kind": "author",
+      "run_effort": "low",
+      "model_attempt_id": "01a23226-a4fa-7923-a148-6609532248d9",
+      "decision_position": 2,
+      "attempt_role": "decision",
+      "dispatch_state": "settled",
+      "input_tokens": 20052,
+      "output_tokens": 145,
+      "decision": "advisory",
+      "wire_reasoning": {
+        "effort": "low"
+      },
+      "wire_model": "doubao-seed-2-1-pro-260915",
+      "wire_previous_response": true,
+      "wire_tool_choice": "none"
+    }
+  ],
+  "calls": [
+    {
+      "run_id": "01a23226-619a-7050-b1ba-c6f00a73184b",
+      "decision_position": 0,
+      "call_position": 0,
+      "function_name": "propose_edit",
+      "state": "settled",
+      "refusal": null
+    },
+    {
+      "run_id": "01a23226-619a-7050-b1ba-c6f00a73184b",
+      "decision_position": 1,
+      "call_position": 0,
+      "function_name": "finish",
+      "state": "settled",
+      "refusal": null
+    }
+  ],
+  "background": []
+}

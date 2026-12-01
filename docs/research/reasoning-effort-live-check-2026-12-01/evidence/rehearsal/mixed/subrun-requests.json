@@ -1,0 +1,11 @@
+[
+  {
+    "owner_user_id": "018f0000-0000-7001-8000-000000000001",
+    "project_id": "01a2321f-6b24-7d03-98d5-521ce4339159",
+    "subrun_run_id": "01a23221-4ace-7190-94d9-75e44fe7fe3d",
+    "parent_run_id": "01a23221-4a8d-7f91-a8ef-a091a156c733",
+    "parent_tool_call_id": "01a23221-4aca-7e13-8303-a79b2615b524",
+    "title": "读当前章",
+    "brief": "SCRIPT:read_chapter 1"
+  }
+]

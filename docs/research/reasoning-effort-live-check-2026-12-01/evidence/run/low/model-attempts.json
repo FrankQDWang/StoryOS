@@ -1,0 +1,78 @@
+[
+  {
+    "model_attempt_id": "01a23226-622b-73f1-997f-82db6583b9df",
+    "run_id": "01a23226-619a-7050-b1ba-c6f00a73184b",
+    "run_kind": "author",
+    "model_registration_revision": "018f0000-0000-7001-8000-00000000fa31",
+    "decision_position": 0,
+    "attempt_role": "decision",
+    "dispatch_state": "settled",
+    "mapping_revision": "storyos.volcengine-agent-plan.responses.create.v17",
+    "response_reference": "resp_0217961377061434b0fb6e7eebfcf680b12020cd778a6f7b7e93e",
+    "usage": {
+      "kind": "reported",
+      "input_tokens": 12458,
+      "output_tokens": 471
+    },
+    "decision": {
+      "kind": "tool_request",
+      "call_ids": [
+        "call_79h5dqxjhdkeik2sgny5nstb"
+      ],
+      "selected": true,
+      "decision_id": "01a23226-928f-7df2-9bd1-e619a317eba8",
+      "authoritative": false,
+      "advances_continuation": false
+    }
+  },
+  {
+    "model_attempt_id": "01a23226-92f5-7b50-99f7-f8c51f289c6e",
+    "run_id": "01a23226-619a-7050-b1ba-c6f00a73184b",
+    "run_kind": "author",
+    "model_registration_revision": "018f0000-0000-7001-8000-00000000fa31",
+    "decision_position": 1,
+    "attempt_role": "decision",
+    "dispatch_state": "settled",
+    "mapping_revision": "storyos.volcengine-agent-plan.responses.create.v17",
+    "response_reference": "resp_0217961377186324ff0c3ae9e972a868be9faccff0a9f7a8fd776",
+    "usage": {
+      "kind": "reported",
+      "input_tokens": 19937,
+      "output_tokens": 63
+    },
+    "decision": {
+      "kind": "tool_request",
+      "call_ids": [
+        "call_36zc3lly4f5s2ui5db8r9fn4"
+      ],
+      "selected": true,
+      "decision_id": "01a23226-a4a0-7680-84f4-5cfdd7bd1f75",
+      "authoritative": false,
+      "advances_continuation": false
+    }
+  },
+  {
+    "model_attempt_id": "01a23226-a4fa-7923-a148-6609532248d9",
+    "run_id": "01a23226-619a-7050-b1ba-c6f00a73184b",
+    "run_kind": "author",
+    "model_registration_revision": "018f0000-0000-7001-8000-00000000fa31",
+    "decision_position": 2,
+    "attempt_role": "decision",
+    "dispatch_state": "settled",
+    "mapping_revision": "storyos.volcengine-agent-plan.responses.create.v17",
+    "response_reference": "resp_02179613772325220dcde96c33d687c23806ad41d82ca379bc72e",
+    "usage": {
+      "kind": "reported",
+      "input_tokens": 20052,
+      "output_tokens": 145
+    },
+    "decision": {
+      "kind": "advisory",
+      "text": "改写建议已提交为待确认的修改方案，原文那一段将替换为：\n\n> 知遥站在灵堂一侧，白烛的火苗被穿堂风吹得一偏，香烟绕过她的脸。门外的低语飘进来：门板、茶钱、吵到一半先笑出声的人。她手里的白菊被攥出了褶子。棺木里躺着的是她爷爷，可这些话里的那个人，她一个也不认识。\n\n全段约一百字，用烛火、香烟、低语和被攥皱的白菊来呈现画面，陌生感收在最后一句。您可以接受、修改或拒绝这一方案。",
+      "selected": true,
+      "decision_id": "01a23226-b5e6-7b20-921f-7c0481700302",
+      "authoritative": false,
+      "advances_continuation": true
+    }
+  }
+]

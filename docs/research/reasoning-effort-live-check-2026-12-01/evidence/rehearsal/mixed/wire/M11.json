@@ -1,0 +1,31 @@
+{
+  "mapping_revision": "storyos.host-fake.mapping.v2",
+  "previous_response_reference": "aacacb8d-6228-7c1b-9d4c-002da657872b",
+  "reasoning": {
+    "effort": "medium"
+  },
+  "tool_choice": "required",
+  "tool_outputs": [
+    {
+      "call_id": "call_start_subrun",
+      "output": "<tool_result source=\"call_start_subrun\" state=\"ok\">This passage is inspectable Host-fake advice. It is not Authoritative State.</tool_result>"
+    }
+  ],
+  "tools": [
+    "web_search",
+    "web_fetch",
+    "propose_edit",
+    "submit_research",
+    "read_tool_result",
+    "load_skill",
+    "read_skill_resource",
+    "read_chapter",
+    "search_manuscript",
+    "write_memory",
+    "read_memory_entry",
+    "search_memory",
+    "update_plan",
+    "start_subrun",
+    "finish"
+  ]
+}

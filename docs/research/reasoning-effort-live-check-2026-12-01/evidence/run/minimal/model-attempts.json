@@ -1,0 +1,104 @@
+[
+  {
+    "model_attempt_id": "01a23224-30aa-7821-9e3d-eed3f233c583",
+    "run_id": "01a23224-2fd9-7b03-b7b8-6d81ccbaeabb",
+    "run_kind": "author",
+    "model_registration_revision": "018f0000-0000-7001-8000-00000000fa31",
+    "decision_position": 0,
+    "attempt_role": "decision",
+    "dispatch_state": "settled",
+    "mapping_revision": "storyos.volcengine-agent-plan.responses.create.v17",
+    "response_reference": "resp_0217961375624157fd36fc2a52b4697ef2d6c5eb97d66e0a460b0",
+    "usage": {
+      "kind": "reported",
+      "input_tokens": 12392,
+      "output_tokens": 68
+    },
+    "decision": {
+      "kind": "tool_request",
+      "call_ids": [
+        "call_qrpy7ns238s2g3q6wyqkwuwd"
+      ],
+      "selected": true,
+      "decision_id": "01a23224-3bd1-7a01-a7a5-8e050770039c",
+      "authoritative": false,
+      "advances_continuation": false
+    }
+  },
+  {
+    "model_attempt_id": "01a23224-3c45-7fe0-aad8-830c35fac71b",
+    "run_id": "01a23224-2fd9-7b03-b7b8-6d81ccbaeabb",
+    "run_kind": "author",
+    "model_registration_revision": "018f0000-0000-7001-8000-00000000fa31",
+    "decision_position": 1,
+    "attempt_role": "decision",
+    "dispatch_state": "settled",
+    "mapping_revision": "storyos.volcengine-agent-plan.responses.create.v17",
+    "response_reference": "resp_0217961375653917f124b4aeb0c3c8939f95384dd2211b22b69d4",
+    "usage": {
+      "kind": "reported",
+      "input_tokens": 12988,
+      "output_tokens": 216
+    },
+    "decision": {
+      "kind": "tool_request",
+      "call_ids": [
+        "call_ha2ppajfw6bcputh2c6udeo5"
+      ],
+      "selected": true,
+      "decision_id": "01a23224-524a-7af1-a880-e08569837e10",
+      "authoritative": false,
+      "advances_continuation": false
+    }
+  },
+  {
+    "model_attempt_id": "01a23224-529d-7d22-9c2f-27c5d342680a",
+    "run_id": "01a23224-2fd9-7b03-b7b8-6d81ccbaeabb",
+    "run_kind": "author",
+    "model_registration_revision": "018f0000-0000-7001-8000-00000000fa31",
+    "decision_position": 2,
+    "attempt_role": "decision",
+    "dispatch_state": "settled",
+    "mapping_revision": "storyos.volcengine-agent-plan.responses.create.v17",
+    "response_reference": "resp_02179613757109655d4e9e2526b5e40e1d86b39117254994a01d8",
+    "usage": {
+      "kind": "reported",
+      "input_tokens": 20366,
+      "output_tokens": 19
+    },
+    "decision": {
+      "kind": "tool_request",
+      "call_ids": [
+        "call_z34nh32avwe4wi0x32ijf5a5"
+      ],
+      "selected": true,
+      "decision_id": "01a23224-6065-7a80-9ddd-e5efb26d03bb",
+      "authoritative": false,
+      "advances_continuation": false
+    }
+  },
+  {
+    "model_attempt_id": "01a23224-60b6-7591-ac3c-623abbf874f1",
+    "run_id": "01a23224-2fd9-7b03-b7b8-6d81ccbaeabb",
+    "run_kind": "author",
+    "model_registration_revision": "018f0000-0000-7001-8000-00000000fa31",
+    "decision_position": 3,
+    "attempt_role": "decision",
+    "dispatch_state": "settled",
+    "mapping_revision": "storyos.volcengine-agent-plan.responses.create.v17",
+    "response_reference": "resp_0217961375747117fd36fc2a52b4697ef2d6c5eb97d66e085fec2",
+    "usage": {
+      "kind": "reported",
+      "input_tokens": 20436,
+      "output_tokens": 98
+    },
+    "decision": {
+      "kind": "advisory",
+      "text": "已提出改写建议，目标段改为：\n\n“知遥站在灵堂一侧，白烛的火苗被门缝的风吹得直晃。门外的低语一阵阵进来，她说不清哪件是真的。她看着棺前那张遗像，像第一次认识照片里的人。”\n\n改动重点：用白烛、风、遗像和门外低语增强画面感，同时保留“她听到陌生的爷爷、产生距离感”的核心信息。",
+      "selected": true,
+      "decision_id": "01a23224-70a3-7582-b445-2c2c752c77f4",
+      "authoritative": false,
+      "advances_continuation": true
+    }
+  }
+]

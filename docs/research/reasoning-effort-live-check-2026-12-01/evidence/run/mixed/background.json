@@ -1,0 +1,20 @@
+[
+  {
+    "kind": "capture",
+    "run_id": "01a2322f-b20d-7c40-ac69-1478bbafb54d",
+    "outcome": "observations_recorded",
+    "started_at": "2026-12-01 15:18:36.302717+00"
+  },
+  {
+    "kind": "consolidation",
+    "run_id": "01a23230-3997-7443-bce6-9ad7f1941aa5",
+    "outcome": "applied",
+    "started_at": "2026-12-01 15:19:11.001423+00"
+  },
+  {
+    "kind": "intent_pass",
+    "run_id": "01a23230-c934-7481-aea9-b4a158400873",
+    "outcome": "recorded",
+    "started_at": "2026-12-01 15:19:47.766262+00"
+  }
+]

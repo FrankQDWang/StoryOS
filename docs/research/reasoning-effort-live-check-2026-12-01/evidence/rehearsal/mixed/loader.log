@@ -1,0 +1,52 @@
+2026-12-01T15:00:49.556Z scenario mixed
+2026-12-01T15:00:49.557Z command createProject
+2026-12-01T15:00:49.598Z project 01a2321f-6b24-7d03-98d5-521ce4339159
+2026-12-01T15:00:49.599Z command updateProjectAssistance
+2026-12-01T15:00:49.624Z command createVolume
+2026-12-01T15:00:49.644Z command createChapter 第一章 归
+2026-12-01T15:00:49.659Z command createEditorSession
+2026-12-01T15:00:49.672Z command applyAuthorEdit chapter-01.md text
+2026-12-01T15:00:49.695Z command applyAuthorEdit chapter-01.md paragraphs
+2026-12-01T15:00:49.713Z command createChapter 第二章 箱
+2026-12-01T15:01:50.058Z command setCurrentChapter 2
+2026-12-01T15:01:50.120Z command applyAuthorEdit chapter-02.md text
+2026-12-01T15:01:50.151Z command applyAuthorEdit chapter-02.md paragraphs
+2026-12-01T15:01:50.176Z command createChapter 第三章 账
+2026-12-01T15:01:50.195Z command setCurrentChapter 3
+2026-12-01T15:01:50.207Z command applyAuthorEdit chapter-03.md text
+2026-12-01T15:01:50.222Z command applyAuthorEdit chapter-03.md paragraphs
+2026-12-01T15:01:50.506Z check after the Chapters: {"requests":0,"request_max":null,"other_runs":0,"failed":0}
+2026-12-01T15:01:50.566Z check after before Run conversation 1 medium: {"requests":0,"request_max":null,"other_runs":0,"failed":0}
+2026-12-01T15:01:50.566Z command createAgentRun conversation 1 medium
+2026-12-01T15:01:50.593Z run conversation 1 medium 01a23220-596a-7013-a7de-f51153df8f9a effort medium
+2026-12-01T15:01:50.664Z run conversation 1 medium status claimed at 98 ms
+2026-12-01T15:01:51.684Z run conversation 1 medium first result at 1118 ms
+2026-12-01T15:01:51.685Z run conversation 1 medium status completed at 1118 ms
+2026-12-01T15:01:51.777Z check after Run conversation 1 medium: {"requests":2,"request_max":null,"other_runs":0,"failed":0}
+2026-12-01T15:01:51.853Z check after before Run conversation 2 minimal: {"requests":2,"request_max":null,"other_runs":0,"failed":0}
+2026-12-01T15:02:50.567Z command createAgentRun conversation 2 minimal
+2026-12-01T15:02:50.623Z run conversation 2 minimal 01a23221-43d9-7ee1-b475-d8e5b38296b1 effort minimal
+2026-12-01T15:02:50.895Z run conversation 2 minimal first result at 326 ms
+2026-12-01T15:02:50.895Z run conversation 2 minimal status completed at 326 ms
+2026-12-01T15:02:50.951Z check after Run conversation 2 minimal: {"requests":4,"request_max":null,"other_runs":0,"failed":0}
+2026-12-01T15:02:51.005Z check after before Run conversation 3 high: {"requests":4,"request_max":null,"other_runs":0,"failed":0}
+2026-12-01T15:02:51.005Z command createAgentRun conversation 3 high
+2026-12-01T15:02:51.021Z run conversation 3 high 01a23221-4581-7f22-a342-29c115b4270f effort high
+2026-12-01T15:02:51.071Z run conversation 3 high status queued at 66 ms
+2026-12-01T15:02:52.092Z run conversation 3 high first result at 1087 ms
+2026-12-01T15:02:52.093Z run conversation 3 high status completed at 1087 ms
+2026-12-01T15:02:52.209Z check after Run conversation 3 high: {"requests":6,"request_max":null,"other_runs":0,"failed":0}
+2026-12-01T15:02:52.214Z command setCurrentChapter 1
+2026-12-01T15:02:52.296Z check after before Run subrun default: {"requests":6,"request_max":null,"other_runs":0,"failed":0}
+2026-12-01T15:02:52.297Z command createAgentRun subrun default
+2026-12-01T15:02:52.315Z run subrun default 01a23221-4a8d-7f91-a8ef-a091a156c733 effort none
+2026-12-01T15:02:52.380Z run subrun default subruns [{"subrun_id":"01a23221-4ace-7190-94d9-75e44fe7fe3d","title":"读当前章","state":"working"}] at 83 ms
+2026-12-01T15:02:52.380Z run subrun default status claimed at 83 ms
+2026-12-01T15:02:53.398Z run subrun default first result at 1101 ms
+2026-12-01T15:02:53.398Z run subrun default subruns [{"subrun_id":"01a23221-4ace-7190-94d9-75e44fe7fe3d","title":"读当前章","state":"completed"}] at 1101 ms
+2026-12-01T15:02:53.399Z run subrun default status completed at 1101 ms
+2026-12-01T15:02:53.506Z check after Run subrun default: {"requests":12,"request_max":null,"other_runs":0,"failed":0}
+2026-12-01T15:02:53.652Z due chapter_capture 01a2321f-6b76-75f2-8339-d818fde9250e: 1 row
+2026-12-01T15:02:53.758Z done capture after 106 ms
+2026-12-01T15:02:53.851Z consolidation row none, passes 0
+2026-12-01T15:02:53.851Z STOP: no consolidation pass: the capture recorded no observation

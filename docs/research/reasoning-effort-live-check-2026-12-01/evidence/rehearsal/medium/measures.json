@@ -1,0 +1,83 @@
+{
+  "scenario": "medium",
+  "runs": [
+    {
+      "label": "rewrite medium",
+      "run_id": "01a2321f-2c0d-7b12-b3eb-bf46f2f6762c",
+      "conversation_id": "01a2321f-2c0d-7b12-b3eb-bf3c43b36c49",
+      "effort": "medium",
+      "text": "请改写本章里以“知遥站在灵堂一侧”开头的那一段，让它更有画面感，不超过120字。",
+      "sent_at": "2026-12-01T15:00:33.411Z",
+      "first_preview_ms": null,
+      "first_result_ms": 1111,
+      "settled_ms": 1111,
+      "status": "completed",
+      "subruns": null,
+      "results": [
+        {
+          "kind": "answer",
+          "decision_id": "01a2321f-2c97-7611-af1f-3cc43dec02e8",
+          "text": "Which unique Chapter and paragraph numbers should I revise?"
+        }
+      ]
+    }
+  ],
+  "stored_runs": [
+    {
+      "run_id": "01a2321f-2c0d-7b12-b3eb-bf46f2f6762c",
+      "run_kind": "author",
+      "status": "completed",
+      "reasoning_effort": "medium",
+      "model_registration_revision": "018f0000-0000-7001-8000-00000000fa32"
+    }
+  ],
+  "requests": [
+    {
+      "run_id": "01a2321f-2c0d-7b12-b3eb-bf46f2f6762c",
+      "run_kind": "author",
+      "run_effort": "medium",
+      "model_attempt_id": "01a2321f-2c5f-7353-9bbf-7fad8ec20b30",
+      "decision_position": 0,
+      "attempt_role": "decision",
+      "dispatch_state": "settled",
+      "input_tokens": null,
+      "output_tokens": null,
+      "decision": "tool_request",
+      "wire_reasoning": {
+        "effort": "medium"
+      },
+      "wire_model": null,
+      "wire_previous_response": false,
+      "wire_tool_choice": "required"
+    },
+    {
+      "run_id": "01a2321f-2c0d-7b12-b3eb-bf46f2f6762c",
+      "run_kind": "author",
+      "run_effort": "medium",
+      "model_attempt_id": "01a2321f-2c91-70a1-b743-11dbf1987b1e",
+      "decision_position": 1,
+      "attempt_role": "decision",
+      "dispatch_state": "settled",
+      "input_tokens": null,
+      "output_tokens": null,
+      "decision": "advisory",
+      "wire_reasoning": {
+        "effort": "medium"
+      },
+      "wire_model": null,
+      "wire_previous_response": false,
+      "wire_tool_choice": "none"
+    }
+  ],
+  "calls": [
+    {
+      "run_id": "01a2321f-2c0d-7b12-b3eb-bf46f2f6762c",
+      "decision_position": 0,
+      "call_position": 0,
+      "function_name": "finish",
+      "state": "settled",
+      "refusal": null
+    }
+  ],
+  "background": []
+}

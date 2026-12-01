@@ -1,0 +1,616 @@
+{
+  "scenario": "mixed",
+  "runs": [
+    {
+      "label": "conversation 1 medium",
+      "run_id": "01a2322c-dbbc-71e1-b012-71f43ee1e31a",
+      "conversation_id": "01a2322c-dbbc-71e1-b012-71e7d0c06bb5",
+      "effort": "medium",
+      "text": "沈知遥在第一章里是怎么到临水街的？请用三句话回答。",
+      "sent_at": "2026-12-01T15:15:30.361Z",
+      "first_preview_ms": 13915,
+      "first_result_ms": 14941,
+      "settled_ms": 14941,
+      "status": "completed",
+      "subruns": null,
+      "results": [
+        {
+          "kind": "answer",
+          "decision_id": "01a2322d-1282-76f2-bcca-53c0173264e3",
+          "text": "她坐G7351次高铁从上海到青溪站，出站后打了一辆出租车，跟司机报了“青溪镇，临水街”的地址。因为临水街路面太窄，出租车开不进去，她在镇口下了车。她自己拖着那只在上海地铁站磕坏了一个轮子的行李箱，沿着被雨水泡得发亮的石板路走进街里，一直走到最里头、正对青溪的临水茶馆。"
+        }
+      ]
+    },
+    {
+      "label": "conversation 2 minimal",
+      "run_id": "01a2322d-c631-7f13-ba40-64e8c3c67899",
+      "conversation_id": "01a2322c-dbbc-71e1-b012-71e7d0c06bb5",
+      "effort": "minimal",
+      "text": "请把你刚才的回答缩成一句话。",
+      "sent_at": "2026-12-01T15:16:30.357Z",
+      "first_preview_ms": null,
+      "first_result_ms": 6635,
+      "settled_ms": 6635,
+      "status": "completed",
+      "subruns": null,
+      "results": [
+        {
+          "kind": "answer",
+          "decision_id": "01a2322d-dec5-70c1-a43c-716d034ab71f",
+          "text": "她坐高铁到青溪站后打车到镇口，因临水街太窄车开不进去，便自己拖着坏了一个轮子的行李箱，沿石板路走到街最里头的临水茶馆。"
+        }
+      ]
+    },
+    {
+      "label": "conversation 3 high",
+      "run_id": "01a2322d-e116-7b31-8724-021158dc543e",
+      "conversation_id": "01a2322c-dbbc-71e1-b012-71e7d0c06bb5",
+      "effort": "high",
+      "text": "在你的回答里，她到临水街的那天是什么天气？只用一句话回答。",
+      "sent_at": "2026-12-01T15:16:37.266Z",
+      "first_preview_ms": null,
+      "first_result_ms": 9374,
+      "settled_ms": 9374,
+      "status": "completed",
+      "subruns": null,
+      "results": [
+        {
+          "kind": "answer",
+          "decision_id": "01a2322e-01fa-7ad2-86e6-dd0d61bd8b5e",
+          "text": "她到临水街那天正下着大雨。"
+        }
+      ]
+    },
+    {
+      "label": "subrun default",
+      "run_id": "01a2322e-06ac-7f33-b455-ce86016b7af4",
+      "conversation_id": "01a2322e-06ac-7f33-b455-ce7fed2bfb77",
+      "effort": null,
+      "text": "请交给一个子任务：从第一章到第三章逐章通读，每一步只读一章，然后列出每一章里出现的地名。",
+      "sent_at": "2026-12-01T15:16:46.889Z",
+      "first_preview_ms": 98409,
+      "first_result_ms": 109059,
+      "settled_ms": 109059,
+      "status": "completed",
+      "subruns": [
+        {
+          "subrun_id": "01a2322e-3593-7d72-b555-41bd9167a6d2",
+          "title": "逐章梳理第一至三章地名",
+          "state": "completed"
+        }
+      ],
+      "results": [
+        {
+          "kind": "answer",
+          "decision_id": "01a2322f-ac07-7472-925d-bb9fd19f765d",
+          "text": "子任务结果已在上方汇总完毕。如需我把这 8 个地名按「现实地名（上海、杭州）／青溪镇本地地名」再做分类，或核对各地名在三章中的前后一致性，告诉我即可。"
+        }
+      ]
+    }
+  ],
+  "stored_runs": [
+    {
+      "run_id": "01a2322c-dbbc-71e1-b012-71f43ee1e31a",
+      "run_kind": "author",
+      "status": "completed",
+      "reasoning_effort": "medium",
+      "model_registration_revision": "018f0000-0000-7001-8000-00000000fa31"
+    },
+    {
+      "run_id": "01a2322d-c631-7f13-ba40-64e8c3c67899",
+      "run_kind": "author",
+      "status": "completed",
+      "reasoning_effort": "minimal",
+      "model_registration_revision": "018f0000-0000-7001-8000-00000000fa31"
+    },
+    {
+      "run_id": "01a2322d-e116-7b31-8724-021158dc543e",
+      "run_kind": "author",
+      "status": "completed",
+      "reasoning_effort": "high",
+      "model_registration_revision": "018f0000-0000-7001-8000-00000000fa31"
+    },
+    {
+      "run_id": "01a2322e-06ac-7f33-b455-ce86016b7af4",
+      "run_kind": "author",
+      "status": "completed",
+      "reasoning_effort": "medium",
+      "model_registration_revision": "018f0000-0000-7001-8000-00000000fa31"
+    },
+    {
+      "run_id": "01a2322e-3593-7d72-b555-41bd9167a6d2",
+      "run_kind": "subrun",
+      "status": "completed",
+      "reasoning_effort": "medium",
+      "model_registration_revision": "018f0000-0000-7001-8000-00000000fa31"
+    },
+    {
+      "run_id": "01a2322f-b20d-7c40-ac69-1478bbafb54d",
+      "run_kind": "memory_capture",
+      "status": "completed",
+      "reasoning_effort": "medium",
+      "model_registration_revision": "018f0000-0000-7001-8000-00000000fa31"
+    },
+    {
+      "run_id": "01a23230-3997-7443-bce6-9ad7f1941aa5",
+      "run_kind": "memory_consolidation",
+      "status": "completed",
+      "reasoning_effort": "medium",
+      "model_registration_revision": "018f0000-0000-7001-8000-00000000fa31"
+    },
+    {
+      "run_id": "01a23230-c934-7481-aea9-b4a158400873",
+      "run_kind": "intent_pass",
+      "status": "completed",
+      "reasoning_effort": "medium",
+      "model_registration_revision": "018f0000-0000-7001-8000-00000000fa31"
+    }
+  ],
+  "requests": [
+    {
+      "run_id": "01a2322c-dbbc-71e1-b012-71f43ee1e31a",
+      "run_kind": "author",
+      "run_effort": "medium",
+      "model_attempt_id": "01a2322c-dc17-79f3-8348-1c3bac9a9324",
+      "decision_position": 0,
+      "attempt_role": "decision",
+      "dispatch_state": "settled",
+      "input_tokens": 13006,
+      "output_tokens": 111,
+      "decision": "tool_request",
+      "wire_reasoning": {
+        "effort": "medium"
+      },
+      "wire_model": "doubao-seed-2-1-pro-260915",
+      "wire_previous_response": false,
+      "wire_tool_choice": "required"
+    },
+    {
+      "run_id": "01a2322c-dbbc-71e1-b012-71f43ee1e31a",
+      "run_kind": "author",
+      "run_effort": "medium",
+      "model_attempt_id": "01a2322c-eaec-7ae2-b75f-392f3d25815f",
+      "decision_position": 1,
+      "attempt_role": "decision",
+      "dispatch_state": "settled",
+      "input_tokens": 16115,
+      "output_tokens": 144,
+      "decision": null,
+      "wire_reasoning": {
+        "effort": "medium"
+      },
+      "wire_model": "doubao-seed-2-1-pro-260915",
+      "wire_previous_response": true,
+      "wire_tool_choice": "required"
+    },
+    {
+      "run_id": "01a2322c-dbbc-71e1-b012-71f43ee1e31a",
+      "run_kind": "author",
+      "run_effort": "medium",
+      "model_attempt_id": "01a2322c-fc59-7560-9580-a52e9417ed34",
+      "decision_position": 2,
+      "attempt_role": "decision",
+      "dispatch_state": "settled",
+      "input_tokens": 16195,
+      "output_tokens": 32,
+      "decision": "tool_request",
+      "wire_reasoning": {
+        "effort": "medium"
+      },
+      "wire_model": "doubao-seed-2-1-pro-260915",
+      "wire_previous_response": true,
+      "wire_tool_choice": "required"
+    },
+    {
+      "run_id": "01a2322c-dbbc-71e1-b012-71f43ee1e31a",
+      "run_kind": "author",
+      "run_effort": "medium",
+      "model_attempt_id": "01a2322d-0503-7cd3-98f6-c6c09386b765",
+      "decision_position": 3,
+      "attempt_role": "decision",
+      "dispatch_state": "settled",
+      "input_tokens": 16277,
+      "output_tokens": 108,
+      "decision": "advisory",
+      "wire_reasoning": {
+        "effort": "medium"
+      },
+      "wire_model": "doubao-seed-2-1-pro-260915",
+      "wire_previous_response": true,
+      "wire_tool_choice": "none"
+    },
+    {
+      "run_id": "01a2322d-c631-7f13-ba40-64e8c3c67899",
+      "run_kind": "author",
+      "run_effort": "minimal",
+      "model_attempt_id": "01a2322d-c681-7902-a8fd-ef1d735630d5",
+      "decision_position": 0,
+      "attempt_role": "decision",
+      "dispatch_state": "settled",
+      "input_tokens": 24016,
+      "output_tokens": 19,
+      "decision": "tool_request",
+      "wire_reasoning": {
+        "effort": "minimal"
+      },
+      "wire_model": "doubao-seed-2-1-pro-260915",
+      "wire_previous_response": true,
+      "wire_tool_choice": "required"
+    },
+    {
+      "run_id": "01a2322d-c631-7f13-ba40-64e8c3c67899",
+      "run_kind": "author",
+      "run_effort": "minimal",
+      "model_attempt_id": "01a2322d-d251-7cb3-9e9e-e3e9fc496c75",
+      "decision_position": 1,
+      "attempt_role": "decision",
+      "dispatch_state": "settled",
+      "input_tokens": 24101,
+      "output_tokens": 44,
+      "decision": "advisory",
+      "wire_reasoning": {
+        "effort": "minimal"
+      },
+      "wire_model": "doubao-seed-2-1-pro-260915",
+      "wire_previous_response": true,
+      "wire_tool_choice": "none"
+    },
+    {
+      "run_id": "01a2322d-e116-7b31-8724-021158dc543e",
+      "run_kind": "author",
+      "run_effort": "high",
+      "model_attempt_id": "01a2322d-e14f-7ea1-a4fc-8c1915e3cd3b",
+      "decision_position": 0,
+      "attempt_role": "decision",
+      "dispatch_state": "settled",
+      "input_tokens": 31812,
+      "output_tokens": 70,
+      "decision": "tool_request",
+      "wire_reasoning": {
+        "effort": "high"
+      },
+      "wire_model": "doubao-seed-2-1-pro-260915",
+      "wire_previous_response": true,
+      "wire_tool_choice": "required"
+    },
+    {
+      "run_id": "01a2322d-e116-7b31-8724-021158dc543e",
+      "run_kind": "author",
+      "run_effort": "high",
+      "model_attempt_id": "01a2322d-f21d-72d2-ba58-d65c3c802f84",
+      "decision_position": 1,
+      "attempt_role": "decision",
+      "dispatch_state": "settled",
+      "input_tokens": 31952,
+      "output_tokens": 26,
+      "decision": "advisory",
+      "wire_reasoning": {
+        "effort": "high"
+      },
+      "wire_model": "doubao-seed-2-1-pro-260915",
+      "wire_previous_response": true,
+      "wire_tool_choice": "none"
+    },
+    {
+      "run_id": "01a2322e-06ac-7f33-b455-ce86016b7af4",
+      "run_kind": "author",
+      "run_effort": "medium",
+      "model_attempt_id": "01a2322e-06e3-76e0-ba72-7d7176e59c32",
+      "decision_position": 0,
+      "attempt_role": "decision",
+      "dispatch_state": "settled",
+      "input_tokens": 13287,
+      "output_tokens": 490,
+      "decision": "tool_request",
+      "wire_reasoning": {
+        "effort": "medium"
+      },
+      "wire_model": "doubao-seed-2-1-pro-260915",
+      "wire_previous_response": false,
+      "wire_tool_choice": "required"
+    },
+    {
+      "run_id": "01a2322e-3593-7d72-b555-41bd9167a6d2",
+      "run_kind": "subrun",
+      "run_effort": "medium",
+      "model_attempt_id": "01a2322e-35b0-76b0-840f-2088a2a56d65",
+      "decision_position": 0,
+      "attempt_role": "decision",
+      "dispatch_state": "settled",
+      "input_tokens": 1938,
+      "output_tokens": 88,
+      "decision": "tool_request",
+      "wire_reasoning": {
+        "effort": "medium"
+      },
+      "wire_model": "doubao-seed-2-1-pro-260915",
+      "wire_previous_response": false,
+      "wire_tool_choice": "required"
+    },
+    {
+      "run_id": "01a2322e-3593-7d72-b555-41bd9167a6d2",
+      "run_kind": "subrun",
+      "run_effort": "medium",
+      "model_attempt_id": "01a2322e-4039-7110-93b9-036a4acd8009",
+      "decision_position": 1,
+      "attempt_role": "decision",
+      "dispatch_state": "settled",
+      "input_tokens": 5000,
+      "output_tokens": 191,
+      "decision": "tool_request",
+      "wire_reasoning": {
+        "effort": "medium"
+      },
+      "wire_model": "doubao-seed-2-1-pro-260915",
+      "wire_previous_response": false,
+      "wire_tool_choice": "required"
+    },
+    {
+      "run_id": "01a2322e-3593-7d72-b555-41bd9167a6d2",
+      "run_kind": "subrun",
+      "run_effort": "medium",
+      "model_attempt_id": "01a2322e-50d2-7451-8200-d187ea171c85",
+      "decision_position": 2,
+      "attempt_role": "decision",
+      "dispatch_state": "settled",
+      "input_tokens": 7701,
+      "output_tokens": 678,
+      "decision": "tool_request",
+      "wire_reasoning": {
+        "effort": "medium"
+      },
+      "wire_model": "doubao-seed-2-1-pro-260915",
+      "wire_previous_response": false,
+      "wire_tool_choice": "required"
+    },
+    {
+      "run_id": "01a2322e-3593-7d72-b555-41bd9167a6d2",
+      "run_kind": "subrun",
+      "run_effort": "medium",
+      "model_attempt_id": "01a2322e-8161-7912-8b38-af44ac5ed629",
+      "decision_position": 3,
+      "attempt_role": "decision",
+      "dispatch_state": "settled",
+      "input_tokens": 10566,
+      "output_tokens": 1867,
+      "decision": "tool_request",
+      "wire_reasoning": {
+        "effort": "medium"
+      },
+      "wire_model": "doubao-seed-2-1-pro-260915",
+      "wire_previous_response": false,
+      "wire_tool_choice": "required"
+    },
+    {
+      "run_id": "01a2322e-3593-7d72-b555-41bd9167a6d2",
+      "run_kind": "subrun",
+      "run_effort": "medium",
+      "model_attempt_id": "01a2322f-06d2-7543-8b2d-960390ade340",
+      "decision_position": 4,
+      "attempt_role": "decision",
+      "dispatch_state": "settled",
+      "input_tokens": 10615,
+      "output_tokens": 1626,
+      "decision": "advisory",
+      "wire_reasoning": {
+        "effort": "medium"
+      },
+      "wire_model": "doubao-seed-2-1-pro-260915",
+      "wire_previous_response": false,
+      "wire_tool_choice": "none"
+    },
+    {
+      "run_id": "01a2322e-06ac-7f33-b455-ce86016b7af4",
+      "run_kind": "author",
+      "run_effort": "medium",
+      "model_attempt_id": "01a2322f-6faf-7f13-b669-00c7dc000127",
+      "decision_position": 1,
+      "attempt_role": "decision",
+      "dispatch_state": "settled",
+      "input_tokens": 14495,
+      "output_tokens": 615,
+      "decision": "tool_request",
+      "wire_reasoning": {
+        "effort": "medium"
+      },
+      "wire_model": "doubao-seed-2-1-pro-260915",
+      "wire_previous_response": true,
+      "wire_tool_choice": "required"
+    },
+    {
+      "run_id": "01a2322e-06ac-7f33-b455-ce86016b7af4",
+      "run_kind": "author",
+      "run_effort": "medium",
+      "model_attempt_id": "01a2322f-9a82-74d2-8510-b67b4ff0f752",
+      "decision_position": 2,
+      "attempt_role": "decision",
+      "dispatch_state": "settled",
+      "input_tokens": 15156,
+      "output_tokens": 62,
+      "decision": "advisory",
+      "wire_reasoning": {
+        "effort": "medium"
+      },
+      "wire_model": "doubao-seed-2-1-pro-260915",
+      "wire_previous_response": true,
+      "wire_tool_choice": "none"
+    },
+    {
+      "run_id": "01a2322f-b20d-7c40-ac69-1478bbafb54d",
+      "run_kind": "memory_capture",
+      "run_effort": "medium",
+      "model_attempt_id": "01a2322f-b21d-7331-bccc-715566f9d442",
+      "decision_position": 0,
+      "attempt_role": "decision",
+      "dispatch_state": "settled",
+      "input_tokens": 4602,
+      "output_tokens": 1416,
+      "decision": "tool_request",
+      "wire_reasoning": {
+        "effort": "medium"
+      },
+      "wire_model": "doubao-seed-2-1-pro-260915",
+      "wire_previous_response": false,
+      "wire_tool_choice": "required"
+    },
+    {
+      "run_id": "01a23230-3997-7443-bce6-9ad7f1941aa5",
+      "run_kind": "memory_consolidation",
+      "run_effort": "medium",
+      "model_attempt_id": "01a23230-39aa-7b62-a86b-ab7f1b5927e6",
+      "decision_position": 0,
+      "attempt_role": "decision",
+      "dispatch_state": "settled",
+      "input_tokens": 2664,
+      "output_tokens": 1819,
+      "decision": "tool_request",
+      "wire_reasoning": {
+        "effort": "medium"
+      },
+      "wire_model": "doubao-seed-2-1-pro-260915",
+      "wire_previous_response": false,
+      "wire_tool_choice": "required"
+    },
+    {
+      "run_id": "01a23230-c934-7481-aea9-b4a158400873",
+      "run_kind": "intent_pass",
+      "run_effort": "medium",
+      "model_attempt_id": "01a23230-c947-7083-80e8-a296ad6a0224",
+      "decision_position": 0,
+      "attempt_role": "decision",
+      "dispatch_state": "settled",
+      "input_tokens": 1099,
+      "output_tokens": 561,
+      "decision": "tool_request",
+      "wire_reasoning": {
+        "effort": "medium"
+      },
+      "wire_model": "doubao-seed-2-1-pro-260915",
+      "wire_previous_response": false,
+      "wire_tool_choice": "required"
+    }
+  ],
+  "calls": [
+    {
+      "run_id": "01a2322c-dbbc-71e1-b012-71f43ee1e31a",
+      "decision_position": 0,
+      "call_position": 0,
+      "function_name": "read_chapter",
+      "state": "settled",
+      "refusal": null
+    },
+    {
+      "run_id": "01a2322c-dbbc-71e1-b012-71f43ee1e31a",
+      "decision_position": 2,
+      "call_position": 0,
+      "function_name": "finish",
+      "state": "settled",
+      "refusal": null
+    },
+    {
+      "run_id": "01a2322d-c631-7f13-ba40-64e8c3c67899",
+      "decision_position": 0,
+      "call_position": 0,
+      "function_name": "finish",
+      "state": "settled",
+      "refusal": null
+    },
+    {
+      "run_id": "01a2322d-e116-7b31-8724-021158dc543e",
+      "decision_position": 0,
+      "call_position": 0,
+      "function_name": "finish",
+      "state": "settled",
+      "refusal": null
+    },
+    {
+      "run_id": "01a2322e-06ac-7f33-b455-ce86016b7af4",
+      "decision_position": 0,
+      "call_position": 0,
+      "function_name": "start_subrun",
+      "state": "settled",
+      "refusal": null
+    },
+    {
+      "run_id": "01a2322e-06ac-7f33-b455-ce86016b7af4",
+      "decision_position": 1,
+      "call_position": 0,
+      "function_name": "finish",
+      "state": "settled",
+      "refusal": null
+    },
+    {
+      "run_id": "01a2322e-3593-7d72-b555-41bd9167a6d2",
+      "decision_position": 0,
+      "call_position": 0,
+      "function_name": "read_chapter",
+      "state": "settled",
+      "refusal": null
+    },
+    {
+      "run_id": "01a2322e-3593-7d72-b555-41bd9167a6d2",
+      "decision_position": 1,
+      "call_position": 0,
+      "function_name": "read_chapter",
+      "state": "settled",
+      "refusal": null
+    },
+    {
+      "run_id": "01a2322e-3593-7d72-b555-41bd9167a6d2",
+      "decision_position": 2,
+      "call_position": 0,
+      "function_name": "read_chapter",
+      "state": "settled",
+      "refusal": null
+    },
+    {
+      "run_id": "01a2322e-3593-7d72-b555-41bd9167a6d2",
+      "decision_position": 3,
+      "call_position": 0,
+      "function_name": "finish",
+      "state": "settled",
+      "refusal": null
+    },
+    {
+      "run_id": "01a2322f-b20d-7c40-ac69-1478bbafb54d",
+      "decision_position": 0,
+      "call_position": 0,
+      "function_name": "record_memory_observations",
+      "state": "settled",
+      "refusal": null
+    },
+    {
+      "run_id": "01a23230-3997-7443-bce6-9ad7f1941aa5",
+      "decision_position": 0,
+      "call_position": 0,
+      "function_name": "apply_memory_operations",
+      "state": "settled",
+      "refusal": null
+    },
+    {
+      "run_id": "01a23230-c934-7481-aea9-b4a158400873",
+      "decision_position": 0,
+      "call_position": 0,
+      "function_name": "record_character_intent",
+      "state": "settled",
+      "refusal": null
+    }
+  ],
+  "background": [
+    {
+      "kind": "capture",
+      "run_id": "01a2322f-b20d-7c40-ac69-1478bbafb54d",
+      "outcome": "observations_recorded"
+    },
+    {
+      "kind": "consolidation",
+      "run_id": "01a23230-3997-7443-bce6-9ad7f1941aa5",
+      "outcome": "applied"
+    },
+    {
+      "kind": "intent_pass",
+      "run_id": "01a23230-c934-7481-aea9-b4a158400873",
+      "outcome": "recorded"
+    }
+  ]
+}

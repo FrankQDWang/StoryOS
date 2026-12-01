@@ -1,0 +1,48 @@
+[
+  {
+    "model_attempt_id": "01a2321f-2c5f-7353-9bbf-7fad8ec20b30",
+    "run_id": "01a2321f-2c0d-7b12-b3eb-bf46f2f6762c",
+    "run_kind": "author",
+    "model_registration_revision": "018f0000-0000-7001-8000-00000000fa32",
+    "decision_position": 0,
+    "attempt_role": "decision",
+    "dispatch_state": "settled",
+    "mapping_revision": "storyos.host-fake.mapping.v2",
+    "response_reference": "d59c58ed-6b3c-7e81-9580-009513fb701d",
+    "usage": {
+      "kind": "unknown"
+    },
+    "decision": {
+      "kind": "tool_request",
+      "call_ids": [
+        "call_finish"
+      ],
+      "selected": true,
+      "decision_id": "01a2321f-2c68-71f1-bb84-d0768eac1bb8",
+      "authoritative": false,
+      "advances_continuation": false
+    }
+  },
+  {
+    "model_attempt_id": "01a2321f-2c91-70a1-b743-11dbf1987b1e",
+    "run_id": "01a2321f-2c0d-7b12-b3eb-bf46f2f6762c",
+    "run_kind": "author",
+    "model_registration_revision": "018f0000-0000-7001-8000-00000000fa32",
+    "decision_position": 1,
+    "attempt_role": "decision",
+    "dispatch_state": "settled",
+    "mapping_revision": "storyos.host-fake.mapping.v2",
+    "response_reference": "e3b0c442-e887-744f-9355-00c8bcb087fb",
+    "usage": {
+      "kind": "unknown"
+    },
+    "decision": {
+      "kind": "advisory",
+      "text": "Which unique Chapter and paragraph numbers should I revise?",
+      "selected": true,
+      "decision_id": "01a2321f-2c97-7611-af1f-3cc43dec02e8",
+      "authoritative": false,
+      "advances_continuation": true
+    }
+  }
+]

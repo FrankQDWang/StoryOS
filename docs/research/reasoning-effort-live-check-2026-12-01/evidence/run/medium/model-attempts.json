@@ -1,0 +1,78 @@
+[
+  {
+    "model_attempt_id": "01a23228-a4fd-71d3-9f27-447b758d0a88",
+    "run_id": "01a23228-a48a-7a72-af49-4281d0f31f27",
+    "run_kind": "author",
+    "model_registration_revision": "018f0000-0000-7001-8000-00000000fa31",
+    "decision_position": 0,
+    "attempt_role": "decision",
+    "dispatch_state": "settled",
+    "mapping_revision": "storyos.volcengine-agent-plan.responses.create.v17",
+    "response_reference": "resp_021796137854332a5d5342d6115dda9ea825ba15dc9e4ed16fa1e",
+    "usage": {
+      "kind": "reported",
+      "input_tokens": 12395,
+      "output_tokens": 735
+    },
+    "decision": {
+      "kind": "tool_request",
+      "call_ids": [
+        "call_j3qyhho1pp7ecc8vs5tyr53y"
+      ],
+      "selected": true,
+      "decision_id": "01a23228-ebcc-7350-a4c5-ac85e0021ccd",
+      "authoritative": false,
+      "advances_continuation": false
+    }
+  },
+  {
+    "model_attempt_id": "01a23228-ec05-7713-8687-6ae9e4c358ac",
+    "run_id": "01a23228-a48a-7a72-af49-4281d0f31f27",
+    "run_kind": "author",
+    "model_registration_revision": "018f0000-0000-7001-8000-00000000fa31",
+    "decision_position": 1,
+    "attempt_role": "decision",
+    "dispatch_state": "settled",
+    "mapping_revision": "storyos.volcengine-agent-plan.responses.create.v17",
+    "response_reference": "resp_02179613787249107cd85838d5694bc24eebb4287275ea69a9ee1",
+    "usage": {
+      "kind": "reported",
+      "input_tokens": 19813,
+      "output_tokens": 19
+    },
+    "decision": {
+      "kind": "tool_request",
+      "call_ids": [
+        "call_fqv2nlpm51372yz136098wmc"
+      ],
+      "selected": true,
+      "decision_id": "01a23228-f7fb-7f92-a890-324b5b4c90ac",
+      "authoritative": false,
+      "advances_continuation": false
+    }
+  },
+  {
+    "model_attempt_id": "01a23228-f860-7121-9588-89c13e845d38",
+    "run_id": "01a23228-a48a-7a72-af49-4281d0f31f27",
+    "run_kind": "author",
+    "model_registration_revision": "018f0000-0000-7001-8000-00000000fa31",
+    "decision_position": 2,
+    "attempt_role": "decision",
+    "dispatch_state": "settled",
+    "mapping_revision": "storyos.volcengine-agent-plan.responses.create.v17",
+    "response_reference": "resp_0217961378756667fd36fc2a52b4697ef2d6c5eb97d66e089df32",
+    "usage": {
+      "kind": "reported",
+      "input_tokens": 19883,
+      "output_tokens": 42
+    },
+    "decision": {
+      "kind": "advisory",
+      "text": "已改写该段，加入白烛、蜡油、穿堂风等灵堂具体物象，约70字，控制在120字以内。请决定是否接受此修改。",
+      "selected": true,
+      "decision_id": "01a23228-ffd3-7871-ad80-ed3a970b9b6a",
+      "authoritative": false,
+      "advances_continuation": true
+    }
+  }
+]

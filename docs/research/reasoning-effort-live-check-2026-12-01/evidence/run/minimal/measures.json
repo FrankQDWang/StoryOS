@@ -1,0 +1,164 @@
+{
+  "scenario": "minimal",
+  "runs": [
+    {
+      "label": "rewrite minimal",
+      "run_id": "01a23224-2fd9-7b03-b7b8-6d81ccbaeabb",
+      "conversation_id": "01a23224-2fd9-7b03-b7b8-6d7756296181",
+      "effort": "minimal",
+      "text": "请改写本章里以“知遥站在灵堂一侧”开头的那一段，让它更有画面感，不超过120字。",
+      "sent_at": "2026-12-01T15:06:02.044Z",
+      "first_preview_ms": 6699,
+      "first_result_ms": 9769,
+      "settled_ms": 17200,
+      "status": "completed",
+      "subruns": null,
+      "results": [
+        {
+          "kind": "proposal",
+          "decision_id": "01a23224-524a-7af1-a880-e08569837e10",
+          "proposal_id": "01a23224-525c-7141-9d60-8b1d1f930b81",
+          "locations": [
+            {
+              "chapter_id": "01a23222-57be-7873-91e6-53fb51d31ef9",
+              "manuscript_block_id": "018f0000-0000-7001-8000-4232fbf3005c",
+              "base_authoritative_revision_id": "01a23223-43d0-7db2-ae6e-2557f59e9ce5",
+              "candidate_text": "知遥站在灵堂一侧，白烛的火苗被门缝的风吹得直晃。门外的低语一阵阵进来，她说不清哪件是真的。她看着棺前那张遗像，像第一次认识照片里的人。",
+              "explanation": "用白烛、风、遗像和门外低语增强画面感，同时保留她听往事、对爷爷感到陌生的核心信息；约58字，符合不超过120字的要求。",
+              "outcome": {
+                "kind": "opened",
+                "proposal_id": "01a23224-525c-7141-9d60-8b1d1f930b81",
+                "operation_id": "01a23224-5262-7771-8a48-64ac90741241",
+                "revision_id": "01a23224-525c-7141-9d60-8b216ee2bba8",
+                "validation_receipt_id": "01a23224-525c-7141-9d60-8b3d76f1a808"
+              },
+              "current": {
+                "revision_id": "01a23224-525c-7141-9d60-8b216ee2bba8",
+                "generation": "ready",
+                "validation": "valid",
+                "closure": "open",
+                "resolution": "pending",
+                "reservation_state": "unresolved"
+              }
+            }
+          ]
+        },
+        {
+          "kind": "answer",
+          "decision_id": "01a23224-70a3-7582-b445-2c2c752c77f4",
+          "text": "已提出改写建议，目标段改为：\n\n“知遥站在灵堂一侧，白烛的火苗被门缝的风吹得直晃。门外的低语一阵阵进来，她说不清哪件是真的。她看着棺前那张遗像，像第一次认识照片里的人。”\n\n改动重点：用白烛、风、遗像和门外低语增强画面感，同时保留“她听到陌生的爷爷、产生距离感”的核心信息。"
+        }
+      ]
+    }
+  ],
+  "stored_runs": [
+    {
+      "run_id": "01a23224-2fd9-7b03-b7b8-6d81ccbaeabb",
+      "run_kind": "author",
+      "status": "completed",
+      "reasoning_effort": "minimal",
+      "model_registration_revision": "018f0000-0000-7001-8000-00000000fa31"
+    }
+  ],
+  "requests": [
+    {
+      "run_id": "01a23224-2fd9-7b03-b7b8-6d81ccbaeabb",
+      "run_kind": "author",
+      "run_effort": "minimal",
+      "model_attempt_id": "01a23224-30aa-7821-9e3d-eed3f233c583",
+      "decision_position": 0,
+      "attempt_role": "decision",
+      "dispatch_state": "settled",
+      "input_tokens": 12392,
+      "output_tokens": 68,
+      "decision": "tool_request",
+      "wire_reasoning": {
+        "effort": "minimal"
+      },
+      "wire_model": "doubao-seed-2-1-pro-260915",
+      "wire_previous_response": false,
+      "wire_tool_choice": "required"
+    },
+    {
+      "run_id": "01a23224-2fd9-7b03-b7b8-6d81ccbaeabb",
+      "run_kind": "author",
+      "run_effort": "minimal",
+      "model_attempt_id": "01a23224-3c45-7fe0-aad8-830c35fac71b",
+      "decision_position": 1,
+      "attempt_role": "decision",
+      "dispatch_state": "settled",
+      "input_tokens": 12988,
+      "output_tokens": 216,
+      "decision": "tool_request",
+      "wire_reasoning": {
+        "effort": "minimal"
+      },
+      "wire_model": "doubao-seed-2-1-pro-260915",
+      "wire_previous_response": true,
+      "wire_tool_choice": "required"
+    },
+    {
+      "run_id": "01a23224-2fd9-7b03-b7b8-6d81ccbaeabb",
+      "run_kind": "author",
+      "run_effort": "minimal",
+      "model_attempt_id": "01a23224-529d-7d22-9c2f-27c5d342680a",
+      "decision_position": 2,
+      "attempt_role": "decision",
+      "dispatch_state": "settled",
+      "input_tokens": 20366,
+      "output_tokens": 19,
+      "decision": "tool_request",
+      "wire_reasoning": {
+        "effort": "minimal"
+      },
+      "wire_model": "doubao-seed-2-1-pro-260915",
+      "wire_previous_response": true,
+      "wire_tool_choice": "required"
+    },
+    {
+      "run_id": "01a23224-2fd9-7b03-b7b8-6d81ccbaeabb",
+      "run_kind": "author",
+      "run_effort": "minimal",
+      "model_attempt_id": "01a23224-60b6-7591-ac3c-623abbf874f1",
+      "decision_position": 3,
+      "attempt_role": "decision",
+      "dispatch_state": "settled",
+      "input_tokens": 20436,
+      "output_tokens": 98,
+      "decision": "advisory",
+      "wire_reasoning": {
+        "effort": "minimal"
+      },
+      "wire_model": "doubao-seed-2-1-pro-260915",
+      "wire_previous_response": true,
+      "wire_tool_choice": "none"
+    }
+  ],
+  "calls": [
+    {
+      "run_id": "01a23224-2fd9-7b03-b7b8-6d81ccbaeabb",
+      "decision_position": 0,
+      "call_position": 0,
+      "function_name": "load_skill",
+      "state": "settled",
+      "refusal": null
+    },
+    {
+      "run_id": "01a23224-2fd9-7b03-b7b8-6d81ccbaeabb",
+      "decision_position": 1,
+      "call_position": 0,
+      "function_name": "propose_edit",
+      "state": "settled",
+      "refusal": null
+    },
+    {
+      "run_id": "01a23224-2fd9-7b03-b7b8-6d81ccbaeabb",
+      "decision_position": 2,
+      "call_position": 0,
+      "function_name": "finish",
+      "state": "settled",
+      "refusal": null
+    }
+  ],
+  "background": []
+}

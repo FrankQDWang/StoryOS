@@ -1,0 +1,23 @@
+[
+  {
+    "at": "2026-12-01T15:00:33.433587+00:00",
+    "kind": "run",
+    "ref": "01a2321f-2c0d-7b12-b3eb-bf46f2f6762c",
+    "role": "author",
+    "position": null
+  },
+  {
+    "at": "2026-12-01T15:00:33.505119+00:00",
+    "kind": "model",
+    "ref": "01a2321f-2c5f-7353-9bbf-7fad8ec20b30",
+    "role": "decision",
+    "position": 0
+  },
+  {
+    "at": "2026-12-01T15:00:33.556524+00:00",
+    "kind": "model",
+    "ref": "01a2321f-2c91-70a1-b743-11dbf1987b1e",
+    "role": "decision",
+    "position": 1
+  }
+]

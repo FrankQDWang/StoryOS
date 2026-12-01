@@ -1,0 +1,27 @@
+[
+  {
+    "owner_user_id": "018f0000-0000-7001-8000-000000000001",
+    "project_id": "01a23229-1933-7353-a4d9-a864d257a350",
+    "run_id": "01a2322a-f1d1-7840-8377-a37bc8761693",
+    "project_agent_id": "01a2322a-f1d1-7840-8377-a38aa3d11a52",
+    "conversation_id": "01a2322a-f1d1-7840-8377-a368aac9455c",
+    "memory_settings_revision": "01a2322a-f1db-7393-8f61-6e455008e07d",
+    "grant_id": "01a23229-19a3-7a21-bdf6-f729938d4ec0",
+    "project_model_use_binding_revision": "01a23229-19a3-7a21-bdf6-f731b33ae690",
+    "chapter_id": "01a23229-1a9e-73d2-a6de-4fcd82016895",
+    "author_message": "请改写本章里以“知遥站在灵堂一侧”开头的那一段，让它更有画面感，不超过120字。",
+    "status": "completed",
+    "receipt_id": "01a2322a-f1d1-7840-8377-a3b112c72a8d",
+    "claim_generation": 1,
+    "fence_token": 1,
+    "lease_expires_at": null,
+    "wakeup_pending": false,
+    "settlement": null,
+    "predecessor_run_id": null,
+    "active_decision_position": 2,
+    "model_registration_revision": "018f0000-0000-7001-8000-00000000fa31",
+    "project_instruction_revision_id": null,
+    "run_kind": "author",
+    "reasoning_effort": "high"
+  }
+]

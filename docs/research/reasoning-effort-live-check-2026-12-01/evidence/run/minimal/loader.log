@@ -1,0 +1,30 @@
+2026-12-01T15:04:01.035Z scenario minimal
+2026-12-01T15:04:01.036Z command createProject
+2026-12-01T15:04:01.107Z project 01a23222-571b-79e3-96a9-b12ea3d27b30
+2026-12-01T15:04:01.107Z command updateProjectAssistance
+2026-12-01T15:04:01.129Z command createVolume
+2026-12-01T15:04:01.148Z command createChapter 第一章 归
+2026-12-01T15:04:01.162Z command createEditorSession
+2026-12-01T15:04:01.174Z command applyAuthorEdit chapter-01.md text
+2026-12-01T15:04:01.192Z command applyAuthorEdit chapter-01.md paragraphs
+2026-12-01T15:04:01.208Z command createChapter 第二章 箱
+2026-12-01T15:05:01.538Z command setCurrentChapter 2
+2026-12-01T15:05:01.596Z command applyAuthorEdit chapter-02.md text
+2026-12-01T15:05:01.632Z command applyAuthorEdit chapter-02.md paragraphs
+2026-12-01T15:05:01.665Z command createChapter 第三章 账
+2026-12-01T15:05:01.698Z command setCurrentChapter 3
+2026-12-01T15:05:01.712Z command applyAuthorEdit chapter-03.md text
+2026-12-01T15:05:01.730Z command applyAuthorEdit chapter-03.md paragraphs
+2026-12-01T15:05:02.060Z check after the Chapters: {"requests":0,"request_max":null,"other_runs":0,"failed":0}
+2026-12-01T15:05:02.064Z command setCurrentChapter 2
+2026-12-01T15:05:02.127Z check after before Run rewrite minimal: {"requests":0,"request_max":null,"other_runs":0,"failed":0}
+2026-12-01T15:06:02.041Z command createAgentRun rewrite minimal
+2026-12-01T15:06:02.206Z run rewrite minimal 01a23224-2fd9-7b03-b7b8-6d81ccbaeabb effort minimal
+2026-12-01T15:06:02.512Z run rewrite minimal status claimed at 468 ms
+2026-12-01T15:06:08.743Z run rewrite minimal first preview at 6699 ms
+2026-12-01T15:06:11.813Z run rewrite minimal first result at 9769 ms
+2026-12-01T15:06:19.244Z run rewrite minimal status completed at 17200 ms
+2026-12-01T15:06:19.331Z check after Run rewrite minimal: {"requests":4,"request_max":20436,"other_runs":0,"failed":0}
+2026-12-01T15:06:19.332Z Worker stopped
+2026-12-01T15:06:19.928Z raw evidence written
+2026-12-01T15:06:20.116Z measures written
