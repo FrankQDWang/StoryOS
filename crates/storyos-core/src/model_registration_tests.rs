@@ -113,7 +113,7 @@ fn only_a_qualified_profile_or_an_authorized_qualification_of_its_requirement_re
 #[test]
 fn only_the_current_registrations_resolve_and_the_head_pins_a_dated_version() {
     // Each input revision with the Registration that it resolves to.
-    let resolved: Vec<_> = (1..=31)
+    let resolved: Vec<_> = (1..=32)
         .map(|number| format!("018f0000-0000-7001-8000-00000000fa{number:02}"))
         .filter_map(|revision| {
             model_registration(&revision).map(|registration| (revision, registration))
@@ -131,8 +131,8 @@ fn only_the_current_registrations_resolve_and_the_head_pins_a_dated_version() {
         (
             vec![
                 (revision("fa16"), &PROBE_FIXTURE_REGISTRATION),
-                (revision("fa18"), &HOST_FAKE_TOOL_LOOP_REGISTRATION),
                 (revision("fa31"), &AGENT_PLAN_REGISTRATION),
+                (revision("fa32"), &HOST_FAKE_TOOL_LOOP_REGISTRATION),
             ],
             "doubao-seed-2-1-pro-260915",
             "storyos.volcengine-agent-plan.responses.create.v17",
@@ -141,47 +141,24 @@ fn only_the_current_registrations_resolve_and_the_head_pins_a_dated_version() {
     );
 }
 
-/// ADR 0110 sections 1 and 2: admission records the requested value when the profile lists it, or
-/// the default when the request has none, and refuses an unlisted value. The fake profile lists
-/// the same values as the Agent Plan profile.
+/// ADR 0110 section 2: the profile lists the Reasoning Effort values in the order of the model,
+/// with the default `medium`. The fake profile lists the same values. The HTTP test of
+/// createAgentRun proves the admission of each value.
 #[test]
-fn the_profile_admits_a_listed_effort_or_the_default_and_refuses_an_unlisted_one() {
+fn the_profile_lists_the_effort_values_and_the_default_and_the_fake_lists_the_same() {
     let efforts = AGENT_PLAN_REGISTRATION.capability_profile.reasoning_efforts;
-    let admitted: Vec<_> = [
-        None,
-        Some("low"),
-        Some("high"),
-        Some("max"),
-        Some("Low"),
-        Some(""),
-    ]
-    .into_iter()
-    .map(|requested| efforts.admit(requested).map(ReasoningEffort::as_str))
-    .collect();
+    let names = |values: &[ReasoningEffort]| -> Vec<&str> {
+        values.iter().map(|effort| effort.as_str()).collect()
+    };
 
     assert_eq!(
         (
-            admitted,
-            efforts
-                .values
-                .iter()
-                .map(|effort| effort.as_str())
-                .collect::<Vec<_>>(),
+            names(efforts.values),
+            efforts.default.as_str(),
             HOST_FAKE_TOOL_LOOP_REGISTRATION
                 .capability_profile
                 .reasoning_efforts,
         ),
-        (
-            vec![
-                Ok("medium"),
-                Ok("low"),
-                Ok("high"),
-                Err(UnlistedReasoningEffort),
-                Err(UnlistedReasoningEffort),
-                Err(UnlistedReasoningEffort),
-            ],
-            vec!["minimal", "low", "medium", "high"],
-            efforts,
-        )
+        (vec!["minimal", "low", "medium", "high"], "medium", efforts)
     );
 }

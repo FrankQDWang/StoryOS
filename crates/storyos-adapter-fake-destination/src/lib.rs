@@ -418,7 +418,6 @@ fn current_input(create: &CreateRequest) -> serde_json::Value {
     wire
 }
 
-/// The fixed Host-managed summary of the fake destination, as one complete assistant item.
 /// Records the Reasoning Effort of the Run as the real route sends it: each request except the
 /// probe (ADR 0110 section 1).
 fn with_reasoning_effort(wire: &mut serde_json::Value, create: &CreateRequest) {
@@ -428,6 +427,7 @@ fn with_reasoning_effort(wire: &mut serde_json::Value, create: &CreateRequest) {
     }
 }
 
+/// The fixed Host-managed summary of the fake destination, as one complete assistant item.
 fn summary(create: &CreateRequest) -> PreparedRequest<FakeExchange> {
     let mut wire = serde_json::json!({
         "operation": "compaction_summary",

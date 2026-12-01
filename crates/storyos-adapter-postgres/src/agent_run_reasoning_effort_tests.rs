@@ -4,7 +4,8 @@
 //! `16`.
 
 use serde_json::{Value, json};
-use storyos_adapter_fake_destination::START_SUBRUN_SCRIPT;
+use storyos_adapter_fake_destination::{FakeDestination, START_SUBRUN_SCRIPT};
+use storyos_application::CompleteAgentRunError;
 use storyos_core::{ACTIVE_COMPACTION_REQUEST_PREFIX, DeploymentDestination, ReasoningEffort};
 
 use crate::shared_tests::agent_run_finish_rule::{complete, conversation_of};
@@ -224,5 +225,37 @@ async fn the_summary_request_of_a_compaction_sends_the_effort_of_its_run() {
                 ["decision", 1, "none", "low"],
             ]
         ])
+    );
+}
+
+/// The request route refuses a stored Reasoning Effort that the build does not know, before a
+/// dispatch: the Run gets no Model Attempt.
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn the_route_refuses_a_stored_effort_that_the_build_does_not_know_before_a_dispatch() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, admin) = stores().await;
+    let (scope, chapter_id) = assisted_chapter(&store, "168").await;
+    let run_id = Admission::default()
+        .admit(&store, &scope, &chapter_id, "168")
+        .await;
+    admin
+        .execute(
+            "UPDATE storyos.agent_runs SET reasoning_effort = 'max' WHERE run_id = $1::text::uuid",
+            &[&run_id],
+        )
+        .await
+        .unwrap();
+    let refused = match settle(&store, &admin, &scope, &run_id, &FakeDestination).await {
+        Err(CompleteAgentRunError::Unavailable(error)) => error.to_string(),
+        other => panic!("{other:?}"),
+    };
+
+    assert_eq!(
+        (refused.as_str(), sent_efforts(&admin, &run_id).await),
+        (
+            "The Reasoning Effort of the Run is damaged",
+            json!(["max", null])
+        )
     );
 }
