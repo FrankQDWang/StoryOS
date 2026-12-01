@@ -68,6 +68,7 @@ fn create(adapter: ModelAdapter, reference: Option<&str>) -> DestinationRequest 
         selection_references: Vec::new(),
         previous_response_reference: None,
         prior_input: storyos_application::PriorInput::Current,
+        prior_response: storyos_application::PriorResponseCalls::Other,
         tool_exposure: storyos_core::ToolExposure::empty(),
         tool_choice: storyos_core::ToolChoice::Required,
         successor_of: None,

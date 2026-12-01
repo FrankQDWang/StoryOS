@@ -186,9 +186,9 @@ pub use model_gateway_ports::{
     ModelDispatchStore, ModelProviderAdapter, ModelResponse, ModelStreamSink, ModelUsage,
     NextDispatchWork, NoContractFaults, Observation, PROVISIONAL_STREAM_COMMIT_INTERVAL,
     PROVISIONAL_STREAM_EVENT_BOUND, PreDispatchRefusal, PreparedRequest, PriorInput,
-    ReferenceRetrieval, ReportedBinding, RequestAttempt, RequestBounds, RequestContextItem,
-    RequestRoute, ResolvedCredential, ResponseReference, RetrievePurpose, RetrieveRequest,
-    StreamControl, StreamStop, ToolOutput, ToolOutputOrigin, ToolProbeRequest,
+    PriorResponseCalls, ReferenceRetrieval, ReportedBinding, RequestAttempt, RequestBounds,
+    RequestContextItem, RequestRoute, ResolvedCredential, ResponseReference, RetrievePurpose,
+    RetrieveRequest, StreamControl, StreamStop, ToolOutput, ToolOutputOrigin, ToolProbeRequest,
     WirePayloadProjection, sent_earlier_turns,
 };
 pub use open_proposal_list::{

@@ -153,6 +153,8 @@ pub(crate) async fn summary_request(
         selection_references: Vec::new(),
         previous_response_reference,
         prior_input: storyos_application::PriorInput::Current,
+        // The summary body sends its own instruction message after the outputs.
+        prior_response: storyos_application::PriorResponseCalls::Other,
         tool_exposure: storyos_core::ToolExposure::empty(),
         tool_choice: storyos_core::ToolChoice::None,
         run_step: crate::agent_run_finish_rule::run_step_place(run)?,

@@ -4,6 +4,10 @@
 //!
 //! - A message that ends with `SCRIPT:text_before_finish` gets a text with no function call when
 //!   each function output of the request answers the prior response.
+//! - `SCRIPT:propose_text_before_finish` gets a `propose_edit` call alone in the first request
+//!   (`propose_edit_plan`), and then the text of `SCRIPT:text_before_finish`.
+//! - `SCRIPT:text_first` gets a text with no function call in the first request.
+//! - `SCRIPT:always_text` gets a text with no function call in each request.
 //! - `SCRIPT:finish_twice` gets a second `finish` call in the first closing request.
 //! - `SCRIPT:empty_final_answer` gets a closing response with an empty text.
 //! - `SCRIPT:refuse <name> <arguments>` gets a call of `<name>` with the `<arguments>` text
@@ -28,7 +32,7 @@
 //!   `SCRIPT:unknown`, `SCRIPT:tool_partial`, and `SCRIPT:refusal` get the response outcome of
 //!   `create_plan::response_outcome` in the first request.
 
-use storyos_application::{CreateRequest, ToolOutputOrigin};
+use storyos_application::{CreateRequest, PriorResponseCalls, ToolOutputOrigin};
 use storyos_core::{
     ADVISORY_TEXT, NativeStreamItem, StreamItemRole, StreamItemState, ToolChoice, ToolOperation,
 };
@@ -113,8 +117,17 @@ pub(crate) fn plan(request: &CreateRequest) -> FakeCreate {
             "SCRIPT:empty_final_answer" => String::new(),
             _ => final_answer(request),
         }),
+        ToolChoice::Required if run_script == "SCRIPT:always_text" => complete(TEXT_BEFORE_FINISH),
         ToolChoice::Required
-            if message.ends_with("SCRIPT:text_before_finish")
+            if run_script == "SCRIPT:text_first"
+                && request.tool_outputs.is_empty()
+                && request.prior_response == PriorResponseCalls::Other =>
+        {
+            complete(TEXT_BEFORE_FINISH)
+        }
+        ToolChoice::Required
+            if (message.ends_with("SCRIPT:text_before_finish")
+                || run_script.ends_with("SCRIPT:propose_text_before_finish"))
                 && !request.tool_outputs.is_empty()
                 && request
                     .tool_outputs

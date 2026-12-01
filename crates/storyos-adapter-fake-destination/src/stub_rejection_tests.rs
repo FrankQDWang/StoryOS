@@ -48,6 +48,7 @@ fn later_request(tool_outputs: Vec<ToolOutput>) -> DestinationRequest {
         selection_references: Vec::new(),
         previous_response_reference: None,
         prior_input: PriorInput::Current,
+        prior_response: storyos_application::PriorResponseCalls::Other,
         tool_exposure: ToolExposure::empty(),
         tool_choice: ToolChoice::Required,
         successor_of: None,

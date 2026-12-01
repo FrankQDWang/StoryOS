@@ -169,6 +169,9 @@ pub struct CreateRequest {
     pub previous_response_reference: Option<String>,
     /// Whether the prior response read the current input of this request (ADR 0085).
     pub prior_input: PriorInput,
+    /// Whether the prior response is a response of this Run with no function call (ADR 0110
+    /// section 5).
+    pub prior_response: PriorResponseCalls,
     /// The Tool Exposure of this RunStep. The adapter declares each exposed Tool as one function
     /// and sends no Tool for an empty Exposure (ADR 0084).
     pub tool_exposure: ToolExposure,
@@ -209,6 +212,18 @@ pub enum ToolOutputOrigin {
     PriorResponse,
     /// An earlier RunStep of the Run: only a full input sends it again, with its call.
     EarlierStep,
+}
+
+/// What the prior response of a request called (ADR 0110 section 5).
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum PriorResponseCalls {
+    /// The request names no prior response, the prior response has a function call, or it is a
+    /// response of an earlier Run.
+    #[default]
+    Other,
+    /// A response of an earlier RunStep of this Run with no function call. The request sends
+    /// `NO_FUNCTION_CALL_INPUT` in place of an empty input or of the full author request.
+    NoFunctionCall,
 }
 
 /// One selected Context Assembly item that the request sends.
