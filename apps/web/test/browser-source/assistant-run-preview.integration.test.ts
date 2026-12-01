@@ -62,7 +62,10 @@ it.each([
     settled,
   ];
   let served = 0;
-  const fetchImpl = servedFetch(async () => jsonResponse(reads[served++]));
+  const fetchImpl = servedFetch(async () => {
+    if (served === reads.length) throw new Error("Unexpected Run read");
+    return jsonResponse(reads[served++]);
+  });
   const scheduled: Array<() => void> = [];
   const panel = openPanelHost();
   const { host, root } = panel;
