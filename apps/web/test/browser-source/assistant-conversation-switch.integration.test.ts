@@ -428,15 +428,16 @@ describe.each([
     await panel.poll();
     await panel.click("button[data-assistant-inspect]");
   }, { "POST /anti-forgery-challenges": null, [`POST /agent-runs/${RUNNING.runId}/cancel`]: null }],
-  // The check of the author is held, and the scheduled read finds the Run completed.
+  // The check of the author is held, and a second check finds the Run completed. A scheduled read starts no read
+  // while a read is open (ADR 0109 section 3).
   ["the check of the author", OPENED_PROPOSAL, async (panel: Panel) => {
     await panel.click("button[data-assistant-inspect]");
-    await panel.poll();
+    await panel.click("button[data-assistant-inspect]");
   }, { "POST /anti-forgery-challenges": null, [`POST /agent-runs/${RUNNING.runId}/cancel`]: null }],
-  // The read after the run control is held, and the scheduled read finds the Run cancelled.
+  // The read after the run control is held, and the check of the author finds the Run cancelled.
   ["the Run read after a run control", CANCELLED, async (panel: Panel) => {
     await panel.click("button[data-cancel-agent-run]");
-    await panel.poll();
+    await panel.click("button[data-assistant-inspect]");
   }, {}],
 ] as const)("%s that started before a selection", (_, settled, start, unusedRoutes) => {
   it.each([
