@@ -155,7 +155,14 @@ async function openPanel({ conversations, answers = {}, stored: storedRun = STOR
       answered: false };
     requests.push(entry);
     await holding?.promise;
-    const response = answer();
+    let response: Response;
+    try {
+      response = answer();
+    } catch (error) {
+      // A read that fails with no answer has nothing more to read.
+      entry.answered = true;
+      throw error;
+    }
     const text = response.text.bind(response);
     response.text = async () => {
       try {
@@ -178,7 +185,7 @@ async function openPanel({ conversations, answers = {}, stored: storedRun = STOR
       await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
     } while (requests.some((entry) => !entry.held && !entry.answered));
   };
-  await act(async () => {
+  const render = () => act(async () => {
     panelHost.root.render(createElement(WritingAssistantPanel, {
       collapsed: false,
       scheduleRefresh: (refresh) => {
@@ -189,6 +196,7 @@ async function openPanel({ conversations, answers = {}, stored: storedRun = STOR
       context: { scope, chapterId: CHAPTER, canSubmit: true, baseUrl: location.origin, fetchImpl, cryptoImpl: crypto },
     }));
   });
+  await render();
   await settle();
   const click = async (selector: string) => {
     await act(async () => { host.querySelector<HTMLElement>(selector)!.click(); });
@@ -197,6 +205,14 @@ async function openPanel({ conversations, answers = {}, stored: storedRun = STOR
   const button = (selector: string) => host.querySelector<HTMLButtonElement>(selector)!;
   return {
     unexpected, opened, hold, click, bodies,
+    /** Shows the panel again on the same session storage, as the next page does. */
+    reload: async () => {
+      await panelHost.reload();
+      await render();
+      await settle();
+    },
+    /** The request that the session storage holds. */
+    stored: () => sessionStorage.getItem(`prose_request:${OWNER}:${PROJECT}`),
     /** Runs the next scheduled read of the current Run. */
     poll: async () => {
       await act(async () => { scheduled.shift()!(); });
@@ -401,6 +417,45 @@ it.each([
       failed: { status: OPEN_FAILED, shown: [], lines: [NEXT_IS_NEW],
         controls: { send: true, newConversation: false, history: true } },
       conversation: { kind: "new" }, earlierShown: false, unexpected: [], unused: [] });
+  });
+
+// A read that fails with no answer, as the reads of a page that goes away fail in Chrome.
+const NO_ANSWER = () => { throw new TypeError("Failed to fetch"); };
+
+// #2046: when the page goes away, Chrome fires `pagehide`, and then each open read of the page fails with no answer.
+// The panel keeps the stored request and stays as it was, so the next page shows the same Conversation, and the author
+// can start a new one.
+it("keeps the stored request and changes nothing when an open read fails after the page goes away", async () => {
+  const panel = await openPanel({ conversations: [A], answers: { [A2]: NO_ANSWER } });
+  const stored = panel.stored();
+  panel.hold(A2);
+  await panel.select(A);
+  await act(async () => { globalThis.dispatchEvent(new PageTransitionEvent("pagehide")); });
+  await panel.release(A2);
+  const aborted = { stored: panel.stored(), status: panel.status(), lines: panel.lines() };
+  await panel.reload();
+
+  expect({ aborted, shown: panel.exchanges(), controls: panel.controls(), unexpected: panel.unexpected,
+    unused: panel.unused() }).toEqual({ aborted: { stored, status: null, lines: [LOADING] }, shown: B_SHOWN,
+    controls: { send: false, newConversation: true, history: true }, unexpected: [], unused: [] });
+});
+
+// #1966 stays for a read that answers with a failure, and for a read that fails with the page still there, also after
+// the page came back from the back-forward cache.
+it.each([
+  ["answers with a failure", SERVICE_UNAVAILABLE, []],
+  ["fails with no answer and the page stays", NO_ANSWER, []],
+  ["fails with no answer after the page came back", NO_ANSWER, ["pagehide", "pageshow"]],
+] as const)("removes the stored request and gives the sentence of today when an open read %s",
+  async (_, answer, events) => {
+    const panel = await openPanel({ conversations: [A], answers: { [A2]: answer } });
+    panel.hold(A2);
+    await panel.select(A);
+    for (const event of events) await act(async () => { globalThis.dispatchEvent(new PageTransitionEvent(event)); });
+    await panel.release(A2);
+
+    expect({ stored: panel.stored(), status: panel.status(), shown: panel.exchanges(), unexpected: panel.unexpected,
+      unused: panel.unused() }).toEqual({ stored: null, status: OPEN_FAILED, shown: [], unexpected: [], unused: [] });
   });
 
 it("changes nothing when the read of a selection fails after a later selection", async () => {

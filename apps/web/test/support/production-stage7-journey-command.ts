@@ -194,14 +194,20 @@ export async function verifyProductionStage7Journey(context: BrowserContext): Pr
     assert.equal(await value(`SELECT outcome || ' ' || (SELECT string_agg(item ->> 'result', ',')
         FROM jsonb_array_elements(operations) AS item)
       FROM storyos.memory_consolidation_passes WHERE project_id = '${project}'::uuid`), "applied applied,applied");
+    // The stored request of `talk`. The open of Conversation A gives the request a new identity after all its reads
+    // answered (#2046).
+    const storedRequest = await page.locator("[data-assistant-request-id]").getAttribute("data-assistant-request-id");
+    assert.ok(storedRequest);
     await openSettings();
     const pair = page.locator('[data-memory-group="relationship"] [data-memory-entry="2"]');
     const fire = page.locator('[data-memory-group="major_event"] [data-memory-entry="3"]');
     await expect(pair.locator('a[data-memory-entry-origin="conversation"]')).toHaveText("来自对话");
     await expect(fire.locator('a[data-memory-entry-origin="chapter"]')).toHaveText("来自章节《Chapter B》");
-    // The link of the Conversation origin opens Conversation A in the panel. The panel shows no turn for the work.
+    // The link of the Conversation origin opens Conversation A in the panel. The panel shows no turn for the work. The
+    // journey leaves the page only after the open ended.
     await pair.locator('a[data-memory-entry-origin="conversation"]').click();
-    await page.locator(`[data-assistant-run-id="${talk.runId}"][data-assistant-dispatch="completed"]`).waitFor();
+    await page.locator(`[data-assistant-run-id="${talk.runId}"][data-assistant-dispatch="completed"]`
+      + `:not([data-assistant-request-id="${storedRequest}"])`).waitFor();
     assert.equal((await exchanges(page)).length, turns);
     // The link of the Chapter origin opens Chapter B.
     await openSettings();
