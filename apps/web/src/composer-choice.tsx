@@ -24,6 +24,11 @@ export function useChoiceMenu({ model, chosen, onEffort }: {
     button.current?.focus();
   };
 
+  // A read with no model removes the button, so the menu does not open again by itself when a later read gives one.
+  useEffect(() => {
+    if (model === undefined) setOpened(false);
+  }, [model]);
+
   useEffect(() => {
     if (!open) return;
     menu.current?.querySelector<HTMLElement>('[data-effort-option][aria-checked="true"]')?.focus();

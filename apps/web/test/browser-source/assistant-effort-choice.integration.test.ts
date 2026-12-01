@@ -276,3 +276,23 @@ it("shows no choice button after the assistance read of a send fails", async () 
 
   expect({ button: panel.view().button, creates: panel.creates.length }).toEqual({ button: null, creates: 0 });
 });
+
+it("keeps the menu closed at a later send after the assistance read of a send failed while the menu was open",
+  async () => {
+    const panel = await openPanel({ model: MODEL }, { saving: true });
+    panel.answer("failed");
+    await userEvent.type(panel.field(), "Help.{Enter}");
+    await userEvent.click(panel.button()!);
+    await expect.poll(() => panel.view().menu).toBe(true);
+    await panel.saved();
+    await expect.poll(() => panel.host.querySelector("[role=status]")?.textContent).toBe("无法提交请求，请稍后再试。");
+    const failed = panel.view();
+    panel.answer({ model: MODEL });
+    await userEvent.click(panel.host.querySelector<HTMLButtonElement>("button.send-button")!);
+    await expect.poll(() => panel.creates.length).toBe(1);
+
+    expect({ failed, retried: panel.view() }).toEqual({
+      failed: { button: null, menu: false, skillList: false, lines: [] },
+      retried: { button: "doubao-seed-2.1-pro · 中", menu: false, skillList: false, lines: [] },
+    });
+  });
