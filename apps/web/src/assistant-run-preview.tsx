@@ -5,10 +5,9 @@ import { settledRun } from "./assistant-run-outcome.ts";
 const WRITING_CHANGE_WORDS = "正在写修改建议…";
 
 /**
- * The Run that the panel shows after the read `result`. While the Run works, a read with no decision keeps the
- * decision that the panel shows (ADR 0108 section 1). A read with no answer text, or an empty one, keeps the shown
- * answer text, and a read with no change text that is not empty keeps the shown change texts. A newer text that is
- * not empty replaces the shown text (ADR 0109 section 2). The read of a settled Run has no Run Preview, so it goes.
+ * The Run that the panel shows after the read `result`. A new request of the Run has no text yet, so while the Run
+ * works, a read with no decision or no text keeps what the panel shows, and newer text replaces it (ADR 0108 section 1,
+ * ADR 0109 section 2).
  */
 export function keptRun(shown: GetAgentRunResponse | undefined, result: GetAgentRunResponse): GetAgentRunResponse {
   if (shown === undefined || settledRun(result)) return result;

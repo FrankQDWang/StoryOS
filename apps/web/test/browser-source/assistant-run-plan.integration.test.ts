@@ -33,6 +33,11 @@ function read(status: "claimed" | "completed", steps?: readonly object[]) {
 }
 
 /** The text, the state attribute, and the accessible name of the mark of each step of the list in `section`. */
+/** The count of the Run reads in `requests`. */
+function runReads(requests: readonly string[]) {
+  return requests.filter((request) => /^GET .*\/agent-runs\/[^/]+$/.test(request)).length;
+}
+
 function shownPlan(section: Element | null | undefined) {
   return [...section?.querySelectorAll("[data-assistant-plan] > li") ?? []].map(step => [
     step.textContent, step.getAttribute("data-plan-step-status"),
@@ -185,19 +190,20 @@ it("replaces the list with the plan of a later read and sends no other request",
     [expectedPlan(first), expectedPlan(MIXED), expectedPlan(DONE), 0], sequence(RUNS[2]!), sequence(RUNS[3]!), [], []]);
 });
 
-// When the refresh and the author's check of the result overlap, a read that ends later with an older plan does not
-// replace the list of the newer read.
-it("keeps the newer plan when an older read ends after it", async () => {
+// One Run read is open at a time (ADR 0109 section 3). The check of the author waits for the open refresh, and then
+// the panel shows the plan of the newer read.
+it("shows the plan of the check of the author after the open refresh answers", async () => {
   const shown = await renderPanel(RUNS[4]!, [read("claimed", plan(["in_progress", "pending", "pending"])),
     read("claimed", plan(["completed", "in_progress", "pending"])), read("claimed", DONE)], { held: [2] });
   try {
     await shown.next();
     await act(async () => { shown.current()?.querySelector<HTMLButtonElement>("[data-assistant-inspect]")?.click(); });
     await shown.settle();
-    const newer = shownPlan(shown.current());
+    const whileOpen = runReads(shown.requests);
     await shown.release();
 
-    expect([newer, shownPlan(shown.current()), shown.unexpected]).toEqual([expectedPlan(DONE), expectedPlan(DONE), []]);
+    expect([whileOpen, runReads(shown.requests), shownPlan(shown.current()), shown.unexpected])
+      .toEqual([2, 3, expectedPlan(DONE), []]);
   } finally {
     await shown.panel.close();
   }

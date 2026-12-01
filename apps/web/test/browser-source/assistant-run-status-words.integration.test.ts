@@ -175,14 +175,9 @@ it("shows the settled outcome, and not the kept text, when the Run settles with 
   expect(panel.shown()).toEqual({ status: null, results: [NO_RESULT_SENTENCE], buttons: [], skills: null });
 });
 
-// A scheduled read and a read of `刷新` can overlap. The panel shows a read when it answers, but not a read that answers
-// after a read that started later.
-it.each([
-  ["the scheduled read answers first", [1, 2], [["较早的回答。"], ["较新的回答。"]]],
-  ["the read of `刷新` answers first", [2, 1], [["较新的回答。"], ["较新的回答。"]]],
-] as const)("shows the newest decision when a scheduled read and a read of `刷新` overlap and %s", async (
-  _, order, shown,
-) => {
+// One Run read is open at a time (ADR 0109 section 3). A read of `刷新` waits for the open scheduled read, and the
+// panel shows each read when it answers.
+it("shows each decision in order when the author presses `刷新` while a scheduled read is open", async () => {
   const panel = await openPanel([{ status: "claimed", decision: advisory(DECISION, "先看第二句。") },
     { status: "claimed", decision: advisory(id("fa7"), "较早的回答。") },
     { status: "claimed", decision: advisory(id("fac"), "较新的回答。") }, settled], { held: [1, 2] });
@@ -190,16 +185,17 @@ it.each([
   await expect.poll(panel.pending).toBe(1);
   await panel.fire();
   await panel.press();
+  const whileOpen = panel.requested();
+  await panel.answer(1);
   await expect.poll(panel.requested).toBe(3);
-  await panel.answer(order[0]);
   const first = panel.shown().results;
-  await panel.answer(order[1]);
+  await panel.answer(2);
   const second = panel.shown().results;
   await expect.poll(panel.pending).toBe(1);
   await panel.refresh();
 
   await expect.poll(() => panel.shown().results).toEqual(["最后的回答。"]);
-  expect([first, second]).toEqual(shown);
+  expect([whileOpen, first, second]).toEqual([2, ["较早的回答。"], ["较新的回答。"]]);
 });
 
 it.each(["queued", "claimed", "paused"] as const)(

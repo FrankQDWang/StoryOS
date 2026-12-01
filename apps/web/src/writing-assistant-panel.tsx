@@ -337,11 +337,8 @@ export function WritingAssistantPanel({
   const [refused, setRefused] = useState(false);
   const [resultUnavailable, setResultUnavailable] = useState(false);
   const inspectSequence = useRef(0);
-  // The number of the last Run read that started, and of the last one that set the Run state.
-  const runReads = useRef({ started: 0, applied: 0 });
-  // The number of the Run reads that are open, and of the Run reads that ended. The end of a read schedules the next
-  // read, so one read is open at a time (ADR 0109 section 3).
-  const openReads = useRef(0);
+  // The Run read that is open, which ends with its answer, and the number of the Run reads that ended.
+  const openRead = useRef<Promise<void> | undefined>(undefined);
   const [endedReads, setEndedReads] = useState(0);
   const [skills, setSkills] = useState<SkillCatalogEntry[]>();
   // A refused selection reads the Skills of the deployment again.
@@ -439,17 +436,24 @@ export function WritingAssistantPanel({
     return () => { active = false; };
   }, [context?.baseUrl, context?.fetchImpl, context?.scope.owner_user_id, context?.scope.project_id, skillReads]);
 
-  const inspect = async (current: RequestReference): Promise<GetAgentRunResponse | undefined> => {
-    openReads.current += 1;
+  /**
+   * Sends one Run read when no Run read is open, so one Run read is open at a time (ADR 0109 section 3). The answer of
+   * each read, also a failure, schedules the next scheduled read.
+   */
+  const readRun = async (read: () => Promise<GetAgentRunResponse>): Promise<GetAgentRunResponse> => {
+    while (openRead.current !== undefined) await openRead.current;
+    const pending = read();
+    const ended = pending.then(() => {}, () => {});
+    openRead.current = ended;
     try {
-      return await inspectOnce(current);
+      return await pending;
     } finally {
-      openReads.current -= 1;
+      if (openRead.current === ended) openRead.current = undefined;
       setEndedReads((count) => count + 1);
     }
   };
 
-  const inspectOnce = async (current: RequestReference): Promise<GetAgentRunResponse | undefined> => {
+  const inspect = async (current: RequestReference): Promise<GetAgentRunResponse | undefined> => {
     if (context === undefined) return;
     const selection = openSequence.current;
     // A later selection ends the read before the record check, because a full browser storage keeps the earlier
@@ -474,11 +478,8 @@ export function WritingAssistantPanel({
       saveReference(current);
       setReference(current);
     }
-    const read = ++runReads.current.started;
-    const result = await getAgentRun({
-      baseUrl: context.baseUrl, fetchImpl: context.fetchImpl,
-      projectId: current.scope.project_id, runId,
-    });
+    const result = await readRun(() => getAgentRun({ baseUrl: context.baseUrl, fetchImpl: context.fetchImpl,
+      projectId: current.scope.project_id, runId }));
     if (!stillCurrent()) return;
     if (result.project_scope.owner_user_id !== current.scope.owner_user_id
       || result.project_scope.project_id !== current.scope.project_id
@@ -488,12 +489,10 @@ export function WritingAssistantPanel({
     current = { ...(readReference(current.scope) ?? current), conversationId: result.conversation_id };
     saveReference(current);
     setReference(current);
-    if (read > runReads.current.applied) {
-      runReads.current.applied = read;
-      // Between two steps of a Run, a read has no decision and no text of the next step yet. A send and the open of
-      // a Conversation clear the shown Run, so the kept decision and text are always of this Run.
-      setRun((shown) => keptRun(shown, result));
-    }
+    // Between two steps of a Run, a read has no decision and no text of the next step yet. A send and the open of a
+    // Conversation clear the shown Run, so the kept decision and text are always of this Run. One Run read is open at
+    // a time, so no older read answers after a newer one.
+    setRun((shown) => keptRun(shown, result));
     // The Run exists, so its references go from the composer also after a lost acknowledgement.
     clearDraftReferences(current.scope, current.referenceKeys ?? []);
     if (!await showProposals(current, result, selection)) return;
@@ -597,12 +596,12 @@ export function WritingAssistantPanel({
         reference.references ?? []));
   }, [reference, terminal]);
 
-  // A Run can wait in the queue of a separate Worker, so read it again until it settles. The end of each read, also of
-  // a failed read, schedules the next read. A refresh that comes while a read is open starts no read.
+  // A Run can wait in the queue of a separate Worker, so read it again until it settles. A refresh that comes while a
+  // Run read is open starts no read, because the end of that read schedules the next refresh.
   useEffect(() => {
     if (reference?.runId === undefined || terminal || context === undefined) return;
     return (scheduleRefresh ?? scheduleRunRefresh)(() => {
-      if (openReads.current > 0) return;
+      if (openRead.current !== undefined) return;
       void inspectInSelection(reference).catch(() => setStatus("无法确认请求结果，请稍后检查。"));
     });
   }, [reference?.runId, terminal, endedReads]);
@@ -972,11 +971,12 @@ export function WritingAssistantPanel({
                 ? <RunResultList run={currentRun} results={runResults(currentRun)!} context={context} history={false}
                   tree={context?.tree} sourceChapterId={current.chapterId} onNavigate={onNavigateProposal}>
                   {useResearch}</RunResultList>
-                : <>{preview?.answer !== undefined
-                  ? <AnswerText text={preview.answer} className="assistant-result assistant-run-preview-answer" />
-                  : answerText(currentRun) !== undefined ? <AnswerText text={answerText(currentRun)!} className="assistant-result" current />
+                : <>{answerText(currentRun) !== undefined ? <AnswerText text={answerText(currentRun)!} className="assistant-result" current />
                   : resultText(currentRun) === undefined ? null
                     : <p className="assistant-result" data-assistant-result="">{resultText(currentRun)}</p>}
+                  {/* A result that the panel shows stays until the Run settles (ADR 0108 section 1). */}
+                  {preview?.answer === undefined ? null
+                    : <AnswerText text={preview.answer} className="assistant-result assistant-run-preview-answer" />}
                   <RunPreviewChanges texts={preview?.changes ?? []} />
                   <SkillUseList run={currentRun} />
                   <ManuscriptUseList run={currentRun} />

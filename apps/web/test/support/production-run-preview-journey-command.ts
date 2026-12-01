@@ -58,6 +58,11 @@ export async function verifyProductionRunPreviewJourney(context: BrowserContext)
     // The Worker waits while the hold file exists, after each commit of the stream.
     const worker = runWorker(["--once"], { extraEnv: { STORYOS_TEST_FAKE_STREAM_HOLD_PATH: hold } });
     void worker.catch(() => undefined);
+    // After a failed step, the Worker ends before the Server stops and before the next journey uses the database.
+    started.push(async () => {
+      rmSync(hold, { force: true });
+      await worker.catch(() => undefined);
+    });
     const current = page.locator("[data-assistant-current-run]");
     await expect(current.locator(".assistant-run-preview-answer")).toHaveText("I revise the passage and");
     await expect(current.locator("[data-run-preview-notice]")).toHaveText("正在写修改建议…");
@@ -65,7 +70,7 @@ export async function verifyProductionRunPreviewJourney(context: BrowserContext)
     await expect(current.locator("[data-run-preview-changes] :is(button, a)")).toHaveCount(0);
     const held = await readChapter();
 
-    rmSync(hold);
+    rmSync(hold, { force: true });
     await worker;
     const run = await settleRun(server.baseUrl, setup, runId);
     assert.equal(run.status, "completed");
