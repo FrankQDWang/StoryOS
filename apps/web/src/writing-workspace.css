@@ -404,6 +404,12 @@ input:focus-visible {
 }
 
 .assistant-result { margin: 0; white-space: pre-wrap; }
+/* The change texts that the model writes while the Run works. The dashed border tells that they are not a Proposal. */
+.assistant-run-preview-changes { margin: 12px 0 0; }
+.assistant-run-preview-changes > p { margin: 0 0 6px; color: #6f6b64; }
+.assistant-run-preview-change-box { padding: 8px 10px; border: 1px dashed #aaa7a0; border-radius: 6px; }
+.assistant-run-preview-change-box p { margin: 0; white-space: pre-wrap; }
+.assistant-run-preview-change-box p + p { margin-top: 8px; }
 .assistant-plan { margin: 0 0 18px; padding: 0; list-style: none; }
 .assistant-plan li { display: flex; gap: 8px; align-items: baseline; }
 .assistant-plan-mark {

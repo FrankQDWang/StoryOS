@@ -16,6 +16,7 @@ import {
 } from "./historical-acknowledgement.ts";
 import { AnswerText } from "./answer-text.tsx";
 import { AssistantComposer } from "./assistant-composer.tsx";
+import { RunPreviewChanges, keptRun, shownPreview } from "./assistant-run-preview.tsx";
 import { createChallengeAdmissionWait, type ChallengeAdmissionTimers, type ChallengeAdmissionWait }
   from "./challenge-admission-wait.ts";
 import {
@@ -116,12 +117,16 @@ export type SentSkills = { references: SkillPackageReference[]; unavailable: () 
 /** Calls `refresh` later, and returns a function that cancels the call. */
 type RefreshSchedule = (refresh: () => void) => () => void;
 
-const RUN_REFRESH_MS = 2000;
-
-const scheduleRunRefresh: RefreshSchedule = (refresh) => {
-  const timer = setTimeout(refresh, RUN_REFRESH_MS);
+/** Calls `refresh` after `ms` milliseconds. */
+const refreshAfter = (ms: number): RefreshSchedule => (refresh) => {
+  const timer = setTimeout(refresh, ms);
   return () => clearTimeout(timer);
 };
+
+/** A Run that works is read 500 ms after its previous read answered (ADR 0109 section 3). */
+const scheduleRunRefresh = refreshAfter(500);
+/** A working Subrun of the drawer is read 2000 ms after its previous read answered. */
+const scheduleSubrunRefresh = refreshAfter(2000);
 
 export type AssistantContext = {
   scope: ProjectScope;
@@ -306,15 +311,15 @@ const RUN_STATUSES: readonly unknown[] = [
 const PROCESSING_WORDS = "正在处理…";
 
 export function WritingAssistantPanel({
-  collapsed, context, onOpenedProposal, onNavigateProposal, scheduleRefresh = scheduleRunRefresh,
+  collapsed, context, onOpenedProposal, onNavigateProposal, scheduleRefresh,
   requestedConversationId, challengeTimers,
 }: {
   /** The timers of the Retry-After wait of a Command Challenge rate limit. Tests inject their own clock. */
   challengeTimers?: ChallengeAdmissionTimers | undefined;
   /** The Conversation that the workspace address names. The panel opens it one time, when it first gets it. */
   requestedConversationId?: string | undefined;
-  /** Schedules the next read of a Run that has not settled. Tests inject their own clock. */
-  scheduleRefresh?: RefreshSchedule;
+  /** Schedules the next read of a Run that has not settled, and of a working Subrun. Tests inject their own clock. */
+  scheduleRefresh?: RefreshSchedule | undefined;
   onNavigateProposal?: ((destination: ProposalDestination) => void) | undefined;
   collapsed: boolean;
   context?: AssistantContext | undefined;
@@ -334,7 +339,10 @@ export function WritingAssistantPanel({
   const inspectSequence = useRef(0);
   // The number of the last Run read that started, and of the last one that set the Run state.
   const runReads = useRef({ started: 0, applied: 0 });
-  const [failedReads, setFailedReads] = useState(0);
+  // The number of the Run reads that are open, and of the Run reads that ended. The end of a read schedules the next
+  // read, so one read is open at a time (ADR 0109 section 3).
+  const openReads = useRef(0);
+  const [endedReads, setEndedReads] = useState(0);
   const [skills, setSkills] = useState<SkillCatalogEntry[]>();
   // A refused selection reads the Skills of the deployment again.
   const [skillReads, setSkillReads] = useState(0);
@@ -432,6 +440,16 @@ export function WritingAssistantPanel({
   }, [context?.baseUrl, context?.fetchImpl, context?.scope.owner_user_id, context?.scope.project_id, skillReads]);
 
   const inspect = async (current: RequestReference): Promise<GetAgentRunResponse | undefined> => {
+    openReads.current += 1;
+    try {
+      return await inspectOnce(current);
+    } finally {
+      openReads.current -= 1;
+      setEndedReads((count) => count + 1);
+    }
+  };
+
+  const inspectOnce = async (current: RequestReference): Promise<GetAgentRunResponse | undefined> => {
     if (context === undefined) return;
     const selection = openSequence.current;
     // A later selection ends the read before the record check, because a full browser storage keeps the earlier
@@ -472,11 +490,9 @@ export function WritingAssistantPanel({
     setReference(current);
     if (read > runReads.current.applied) {
       runReads.current.applied = read;
-      // Between two steps of a Run, a read has no decision (the next step has none yet). The panel keeps the
-      // decision that it shows until a read with a decision or the settled read. A send and the open of a
-      // Conversation clear the shown Run, so the kept decision is always of this Run.
-      setRun((shown) => shown !== undefined && shown.decision.kind !== "absent" && result.decision.kind === "absent"
-        && !settledRun(result) ? { ...result, decision: shown.decision } : result);
+      // Between two steps of a Run, a read has no decision and no text of the next step yet. A send and the open of
+      // a Conversation clear the shown Run, so the kept decision and text are always of this Run.
+      setRun((shown) => keptRun(shown, result));
     }
     // The Run exists, so its references go from the composer also after a lost acknowledgement.
     clearDraftReferences(current.scope, current.referenceKeys ?? []);
@@ -581,17 +597,15 @@ export function WritingAssistantPanel({
         reference.references ?? []));
   }, [reference, terminal]);
 
-  // A Run can wait in the queue of a separate Worker, so read it again until it settles. A failed
-  // read schedules the next read too.
+  // A Run can wait in the queue of a separate Worker, so read it again until it settles. The end of each read, also of
+  // a failed read, schedules the next read. A refresh that comes while a read is open starts no read.
   useEffect(() => {
     if (reference?.runId === undefined || terminal || context === undefined) return;
-    return scheduleRefresh(() => {
-      void inspectInSelection(reference).catch(() => {
-        setStatus("无法确认请求结果，请稍后检查。");
-        setFailedReads((count) => count + 1);
-      });
+    return (scheduleRefresh ?? scheduleRunRefresh)(() => {
+      if (openReads.current > 0) return;
+      void inspectInSelection(reference).catch(() => setStatus("无法确认请求结果，请稍后检查。"));
     });
-  }, [reference?.runId, run, terminal, failedReads]);
+  }, [reference?.runId, terminal, endedReads]);
   const unresolved = reference !== undefined && (!terminal || reference.conversationId === undefined);
 
   /**
@@ -866,6 +880,8 @@ export function WritingAssistantPanel({
     : reference === undefined || fresh ? undefined : { ...reference, ...(run === undefined ? {} : { run }) };
   const currentRun = current?.run;
   const currentTerminal = currentRun !== undefined && settledRun(currentRun);
+  // The text that the model writes while the Run works (ADR 0109 section 2).
+  const preview = currentRun === undefined ? undefined : shownPreview(currentRun);
   const busy = sending || opening !== undefined;
 
   const useResearch = <button type="button" data-assistant-use-research="" disabled={busy || unresolved}
@@ -914,7 +930,8 @@ export function WritingAssistantPanel({
                 ? <p className="assistant-status" data-assistant-result-loading="">{RESULT_LOADING_SENTENCE}</p> : null}
               {exchange.run === undefined ? null : <RunPlanList run={exchange.run} />}
               {exchange.run === undefined ? null
-                : <SubrunList run={exchange.run} context={context} scheduleRefresh={scheduleRefresh} />}
+                : <SubrunList run={exchange.run} context={context}
+                  scheduleRefresh={scheduleRefresh ?? scheduleSubrunRefresh} />}
               {/* The button "用到故事里" stays with the current Run, because it sends in the current Conversation. */}
               {exchange.run !== undefined && runResults(exchange.run) !== undefined
                 ? <RunResultList run={exchange.run} results={runResults(exchange.run)!} context={context} history
@@ -949,14 +966,18 @@ export function WritingAssistantPanel({
                 after it ends (ADR 0103). */}
               {currentRun === undefined ? null : <RunPlanList run={currentRun} />}
               {currentRun === undefined ? null
-                : <SubrunList run={currentRun} context={context} scheduleRefresh={scheduleRefresh} />}
+                : <SubrunList run={currentRun} context={context}
+                  scheduleRefresh={scheduleRefresh ?? scheduleSubrunRefresh} />}
               {currentRun === undefined ? null : runResults(currentRun) !== undefined
                 ? <RunResultList run={currentRun} results={runResults(currentRun)!} context={context} history={false}
                   tree={context?.tree} sourceChapterId={current.chapterId} onNavigate={onNavigateProposal}>
                   {useResearch}</RunResultList>
-                : <>{answerText(currentRun) !== undefined ? <AnswerText text={answerText(currentRun)!} className="assistant-result" current />
+                : <>{preview?.answer !== undefined
+                  ? <AnswerText text={preview.answer} className="assistant-result assistant-run-preview-answer" />
+                  : answerText(currentRun) !== undefined ? <AnswerText text={answerText(currentRun)!} className="assistant-result" current />
                   : resultText(currentRun) === undefined ? null
                     : <p className="assistant-result" data-assistant-result="">{resultText(currentRun)}</p>}
+                  <RunPreviewChanges texts={preview?.changes ?? []} />
                   <SkillUseList run={currentRun} />
                   <ManuscriptUseList run={currentRun} />
                   {context === undefined ? null
