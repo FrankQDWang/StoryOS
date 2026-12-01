@@ -54,7 +54,7 @@ export function AssistantComposer({ context, available, sending, current, run, s
   chosen?: string | undefined;
   onEffort?: (value: string) => void;
   onSend: (message: string, acknowledged: () => void, frozen?: SentReferences, recorded?: () => void,
-    selected?: SentSkills, chosen?: string) => void;
+    selected?: SentSkills, held?: { chosen: string | undefined }) => void;
   /**
    * Starts a run control or a wait for the save in the current Conversation selection. `refresh` reads the Run again.
    * `selected` gives false after the author selected another Conversation, and the composer then shows no result of the
@@ -183,7 +183,7 @@ export function AssistantComposer({ context, available, sending, current, run, s
     }
     const input = resend.request.steer_agent_run_input;
     onSend(input.author_message.text, () => setMessage(""), { references: input.selection_references ?? [],
-      labels: resend.labels ?? [], keys: resend.referenceKeys ?? [] }, recorded, undefined, chosen);
+      labels: resend.labels ?? [], keys: resend.referenceKeys ?? [] }, recorded);
   }, [resend, known, active]);
   // The read of the Run clears the status, so the status shows after it.
   useEffect(() => {
@@ -228,7 +228,7 @@ export function AssistantComposer({ context, available, sending, current, run, s
         setMessage("");
         picker.clear();
       }, undefined, recorded, picker.selected.length === 0 ? undefined
-        : { references: picker.selected, unavailable: picker.clear }, chosen);
+        : { references: picker.selected, unavailable: picker.clear });
     }
   };
 
@@ -241,7 +241,7 @@ export function AssistantComposer({ context, available, sending, current, run, s
       picker.clear();
       // A draft that the author changed since the send stays in the input, also a change of white space only.
       if (latestMessage.current === send.draft) setMessage("");
-    }, send.references, recorded, send.skills, send.chosen);
+    }, send.references, recorded, send.skills, { chosen: send.chosen });
   };
   useEffect(() => {
     if (waiting === undefined) return;

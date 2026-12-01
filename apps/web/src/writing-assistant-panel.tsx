@@ -731,11 +731,13 @@ export function WritingAssistantPanel({
   }, [storedReadDone, context === undefined, requestedConversationId]);
 
   /**
-   * `onRecorded` runs in the same step that stores the request record, before the request goes. `chosen` is the
-   * Reasoning Effort that the author chose when the author sent the message, or `undefined` for no choice.
+   * `onRecorded` runs in the same step that stores the request record, before the request goes. `held` is the
+   * Reasoning Effort choice that a message kept while it waited for the automatic save. Without it, the Run gets the
+   * current choice of the author, so each new Run sends the effort that the composer shows (ADR 0110 section 4).
    */
   const submit = (message: string, onAdmitted: () => void, frozen?: SentReferences, onRecorded?: () => void,
-    selected?: SentSkills, chosen?: string) => {
+    selected?: SentSkills, held?: { chosen: string | undefined }) => {
+    const chosen = held === undefined ? keptEffort : held.chosen;
     if (availability === "unavailable") {
       setRefused(true);
       return;
