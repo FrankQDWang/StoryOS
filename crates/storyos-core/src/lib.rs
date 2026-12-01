@@ -298,9 +298,10 @@ pub use model_output::{
     validate_agent_decision,
 };
 pub use model_registration::{
-    AGENT_PLAN_CAPABILITY_PROFILE, COMPACTION_REQUIREMENT, CapabilityCombination,
-    CapabilityEntries, CapabilityEvidence, ContextWindow, ModelAdapter, ModelCapability,
-    ModelCapabilityProfile, ModelRegistration, RECOVERY_REQUIREMENT, model_registration,
+    AGENT_PLAN_CAPABILITY_PROFILE, AGENT_PLAN_REASONING_EFFORTS, COMPACTION_REQUIREMENT,
+    CapabilityCombination, CapabilityEntries, CapabilityEvidence, ContextWindow, ModelAdapter,
+    ModelCapability, ModelCapabilityProfile, ModelRegistration, RECOVERY_REQUIREMENT,
+    ReasoningEffort, ReasoningEfforts, UnlistedReasoningEffort, model_registration,
 };
 pub use open_block_proposal::{
     OpenBlockProposal, OpenBlockProposalConflict, OpenBlockProposalRefusal,

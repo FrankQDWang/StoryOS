@@ -235,6 +235,8 @@ async fn a_qualified_registration_rebinds_the_project_and_dispatches_each_reques
             REFERENCE.to_owned(),
         )),
         bounds: BudgetBounds::AgentPlanRequestV2.request_bounds(),
+        // Each Run records the default effort of its Registration (ADR 0110 section 1).
+        reasoning_effort: Some(storyos_core::ReasoningEffort::Medium),
     };
     let sent = |adapter: ScriptedAgentPlan| {
         adapter

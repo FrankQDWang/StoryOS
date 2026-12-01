@@ -28,7 +28,7 @@ const STAGE_3_PROOF: CapabilityEvidence = CapabilityEvidence::Qualified {
 };
 
 pub const HOST_FAKE_TOOL_LOOP_CAPABILITY_PROFILE: ModelCapabilityProfile = ModelCapabilityProfile {
-    revision: "storyos.host-fake.capability.v2",
+    revision: "storyos.host-fake.capability.v3",
     entries: CapabilityEntries {
         transport: STAGE_3_PROOF,
         native_text: STAGE_3_PROOF,
@@ -58,11 +58,13 @@ pub const HOST_FAKE_TOOL_LOOP_CAPABILITY_PROFILE: ModelCapabilityProfile = Model
         ],
         evidence: STAGE_3_PROOF,
     }],
+    reasoning_efforts: crate::AGENT_PLAN_REASONING_EFFORTS,
 };
 
-/// The fake model Registration of the Host fake destination and of the journeys.
+/// The fake model Registration of the Host fake destination and of the journeys. It replaces
+/// `fa18`, because its profile lists the Reasoning Effort values (ADR 0110 section 2).
 pub const HOST_FAKE_TOOL_LOOP_REGISTRATION: ModelRegistration = ModelRegistration {
-    revision: "018f0000-0000-7001-8000-00000000fa18",
+    revision: "018f0000-0000-7001-8000-00000000fa32",
     adapter: ModelAdapter::HostFake,
     api_surface: "storyos.host-fake",
     provider_model_id: "host-fake",

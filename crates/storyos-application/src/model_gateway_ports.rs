@@ -65,6 +65,9 @@ pub struct RequestRoute {
     pub credential_reference: Option<CredentialReference>,
     /// `None` is an unknown bound, which blocks a real request.
     pub bounds: Option<RequestBounds>,
+    /// The Reasoning Effort of the Run. Each request of the Run sends it, except the probe (ADR
+    /// 0110 section 1). `None` for a Run of before the column, which sends no effort.
+    pub reasoning_effort: Option<storyos_core::ReasoningEffort>,
 }
 
 /// Whether a request still needs its dispatch claim.

@@ -92,6 +92,7 @@ pub const PROBE_FIXTURE_CAPABILITY_PROFILE: ModelCapabilityProfile = ModelCapabi
     }),
     context_window: crate::model_registration::AGENT_PLAN_CONTEXT_WINDOW,
     combinations: crate::model_registration::AGENT_PLAN_COMBINATIONS,
+    reasoning_efforts: crate::AGENT_PLAN_REASONING_EFFORTS,
 };
 
 /// The probe fixture: the one Registration of the tests of ADR 0049, the current Registration

@@ -164,6 +164,11 @@
         "instruction": {
           "$ref": "#/$defs/InstructionBinding"
         },
+        "reasoning_effort": {
+          "maxLength": 32,
+          "minLength": 1,
+          "type": "string"
+        },
         "security_policy_revision": {
           "type": "string"
         },

@@ -671,3 +671,47 @@ async fn a_delete_during_a_pass_keeps_no_result_and_writes_no_version() {
 /// The result text of a valid call whose Character File changed after the start of the pass.
 pub(super) const NOT_KEPT: &str =
     "The Host did not keep the intent: the character file changed after the pass read it.";
+
+/// ADR 0110 section 1: a capture, a consolidation pass, and an intent pass have the default effort
+/// of their Registration, and each of their requests sends it. The Run of the author in the
+/// Project has the effort `high`, and the background Runs do not copy it.
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn each_background_run_sends_the_default_effort_of_its_registration() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, admin) = stores().await;
+    let (scope, _, source) = source_project(&store, &admin, "167", 0x16a0).await;
+    admin
+        .execute(
+            "UPDATE storyos.agent_runs SET reasoning_effort = 'high'
+              WHERE project_id = $1::text::uuid AND run_kind = 'author'",
+            &[&scope.project_id.as_ref()],
+        )
+        .await
+        .unwrap();
+    let create = character("林舟", "林舟是渡口的船夫。");
+    consolidate(&store, &admin, &scope, &source, &[create]).await;
+    run_intent(&store, &admin, &scope).await;
+    let efforts = json_of(
+        &admin,
+        "SELECT jsonb_agg(jsonb_build_array(run.run_kind, run.reasoning_effort,
+                  (SELECT jsonb_agg(DISTINCT (attempt.payload #>> '{wire,serialized_payload}')::jsonb
+                                      #>> '{reasoning,effort}')
+                     FROM storyos.model_attempts AS attempt
+                    WHERE attempt.run_id = run.run_id)) ORDER BY run.run_id)::text
+           FROM storyos.agent_runs AS run
+          WHERE run.project_id = $1::text::uuid",
+        &[&scope.project_id.as_ref()],
+    )
+    .await;
+
+    assert_eq!(
+        efforts,
+        json!([
+            ["author", "high", ["medium"]],
+            ["memory_capture", "medium", ["medium"]],
+            ["memory_consolidation", "medium", ["medium"]],
+            ["intent_pass", "medium", ["medium"]],
+        ])
+    );
+}

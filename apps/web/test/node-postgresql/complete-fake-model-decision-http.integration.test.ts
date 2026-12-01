@@ -28,7 +28,7 @@ import { BINDING, PROSE, USER_A, UUID_V7, admitRun, challenged, createEmpty, dra
   inspectRun, issueChallenge, prepare, problemCode, runRequest, settleOnce, startServer, waitFor } from "../support/http-harness.ts";
 
 // The test Server offers the tool loop profile of the fake destination (ADR 0091).
-const HOST_FAKE_MODEL_REGISTRATION = "018f0000-0000-7001-8000-00000000fa18";
+const HOST_FAKE_MODEL_REGISTRATION = "018f0000-0000-7001-8000-00000000fa32";
 const ADVISORY = "This passage is inspectable Host-fake advice. It is not Authoritative State.";
 const CLARIFICATION = "Which wording should stay in this sentence?";
 const REFUSALS = [

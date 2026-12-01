@@ -186,6 +186,7 @@ impl ModelProviderAdapter for FakeDestination {
         if !create.unexecuted_call_ids.is_empty() {
             wire["unexecuted_call_ids"] = serde_json::json!(create.unexecuted_call_ids);
         }
+        with_reasoning_effort(&mut wire, create);
         let bytes = storyos_core::canonical_json(&wire);
         let mut projection = projection(
             format!("sha256:{}", storyos_core::hex_sha256(bytes.as_bytes())),
@@ -417,6 +418,15 @@ fn current_input(create: &CreateRequest) -> serde_json::Value {
     wire
 }
 
+/// Records the Reasoning Effort of the Run as the real route sends it: each request except the
+/// probe (ADR 0110 section 1).
+fn with_reasoning_effort(wire: &mut serde_json::Value, create: &CreateRequest) {
+    let probe = matches!(create.purpose, CreatePurpose::ToolQualification(_));
+    if let (Some(effort), false) = (create.route.reasoning_effort, probe) {
+        wire["reasoning"] = serde_json::json!({ "effort": effort.as_str() });
+    }
+}
+
 /// The fixed Host-managed summary of the fake destination, as one complete assistant item.
 fn summary(create: &CreateRequest) -> PreparedRequest<FakeExchange> {
     let mut wire = serde_json::json!({
@@ -424,9 +434,10 @@ fn summary(create: &CreateRequest) -> PreparedRequest<FakeExchange> {
         "previous_response_reference": create.previous_response_reference,
         "mapping_revision": HOST_FAKE_MAPPING_REVISION,
     });
+    with_reasoning_effort(&mut wire, create);
     // The outputs that answer the calls of the prior response, as the tool loop wire sends them.
     let answers = !create.tool_outputs.is_empty() || !create.unexecuted_call_ids.is_empty();
-    let serialized_payload = answers.then(|| {
+    let serialized_payload = (answers || create.route.reasoning_effort.is_some()).then(|| {
         wire["tool_outputs"] = create
             .tool_outputs
             .iter()

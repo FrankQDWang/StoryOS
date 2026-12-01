@@ -157,7 +157,76 @@ pub struct ModelCapabilityProfile {
     /// evidence states it. A profile with no window does not compact.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub context_window: Option<ContextWindow>,
+    pub reasoning_efforts: ReasoningEfforts,
 }
+
+/// One Reasoning Effort value of a model request (ADR 0110 section 1). The wire and the record
+/// hold its name.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ReasoningEffort {
+    Minimal,
+    Low,
+    Medium,
+    High,
+}
+
+impl ReasoningEffort {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Minimal => "minimal",
+            Self::Low => "low",
+            Self::Medium => "medium",
+            Self::High => "high",
+        }
+    }
+
+    pub fn parse(value: &str) -> Option<Self> {
+        [Self::Minimal, Self::Low, Self::Medium, Self::High]
+            .into_iter()
+            .find(|effort| effort.as_str() == value)
+    }
+}
+
+/// The Reasoning Effort values of the model of one profile, in the order of the model, and the
+/// default value of that list (ADR 0110 section 1).
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+pub struct ReasoningEfforts {
+    pub values: &'static [ReasoningEffort],
+    pub default: ReasoningEffort,
+}
+
+/// A requested Reasoning Effort that the profile does not list.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct UnlistedReasoningEffort;
+
+impl ReasoningEfforts {
+    /// The Reasoning Effort that admission records: the requested value when the profile lists
+    /// it, or the default when the request has none.
+    pub fn admit(
+        &self,
+        requested: Option<&str>,
+    ) -> Result<ReasoningEffort, UnlistedReasoningEffort> {
+        match requested {
+            None => Ok(self.default),
+            Some(value) => (self.values.iter().copied())
+                .find(|listed| listed.as_str() == value)
+                .ok_or(UnlistedReasoningEffort),
+        }
+    }
+}
+
+/// The Reasoning Effort values of `doubao-seed-2-1-pro-260915` with the default `medium` (ADR
+/// 0110 section 2). The profile of the fake destination lists the same values.
+pub const AGENT_PLAN_REASONING_EFFORTS: ReasoningEfforts = ReasoningEfforts {
+    values: &[
+        ReasoningEffort::Minimal,
+        ReasoningEffort::Low,
+        ReasoningEffort::Medium,
+        ReasoningEffort::High,
+    ],
+    default: ReasoningEffort::Medium,
+};
 
 /// The context window of one model, in tokens, with its evidence.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
@@ -289,15 +358,16 @@ pub(crate) const AGENT_PLAN_COMBINATIONS: &[CapabilityCombination] = &[
 ];
 
 /// The profile of the current Agent Plan Registration: the qualified dated version with qualified
-/// function calling.
+/// function calling and the Reasoning Effort values of the model.
 pub const AGENT_PLAN_CAPABILITY_PROFILE: ModelCapabilityProfile = ModelCapabilityProfile {
-    revision: "storyos.volcengine-agent-plan.doubao-seed-2-1-pro-260915.capability.v4",
+    revision: "storyos.volcengine-agent-plan.doubao-seed-2-1-pro-260915.capability.v5",
     entries: agent_plan_entries(CapabilityEvidence::Qualified {
         evidence: "Authorized function calling probe of doubao-seed-2-1-pro-260915 on \
                    2026-11-03: docs/research/agent-plan-function-calling-probe-2026-11-03.md",
     }),
     context_window: AGENT_PLAN_CONTEXT_WINDOW,
     combinations: AGENT_PLAN_COMBINATIONS,
+    reasoning_efforts: AGENT_PLAN_REASONING_EFFORTS,
 };
 
 /// The known Registration of a stored revision. `None` is an unknown or damaged revision. Only

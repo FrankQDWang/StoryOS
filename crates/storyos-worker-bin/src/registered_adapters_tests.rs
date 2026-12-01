@@ -56,6 +56,7 @@ fn create(adapter: ModelAdapter, reference: Option<&str>) -> DestinationRequest 
                 max_output_tokens: 8192,
                 timeout: std::time::Duration::from_secs(/*secs*/ 180),
             }),
+            reasoning_effort: None,
         },
         author_message: "Tighten this paragraph.".to_owned(),
         chapter_id: "018f0000-0000-7001-8000-0000000000c1".to_owned(),

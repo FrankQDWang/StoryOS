@@ -132,6 +132,11 @@ impl<R: CredentialResolver> ModelProviderAdapter for AgentPlanResponses<R> {
                 return Err(PreDispatchRefusal::UnsupportedRequest);
             }
         };
+        let body = match (route.reasoning_effort, probe) {
+            (Some(effort), false) => with_reasoning_effort(&body, effort.as_str()),
+            // The probe body does not change (ADR 0110 section 1).
+            (_, true) | (None, false) => body,
+        };
         let projection = WirePayloadProjection {
             execution_profile: EXECUTION_PROFILE.to_owned(),
             mapping_revision: route.mapping_revision.clone(),
@@ -287,6 +292,21 @@ impl<R: CredentialResolver> AgentPlanResponses<R> {
     }
 }
 
+/// Adds the Reasoning Effort of the Run to one request body: `"reasoning": {"effort": <value>}`
+/// (ADR 0110 section 1). Each body form of a Run gets it from this one place.
+fn with_reasoning_effort(body: &str, effort: &str) -> String {
+    let mut value: serde_json::Value =
+        serde_json::from_str(body).expect("a body form is canonical JSON");
+    value
+        .as_object_mut()
+        .expect("a body form is a JSON object")
+        .insert(
+            "reasoning".to_owned(),
+            serde_json::json!({ "effort": effort }),
+        );
+    storyos_core::canonical_json(&value)
+}
+
 /// One GET of a stored response. A response that is not terminal yet is OutcomeUnknown. A
 /// rejection keeps its native code, for example for a reference that the destination does not have.
 async fn retrieve(url: &str, credential: &ResolvedCredential, timeout: Duration) -> Observation {
@@ -425,3 +445,7 @@ mod memory_index_wire_tests;
 #[cfg(test)]
 #[path = "plan_wire_tests.rs"]
 mod plan_wire_tests;
+
+#[cfg(test)]
+#[path = "reasoning_effort_wire_tests.rs"]
+mod reasoning_effort_wire_tests;

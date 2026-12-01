@@ -16,7 +16,7 @@ pub(crate) async fn request_route(
         .query_one(
             "SELECT registration.model_kind, binding.credential_reference,
                     registration.provider_model_id, evidence.endpoint, binding.budget_bounds,
-                    run.model_registration_revision::text
+                    run.model_registration_revision::text, run.reasoning_effort
                FROM storyos.agent_runs AS run
                JOIN storyos.model_registration_revisions AS registration
                  ON registration.model_registration_revision = run.model_registration_revision
@@ -60,6 +60,16 @@ pub(crate) async fn request_route(
             .get::<_, Option<String>>(/*idx*/ 1)
             .map(CredentialReference),
         bounds: BudgetBounds::parse(row.get(/*idx*/ 4)).and_then(BudgetBounds::request_bounds),
+        reasoning_effort: row
+            .get::<_, Option<&str>>(/*idx*/ 6)
+            .map(|effort| {
+                storyos_core::ReasoningEffort::parse(effort).ok_or_else(|| {
+                    CompleteAgentRunError::Unavailable(Box::new(std::io::Error::other(
+                        "The Reasoning Effort of the Run is damaged",
+                    )))
+                })
+            })
+            .transpose()?,
     })
 }
 
@@ -110,3 +120,7 @@ pub(crate) async fn insert_model_registration(
 #[cfg(test)]
 #[path = "model_registration_tests.rs"]
 pub(crate) mod tests;
+
+#[cfg(test)]
+#[path = "agent_run_reasoning_effort_tests.rs"]
+mod reasoning_effort_tests;
