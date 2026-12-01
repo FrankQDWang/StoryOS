@@ -710,9 +710,12 @@ export function WritingAssistantPanel({
     void openConversation(conversationId, CONVERSATION_NOT_FOUND_SENTENCE);
   }, [storedReadDone, context === undefined, requestedConversationId]);
 
-  /** `onRecorded` runs in the same step that stores the request record, before the request goes. */
+  /**
+   * `onRecorded` runs in the same step that stores the request record, before the request goes. `effort` is the
+   * Reasoning Effort that the composer showed when the author sent the message.
+   */
   const submit = (message: string, onAdmitted: () => void, frozen?: SentReferences, onRecorded?: () => void,
-    selected?: SentSkills) => {
+    selected?: SentSkills, effort?: string) => {
     if (availability === "unavailable") {
       setRefused(true);
       return;
@@ -753,7 +756,9 @@ export function WritingAssistantPanel({
         return;
       }
       // The effort goes with the model of this read, so a value that the profile no longer lists becomes the default.
+      // The composer then shows this model too.
       const sentModel: ProjectAssistanceModel | undefined = assistance.model;
+      setModel(sentModel);
       const tree = await getManuscriptTree({
         baseUrl: context.baseUrl, fetchImpl: context.fetchImpl,
         projectId: context.scope.project_id,
@@ -806,7 +811,7 @@ export function WritingAssistantPanel({
           instruction: { kind: "absent" },
           cause: { kind: "author_request" },
           ...(selected === undefined ? {} : { skill_selections: selected.references }),
-          ...(sentModel === undefined ? {} : { reasoning_effort: chosenEffort(sentModel, keptEffort) }),
+          ...(sentModel === undefined ? {} : { reasoning_effort: chosenEffort(sentModel, effort) }),
           client_contract_revision: RELEASE_1_PROTOCOL_PROFILE.release_identity.web_client_contract_revision,
           security_policy_revision: SECURITY_POLICY_REVISION,
           correlation_id: current.correlationId,

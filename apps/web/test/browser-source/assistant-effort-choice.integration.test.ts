@@ -27,12 +27,16 @@ afterEach(async () => {
   localStorage.clear();
 });
 
+type Assistance = { model: ProjectAssistanceModel } | "no model" | "failed" | "not available";
+
 /**
  * Opens the panel of 390 px on a fake Server, so that the composer is 350 px wide. `assistance` gives the answer of the
- * assistance read: its model, no model, a failed read, or an assistance that is not available.
+ * assistance read: its model, no model, a failed read, or an assistance that is not available. With `saving`, the
+ * automatic save of the editor is in progress until `saved`.
  */
-async function openPanel(assistance: { model: ProjectAssistanceModel } | "no model" | "failed" | "not available"
-  = { model: MODEL }) {
+async function openPanel(first: Assistance = { model: MODEL }, setup: { saving?: boolean } = {}) {
+  let assistance = first;
+  let saving = setup.saving === true;
   const creates: CreateAgentRunRequest[] = [];
   const unexpected: string[] = [];
   const project = `/api/v1/projects/${PROJECT}`;
@@ -40,7 +44,8 @@ async function openPanel(assistance: { model: ProjectAssistanceModel } | "no mod
     const path = new URL(input instanceof Request ? input.url : input).pathname;
     const route = `${init?.method ?? "GET"} ${path}`;
     if (route === `GET ${project}/assistance`) {
-      if (assistance === "failed") return jsonResponse({ code: "service_unavailable" }, 503);
+      if (assistance === "failed") return jsonResponse({ schema_id: "storyos.problem.v1",
+        code: "project_store_unavailable", message: "The Project store is unavailable." }, 503);
       const { model: _model, ...noModel } = assistanceFixture;
       return jsonResponse(assistance === "no model" ? { ...noModel, project_scope: scope }
         : assistance === "not available" ? { ...assistanceFixture, project_scope: scope,
@@ -57,7 +62,8 @@ async function openPanel(assistance: { model: ProjectAssistanceModel } | "no mod
     }
     if (route === `POST ${project}/agent-runs`) {
       creates.push(JSON.parse(String(init?.body)) as CreateAgentRunRequest);
-      return jsonResponse({ ...createFixture, project_scope: scope }, 202);
+      return jsonResponse({ ...createFixture, project_scope: scope,
+        project: { ...createFixture.project, project_id: PROJECT } }, 202);
     }
     unexpected.push(route);
     throw new TypeError(`unexpected request ${route}`);
@@ -69,21 +75,35 @@ async function openPanel(assistance: { model: ProjectAssistanceModel } | "no mod
     await panelHost.close();
     expect(unexpected).toEqual([]);
   });
-  await act(async () => {
+  const render = () => act(async () => {
     panelHost.root.render(createElement(WritingAssistantPanel, {
       collapsed: false, scheduleRefresh: () => () => {},
-      context: { scope, chapterId: CHAPTER, canSubmit: true, baseUrl: location.origin, fetchImpl, cryptoImpl: crypto },
+      context: { scope, chapterId: CHAPTER, canSubmit: !saving, waitsForSave: saving, baseUrl: location.origin,
+        fetchImpl, cryptoImpl: crypto },
     }));
   });
+  await render();
   const { host } = panelHost;
   await expect.poll(() => host.querySelector("[data-assistant-availability]")
-    ?.getAttribute("data-assistant-availability")).toBe(assistance === "failed" || assistance === "not available"
+    ?.getAttribute("data-assistant-availability")).toBe(first === "failed" || first === "not available"
     ? "unavailable" : "available");
   const field = () => host.querySelector<HTMLTextAreaElement>("textarea[name=assistant-message]")!;
   const button = () => host.querySelector<HTMLButtonElement>("[data-model-choice]");
   const menu = () => host.querySelector<HTMLElement>("[data-choice-menu]");
   return {
     host, field, button, menu, creates,
+    /** The next assistance reads give `next`. */
+    answer: (next: Assistance) => { assistance = next; },
+    /** The automatic save ends with no problem. */
+    saved: async () => {
+      saving = false;
+      await render();
+    },
+    /** Selects `value` in the menu. */
+    choose: async (value: string) => {
+      await userEvent.click(button()!);
+      await userEvent.click(menu()!.querySelector<HTMLElement>(`[data-effort-option="${value}"]`)!);
+    },
     /** The text of the button, whether the menu and the Skill list show, and each line of the menu with its mark. */
     view: () => ({ button: button()?.textContent ?? null, menu: menu() !== null,
       skillList: host.querySelector("[data-skill-picker]") !== null,
@@ -155,17 +175,12 @@ it("never shows the menu and the Skill list at the same time", async () => {
   // The click on the button opens the menu, and the Skill list goes.
   await userEvent.click(panel.button()!);
   const opened = panel.view();
-  // A key in the field while the menu is open shows no Skill list.
-  panel.field().focus();
-  await userEvent.keyboard("d");
-  await expect.poll(() => panel.field().value).toBe("$d");
-  const typedInMenu = panel.view();
   // After the menu closes, the Skill list of the trigger shows again.
   await userEvent.keyboard("{Escape}");
   await expect.poll(() => panel.view().skillList).toBe(true);
 
-  expect([typed, opened, typedInMenu, panel.view()].map(({ menu, skillList }) => [menu, skillList]))
-    .toEqual([[false, true], [true, false], [true, false], [false, true]]);
+  expect([typed, opened, panel.view()].map(({ menu, skillList }) => [menu, skillList]))
+    .toEqual([[false, true], [true, false], [false, true]]);
 });
 
 it("shows and sends the default effort of the read when the kept value is one that the read does not list", async () => {
@@ -184,9 +199,54 @@ it("shows the default effort and sends the selected effort when the browser refu
     cleanup.push(async () => { Object.defineProperty(globalThis, "localStorage", storage); });
     const panel = await openPanel();
     const shown = panel.view().button;
-    await userEvent.click(panel.button()!);
-    await userEvent.click(panel.menu()!.querySelector<HTMLElement>('[data-effort-option="low"]')!);
+    await panel.choose("low");
 
     expect({ shown, selected: panel.view().button, sent: await panel.send("Help.") })
       .toEqual({ shown: "doubao-seed-2.1-pro · 中", selected: "doubao-seed-2.1-pro · 低", sent: "low" });
+  });
+
+it("closes the menu when the Tab key moves the focus out of it, and Enter on the send button sends the shown effort",
+  async () => {
+    const panel = await openPanel();
+    await userEvent.type(panel.field(), "Help.");
+    await userEvent.click(panel.button()!);
+    await expect.poll(() => panel.view().menu).toBe(true);
+    await userEvent.keyboard("{Tab}");
+    const focused = document.activeElement?.className;
+    const closed = panel.view();
+    await userEvent.keyboard("{Enter}");
+    await expect.poll(() => panel.creates.length).toBe(1);
+
+    expect({ focused, closed, sent: panel.creates[0]!.create_agent_run_input.reasoning_effort }).toEqual({
+      focused: "send-button",
+      closed: { button: "doubao-seed-2.1-pro · 中", menu: false, skillList: false, lines: [] },
+      sent: "medium",
+    });
+  });
+
+it("sends the effort of a message that waits for the save, also when the author selects another effort during the wait",
+  async () => {
+    const panel = await openPanel({ model: MODEL }, { saving: true });
+    await panel.choose("low");
+    await userEvent.type(panel.field(), "Help.{Enter}");
+    await panel.choose("high");
+    const waiting = panel.creates.length;
+    await panel.saved();
+    await expect.poll(() => panel.creates.length).toBe(1);
+
+    expect({ waiting, sent: panel.creates[0]!.create_agent_run_input.reasoning_effort, shown: panel.view().button })
+      .toEqual({ waiting: 0, sent: "low", shown: "doubao-seed-2.1-pro · 高" });
+  });
+
+it.each<[string, Assistance, string | undefined, string | null]>([
+  ["a model that does not list the selected effort", { model: { ...MODEL, reasoning_efforts: ["low", "medium"],
+    default_reasoning_effort: "low" } }, "low", "doubao-seed-2.1-pro · 低"],
+  ["no model", "no model", undefined, null],
+])("shows and sends the answer of the assistance read of the send when it gives %s",
+  async (_case, next, sent, shown) => {
+    const panel = await openPanel();
+    await panel.choose("high");
+    panel.answer(next);
+
+    expect({ sent: await panel.send("Help."), shown: panel.view().button }).toEqual({ sent, shown });
   });

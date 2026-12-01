@@ -5,8 +5,8 @@ import { effortLabel } from "./reasoning-effort-choice.ts";
 
 /**
  * The choice button of the model and the Reasoning Effort, and its menu above the composer (ADR 0110 section 4). With
- * no `model`, the composer has neither. A click on a value, a click outside the menu, a second click on the button, and
- * the Escape key close the menu.
+ * no `model`, the composer has neither. A click on a value, a click outside the menu, a move of the focus out of the
+ * menu, a second click on the button, and the Escape key close the menu.
  */
 export function useChoiceMenu({ model, effort, onEffort }: {
   model: ProjectAssistanceModel | undefined;
@@ -22,24 +22,24 @@ export function useChoiceMenu({ model, effort, onEffort }: {
 
   useEffect(() => {
     if (!open) return;
-    // The button toggles the menu with its own click, so a press on it is not a press outside.
-    const outside = (event: PointerEvent) => {
+    // The button toggles the menu with its own click, so a press on it is not a press outside. A key can also move the
+    // focus out, for example Tab to the send button, so a focus outside also closes the menu.
+    const outside = (event: Event) => {
       if (!(event.target instanceof Node) || menu.current?.contains(event.target)
         || button.current?.contains(event.target)) return;
       setOpened(false);
     };
-    // The Escape key that closes the menu does not go on to the field, where it would close the Skill list too.
     const escape = (event: KeyboardEvent) => {
       if (event.key !== "Escape") return;
-      event.preventDefault();
-      event.stopPropagation();
       setOpened(false);
       button.current?.focus();
     };
     document.addEventListener("pointerdown", outside, true);
+    document.addEventListener("focusin", outside, true);
     document.addEventListener("keydown", escape, true);
     return () => {
       document.removeEventListener("pointerdown", outside, true);
+      document.removeEventListener("focusin", outside, true);
       document.removeEventListener("keydown", escape, true);
     };
   }, [open]);
