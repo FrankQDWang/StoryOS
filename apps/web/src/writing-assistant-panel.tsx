@@ -636,13 +636,29 @@ export function WritingAssistantPanel({
   }, [reference?.runId, terminal, endedReads]);
   const unresolved = reference !== undefined && (!terminal || reference.conversationId === undefined);
 
+  // When the page starts to go away, the browser fires `pagehide`, and a failure of an open after it changes nothing
+  // (#2046). When the panel goes away, the answers of its open change nothing.
+  const pageHidden = useRef(false);
+  useEffect(() => {
+    const hide = () => { pageHidden.current = true; };
+    const show = () => { pageHidden.current = false; };
+    globalThis.addEventListener("pagehide", hide);
+    globalThis.addEventListener("pageshow", show);
+    return () => {
+      globalThis.removeEventListener("pagehide", hide);
+      globalThis.removeEventListener("pageshow", show);
+      openSequence.current += 1;
+    };
+  }, []);
+
   /**
    * Opens a Conversation of the Project from the Host (ADR 0094 section 10). From the selection, the panel shows the
    * exchanges of no other Conversation: the author messages come with the Conversation read, and the result of each
    * Run with its Run read. The Run reads go together. The newest Run is the current exchange. When all Run reads
    * answered, the panel records the Conversation as the current request.
    * A failure shows no Conversation, and the next message starts a new one (#1966). The answers of an earlier
-   * selection change nothing.
+   * selection change nothing. A failure after the page started to go away changes nothing: the panel and the stored
+   * record stay on the earlier Conversation, so no message goes into a Conversation off the screen (#2046).
    */
   const openConversation = async (conversationId: string, failure: string) => {
     if (context === undefined) return;
@@ -692,6 +708,10 @@ export function WritingAssistantPanel({
       void showProposals(next, newest.run).catch(() => {});
     } catch {
       if (!latest()) return;
+      if (pageHidden.current) {
+        setOpening(undefined);
+        return;
+      }
       // The record of the earlier Conversation goes, so that no message goes into a Conversation off the screen.
       inspectSequence.current += 1;
       globalThis.sessionStorage?.removeItem(storageKey(context.scope));
