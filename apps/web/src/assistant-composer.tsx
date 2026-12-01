@@ -14,6 +14,8 @@ import {
 } from "./selection-reference-draft.ts";
 import type { SelectionReference } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { composing, useSkillPicker } from "./skill-picker.tsx";
+import { PauseSymbol, RemoveSymbol, SendSymbol, SkillSymbol } from "./composer-symbols.tsx";
+import "./assistant-composer.css";
 
 
 /** The Conversation selection of the composer: the Run and the Conversation of the panel, or a new Conversation. */
@@ -255,12 +257,13 @@ export function AssistantComposer({ context, available, sending, current, run, s
               {entry.label.candidate === true ? "的修改建议" : ""}）</>
             : draftLabels([entry])[0]}</span>
           <button type="button" aria-label="移除引用" data-remove-selection-reference=""
-            onClick={() => removeDraftReference(context.scope, entry.key)}>×</button>
+            onClick={() => removeDraftReference(context.scope, entry.key)}><RemoveSymbol /></button>
         </li>)}
         {picker.selected.map((skill) => <li key={`$${skill.name}`} data-skill-chip={skill.name}>
-          <span className="reference-label">${skill.name}</span>
+          <SkillSymbol />
+          <span className="reference-label">{skill.name}</span>
           <button type="button" aria-label="移除技能" data-remove-skill=""
-            onClick={() => picker.remove(skill.name)}>×</button>
+            onClick={() => picker.remove(skill.name)}><RemoveSymbol /></button>
         </li>)}
       </ul>}
       <textarea name="assistant-message" aria-label="给写作助手的消息" rows={2} maxLength={4000}
@@ -287,14 +290,18 @@ export function AssistantComposer({ context, available, sending, current, run, s
           const data = event.clipboardData.getData(REFERENCE_CLIPBOARD_TYPE);
           if (context !== undefined && data.length > 0 && pasteReferences(context.scope, data)) event.preventDefault();
         }}
-        placeholder="描述想修改的当前章节文字" />
+        placeholder="给写作助手发消息…" />
       <div className="composer-controls">
-        {active && context !== undefined ? <button className="cancel-run-button" type="button" data-cancel-agent-run=""
-          disabled={!cancellable} onClick={() => {
-            if (cancellable) void submitControl(freezeRunControl(context, run, { kind: "cancel" }));
-          }}>停止</button> : null}
-        <button className="send-button" type="submit" aria-label={pause ? "暂停" : "发送"}
-          disabled={!enabled || (!pause && message.trim().length === 0)}>{pause ? "■" : "↑"}</button>
+        <div className="composer-actions">
+          {active && context !== undefined ? <button className="cancel-run-button" type="button"
+            data-cancel-agent-run="" disabled={!cancellable} onClick={() => {
+              if (cancellable) void submitControl(freezeRunControl(context, run, { kind: "cancel" }));
+            }}>停止</button> : null}
+          <button className="send-button" type="submit" aria-label={pause ? "暂停" : "发送"}
+            disabled={!enabled || (!pause && message.trim().length === 0)}>
+            {pause ? <PauseSymbol /> : <SendSymbol />}
+          </button>
+        </div>
       </div>
     </form>
   </div>;

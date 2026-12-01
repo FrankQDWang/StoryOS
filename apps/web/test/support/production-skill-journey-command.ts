@@ -93,7 +93,7 @@ export async function selectThenType(page: Page, skill: string, message: string)
   await composer.click();
   await page.keyboard.type("$");
   await page.locator(`#skill-picker [data-skill-option="${skill}"]`).click();
-  await expect(page.locator(`[data-skill-chip="${skill}"]`)).toHaveText(`$${skill}×`);
+  await expect(page.locator(`[data-skill-chip="${skill}"]`)).toHaveText(skill);
   await expect(composer).toHaveValue("");
   await page.keyboard.type(message);
   await expect(composer).toHaveValue(message);
