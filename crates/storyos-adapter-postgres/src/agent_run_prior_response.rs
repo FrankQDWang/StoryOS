@@ -78,14 +78,14 @@ impl PriorResponse {
         self.decision_id.as_deref()
     }
 
-    /// Whether the response is a response of the claimed Run with no function call. Only an
-    /// earlier RunStep with `tool_choice: "required"` gives such a response that a request names:
-    /// another response with no function call ends its Run (ADR 0110 section 5).
-    pub(crate) fn calls(&self, claim: &ClaimedAgentRun) -> PriorResponseCalls {
-        match self.run_id == claim.run_id && self.call_ids.is_empty() {
-            true => PriorResponseCalls::NoFunctionCall,
-            false => PriorResponseCalls::Other,
-        }
+    /// The stored facts of the response for a request of the claimed Run at `place`. Core decides
+    /// (ADR 0110 section 5).
+    pub(crate) fn calls(
+        &self,
+        claim: &ClaimedAgentRun,
+        place: storyos_core::RunStepPlace,
+    ) -> PriorResponseCalls {
+        PriorResponseCalls::of(self.run_id == claim.run_id, self.call_ids.len(), place)
     }
 
     /// The calls of the response that no output of `outputs` with the origin `PriorResponse`

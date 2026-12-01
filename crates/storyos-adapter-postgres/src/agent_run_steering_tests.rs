@@ -93,7 +93,8 @@ async fn the_author_steers_at_each_run_step_position_and_the_next_run_step_reads
         ),
         // While the closing request is out. Its final answer does not complete the Run. The
         // closing request continues the prior response with the same input, so it sends only
-        // the output.
+        // the output. The final answer has no function call, so the request of RunStep 2 sends
+        // the Host sentence in place of the outputs (ADR 0110 section 5).
         (
             "f42",
             0xf620,
@@ -101,7 +102,7 @@ async fn the_author_steers_at_each_run_step_position_and_the_next_run_step_reads
             json!([
                 [0, "tool_request", MESSAGE, required, []],
                 [1, "advisory", null, none, [call]],
-                [2, "tool_request", STEERED, required, [call]],
+                [2, "tool_request", STEERED, required, []],
                 [3, "advisory", null, none, [call, "call_finish_1"]]
             ]),
             "2",

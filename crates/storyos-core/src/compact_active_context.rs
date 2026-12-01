@@ -241,9 +241,8 @@ fn sent_input_tokens(
             && !crate::is_conversation_skill(record, item)
             && !crate::is_earlier_turn(record, item)
     });
-    if facts.prior_response == crate::PriorResponseCalls::NoFunctionCall {
-        let sentence =
-            crate::assemble_context::count_context_item_tokens(crate::NO_FUNCTION_CALL_INPUT);
+    if let Some(sentence) = facts.prior_response.host_sentence() {
+        let sentence = crate::assemble_context::count_context_item_tokens(sentence);
         return match facts.prior_input {
             crate::PriorInput::Current => sentence,
             crate::PriorInput::Replaced => {

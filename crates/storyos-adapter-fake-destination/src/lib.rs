@@ -146,6 +146,10 @@ impl ModelProviderAdapter for FakeDestination {
         }
         let mapping_revision = HOST_FAKE_TOOL_LOOP_MAPPING_REVISION;
         let mut wire = current_input(recorded);
+        let host_sentence = recorded.host_sentence();
+        if let Some(sentence) = host_sentence {
+            wire["host_sentence"] = serde_json::json!(sentence);
+        }
         wire["mapping_revision"] = serde_json::json!(mapping_revision);
         if let Some(reference) = &create.previous_response_reference {
             wire["previous_response_reference"] = serde_json::json!(reference);
@@ -178,9 +182,11 @@ impl ModelProviderAdapter for FakeDestination {
             .iter()
             .map(|tool| tool.name)
             .collect();
+        // The Host sentence takes the place of the Tool outputs (ADR 0110 section 5).
         wire["tool_outputs"] = create
             .tool_outputs
             .iter()
+            .filter(|_| host_sentence.is_none())
             .map(|output| serde_json::json!({"call_id": output.call_id, "output": output.output}))
             .collect();
         if !create.unexecuted_call_ids.is_empty() {
@@ -357,11 +363,12 @@ fn stub_names_unsent_call(create: &CreateRequest) -> bool {
 }
 
 /// The current input that a request sends, as the tool loop wire sends it: an incremental
-/// continuation with Tool outputs sends it only when it changed after the prior response read it.
-/// A changed input says that it replaces the earlier input (ADR 0085).
+/// continuation with Tool outputs or with the Host sentence sends it only when it changed after
+/// the prior response read it. A changed input says that it replaces the earlier input (ADR 0085,
+/// ADR 0110 section 5).
 fn current_input(create: &CreateRequest) -> serde_json::Value {
-    let incremental =
-        create.previous_response_reference.is_some() && !create.tool_outputs.is_empty();
+    let incremental = create.previous_response_reference.is_some()
+        && (!create.tool_outputs.is_empty() || create.host_sentence().is_some());
     let replaced =
         create.previous_response_reference.is_some() && create.prior_input == PriorInput::Replaced;
     if incremental && !replaced {

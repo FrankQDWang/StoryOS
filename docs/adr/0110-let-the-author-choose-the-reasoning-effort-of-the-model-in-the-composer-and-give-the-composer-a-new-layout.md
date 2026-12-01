@@ -63,6 +63,7 @@ This section amends [ADR 0085](0085-reenter-each-settled-tool-result-through-con
 - The rule of ADR 0091 stays: a text with no earlier `finish` call that counted does not end the Run.
 - The route does not enforce `tool_choice: "required"` for each response. Thus the Host handles a response with text and no function call before a `finish` call that counted.
 - The request after such a response is never empty. Its input is one Host sentence, after the current input when that input replaced the earlier input. The sentence says that the last response had no function call, that the author does not see its text, and that the model must call a Tool, or call `finish` and then write the final answer.
+- In the last RunStep, the sentence has only the two facts, because the instructions of that request give the one action that is left (amended on 2026-12-02 by #2050).
 - The Host does not send the full author request again after such a response.
 - The limit of 24 RunSteps of a Run stays the stop of a model that does not follow the sentence.
 
