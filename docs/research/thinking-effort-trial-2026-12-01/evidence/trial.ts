@@ -60,6 +60,7 @@ async function stop(reason: string): Promise<never> {
   process.kill(Number(workerPid), "SIGTERM");
   note(`STOP: ${reason}`);
   if (projectId) await rawEvidence().catch((error) => note(`raw evidence: ${error}`));
+  if (projectId) await writeMeasures().catch((error) => note(`measures: ${error}`));
   throw new Error(`STOP: ${reason}`);
 }
 
@@ -225,6 +226,20 @@ async function rawEvidence(): Promise<void> {
   await dump("runs.json", `SELECT * FROM storyos.agent_runs ORDER BY run_id`);
 }
 
+async function writeMeasures(): Promise<void> {
+  const measures = {
+    level,
+    runs: runMeasures,
+    requests: await rows(`SELECT a.run_id, a.model_attempt_id, a.decision_position, a.attempt_role, a.dispatch_state,
+        (a.payload #>> '{usage,input_tokens}')::int AS input_tokens,
+        (a.payload #>> '{usage,output_tokens}')::int AS output_tokens, a.payload #>> '{decision,kind}' AS decision
+      FROM storyos.model_attempts AS a ORDER BY a.model_attempt_id`),
+    calls: await rows(`SELECT run_id, decision_position, call_position, function_name, state, refusal, arguments
+      FROM storyos.tool_calls ORDER BY run_id, decision_position, call_position`),
+  };
+  writeFileSync(join(outDir, "measures.json"), `${JSON.stringify(measures, null, 2)}\n`);
+}
+
 const files = ["chapter-01.md", "chapter-02.md", "chapter-03.md"];
 note(`level ${level}`);
 const project = await paced("createProject", () => createProject(TestServer.at(baseUrl), { title: "临水茶馆",
@@ -252,21 +267,15 @@ for (const [index, file] of files.entries()) {
 }
 await checkLimits("the Chapters");
 
-for (const spec of RUNS) await authorRun(story, spec);
+// STORYOS_TRIAL_RUNS, for example "A,D", limits a repeat to the named Runs. The Project is the same.
+const only = (process.env.STORYOS_TRIAL_RUNS ?? "").split(",").filter((label) => label.length > 0);
+for (const spec of RUNS) {
+  if (only.length === 0 || only.includes(spec.label)) await authorRun(story, spec);
+}
 process.kill(Number(workerPid), "SIGTERM");
 note("Worker stopped");
 
 await rawEvidence();
 note("raw evidence written");
-const measures = {
-  level,
-  runs: runMeasures,
-  requests: await rows(`SELECT a.run_id, a.model_attempt_id, a.decision_position, a.attempt_role, a.dispatch_state,
-      (a.payload #>> '{usage,input_tokens}')::int AS input_tokens,
-      (a.payload #>> '{usage,output_tokens}')::int AS output_tokens, a.payload #>> '{decision,kind}' AS decision
-    FROM storyos.model_attempts AS a ORDER BY a.model_attempt_id`),
-  calls: await rows(`SELECT run_id, decision_position, call_position, function_name, state, refusal, arguments
-    FROM storyos.tool_calls ORDER BY run_id, decision_position, call_position`),
-};
-writeFileSync(join(outDir, "measures.json"), `${JSON.stringify(measures, null, 2)}\n`);
+await writeMeasures();
 note("measures written");
