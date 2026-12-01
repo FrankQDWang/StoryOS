@@ -46,7 +46,7 @@ export async function verifyProductionRunEvidence(context: BrowserContext): Prom
       const responsePromise = page.waitForResponse((response) =>
         response.request().method() === "POST" && new URL(response.url()).pathname.endsWith("/agent-runs"));
       await page.locator('[name="assistant-message"]').fill(message);
-      await page.locator(".composer button").click();
+      await page.locator(".composer button.send-button").click();
       const response = await responsePromise;
       assert.equal(response.status(), 202);
       const runId = (await response.json() as CreateAgentRunResponse).effect.run_id;

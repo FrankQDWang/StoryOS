@@ -71,7 +71,7 @@ export async function verifyProductionCapturedMemory(context: BrowserContext): P
       const response = page.waitForResponse((value) => value.request().method() === "POST"
         && value.url().endsWith("/agent-runs"));
       await page.locator('[name="assistant-message"]').fill(message);
-      await page.locator(".composer button").click();
+      await page.locator(".composer button.send-button").click();
       const received = await response;
       assert.equal(received.status(), 202);
       return received.json();
