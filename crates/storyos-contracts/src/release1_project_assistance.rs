@@ -88,9 +88,16 @@ pub struct ProjectAssistanceBinding {
     pub external_compatibility_decision: String,
     pub destination: ProjectModelDestination,
     pub runtime_qualification: ModelRuntimeQualification,
-    // The name of the model of the destination for the author (ADR 0110 section 3).
+}
+
+/// The model of the destination of the binding, from the build (ADR 0110 section 3). Only the read
+/// gives it, so the replay of an earlier `updateProjectAssistance` does not change.
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
+#[serde(deny_unknown_fields)]
+pub struct ProjectAssistanceModel {
+    // The name of the model for the author.
     #[schemars(length(min = 1, max = 64))]
-    pub model_display_name: String,
+    pub display_name: String,
     // The Reasoning Effort values of the model, in the order of its profile.
     #[schemars(length(min = 1, max = 8), inner(length(min = 1, max = 32)))]
     pub reasoning_efforts: Vec<String>,
@@ -124,6 +131,9 @@ pub struct GetProjectAssistanceResponse {
     pub project_scope: crate::release1::ProjectScope,
     #[schemars(required)]
     pub assistance: Option<ProjectAssistanceBinding>,
+    // `null` exactly when `assistance` is `null`.
+    #[schemars(required)]
+    pub model: Option<ProjectAssistanceModel>,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
