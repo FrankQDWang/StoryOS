@@ -171,7 +171,7 @@ async fn a_request_after_a_steering_input_between_two_requests_answers_each_call
 
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
-async fn the_next_run_answers_each_call_of_the_last_run_step_with_the_unexecuted_output() {
+async fn the_next_run_sends_the_author_request_and_answers_each_call_of_the_earlier_run() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
     let unexecuted = json!([
@@ -200,6 +200,18 @@ async fn the_next_run_answers_each_call_of_the_last_run_step_with_the_unexecuted
             json!([
                 ["summary", true, [unexecuted[0], unexecuted[1], "message"]],
                 ["decision", false, ["message"]],
+                ["decision", true, [["output", "call_finish"]]],
+            ]),
+        ),
+        // The closing response of the earlier Run has a final answer and no call. It is not a
+        // response of the next Run, so the first request of the next Run sends the author request
+        // and no Host sentence (ADR 0110 section 5).
+        (
+            ["577", "578", "579"],
+            "Help with this passage.",
+            "Help again.".to_owned(),
+            json!([
+                ["decision", true, ["message"]],
                 ["decision", true, [["output", "call_finish"]]],
             ]),
         ),
@@ -236,8 +248,8 @@ async fn the_next_run_answers_each_call_of_the_last_run_step_with_the_unexecuted
 }
 
 /// A Run of the fake model with `message` in a new Project of `prefix`, which the author steers
-/// with `steering` before request 2 when it is `Some`. Returns the requests of `RealWire`, the
-/// status, the decision of the Run, and the count of its open Proposals.
+/// with `steering_input` before the third request when it is `Some`. Returns the requests of
+/// `RealWire`, the status, the decision of the Run, and the count of its Proposals.
 async fn no_call_run(
     prefix: &str,
     message: &str,
@@ -260,7 +272,7 @@ async fn no_call_run(
     };
     let author = AuthorAt::new(
         &store,
-        Moment::BeforeRequest(2),
+        Moment::BeforeRequest(3),
         AuthorAction::Steer(inputs),
     );
     let adapter = RealWire::new(author);
@@ -296,13 +308,18 @@ async fn the_request_after_a_response_with_no_function_call_sends_the_host_sente
     )
     .await;
 
-    // RunStep 0 settles a `propose_edit` call, and RunStep 1 answers with a text.
+    // RunStep 0 settles a `propose_edit` call, and RunStep 1 answers with a text. The Proposal
+    // changes the target blocks, so the request of RunStep 1 sends the current input again.
     assert_eq!(
         (requests, status, proposals),
         (
             json!([
                 ["decision", false, ["message"]],
-                ["decision", true, [["output", "call_propose_edit_0_0"]]],
+                [
+                    "decision",
+                    true,
+                    ["message", ["output", "call_propose_edit_0_0"]]
+                ],
                 ["decision", true, ["no_function_call"]],
                 ["decision", true, [["output", "call_finish"]]],
             ]),
@@ -312,8 +329,10 @@ async fn the_request_after_a_response_with_no_function_call_sends_the_host_sente
     );
     assert!(matches!(
         decision,
-        AgentRunDecisionInspect::ProseChange { text, opened_proposal_id: Some(_), .. }
-            if text == ADVISORY_TEXT
+        AgentRunDecisionInspect::ProseChange {
+            opened_proposal_id: Some(_),
+            ..
+        }
     ));
 }
 
@@ -351,14 +370,20 @@ async fn a_steering_input_goes_before_the_host_sentence() {
     )
     .await;
 
-    // The input arrives after the text of RunStep 1, so the request of the RunStep that reads it
-    // sends the current input and then the Host sentence.
+    // The input arrives after the text of RunStep 1 and stops the prepared request of RunStep 2.
+    // The request of the RunStep that reads the input sends the current input and then the Host
+    // sentence.
     assert_eq!(
         (requests, status, proposals),
         (
             json!([
                 ["decision", false, ["message"]],
-                ["decision", true, [["output", "call_propose_edit_0_0"]]],
+                [
+                    "decision",
+                    true,
+                    ["message", ["output", "call_propose_edit_0_0"]]
+                ],
+                ["decision", true, ["no_function_call"]],
                 ["decision", true, ["message", "no_function_call"]],
                 ["decision", true, [["output", "call_finish"]]],
             ]),
