@@ -80,9 +80,9 @@ The request of the Subrun Run has no `reasoning_effort`. Admission recorded `med
 | Run | Value | Requests | Output tokens | Times from the send of the command of the parent |
 | --- | --- | --- | --- | --- |
 | Parent Run of the author | `medium` (default) | 3 | 1,167 | first preview 98.4 s; first result 109.1 s; settlement 109.1 s (the same read) |
-| Subrun | `medium` (from the parent) | 5 | 4,450 | AgentRun made at 12.0 s; first read with the state `working` at 12.6 s; first read with the state `completed` at 93.2 s |
+| Subrun | `medium` (from the parent) | 5 | 4,450 | AgentRun made at 12.0 s; first read with the state `working` at 12.6 s; first result (the Subrun Result) and settlement at 93.2 s, the first read with the state `completed` |
 
-A Subrun gives no result to the author: its result is the ToolCall result of `start_subrun` in the parent Run. So it has no first result. It worked for about 81 s. The time of its AgentRun is from the log of the request guard, and the other times are from the reads of the script each second.
+The first result of the Subrun is its Subrun Result, the final answer of the Subrun. The state `completed` means that the Subrun has this final answer (ADR 0103), and the author can read it. So the Subrun Result was available at the first read with the state `completed`: 93.2 s after the send of the command of the parent, and about 81 s after the AgentRun of the Subrun was made. The first result and the settlement of the Subrun are the same read. The time of its AgentRun is from the log of the request guard, and the other times are from the reads of the script each second.
 
 The Subrun read the three Chapters with one `read_chapter` call in each of three requests and then called `finish`. Its last two requests have 1,867 and 1,626 output tokens.
 
