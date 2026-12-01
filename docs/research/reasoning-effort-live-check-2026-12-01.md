@@ -2,7 +2,7 @@
 
 This record is the live check of [ME-06: Run the Live Check of the Reasoning Effort on the Agent Plan Route](https://github.com/FrankQDWang/StoryOS/issues/2035) and of [ADR 0110](../adr/0110-let-the-author-choose-the-reasoning-effort-of-the-model-in-the-composer-and-give-the-composer-a-new-layout.md) section 6.
 
-Raw evidence is on the tag `evidence/me-06-reasoning-effort-live-2026-12-01`, in `docs/research/reasoning-effort-live-check-2026-12-01/evidence/`. The tag holds the plan, the request guard, the scripts, and for each scenario the Server log, the Worker log, the wire payloads, the ToolCalls, the stored Runs, and the measures. It holds no database dump and no Project Export Archive.
+Raw evidence is on the tag `evidence/me-06-reasoning-effort-live-2026-12-01` at the commit `5fd2f689a32e988c0a3b93b41ccafd122b8ffe0e`, in `docs/research/reasoning-effort-live-check-2026-12-01/evidence/`. The tag holds the plan, the request guard, the scripts, and for each scenario the Server log, the Worker log, the wire payloads, the ToolCalls, the stored Runs, and the measures. It holds no database dump and no Project Export Archive.
 
 ## Plan
 
