@@ -711,11 +711,11 @@ export function WritingAssistantPanel({
   }, [storedReadDone, context === undefined, requestedConversationId]);
 
   /**
-   * `onRecorded` runs in the same step that stores the request record, before the request goes. `effort` is the
-   * Reasoning Effort that the composer showed when the author sent the message.
+   * `onRecorded` runs in the same step that stores the request record, before the request goes. `chosen` is the
+   * Reasoning Effort that the author chose when the author sent the message, or `undefined` for no choice.
    */
   const submit = (message: string, onAdmitted: () => void, frozen?: SentReferences, onRecorded?: () => void,
-    selected?: SentSkills, effort?: string) => {
+    selected?: SentSkills, chosen?: string) => {
     if (availability === "unavailable") {
       setRefused(true);
       return;
@@ -743,9 +743,13 @@ export function WritingAssistantPanel({
     setRefused(false);
     setStatus("");
     void (async () => {
+      // A failed read gives no model, so the composer shows no choice button.
       const assistance = await getProjectAssistance({
         baseUrl: context.baseUrl, fetchImpl: context.fetchImpl,
         projectId: context.scope.project_id,
+      }).catch((error: unknown) => {
+        setModel(undefined);
+        throw error;
       });
       // A Project without a binding uses the destination that the deployment offers (ADR 0048).
       if (assistance.project_scope.owner_user_id !== context.scope.owner_user_id
@@ -755,7 +759,8 @@ export function WritingAssistantPanel({
         setStatus("写作助手当前不可用。你仍可以直接写作。");
         return;
       }
-      // The effort goes with the model of this read, so a value that the profile no longer lists becomes the default.
+      // The effort goes with the model of this read, so the default of this read applies when the author chose no value
+      // or a value that the profile no longer lists.
       // The composer then shows this model too.
       const sentModel: ProjectAssistanceModel | undefined = assistance.model;
       setModel(sentModel);
@@ -811,7 +816,7 @@ export function WritingAssistantPanel({
           instruction: { kind: "absent" },
           cause: { kind: "author_request" },
           ...(selected === undefined ? {} : { skill_selections: selected.references }),
-          ...(sentModel === undefined ? {} : { reasoning_effort: chosenEffort(sentModel, effort) }),
+          ...(sentModel === undefined ? {} : { reasoning_effort: chosenEffort(sentModel, chosen) }),
           client_contract_revision: RELEASE_1_PROTOCOL_PROFILE.release_identity.web_client_contract_revision,
           security_policy_revision: SECURITY_POLICY_REVISION,
           correlation_id: current.correlationId,
@@ -1035,7 +1040,7 @@ export function WritingAssistantPanel({
         <AssistantComposer key={context === undefined ? "none" : `${context.scope.owner_user_id}:${context.scope.project_id}`}
           context={context} available={availability === "available"} sending={busy} current={reference} run={run}
           skills={skills} model={availability === "available" ? model : undefined}
-          effort={model === undefined ? undefined : chosenEffort(model, keptEffort)} onEffort={(value) => {
+          chosen={keptEffort} onEffort={(value) => {
             if (context === undefined) return;
             setKeptEffort(value);
             keepEffort(context.scope, value);

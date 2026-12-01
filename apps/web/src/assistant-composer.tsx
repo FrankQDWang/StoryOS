@@ -24,11 +24,11 @@ type ConversationSelection = { runId?: string; conversationId?: string; conversa
 
 /**
  * A message that waits for the automatic save (ADR 0108, section 1). It keeps the draft of its send, the message and
- * its references, Skills, and Reasoning Effort, and its Conversation selection. `selected` gives false after the author
+ * its references, Skills, and Reasoning Effort choice, and its Conversation selection. `selected` gives false after the author
  * opened another Conversation.
  */
 type WaitingSend = { draft: string; text: string; references: SentReferences; skills: SentSkills | undefined;
-  effort: string | undefined; selection: ConversationSelection | undefined; selected: () => boolean };
+  chosen: string | undefined; selection: ConversationSelection | undefined; selected: () => boolean };
 
 /** True when `left` and `right` select the same Run and Conversation, or both a new Conversation. */
 const sameSelection = (left: ConversationSelection | undefined, right: ConversationSelection | undefined) =>
@@ -39,7 +39,7 @@ const sameSelection = (left: ConversationSelection | undefined, right: Conversat
 const sentReferences = (entries: readonly DraftReference[]) => ({ references: entries.map((entry) => entry.reference),
   labels: draftLabels(entries), keys: entries.map((entry) => entry.key) });
 
-export function AssistantComposer({ context, available, sending, current, run, skills, model, effort, onEffort, onSend,
+export function AssistantComposer({ context, available, sending, current, run, skills, model, chosen, onEffort, onSend,
   onRunControl, onStatus, onGuidanceRetained }: {
   context?: AssistantContext | undefined;
   available: boolean;
@@ -50,11 +50,11 @@ export function AssistantComposer({ context, available, sending, current, run, s
   skills?: readonly SkillCatalogEntry[] | undefined;
   /** The model of the Project for the choice button, or `undefined` when the composer shows no choice button. */
   model?: ProjectAssistanceModel | undefined;
-  /** The Reasoning Effort of the next Run. */
-  effort?: string | undefined;
+  /** The Reasoning Effort that the author chose, or `undefined` when the author chose none. */
+  chosen?: string | undefined;
   onEffort?: (value: string) => void;
   onSend: (message: string, acknowledged: () => void, frozen?: SentReferences, recorded?: () => void,
-    selected?: SentSkills, effort?: string) => void;
+    selected?: SentSkills, chosen?: string) => void;
   /**
    * Starts a run control or a wait for the save in the current Conversation selection. `refresh` reads the Run again.
    * `selected` gives false after the author selected another Conversation, and the composer then shows no result of the
@@ -91,7 +91,7 @@ export function AssistantComposer({ context, available, sending, current, run, s
   // text (ADR 0108, section 1). A pause, a guidance, and a cancellation do not wait. The send button is disabled during
   // the wait.
   const [waiting, setWaiting] = useState<WaitingSend>();
-  const choice = useChoiceMenu({ model, effort, onEffort: (value) => onEffort?.(value) });
+  const choice = useChoiceMenu({ model, chosen, onEffort: (value) => onEffort?.(value) });
   // The picker selects Skills only for a message that starts a new Run. It adds no Skill while a message waits for the
   // save or goes to the Server, so the admission clears only the Skills of that message. The menu and the Skill list
   // have one place above the composer, so the list shows no entry while the menu is open.
@@ -183,7 +183,7 @@ export function AssistantComposer({ context, available, sending, current, run, s
     }
     const input = resend.request.steer_agent_run_input;
     onSend(input.author_message.text, () => setMessage(""), { references: input.selection_references ?? [],
-      labels: resend.labels ?? [], keys: resend.referenceKeys ?? [] }, recorded, undefined, effort);
+      labels: resend.labels ?? [], keys: resend.referenceKeys ?? [] }, recorded, undefined, chosen);
   }, [resend, known, active]);
   // The read of the Run clears the status, so the status shows after it.
   useEffect(() => {
@@ -211,11 +211,12 @@ export function AssistantComposer({ context, available, sending, current, run, s
   const submit = () => {
     if (!enabled) return;
     if (context?.canSubmit !== true) {
-      // The message, its references, its Skills, its effort, and its Conversation selection are the ones of this send.
+      // The message, its references, its Skills, its effort choice, and its Conversation selection are the ones of this
+      // send.
       if (message.trim().length > 0) setWaiting({ draft: message, text: message.trim(),
         references: sentReferences(sentDraftEntries(draft.entries)),
         skills: picker.selected.length === 0 ? undefined : { references: [...picker.selected], unavailable: picker.clear },
-        effort, selection: current, selected: onRunControl().selected });
+        chosen, selection: current, selected: onRunControl().selected });
       return;
     }
     if (active && context !== undefined) {
@@ -227,7 +228,7 @@ export function AssistantComposer({ context, available, sending, current, run, s
         setMessage("");
         picker.clear();
       }, undefined, recorded, picker.selected.length === 0 ? undefined
-        : { references: picker.selected, unavailable: picker.clear }, effort);
+        : { references: picker.selected, unavailable: picker.clear }, chosen);
     }
   };
 
@@ -240,7 +241,7 @@ export function AssistantComposer({ context, available, sending, current, run, s
       picker.clear();
       // A draft that the author changed since the send stays in the input, also a change of white space only.
       if (latestMessage.current === send.draft) setMessage("");
-    }, send.references, recorded, send.skills, send.effort);
+    }, send.references, recorded, send.skills, send.chosen);
   };
   useEffect(() => {
     if (waiting === undefined) return;

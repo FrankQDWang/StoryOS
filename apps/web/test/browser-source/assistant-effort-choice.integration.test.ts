@@ -205,24 +205,38 @@ it("shows the default effort and sends the selected effort when the browser refu
       .toEqual({ shown: "doubao-seed-2.1-pro · 中", selected: "doubao-seed-2.1-pro · 低", sent: "low" });
   });
 
-it("closes the menu when the Tab key moves the focus out of it, and Enter on the send button sends the shown effort",
-  async () => {
-    const panel = await openPanel();
-    await userEvent.type(panel.field(), "Help.");
-    await userEvent.click(panel.button()!);
-    await expect.poll(() => panel.view().menu).toBe(true);
-    await userEvent.keyboard("{Tab}");
-    const focused = document.activeElement?.className;
-    const closed = panel.view();
-    await userEvent.keyboard("{Enter}");
-    await expect.poll(() => panel.creates.length).toBe(1);
+it("moves the focus to the selected effort when the menu opens, so that the keyboard selects a value, and closes the"
+  + " menu when the focus leaves it", async () => {
+  const panel = await openPanel();
+  await userEvent.type(panel.field(), "Help.");
+  const focused = () => {
+    const element = document.activeElement;
+    return element?.getAttribute("data-effort-option") ?? element?.tagName.toLowerCase();
+  };
+  panel.button()!.focus();
+  await userEvent.keyboard("{Enter}");
+  await expect.poll(() => panel.view().menu).toBe(true);
+  const opened = focused();
+  await userEvent.keyboard("{Shift>}{Tab}{/Shift}{Enter}");
+  const selected = { ...panel.view(), focus: document.activeElement === panel.button() };
+  await userEvent.keyboard("{Enter}");
+  await expect.poll(() => panel.view().menu).toBe(true);
+  const reopened = focused();
+  // The Tab key goes from the last value to the message field, which is outside the menu.
+  await userEvent.keyboard("{Tab}{Tab}{Tab}");
+  const left = { menu: panel.view().menu, focus: focused() };
+  await userEvent.keyboard("{Enter}");
+  await expect.poll(() => panel.creates.length).toBe(1);
 
-    expect({ focused, closed, sent: panel.creates[0]!.create_agent_run_input.reasoning_effort }).toEqual({
-      focused: "send-button",
-      closed: { button: "doubao-seed-2.1-pro · 中", menu: false, skillList: false, lines: [] },
-      sent: "medium",
+  expect({ opened, selected, reopened, left, sent: panel.creates[0]!.create_agent_run_input.reasoning_effort })
+    .toEqual({
+      opened: "medium",
+      selected: { button: "doubao-seed-2.1-pro · 低", menu: false, skillList: false, lines: [], focus: true },
+      reopened: "low",
+      left: { menu: false, focus: "textarea" },
+      sent: "low",
     });
-  });
+});
 
 it("sends the effort of a message that waits for the save, also when the author selects another effort during the wait",
   async () => {
@@ -238,15 +252,27 @@ it("sends the effort of a message that waits for the save, also when the author 
       .toEqual({ waiting: 0, sent: "low", shown: "doubao-seed-2.1-pro · 高" });
   });
 
-it.each<[string, Assistance, string | undefined, string | null]>([
-  ["a model that does not list the selected effort", { model: { ...MODEL, reasoning_efforts: ["low", "medium"],
+it.each<[string, string | undefined, Assistance, string | undefined, string | null]>([
+  ["a model that does not list the selected effort", "high", { model: { ...MODEL, reasoning_efforts: ["low", "medium"],
     default_reasoning_effort: "low" } }, "low", "doubao-seed-2.1-pro · 低"],
-  ["no model", "no model", undefined, null],
+  ["another default after no choice", undefined, { model: { ...MODEL, default_reasoning_effort: "low" } }, "low",
+    "doubao-seed-2.1-pro · 低"],
+  ["no model", "high", "no model", undefined, null],
 ])("shows and sends the answer of the assistance read of the send when it gives %s",
-  async (_case, next, sent, shown) => {
+  async (_case, choice, next, sent, shown) => {
     const panel = await openPanel();
-    await panel.choose("high");
+    if (choice !== undefined) await panel.choose(choice);
     panel.answer(next);
 
     expect({ sent: await panel.send("Help."), shown: panel.view().button }).toEqual({ sent, shown });
   });
+
+it("shows no choice button after the assistance read of a send fails", async () => {
+  const panel = await openPanel();
+  panel.answer("failed");
+  await userEvent.type(panel.field(), "Help.");
+  await userEvent.click(panel.host.querySelector<HTMLButtonElement>("button.send-button")!);
+  await expect.poll(() => panel.host.querySelector("[role=status]")?.textContent).toBe("无法提交请求，请稍后再试。");
+
+  expect({ button: panel.view().button, creates: panel.creates.length }).toEqual({ button: null, creates: 0 });
+});

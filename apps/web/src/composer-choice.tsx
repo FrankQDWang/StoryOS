@@ -1,27 +1,32 @@
 import { useEffect, useRef, useState } from "react";
 import type { ProjectAssistanceModel } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { CheckSymbol } from "./composer-symbols.tsx";
-import { effortLabel } from "./reasoning-effort-choice.ts";
+import { chosenEffort, effortLabel } from "./reasoning-effort-choice.ts";
 
 /**
  * The choice button of the model and the Reasoning Effort, and its menu above the composer (ADR 0110 section 4). With
  * no `model`, the composer has neither. A click on a value, a click outside the menu, a move of the focus out of the
- * menu, a second click on the button, and the Escape key close the menu.
+ * menu, a second click on the button, and the Escape key close the menu. The open menu has the focus on the selected
+ * effort, so that the keyboard reaches each value with Tab and selects it with Enter.
  */
-export function useChoiceMenu({ model, effort, onEffort }: {
+export function useChoiceMenu({ model, chosen, onEffort }: {
   model: ProjectAssistanceModel | undefined;
-  /** The effort of the next Run, which the button shows. */
-  effort: string | undefined;
+  /** The effort that the author chose, or `undefined` for the default of the model. */
+  chosen: string | undefined;
   onEffort: (value: string) => void;
 }) {
   const [opened, setOpened] = useState(false);
-  const shown = model !== undefined && effort !== undefined;
-  const open = opened && shown;
+  const open = opened && model !== undefined;
   const menu = useRef<HTMLDivElement>(null);
   const button = useRef<HTMLButtonElement>(null);
+  const close = () => {
+    setOpened(false);
+    button.current?.focus();
+  };
 
   useEffect(() => {
     if (!open) return;
+    menu.current?.querySelector<HTMLElement>('[data-effort-option][aria-checked="true"]')?.focus();
     // The button toggles the menu with its own click, so a press on it is not a press outside. A key can also move the
     // focus out, for example Tab to the send button, so a focus outside also closes the menu.
     const outside = (event: Event) => {
@@ -30,9 +35,7 @@ export function useChoiceMenu({ model, effort, onEffort }: {
       setOpened(false);
     };
     const escape = (event: KeyboardEvent) => {
-      if (event.key !== "Escape") return;
-      setOpened(false);
-      button.current?.focus();
+      if (event.key === "Escape") close();
     };
     document.addEventListener("pointerdown", outside, true);
     document.addEventListener("focusin", outside, true);
@@ -44,10 +47,11 @@ export function useChoiceMenu({ model, effort, onEffort }: {
     };
   }, [open]);
 
-  if (!shown) return { open: false, button: null, menu: null };
+  if (model === undefined) return { open: false, button: null, menu: null };
+  const effort = chosenEffort(model, chosen);
   const select = (value: string) => {
     onEffort(value);
-    setOpened(false);
+    close();
   };
   return {
     open,
@@ -59,7 +63,7 @@ export function useChoiceMenu({ model, effort, onEffort }: {
       <div className="choice-section" role="group" aria-label="模型">
         <div className="choice-heading" aria-hidden="true">模型</div>
         <button type="button" role="menuitemradio" aria-checked="true" data-model-option=""
-          onClick={() => setOpened(false)}>
+          onClick={close}>
           <span>{model.display_name}</span><CheckSymbol />
         </button>
       </div>
