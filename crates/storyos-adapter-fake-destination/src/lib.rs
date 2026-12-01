@@ -219,7 +219,11 @@ impl ModelProviderAdapter for FakeDestination {
         };
         let unanswered = recovery_plan::leaves_prior_calls_unanswered(create)
             .then_some(recovery_plan::UNANSWERED_CALL_REASON)
-            .or_else(|| stub_names_unsent_call(create).then_some(STUB_CALL_MISSING_REASON));
+            .or_else(|| stub_names_unsent_call(create).then_some(STUB_CALL_MISSING_REASON))
+            .or_else(|| {
+                tool_loop_plan::outside_script(create)
+                    .then_some(tool_loop_plan::UNSCRIPTED_REQUEST_REASON)
+            });
         let plan = match (unanswered.or(rejection), unknown) {
             (Some(reason), _) => FakePlan::Observed(Observation::Rejected {
                 reason: reason.to_owned(),

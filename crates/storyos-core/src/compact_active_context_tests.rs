@@ -315,6 +315,7 @@ fn the_phase_requests_compaction_from_the_threshold_or_the_host_fake_prefix() {
         prior_reported_tokens: prior,
         prior_decision_id: None,
         prior_input: crate::PriorInput::Current,
+        prior_response: crate::PriorResponseCalls::Other,
         decision_position: "0",
         compacted_earlier: false,
     };
@@ -377,6 +378,7 @@ fn the_text_of_overlapping_selection_references_counts_toward_compaction() {
             prior_reported_tokens: Some(780_000),
             prior_decision_id: None,
             prior_input: crate::PriorInput::Current,
+            prior_response: crate::PriorResponseCalls::Other,
             decision_position: "0",
             compacted_earlier: false,
         })
@@ -417,6 +419,7 @@ fn the_host_fake_compacts_one_time_or_at_each_named_run_step() {
             prior_reported_tokens: None,
             prior_decision_id: None,
             prior_input: crate::PriorInput::Current,
+            prior_response: crate::PriorResponseCalls::Other,
             decision_position,
             compacted_earlier,
         })
@@ -548,12 +551,49 @@ fn the_expected_input_counts_the_chapter_list_with_the_current_input() {
         prior_reported_tokens: Some(0),
         prior_decision_id: None,
         prior_input: crate::PriorInput::Current,
+        prior_response: crate::PriorResponseCalls::Other,
         decision_position: "0",
         compacted_earlier: false,
     })
     .sent_input_tokens;
 
     assert_eq!((sent, list_tokens), (without_list + 50, Some(50)));
+}
+
+/// ADR 0056 and ADR 0110 section 5: after a response of the Run with no function call, the
+/// expected input is the Host sentence, after the current input only when it replaced the earlier
+/// input.
+#[test]
+fn the_expected_input_after_a_response_with_no_function_call_counts_the_host_sentence() {
+    let decision =
+        crate::assemble_current_passage_context(&passage_assembly("Write the quarrel.", "Rain."));
+    let current: u64 = decision.selected.iter().map(|item| item.token_count).sum();
+    let sentence =
+        crate::assemble_context::count_context_item_tokens(crate::NO_FUNCTION_CALL_INPUT);
+    let sent = |prior_input| {
+        CompactionTrigger::from_facts(&super::CompactionRequestFacts {
+            model_registration_revision: crate::AGENT_PLAN_REGISTRATION.revision,
+            budget_bounds: crate::BudgetBounds::AgentPlanRequestV2.as_str(),
+            author_message: "Write the quarrel.",
+            decision: Some(&decision),
+            declared_target_texts: &[],
+            prior_reported_tokens: Some(0),
+            prior_decision_id: None,
+            prior_input,
+            prior_response: crate::PriorResponseCalls::NoFunctionCall,
+            decision_position: "1",
+            compacted_earlier: false,
+        })
+        .sent_input_tokens
+    };
+
+    assert_eq!(
+        [
+            sent(crate::PriorInput::Current),
+            sent(crate::PriorInput::Replaced)
+        ],
+        [sentence, current + sentence]
+    );
 }
 
 /// ADR 0056 and ADR 0094 section 4: the expected input counts the `memory_index` item when the
@@ -586,6 +626,7 @@ fn the_expected_input_counts_the_memory_index_with_the_current_input() {
         prior_reported_tokens: Some(0),
         prior_decision_id: None,
         prior_input: crate::PriorInput::Current,
+        prior_response: crate::PriorResponseCalls::Other,
         decision_position: "0",
         compacted_earlier: false,
     })
@@ -626,6 +667,7 @@ fn the_expected_input_counts_the_skill_catalog_and_each_exact_load_and_read_outp
             prior_reported_tokens: Some(0),
             prior_decision_id: Some("decision-1"),
             prior_input,
+            prior_response: crate::PriorResponseCalls::Other,
             decision_position: "1",
             compacted_earlier: false,
         })
@@ -724,6 +766,7 @@ fn the_expected_input_counts_each_exact_chapter_read_and_search_output() {
             prior_reported_tokens: Some(0),
             prior_decision_id: Some("decision-1"),
             prior_input,
+            prior_response: crate::PriorResponseCalls::Other,
             decision_position: "1",
             compacted_earlier: false,
         })

@@ -9,7 +9,7 @@ use storyos_core::{
     ContextSourceClass, ModelAdapter, NativeStreamItem, OrdinaryPassageResolution, RetrievalBounds,
     StreamItemState, ToolExposure,
 };
-pub use storyos_core::{PriorInput, RequestBounds};
+pub use storyos_core::{PriorInput, PriorResponseCalls, RequestBounds};
 
 use crate::{ClaimedAgentRun, CompleteAgentRun, CompleteAgentRunError};
 
@@ -212,18 +212,6 @@ pub enum ToolOutputOrigin {
     PriorResponse,
     /// An earlier RunStep of the Run: only a full input sends it again, with its call.
     EarlierStep,
-}
-
-/// What the prior response of a request called (ADR 0110 section 5).
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
-pub enum PriorResponseCalls {
-    /// The request names no prior response, the prior response has a function call, or it is a
-    /// response of an earlier Run.
-    #[default]
-    Other,
-    /// A response of an earlier RunStep of this Run with no function call. The request sends
-    /// `NO_FUNCTION_CALL_INPUT` in place of an empty input or of the full author request.
-    NoFunctionCall,
 }
 
 /// One selected Context Assembly item that the request sends.

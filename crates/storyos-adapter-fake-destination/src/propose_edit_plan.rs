@@ -14,7 +14,8 @@
 //!   only `finish`.
 //! - `SCRIPT:propose_twice`: two correct calls in one response.
 //! - `SCRIPT:propose_again`: a correct call alone, then a second correct call alone.
-//! - `SCRIPT:propose_text_before_finish`: a correct call alone, then only `finish`.
+//! - `SCRIPT:propose_text_before_finish`: a correct call alone, then a text with no function
+//!   call (`tool_loop_plan`), then only `finish`.
 //! - `SCRIPT:propose_finish_first`: a `finish` call before a correct call in one response.
 //! - `SCRIPT:propose_research_finish_first`: as `propose_finish_first`, and a `submit_research`
 //!   call that cites no captured source after the correct call.

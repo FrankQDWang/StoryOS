@@ -164,7 +164,8 @@ pub use compact_active_context::{
 };
 pub use continuation_input::{
     ContinuationIdentity, ContinuationInputMapping, ContinuationMappingInput, PriorInput,
-    continuation_boundary_matches, continuation_mapping_can_represent, map_continuation_input,
+    PriorResponseCalls, continuation_boundary_matches, continuation_mapping_can_represent,
+    map_continuation_input,
 };
 pub use create_admission::{
     CreateAdmission, CreateAdmissionFacts, RouteFacts, admit_create, admit_route,

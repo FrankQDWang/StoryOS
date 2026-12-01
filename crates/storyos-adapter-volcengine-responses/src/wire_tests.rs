@@ -170,6 +170,7 @@ fn the_compaction_estimate_counts_each_text_that_the_request_sends() {
         prior_reported_tokens: None,
         prior_decision_id: None,
         prior_input: PriorInput::Current,
+        prior_response: storyos_core::PriorResponseCalls::Other,
         decision_position: "0",
         compacted_earlier: false,
     })

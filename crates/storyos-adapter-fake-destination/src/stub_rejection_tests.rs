@@ -5,6 +5,7 @@ use storyos_application::{
 use storyos_core::{ModelAdapter, ToolChoice, ToolExposure};
 
 use super::{FakeDestination, FakeExchange, FakePlan, STUB_CALL_MISSING_REASON};
+use crate::tool_loop_plan::UNSCRIPTED_REQUEST_REASON;
 
 fn stub(call_id: &str, read_call_id: &str) -> String {
     format!(
@@ -111,5 +112,25 @@ async fn the_fake_refuses_a_stub_that_names_a_call_that_the_request_does_not_sen
             None,
             Some(STUB_CALL_MISSING_REASON.to_owned()),
         ]
+    );
+}
+
+#[tokio::test]
+async fn the_fake_refuses_a_closing_request_of_always_text_before_the_last_run_step() {
+    let closing = |decision_position| {
+        let DestinationRequest::Create(request) = later_request(Vec::new()) else {
+            unreachable!("later_request makes a Create request")
+        };
+        DestinationRequest::Create(CreateRequest {
+            author_message: "SCRIPT:always_text".to_owned(),
+            tool_choice: ToolChoice::None,
+            run_step: storyos_core::AgentRunKind::Author.run_step_place(decision_position),
+            ..request
+        })
+    };
+
+    assert_eq!(
+        [rejection(closing(5)).await, rejection(closing(23)).await],
+        [Some(UNSCRIPTED_REQUEST_REASON.to_owned()), None]
     );
 }

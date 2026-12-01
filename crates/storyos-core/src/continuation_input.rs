@@ -15,6 +15,18 @@ pub enum PriorInput {
     Replaced,
 }
 
+/// What the prior response of a request called (ADR 0110 section 5).
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum PriorResponseCalls {
+    /// The request names no prior response, the prior response has a function call, or it is a
+    /// response of an earlier Run.
+    #[default]
+    Other,
+    /// A response of an earlier RunStep of this Run with no function call. The request sends
+    /// `NO_FUNCTION_CALL_INPUT` in place of an empty input or of the full author request.
+    NoFunctionCall,
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ContinuationInputMapping {
     None,
