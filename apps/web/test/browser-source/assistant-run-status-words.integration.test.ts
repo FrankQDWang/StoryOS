@@ -175,14 +175,9 @@ it("shows the settled outcome, and not the kept text, when the Run settles with 
   expect(panel.shown()).toEqual({ status: null, results: [NO_RESULT_SENTENCE], buttons: [], skills: null });
 });
 
-// A scheduled read and a read of `刷新` can overlap. The panel shows a read when it answers, but not a read that answers
-// after a read that started later.
-it.each([
-  ["the scheduled read answers first", [1, 2], [["较早的回答。"], ["较新的回答。"]]],
-  ["the read of `刷新` answers first", [2, 1], [["较新的回答。"], ["较新的回答。"]]],
-] as const)("shows the newest decision when a scheduled read and a read of `刷新` overlap and %s", async (
-  _, order, shown,
-) => {
+// One Run read is open at a time (ADR 0109 section 3). A read of `刷新` waits for the open scheduled read, and the
+// panel shows each read when it answers.
+it("shows each decision in order when the author presses `刷新` while a scheduled read is open", async () => {
   const panel = await openPanel([{ status: "claimed", decision: advisory(DECISION, "先看第二句。") },
     { status: "claimed", decision: advisory(id("fa7"), "较早的回答。") },
     { status: "claimed", decision: advisory(id("fac"), "较新的回答。") }, settled], { held: [1, 2] });
@@ -190,16 +185,49 @@ it.each([
   await expect.poll(panel.pending).toBe(1);
   await panel.fire();
   await panel.press();
+  const whileOpen = panel.requested();
+  await panel.answer(1);
   await expect.poll(panel.requested).toBe(3);
-  await panel.answer(order[0]);
   const first = panel.shown().results;
-  await panel.answer(order[1]);
+  await panel.answer(2);
   const second = panel.shown().results;
   await expect.poll(panel.pending).toBe(1);
   await panel.refresh();
 
   await expect.poll(() => panel.shown().results).toEqual(["最后的回答。"]);
-  expect([first, second]).toEqual(shown);
+  expect([whileOpen, first, second]).toEqual([2, ["较早的回答。"], ["较新的回答。"]]);
+});
+
+// Reads stop when the Run settles (ADR 0109 section 3). A check of `刷新` that waited for an open read that found the
+// Run settled sends no read.
+it("sends no Run read for a check of `刷新` that waited for a read that found the Run settled", async () => {
+  const panel = await openPanel([{ status: "claimed", decision: advisory(DECISION, "先看第二句。") }, settled],
+    { held: [1] });
+  await expect.poll(() => panel.shown().results).toEqual(["先看第二句。"]);
+  await expect.poll(panel.pending).toBe(1);
+  await panel.fire();
+  await panel.press();
+  await panel.answer(1);
+
+  await expect.poll(() => panel.shown().results).toEqual(["最后的回答。"]);
+  expect({ requested: panel.requested(), unavailable: panel.text().includes("请求结果暂不可读取") })
+    .toEqual({ requested: 2, unavailable: false });
+});
+
+// A check of `刷新` that waited for an open check of the same Run uses only an outcome that passed the checks of the
+// read. A Run of another Project is a failure, so the second check reads the Run itself and shows its failure.
+it("shows the failure of a check of `刷新` that waited for a check that found a Run of another Project", async () => {
+  const other = { ...settled, project_scope: { ...scope, project_id: id("fae") } };
+  const panel = await openPanel([{ status: "claimed", decision: advisory(DECISION, "先看第二句。") }, other, other],
+    { held: [1] });
+  await expect.poll(() => panel.shown().results).toEqual(["先看第二句。"]);
+  await panel.press();
+  await panel.press();
+  await panel.answer(1);
+
+  await expect.poll(panel.answered).toBe(3);
+  await expect.poll(() => panel.text().includes("请求结果暂不可读取")).toBe(true);
+  expect(panel.requested()).toBe(3);
 });
 
 it.each(["queued", "claimed", "paused"] as const)(

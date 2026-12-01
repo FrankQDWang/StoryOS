@@ -229,6 +229,8 @@ async function openPanel({ conversations, answers = {}, stored: storedRun = STOR
     exchanges: () => [...host.querySelectorAll("[data-assistant-history-run], [data-assistant-current-run]")]
       .map((section) => [...section.querySelectorAll(".assistant-author-message, .assistant-result, "
         + "[data-assistant-result-loading]")].map((line) => line.textContent)),
+    /** The dispatch state of the panel: the status of the shown Run. */
+    dispatch: () => host.querySelector("#writing-assistant-panel")!.getAttribute("data-assistant-dispatch"),
     shownRunId: () => host.querySelector("[data-assistant-current-run]") === null ? null
       : host.querySelector("#writing-assistant-panel")!.getAttribute("data-assistant-run-id"),
     status: () => host.querySelector("[role=status]")?.textContent ?? null,
@@ -422,50 +424,43 @@ const OPENED_PROPOSAL = runningRead("completed", { ...PROSE.decision, locations:
   opened_proposal: { kind: "present", proposal_id: PROPOSAL_1 } });
 const CANCELLED = runningRead("cancelled", { kind: "absent" });
 
-describe.each([
-  // The scheduled read is held, and the check of the author finds the Run completed.
-  ["a scheduled Run read", OPENED_PROPOSAL, async (panel: Panel) => {
-    await panel.poll();
-    await panel.click("button[data-assistant-inspect]");
-  }, { "POST /anti-forgery-challenges": null, [`POST /agent-runs/${RUNNING.runId}/cancel`]: null }],
-  // The check of the author is held, and the scheduled read finds the Run completed.
-  ["the check of the author", OPENED_PROPOSAL, async (panel: Panel) => {
-    await panel.click("button[data-assistant-inspect]");
-    await panel.poll();
-  }, { "POST /anti-forgery-challenges": null, [`POST /agent-runs/${RUNNING.runId}/cancel`]: null }],
-  // The read after the run control is held, and the scheduled read finds the Run cancelled.
-  ["the Run read after a run control", CANCELLED, async (panel: Panel) => {
-    await panel.click("button[data-cancel-agent-run]");
-    await panel.poll();
-  }, {}],
-] as const)("%s that started before a selection", (_, settled, start, unusedRoutes) => {
-  it.each([
-    ["fails", "before", SERVICE_UNAVAILABLE], ["fails", "after", SERVICE_UNAVAILABLE],
-    ["answers", "before", settled], ["answers", "after", settled],
-  ] as const)("%s %s the selected Conversation opens, and shows nothing", async (__, order, late) => {
-    let reads = 0;
-    const panel = await openPanel({ conversations: [A], stored: RUNNING, answers: { ...unusedRoutes,
-      // In the order of the answers: the first read finds the Run running, the read that is not held finds it
-      // settled, and the held read answers last.
-      [runRoute(RUNNING)]: () => [runningRead("claimed", { kind: "absent" }), settled, late][reads++]!(),
-      [PROPOSAL_READ_1]: null } });
-    const heldRead = `${runRoute(RUNNING)}#2`;
-    panel.hold(heldRead);
-    await start(panel);
-    const beforeSelection = [...panel.opened];
-    if (order === "before") {
-      panel.hold(A_READ);
-      await panel.select(A);
-      await panel.release(heldRead, A_READ);
-    } else {
-      await panel.select(A);
-      await panel.release(heldRead);
-    }
+const CHECK = "button[data-assistant-inspect]";
+const CONTROL = "button[data-cancel-agent-run]";
+const NO_CONTROL = { "POST /anti-forgery-challenges": null, [`POST /agent-runs/${RUNNING.runId}/cancel`]: null };
 
-    expect({ opened: panel.opened, status: panel.status(), shown: panel.exchanges(), runId: panel.shownRunId(),
-      unexpected: panel.unexpected, unused: panel.unused() }).toEqual({ opened: beforeSelection, status: null,
-      shown: A_SHOWN, runId: RUNS[2]!.runId, unexpected: [], unused: [] });
-  });
+// ADR 0109 section 3: one Run read is open at a time. A scheduled read, the check of the author, and the read after a
+// run control each start no Run read while another Run read is open. A check and the read after a run control wait for
+// the open read and then read the Run again. A scheduled refresh starts no read, and the end of the open read schedules
+// the next one.
+describe.each([
+  ["a scheduled Run read", "the check of the author", OPENED_PROPOSAL, NO_CONTROL,
+    async (panel: Panel) => { await panel.poll(); await panel.click(CHECK); }, async () => {}],
+  ["the check of the author", "a scheduled Run read", OPENED_PROPOSAL, NO_CONTROL,
+    async (panel: Panel) => { await panel.click(CHECK); await panel.poll(); }, (panel: Panel) => panel.poll()],
+  ["the Run read after a run control", "the check of the author", CANCELLED, {},
+    async (panel: Panel) => { await panel.click(CONTROL); await panel.click(CHECK); }, async () => {}],
+  ["the check of the author", "the Run read after a run control", CANCELLED, {},
+    async (panel: Panel) => { await panel.click(CHECK); await panel.click(CONTROL); }, async () => {}],
+] as const)("while %s is open, %s", (_, __, settled, unusedRoutes, start, next) => {
+  it.each([["fails", SERVICE_UNAVAILABLE], ["answers", runningRead("claimed", { kind: "absent" })]] as const)(
+    "starts no Run read, and reads the Run after the open read %s", async (___, late) => {
+      let reads = 0;
+      const panel = await openPanel({ conversations: [], stored: RUNNING, answers: { ...unusedRoutes,
+        "GET /conversations": null, [PROPOSAL_READ_1]: null,
+        // In the order of the reads: the first read finds the Run running, the held read answers `late`, and the
+        // next read finds it settled.
+        [runRoute(RUNNING)]: () => [runningRead("claimed", { kind: "absent" }), late, settled][reads++]!() } });
+      const heldRead = `${runRoute(RUNNING)}#2`;
+      panel.hold(heldRead);
+      await start(panel);
+      const whileOpen = { reads, inFlight: panel.inFlight() };
+      await panel.release(heldRead);
+      await next(panel);
+
+      expect({ whileOpen, reads, dispatch: panel.dispatch(), unexpected: panel.unexpected, unused: panel.unused() })
+        .toEqual({ whileOpen: { reads: 1, inFlight: [runRoute(RUNNING)] }, reads: 3,
+          dispatch: settled === CANCELLED ? "cancelled" : "completed", unexpected: [], unused: [] });
+    });
 });
 
 it.each([
@@ -485,6 +480,24 @@ it.each([
       .toEqual({ inFlight: [PROPOSAL_READ_1, PROPOSAL_READ_2].sort(), afterFirst: [], opened: [PROPOSAL_1, PROPOSAL_2],
         unexpected: [], unused: [] });
   });
+
+// A run control that waits for an open check of the same Run ends after the whole check, also after its Proposal
+// read, so the check does not clear the sentence of the run control.
+it("keeps the sentence of a run control that waited for an open check until the Proposal read of the check", async () => {
+  const panel = await openPanel({ conversations: [], stored: RUNNING, answers: { "GET /conversations": null } });
+  const heldRead = `${runRoute(RUNNING)}#2`;
+  panel.hold(heldRead, PROPOSAL_READ_1);
+  await panel.click(CHECK);
+  await panel.click(CONTROL);
+  await panel.release(heldRead);
+  const beforeProposal = { status: panel.status(), opened: [...panel.opened] };
+  await panel.release(PROPOSAL_READ_1);
+
+  expect({ beforeProposal, status: panel.status(), opened: panel.opened, dispatch: panel.dispatch(),
+    unexpected: panel.unexpected, unused: panel.unused() }).toEqual({
+    beforeProposal: { status: "正在确认任务操作…", opened: [] }, status: "任务已取消。", opened: [PROPOSAL_1], dispatch: "completed",
+    unexpected: [], unused: [] });
+});
 
 it.each(["the Run read", "the later selection"] as const)(
   "gives no Proposal to the editor from a Run read of a run control that started before a selection, with %s first",
@@ -565,15 +578,18 @@ it.each(["before", "after"] as const)(
   async (order) => {
     let reads = 0;
     const panel = await openPanel({ conversations: [A], stored: RUNNING, answers: {
-      "POST /anti-forgery-challenges": null, [`POST /agent-runs/${RUNNING.runId}/cancel`]: null,
       [runRoute(RUNNING)]: () => [runningRead("claimed", { kind: "absent" }), OPENED_PROPOSAL, OPENED_PROPOSAL][reads++]!(),
       [PROPOSAL_READ_1]: null } });
-    const heldRead = `${runRoute(RUNNING)}#2`;
-    panel.hold(heldRead);
+    const cancel = `POST /agent-runs/${RUNNING.runId}/cancel`;
+    panel.hold(cancel);
+    await panel.click("button[data-cancel-agent-run]");
+    // The scheduled read finds the Run completed, and the list of Conversations becomes usable. One Run read is open at
+    // a time (ADR 0109 section 3), so the earlier Run read is the read after the run control.
     await panel.poll();
-    // The check of the author finds the Run completed, and the list of Conversations becomes usable.
-    await panel.click("button[data-assistant-inspect]");
     const beforeSelection = [...panel.opened];
+    const heldRead = `${runRoute(RUNNING)}#3`;
+    panel.hold(heldRead);
+    await panel.release(cancel);
     refuseRecordsOf(A);
     if (order === "before") {
       panel.hold(A_READ);
