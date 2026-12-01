@@ -3,7 +3,9 @@
 //! section 3). The response comes from the prior binding of the request, not from a RunStep
 //! position: a RunStep that read a steering input before its request has no Model Attempt.
 
-use storyos_application::{ClaimedAgentRun, CompleteAgentRunError, ToolOutput, ToolOutputOrigin};
+use storyos_application::{
+    ClaimedAgentRun, CompleteAgentRunError, PriorResponseCalls, ToolOutput, ToolOutputOrigin,
+};
 
 use crate::agent_run_tool_authority::damaged;
 use crate::agent_run_work::complete_unavailable;
@@ -24,6 +26,8 @@ pub(crate) struct PriorResponse {
     function_request: bool,
     /// The call identifiers of the function call items of the response, in item order.
     call_ids: Vec<String>,
+    /// The Run of the Model Attempt of the response.
+    run_id: String,
 }
 
 impl PriorResponse {
@@ -42,7 +46,8 @@ impl PriorResponse {
             .query_opt(
                 "SELECT decision_id::text, payload #>> '{decision,kind}',
                         jsonb_path_query_array(payload,
-                                               '$.items[*] ? (@.role == \"tool\").call_id')::text
+                                               '$.items[*] ? (@.role == \"tool\").call_id')::text,
+                        run_id::text
                    FROM storyos.model_attempts
                   WHERE owner_user_id = $1::text::uuid AND project_id = $2::text::uuid
                     AND continuation_binding_id IS NOT NULL
@@ -64,12 +69,23 @@ impl PriorResponse {
             decision_id: row.get(/*idx*/ 0),
             function_request: row.get::<_, Option<&str>>(/*idx*/ 1) == Some("tool_request"),
             call_ids: call_ids.into_iter().flatten().collect(),
+            run_id: row.get(/*idx*/ 3),
         })
     }
 
     /// The Decision whose ToolCalls answer the calls of the response.
     pub(crate) fn decision_id(&self) -> Option<&str> {
         self.decision_id.as_deref()
+    }
+
+    /// Whether the response is a response of the claimed Run with no function call. Only an
+    /// earlier RunStep with `tool_choice: "required"` gives such a response that a request names:
+    /// another response with no function call ends its Run (ADR 0110 section 5).
+    pub(crate) fn calls(&self, claim: &ClaimedAgentRun) -> PriorResponseCalls {
+        match self.run_id == claim.run_id && self.call_ids.is_empty() {
+            true => PriorResponseCalls::NoFunctionCall,
+            false => PriorResponseCalls::Other,
+        }
     }
 
     /// The calls of the response that no output of `outputs` with the origin `PriorResponse`

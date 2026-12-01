@@ -26,6 +26,11 @@ impl ToolChoice {
     }
 }
 
+/// The one input of a request after a response of its Run with no function call, after the
+/// current input when that input replaced the earlier input (ADR 0110 section 5).
+pub const NO_FUNCTION_CALL_INPUT: &str = "Your last response had no function call, and the author \
+does not see its text: call a Tool, or call finish and then write the final answer.";
+
 /// The most RunSteps of one Run (ADR 0091 section 5).
 pub const MAX_RUN_STEPS: u64 = 24;
 

@@ -207,6 +207,7 @@ fn the_expected_input_counts_the_skill_and_catalog_text_only_when_the_request_se
             prior_reported_tokens: Some(1_000),
             prior_decision_id: Some("decision-1"),
             prior_input,
+            prior_response: crate::PriorResponseCalls::Other,
             decision_position: "1",
             compacted_earlier: false,
         })
@@ -367,6 +368,7 @@ fn the_expected_input_counts_a_skill_of_the_conversation_only_in_a_full_input() 
             prior_reported_tokens: Some(1_000),
             prior_decision_id: None,
             prior_input: crate::PriorInput::Replaced,
+            prior_response: crate::PriorResponseCalls::Other,
             decision_position: "0",
             compacted_earlier: false,
         })

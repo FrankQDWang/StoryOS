@@ -31,6 +31,8 @@ The reason to keep an earlier Registration is a stored Run that names it: the Ru
 
 A superseded Registration, and its mapping branch, stays in the code while a stored Run can name it. When a database holds data, a new Registration does not remove the earlier one. A later ticket removes it after a check shows that no stored Run that can continue names it, and the ticket records that check.
 
+> Amended by [ADR 0110](0110-let-the-author-choose-the-reasoning-effort-of-the-model-in-the-composer-and-give-the-composer-a-new-layout.md) section 2 on 2026-12-01: the Registration `fa31` replaces `fa30` and the mapping `v16` in the code, and the installation checks before the upgrade that no Run that can continue exists (section 6).
+
 ## Considered options
 
 - **Keep each earlier Registration and mapping branch.** Refused: no stored Run needs them, and each later change of the adapter must keep about eight request forms the same.

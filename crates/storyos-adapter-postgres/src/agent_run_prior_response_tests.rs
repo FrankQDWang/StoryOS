@@ -7,12 +7,15 @@ use std::sync::Mutex;
 use serde_json::{Value, json};
 use storyos_adapter_fake_destination::FakeDestination;
 use storyos_application::{
-    AgentRunReadSelection, AgentRunReadStore, ConversationSelection, CreatePurpose, CreateRequest,
-    DestinationRequest, DispatchClaim, ModelProviderAdapter, ModelStreamSink, NoContractFaults,
-    Observation, PreDispatchRefusal, PreparedRequest, RequestAttempt, RequestRoute,
-    complete_agent_run,
+    AgentRunDecisionInspect, AgentRunReadSelection, AgentRunReadStore, ConversationSelection,
+    CreatePurpose, CreateRequest, DestinationRequest, DispatchClaim, ModelProviderAdapter,
+    ModelStreamSink, NoContractFaults, Observation, PreDispatchRefusal, PreparedRequest,
+    RequestAttempt, RequestRoute, complete_agent_run,
 };
-use storyos_core::{ACTIVE_COMPACTION_REQUEST_PREFIX, AgentRunStatus, RequestBounds};
+use storyos_contracts::ProseChangeLocationOutcome;
+use storyos_core::{
+    ACTIVE_COMPACTION_REQUEST_PREFIX, ADVISORY_TEXT, AgentRunStatus, RequestBounds,
+};
 
 use crate::shared_tests::agent_run_finish_rule::tool_loop_run;
 use crate::shared_tests::agent_run_steering::{
@@ -20,26 +23,38 @@ use crate::shared_tests::agent_run_steering::{
 };
 use crate::shared_tests::author_edit::AUTHOR_EDIT_TEST_LOCK;
 use crate::shared_tests::command_sequence_support::stores;
-use crate::shared_tests::model_gateway::{Admission, RuntimeClock, claim_run};
+use crate::shared_tests::model_gateway::{Admission, RuntimeClock, assisted_chapter, claim_run};
 
 /// The adapter `inner`, which also keeps the input of each Create request in the body that the
 /// tool loop wire of the Agent Plan route builds for it.
 struct RealWire<A> {
     inner: A,
     bodies: Mutex<Vec<Value>>,
+    inputs: Mutex<Vec<Value>>,
 }
+
+/// The Host sentence that ADR 0110 section 5 requires, written here apart from the constant that
+/// builds the request.
+const HOST_SENTENCE: &str = "Your last response had no function call, and the author does not \
+see its text: call a Tool, or call finish and then write the final answer.";
 
 impl<A> RealWire<A> {
     fn new(inner: A) -> Self {
         Self {
             inner,
             bodies: Mutex::new(Vec::new()),
+            inputs: Mutex::new(Vec::new()),
         }
     }
 
+    /// The `input` of the body of each Create request, in order.
+    fn inputs(&self) -> Vec<Value> {
+        self.inputs.lock().unwrap().clone()
+    }
+
     /// For each Create request in order: its purpose, whether it names a prior response, and
-    /// each input item as `message`, `[output, call_id]`, `[unexecuted, call_id]`, or
-    /// `[call, call_id]`.
+    /// each input item as `message`, `no_function_call` (the Host sentence of ADR 0110 section
+    /// 5), `[output, call_id]`, `[unexecuted, call_id]`, or `[call, call_id]`.
     fn requests(self) -> Value {
         Value::Array(self.bodies.into_inner().unwrap())
     }
@@ -60,8 +75,7 @@ impl<A: ModelProviderAdapter + Sync> ModelProviderAdapter for RealWire<A> {
                     model_attempt_id: "018f0000-0000-7001-8000-000000057f00".to_owned(),
                 }),
                 route: RequestRoute {
-                    mapping_revision: storyos_core::AGENT_PLAN_START_SUBRUN_MAPPING_REVISION
-                        .to_owned(),
+                    mapping_revision: storyos_core::AGENT_PLAN_MAPPING_REVISION.to_owned(),
                     endpoint: Some("http://127.0.0.1:9".to_owned()),
                     bounds: Some(RequestBounds {
                         max_output_tokens: 1024,
@@ -89,6 +103,9 @@ impl<A: ModelProviderAdapter + Sync> ModelProviderAdapter for RealWire<A> {
                     }
                     Some("function_call_output") => json!(["output", item["call_id"]]),
                     Some("function_call") => json!(["call", item["call_id"]]),
+                    _ if item["content"][0]["text"] == HOST_SENTENCE => {
+                        json!("no_function_call")
+                    }
                     _ => json!("message"),
                 })
                 .collect();
@@ -101,6 +118,7 @@ impl<A: ModelProviderAdapter + Sync> ModelProviderAdapter for RealWire<A> {
                 | CreatePurpose::IntentPass
                 | CreatePurpose::Subrun => "decision",
             };
+            self.inputs.lock().unwrap().push(body["input"].clone());
             self.bodies.lock().unwrap().push(json!([
                 purpose,
                 body["previous_response_id"].is_string(),
@@ -165,7 +183,7 @@ async fn a_request_after_a_steering_input_between_two_requests_answers_each_call
 
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
-async fn the_next_run_answers_each_call_of_the_last_run_step_with_the_unexecuted_output() {
+async fn the_next_run_sends_the_author_request_and_answers_each_call_of_the_earlier_run() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
     let unexecuted = json!([
@@ -194,6 +212,18 @@ async fn the_next_run_answers_each_call_of_the_last_run_step_with_the_unexecuted
             json!([
                 ["summary", true, [unexecuted[0], unexecuted[1], "message"]],
                 ["decision", false, ["message"]],
+                ["decision", true, [["output", "call_finish"]]],
+            ]),
+        ),
+        // The closing response of the earlier Run has a final answer and no call. It is not a
+        // response of the next Run, so the first request of the next Run sends the author request
+        // and no Host sentence (ADR 0110 section 5).
+        (
+            ["577", "578", "579"],
+            "Help with this passage.",
+            "Help again.".to_owned(),
+            json!([
+                ["decision", true, ["message"]],
                 ["decision", true, [["output", "call_finish"]]],
             ]),
         ),
@@ -227,4 +257,220 @@ async fn the_next_run_answers_each_call_of_the_last_run_step_with_the_unexecuted
             "{script}"
         );
     }
+}
+
+/// The facts of one Run of `no_call_run`.
+struct NoCallRun {
+    /// The requests of `RealWire`.
+    requests: Value,
+    /// The `input` of each request.
+    inputs: Vec<Value>,
+    status: AgentRunStatus,
+    decision: AgentRunDecisionInspect,
+    /// The text of the response of the last RunStep.
+    final_answer: Option<String>,
+    proposals: i64,
+}
+
+/// A Run of the fake model with `message` in a new Project of `prefix`, which the author steers
+/// with `steering_input` before the third request when it is `Some`.
+async fn no_call_run(prefix: &str, message: &str, steering_input: Option<&str>) -> NoCallRun {
+    let (store, admin) = stores().await;
+    let (scope, chapter_id) = assisted_chapter(&store, prefix).await;
+    let run_id = Admission {
+        message,
+        ..Default::default()
+    }
+    .admit(&store, &scope, &chapter_id, prefix)
+    .await;
+    let inputs = match steering_input {
+        Some(text) => {
+            let suffix = u16::from_str_radix(&format!("{prefix}f"), 16).unwrap();
+            vec![steering(&store, &scope, suffix, &run_id, text, None).await]
+        }
+        None => Vec::new(),
+    };
+    let author = AuthorAt::new(
+        &store,
+        Moment::BeforeRequest(3),
+        AuthorAction::Steer(inputs),
+    );
+    let adapter = RealWire::new(author);
+    settle(&store, &admin, &scope, &run_id, &adapter)
+        .await
+        .unwrap();
+    let record = store
+        .read_agent_run(&scope, &run_id, &AgentRunReadSelection::Current)
+        .await
+        .unwrap()
+        .unwrap();
+    let row = admin
+        .query_one(
+            "SELECT (SELECT payload #>> '{decision,text}' FROM storyos.model_attempts
+                      WHERE run_id = $1::text::uuid AND attempt_role = 'decision'
+                      ORDER BY decision_position DESC LIMIT 1),
+                    (SELECT count(*) FROM storyos.proposals
+                      WHERE source_run_id = $1::text::uuid)",
+            &[&run_id],
+        )
+        .await
+        .unwrap();
+    NoCallRun {
+        inputs: adapter.inputs(),
+        requests: adapter.requests(),
+        status: record.status,
+        decision: record.decision,
+        final_answer: row.get(0),
+        proposals: row.get(1),
+    }
+}
+
+/// ADR 0110 section 5: the request after a response with text and no function call has the Host
+/// sentence. It is never empty, and it does not send the author request again.
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn the_request_after_a_response_with_no_function_call_sends_the_host_sentence() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let run = no_call_run(
+        "150",
+        "Revise these passages in the narrator voice. SCRIPT:propose_text_before_finish",
+        None,
+    )
+    .await;
+    // The Proposal of the `propose_edit` call is the one that the Run shows, and it is open.
+    let AgentRunDecisionInspect::ProseChange {
+        opened_proposal_id: Some(opened),
+        locations: Some(locations),
+        ..
+    } = &run.decision
+    else {
+        panic!("{:?}", run.decision)
+    };
+    let open: Vec<_> = locations
+        .iter()
+        .map(|location| match &location.outcome {
+            ProseChangeLocationOutcome::Opened { proposal_id, .. } => (
+                proposal_id == opened,
+                location
+                    .current
+                    .as_ref()
+                    .map(|current| current.closure.as_str()),
+            ),
+            other => panic!("{other:?}"),
+        })
+        .collect();
+
+    // RunStep 0 settles a `propose_edit` call, and RunStep 1 answers with a text. The Proposal
+    // changes the target blocks, so the request of RunStep 1 sends the current input again.
+    assert_eq!(
+        (
+            run.requests,
+            run.status,
+            run.final_answer,
+            run.proposals,
+            open
+        ),
+        (
+            json!([
+                ["decision", false, ["message"]],
+                [
+                    "decision",
+                    true,
+                    ["message", ["output", "call_propose_edit_0_0"]]
+                ],
+                ["decision", true, ["no_function_call"]],
+                ["decision", true, [["output", "call_finish"]]],
+            ]),
+            AgentRunStatus::Completed,
+            Some(ADVISORY_TEXT.to_owned()),
+            1,
+            vec![(true, Some("open"))],
+        )
+    );
+}
+
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn a_run_with_no_settled_tool_call_does_not_send_the_author_request_again() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let run = no_call_run("151", "SCRIPT:text_first", None).await;
+
+    assert_eq!(
+        (run.requests, run.status),
+        (
+            json!([
+                ["decision", false, ["message"]],
+                ["decision", true, ["no_function_call"]],
+                ["decision", true, [["output", "call_finish"]]],
+            ]),
+            AgentRunStatus::Completed,
+        )
+    );
+    assert!(matches!(
+        run.decision,
+        AgentRunDecisionInspect::Advisory { text, .. } if text == ADVISORY_TEXT
+    ));
+}
+
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn a_steering_input_goes_before_the_host_sentence() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let run = no_call_run(
+        "152",
+        "Revise these passages in the narrator voice. SCRIPT:propose_text_before_finish",
+        Some("Keep the voice."),
+    )
+    .await;
+
+    let steered = run.inputs[3][0]["content"][0]["text"]
+        .as_str()
+        .unwrap_or_default();
+
+    // The input arrives after the text of RunStep 1 and stops the prepared request of RunStep 2.
+    // The request of the RunStep that reads the input sends the current input with the steering
+    // input, and then the Host sentence.
+    assert_eq!(
+        (
+            run.requests,
+            run.status,
+            run.proposals,
+            steered.contains("Keep the voice.")
+        ),
+        (
+            json!([
+                ["decision", false, ["message"]],
+                [
+                    "decision",
+                    true,
+                    ["message", ["output", "call_propose_edit_0_0"]]
+                ],
+                ["decision", true, ["no_function_call"]],
+                ["decision", true, ["message", "no_function_call"]],
+                ["decision", true, [["output", "call_finish"]]],
+            ]),
+            AgentRunStatus::Completed,
+            1,
+            true,
+        )
+    );
+}
+
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn a_model_that_never_calls_a_function_stops_at_the_limit_of_24_run_steps() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let run = no_call_run("153", "SCRIPT:always_text", None).await;
+    let mut expected = vec![json!(["decision", false, ["message"]])];
+    expected.extend(vec![json!(["decision", true, ["no_function_call"]]); 23]);
+
+    // The last RunStep gives its text as the final answer, as the limit does for each Run.
+    assert_eq!(
+        (run.requests, run.status),
+        (Value::Array(expected), AgentRunStatus::Completed)
+    );
+    assert!(matches!(
+        run.decision,
+        AgentRunDecisionInspect::Advisory { text, .. } if text == ADVISORY_TEXT
+    ));
 }

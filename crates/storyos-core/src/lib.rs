@@ -164,7 +164,8 @@ pub use compact_active_context::{
 };
 pub use continuation_input::{
     ContinuationIdentity, ContinuationInputMapping, ContinuationMappingInput, PriorInput,
-    continuation_boundary_matches, continuation_mapping_can_represent, map_continuation_input,
+    PriorResponseCalls, continuation_boundary_matches, continuation_mapping_can_represent,
+    map_continuation_input,
 };
 pub use create_admission::{
     CreateAdmission, CreateAdmissionFacts, RouteFacts, admit_create, admit_route,
@@ -220,8 +221,8 @@ pub use embedding_request::{
     MANUSCRIPT_EMBEDDING_PURPOSE, admit_embedding, embedding_binding_to_make,
 };
 pub use finish_rule::{
-    FinishRuleOutcome, MAX_RUN_STEPS, PriorStepCall, RunStepLimit, RunStepPlace, StepLimitNotice,
-    ToolChoice, apply_finish_rule, step_tool_choice,
+    FinishRuleOutcome, MAX_RUN_STEPS, NO_FUNCTION_CALL_INPUT, PriorStepCall, RunStepLimit,
+    RunStepPlace, StepLimitNotice, ToolChoice, apply_finish_rule, step_tool_choice,
 };
 pub use function_calling::{
     PROBE_FIXTURE_CAPABILITY_PROFILE, PROBE_FIXTURE_REGISTRATION, ToolProbe, tool_probe,
@@ -446,9 +447,8 @@ pub use tool_exposure::{
     requests_function, response_disposition,
 };
 pub use tool_loop_profile::{
-    AGENT_PLAN_REGISTRATION, AGENT_PLAN_START_SUBRUN_MAPPING_REVISION,
-    HOST_FAKE_TOOL_LOOP_CAPABILITY_PROFILE, HOST_FAKE_TOOL_LOOP_MAPPING_REVISION,
-    HOST_FAKE_TOOL_LOOP_REGISTRATION,
+    AGENT_PLAN_MAPPING_REVISION, AGENT_PLAN_REGISTRATION, HOST_FAKE_TOOL_LOOP_CAPABILITY_PROFILE,
+    HOST_FAKE_TOOL_LOOP_MAPPING_REVISION, HOST_FAKE_TOOL_LOOP_REGISTRATION,
 };
 pub use tool_registration::{
     ContractCheck, ContractDifference, MCP_STREAMABLE_HTTP_ADAPTER_REVISION, RegisteredTool,

@@ -65,6 +65,8 @@ pub(crate) struct PriorChain {
     pub decision_id: Option<String>,
     /// Whether the prior response read the current input of the request.
     pub prior_input: storyos_application::PriorInput,
+    /// Whether the prior response is a response of this Run with no function call.
+    pub prior_response: storyos_application::PriorResponseCalls,
 }
 
 /// The prior binding that the current continuation decision selects, or `None` when the decision
@@ -111,7 +113,17 @@ pub(crate) async fn prior_chain(
         )
         .await
         .map_err(complete_unavailable)?;
-    Ok(row.map(|row| PriorChain {
+    let Some(row) = row else {
+        return Ok(None);
+    };
+    let prior_response = crate::agent_run_prior_response::PriorResponse::load(
+        client,
+        claim,
+        crate::agent_run_prior_response::PriorKey::Binding(&binding),
+    )
+    .await?
+    .calls(claim);
+    Ok(Some(PriorChain {
         model_attempt_id: row.get(/*idx*/ 0),
         reference: row.get(/*idx*/ 1),
         reported_tokens: row
@@ -119,6 +131,7 @@ pub(crate) async fn prior_chain(
             .and_then(|tokens| tokens.parse().ok()),
         decision_id: row.get(/*idx*/ 3),
         prior_input: continuation.prior_input,
+        prior_response,
     }))
 }
 
@@ -153,6 +166,8 @@ pub(crate) async fn summary_request(
         selection_references: Vec::new(),
         previous_response_reference,
         prior_input: storyos_application::PriorInput::Current,
+        // The summary body sends its own instruction message after the outputs.
+        prior_response: storyos_application::PriorResponseCalls::Other,
         tool_exposure: storyos_core::ToolExposure::empty(),
         tool_choice: storyos_core::ToolChoice::None,
         run_step: crate::agent_run_finish_rule::run_step_place(run)?,

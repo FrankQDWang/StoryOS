@@ -196,6 +196,8 @@ pub struct CompactionRequestFacts<'a> {
     pub prior_decision_id: Option<&'a str>,
     /// Whether the prior response read the current input of the request.
     pub prior_input: crate::PriorInput,
+    /// Whether the prior response is a response of this Run with no function call.
+    pub prior_response: crate::PriorResponseCalls,
     /// The Decision position of the RunStep of the request.
     pub decision_position: &'a str,
     /// Whether the Run compacted at an earlier RunStep.
@@ -226,6 +228,8 @@ impl CompactionTrigger {
 /// no Tool result sends the new turn: each selected item, each selection reference text, and
 /// each declared target text. A later RunStep sends the outputs of the calls of its prior
 /// response, and the current input again only when the prior response did not read it (ADR 0085).
+/// After a response of the Run with no function call, it sends the Host sentence in place of the
+/// outputs (ADR 0110 section 5).
 /// The request continues a prior response, so it does not send the `SKILL.md` of a Skill of the
 /// Conversation (ADR 0089 section 5) or the earlier turns of the Conversation (ADR 0102).
 fn sent_input_tokens(
@@ -237,6 +241,16 @@ fn sent_input_tokens(
             && !crate::is_conversation_skill(record, item)
             && !crate::is_earlier_turn(record, item)
     });
+    if facts.prior_response == crate::PriorResponseCalls::NoFunctionCall {
+        let sentence =
+            crate::assemble_context::count_context_item_tokens(crate::NO_FUNCTION_CALL_INPUT);
+        return match facts.prior_input {
+            crate::PriorInput::Current => sentence,
+            crate::PriorInput::Replaced => {
+                input_tokens(current, record, facts.declared_target_texts) + sentence
+            }
+        };
+    }
     let tool_results = crate::function_outputs(record);
     let outputs: u64 = tool_results
         .iter()

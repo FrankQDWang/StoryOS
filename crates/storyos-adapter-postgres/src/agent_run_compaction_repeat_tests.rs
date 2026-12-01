@@ -448,3 +448,35 @@ async fn a_run_that_a_compaction_cannot_fit_ends_as_too_long() {
         );
     }
 }
+
+/// ADR 0056 and ADR 0110 section 5: after a response of the Run with no function call, the
+/// expected input of the next request is the Host sentence, not the author message again.
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn the_request_after_a_response_with_no_function_call_counts_only_the_host_sentence() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, admin) = stores().await;
+    // The text of RunStep 0 reports 810,000 tokens, 2,646 below the threshold of 812,646. The
+    // author message of about 4,800 tokens would go above it, and the Host sentence does not.
+    let message = "Help again. ".repeat(/*n*/ 400);
+    let replies = vec![
+        finish_events("resp_finish"),
+        streamed("resp_decision", ADVICE),
+        with_usage(
+            streamed("resp_text", ADVICE),
+            /*input*/ 809_900,
+            /*output*/ 100,
+        ),
+        finish_events("resp_finish_2"),
+        streamed("resp_closing", ADVICE),
+    ];
+    let run_id = second_run_on_agent_plan(&store, &admin, ["85a", "85c"], &message, replies).await;
+
+    assert_eq!(
+        (
+            Value::from(records(&admin, &run_id).await),
+            settlement(&admin, &run_id).await
+        ),
+        (json!([]), json!(["completed", null, 3]))
+    );
+}
