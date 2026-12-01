@@ -4,10 +4,10 @@ use std::sync::Mutex;
 
 use storyos_application::{
     AgentRunReadSelection, AgentRunReadStore, CacheUse, CreatePurpose, DestinationRequest,
-    ModelProviderAdapter, ModelResponse, ModelStreamSink, ModelUsage, NoContractFaults,
-    Observation, PreDispatchRefusal, PreparedRequest, ProjectScope, ReferenceRetrieval,
-    ReportedBinding, ResponseReference, RetrievePurpose, StreamControl, WirePayloadProjection,
-    complete_agent_run,
+    DispatchClaim, ModelProviderAdapter, ModelResponse, ModelStreamSink, ModelUsage,
+    NoContractFaults, Observation, PreDispatchRefusal, PreparedRequest, ProjectScope,
+    ReferenceRetrieval, ReportedBinding, RequestAttempt, RequestRoute, ResponseReference,
+    RetrievePurpose, StreamControl, WirePayloadProjection, complete_agent_run,
 };
 use storyos_contracts::RunPreviewInspect;
 use storyos_core::{
@@ -75,6 +75,8 @@ struct PreviewRoute<'a> {
     scope: ProjectScope,
     run_id: String,
     requests: Mutex<Vec<&'static str>>,
+    /// Each request that the Run sent.
+    sent: Mutex<Vec<DestinationRequest>>,
     previews: Mutex<Vec<[Option<RunPreviewInspect>; 2]>>,
 }
 
@@ -115,18 +117,22 @@ fn plan(name: &'static str) -> Planned {
 }
 
 /// The name of `request` in `REQUESTS`, or `None` for a request that the real route refuses or
-/// that the Run must not send: a Create that is not a decision, a Retrieve of another reference,
-/// an Abort, or a route that is not current or has no endpoint or bounds (ADR 0097).
+/// cannot answer with a new stream, or that the Run must not send: a Create that is not a
+/// decision, a successor that is a closing request, a Retrieve of another reference, an Abort, a
+/// claimed attempt, or a route that is not current or has no endpoint, bounds, or credential
+/// reference (ADR 0097).
 fn request_name(request: &DestinationRequest) -> Option<&'static str> {
-    let (name, route) = match request {
+    let (name, route, attempt) = match request {
         DestinationRequest::Create(create) if create.purpose == CreatePurpose::Decision => (
             match (create.successor_of.is_some(), create.tool_choice) {
-                (true, _) => "successor",
+                (true, ToolChoice::Required) => "successor",
+                (true, ToolChoice::None) => return None,
                 (false, ToolChoice::None) => "closing",
                 (false, ToolChoice::Required) if create.tool_outputs.is_empty() => "create",
                 (false, ToolChoice::Required) => "required",
             },
             &create.route,
+            &create.attempt,
         ),
         DestinationRequest::Retrieve(retrieve) if retrieve.response_reference == REFERENCE => (
             match retrieve.purpose {
@@ -134,15 +140,59 @@ fn request_name(request: &DestinationRequest) -> Option<&'static str> {
                 RetrievePurpose::LateResult => "late_result",
             },
             &retrieve.route,
+            &retrieve.attempt,
         ),
         DestinationRequest::Create(_)
         | DestinationRequest::Retrieve(_)
         | DestinationRequest::Abort(_) => return None,
     };
-    let current = route.mapping_revision == AGENT_PLAN_START_SUBRUN_MAPPING_REVISION
+    let served = matches!(attempt, RequestAttempt::New)
+        && route.mapping_revision == AGENT_PLAN_START_SUBRUN_MAPPING_REVISION
         && route.endpoint.is_some()
-        && route.bounds.is_some();
-    current.then_some(name)
+        && route.bounds.is_some()
+        && route.credential_reference.is_some();
+    served.then_some(name)
+}
+
+/// The names of the copies of `request` that the route must refuse: the copy as a claimed
+/// attempt, the copy with no credential reference, and for a successor, the copy as a closing
+/// request.
+fn refused_copies(request: &DestinationRequest) -> Vec<Option<&'static str>> {
+    let copy =
+        |change: &dyn Fn(&mut RequestAttempt, &mut RequestRoute, Option<&mut ToolChoice>)| {
+            let mut copy = request.clone();
+            match &mut copy {
+                DestinationRequest::Create(create) => {
+                    let successor = create.successor_of.is_some();
+                    change(
+                        &mut create.attempt,
+                        &mut create.route,
+                        successor.then_some(&mut create.tool_choice),
+                    );
+                }
+                DestinationRequest::Retrieve(retrieve) => {
+                    change(&mut retrieve.attempt, &mut retrieve.route, None);
+                }
+                DestinationRequest::Abort(_) => {}
+            }
+            request_name(&copy)
+        };
+    let mut copies = vec![
+        copy(&|attempt, _, _| {
+            *attempt = RequestAttempt::Claimed(DispatchClaim {
+                model_attempt_id: "attempt_e8b".to_owned(),
+            });
+        }),
+        copy(&|_, route, _| route.credential_reference = None),
+    ];
+    if matches!(request, DestinationRequest::Create(create) if create.successor_of.is_some()) {
+        copies.push(copy(&|_, _, choice| {
+            if let Some(choice) = choice {
+                *choice = ToolChoice::None;
+            }
+        }));
+    }
+    copies
 }
 
 impl ModelProviderAdapter for PreviewRoute<'_> {
@@ -154,6 +204,7 @@ impl ModelProviderAdapter for PreviewRoute<'_> {
         request: &DestinationRequest,
     ) -> Result<PreparedRequest<Self::Prepared>, PreDispatchRefusal> {
         let name = request_name(request);
+        self.sent.lock().unwrap().push(request.clone());
         let mut requests = self.requests.lock().unwrap();
         let expected = REQUESTS.get(requests.len()).copied();
         requests.push(name.unwrap_or("refused"));
@@ -235,6 +286,7 @@ async fn the_run_read_gives_the_texts_of_the_attempt_that_runs_now_until_the_run
         scope: scope.clone(),
         run_id: run_id.clone(),
         requests: Mutex::new(Vec::new()),
+        sent: Mutex::new(Vec::new()),
         previews: Mutex::new(Vec::new()),
     };
     let claim = claim_run(&admin, scope.clone(), run_id.clone()).await;
@@ -257,12 +309,21 @@ async fn the_run_read_gives_the_texts_of_the_attempt_that_runs_now_until_the_run
     assert_eq!(
         (
             route.requests.into_inner().unwrap(),
+            (route.sent.into_inner().unwrap().iter())
+                .map(refused_copies)
+                .collect::<Vec<_>>()
+                .try_into()
+                .ok(),
             route.previews.into_inner().unwrap(),
             settled.status,
             settled.run_preview,
         ),
         (
             REQUESTS.to_vec(),
+            Some(REQUESTS.map(|name| match name {
+                "successor" => vec![None; 3],
+                _ => vec![None; 2],
+            })),
             vec![
                 [preview("Before the cut.", None), None],
                 [
