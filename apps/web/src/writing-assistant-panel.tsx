@@ -629,7 +629,8 @@ export function WritingAssistantPanel({
   }, [reference?.runId, terminal, endedReads]);
   const unresolved = reference !== undefined && (!terminal || reference.conversationId === undefined);
 
-  // When the page goes away, the browser fires `pagehide` and then stops each open read with no answer (#2046).
+  // When the page goes away, the browser fires `pagehide` and then stops each open read with no answer (#2046). When
+  // the panel goes away, the answers of its open change nothing.
   const pageHidden = useRef(false);
   useEffect(() => {
     const hide = () => { pageHidden.current = true; };
@@ -639,6 +640,7 @@ export function WritingAssistantPanel({
     return () => {
       globalThis.removeEventListener("pagehide", hide);
       globalThis.removeEventListener("pageshow", show);
+      openSequence.current += 1;
     };
   }, []);
 
@@ -648,8 +650,8 @@ export function WritingAssistantPanel({
    * Run with its Run read. The Run reads go together. The newest Run is the current exchange. When all Run reads
    * answered, the panel records the Conversation as the current request.
    * A failure shows no Conversation, and the next message starts a new one (#1966). The answers of an earlier
-   * selection change nothing. A read that fails after the page went away has no answer, so the stored record stays
-   * for the next page (#2046).
+   * selection change nothing. A read that the browser stopped after the page went away has no answer: the stored
+   * record stays for the next page, and the panel shows it again (#2046).
    */
   const openConversation = async (conversationId: string, failure: string) => {
     if (context === undefined) return;
@@ -667,8 +669,14 @@ export function WritingAssistantPanel({
     inspectSequence.current += 1;
     setResultUnavailable(false);
     setOpening({ sequence, conversationId, runs: {} });
+    // The errors of the reads that got no answer.
+    const unanswered = new WeakSet<object>();
+    const fetchImpl: typeof fetch = (input, init) => context.fetchImpl(input, init).catch((error: unknown) => {
+      if (error instanceof Object) unanswered.add(error);
+      throw error;
+    });
     try {
-      const options = { scope: context.scope, baseUrl: context.baseUrl, fetchImpl: context.fetchImpl, conversationId };
+      const options = { scope: context.scope, baseUrl: context.baseUrl, fetchImpl, conversationId };
       const read = await readConversationRows(options);
       if (!latest()) return;
       setOpening({ sequence, conversationId, read, runs: {} });
@@ -697,8 +705,12 @@ export function WritingAssistantPanel({
       setReference(next);
       setRun(newest.run);
       void showProposals(next, newest.run).catch(() => {});
-    } catch {
-      if (!latest() || pageHidden.current) return;
+    } catch (error) {
+      if (!latest()) return;
+      if (pageHidden.current && error instanceof Object && unanswered.has(error)) {
+        setOpening(undefined);
+        return;
+      }
       // The record of the earlier Conversation goes, so that no message goes into a Conversation off the screen.
       inspectSequence.current += 1;
       globalThis.sessionStorage?.removeItem(storageKey(context.scope));
