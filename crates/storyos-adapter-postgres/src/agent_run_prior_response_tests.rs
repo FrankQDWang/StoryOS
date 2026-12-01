@@ -45,11 +45,6 @@ impl<A> RealWire<A> {
         }
     }
 
-    /// The `tool_choice` of the body of each Create request, in order.
-    fn tool_choices(&self) -> Vec<Value> {
-        self.tool_choices.lock().unwrap().clone()
-    }
-
     /// The `input` of the body of each Create request, in order.
     fn inputs(&self) -> Vec<Value> {
         self.inputs.lock().unwrap().clone()
@@ -279,7 +274,7 @@ struct NoCallRun {
     /// The `tool_choice` of each request.
     tool_choices: Vec<Value>,
     /// For each decision Model Attempt in order, the payload that the fake destination recorded:
-    /// whether it has the author request, and its Host sentence.
+    /// whether it has the author request, its Host sentence, and whether it has a Tool output.
     recorded: Value,
     status: AgentRunStatus,
     decision: AgentRunDecisionInspect,
@@ -333,7 +328,8 @@ async fn no_call_run(prefix: &str, message: &str, steering_input: Option<&str>) 
         .unwrap();
     let recorded: String = admin
         .query_one(
-            "SELECT jsonb_agg(jsonb_build_array(wire ? 'author_message', wire ->> 'host_sentence')
+            "SELECT jsonb_agg(jsonb_build_array(wire ? 'author_message', wire ->> 'host_sentence',
+                                                 wire -> 'tool_outputs' <> '[]'::jsonb)
                               ORDER BY decision_position)::text
                FROM storyos.model_attempts,
                     LATERAL (SELECT (payload #>> '{wire,serialized_payload}')::jsonb) AS w(wire)
@@ -343,9 +339,10 @@ async fn no_call_run(prefix: &str, message: &str, steering_input: Option<&str>) 
         .await
         .unwrap()
         .get(/*idx*/ 0);
+    let tool_choices = adapter.tool_choices.lock().unwrap().clone();
     NoCallRun {
         inputs: adapter.inputs(),
-        tool_choices: adapter.tool_choices(),
+        tool_choices,
         recorded: serde_json::from_str(&recorded).unwrap(),
         requests: adapter.requests(),
         status: record.status,
@@ -391,10 +388,13 @@ async fn the_request_after_a_response_with_no_function_call_sends_the_host_sente
         .collect();
 
     // RunStep 0 settles a `propose_edit` call, and RunStep 1 answers with a text. The Proposal
-    // changes the target blocks, so the request of RunStep 1 sends the current input again.
+    // changes the target blocks, so the request of RunStep 1 sends the current input again. The
+    // request of RunStep 2 sends the Host sentence and no Tool output, and the fake destination
+    // records the same.
     assert_eq!(
         (
             run.requests,
+            run.recorded,
             run.status,
             run.final_answer,
             run.proposals,
@@ -410,6 +410,12 @@ async fn the_request_after_a_response_with_no_function_call_sends_the_host_sente
                 ],
                 ["decision", true, ["no_function_call"]],
                 ["decision", true, [["output", "call_finish"]]],
+            ]),
+            json!([
+                [true, null, false],
+                [true, null, true],
+                [false, NO_FUNCTION_CALL_INPUT, false],
+                [false, null, true]
             ]),
             AgentRunStatus::Completed,
             Some(ADVISORY_TEXT.to_owned()),
@@ -435,7 +441,11 @@ async fn a_run_with_no_settled_tool_call_does_not_send_the_author_request_again(
                 ["decision", true, ["no_function_call"]],
                 ["decision", true, [["output", "call_finish"]]],
             ]),
-            json!([[true, null], [false, NO_FUNCTION_CALL_INPUT], [false, null]]),
+            json!([
+                [true, null, false],
+                [false, NO_FUNCTION_CALL_INPUT, false],
+                [false, null, true]
+            ]),
             AgentRunStatus::Completed,
         )
     );

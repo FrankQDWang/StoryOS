@@ -146,7 +146,8 @@ impl ModelProviderAdapter for FakeDestination {
         }
         let mapping_revision = HOST_FAKE_TOOL_LOOP_MAPPING_REVISION;
         let mut wire = current_input(recorded);
-        if let Some(sentence) = recorded.host_sentence() {
+        let host_sentence = recorded.host_sentence();
+        if let Some(sentence) = host_sentence {
             wire["host_sentence"] = serde_json::json!(sentence);
         }
         wire["mapping_revision"] = serde_json::json!(mapping_revision);
@@ -181,9 +182,11 @@ impl ModelProviderAdapter for FakeDestination {
             .iter()
             .map(|tool| tool.name)
             .collect();
+        // The Host sentence takes the place of the Tool outputs (ADR 0110 section 5).
         wire["tool_outputs"] = create
             .tool_outputs
             .iter()
+            .filter(|_| host_sentence.is_none())
             .map(|output| serde_json::json!({"call_id": output.call_id, "output": output.output}))
             .collect();
         if !create.unexecuted_call_ids.is_empty() {
