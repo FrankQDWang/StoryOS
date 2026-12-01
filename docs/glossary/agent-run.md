@@ -105,7 +105,7 @@ An author control that immediately creates a Run Hold, prevents new work from st
 _Avoid_: Run Wait, process kill, Run Cancellation
 
 **Run Preview**:
-The provisional answer text and the provisional `candidate_text` of each started change of the newest `propose_edit` call of the Model Attempt that runs now, which the Run read gives while a Run works and the assistant panel shows. It is a display only: it is not a result, a Proposal, or evidence, and no command uses it ([ADR 0109](../adr/0109-show-the-text-that-the-model-writes-in-the-assistant-panel-while-a-run-works.md)).
+The provisional answer text of the Model Attempt that runs now, and the provisional `candidate_text` of each started change of its newest `propose_edit` call. The Run read gives it while a Run works, and the assistant panel shows it. It is a display only: it is not a result, a Proposal, or evidence, and no command uses it ([ADR 0109](../adr/0109-show-the-text-that-the-model-writes-in-the-assistant-panel-while-a-run-works.md)).
 _Avoid_: Proposal, streamed Proposal generation, partial result
 
 **Run Cancellation**:

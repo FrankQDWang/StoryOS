@@ -6,7 +6,7 @@ use std::str::Chars;
 
 /// The decoded text of each started `candidate_text` of `changes`, in item order, up to the last
 /// complete character. A value that has not started gives no entry.
-pub fn started_candidate_texts(arguments: &str) -> Vec<String> {
+pub(crate) fn started_candidate_texts(arguments: &str) -> Vec<String> {
     let mut scan = Scan {
         chars: arguments.chars().peekable(),
         path: Vec::new(),

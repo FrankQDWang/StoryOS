@@ -43,12 +43,13 @@ pub(crate) fn apply(request: &CreateRequest, planned: &mut FakeCreate) -> Vec<Na
     .collect()
 }
 
-/// `call` with its arguments up to the first half of its last `candidate_text`. The fake change
-/// texts hold no escaped character.
+/// `call` with its arguments up to the first half of its last `candidate_text`. The fake writes
+/// formatted JSON, and its change texts hold no escaped character.
 fn partial_call(call: &NativeStreamItem) -> Option<NativeStreamItem> {
-    const KEY: &str = r#""candidate_text":""#;
+    const KEY: &str = r#""candidate_text":"#;
     let arguments = call.arguments.as_deref()?;
-    let start = arguments.rfind(KEY)? + KEY.len();
+    let key_end = arguments.rfind(KEY)? + KEY.len();
+    let start = key_end + arguments[key_end..].find('"')? + 1;
     let value = &arguments[start..start + arguments[start..].find('"')?];
     Some(NativeStreamItem {
         state: StreamItemState::Provisional,
@@ -60,3 +61,7 @@ fn partial_call(call: &NativeStreamItem) -> Option<NativeStreamItem> {
 fn first_half(text: &str) -> String {
     text.chars().take(text.chars().count() / 2).collect()
 }
+
+#[cfg(test)]
+#[path = "stream_preview_plan_tests.rs"]
+mod tests;

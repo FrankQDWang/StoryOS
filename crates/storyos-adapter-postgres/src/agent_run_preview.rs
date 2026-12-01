@@ -4,7 +4,7 @@
 use serde_json::Value;
 use storyos_application::{CreateAgentRunError, ProjectScope};
 use storyos_contracts::RunPreviewInspect;
-use storyos_core::ToolOperation;
+use storyos_core::{NativeStreamItem, RunPreview, StreamItemRole, StreamItemState};
 
 use crate::create_agent_run::{agent_run_database_error, agent_run_parse_error};
 
@@ -42,44 +42,36 @@ pub(crate) async fn load(
         .map(serde_json::from_str)
         .transpose()
         .map_err(agent_run_parse_error)?;
-    Ok(preview(
-        items
-            .as_ref()
-            .and_then(Value::as_array)
-            .map_or(&[], Vec::as_slice),
-    ))
+    let items: Vec<NativeStreamItem> = (items.as_ref().and_then(Value::as_array).into_iter())
+        .flatten()
+        .filter_map(stored_item)
+        .collect();
+    Ok(
+        RunPreview::of_items(&items).map(|preview| RunPreviewInspect {
+            answer_text: preview.answer_text,
+            change_texts: preview.change_texts,
+        }),
+    )
 }
 
-/// The answer text of the message items in item order, and the started change texts of the
-/// newest `propose_edit` call. No reasoning summary and no other Tool arguments.
-fn preview(items: &[Value]) -> Option<RunPreviewInspect> {
-    let role = |item: &&Value, role: &str| item.get("role").and_then(Value::as_str) == Some(role);
-    let answer_text = items
-        .iter()
-        .filter(|item| role(item, "assistant"))
-        .filter_map(|item| stored_field(item, "text"))
-        .filter(|text| !text.is_empty())
-        .collect::<Vec<_>>()
-        .join("\n\n");
-    let change_texts = items
-        .iter()
-        .rev()
-        .filter(|item| role(item, "tool"))
-        .find(|item| {
-            stored_field(item, "name").as_deref()
-                == Some(ToolOperation::ProposeEdit.function_name())
-        })
-        .and_then(|item| stored_field(item, "arguments"))
-        .map(|arguments| storyos_core::started_candidate_texts(&arguments))
-        .unwrap_or_default();
-    let answer_text = (!answer_text.is_empty()).then_some(answer_text);
-    let change_texts = change_texts
-        .iter()
-        .any(|text| !text.is_empty())
-        .then_some(change_texts);
-    (answer_text.is_some() || change_texts.is_some()).then_some(RunPreviewInspect {
-        answer_text,
-        change_texts,
+/// The fields of one stored item that the Run Preview reads, in their original form. `None` for
+/// an item with an unknown role.
+fn stored_item(item: &Value) -> Option<NativeStreamItem> {
+    Some(NativeStreamItem {
+        item_id: stored_field(item, "item_id").unwrap_or_default(),
+        role: match item.get("role").and_then(Value::as_str) {
+            Some("assistant") => StreamItemRole::Assistant,
+            Some("tool") => StreamItemRole::Tool,
+            _ => return None,
+        },
+        state: StreamItemState::Provisional,
+        text: stored_field(item, "text"),
+        summary: None,
+        call_id: None,
+        arguments: stored_field(item, "arguments"),
+        refusal: None,
+        native_type: stored_field(item, "native_type"),
+        name: stored_field(item, "name"),
     })
 }
 
