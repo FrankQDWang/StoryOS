@@ -3,10 +3,11 @@
 use std::sync::Mutex;
 
 use storyos_application::{
-    AgentRunReadSelection, AgentRunReadStore, CacheUse, DestinationRequest, ModelProviderAdapter,
-    ModelResponse, ModelStreamSink, ModelUsage, NoContractFaults, Observation, PreDispatchRefusal,
-    PreparedRequest, ProjectScope, ReferenceRetrieval, ReportedBinding, RequestRoute,
-    ResponseReference, RetrievePurpose, StreamControl, WirePayloadProjection, complete_agent_run,
+    AgentRunReadSelection, AgentRunReadStore, CacheUse, CreatePurpose, DestinationRequest,
+    ModelProviderAdapter, ModelResponse, ModelStreamSink, ModelUsage, NoContractFaults,
+    Observation, PreDispatchRefusal, PreparedRequest, ProjectScope, ReferenceRetrieval,
+    ReportedBinding, ResponseReference, RetrievePurpose, StreamControl, WirePayloadProjection,
+    complete_agent_run,
 };
 use storyos_contracts::RunPreviewInspect;
 use storyos_core::{
@@ -33,6 +34,9 @@ const REQUESTS: [&str; 6] = [
     "required",
     "closing",
 ];
+
+/// The response reference that the route reports.
+const REFERENCE: &str = "resp_e8b";
 
 fn message(item_id: &str, text: &str) -> NativeStreamItem {
     NativeStreamItem {
@@ -110,27 +114,35 @@ fn plan(name: &'static str) -> Planned {
     }
 }
 
-/// The name of `request` in `REQUESTS`, and its route.
-fn request_name(request: &DestinationRequest) -> (&'static str, Option<&RequestRoute>) {
-    match request {
-        DestinationRequest::Create(create) => (
+/// The name of `request` in `REQUESTS`, or `None` for a request that the real route refuses or
+/// that the Run must not send: a Create that is not a decision, a Retrieve of another reference,
+/// an Abort, or a route that is not current or has no endpoint or bounds (ADR 0097).
+fn request_name(request: &DestinationRequest) -> Option<&'static str> {
+    let (name, route) = match request {
+        DestinationRequest::Create(create) if create.purpose == CreatePurpose::Decision => (
             match (create.successor_of.is_some(), create.tool_choice) {
                 (true, _) => "successor",
                 (false, ToolChoice::None) => "closing",
                 (false, ToolChoice::Required) if create.tool_outputs.is_empty() => "create",
                 (false, ToolChoice::Required) => "required",
             },
-            Some(&create.route),
+            &create.route,
         ),
-        DestinationRequest::Retrieve(retrieve) => (
+        DestinationRequest::Retrieve(retrieve) if retrieve.response_reference == REFERENCE => (
             match retrieve.purpose {
                 RetrievePurpose::OriginalResult => "original_result",
                 RetrievePurpose::LateResult => "late_result",
             },
-            Some(&retrieve.route),
+            &retrieve.route,
         ),
-        DestinationRequest::Abort(_) => ("abort", None),
-    }
+        DestinationRequest::Create(_)
+        | DestinationRequest::Retrieve(_)
+        | DestinationRequest::Abort(_) => return None,
+    };
+    let current = route.mapping_revision == AGENT_PLAN_START_SUBRUN_MAPPING_REVISION
+        && route.endpoint.is_some()
+        && route.bounds.is_some();
+    current.then_some(name)
 }
 
 impl ModelProviderAdapter for PreviewRoute<'_> {
@@ -141,17 +153,13 @@ impl ModelProviderAdapter for PreviewRoute<'_> {
         &self,
         request: &DestinationRequest,
     ) -> Result<PreparedRequest<Self::Prepared>, PreDispatchRefusal> {
-        let (name, route) = request_name(request);
+        let name = request_name(request);
         let mut requests = self.requests.lock().unwrap();
-        let expected = REQUESTS.get(requests.len()) == Some(&name);
-        requests.push(name);
-        // The real route refuses each request on a mapping that is not the current one.
-        let current = route.is_some_and(|route| {
-            route.mapping_revision == AGENT_PLAN_START_SUBRUN_MAPPING_REVISION
-        });
-        if !expected || !current {
+        let expected = REQUESTS.get(requests.len()).copied();
+        requests.push(name.unwrap_or("refused"));
+        let Some(name) = name.filter(|name| Some(*name) == expected) else {
             return Err(PreDispatchRefusal::UnsupportedRequest);
-        }
+        };
         Ok(PreparedRequest {
             projection: WirePayloadProjection {
                 execution_profile: "storyos.volcengine-agent-plan.execution.v1".to_owned(),
@@ -179,7 +187,7 @@ impl ModelProviderAdapter for PreviewRoute<'_> {
             self.previews.lock().unwrap().push(previews);
         }
         let reference = ResponseReference {
-            reference_id: "resp_e8b".to_owned(),
+            reference_id: REFERENCE.to_owned(),
             retrieval: ReferenceRetrieval::Supported {
                 bounds: RetrievalBounds::DeclaredReadOnly,
             },

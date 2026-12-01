@@ -43,17 +43,23 @@ pub(crate) fn apply(request: &CreateRequest, planned: &mut FakeCreate) -> Vec<Na
     .collect()
 }
 
-/// `call` with its arguments up to the first half of its last `candidate_text`. The fake writes
-/// formatted JSON, and its change texts hold no escaped character.
+/// `call` with its arguments up to the first half of the decoded characters of its last
+/// `candidate_text`. The JSON writer of the fake encodes that half as the start of the value.
 fn partial_call(call: &NativeStreamItem) -> Option<NativeStreamItem> {
     const KEY: &str = r#""candidate_text":"#;
     let arguments = call.arguments.as_deref()?;
+    let parsed: serde_json::Value = serde_json::from_str(arguments).ok()?;
+    let text = parsed["changes"].as_array()?.last()?["candidate_text"].as_str()?;
+    let encoded = serde_json::to_string(&first_half(text)).ok()?;
     let key_end = arguments.rfind(KEY)? + KEY.len();
-    let start = key_end + arguments[key_end..].find('"')? + 1;
-    let value = &arguments[start..start + arguments[start..].find('"')?];
+    let start = key_end + arguments[key_end..].find('"')?;
     Some(NativeStreamItem {
         state: StreamItemState::Provisional,
-        arguments: Some(arguments[..start + first_half(value).len()].to_owned()),
+        arguments: Some(format!(
+            "{}{}",
+            &arguments[..start],
+            encoded.strip_suffix('"')?
+        )),
         ..call.clone()
     })
 }
