@@ -1,11 +1,13 @@
 import { act, createElement } from "react";
-import { expect, it } from "vitest";
+import { afterEach, expect, it } from "vitest";
 import agentRunFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-agent-run.json";
 import assistanceFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-project-assistance.json";
 import challengeFixture from "../../../../generated/golden-wire/storyos-public-release-1/create-project-command-challenge.json";
 import createFixture from "../../../../generated/golden-wire/storyos-public-release-1/create-agent-run.json";
 import treeFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-manuscript-tree.json";
 import artifactFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-research-artifact.json";
+import sourcesFixture from "../../../../generated/golden-wire/storyos-public-release-1/list-research-sources.json";
+import skillsFixture from "../../../../generated/golden-wire/storyos-public-release-1/list-skills.json";
 import { USE_RESEARCH_MESSAGE } from "../../src/assistant-run-outcome.ts";
 import { WritingAssistantPanel } from "../../src/writing-assistant-panel.tsx";
 import { openPanelHost, seedProseRequest } from "./assistant-panel-harness.ts";
@@ -34,10 +36,21 @@ const recovered = {
     advances_predecessor_continuation: false, reuses_changed_context: false },
 };
 
-it.each([
-  ["a synthesis", {}],
-  ["the synthesis of a continuation successor", recovered],
-])("shows %s with numbered citations and a gap reason, and sends the ordinary request to use it", async (_, recovery) => {
+// Each request that the fake does not serve. The cleanup asserts that it stays empty.
+const unexpected: string[] = [];
+let cleanup: Array<() => Promise<void>> = [];
+afterEach(async () => {
+  for (const step of cleanup.reverse()) await step();
+  cleanup = [];
+  localStorage.clear();
+  expect(unexpected.splice(0)).toEqual([]);
+});
+
+/**
+ * Opens the panel on a fake Server with a completed Run whose result is the research synthesis, and gives the
+ * createAgentRun requests. `recovery` adds the getAgentRun facts of a recovered synthesis.
+ */
+async function openSynthesis(recovery: object) {
   const scope = { owner_user_id: OWNER, project_id: PROJECT };
   seedProseRequest({
     scope, message: "Check the tide tables of 1890.", chapterId: CHAPTER,
@@ -45,77 +58,110 @@ it.each([
     snapshotId: "018f0000-0000-7001-8000-000000000e94", runId: RUN, conversationId: CONVERSATION,
   });
   const created: Array<Record<string, unknown>> = [];
+  const project = `/api/v1/projects/${PROJECT}`;
   const fetchImpl: typeof fetch = async (input, init) => {
     const path = new URL(input instanceof Request ? input.url : input).pathname;
-    if (path.endsWith("/assistance")) return jsonResponse({ ...assistanceFixture, project_scope: scope });
-    if (path.endsWith("/anti-forgery-challenges")) return jsonResponse(challengeFixture);
-    if (path.endsWith("/manuscript/tree")) return jsonResponse({ ...treeFixture, project_scope: scope,
+    const route = `${init?.method ?? "GET"} ${path}`;
+    if (route === `GET ${project}/assistance`) return jsonResponse({ ...assistanceFixture, project_scope: scope });
+    if (route === `POST ${project}/anti-forgery-challenges`) return jsonResponse(challengeFixture);
+    if (route === `GET ${project}/manuscript/tree`) return jsonResponse({ ...treeFixture, project_scope: scope,
       snapshot: { ...treeFixture.snapshot, project_scope: scope } });
-    if (path.endsWith(`/agent-runs/${RUN}`)) {
+    if (route === `GET ${project}/agent-runs/${RUN}`) {
       return jsonResponse({ ...agentRunFixture, project_scope: scope, run_id: RUN, status: "completed",
         decision: { kind: "research_synthesis", decision_id: artifactFixture.artifact.lineage.decision_id,
           selected: true, research_artifact_id: ARTIFACT, continuation: { kind: "absent" } },
         results: [{ kind: "research_artifact", decision_id: artifactFixture.artifact.lineage.decision_id,
           research_artifact_id: ARTIFACT }], ...recovery });
     }
-    if (path.endsWith(`/agent-runs/${RUN}/research-sources`)) return jsonResponse({ code: "resource_unavailable" }, 404);
-    if (path.endsWith(`/research-artifacts/${ARTIFACT}`)) return jsonResponse({ ...artifactFixture, project_scope: scope });
-    if (path.endsWith(`/agent-runs/${NEXT_RUN}`)) return jsonResponse({ ...agentRunFixture, project_scope: scope,
+    if (route === `GET ${project}/agent-runs/${RUN}/research-sources`) {
+      return jsonResponse({ ...sourcesFixture, project_scope: scope, run_id: RUN, snapshots: [], gaps: [],
+        unknown_calls: [] });
+    }
+    if (route === `GET ${project}/skills`) return jsonResponse({ ...skillsFixture, project_scope: scope });
+    if (route === `GET ${project}/research-artifacts/${ARTIFACT}`) {
+      return jsonResponse({ ...artifactFixture, project_scope: scope });
+    }
+    if (route === `GET ${project}/agent-runs/${NEXT_RUN}`) return jsonResponse({ ...agentRunFixture, project_scope: scope,
       run_id: NEXT_RUN, status: "queued", decision: { kind: "absent" } });
-    if (path.endsWith("/agent-runs")) {
+    if (route === `POST ${project}/agent-runs`) {
       created.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
       return jsonResponse({ ...createFixture, project_scope: scope,
         conversation_id: CONVERSATION, effect: { ...createFixture.effect, conversation_id: CONVERSATION } }, 202);
     }
-    if (path.endsWith("/activity")) return new Response("", { status: 200, headers: { "content-type": "text/event-stream" } });
-    throw new Error(`Unexpected request ${path}`);
+    if (route === `GET ${project}/activity`) {
+      return new Response("", { status: 200, headers: { "content-type": "text/event-stream" } });
+    }
+    unexpected.push(route);
+    throw new Error(`Unexpected request ${route}`);
   };
   const panel = openPanelHost();
+  cleanup.push(() => panel.close());
   const { host, root } = panel;
   const settle = async () => {
     for (let turn = 0; turn < 40; turn += 1) await act(async () => { await Promise.resolve(); });
   };
-  try {
-    await act(async () => {
-      root.render(createElement(WritingAssistantPanel, {
-        collapsed: false,
-        context: { scope, chapterId: CHAPTER, canSubmit: true, baseUrl: location.origin, fetchImpl, cryptoImpl: crypto },
-        scheduleRefresh: () => () => {},
-      }));
-    });
-    await settle();
+  await act(async () => {
+    root.render(createElement(WritingAssistantPanel, {
+      collapsed: false,
+      context: { scope, chapterId: CHAPTER, canSubmit: true, baseUrl: location.origin, fetchImpl, cryptoImpl: crypto },
+      scheduleRefresh: () => () => {},
+    }));
+  });
+  await settle();
+  return {
+    host, created,
+    useResearch: async () => {
+      await act(async () => { host.querySelector<HTMLButtonElement>("[data-assistant-use-research]")!.click(); });
+      await settle();
+    },
+  };
+}
 
-    const time = new Intl.DateTimeFormat("zh-CN", { dateStyle: "medium", timeStyle: "short" });
-    const shown = host.querySelector("[data-assistant-research-artifact]");
-    const { citations } = artifactFixture.artifact;
-    const identifiers = [RUN, ARTIFACT, artifactFixture.artifact.content_digest,
-      citations[0]!.snapshot!.source_snapshot_id, citations[1]!.gap!.source_gap_id, citations[0]!.snapshot!.tool_call_id];
-    const view = {
-      lines: [...shown?.querySelectorAll("p, li") ?? []].map(item => item.textContent),
-      showsIdentifier: identifiers.some(id => host.textContent?.includes(id) ?? false),
-    };
-    await act(async () => { host.querySelector<HTMLButtonElement>("[data-assistant-use-research]")!.click(); });
-    await settle();
-    const input = created[0]?.create_agent_run_input as Record<string, unknown> | undefined;
+it.each([
+  ["a synthesis", {}],
+  ["the synthesis of a continuation successor", recovered],
+])("shows %s with numbered citations and a gap reason, and sends the ordinary request to use it", async (_, recovery) => {
+  const panel = await openSynthesis(recovery);
+  const { host, created } = panel;
+  const time = new Intl.DateTimeFormat("zh-CN", { dateStyle: "medium", timeStyle: "short" });
+  const shown = host.querySelector("[data-assistant-research-artifact]");
+  const { citations } = artifactFixture.artifact;
+  const identifiers = [RUN, ARTIFACT, artifactFixture.artifact.content_digest,
+    citations[0]!.snapshot!.source_snapshot_id, citations[1]!.gap!.source_gap_id, citations[0]!.snapshot!.tool_call_id];
+  const view = {
+    lines: [...shown?.querySelectorAll("p, li") ?? []].map(item => item.textContent),
+    showsIdentifier: identifiers.some(id => host.textContent?.includes(id) ?? false),
+  };
+  await panel.useResearch();
+  const input = created[0]?.create_agent_run_input as Record<string, unknown> | undefined;
 
-    expect({ view, sent: created.length, conversation: input?.conversation, message: input?.author_message,
-      target: input?.working_target }).toEqual({
-      view: {
-        lines: [
-          "High water was at 10.42. The port log is not available.",
-          "High water at Liverpool was at 10.42. [1]",
-          "The port log could not be read. [2]",
-          `[1] Liverpool tide table 1890（获取于 ${time.format(new Date("2026-11-11T03:00:00.000Z"))}）`,
-          "[2] https://example.org/port：无法获取（读取失败）",
-        ],
-        showsIdentifier: false,
-      },
-      sent: 1,
-      conversation: { kind: "existing", conversation_id: CONVERSATION },
-      message: { text: USE_RESEARCH_MESSAGE },
-      target: { kind: "current_chapter", chapter_id: CHAPTER },
-    });
-  } finally {
-    await panel.close();
-  }
+  expect({ view, sent: created.length, conversation: input?.conversation, message: input?.author_message,
+    target: input?.working_target }).toEqual({
+    view: {
+      lines: [
+        "High water was at 10.42. The port log is not available.",
+        "High water at Liverpool was at 10.42. [1]",
+        "The port log could not be read. [2]",
+        `[1] Liverpool tide table 1890（获取于 ${time.format(new Date("2026-11-11T03:00:00.000Z"))}）`,
+        "[2] https://example.org/port：无法获取（读取失败）",
+      ],
+      showsIdentifier: false,
+    },
+    sent: 1,
+    conversation: { kind: "existing", conversation_id: CONVERSATION },
+    message: { text: USE_RESEARCH_MESSAGE },
+    target: { kind: "current_chapter", chapter_id: CHAPTER },
+  });
+});
+
+// ADR 0110 section 4: the Run of the button sends the effort that the composer shows, as a message does.
+it("sends the kept Reasoning Effort with the Run that uses the research result", async () => {
+  localStorage.setItem(`reasoning_effort:${OWNER}:${PROJECT}`, "low");
+  const panel = await openSynthesis({});
+  const shown = panel.host.querySelector("[data-model-choice]")?.textContent;
+  await panel.useResearch();
+
+  expect({ shown, sent: panel.created.map((request) =>
+    (request.create_agent_run_input as Record<string, unknown>).reasoning_effort) })
+    .toEqual({ shown: "doubao-seed-2.1-pro · 低", sent: ["low"] });
 });
