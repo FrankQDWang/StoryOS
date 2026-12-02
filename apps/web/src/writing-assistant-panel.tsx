@@ -403,13 +403,9 @@ export function WritingAssistantPanel({
   const openSequence = useRef(0);
   // A send waits for the Retry-After of a Command Challenge rate limit. Leaving the Project ends the wait (#1679).
   const admission = useRef<ChallengeAdmissionWait | undefined>(undefined);
-  useEffect(() => {
-    const wait = createChallengeAdmissionWait(challengeTimers);
-    admission.current = wait;
-    return () => {
-      wait.cancel();
-      admission.current = undefined;
-    };
+  useEffect(() => () => {
+    admission.current?.cancel();
+    admission.current = undefined;
   }, [context?.scope.owner_user_id, context?.scope.project_id]);
 
   const showAssistance = (scope: ProjectScope, response: GetProjectAssistanceResponse) => {
@@ -766,8 +762,8 @@ export function WritingAssistantPanel({
       || !context.canSubmit || availability !== "available" || sending || opening !== undefined
       || unresolved) return;
     if (message.length === 0) return;
-    const admissionWait = admission.current;
-    if (admissionWait === undefined) return;
+    const admissionWait = createChallengeAdmissionWait(challengeTimers);
+    admission.current = admissionWait;
     const previous = reference;
     const previousRun = run;
     let storedNew = false;
@@ -833,13 +829,21 @@ export function WritingAssistantPanel({
         },
       };
       const commandDigest = await digestCreateAgentRun(request, context.cryptoImpl);
-      // The tree read and the Challenge request are open together. The command goes after the two answers.
       const treeRead = getManuscriptTree({
         baseUrl: context.baseUrl, fetchImpl: context.fetchImpl,
         projectId: context.scope.project_id,
+      }).then((tree) => {
+        if (tree.project_scope.owner_user_id !== context.scope.owner_user_id
+          || tree.project_scope.project_id !== context.scope.project_id
+          || tree.snapshot.project_scope.owner_user_id !== context.scope.owner_user_id
+          || tree.snapshot.project_scope.project_id !== context.scope.project_id) {
+          throw new Error("Working Target Scope mismatch");
+        }
+        return tree;
       });
-      treeRead.catch(() => {});
-      const challenge = await admissionWait.retry(() => createProjectCommandChallenge({
+      // A failed tree read ends the send, so the Challenge request does not go again after a rate limit.
+      treeRead.catch(() => admissionWait.cancel());
+      const [tree, challenge] = await Promise.all([treeRead, admissionWait.retry(() => createProjectCommandChallenge({
         baseUrl: context.baseUrl, fetchImpl: context.fetchImpl,
         projectId: context.scope.project_id,
         request: {
@@ -849,18 +853,9 @@ export function WritingAssistantPanel({
           canonical_command_digest: commandDigest,
           idempotency_key: current.idempotencyKey,
         },
-      }));
-      // The author left the Project during the wait for the Challenge, so no command goes.
-      if (challenge === undefined) return;
-      const tree = await treeRead;
-      if (tree.project_scope.owner_user_id !== context.scope.owner_user_id
-        || tree.project_scope.project_id !== context.scope.project_id
-        || tree.snapshot.project_scope.owner_user_id !== context.scope.owner_user_id
-        || tree.snapshot.project_scope.project_id !== context.scope.project_id) {
-        throw new Error("Working Target Scope mismatch");
-      }
-      // The author left the Project during the wait for the tree answer, so no command goes.
-      if (admission.current !== admissionWait) return;
+      }))]);
+      // The author left the Project during the wait for the two answers, so no command goes.
+      if (challenge === undefined || admission.current !== admissionWait) return;
       current.snapshotId = tree.snapshot.snapshot_id;
       saveReference(current);
       onRecorded?.();

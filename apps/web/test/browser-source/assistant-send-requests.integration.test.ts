@@ -7,6 +7,7 @@ import challengeFixture from "../../../../generated/golden-wire/storyos-public-r
 import createFixture from "../../../../generated/golden-wire/storyos-public-release-1/create-agent-run.json";
 import skillsFixture from "../../../../generated/golden-wire/storyos-public-release-1/list-skills.json";
 import treeFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-manuscript-tree.json";
+import type { CreateAgentRunRequest } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { addDraftReferences } from "../../src/selection-reference-draft.ts";
 import { WritingAssistantPanel } from "../../src/writing-assistant-panel.tsx";
 import { openPanelHost } from "./assistant-panel-harness.ts";
@@ -35,6 +36,16 @@ afterEach(async () => {
   cleanup = [];
 });
 
+/** After an answer, the panel takes its steps in microtasks, and one later task comes after the last of them. */
+const drained = () => act(() => new Promise<void>((resolve) => {
+  const channel = new MessageChannel();
+  channel.port1.onmessage = () => {
+    channel.port1.close();
+    resolve();
+  };
+  channel.port2.postMessage(undefined);
+}));
+
 /**
  * Opens the panel with one selection reference on a fake Server, and forgets the requests of the open. `answers`
  * replaces the answer of a later request, and the fake holds the answer of each later request of `held` until `release`.
@@ -44,14 +55,21 @@ async function openPanel({ answers = {}, held = [] }: { answers?: Record<string,
   const requests: string[] = [];
   const unexpected: string[] = [];
   const releases = new Map<string, () => void>();
+  // The routes whose answer the panel read.
+  const read = new Set<string>();
+  const timers: Array<{ callback: () => void; timeout: number; cleared: boolean }> = [];
   let opened = false;
-  const routes: Record<string, () => Response> = {
+  const routes: Record<string, (init: RequestInit | undefined) => Response> = {
     [ASSISTANCE]: () => assistance("available"),
     [SKILLS]: () => jsonResponse({ ...skillsFixture, project_scope: scope, skills: [] }),
     [TREE]: () => jsonResponse({ ...treeFixture, project_scope: scope,
       snapshot: { ...treeFixture.snapshot, project_scope: scope } }),
     [CHALLENGE]: () => jsonResponse(challengeFixture),
-    [CREATE]: () => jsonResponse({ ...createFixture, project_scope: scope }, 202),
+    // As the Server answers: the Project and the correlation ID of the request.
+    [CREATE]: (init) => jsonResponse({ ...createFixture, project_scope: scope,
+      correlation_id: (JSON.parse(String(init?.body)) as CreateAgentRunRequest).create_agent_run_input.correlation_id,
+      project: { ...createFixture.project, project_id: PROJECT,
+        open: { kind: "current_chapter", current_chapter_id: CHAPTER } } }, 202),
     // The admitted Run of the fake stays queued.
     [RUN]: () => jsonResponse({ ...agentRunFixture, project_scope: scope, run_id: createFixture.effect.run_id }),
   };
@@ -68,7 +86,14 @@ async function openPanel({ answers = {}, held = [] }: { answers?: Record<string,
       throw new TypeError(`unexpected request ${route}`);
     }
     if (opened && held.includes(route)) await new Promise<void>((resolve) => { releases.set(route, resolve); });
-    return answer();
+    const response = answer(init);
+    const text = response.text.bind(response);
+    response.text = async () => {
+      const body = await text();
+      read.add(route);
+      return body;
+    };
+    return response;
   };
   const panelHost = openPanelHost();
   const { host } = panelHost;
@@ -85,21 +110,31 @@ async function openPanel({ answers = {}, held = [] }: { answers?: Record<string,
     panelHost.root.render(createElement(WritingAssistantPanel, {
       collapsed: false, scheduleRefresh: () => () => {},
       context: { scope, chapterId: CHAPTER, canSubmit: true, baseUrl: location.origin, fetchImpl, cryptoImpl: crypto },
+      challengeTimers: {
+        setTimeoutImpl: (callback, timeout) => timers.push({ callback, timeout, cleared: false }) - 1,
+        clearTimeoutImpl: (timer) => { if (typeof timer === "number" && timers[timer]) timers[timer].cleared = true; },
+      },
     }));
   });
   const panel = host.querySelector("[data-writing-assistant]")!;
   await expect.poll(() => [panel.getAttribute("data-assistant-availability"), requests.includes(SKILLS)])
     .toEqual(["available", true]);
   requests.length = 0;
+  read.clear();
   opened = true;
   return {
-    requests,
+    requests, timers,
     send: async () => {
       await userEvent.type(host.querySelector("textarea")!, MESSAGE);
       await userEvent.click(host.querySelector("button.send-button")!);
     },
     isHeld: (route: string) => releases.has(route),
     release: async (route: string) => { await act(async () => { releases.get(route)!(); }); },
+    /** Waits until the panel read the answer of `route` and took each step that follows it. */
+    handled: async (route: string) => {
+      await expect.poll(() => read.has(route)).toBe(true);
+      await drained();
+    },
     leave: () => act(async () => panelHost.root.unmount()),
     /** The Snapshot of the stored request record. */
     recorded: () => (JSON.parse(sessionStorage.getItem(`prose_request:${OWNER}:${PROJECT}`) ?? "{}") as {
@@ -114,13 +149,6 @@ async function openPanel({ answers = {}, held = [] }: { answers?: Record<string,
     }),
   };
 }
-
-/** Lets each step that can start without an answer of the fake start. */
-const settle = async () => {
-  for (let turn = 0; turn < 5; turn += 1) {
-    await act(() => new Promise<void>((resolve) => { setTimeout(resolve); }));
-  }
-};
 
 it("sends the tree read and the Challenge request, then the command, then the Run read, and no assistance read",
   async () => {
@@ -145,8 +173,7 @@ it("opens the tree read and the Challenge request at the same time", async () =>
 it("sends the command only after the tree answer, with the Snapshot of that tree in the request record", async () => {
   const panel = await openPanel({ held: [TREE] });
   await panel.send();
-  await expect.poll(() => panel.isHeld(TREE) && panel.requests.includes(CHALLENGE)).toBe(true);
-  await settle();
+  await panel.handled(CHALLENGE);
   const held = { requests: [...panel.requests].sort(), recorded: panel.recorded(), view: panel.view() };
   await panel.release(TREE);
   await expect.poll(() => panel.view().dispatch).toBe("queued");
@@ -163,28 +190,46 @@ it("sends no command when the author leaves the Project after the Challenge answ
   async () => {
     const panel = await openPanel({ held: [TREE] });
     await panel.send();
-    await expect.poll(() => panel.isHeld(TREE) && panel.requests.includes(CHALLENGE)).toBe(true);
-    await settle();
+    await panel.handled(CHALLENGE);
     await panel.leave();
     await panel.release(TREE);
-    await settle();
+    await panel.handled(TREE);
 
     expect([...panel.requests].sort()).toEqual([TREE, CHALLENGE].sort());
   });
 
-it("sends no command when the tree read fails before the Challenge answer", async () => {
-  const panel = await openPanel({ answers: { [TREE]: () => problem("project_store_unavailable", 503) },
-    held: [CHALLENGE] });
-  await panel.send();
-  await expect.poll(() => panel.isHeld(CHALLENGE) && panel.requests.includes(TREE)).toBe(true);
-  // The failure is not an unhandled rejection during the wait for the Challenge.
-  await settle();
-  await panel.release(CHALLENGE);
-  await expect.poll(() => panel.view().dispatch).toBe("idle");
+const FAILED = { availability: "available", dispatch: "idle", text: MESSAGE, references: 1, exchange: false,
+  status: "无法提交请求，请稍后再试。" };
 
-  expect({ requests: [...panel.requests].sort(), view: panel.view() }).toEqual({ requests: [TREE, CHALLENGE].sort(),
-    view: { availability: "available", dispatch: "idle", text: MESSAGE, references: 1, exchange: false,
-      status: "无法提交请求，请稍后再试。" } });
+it("ends the send when the tree read fails before the Challenge answer, and sends no command after that answer",
+  async () => {
+    const panel = await openPanel({ answers: { [TREE]: () => problem("project_store_unavailable", 503) },
+      held: [CHALLENGE] });
+    await panel.send();
+    await expect.poll(panel.view).toEqual(FAILED);
+    const held = panel.isHeld(CHALLENGE);
+    await panel.release(CHALLENGE);
+    await panel.handled(CHALLENGE);
+
+    expect({ held, requests: [...panel.requests].sort(), view: panel.view() })
+      .toEqual({ held: true, requests: [TREE, CHALLENGE].sort(), view: FAILED });
+  });
+
+it("ends the send and its Challenge rate-limit wait when the tree read fails during that wait", async () => {
+  const panel = await openPanel({ held: [TREE], answers: { [TREE]: () => problem("project_store_unavailable", 503),
+    [CHALLENGE]: () => new Response(JSON.stringify({ schema_id: "storyos.problem.v1", code: "challenge_rate_limited",
+      message: "The command challenge rate limit is exceeded." }),
+    { status: 429, headers: { "content-type": "application/json", "retry-after": "38" } }) } });
+  await panel.send();
+  await expect.poll(() => panel.timers.map((timer) => timer.timeout)).toEqual([38_000]);
+  await panel.release(TREE);
+  await expect.poll(panel.view).toEqual(FAILED);
+  // The timer callback of a cleared wait does nothing.
+  panel.timers[0]!.callback();
+  await drained();
+
+  expect({ cleared: panel.timers.map((timer) => timer.cleared), requests: [...panel.requests].sort() })
+    .toEqual({ cleared: [true], requests: [TREE, CHALLENGE].sort() });
 });
 
 it.each([
@@ -197,7 +242,7 @@ it.each([
     [ASSISTANCE]: read }, held: [ASSISTANCE] });
   await panel.send();
   await expect.poll(() => panel.isHeld(ASSISTANCE)).toBe(true);
-  await settle();
+  await drained();
   // The send ends with the read, so the next send has the current state.
   const reading = panel.view();
   await panel.release(ASSISTANCE);

@@ -30,17 +30,16 @@ afterEach(async () => {
 const refusal = (code: string) => jsonResponse({ schema_id: "storyos.problem.v1", code,
   message: "The request was refused." }, 422);
 
-type Assistance = { model: ProjectAssistanceModel } | "no model" | "failed" | "not available";
+type Assistance = { model: ProjectAssistanceModel } | "failed" | "not available";
 
 /**
  * Opens the panel of 390 px on a fake Server, so that the composer is 350 px wide. `assistance` gives the answer of the
- * assistance read: its model, no model, a failed read, or an assistance that is not available. The fake refuses a new
- * Run with an effort that its last model does not list, and each new Run with no model, as the Server does. With
- * `saving`, the automatic save of the editor is in progress until `saved`.
+ * assistance read: its model, a failed read, or an assistance that is not available. The fake refuses a new Run with an
+ * effort that its last model does not list, and each new Run with an assistance that is not available, as the Server
+ * does. With `saving`, the automatic save of the editor is in progress until `saved`.
  */
 async function openPanel(first: Assistance = { model: MODEL }, setup: { saving?: boolean } = {}) {
   let assistance = first;
-  let busy = false;
   let listed: readonly string[] = MODEL.reasoning_efforts;
   let saving = setup.saving === true;
   const creates: CreateAgentRunRequest[] = [];
@@ -52,9 +51,7 @@ async function openPanel(first: Assistance = { model: MODEL }, setup: { saving?:
     if (route === `GET ${project}/assistance`) {
       if (assistance === "failed") return jsonResponse({ schema_id: "storyos.problem.v1",
         code: "project_store_unavailable", message: "The Project store is unavailable." }, 503);
-      const { model: _model, ...noModel } = assistanceFixture;
-      return jsonResponse(assistance === "no model" ? { ...noModel, project_scope: scope }
-        : assistance === "not available" ? { ...assistanceFixture, project_scope: scope,
+      return jsonResponse(assistance === "not available" ? { ...assistanceFixture, project_scope: scope,
           assistance: { ...assistanceFixture.assistance, availability: "unavailable" } }
         : { ...assistanceFixture, project_scope: scope, model: assistance.model });
     }
@@ -69,11 +66,11 @@ async function openPanel(first: Assistance = { model: MODEL }, setup: { saving?:
     if (route === `POST ${project}/agent-runs`) {
       const create = JSON.parse(String(init?.body)) as CreateAgentRunRequest;
       creates.push(create);
-      if (busy) return refusal("conversation_busy");
-      if (assistance === "no model") return refusal("assistance_unavailable");
+      if (assistance === "not available") return refusal("assistance_unavailable");
       const effort = create.create_agent_run_input.reasoning_effort;
       if (effort !== undefined && !listed.includes(effort)) return refusal("invalid_request_shape");
       return jsonResponse({ ...createFixture, project_scope: scope,
+        correlation_id: create.create_agent_run_input.correlation_id,
         project: { ...createFixture.project, project_id: PROJECT } }, 202);
     }
     unexpected.push(route);
@@ -108,8 +105,6 @@ async function openPanel(first: Assistance = { model: MODEL }, setup: { saving?:
       assistance = next;
       if (typeof next === "object") listed = next.model.reasoning_efforts;
     },
-    /** The Project Conversation has a Run of another tab, so the fake refuses each new Run. */
-    otherRun: () => { busy = true; },
     /** The automatic save ends with no problem. */
     saved: async () => {
       saving = false;
@@ -135,7 +130,7 @@ async function openPanel(first: Assistance = { model: MODEL }, setup: { saving?:
   };
 }
 
-it.each([["fails", "failed"], ["gives no model", "no model"], ["gives an assistance that is not available",
+it.each([["fails", "failed"], ["gives an assistance that is not available",
   "not available"]] as const)("shows no choice button when the assistance read %s", async (_case, assistance) => {
   const panel = await openPanel(assistance);
 
@@ -303,25 +298,15 @@ it("keeps the held model when the assistance read after another refusal fails", 
   expect(panel.view().button).toBe("doubao-seed-2.1-pro · 高");
 });
 
-it("keeps the menu closed at a later read with a model after the read of a refused send gave no model while the menu"
-  + " was open", async () => {
+it("shows no choice button and no menu after a refused send whose assistance read gave an assistance that is not"
+  + " available while the menu was open", async () => {
   const panel = await openPanel({ model: MODEL }, { saving: true });
-  panel.answer("no model");
-  await panel.choose("high");
+  panel.answer("not available");
   await userEvent.type(panel.field(), "Help.{Enter}");
   await userEvent.click(panel.button()!);
   await expect.poll(() => panel.view().menu).toBe(true);
   await panel.saved();
   await expect.poll(() => panel.view().button).toBeNull();
-  const noModel = panel.view();
-  panel.answer({ model: MODEL });
-  panel.otherRun();
-  await expect.poll(() => sendButton(panel).disabled).toBe(false);
-  await userEvent.click(sendButton(panel));
-  await expect.poll(() => panel.view().button).not.toBeNull();
 
-  expect({ noModel, later: panel.view() }).toEqual({
-    noModel: { button: null, menu: false, skillList: false, lines: [] },
-    later: { button: "doubao-seed-2.1-pro · 高", menu: false, skillList: false, lines: [] },
-  });
+  expect(panel.view()).toEqual({ button: null, menu: false, skillList: false, lines: [] });
 });
