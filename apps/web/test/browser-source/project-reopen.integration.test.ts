@@ -632,6 +632,10 @@ async function settledRequests<T>(server: ReturnType<typeof fakeServer>, request
   await expect.poll(server.inFlight).toEqual([]);
 }
 
+/** The fact of an arrival. It is empty only after the switch ends: an Arriving Chapter shows its title before (ADR 0105). */
+const arrivalFact = (root: HTMLElement) => root.querySelector("[data-arrival-no-open-suggestion]")
+  ?.getAttribute("data-arrival-no-open-suggestion");
+
 /**
  * Proves the one step of a reopen after `command` (#1898): the fake holds the Project read, the list read, the Chapter
  * read, and the Editor Session read, and sees the four in flight before it answers one of them. Then it releases them.
@@ -1032,15 +1036,18 @@ it.each([
     server.release();
   }
   server.holdEach(false);
+  const screen = () => ({ ...workspace.shown(), panel: parts.panel() === panel, message: parts.message()?.value,
+    conversation: conversation() });
+  const expected = { title, save: "saved", failure: "", panel: true, message: "Keep the narrator voice.",
+    conversation: opened };
+  await expect.poll(screen).toEqual(expected);
   await expect.poll(server.inFlight).toEqual([]);
   watch.stop();
 
-  expect({ ...workspace.shown(), steps: server.log.started.length - before > 1, gaps: watch.gaps,
-    panel: parts.panel() === panel, message: parts.message()?.value, conversation: conversation(),
+  expect({ ...screen(), steps: server.log.started.length - before > 1, gaps: watch.gaps,
     assistance: server.count(ASSISTANCE), skills: server.count(SKILLS), conversations: server.count(CONVERSATION_READ),
-    unexpected: server.log.unexpected }).toEqual({ title, save: "saved", failure: "", steps: true, gaps: [],
-    panel: true, message: "Keep the narrator voice.", conversation: opened, assistance: 1, skills: 1, conversations: 1,
-    unexpected: [] });
+    unexpected: server.log.unexpected }).toEqual({ ...expected, steps: true, gaps: [], assistance: 1, skills: 1,
+    conversations: 1, unexpected: [] });
 });
 
 it.each([
@@ -1135,10 +1142,8 @@ it("takes the title and the revision of a reopen after a Project rename in anoth
   server.renameElsewhere("Project A, other tab");
 
   workspace.root.querySelector<HTMLButtonElement>(`button[data-chapter-id="${CHAPTER_B}"]`)!.click();
-  // The Arriving Chapter shows its title before the reopen (ADR 0105). An empty fact of the arrival comes only after the
-  // reopen, so the test reads the Project heading after the reopen.
-  await expect.poll(() => ({ title: workspace.shown().title, arrival: workspace.root
-    .querySelector("[data-arrival-no-open-suggestion]")?.getAttribute("data-arrival-no-open-suggestion") }))
+  // The test reads the Project heading after the reopen.
+  await expect.poll(() => ({ title: workspace.shown().title, arrival: arrivalFact(workspace.root) }))
     .toEqual({ title: "Chapter B", arrival: "" });
   const shown = projectHeading(workspace.root);
   await renameProject(workspace.root, "Project A, renamed");
@@ -1161,7 +1166,8 @@ it("keeps the later title and revision of a reopen when a rename response of an 
     server.renameElsewhere("Project A, other tab");
     workspace.root.querySelector<HTMLButtonElement>(`button[data-chapter-id="${CHAPTER_B}"]`)!.click();
     // The reopen of the switch has revision 3. The rename form stays open until the rename response.
-    await expect.poll(() => workspace.shown().title).toBe("Chapter B");
+    await expect.poll(() => ({ title: workspace.shown().title, arrival: arrivalFact(workspace.root) }))
+      .toEqual({ title: "Chapter B", arrival: "" });
 
     server.release();
     await expect.poll(() => workspace.root.querySelector("form[data-rename]")).toBeNull();
@@ -1253,9 +1259,11 @@ it("keeps the tree of a rename that the author makes while a Proposal link opens
 
   // The new editor part reads the open suggestions of the Chapter after the new view arrives.
   await expect.poll(() => server.log.started.slice(released).includes(openProposalsRead(CHAPTER_B))).toBe(true);
+  const screen = () => ({ ...workspace.shown(), tree: title() });
+  const expected = { title: "Chapter B", save: "saved", failure: "", tree: "Chapter A, renamed" };
+  await expect.poll(screen).toEqual(expected);
   await expect.poll(server.inFlight).toEqual([]);
-  expect({ ...workspace.shown(), tree: title(), unexpected: server.log.unexpected })
-    .toEqual({ title: "Chapter B", save: "saved", failure: "", tree: "Chapter A, renamed", unexpected: [] });
+  expect({ ...screen(), unexpected: server.log.unexpected }).toEqual({ ...expected, unexpected: [] });
 });
 
 it("reads only the suggestions after a rejection", async () => {
@@ -1278,8 +1286,11 @@ it("reads only the suggestions after a rejection", async () => {
     .filter((entry) => entry !== CHALLENGE && entry !== STATISTICS))].sort();
   const expected = [openProposalsRead(CHAPTER), PROPOSAL_READ, OTHER_READ].sort();
   await settledRequests(server, later, expected);
-  expect({ ...workspace.shown(), later: later(), other: otherCard() !== null, unexpected: server.log.unexpected })
-    .toEqual({ title: "Chapter A", save: "saved", failure: "", later: expected, other: true, unexpected: [] });
+  const screen = () => ({ ...workspace.shown(), other: otherCard() !== null });
+  const shown = { title: "Chapter A", save: "saved", failure: "", other: true };
+  await expect.poll(screen).toEqual(shown);
+  expect({ ...screen(), later: later(), unexpected: server.log.unexpected })
+    .toEqual({ ...shown, later: expected, unexpected: [] });
 });
 
 it("opens the Project again after a rejection that found a changed Chapter Head", async () => {
@@ -1393,8 +1404,8 @@ it("shows the sentence of a refused rejection of an earlier Proposal revision un
   const view = proposalView(workspace.root);
   await expect.poll(() => view.reject()?.disabled).toBe(false);
   await expect.poll(server.inFlight).toEqual([]);
-  const shownText = view.text();
-  expect(shownText).toEqual(["Base"]);
+  const shownText = ["Base"];
+  await expect.poll(view.text).toEqual(shownText);
   // Another tab edits the candidate text: the Proposal has a new revision.
   server.decideElsewhere("revised");
   const from = server.log.started.length;
@@ -1408,9 +1419,9 @@ it("shows the sentence of a refused rejection of an earlier Proposal revision un
   const refusedRequests = () => sorted(server.log.started.slice(from));
   await settledRequests(server, refusedRequests, sorted(REFUSED_LATER));
   const refused = refusedRequests();
-  expect({ ...workspace.shown(), revision: view.revision(), text: view.text(), status: view.status() })
-    .toEqual({ title: "Chapter A", save: "saved", failure: "", revision: REVISION, text: shownText,
-      status: REFUSED_REJECTION });
+  await expect.poll(() => ({ ...workspace.shown(), revision: view.revision(), text: view.text(),
+    status: view.status() })).toEqual({ title: "Chapter A", save: "saved", failure: "", revision: REVISION,
+    text: shownText, status: REFUSED_REJECTION });
   await expect.poll(() => view.reject()?.disabled).toBe(false);
   view.reject()!.click();
 
@@ -1428,8 +1439,8 @@ it("shows the sentence of a refused rejection when another tab rejected the Oper
   const view = proposalView(workspace.root);
   await expect.poll(() => view.reject()?.disabled).toBe(false);
   await expect.poll(server.inFlight).toEqual([]);
-  const shownText = view.text();
-  expect(shownText).toEqual(["Base"]);
+  const shownText = ["Base"];
+  await expect.poll(view.text).toEqual(shownText);
   server.decideElsewhere("rejected");
   const from = server.log.started.length;
 
@@ -1440,10 +1451,12 @@ it("shows the sentence of a refused rejection when another tab rejected the Oper
   await settledRequests(server, () => sorted(server.log.started.slice(from)), sorted(REFUSED_LATER));
   // With no open suggestion of this Proposal, the view does not read it again: the read before the reopen is of the
   // same decision and has the Rejection of the other tab (#1937).
-  expect({ ...workspace.shown(), revision: view.revision(), text: view.text(), status: view.status(),
-    later: sorted(server.log.started.slice(from)), unexpected: server.log.unexpected }).toEqual({ title: "Chapter A",
-    save: "saved", failure: "", revision: REVISION, text: shownText, status: REFUSED_REJECTION,
-    later: sorted(REFUSED_LATER), unexpected: [] });
+  const screen = () => ({ ...workspace.shown(), revision: view.revision(), text: view.text(), status: view.status() });
+  const expected = { title: "Chapter A", save: "saved", failure: "", revision: REVISION, text: shownText,
+    status: REFUSED_REJECTION };
+  await expect.poll(screen).toEqual(expected);
+  expect({ ...screen(), later: sorted(server.log.started.slice(from)), unexpected: server.log.unexpected })
+    .toEqual({ ...expected, later: sorted(REFUSED_LATER), unexpected: [] });
 });
 
 /** The status of an accepted Proposal whose Acceptance record the Local Edit Journal keeps. */
@@ -2102,8 +2115,9 @@ it("reads a Proposal again at a change of its locator when its read in the same 
   await expect.poll(() => server.log.started.slice(from)).toEqual([CHALLENGE, REJECTION,
     ...sorted([openProposalsRead(CHAPTER), PROPOSAL_READ]), PROPOSAL_READ]);
   await expect.poll(server.inFlight).toEqual([]);
-  expect({ cards: screenState(workspace.root).cards, unexpected: server.log.unexpected })
-    .toEqual({ cards: [], unexpected: [] });
+  const cards = () => screenState(workspace.root).cards;
+  await expect.poll(cards).toEqual([]);
+  expect({ cards: cards(), unexpected: server.log.unexpected }).toEqual({ cards: [], unexpected: [] });
 });
 
 it("shows no card of a resolved rejection between the rejection response and the answers of the reads after it",
@@ -2131,10 +2145,12 @@ it("shows no card of a resolved rejection between the rejection response and the
   const between = { card: view.card() !== null, shown: [...shownAfter] };
   server.release();
   await expect.poll(server.inFlight).toEqual([]);
+  const screen = () => ({ card: view.card(), ...workspace.shown() });
+  const expected = { card: null, title: "Chapter A", save: "saved", failure: "" };
+  await expect.poll(screen).toEqual(expected);
   observer.disconnect();
-  expect({ between, shownAfter, card: view.card(), ...workspace.shown(), unexpected: server.log.unexpected })
-    .toEqual({ between: { card: false, shown: [] }, shownAfter: [], card: null, title: "Chapter A", save: "saved",
-      failure: "", unexpected: [] });
+  expect({ between, shownAfter, ...screen(), unexpected: server.log.unexpected })
+    .toEqual({ between: { card: false, shown: [] }, shownAfter: [], ...expected, unexpected: [] });
 });
 
 // #1911: a location click in Chapter A switches the Chapter and opens the Project again, but a second location click in
@@ -2170,8 +2186,9 @@ it("navigates at a second location click after the first navigation switched the
     await expect.poll(() => [link(PROPOSAL)?.disabled, link(PROPOSAL_B)?.disabled, chapterB(workspace.root)?.disabled])
       .toEqual([false, false, false]);
     chapterB(workspace.root)!.click();
-    await expect.poll(() => ({ ...workspace.shown(), inFlight: server.inFlight() }))
-      .toEqual({ title: "Chapter B", save: "saved", failure: "", inFlight: [] });
+    await expect.poll(() => ({ ...workspace.shown(), arrival: arrivalFact(workspace.root),
+      inFlight: server.inFlight() })).toEqual({ title: "Chapter B", save: "saved", failure: "", arrival: "",
+      inFlight: [] });
 
     // X switches to Chapter A, opens the Project again, and waits at its read of the Proposal. Y has no input, so it
     // navigates.

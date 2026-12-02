@@ -186,13 +186,18 @@ async function clickWhileLimited(limited: string, held = false, chapters = [CHAP
   const start = server.requests.length;
   click(CHAPTER_B);
   await expect.poll(() => timers.filter((timer) => timer.timeout === 7_000).length).toBe(1);
-  // A writable workspace shows the saved state. A read-only recovery shows "needs_attention" and a failure.
+  // A writable workspace shows the saved state. A read-only recovery shows "needs_attention" and a failure. The Arriving
+  // Chapter shows its title before the switch ends, and `arrival` is empty only after the end (#2043).
   const shown = () => ({ title: loaded.root.querySelector(".editor-panel h2")?.textContent,
     save: loaded.root.querySelector("[data-save-state]")?.getAttribute("data-save-state"),
     failure: loaded.root.querySelector("[data-editor-failure]")?.getAttribute("data-editor-failure"),
     alert: loaded.root.querySelector('[role="alert"]')?.textContent,
     status: loaded.root.querySelector('.editor-panel > [role="status"]')?.textContent,
-    waiting: loaded.root.querySelector("[data-chapter-switch-waiting]")?.getAttribute("data-chapter-switch-waiting") });
+    waiting: loaded.root.querySelector("[data-chapter-switch-waiting]")?.getAttribute("data-chapter-switch-waiting"),
+    arrival: loaded.root.querySelector("[data-arrival-no-open-suggestion]")
+      ?.getAttribute("data-arrival-no-open-suggestion") });
+  // The sentence renders after the timer of the wait starts.
+  await expect.poll(() => shown().status).toBe(WAITING);
   return { server, timers, view, click, shown, waited: shown(), switches: () =>
     server.requests.filter((entry) => entry === CURRENT_CHAPTER).length,
     /** Each request from the click of Chapter B, with no filter. */
@@ -206,14 +211,14 @@ it("keeps the switch in progress through a Challenge rate limit and opens the Ch
 
   opened.timers.find((timer) => timer.timeout === 7_000)!.callback();
 
-  await expect.poll(opened.shown).toEqual({ title: "Chapter B", save: "saved", failure: "", alert: undefined, status: undefined, waiting: "" });
+  await expect.poll(opened.shown).toEqual({ title: "Chapter B", save: "saved", failure: "", alert: undefined, status: undefined, waiting: "", arrival: "" });
   expect({ waited: opened.waited, switchesBefore, switches: opened.switches(),
     challenges: opened.server.challengeKeys.length, keys: new Set(opened.server.challengeKeys).size,
     // The repeat does not read Chapter B again, so its Revision and the idempotency key stay the same.
     chapterB: opened.server.requests.filter((entry) => entry.endsWith(`/chapters/${CHAPTER_B}`)).length,
     sessions: opened.server.requests.filter((entry) => entry.endsWith("/editor-sessions")).length }).toEqual({
     // The Chapter read of the switch answers before the Challenge, so the Arriving Chapter B is on the screen (ADR 0105).
-    waited: { title: "Chapter B", save: "saved", failure: "", alert: undefined, status: WAITING, waiting: CHAPTER_B },
+    waited: { title: "Chapter B", save: "saved", failure: "", alert: undefined, status: WAITING, waiting: CHAPTER_B, arrival: "false" },
     switchesBefore: 0,
     switches: 1,
     challenges: 2,
@@ -227,22 +232,24 @@ it("ends the wait of a switch when the author clicks another Chapter, and opens 
   const opened = await clickWhileLimited(SET_CURRENT_CHAPTER, false, [CHAPTER_B, CHAPTER_C]);
 
   opened.click(CHAPTER_C);
-  await expect.poll(opened.shown).toEqual({ title: "Chapter C", save: "saved", failure: "", alert: undefined, status: undefined, waiting: "" });
+  await expect.poll(opened.shown).toEqual({ title: "Chapter C", save: "saved", failure: "", alert: undefined, status: undefined, waiting: "", arrival: "" });
   opened.timers.find((timer) => timer.timeout === 7_000)!.callback();
   await drainMicrotasks();
 
+  // The panels of the editor part of Chapter C read with no order between them, after it shows.
+  const panels = [`GET ${PROJECT_PATH}/activity`, `GET ${PROJECT_PATH}/chapters/${CHAPTER_C}/open-proposals`,
+    `GET ${PROJECT_PATH}/manuscript/statistics`, `GET ${PROJECT_PATH}/manuscript/tree`];
+  await expect.poll(() => opened.sent().slice(11).sort()).toEqual(panels);
   const sent = opened.sent();
   expect({ cleared: opened.timers.find((timer) => timer.timeout === 7_000)!.cleared, sent: sent.slice(0, 11),
-    // The panels of the editor part of Chapter C read with no order between them.
     panels: sent.slice(11).sort(), shown: opened.shown() }).toEqual({
     cleared: true,
     // The switch to Chapter B ends at the refused Challenge. The switch to Chapter C then reopens the workspace.
     sent: [readList(CHAPTER_B), readChapter(CHAPTER_B), CHALLENGE, readList(CHAPTER_C), readChapter(CHAPTER_C), CHALLENGE,
       CURRENT_CHAPTER, readChapter(CHAPTER_C), `GET ${PROJECT_PATH}`, "GET /api/v1/projects",
       `GET ${PROJECT_PATH}/editor-sessions/${SESSION}`],
-    panels: [`GET ${PROJECT_PATH}/activity`, `GET ${PROJECT_PATH}/chapters/${CHAPTER_C}/open-proposals`,
-      `GET ${PROJECT_PATH}/manuscript/statistics`, `GET ${PROJECT_PATH}/manuscript/tree`],
-    shown: { title: "Chapter C", save: "saved", failure: "", alert: undefined, status: undefined, waiting: "" },
+    panels,
+    shown: { title: "Chapter C", save: "saved", failure: "", alert: undefined, status: undefined, waiting: "", arrival: "" },
   });
 });
 
@@ -251,7 +258,7 @@ it("ends the wait of a switch and shows the earlier Chapter again when the autho
 
   opened.click(CHAPTER);
 
-  await expect.poll(opened.shown).toEqual({ title: "Chapter A", save: "saved", failure: "", alert: undefined, status: undefined, waiting: "" });
+  await expect.poll(opened.shown).toEqual({ title: "Chapter A", save: "saved", failure: "", alert: undefined, status: undefined, waiting: "", arrival: "" });
   await drainMicrotasks();
   expect({ cleared: opened.timers.find((timer) => timer.timeout === 7_000)!.cleared, sent: opened.sent() })
     .toEqual({ cleared: true, sent: [readList(CHAPTER_B), readChapter(CHAPTER_B), CHALLENGE] });
@@ -263,11 +270,11 @@ it("shows the sentence of the wait only while the later switch also waits", asyn
   opened.server.limited = SET_CURRENT_CHAPTER;
   opened.click(CHAPTER_C);
   await expect.poll(() => opened.timers.filter((timer) => timer.timeout === 7_000).length).toBe(2);
-  const laterWait = opened.shown();
+  const laterWait = { title: "Chapter C", save: "saved", failure: "", alert: undefined, status: WAITING, waiting: CHAPTER_C, arrival: "false" };
+  await expect.poll(opened.shown).toEqual(laterWait);
   opened.timers.filter((timer) => timer.timeout === 7_000 && !timer.cleared).at(-1)!.callback();
 
-  await expect.poll(opened.shown).toEqual({ title: "Chapter C", save: "saved", failure: "", alert: undefined, status: undefined, waiting: "" });
-  expect(laterWait).toEqual({ title: "Chapter C", save: "saved", failure: "", alert: undefined, status: WAITING, waiting: CHAPTER_C });
+  await expect.poll(opened.shown).toEqual({ title: "Chapter C", save: "saved", failure: "", alert: undefined, status: undefined, waiting: "", arrival: "" });
 });
 
 it("ends the sentence of the wait when the repeat gets a refusal that is not a rate limit", async () => {
@@ -277,11 +284,11 @@ it("ends the sentence of the wait when the repeat gets a refusal that is not a r
   opened.timers.find((timer) => timer.timeout === 7_000)!.callback();
 
   await expect.poll(opened.shown).toEqual({ title: "Chapter A", save: "saved", failure: "", alert: "无法打开这一章。", status: undefined,
-    waiting: "" });
+    waiting: "", arrival: "" });
   // A later click completes the command of the same key, so the next test starts with no command in flight.
   opened.server.switchRefused = false;
   opened.click(CHAPTER_B);
-  await expect.poll(opened.shown).toEqual({ title: "Chapter B", save: "saved", failure: "", alert: undefined, status: undefined, waiting: "" });
+  await expect.poll(opened.shown).toEqual({ title: "Chapter B", save: "saved", failure: "", alert: undefined, status: undefined, waiting: "", arrival: "" });
 });
 
 it("ends the wait of a switch when the author leaves the Project, and sends no request later", async () => {
