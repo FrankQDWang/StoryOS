@@ -6,9 +6,9 @@ import {
   StoryOSProtocolError,
 } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import type {
-  CreateAgentRunRequest, CreateAgentRunResponse, GetAgentRunResponse, GetManuscriptTreeResponse, GetProposalResponse,
-  ProjectAssistanceModel, ProjectConversationRun, ProjectScope, ProseChangeLocationInspect, SelectionReference,
-  SkillCatalogEntry, SkillPackageReference,
+  CreateAgentRunRequest, CreateAgentRunResponse, GetAgentRunResponse, GetManuscriptTreeResponse,
+  GetProjectAssistanceResponse, GetProposalResponse, ProjectAssistanceModel, ProjectConversationRun, ProjectScope,
+  ProseChangeLocationInspect, SelectionReference, SkillCatalogEntry, SkillPackageReference,
 } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { RELEASE_1_PROTOCOL_PROFILE } from "../../../generated/typescript/storyos-public-release-1/release-profile.mjs";
 import {
@@ -42,6 +42,7 @@ import { mergeReferences } from "./selection-reference.ts";
 import {
   clearDraftReferences, draftEntries, draftLabels, sentDraftEntries, setRunReferences,
 } from "./selection-reference-draft.ts";
+import { refusedWith } from "./refused-command.ts";
 import { SKILL_UNAVAILABLE_SENTENCE, skillSelectionUnavailable } from "./skill-selection.ts";
 import { SECURITY_POLICY_REVISION, uuidV7 } from "./client-identity.ts";
 import { chosenEffort, keepEffort, readKeptEffort } from "./reasoning-effort-choice.ts";
@@ -405,8 +406,19 @@ export function WritingAssistantPanel({
   useEffect(() => {
     const wait = createChallengeAdmissionWait(challengeTimers);
     admission.current = wait;
-    return () => { wait.cancel(); };
+    return () => {
+      wait.cancel();
+      admission.current = undefined;
+    };
   }, [context?.scope.owner_user_id, context?.scope.project_id]);
+
+  const showAssistance = (scope: ProjectScope, response: GetProjectAssistanceResponse) => {
+    const owned = response.project_scope.owner_user_id === scope.owner_user_id
+      && response.project_scope.project_id === scope.project_id;
+    // A Project without a binding uses the destination that the deployment offers (ADR 0048).
+    setAvailability(owned ? response.assistance?.availability ?? "available" : "unavailable");
+    setModel(owned ? response.model : undefined);
+  };
 
   useEffect(() => {
     setModel(undefined);
@@ -420,11 +432,7 @@ export function WritingAssistantPanel({
       baseUrl: context.baseUrl, fetchImpl: context.fetchImpl,
       projectId: context.scope.project_id,
     })).then((response) => {
-      if (!active) return;
-      const owned = response.project_scope.owner_user_id === context.scope.owner_user_id
-        && response.project_scope.project_id === context.scope.project_id;
-      setAvailability(owned ? response.assistance?.availability ?? "available" : "unavailable");
-      setModel(owned ? response.model : undefined);
+      if (active) showAssistance(context.scope, response);
     }).catch(() => {
       if (active) setAvailability("unavailable");
     });
@@ -731,6 +739,18 @@ export function WritingAssistantPanel({
   }, [storedReadDone, context === undefined, requestedConversationId]);
 
   /**
+   * Reads the assistance one time after `refusal`, so that a refused send ends a held state that is out of date. A
+   * failed read keeps the held state, unless the refusal itself says that the assistance is unavailable.
+   */
+  const readAssistance = async ({ baseUrl, fetchImpl, scope }: AssistantContext, refusal: unknown) => {
+    try {
+      showAssistance(scope, await getProjectAssistance({ baseUrl, fetchImpl, projectId: scope.project_id }));
+    } catch {
+      if (refusedWith(refusal, "assistance_unavailable")) setAvailability("unavailable");
+    }
+  };
+
+  /**
    * `onRecorded` runs in the same step that stores the request record, before the request goes. `held` is the
    * Reasoning Effort choice that a message kept while it waited for the automatic save. Without it, the Run gets the
    * current choice of the author, so each new Run sends the effort that the composer shows (ADR 0110 section 4).
@@ -765,37 +785,6 @@ export function WritingAssistantPanel({
     setRefused(false);
     setStatus("");
     void (async () => {
-      // A failed read gives no model, so the composer shows no choice button.
-      const assistance = await getProjectAssistance({
-        baseUrl: context.baseUrl, fetchImpl: context.fetchImpl,
-        projectId: context.scope.project_id,
-      }).catch((error: unknown) => {
-        setModel(undefined);
-        throw error;
-      });
-      // A Project without a binding uses the destination that the deployment offers (ADR 0048).
-      if (assistance.project_scope.owner_user_id !== context.scope.owner_user_id
-        || assistance.project_scope.project_id !== context.scope.project_id
-        || (assistance.assistance !== null && assistance.assistance.availability !== "available")) {
-        setAvailability("unavailable");
-        setStatus("写作助手当前不可用。你仍可以直接写作。");
-        return;
-      }
-      // The effort goes with the model of this read, so the default of this read applies when the author chose no value
-      // or a value that the profile no longer lists.
-      // The composer then shows this model too.
-      const sentModel: ProjectAssistanceModel | undefined = assistance.model;
-      setModel(sentModel);
-      const tree = await getManuscriptTree({
-        baseUrl: context.baseUrl, fetchImpl: context.fetchImpl,
-        projectId: context.scope.project_id,
-      });
-      if (tree.project_scope.owner_user_id !== context.scope.owner_user_id
-        || tree.project_scope.project_id !== context.scope.project_id
-        || tree.snapshot.project_scope.owner_user_id !== context.scope.owner_user_id
-        || tree.snapshot.project_scope.project_id !== context.scope.project_id) {
-        throw new Error("Working Target Scope mismatch");
-      }
       const entries = sentDraftEntries(draftEntries(context.scope));
       const sent = frozen ?? { references: entries.map((entry) => entry.reference), labels: draftLabels(entries),
         keys: entries.map((entry) => entry.key) };
@@ -803,7 +792,6 @@ export function WritingAssistantPanel({
         scope: context.scope, message, chapterId: context.chapterId!,
         correlationId: uuidV7(context.cryptoImpl),
         idempotencyKey: uuidV7(context.cryptoImpl),
-        snapshotId: tree.snapshot.snapshot_id,
         ...(previous?.opened === undefined ? {} : { opened: previous.opened }),
         ...(previous?.conversationId === undefined || previous.conversationChoice === "new"
           ? {} : { conversationId: previous.conversationId }),
@@ -838,13 +826,19 @@ export function WritingAssistantPanel({
           instruction: { kind: "absent" },
           cause: { kind: "author_request" },
           ...(selected === undefined ? {} : { skill_selections: selected.references }),
-          ...(sentModel === undefined ? {} : { reasoning_effort: chosenEffort(sentModel, chosen) }),
+          ...(model === undefined ? {} : { reasoning_effort: chosenEffort(model, chosen) }),
           client_contract_revision: RELEASE_1_PROTOCOL_PROFILE.release_identity.web_client_contract_revision,
           security_policy_revision: SECURITY_POLICY_REVISION,
           correlation_id: current.correlationId,
         },
       };
       const commandDigest = await digestCreateAgentRun(request, context.cryptoImpl);
+      // The tree read and the Challenge request are open together. The command goes after the two answers.
+      const treeRead = getManuscriptTree({
+        baseUrl: context.baseUrl, fetchImpl: context.fetchImpl,
+        projectId: context.scope.project_id,
+      });
+      treeRead.catch(() => {});
       const challenge = await admissionWait.retry(() => createProjectCommandChallenge({
         baseUrl: context.baseUrl, fetchImpl: context.fetchImpl,
         projectId: context.scope.project_id,
@@ -856,8 +850,18 @@ export function WritingAssistantPanel({
           idempotency_key: current.idempotencyKey,
         },
       }));
-      // The author left the Project during the wait, so no request goes.
+      // The author left the Project during the wait for the Challenge, so no command goes.
       if (challenge === undefined) return;
+      const tree = await treeRead;
+      if (tree.project_scope.owner_user_id !== context.scope.owner_user_id
+        || tree.project_scope.project_id !== context.scope.project_id
+        || tree.snapshot.project_scope.owner_user_id !== context.scope.owner_user_id
+        || tree.snapshot.project_scope.project_id !== context.scope.project_id) {
+        throw new Error("Working Target Scope mismatch");
+      }
+      // The author left the Project during the wait for the tree answer, so no command goes.
+      if (admission.current !== admissionWait) return;
+      current.snapshotId = tree.snapshot.snapshot_id;
       saveReference(current);
       onRecorded?.();
       storedNew = true;
@@ -885,13 +889,16 @@ export function WritingAssistantPanel({
           selected?.unavailable();
           setSkillReads((count) => count + 1);
           setStatus(SKILL_UNAVAILABLE_SENTENCE);
+          await readAssistance(context, error);
           return;
         }
         if (error instanceof StoryOSProtocolError
           && error.code === "command_http_error"
           && error.status !== undefined && error.status >= 400 && error.status < 500) {
           restorePrevious();
-          setStatus("本次请求未被接收。请检查当前章节和写作助手状态。");
+          setStatus(refusedWith(error, "assistance_unavailable") ? "写作助手当前不可用。你仍可以直接写作。"
+            : "本次请求未被接收。请检查当前章节和写作助手状态。");
+          await readAssistance(context, error);
           return;
         }
         throw error;
