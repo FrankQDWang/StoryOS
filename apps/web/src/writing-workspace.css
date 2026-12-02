@@ -496,17 +496,6 @@ input:focus-visible {
 .proposal-location:hover .location-title { text-decoration: underline; text-underline-offset: 4px; }
 .location-reason { display: block; margin-top: 3px; color: #88837a; font-size: 12px; }
 
-.composer-dock { position: relative; padding: 0 20px 14px; background: var(--assistant-panel); }
-.composer-dock::before { content: ""; position: absolute; right: 0; bottom: 100%; left: 0; height: 32px; background: linear-gradient(to bottom, rgba(249, 248, 247, 0), var(--assistant-panel)); pointer-events: none; }
-.composer { margin: 0; border: 1px solid #dfdcd7; border-radius: 14px; background: rgba(255, 255, 255, 0.72); box-shadow: 0 10px 30px rgba(54, 51, 46, 0.07), 0 1px 2px rgba(54, 51, 46, 0.04); overflow: hidden; }
-.composer textarea { width: 100%; box-sizing: border-box; field-sizing: content; min-block-size: calc(2lh + 14px); max-block-size: calc(10lh + 14px); resize: none; overflow-y: auto; border: 0; background: transparent; padding: 10px 14px 4px; outline: none; color: #3f3d38; font-size: 13px; line-height: 1.6; }
-.composer textarea::placeholder { color: #aaa7a0; }
-.composer-controls { display: flex; justify-content: flex-end; padding: 1px 8px 8px; }
-.composer-controls .send-button { width: 28px; height: 28px; margin: 0; padding: 0; border: 1px solid #aaa7a0; border-radius: 50%; background: #aaa7a0; color: white; font-size: 19px; }
-.composer-controls .send-button:disabled { opacity: 0.5; cursor: default; }
-.composer-controls .cancel-run-button { height: 28px; margin: 0 8px 0 0; padding: 0 10px; border: 1px solid #dfdcd7; border-radius: 14px; background: transparent; color: #6f6b64; font-size: 12px; }
-.composer-controls .cancel-run-button:disabled { opacity: 0.5; cursor: default; }
-
 .assistant-toggle {
   position: absolute;
   z-index: 2;
@@ -633,16 +622,6 @@ li[data-chapter-id] { position: relative; }
 
 /* The references of the next message (ADR 0062). */
 .add-selection-reference { position: fixed; z-index: 20; margin: 0; padding: 3px 10px; border: 1px solid #dfdcd7; border-radius: 12px; background: white; box-shadow: 0 4px 14px rgba(54, 51, 46, 0.12); color: #3f3d38; font-size: 12px; }
-.composer-references { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 8px 10px 0; list-style: none; }
-.composer-references li { display: flex; align-items: center; gap: 4px; max-width: 100%; padding: 2px 4px 2px 8px; border-radius: 10px; background: #efede9; color: #3f3d38; font-size: 12px; }
-.composer-references .reference-label { min-width: 0; overflow: hidden; white-space: nowrap; }
-.composer-references .reference-heading { display: inline-block; max-width: 10em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; }
-.composer-references button { margin: 0; padding: 0 4px; border: 0; background: transparent; color: #8a8780; font-size: 13px; }
-.skill-picker { position: absolute; right: 20px; bottom: calc(100% + 4px); left: 20px; z-index: 2; max-height: 240px; margin: 0; padding: 4px; overflow-y: auto; border: 1px solid #dfdcd7; border-radius: 10px; background: white; box-shadow: 0 10px 30px rgba(54, 51, 46, 0.12); list-style: none; }
-.skill-picker li { display: flex; flex-direction: column; gap: 2px; padding: 6px 8px; border-radius: 6px; cursor: pointer; }
-.skill-picker li[aria-selected="true"] { background: #efede9; }
-.skill-picker .skill-name { color: #3f3d38; font-size: 12px; }
-.skill-picker .skill-description { overflow: hidden; color: #8a8780; font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
 .assistant-reference-labels { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 0; padding: 0; list-style: none; }
 .assistant-reference-labels li { overflow: hidden; max-width: 100%; padding: 1px 8px; border-radius: 10px; background: #efede9; color: #6f6c66; font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
 

@@ -19,8 +19,10 @@ use crate::shared_tests::create_volume_authority::{NamedEdit, named_edit_command
 async fn an_author_edit_gives_the_editor_session_state_only_when_it_applies() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
+    // The base `0xd300` gave the Project of the Fixture lead `0xd30` of
+    // `a_call_revises_the_candidate_or_grows_its_proposal`, so the test failed after it.
     let (scope, chapter_a, _chapter_b, _revision_b, editor_session_id) =
-        two_chapter_writer(&store, /*base*/ 0xd300).await;
+        two_chapter_writer(&store, /*base*/ 0x1690).await;
     let head = session_chapter_head(&admin, &editor_session_id).await;
     let edit = |suffix, expected_revision_id, local_intent_sequence, text| NamedEdit {
         editor_session_id: &editor_session_id,
@@ -31,11 +33,11 @@ async fn an_author_edit_gives_the_editor_session_state_only_when_it_applies() {
         text,
         proposal_target: None,
     };
-    let command = named_edit_command(&store, &scope, edit("d309", &head, 1, "x")).await;
+    let command = named_edit_command(&store, &scope, edit("1699", &head, 1, "x")).await;
 
     let first = store.apply_author_edit(&command).await.unwrap();
     let moved_head = session_chapter_head(&admin, &editor_session_id).await;
-    let unchanged = named_edit_command(&store, &scope, edit("d30a", &moved_head, 2, "")).await;
+    let unchanged = named_edit_command(&store, &scope, edit("169a", &moved_head, 2, "")).await;
     let no_effect = store.apply_author_edit(&unchanged).await.unwrap();
 
     assert_eq!(

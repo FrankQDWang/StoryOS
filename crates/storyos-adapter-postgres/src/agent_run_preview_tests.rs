@@ -11,9 +11,8 @@ use storyos_application::{
 };
 use storyos_contracts::RunPreviewInspect;
 use storyos_core::{
-    AGENT_PLAN_REGISTRATION, AGENT_PLAN_START_SUBRUN_MAPPING_REVISION, AgentRunStatus,
-    DeploymentDestination, ModelAdapter, NativeStreamItem, RetrievalBounds, StreamItemState,
-    ToolChoice,
+    AGENT_PLAN_MAPPING_REVISION, AGENT_PLAN_REGISTRATION, AgentRunStatus, DeploymentDestination,
+    ModelAdapter, NativeStreamItem, RetrievalBounds, StreamItemState, ToolChoice,
 };
 
 use crate::PostgresProjectReader;
@@ -147,7 +146,7 @@ fn request_name(request: &DestinationRequest) -> Option<&'static str> {
         | DestinationRequest::Abort(_) => return None,
     };
     let served = matches!(attempt, RequestAttempt::New)
-        && route.mapping_revision == AGENT_PLAN_START_SUBRUN_MAPPING_REVISION
+        && route.mapping_revision == AGENT_PLAN_MAPPING_REVISION
         && route.endpoint.is_some()
         && route.bounds.is_some()
         && route.credential_reference.is_some();

@@ -456,6 +456,8 @@ pub(crate) fn create_body(
 /// outputs. When the current input changed after the prior response read it, the outputs follow
 /// the current input, and the current input says that it replaces the earlier input. Each call of
 /// the prior response that the Host did not execute gets its output last (ADR 0091 section 5).
+/// After a response of the Run with no function call, the Host sentence takes the place of the
+/// outputs, and the request does not send the author request again (ADR 0110 section 5).
 pub(crate) fn input(request: &CreateRequest, text: &str) -> serde_json::Value {
     let message = |text: String| {
         serde_json::json!({
@@ -470,6 +472,14 @@ pub(crate) fn input(request: &CreateRequest, text: &str) -> serde_json::Value {
         false => message(text.to_owned()),
     };
     let output = |call_id: &str, output: &str| serde_json::json!({"type": "function_call_output", "call_id": call_id, "output": output});
+    if let Some(sentence) = request.host_sentence() {
+        let sentence = message(sentence.to_owned());
+        return replaced
+            .then(current)
+            .into_iter()
+            .chain([sentence])
+            .collect();
+    }
     let unexecuted_output = request.run_step.unexecuted_call_output();
     let unexecuted = request
         .unexecuted_call_ids

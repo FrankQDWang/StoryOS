@@ -173,7 +173,7 @@ pub(crate) fn route(endpoint: &str) -> RequestRoute {
     RequestRoute {
         adapter: ModelAdapter::VolcengineAgentPlanResponses,
         provider_model_id: "doubao-seed-2.1-pro".to_owned(),
-        mapping_revision: storyos_core::AGENT_PLAN_START_SUBRUN_MAPPING_REVISION.to_owned(),
+        mapping_revision: storyos_core::AGENT_PLAN_MAPPING_REVISION.to_owned(),
         endpoint: Some(endpoint.to_owned()),
         credential_reference: Some(CredentialReference(
             storyos_core::AGENT_PLAN_CREDENTIAL_REFERENCE.to_owned(),
@@ -182,6 +182,7 @@ pub(crate) fn route(endpoint: &str) -> RequestRoute {
             max_output_tokens: 8192,
             timeout: Duration::from_secs(/*secs*/ 1),
         }),
+        reasoning_effort: None,
     }
 }
 
@@ -212,6 +213,7 @@ pub(crate) fn create(route: RequestRoute, attempt: RequestAttempt) -> Destinatio
         selection_references: Vec::new(),
         previous_response_reference: None,
         prior_input: storyos_application::PriorInput::Current,
+        prior_response: storyos_application::PriorResponseCalls::Other,
         tool_exposure: storyos_core::ToolExposure::empty(),
         tool_choice: storyos_core::ToolChoice::Required,
         successor_of: None,
@@ -390,7 +392,7 @@ async fn a_continuation_sends_the_prior_reference_with_the_current_instructions_
         ),
         (
             Some(PreDispatchRefusal::UnsupportedRequest),
-            storyos_core::AGENT_PLAN_START_SUBRUN_MAPPING_REVISION.to_owned(),
+            storyos_core::AGENT_PLAN_MAPPING_REVISION.to_owned(),
             Some(CacheSetting::DestinationDefault),
             json!("resp_01"),
             true,
@@ -468,7 +470,7 @@ async fn a_summary_request_sends_only_the_summary_instruction_and_the_prior_refe
             ..request
         })
     };
-    let compaction = storyos_core::AGENT_PLAN_START_SUBRUN_MAPPING_REVISION;
+    let compaction = storyos_core::AGENT_PLAN_MAPPING_REVISION;
     let refused = [
         adapter
             .prepare(&summary(compaction, /*reference*/ None))

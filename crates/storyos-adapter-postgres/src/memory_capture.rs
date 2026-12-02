@@ -75,13 +75,26 @@ pub(crate) async fn insert_background_run(
     assistance: &ProjectAssistanceRecord,
     kind: AgentRunKind,
 ) -> Result<(), ProjectReadError> {
+    // A background Run has the default Reasoning Effort of its Registration (ADR 0110 section 1).
+    // A Registration that the build does not know gets no value, and the request route refuses it.
+    let reasoning_effort = storyos_core::model_registration(
+        &assistance.model_registration_revision,
+    )
+    .map(|registration| {
+        registration
+            .capability_profile
+            .reasoning_efforts
+            .default
+            .as_str()
+    });
     client
         .execute(
             "INSERT INTO storyos.agent_runs
                (owner_user_id, project_id, run_id, project_agent_id, grant_id,
-                project_model_use_binding_revision, status, model_registration_revision, run_kind)
+                project_model_use_binding_revision, status, model_registration_revision, run_kind,
+                reasoning_effort)
              SELECT agent.owner_user_id, agent.project_id, $3::text::uuid, agent.project_agent_id,
-                    $4::text::uuid, $5::text::uuid, 'queued', $6::text::uuid, $7
+                    $4::text::uuid, $5::text::uuid, 'queued', $6::text::uuid, $7, $8
                FROM storyos.project_agents AS agent
               WHERE agent.owner_user_id = $1::text::uuid AND agent.project_id = $2::text::uuid",
             &[
@@ -92,6 +105,7 @@ pub(crate) async fn insert_background_run(
                 &assistance.project_model_use_binding_revision,
                 &assistance.model_registration_revision,
                 &kind.name(),
+                &reasoning_effort,
             ],
         )
         .await

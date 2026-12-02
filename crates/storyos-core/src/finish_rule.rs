@@ -26,6 +26,24 @@ impl ToolChoice {
     }
 }
 
+/// The two facts of the Host sentence after a response of the Run with no function call.
+macro_rules! no_function_call_facts {
+    () => {
+        "Your last response had no function call, and the author does not see its text"
+    };
+}
+
+/// The one input of a request after a response of its Run with no function call, after the
+/// current input when that input replaced the earlier input (ADR 0110 section 5).
+pub const NO_FUNCTION_CALL_INPUT: &str = concat!(
+    no_function_call_facts!(),
+    ": call a Tool, or call finish and then write the final answer."
+);
+
+/// The Host sentence of the last RunStep: only the two facts, because the instructions of that
+/// request give the one action that is left (ADR 0110 section 5).
+pub const NO_FUNCTION_CALL_FACTS: &str = concat!(no_function_call_facts!(), ".");
+
 /// The most RunSteps of one Run (ADR 0091 section 5).
 pub const MAX_RUN_STEPS: u64 = 24;
 

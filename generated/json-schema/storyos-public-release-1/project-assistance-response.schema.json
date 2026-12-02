@@ -66,6 +66,38 @@
       ],
       "type": "object"
     },
+    "ProjectAssistanceModel": {
+      "additionalProperties": false,
+      "description": "The display name of a model, its Reasoning Effort values in the order of its profile, and the\ndefault value (ADR 0110 section 3).",
+      "properties": {
+        "default_reasoning_effort": {
+          "maxLength": 32,
+          "minLength": 1,
+          "type": "string"
+        },
+        "display_name": {
+          "maxLength": 64,
+          "minLength": 1,
+          "type": "string"
+        },
+        "reasoning_efforts": {
+          "items": {
+            "maxLength": 32,
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 8,
+          "minItems": 1,
+          "type": "array"
+        }
+      },
+      "required": [
+        "display_name",
+        "reasoning_efforts",
+        "default_reasoning_effort"
+      ],
+      "type": "object"
+    },
     "ProjectModelDestination": {
       "description": "The kind of the Processing Destination Identity of the current binding.",
       "enum": [
@@ -111,6 +143,9 @@
       "format": "uuid",
       "type": "string"
     },
+    "model": {
+      "$ref": "#/$defs/ProjectAssistanceModel"
+    },
     "project_scope": {
       "$ref": "#/$defs/ProjectScope"
     },
@@ -123,7 +158,8 @@
     "schema_id",
     "correlation_id",
     "project_scope",
-    "assistance"
+    "assistance",
+    "model"
   ],
   "title": "StoryOS Project Assistance Response",
   "type": "object"

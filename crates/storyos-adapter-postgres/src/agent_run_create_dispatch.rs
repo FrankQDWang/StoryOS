@@ -2,8 +2,8 @@
 
 use storyos_application::{
     CacheUse, ClaimedAgentRun, CompleteAgentRunError, CreatePurpose, CreateRequest, DeclaredTarget,
-    DispatchClaim, ModelResponse, ModelUsage, Observation, PriorInput, RequestAttempt,
-    RequestContextItem,
+    DispatchClaim, ModelResponse, ModelUsage, Observation, PriorInput, PriorResponseCalls,
+    RequestAttempt, RequestContextItem,
 };
 use storyos_core::{
     AgentDecisionOutcome, FinishRuleOutcome, ResponseDisposition, ResponseFacts, apply_finish_rule,
@@ -233,9 +233,13 @@ pub(crate) async fn create_request(
         prior.as_ref().and_then(|prior| prior.decision_id()),
     )
     .await?;
-    let unexecuted_call_ids = match &prior {
-        Some(prior) => prior.unexecuted_calls(&tool_outputs)?,
-        None => Vec::new(),
+    let run_step = crate::agent_run_finish_rule::run_step_place(run)?;
+    let (unexecuted_call_ids, prior_response) = match &prior {
+        Some(prior) => (
+            prior.unexecuted_calls(&tool_outputs)?,
+            prior.calls(claim, run_step),
+        ),
+        None => (Vec::new(), PriorResponseCalls::Other),
     };
     let input = record_input(record, assembly, &run.author_message);
     let context = RequestContextItem::sent(input.context, previous_response_reference.as_deref());
@@ -267,9 +271,10 @@ pub(crate) async fn create_request(
         selection_references: input.selection_references,
         previous_response_reference,
         prior_input,
+        prior_response,
         tool_exposure,
         tool_choice,
-        run_step: crate::agent_run_finish_rule::run_step_place(run)?,
+        run_step,
         successor_of: None,
         tool_outputs,
         unexecuted_call_ids,

@@ -42,10 +42,13 @@ const REFERENCE_LABEL = "第 1 章 渡口（第 1 段）";
 const addReference = () => addDraftReferences(scope, [{ reference, moved: false,
   label: { chapter: "第 1 章 渡口", part: { kind: "paragraphs", first: 1, last: 1 } } }]);
 
-/** The create input that the panel sends for a message of a new Conversation. */
+/**
+ * The create input that the panel sends for a message of a new Conversation. The assistance read of the fake gives
+ * the default effort `medium`, and each new Run of the author has its effort (ADR 0110 section 1).
+ */
 const createInput = (text: string, extra: Record<string, unknown>, correlationId: unknown) => ({
   conversation: { kind: "new" }, author_message: { text }, instruction: { kind: "absent" },
-  cause: { kind: "author_request" },
+  cause: { kind: "author_request" }, reasoning_effort: "medium",
   client_contract_revision: RELEASE_1_PROTOCOL_PROFILE.release_identity.web_client_contract_revision,
   security_policy_revision: "storyos.web-security-policy.release-1.v1", correlation_id: correlationId,
   working_target: { kind: "current_chapter", chapter_id: CHAPTER }, ...extra,
@@ -316,7 +319,7 @@ it("moves the active entry with the arrow keys, takes no key during a compositio
       ["skill-option-dialogue-style-guide", "skill-option-dialogue-style-guide"],
       ["skill-option-internal-comms", "skill-option-internal-comms"],
     ],
-    picker: null, text: "Help ", chips: [["$internal-comms", "移除技能"]], focused: true, activeDescendant: null,
+    picker: null, text: "Help ", chips: [["internal-comms", "移除技能"]], focused: true, activeDescendant: null,
     // A Skill with a chip is not in the picker.
     left: [["dialogue-style-guide", DIALOGUE.description]],
     // The Enter that selects a Skill sends no message.
@@ -336,7 +339,7 @@ it("closes the picker with Escape and keeps the text, and selects with a click",
   expect({ escaped: [escaped.picker, escaped.text], clicked: [clicked.text, clicked.chips, clicked.focused],
     posts: panel.posts }).toEqual({
     escaped: [null, "Use $"],
-    clicked: ["Use $ ", [["$internal-comms", "移除技能"]], true],
+    clicked: ["Use $ ", [["internal-comms", "移除技能"]], true],
     posts: [],
   });
 });
@@ -391,7 +394,7 @@ it("selects a Skill at Alt+Enter when the picker is open, as at Enter", async ()
   await panel.press("{Alt>}{Enter}{/Alt}");
 
   expect({ text: panel.view().text, chips: panel.view().chips, posts: panel.posts.length }).toEqual({
-    text: "Help ", chips: [["$dialogue-style-guide", "移除技能"]], posts: 0 });
+    text: "Help ", chips: [["dialogue-style-guide", "移除技能"]], posts: 0 });
 });
 
 it("adds a line at Shift+Enter when the picker is open, and selects no Skill", async () => {
@@ -543,6 +546,8 @@ it("sends no Skill with a steering message or with its resend as a new Run", asy
   // The conflicted steering message goes again as a new Run, whose read shows its result.
   await expect.poll(panel.results).toEqual([RESULT]);
   const [, steer, , create] = panel.posts;
+  // A steering message to a Run that works does not change its effort, so it has no `reasoning_effort` (ADR 0110
+  // section 1). Its resend is a new Run, which has the effort.
 
   expect({ picker, routes: panel.posts.map((post) => post.route), steer: steer?.body.steer_agent_run_input,
     create: create?.body.create_agent_run_input }).toEqual({
@@ -576,7 +581,7 @@ it("keeps the message and its references and removes the Skill chips when the Se
 
   expect({ other: [other.status, other.text, other.chips], refused, creates, reads: panel.skillReads() }).toEqual({
     // Each other refusal keeps its sentence of today and the chips.
-    other: [OTHER_REFUSAL, "Help.", [["$dialogue-style-guide", "移除技能"]]],
+    other: [OTHER_REFUSAL, "Help.", [["dialogue-style-guide", "移除技能"]]],
     refused: { picker: null, activeDescendant: null, focused: true, text: "Help.", chips: [], references: 1,
       current: null, history: [], status: UNAVAILABLE, digestShown: false },
     creates: [[DIALOGUE.reference], [DIALOGUE.reference], null],

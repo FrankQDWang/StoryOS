@@ -9,7 +9,7 @@ use storyos_core::{
     ContextSourceClass, ModelAdapter, NativeStreamItem, OrdinaryPassageResolution, RetrievalBounds,
     StreamItemState, ToolExposure,
 };
-pub use storyos_core::{PriorInput, RequestBounds};
+pub use storyos_core::{PriorInput, PriorResponseCalls, RequestBounds};
 
 use crate::{ClaimedAgentRun, CompleteAgentRun, CompleteAgentRunError};
 
@@ -65,6 +65,9 @@ pub struct RequestRoute {
     pub credential_reference: Option<CredentialReference>,
     /// `None` is an unknown bound, which blocks a real request.
     pub bounds: Option<RequestBounds>,
+    /// The Reasoning Effort of the Run. Each request of the Run sends it, except the probe (ADR
+    /// 0110 section 1). `None` for a Run of before the column, which sends no effort.
+    pub reasoning_effort: Option<storyos_core::ReasoningEffort>,
 }
 
 /// Whether a request still needs its dispatch claim.
@@ -169,6 +172,9 @@ pub struct CreateRequest {
     pub previous_response_reference: Option<String>,
     /// Whether the prior response read the current input of this request (ADR 0085).
     pub prior_input: PriorInput,
+    /// Whether the prior response is a response of this Run with no function call (ADR 0110
+    /// section 5).
+    pub prior_response: PriorResponseCalls,
     /// The Tool Exposure of this RunStep. The adapter declares each exposed Tool as one function
     /// and sends no Tool for an empty Exposure (ADR 0084).
     pub tool_exposure: ToolExposure,
@@ -262,6 +268,13 @@ pub struct DeclaredTarget {
 }
 
 impl CreateRequest {
+    /// The Host sentence of a request that continues its prior response (ADR 0110 section 5).
+    pub fn host_sentence(&self) -> Option<&'static str> {
+        self.previous_response_reference
+            .as_ref()
+            .and(self.prior_response.host_sentence())
+    }
+
     /// The input of this request that the model reads, other than the Tool outputs and the Host
     /// instructions.
     pub fn current_input(&self) -> CurrentInput<'_> {

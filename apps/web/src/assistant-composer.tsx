@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { StoryOSProtocolError } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
-import type { GetAgentRunResponse, SkillCatalogEntry }
+import type { GetAgentRunResponse, ProjectAssistanceModel, SkillCatalogEntry }
   from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import type { AssistantContext, SentReferences, SentSkills } from "./writing-assistant-panel.tsx";
 import { settledRun } from "./assistant-run-outcome.ts";
@@ -14,6 +14,9 @@ import {
 } from "./selection-reference-draft.ts";
 import type { SelectionReference } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { composing, useSkillPicker } from "./skill-picker.tsx";
+import { PauseSymbol, RemoveSymbol, SendSymbol, SkillSymbol } from "./composer-symbols.tsx";
+import { useChoiceMenu } from "./composer-choice.tsx";
+import "./assistant-composer.css";
 
 
 /** The Conversation selection of the composer: the Run and the Conversation of the panel, or a new Conversation. */
@@ -21,11 +24,11 @@ type ConversationSelection = { runId?: string; conversationId?: string; conversa
 
 /**
  * A message that waits for the automatic save (ADR 0108, section 1). It keeps the draft of its send, the message and
- * its references and Skills, and its Conversation selection. `selected` gives false after the author opened another
- * Conversation.
+ * its references, Skills, and Reasoning Effort choice, and its Conversation selection. `selected` gives false after the author
+ * opened another Conversation.
  */
 type WaitingSend = { draft: string; text: string; references: SentReferences; skills: SentSkills | undefined;
-  selection: ConversationSelection | undefined; selected: () => boolean };
+  chosen: string | undefined; selection: ConversationSelection | undefined; selected: () => boolean };
 
 /** True when `left` and `right` select the same Run and Conversation, or both a new Conversation. */
 const sameSelection = (left: ConversationSelection | undefined, right: ConversationSelection | undefined) =>
@@ -36,8 +39,8 @@ const sameSelection = (left: ConversationSelection | undefined, right: Conversat
 const sentReferences = (entries: readonly DraftReference[]) => ({ references: entries.map((entry) => entry.reference),
   labels: draftLabels(entries), keys: entries.map((entry) => entry.key) });
 
-export function AssistantComposer({ context, available, sending, current, run, skills, onSend, onRunControl, onStatus,
-  onGuidanceRetained }: {
+export function AssistantComposer({ context, available, sending, current, run, skills, model, chosen, onEffort, onSend,
+  onRunControl, onStatus, onGuidanceRetained }: {
   context?: AssistantContext | undefined;
   available: boolean;
   sending: boolean;
@@ -45,8 +48,13 @@ export function AssistantComposer({ context, available, sending, current, run, s
   run?: GetAgentRunResponse | undefined;
   /** The Skills of the deployment for the Skill picker, or `undefined` when the read failed. */
   skills?: readonly SkillCatalogEntry[] | undefined;
+  /** The model of the Project for the choice button, or `undefined` when the composer shows no choice button. */
+  model?: ProjectAssistanceModel | undefined;
+  /** The Reasoning Effort that the author chose, or `undefined` when the author chose none. */
+  chosen?: string | undefined;
+  onEffort?: (value: string) => void;
   onSend: (message: string, acknowledged: () => void, frozen?: SentReferences, recorded?: () => void,
-    selected?: SentSkills) => void;
+    selected?: SentSkills, held?: { chosen: string | undefined }) => void;
   /**
    * Starts a run control or a wait for the save in the current Conversation selection. `refresh` reads the Run again.
    * `selected` gives false after the author selected another Conversation, and the composer then shows no result of the
@@ -83,9 +91,11 @@ export function AssistantComposer({ context, available, sending, current, run, s
   // text (ADR 0108, section 1). A pause, a guidance, and a cancellation do not wait. The send button is disabled during
   // the wait.
   const [waiting, setWaiting] = useState<WaitingSend>();
+  const choice = useChoiceMenu({ model, chosen, onEffort: (value) => onEffort?.(value) });
   // The picker selects Skills only for a message that starts a new Run. It adds no Skill while a message waits for the
-  // save or goes to the Server, so the admission clears only the Skills of that message.
-  const picker = useSkillPicker({ skills, message, allowed: context !== undefined && !active
+  // save or goes to the Server, so the admission clears only the Skills of that message. The menu and the Skill list
+  // have one place above the composer, so the list shows no entry while the menu is open.
+  const picker = useSkillPicker({ skills, message, allowed: context !== undefined && !active && !choice.open
     && (current === undefined || known) && !sending && waiting === undefined, onMessage: (text) => {
     setMessage(text);
     edited.current = true;
@@ -201,11 +211,12 @@ export function AssistantComposer({ context, available, sending, current, run, s
   const submit = () => {
     if (!enabled) return;
     if (context?.canSubmit !== true) {
-      // The message, its references, its Skills, and its Conversation selection are the ones of this send.
+      // The message, its references, its Skills, its effort choice, and its Conversation selection are the ones of this
+      // send.
       if (message.trim().length > 0) setWaiting({ draft: message, text: message.trim(),
         references: sentReferences(sentDraftEntries(draft.entries)),
         skills: picker.selected.length === 0 ? undefined : { references: [...picker.selected], unavailable: picker.clear },
-        selection: current, selected: onRunControl().selected });
+        chosen, selection: current, selected: onRunControl().selected });
       return;
     }
     if (active && context !== undefined) {
@@ -230,7 +241,7 @@ export function AssistantComposer({ context, available, sending, current, run, s
       picker.clear();
       // A draft that the author changed since the send stays in the input, also a change of white space only.
       if (latestMessage.current === send.draft) setMessage("");
-    }, send.references, recorded, send.skills);
+    }, send.references, recorded, send.skills, { chosen: send.chosen });
   };
   useEffect(() => {
     if (waiting === undefined) return;
@@ -242,6 +253,7 @@ export function AssistantComposer({ context, available, sending, current, run, s
 
   return <div className="composer-dock">
     {picker.list}
+    {choice.menu}
     <form className="composer" data-writing-assistant-composer="" onSubmit={(event) => {
       event.preventDefault();
       submit();
@@ -255,12 +267,13 @@ export function AssistantComposer({ context, available, sending, current, run, s
               {entry.label.candidate === true ? "的修改建议" : ""}）</>
             : draftLabels([entry])[0]}</span>
           <button type="button" aria-label="移除引用" data-remove-selection-reference=""
-            onClick={() => removeDraftReference(context.scope, entry.key)}>×</button>
+            onClick={() => removeDraftReference(context.scope, entry.key)}><RemoveSymbol /></button>
         </li>)}
         {picker.selected.map((skill) => <li key={`$${skill.name}`} data-skill-chip={skill.name}>
-          <span className="reference-label">${skill.name}</span>
+          <SkillSymbol />
+          <span className="reference-label">{skill.name}</span>
           <button type="button" aria-label="移除技能" data-remove-skill=""
-            onClick={() => picker.remove(skill.name)}>×</button>
+            onClick={() => picker.remove(skill.name)}><RemoveSymbol /></button>
         </li>)}
       </ul>}
       <textarea name="assistant-message" aria-label="给写作助手的消息" rows={2} maxLength={4000}
@@ -287,14 +300,19 @@ export function AssistantComposer({ context, available, sending, current, run, s
           const data = event.clipboardData.getData(REFERENCE_CLIPBOARD_TYPE);
           if (context !== undefined && data.length > 0 && pasteReferences(context.scope, data)) event.preventDefault();
         }}
-        placeholder="描述想修改的当前章节文字" />
+        placeholder="给写作助手发消息…" />
       <div className="composer-controls">
-        {active && context !== undefined ? <button className="cancel-run-button" type="button" data-cancel-agent-run=""
-          disabled={!cancellable} onClick={() => {
-            if (cancellable) void submitControl(freezeRunControl(context, run, { kind: "cancel" }));
-          }}>停止</button> : null}
-        <button className="send-button" type="submit" aria-label={pause ? "暂停" : "发送"}
-          disabled={!enabled || (!pause && message.trim().length === 0)}>{pause ? "■" : "↑"}</button>
+        {choice.button}
+        <div className="composer-actions">
+          {active && context !== undefined ? <button className="cancel-run-button" type="button"
+            data-cancel-agent-run="" disabled={!cancellable} onClick={() => {
+              if (cancellable) void submitControl(freezeRunControl(context, run, { kind: "cancel" }));
+            }}>停止</button> : null}
+          <button className="send-button" type="submit" aria-label={pause ? "暂停" : "发送"}
+            disabled={!enabled || (!pause && message.trim().length === 0)}>
+            {pause ? <PauseSymbol /> : <SendSymbol />}
+          </button>
+        </div>
       </div>
     </form>
   </div>;

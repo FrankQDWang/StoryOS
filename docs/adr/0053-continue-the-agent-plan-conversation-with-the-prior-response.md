@@ -202,3 +202,11 @@ ADR 0103 section 3A (#436) gives the mapping `storyos.volcengine-agent-plan.resp
 - No capability of the requirement changes. The request form changes only in a request of a Run of the author.
 
 The mapping `v16` is the mapping `v15` with one change of the request form. A request of a Run of the author declares the Host Tool `start_subrun` (Host Tool Registration `018f0000-0000-7001-8000-0000000e0107`), and its instructions have the paragraph of the Subrun directly after the paragraph of the plan. The request of a Subrun, of a capture, of a consolidation pass, and of an intent pass, and a summary request, do not change. The code keeps only `fa30` and the mapping `v16` (ADR 0097).
+
+## Amendment 2026-12-01: the head Model Registration takes the mapping v17
+
+[ADR 0110](0110-let-the-author-choose-the-reasoning-effort-of-the-model-in-the-composer-and-give-the-composer-a-new-layout.md) section 2 ([#2029](https://github.com/FrankQDWang/StoryOS/issues/2029)) gives the mapping `storyos.volcengine-agent-plan.responses.create.v17` to a new head Model Registration. That Registration is `018f0000-0000-7001-8000-00000000fa31`.
+
+- `fa31` is Registration `fa30` with the mapping `v17`. It keeps the adapter, the API surface, the provider model, the requirement, the capability profile, and the request bounds of `fa30`. Thus it needs no new qualification.
+- The mapping `v17` is the mapping `v16` with one change of the request form: a request after a response of its Run with no function call sends the Host sentence of ADR 0110 section 5. The other tickets of [#2030](https://github.com/FrankQDWang/StoryOS/issues/2030) change `v17` in place until its aggregate pull request merges into `main` (ADR 0093 section 3).
+- The code removes `fa30` and the mapping `v16`. This is the exception of ADR 0110 section 2 to "The rule for later" of ADR 0097.

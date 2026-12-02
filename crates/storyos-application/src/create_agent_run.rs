@@ -37,6 +37,9 @@ pub struct CreateAgentRunInput {
     pub skills: std::sync::Arc<storyos_core::SkillSet>,
     /// The Skills that the author selected for this Run. Empty: no selection (ADR 0089 section 5).
     pub skill_selections: Vec<storyos_core::SkillPackageReference>,
+    /// The Reasoning Effort of the Run: the requested value or the default of the Registration of
+    /// the destination (ADR 0110 section 1). `None` only with no destination.
+    pub reasoning_effort: Option<storyos_core::ReasoningEffort>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]

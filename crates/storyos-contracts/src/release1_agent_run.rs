@@ -145,6 +145,16 @@ pub struct CreateAgentRunInput {
     #[schemars(with = "Vec<SkillPackageReference>", length(min = 1, max = 8))]
     #[ts(optional)]
     pub skill_selections: Option<Vec<SkillPackageReference>>,
+    // The Reasoning Effort that the author selected for this Run (ADR 0110 section 1). The field
+    // can be absent, but its value cannot be null.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "reasoning_effort"
+    )]
+    #[schemars(with = "String", length(min = 1, max = 32))]
+    #[ts(optional)]
+    pub reasoning_effort: Option<String>,
     pub client_contract_revision: String,
     pub security_policy_revision: String,
     pub correlation_id: String,
@@ -154,6 +164,12 @@ fn skill_selections<'de, D: serde::Deserializer<'de>>(
     deserializer: D,
 ) -> Result<Option<Vec<SkillPackageReference>>, D::Error> {
     Vec::deserialize(deserializer).map(Some)
+}
+
+fn reasoning_effort<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<String>, D::Error> {
+    String::deserialize(deserializer).map(Some)
 }
 
 /// The immutable reference to one Skill of the deployment: its name and its package digest.

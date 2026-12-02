@@ -132,6 +132,11 @@ impl<R: CredentialResolver> ModelProviderAdapter for AgentPlanResponses<R> {
                 return Err(PreDispatchRefusal::UnsupportedRequest);
             }
         };
+        let body = match (route.reasoning_effort, probe) {
+            (Some(effort), false) => with_reasoning_effort(&body, effort.as_str()),
+            // The probe body does not change (ADR 0110 section 1).
+            (_, true) | (None, false) => body,
+        };
         let projection = WirePayloadProjection {
             execution_profile: EXECUTION_PROFILE.to_owned(),
             mapping_revision: route.mapping_revision.clone(),
@@ -227,7 +232,7 @@ impl<R: CredentialResolver> ModelProviderAdapter for AgentPlanResponses<R> {
 /// Refuses each request on a mapping that is not the current one: a decision, a summary, a
 /// capture, a pass, a qualification probe, and a Retrieve (ADR 0097).
 fn current_mapping(route: &RequestRoute) -> Result<(), PreDispatchRefusal> {
-    match route.mapping_revision == storyos_core::AGENT_PLAN_START_SUBRUN_MAPPING_REVISION {
+    match route.mapping_revision == storyos_core::AGENT_PLAN_MAPPING_REVISION {
         true => Ok(()),
         false => Err(PreDispatchRefusal::UnsupportedRequest),
     }
@@ -285,6 +290,21 @@ impl<R: CredentialResolver> AgentPlanResponses<R> {
             .await
             .ok_or(PreDispatchRefusal::CredentialUnavailable)
     }
+}
+
+/// Adds the Reasoning Effort of the Run to one request body: `"reasoning": {"effort": <value>}`
+/// (ADR 0110 section 1). Each body form of a Run gets it from this one place.
+fn with_reasoning_effort(body: &str, effort: &str) -> String {
+    let mut value: serde_json::Value =
+        serde_json::from_str(body).expect("a body form is canonical JSON");
+    value
+        .as_object_mut()
+        .expect("a body form is a JSON object")
+        .insert(
+            "reasoning".to_owned(),
+            serde_json::json!({ "effort": effort }),
+        );
+    storyos_core::canonical_json(&value)
 }
 
 /// One GET of a stored response. A response that is not terminal yet is OutcomeUnknown. A
@@ -425,3 +445,7 @@ mod memory_index_wire_tests;
 #[cfg(test)]
 #[path = "plan_wire_tests.rs"]
 mod plan_wire_tests;
+
+#[cfg(test)]
+#[path = "reasoning_effort_wire_tests.rs"]
+mod reasoning_effort_wire_tests;

@@ -696,6 +696,11 @@
           "nullable": false,
           "type": "uuid"
         },
+        "reasoning_effort": {
+          "default": null,
+          "nullable": true,
+          "type": "text"
+        },
         "receipt_id": {
           "default": null,
           "nullable": true,

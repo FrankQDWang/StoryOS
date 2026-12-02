@@ -183,12 +183,12 @@ pub(crate) async fn start(
             "INSERT INTO storyos.agent_runs
                (owner_user_id, project_id, run_id, project_agent_id, grant_id,
                 project_model_use_binding_revision, status, model_registration_revision,
-                project_instruction_revision_id, run_kind)
+                project_instruction_revision_id, run_kind, reasoning_effort)
              SELECT parent.owner_user_id, parent.project_id, $4::text::uuid,
                     parent.project_agent_id, parent.grant_id,
                     parent.project_model_use_binding_revision, 'queued',
                     parent.model_registration_revision, parent.project_instruction_revision_id,
-                    $5
+                    $5, parent.reasoning_effort
                FROM storyos.agent_runs AS parent
               WHERE parent.owner_user_id = $1::text::uuid AND parent.project_id = $2::text::uuid
                 AND parent.run_id = $3::text::uuid",

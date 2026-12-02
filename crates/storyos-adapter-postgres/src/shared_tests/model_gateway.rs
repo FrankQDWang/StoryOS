@@ -189,8 +189,8 @@ pub(crate) async fn assisted_chapter(
 
 /// The inputs of one createAgentRun of a test. The default is a Run of a new Conversation in a
 /// deployment that offers the tool loop profile, with the message "Help with this passage.", no
-/// research offer, no Selection Reference, no embedding configuration, no Skill, and the Run
-/// identity that the prefix gives.
+/// research offer, no Selection Reference, no embedding configuration, no Skill, the Reasoning
+/// Effort that the destination gives as the default, and the Run identity that the prefix gives.
 pub(crate) struct Admission<'a> {
     pub(crate) destination: DeploymentDestination,
     pub(crate) message: &'a str,
@@ -200,6 +200,8 @@ pub(crate) struct Admission<'a> {
     pub(crate) embedding: Option<&'static storyos_core::EmbeddingRegistration>,
     pub(crate) skills: (std::sync::Arc<SkillSet>, Vec<SkillPackageReference>),
     pub(crate) run_id: Option<String>,
+    /// The admitted Reasoning Effort. `None` admits the default of the destination.
+    pub(crate) reasoning_effort: Option<storyos_core::ReasoningEffort>,
 }
 
 impl Default for Admission<'_> {
@@ -213,6 +215,7 @@ impl Default for Admission<'_> {
             embedding: None,
             skills: Default::default(),
             run_id: None,
+            reasoning_effort: None,
         }
     }
 }
@@ -235,6 +238,13 @@ impl Admission<'_> {
         );
         issue_project_command_challenge(store, &run).await.unwrap();
         let (skills, skill_selections) = self.skills;
+        let reasoning_effort = self.reasoning_effort.unwrap_or(
+            self.destination
+                .registration()
+                .capability_profile
+                .reasoning_efforts
+                .default,
+        );
         let call = crate::shared_tests::command_sequence_support::command_call(
             run.binding.clone(),
             &run.nonce_digest,
@@ -256,6 +266,7 @@ impl Admission<'_> {
                 embedding: self.embedding,
                 skills,
                 skill_selections,
+                reasoning_effort: Some(reasoning_effort),
             },
         );
         store

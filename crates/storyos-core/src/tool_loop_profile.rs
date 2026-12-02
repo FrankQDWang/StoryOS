@@ -18,17 +18,17 @@ pub const HOST_FAKE_TOOL_LOOP_MAPPING_REVISION: &str = "storyos.host-fake.mappin
 /// (ADR 0101 section 3), the section of the earlier turns of the Conversation (ADR 0102), and the
 /// Host Tool `update_plan` with its paragraph of the Host instructions (ADR 0103 section 2), the
 /// sentences of the limit of RunSteps (ADR 0103 section 5), the request of a Subrun (ADR 0103
-/// section 3A), and the Host Tool `start_subrun` with its paragraph of the Host instructions (ADR
-/// 0103 section 3A).
-pub const AGENT_PLAN_START_SUBRUN_MAPPING_REVISION: &str =
-    "storyos.volcengine-agent-plan.responses.create.v16";
+/// section 3A), the Host Tool `start_subrun` with its paragraph of the Host instructions (ADR
+/// 0103 section 3A), and the Host sentence after a response with no function call (ADR 0110
+/// section 5).
+pub const AGENT_PLAN_MAPPING_REVISION: &str = "storyos.volcengine-agent-plan.responses.create.v17";
 
 const STAGE_3_PROOF: CapabilityEvidence = CapabilityEvidence::Qualified {
     evidence: "Stage 3 contract proof of the Contract-Faithful Fake Destination",
 };
 
 pub const HOST_FAKE_TOOL_LOOP_CAPABILITY_PROFILE: ModelCapabilityProfile = ModelCapabilityProfile {
-    revision: "storyos.host-fake.capability.v2",
+    revision: "storyos.host-fake.capability.v3",
     entries: CapabilityEntries {
         transport: STAGE_3_PROOF,
         native_text: STAGE_3_PROOF,
@@ -58,29 +58,33 @@ pub const HOST_FAKE_TOOL_LOOP_CAPABILITY_PROFILE: ModelCapabilityProfile = Model
         ],
         evidence: STAGE_3_PROOF,
     }],
+    reasoning_efforts: crate::AGENT_PLAN_REASONING_EFFORTS,
 };
 
-/// The fake model Registration of the Host fake destination and of the journeys.
+/// The fake model Registration of the Host fake destination and of the journeys. It replaces
+/// `fa18`, because its profile lists the Reasoning Effort values (ADR 0110 section 2).
 pub const HOST_FAKE_TOOL_LOOP_REGISTRATION: ModelRegistration = ModelRegistration {
-    revision: "018f0000-0000-7001-8000-00000000fa18",
+    revision: "018f0000-0000-7001-8000-00000000fa32",
     adapter: ModelAdapter::HostFake,
     api_surface: "storyos.host-fake",
     provider_model_id: "host-fake",
+    display_name: "StoryOS fake model",
     mapping_revision: HOST_FAKE_TOOL_LOOP_MAPPING_REVISION,
     requirement: COMPACTION_REQUIREMENT,
     capability_profile: &HOST_FAKE_TOOL_LOOP_CAPABILITY_PROFILE,
 };
 
 /// The current Agent Plan Registration: the qualified dated version `doubao-seed-2-1-pro-260915`
-/// with qualified function calling and the mapping `v16`. Nothing is pending, so the link
+/// with qualified function calling and the mapping `v17`. Nothing is pending, so the link
 /// authorizes no probe. A later provider version is a new Registration that the author approves
-/// (ADR 0059).
+/// (ADR 0059). It replaces `fa30` with the mapping `v16` (ADR 0110 section 2).
 pub const AGENT_PLAN_REGISTRATION: ModelRegistration = ModelRegistration {
-    revision: "018f0000-0000-7001-8000-00000000fa30",
+    revision: "018f0000-0000-7001-8000-00000000fa31",
     adapter: ModelAdapter::VolcengineAgentPlanResponses,
     api_surface: "volcengine.agent-plan.responses./api/plan/v3",
     provider_model_id: "doubao-seed-2-1-pro-260915",
-    mapping_revision: AGENT_PLAN_START_SUBRUN_MAPPING_REVISION,
+    display_name: "doubao-seed-2.1-pro",
+    mapping_revision: AGENT_PLAN_MAPPING_REVISION,
     requirement: RECOVERY_REQUIREMENT,
     capability_profile: &crate::AGENT_PLAN_CAPABILITY_PROFILE,
 };
