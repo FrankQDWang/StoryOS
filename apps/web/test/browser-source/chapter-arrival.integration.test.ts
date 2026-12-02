@@ -507,6 +507,7 @@ async function openWorkspace(prepare: (server: ReturnType<typeof arrivalServer>[
       underTitle: element.previousElementSibling?.matches(".editor-panel h2") === true };
   };
   const saveState = () => root.querySelector("[data-save-state]")?.getAttribute("data-save-state");
+  const failure = () => root.querySelector("[data-editor-failure]")?.getAttribute("data-editor-failure");
   /** The text of the save state in the footer of the editor. */
   const footer = () => root.querySelector("[data-save-state]")?.textContent;
   /** The text of each notice, in order. */
@@ -521,7 +522,7 @@ async function openWorkspace(prepare: (server: ReturnType<typeof arrivalServer>[
     await applyTrustedInput({ operation: "insert_text", text });
   };
   return { server, root, button, editor, shown, ready, fact, pointer, stay, stays, stayTimers, copy, notice, noticeTexts,
-    saveState, footer,
+    saveState, failure, footer,
     typeAtEnd, waits, stopIdle, runIdle, journal: scenario.journalName };
 }
 
@@ -2996,13 +2997,18 @@ it("sends the command of a selection from the Current Chapter that the applied c
 
 it.each([
   // The editor accepts no input when the list answers, so the input goes to the notice.
-  { order: "before the list answers", activityFirst: true, shown: { ...READY, editable: false }, notice: "Beta?",
-    save: "saved", after: [[STATISTICS, STATISTICS]] },
+  { order: "before the list answers", activityFirst: true, saving: false, shown: { ...READY, editable: false },
+    notice: "Beta?", after: [[STATISTICS]] },
   // The editor accepts input when the list answers, so the input is normal input, and the editor stops after it.
-  { order: "after the list answered", activityFirst: false, shown: { ...READY, body: "Beta?", editable: false },
-    notice: undefined, save: "needs_attention", after: [...SAVE_B, [STATISTICS]] },
+  { order: "after the list answered", activityFirst: false, saving: false,
+    shown: { ...READY, body: "Beta?", editable: false }, notice: undefined, after: [...SAVE_B, [STATISTICS]] },
+  // The save is in flight when the editor stops. The writing controller then shows its settlement, and the next
+  // Activity read has an answer, but the editor stays stopped.
+  { order: "during the save of the input", activityFirst: false, saving: true,
+    shown: { ...READY, body: "Beta?", editable: false }, notice: undefined,
+    after: [[CHALLENGE, AUTHOR_EDITS, STATISTICS, SESSION_READ], { anyOrder: [openProposals(CHAPTER_B), ACTIVITY] }] },
 ])("decides the hand-over with the input state of the editor at the end when the Activity read fails $order",
-  async ({ activityFirst, shown, notice, save, after }) => {
+  async ({ activityFirst, saving, shown, notice, after }) => {
     const workspace = await openWorkspace();
     await workspace.copy(CHAPTER_B);
     workspace.stopIdle();
@@ -3019,19 +3025,28 @@ it.each([
     } else {
       await expect.poll(() => workspace.server.isHeld(ACTIVITY)).toBe(true);
       workspace.server.release(openProposals(CHAPTER_B));
+      if (saving) workspace.server.hold(AUTHOR_EDITS);
       await expect.poll(workspace.runIdle).toBe(true);
-      // The Author Edit applies. The next Activity read of the new Revision fails before the held one.
-      await expect.poll(() => workspace.server.answered.includes(AUTHOR_EDITS)).toBe(true);
-      workspace.server.release(ACTIVITY);
+      if (saving) {
+        await expect.poll(() => workspace.server.isHeld(AUTHOR_EDITS)).toBe(true);
+        workspace.server.release(ACTIVITY);
+        await expect.poll(() => workspace.server.requests.at(-1)).toBe(STATISTICS);
+        workspace.server.refuse.delete(ACTIVITY);
+        workspace.server.release(AUTHOR_EDITS);
+      } else {
+        // The Author Edit applies. The next Activity read of the new Revision fails before the held one.
+        await expect.poll(() => workspace.server.answered.includes(AUTHOR_EDITS)).toBe(true);
+        workspace.server.release(ACTIVITY);
+      }
     }
 
     await expect.poll(() => ({ ...workspace.ready(), notice: workspace.notice()?.text })).toEqual({ ...shown, notice });
-    expect({ save: workspace.saveState(), idle: workspace.runIdle(), stored: workspace.server.texts[CHAPTER_B]!.body })
-      .toEqual({ save, idle: false, stored: shown.body });
-    // Each change of the save state reads the statistics again: the failure, and the next state of the writing
-    // controller before a save.
+    // The failure of the Activity read changes the save state, so the statistics are read one time again.
     await expectRequests(workspace.server, before, [...SWITCH_STEPS, ...REOPEN_STEPS], [...PANEL_READS, ACTIVITY],
       ...after);
+    expect({ save: workspace.saveState(), failure: workspace.failure(), idle: workspace.runIdle(),
+      stored: workspace.server.texts[CHAPTER_B]!.body })
+      .toEqual({ save: "needs_attention", failure: "活动流无法同步", idle: false, stored: shown.body });
     expectSetup(workspace.server, before, ...copyReads(CHAPTER_B));
   });
 

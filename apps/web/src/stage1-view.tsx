@@ -361,6 +361,9 @@ function ProjectEditorView({
     readOnlyRef.current = value;
     setReadOnlyState(value);
   };
+  // True after a failed Activity read stopped this editor part. A publish of the writing controller then keeps the save
+  // state and the failure (#2043).
+  const activityStoppedRef = useRef(false);
   // True while the command of a Proposal navigation is in flight. Its answer can move the Editor Session base, so the
   // editor accepts no input until the answer.
   const [navigationCommand, setNavigationCommandState] = useState(false);
@@ -500,11 +503,11 @@ function ProjectEditorView({
     // Paint unjournaled input before the next poll so saved waiters do not treat it as settled.
     const show = () => {
       setPending(projection);
-      setSaveState(projection.save_state);
+      if (!activityStoppedRef.current) setSaveState(projection.save_state);
     };
     if (local) flushSync(show);
     else show();
-    if (projection.save_state !== "needs_attention") setEditorFailure(undefined);
+    if (!activityStoppedRef.current && projection.save_state !== "needs_attention") setEditorFailure(undefined);
   }), [writing, currentChapterId]);
 
   // A reopen after a settled command of this page reads the Project, the list of Projects, the Chapter `chapterId` (by
@@ -1272,6 +1275,7 @@ function ProjectEditorView({
         revisionKey={pending?.authoritative_revision_id ?? ""}
         onEvents={copies.activity}
         onUnavailable={() => {
+          activityStoppedRef.current = true;
           setReadOnly(true);
           setSaveState("needs_attention");
           setEditorFailure("活动流无法同步");
