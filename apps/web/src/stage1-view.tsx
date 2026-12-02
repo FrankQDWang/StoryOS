@@ -50,7 +50,7 @@ import { createOwnedVolume } from "./create-volume.ts";
 import { ManuscriptSearchPanel } from "./manuscript-search.tsx";
 import { ManuscriptStatisticsPanel } from "./manuscript-statistics.tsx";
 import { ManuscriptReadableExportPanel } from "./manuscript-readable-export.tsx";
-import { ProjectActivityStatus } from "./project-activity-status.tsx";
+import { ACTIVITY_STOPPED_MESSAGE, ProjectActivityStatus } from "./project-activity-status.tsx";
 import { ManuscriptTree } from "./manuscript-tree.tsx";
 import { readManuscriptTree } from "./manuscript-tree-read.ts";
 import { relabelDraftReferences } from "./selection-reference-draft.ts";
@@ -348,11 +348,14 @@ function ProjectEditorView({
   const [pending, setPending] = useState<PendingEditProjection | null>(
     state.editor.kind === "editor-ready" ? state.editor.openedProjection : null,
   );
-  const [saveState, setSaveState] = useState<
+  const [writingSaveState, setSaveState] = useState<
     PendingEditProjection["save_state"] | "pending"
   >(
     state.editor.kind === "editor-ready" ? state.editor.openedProjection.save_state : "needs_attention",
   );
+  // A failed Activity read stops this editor part, also when the writing controller publishes later (#2043).
+  const [activityStopped, setActivityStopped] = useState(false);
+  const saveState = activityStopped ? "needs_attention" : writingSaveState;
   const [editorFailure, setEditorFailure] = useState<string>();
   const [readOnly, setReadOnlyState] = useState(state.editor.kind !== "editor-ready");
   // The input state of the editor now. The hand-over reads it when it decides (ADR 0105, section 4).
@@ -361,9 +364,6 @@ function ProjectEditorView({
     readOnlyRef.current = value;
     setReadOnlyState(value);
   };
-  // True after a failed Activity read stopped this editor part. A publish of the writing controller then keeps the save
-  // state and the failure (#2043).
-  const activityStoppedRef = useRef(false);
   // True while the command of a Proposal navigation is in flight. Its answer can move the Editor Session base, so the
   // editor accepts no input until the answer.
   const [navigationCommand, setNavigationCommandState] = useState(false);
@@ -503,11 +503,11 @@ function ProjectEditorView({
     // Paint unjournaled input before the next poll so saved waiters do not treat it as settled.
     const show = () => {
       setPending(projection);
-      if (!activityStoppedRef.current) setSaveState(projection.save_state);
+      setSaveState(projection.save_state);
     };
     if (local) flushSync(show);
     else show();
-    if (!activityStoppedRef.current && projection.save_state !== "needs_attention") setEditorFailure(undefined);
+    if (projection.save_state !== "needs_attention") setEditorFailure(undefined);
   }), [writing, currentChapterId]);
 
   // A reopen after a settled command of this page reads the Project, the list of Projects, the Chapter `chapterId` (by
@@ -1238,7 +1238,7 @@ function ProjectEditorView({
         baseUrl={baseUrl}
         fetchImpl={fetchImpl}
         currentChapterId={currentChapterId}
-        saveState={saveState}
+        saveState={writingSaveState}
         treeRevision={treeOpen?.open === state ? tree?.tree_revision : undefined}
         openTree={treeOpen?.open === state && treeOpen.first}
         open={state}
@@ -1246,7 +1246,7 @@ function ProjectEditorView({
       />
       <small
         data-save-state={shownSaveState}
-        data-editor-failure={editorFailure ?? ""}
+        data-editor-failure={editorFailure ?? (activityStopped ? ACTIVITY_STOPPED_MESSAGE : "")}
         data-unsettled-intent-count={pending?.unsettled_intent_count ?? ""}
         data-authoritative-revision-id={
           pending?.authoritative_revision_id
@@ -1274,11 +1274,10 @@ function ProjectEditorView({
         fetchImpl={fetchImpl}
         revisionKey={pending?.authoritative_revision_id ?? ""}
         onEvents={copies.activity}
+        stopped={activityStopped}
         onUnavailable={() => {
-          activityStoppedRef.current = true;
           setReadOnly(true);
-          setSaveState("needs_attention");
-          setEditorFailure("活动流无法同步");
+          setActivityStopped(true);
         }}
       />
       </div>

@@ -6,6 +6,8 @@ import {
   type ProjectActivitySyncResult,
 } from "./project-activity-sync.ts";
 
+export const ACTIVITY_STOPPED_MESSAGE = "活动流无法同步";
+
 export function ProjectActivityStatus({
   workspace,
   baseUrl,
@@ -13,6 +15,7 @@ export function ProjectActivityStatus({
   revisionKey,
   onUnavailable,
   onEvents,
+  stopped,
 }: {
   workspace: EditorReadyState | undefined;
   baseUrl: string;
@@ -21,6 +24,8 @@ export function ProjectActivityStatus({
   onUnavailable: () => void;
   /** Receives the events of each consumed result. */
   onEvents?: ((events: readonly ProjectActivityEvent[]) => void) | undefined;
+  /** True after a failed read stopped the editor, also when a later read has an answer. */
+  stopped: boolean;
 }) {
   const onUnavailableRef = useRef(onUnavailable);
   onUnavailableRef.current = onUnavailable;
@@ -54,8 +59,7 @@ export function ProjectActivityStatus({
       data-activity-last-event-id={lastEventId}
       data-activity-resync={resync}
     >
-      {result?.kind === "unavailable" ? "活动流无法同步"
-        : ""}
+      {stopped ? ACTIVITY_STOPPED_MESSAGE : ""}
     </small>
   );
 }
