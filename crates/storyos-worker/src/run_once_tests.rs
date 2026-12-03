@@ -78,6 +78,15 @@ struct Work {
     /// The Embedding Registrations of each index claim.
     claimed_registrations: Vec<Vec<String>>,
     events: Vec<&'static str>,
+    /// The paused time of each event.
+    event_times: Vec<tokio::time::Instant>,
+}
+
+impl Work {
+    fn record(&mut self, event: &'static str) {
+        self.events.push(event);
+        self.event_times.push(tokio::time::Instant::now());
+    }
 }
 
 impl Default for Work {
@@ -90,6 +99,7 @@ impl Default for Work {
             index_claim_calls: 0,
             claimed_registrations: Vec::new(),
             events: Vec::new(),
+            event_times: Vec::new(),
         }
     }
 }
@@ -177,7 +187,7 @@ impl AgentRunWorkStore for RaceStore {
             return Ok(None);
         }
         *runs -= 1;
-        self.work.lock().unwrap().events.push("agent_run");
+        self.work.lock().unwrap().record("agent_run");
         Ok(Some(claim()))
     }
 }
@@ -193,7 +203,7 @@ impl MemoryWorkScheduleStore for RaceStore {
         *self.schedule_claims.lock().unwrap() += 1;
         let mut work = self.work.lock().unwrap();
         work.schedule_rows -= 1;
-        work.events.push("schedule");
+        work.record("schedule");
         Ok(Some(storyos_application::ClaimedMemoryWork {
             project_scope: claim().project_scope,
             source: storyos_application::MemoryWorkSource::Conversation("conversation".to_owned()),
@@ -273,7 +283,7 @@ impl storyos_application::EmbeddingDispatchStore for RaceStore {
         if !work.events.contains(&"request") {
             *self.runs.lock().unwrap() += 1;
         }
-        work.events.push("request");
+        work.record("request");
         Ok(Ok(storyos_application::EmbeddingClaim {
             embedding_attempt_id: "attempt".to_owned(),
         }))
@@ -331,7 +341,7 @@ impl PassageIndexWorkStore for RaceStore {
             .iter()
             .map(|&revision| revision.to_owned());
         work.claimed_registrations.push(registrations.collect());
-        work.events.push("index_claim");
+        work.record("index_claim");
         Ok(Some(ClaimedPassageIndex {
             project_scope: claim().project_scope,
             chapter_id: "chapter".to_owned(),
@@ -365,7 +375,7 @@ impl PassageIndexWorkStore for RaceStore {
         _claim: &ClaimedPassageIndex,
         _cut_revision: &str,
     ) -> Result<bool, ProjectReadError> {
-        self.work.lock().unwrap().events.push("completed");
+        self.work.lock().unwrap().record("completed");
         Ok(true)
     }
 
@@ -771,20 +781,26 @@ async fn the_idle_loop_makes_64_turns_in_60_seconds() {
     assert_eq!((stopped.is_err(), idle_turns), (true, 64));
 }
 
-/// #2063: the loop starts the next turn at once after each turn that did work. All the index work
-/// completes before the first idle wait ends.
+/// #2063: the loop starts the next turn at once after each turn that did work. In paused time, the
+/// claim of the schedule row and the completion of the index work have the same time.
 #[tokio::test(start_paused = true)]
 async fn the_loop_waits_only_after_an_idle_turn() {
     let store = index_store(1);
 
-    let stopped = tokio::time::timeout(
-        Duration::from_millis(49),
-        turns(&store, &fake_destination()),
-    )
-    .await;
+    let stopped =
+        tokio::time::timeout(Duration::from_secs(1), turns(&store, &fake_destination())).await;
 
+    let work = store.work.lock().unwrap();
     assert_eq!(
-        (stopped.is_err(), store.work.lock().unwrap().events.last()),
-        (true, Some(&"completed"))
+        (
+            stopped.is_err(),
+            work.events.first().zip(work.event_times.first()),
+            work.events.last().zip(work.event_times.last()),
+        ),
+        (
+            true,
+            Some((&"schedule", &work.event_times[0])),
+            Some((&"completed", &work.event_times[0])),
+        )
     );
 }
