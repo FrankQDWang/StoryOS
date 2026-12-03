@@ -15,8 +15,8 @@ use super::skeleton::{
     record_ids, record_result,
 };
 use super::{
-    Admission, Classification, LockedProject, ProjectCommand, SettledCommand, allocate,
-    replay_receipt, settle_classified, unavailable,
+    Admission, Classification, LockedProject, ProjectCommand, SettledCommand, replay_receipt,
+    settle_classified, unavailable,
 };
 use crate::PostgresProjectReader;
 
@@ -169,13 +169,12 @@ async fn settle_admitted_steps<C: AdmittedCommand>(
             heads,
             zero_receipt,
         } = command.classify(client, envelope, &project).await?;
-        let allocated = allocate::<C>(client, envelope, outcome).await?;
         let settlement = settle_classified(
             client,
             envelope,
             command,
             &project,
-            allocated,
+            outcome,
             heads,
             zero_receipt,
         )

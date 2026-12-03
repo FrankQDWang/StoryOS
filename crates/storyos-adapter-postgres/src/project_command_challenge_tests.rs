@@ -1,5 +1,5 @@
-use super::*;
 use crate::shared_tests::author_edit::AUTHOR_EDIT_TEST_LOCK;
+use crate::*;
 use storyos_application::{IssueProjectCommandChallenge, UserId, issue_project_command_challenge};
 use storyos_contracts::CommandKind;
 use tokio_postgres::NoTls;

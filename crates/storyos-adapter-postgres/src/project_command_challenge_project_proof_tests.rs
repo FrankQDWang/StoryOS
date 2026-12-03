@@ -2,9 +2,9 @@ use storyos_application::{IssueProjectCommandChallenge, UserId, issue_project_co
 use storyos_contracts::CommandKind;
 use tokio_postgres::NoTls;
 
-use super::*;
 use crate::shared_tests::author_edit::AUTHOR_EDIT_TEST_LOCK;
 use crate::shared_tests::message_counting_proxy::{SentMessages, message_counting_proxy};
+use crate::*;
 
 const USER_A: &str = "018f0000-0000-7001-8000-000000000001";
 const PROJECT_A: &str = "018f0000-0000-7001-8000-000000000002";

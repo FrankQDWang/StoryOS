@@ -1,16 +1,7 @@
 //! PostgreSQL implementation of StoryOS Application ports.
 
 #[cfg(test)]
-#[path = "project_command_challenge_project_proof_tests.rs"]
-mod project_command_challenge_project_proof_tests;
-#[cfg(test)]
-#[path = "project_command_challenge_wait_tests.rs"]
-mod project_command_challenge_wait_tests;
-#[cfg(test)]
 mod shared_tests;
-#[cfg(test)]
-#[path = "project_command_challenge_tests.rs"]
-mod tests;
 
 #[cfg(test)]
 #[path = "author_edit_outcome_tests.rs"]

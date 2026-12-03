@@ -318,3 +318,13 @@ async fn count_challenge_issue(
         .map(|_| ())
         .map_err(challenge_error)
 }
+
+#[cfg(test)]
+#[path = "project_command_challenge_project_proof_tests.rs"]
+mod project_proof_tests;
+#[cfg(test)]
+#[path = "project_command_challenge_tests.rs"]
+mod tests;
+#[cfg(test)]
+#[path = "project_command_challenge_wait_tests.rs"]
+mod wait_tests;

@@ -6,11 +6,11 @@ use storyos_application::{
 };
 use storyos_contracts::CommandKind;
 
-use super::*;
 use crate::shared_tests::author_edit::AUTHOR_EDIT_TEST_LOCK;
 use crate::shared_tests::command_sequence_support::stores;
 use crate::shared_tests::failing_write::{FAILED_WRITE, sqlstate, with_failing_write};
 use crate::statement_cache::waits::counted;
+use crate::*;
 
 const USER_A: &str = "018f0000-0000-7001-8000-000000000001";
 const PROJECT_A: &str = "018f0000-0000-7001-8000-000000000002";

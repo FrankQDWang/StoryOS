@@ -576,3 +576,22 @@ async fn an_archive_build_refusal_writes_no_row_and_the_archive_pins_its_own_adm
     );
     assert_eq!(pinned, 2);
 }
+
+/// The admit step of a readable export on a warm connection: the Challenge transaction, the
+/// Admission, the work rows, and the response record that `record_admitted` writes with its
+/// Project read in one statement (#2065).
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn the_admit_step_of_a_readable_export_on_a_warm_connection_waits_13_times() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, _admin) = stores().await;
+    // The first export prepares each statement on the connection.
+    let warm = export_call::<ExportHumanReadableManuscriptInput>(&store, /*base*/ 0xe680).await;
+    export(&store, &warm).await.unwrap();
+    let call = export_call::<ExportHumanReadableManuscriptInput>(&store, /*base*/ 0xe6a0).await;
+
+    let (admitted, waits) = crate::statement_cache::waits::counted(export(&store, &call)).await;
+
+    admitted.unwrap();
+    assert_eq!(waits, 13);
+}
