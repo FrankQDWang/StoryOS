@@ -23,7 +23,7 @@ use crate::shared_tests::command_sequence_support::issued;
 use crate::shared_tests::command_sequence_support::stores;
 use crate::shared_tests::json_row::json_of;
 use crate::shared_tests::memory_entries::archived_rows;
-use crate::shared_tests::model_gateway::{ReplacedInputLabel, sent_context};
+use crate::shared_tests::model_gateway::{ReplacedInputLabel, assisted_chapter, sent_context};
 use crate::shared_tests::set_current_chapter_authority::open_session_request;
 
 /// The list of the fixture Project: one Volume with its Chapter, the Current Chapter of the Run.
@@ -353,4 +353,44 @@ async fn the_archive_of_a_project_whose_run_has_the_list_builds_and_packs_its_re
         .collect();
 
     assert_eq!(lists, [FIXTURE_LIST, FIXTURE_LIST]);
+}
+
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn a_run_start_on_a_legacy_chapter_records_the_length_of_its_upgraded_text() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, admin) = stores().await;
+    let (scope, chapter_id) = assisted_chapter(&store, "2cd").await;
+    // The head of the Chapter moves to a Revision with a legacy payload: a plain text with no
+    // Blocks. The Run start writes its Block.
+    let revision = uuid::Uuid::now_v7();
+    let source = format!(
+        "FROM storyos.authoritative_revisions AS revision
+           JOIN storyos.authoritative_heads AS head
+             ON head.current_revision_id = revision.revision_id
+          WHERE head.manuscript_object_id = '{chapter_id}'::uuid"
+    );
+    admin
+        .batch_execute(&format!(
+            "INSERT INTO storyos.authoritative_payloads
+             SELECT revision.owner_user_id, revision.project_id, '{revision}'::uuid,
+                    convert_to('Hello', 'UTF8') {source};
+             INSERT INTO storyos.authoritative_revisions
+             SELECT revision.owner_user_id, revision.project_id, revision.manuscript_object_id,
+                    '{revision}'::uuid, '{revision}'::uuid {source};
+             UPDATE storyos.authoritative_heads SET current_revision_id = '{revision}'::uuid
+              WHERE manuscript_object_id = '{chapter_id}'::uuid"
+        ))
+        .await
+        .unwrap();
+    let new = ConversationSelection::New;
+    let run_id = admitted(&store, &scope, &chapter_id, "2ce", "Help.", new).await;
+    complete(&store, &admin, &scope, &run_id).await;
+
+    assert_eq!(
+        recorded(&admin, &run_id).await[0][1],
+        json!([item(
+            "{\"volume\":\"Volume A\"}\n[1,5,\"Chapter A\",\"current\"]"
+        )])
+    );
 }

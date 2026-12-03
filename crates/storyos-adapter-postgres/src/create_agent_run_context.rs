@@ -90,7 +90,7 @@ pub(crate) async fn persist_current_passage_assembly(
             }
         },
     );
-    let (chapter, chapters, bound, catalog, earlier) =
+    let (chapter, mut chapters, bound, catalog, earlier) =
         (chapter?, chapters?, bound?, catalog?, earlier?);
     let (chapter_revision_id, chapter_body, selected) = match chapter {
         Some((revision_id, stored)) => {
@@ -108,10 +108,14 @@ pub(crate) async fn persist_current_passage_assembly(
                 ),
             );
             let (mut selected, blocks) = (selected?, blocks.map_err(agent_run_database_error)?);
-            // The upgrade of a revision with no blocks writes its member after the first read.
+            // The upgrade of a revision with no blocks writes its member after the first reads, so
+            // the member and the length of the Chapter come from new reads.
             if selected.is_empty() {
                 selected =
                     unreserved_blocks(client, scope, command.chapter_id, &revision_id).await?;
+                chapters = chapter_list_entries(client, scope)
+                    .await
+                    .map_err(|error| CreateAgentRunError::Unavailable(Box::new(error)))?;
             }
             let body = crate::manuscript_block::display_body_from_stored(&stored, &blocks);
             (Some(revision_id), body, selected)

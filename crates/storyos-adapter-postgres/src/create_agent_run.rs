@@ -154,7 +154,8 @@ impl ProjectCommand for CreateAgentRunInput {
         };
         // The reads do not depend on each other, so they go with no wait between them. Each `?`
         // comes in the order of the statements, so an error is the error of the statement that
-        // failed, not the 25P02 of a later statement.
+        // failed, not the 25P02 of a later statement. The refusals come before the errors of the
+        // reads that they do not use, as when those reads came after the refusals.
         let (assistance, conversation, earlier, offered, research, embedding) = tokio::join!(
             biased;
             async {
@@ -195,14 +196,7 @@ impl ProjectCommand for CreateAgentRunInput {
             research_plan(client, scope, self.research),
             crate::project_embedding_binding::embedding_plan(client, scope, self.embedding),
         );
-        let (assistance, conversation, earlier, offered, research, embedding) = (
-            assistance?,
-            conversation?,
-            earlier?,
-            offered?,
-            research?,
-            embedding?,
-        );
+        let (assistance, conversation) = (assistance?, conversation?);
         let outcome = create_agent_run(&CoreCreateAgentRun {
             presence: ProjectPresence::Present,
             assistance: match (&assistance, &self.destination) {
@@ -228,6 +222,7 @@ impl ProjectCommand for CreateAgentRunInput {
                     )
                 },
             )?;
+        let (earlier, offered, research, embedding) = (earlier?, offered?, research?, embedding?);
         if existing.is_some() {
             skill_requirements.extend(storyos_core::conversation_skill_requirements(
                 &earlier,

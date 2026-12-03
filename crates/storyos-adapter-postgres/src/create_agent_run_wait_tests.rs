@@ -1,5 +1,6 @@
-//! The waits of one Run start on a connection that has each statement prepared, and the reads
-//! that a Run start does not send because its transaction has the value (#2061).
+//! The waits of one Run start on a connection that has each statement prepared, the reads that a
+//! Run start does not send because its transaction has the value, and the errors of the statements
+//! that go together (#2061).
 
 use std::sync::{Arc, Mutex};
 
@@ -7,13 +8,14 @@ use storyos_application::{AgentRunReadSelection, AgentRunReadStore};
 use storyos_application::{
     ConversationSelection, CreateAgentRunApplied, CreateAgentRunError, CreateAgentRunInput,
 };
-use storyos_core::{EarlierMessageKind, RESEARCH_TOOL_OFFER};
+use storyos_core::{CreateAgentRunRefusal, EarlierMessageKind, RESEARCH_TOOL_OFFER};
 use tokio_postgres::error::SqlState;
 
 use crate::PostgresProjectReader;
 use crate::shared_tests::agent_run_finish_rule::{complete, conversation_of};
 use crate::shared_tests::author_edit::AUTHOR_EDIT_TEST_LOCK;
 use crate::shared_tests::command_sequence_support::{CommandCall, stores};
+use crate::shared_tests::create_agent_run::refused;
 use crate::shared_tests::message_counting_proxy::{SentMessages, message_counting_proxy};
 use crate::shared_tests::model_gateway::{Admission, assisted_chapter};
 
@@ -258,4 +260,36 @@ async fn a_failed_first_statement_of_a_group_gives_its_own_sqlstate() {
         other => panic!("the write must fail, got {other:?}"),
     };
     assert_eq!(code, Some(SqlState::UNIQUE_VIOLATION));
+}
+
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn a_busy_conversation_with_a_damaged_earlier_skill_requirement_refuses_as_busy() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, admin) = stores().await;
+    let (scope, chapter_id) = assisted_chapter(&store, "3c1").await;
+    let queued = offered(ConversationSelection::New)
+        .admit(&store, &scope, &chapter_id, "3c2")
+        .await;
+    // The queued Run records no Skill requirement. A value that the start cannot decode takes
+    // that place, and the cleanup removes it.
+    let set_payload = |payload: &str| {
+        format!(
+            "UPDATE storyos.context_assembly_manifests SET payload = {payload}
+              WHERE run_id = '{queued}'::uuid AND manifest_role = 'decision'"
+        )
+    };
+    let path = "'{operation_requirement,skill_requirements}'";
+    let damage = set_payload(&format!("jsonb_set(payload, {path}, '\"damaged\"')"));
+    admin.batch_execute(&damage).await.unwrap();
+    let call = offered(conversation_of("3c2"))
+        .issued(&store, &scope, &chapter_id, "3c3")
+        .await;
+
+    let started = store.create_agent_run(&call.envelope, &call.input).await;
+    let cleanup = set_payload(&format!("payload #- {path}"));
+    admin.batch_execute(&cleanup).await.unwrap();
+    complete(&store, &admin, &scope, &queued).await;
+
+    assert_eq!(refused(started), CreateAgentRunRefusal::ConversationBusy);
 }

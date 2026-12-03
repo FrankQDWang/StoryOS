@@ -2,10 +2,11 @@
 //! and waits.
 
 use std::collections::VecDeque;
-use std::io::{Read, Write};
-use std::net::{Shutdown, TcpListener, TcpStream};
+use std::io::ErrorKind;
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+
+use tokio::io::AsyncWriteExt;
+use tokio::net::{TcpListener, TcpStream};
 
 const SSL_REQUEST: [u8; 4] = 80_877_103_u32.to_be_bytes();
 
@@ -27,101 +28,161 @@ pub(crate) struct SentMessages {
     pub(crate) executes: usize,
 }
 
-/// The state of one connection: for each Sync or simple Query that has no ReadyForQuery yet,
-/// whether it is a round trip.
-type Unanswered = Arc<Mutex<VecDeque<bool>>>;
-
 /// A TCP proxy in front of the database that counts the client messages of its connections.
 pub(crate) fn message_counting_proxy(database_url: &str) -> (String, Arc<Mutex<SentMessages>>) {
     let config = database_url.parse::<tokio_postgres::Config>().unwrap();
     let port = config.get_ports()[0];
-    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    listener.set_nonblocking(true).unwrap();
     let proxy_port = listener.local_addr().unwrap().port();
     let messages = Arc::new(Mutex::new(SentMessages::default()));
     let counted = Arc::clone(&messages);
+    // The proxy has its own runtime, so it does not depend on the runtime of the test.
     std::thread::spawn(move || {
-        for client in listener.incoming() {
-            let (Ok(mut client), Ok(mut server)) =
-                (client, TcpStream::connect(("127.0.0.1", port)))
-            else {
-                return;
-            };
-            let (mut client_read, mut server_write) =
-                (client.try_clone().unwrap(), server.try_clone().unwrap());
-            let counted = Arc::clone(&counted);
-            let unanswered = Unanswered::default();
-            let answered = Arc::clone(&unanswered);
-            std::thread::spawn(move || {
-                count_and_forward(&mut client_read, &mut server_write, &counted, &unanswered);
-                close_both(&client_read, &server_write);
-            });
-            std::thread::spawn(move || {
-                forward_answers(&mut server, &mut client, &answered);
-                close_both(&server, &client);
-            });
-        }
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_io()
+            .build()
+            .unwrap();
+        runtime.block_on(async move {
+            let listener = TcpListener::from_std(listener).unwrap();
+            while let Ok((client, _)) = listener.accept().await {
+                let Ok(server) = TcpStream::connect(("127.0.0.1", port)).await else {
+                    return;
+                };
+                tokio::spawn(forward(client, server, Arc::clone(&counted)));
+            }
+        });
     });
     let proxy_url = database_url.replacen(&format!(":{port}/"), &format!(":{proxy_port}/"), 1);
     (proxy_url, messages)
 }
 
-// When one side ends, the other side sees the end too.
-fn close_both(first: &TcpStream, second: &TcpStream) {
-    let _first = first.shutdown(Shutdown::Both);
-    let _second = second.shutdown(Shutdown::Both);
+/// The state of one connection of the proxy.
+#[derive(Default)]
+struct Connection {
+    /// The bytes that the proxy read from each side and did not forward yet.
+    from_client: Vec<u8>,
+    from_server: Vec<u8>,
+    /// Whether the client sent its startup message. The messages before it have no type byte.
+    started: bool,
+    /// Whether the database owes the one-byte answer of an SSLRequest.
+    ssl_answer: bool,
+    /// The type of the last client message.
+    previous: u8,
+    /// For each Sync or simple Query that has no ReadyForQuery yet: whether it is a round trip.
+    unanswered: VecDeque<bool>,
 }
 
-// The count goes up before the message goes on, so a client that has its answer sees the count.
-fn count_and_forward(
-    client: &mut TcpStream,
-    server: &mut TcpStream,
-    messages: &Mutex<SentMessages>,
-    unanswered: &Mutex<VecDeque<bool>>,
-) {
-    // An SSLRequest can come before the startup message; neither has a type byte.
+/// Forwards the messages of one connection in both directions and counts the client messages.
+///
+/// The proxy reads the database first and the client second. Thus each client message that is
+/// in the socket buffer when an answer comes is counted before that answer. The client sent such a
+/// message before it read the answer, so the message is no wait. The count does not depend on
+/// the order in which threads run.
+async fn forward(mut client: TcpStream, mut server: TcpStream, messages: Arc<Mutex<SentMessages>>) {
+    let mut connection = Connection::default();
     loop {
-        let mut header = [0; 4];
-        let Some(body) = read_message(client, &mut header, 0) else {
-            return;
+        let ready = tokio::select! {
+            ready = client.readable() => ready,
+            ready = server.readable() => ready,
         };
-        if server.write_all(&[&header[..], &body].concat()).is_err() {
+        if ready.is_err()
+            || !read_available(&server, &mut connection.from_server)
+            || !read_available(&client, &mut connection.from_client)
+        {
             return;
         }
-        if body.get(..4) != Some(&SSL_REQUEST[..]) {
-            break;
+        let to_server = connection.client_messages(&messages);
+        let to_client = connection.server_messages();
+        if server.write_all(&to_server).await.is_err()
+            || client.write_all(&to_client).await.is_err()
+        {
+            return;
         }
     }
-    let mut previous = 0;
+}
+
+/// Adds each byte that `stream` has now to `into`. Gives false when the stream ended.
+fn read_available(stream: &TcpStream, into: &mut Vec<u8>) -> bool {
+    let mut chunk = [0; 8192];
     loop {
-        let mut header = [0; 5];
-        let Some(body) = read_message(client, &mut header, 0) else {
-            return;
-        };
-        if let (Ok(mut counts), Ok(mut unanswered)) = (messages.lock(), unanswered.lock()) {
-            let mut round_trip = |counts: &mut SentMessages| {
-                counts.round_trips += 1;
-                if !unanswered.contains(&true) {
-                    counts.waits += 1;
+        match stream.try_read(&mut chunk) {
+            Ok(0) => return false,
+            Ok(read) => into.extend_from_slice(&chunk[..read]),
+            Err(error) if error.kind() == ErrorKind::WouldBlock => return true,
+            Err(_) => return false,
+        }
+    }
+}
+
+impl Connection {
+    /// Counts each whole client message and gives their bytes.
+    fn client_messages(&mut self, messages: &Mutex<SentMessages>) -> Vec<u8> {
+        let mut sent = Vec::new();
+        // An SSLRequest can come before the startup message; neither has a type byte.
+        while let Some(message) = next_message(&mut self.from_client, self.started) {
+            if !self.started {
+                if message.get(4..8) == Some(&SSL_REQUEST[..]) {
+                    self.ssl_answer = true;
+                } else {
+                    self.started = true;
                 }
-                unanswered.push_back(true);
-            };
-            match header[0] {
-                b'Q' => {
-                    counts.simple_queries += 1;
-                    round_trip(&mut counts);
-                }
-                b'S' if previous == b'C' => unanswered.push_back(false),
-                b'S' => round_trip(&mut counts),
-                b'P' => counts.parsed.push(parsed_text(&body)),
-                b'E' => counts.executes += 1,
-                _ => {}
+            } else if let Ok(mut counts) = messages.lock() {
+                self.count(&mut counts, message[0], &message[5..]);
             }
+            sent.extend_from_slice(&message);
         }
-        previous = header[0];
-        if server.write_all(&[&header[..], &body].concat()).is_err() {
-            return;
-        }
+        sent
     }
+
+    fn count(&mut self, counts: &mut SentMessages, kind: u8, body: &[u8]) {
+        let unanswered = &mut self.unanswered;
+        let mut round_trip = |counts: &mut SentMessages| {
+            counts.round_trips += 1;
+            if !unanswered.contains(&true) {
+                counts.waits += 1;
+            }
+            unanswered.push_back(true);
+        };
+        match kind {
+            b'Q' => {
+                counts.simple_queries += 1;
+                round_trip(counts);
+            }
+            b'S' if self.previous == b'C' => unanswered.push_back(false),
+            b'S' => round_trip(counts),
+            b'P' => counts.parsed.push(parsed_text(body)),
+            b'E' => counts.executes += 1,
+            _ => {}
+        }
+        self.previous = kind;
+    }
+
+    /// Gives the bytes of each whole message of the database. A ReadyForQuery ends the answer of
+    /// the oldest unanswered Sync or simple Query.
+    fn server_messages(&mut self) -> Vec<u8> {
+        let mut sent = Vec::new();
+        // The answer to an SSLRequest is one byte.
+        if self.ssl_answer && !self.from_server.is_empty() {
+            self.ssl_answer = false;
+            sent.push(self.from_server.remove(0));
+        }
+        while let Some(message) = next_message(&mut self.from_server, true) {
+            if message[0] == b'Z' {
+                self.unanswered.pop_front();
+            }
+            sent.extend_from_slice(&message);
+        }
+        sent
+    }
+}
+
+/// Removes the first whole message from `buffer` and gives it, with its type byte when `typed`.
+fn next_message(buffer: &mut Vec<u8>, typed: bool) -> Option<Vec<u8>> {
+    let start = usize::from(typed);
+    let length = u32::from_be_bytes(buffer.get(start..start + 4)?.try_into().ok()?);
+    let end = start + usize::try_from(length).ok()?;
+    (buffer.len() >= end).then(|| buffer.drain(..end).collect())
 }
 
 // The statement name comes first, then the text; each ends with a zero byte.
@@ -129,56 +190,4 @@ fn parsed_text(body: &[u8]) -> String {
     let mut parts = body.split(|byte| *byte == 0);
     let _name = parts.next();
     String::from_utf8_lossy(parts.next().unwrap_or_default()).into_owned()
-}
-
-// A ReadyForQuery ends the answer of the oldest unanswered Sync or simple Query. The proxy holds
-// it for a moment, so that a request that the client sent before it read this answer arrives
-// first and counts as no wait.
-fn forward_answers(
-    server: &mut TcpStream,
-    client: &mut TcpStream,
-    unanswered: &Mutex<VecDeque<bool>>,
-) {
-    // The answer to an SSLRequest is one byte. No other first message of the database starts
-    // with `N` or `S`.
-    let mut first = [0; 1];
-    if server.read_exact(&mut first).is_err() || client.write_all(&first).is_err() {
-        return;
-    }
-    let mut pending = (!matches!(first[0], b'N' | b'S')).then_some(first[0]);
-    loop {
-        let mut header = [0; 5];
-        let start = match pending.take() {
-            Some(kind) => {
-                header[0] = kind;
-                1
-            }
-            None => 0,
-        };
-        let Some(body) = read_message(server, &mut header, start) else {
-            return;
-        };
-        if header[0] == b'Z' {
-            std::thread::sleep(Duration::from_millis(/*millis*/ 2));
-            if let Ok(mut unanswered) = unanswered.lock() {
-                unanswered.pop_front();
-            }
-        }
-        // The first byte of the first message went to the client already.
-        if client
-            .write_all(&[&header[start..], &body].concat())
-            .is_err()
-        {
-            return;
-        }
-    }
-}
-
-// One message whose header bytes before `start` the caller already has.
-fn read_message(from: &mut TcpStream, header: &mut [u8], start: usize) -> Option<Vec<u8>> {
-    from.read_exact(&mut header[start..]).ok()?;
-    let length = u32::from_be_bytes(header[header.len() - 4..].try_into().ok()?);
-    let mut body = vec![0; usize::try_from(length).ok()? - 4];
-    from.read_exact(&mut body).ok()?;
-    Some(body)
 }

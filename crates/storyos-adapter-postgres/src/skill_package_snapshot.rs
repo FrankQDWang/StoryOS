@@ -22,13 +22,13 @@ pub(crate) async fn pin_skill_catalog(
     run_id: &str,
     offered: &SkillSet,
 ) -> Result<Vec<SkillCatalogEntry>, ProjectCommandError> {
-    let mut catalog: Vec<SkillCatalogEntry> = (offered.packages().iter())
+    // The packages of a `SkillSet` are in name order, as `run_skill_catalog` reads them.
+    let catalog: Vec<SkillCatalogEntry> = (offered.packages().iter())
         .map(|package| SkillCatalogEntry {
             reference: package.reference(),
             description: package.description.clone(),
         })
         .collect();
-    catalog.sort_by(|left, right| left.reference.name.cmp(&right.reference.name));
     if offered.packages().is_empty() {
         return Ok(catalog);
     }
