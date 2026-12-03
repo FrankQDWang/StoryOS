@@ -78,7 +78,6 @@ async fn the_store_work_of_one_challenge_on_a_warm_connection_is_14_round_trips(
         *messages.lock().unwrap(),
         SentMessages {
             round_trips: 14,
-            waits: 14,
             simple_queries: 2,
             parsed: Vec::new(),
             executes: 12,

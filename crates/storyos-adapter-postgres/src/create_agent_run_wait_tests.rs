@@ -19,6 +19,7 @@ use crate::shared_tests::create_agent_run::refused;
 use crate::shared_tests::create_agent_run_skill::{fixture, set};
 use crate::shared_tests::message_counting_proxy::{SentMessages, message_counting_proxy};
 use crate::shared_tests::model_gateway::{Admission, assisted_chapter};
+use crate::statement_cache::waits::counted;
 
 /// A Run start in `conversation` with the research offer of the personal instance.
 fn offered(conversation: ConversationSelection) -> Admission<'static> {
@@ -38,18 +39,43 @@ fn counted_store() -> (PostgresProjectReader, Arc<Mutex<SentMessages>>) {
     (PostgresProjectReader::new(proxy_url), messages)
 }
 
-/// Sends the createAgentRun `call` and gives the client messages of the command alone.
+/// Sends the createAgentRun `call` and gives the client messages of the command alone, with the
+/// waits of the client.
 async fn counted_start(
     store: &PostgresProjectReader,
     messages: &Mutex<SentMessages>,
     call: &CommandCall<CreateAgentRunInput>,
-) -> SentMessages {
+) -> (SentMessages, usize) {
     *messages.lock().unwrap() = SentMessages::default();
-    store
-        .create_agent_run(&call.envelope, &call.input)
-        .await
-        .unwrap();
-    std::mem::take(&mut *messages.lock().unwrap())
+    let (started, waits) = counted(store.create_agent_run(&call.envelope, &call.input)).await;
+    started.unwrap();
+    (std::mem::take(&mut *messages.lock().unwrap()), waits)
+}
+
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn requests_that_go_together_are_one_wait_and_requests_in_sequence_are_two() {
+    let (_store, admin) = stores().await;
+    // The first use prepares each statement, so the counts have no prepare step.
+    let (one, two) = ("SELECT 1", "SELECT 2");
+    let (_one, _two) = (
+        admin.query_one(one, &[]).await,
+        admin.query_one(two, &[]).await,
+    );
+
+    let (_together, together) = counted(async {
+        tokio::join!(biased; admin.query_one(one, &[]), admin.query_one(two, &[]))
+    })
+    .await;
+    let (_sequence, sequence) = counted(async {
+        (
+            admin.query_one(one, &[]).await,
+            admin.query_one(two, &[]).await,
+        )
+    })
+    .await;
+
+    assert_eq!((together, sequence), (1, 2));
 }
 
 #[tokio::test]
@@ -71,13 +97,15 @@ async fn a_run_start_of_a_new_conversation_on_a_warm_connection_waits_22_times()
 
     assert_eq!(
         sent,
-        SentMessages {
-            round_trips: 29,
-            waits: 22,
-            simple_queries: 2,
-            parsed: Vec::new(),
-            executes: 27,
-        }
+        (
+            SentMessages {
+                round_trips: 29,
+                simple_queries: 2,
+                parsed: Vec::new(),
+                executes: 27,
+            },
+            22
+        )
     );
 }
 
@@ -109,13 +137,15 @@ async fn a_run_start_of_a_conversation_with_one_settled_run_waits_23_times() {
 
     assert_eq!(
         sent,
-        SentMessages {
-            round_trips: 30,
-            waits: 23,
-            simple_queries: 2,
-            parsed: Vec::new(),
-            executes: 28,
-        }
+        (
+            SentMessages {
+                round_trips: 30,
+                simple_queries: 2,
+                parsed: Vec::new(),
+                executes: 28,
+            },
+            23
+        )
     );
 }
 
@@ -161,12 +191,12 @@ async fn a_run_start_reads_the_earlier_turns_only_of_an_existing_conversation() 
     let new_call = offered(ConversationSelection::New)
         .issued(&new_store, &scope, &chapter_id, "2c6")
         .await;
-    let new_conversation = counted_start(&new_store, &new_messages, &new_call).await;
+    let (new_conversation, _) = counted_start(&new_store, &new_messages, &new_call).await;
     let (existing_store, existing_messages) = counted_store();
     let existing_call = offered(conversation_of("20f"))
         .issued(&existing_store, &scope, &chapter_id, "2c7")
         .await;
-    let existing_conversation =
+    let (existing_conversation, _) =
         counted_start(&existing_store, &existing_messages, &existing_call).await;
     let earlier = existing_store
         .read_agent_run(
@@ -214,6 +244,17 @@ async fn a_run_start_reads_the_earlier_turns_only_of_an_existing_conversation() 
     );
 }
 
+/// The SQLSTATE of the database error of a failed write.
+fn sqlstate<T: std::fmt::Debug>(written: &Result<T, CreateAgentRunError>) -> Option<SqlState> {
+    match written {
+        Err(CreateAgentRunError::Unavailable(source)) => source
+            .downcast_ref::<tokio_postgres::Error>()
+            .and_then(tokio_postgres::Error::code)
+            .cloned(),
+        other => panic!("the write must fail, got {other:?}"),
+    }
+}
+
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
 async fn a_failed_first_statement_of_a_group_gives_its_own_sqlstate() {
@@ -253,14 +294,35 @@ async fn a_failed_first_statement_of_a_group_gives_its_own_sqlstate() {
     .await;
     client.batch_execute("ROLLBACK").await.unwrap();
 
-    let code = match &written {
-        Err(CreateAgentRunError::Unavailable(source)) => source
-            .downcast_ref::<tokio_postgres::Error>()
-            .and_then(tokio_postgres::Error::code)
-            .cloned(),
-        other => panic!("the write must fail, got {other:?}"),
-    };
-    assert_eq!(code, Some(SqlState::UNIQUE_VIOLATION));
+    assert_eq!(sqlstate(&written), Some(SqlState::UNIQUE_VIOLATION));
+}
+
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn a_failed_first_insert_of_an_assembly_gives_its_own_sqlstate() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, admin) = stores().await;
+    let (scope, chapter_id) = assisted_chapter(&store, "3c8").await;
+    let run_id = offered(ConversationSelection::New)
+        .admit(&store, &scope, &chapter_id, "3c9")
+        .await;
+    let selection = AgentRunReadSelection::Current;
+    let read = store.read_agent_run(&scope, &run_id, &selection).await;
+    let record = read.unwrap().unwrap().context.record;
+    let client = store.connect_challenge().await.unwrap();
+    client.batch_execute("BEGIN").await.unwrap();
+    crate::set_challenge_scope_on_client(&client, &scope)
+        .await
+        .unwrap();
+
+    // The Operation Requirement of the record exists, so its insert, the first statement of the
+    // group, fails, and the manifest insert fails with 25P02.
+    let inserted =
+        super::context::insert_assembly(&client, &scope, &run_id, None, "1", &record).await;
+    client.batch_execute("ROLLBACK").await.unwrap();
+    complete(&store, &admin, &scope, &run_id).await;
+
+    assert_eq!(sqlstate(&inserted), Some(SqlState::UNIQUE_VIOLATION));
 }
 
 #[tokio::test]
@@ -333,13 +395,13 @@ async fn a_run_start_with_a_skill_pins_its_catalog_before_its_memory_revision() 
     }
     .issued(&skilled_store, &scope, &chapter_id, "3c5")
     .await;
-    let skilled = counted_start(&skilled_store, &skilled_messages, &skilled_call).await;
+    let (skilled, _) = counted_start(&skilled_store, &skilled_messages, &skilled_call).await;
     complete(&setup, &admin, &scope, &skilled_call.input.run_id).await;
     let (plain_store, plain_messages) = counted_store();
     let plain_call = offered(ConversationSelection::New)
         .issued(&plain_store, &scope, &chapter_id, "3c7")
         .await;
-    let plain = counted_start(&plain_store, &plain_messages, &plain_call).await;
+    let (plain, _) = counted_start(&plain_store, &plain_messages, &plain_call).await;
     complete(&setup, &admin, &scope, &plain_call.input.run_id).await;
 
     assert_eq!(

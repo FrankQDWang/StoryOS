@@ -298,9 +298,7 @@ impl ProjectCommand for CreateAgentRunInput {
             write::run_identities(client, envelope, self),
         );
         let (instruction, applied) = (instruction?, applied.map_err(sequence_error)?);
-        // The Memory pin reads the Run row, which the statement before it writes. The Skill
-        // catalog pin goes before the Memory pin. A Run with no Skill pins no catalog, so only its
-        // Memory pin goes together with the writes.
+        // A Run with Skills must pin its catalog before it reads the Memory revision.
         let no_skill = self.skills.packages().is_empty();
         let memory_revision_pin = || {
             crate::memory_entries::memory_revision_pin(

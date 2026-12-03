@@ -8,6 +8,10 @@
 #[path = "statement_cache_tests.rs"]
 mod tests;
 
+#[cfg(test)]
+#[path = "statement_cache_waits.rs"]
+pub(crate) mod waits;
+
 use std::collections::HashMap;
 use std::future::Future;
 use std::sync::Mutex;
@@ -85,6 +89,8 @@ impl StatementCache {
         if let Some(statement) = self.get(text) {
             return Ok(statement);
         }
+        #[cfg(test)]
+        let _answer = waits::sent();
         let statement = connection.prepare(text).await?;
         self.keep(text, &statement);
         Ok(statement)
@@ -128,6 +134,8 @@ impl Client {
             Err(_) => self.send_order.lock().await,
         };
         let statement = self.statements.prepared(&self.connection, text).await?;
+        #[cfg(test)]
+        let _answer = waits::sent();
         let mut answer = std::pin::pin!(answer(statement));
         // The first poll of a driver request sends it.
         let sent = std::future::poll_fn(|context| Poll::Ready(answer.as_mut().poll(context))).await;
@@ -184,6 +192,8 @@ impl Client {
 
     /// Sends the text with the simple protocol, so it keeps no statement.
     pub(crate) async fn batch_execute(&self, text: &str) -> Result<(), Error> {
+        #[cfg(test)]
+        let _answer = waits::sent();
         self.connection.batch_execute(text).await
     }
 
