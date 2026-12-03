@@ -728,11 +728,11 @@ impl storyos_application::EmbeddingProviderAdapter for NoEmbeddings {
 #[test]
 fn the_idle_waits_double_to_the_limit_of_one_second() {
     let mut idle = IdleWait::default();
-    let waits: Vec<_> = (0..7).map(|_| idle.after_turn(false)).collect();
+    let waits: Vec<_> = (0..7).map(|_| idle.next_wait()).collect();
 
     assert_eq!(
         waits,
-        [50, 100, 200, 400, 800, 1_000, 1_000].map(|ms| Some(Duration::from_millis(ms)))
+        [50, 100, 200, 400, 800, 1_000, 1_000].map(Duration::from_millis)
     );
 }
 
@@ -742,23 +742,13 @@ fn the_idle_waits_double_to_the_limit_of_one_second() {
 fn a_turn_that_did_work_resets_the_idle_wait() {
     let mut idle = IdleWait::default();
     for _ in 0..6 {
-        idle.after_turn(false);
+        idle.next_wait();
     }
 
-    let waits = [
-        idle.after_turn(true),
-        idle.after_turn(false),
-        idle.after_turn(false),
-    ];
+    idle.reset();
+    let waits = [idle.next_wait(), idle.next_wait()];
 
-    assert_eq!(
-        waits,
-        [
-            None,
-            Some(Duration::from_millis(50)),
-            Some(Duration::from_millis(100))
-        ]
-    );
+    assert_eq!(waits, [50, 100].map(Duration::from_millis));
 }
 
 /// #2063: in 60 seconds with no work, the loop makes 64 turns: 5 turns in the first 1.55 seconds, and
@@ -779,4 +769,22 @@ async fn the_idle_loop_makes_64_turns_in_60_seconds() {
 
     let idle_turns = idle.work.lock().unwrap().index_reads;
     assert_eq!((stopped.is_err(), idle_turns), (true, 64));
+}
+
+/// #2063: the loop starts the next turn at once after each turn that did work. All the index work
+/// completes before the first idle wait ends.
+#[tokio::test(start_paused = true)]
+async fn the_loop_waits_only_after_an_idle_turn() {
+    let store = index_store(1);
+
+    let stopped = tokio::time::timeout(
+        Duration::from_millis(49),
+        turns(&store, &fake_destination()),
+    )
+    .await;
+
+    assert_eq!(
+        (stopped.is_err(), store.work.lock().unwrap().events.last()),
+        (true, Some(&"completed"))
+    );
 }

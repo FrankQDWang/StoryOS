@@ -82,21 +82,19 @@ async fn turns<
     let mut index = None;
     let mut idle = IdleWait::default();
     loop {
-        let worked = step(store, destination, &mut index).await;
-        if let Some(wait) = idle.after_turn(worked) {
-            tokio::time::sleep(wait).await;
+        if step(store, destination, &mut index).await {
+            idle.reset();
+        } else {
+            tokio::time::sleep(idle.next_wait()).await;
         }
     }
 }
 
-/// The first wait after a turn of the loop that did no work.
 const IDLE_WAIT_FIRST: Duration = Duration::from_millis(50);
-/// Each subsequent idle turn multiplies the wait by this factor.
 const IDLE_WAIT_FACTOR: u32 = 2;
-/// The longest wait between two idle turns (#2063).
 const IDLE_WAIT_LIMIT: Duration = Duration::from_secs(1);
 
-/// The wait of the loop after each turn. An idle turn waits 50 ms, and each subsequent idle turn
+/// The wait of the loop after an idle turn (#2063). An idle turn waits 50 ms, and each subsequent idle turn
 /// doubles the wait to a limit of 1 second. A turn that did work resets the wait: the next turn
 /// starts at once, and the first idle wait after it is 50 ms again. A failed claim is an idle turn.
 #[derive(Debug, Default)]
@@ -105,15 +103,16 @@ struct IdleWait {
 }
 
 impl IdleWait {
-    /// The wait before the next turn, or `None` after a turn that did work.
-    fn after_turn(&mut self, worked: bool) -> Option<Duration> {
-        if worked {
-            self.next = None;
-            return None;
-        }
+    /// The wait after an idle turn.
+    fn next_wait(&mut self) -> Duration {
         let wait = self.next.unwrap_or(IDLE_WAIT_FIRST);
         self.next = Some((wait * IDLE_WAIT_FACTOR).min(IDLE_WAIT_LIMIT));
-        Some(wait)
+        wait
+    }
+
+    /// After a turn that did work: the next turn starts at once, and the next idle wait is 50 ms.
+    fn reset(&mut self) {
+        self.next = None;
     }
 }
 
