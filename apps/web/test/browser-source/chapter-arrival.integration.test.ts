@@ -103,7 +103,8 @@ function arrivalServer() {
     answered: [] as string[], acceptEdits: false, editRequests: [] as Record<string, unknown>[], truncated: false,
     run: undefined as ({ run_id: string; status: AgentRunStatus } & Record<string, unknown>) | undefined, switches: [] as string[][],
     lostSwitch: 0, unreachableSwitch: 0, conflicts: new Set<string>(), deleteChapter: false, createChapter: false,
-    reconfirmEdits: false, acceptRuns: false, admitRuns: false, runRequests: [] as { body: Record<string, unknown>; answered: string[] }[],
+    reconfirmEdits: false, acceptRuns: false, admitRuns: false, runChallenges: 0,
+    runRequests: [] as { body: Record<string, unknown>; answered: string[] }[],
     hold(name: string) { holding.add(name); },
     holdAnswer(name: string) { holdingAnswers.add(name); },
     /** Another tab makes `chapterId` the Current Chapter. */
@@ -175,6 +176,7 @@ function arrivalServer() {
       if (request.command_schema === "storyos.command.apply-author-edit.request.v2") {
         editDigest = requireDigestValue(request.canonical_command_digest, "command digest");
       }
+      if (request.command_schema === "storyos.command.create-agent-run.request.v2") server.runChallenges += 1;
       return jsonResponse({ nonce: "a".repeat(64), expires_at: "2026-09-12T00:00:00.000Z",
         limit_profile_revision: "storyos.foundation.absolute.v1" });
     }
@@ -3423,16 +3425,15 @@ async function sendDuringSave(prepare: (server: ReturnType<typeof arrivalServer>
   await expect.poll(() => workspace.server.isHeld(AUTHOR_EDITS)).toBe(true);
   // The send button stays available during the save, and Enter sends.
   const saving = { save: workspace.saveState(), disabled: send().disabled };
-  const sent = workspace.server.requests.length;
   message.focus();
   await userEvent.keyboard("{Enter}");
   await expect.poll(() => send().disabled).toBe(true);
-  return { workspace, message, send, saving, sent };
+  return { workspace, message, send, saving };
 }
 
-/** The requests of a send to the assistant since `from`: its first read and the request of a new AgentRun. */
-const sendSteps = (server: ReturnType<typeof arrivalServer>["server"], from: number) => server.requests.slice(from)
-  .filter((name) => name === `GET ${P}/assistance` || name === RUN_START);
+/** The command requests of a send to the assistant: its Command Challenges and its requests of a new AgentRun. */
+const sendSteps = (server: ReturnType<typeof arrivalServer>["server"]) =>
+  ({ challenges: server.runChallenges, runs: server.runRequests.length });
 
 /** The number of Author Edit responses that the fake gave before each request of a new AgentRun, and its message. */
 const runStarts = (server: ReturnType<typeof arrivalServer>["server"]) => server.runRequests.map((run) => ({
@@ -3446,8 +3447,8 @@ it.each([
   { order: "after the response", later: false, edits: 1, body: "Base!?" },
 ])("waits for the Author Edit response before it sends the message, with a later key $order",
   async ({ later, edits, body }) => {
-    const { workspace, saving, sent } = await sendDuringSave((server) => { server.acceptEdits = true; });
-    const waiting = sendSteps(workspace.server, sent);
+    const { workspace, saving } = await sendDuringSave((server) => { server.acceptEdits = true; });
+    const waiting = sendSteps(workspace.server);
     if (later) {
       workspace.server.holdAnswer(AUTHOR_EDITS);
       await workspace.typeAtEnd("?");
@@ -3464,7 +3465,7 @@ it.each([
     await expect.poll(workspace.saveState).toBe("saved");
     expect({ saving, waiting, runs: runStarts(workspace.server), body: manuscriptBody(workspace.editor()) }).toEqual({
       saving: { save: "saving", disabled: false },
-      waiting: [],
+      waiting: { challenges: 0, runs: 0 },
       runs: [{ edits, message: "Help." }],
       body,
     });
@@ -3530,20 +3531,20 @@ it("sends the message of the send, and keeps a later edit of the message in the 
 });
 
 it("sends no message of a send whose wait a switch of the Chapter ends, and sends a new send", async () => {
-  const { workspace, message, send, sent } = await sendDuringSave((server) => { server.acceptEdits = true; });
+  const { workspace, message, send } = await sendDuringSave((server) => { server.acceptEdits = true; });
   await workspace.copy(CHAPTER_B);
   workspace.button(CHAPTER_B).click();
   await expect.poll(workspace.fact).toBe("true");
   workspace.server.release(AUTHOR_EDITS);
   await expect.poll(() => ({ ...workspace.ready(), save: workspace.saveState(), disabled: send().disabled }))
     .toEqual({ ...READY, save: "saved", disabled: false });
-  const switched = { steps: sendSteps(workspace.server, sent), message: message.value };
+  const switched = { steps: sendSteps(workspace.server), message: message.value };
   message.focus();
   await userEvent.keyboard("{Enter}");
   await expect.poll(() => runStarts(workspace.server).length).toBe(1);
   const run = workspace.server.runRequests[0]!.body.create_agent_run_input as { working_target: { chapter_id: string } };
   expect({ switched, target: run.working_target.chapter_id }).toEqual({
-    switched: { steps: [], message: "Help." }, target: CHAPTER_B });
+    switched: { steps: { challenges: 0, runs: 0 }, message: "Help." }, target: CHAPTER_B });
 });
 
 it("keeps the pause and the guidance of a Run in progress unavailable during the automatic save", async () => {
@@ -3568,7 +3569,7 @@ it("keeps the pause and the guidance of a Run in progress unavailable during the
 });
 
 it("sends no message of a send whose wait a new Conversation ends, and sends a new send in it", async () => {
-  const { workspace, message, send, sent } = await sendDuringSave((server) => {
+  const { workspace, message, send } = await sendDuringSave((server) => {
     seedRun(server, CHAPTER, []);
     server.acceptEdits = true;
   });
@@ -3576,13 +3577,13 @@ it("sends no message of a send whose wait a new Conversation ends, and sends a n
   workspace.server.release(AUTHOR_EDITS);
   await expect.poll(() => ({ save: workspace.saveState(), disabled: send().disabled }))
     .toEqual({ save: "saved", disabled: false });
-  const ended = { steps: sendSteps(workspace.server, sent), message: message.value };
+  const ended = { steps: sendSteps(workspace.server), message: message.value };
   message.focus();
   await userEvent.keyboard("{Enter}");
   await expect.poll(() => runStarts(workspace.server).length).toBe(1);
   const run = workspace.server.runRequests[0]!.body.create_agent_run_input as { conversation: { kind: string } };
   expect({ ended, conversation: run.conversation.kind }).toEqual({
-    ended: { steps: [], message: "Help." }, conversation: "new" });
+    ended: { steps: { challenges: 0, runs: 0 }, message: "Help." }, conversation: "new" });
 });
 
 it("sends the Selection References of the send, also when the author removes one during the wait", async () => {

@@ -81,6 +81,7 @@ async function openPanel(setup: { skills?: SkillCatalogEntry[] | "failed"; claim
   const posts: Post[] = [];
   const replies = [...setup.create ?? []];
   let skillReads = 0;
+  let assistanceReads = 0;
   let created = 0;
   // `holdCreate` holds the answer of the first createAgentRun until `release`, and `holdChallenge` the answer of the
   // first Command Challenge.
@@ -98,7 +99,10 @@ async function openPanel(setup: { skills?: SkillCatalogEntry[] | "failed"; claim
     const path = new URL(input instanceof Request ? input.url : input).pathname;
     const method = init?.method ?? "GET";
     const route = `${method} ${path}`;
-    if (route === `GET ${project}/assistance`) return jsonResponse({ ...assistanceFixture, project_scope: scope });
+    if (route === `GET ${project}/assistance`) {
+      assistanceReads += 1;
+      return jsonResponse({ ...assistanceFixture, project_scope: scope });
+    }
     if (route === `GET ${project}/skills`) {
       skillReads += 1;
       return setup.skills === "failed" ? jsonResponse({ code: "service_unavailable" }, 503)
@@ -165,6 +169,7 @@ async function openPanel(setup: { skills?: SkillCatalogEntry[] | "failed"; claim
     posts,
     release: () => release(),
     skillReads: () => skillReads,
+    assistanceReads: () => assistanceReads,
     /**
      * Types with the trusted keyboard of the browser. React renders the input before the command answers, so a test
      * reads the text and the picker at once and waits for each other result.
@@ -569,23 +574,27 @@ it("keeps the message and its references and removes the Skill chips when the Se
   await panel.key("Enter");
   await panel.type("Help.");
   await panel.send();
-  await expect.poll(() => panel.view().status).toBe(OTHER_REFUSAL);
+  // The send ends after the assistance read of the refusal (#2059).
+  await expect.poll(() => [panel.view().status, panel.sendDisabled()]).toEqual([OTHER_REFUSAL, false]);
   const other = panel.view();
   await panel.send();
-  await expect.poll(() => [panel.view().status, panel.skillReads()]).toEqual([UNAVAILABLE, 2]);
+  await expect.poll(() => [panel.view().status, panel.skillReads(), panel.sendDisabled()]).toEqual([UNAVAILABLE, 2, false]);
   const refused = panel.view();
   await panel.send();
   await expect.poll(panel.results).toEqual([RESULT]);
   const creates = panel.posts.filter((post) => post.route === "agent-runs")
     .map((post) => post.body.create_agent_run_input?.skill_selections ?? null);
 
-  expect({ other: [other.status, other.text, other.chips], refused, creates, reads: panel.skillReads() }).toEqual({
+  expect({ other: [other.status, other.text, other.chips], refused, creates, reads: panel.skillReads(),
+    assistanceReads: panel.assistanceReads() }).toEqual({
     // Each other refusal keeps its sentence of today and the chips.
     other: [OTHER_REFUSAL, "Help.", [["dialogue-style-guide", "移除技能"]]],
     refused: { picker: null, activeDescendant: null, focused: true, text: "Help.", chips: [], references: 1,
       current: null, history: [], status: UNAVAILABLE, digestShown: false },
     creates: [[DIALOGUE.reference], [DIALOGUE.reference], null],
     reads: 2,
+    // The read of the open, and one read after each refusal.
+    assistanceReads: 3,
   });
 });
 
