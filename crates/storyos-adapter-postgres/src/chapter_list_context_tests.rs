@@ -357,7 +357,7 @@ async fn the_archive_of_a_project_whose_run_has_the_list_builds_and_packs_its_re
 
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
-async fn a_run_start_on_a_legacy_chapter_records_the_length_of_its_upgraded_text() {
+async fn a_run_start_on_a_legacy_chapter_records_its_upgraded_block_and_length() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
     let (scope, chapter_id) = assisted_chapter(&store, "2cd").await;
@@ -387,10 +387,29 @@ async fn a_run_start_on_a_legacy_chapter_records_the_length_of_its_upgraded_text
     let run_id = admitted(&store, &scope, &chapter_id, "2ce", "Help.", new).await;
     complete(&store, &admin, &scope, &run_id).await;
 
+    // The Block that the upgrade wrote is the one target of the first RunStep.
+    let targets = json_of(
+        &admin,
+        "SELECT jsonb_build_array(
+                  manifest.payload #> '{operation_requirement,proposal_target_block_ids}',
+                  jsonb_agg(member.manuscript_block_id::text))::text
+           FROM storyos.context_assembly_manifests AS manifest
+           JOIN storyos.manuscript_revision_members AS member
+             ON member.revision_id = $2::text::uuid
+          WHERE manifest.run_id = $1::text::uuid AND manifest.manifest_role = 'decision'
+            AND manifest.decision_position = 0
+          GROUP BY manifest.payload",
+        &[&run_id, &revision.to_string()],
+    )
+    .await;
+
     assert_eq!(
-        recorded(&admin, &run_id).await[0][1],
-        json!([item(
-            "{\"volume\":\"Volume A\"}\n[1,5,\"Chapter A\",\"current\"]"
-        )])
+        (recorded(&admin, &run_id).await[0][1].clone(), &targets[0]),
+        (
+            json!([item(
+                "{\"volume\":\"Volume A\"}\n[1,5,\"Chapter A\",\"current\"]"
+            )]),
+            &targets[1]
+        )
     );
 }

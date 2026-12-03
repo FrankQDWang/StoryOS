@@ -53,7 +53,7 @@ async fn counted_start(
 
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
-async fn a_run_start_of_a_new_conversation_on_a_warm_connection_waits_20_times() {
+async fn a_run_start_of_a_new_conversation_on_a_warm_connection_waits_21_times() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, messages) = counted_store();
     let (scope, chapter_id) = assisted_chapter(&store, "206").await;
@@ -72,7 +72,7 @@ async fn a_run_start_of_a_new_conversation_on_a_warm_connection_waits_20_times()
         sent,
         SentMessages {
             round_trips: 29,
-            waits: 20,
+            waits: 21,
             simple_queries: 2,
             parsed: Vec::new(),
             executes: 27,
@@ -82,7 +82,7 @@ async fn a_run_start_of_a_new_conversation_on_a_warm_connection_waits_20_times()
 
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
-async fn a_run_start_of_a_conversation_with_one_settled_run_waits_20_times() {
+async fn a_run_start_of_a_conversation_with_one_settled_run_waits_22_times() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (setup, admin) = stores().await;
     let (scope, chapter_id) = assisted_chapter(&setup, "209").await;
@@ -110,7 +110,7 @@ async fn a_run_start_of_a_conversation_with_one_settled_run_waits_20_times() {
         sent,
         SentMessages {
             round_trips: 30,
-            waits: 20,
+            waits: 22,
             simple_queries: 2,
             parsed: Vec::new(),
             executes: 28,

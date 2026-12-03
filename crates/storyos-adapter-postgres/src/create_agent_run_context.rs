@@ -49,49 +49,7 @@ pub(crate) async fn persist_current_passage_assembly(
     destination_identity: &str,
 ) -> Result<AgentRunContext, CreateAgentRunError> {
     let scope = command.project_scope;
-    // The statements of one `join!` do not depend on each other, so they go with no wait between
-    // them. Each `?` comes in the order of the statements, so an error is the error of the
-    // statement that failed, not the 25P02 of a later statement.
-    let (chapter, chapters, bound, catalog, earlier) = tokio::join!(
-        biased;
-        current_chapter_payload(client, scope, command.chapter_id),
-        async {
-            chapter_list_entries(client, scope)
-                .await
-                .map_err(|error| CreateAgentRunError::Unavailable(Box::new(error)))
-        },
-        async {
-            match &command.run_facts {
-                RunFacts::Stored => bound_instruction(client, scope, command.run_id).await,
-                RunFacts::Start { instruction, .. } => Ok(instruction.cloned()),
-            }
-        },
-        async {
-            match &command.run_facts {
-                RunFacts::Stored => {
-                    crate::skill_package_snapshot::run_skill_catalog(client, scope, command.run_id)
-                        .await
-                        .map_err(agent_run_database_error)
-                }
-                RunFacts::Start { catalog, .. } => Ok(catalog.to_vec()),
-            }
-        },
-        async {
-            match &command.run_facts {
-                RunFacts::Stored
-                | RunFacts::Start {
-                    conversation: ConversationSelection::Existing { .. },
-                    ..
-                } => super::earlier_turns::load(client, scope, command.run_id).await,
-                RunFacts::Start {
-                    conversation: ConversationSelection::New,
-                    ..
-                } => Ok(Vec::new()),
-            }
-        },
-    );
-    let (chapter, mut chapters, bound, catalog, earlier) =
-        (chapter?, chapters?, bound?, catalog?, earlier?);
+    let chapter = current_chapter_payload(client, scope, command.chapter_id).await?;
     let (chapter_revision_id, chapter_body, selected) = match chapter {
         Some((revision_id, stored)) => {
             // Only the last future can send a second statement, so the order stays.
@@ -108,14 +66,10 @@ pub(crate) async fn persist_current_passage_assembly(
                 ),
             );
             let (mut selected, blocks) = (selected?, blocks.map_err(agent_run_database_error)?);
-            // The upgrade of a revision with no blocks writes its member after the first reads, so
-            // the member and the length of the Chapter come from new reads.
+            // The upgrade of a revision with no blocks writes its member after the first read.
             if selected.is_empty() {
                 selected =
                     unreserved_blocks(client, scope, command.chapter_id, &revision_id).await?;
-                chapters = chapter_list_entries(client, scope)
-                    .await
-                    .map_err(|error| CreateAgentRunError::Unavailable(Box::new(error)))?;
             }
             let body = crate::manuscript_block::display_body_from_stored(&stored, &blocks);
             (Some(revision_id), body, selected)
@@ -193,6 +147,10 @@ pub(crate) async fn persist_current_passage_assembly(
         }
     };
     let mut record = record;
+    let bound = match &command.run_facts {
+        RunFacts::Stored => bound_instruction(client, scope, command.run_id).await?,
+        RunFacts::Start { instruction, .. } => instruction.cloned(),
+    };
     storyos_core::assemble_instruction_binding(&mut record, bound.as_ref());
     let sources = crate::skill_package_snapshot::skill_instruction_sources(
         client,
@@ -208,7 +166,18 @@ pub(crate) async fn persist_current_passage_assembly(
             )))
         },
     )?;
+    let catalog = match &command.run_facts {
+        RunFacts::Stored => {
+            crate::skill_package_snapshot::run_skill_catalog(client, scope, command.run_id)
+                .await
+                .map_err(agent_run_database_error)?
+        }
+        RunFacts::Start { catalog, .. } => catalog.to_vec(),
+    };
     storyos_core::assemble_skill_catalog(&mut record, &catalog);
+    let chapters = chapter_list_entries(client, command.project_scope)
+        .await
+        .map_err(|error| CreateAgentRunError::Unavailable(Box::new(error)))?;
     storyos_core::assemble_chapter_list(&mut record, &chapters);
     let memory = match command.memory_revision {
         Some(revision) => crate::memory_entries::read_memory_index(
@@ -222,6 +191,17 @@ pub(crate) async fn persist_current_passage_assembly(
         None => Vec::new(),
     };
     storyos_core::assemble_memory_index(&mut record, command.memory_revision, &memory);
+    let earlier = match &command.run_facts {
+        RunFacts::Stored
+        | RunFacts::Start {
+            conversation: ConversationSelection::Existing { .. },
+            ..
+        } => super::earlier_turns::load(client, scope, command.run_id).await?,
+        RunFacts::Start {
+            conversation: ConversationSelection::New,
+            ..
+        } => Vec::new(),
+    };
     storyos_core::assemble_earlier_turns(&mut record, &storyos_core::select_earlier_turns(earlier));
     if let Some(candidates) = command.tool_results {
         storyos_core::assemble_tool_result_continuation(&mut record, candidates);
