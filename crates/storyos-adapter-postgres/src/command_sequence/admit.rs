@@ -10,7 +10,7 @@ use storyos_application::{
 };
 
 use super::admission::insert_admission;
-use super::records::lock_project;
+use super::records::ProjectRead;
 use super::response::ResponseValue;
 use super::skeleton::{ChallengeUse, FirstUse, consume_challenge, record_result, replay_problem};
 use super::{Admission, CommandError, CommandResponse, LockedProject, ReplayEffect};
@@ -135,14 +135,15 @@ struct Admit<'c, C>(&'c C);
 impl<C: AdmitCommand> FirstUse for Admit<'_, C> {
     type Output = Admitted<C>;
     type Error = C::Error;
+    const PROJECT_READ: ProjectRead = ProjectRead::Locked;
 
     async fn write(
         &self,
         client: &Client,
         envelope: &ProjectCommandEnvelope,
+        project: LockedProject,
     ) -> Result<Admitted<C>, C::Error> {
         let command = self.0;
-        let project = lock_project(client, envelope).await?;
         let facts = command.load_facts(client, envelope, &project).await?;
         if !insert_admission(client, envelope, C::SPEC.kind, &command.admission(&facts)).await? {
             return Err(ProjectCommandError::InvalidChallenge.into());

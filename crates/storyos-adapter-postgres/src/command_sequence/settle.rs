@@ -9,14 +9,14 @@ use storyos_application::{
 };
 
 use super::admission::insert_admission;
-use super::records::read_project;
+use super::records::{ProjectRead, read_project};
 use super::skeleton::{
     ChallengeUse, FirstUse, begin_command_transaction, challenge_problem, consume_challenge,
     record_ids, record_result,
 };
 use super::{
-    Admission, Classification, ProjectCommand, SettledCommand, replay_receipt, settle_classified,
-    unavailable,
+    Admission, Classification, LockedProject, ProjectCommand, SettledCommand, allocate,
+    replay_receipt, settle_classified, unavailable,
 };
 use crate::PostgresProjectReader;
 
@@ -97,20 +97,21 @@ struct Admit<'c, C>(&'c C);
 impl<C: AdmittedCommand> FirstUse for Admit<'_, C> {
     type Output = ();
     type Error = C::Error;
+    // The Admission insert requires an active Project. As on `main`, the admit step locks no
+    // Project row, so a concurrent transaction that holds a key share of it does not stop it.
+    const PROJECT_READ: ProjectRead = ProjectRead::Unlocked;
 
     async fn write(
         &self,
         client: &Client,
         envelope: &ProjectCommandEnvelope,
+        _project: LockedProject,
     ) -> Result<(), C::Error> {
         record_ids(
             &envelope.ids.command_id,
             &envelope.ids.author_command_admission_id,
         );
         let command = self.0;
-        // The Admission insert requires an active Project. As on `main`, the admit step locks no
-        // Project row, so a concurrent transaction that holds a key share of it does not stop it.
-        read_project(client, envelope).await?;
         if insert_admission(client, envelope, C::SPEC.kind, &command.admission(envelope)).await? {
             return Ok(());
         }
@@ -152,7 +153,7 @@ async fn settle_admitted_steps<C: AdmittedCommand>(
     let transaction = begin_command_transaction(store, envelope).await?;
     let client = &transaction.client;
     let settled = async {
-        let project = read_project(client, envelope).await?;
+        let project = read_project(client, envelope, ProjectRead::Unlocked).await?;
         match admitted_state(client, envelope).await? {
             AdmittedState::Open => {}
             AdmittedState::Settled { receipt_id } => return Ok(Err(receipt_id)),
@@ -168,12 +169,13 @@ async fn settle_admitted_steps<C: AdmittedCommand>(
             heads,
             zero_receipt,
         } = command.classify(client, envelope, &project).await?;
+        let allocated = allocate::<C>(client, envelope, outcome).await?;
         let settlement = settle_classified(
             client,
             envelope,
             command,
             &project,
-            outcome,
+            allocated,
             heads,
             zero_receipt,
         )

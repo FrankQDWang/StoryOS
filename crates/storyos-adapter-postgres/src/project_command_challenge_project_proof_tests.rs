@@ -1,4 +1,4 @@
-use storyos_application::{UserId, issue_project_command_challenge};
+use storyos_application::{IssueProjectCommandChallenge, UserId, issue_project_command_challenge};
 use storyos_contracts::CommandKind;
 use tokio_postgres::NoTls;
 

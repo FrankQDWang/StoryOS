@@ -5,11 +5,13 @@ use std::future::Future;
 use crate::statement_cache::Client;
 use storyos_application::{
     AdmittedProjectCommand, DiagnosticField as _, DiagnosticId, ProjectCommandChallengeError,
-    ProjectCommandChallengeTransaction, ProjectCommandChallengeUse, ProjectCommandEnvelope,
-    ProjectCommandError, ProjectCommandSettlement,
+    ProjectCommandChallengeUse, ProjectCommandEnvelope, ProjectCommandError,
+    ProjectCommandSettlement,
 };
 
+use super::LockedProject;
 use super::contention::{CommandError, contended};
+use super::records::{ProjectRead, read_project};
 use super::unavailable;
 use crate::command_replay::ReplayFault;
 use crate::{PostgresProjectCommandTransaction, PostgresProjectReader};
@@ -19,6 +21,8 @@ use crate::{PostgresProjectCommandTransaction, PostgresProjectReader};
 /// `consume_challenge` runs it after the Challenge use and before the commit. An implementation
 /// never runs transaction control.
 pub(super) trait FirstUse: Sync {
+    /// The read of the Project row that `consume_challenge` sends with the Challenge read.
+    const PROJECT_READ: ProjectRead;
     type Output: Send;
     type Error: CommandError;
     /// The refusal of a serialization failure, a unique violation, or a deadlock of the first use,
@@ -29,6 +33,7 @@ pub(super) trait FirstUse: Sync {
         &self,
         client: &Client,
         envelope: &ProjectCommandEnvelope,
+        project: LockedProject,
     ) -> impl Future<Output = Result<Self::Output, Self::Error>> + Send;
 }
 
@@ -45,17 +50,21 @@ pub(super) enum ChallengeUse<T> {
 /// Begins the Serializable transaction of one command, consumes its Command Challenge, and runs
 /// its first use. Commits a first use that succeeded, and rolls back every other path. An exact
 /// retry of a settled command records `replayed` on the command span.
+///
+/// The read of the Challenge and the Project read of the first use go together. A refusal of the
+/// Challenge and an exact retry do not use the Project read, so its error does not change them.
 pub(super) async fn consume_challenge<F: FirstUse>(
     store: &PostgresProjectReader,
     envelope: &ProjectCommandEnvelope,
     first_use: &F,
 ) -> Result<ChallengeUse<F::Output>, F::Error> {
-    let mut transaction = begin_command_transaction(store, envelope).await?;
-    let challenge_use = transaction
-        .consume(&envelope.challenge_binding, &envelope.nonce_digest)
-        .await
-        .map_err(challenge_problem)?;
-    match challenge_use {
+    let transaction = begin_command_transaction(store, envelope).await?;
+    let (challenge_use, project) = tokio::join!(
+        biased;
+        transaction.read_challenge(&envelope.challenge_binding, &envelope.nonce_digest),
+        read_project(&transaction.client, envelope, F::PROJECT_READ),
+    );
+    match challenge_use.map_err(challenge_problem)? {
         ProjectCommandChallengeUse::ExactRetrySettled { result_reference } => {
             transaction.rollback().await.map_err(challenge_problem)?;
             tracing::Span::current().record("outcome", "replayed");
@@ -66,7 +75,18 @@ pub(super) async fn consume_challenge<F: FirstUse>(
             Ok(ChallengeUse::ExactRetryInProgress)
         }
         ProjectCommandChallengeUse::FirstUse => {
-            match first_use.write(&transaction.client, envelope).await {
+            let written = match project {
+                Ok(project) => {
+                    transaction
+                        .mark_consumed(&envelope.challenge_binding)
+                        .await
+                        .map_err(challenge_problem)?;
+                    // A boxed first use keeps the future of each command small on the stack.
+                    Box::pin(first_use.write(&transaction.client, envelope, project)).await
+                }
+                Err(error) => Err(error.into()),
+            };
+            match written {
                 Ok(output) => transaction
                     .commit()
                     .await

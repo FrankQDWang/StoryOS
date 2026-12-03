@@ -22,8 +22,34 @@ pub(super) async fn insert_receipt(
     receipt: &ReceiptRecord,
     commit_ids: &[String],
 ) -> Result<String, ProjectCommandError> {
-    let receipt_created_at = client
-        .query_one(
+    let receipt_params: [&(dyn tokio_postgres::types::ToSql + Sync); 17] = [
+        &envelope.project_scope.owner_user_id.as_ref(),
+        &envelope.project_scope.project_id.as_ref(),
+        &envelope.ids.receipt_id,
+        &envelope.ids.author_command_admission_id,
+        &envelope.ids.command_id,
+        &envelope.challenge_binding.canonical_command_digest,
+        &envelope.challenge_binding.idempotency_key,
+        &receipt.result,
+        &receipt.payload,
+        &commit_ids,
+        &receipt.command_kind,
+        &receipt.heads.expected,
+        &receipt.heads.prior,
+        &receipt.heads.resulting,
+        &receipt.refs.proposal_revision_ids,
+        &receipt.revision_ids,
+        &receipt.refs.condition_refs,
+    ];
+    let link_params: [&(dyn tokio_postgres::types::ToSql + Sync); 4] = [
+        &envelope.project_scope.owner_user_id.as_ref(),
+        &envelope.project_scope.project_id.as_ref(),
+        &envelope.ids.author_command_admission_id,
+        &envelope.ids.receipt_id,
+    ];
+    let (inserted_receipt, inserted_link) = tokio::join!(
+        biased;
+        client.query_one(
             "INSERT INTO storyos.domain_receipts
                (owner_user_id, project_id, receipt_id, author_command_admission_id,
                 command_id, command_kind, command_digest, idempotency_key, producer_cause,
@@ -39,44 +65,20 @@ pub(super) async fn insert_receipt(
                      $9::text::jsonb, clock_timestamp())
           RETURNING to_char(created_at AT TIME ZONE 'UTC',
                             'YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"')",
-            &[
-                &envelope.project_scope.owner_user_id.as_ref(),
-                &envelope.project_scope.project_id.as_ref(),
-                &envelope.ids.receipt_id,
-                &envelope.ids.author_command_admission_id,
-                &envelope.ids.command_id,
-                &envelope.challenge_binding.canonical_command_digest,
-                &envelope.challenge_binding.idempotency_key,
-                &receipt.result,
-                &receipt.payload,
-                &commit_ids,
-                &receipt.command_kind,
-                &receipt.heads.expected,
-                &receipt.heads.prior,
-                &receipt.heads.resulting,
-                &receipt.refs.proposal_revision_ids,
-                &receipt.revision_ids,
-                &receipt.refs.condition_refs,
-            ],
-        )
-        .await
-        .map_err(unavailable)?
-        .get::<_, String>(/*idx*/ 0);
-    client
-        .execute(
+            &receipt_params,
+        ),
+        client.execute(
             "INSERT INTO storyos.author_command_admission_settlements
                (owner_user_id, project_id, author_command_admission_id, settlement_kind, receipt_id)
              VALUES ($1::text::uuid, $2::text::uuid, $3::text::uuid,
                      'receipt_settled', $4::text::uuid)",
-            &[
-                &envelope.project_scope.owner_user_id.as_ref(),
-                &envelope.project_scope.project_id.as_ref(),
-                &envelope.ids.author_command_admission_id,
-                &envelope.ids.receipt_id,
-            ],
-        )
-        .await
-        .map_err(unavailable)?;
+            &link_params,
+        ),
+    );
+    let receipt_created_at = inserted_receipt
+        .map_err(unavailable)?
+        .get::<_, String>(/*idx*/ 0);
+    inserted_link.map_err(unavailable)?;
     Ok(receipt_created_at)
 }
 
@@ -223,27 +225,25 @@ pub(crate) async fn insert_author_action(
     Ok(())
 }
 
-pub(super) async fn lock_project(
-    client: &Client,
-    envelope: &ProjectCommandEnvelope,
-) -> Result<LockedProject, ProjectCommandError> {
-    project_row(client, envelope, "FOR UPDATE").await
+/// The read of the Project row before a command loads its own facts.
+#[derive(Clone, Copy)]
+pub(super) enum ProjectRead {
+    /// The read locks the row `FOR UPDATE`.
+    Locked,
+    /// The read takes no lock, for the steps of a direct editor action. Another command of the
+    /// Project can then settle while an admitted edit waits for its Chapter head.
+    Unlocked,
 }
 
-/// Reads the Project row without a lock, for the settle step of a direct editor action. Another
-/// command of the Project can then settle while an admitted edit waits for its Chapter head.
 pub(super) async fn read_project(
     client: &Client,
     envelope: &ProjectCommandEnvelope,
+    read: ProjectRead,
 ) -> Result<LockedProject, ProjectCommandError> {
-    project_row(client, envelope, "").await
-}
-
-async fn project_row(
-    client: &Client,
-    envelope: &ProjectCommandEnvelope,
-    lock: &str,
-) -> Result<LockedProject, ProjectCommandError> {
+    let lock = match read {
+        ProjectRead::Locked => "FOR UPDATE",
+        ProjectRead::Unlocked => "",
+    };
     let row = client
         .query_opt(
             &format!(

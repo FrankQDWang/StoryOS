@@ -45,7 +45,7 @@ pub(crate) use profile::{
     PersistFacts, PersistInput, SelectsRecords, SettlementProfile, SingleRecordSet,
 };
 pub(crate) use records::{CommitCounters, allocate_commit_counters, insert_author_action};
-use records::{ReceiptRecord, insert_activity_payload, insert_receipt, lock_project};
+use records::{ProjectRead, ReceiptRecord, insert_activity_payload, insert_receipt};
 pub(crate) use response::CommandResponse;
 pub(crate) use settle::{
     AdmittedCommand, AdmittedRefusal, admit_and_settle, replay_settled as replay_settled_command,
@@ -198,39 +198,80 @@ impl<C: ProjectCommand> FirstUse for Settle<'_, C> {
     type Output = SettledCommand<C>;
     type Error = C::Error;
     const REFUSAL_ON_CONTENTION: Option<fn() -> C::Error> = C::SPEC.contention_refusal;
+    const PROJECT_READ: ProjectRead = ProjectRead::Locked;
 
     async fn write(
         &self,
         client: &Client,
         envelope: &ProjectCommandEnvelope,
+        project: LockedProject,
     ) -> Result<SettledCommand<C>, C::Error> {
         record_ids(
             &envelope.ids.command_id,
             &envelope.ids.author_command_admission_id,
         );
         let command = self.0;
-        let project = lock_project(client, envelope).await?;
         let Classification {
             outcome,
             admission,
             heads,
             zero_receipt: zero,
         } = command.classify(client, envelope, &project).await?;
-        if !insert_admission(client, envelope, C::SPEC.kind, &admission).await? {
-            return Err(command.diagnose_missing_admission(client, envelope).await);
+        // The allocation goes with the Admission insert. A missing Admission rolls it back.
+        let (inserted, allocated) = tokio::join!(
+            biased;
+            insert_admission(client, envelope, C::SPEC.kind, &admission),
+            allocate::<C>(client, envelope, outcome),
+        );
+        if !inserted? {
+            return Err(match allocated {
+                Ok(_) => command.diagnose_missing_admission(client, envelope).await,
+                Err(error) => error.into(),
+            });
         }
-        settle_classified(client, envelope, command, &project, outcome, heads, zero).await
+        settle_classified(client, envelope, command, &project, allocated?, heads, zero).await
     }
 }
 
+/// A classified outcome whose applied plan has the scope sequences of its settlement profile.
+type Allocated<C> = TransitionOutcome<
+    (
+        <C as ProjectCommand>::Applied,
+        <C as ProjectCommand>::Plan,
+        ProfileSequences<C>,
+    ),
+    NoEffect<C>,
+    Conflict<C>,
+    Refusal<C>,
+>;
+
+/// Allocates the scope sequences of an applied plan. A zero-authority outcome allocates none.
+async fn allocate<C: ProjectCommand>(
+    client: &Client,
+    envelope: &ProjectCommandEnvelope,
+    classified: Classified<C>,
+) -> Result<Allocated<C>, ProjectCommandError> {
+    Ok(match classified {
+        TransitionOutcome::Applied((applied, plan)) => {
+            let sequences = plan
+                .allocate_records(client, &envelope.project_scope)
+                .await?;
+            TransitionOutcome::Applied((applied, plan, sequences))
+        }
+        TransitionOutcome::NoEffect(reason) => TransitionOutcome::NoEffect(reason),
+        TransitionOutcome::Conflicted(reason) => TransitionOutcome::Conflicted(reason),
+        TransitionOutcome::Refused(reason) => TransitionOutcome::Refused(reason),
+    })
+}
+
 /// Writes the Domain Receipt, the profile or zero-authority records, and the fence of one
-/// classified command whose Admission exists.
+/// allocated command whose Admission exists.
 async fn settle_classified<C: ProjectCommand>(
     client: &Client,
     envelope: &ProjectCommandEnvelope,
     command: &C,
     project: &LockedProject,
-    classified: Classified<C>,
+    classified: Allocated<C>,
     heads: ReceiptHeads,
     zero_receipt: ZeroReceipt<ZeroEffect<C>>,
 ) -> Result<SettledCommand<C>, C::Error> {
@@ -242,13 +283,13 @@ async fn settle_classified<C: ProjectCommand>(
             effect,
         } => (fields, refs, Some(effect)),
     };
-    let classified = classified.map_applied(|(applied, plan)| {
+    let classified = classified.map_applied(|(applied, plan, sequences)| {
         let receipt = command.applied_receipt(&applied, &plan);
-        (applied, plan, receipt)
+        (applied, plan, sequences, receipt)
     });
     let receipt = ReceiptRecord {
         result: match &classified {
-            TransitionOutcome::Applied((_, _, receipt)) => receipt.variant.result_kind(),
+            TransitionOutcome::Applied((_, _, _, receipt)) => receipt.variant.result_kind(),
             TransitionOutcome::NoEffect(_)
             | TransitionOutcome::Conflicted(_)
             | TransitionOutcome::Refused(_) => classified.receipt_result_kind(),
@@ -272,15 +313,13 @@ async fn settle_classified<C: ProjectCommand>(
         TransitionOutcome::Applied((
             applied,
             plan,
+            sequences,
             AppliedReceipt {
                 variant,
                 payload,
                 refs,
             },
         )) => {
-            let sequences = plan
-                .allocate_records(client, &envelope.project_scope)
-                .await?;
             let revision_ids = C::Profile::revision_ids(&sequences);
             let mut receipt = ReceiptRecord {
                 payload,

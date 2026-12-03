@@ -1,7 +1,9 @@
 //! The waits of one Command Challenge issue on a warm connection, and the error of each group of
 //! its statements that starts with a write (#2065).
 
-use storyos_application::{UserId, issue_project_command_challenge};
+use storyos_application::{
+    IssueProjectCommandChallenge, ProjectCommandChallenge, UserId, issue_project_command_challenge,
+};
 use storyos_contracts::CommandKind;
 
 use super::*;

@@ -11,9 +11,7 @@ use crate::command_replay::{CommandReplay, ReplayFault, response_project};
 use crate::command_response_assistance::{
     COMMAND_RESPONSE_ASSISTANCE_FORMAT, encode_command_response_assistance,
 };
-use crate::command_response_project::{
-    COMMAND_RESPONSE_PROJECT_FORMAT, encode_command_response_project,
-};
+use crate::command_response_project::COMMAND_RESPONSE_PROJECT_FORMAT;
 use crate::update_project_assistance::read_assistance_record;
 
 /// The acknowledgement record that the Command Idempotency Fence keeps for an exact retry of one
@@ -53,30 +51,25 @@ impl CommandResponse {
         command_kind: &'static str,
     ) -> Result<P, ProjectCommandError> {
         let value = match self {
-            Self::Project => {
-                let project = read_response_project(client, envelope).await?;
+            Self::Project => ResponseValue::Project(
                 settle_fence(
                     client,
                     envelope,
                     command_kind,
                     COMMAND_RESPONSE_PROJECT_FORMAT,
-                    &project,
                     /*assistance*/ None,
                 )
-                .await?;
-                ResponseValue::Project(project)
-            }
+                .await?,
+            ),
             Self::ProjectAssistance => {
-                let project = read_response_project(client, envelope).await?;
                 let assistance = read_assistance_record(client, &envelope.project_scope)
                     .await
                     .map_err(unavailable)?;
-                settle_fence(
+                let project = settle_fence(
                     client,
                     envelope,
                     command_kind,
                     COMMAND_RESPONSE_ASSISTANCE_FORMAT,
-                    &project,
                     Some(encode_command_response_assistance(assistance.as_ref())),
                 )
                 .await?;
@@ -119,25 +112,30 @@ impl CommandResponse {
         let Self::Project = self else {
             return Err(unavailable(ADMIT_RESPONSE));
         };
-        let project = read_response_project(client, envelope).await?;
         let scope = &envelope.project_scope;
-        client
-            .execute(
-                "UPDATE storyos.command_idempotency
-                    SET acknowledgement_format = $3, response_project = $4::text::jsonb
-                  WHERE owner_user_id = $1::text::uuid AND project_id = $2::text::uuid
-                    AND command_kind = $5 AND idempotency_key = $6::text::uuid",
+        let row = client
+            .query_one(
+                concat!(
+                    response_project_cte!(),
+                    ", fence AS (
+                       UPDATE storyos.command_idempotency
+                          SET acknowledgement_format = $3,
+                              response_project = (SELECT response FROM project)
+                        WHERE owner_user_id = $1::text::uuid AND project_id = $2::text::uuid
+                          AND command_kind = $4 AND idempotency_key = $5::text::uuid)
+                     SELECT title, current_chapter_id FROM project"
+                ),
                 &[
                     &scope.owner_user_id.as_ref(),
                     &scope.project_id.as_ref(),
                     &COMMAND_RESPONSE_PROJECT_FORMAT,
-                    &encode_command_response_project(&project),
                     &command_kind,
                     &envelope.challenge_binding.idempotency_key,
                 ],
             )
             .await
             .map_err(unavailable)?;
+        let project = response_project_row(envelope, &row);
         P::try_from(ResponseValue::Project(project)).map_err(|_| unavailable(RESPONSE_MISMATCH))
     }
 
@@ -214,57 +212,74 @@ async fn settle_fence_without_response(
     Ok(())
 }
 
-async fn read_response_project(
-    client: &Client,
-    envelope: &ProjectCommandEnvelope,
-) -> Result<Project, ProjectCommandError> {
-    let scope = &envelope.project_scope;
-    let row = client
-        .query_one(
-            "SELECT title, current_chapter_id::text FROM storyos.projects
-              WHERE owner_user_id = $1::text::uuid AND project_id = $2::text::uuid",
-            &[&scope.owner_user_id.as_ref(), &scope.project_id.as_ref()],
-        )
-        .await
-        .map_err(unavailable)?;
-    Ok(Project {
-        project_id: scope.project_id.clone(),
+/// The `project` CTE of the Command-response Project: the `title` and `current_chapter_id` of the
+/// Project row `$1`, `$2`, and its `response` JSON object. The fence statement and the read of the
+/// Project go together in one statement. The read is the primary query, so a fence statement that
+/// writes no row keeps the result, and a missing Project row fails the statement.
+macro_rules! response_project_cte {
+    () => {
+        "WITH project AS (
+           SELECT title, current_chapter_id::text AS current_chapter_id,
+                  jsonb_build_object(
+                    'project_id', $2::text,
+                    'title', title,
+                    'open', CASE WHEN current_chapter_id IS NULL
+                                 THEN jsonb_build_object('kind', 'empty')
+                                 ELSE jsonb_build_object(
+                                   'kind', 'current_chapter',
+                                   'current_chapter_id', current_chapter_id::text)
+                            END) AS response
+             FROM storyos.projects
+            WHERE owner_user_id = $1::text::uuid AND project_id = $2::text::uuid)"
+    };
+}
+use response_project_cte;
+
+/// The Command-response Project of the `title` and `current_chapter_id` columns of `row`.
+fn response_project_row(envelope: &ProjectCommandEnvelope, row: &tokio_postgres::Row) -> Project {
+    Project {
+        project_id: envelope.project_scope.project_id.clone(),
         title: row.get(/*idx*/ 0),
         current_chapter_id: row.get::<_, Option<String>>(/*idx*/ 1).map(ChapterId::new),
-    })
+    }
 }
 
+/// Settles the fence with the Command-response Project and the `assistance` record, and returns
+/// the Project.
 async fn settle_fence(
     client: &Client,
     envelope: &ProjectCommandEnvelope,
     command_kind: &'static str,
     format: &str,
-    project: &Project,
     assistance: Option<String>,
-) -> Result<(), ProjectCommandError> {
+) -> Result<Project, ProjectCommandError> {
     let scope = &envelope.project_scope;
-    client
-        .execute(
-            "UPDATE storyos.command_idempotency
-                SET outcome_kind = 'settled',
-                    result_reference = $3,
-                    acknowledgement_format = $5,
-                    response_project = $6::text::jsonb,
-                    response_assistance = $8::text::jsonb
-              WHERE owner_user_id = $1::text::uuid AND project_id = $2::text::uuid
-                AND command_kind = $7 AND idempotency_key = $4::text::uuid",
+    let row = client
+        .query_one(
+            concat!(
+                response_project_cte!(),
+                ", fence AS (
+                   UPDATE storyos.command_idempotency
+                      SET outcome_kind = 'settled',
+                          result_reference = $3,
+                          acknowledgement_format = $5,
+                          response_project = (SELECT response FROM project),
+                          response_assistance = $7::text::jsonb
+                    WHERE owner_user_id = $1::text::uuid AND project_id = $2::text::uuid
+                      AND command_kind = $6 AND idempotency_key = $4::text::uuid)
+                 SELECT title, current_chapter_id FROM project"
+            ),
             &[
                 &scope.owner_user_id.as_ref(),
                 &scope.project_id.as_ref(),
                 &envelope.ids.receipt_id,
                 &envelope.challenge_binding.idempotency_key,
                 &format,
-                &encode_command_response_project(project),
                 &command_kind,
                 &assistance,
             ],
         )
         .await
         .map_err(unavailable)?;
-    Ok(())
+    Ok(response_project_row(envelope, &row))
 }
