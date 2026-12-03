@@ -11,6 +11,7 @@ mod tests;
 use std::collections::HashMap;
 use std::future::Future;
 use std::sync::Mutex;
+use std::task::Poll;
 
 use tokio_postgres::types::ToSql;
 use tokio_postgres::{Error, IsolationLevel, Row, Statement};
@@ -91,9 +92,14 @@ impl StatementCache {
 }
 
 /// One runtime connection and its prepared statements.
+///
+/// Statements that a caller sends together, for example in one `tokio::join!`, run in the order
+/// of their calls: a call sends its request before a later call sends its own, also when its
+/// statement needs a prepare step first.
 pub(crate) struct Client {
     connection: tokio_postgres::Client,
     statements: StatementCache,
+    send_order: tokio::sync::Mutex<()>,
 }
 
 impl Client {
@@ -101,6 +107,29 @@ impl Client {
         Self {
             connection,
             statements: StatementCache::default(),
+            send_order: tokio::sync::Mutex::new(()),
+        }
+    }
+
+    /// Prepares `text` and sends the request of `answer`. The lock is fair, so the calls send in
+    /// the order of their first poll.
+    async fn in_order<T, F>(
+        &self,
+        text: &str,
+        answer: impl FnOnce(Statement) -> F,
+    ) -> Result<T, Error>
+    where
+        F: Future<Output = Result<T, Error>>,
+    {
+        let turn = self.send_order.lock().await;
+        let statement = self.statements.prepared(&self.connection, text).await?;
+        let mut answer = std::pin::pin!(answer(statement));
+        // The first poll of a driver request sends it.
+        let sent = std::future::poll_fn(|context| Poll::Ready(answer.as_mut().poll(context))).await;
+        drop(turn);
+        match sent {
+            Poll::Ready(result) => result,
+            Poll::Pending => answer.await,
         }
     }
 
@@ -109,8 +138,10 @@ impl Client {
         text: &str,
         params: &[&(dyn ToSql + Sync)],
     ) -> Result<Vec<Row>, Error> {
-        let statement = self.statements.prepared(&self.connection, text).await?;
-        self.connection.query(&statement, params).await
+        self.in_order(text, |statement| async move {
+            self.connection.query(&statement, params).await
+        })
+        .await
     }
 
     pub(crate) async fn query_one(
@@ -118,8 +149,10 @@ impl Client {
         text: &str,
         params: &[&(dyn ToSql + Sync)],
     ) -> Result<Row, Error> {
-        let statement = self.statements.prepared(&self.connection, text).await?;
-        self.connection.query_one(&statement, params).await
+        self.in_order(text, |statement| async move {
+            self.connection.query_one(&statement, params).await
+        })
+        .await
     }
 
     pub(crate) async fn query_opt(
@@ -127,8 +160,10 @@ impl Client {
         text: &str,
         params: &[&(dyn ToSql + Sync)],
     ) -> Result<Option<Row>, Error> {
-        let statement = self.statements.prepared(&self.connection, text).await?;
-        self.connection.query_opt(&statement, params).await
+        self.in_order(text, |statement| async move {
+            self.connection.query_opt(&statement, params).await
+        })
+        .await
     }
 
     pub(crate) async fn execute(
@@ -136,8 +171,10 @@ impl Client {
         text: &str,
         params: &[&(dyn ToSql + Sync)],
     ) -> Result<u64, Error> {
-        let statement = self.statements.prepared(&self.connection, text).await?;
-        self.connection.execute(&statement, params).await
+        self.in_order(text, |statement| async move {
+            self.connection.execute(&statement, params).await
+        })
+        .await
     }
 
     /// Sends the text with the simple protocol, so it keeps no statement.

@@ -1,0 +1,261 @@
+//! The waits of one Run start on a connection that has each statement prepared, and the reads
+//! that a Run start does not send because its transaction has the value (#2061).
+
+use std::sync::{Arc, Mutex};
+
+use storyos_application::{AgentRunReadSelection, AgentRunReadStore};
+use storyos_application::{
+    ConversationSelection, CreateAgentRunApplied, CreateAgentRunError, CreateAgentRunInput,
+};
+use storyos_core::{EarlierMessageKind, RESEARCH_TOOL_OFFER};
+use tokio_postgres::error::SqlState;
+
+use crate::PostgresProjectReader;
+use crate::shared_tests::agent_run_finish_rule::{complete, conversation_of};
+use crate::shared_tests::author_edit::AUTHOR_EDIT_TEST_LOCK;
+use crate::shared_tests::command_sequence_support::{CommandCall, stores};
+use crate::shared_tests::message_counting_proxy::{SentMessages, message_counting_proxy};
+use crate::shared_tests::model_gateway::{Admission, assisted_chapter};
+
+/// A Run start in `conversation` with the research offer of the personal instance.
+fn offered(conversation: ConversationSelection) -> Admission<'static> {
+    Admission {
+        research: Some(&RESEARCH_TOOL_OFFER),
+        conversation,
+        ..Default::default()
+    }
+}
+
+/// A store whose connections go through a new counting proxy.
+fn counted_store() -> (PostgresProjectReader, Arc<Mutex<SentMessages>>) {
+    let (proxy_url, messages) = message_counting_proxy(
+        &std::env::var("STORYOS_TEST_DATABASE_URL")
+            .expect("run through scripts/verify-project-scope.sh"),
+    );
+    (PostgresProjectReader::new(proxy_url), messages)
+}
+
+/// Sends the createAgentRun `call` and gives the client messages of the command alone.
+async fn counted_start(
+    store: &PostgresProjectReader,
+    messages: &Mutex<SentMessages>,
+    call: &CommandCall<CreateAgentRunInput>,
+) -> SentMessages {
+    *messages.lock().unwrap() = SentMessages::default();
+    store
+        .create_agent_run(&call.envelope, &call.input)
+        .await
+        .unwrap();
+    std::mem::take(&mut *messages.lock().unwrap())
+}
+
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn a_run_start_of_a_new_conversation_on_a_warm_connection_waits_20_times() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, messages) = counted_store();
+    let (scope, chapter_id) = assisted_chapter(&store, "206").await;
+    // The first Run start prepares each statement on the connection.
+    offered(ConversationSelection::New)
+        .admit(&store, &scope, &chapter_id, "207")
+        .await;
+
+    let call = offered(ConversationSelection::New)
+        .issued(&store, &scope, &chapter_id, "208")
+        .await;
+
+    let sent = counted_start(&store, &messages, &call).await;
+
+    assert_eq!(
+        sent,
+        SentMessages {
+            round_trips: 29,
+            waits: 20,
+            simple_queries: 2,
+            parsed: Vec::new(),
+            executes: 27,
+        }
+    );
+}
+
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn a_run_start_of_a_conversation_with_one_settled_run_waits_20_times() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (setup, admin) = stores().await;
+    let (scope, chapter_id) = assisted_chapter(&setup, "209").await;
+    let settled = offered(ConversationSelection::New)
+        .admit(&setup, &scope, &chapter_id, "20a")
+        .await;
+    complete(&setup, &admin, &scope, &settled).await;
+    let warm = offered(ConversationSelection::New)
+        .admit(&setup, &scope, &chapter_id, "20b")
+        .await;
+    complete(&setup, &admin, &scope, &warm).await;
+    let (store, messages) = counted_store();
+    // A start in the Conversation of `warm` prepares each statement on the connection.
+    offered(conversation_of("20b"))
+        .admit(&store, &scope, &chapter_id, "20c")
+        .await;
+
+    let call = offered(conversation_of("20a"))
+        .issued(&store, &scope, &chapter_id, "20d")
+        .await;
+
+    let sent = counted_start(&store, &messages, &call).await;
+
+    assert_eq!(
+        sent,
+        SentMessages {
+            round_trips: 30,
+            waits: 20,
+            simple_queries: 2,
+            parsed: Vec::new(),
+            executes: 28,
+        }
+    );
+}
+
+/// For each read that repeats a value of the transaction of a Run start: whether one statement of
+/// `parsed` is that read.
+fn repeat_reads(parsed: &[String]) -> [(&'static str, bool); 4] {
+    let sent = |found: fn(&str) -> bool| parsed.iter().any(|text| found(text));
+    [
+        (
+            "the Project Agent row after its insert",
+            sent(|text| {
+                text.trim_start().starts_with("SELECT")
+                    && text.contains("FROM storyos.project_agents")
+            }),
+        ),
+        (
+            "the Project Instruction through the Run row",
+            sent(|text| text.contains("run.project_instruction_revision_id)")),
+        ),
+        (
+            "the Skill catalog of the Run",
+            sent(|text| text.contains("FROM storyos.agent_run_skill_catalog_entries")),
+        ),
+        (
+            "the earlier turns of the Conversation",
+            sent(|text| text.contains("earlier.run_id < run.run_id")),
+        ),
+    ]
+}
+
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn a_run_start_reads_the_earlier_turns_only_of_an_existing_conversation() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (setup, admin) = stores().await;
+    let (scope, chapter_id) = assisted_chapter(&setup, "20e").await;
+    let settled = offered(ConversationSelection::New)
+        .admit(&setup, &scope, &chapter_id, "20f")
+        .await;
+    complete(&setup, &admin, &scope, &settled).await;
+    // Each store has a new connection, so each statement of its Run start is a Parse.
+    let (new_store, new_messages) = counted_store();
+    let new_call = offered(ConversationSelection::New)
+        .issued(&new_store, &scope, &chapter_id, "2c6")
+        .await;
+    let new_conversation = counted_start(&new_store, &new_messages, &new_call).await;
+    let (existing_store, existing_messages) = counted_store();
+    let existing_call = offered(conversation_of("20f"))
+        .issued(&existing_store, &scope, &chapter_id, "2c7")
+        .await;
+    let existing_conversation =
+        counted_start(&existing_store, &existing_messages, &existing_call).await;
+    let earlier = existing_store
+        .read_agent_run(
+            &scope,
+            &existing_call.input.run_id,
+            &AgentRunReadSelection::Current,
+        )
+        .await
+        .unwrap()
+        .unwrap()
+        .context
+        .record
+        .operation_requirement
+        .earlier_turns
+        .map(|turns| {
+            (turns.sources.into_iter())
+                .map(|source| (source.run_id, source.message_kind))
+                .collect::<Vec<_>>()
+        });
+
+    assert_eq!(
+        (
+            repeat_reads(&new_conversation.parsed),
+            repeat_reads(&existing_conversation.parsed),
+            earlier,
+        ),
+        (
+            [
+                ("the Project Agent row after its insert", false),
+                ("the Project Instruction through the Run row", false),
+                ("the Skill catalog of the Run", false),
+                ("the earlier turns of the Conversation", false),
+            ],
+            [
+                ("the Project Agent row after its insert", false),
+                ("the Project Instruction through the Run row", false),
+                ("the Skill catalog of the Run", false),
+                ("the earlier turns of the Conversation", true),
+            ],
+            Some(vec![
+                (settled.clone(), EarlierMessageKind::Author),
+                (settled, EarlierMessageKind::Answer),
+            ]),
+        )
+    );
+}
+
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn a_failed_first_statement_of_a_group_gives_its_own_sqlstate() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, _admin) = stores().await;
+    let (scope, chapter_id) = assisted_chapter(&store, "2c9").await;
+    offered(ConversationSelection::New)
+        .admit(&store, &scope, &chapter_id, "2cb")
+        .await;
+    // A new Conversation with the identity of the Conversation of "2cb": its insert, the first
+    // statement of the group, fails, and the later inserts of the group fail with 25P02.
+    let mut call = offered(ConversationSelection::New)
+        .issued(&store, &scope, &chapter_id, "2cc")
+        .await;
+    call.input.conversation_id = "018f0000-0000-7001-8000-000000062cb6".to_owned();
+    let run = CreateAgentRunApplied {
+        project_agent_id: "018f0000-0000-7001-8000-000000052cb6".to_owned(),
+        conversation_id: call.input.conversation_id.clone(),
+        memory_settings_revision: uuid::Uuid::now_v7().to_string(),
+        run_id: call.input.run_id.clone(),
+    };
+    let client = store.connect_challenge().await.unwrap();
+    client.batch_execute("BEGIN").await.unwrap();
+    crate::set_challenge_scope_on_client(&client, &scope)
+        .await
+        .unwrap();
+
+    let written = super::write::persist_conversation_and_run(
+        &client,
+        &call.envelope,
+        &call.input,
+        &run,
+        &uuid::Uuid::now_v7().to_string(),
+        &uuid::Uuid::now_v7().to_string(),
+        None,
+    )
+    .await;
+    client.batch_execute("ROLLBACK").await.unwrap();
+
+    let code = match &written {
+        Err(CreateAgentRunError::Unavailable(source)) => source
+            .downcast_ref::<tokio_postgres::Error>()
+            .and_then(tokio_postgres::Error::code)
+            .cloned(),
+        other => panic!("the write must fail, got {other:?}"),
+    };
+    assert_eq!(code, Some(SqlState::UNIQUE_VIOLATION));
+}

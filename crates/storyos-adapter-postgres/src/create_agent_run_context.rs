@@ -1,12 +1,13 @@
 use storyos_application::{
-    AgentRunContext, CreateAgentRunError, ProjectScope, WorkingTargetAvailability,
+    AgentRunContext, ConversationSelection, CreateAgentRunError, ProjectScope,
+    WorkingTargetAvailability,
 };
 use storyos_core::{
     CurrentPassageAssembly, InstructionBindingInput, assemble_current_passage_context,
-    decode_assembly_record, encode_assembly_record,
+    encode_assembly_record,
 };
 
-use super::{agent_run_database_error, agent_run_parse_error};
+use super::agent_run_database_error;
 
 pub(crate) struct PassageContextInput<'a> {
     pub project_scope: &'a ProjectScope,
@@ -25,6 +26,21 @@ pub(crate) struct PassageContextInput<'a> {
     pub memory_revision: Option<u64>,
     /// The resolved ToolCalls of a `tool_result_continuation`, in item order.
     pub tool_results: Option<&'a [storyos_core::ToolResultCandidate<'a>]>,
+    pub run_facts: RunFacts<'a>,
+}
+
+/// Where the assembly gets the Project Instruction, the Skill catalog, and the earlier turns of
+/// the Run.
+pub(crate) enum RunFacts<'a> {
+    /// A RunStep of the Worker reads them from the records of the Run.
+    Stored,
+    /// The Run start gives the values that its transaction wrote. Only an existing Conversation
+    /// can have earlier turns, so only its start reads them.
+    Start {
+        instruction: Option<&'a storyos_core::BoundInstruction>,
+        catalog: &'a [storyos_core::SkillCatalogEntry],
+        conversation: &'a ConversationSelection,
+    },
 }
 
 pub(crate) async fn persist_current_passage_assembly(
@@ -32,33 +48,76 @@ pub(crate) async fn persist_current_passage_assembly(
     command: &PassageContextInput<'_>,
     destination_identity: &str,
 ) -> Result<AgentRunContext, CreateAgentRunError> {
-    let (chapter_revision_id, chapter_body) =
-        load_working_target(client, command.project_scope, command.chapter_id).await?;
-    let selected = client
-        .query(
-            "SELECT member.manuscript_block_id::text
-               FROM storyos.manuscript_revision_members AS member
-              WHERE member.owner_user_id = $1::text::uuid
-                AND member.project_id = $2::text::uuid
-                AND member.manuscript_object_id = $3::text::uuid
-                AND member.revision_id = $4::text::uuid
-                AND NOT EXISTS (
-                  SELECT 1 FROM storyos.proposal_operations AS reservation
-                   WHERE reservation.owner_user_id = member.owner_user_id
-                     AND reservation.project_id = member.project_id
-                     AND reservation.manuscript_block_id = member.manuscript_block_id
-                     AND reservation.reservation_state = 'unresolved'
-                )
-              ORDER BY member.block_order",
-            &[
-                &command.project_scope.owner_user_id.as_ref(),
-                &command.project_scope.project_id.as_ref(),
-                &command.chapter_id,
-                &chapter_revision_id,
-            ],
-        )
-        .await
-        .map_err(agent_run_database_error)?;
+    let scope = command.project_scope;
+    // The statements of one `join!` do not depend on each other, so they go with no wait between
+    // them. Each `?` comes in the order of the statements, so an error is the error of the
+    // statement that failed, not the 25P02 of a later statement.
+    let (chapter, chapters, bound, catalog, earlier) = tokio::join!(
+        biased;
+        current_chapter_payload(client, scope, command.chapter_id),
+        async {
+            chapter_list_entries(client, scope)
+                .await
+                .map_err(|error| CreateAgentRunError::Unavailable(Box::new(error)))
+        },
+        async {
+            match &command.run_facts {
+                RunFacts::Stored => bound_instruction(client, scope, command.run_id).await,
+                RunFacts::Start { instruction, .. } => Ok(instruction.cloned()),
+            }
+        },
+        async {
+            match &command.run_facts {
+                RunFacts::Stored => {
+                    crate::skill_package_snapshot::run_skill_catalog(client, scope, command.run_id)
+                        .await
+                        .map_err(agent_run_database_error)
+                }
+                RunFacts::Start { catalog, .. } => Ok(catalog.to_vec()),
+            }
+        },
+        async {
+            match &command.run_facts {
+                RunFacts::Stored
+                | RunFacts::Start {
+                    conversation: ConversationSelection::Existing { .. },
+                    ..
+                } => super::earlier_turns::load(client, scope, command.run_id).await,
+                RunFacts::Start {
+                    conversation: ConversationSelection::New,
+                    ..
+                } => Ok(Vec::new()),
+            }
+        },
+    );
+    let (chapter, chapters, bound, catalog, earlier) =
+        (chapter?, chapters?, bound?, catalog?, earlier?);
+    let (chapter_revision_id, chapter_body, selected) = match chapter {
+        Some((revision_id, stored)) => {
+            // Only the last future can send a second statement, so the order stays.
+            let (selected, blocks) = tokio::join!(
+                biased;
+                unreserved_blocks(client, scope, command.chapter_id, &revision_id),
+                crate::manuscript_block::load_or_upgrade_blocks(
+                    client,
+                    scope.owner_user_id.as_ref(),
+                    scope.project_id.as_ref(),
+                    command.chapter_id,
+                    &revision_id,
+                    &stored,
+                ),
+            );
+            let (mut selected, blocks) = (selected?, blocks.map_err(agent_run_database_error)?);
+            // The upgrade of a revision with no blocks writes its member after the first read.
+            if selected.is_empty() {
+                selected =
+                    unreserved_blocks(client, scope, command.chapter_id, &revision_id).await?;
+            }
+            let body = crate::manuscript_block::display_body_from_stored(&stored, &blocks);
+            (Some(revision_id), body, selected)
+        }
+        None => (None, String::new(), Vec::new()),
+    };
     let operation_requirement_id = uuid::Uuid::now_v7().to_string();
     let input_snapshot_id = uuid::Uuid::now_v7().to_string();
     let source = CurrentPassageAssembly {
@@ -70,7 +129,7 @@ pub(crate) async fn persist_current_passage_assembly(
         author_message: command.author_message.to_owned(),
         chapter_id: command.chapter_id.to_owned(),
         chapter_revision_id: chapter_revision_id.clone(),
-        proposal_target_block_ids: Some(selected.into_iter().map(|row| row.get(0)).collect()),
+        proposal_target_block_ids: Some(selected),
         chapter_body,
         instruction: InstructionBindingInput::Absent,
         destination_identity: destination_identity.to_owned(),
@@ -130,7 +189,6 @@ pub(crate) async fn persist_current_passage_assembly(
         }
     };
     let mut record = record;
-    let bound = bound_instruction(client, command.project_scope, command.run_id).await?;
     storyos_core::assemble_instruction_binding(&mut record, bound.as_ref());
     let sources = crate::skill_package_snapshot::skill_instruction_sources(
         client,
@@ -146,17 +204,7 @@ pub(crate) async fn persist_current_passage_assembly(
             )))
         },
     )?;
-    let catalog = crate::skill_package_snapshot::run_skill_catalog(
-        client,
-        command.project_scope,
-        command.run_id,
-    )
-    .await
-    .map_err(agent_run_database_error)?;
     storyos_core::assemble_skill_catalog(&mut record, &catalog);
-    let chapters = chapter_list_entries(client, command.project_scope)
-        .await
-        .map_err(|error| CreateAgentRunError::Unavailable(Box::new(error)))?;
     storyos_core::assemble_chapter_list(&mut record, &chapters);
     let memory = match command.memory_revision {
         Some(revision) => crate::memory_entries::read_memory_index(
@@ -170,7 +218,6 @@ pub(crate) async fn persist_current_passage_assembly(
         None => Vec::new(),
     };
     storyos_core::assemble_memory_index(&mut record, command.memory_revision, &memory);
-    let earlier = super::earlier_turns::load(client, command.project_scope, command.run_id).await?;
     storyos_core::assemble_earlier_turns(&mut record, &storyos_core::select_earlier_turns(earlier));
     if let Some(candidates) = command.tool_results {
         storyos_core::assemble_tool_result_continuation(&mut record, candidates);
@@ -207,6 +254,41 @@ pub(crate) async fn persist_current_passage_assembly(
     })
 }
 
+/// The blocks of the Chapter revision that no unresolved Proposal reserves, in block order.
+async fn unreserved_blocks(
+    client: &crate::statement_cache::Client,
+    scope: &ProjectScope,
+    chapter_id: &str,
+    revision_id: &str,
+) -> Result<Vec<String>, CreateAgentRunError> {
+    let rows = client
+        .query(
+            "SELECT member.manuscript_block_id::text
+               FROM storyos.manuscript_revision_members AS member
+              WHERE member.owner_user_id = $1::text::uuid
+                AND member.project_id = $2::text::uuid
+                AND member.manuscript_object_id = $3::text::uuid
+                AND member.revision_id = $4::text::uuid
+                AND NOT EXISTS (
+                  SELECT 1 FROM storyos.proposal_operations AS reservation
+                   WHERE reservation.owner_user_id = member.owner_user_id
+                     AND reservation.project_id = member.project_id
+                     AND reservation.manuscript_block_id = member.manuscript_block_id
+                     AND reservation.reservation_state = 'unresolved'
+                )
+              ORDER BY member.block_order",
+            &[
+                &scope.owner_user_id.as_ref(),
+                &scope.project_id.as_ref(),
+                &chapter_id,
+                &revision_id,
+            ],
+        )
+        .await
+        .map_err(agent_run_database_error)?;
+    Ok(rows.iter().map(|row| row.get(/*idx*/ 0)).collect())
+}
+
 /// The Project Instruction Revision that the Run `run_id` bound at its admission, with its exact
 /// text, or `None` for "none configured". A later save does not change it (ADR 0094 section 2).
 pub(crate) async fn bound_instruction(
@@ -236,88 +318,6 @@ pub(crate) async fn bound_instruction(
         revision_id: row.get(/*idx*/ 0),
         text: row.get(/*idx*/ 1),
     }))
-}
-
-pub(super) async fn load_assembled_context(
-    client: &crate::statement_cache::Client,
-    scope: &ProjectScope,
-    run_id: &str,
-    decision_position: &str,
-) -> Result<AgentRunContext, CreateAgentRunError> {
-    let row = client
-        .query_opt(
-            "SELECT requirement.payload::text,
-                    assembly.context_assembly_manifest_id::text,
-                    assembly.destination_context_manifest_id::text,
-                    assembly.outbound_disclosure_manifest_id::text
-               FROM storyos.context_assembly_manifests AS assembly
-               JOIN storyos.operation_requirements AS requirement
-                 ON (requirement.owner_user_id, requirement.project_id,
-                     requirement.operation_requirement_id) =
-                    (assembly.owner_user_id, assembly.project_id,
-                     assembly.operation_requirement_id)
-              WHERE assembly.owner_user_id = $1::text::uuid
-                AND assembly.project_id = $2::text::uuid
-                AND assembly.run_id = $3::text::uuid
-                AND assembly.manifest_role = 'decision' AND assembly.decision_position=$4::text::numeric",
-            &[
-                &scope.owner_user_id.as_ref(),
-                &scope.project_id.as_ref(),
-                &run_id,
-                &decision_position,
-            ],
-        )
-        .await
-        .map_err(agent_run_database_error)?
-        .ok_or_else(|| {
-            CreateAgentRunError::Unavailable(Box::new(std::io::Error::other(
-                "The Context Assembly Manifest is missing",
-            )))
-        })?;
-    let payload: String = row.get(0);
-    let value: serde_json::Value = serde_json::from_str(&payload).map_err(agent_run_parse_error)?;
-    let record = decode_assembly_record(&value).ok_or_else(|| {
-        CreateAgentRunError::Unavailable(Box::new(std::io::Error::other(
-            "The Context Assembly Manifest is damaged",
-        )))
-    })?;
-    let current_revision = match record.operation_requirement.chapter_id.as_deref() {
-        Some(chapter_id) => current_chapter_payload(client, scope, chapter_id)
-            .await?
-            .map(|(revision_id, _)| revision_id),
-        None => None,
-    };
-    let working_target_availability = match (
-        record.operation_requirement.chapter_revision_id.as_deref(),
-        current_revision.as_deref(),
-    ) {
-        (None, _) | (_, None) => WorkingTargetAvailability::Unavailable,
-        (Some(snapshotted), Some(current)) if snapshotted == current => {
-            WorkingTargetAvailability::Current
-        }
-        (Some(_), Some(current)) => WorkingTargetAvailability::Superseded {
-            current_revision_id: current.to_owned(),
-        },
-    };
-    let reference_availability = crate::selection_references::availability(
-        client,
-        scope,
-        record
-            .operation_requirement
-            .selection_references
-            .as_deref()
-            .unwrap_or_default(),
-    )
-    .await?;
-    Ok(AgentRunContext {
-        record,
-        reference_availability,
-        joinable_block_ids: Vec::new(),
-        assembly_manifest_id: row.get(1),
-        destination_context_manifest_id: row.get(2),
-        outbound_disclosure_manifest_id: row.get(3),
-        working_target_availability,
-    })
 }
 
 pub(crate) async fn load_working_target(
@@ -397,57 +397,65 @@ pub(crate) async fn insert_assembly(
     record: &storyos_core::CurrentPassageAssemblyRecord,
 ) -> Result<String, CreateAgentRunError> {
     let payload = encode_assembly_record(record).to_string();
-    client
-        .execute(
-            "INSERT INTO storyos.operation_requirements
-               (owner_user_id, project_id, operation_requirement_id, run_id,
-                input_snapshot_id, receipt_id, payload, decision_position)
-             VALUES ($1::text::uuid, $2::text::uuid, $3::text::uuid, $4::text::uuid,
-                     $5::text::uuid, $6::text::uuid, $7::text::jsonb, $8::text::numeric)",
-            &[
-                &scope.owner_user_id.as_ref(),
-                &scope.project_id.as_ref(),
-                &record.operation_requirement.operation_requirement_id,
-                &run_id,
-                &record.operation_requirement.input_snapshot_id,
-                &receipt_id,
-                &payload,
-                &decision_position,
-            ],
-        )
-        .await
-        .map_err(agent_run_database_error)?;
     let assembly_manifest_id = uuid::Uuid::now_v7().to_string();
     let sufficiency = match record.sufficiency {
         storyos_core::ContextSufficiency::Complete => "complete",
         storyos_core::ContextSufficiency::Blocked { .. } => "blocked",
     };
-    client
-        .execute(
-            "INSERT INTO storyos.context_assembly_manifests
-               (owner_user_id, project_id, context_assembly_manifest_id,
-                operation_requirement_id, run_id, sufficiency,
-                destination_context_manifest_id, outbound_disclosure_manifest_id,
-                payload, receipt_id, decision_position)
-             VALUES ($1::text::uuid, $2::text::uuid, $3::text::uuid,
-                     $4::text::uuid, $5::text::uuid, $6,
-                     $7::text::uuid, $8::text::uuid, $9::text::jsonb, $10::text::uuid, $11::text::numeric)",
-            &[
-                &scope.owner_user_id.as_ref(),
-                &scope.project_id.as_ref(),
-                &assembly_manifest_id,
-                &record.operation_requirement.operation_requirement_id,
-                &run_id,
-                &sufficiency,
-                &None::<&str>,
-                &None::<&str>,
-                &payload,
-                &receipt_id,
-                &decision_position,
-            ],
-        )
-        .await
-        .map_err(agent_run_database_error)?;
+    // The two inserts go with no wait between them, and each `?` comes in their order.
+    let (requirement, manifest) = tokio::join!(
+        biased;
+        async {
+            client
+                .execute(
+                    "INSERT INTO storyos.operation_requirements
+                       (owner_user_id, project_id, operation_requirement_id, run_id,
+                        input_snapshot_id, receipt_id, payload, decision_position)
+                     VALUES ($1::text::uuid, $2::text::uuid, $3::text::uuid, $4::text::uuid,
+                             $5::text::uuid, $6::text::uuid, $7::text::jsonb, $8::text::numeric)",
+                    &[
+                        &scope.owner_user_id.as_ref(),
+                        &scope.project_id.as_ref(),
+                        &record.operation_requirement.operation_requirement_id,
+                        &run_id,
+                        &record.operation_requirement.input_snapshot_id,
+                        &receipt_id,
+                        &payload,
+                        &decision_position,
+                    ],
+                )
+                .await
+        },
+        async {
+            client
+                .execute(
+                    "INSERT INTO storyos.context_assembly_manifests
+                       (owner_user_id, project_id, context_assembly_manifest_id,
+                        operation_requirement_id, run_id, sufficiency,
+                        destination_context_manifest_id, outbound_disclosure_manifest_id,
+                        payload, receipt_id, decision_position)
+                     VALUES ($1::text::uuid, $2::text::uuid, $3::text::uuid,
+                             $4::text::uuid, $5::text::uuid, $6,
+                             $7::text::uuid, $8::text::uuid, $9::text::jsonb, $10::text::uuid, $11::text::numeric)",
+                    &[
+                        &scope.owner_user_id.as_ref(),
+                        &scope.project_id.as_ref(),
+                        &assembly_manifest_id,
+                        &record.operation_requirement.operation_requirement_id,
+                        &run_id,
+                        &sufficiency,
+                        &None::<&str>,
+                        &None::<&str>,
+                        &payload,
+                        &receipt_id,
+                        &decision_position,
+                    ],
+                )
+                .await
+        },
+    );
+    requirement.map_err(agent_run_database_error)?;
+    manifest.map_err(agent_run_database_error)?;
     Ok(assembly_manifest_id)
 }
 

@@ -230,6 +230,22 @@ impl Admission<'_> {
         chapter_id: &str,
         prefix: &str,
     ) -> String {
+        let call = self.issued(store, scope, chapter_id, prefix).await;
+        store
+            .create_agent_run(&call.envelope, &call.input)
+            .await
+            .unwrap();
+        call.input.run_id
+    }
+
+    /// The createAgentRun call that `admit` sends, with its Command Challenge issued.
+    pub(crate) async fn issued(
+        self,
+        store: &PostgresProjectReader,
+        scope: &ProjectScope,
+        chapter_id: &str,
+        prefix: &str,
+    ) -> crate::shared_tests::command_sequence_support::CommandCall<CreateAgentRunInput> {
         let run = command_issue(
             scope,
             &format!("{prefix}5"),
@@ -245,7 +261,7 @@ impl Admission<'_> {
                 .reasoning_efforts
                 .default,
         );
-        let call = crate::shared_tests::command_sequence_support::command_call(
+        crate::shared_tests::command_sequence_support::command_call(
             run.binding.clone(),
             &run.nonce_digest,
             &format!("{prefix}6"),
@@ -268,12 +284,7 @@ impl Admission<'_> {
                 skill_selections,
                 reasoning_effort: Some(reasoning_effort),
             },
-        );
-        store
-            .create_agent_run(&call.envelope, &call.input)
-            .await
-            .unwrap();
-        call.input.run_id
+        )
     }
 }
 

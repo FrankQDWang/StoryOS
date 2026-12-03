@@ -14,15 +14,23 @@ use storyos_core::{
 use crate::command_sequence::unavailable;
 
 /// Writes the Snapshot of each package of `offered` whose digest the Project does not have, and
-/// pins the reference of each package of `offered` as the Skill catalog of `run_id`.
+/// pins the reference of each package of `offered` as the Skill catalog of `run_id`. Gives the
+/// catalog as `run_skill_catalog` reads it.
 pub(crate) async fn pin_skill_catalog(
     client: &Client,
     envelope: &ProjectCommandEnvelope,
     run_id: &str,
     offered: &SkillSet,
-) -> Result<(), ProjectCommandError> {
+) -> Result<Vec<SkillCatalogEntry>, ProjectCommandError> {
+    let mut catalog: Vec<SkillCatalogEntry> = (offered.packages().iter())
+        .map(|package| SkillCatalogEntry {
+            reference: package.reference(),
+            description: package.description.clone(),
+        })
+        .collect();
+    catalog.sort_by(|left, right| left.reference.name.cmp(&right.reference.name));
     if offered.packages().is_empty() {
-        return Ok(());
+        return Ok(catalog);
     }
     let scope = &envelope.project_scope;
     let stored = stored_digests(client, scope, offered).await?;
@@ -30,7 +38,8 @@ pub(crate) async fn pin_skill_catalog(
     for package in plan.snapshots {
         insert_snapshot(client, envelope, package).await?;
     }
-    insert_catalog(client, scope, run_id, &plan.catalog).await
+    insert_catalog(client, scope, run_id, &plan.catalog).await?;
+    Ok(catalog)
 }
 
 async fn stored_digests(
