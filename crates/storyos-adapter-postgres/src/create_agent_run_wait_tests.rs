@@ -54,6 +54,7 @@ async fn counted_start(
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
 async fn requests_that_go_together_are_one_wait_and_requests_in_sequence_are_two() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (_store, admin) = stores().await;
     // The first use prepares each statement, so the counts have no prepare step.
     let (one, two) = ("SELECT 1", "SELECT 2");
