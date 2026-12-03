@@ -293,9 +293,7 @@ async fn settle_classified<C: ProjectCommand>(
             }
             receipt.revision_ids = revision_ids;
             let commit_ids = C::Profile::commit_ids(&sequences);
-            // The applied rows do not use the answer of the Receipt insert, so the first of their
-            // statements goes with the Receipt insert. The Receipt statements stay first on the
-            // connection, and their error comes first.
+            // The applied rows do not use the Receipt answer, so they start with the Receipt insert.
             let applied_rows = async {
                 let CommandWrite {
                     profile,
