@@ -723,3 +723,60 @@ impl storyos_application::EmbeddingProviderAdapter for NoEmbeddings {
         match prepared {}
     }
 }
+
+/// #2063: the idle waits double from 50 ms to the limit of 1 second.
+#[test]
+fn the_idle_waits_double_to_the_limit_of_one_second() {
+    let mut idle = IdleWait::default();
+    let waits: Vec<_> = (0..7).map(|_| idle.after_turn(false)).collect();
+
+    assert_eq!(
+        waits,
+        [50, 100, 200, 400, 800, 1_000, 1_000].map(|ms| Some(Duration::from_millis(ms)))
+    );
+}
+
+/// #2063: after a turn that did work, the next turn starts at once, and the first idle wait after
+/// it is 50 ms again.
+#[test]
+fn a_turn_that_did_work_resets_the_idle_wait() {
+    let mut idle = IdleWait::default();
+    for _ in 0..6 {
+        idle.after_turn(false);
+    }
+
+    let waits = [
+        idle.after_turn(true),
+        idle.after_turn(false),
+        idle.after_turn(false),
+    ];
+
+    assert_eq!(
+        waits,
+        [
+            None,
+            Some(Duration::from_millis(50)),
+            Some(Duration::from_millis(100))
+        ]
+    );
+}
+
+/// #2063: in 60 seconds with no work, the loop makes 64 turns: 5 turns in the first 1.55 seconds, and
+/// then one turn in each second. Each idle turn reads one
+/// time whether index work waits.
+#[tokio::test(start_paused = true)]
+async fn the_idle_loop_makes_64_turns_in_60_seconds() {
+    let idle = RaceStore {
+        work: Mutex::new(Work {
+            schedule_rows: 0,
+            ..Work::default()
+        }),
+        ..index_store(0)
+    };
+
+    let stopped =
+        tokio::time::timeout(Duration::from_secs(60), turns(&idle, &fake_destination())).await;
+
+    let idle_turns = idle.work.lock().unwrap().index_reads;
+    assert_eq!((stopped.is_err(), idle_turns), (true, 64));
+}

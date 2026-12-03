@@ -65,11 +65,55 @@ pub async fn run<
     store: impl WorkerStore,
     destination: ModelDestination<A, O, T, E>,
 ) {
+    turns(&store, &destination).await
+}
+
+/// The turns of the loop. Each turn claims the next work and does its next step, and then waits
+/// by `IdleWait`.
+async fn turns<
+    A: ModelProviderAdapter,
+    O: ContractFaultObserver,
+    T: ToolDestinationAdapter,
+    E: EmbeddingProviderAdapter,
+>(
+    store: &impl WorkerStore,
+    destination: &ModelDestination<A, O, T, E>,
+) {
     let mut index = None;
+    let mut idle = IdleWait::default();
     loop {
-        if !step(&store, &destination, &mut index).await {
-            tokio::time::sleep(Duration::from_millis(50)).await;
+        let worked = step(store, destination, &mut index).await;
+        if let Some(wait) = idle.after_turn(worked) {
+            tokio::time::sleep(wait).await;
         }
+    }
+}
+
+/// The first wait after a turn of the loop that did no work.
+const IDLE_WAIT_FIRST: Duration = Duration::from_millis(50);
+/// Each subsequent idle turn multiplies the wait by this factor.
+const IDLE_WAIT_FACTOR: u32 = 2;
+/// The longest wait between two idle turns (#2063).
+const IDLE_WAIT_LIMIT: Duration = Duration::from_secs(1);
+
+/// The wait of the loop after each turn. An idle turn waits 50 ms, and each subsequent idle turn
+/// doubles the wait to a limit of 1 second. A turn that did work resets the wait: the next turn
+/// starts at once, and the first idle wait after it is 50 ms again. A failed claim is an idle turn.
+#[derive(Debug, Default)]
+struct IdleWait {
+    next: Option<Duration>,
+}
+
+impl IdleWait {
+    /// The wait before the next turn, or `None` after a turn that did work.
+    fn after_turn(&mut self, worked: bool) -> Option<Duration> {
+        if worked {
+            self.next = None;
+            return None;
+        }
+        let wait = self.next.unwrap_or(IDLE_WAIT_FIRST);
+        self.next = Some((wait * IDLE_WAIT_FACTOR).min(IDLE_WAIT_LIMIT));
+        Some(wait)
     }
 }
 
