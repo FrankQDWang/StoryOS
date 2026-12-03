@@ -49,33 +49,33 @@ pub(crate) async fn persist_current_passage_assembly(
     destination_identity: &str,
 ) -> Result<AgentRunContext, CreateAgentRunError> {
     let scope = command.project_scope;
-    let chapter = current_chapter_payload(client, scope, command.chapter_id).await?;
-    let (chapter_revision_id, chapter_body, selected) = match chapter {
-        Some((revision_id, stored)) => {
-            // Only the last future can send a second statement, so the order stays.
-            let (selected, blocks) = tokio::join!(
-                biased;
-                unreserved_blocks(client, scope, command.chapter_id, &revision_id),
-                crate::manuscript_block::load_or_upgrade_blocks(
-                    client,
-                    scope.owner_user_id.as_ref(),
-                    scope.project_id.as_ref(),
-                    command.chapter_id,
-                    &revision_id,
-                    &stored,
-                ),
-            );
-            let (mut selected, blocks) = (selected?, blocks.map_err(agent_run_database_error)?);
-            // The upgrade of a revision with no blocks writes its member after the first read.
-            if selected.is_empty() {
-                selected =
-                    unreserved_blocks(client, scope, command.chapter_id, &revision_id).await?;
-            }
-            let body = crate::manuscript_block::display_body_from_stored(&stored, &blocks);
-            (Some(revision_id), body, selected)
-        }
-        None => (None, String::new(), Vec::new()),
-    };
+    let (chapter_revision_id, chapter_body) =
+        load_working_target(client, command.project_scope, command.chapter_id).await?;
+    let selected = client
+        .query(
+            "SELECT member.manuscript_block_id::text
+               FROM storyos.manuscript_revision_members AS member
+              WHERE member.owner_user_id = $1::text::uuid
+                AND member.project_id = $2::text::uuid
+                AND member.manuscript_object_id = $3::text::uuid
+                AND member.revision_id = $4::text::uuid
+                AND NOT EXISTS (
+                  SELECT 1 FROM storyos.proposal_operations AS reservation
+                   WHERE reservation.owner_user_id = member.owner_user_id
+                     AND reservation.project_id = member.project_id
+                     AND reservation.manuscript_block_id = member.manuscript_block_id
+                     AND reservation.reservation_state = 'unresolved'
+                )
+              ORDER BY member.block_order",
+            &[
+                &command.project_scope.owner_user_id.as_ref(),
+                &command.project_scope.project_id.as_ref(),
+                &command.chapter_id,
+                &chapter_revision_id,
+            ],
+        )
+        .await
+        .map_err(agent_run_database_error)?;
     let operation_requirement_id = uuid::Uuid::now_v7().to_string();
     let input_snapshot_id = uuid::Uuid::now_v7().to_string();
     let source = CurrentPassageAssembly {
@@ -87,7 +87,7 @@ pub(crate) async fn persist_current_passage_assembly(
         author_message: command.author_message.to_owned(),
         chapter_id: command.chapter_id.to_owned(),
         chapter_revision_id: chapter_revision_id.clone(),
-        proposal_target_block_ids: Some(selected),
+        proposal_target_block_ids: Some(selected.into_iter().map(|row| row.get(0)).collect()),
         chapter_body,
         instruction: InstructionBindingInput::Absent,
         destination_identity: destination_identity.to_owned(),
@@ -236,41 +236,6 @@ pub(crate) async fn persist_current_passage_assembly(
         joinable_block_ids: Vec::new(),
         record,
     })
-}
-
-/// The blocks of the Chapter revision that no unresolved Proposal reserves, in block order.
-async fn unreserved_blocks(
-    client: &crate::statement_cache::Client,
-    scope: &ProjectScope,
-    chapter_id: &str,
-    revision_id: &str,
-) -> Result<Vec<String>, CreateAgentRunError> {
-    let rows = client
-        .query(
-            "SELECT member.manuscript_block_id::text
-               FROM storyos.manuscript_revision_members AS member
-              WHERE member.owner_user_id = $1::text::uuid
-                AND member.project_id = $2::text::uuid
-                AND member.manuscript_object_id = $3::text::uuid
-                AND member.revision_id = $4::text::uuid
-                AND NOT EXISTS (
-                  SELECT 1 FROM storyos.proposal_operations AS reservation
-                   WHERE reservation.owner_user_id = member.owner_user_id
-                     AND reservation.project_id = member.project_id
-                     AND reservation.manuscript_block_id = member.manuscript_block_id
-                     AND reservation.reservation_state = 'unresolved'
-                )
-              ORDER BY member.block_order",
-            &[
-                &scope.owner_user_id.as_ref(),
-                &scope.project_id.as_ref(),
-                &chapter_id,
-                &revision_id,
-            ],
-        )
-        .await
-        .map_err(agent_run_database_error)?;
-    Ok(rows.iter().map(|row| row.get(/*idx*/ 0)).collect())
 }
 
 /// The Project Instruction Revision that the Run `run_id` bound at its admission, with its exact

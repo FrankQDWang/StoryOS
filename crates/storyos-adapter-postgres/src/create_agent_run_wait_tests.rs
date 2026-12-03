@@ -16,6 +16,7 @@ use crate::shared_tests::agent_run_finish_rule::{complete, conversation_of};
 use crate::shared_tests::author_edit::AUTHOR_EDIT_TEST_LOCK;
 use crate::shared_tests::command_sequence_support::{CommandCall, stores};
 use crate::shared_tests::create_agent_run::refused;
+use crate::shared_tests::create_agent_run_skill::{fixture, set};
 use crate::shared_tests::message_counting_proxy::{SentMessages, message_counting_proxy};
 use crate::shared_tests::model_gateway::{Admission, assisted_chapter};
 
@@ -53,7 +54,7 @@ async fn counted_start(
 
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
-async fn a_run_start_of_a_new_conversation_on_a_warm_connection_waits_21_times() {
+async fn a_run_start_of_a_new_conversation_on_a_warm_connection_waits_22_times() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, messages) = counted_store();
     let (scope, chapter_id) = assisted_chapter(&store, "206").await;
@@ -72,7 +73,7 @@ async fn a_run_start_of_a_new_conversation_on_a_warm_connection_waits_21_times()
         sent,
         SentMessages {
             round_trips: 29,
-            waits: 21,
+            waits: 22,
             simple_queries: 2,
             parsed: Vec::new(),
             executes: 27,
@@ -82,7 +83,7 @@ async fn a_run_start_of_a_new_conversation_on_a_warm_connection_waits_21_times()
 
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
-async fn a_run_start_of_a_conversation_with_one_settled_run_waits_22_times() {
+async fn a_run_start_of_a_conversation_with_one_settled_run_waits_23_times() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (setup, admin) = stores().await;
     let (scope, chapter_id) = assisted_chapter(&setup, "209").await;
@@ -110,7 +111,7 @@ async fn a_run_start_of_a_conversation_with_one_settled_run_waits_22_times() {
         sent,
         SentMessages {
             round_trips: 30,
-            waits: 22,
+            waits: 23,
             simple_queries: 2,
             parsed: Vec::new(),
             executes: 28,
@@ -292,4 +293,60 @@ async fn a_busy_conversation_with_a_damaged_earlier_skill_requirement_refuses_as
     complete(&store, &admin, &scope, &queued).await;
 
     assert_eq!(refused(started), CreateAgentRunRefusal::ConversationBusy);
+}
+
+/// The statements of the Run start whose order the Skill catalog changes, in the order of their
+/// first Parse.
+fn pin_order(parsed: &[String]) -> Vec<&'static str> {
+    let mut found: Vec<(usize, &'static str)> = [
+        ("Run insert", "INSERT INTO storyos.agent_runs"),
+        (
+            "Skill catalog pin",
+            "INSERT INTO storyos.agent_run_skill_catalog_entries",
+        ),
+        ("Memory pin", "SELECT COALESCE(settings.use_enabled, FALSE)"),
+    ]
+    .into_iter()
+    .filter_map(|(name, text)| {
+        let position = parsed
+            .iter()
+            .position(|statement| statement.contains(text))?;
+        Some((position, name))
+    })
+    .collect();
+    found.sort_unstable();
+    found.into_iter().map(|(_, name)| name).collect()
+}
+
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn a_run_start_with_a_skill_pins_its_catalog_before_its_memory_revision() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (setup, admin) = stores().await;
+    let (scope, chapter_id) = assisted_chapter(&setup, "3c4").await;
+    // Each store has a new connection, so each statement of its Run start is a Parse, in the
+    // order in which the statements go.
+    let (skilled_store, skilled_messages) = counted_store();
+    let skilled_call = Admission {
+        skills: (set(vec![fixture("dialogue-style-guide")]), Vec::new()),
+        ..offered(ConversationSelection::New)
+    }
+    .issued(&skilled_store, &scope, &chapter_id, "3c5")
+    .await;
+    let skilled = counted_start(&skilled_store, &skilled_messages, &skilled_call).await;
+    complete(&setup, &admin, &scope, &skilled_call.input.run_id).await;
+    let (plain_store, plain_messages) = counted_store();
+    let plain_call = offered(ConversationSelection::New)
+        .issued(&plain_store, &scope, &chapter_id, "3c7")
+        .await;
+    let plain = counted_start(&plain_store, &plain_messages, &plain_call).await;
+    complete(&setup, &admin, &scope, &plain_call.input.run_id).await;
+
+    assert_eq!(
+        (pin_order(&skilled.parsed), pin_order(&plain.parsed)),
+        (
+            vec!["Run insert", "Skill catalog pin", "Memory pin"],
+            vec!["Run insert", "Memory pin"],
+        )
+    );
 }

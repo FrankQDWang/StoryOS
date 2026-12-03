@@ -121,7 +121,12 @@ impl Client {
     where
         F: Future<Output = Result<T, Error>>,
     {
-        let turn = self.send_order.lock().await;
+        // A free lock comes with no wait and with no cooperative yield of the task, so the calls
+        // of one `tokio::join!` queue their requests in one poll.
+        let turn = match self.send_order.try_lock() {
+            Ok(turn) => turn,
+            Err(_) => self.send_order.lock().await,
+        };
         let statement = self.statements.prepared(&self.connection, text).await?;
         let mut answer = std::pin::pin!(answer(statement));
         // The first poll of a driver request sends it.

@@ -298,8 +298,18 @@ impl ProjectCommand for CreateAgentRunInput {
             write::run_identities(client, envelope, self),
         );
         let (instruction, applied) = (instruction?, applied.map_err(sequence_error)?);
-        // The Memory pin reads the Run row, which the statement before it writes.
-        let (written, memory_revision) = tokio::join!(
+        // The Memory pin reads the Run row, which the statement before it writes. The Skill
+        // catalog pin goes before the Memory pin. A Run with no Skill pins no catalog, so only its
+        // Memory pin goes together with the writes.
+        let no_skill = self.skills.packages().is_empty();
+        let memory_revision_pin = || {
+            crate::memory_entries::memory_revision_pin(
+                client,
+                &envelope.project_scope,
+                &applied.run_id,
+            )
+        };
+        let (written, pinned) = tokio::join!(
             biased;
             write::persist_conversation_and_run(
                 client,
@@ -312,15 +322,15 @@ impl ProjectCommand for CreateAgentRunInput {
                     .as_ref()
                     .map(|revision| revision.revision_id.as_str()),
             ),
-            crate::memory_entries::memory_revision_pin(
-                client,
-                &envelope.project_scope,
-                &applied.run_id,
-            ),
+            async {
+                if no_skill {
+                    Some(memory_revision_pin().await)
+                } else {
+                    None
+                }
+            },
         );
         written.map_err(sequence_error)?;
-        let memory_revision = memory_revision
-            .map_err(|error| sequence_error(CreateAgentRunError::Unavailable(error)))?;
         let catalog = crate::skill_package_snapshot::pin_skill_catalog(
             client,
             envelope,
@@ -328,6 +338,11 @@ impl ProjectCommand for CreateAgentRunInput {
             &self.skills,
         )
         .await?;
+        let memory_revision = match pinned {
+            Some(pinned) => pinned,
+            None => memory_revision_pin().await,
+        }
+        .map_err(|error| sequence_error(CreateAgentRunError::Unavailable(error)))?;
         context::persist_current_passage_assembly(
             client,
             &context::PassageContextInput {

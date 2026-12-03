@@ -75,10 +75,16 @@ struct Connection {
 
 /// Forwards the messages of one connection in both directions and counts the client messages.
 ///
-/// The proxy reads the database first and the client second. Thus each client message that is
-/// in the socket buffer when an answer comes is counted before that answer. The client sent such a
-/// message before it read the answer, so the message is no wait. The count does not depend on
-/// the order in which threads run.
+/// The proxy reads the database first and the client second, and it reads the rest of a client
+/// message that is there in part. Thus each client message that the client started to send
+/// before an answer came is counted before that answer. The client sent such a message before it
+/// read the answer, so the message is no wait.
+///
+/// The count does not depend on the order in which threads run, or on how the socket delivers
+/// the bytes of one write. It depends only on the writes of the client: the futures of one
+/// `tokio::join!` queue their requests in one poll of the task, and the connection task of
+/// `tokio-postgres` writes each queued request before it flushes. So each request of a group
+/// starts to arrive before the database can answer the first one.
 async fn forward(mut client: TcpStream, mut server: TcpStream, messages: Arc<Mutex<SentMessages>>) {
     let mut connection = Connection::default();
     loop {
@@ -92,7 +98,15 @@ async fn forward(mut client: TcpStream, mut server: TcpStream, messages: Arc<Mut
         {
             return;
         }
-        let to_server = connection.client_messages(&messages);
+        let mut to_server = connection.client_messages(&messages);
+        while !connection.from_client.is_empty() {
+            if client.readable().await.is_err()
+                || !read_available(&client, &mut connection.from_client)
+            {
+                return;
+            }
+            to_server.extend(connection.client_messages(&messages));
+        }
         let to_client = connection.server_messages();
         if server.write_all(&to_server).await.is_err()
             || client.write_all(&to_client).await.is_err()
