@@ -44,6 +44,7 @@ pub(crate) mod create_volume_authority;
 pub(crate) mod delete_memory_entry;
 pub(crate) mod delete_structure;
 pub(crate) mod export_work;
+pub(crate) mod failing_write;
 pub(crate) mod grant_scope;
 pub(crate) mod json_row;
 pub(crate) mod memory_capture;
