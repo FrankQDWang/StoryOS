@@ -298,37 +298,19 @@ impl ProjectCommand for CreateAgentRunInput {
             write::run_identities(client, envelope, self),
         );
         let (instruction, applied) = (instruction?, applied.map_err(sequence_error)?);
-        // A Run with Skills must pin its catalog before it reads the Memory revision.
-        let no_skill = self.skills.packages().is_empty();
-        let memory_revision_pin = || {
-            crate::memory_entries::memory_revision_pin(
-                client,
-                &envelope.project_scope,
-                &applied.run_id,
-            )
-        };
-        let (written, pinned) = tokio::join!(
-            biased;
-            write::persist_conversation_and_run(
-                client,
-                envelope,
-                self,
-                &applied,
-                &assistance.grant_id,
-                &assistance.project_model_use_binding_revision,
-                instruction
-                    .as_ref()
-                    .map(|revision| revision.revision_id.as_str()),
-            ),
-            async {
-                if no_skill {
-                    Some(memory_revision_pin().await)
-                } else {
-                    None
-                }
-            },
-        );
-        written.map_err(sequence_error)?;
+        write::persist_conversation_and_run(
+            client,
+            envelope,
+            self,
+            &applied,
+            &assistance.grant_id,
+            &assistance.project_model_use_binding_revision,
+            instruction
+                .as_ref()
+                .map(|revision| revision.revision_id.as_str()),
+        )
+        .await
+        .map_err(sequence_error)?;
         let catalog = crate::skill_package_snapshot::pin_skill_catalog(
             client,
             envelope,
@@ -336,10 +318,12 @@ impl ProjectCommand for CreateAgentRunInput {
             &self.skills,
         )
         .await?;
-        let memory_revision = match pinned {
-            Some(pinned) => pinned,
-            None => memory_revision_pin().await,
-        }
+        let memory_revision = crate::memory_entries::memory_revision_pin(
+            client,
+            &envelope.project_scope,
+            &applied.run_id,
+        )
+        .await
         .map_err(|error| sequence_error(CreateAgentRunError::Unavailable(error)))?;
         context::persist_current_passage_assembly(
             client,
