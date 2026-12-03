@@ -14,6 +14,8 @@ CONNECT_OWNER = "connection_pool.rs"
 # may name the driver types and forward `batch_execute`; each other rule applies to it.
 STATEMENT_CACHE_OWNER = "statement_cache.rs"
 BATCH_EXECUTE_FORWARD = """    pub(crate) async fn batch_execute(&self, text: &str) -> Result<(), Error> {
+        #[cfg(test)]
+        let _answer = waits::sent();
         self.connection.batch_execute(text).await
     }"""
 DRIVER_CLIENT = re.compile(
@@ -269,6 +271,8 @@ pub(crate) struct Client {
 
 impl Client {
     pub(crate) async fn batch_execute(&self, text: &str) -> Result<(), Error> {
+        #[cfg(test)]
+        let _answer = waits::sent();
         self.connection.batch_execute(text).await
     }
 
@@ -336,9 +340,9 @@ def self_test() -> None:
         "fail_parameter.rs:7: `BEGIN` on parameter `client: &crate::statement_cache::Client` is not a "
         "`PooledClient`",
         "postgres_tls.rs:4: `connect` with an argument outside the pool; use `connect()`",
-        "statement_cache.rs:12: `batch_execute` argument is not a string literal; the check cannot read it",
-        "statement_cache.rs:19: `batch_execute` argument is not a string literal; the check cannot read it",
-        "statement_cache.rs:13: `BEGIN` on self field `self.connection` is not a `PooledClient`",
+        "statement_cache.rs:14: `batch_execute` argument is not a string literal; the check cannot read it",
+        "statement_cache.rs:21: `batch_execute` argument is not a string literal; the check cannot read it",
+        "statement_cache.rs:15: `BEGIN` on self field `self.connection` is not a `PooledClient`",
     ]
     assert violations == expected, violations
     print("verify-transaction-control-receivers self-test passed")

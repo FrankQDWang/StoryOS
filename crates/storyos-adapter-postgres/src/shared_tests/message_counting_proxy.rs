@@ -14,7 +14,8 @@ const SSL_REQUEST: [u8; 4] = 80_877_103_u32.to_be_bytes();
 pub(crate) struct SentMessages {
     pub(crate) round_trips: usize,
     pub(crate) simple_queries: usize,
-    pub(crate) parses: usize,
+    /// The text of each Parse, in order: each statement that is new on its connection.
+    pub(crate) parsed: Vec<String>,
     pub(crate) executes: usize,
 }
 
@@ -95,7 +96,7 @@ fn count_and_forward(
                     counts.round_trips += 1;
                 }
                 b'S' if previous != b'C' => counts.round_trips += 1,
-                b'P' => counts.parses += 1,
+                b'P' => counts.parsed.push(parsed_text(&body)),
                 b'E' => counts.executes += 1,
                 _ => {}
             }
@@ -105,4 +106,11 @@ fn count_and_forward(
             return;
         }
     }
+}
+
+// The statement name comes first, then the text; each ends with a zero byte.
+fn parsed_text(body: &[u8]) -> String {
+    let mut parts = body.split(|byte| *byte == 0);
+    let _name = parts.next();
+    String::from_utf8_lossy(parts.next().unwrap_or_default()).into_owned()
 }

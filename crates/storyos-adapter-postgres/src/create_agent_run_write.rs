@@ -6,76 +6,122 @@ use storyos_core::AgentRunKind;
 
 use super::agent_run_database_error;
 
-pub(super) async fn persist_conversation_and_run(
+/// The identities of the new Run: the Project Agent and the Memory settings revision of its
+/// Conversation. For a new Conversation, the Project Agent row is inserted, or the row of the
+/// Project is read in the same statement.
+pub(super) async fn run_identities(
     client: &crate::statement_cache::Client,
     envelope: &ProjectCommandEnvelope,
     command: &CreateAgentRunInput,
-    grant_id: &str,
-    project_model_use_binding_revision: &str,
-    instruction_revision_id: Option<&str>,
 ) -> Result<CreateAgentRunApplied, CreateAgentRunError> {
+    let scope = &envelope.project_scope;
     match &command.conversation {
         ConversationSelection::New => {
-            insert_new_conversation(
-                client,
-                envelope,
-                command,
-                grant_id,
-                project_model_use_binding_revision,
-                instruction_revision_id,
-            )
-            .await
+            // The read of the table in the statement sees no row of its own insert, so the
+            // statement gives the inserted row or the row that was there.
+            let row = client
+                .query_one(
+                    "WITH inserted AS (
+                       INSERT INTO storyos.project_agents
+                         (owner_user_id, project_id, project_agent_id)
+                       VALUES ($1::text::uuid, $2::text::uuid, $3::text::uuid)
+                       ON CONFLICT (owner_user_id, project_id) DO NOTHING
+                       RETURNING project_agent_id
+                     )
+                     SELECT project_agent_id::text FROM inserted
+                     UNION ALL
+                     SELECT project_agent_id::text
+                       FROM storyos.project_agents
+                      WHERE owner_user_id = $1::text::uuid AND project_id = $2::text::uuid",
+                    &[
+                        &scope.owner_user_id.as_ref(),
+                        &scope.project_id.as_ref(),
+                        &command.project_agent_id,
+                    ],
+                )
+                .await
+                .map_err(agent_run_database_error)?;
+            Ok(CreateAgentRunApplied {
+                project_agent_id: row.get(/*idx*/ 0),
+                conversation_id: command.conversation_id.clone(),
+                memory_settings_revision: uuid::Uuid::now_v7().to_string(),
+                run_id: command.run_id.clone(),
+            })
         }
         ConversationSelection::Existing { conversation_id } => {
-            insert_existing_conversation_run(
-                client,
-                envelope,
-                command,
-                conversation_id,
-                grant_id,
-                project_model_use_binding_revision,
-                instruction_revision_id,
-            )
-            .await
+            let row = client
+                .query_one(
+                    "SELECT conversation.project_agent_id::text,
+                            settings.memory_settings_revision::text
+                       FROM storyos.project_conversations AS conversation
+                       JOIN storyos.conversation_memory_settings AS settings
+                         ON (settings.owner_user_id, settings.project_id,
+                             settings.conversation_id) =
+                            (conversation.owner_user_id, conversation.project_id,
+                             conversation.conversation_id)
+                      WHERE conversation.owner_user_id = $1::text::uuid
+                        AND conversation.project_id = $2::text::uuid
+                        AND conversation.conversation_id = $3::text::uuid
+                        AND COALESCE(settings.is_current, TRUE)",
+                    &[
+                        &scope.owner_user_id.as_ref(),
+                        &scope.project_id.as_ref(),
+                        &conversation_id,
+                    ],
+                )
+                .await
+                .map_err(agent_run_database_error)?;
+            Ok(CreateAgentRunApplied {
+                project_agent_id: row.get(/*idx*/ 0),
+                conversation_id: conversation_id.clone(),
+                memory_settings_revision: row.get(/*idx*/ 1),
+                run_id: command.run_id.clone(),
+            })
         }
     }
 }
 
-async fn insert_new_conversation(
+/// Writes the new Conversation of `run` with its Memory settings, and the queued Run. The
+/// statements go with no wait between them, and each `?` comes in their order.
+pub(super) async fn persist_conversation_and_run(
     client: &crate::statement_cache::Client,
     envelope: &ProjectCommandEnvelope,
     command: &CreateAgentRunInput,
+    run: &CreateAgentRunApplied,
     grant_id: &str,
     project_model_use_binding_revision: &str,
     instruction_revision_id: Option<&str>,
-) -> Result<CreateAgentRunApplied, CreateAgentRunError> {
-    client
-        .execute(
-            "INSERT INTO storyos.project_agents
-               (owner_user_id, project_id, project_agent_id)
-             VALUES ($1::text::uuid, $2::text::uuid, $3::text::uuid)
-             ON CONFLICT (owner_user_id, project_id) DO NOTHING",
-            &[
-                &envelope.project_scope.owner_user_id.as_ref(),
-                &envelope.project_scope.project_id.as_ref(),
-                &command.project_agent_id,
-            ],
-        )
-        .await
-        .map_err(agent_run_database_error)?;
-    let project_agent_id = client
-        .query_one(
-            "SELECT project_agent_id::text
-               FROM storyos.project_agents
-              WHERE owner_user_id = $1::text::uuid AND project_id = $2::text::uuid",
-            &[
-                &envelope.project_scope.owner_user_id.as_ref(),
-                &envelope.project_scope.project_id.as_ref(),
-            ],
-        )
-        .await
-        .map_err(agent_run_database_error)?
-        .get::<_, String>(0);
+) -> Result<(), CreateAgentRunError> {
+    let queued = insert_queued_run(
+        client,
+        envelope,
+        command,
+        run,
+        grant_id,
+        project_model_use_binding_revision,
+        instruction_revision_id,
+    );
+    match &command.conversation {
+        ConversationSelection::New => {
+            let (conversation, settings, queued) = tokio::join!(
+                biased;
+                insert_conversation(client, envelope, run),
+                insert_memory_settings(client, envelope, run),
+                queued,
+            );
+            conversation?;
+            settings?;
+            queued
+        }
+        ConversationSelection::Existing { .. } => queued.await,
+    }
+}
+
+async fn insert_conversation(
+    client: &crate::statement_cache::Client,
+    envelope: &ProjectCommandEnvelope,
+    run: &CreateAgentRunApplied,
+) -> Result<(), CreateAgentRunError> {
     client
         .execute(
             "INSERT INTO storyos.project_conversations
@@ -84,14 +130,21 @@ async fn insert_new_conversation(
             &[
                 &envelope.project_scope.owner_user_id.as_ref(),
                 &envelope.project_scope.project_id.as_ref(),
-                &command.conversation_id,
-                &project_agent_id,
+                &run.conversation_id,
+                &run.project_agent_id,
                 &envelope.ids.receipt_id,
             ],
         )
         .await
         .map_err(agent_run_database_error)?;
-    let memory_settings_revision = uuid::Uuid::now_v7().to_string();
+    Ok(())
+}
+
+async fn insert_memory_settings(
+    client: &crate::statement_cache::Client,
+    envelope: &ProjectCommandEnvelope,
+    run: &CreateAgentRunApplied,
+) -> Result<(), CreateAgentRunError> {
     client
         .execute(
             "INSERT INTO storyos.conversation_memory_settings
@@ -102,86 +155,25 @@ async fn insert_new_conversation(
             &[
                 &envelope.project_scope.owner_user_id.as_ref(),
                 &envelope.project_scope.project_id.as_ref(),
-                &command.conversation_id,
-                &memory_settings_revision,
+                &run.conversation_id,
+                &run.memory_settings_revision,
                 &envelope.ids.receipt_id,
             ],
         )
         .await
         .map_err(agent_run_database_error)?;
-    insert_queued_run(
-        client,
-        envelope,
-        command,
-        CreateAgentRunApplied {
-            project_agent_id,
-            conversation_id: command.conversation_id.clone(),
-            memory_settings_revision,
-            run_id: command.run_id.clone(),
-        },
-        grant_id,
-        project_model_use_binding_revision,
-        instruction_revision_id,
-    )
-    .await
-}
-
-async fn insert_existing_conversation_run(
-    client: &crate::statement_cache::Client,
-    envelope: &ProjectCommandEnvelope,
-    command: &CreateAgentRunInput,
-    conversation_id: &str,
-    grant_id: &str,
-    project_model_use_binding_revision: &str,
-    instruction_revision_id: Option<&str>,
-) -> Result<CreateAgentRunApplied, CreateAgentRunError> {
-    let row = client
-        .query_one(
-            "SELECT conversation.project_agent_id::text,
-                    settings.memory_settings_revision::text
-               FROM storyos.project_conversations AS conversation
-               JOIN storyos.conversation_memory_settings AS settings
-                 ON (settings.owner_user_id, settings.project_id, settings.conversation_id) =
-                    (conversation.owner_user_id, conversation.project_id,
-                     conversation.conversation_id)
-              WHERE conversation.owner_user_id = $1::text::uuid
-                AND conversation.project_id = $2::text::uuid
-                AND conversation.conversation_id = $3::text::uuid
-                AND COALESCE(settings.is_current, TRUE)",
-            &[
-                &envelope.project_scope.owner_user_id.as_ref(),
-                &envelope.project_scope.project_id.as_ref(),
-                &conversation_id,
-            ],
-        )
-        .await
-        .map_err(agent_run_database_error)?;
-    insert_queued_run(
-        client,
-        envelope,
-        command,
-        CreateAgentRunApplied {
-            project_agent_id: row.get(/*idx*/ 0),
-            conversation_id: conversation_id.to_owned(),
-            memory_settings_revision: row.get(/*idx*/ 1),
-            run_id: command.run_id.clone(),
-        },
-        grant_id,
-        project_model_use_binding_revision,
-        instruction_revision_id,
-    )
-    .await
+    Ok(())
 }
 
 async fn insert_queued_run(
     client: &crate::statement_cache::Client,
     envelope: &ProjectCommandEnvelope,
     command: &CreateAgentRunInput,
-    run: CreateAgentRunApplied,
+    run: &CreateAgentRunApplied,
     grant_id: &str,
     project_model_use_binding_revision: &str,
     instruction_revision_id: Option<&str>,
-) -> Result<CreateAgentRunApplied, CreateAgentRunError> {
+) -> Result<(), CreateAgentRunError> {
     client
         .execute(
             "INSERT INTO storyos.agent_runs
@@ -219,5 +211,5 @@ async fn insert_queued_run(
         )
         .await
         .map_err(agent_run_database_error)?;
-    Ok(run)
+    Ok(())
 }

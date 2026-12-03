@@ -13,7 +13,9 @@ use storyos_core::{
 
 use crate::agent_run_tool_authority::damaged;
 use crate::agent_run_work::{RunPhaseRow, WorkPhase, complete_unavailable};
-use crate::create_agent_run::context::{PassageContextInput, persist_current_passage_assembly};
+use crate::create_agent_run::context::{
+    PassageContextInput, RunFacts, persist_current_passage_assembly,
+};
 
 /// One stored ToolCall of the Run.
 struct StoredToolCall {
@@ -181,6 +183,7 @@ pub(crate) async fn open_next_step(
             memory_revision: requirement.memory_revision,
             selection_references: references.as_deref(),
             tool_results: Some(&candidates),
+            run_facts: RunFacts::Stored,
         },
         &requirement.destination_identity,
     )

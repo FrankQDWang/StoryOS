@@ -158,7 +158,7 @@ async fn the_storage_activation_proof_read_on_a_warm_connection_is_one_round_tri
         SentMessages {
             round_trips: 1,
             simple_queries: 0,
-            parses: 0,
+            parsed: Vec::new(),
             executes: 1,
         }
     );

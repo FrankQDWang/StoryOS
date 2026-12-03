@@ -4,7 +4,9 @@
 //! active RunStep, also its Tool results.
 
 use crate::agent_run_work::complete_unavailable;
-use crate::create_agent_run::context::{PassageContextInput, persist_current_passage_assembly};
+use crate::create_agent_run::context::{
+    PassageContextInput, RunFacts, persist_current_passage_assembly,
+};
 use storyos_application::{ClaimedAgentRun, CompleteAgentRunError};
 use storyos_core::{CurrentPassageAssemblyRecord, SelectionReference};
 
@@ -295,6 +297,7 @@ pub(crate) async fn advance(
             memory_revision: requirement.memory_revision,
             selection_references: input.references.as_deref(),
             tool_results: (!candidates.is_empty()).then_some(candidates.as_slice()),
+            run_facts: RunFacts::Stored,
         },
         &assistance.processing_destination_identity,
     )
