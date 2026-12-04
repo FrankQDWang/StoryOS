@@ -98,7 +98,7 @@ impl ValidatedToolCall {
                 result_count,
             } => json!({ "query": query, "result_count": result_count }),
             ToolIntake::WebFetch { urls } => json!({ "urls": urls }),
-            ToolIntake::Finish => json!({}),
+            ToolIntake::Finish { answer } => json!({ "answer": answer }),
             ToolIntake::ProposeEdit(edit) => edit.arguments(),
             ToolIntake::SubmitResearch { summary, claims } => {
                 crate::submit_research::arguments(summary, claims)

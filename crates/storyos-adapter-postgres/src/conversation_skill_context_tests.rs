@@ -91,8 +91,11 @@ async fn a_later_run_sends_each_skill_of_the_conversation_only_with_a_full_input
     )
     .await;
     complete(&store, &admin, &expired_scope, &expired).await;
+    // The Host refuses the `look_up_notes` call beside the first `finish` call, so that `finish`
+    // call does not count, and the Run takes RunStep 1 that compacts first.
     let compacting = format!(
-        "{ACTIVE_COMPACTION_REQUEST_PREFIX} {ACTIVE_COMPACTION_POSITIONS_PREFIX} 1. Help again."
+        "{ACTIVE_COMPACTION_REQUEST_PREFIX} {ACTIVE_COMPACTION_POSITIONS_PREFIX} 1. Help again. \
+         SCRIPT:refuse look_up_notes {{}}"
     );
     let (scope, compacted) = later_run(
         &store,
@@ -171,12 +174,8 @@ async fn a_later_run_sends_each_skill_of_the_conversation_only_with_a_full_input
             json!([
                 ["rejected_create", 0, [], other_catalog],
                 ["decision", 0, text, other_catalog],
-                ["decision", 1, [], []],
             ]),
-            json!([
-                [0, of_conversation(&packages), other_pinned],
-                [1, of_conversation(&packages), other_pinned],
-            ]),
+            json!([[0, of_conversation(&packages), other_pinned]]),
             // The summary request sends no project content. The later request has a full input.
             json!([
                 ["decision", 0, [], catalog],
@@ -188,13 +187,8 @@ async fn a_later_run_sends_each_skill_of_the_conversation_only_with_a_full_input
             json!([
                 ["decision", 0, &text[1..], catalog],
                 ["decision", 1, &text[1..], catalog],
-                ["decision", 2, [], []]
             ]),
-            json!([
-                [0, mixed, pinned(&packages)],
-                [1, mixed, pinned(&packages)],
-                [2, mixed, pinned(&packages)],
-            ]),
+            json!([[0, mixed, pinned(&packages)], [1, mixed, pinned(&packages)]]),
             // The turn of the selection names the Skill. A later turn names only its own.
             Some(vec![SkillUse::AuthorSelected {
                 name: packages[1].name.clone(),
@@ -292,13 +286,12 @@ async fn only_an_earlier_run_of_the_conversation_with_a_selection_gives_a_skill(
             requirements(&admin, &after_cancel).await,
         ),
         (
-            json!([[0, null, pinned(&packages)], [1, null, pinned(&packages)]]),
+            json!([[0, null, pinned(&packages)]]),
             json!([
                 ["rejected_create", 0, [], [catalog]],
                 ["decision", 0, [], [catalog]],
-                ["decision", 1, [], []],
             ]),
-            json!([[0, null, pinned(&packages)], [1, null, pinned(&packages)]]),
+            json!([[0, null, pinned(&packages)]]),
             "cancelled".to_owned(),
             json!([[0, of_conversation(&packages), pinned(&packages)]]),
         )

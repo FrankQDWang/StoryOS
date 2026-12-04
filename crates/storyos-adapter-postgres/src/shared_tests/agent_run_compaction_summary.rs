@@ -75,11 +75,12 @@ pub(crate) fn streamed(reference: &str, text: &str) -> Vec<serde_json::Value> {
 
 pub(crate) const ADVICE: &str = "Keep it.";
 
-/// The streamed events of one complete response with one `finish` call.
+/// The streamed events of one complete response with one `finish` call whose answer is `ADVICE`
+/// (ADR 0111).
 pub(crate) fn finish_events(reference: &str) -> Vec<serde_json::Value> {
     let call = serde_json::json!({"id": "fc_finish", "type": "function_call",
         "status": "completed", "call_id": format!("call_finish_{reference}"), "name": "finish",
-        "arguments": "{}"});
+        "arguments": serde_json::json!({"answer": ADVICE}).to_string()});
     vec![
         serde_json::json!({"type": "response.created",
                            "response": {"id": reference, "status": "in_progress"}}),
@@ -89,6 +90,25 @@ pub(crate) fn finish_events(reference: &str) -> Vec<serde_json::Value> {
             "id": reference, "status": "completed", "output": [call],
             "usage": {"input_tokens": 40, "output_tokens": 4}}}),
     ]
+}
+
+/// The streamed events of one complete response with a call of a name that no Run exposes and a
+/// `finish` call. The Host refuses the first call, so the `finish` call does not count, and the
+/// Run has a next RunStep that sends the output of each call (ADR 0111).
+pub(crate) fn refused_finish_events(reference: &str) -> Vec<serde_json::Value> {
+    let mut events = finish_events(reference);
+    let refused = serde_json::json!({"id": "fc_refused", "type": "function_call",
+        "status": "completed", "call_id": format!("call_look_up_notes_{reference}"),
+        "name": "look_up_notes", "arguments": "{}"});
+    let finish = events[1]["item"].clone();
+    events[1]["output_index"] = serde_json::json!(1);
+    events.insert(
+        1,
+        serde_json::json!({"type": "response.output_item.done", "output_index": 0,
+                           "item": refused}),
+    );
+    events[3]["response"]["output"] = serde_json::json!([refused, finish]);
+    events
 }
 
 /// The events of `streamed`, with the reported usage that the terminal event gives.
@@ -104,18 +124,14 @@ pub(crate) fn with_usage(
     events
 }
 
-/// The responses of a first Run: a `finish` call, and the closing response whose reported usage
-/// puts the next turn above the threshold. The threshold is (1,048,576 - 32,768) x 80 percent =
-/// 812,646 tokens.
-pub(crate) fn near_threshold() -> [Vec<serde_json::Value>; 2] {
-    [
-        finish_events("resp_finish"),
-        with_usage(
-            streamed("resp_decision", ADVICE),
-            /*input*/ 812_500,
-            /*output*/ 200,
-        ),
-    ]
+/// The response of a first Run: a `finish` call whose reported usage puts the next turn above the
+/// threshold. The threshold is (1,048,576 - 32,768) x 80 percent = 812,646 tokens.
+pub(crate) fn near_threshold() -> [Vec<serde_json::Value>; 1] {
+    [with_usage(
+        finish_events("resp_decision"),
+        /*input*/ 812_500,
+        /*output*/ 200,
+    )]
 }
 
 /// Settles two AgentRuns of one Conversation as `compact_on_agent_plan` does. The second AgentRun

@@ -19,13 +19,32 @@ pub(crate) enum PriorKey<'a> {
     Attempt(&'a str),
 }
 
+/// One function call item of the prior response.
+struct PriorCall {
+    call_id: String,
+    name: String,
+    arguments: String,
+}
+
+impl PriorCall {
+    /// The call of the stored item `item`, or `None` for an item with no call identifier.
+    fn of(item: &serde_json::Value) -> Option<Self> {
+        let field = |key: &str| item.get(key).and_then(serde_json::Value::as_str);
+        Some(Self {
+            call_id: field("call_id")?.to_owned(),
+            name: field("name").unwrap_or_default().to_owned(),
+            arguments: field("arguments").unwrap_or_default().to_owned(),
+        })
+    }
+}
+
 /// The bound response that a request continues.
 pub(crate) struct PriorResponse {
     decision_id: Option<String>,
     /// Each call of a function request Decision is a ToolCall of the Run.
     function_request: bool,
-    /// The call identifiers of the function call items of the response, in item order.
-    call_ids: Vec<String>,
+    /// The function call items of the response, in item order.
+    calls: Vec<PriorCall>,
     /// The Run of the Model Attempt of the response.
     run_id: String,
 }
@@ -45,8 +64,7 @@ impl PriorResponse {
         let row = client
             .query_opt(
                 "SELECT decision_id::text, payload #>> '{decision,kind}',
-                        jsonb_path_query_array(payload,
-                                               '$.items[*] ? (@.role == \"tool\").call_id')::text,
+                        jsonb_path_query_array(payload, '$.items[*] ? (@.role == \"tool\")')::text,
                         run_id::text
                    FROM storyos.model_attempts
                   WHERE owner_user_id = $1::text::uuid AND project_id = $2::text::uuid
@@ -63,12 +81,12 @@ impl PriorResponse {
             .await
             .map_err(complete_unavailable)?
             .ok_or_else(|| damaged("The prior response of the request is missing"))?;
-        let call_ids: Vec<Option<String>> = serde_json::from_str(row.get(/*idx*/ 2))
+        let items: Vec<serde_json::Value> = serde_json::from_str(row.get(/*idx*/ 2))
             .map_err(|error| CompleteAgentRunError::Unavailable(Box::new(error)))?;
         Ok(Self {
             decision_id: row.get(/*idx*/ 0),
             function_request: row.get::<_, Option<&str>>(/*idx*/ 1) == Some("tool_request"),
-            call_ids: call_ids.into_iter().flatten().collect(),
+            calls: items.iter().filter_map(PriorCall::of).collect(),
             run_id: row.get(/*idx*/ 3),
         })
     }
@@ -85,7 +103,43 @@ impl PriorResponse {
         claim: &ClaimedAgentRun,
         place: storyos_core::RunStepPlace,
     ) -> PriorResponseCalls {
-        PriorResponseCalls::of(self.run_id == claim.run_id, self.call_ids.len(), place)
+        PriorResponseCalls::of(
+            self.run_id == claim.run_id,
+            self.earlier_or_own_calls(claim),
+            place,
+        )
+    }
+
+    /// The count of the calls of the response, or 0 for the response of the last RunStep of an
+    /// earlier Run. That response is not a function request, and the Host executed none of its
+    /// calls, so the request answers them as unexecuted calls (ADR 0091 section 5).
+    fn earlier_or_own_calls(&self, claim: &ClaimedAgentRun) -> usize {
+        match self.run_id == claim.run_id || self.function_request {
+            true => self.calls.len(),
+            false => 0,
+        }
+    }
+
+    /// The output of each call of the response when it is the response with the `finish` call that
+    /// ended an earlier Run of the Conversation. The Run of a request has no ToolCall for those
+    /// calls, so the request gives each of them its output here (ADR 0111). The call sends no
+    /// result again: a result is Context, and the Context Assembly of this Run did not select it.
+    /// The response of the last RunStep of an earlier Run gets no output here: its calls are
+    /// unexecuted calls.
+    pub(crate) fn earlier_run_outputs(&self, claim: &ClaimedAgentRun) -> Vec<ToolOutput> {
+        if self.run_id == claim.run_id || !self.function_request {
+            return Vec::new();
+        }
+        self.calls
+            .iter()
+            .map(|call| ToolOutput {
+                call_id: call.call_id.clone(),
+                name: call.name.clone(),
+                arguments: call.arguments.clone(),
+                output: storyos_core::earlier_run_call_output(&call.name).to_owned(),
+                origin: ToolOutputOrigin::PriorResponse,
+            })
+            .collect()
     }
 
     /// The calls of the response that no output of `outputs` with the origin `PriorResponse`
@@ -97,14 +151,14 @@ impl PriorResponse {
         outputs: &[ToolOutput],
     ) -> Result<Vec<String>, CompleteAgentRunError> {
         let unexecuted: Vec<String> = self
-            .call_ids
+            .calls
             .iter()
+            .map(|call| call.call_id.clone())
             .filter(|call_id| {
                 !outputs.iter().any(|output| {
-                    output.origin == ToolOutputOrigin::PriorResponse && &output.call_id == *call_id
+                    output.origin == ToolOutputOrigin::PriorResponse && &output.call_id == call_id
                 })
             })
-            .cloned()
             .collect();
         if self.function_request && !unexecuted.is_empty() {
             return Err(damaged("A ToolCall of the prior response has no output"));

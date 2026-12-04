@@ -222,8 +222,8 @@ impl ToolOperation {
             }
             Self::WebFetch => "Reads the text of up to 5 web pages that you give by URL.",
             Self::Finish => {
-                "Says that your work on the author request is complete. After its result, write \
-                 the final answer to the author."
+                "Ends your work on the author request and gives the complete final answer to the \
+                 author. The author sees only this answer."
             }
             Self::ProposeEdit => {
                 "Proposes a change of the target blocks of the request. StoryOS validates the \
@@ -306,7 +306,16 @@ impl ExposedTool {
             ToolOperation::RecordCharacterIntent => crate::record_character_intent::parameters(),
             ToolOperation::UpdatePlan => crate::update_plan::parameters(),
             ToolOperation::StartSubrun => crate::start_subrun::parameters(),
-            ToolOperation::WebSearch | ToolOperation::WebFetch | ToolOperation::Finish => json!({
+            ToolOperation::Finish => json!({
+                "type": "object",
+                "properties": {"answer": {
+                    "type": "string",
+                    "description": "The complete final answer to the author, also a question to the author.",
+                }},
+                "required": ["answer"],
+                "additionalProperties": false,
+            }),
+            ToolOperation::WebSearch | ToolOperation::WebFetch => json!({
                 "type": "object",
                 "properties": properties,
                 "required": required,

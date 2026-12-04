@@ -8,12 +8,12 @@ use storyos_core::{
     validate_tool_call_batch,
 };
 
-use crate::shared_tests::agent_run_finish_rule::{finish_item, text_item};
+use crate::shared_tests::agent_run_finish_rule::finish_item;
 use crate::shared_tests::agent_run_retrieval::{AfterExchange, adapter, destination, research_run};
 use crate::shared_tests::agent_run_tool_call::{
     quarantine_statement, reactivate_research_revision, text_and_call_stream,
 };
-use crate::shared_tests::agent_run_tool_exposure::advisory_stream;
+use crate::shared_tests::agent_run_tool_exposure::finish_stream;
 use crate::shared_tests::author_edit::AUTHOR_EDIT_TEST_LOCK;
 use crate::shared_tests::command_sequence_support::stores;
 use crate::shared_tests::json_row::json_of;
@@ -120,8 +120,8 @@ async fn a_durable_function_request_decision_derives_one_tool_call_once() {
             SEARCH_ARGUMENTS,
             "completed",
         ),
-        // The continuation RunStep answers the refused ToolCall.
-        advisory_stream("resp_f75b"),
+        // The continuation RunStep answers the refused ToolCall and ends the Run.
+        finish_stream("resp_f75b"),
     ])
     .await;
     let (scope, run_id) = research_run(&store, &admin, "f75", &base).await;
@@ -265,7 +265,7 @@ async fn an_intake_violation_is_a_refused_call_and_the_run_continues() {
     let (store, admin) = stores().await;
     let (base, served) = destination(vec![
         text_and_call_stream("resp_f76", "call_01", "web_fetch", SIX_URLS, "completed"),
-        advisory_stream("resp_f76b"),
+        finish_stream("resp_f76b"),
     ])
     .await;
     let (scope, run_id) = research_run(&store, &admin, "f76", &base).await;
@@ -341,8 +341,9 @@ async fn an_incomplete_response_with_a_complete_function_call_derives_no_tool_ca
 }
 
 /// Runs one real Create whose response requests `web_search` with `call_id` and `arguments`, and
-/// then one advisory reply when the Run `continues`. Returns the decision facts without the Attempt identity, the
-/// ToolCall rows, whether a pending ToolCall exists, and the stored function call item.
+/// then one reply with a `finish` call when the Run `continues`. Returns the decision facts without
+/// the Attempt identity, the ToolCall rows, whether a pending ToolCall exists, and the stored
+/// function call item.
 async fn create_with_call(
     store: &crate::PostgresProjectReader,
     admin: &Client,
@@ -363,7 +364,7 @@ async fn create_with_call(
         arguments,
         "completed",
     )];
-    replies.extend(continues.then(|| advisory_stream(&format!("resp_{prefix}b"))));
+    replies.extend(continues.then(|| finish_stream(&format!("resp_{prefix}b"))));
     let (base, served) = destination(replies).await;
     let (scope, run_id) = research_run(store, admin, prefix, &base).await;
     let claim = claim_run(admin, scope, run_id.clone()).await;
@@ -604,7 +605,6 @@ enum DuplicatePlan {
     FunctionCall,
     LateResult,
     Finish,
-    Advisory,
 }
 
 impl DuplicateSuccessorDelivery<'_> {
@@ -657,13 +657,9 @@ impl storyos_application::ModelProviderAdapter for DuplicateSuccessorDelivery<'_
                 ("sha256:create", DuplicatePlan::FunctionCall)
             }
             // The next RunStep sends the refused ToolCalls of the successor (ADR 0088). The model
-            // then calls `finish`, and the closing request gets the final answer.
+            // then calls `finish`, which ends the Run (ADR 0111).
             DestinationRequest::Create(create) if !create.tool_outputs.is_empty() => {
-                let plan = match create.tool_choice {
-                    storyos_core::ToolChoice::None => DuplicatePlan::Advisory,
-                    _ => DuplicatePlan::Finish,
-                };
-                ("sha256:continuation", plan)
+                ("sha256:continuation", DuplicatePlan::Finish)
             }
             DestinationRequest::Create(_) => ("sha256:create", DuplicatePlan::Unknown),
             DestinationRequest::Retrieve(retrieve)
@@ -735,12 +731,6 @@ impl storyos_application::ModelProviderAdapter for DuplicateSuccessorDelivery<'_
             DuplicatePlan::Finish => {
                 return Observation::Terminal(storyos_application::ModelResponse {
                     items: vec![finish_item("call_finish")],
-                    ..Self::function_response()
-                });
-            }
-            DuplicatePlan::Advisory => {
-                return Observation::Terminal(storyos_application::ModelResponse {
-                    items: vec![text_item("No source was read.")],
                     ..Self::function_response()
                 });
             }
@@ -869,9 +859,9 @@ async fn a_repeated_successor_observation_keeps_the_decision_and_its_tool_calls(
                     "advances_continuation": false
                 },
                 "tool_call_batch": {"kind": "valid", "call_ids": ["call_01", "call_02"]},
-                // The refused ToolCalls continue at position 1, whose `finish` call counts, and
-                // the closing request at position 2 completes the Run.
-                "roles": "decision,retrieval,successor,late_retrieval,decision,decision"
+                // The refused ToolCalls continue at position 1, whose `finish` call counts and
+                // completes the Run (ADR 0111).
+                "roles": "decision,retrieval,successor,late_retrieval,decision"
             }),
             vec![
                 (json!("call_01"), json!(0), decision_id.clone()),

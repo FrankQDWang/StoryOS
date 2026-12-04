@@ -1,7 +1,7 @@
 use serde_json::json;
 use storyos_application::{
-    CreatePurpose, CreateRequest, DestinationRequest, ModelProviderAdapter, RequestAttempt,
-    RequestContextItem, RequestRoute, ToolOutput, ToolOutputOrigin,
+    CreatePurpose, CreateRequest, DestinationRequest, ModelProviderAdapter, PriorResponseCalls,
+    RequestAttempt, RequestContextItem, RequestRoute, ToolOutput, ToolOutputOrigin,
 };
 use storyos_core::{ContextSourceClass, ToolChoice};
 
@@ -183,6 +183,126 @@ async fn a_request_that_names_a_response_of_the_last_run_step_gives_each_of_its_
     );
 }
 
+/// ADR 0111: the first request of a Run after a Run that ended at its `finish` call names that
+/// response. It sends the new author request, and then exactly one output for each call of that
+/// response: the empty result of `finish`, and the Host sentence for another call. A summary
+/// request answers the same calls before its instruction message.
+#[tokio::test]
+async fn the_first_request_after_a_run_that_ended_at_finish_sends_the_new_input_and_each_output() {
+    let DestinationRequest::Create(request) =
+        create(route("http://127.0.0.1:9"), RequestAttempt::New)
+    else {
+        unreachable!("create() makes a Create request")
+    };
+    let earlier = |call_id: &str, name: &str, arguments: &str| ToolOutput {
+        call_id: call_id.to_owned(),
+        name: name.to_owned(),
+        arguments: arguments.to_owned(),
+        output: storyos_core::earlier_run_call_output(name).to_owned(),
+        origin: ToolOutputOrigin::PriorResponse,
+    };
+    let next_run = CreateRequest {
+        previous_response_reference: Some("resp_3".to_owned()),
+        prior_response: PriorResponseCalls::EarlierRun,
+        tool_outputs: vec![
+            earlier("call_propose_edit", "propose_edit", "{}"),
+            earlier("call_finish", "finish", r#"{"answer":"Done."}"#),
+        ],
+        tool_choice: ToolChoice::Required,
+        ..request
+    };
+    let summary = CreateRequest {
+        purpose: CreatePurpose::CompactionSummary,
+        ..next_run.clone()
+    };
+    let output = |call_id: &str, output: &str| json!({"type": "function_call_output", "call_id": call_id, "output": output});
+    let next_run = body(next_run).await;
+    let summary = body(summary).await;
+
+    assert_eq!(
+        (
+            &next_run["previous_response_id"],
+            &next_run["input"],
+            &summary["input"]
+        ),
+        (
+            &json!("resp_3"),
+            &json!([
+                {"role": "user", "content": [{"type": "input_text", "text":
+                    "Author request:\nTighten this paragraph.\n\nWorking text:\nThe rain fell \
+                     hard.\n\nTarget blocks:\n[block_id: 018f0000-0000-7001-8000-0000000000b1]\n\
+                     The rain fell hard on the old roof."}]},
+                output("call_propose_edit", storyos_core::EARLIER_RUN_CALL_OUTPUT),
+                output("call_finish", ""),
+            ]),
+            &json!([
+                output("call_propose_edit", storyos_core::EARLIER_RUN_CALL_OUTPUT),
+                output("call_finish", ""),
+                {"role": "user", "content": [{"type": "input_text",
+                    "text": "Summarize the conversation so far."}]},
+            ]),
+        )
+    );
+}
+
+/// ADR 0111: the mapping `v18` declares `finish` with one required argument `answer`, and its
+/// instructions say that the complete final answer goes in that argument, that the author sees
+/// no text outside it, and that the answer after a settled `propose_edit` call is short and does
+/// not repeat the candidate text.
+#[tokio::test]
+async fn the_mapping_declares_the_answer_of_finish_and_the_short_answer_after_a_suggestion() {
+    let DestinationRequest::Create(request) =
+        create(route("http://127.0.0.1:9"), RequestAttempt::New)
+    else {
+        unreachable!("create() makes a Create request")
+    };
+    let body = body(CreateRequest {
+        tool_exposure: crate::wire::tests::research_exposure(),
+        tool_choice: ToolChoice::Required,
+        ..request
+    })
+    .await;
+    let finish = (body["tools"].as_array().unwrap().iter())
+        .find(|tool| tool["name"] == "finish")
+        .unwrap();
+    let paragraphs: Vec<&str> = body["instructions"]
+        .as_str()
+        .unwrap()
+        .split("\n\n")
+        .collect();
+    let answer = "When your work on the author request is complete, call finish, and put the \
+         complete final answer to the author in its argument answer. A question that you must ask \
+         the author is also a final answer. The author sees only this answer: the author does not \
+         see the text that you write outside it. When StoryOS accepted a propose_edit call for \
+         this author request, the answer is short: say in one or two sentences what you changed \
+         and why. Do not repeat the candidate text, because the author sees that text in the \
+         suggestion.";
+
+    assert_eq!(
+        (
+            storyos_core::AGENT_PLAN_MAPPING_REVISION,
+            &finish["description"],
+            &finish["parameters"],
+            paragraphs.contains(&answer),
+        ),
+        (
+            "storyos.volcengine-agent-plan.responses.create.v18",
+            &json!(
+                "Ends your work on the author request and gives the complete final answer to the \
+                 author. The author sees only this answer."
+            ),
+            &json!({
+                "type": "object",
+                "properties": {"answer": {"type": "string", "description":
+                    "The complete final answer to the author, also a question to the author."}},
+                "required": ["answer"],
+                "additionalProperties": false,
+            }),
+            true,
+        )
+    );
+}
+
 /// ADR 0093: the current mapping declares `read_tool_result` and says in one paragraph what it
 /// does, and in one more paragraph what a stub is and when to read a stored result (ADR 0093
 /// section 5). ADR 0100 section 2: the block of the default writing rules is between the first
@@ -241,7 +361,7 @@ async fn the_current_mapping_declares_read_tool_result_and_says_what_a_stub_is()
             &current_body["tools"][2],
         ),
         (
-            "storyos.volcengine-agent-plan.responses.create.v17",
+            "storyos.volcengine-agent-plan.responses.create.v18",
             &json!(format!(
                 "{TOOL_LOOP_INSTRUCTIONS}\n\n{}\n\n{TOOL_LOOP_RULES_INSTRUCTIONS}\n\nDefault rules for prose. Use these rules when you \
                  write or change prose of the novel. They are defaults for the style of the prose. When the author request, the \

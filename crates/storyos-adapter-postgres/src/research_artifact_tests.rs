@@ -16,7 +16,7 @@ use crate::shared_tests::agent_run_retrieval::{
 use crate::shared_tests::agent_run_tool_dispatch::{
     Hooked, exa_tools, mcp_replies, point_mcp, reply,
 };
-use crate::shared_tests::agent_run_tool_exposure::{advisory_stream, finish_stream};
+use crate::shared_tests::agent_run_tool_exposure::{ADVISORY, finish_stream};
 use crate::shared_tests::author_edit::AUTHOR_EDIT_TEST_LOCK;
 use crate::shared_tests::command_sequence_proposal_decision::REJECT_PROPOSAL_OPERATIONS;
 use crate::shared_tests::command_sequence_support::stores;
@@ -35,7 +35,7 @@ const FAILED_PAGE: &str = "Error fetching https://example.org/c: CRAWL_NOT_FOUND
 type Cite = fn(&[String], &[String]) -> Vec<(&'static str, Vec<String>)>;
 
 /// A synthesis reply in `status`: a `submit_research` call whose claims cite the tagged
-/// identities that `cite` selects, and a `finish` call.
+/// identities that `cite` selects, and a `finish` call with the final answer.
 fn synthesis(reference: &str, status: &'static str, cite: Cite) -> Reply {
     let reference = reference.to_owned();
     Box::new(move |body| {
@@ -49,17 +49,16 @@ fn synthesis(reference: &str, status: &'static str, cite: Cite) -> Reply {
             &reference,
             &[
                 ("call_submit", "submit_research", &arguments),
-                ("call_finish", "finish", "{}"),
+                ("call_finish", "finish", &finish_arguments()),
             ],
             status,
         )
     })
 }
 
-/// The reply of `reference` to a closing request: the final answer.
-fn closing(reference: &str) -> Reply {
-    let reference = reference.to_owned();
-    Box::new(move |_| advisory_stream(&reference))
+/// The arguments of a `finish` call with the final answer `ADVISORY` (ADR 0111).
+fn finish_arguments() -> String {
+    json!({ "answer": ADVISORY }).to_string()
 }
 
 /// Settles one research Run whose first response requests `call`. The fake MCP server answers
@@ -235,10 +234,7 @@ async fn a_valid_synthesis_becomes_one_immutable_artifact_with_its_lineage_and_c
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin, scope, run_id) =
         synthesis_run("c31", ("web_search", SEARCH), SEARCH_TEXT, |_| {
-            vec![
-                synthesis("resp_c31_2", "completed", two_snapshot_claims),
-                closing("resp_c31_3"),
-            ]
+            vec![synthesis("resp_c31_2", "completed", two_snapshot_claims)]
         })
         .await;
     let id = artifact_id(&store, &scope, &run_id).await;
@@ -326,12 +322,9 @@ async fn a_synthesis_that_cites_only_gaps_is_a_partial_artifact() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin, scope, run_id) =
         synthesis_run("c32", ("web_fetch", FETCH), FAILED_PAGE, |_| {
-            vec![
-                synthesis("resp_c32_2", "completed", |_, gaps| {
-                    vec![("No tide table is available.", gaps.to_vec())]
-                }),
-                closing("resp_c32_3"),
-            ]
+            vec![synthesis("resp_c32_2", "completed", |_, gaps| {
+                vec![("No tide table is available.", gaps.to_vec())]
+            })]
         })
         .await;
     let id = artifact_id(&store, &scope, &run_id).await;
@@ -376,7 +369,6 @@ async fn an_invalid_or_incomplete_synthesis_writes_no_artifact() {
                     ]
                 }),
                 finish("resp_c33_3"),
-                closing("resp_c33_4"),
             ],
         ),
         // An incomplete response with calls is an invalid tool request. The Host executes none of
@@ -456,14 +448,15 @@ async fn use_in_the_story(prefix: &str, story: &str, successor: bool) -> Story {
                     &story,
                     &[
                         ("call_propose", "propose_edit", &change),
-                        ("call_finish", "finish", "{}"),
+                        ("call_finish", "finish", &finish_arguments()),
                     ],
                 )
             });
-            let mut replies: Vec<Reply> = vec![
-                synthesis(&reference("_2"), "completed", two_snapshot_claims),
-                closing(&reference("_2_closing")),
-            ];
+            let mut replies: Vec<Reply> = vec![synthesis(
+                &reference("_2"),
+                "completed",
+                two_snapshot_claims,
+            )];
             if successor {
                 replies.push(Box::new(move |_| broken_stream(&lost)));
                 replies.push(Box::new(move |_| stored(&retrieved, "in_progress")));
@@ -472,7 +465,6 @@ async fn use_in_the_story(prefix: &str, story: &str, successor: bool) -> Story {
             } else {
                 replies.push(proposed);
             }
-            replies.push(closing(&reference("_4_closing")));
             replies
         })
         .await;
@@ -620,7 +612,7 @@ async fn a_successor_proposal_names_the_successor_attempt_and_the_artifact() {
         ),
         (
             story_lineage(&story),
-            "decision,retrieval,successor,late_retrieval,decision".to_owned()
+            "decision,retrieval,successor,late_retrieval".to_owned()
         )
     );
 }
@@ -631,10 +623,7 @@ async fn the_project_export_packs_the_artifact_and_a_reload_reads_it_unchanged()
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin, scope, run_id) =
         synthesis_run("c37", ("web_search", SEARCH), SEARCH_TEXT, |_| {
-            vec![
-                synthesis("resp_c37_2", "completed", two_snapshot_claims),
-                closing("resp_c37_3"),
-            ]
+            vec![synthesis("resp_c37_2", "completed", two_snapshot_claims)]
         })
         .await;
     let id = artifact_id(&store, &scope, &run_id).await;
@@ -684,7 +673,7 @@ async fn a_retrieved_synthesis_of_the_first_runstep_writes_no_artifact_and_keeps
                "call_id": format!("call_{name}"), "name": name, "arguments": arguments})
     };
     let body = json!({"id": "resp_c38", "status": "completed",
-        "output": [call("submit_research", &arguments), call("finish", "{}")],
+        "output": [call("submit_research", &arguments), call("finish", &finish_arguments())],
         "usage": {"input_tokens": 40, "output_tokens": 12}})
     .to_string();
     let (base, _served) = destination(vec![
@@ -696,7 +685,6 @@ async fn a_retrieved_synthesis_of_the_first_runstep_writes_no_artifact_and_keeps
         ),
         // The model reads the refusal, and its next `finish` call counts.
         finish_stream("resp_c38_2"),
-        advisory_stream("resp_c38_3"),
     ])
     .await;
     let (scope, run_id) = real_run(&store, &admin, "c38", &base).await;

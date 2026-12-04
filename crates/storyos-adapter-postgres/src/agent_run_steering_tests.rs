@@ -9,7 +9,8 @@ use storyos_application::{
     ConversationSelection, NoContractFaults, PauseAgentRunInput, ProjectScope, complete_agent_run,
     complete_agent_run_with_tools,
 };
-use storyos_core::{AgentRunStatus, DeploymentDestination, RESEARCH_TOOL_OFFER};
+use storyos_contracts::AgentRunResultInspect;
+use storyos_core::{ADVISORY_TEXT, AgentRunStatus, DeploymentDestination, RESEARCH_TOOL_OFFER};
 
 use crate::PostgresProjectReader;
 use crate::shared_tests::agent_run_propose_edit::{REVISE, opened, propose_edit_calls};
@@ -62,52 +63,22 @@ const STEERED: &str = "Help with this passage.\nKeep the voice.";
 async fn the_author_steers_at_each_run_step_position_and_the_next_run_step_reads_the_input() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
-    let (required, none) = ("required", "none");
+    let required = "required";
     let call = "call_finish";
-    let cases = [
-        // While the request of RunStep 1 is out. Its `finish` call counts, but the next RunStep
-        // reads the input, so it is an ordinary RunStep.
-        (
-            "f40",
-            0xf600,
-            Moment::DuringRequest(1),
-            json!([
-                [0, "tool_request", MESSAGE, required, []],
-                [1, "tool_request", STEERED, required, [call]],
-                [2, "advisory", null, none, [call, "call_finish_1"]]
-            ]),
-            "1",
-        ),
-        // After the result of a `finish` call that counted, and before the closing request goes
-        // out. The closing RunStep sends no request.
-        (
-            "f41",
-            0xf610,
-            Moment::BeforeRequest(2),
-            json!([
-                [0, "tool_request", MESSAGE, required, []],
-                [2, "tool_request", STEERED, required, [call]],
-                [3, "advisory", null, none, [call, "call_finish_1"]]
-            ]),
-            "2",
-        ),
-        // While the closing request is out. Its final answer does not complete the Run. The
-        // closing request continues the prior response with the same input, so it sends only
-        // the output. The final answer has no function call, so the request of RunStep 2 sends
-        // the Host sentence in place of the outputs (ADR 0110 section 5).
-        (
-            "f42",
-            0xf620,
-            Moment::DuringRequest(2),
-            json!([
-                [0, "tool_request", MESSAGE, required, []],
-                [1, "advisory", null, none, [call]],
-                [2, "tool_request", STEERED, required, []],
-                [3, "advisory", null, none, [call, "call_finish_1"]]
-            ]),
-            "2",
-        ),
-    ];
+    // While the response of RunStep 1 with the `finish` call that counts is out. The Host
+    // retains the input, the Run completes at that `finish` call and opens again, and the next
+    // RunStep reads the input (ADR 0111 section 5). The Run sends no closing request, so no
+    // later moment of the Run has a request.
+    let cases = [(
+        "f42",
+        0xf620,
+        Moment::DuringRequest(1),
+        json!([
+            [0, "tool_request", MESSAGE, required, []],
+            [1, "tool_request", STEERED, required, [call]]
+        ]),
+        "1",
+    )];
     for (prefix, suffix, moment, expected_steps, position) in cases {
         let (scope, _, run_id) = queued(&store, prefix).await;
         let input = steering(&store, &scope, suffix, &run_id, "Keep the voice.", None).await;
@@ -115,18 +86,60 @@ async fn the_author_steers_at_each_run_step_position_and_the_next_run_step_reads
         settle(&store, &admin, &scope, &run_id, &author)
             .await
             .unwrap();
+        // The answer of each `finish` call, and its Agent Decision.
+        let finished: Vec<(i64, String, String)> = admin
+            .query(
+                "SELECT decision_position::bigint, arguments ->> 'answer', decision_id::text
+                   FROM storyos.tool_calls
+                  WHERE run_id = $1::text::uuid AND function_name = 'finish'
+                  ORDER BY decision_position",
+                &[&run_id],
+            )
+            .await
+            .unwrap()
+            .iter()
+            .map(|row| (row.get(0), row.get(1), row.get(2)))
+            .collect();
+        let results = storyos_application::inspect_agent_run(
+            &store,
+            &scope,
+            &run_id,
+            &AgentRunReadSelection::Current,
+        )
+        .await
+        .unwrap()
+        .unwrap()
+        .results
+        .unwrap_or_default();
+        let answers: Vec<Value> = results
+            .iter()
+            .map(|result| match result {
+                AgentRunResultInspect::Answer { decision_id, text } => json!([decision_id, text]),
+                other => json!(format!("{other:?}")),
+            })
+            .collect();
 
+        // As with the two closing answers before ADR 0111, the Run has one result: the answer of
+        // the `finish` call after the steering input. The answer of the first `finish` call stays
+        // in the record of RunStep 0.
         assert_eq!(
             (
                 step_requests(&admin, &run_id).await,
                 steering_facts(&store, &scope, &run_id).await,
                 author.answers.into_inner().unwrap(),
+                finished
+                    .iter()
+                    .map(|(position, answer, _)| (*position, answer.clone()))
+                    .collect::<Vec<_>>(),
+                answers,
             ),
             (
                 expected_steps,
                 json!({"status": format!("{:?}", AgentRunStatus::Completed),
                        "inputs": [[position, "Keep the voice.", true]]}),
                 vec![SteeringAnswer::Retained],
+                vec![(0, ADVISORY_TEXT.to_owned()), (1, ADVISORY_TEXT.to_owned())],
+                vec![json!([finished[1].2, ADVISORY_TEXT])],
             ),
             "{moment:?}"
         );
@@ -182,10 +195,10 @@ async fn a_steering_input_of_a_later_run_step_joins_its_references_up_to_eight()
         )
         .await,
     ];
-    // While the closing request is out.
+    // While the response with the `finish` call is out.
     let author = AuthorAt::new(
         &store,
-        Moment::DuringRequest(2),
+        Moment::DuringRequest(1),
         AuthorAction::Steer(inputs),
     );
     settle(&store, &admin, scope, &run_id, &author)
@@ -201,7 +214,7 @@ async fn a_steering_input_of_a_later_run_step_joins_its_references_up_to_eight()
             author.answers.into_inner().unwrap(),
         ),
         (
-            json!([[0, before], [1, before], [2, after], [3, after]]),
+            json!([[0, before], [1, after]]),
             vec![
                 SteeringAnswer::Retained,
                 SteeringAnswer::Refused(AgentRunControlRefusal::ReferenceLimit),
@@ -272,12 +285,7 @@ async fn after_a_steering_input_the_next_propose_edit_call_revises_the_moved_can
         ),
         (
             vec![opened(0), opened(1)],
-            json!([
-                [0, reference(0)],
-                [1, reference(1)],
-                [2, reference(2)],
-                [3, reference(2)]
-            ]),
+            json!([[0, reference(0)], [1, reference(1)], [2, reference(2)]]),
             json!("completed"),
         )
     );
@@ -288,31 +296,15 @@ async fn after_a_steering_input_the_next_propose_edit_call_revises_the_moved_can
 async fn the_author_cancels_at_each_run_step_position_and_no_later_run_step_opens() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
-    let cases = [
-        (
-            "f43",
-            0xf630,
-            Moment::DuringRequest(1),
-            json!([0]),
-            json!([[0, null]]),
-        ),
-        // After the result of a `finish` call that counted, and before the closing request.
-        (
-            "f44",
-            0xf640,
-            Moment::BeforeRequest(2),
-            json!([0, 1]),
-            json!([[0, "tool_request"]]),
-        ),
-        // While the closing request is out.
-        (
-            "f45",
-            0xf650,
-            Moment::DuringRequest(2),
-            json!([0, 1]),
-            json!([[0, "tool_request"], [1, null]]),
-        ),
-    ];
+    // While the response of RunStep 1 with the `finish` call is out. The Run sends no closing
+    // request, so no later moment of the Run has a request (ADR 0111).
+    let cases = [(
+        "f43",
+        0xf630,
+        Moment::DuringRequest(1),
+        json!([0]),
+        json!([[0, null]]),
+    )];
     for (prefix, suffix, moment, requirements, attempts) in cases {
         let (scope, _, run_id) = queued(&store, prefix).await;
         let cancel = Box::new(cancellation(&store, &scope, suffix, &run_id).await);
@@ -529,7 +521,6 @@ async fn a_pause_before_the_first_request_opens_no_position_and_the_input_opens_
     let (store, admin) = stores().await;
     let tool_loop = DeploymentDestination::HostFakeToolLoop;
     let (paused, queued_only) = (true, false);
-    let call = "call_finish";
     let cases = [
         (["fb0", "fb1"], 0xfb90, paused),
         (["fb2", "fb3"], 0xfb92, queued_only),
@@ -584,11 +575,8 @@ async fn a_pause_before_the_first_request_opens_no_position_and_the_input_opens_
                 steering_facts(&store, &scope, &run_id).await,
             ),
             (
-                json!([
-                    [1, "tool_request", STEERED, "required", []],
-                    [2, "advisory", null, "none", [call]]
-                ]),
-                json!(["completed", 2, [0, 1, 2], STEERED]),
+                json!([[1, "tool_request", STEERED, "required", []]]),
+                json!(["completed", 1, [0, 1], STEERED]),
                 json!({"status": format!("{:?}", AgentRunStatus::Completed),
                        "inputs": [["1", "Keep the voice.", true]]}),
             ),

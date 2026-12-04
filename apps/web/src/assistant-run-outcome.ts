@@ -117,7 +117,7 @@ export function researchArtifactLines(artifact: ResearchArtifactInspect): { clai
 
 /**
  * A request that stopped without a result: an unknown outcome that waits, a paused successor, or
- * a completed Run with no result, for example a closing response with no text (ADR 0091).
+ * a completed Run with no result, for example a `finish` call with an empty answer (ADR 0111).
  * Nothing changes it later.
  */
 export function stoppedWithoutResult(run: GetAgentRunResponse): boolean {

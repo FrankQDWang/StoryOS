@@ -158,7 +158,9 @@ async fn each_run_step_records_the_plan_and_the_run_read_gives_the_newest_one() 
                     Some(String::new())
                 ),
             ],
-            vec![None, first, second, last.clone()],
+            // The `finish` call of RunStep 2 ends the Run, so no request reads the last plan
+            // (ADR 0111). The Run read gives it after the end of the Run.
+            vec![None, first, second],
             (AgentRunStatus::Completed, last),
         )
     );

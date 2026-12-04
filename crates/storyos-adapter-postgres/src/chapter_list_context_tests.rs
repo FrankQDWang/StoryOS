@@ -3,12 +3,15 @@
 
 use crate::statement_cache::Client;
 use serde_json::{Value, json};
-use storyos_application::{ConversationSelection, CreateChapterInput, EditorSessionStore};
+use storyos_application::{
+    ConversationSelection, CreateChapterInput, EditorSessionStore, ProjectScope,
+};
 use storyos_core::{
     ACTIVE_COMPACTION_POSITIONS_PREFIX, ACTIVE_COMPACTION_REQUEST_PREFIX, CreateChapterPlacement,
     TransitionOutcome, hex_sha256,
 };
 
+use crate::PostgresProjectReader;
 use crate::shared_tests::agent_run_finish_rule::complete;
 use crate::shared_tests::agent_run_finish_rule::conversation_of;
 use crate::shared_tests::agent_run_steering::{
@@ -28,6 +31,21 @@ use crate::shared_tests::set_current_chapter_authority::open_session_request;
 
 /// The list of the fixture Project: one Volume with its Chapter, the Current Chapter of the Run.
 const FIXTURE_LIST: &str = "{\"volume\":\"Volume A\"}\n[1,0,\"Chapter A\",\"current\"]";
+
+/// The author message of a Run with two RunSteps. The Host refuses the `look_up_notes` call of
+/// the first response, so its `finish` call does not count, and the second response ends the Run.
+const TWO_RUN_STEPS: &str = "Help. SCRIPT:refuse look_up_notes {}";
+
+/// Admits one queued Run with two RunSteps on a new Chapter of a new Project, as `queued` does.
+async fn queued_two_run_steps(
+    store: &PostgresProjectReader,
+    prefix: &str,
+) -> (ProjectScope, String, String) {
+    let (scope, chapter_id) = assisted_chapter(store, prefix).await;
+    let new = ConversationSelection::New;
+    let run_id = admitted(store, &scope, &chapter_id, prefix, TWO_RUN_STEPS, new).await;
+    (scope, chapter_id, run_id)
+}
 
 /// For each Model Attempt of the Run in the order of its creation: its role, its RunStep, the
 /// text of each `chapter_list` item that the fake destination received, and the replaced input
@@ -75,11 +93,11 @@ fn item(text: &str) -> Value {
 async fn each_run_step_records_the_list_and_an_unchanged_incremental_request_sends_none() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
-    let (scope, _, run_id) = queued(&store, "0e1").await;
+    let (scope, _, run_id) = queued_two_run_steps(&store, "0e1").await;
     complete(&store, &admin, &scope, &run_id).await;
 
-    // The request after the `finish` output continues with an unchanged input, so it sends no
-    // list, but its Context Assembly records the same item.
+    // The request of RunStep 1 continues with an unchanged input, so it sends no list, but its
+    // Context Assembly records the same item.
     assert_eq!(
         (recorded(&admin, &run_id).await, sent(&admin, &run_id).await),
         (
@@ -97,7 +115,7 @@ async fn each_run_step_records_the_list_and_an_unchanged_incremental_request_sen
 async fn a_full_input_a_compaction_and_a_replaced_input_send_the_list_and_a_summary_sends_none() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
-    // The destination lost the closing reference of the Run before the third Run, so the third
+    // The destination lost the reference of the last response of the second Run, so the third
     // Run sends its full input again.
     let (scope, chapter_id, first) = queued(&store, "0e2").await;
     complete(&store, &admin, &scope, &first).await;
@@ -123,7 +141,8 @@ async fn a_full_input_a_compaction_and_a_replaced_input_send_the_list_and_a_summ
     let expired = expired.await;
     complete(&store, &admin, &scope, &expired).await;
     let compacting = format!(
-        "{ACTIVE_COMPACTION_REQUEST_PREFIX} {ACTIVE_COMPACTION_POSITIONS_PREFIX} 1. Help again."
+        "{ACTIVE_COMPACTION_REQUEST_PREFIX} {ACTIVE_COMPACTION_POSITIONS_PREFIX} 1. Help again. \
+         SCRIPT:refuse look_up_notes {{}}"
     );
     let (scope, chapter_id, first) = queued(&store, "0e5").await;
     complete(&store, &admin, &scope, &first).await;
@@ -151,7 +170,6 @@ async fn a_full_input_a_compaction_and_a_replaced_input_send_the_list_and_a_summ
             json!([
                 ["rejected_create", 0, [FIXTURE_LIST], null],
                 ["decision", 0, [FIXTURE_LIST], null],
-                ["decision", 1, [], null],
             ]),
             json!([
                 ["decision", 0, [FIXTURE_LIST], null],
@@ -162,7 +180,6 @@ async fn a_full_input_a_compaction_and_a_replaced_input_send_the_list_and_a_summ
             json!([
                 ["decision", 0, [FIXTURE_LIST], null],
                 ["decision", 1, [FIXTURE_LIST], true],
-                ["decision", 2, [], null]
             ]),
         )
     );
@@ -173,7 +190,7 @@ async fn a_full_input_a_compaction_and_a_replaced_input_send_the_list_and_a_summ
 async fn a_rename_and_a_new_chapter_between_two_run_steps_send_the_new_list_as_a_replaced_input() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
-    let (scope, chapter_id, renamed) = queued(&store, "0e8").await;
+    let (scope, chapter_id, renamed) = queued_two_run_steps(&store, "0e8").await;
     let call = rename(&store, &scope, 0x0f10, &chapter_id, "Harbor").await;
     let author = AuthorAt::new(
         &store,
@@ -183,7 +200,7 @@ async fn a_rename_and_a_new_chapter_between_two_run_steps_send_the_new_list_as_a
     settle(&store, &admin, &scope, &renamed, &author)
         .await
         .unwrap();
-    let (scope, chapter_id, extended) = queued(&store, "0e9").await;
+    let (scope, chapter_id, extended) = queued_two_run_steps(&store, "0e9").await;
     let volume_id: String = admin
         .query_one(
             "SELECT parent_volume_id::text FROM storyos.manuscript_objects
@@ -277,7 +294,7 @@ async fn an_edit_of_another_chapter_that_keeps_its_length_sends_no_replaced_inpu
         .unwrap();
     let before = head(&admin, &edited).await.0;
     let new = ConversationSelection::New;
-    let run_id = admitted(&store, &scope, &current, "0ef", "Help.", new).await;
+    let run_id = admitted(&store, &scope, &current, "0ef", TWO_RUN_STEPS, new).await;
     // While the first request is out, the author opens the other Chapter and edits it.
     let call = select(&store, &admin, &scope, (writer, 0x0f16), &edited, &current).await;
     let snow = (writer.as_ref(), 2, "0f22");
@@ -295,7 +312,7 @@ async fn an_edit_of_another_chapter_that_keeps_its_length_sends_no_replaced_inpu
         .unwrap();
 
     // The head of the other Chapter moves, and its length stays. The list text stays, so the
-    // closing request continues with an unchanged input and sends no list (ADR 0085).
+    // request of RunStep 1 continues with an unchanged input and sends no list (ADR 0085).
     let list = "{\"volume\":\"Volume A\"}\n[1,0,\"Chapter A\",\"current\"]\n[2,5,\"Fog\"]";
     assert_ne!(head(&admin, &edited).await.0, before);
     assert_eq!(
@@ -352,7 +369,7 @@ async fn the_archive_of_a_project_whose_run_has_the_list_builds_and_packs_its_re
         .map(|item| item["content"].clone())
         .collect();
 
-    assert_eq!(lists, [FIXTURE_LIST, FIXTURE_LIST]);
+    assert_eq!(lists, [FIXTURE_LIST]);
 }
 
 #[tokio::test]

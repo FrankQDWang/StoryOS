@@ -27,10 +27,10 @@ fn synthesis(summary: &str, citations: Value) -> Value {
 }
 
 /// The facts of a completed Run whose first RunStep made the `research` call and whose next
-/// `required` RunSteps made the Host `calls`, before the closing RunStep.
+/// `required` RunSteps made the Host `calls`. The Run ends at the RunStep with the counted `finish`
+/// call (ADR 0111).
 fn completed(research: &str, required: usize, calls: Value, artifacts: Value) -> Value {
-    let mut steps = vec![json!(["tool_request", "required"]); required + 1];
-    steps.push(json!(["advisory", "none"]));
+    let steps = vec![json!(["tool_request", "required"]); required + 1];
     let mut all = vec![json!([research, "settled", null, null])];
     all.extend(calls.as_array().unwrap().iter().cloned());
     json!({"status": "completed", "steps": steps, "calls": all, "artifacts": artifacts})
@@ -54,7 +54,7 @@ async fn a_valid_call_records_one_artifact_with_the_lineage_of_its_agent_decisio
         .query_one(
             "SELECT requirement.operation_requirement_id::text, attempt.model_attempt_id::text,
                     attempt.decision_id::text, search.tool_call_id::text,
-                    snapshot.source_snapshot_id::text, closing.continuation_binding_id::text
+                    snapshot.source_snapshot_id::text, attempt.continuation_binding_id::text
                FROM storyos.model_attempts AS attempt
                JOIN storyos.operation_requirements AS requirement
                  ON (requirement.run_id, requirement.decision_position,
@@ -64,8 +64,6 @@ async fn a_valid_call_records_one_artifact_with_the_lineage_of_its_agent_decisio
                  ON search.run_id = attempt.run_id AND search.function_name = 'web_search'
                JOIN storyos.source_snapshots AS snapshot
                  ON snapshot.tool_call_id = search.tool_call_id AND snapshot.entry_position = 0
-               JOIN storyos.model_attempts AS closing
-                 ON closing.run_id = attempt.run_id AND closing.decision_position = 2
               WHERE attempt.run_id = $1::text::uuid AND attempt.decision_position = 1",
             &[&run_id],
         )
@@ -102,7 +100,8 @@ async fn a_valid_call_records_one_artifact_with_the_lineage_of_its_agent_decisio
         .await
         .unwrap()
         .is_some();
-    // A closing response with no text gives no final answer, and the Artifact stays the result.
+    // A `finish` call with an empty answer gives no final answer, and the Artifact stays the
+    // result.
     let quiet = project
         .settle(
             "872",
@@ -118,7 +117,7 @@ async fn a_valid_call_records_one_artifact_with_the_lineage_of_its_agent_decisio
         .admin
         .query_one(
             "SELECT continuation_binding_id::text FROM storyos.model_attempts
-              WHERE run_id = $1::text::uuid AND decision_position = 2",
+              WHERE run_id = $1::text::uuid AND decision_position = 1",
             &[&quiet],
         )
         .await
@@ -129,9 +128,10 @@ async fn a_valid_call_records_one_artifact_with_the_lineage_of_its_agent_decisio
         AgentRunDecisionInspect::ResearchSynthesis { continuation_binding_id, .. }
             if continuation_binding_id.is_some() && continuation_binding_id == quiet_binding
     );
-    // "Use this in the story": the next Run of the Conversation continues the closing response,
-    // and its Proposal names the Artifact (ADR 0087 section 8). After a Run with no Artifact, the
-    // Proposal names no Artifact. Each Proposal needs free blocks, so that Run has its own Project.
+    // "Use this in the story": the next Run of the Conversation continues the response with the
+    // `finish` call, and its Proposal names the Artifact (ADR 0087 section 8). After a Run with no
+    // Artifact, the Proposal names no Artifact. Each Proposal needs free blocks, so that Run has
+    // its own Project.
     let fresh = research_project("87d").await;
     let mut story_lineages = Vec::new();
     for (project, prefix, earlier) in [(&project, "873", &run_id), (&fresh, "87c", &fresh.first)] {

@@ -2,7 +2,7 @@
 //! tell it when its work comes near to that limit (ADR 0103 section 5). `{limit}`, `{left}`, and
 //! `{tool}` are the places of the numbers and of the name of the output Tool.
 
-use storyos_core::{RunStepPlace, StepLimitNotice, ToolChoice};
+use storyos_core::{RunStepPlace, StepLimitNotice};
 
 /// The paragraph of a Run of the author with its limit of RunSteps. It follows the paragraph of
 /// the steps in `TOOL_LOOP_INSTRUCTIONS`.
@@ -41,10 +41,10 @@ pub(crate) fn subrun_limit_paragraph(max_run_steps: u64) -> String {
     SUBRUN_LIMIT_SENTENCE.replace("{limit}", &max_run_steps.to_string())
 }
 
-/// The sentence near the limit at the end of the instructions of the decision request at `place`
-/// with `tool_choice`, when it has one. A Run with an output Tool gets the sentences that name
+/// The sentence near the limit at the end of the instructions of the decision request at `place`,
+/// when it has one. A Run with an output Tool gets the sentences that name
 /// that Tool.
-fn notice_sentence(place: RunStepPlace, tool_choice: ToolChoice) -> Option<String> {
+fn notice_sentence(place: RunStepPlace) -> Option<String> {
     let left = |count: u64| match count {
         1 => "1 step is left".to_owned(),
         count => format!("{count} steps are left"),
@@ -52,7 +52,7 @@ fn notice_sentence(place: RunStepPlace, tool_choice: ToolChoice) -> Option<Strin
     let tool = place
         .last_step_operation
         .map(storyos_core::ToolOperation::function_name);
-    let (sentence, count) = match (place.notice(tool_choice)?, tool) {
+    let (sentence, count) = match (place.notice()?, tool) {
         (StepLimitNotice::StepsLeft(count), None) => (STEPS_LEFT_SENTENCE, Some(count)),
         (StepLimitNotice::StepsLeft(count), Some(_)) => (STEPS_LEFT_OUTPUT_SENTENCE, Some(count)),
         (StepLimitNotice::LastStep, None) => (LAST_STEP_SENTENCE, None),
@@ -66,12 +66,8 @@ fn notice_sentence(place: RunStepPlace, tool_choice: ToolChoice) -> Option<Strin
 }
 
 /// `instructions` with the sentence near the limit of `place` at its end, as one more paragraph.
-pub(crate) fn with_notice(
-    instructions: String,
-    place: RunStepPlace,
-    tool_choice: ToolChoice,
-) -> String {
-    match notice_sentence(place, tool_choice) {
+pub(crate) fn with_notice(instructions: String, place: RunStepPlace) -> String {
+    match notice_sentence(place) {
         Some(sentence) => format!("{instructions}\n\n{sentence}"),
         None => instructions,
     }

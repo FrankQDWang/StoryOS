@@ -18,7 +18,7 @@ use crate::shared_tests::agent_run_finish_rule::complete;
 use crate::shared_tests::agent_run_read_chapter::project;
 use crate::shared_tests::agent_run_retrieval::adapter;
 use crate::shared_tests::agent_run_steering::cancellation;
-use crate::shared_tests::agent_run_tool_exposure::{ADVISORY, finish_then_advisory, sse};
+use crate::shared_tests::agent_run_tool_exposure::{ADVISORY, finish_stream, sse};
 use crate::shared_tests::author_edit::AUTHOR_EDIT_TEST_LOCK;
 use crate::shared_tests::command_sequence_agent_run::PAUSE_AGENT_RUN;
 use crate::shared_tests::command_sequence_support::{issued, stores};
@@ -129,16 +129,9 @@ async fn the_run_read_gives_the_working_subrun_and_the_record_gives_its_end() {
             SENTENCES.map(|sentence| (stored_read.contains(sentence), shown.contains(sentence))),
         ),
         (
-            // The first claim of the parent, the three claims of the Subrun, and the two later
-            // claims of the parent.
-            vec![
-                None,
-                working.clone(),
-                working.clone(),
-                working,
-                completed.clone(),
-                completed,
-            ],
+            // The first claim of the parent, the two claims of the Subrun, and the later claim of
+            // the parent, whose `finish` call ends it (ADR 0111).
+            vec![None, working.clone(), working, completed],
             Some(vec![SubrunEntry {
                 subrun_id: subrun.clone(),
                 title: SUBRUN_SCRIPT_TITLE.to_owned(),
@@ -149,8 +142,8 @@ async fn the_run_read_gives_the_working_subrun_and_the_record_gives_its_end() {
                 // Chapter A is the first Chapter of the Chapter list.
                 brief: "SCRIPT:read_chapter 1".to_owned(),
                 state: SubrunState::Completed,
-                // The script of the Subrun: the read, `finish`, and the final answer.
-                step_count: 3,
+                // The script of the Subrun: the read, and `finish` with the final answer.
+                step_count: 2,
                 steps: vec![SubrunStep::ChapterRead {
                     chapter_id: chapter_a,
                     title: "Chapter A".to_owned(),
@@ -276,8 +269,8 @@ async fn the_record_of_a_subrun_answers_only_for_a_subrun_of_the_project() {
 /// Item 2 of #1836: on the Agent Plan Registration, a text that the Subrun writes among its
 /// function calls is a `text` entry at its place among the entries of the calls. The final
 /// answer is not an entry. The model serves the call of the parent, one response of the Subrun
-/// with a text, a `read_chapter` call, and a second text, the `finish` call and the answer of the
-/// Subrun, and the end of the parent.
+/// with a text, a `read_chapter` call, and a second text, the `finish` call of the Subrun with its
+/// answer, and the `finish` call of the parent (ADR 0111).
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
 async fn a_text_among_the_calls_of_a_subrun_is_an_entry_at_its_place() {
@@ -293,7 +286,7 @@ async fn a_text_among_the_calls_of_a_subrun_is_an_entry_at_its_place() {
         text("msg_02", "再看结果。"),
     ];
     let mut subrun = vec![response("resp_910_read", Reference::Kept, &output)];
-    subrun.extend(finish_then_advisory("resp_910_subrun"));
+    subrun.push(finish_stream("resp_910_subrun"));
     let (scope, run_id, served) = plan_parent(&store, &admin, "910", subrun).await;
     let claim = claim_run(&admin, scope.clone(), run_id.clone()).await;
     (complete_agent_run(&store, &adapter(), &NoContractFaults, &RuntimeClock, &claim))
@@ -314,7 +307,7 @@ async fn a_text_among_the_calls_of_a_subrun_is_an_entry_at_its_place() {
                 title: "读".to_owned(),
                 brief: "读第一章。".to_owned(),
                 state: SubrunState::Completed,
-                step_count: 3,
+                step_count: 2,
                 steps: vec![
                     text("先读第一章。"),
                     SubrunStep::ChapterRead {
@@ -325,7 +318,7 @@ async fn a_text_among_the_calls_of_a_subrun_is_an_entry_at_its_place() {
                 ],
                 answer: Some(ADVISORY.to_owned()),
             }),
-            6,
+            4,
         )
     );
 }
@@ -386,7 +379,7 @@ async fn the_answer_beside_a_call_of_the_last_run_step_is_not_an_entry() {
             12,
             vec![read; 11],
             Some("灯在渡口。".to_owned()),
-            15,
+            14,
         )
     );
 }
@@ -417,7 +410,7 @@ async fn a_text_beside_an_invalid_batch_is_an_entry() {
 
     assert_eq!(
         (record.state, record.steps, served.await.unwrap().len()),
-        (SubrunState::NoResult, vec![text], 4)
+        (SubrunState::NoResult, vec![text], 3)
     );
 }
 

@@ -33,6 +33,8 @@ A superseded Registration, and its mapping branch, stays in the code while a sto
 
 > Amended by [ADR 0110](0110-let-the-author-choose-the-reasoning-effort-of-the-model-in-the-composer-and-give-the-composer-a-new-layout.md) section 2 on 2026-12-01: the Registration `fa31` replaces `fa30` and the mapping `v16` in the code, and the installation checks before the upgrade that no Run that can continue exists (section 6).
 
+> Amended by [ADR 0111](0111-end-a-run-at-the-response-with-the-finish-call-and-take-the-final-answer-from-its-argument.md) section 9 on 2026-12-04: the Registration `fa33` replaces `fa31` and the mapping `v17` in the code, with the same check before the upgrade.
+
 ## Considered options
 
 - **Keep each earlier Registration and mapping branch.** Refused: no stored Run needs them, and each later change of the adapter must keep about eight request forms the same.

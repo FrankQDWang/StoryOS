@@ -198,7 +198,7 @@ fn a_registration_of_the_tool_loop_profile_declares_the_host_tools_of_its_mappin
             HOST_TOOL_REGISTRATION.revision,
             HOST_TOOL_REGISTRATION.tools.len(),
         ),
-        ("018f0000-0000-7001-8000-0000000e0107", 17)
+        ("018f0000-0000-7001-8000-0000000e0108", 17)
     );
     let declared = host(&HOST_TOOL_REGISTRATION);
     assert_eq!(
@@ -224,7 +224,18 @@ fn a_registration_of_the_tool_loop_profile_declares_the_host_tools_of_its_mappin
                 "required": ["skill", "path"],
                 "additionalProperties": false
             }),
-            json!({"type": "object", "properties": {}, "required": [], "additionalProperties": false}),
+            json!({
+                "type": "object",
+                "properties": {
+                    "answer": {
+                        "type": "string",
+                        "description": "The complete final answer to the author, also a question \
+                                        to the author."
+                    }
+                },
+                "required": ["answer"],
+                "additionalProperties": false
+            }),
         )
     );
 }

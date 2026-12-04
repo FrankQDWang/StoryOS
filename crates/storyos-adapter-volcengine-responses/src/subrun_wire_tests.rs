@@ -78,9 +78,9 @@ You work in steps. In each step, call one or more of the supplied functions. Sto
 call and gives you its result in the next step. When StoryOS refuses a call, the result gives the \
 reason, and you can correct the call.
 
-When the task is complete, call finish. After the result of finish, write your final answer as text, \
-and call no function. The assistant gets only this final answer, and it does not see your steps. Thus \
-the answer must be complete by itself. Give each fact with the Chapter that it comes from. When you \
+When the task is complete, call finish, and put your complete final answer in its argument answer. \
+The assistant gets only this answer: it does not see your steps or the text that you write outside \
+the answer. Thus the answer must be complete by itself. Give each fact with the Chapter that it comes from. When you \
 did not find something, say so. Write in the language of the manuscript.
 
 You have at most 12 steps for this task. The last step is only for your final answer: StoryOS \

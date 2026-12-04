@@ -202,7 +202,8 @@ impl ModelProviderAdapter for FakeDestination {
         // A continuation rejection applies only to the first RunStep of a Run, unless the script
         // loses each reference, and a RunStep that continues from a recovered response is not
         // lost again.
-        let later_step = !create.tool_outputs.is_empty()
+        let run_create = tool_loop_plan::run_request(create);
+        let later_step = !run_create.tool_outputs.is_empty()
             && !create
                 .author_message
                 .ends_with(recovery_plan::STEP_REFERENCE_EXPIRES);
@@ -241,9 +242,11 @@ impl ModelProviderAdapter for FakeDestination {
                     CreatePurpose::MemoryCapture(_) => capture_plan::plan(create),
                     CreatePurpose::MemoryConsolidation => consolidation_plan::plan(create),
                     CreatePurpose::IntentPass => intent_plan::plan(create),
-                    CreatePurpose::Decision | CreatePurpose::Subrun => tool_loop_plan::plan(create),
-                    CreatePurpose::CompactionSummary => tool_loop_plan::plan(create),
-                    CreatePurpose::ToolQualification(_) => tool_loop_plan::plan(create),
+                    CreatePurpose::Decision | CreatePurpose::Subrun => {
+                        tool_loop_plan::plan(&run_create)
+                    }
+                    CreatePurpose::CompactionSummary => tool_loop_plan::plan(&run_create),
+                    CreatePurpose::ToolQualification(_) => tool_loop_plan::plan(&run_create),
                 };
                 let preview = stream_preview_plan::apply(create, &mut planned);
                 let reference = recovery_plan::mint_response_reference(
@@ -364,10 +367,12 @@ fn stub_names_unsent_call(create: &CreateRequest) -> bool {
 
 /// The current input that a request sends, as the tool loop wire sends it: an incremental
 /// continuation with Tool outputs or with the Host sentence sends it only when it changed after
-/// the prior response read it. A changed input says that it replaces the earlier input (ADR 0085,
-/// ADR 0110 section 5).
+/// the prior response read it, or when the prior response is the response with the `finish` call
+/// of an earlier Run. A changed input says that it replaces the earlier input (ADR 0085, ADR 0110
+/// section 5, ADR 0111).
 fn current_input(create: &CreateRequest) -> serde_json::Value {
     let incremental = create.previous_response_reference.is_some()
+        && create.prior_response != storyos_core::PriorResponseCalls::EarlierRun
         && (!create.tool_outputs.is_empty() || create.host_sentence().is_some());
     let replaced =
         create.previous_response_reference.is_some() && create.prior_input == PriorInput::Replaced;

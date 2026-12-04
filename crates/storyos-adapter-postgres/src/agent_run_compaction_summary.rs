@@ -202,6 +202,7 @@ async fn waiting_outputs(
         None => Vec::new(),
     };
     outputs.retain(|output| output.origin == ToolOutputOrigin::PriorResponse);
+    outputs.extend(prior.earlier_run_outputs(claim));
     let unexecuted = prior.unexecuted_calls(&outputs)?;
     Ok((outputs, unexecuted))
 }

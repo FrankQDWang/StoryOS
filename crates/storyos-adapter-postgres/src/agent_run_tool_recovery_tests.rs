@@ -20,7 +20,7 @@ use crate::shared_tests::agent_run_tool_dispatch::{
     POST, RESULT, SEARCH, attempt, client, exa_tools, interrupted_attempt, mcp_replies, point_mcp,
     reply, settled_event, tool_facts, tool_run,
 };
-use crate::shared_tests::agent_run_tool_exposure::advisory_stream;
+use crate::shared_tests::agent_run_tool_exposure::finish_stream;
 use crate::shared_tests::agent_run_tool_recovery::{Fault, FaultAt};
 use crate::shared_tests::author_edit::AUTHOR_EDIT_TEST_LOCK;
 use crate::shared_tests::command_sequence_agent_run::CANCEL_AGENT_RUN;
@@ -195,7 +195,7 @@ async fn a_cancel_after_the_claim_sends_nothing_and_the_next_message_asks_with_a
     let (model_base, _model) = destination(vec![
         text_and_call_stream("resp_081", "call_01", "web_search", SEARCH, "completed"),
         text_and_call_stream("resp_081_2", "call_01", "web_search", SEARCH, "completed"),
-        advisory_stream("resp_081_3"),
+        finish_stream("resp_081_3"),
     ])
     .await;
     let (scope, run_id) = research_run(&store, &admin, "081", &model_base).await;
@@ -258,7 +258,8 @@ async fn a_cancel_after_the_claim_sends_nothing_and_the_next_message_asks_with_a
         .query_one(
             "SELECT count(DISTINCT tool_call_id), count(DISTINCT destination_attempt_id),
                     count(DISTINCT attempt #> '{context_assembly}')
-               FROM storyos.tool_calls WHERE run_id IN ($1::text::uuid, $2::text::uuid)",
+               FROM storyos.tool_calls WHERE run_id IN ($1::text::uuid, $2::text::uuid)
+                AND registration_id IS DISTINCT FROM 'host_tools'",
             &[&run_id, &next_run],
         )
         .await

@@ -2,7 +2,7 @@ use super::{AgentRunKind, MEMORY_CAPTURE_MAX_RUN_STEPS, SUBRUN_MAX_RUN_STEPS, yi
 use crate::{
     AGENT_PLAN_REGISTRATION, BudgetBounds, HOST_FAKE_TOOL_LOOP_REGISTRATION, MAX_RUN_STEPS,
     MemoryCaptureAssembly, ModelCapability, ProjectionMode, RunStepLimit, StepLimitNotice,
-    ToolChoice, ToolOperation, assemble_memory_capture_context, step_tool_choice,
+    ToolChoice, ToolOperation, assemble_memory_capture_context,
 };
 
 #[test]
@@ -63,23 +63,55 @@ fn only_a_run_of_the_author_compacts_with_a_registration_that_compacts() {
 
 /// The branch of an expired Run and the branches of the create request and of the next RunStep:
 /// a background Run rebuilds no prior response, reads no Chapter work and no steering input, and
-/// requires a call in each request. A Subrun has the same branches, but the finish rule decides
-/// its `tool_choice`.
+/// requires a call in each request. The finish rule reads each of its RunSteps as open, so the
+/// Host executes its output call in its last RunStep. A Subrun has the same branches, but it ends
+/// at a `finish` call that counted, and its last RunStep allows no call (ADR 0111).
 #[test]
 fn a_background_run_has_no_chapter_work_and_requires_a_call_in_each_request() {
+    const REQUIRED: ToolChoice = ToolChoice::Required;
+    const NONE: ToolChoice = ToolChoice::None;
+    const LAST: RunStepLimit = RunStepLimit::Last;
+    const OPEN: RunStepLimit = RunStepLimit::Open;
     assert_eq!(
         AgentRunKind::ALL.map(|kind| (
             kind.rebuilds_expired_reference(),
             kind.reads_chapter_work(),
             kind.reads_steering(),
             kind.fixed_tool_choice(),
+            kind.ends_at_finish(),
+            [0, kind.max_run_steps() - 1].map(|position| kind.tool_choice(position)),
+            kind.finish_rule_limit(kind.max_run_steps() - 1),
         )),
         [
-            (true, true, true, None),
-            (false, false, false, Some(ToolChoice::Required)),
-            (false, false, false, Some(ToolChoice::Required)),
-            (false, false, false, Some(ToolChoice::Required)),
-            (false, false, false, None),
+            (true, true, true, None, true, [REQUIRED, NONE], LAST),
+            (
+                false,
+                false,
+                false,
+                Some(REQUIRED),
+                false,
+                [REQUIRED; 2],
+                OPEN
+            ),
+            (
+                false,
+                false,
+                false,
+                Some(REQUIRED),
+                false,
+                [REQUIRED; 2],
+                OPEN
+            ),
+            (
+                false,
+                false,
+                false,
+                Some(REQUIRED),
+                false,
+                [REQUIRED; 2],
+                OPEN
+            ),
+            (false, false, false, None, true, [REQUIRED, NONE], LAST),
         ]
     );
 }
@@ -209,17 +241,13 @@ fn only_a_run_of_the_author_reads_the_intents() {
     );
 }
 
-/// Only the last 4 RunSteps of a Run of the author, of a capture, and of a Subrun have a sentence near the limit
-/// (ADR 0103 section 5). A closing request before the last RunStep has none.
+/// Only the last 4 RunSteps of a Run of the author, of a capture, and of a Subrun have a sentence
+/// near the limit (ADR 0103 section 5).
 #[test]
 fn only_the_last_four_run_steps_have_a_notice_of_the_limit() {
     let notices = |kind: AgentRunKind| {
         (0..kind.max_run_steps())
-            .map(|position| {
-                let tool_choice = (kind.fixed_tool_choice())
-                    .unwrap_or_else(|| step_tool_choice(kind.run_step_limit(position), &[]));
-                kind.run_step_place(position).notice(tool_choice)
-            })
+            .map(|position| kind.run_step_place(position).notice())
             .collect::<Vec<_>>()
     };
     let expected = |open: usize| {
@@ -232,13 +260,10 @@ fn only_the_last_four_run_steps_have_a_notice_of_the_limit() {
         ]);
         notices
     };
-    let closing =
-        |position| (AgentRunKind::Author.run_step_place(position)).notice(ToolChoice::None);
     assert_eq!(
         (
             notices(AgentRunKind::Author),
             notices(AgentRunKind::MemoryCapture),
-            [5, 21, 23].map(closing),
             notices(AgentRunKind::MemoryConsolidation),
             notices(AgentRunKind::IntentPass),
             notices(AgentRunKind::Subrun),
@@ -246,7 +271,6 @@ fn only_the_last_four_run_steps_have_a_notice_of_the_limit() {
         (
             expected(20),
             expected(4),
-            [None, None, Some(StepLimitNotice::LastStep)],
             vec![None],
             vec![None, None],
             expected(8),

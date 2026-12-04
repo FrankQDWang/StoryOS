@@ -83,14 +83,22 @@ pub(crate) fn text_item(text: &str) -> NativeStreamItem {
     }
 }
 
-/// One complete `finish` call with `call_id`.
+/// The final answer of `finish_item`.
+pub(crate) const FINISH_ANSWER: &str = "The answer.";
+
+/// One complete `finish` call with `call_id` and the answer `FINISH_ANSWER`.
 pub(crate) fn finish_item(call_id: &str) -> NativeStreamItem {
+    answer_item(call_id, FINISH_ANSWER)
+}
+
+/// One complete `finish` call with `call_id` and the final answer `answer` (ADR 0111).
+pub(crate) fn answer_item(call_id: &str, answer: &str) -> NativeStreamItem {
     NativeStreamItem {
         item_id: format!("fc_{call_id}"),
         role: StreamItemRole::Tool,
         text: None,
         call_id: Some(call_id.to_owned()),
-        arguments: Some("{}".to_owned()),
+        arguments: Some(json!({ "answer": answer }).to_string()),
         native_type: Some(storyos_core::FUNCTION_CALL_NATIVE_TYPE.to_owned()),
         name: Some("finish".to_owned()),
         ..text_item("")
@@ -116,17 +124,16 @@ pub(crate) fn propose_edit_item(
     }
 }
 
-/// The response that a model of the tool loop gives before its closing `response`: one
-/// `finish` call with the usage of `response`. Its reference is the reference of `response`
-/// with `_finish`.
-pub(crate) fn finish_before(response: &ModelResponse) -> ModelResponse {
+/// The response of a model of the tool loop that ends its Run with the text of `response`: one
+/// `finish` call whose answer is that text, with the reference and the usage of `response`
+/// (ADR 0111).
+pub(crate) fn finish_with_text(response: &ModelResponse) -> ModelResponse {
+    let text: Vec<&str> = (response.items.iter())
+        .filter_map(|item| item.text.as_deref())
+        .collect();
     ModelResponse {
         state: StreamItemState::Complete,
-        items: vec![finish_item("call_finish")],
-        response_reference: response
-            .response_reference
-            .as_ref()
-            .map(|reference| format!("{reference}_finish")),
+        items: vec![answer_item("call_finish", &text.join("\n\n"))],
         ..response.clone()
     }
 }

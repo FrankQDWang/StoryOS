@@ -27,22 +27,29 @@ impl RunPreview {
     }
 
     /// The Run Preview of the items of one Model Attempt: the text of its message items in item
-    /// order, and the change texts of its newest `propose_edit` function call. No reasoning
-    /// summary, no refusal, and no other Tool arguments. `None` when no text is there.
+    /// order and then the started `answer` of its newest `finish` call (ADR 0111), and the change
+    /// texts of its newest `propose_edit` function call. No reasoning summary, no refusal, no
+    /// JSON syntax, and no other Tool arguments. `None` when no text is there.
     pub fn of_items(items: &[NativeStreamItem]) -> Option<Self> {
+        let newest_call = |operation: ToolOperation| {
+            (items.iter().rev())
+                .find(|item| {
+                    item.role == StreamItemRole::Tool
+                        && item.native_type.as_deref() == Some(FUNCTION_CALL_NATIVE_TYPE)
+                        && item.name.as_deref() == Some(operation.function_name())
+                })
+                .and_then(|item| item.arguments.as_deref())
+        };
+        let answer = newest_call(ToolOperation::Finish)
+            .and_then(crate::propose_edit_preview::started_answer);
         let answer_text = (items.iter())
             .filter(|item| item.role == StreamItemRole::Assistant)
             .filter_map(|item| item.text.as_deref())
+            .chain(answer.as_deref())
             .filter(|text| !text.is_empty())
             .collect::<Vec<_>>()
             .join("\n\n");
-        let change_texts = (items.iter().rev())
-            .find(|item| {
-                item.role == StreamItemRole::Tool
-                    && item.native_type.as_deref() == Some(FUNCTION_CALL_NATIVE_TYPE)
-                    && item.name.as_deref() == Some(ToolOperation::ProposeEdit.function_name())
-            })
-            .and_then(|item| item.arguments.as_deref())
+        let change_texts = newest_call(ToolOperation::ProposeEdit)
             .map(crate::propose_edit_preview::started_candidate_texts)
             .unwrap_or_default();
         let has_text = !answer_text.is_empty() || change_texts.iter().any(|text| !text.is_empty());

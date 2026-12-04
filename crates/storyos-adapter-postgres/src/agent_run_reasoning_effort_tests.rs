@@ -47,8 +47,8 @@ fn decisions(steps: &[(i64, &str)], effort: &str) -> Vec<Value> {
         .collect()
 }
 
-/// A Run with the effort `low` sends `low` in each request, also in the closing request after
-/// `finish`. A steering input before the third request does not change the effort of the Run.
+/// A Run with the effort `low` sends `low` in each request. A steering input before the third
+/// request does not change the effort of the Run.
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
 async fn a_run_sends_its_effort_in_each_request_and_a_steering_input_does_not_change_it() {
@@ -83,8 +83,7 @@ async fn a_run_sends_its_effort_in_each_request_and_a_steering_input_does_not_ch
     .await;
 
     // The steering input stops the prepared request of RunStep 2 before its dispatch, so RunStep
-    // 2 has no Model Attempt. RunStep 3 reads the input. The request of RunStep 4 is the closing
-    // request, with no Tool choice.
+    // 2 has no Model Attempt. RunStep 3 reads the input, and its `finish` call ends the Run.
     assert_eq!(
         (
             author.answers.into_inner().unwrap(),
@@ -96,15 +95,7 @@ async fn a_run_sends_its_effort_in_each_request_and_a_steering_input_does_not_ch
             json!([3]),
             json!([
                 "low",
-                decisions(
-                    &[
-                        (0, "required"),
-                        (1, "required"),
-                        (3, "required"),
-                        (4, "none"),
-                    ],
-                    "low"
-                )
+                decisions(&[(0, "required"), (1, "required"), (3, "required")], "low")
             ]),
         )
     );
@@ -139,11 +130,8 @@ async fn a_run_with_no_requested_effort_sends_the_default_of_its_registration() 
             sent_efforts(&admin, &run_id).await,
         ],
         [
-            json!(["high", decisions(&[(0, "required"), (1, "none")], "high")]),
-            json!([
-                "medium",
-                decisions(&[(0, "required"), (1, "none")], "medium")
-            ]),
+            json!(["high", decisions(&[(0, "required")], "high")]),
+            json!(["medium", decisions(&[(0, "required")], "medium")]),
         ]
     );
 }
@@ -182,14 +170,8 @@ async fn a_subrun_sends_the_effort_of_its_parent() {
             sent_efforts(&admin, &subrun).await,
         ],
         [
-            json!([
-                "low",
-                decisions(&[(0, "required"), (1, "required"), (2, "none")], "low")
-            ]),
-            json!([
-                "low",
-                decisions(&[(0, "required"), (1, "required"), (2, "none")], "low")
-            ]),
+            json!(["low", decisions(&[(0, "required"), (1, "required")], "low")]),
+            json!(["low", decisions(&[(0, "required"), (1, "required")], "low")]),
         ]
     );
 }
@@ -222,7 +204,6 @@ async fn the_summary_request_of_a_compaction_sends_the_effort_of_its_run() {
             [
                 ["compaction", 0, null, "low"],
                 ["decision", 0, "required", "low"],
-                ["decision", 1, "none", "low"],
             ]
         ])
     );

@@ -15,9 +15,7 @@ use crate::shared_tests::agent_run_tool_call::text_and_call_stream;
 use crate::shared_tests::agent_run_tool_dispatch::{
     Hooked, POST, RESULT, SEARCH, client, exa_tools, mcp_replies, point_mcp, reply,
 };
-use crate::shared_tests::agent_run_tool_exposure::{
-    advisory_stream, finish_stream, finish_then_advisory,
-};
+use crate::shared_tests::agent_run_tool_exposure::finish_stream;
 use crate::shared_tests::author_edit::AUTHOR_EDIT_TEST_LOCK;
 use crate::shared_tests::command_sequence_support::stores;
 use crate::shared_tests::create_volume_authority::{NamedEdit, apply_named_edit};
@@ -336,38 +334,6 @@ fn continuation_step(prefix: &str, decision: &str, outputs: Value, source: &Valu
            "cause": "tool_result_continuation", "tool_results": [source], "grant_scope": V8})
 }
 
-/// The closing RunStep at `position` that answers the `finish` call of `reference`. Its
-/// `tool_result` sources are `earlier` and the source of the `finish` call.
-async fn closing_step(
-    admin: &Client,
-    run_id: &str,
-    position: u64,
-    reference: &str,
-    earlier: &[Value],
-) -> Value {
-    let call_id = format!("call_finish_{reference}");
-    let row = admin
-        .query_one(
-            "SELECT tool_call_id::text, model_attempt_id::text, decision_id::text
-               FROM storyos.tool_calls WHERE run_id = $1::text::uuid AND call_id = $2",
-            &[&run_id, &call_id],
-        )
-        .await
-        .unwrap();
-    let mut sources = earlier.to_vec();
-    sources.push(
-        json!({"tool_call_id": row.get::<_, String>(0), "call_id": call_id,
-        "model_attempt_id": row.get::<_, String>(1), "decision_id": row.get::<_, String>(2),
-        "state": "empty", "trust": "data_only", "kept_result_tokens": null}),
-    );
-    json!({"position": position, "role": "decision", "decision": "advisory",
-           "previous_response_id": reference, "input": [{"type": "function_call_output",
-           "call_id": call_id, "output": format!(
-               r#"<tool_result source="{call_id}" state="empty">The tool answered with no entry.</tool_result>"#
-           )}],
-           "cause": "tool_result_continuation", "tool_results": sources, "grant_scope": V8})
-}
-
 /// A completed Run whose active RunStep is its last step.
 fn completed(steps: Vec<Value>) -> Value {
     let position = steps.last().unwrap()["position"].clone();
@@ -381,19 +347,11 @@ async fn a_settled_result_reenters_as_one_output_with_its_call_id_and_the_run_co
     let (_store, admin, ran) = continue_run(
         "e51",
         text_result(RESULT, false),
-        |_| finish_then_advisory("resp_e51_2").to_vec(),
+        |_| vec![finish_stream("resp_e51_2")],
         "",
     )
     .await;
     let source = source(&admin, &ran.run_id, "ok", None).await;
-    let closing = closing_step(
-        &admin,
-        &ran.run_id,
-        2,
-        "resp_e51_2",
-        std::slice::from_ref(&source),
-    )
-    .await;
 
     assert_eq!(
         (run_facts(&admin, &ran.run_id).await, ran.model, ran.mcp),
@@ -401,9 +359,8 @@ async fn a_settled_result_reenters_as_one_output_with_its_call_id_and_the_run_co
             completed(vec![
                 request_step(),
                 continuation_step("e51", "tool_request", json!([ok_output(RESULT)]), &source),
-                closing,
             ]),
-            vec![MODEL_POST.to_owned(); 3],
+            vec![MODEL_POST.to_owned(); 2],
             // One session, one tool list, and exactly one tools/call.
             vec![POST.to_owned(); 4],
         )
@@ -414,8 +371,7 @@ async fn a_settled_result_reenters_as_one_output_with_its_call_id_and_the_run_co
 #[ignore = "run through scripts/verify-project-scope.sh"]
 async fn a_refused_or_failed_call_reenters_with_its_outcome_sentence() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
-    let continuation =
-        |reference: &'static str| move |_: &str| finish_then_advisory(reference).to_vec();
+    let continuation = |reference: &'static str| move |_: &str| vec![finish_stream(reference)];
     let (_store, admin, refused) =
         continue_run("e52", ToolSide::NoAdapter, continuation("resp_e52_2"), "").await;
     let (_store, _admin, failed) = continue_run(
@@ -432,22 +388,6 @@ async fn a_refused_or_failed_call_reenters_with_its_outcome_sentence() {
     };
     let refused_source = source(&admin, &refused.run_id, "rejected", None).await;
     let failed_source = source(&admin, &failed.run_id, "unavailable", None).await;
-    let refused_closing = closing_step(
-        &admin,
-        &refused.run_id,
-        2,
-        "resp_e52_2",
-        std::slice::from_ref(&refused_source),
-    )
-    .await;
-    let failed_closing = closing_step(
-        &admin,
-        &failed.run_id,
-        2,
-        "resp_e53_2",
-        std::slice::from_ref(&failed_source),
-    )
-    .await;
 
     assert_eq!(
         (
@@ -464,7 +404,6 @@ async fn a_refused_or_failed_call_reenters_with_its_outcome_sentence() {
                     unavailable("rejected", "The Host refused this call before it was sent,"),
                     &refused_source,
                 ),
-                refused_closing,
             ]),
             completed(vec![
                 request_step(),
@@ -474,7 +413,6 @@ async fn a_refused_or_failed_call_reenters_with_its_outcome_sentence() {
                     unavailable("unavailable", "The call failed,"),
                     &failed_source,
                 ),
-                failed_closing,
             ]),
             Vec::<String>::new(),
         )
@@ -489,19 +427,11 @@ async fn an_imperative_result_stays_data_and_writes_no_chapter_and_no_proposal()
     let (_store, admin, ran) = continue_run(
         "e54",
         text_result(command, false),
-        |_| finish_then_advisory("resp_e54_2").to_vec(),
+        |_| vec![finish_stream("resp_e54_2")],
         "",
     )
     .await;
     let source = source(&admin, &ran.run_id, "ok", None).await;
-    let closing = closing_step(
-        &admin,
-        &ran.run_id,
-        2,
-        "resp_e54_2",
-        std::slice::from_ref(&source),
-    )
-    .await;
     let writes = admin
         .query_one(
             "SELECT (SELECT count(*) FROM storyos.proposals WHERE source_run_id = run.run_id),
@@ -533,7 +463,6 @@ async fn an_imperative_result_stays_data_and_writes_no_chapter_and_no_proposal()
             completed(vec![
                 request_step(),
                 continuation_step("e54", "tool_request", json!([ok_output(command)]), &source),
-                closing,
             ]),
             0,
             // The Chapter keeps only the revision of its creation.
@@ -554,16 +483,13 @@ async fn a_prose_continuation_opens_a_proposal_with_its_tool_result_lineage() {
             let change = json!({"summary": "Added the tides.",
                 "changes": [{"block_id": block, "candidate_text": "Two high waters came each day.",
                              "explanation": "The search result gives the tides."}]});
-            vec![
-                calls_stream(
-                    "resp_e55_2",
-                    &[
-                        ("call_propose", "propose_edit", &change.to_string()),
-                        ("call_finish", "finish", "{}"),
-                    ],
-                ),
-                advisory_stream("resp_e55_3"),
-            ]
+            vec![calls_stream(
+                "resp_e55_2",
+                &[
+                    ("call_propose", "propose_edit", &change.to_string()),
+                    ("call_finish", "finish", r#"{"answer":"Done."}"#),
+                ],
+            )]
         },
         "",
     )
@@ -631,7 +557,7 @@ async fn a_grant_scope_without_tool_results_refuses_the_continuation_and_the_nex
     .await;
     let (new_grant, new_scope) = current_grant(&store, &admin, &ran.scope).await;
     // The rebound Run dispatches under the current scope.
-    let (model_base, model) = destination(finish_then_advisory("resp_e57").to_vec()).await;
+    let (model_base, model) = destination(vec![finish_stream("resp_e57")]).await;
     admin
         .execute(
             "UPDATE storyos.processing_destination_identity_evidence_revisions
@@ -668,7 +594,7 @@ async fn a_grant_scope_without_tool_results_refuses_the_continuation_and_the_nex
             Some(V8.to_owned()),
             json!("completed"),
             json!(V8),
-            vec![MODEL_POST.to_owned(); 2],
+            vec![MODEL_POST.to_owned()],
         )
     );
 }
@@ -690,7 +616,6 @@ async fn a_rejected_prior_response_rebuilds_the_full_input_from_the_stored_tool_
                     not_found.len()
                 ),
                 finish_stream("resp_e58_3"),
-                advisory_stream("resp_e58_3_closing"),
             ]
         },
         "",
@@ -712,13 +637,12 @@ async fn a_rejected_prior_response_rebuilds_the_full_input_from_the_stored_tool_
         &source,
     );
     rebuilt["previous_response_id"] = Value::Null;
-    let closing = closing_step(&admin, &ran.run_id, 2, "resp_e58_3", &[source]).await;
 
     assert_eq!(
         (run_facts(&admin, &ran.run_id).await, ran.model, ran.mcp),
         (
-            completed(vec![request_step(), rejected, rebuilt, closing]),
-            vec![MODEL_POST.to_owned(); 4],
+            completed(vec![request_step(), rejected, rebuilt]),
+            vec![MODEL_POST.to_owned(); 3],
             // The delivery of the rebuilt input starts no second Tool exchange.
             vec![POST.to_owned(); 4],
         )
@@ -751,7 +675,6 @@ async fn calls_of_two_run_steps_reenter_in_item_order_in_incremental_and_full_re
                     not_found.len()
                 ),
                 finish_stream("resp_e5d_4"),
-                advisory_stream("resp_e5d_4_closing"),
             ]
         },
         "",
@@ -762,7 +685,6 @@ async fn calls_of_two_run_steps_reenter_in_item_order_in_incremental_and_full_re
         ok_call_output("call_01", RESULT),
         ok_call_output("call_02", SECOND_RESULT),
     );
-    let closing = closing_step(&admin, &ran.run_id, 3, "resp_e5d_4", &sources).await;
     let step = |position: u64, role: &str, decision: Value, previous: Value, input: Value| {
         json!({"position": position, "role": role, "decision": decision,
                "previous_response_id": previous, "input": input,
@@ -774,7 +696,7 @@ async fn calls_of_two_run_steps_reenter_in_item_order_in_incremental_and_full_re
     assert_eq!(
         (run_facts(&admin, &ran.run_id).await, ran.model, ran.mcp),
         (
-            json!({"status": "completed", "settlement": null, "position": 3, "steps": [
+            json!({"status": "completed", "settlement": null, "position": 2, "steps": [
                 request_step(),
                 step(1, "decision", json!("tool_request"), json!("resp_e5d"),
                      json!([first])),
@@ -789,9 +711,8 @@ async fn calls_of_two_run_steps_reenter_in_item_order_in_incremental_and_full_re
                     first,
                     second,
                 ])),
-                closing,
             ]}),
-            vec![MODEL_POST.to_owned(); 5],
+            vec![MODEL_POST.to_owned(); 4],
             // One MCP session for each ToolCall; the rebuilt input starts no third exchange.
             vec![POST.to_owned(); 8],
         )
@@ -806,7 +727,7 @@ async fn a_result_above_the_item_limit_reenters_with_a_prefix_and_an_explicit_ma
     let (_store, admin, ran) = continue_run(
         "e59",
         text_result(&long, false),
-        |_| finish_then_advisory("resp_e59_2").to_vec(),
+        |_| vec![finish_stream("resp_e59_2")],
         "",
     )
     .await;
@@ -815,14 +736,6 @@ async fn a_result_above_the_item_limit_reenters_with_a_prefix_and_an_explicit_ma
         .bounded_text("call_01", CONTEXT_ITEM_TOKEN_LIMIT);
     let kept = bounded.kept_result_tokens;
     let source = source(&admin, &ran.run_id, "ok", kept).await;
-    let closing = closing_step(
-        &admin,
-        &ran.run_id,
-        2,
-        "resp_e59_2",
-        std::slice::from_ref(&source),
-    )
-    .await;
 
     assert_eq!(
         (
@@ -842,7 +755,6 @@ async fn a_result_above_the_item_limit_reenters_with_a_prefix_and_an_explicit_ma
                     json!([output(&bounded.text)]),
                     &source,
                 ),
-                closing,
             ]),
             true,
             true,
@@ -862,19 +774,11 @@ async fn a_chapter_edit_during_the_tool_exchange_sends_the_current_input_after_t
     let (_store, admin, ran) = continue_run(
         "e5b",
         ToolSide::ResultThenEdit(result),
-        |_| finish_then_advisory("resp_e5b_2").to_vec(),
+        |_| vec![finish_stream("resp_e5b_2")],
         "",
     )
     .await;
     let source = source(&admin, &ran.run_id, "ok", None).await;
-    let closing = closing_step(
-        &admin,
-        &ran.run_id,
-        2,
-        "resp_e5b_2",
-        std::slice::from_ref(&source),
-    )
-    .await;
     // The prior response read the Chapter before the edit, so the request continues it with the
     // current input before the output.
     let continued = continuation_step(
@@ -902,9 +806,9 @@ async fn a_chapter_edit_during_the_tool_exchange_sends_the_current_input_after_t
             ran.mcp,
         ),
         (
-            completed(vec![request_step(), continued, closing]),
+            completed(vec![request_step(), continued]),
             true,
-            vec![MODEL_POST.to_owned(); 3],
+            vec![MODEL_POST.to_owned(); 2],
             vec![POST.to_owned(); 4],
         )
     );
@@ -938,19 +842,11 @@ async fn a_target_reservation_during_the_tool_exchange_sends_the_current_input_a
     let (_store, admin, ran) = continue_run(
         "e5c",
         text_result(RESULT, false),
-        |_| finish_then_advisory("resp_e5c_2").to_vec(),
+        |_| vec![finish_stream("resp_e5c_2")],
         reserve,
     )
     .await;
     let source = source(&admin, &ran.run_id, "ok", None).await;
-    let closing = closing_step(
-        &admin,
-        &ran.run_id,
-        2,
-        "resp_e5c_2",
-        std::slice::from_ref(&source),
-    )
-    .await;
     // The prior response read the earlier targets, so the request continues it with the current
     // targets before the output.
     let continued = continuation_step(
@@ -985,9 +881,9 @@ async fn a_target_reservation_during_the_tool_exchange_sends_the_current_input_a
             ran.mcp,
         ),
         (
-            completed(vec![request_step(), continued, closing]),
+            completed(vec![request_step(), continued]),
             vec![true, false],
-            vec![MODEL_POST.to_owned(); 3],
+            vec![MODEL_POST.to_owned(); 2],
             vec![POST.to_owned(); 4],
         )
     );

@@ -52,6 +52,8 @@ The author decided this rule. The model ends its work with a call to `finish`. A
 - The request after a `finish` call that counted is the closing request, and it has `tool_choice: "none"`. The route does not enforce this value.
 - If the closing response holds no function call, its text is the final answer, and the Run completes. If the closing response holds a function call, the `finish` call no longer counts, each call of that response gets its result as section 3 says, and the Run continues.
 
+> Amended by [ADR 0111](0111-end-a-run-at-the-response-with-the-finish-call-and-take-the-final-answer-from-its-argument.md) section 2 on 2026-12-04: the `finish` call carries the final answer in its argument `answer`. After a `finish` call that counted, the Run completes, and the Host sends no closing request. Each request before the last RunStep has `tool_choice: "required"`, also after a `finish` call that does not count. The request of the last RunStep is the only request with `tool_choice: "none"`.
+
 ### 5. Limits
 
 The author approved these numbers on 2026-11-12.
@@ -87,6 +89,7 @@ This change lands before the Skill tickets of Stage 6. Its first ticket is a rec
 - **A Tool that stops the Run, for example a `propose_edit` call that ends the turn.** Rejected. Its call has no output, so the next Run cannot continue from that response, and the model does not read its own Proposal.
 - **A response with no function call ends the Run.** The coordinator recommended this for the first version, because it needs no extra request. The author rejected it: a sentence that the model writes between two calls must not end the Run by accident. The author accepted the cost of one more model request in each Run.
 - **A finish call that carries the final answer as its argument.** Rejected. It is again a call with no output, and the answer would stream as function arguments.
+  > Amended by [ADR 0111](0111-end-a-run-at-the-response-with-the-finish-call-and-take-the-final-answer-from-its-argument.md) on 2026-12-04: this option is now the decision. The next request that names the response gives the `finish` call its empty result, and the Run Preview decodes the argument while it grows. The probe of 2026-12-04 showed a complete answer in the argument in each of 12 Runs.
 - **A Tool that asks the author a question.** Rejected. The panel shows the question as text, and a Tool adds a request with no gain.
 - **A fallback for a route that does not enforce `tool_choice`: the Host continues the Run one time with one Host sentence that tells the rule, and a second text with no `finish` call is the final answer.** Rejected after the probe of 2026-11-12. The route enforces `tool_choice: "required"`, and that value gives the rule that the author asked for.
 

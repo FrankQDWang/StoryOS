@@ -232,9 +232,10 @@ async fn a_pause_of_the_parent_continues_the_same_subrun_after_the_steering_inpu
 async fn a_lost_lease_of_the_parent_continues_the_same_fourth_subrun() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
-    // The parent claims its first request, and each of the first three Subruns claims three.
+    // The parent claims its first request, and each of the first three Subruns claims two: its
+    // read and its `finish` call (ADR 0111).
     let script = "SCRIPT:start_subrun 4";
-    let end = stopped_end(&store, &admin, ["764", "765"], script, 11).await;
+    let end = stopped_end(&store, &admin, ["764", "765"], script, 8).await;
     // The fake destination answers the brief of each Subrun with its advice text.
     let answer = storyos_core::ADVISORY_TEXT;
 
@@ -245,9 +246,9 @@ async fn a_lost_lease_of_the_parent_continues_the_same_fourth_subrun() {
         json!([
             true,
             [
-                ["completed", 3],
-                ["completed", 3],
-                ["completed", 3],
+                ["completed", 2],
+                ["completed", 2],
+                ["completed", 2],
                 ["claimed", 1]
             ],
             true,

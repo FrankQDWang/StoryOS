@@ -19,14 +19,12 @@ use crate::statement_cache::Client;
 
 use crate::PostgresProjectReader;
 use crate::shared_tests::agent_run_steering::Creates;
-use crate::shared_tests::agent_run_steering::{
-    cancellation, claim_duties, queued, settle, steering,
-};
+use crate::shared_tests::agent_run_steering::{cancellation, claim_duties, settle, steering};
 use crate::shared_tests::author_edit::AUTHOR_EDIT_TEST_LOCK;
 use crate::shared_tests::command_sequence_agent_run::PAUSE_AGENT_RUN;
 use crate::shared_tests::command_sequence_support::stores;
 use crate::shared_tests::command_sequence_support::{CommandCall, issued};
-use crate::shared_tests::model_gateway::RuntimeClock;
+use crate::shared_tests::model_gateway::{Admission, RuntimeClock, assisted_chapter};
 
 /// The control command of the author.
 enum Control {
@@ -192,8 +190,10 @@ async fn a_control_command_that_loses_a_race_with_the_worker_answers_the_committ
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
     let admin_url = std::env::var("STORYOS_TEST_ADMIN_DATABASE_URL").unwrap();
-    // Request 1 is the first RunStep, and request 2 is the closing RunStep. The Worker commits
-    // the record of the request while the command waits in its transaction.
+    // Request 1 is the first RunStep, whose `finish` call does not count because the Host refuses
+    // the call beside it. Request 2 is the last RunStep, whose `finish` call ends the Run (ADR
+    // 0111). The Worker commits the record of the request while the command waits in its
+    // transaction.
     let cases = [
         ("f4e", 0xf6a0, Kind::Cancel, 1, "applied", "cancelled"),
         (
@@ -222,7 +222,13 @@ async fn a_control_command_that_loses_a_race_with_the_worker_answers_the_committ
         ),
     ];
     for (prefix, suffix, kind, race, expected_answer, expected_status) in cases {
-        let (scope, _, run_id) = queued(&store, prefix).await;
+        let (scope, chapter_id) = assisted_chapter(&store, prefix).await;
+        let run_id = Admission {
+            message: "SCRIPT:refuse look_up_notes {}",
+            ..Default::default()
+        }
+        .admit(&store, &scope, &chapter_id, prefix)
+        .await;
         let control = match kind {
             Kind::Cancel => Control::Cancel(cancellation(&store, &scope, suffix, &run_id).await),
             Kind::Pause => {

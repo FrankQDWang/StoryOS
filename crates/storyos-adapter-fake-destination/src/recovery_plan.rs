@@ -204,14 +204,14 @@ fn reference_code(reference: &str) -> Option<u8> {
 pub(crate) fn retrieve(request: &RetrieveRequest) -> Observation {
     let code = reference_code(&request.response_reference);
     // The original request has `tool_choice: "required"`, so its result is the `finish` call of
-    // the first RunStep.
+    // the first RunStep, with the advice text of the fake as its answer.
     let complete = |usage| {
         Observation::Terminal(ModelResponse {
             state: storyos_core::StreamItemState::Complete,
             items: vec![crate::research_plan::function_call(
                 ToolOperation::Finish,
                 "",
-                "{}",
+                &serde_json::json!({ "answer": storyos_core::ADVISORY_TEXT }).to_string(),
             )],
             usage,
             cache_use: CacheUse::Unknown,

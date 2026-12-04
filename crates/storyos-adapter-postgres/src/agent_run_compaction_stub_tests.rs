@@ -105,8 +105,8 @@ async fn the_model_reads_a_stub_result_again_and_a_later_compaction_makes_the_re
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let project = research_project("850").await;
     // RunStep 0 searches, RunStep 1 reads an unknown call, RunStep 2 reads the search after it
-    // got its stub, RunStep 3 submits and finishes, and RunStep 4 answers. The Run compacts at
-    // RunSteps 2 and 4.
+    // got its stub, RunStep 3 submits, and RunStep 4 finishes. The Run compacts at RunSteps 2
+    // and 4.
     let run_id = project
         .settle(
             "851",
@@ -194,10 +194,6 @@ async fn the_model_reads_a_stub_result_again_and_a_later_compaction_makes_the_re
                             .continuation_text("call_submit_research")
                     )
                 ),
-                output(
-                    "call_finish",
-                    &json!(ToolResultProjection::Empty.continuation_text("call_finish"))
-                ),
             ],
             json!([
                 [
@@ -214,7 +210,6 @@ async fn the_model_reads_a_stub_result_again_and_a_later_compaction_makes_the_re
                         "tool_result_stub",
                         "exact_required",
                         "tool_result_stub",
-                        "exact_required",
                         "exact_required"
                     ]
                 ],
@@ -222,7 +217,6 @@ async fn the_model_reads_a_stub_result_again_and_a_later_compaction_makes_the_re
             vec![vec![stub_calls[0].clone()], stub_calls.clone()],
             vec![
                 ProjectionMode::ToolResultStub,
-                ProjectionMode::ExactRequired,
                 ProjectionMode::ExactRequired,
                 ProjectionMode::ExactRequired,
                 ProjectionMode::ExactRequired,
@@ -263,7 +257,7 @@ async fn after_a_compaction_submit_research_cites_a_source_of_a_stub() {
                            "claims": [{"text": "High water came at 10.01.",
                                        "citations": ["$SOURCE"]}]});
     // RunStep 0 searches, RunStep 1 reads an unknown call, and RunStep 2 continues after a
-    // compaction: it has only the stub of the search to cite from.
+    // compaction: it has only the stub of the search to cite from. RunStep 3 finishes.
     let run_id = project
         .settle(
             "853",
@@ -314,12 +308,7 @@ async fn after_a_compaction_submit_research_cites_a_source_of_a_stub() {
                     3,
                     "installed",
                     ["web_search"],
-                    [
-                        "tool_result_stub",
-                        "exact_required",
-                        "exact_required",
-                        "exact_required"
-                    ]
+                    ["tool_result_stub", "exact_required", "exact_required"]
                 ],
             ]),
         )

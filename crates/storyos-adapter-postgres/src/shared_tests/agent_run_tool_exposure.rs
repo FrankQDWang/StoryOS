@@ -10,7 +10,7 @@ use storyos_application::{
 };
 use storyos_core::{ExposureFacts, ModelAdapter, ToolExposure};
 
-/// The final answer of a closing response.
+/// The final answer of the scripted model.
 pub(crate) const ADVISORY: &str = "Keep it.";
 
 pub(crate) const ARGUMENTS: &str = r#"{"query":"tide tables of 1890","result_count":null}"#;
@@ -25,24 +25,12 @@ pub(crate) fn sse(events: &[serde_json::Value]) -> String {
     reply
 }
 
-/// A stream that reports `reference` and ends with one complete final answer.
-pub(crate) fn advisory_stream(reference: &str) -> String {
-    let message = json!({"id": "msg_01", "type": "message", "role": "assistant",
-        "status": "completed", "content": [{"type": "output_text", "text": ADVISORY}]});
-    sse(&[
-        json!({"type": "response.created",
-               "response": {"id": reference, "status": "in_progress", "output": []}}),
-        json!({"type": "response.output_item.done", "output_index": 0, "item": message}),
-        json!({"type": "response.completed", "response": {
-            "id": reference, "status": "completed", "output": [message],
-            "usage": {"input_tokens": 40, "output_tokens": 12}}}),
-    ])
-}
-
-/// A stream that reports `reference` and ends with one complete `finish` call.
+/// A stream that reports `reference` and ends with one complete `finish` call whose answer is
+/// `ADVISORY` (ADR 0111).
 pub(crate) fn finish_stream(reference: &str) -> String {
     let call = json!({"id": "fc_finish", "type": "function_call", "status": "completed",
-        "call_id": format!("call_finish_{reference}"), "name": "finish", "arguments": "{}"});
+        "call_id": format!("call_finish_{reference}"), "name": "finish",
+        "arguments": json!({"answer": ADVISORY}).to_string()});
     sse(&[
         json!({"type": "response.created",
                "response": {"id": reference, "status": "in_progress", "output": []}}),
@@ -51,15 +39,6 @@ pub(crate) fn finish_stream(reference: &str) -> String {
             "id": reference, "status": "completed", "output": [call],
             "usage": {"input_tokens": 40, "output_tokens": 4}}}),
     ])
-}
-
-/// The two streams of a model that ends its Run: a `finish` call in `reference`, then the
-/// closing Advisory in `reference` with `_closing`.
-pub(crate) fn finish_then_advisory(reference: &str) -> [String; 2] {
-    [
-        finish_stream(reference),
-        advisory_stream(&format!("{reference}_closing")),
-    ]
 }
 
 /// One function call item with `arguments` and `status`.

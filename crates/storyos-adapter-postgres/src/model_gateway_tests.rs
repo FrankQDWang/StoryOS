@@ -247,20 +247,16 @@ async fn dispatch_claim_commits_before_an_exchange_with_no_open_transaction() {
         ),
         (
             Some(CompleteAgentRun::Settled),
-            // The `finish` RunStep and the closing RunStep each claim and commit one Attempt.
-            vec![
-                ExchangeProbe {
-                    claimed_attempts: 1,
-                    run_locked: false,
-                };
-                2
-            ],
+            // The `finish` RunStep claims and commits one Attempt, and its `finish` call ends the
+            // Run (ADR 0111).
+            vec![ExchangeProbe {
+                claimed_attempts: 1,
+                run_locked: false,
+            }],
             vec![
                 ContractFaultPoint::DispatchClaimed,
                 ContractFaultPoint::StreamCommitted,
                 ContractFaultPoint::ToolCallsCommitted,
-                ContractFaultPoint::DispatchClaimed,
-                ContractFaultPoint::StreamCommitted
             ],
         )
     );
@@ -272,7 +268,7 @@ async fn dispatch_claim_commits_before_an_exchange_with_no_open_transaction() {
             evidence.disclosure_events,
             evidence.decision_id.is_some()
         ),
-        ("completed", 2, 2, true)
+        ("completed", 1, 1, true)
     );
 }
 
@@ -467,8 +463,6 @@ async fn stream_batches_keep_earlier_items_and_replace_by_item_id() {
                 ContractFaultPoint::DispatchClaimed,
                 ContractFaultPoint::StreamCommitted,
                 ContractFaultPoint::ToolCallsCommitted,
-                ContractFaultPoint::DispatchClaimed,
-                ContractFaultPoint::StreamCommitted,
             ],
         )
     );

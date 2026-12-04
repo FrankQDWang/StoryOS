@@ -6,6 +6,7 @@ use storyos_application::{
     DestinationRequest, ModelProviderAdapter, ModelResponse, ModelStreamSink, ModelUsage,
     NoContractFaults, Observation, PreDispatchRefusal, PreparedRequest, complete_agent_run,
 };
+use storyos_contracts::AgentRunResultInspect;
 use storyos_core::{
     ADVISORY_TEXT, AgentRunStatus, CallValidationRefusal, DeploymentDestination,
     FINISH_DOES_NOT_COUNT_RESULT, IntakeRefusal, NativeStreamItem, RESEARCH_TOOL_OFFER,
@@ -20,58 +21,86 @@ use crate::shared_tests::command_sequence_support::stores;
 use crate::shared_tests::json_row::json_of;
 use crate::shared_tests::model_gateway::{Admission, RuntimeClock, claim_run, queued_run_offering};
 
+/// The kind of each result of the Run `run_id` that the author reads, in order.
+async fn result_kinds(
+    store: &crate::PostgresProjectReader,
+    scope: &storyos_application::ProjectScope,
+    run_id: &str,
+) -> Value {
+    let record = storyos_application::inspect_agent_run(
+        store,
+        scope,
+        run_id,
+        &AgentRunReadSelection::Current,
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    let results = record.results.unwrap_or_default();
+    let kinds = results.iter().map(|result| match result {
+        AgentRunResultInspect::Proposal { .. } => json!("proposal"),
+        AgentRunResultInspect::Answer { text, .. } => json!(["answer", text]),
+        other => json!(format!("{other:?}")),
+    });
+    json!(kinds.collect::<Vec<_>>())
+}
+
+/// ADR 0111: a Run ends at the response with its `finish` call that counted, and the argument
+/// `answer` of that call is its final answer. The Host sends no closing request. A text with no
+/// function call does not end the Run, and an empty answer gives no result.
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
-async fn a_run_ends_only_with_the_text_of_the_closing_response_after_a_finish_call() {
+async fn a_run_ends_at_the_response_with_its_finish_call_and_its_answer_is_the_argument() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
-    let (required, none) = ("required", "none");
+    let required = "required";
+    let answer = json!(["answer", ADVISORY_TEXT]);
     let cases = [
+        // Criterion 2: one request.
         (
             ["1f3", "1f4"],
-            "Search the web: SCRIPT:text_before_finish",
-            Some(&RESEARCH_TOOL_OFFER),
-            json!([
-                ["tool_request", required],
-                [null, required],
-                ["tool_request", required],
-                ["advisory", none]
-            ]),
-            json!(ADVISORY_TEXT),
+            "Help with this passage.",
+            json!([["tool_request", required]]),
+            json!([answer]),
         ),
+        // Criterion 3: a `propose_edit` response, then the `finish` response.
         (
             ["1f5", "1f6"],
-            "SCRIPT:finish_twice",
-            None,
-            json!([
-                ["tool_request", required],
-                ["tool_request", none],
-                ["advisory", none]
-            ]),
-            json!(ADVISORY_TEXT),
+            "Revise these passages in the narrator voice. SCRIPT:propose_alone",
+            json!([["tool_request", required], ["tool_request", required]]),
+            json!(["proposal", answer]),
         ),
+        // Criterion 4: a `propose_edit` call and a `finish` call in one response.
+        (
+            ["1f9", "1fa"],
+            "Revise these passages in the narrator voice.",
+            json!([["tool_request", required]]),
+            json!(["proposal", answer]),
+        ),
+        // Criterion 6: an empty answer.
         (
             ["1f7", "1f8"],
             "SCRIPT:empty_final_answer",
-            None,
-            json!([["tool_request", required], [null, none]]),
-            Value::Null,
+            json!([["tool_request", required]]),
+            json!([]),
+        ),
+        // Criterion 7: a text with no function call, then the `finish` response.
+        (
+            ["1fc", "1fd"],
+            "SCRIPT:text_first",
+            json!([[null, required], ["tool_request", required]]),
+            json!([answer]),
         ),
     ];
-    for (prefixes, message, research, expected_steps, expected_answer) in cases {
+    for (prefixes, message, expected_steps, expected_results) in cases {
         let (scope, _, _, run_id) =
-            tool_loop_run(&store, &admin, prefixes, message, research, false).await;
+            tool_loop_run(&store, &admin, prefixes, message, None, false).await;
         let steps = steps(&admin, &run_id).await;
         let record = store
             .read_agent_run(&scope, &run_id, &AgentRunReadSelection::Current)
             .await
             .unwrap()
             .unwrap();
-        let answer = match record.decision {
-            AgentRunDecisionInspect::Advisory { text, .. } => json!(text),
-            AgentRunDecisionInspect::Absent => Value::Null,
-            other => panic!("{message}: {other:?}"),
-        };
         assert_eq!(
             (
                 json!(
@@ -81,9 +110,9 @@ async fn a_run_ends_only_with_the_text_of_the_closing_response_after_a_finish_ca
                         .collect::<Vec<_>>()
                 ),
                 record.status,
-                answer,
+                result_kinds(&store, &scope, &run_id).await,
             ),
-            (expected_steps, AgentRunStatus::Completed, expected_answer),
+            (expected_steps, AgentRunStatus::Completed, expected_results),
             "{message}"
         );
         // Each RunStep continues from the response of the RunStep before it, also from a text.
@@ -93,12 +122,14 @@ async fn a_run_ends_only_with_the_text_of_the_closing_response_after_a_finish_ca
     }
 }
 
+/// ADR 0111 section 4: the next Run of the Conversation continues from the response with the
+/// `finish` call that ended the earlier Run, also when its answer is empty.
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
-async fn the_next_run_of_the_conversation_continues_from_the_closing_response() {
+async fn the_next_run_of_the_conversation_continues_from_the_response_with_the_finish_call() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
-    // The second Run ends with a final answer with no text, and the third Run follows it.
+    // The second Run ends with an empty answer, and the third Run follows it.
     let message = "SCRIPT:empty_final_answer";
     let (scope, chapter_id, first, second) =
         tool_loop_run(&store, &admin, ["1f1", "1f2"], message, None, true).await;
@@ -124,9 +155,9 @@ async fn the_next_run_of_the_conversation_continues_from_the_closing_response() 
     complete(&store, &admin, &scope, &third).await;
 
     for (run, next) in [(&first, &second), (&second, &third)] {
-        let closing = steps(&admin, run).await[1][2].clone();
-        assert!(closing.is_string());
-        assert_eq!(steps(&admin, next).await[0][3], closing);
+        let finish = steps(&admin, run).await.last().unwrap()[2].clone();
+        assert!(finish.is_string());
+        assert_eq!(steps(&admin, next).await[0][3], finish);
     }
 }
 
@@ -135,12 +166,13 @@ async fn the_next_run_of_the_conversation_continues_from_the_closing_response() 
 async fn a_rebuilt_run_records_its_reference_recovery_once_across_run_steps() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
-    // The destination lost the closing reference of the second Run.
+    // The destination lost the reference of the response with the `finish` call of the second
+    // Run.
     let message = "Help with this passage. SCRIPT:reference-expires";
     let (scope, chapter_id, _, _) =
         tool_loop_run(&store, &admin, ["8f1", "8f2"], message, None, true).await;
     let third = Admission {
-        message: "I changed my mind: keep the voice.",
+        message: "SCRIPT:text_first",
         conversation: conversation_of("8f1"),
         ..Default::default()
     }
@@ -148,7 +180,8 @@ async fn a_rebuilt_run_records_its_reference_recovery_once_across_run_steps() {
     .await;
     complete(&store, &admin, &scope, &third).await;
 
-    // The rebuild opens the first RunStep. The closing RunStep continues from that RunStep.
+    // The rebuild opens the first RunStep, whose response is a text. The second RunStep
+    // continues from that RunStep.
     let record = store
         .read_agent_run(&scope, &third, &AgentRunReadSelection::Current)
         .await
@@ -239,11 +272,7 @@ async fn a_refused_call_gives_its_reason_and_the_model_corrects_it_before_finish
                     json!([0, "finish", "settled", null, FINISH_DOES_NOT_COUNT_RESULT]),
                     json!([1, "finish", "settled", null, ""]),
                 ],
-                json!([
-                    ["tool_request", "required"],
-                    ["tool_request", "required"],
-                    ["advisory", "none"]
-                ]),
+                json!([["tool_request", "required"], ["tool_request", "required"]]),
                 json!(format!(
                     r#"<tool_result source="{refused_call}" state="rejected">{}</tool_result>"#,
                     refusal.result_text()
@@ -458,6 +487,98 @@ async fn a_recovered_response_of_the_last_run_step_executes_no_call() {
                 },
             ),
             "{message} {quiet}"
+        );
+    }
+}
+
+/// A destination whose first response is cut before it is complete. The response holds one
+/// `finish` call with an answer, in `call_state`.
+struct CutFinish {
+    call_state: StreamItemState,
+}
+
+impl ModelProviderAdapter for CutFinish {
+    const ADAPTERS: &'static [storyos_core::ModelAdapter] = FakeDestination::ADAPTERS;
+    type Prepared = <FakeDestination as ModelProviderAdapter>::Prepared;
+
+    async fn prepare(
+        &self,
+        request: &DestinationRequest,
+    ) -> Result<PreparedRequest<Self::Prepared>, PreDispatchRefusal> {
+        FakeDestination.prepare(request).await
+    }
+
+    async fn exchange(
+        &self,
+        _prepared: Self::Prepared,
+        _sink: &mut impl ModelStreamSink,
+    ) -> Observation {
+        let arguments = match self.call_state {
+            StreamItemState::Complete => json!({ "answer": ADVISORY_TEXT }).to_string(),
+            _ => r#"{"answer":"Keep the"#.to_owned(),
+        };
+        Observation::Terminal(ModelResponse {
+            state: StreamItemState::Incomplete,
+            items: vec![NativeStreamItem {
+                item_id: "fc_cut".to_owned(),
+                role: StreamItemRole::Tool,
+                state: self.call_state,
+                text: None,
+                summary: None,
+                call_id: Some("call_finish_cut".to_owned()),
+                arguments: Some(arguments),
+                refusal: None,
+                native_type: Some(storyos_core::FUNCTION_CALL_NATIVE_TYPE.to_owned()),
+                name: Some("finish".to_owned()),
+            }],
+            usage: ModelUsage::Unknown,
+            cache_use: CacheUse::Unknown,
+            response_reference: None,
+        })
+    }
+}
+
+/// Criterion 9 of the ticket: a response that is cut before it is complete gives the outcome of a
+/// cut closing response before ADR 0111. The Run completes with no Agent Decision, no ToolCall,
+/// and no result, also when its `finish` call is complete.
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn a_cut_response_with_a_finish_call_completes_the_run_with_no_result() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, admin) = stores().await;
+    let cases = [
+        ("2e3", StreamItemState::Complete),
+        ("2e4", StreamItemState::Incomplete),
+    ];
+    for (prefix, call_state) in cases {
+        let destination = DeploymentDestination::HostFakeToolLoop;
+        let (scope, _, run_id) = queued_run_offering(&store, prefix, destination, None).await;
+        let claim = claim_run(&admin, scope.clone(), run_id.clone()).await;
+        complete_agent_run(
+            &store,
+            &CutFinish { call_state },
+            &NoContractFaults,
+            &RuntimeClock,
+            &claim,
+        )
+        .await
+        .unwrap();
+        let record = store
+            .read_agent_run(&scope, &run_id, &AgentRunReadSelection::Current)
+            .await
+            .unwrap()
+            .unwrap();
+
+        assert_eq!(
+            (
+                steps(&admin, &run_id).await.len(),
+                calls(&admin, &run_id).await.len(),
+                record.status,
+                matches!(record.decision, AgentRunDecisionInspect::Absent),
+                result_kinds(&store, &scope, &run_id).await,
+            ),
+            (1, 0, AgentRunStatus::Completed, true, json!([])),
+            "{call_state:?}"
         );
     }
 }

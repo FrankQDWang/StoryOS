@@ -83,7 +83,7 @@ fn settled_use(call: &StoredManuscriptCall<'_>) -> Option<ManuscriptUse> {
         }
         ToolIntake::WebSearch { .. }
         | ToolIntake::WebFetch { .. }
-        | ToolIntake::Finish
+        | ToolIntake::Finish { .. }
         | ToolIntake::ProposeEdit(_)
         | ToolIntake::SubmitResearch { .. }
         | ToolIntake::ReadToolResult { .. }

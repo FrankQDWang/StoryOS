@@ -91,7 +91,7 @@ pub(crate) async fn execute(
         ToolIntake::StartSubrun { .. } => {
             return Err(damaged("The Host ToolCall is damaged"));
         }
-        ToolIntake::WebSearch { .. } | ToolIntake::WebFetch { .. } | ToolIntake::Finish => {}
+        ToolIntake::WebSearch { .. } | ToolIntake::WebFetch { .. } | ToolIntake::Finish { .. } => {}
     }
     let refused_beside: bool = client
         .query_one(

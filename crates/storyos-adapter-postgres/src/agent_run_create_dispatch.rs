@@ -94,8 +94,7 @@ pub(crate) async fn record_create(
     let rule = match probe {
         true => FinishRuleOutcome::Settle(outcome),
         false => apply_finish_rule(
-            request.tool_choice,
-            crate::agent_run_finish_rule::run_step_limit(run)?,
+            crate::agent_run_finish_rule::finish_rule_limit(run)?,
             outcome,
             response.state,
             &response.items,
@@ -201,7 +200,7 @@ pub(crate) async fn create_request(
     // apply to it, and its probe body sends no `tool_choice` (ADR 0049).
     let tool_choice = match &probe {
         Some(_) => storyos_core::ToolChoice::None,
-        None => crate::agent_run_finish_rule::tool_choice(client, claim, run).await?,
+        None => crate::agent_run_finish_rule::tool_choice(run)?,
     };
     let (prior_binding, previous_response_reference, prior_input) = match &probe {
         Some(probe) => (
@@ -226,13 +225,16 @@ pub(crate) async fn create_request(
         ),
         (_, None) | (None, _) => None,
     };
-    let tool_outputs = crate::agent_run_tool_result::tool_outputs(
+    let mut tool_outputs = crate::agent_run_tool_result::tool_outputs(
         client,
         claim,
         &assembly,
         prior.as_ref().and_then(|prior| prior.decision_id()),
     )
     .await?;
+    if let Some(prior) = &prior {
+        tool_outputs.extend(prior.earlier_run_outputs(claim));
+    }
     let run_step = crate::agent_run_finish_rule::run_step_place(run)?;
     let (unexecuted_call_ids, prior_response) = match &prior {
         Some(prior) => (

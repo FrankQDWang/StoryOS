@@ -92,12 +92,6 @@ export function callsReply(id: string,
     })));
 }
 
-/** One response that ends with one assistant message of this text. */
-export function messageReply(id: string, text: (body: ReceivedBody, earlier: readonly ReceivedBody[]) => string): ModelReply {
-  return (body, earlier) => completed(id, [{ id: "msg_01", type: "message", role: "assistant", status: "completed",
-    content: [{ type: "output_text", text: text(body, earlier) }] }]);
-}
-
 /** The `function_call_output` items of a request body. */
 export function functionOutputs(body: ReceivedBody): { call_id: string; output: string }[] {
   const input = Array.isArray(body.input) ? body.input as Record<string, unknown>[] : [];

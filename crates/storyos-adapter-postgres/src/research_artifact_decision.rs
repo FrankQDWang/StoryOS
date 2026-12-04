@@ -1,7 +1,7 @@
 //! The public `decision` of a completed Run that recorded a Research
 //! Artifact (ADR 0091 section 6): `research_synthesis` with that Artifact, in place of the final
-//! answer text or of no result. The continuation binding stays the one of the closing response,
-//! which the next Run of the Conversation continues from.
+//! answer text or of no result. The continuation binding stays the one of the last response of
+//! the Run, which the next Run of the Conversation continues from (ADR 0111).
 
 use storyos_application::{AgentRunDecisionInspect, CreateAgentRunError, ProjectScope};
 
@@ -28,14 +28,14 @@ pub(crate) async fn derive(
     };
     let Some(row) = client
         .query_opt(
-            "SELECT artifact.research_artifact_id::text, artifact.decision_id::text, closing.continuation_binding_id::text
+            "SELECT artifact.research_artifact_id::text, artifact.decision_id::text, last.continuation_binding_id::text
                FROM storyos.agent_runs AS run
                JOIN storyos.research_artifacts AS artifact
                  ON (artifact.owner_user_id, artifact.project_id, artifact.run_id) =
                     (run.owner_user_id, run.project_id, run.run_id)
-               LEFT JOIN storyos.model_attempts AS closing
-                 ON (closing.owner_user_id, closing.project_id, closing.run_id,
-                     closing.decision_position, closing.attempt_role) =
+               LEFT JOIN storyos.model_attempts AS last
+                 ON (last.owner_user_id, last.project_id, last.run_id,
+                     last.decision_position, last.attempt_role) =
                     (run.owner_user_id, run.project_id, run.run_id,
                      run.active_decision_position, 'decision')
               WHERE run.owner_user_id = $1::text::uuid AND run.project_id = $2::text::uuid

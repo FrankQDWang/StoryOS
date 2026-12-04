@@ -252,7 +252,7 @@ async fn a_qualified_registration_rebinds_the_project_and_dispatches_each_reques
         [
             text("completed"),
             None,
-            text("2"),
+            text("1"),
             None,
             text("true"),
             text(mapping),
@@ -271,14 +271,11 @@ async fn a_qualified_registration_rebinds_the_project_and_dispatches_each_reques
         (
             // The unknown create sends its one bounded successor, which is also unknown.
             vec![(route.clone(), None); 4],
-            // Each Run sends its closing request after the `finish` call.
+            // Each Run sends one request, and its `finish` call ends the Run.
             vec![
                 (route.clone(), None),
-                (route.clone(), Some("resp_01_finish".to_owned())),
                 (route.clone(), Some("resp_01".to_owned())),
-                (route.clone(), Some("resp_01_finish".to_owned())),
-                (route.clone(), None),
-                (route, Some("resp_01_finish".to_owned())),
+                (route, None),
             ],
             [
                 text("refused"),
@@ -689,7 +686,7 @@ async fn scripted_endpoint(bodies: Vec<String>) -> String {
 }
 
 /// The Provider evidence of the AgentRun that the real adapter settles through an endpoint that
-/// answers with a `finish` call and then with `body`.
+/// answers with `body`, a response that holds a `finish` call.
 async fn real_attempt_evidence(
     store: &crate::PostgresProjectReader,
     admin: &Client,
@@ -702,10 +699,7 @@ async fn real_attempt_evidence(
     Option<storyos_application::AttemptCache>,
 ) {
     let (scope, _, run_id) = queued_run(store, prefix, authorized()).await;
-    let finish = serde_json::json!({"id": format!("{}_finish", body["id"].as_str().unwrap()),
-        "status": "completed", "output": [{"id": "fc_01", "type": "function_call",
-        "status": "completed", "call_id": "call_finish", "name": "finish", "arguments": "{}"}]});
-    let endpoint = scripted_endpoint(vec![finish.to_string(), body.to_string()]).await;
+    let endpoint = scripted_endpoint(vec![body.to_string()]).await;
     admin
         .execute(
             "UPDATE storyos.processing_destination_identity_evidence_revisions
@@ -742,8 +736,9 @@ async fn a_real_adapter_attempt_records_its_mapping_usage_report_and_response_re
     let (store, admin) = stores().await;
     let response = |id: &str, usage: Option<serde_json::Value>| {
         let mut body = serde_json::json!({"id": id, "status": "completed", "output": [
-            {"id": "msg_01", "type": "message", "role": "assistant", "status": "completed",
-             "content": [{"type": "output_text", "text": "{\"kind\":\"advisory\",\"text\":\"Keep it.\"}"}]}
+            {"id": "fc_01", "type": "function_call", "status": "completed",
+             "call_id": "call_finish", "name": "finish",
+             "arguments": "{\"answer\":\"Keep it.\"}"}
         ]});
         if let Some(usage) = usage {
             body["usage"] = usage;

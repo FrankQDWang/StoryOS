@@ -210,3 +210,11 @@ The mapping `v16` is the mapping `v15` with one change of the request form. A re
 - `fa31` is Registration `fa30` with the mapping `v17`. It keeps the adapter, the API surface, the provider model, the requirement, the capability profile, and the request bounds of `fa30`. Thus it needs no new qualification.
 - The mapping `v17` is the mapping `v16` with one change of the request form: a request after a response of its Run with no function call sends the Host sentence of ADR 0110 section 5. The other tickets of [#2030](https://github.com/FrankQDWang/StoryOS/issues/2030) change `v17` in place until its aggregate pull request merges into `main` (ADR 0093 section 3).
 - The code removes `fa30` and the mapping `v16`. This is the exception of ADR 0110 section 2 to "The rule for later" of ADR 0097.
+
+## Amendment 2026-12-04: the head Model Registration takes the mapping v18
+
+[ADR 0111](0111-end-a-run-at-the-response-with-the-finish-call-and-take-the-final-answer-from-its-argument.md) section 9 ([#2067](https://github.com/FrankQDWang/StoryOS/issues/2067)) gives the mapping `storyos.volcengine-agent-plan.responses.create.v18` to a new head Model Registration. That Registration is `018f0000-0000-7001-8000-00000000fa33`.
+
+- `fa33` is Registration `fa31` with the mapping `v18`. It keeps the adapter, the API surface, the provider model, the requirement, the capability profile, and the request bounds of `fa31`. Thus it needs no new qualification.
+- The mapping `v18` is the mapping `v17` with these changes of the request form: the `finish` declaration has the required argument `answer`, the instructions give the final answer in that argument and the short answer after a suggestion, and the first request of a Run after a Run that ended at its `finish` call sends the new input and then one output for each call of that response.
+- The code removes `fa31` and the mapping `v17`, as ADR 0110 section 2 did for `fa30`.

@@ -12,7 +12,7 @@ import { USER_A, drainLeftoverWork, prepare, settleOnce } from "./acceptance.ts"
 import { queryStoryOSPostgres, startStoryOSServer, stopStoryOSServer } from "./node-integration.ts";
 import { assertProjectReceipts } from "./project-receipts.ts";
 import {
-  HELD_QUERY, MISSING_URL, PAGE_URL, SEARCH_QUERY, callsReply, fakeAgentPlan, fakeExaMcp, functionOutputs, messageReply,
+  HELD_QUERY, MISSING_URL, PAGE_URL, SEARCH_QUERY, callsReply, fakeAgentPlan, fakeExaMcp, functionOutputs,
   taggedIdentities,
 } from "./research-journey-fakes.ts";
 
@@ -56,8 +56,8 @@ export async function verifyProductionResearchJourney(context: BrowserContext): 
   try {
     const mcp = await fakeExaMcp(repositoryRoot);
     started.push(mcp.close);
-    // Each Run ends with a `finish` call and a closing response with the final answer (ADR 0091).
-    const finish = (callId: string) => [callId, "finish", {}] as const;
+    // Each Run ends with a `finish` call whose argument `answer` is the final answer (ADR 0111).
+    const finish = (callId: string, answer: string) => [callId, "finish", { answer }] as const;
     const model = await fakeAgentPlan([
       callsReply("resp_s509_1", [["call_search", "web_search", { query: SEARCH_QUERY, result_count: null }]]),
       callsReply("resp_s509_2", [["call_fetch", "web_fetch", { urls: [PAGE_URL, MISSING_URL] }]]),
@@ -66,20 +66,16 @@ export async function verifyProductionResearchJourney(context: BrowserContext): 
         const [gap] = taggedIdentities(body, '<gap id="');
         return [["call_synthesis", "submit_research", { summary: "1890 年利物浦的潮汐。", claims: [
           { text: "王子码头上午十点四十二分涨潮。", citations: [page![0], search![0]] },
-          { text: "港口日志不可用。", citations: [gap] }] }], finish("call_finish_research")];
+          { text: "港口日志不可用。", citations: [gap] }] }], finish("call_finish_research", "我整理了涨潮时间的来源。")];
       }),
-      messageReply("resp_s509_4", () => "我整理了涨潮时间的来源。"),
-      callsReply("resp_s509_5", () => [["call_edit", "propose_edit", { summary: "加入涨潮时间。",
+      callsReply("resp_s509_4", () => [["call_edit", "propose_edit", { summary: "加入涨潮时间。",
         changes: [{ block_id: blockIds[0], candidate_text: PROSE, explanation: "研究给出了涨潮时间。" }] }],
-      finish("call_finish_story")]),
-      messageReply("resp_s509_6", () => "修改建议在正文中。"),
+      finish("call_finish_story", "修改建议在正文中。")]),
       // An empty URL list fails the typed intake. The result tells the model the reason, and the model ends the Run.
-      callsReply("resp_s509_7", [["call_invalid", "web_fetch", { urls: [] }]]),
-      callsReply("resp_s509_8", [finish("call_finish_invalid")]),
-      messageReply("resp_s509_9", () => INVALID_ANSWER),
-      callsReply("resp_s509_10", [["call_held", "web_search", { query: HELD_QUERY, result_count: null }]]),
-      callsReply("resp_s509_11", [finish("call_finish_plain")]),
-      messageReply("resp_s509_12", () => "这一段可以写得更安静。"),
+      callsReply("resp_s509_5", [["call_invalid", "web_fetch", { urls: [] }]]),
+      callsReply("resp_s509_6", [finish("call_finish_invalid", INVALID_ANSWER)]),
+      callsReply("resp_s509_7", [["call_held", "web_search", { query: HELD_QUERY, result_count: null }]]),
+      callsReply("resp_s509_8", [finish("call_finish_plain", "这一段可以写得更安静。")]),
     ]);
     started.push(model.close);
     const server = await startStoryOSServer({ repositoryRoot, sessions: { "session-a": USER_A },
@@ -188,7 +184,7 @@ export async function verifyProductionResearchJourney(context: BrowserContext): 
     const invalid = await getAgentRun({ ...options, runId: invalidRun });
     assert.ok(invalid.decision.kind === "advisory");
     assert.equal(invalid.decision.text, INVALID_ANSWER);
-    assert.equal(functionOutputs(model.bodies[7]!)[0]?.call_id, "call_invalid");
+    assert.equal(functionOutputs(model.bodies[5]!)[0]?.call_id, "call_invalid");
     await page.reload();
     await expect(page.locator("[data-assistant-result]")).toHaveText(INVALID_ANSWER);
 
@@ -225,14 +221,14 @@ export async function verifyProductionResearchJourney(context: BrowserContext): 
     await page.reload();
     await expect(page.locator("[data-assistant-result]")).toHaveText(uncertain);
 
-    // A plain request also exposes the two research functions. The model calls only `finish` before its answer, and
+    // A plain request also exposes the two research functions. The model calls only `finish` with its answer, and
     // manual writing saves.
     const plainRun = await send(page, "这一段怎么写得更安静？");
     await pointAtFakes(setup.projectId, model.base, mcp.base);
     await settleOnce(WORKER_ENV);
     assert.equal((await getAgentRun({ ...options, runId: plainRun })).decision.kind, "advisory");
-    assert.equal(model.bodies.length, 12);
-    assert.deepEqual((model.bodies[10]!.tools as { name: string }[]).map((tool) => tool.name), TOOL_NAMES);
+    assert.equal(model.bodies.length, 8);
+    assert.deepEqual((model.bodies[7]!.tools as { name: string }[]).map((tool) => tool.name), TOOL_NAMES);
     assert.equal(mcp.calls().length, 3);
     await editor.click();
     await page.keyboard.press("ControlOrMeta+End");

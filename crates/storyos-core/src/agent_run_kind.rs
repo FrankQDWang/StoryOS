@@ -113,10 +113,22 @@ impl AgentRunKind {
         self.has_conversation()
     }
 
+    /// The `tool_choice` of the request at `decision_position` of a Run of the kind. A Run of the
+    /// author and a Subrun require a call before the last RunStep (ADR 0111).
+    pub fn tool_choice(self, decision_position: u64) -> ToolChoice {
+        self.fixed_tool_choice()
+            .unwrap_or_else(|| self.run_step_limit(decision_position).tool_choice())
+    }
+
+    /// Whether a Run of the kind ends at the response with a `finish` call that counted: a Run of
+    /// the author and a Subrun (ADR 0111). A background Run has no `finish` call.
+    pub fn ends_at_finish(self) -> bool {
+        self.fixed_tool_choice().is_none()
+    }
+
     /// The `tool_choice` of each request of a Run of the kind, when the kind decides it. A
-    /// background Run has no `finish` call and no closing request, so each request requires a
-    /// call, and its output call ends it. The finish rule decides the `tool_choice` of a Run of
-    /// the author and of a Subrun (ADR 0091 section 4).
+    /// background Run has no `finish` call, so each request requires a call, also in its last
+    /// RunStep, and its output call ends it.
     pub fn fixed_tool_choice(self) -> Option<ToolChoice> {
         match self {
             Self::Author | Self::Subrun => None,
@@ -141,6 +153,16 @@ impl AgentRunKind {
     /// The limit of the RunStep at `decision_position` of a Run of the kind.
     pub fn run_step_limit(self, decision_position: u64) -> RunStepLimit {
         RunStepLimit::within(self.max_run_steps(), decision_position)
+    }
+
+    /// The RunStep limit that the finish rule applies to a response at `decision_position`. A
+    /// background Run requires its output call also in its last RunStep, so the rule reads each
+    /// of its RunSteps as open (ADR 0111 section 2).
+    pub fn finish_rule_limit(self, decision_position: u64) -> RunStepLimit {
+        match self.ends_at_finish() {
+            true => self.run_step_limit(decision_position),
+            false => RunStepLimit::Open,
+        }
     }
 
     /// The place of the RunStep at `decision_position` of a Run of the kind against its limit.

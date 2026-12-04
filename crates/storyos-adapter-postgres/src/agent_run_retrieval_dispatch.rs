@@ -421,25 +421,18 @@ impl RetrievedResult {
             batch_evidence = crate::agent_run_tool_call::batch_evidence(&batch);
             validate_agent_decision(batch)
         };
-        let (outcome, rule) = match crate::agent_run_finish_rule::recovered_outcome(
-            client,
-            claim,
-            run,
-            &mut response,
-            outcome,
-        )
-        .await?
-        {
-            FinishRuleOutcome::Settle(outcome) => (outcome, None),
-            FinishRuleOutcome::NextRunStep => (
-                AgentDecisionOutcome::NoDecision,
-                Some(CreateSettlement::NextRunStep),
-            ),
-            FinishRuleOutcome::NoResult => (
-                AgentDecisionOutcome::NoDecision,
-                Some(CreateSettlement::NoResult),
-            ),
-        };
+        let (outcome, rule) =
+            match crate::agent_run_finish_rule::recovered_outcome(run, &mut response, outcome)? {
+                FinishRuleOutcome::Settle(outcome) => (outcome, None),
+                FinishRuleOutcome::NextRunStep => (
+                    AgentDecisionOutcome::NoDecision,
+                    Some(CreateSettlement::NextRunStep),
+                ),
+                FinishRuleOutcome::NoResult => (
+                    AgentDecisionOutcome::NoDecision,
+                    Some(CreateSettlement::NoResult),
+                ),
+            };
         Ok(match outcome {
             AgentDecisionOutcome::NoDecision if complete && rule.is_some() => Self {
                 kind: RetrievedOriginalResult::CompleteSelected,

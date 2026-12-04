@@ -17,18 +17,14 @@ use crate::agent_run_work::complete_unavailable;
 /// request was too long, and its final answer text.
 macro_rules! subrun_end_columns {
     () => {
-        "subrun.status,
+        concat!(
+            "subrun.status,
          COALESCE(subrun.status = 'refused'
            AND subrun.settlement->>'capability' = 'conversation_too_long', false),
-         (SELECT attempt.payload #>> '{decision,text}'
-            FROM storyos.model_attempts AS attempt
-           WHERE (attempt.owner_user_id, attempt.project_id, attempt.run_id) =
-                 (subrun.owner_user_id, subrun.project_id, subrun.run_id)
-             AND attempt.attempt_role IN ('decision', 'successor')
-             AND attempt.decision_position = subrun.active_decision_position
-             AND attempt.payload #>> '{decision,kind}' = 'advisory'
-             AND attempt.payload #> '{decision,selected}' = 'true'::jsonb
-           LIMIT 1)"
+         (SELECT answer.text FROM (",
+            $crate::agent_run_final_answer::final_answer_rows!("subrun"),
+            ") AS answer LIMIT 1)"
+        )
     };
 }
 pub(crate) use subrun_end_columns;

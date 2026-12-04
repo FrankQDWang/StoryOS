@@ -238,22 +238,16 @@ async fn a_run_keeps_its_revision_and_the_next_run_binds_the_current_one() {
             sent(&admin, &next).await,
         ),
         (
-            // The RunStep that reads the steering input and the RunStep after the Tool result
-            // keep the first Revision.
+            // The first RunStep and the RunStep that reads the steering input keep the first
+            // Revision.
             vec![
                 json!(["decision", 0, [first_revision]]),
                 json!(["decision", 1, [first_revision]]),
-                json!(["decision", 2, [first_revision]]),
             ],
-            // The first request and the request with the replaced input send the text. The
-            // incremental request with an unchanged input does not.
-            json!([
-                ["decision", 0, [first_text]],
-                ["decision", 1, [first_text]],
-                ["decision", 2, []],
-            ]),
+            // The first request and the request with the replaced input send the text.
+            json!([["decision", 0, [first_text]], ["decision", 1, [first_text]]]),
             Some(next_revision),
-            json!([["decision", 0, [next_text]], ["decision", 1, []]]),
+            json!([["decision", 0, [next_text]]]),
         )
     );
 }
@@ -295,9 +289,9 @@ async fn the_next_run_after_a_removal_sends_no_project_instruction() {
             sent(&admin, &removed).await,
         ),
         (
-            json!([["decision", 0, [text]], ["decision", 1, []]]),
+            json!([["decision", 0, [text]]]),
             None,
-            json!([["decision", 0, []], ["decision", 1, []]]),
+            json!([["decision", 0, []]]),
         )
     );
 }
@@ -311,8 +305,11 @@ async fn the_later_request_of_a_compaction_sends_the_bound_text_and_the_summary_
     complete(&store, &admin, &scope, &first).await;
     let text = "Write in the past tense.";
     let revision = saved(&store, &scope, 0xddb1, text, 0).await;
+    // The Host refuses the `look_up_notes` call beside the first `finish` call, so that `finish`
+    // call does not count, and the Run takes RunStep 1 that compacts first.
     let message = format!(
-        "{ACTIVE_COMPACTION_REQUEST_PREFIX} {ACTIVE_COMPACTION_POSITIONS_PREFIX} 1. Help again."
+        "{ACTIVE_COMPACTION_REQUEST_PREFIX} {ACTIVE_COMPACTION_POSITIONS_PREFIX} 1. Help again. \
+         SCRIPT:refuse look_up_notes {{}}"
     );
     let compacted = Admission {
         destination: FAKE,
@@ -351,6 +348,8 @@ async fn the_later_request_of_a_compaction_sends_the_bound_text_and_the_summary_
                     "instruction_binding",
                     "working_target",
                     "chapter_list",
+                    // The result of the refused call and the result of the `finish` call.
+                    "tool_result",
                     "tool_result"
                 ]
             ]),

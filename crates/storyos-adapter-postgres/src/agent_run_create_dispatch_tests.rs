@@ -6,7 +6,7 @@ use storyos_application::{
 use storyos_core::AgentRunStatus;
 
 use crate::shared_tests::agent_run_retrieval::{adapter, destination, real_run};
-use crate::shared_tests::agent_run_tool_exposure::{finish_stream, sse};
+use crate::shared_tests::agent_run_tool_exposure::{ADVISORY, finish_stream};
 use crate::shared_tests::author_edit::AUTHOR_EDIT_TEST_LOCK;
 use crate::shared_tests::command_sequence_support::stores;
 use crate::shared_tests::json_row::json_of;
@@ -86,23 +86,9 @@ async fn an_input_above_the_model_window_refuses_the_run_as_a_conversation_too_l
     );
 }
 
-/// A stream that reports `reference` and ends with one complete message of `text`.
-fn text_stream(reference: &str, text: &str) -> String {
-    let message = json!({"id": "msg_01", "type": "message", "role": "assistant",
-        "status": "completed", "content": [{"type": "output_text", "text": text}]});
-    sse(&[
-        json!({"type": "response.created",
-               "response": {"id": reference, "status": "in_progress", "output": []}}),
-        json!({"type": "response.output_item.done", "output_index": 0, "item": message}),
-        json!({"type": "response.completed", "response": {
-            "id": reference, "status": "completed", "output": [message],
-            "usage": {"input_tokens": 40, "output_tokens": 12}}}),
-    ])
-}
-
 /// Sends one Agent Plan AgentRun whose responses are `replies`, which can name the target block
-/// of the Run. Returns the settled Run, its last decision Attempt with each stored item, the
-/// count of its Proposals, and the refusal of each other ToolCall than `finish`.
+/// of the Run. Returns the settled Run status, each ToolCall with its RunStep, name, state, and
+/// refusal, the count of the Proposals, and the final answer that the author reads.
 async fn answered_run(prefix: &str, replies: impl FnOnce(&str) -> Vec<String>) -> Value {
     let (store, admin) = stores().await;
     let (scope, run_id) = real_run(&store, &admin, prefix, "http://127.0.0.1:9/api/plan/v3").await;
@@ -125,63 +111,57 @@ async fn answered_run(prefix: &str, replies: impl FnOnce(&str) -> Vec<String>) -
         )
         .await
         .unwrap();
-    let claim = claim_run(&admin, scope, run_id.clone()).await;
+    let claim = claim_run(&admin, scope.clone(), run_id.clone()).await;
     complete_agent_run(&store, &adapter(), &NoContractFaults, &RuntimeClock, &claim)
         .await
         .unwrap();
     served.await.unwrap();
-    json_of(
+    let mut facts = json_of(
         &admin,
         "SELECT jsonb_build_object(
-                      'status', run.status, 'settlement', run.settlement,
-                      'decision_id', attempt.decision_id,
-                      'dispatch_state', attempt.dispatch_state,
-                      'decision', attempt.payload -> 'decision',
-                      'items', attempt.payload -> 'items',
+                      'status', run.status,
+                      'calls', (SELECT jsonb_agg(jsonb_build_array(call.decision_position,
+                                  call.function_name, call.state, call.refusal)
+                                  ORDER BY call.decision_position, call.call_position)
+                                  FROM storyos.tool_calls AS call
+                                 WHERE call.run_id = run.run_id),
                       'proposals', (SELECT count(*) FROM storyos.proposals AS proposal
-                                     WHERE proposal.project_id = run.project_id),
-                      'refusals', (SELECT jsonb_agg(call.refusal)
-                                     FROM storyos.tool_calls AS call
-                                    WHERE call.run_id = run.run_id
-                                      AND call.function_name <> 'finish'))::text
+                                     WHERE proposal.project_id = run.project_id))::text
                FROM storyos.agent_runs AS run
-               JOIN storyos.model_attempts AS attempt
-                 ON attempt.run_id = run.run_id AND attempt.attempt_role = 'decision'
-                AND attempt.decision_position = run.active_decision_position
               WHERE run.run_id = $1::text::uuid",
         &[&run_id],
     )
-    .await
+    .await;
+    let run = inspect_agent_run(&store, &scope, &run_id, &AgentRunReadSelection::Current)
+        .await
+        .unwrap()
+        .unwrap();
+    facts["answer"] = match run.decision {
+        AgentRunDecisionInspect::Advisory { text, .. } => json!(text),
+        decision => json!(format!("{decision:?}")),
+    };
+    facts
 }
 
-/// The facts of a Run whose closing RunStep completed with no Decision and no Proposal, and
-/// that keeps its one message item with `text`. `escaped` names the escaped fields of the item.
-/// `refusals` are the refusals of the other calls than `finish`.
-fn settled_without_decision(text: &str, escaped: &[&str], refusals: Value) -> Value {
-    let mut item = json!({"item_id": "msg_01", "role": "assistant", "state": "complete",
-        "phase": "complete", "text": text, "summary": null, "call_id": null, "arguments": null,
-        "refusal": null, "native_type": null, "name": null});
-    if !escaped.is_empty() {
-        item["escaped_fields"] = json!(escaped);
-    }
-    json!({"status": "completed", "settlement": null, "decision_id": null,
-           "dispatch_state": "settled", "decision": null, "items": [item], "proposals": 0,
-           "refusals": refusals})
-}
-
+/// PostgreSQL refuses U+0000 in `text` and `jsonb`. A `finish` call whose answer has it is
+/// refused as malformed, so it does not count, and a `finish` call beside a refused
+/// `propose_edit` call with it does not count (ADR 0111). The model reads the refusal, and its
+/// next `finish` call ends the Run with its answer and with no Proposal.
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
-async fn a_decision_text_with_u0000_settles_the_run_with_no_decision_and_no_proposal() {
+async fn a_final_answer_or_a_candidate_text_with_u0000_is_refused_and_the_next_finish_counts() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let advisory = answered_run("4d3", |_| {
         vec![
-            finish_stream("resp_4d3"),
-            text_stream("resp_4d3_closing", "Keep\0it."),
+            calls_stream(
+                "resp_4d3",
+                &[("call_finish", "finish", r#"{"answer":"Keep\u0000it."}"#)],
+            ),
+            finish_stream("resp_4d3_2"),
         ]
     })
     .await;
-    // The arguments are JSON text, so the candidate text holds U+0000 through an escape. The
-    // model reads the refusal of the call, and its next `finish` call counts.
+    // The arguments are JSON text, so the candidate text holds U+0000 through an escape.
     let prose = answered_run("4d4", |block| {
         let arguments = format!(
             r#"{{"summary":"Shorter.","changes":[{{"block_id":"{block}","candidate_text":"Rain\u0000hit.","explanation":"Shorter."}}]}}"#
@@ -191,20 +171,28 @@ async fn a_decision_text_with_u0000_settles_the_run_with_no_decision_and_no_prop
                 "resp_4d4",
                 &[
                     ("call_propose", "propose_edit", &arguments),
-                    ("call_finish", "finish", "{}"),
+                    ("call_finish", "finish", r#"{"answer":"Done."}"#),
                 ],
             ),
             finish_stream("resp_4d4_2"),
-            text_stream("resp_4d4_closing", "Keep\0it."),
         ]
     })
     .await;
 
+    let finish =
+        |position: u64, state: &str, refusal: Value| json!([position, "finish", state, refusal]);
     assert_eq!(
         (advisory, prose),
         (
-            settled_without_decision(r"Keep\u0000it.", &["text"], Value::Null),
-            settled_without_decision(r"Keep\u0000it.", &["text"], json!(["nul_character"])),
+            json!({"status": "completed", "proposals": 0, "answer": ADVISORY, "calls": [
+                finish(0, "refused", json!("intake_malformed")),
+                finish(1, "settled", Value::Null),
+            ]}),
+            json!({"status": "completed", "proposals": 0, "answer": ADVISORY, "calls": [
+                [0, "propose_edit", "refused", "nul_character"],
+                finish(0, "settled", Value::Null),
+                finish(1, "settled", Value::Null),
+            ]}),
         )
     );
 }

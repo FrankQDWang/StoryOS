@@ -14,6 +14,7 @@
 //!   only `finish`.
 //! - `SCRIPT:propose_twice`: two correct calls in one response.
 //! - `SCRIPT:propose_again`: a correct call alone, then a second correct call alone.
+//! - `SCRIPT:propose_alone`: a correct call alone, then only `finish`.
 //! - `SCRIPT:propose_text_before_finish`: a correct call alone, then a text with no function
 //!   call (`tool_loop_plan`), then only `finish`.
 //! - `SCRIPT:propose_finish_first`: a `finish` call before a correct call in one response.
@@ -139,13 +140,22 @@ pub(crate) fn calls(
         (Some("propose_always_refused"), 0..5) => (vec![undeclared(0)], false),
         (Some("propose_twice"), 0) => (vec![correct(0), correct(1)], true),
         (Some("propose_again"), 0 | 1) => (vec![correct(0)], false),
+        (Some("propose_alone"), 0) => (vec![correct(0)], false),
         (Some("propose_text_before_finish"), 0) => (vec![correct(0)], false),
         (Some("propose_finish_first"), 0) => {
-            let finish = call("finish", format!("_{results}_9"), "{}".into());
+            let finish = call(
+                "finish",
+                format!("_{results}_9"),
+                crate::tool_loop_plan::finish_arguments(request),
+            );
             (vec![finish, correct(0)], false)
         }
         (Some("propose_research_finish_first"), 0) => {
-            let finish = call("finish", format!("_{results}_9"), "{}".into());
+            let finish = call(
+                "finish",
+                format!("_{results}_9"),
+                crate::tool_loop_plan::finish_arguments(request),
+            );
             let research = serde_json::json!({
                 "summary": "The tides.",
                 "claims": [{"text": "Two high waters.", "citations": ["uncaptured"]}],
@@ -174,6 +184,7 @@ pub(crate) fn calls(
                 | "propose_always_refused"
                 | "propose_twice"
                 | "propose_again"
+                | "propose_alone"
                 | "propose_text_before_finish"
                 | "propose_mixed"
                 | "propose_finish_first"

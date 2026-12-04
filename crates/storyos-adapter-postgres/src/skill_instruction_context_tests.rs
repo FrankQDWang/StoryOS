@@ -30,7 +30,7 @@ async fn each_run_step_selects_the_catalog_and_a_later_run_that_continues_sends_
         &store,
         &admin,
         ["441", "442"],
-        "Help with this passage.",
+        "Help with this passage. SCRIPT:refuse look_up_notes {}",
         ConversationSelection::New,
     )
     .await;
@@ -46,9 +46,10 @@ async fn each_run_step_selects_the_catalog_and_a_later_run_that_continues_sends_
     complete(&store, &admin, &scope, &later).await;
 
     // The first request sends one section for each Skill in name order, then the catalog. The
-    // request after the `finish` output continues with an unchanged input, so it sends no Skill
-    // text and no catalog. The later Run records the Skills of the Conversation, and its first
-    // request continues the prior response, which holds their text (ADR 0089 section 5).
+    // Host refuses the `look_up_notes` call, so the first `finish` call does not count. The
+    // request of RunStep 1 continues with an unchanged input, so it sends no Skill text and no
+    // catalog. The later Run records the Skills of the Conversation, and its first request
+    // continues the prior response, which holds their text (ADR 0089 section 5).
     let (catalog, pinned) = (catalog(&packages), pinned(&packages));
     assert_eq!(
         (
@@ -66,11 +67,8 @@ async fn each_run_step_selects_the_catalog_and_a_later_run_that_continues_sends_
                 [0, recorded(&packages), pinned],
                 [1, recorded(&packages), pinned]
             ]),
-            json!([["decision", 0, [], [catalog]], ["decision", 1, [], []]]),
-            json!([
-                [0, of_conversation(&packages), pinned],
-                [1, of_conversation(&packages), pinned]
-            ]),
+            json!([["decision", 0, [], [catalog]]]),
+            json!([[0, of_conversation(&packages), pinned]]),
         )
     );
 }
@@ -82,8 +80,8 @@ async fn a_full_input_sends_the_same_skill_and_catalog_text_and_a_summary_reques
     let (store, admin) = stores().await;
     let (packages, skills, selections) = selected();
     let (text, catalog) = (texts(&packages), [catalog(&packages)]);
-    // The destination lost the closing reference of the Run before the selected Run, so the
-    // selected Run sends its full input again.
+    // The destination lost the last response reference of the Run before the selected Run, so
+    // the selected Run sends its full input again.
     let (scope, chapter_id, first) = queued(&store, "444").await;
     complete(&store, &admin, &scope, &first).await;
     let expiring = Admission {
@@ -104,8 +102,11 @@ async fn a_full_input_sends_the_same_skill_and_catalog_text_and_a_summary_reques
     .admit(&store, &scope, &chapter_id, "446")
     .await;
     complete(&store, &admin, &scope, &expired).await;
+    // The Host refuses the `look_up_notes` call beside the first `finish` call, so that `finish`
+    // call does not count, and the Run takes RunStep 1 that compacts first.
     let compacting = format!(
-        "{ACTIVE_COMPACTION_REQUEST_PREFIX} {ACTIVE_COMPACTION_POSITIONS_PREFIX} 1. Help again."
+        "{ACTIVE_COMPACTION_REQUEST_PREFIX} {ACTIVE_COMPACTION_POSITIONS_PREFIX} 1. Help again. \
+         SCRIPT:refuse look_up_notes {{}}"
     );
     let new = ConversationSelection::New;
     let (scope, _, compacted) =
@@ -134,7 +135,6 @@ async fn a_full_input_sends_the_same_skill_and_catalog_text_and_a_summary_reques
             json!([
                 ["rejected_create", 0, text, catalog],
                 ["decision", 0, text, catalog],
-                ["decision", 1, [], []],
             ]),
             json!([
                 ["decision", 0, text, catalog],
@@ -145,12 +145,10 @@ async fn a_full_input_sends_the_same_skill_and_catalog_text_and_a_summary_reques
             json!([
                 ["decision", 0, text, catalog],
                 ["decision", 1, text, catalog],
-                ["decision", 2, [], []]
             ]),
             json!([
                 [0, recorded(&packages), pinned(&packages)],
                 [1, recorded(&packages), pinned(&packages)],
-                [2, recorded(&packages), pinned(&packages)],
             ]),
         )
     );

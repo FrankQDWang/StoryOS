@@ -9,7 +9,7 @@ use crate::shared_tests::agent_run_retrieval::{adapter, destination};
 use crate::shared_tests::agent_run_tool_dispatch::{
     Hooked, exa_tools, mcp_replies, point_mcp, reply,
 };
-use crate::shared_tests::agent_run_tool_exposure::advisory_stream;
+use crate::shared_tests::agent_run_tool_exposure::finish_stream;
 use crate::shared_tests::author_edit::AUTHOR_EDIT_TEST_LOCK;
 use crate::shared_tests::command_sequence_support::seed_project;
 use crate::shared_tests::command_sequence_support::stores;
@@ -19,7 +19,7 @@ use crate::shared_tests::model_gateway::{RuntimeClock, claim_run};
 use crate::shared_tests::research_source::{SEARCH_TEXT, calls_stream};
 
 /// Settles one Run whose first response requests `calls`. The fake MCP server answers the calls
-/// in order with `texts`, and the continuation gets an Advisory.
+/// in order with `texts`, and the continuation ends the Run with a `finish` call.
 async fn settled_research_run(
     store: &PostgresProjectReader,
     admin: &Client,
@@ -29,7 +29,7 @@ async fn settled_research_run(
 ) -> (ProjectScope, String) {
     let (model_base, _model) = destination(vec![
         calls_stream(&format!("resp_{prefix}"), calls),
-        advisory_stream(&format!("resp_{prefix}_2")),
+        finish_stream(&format!("resp_{prefix}_2")),
     ])
     .await;
     let (scope, run_id) =
@@ -288,7 +288,8 @@ async fn metadata_above_the_store_bounds_keeps_the_settlement_and_reads_as_absen
     .await;
     let state: String = admin
         .query_one(
-            "SELECT state FROM storyos.tool_calls WHERE run_id = $1::text::uuid",
+            "SELECT state FROM storyos.tool_calls
+              WHERE run_id = $1::text::uuid AND registration_id IS DISTINCT FROM 'host_tools'",
             &[&run_id],
         )
         .await
@@ -364,7 +365,8 @@ async fn a_page_read_above_the_result_bound_fails_with_one_gap_for_each_url_and_
     .await;
     let state: String = admin
         .query_one(
-            "SELECT state FROM storyos.tool_calls WHERE run_id = $1::text::uuid",
+            "SELECT state FROM storyos.tool_calls
+              WHERE run_id = $1::text::uuid AND registration_id IS DISTINCT FROM 'host_tools'",
             &[&run_id],
         )
         .await
@@ -405,7 +407,8 @@ async fn a_page_that_quotes_a_header_is_unattributed_and_the_call_stays_settled(
     .await;
     let state: String = admin
         .query_one(
-            "SELECT state FROM storyos.tool_calls WHERE run_id = $1::text::uuid",
+            "SELECT state FROM storyos.tool_calls
+              WHERE run_id = $1::text::uuid AND registration_id IS DISTINCT FROM 'host_tools'",
             &[&run_id],
         )
         .await

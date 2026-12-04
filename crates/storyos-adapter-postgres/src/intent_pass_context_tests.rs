@@ -22,6 +22,9 @@ const QUESTION: &str = "我以前去过河对岸吗？";
 /// The result of a search with no match.
 const NO_MATCH: &str =
     "No current entry of the Memory has this exact text, and this is not a failure.";
+/// The author message of a Run with two RunSteps. The Host refuses the `look_up_notes` call of
+/// the first response, so its `finish` call does not count, and the second response ends the Run.
+const TWO_RUN_STEPS: &str = "Help. SCRIPT:refuse look_up_notes {}";
 
 /// The `memory_index` text of each decision RunStep of the Run `run_id`, in order.
 async fn indexes(admin: &Client, run_id: &str) -> Value {
@@ -180,7 +183,7 @@ async fn a_run_of_the_author_gets_the_current_intent_and_a_capture_does_not() {
             capture_reads.iter().map(timeless).collect::<Vec<_>>(),
         ),
         (
-            json!(vec![index(Some(INTENT)); 3]),
+            json!(vec![index(Some(INTENT)); 2]),
             vec![
                 read("conversation", Some(INTENT), "林舟是船夫。"),
                 read("author_request", None, "他怕水。")
@@ -202,12 +205,12 @@ async fn each_runstep_gets_the_intents_of_the_pinned_revision() {
     let create = [character("林舟", "林舟是船夫。")];
     consolidate(&store, &admin, &scope, &source, &create).await;
     let new = storyos_application::ConversationSelection::New;
-    let before = admitted(&store, &scope, &chapter_id, "724", "Help.", new).await;
+    let before = admitted(&store, &scope, &chapter_id, "724", TWO_RUN_STEPS, new).await;
     set_status(&admin, &before, "paused").await;
     run_intent(&store, &admin, &scope).await;
     set_status(&admin, &before, "queued").await;
     complete(&store, &admin, &scope, &before).await;
-    let after = run(&store, &admin, (&scope, &chapter_id), "725", "Help.").await;
+    let after = run(&store, &admin, (&scope, &chapter_id), "725", TWO_RUN_STEPS).await;
 
     let line = |intent: &str| {
         json!(format!(
@@ -339,7 +342,6 @@ async fn no_run_gets_the_question_and_only_a_run_of_the_author_gets_the_intent()
                 ["chapter_list", false, false],
                 ["memory_index", true, false],
                 ["memory_search_result", false, false],
-                ["tool_result", false, false],
                 ["working_target", false, false]
             ]),
             json!([

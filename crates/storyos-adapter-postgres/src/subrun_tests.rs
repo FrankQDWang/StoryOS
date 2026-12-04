@@ -16,7 +16,7 @@ use crate::shared_tests::agent_run_retrieval::{
     AfterExchange, adapter, broken_stream, destination, stored,
 };
 use crate::shared_tests::agent_run_steering::{cancellation, queued};
-use crate::shared_tests::agent_run_tool_exposure::{finish_stream, finish_then_advisory, sse};
+use crate::shared_tests::agent_run_tool_exposure::{finish_stream, sse};
 use crate::shared_tests::author_edit::AUTHOR_EDIT_TEST_LOCK;
 use crate::shared_tests::command_sequence_background_run::claim_in_project;
 use crate::shared_tests::command_sequence_support::{CommandCall, stores};
@@ -24,6 +24,7 @@ use crate::shared_tests::json_row::json_of;
 use crate::shared_tests::memory_entries::write_versions;
 use crate::shared_tests::model_gateway::{Admission, RuntimeClock, claim_run, queued_run};
 use crate::shared_tests::project_instruction::{applied, save};
+use crate::shared_tests::research_source::calls_stream;
 
 /// The Character Intent of the entry 2 of the Project of `scripted`.
 const INTENT: &str = "我明天一早去渡口。";
@@ -198,7 +199,8 @@ async fn item_has(admin: &Client, run_id: &str, class: &str, text: &str) -> Valu
 /// RunSteps and ToolCalls. Each of its requests has the purpose of a Subrun, the Project
 /// Instruction of its parent Run, the brief, the Chapter list, and the Memory Index of the pin of
 /// its parent Run with no Character Intent, declares only the read Tools and `finish`, and
-/// follows the finish rule: its closing request has `tool_choice: "none"`. Each later request
+/// follows the finish rule: it ends at the response with its `finish` call, which gives its
+/// answer, and sends no closing request (ADR 0111 criterion 14). Each later request
 /// sends its full input with no prior response reference, and the projection of each stored Tool
 /// result under the call identity of its stored ToolCall. A Subrun whose parent has no Memory use
 /// has no Memory Index and no Memory Tool.
@@ -356,7 +358,6 @@ async fn a_subrun_runs_to_its_end_with_its_own_context_tools_and_records() {
                     null,
                     [outputs[0]]
                 ],
-                [2, "subrun", "", items, tools, "none", null, outputs],
             ]),
             json!([
                 "subrun",
@@ -370,19 +371,17 @@ async fn a_subrun_runs_to_its_end_with_its_own_context_tools_and_records() {
     );
 }
 
-/// The final answer text of the Run `run_id`, or `None`.
+/// The final answer text of the Run `run_id` from the one source of each reader (ADR 0111), or
+/// `None`.
 pub(super) async fn final_answer(admin: &Client, run_id: &str) -> Option<String> {
     admin
         .query_one(
-            "SELECT (SELECT attempt.payload #>> '{decision,text}'
-                       FROM storyos.model_attempts AS attempt
-                      WHERE attempt.run_id = run.run_id
-                        AND attempt.attempt_role IN ('decision', 'successor')
-                        AND attempt.decision_position = run.active_decision_position
-                        AND attempt.payload #>> '{decision,kind}' = 'advisory'
-                        AND attempt.payload #> '{decision,selected}' = 'true'::jsonb
-                      LIMIT 1)
-               FROM storyos.agent_runs AS run WHERE run.run_id = $1::text::uuid",
+            concat!(
+                "SELECT (SELECT answer.text FROM (",
+                crate::agent_run_final_answer::final_answer_rows!("run"),
+                ") AS answer LIMIT 1)
+               FROM storyos.agent_runs AS run WHERE run.run_id = $1::text::uuid"
+            ),
             &[&run_id],
         )
         .await
@@ -509,9 +508,7 @@ async fn the_scripted_message_runs_a_subrun_and_settles_the_call_with_its_answer
                 json!(["claimed", 1, null, null]),
                 json!(["claimed", 1, "pending", "claimed"]),
                 json!(["claimed", 1, "pending", "claimed"]),
-                json!(["claimed", 1, "pending", "claimed"]),
                 json!(["claimed", 2, "settled", "completed"]),
-                json!(["claimed", 3, "settled", "completed"]),
             ],
         )
     );
@@ -726,7 +723,7 @@ pub(super) async fn plan_parent(
     ]);
     let mut replies = vec![parent_call];
     replies.extend(subrun);
-    replies.extend(finish_then_advisory(&format!("resp_{lead}_end")));
+    replies.push(finish_stream(&format!("resp_{lead}_end")));
     let (base, served) = destination(replies).await;
     let plan = DeploymentDestination::VolcengineAgentPlan {
         qualification_authorization: None,
@@ -748,14 +745,18 @@ pub(super) async fn plan_parent(
 /// for the window is refused by the check before its dispatch, and the call of the parent
 /// settles with the sentence of that cause. After the first exchange of the Subrun, the adapter
 /// makes the first item of the Subrun fill the window after the output bound (1,015,808 tokens),
-/// so the check refuses its closing request. The model serves four responses: the call of the
-/// parent, the `finish` call of the Subrun, and the end of the parent.
+/// so the check refuses its second request. The model serves three responses: the call of the
+/// parent, the `read_chapter` call of the Subrun, and the `finish` call of the parent.
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
 async fn a_subrun_too_long_for_the_window_of_agent_plan_is_refused_before_its_dispatch() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
-    let subrun = vec![finish_stream("resp_769_subrun")];
+    let read = r#"{"chapter":1,"first_block":null,"last_block":null}"#;
+    let subrun = vec![calls_stream(
+        "resp_769_subrun",
+        &[("call_read", "read_chapter", read)],
+    )];
     let (scope, run_id, served) = plan_parent(&store, &admin, "769", subrun).await;
     let fill = AfterExchange {
         admin: &admin,
@@ -797,7 +798,7 @@ async fn a_subrun_too_long_for_the_window_of_agent_plan_is_refused_before_its_di
             json!([["settled", null, sentence]]),
             json!("completed"),
             json!(["refused", "conversation_too_long"]),
-            4,
+            3,
             Some(1),
         )
     );
@@ -864,8 +865,8 @@ async fn a_subrun_that_the_recovery_stops_settles_the_call_with_no_result() {
     assert_eq!(
         ends,
         [
-            json!(["paused", "unresolved_effect", no_result, "completed", 5]),
-            json!(["waiting", "unknown_result", no_result, "completed", 7]),
+            json!(["paused", "unresolved_effect", no_result, "completed", 4]),
+            json!(["waiting", "unknown_result", no_result, "completed", 6]),
         ]
     );
 }
