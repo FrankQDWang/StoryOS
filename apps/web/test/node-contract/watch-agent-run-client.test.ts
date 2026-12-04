@@ -70,8 +70,9 @@ test("an event that arrives in two parts is one answer, and the end of the respo
   server.end();
   await watching.done;
   assert.deepEqual(watching.answers, [ANSWER]);
-  assert.deepEqual(server.requests.map((init) => [init.credentials, new Headers(init.headers).get("accept")]),
-    [["same-origin", "text/event-stream"]]);
+  // The watch row has no request header, so the client sends only the media of the response.
+  assert.deepEqual(server.requests.map((init) => [init.credentials, Object.fromEntries(new Headers(init.headers))]),
+    [["same-origin", { accept: "text/event-stream" }]]);
   assert.deepEqual(server.unexpected, []);
 });
 
@@ -123,11 +124,14 @@ test("a watch with no answer function, no base URL, or no fetch is refused befor
     // @ts-expect-error The type of the function also refuses a call with no answer function.
     failure(watchAgentRun(noAnswer)),
     failure(watchAgentRun({ ...valid, baseUrl: "" })),
+    failure(watchAgentRun({ ...valid, projectId: "" })),
+    failure(watchAgentRun({ ...valid, runId: "" })),
     // @ts-expect-error The type of the function also refuses a fetch that is not a function.
     failure(watchAgentRun({ ...valid, fetchImpl: "fetch" })),
   ]);
   assert.deepEqual(refusals.map((error) => error instanceof TypeError && error.message), [
-    "watchAgentRun requires onAnswer", "StoryOS watch requires a non-empty baseUrl",
+    "watchAgentRun requires onAnswer", "StoryOS watch requires a non-empty baseUrl", "watchAgentRun requires projectId",
+    "watchAgentRun requires runId",
     "StoryOS watch requires a fetch implementation"]);
   assert.deepEqual([server.requests, server.unexpected], [[], []]);
 });

@@ -14,7 +14,6 @@ use storyos_application::{DiagnosticField, DiagnosticId};
 use tokio::time::Instant;
 
 use super::create_agent_run::read_agent_run;
-use super::snapshot::snapshot_method_not_allowed;
 use super::*;
 
 /// The time after the last event of a watch at which the Server reads the Run again.
@@ -22,14 +21,9 @@ const QUIET_WATCH: Duration = Duration::from_secs(15);
 
 pub(super) async fn watch_agent_run(
     State(state): State<Arc<ServerState>>,
-    method: Method,
     Path((project_id, run_id)): Path<(String, String)>,
     headers: HeaderMap,
 ) -> Result<Response, ApiError> {
-    // The router gives HEAD to a GET route, and a HEAD opens no watch.
-    if method == Method::HEAD {
-        return Err(snapshot_method_not_allowed().await);
-    }
     let registration = RunWatches::register(&state.run_watches, &project_id, &run_id);
     let source = KeptRequest {
         state,
@@ -47,8 +41,12 @@ pub(super) async fn watch_agent_run(
 }
 
 /// Each response of the watch route, also a refusal of the router or of an extractor, has
-/// `Cache-Control: no-store`.
+/// `Cache-Control: no-store`. A 405 gives the one method of the route.
 pub(super) async fn no_store(mut response: Response) -> Response {
+    if response.status() == StatusCode::METHOD_NOT_ALLOWED {
+        let allow = HeaderValue::from_static("GET");
+        response.headers_mut().insert(header::ALLOW, allow);
+    }
     response
         .headers_mut()
         .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
@@ -166,6 +164,8 @@ pub(super) struct Watch<S: RunRead> {
     source: S,
     /// The time of the next read, or `None` before the first event.
     next_read_at: Option<Instant>,
+    /// The answer of the open when the Run worked no more. The first event sends it.
+    settled_at_open: Option<contracts::GetAgentRunResponse>,
     end: WatchEnd,
     record: Option<EndRecord>,
     _registration: WatchRegistration,
@@ -179,10 +179,11 @@ impl<S: RunRead> Watch<S> {
         registration: WatchRegistration,
         record: EndRecord,
     ) -> Result<Self, ApiError> {
-        source.read().await?;
+        let first = source.read().await?;
         Ok(Self {
             source,
             next_read_at: None,
+            settled_at_open: works_no_more(&first).then_some(first),
             end: WatchEnd {
                 outcome: WatchOutcome::ClientClosed,
                 events: 0,
@@ -201,10 +202,11 @@ impl<S: RunRead> Watch<S> {
         if let Some(at) = self.next_read_at {
             tokio::time::sleep_until(at).await;
         }
-        let Ok(answer) = self.source.read().await else {
+        let Ok(read) = self.source.read().await else {
             self.end.outcome = WatchOutcome::AdmissionRefused;
             return None;
         };
+        let answer = self.settled_at_open.take().unwrap_or(read);
         let sent_at = SendTime::at(SystemTime::now());
         let event = event(&sent_at, &answer);
         self.next_read_at = Some(Instant::now() + QUIET_WATCH);

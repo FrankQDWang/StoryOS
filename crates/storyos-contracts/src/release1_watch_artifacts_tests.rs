@@ -62,19 +62,13 @@ fn each_watch_operation_pushes_the_response_of_its_query_with_no_stream_binding(
         let query_schema = source
             .schemas
             .iter()
-            .filter(|schema| schema.schema_id == query.response_schema)
-            .map(|schema| schema.path)
-            .collect::<Vec<_>>();
-        assert_eq!(
-            query_schema.len(),
-            1,
-            "{id}: only the query emits its schema"
-        );
+            .filter(|schema| schema.schema_id == query.response_schema);
+        let [query_schema] = query_schema.map(|schema| schema.path).collect::<Vec<_>>()[..] else {
+            panic!("{id}: only the query emits its schema");
+        };
         let reference = format!(
             "$ref: '../{}'",
-            query_schema[0]
-                .strip_prefix("generated/")
-                .expect("generated")
+            query_schema.strip_prefix("generated/").expect("generated")
         );
         let yaml = &method.yaml;
         assert!(openapi.contains(yaml.as_str()), "{id}");

@@ -154,7 +154,9 @@ fn ended(outcome: WatchOutcome, events: &[(SendTime, contracts::GetAgentRunRespo
 #[tokio::test(start_paused = true)]
 async fn a_run_that_works_no_more_at_the_open_gives_one_event_and_the_end() {
     let settled = answer(contracts::AgentRunStatus::Completed);
-    let (events, record) = open(oks(&[&settled; 2]), Duration::ZERO, None).await;
+    // A steer queues the Run again after the open, so the read of the first event gives `queued`.
+    let queued = answer(contracts::AgentRunStatus::Queued);
+    let (events, record) = open(oks(&[&settled, &queued]), Duration::ZERO, None).await;
     let sent = all(&mut opened(events)).await;
     assert_eq!(answers(&sent), [&settled]);
     // The Server holds the watch during the read of the open, and releases it at the end.
@@ -262,8 +264,7 @@ async fn a_close_during_a_read_drops_that_read_and_sends_no_event() {
 }
 
 /// A writer that keeps each diagnostic line.
-#[derive(Clone, Default)]
-struct Lines(Arc<StdMutex<Vec<u8>>>);
+struct Lines(&'static StdMutex<Vec<u8>>);
 
 impl std::io::Write for Lines {
     fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
@@ -278,11 +279,10 @@ impl std::io::Write for Lines {
 
 #[tokio::test(start_paused = true)]
 async fn each_outcome_writes_one_diagnostic_line_with_its_count_and_last_send_time() {
-    let lines = Lines::default();
-    let writer = lines.clone();
+    let lines: &'static StdMutex<Vec<u8>> = Box::leak(Box::default());
     let subscriber = tracing_subscriber::fmt()
         .json()
-        .with_writer(move || writer.clone())
+        .with_writer(move || Lines(lines))
         .finish();
     let _default = tracing::subscriber::set_default(subscriber);
     let works = answer(contracts::AgentRunStatus::Queued);
@@ -307,7 +307,7 @@ async fn each_outcome_writes_one_diagnostic_line_with_its_count_and_last_send_ti
             "last_sent_at": sent.last().map_or("none", |(sent_at, _)| sent_at.0.as_str()),
         }));
     }
-    let text = String::from_utf8(lines.0.lock().expect("lines").clone()).expect("UTF-8 lines");
+    let text = String::from_utf8(lines.lock().expect("lines").clone()).expect("UTF-8 lines");
     let fields: Vec<serde_json::Value> = text
         .lines()
         .map(|line| {

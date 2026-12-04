@@ -403,6 +403,7 @@ pub(crate) fn api_router(state: Arc<ServerState>) -> Router {
                 method_filter(contracts::WATCH_AGENT_RUN_METHOD),
                 watch_agent_run,
             )
+            .on(routing::MethodFilter::HEAD, snapshot_method_not_allowed)
             .fallback(snapshot_method_not_allowed)
             .layer(axum::middleware::map_response(run_watch::no_store)),
         )

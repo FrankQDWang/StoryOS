@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import { request as httpRequest } from "node:http";
 import { randomUUID } from "node:crypto";
+import { once } from "node:events";
 import { test } from "vitest";
 
 import * as client from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
@@ -97,7 +98,8 @@ async function withRunWatch(title: string, check: (started: StoryOSServer, story
   } finally {
     await stopStoryOSServer(started.server);
   }
-  // After the stop, the count has each line of the Server.
+  // After the close of its stderr, the count has each line of the Server.
+  if (started.server.stderr?.closed === false) await once(started.server.stderr, "close");
   assert.equal(watchEnds(started, runId).length, 1);
   await drainLeftoverWork();
 }
@@ -185,9 +187,10 @@ test("each refusal of the Run read is the refusal of the open of the Run Watch",
     assert.ok(expected.every(([, [status]]) => status >= 400), JSON.stringify(expected));
     // A refusal of the router or of the path also has no-store. `%FF` is not UTF-8.
     const other = (method: string, runId: string) => story.fetchImpl(`${story.baseUrl}${run(runId)}/watch`, { method })
-      .then((answer) => [method, runId, answer.status, answer.headers.get("cache-control")]);
-    assert.deepEqual(await Promise.all([other("POST", parentId), other("HEAD", parentId), other("GET", "%FF")]),
-      [["POST", parentId, 405, "no-store"], ["HEAD", parentId, 405, "no-store"], ["GET", "%FF", 400, "no-store"]]);
+      .then((answer) => [method, runId, answer.status, answer.headers.get("cache-control"), answer.headers.get("allow")]);
+    assert.deepEqual(await Promise.all([other("POST", parentId), other("HEAD", "%FF"), other("GET", "%FF")]),
+      [["POST", parentId, 405, "no-store", "GET"], ["HEAD", "%FF", 405, "no-store", "GET"],
+        ["GET", "%FF", 400, "no-store", null]]);
   } finally {
     await stopStoryOSServer(started.server);
   }
