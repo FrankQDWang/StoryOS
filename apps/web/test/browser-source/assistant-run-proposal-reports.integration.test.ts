@@ -38,12 +38,19 @@ const SECOND: Proposal = { proposalId: id("021"), revisionId: id("022"), text: "
   decisionId: id("023"), chapterId: CHAPTER };
 // The Proposal of the Run after a later step of the Run revised it (ADR 0071).
 const REVISED: Proposal = { ...OWN, revisionId: id("014"), text: "Revised candidate." };
+// The Proposal of the Run after an edit of its candidate text in another tab: a new current revision.
+const EDITED: Proposal = { ...OWN, revisionId: id("016"), text: "Edited in another tab." };
+// An open suggestion of another Run that a list read finds during the reads of a refresh.
+const OTHER: Proposal = { proposalId: id("061"), revisionId: id("062"), text: "Other candidate.", runId: id("063"),
+  decisionId: id("064"), chapterId: CHAPTER };
 // The Proposal of the Run in Chapter B.
 const IN_B: Proposal = { ...OWN, chapterId: CHAPTER_B };
 // The seven open suggestions of earlier Runs in Chapter A.
 const EARLIER: Proposal[] = Array.from({ length: 7 }, (_, index) => ({ proposalId: id(`1${index}1`),
   revisionId: id(`1${index}2`), text: `Earlier candidate ${index}.`, runId: id(`1${index}3`),
   decisionId: id(`1${index}4`), chapterId: CHAPTER }));
+// The first earlier open suggestion after a step of the Run revised it (ADR 0071).
+const EARLIER_REVISED: Proposal = { ...EARLIER[0]!, revisionId: id("017"), text: "Earlier candidate revised." };
 const TEXTS: Record<string, { revision: string; title: string; body: string; block: string }> = {
   [CHAPTER]: { revision: REVISION, title: "Chapter A", body: "Base", block: BLOCK },
   [CHAPTER_B]: { revision: REVISION_B, title: "Chapter B", body: "Beta", block: BLOCK_B },
@@ -61,14 +68,25 @@ function changeAt(proposal: Proposal, kind: "opened" | "revised", priorRevisionI
     outcome: kind === "opened" ? outcome : { ...outcome, prior_revision_id: priorRevisionId } };
 }
 
-/** A Run read: a working Run whose current step has a change decision at `locations`, or a completed Run. */
-function runRead(status: "claimed" | "completed", decisionId: string, locations: object[]) {
-  const decision = { kind: "prose_change", decision_id: decisionId, selected: true, text: "Kept the voice.",
-    producer_input: "[]", locations, continuation: { kind: "absent" }, authoritative: false,
-    opened_proposal: { kind: "absent" } };
+type Location = ReturnType<typeof changeAt>;
+/** A settled change call of the Run: its decision and its location. */
+type Change = { decisionId: string; location: Location };
+const opened = (proposal: Proposal): Change =>
+  ({ decisionId: proposal.decisionId, location: changeAt(proposal, "opened") });
+const revisedBy = (decisionId: string, proposal: Proposal, prior: Proposal): Change =>
+  ({ decisionId, location: changeAt(proposal, "revised", prior.revisionId) });
+
+/**
+ * A Run read. `results` are the Proposal results of the settled calls of the Run. The decision is the change decision
+ * `decided`, or no decision between two steps.
+ */
+function runRead(status: "claimed" | "completed", results: Change[], decided: Change | null = results.at(-1) ?? null) {
+  const decision = decided === null ? { kind: "absent" } : { kind: "prose_change", decision_id: decided.decisionId,
+    selected: true, text: "Kept the voice.", producer_input: "[]", locations: [decided.location],
+    continuation: { kind: "absent" }, authoritative: false, opened_proposal: { kind: "absent" } };
   return { ...agentRunFixture, project_scope: scope, run_id: RUN, conversation_id: agentRunFixture.conversation_id,
-    status, decision, results: status === "completed"
-      ? [{ kind: "proposal", decision_id: decisionId, proposal_id: OWN.proposalId, locations }] : [] };
+    status, decision, results: results.map(({ decisionId, location }) => ({ kind: "proposal", decision_id: decisionId,
+      proposal_id: location.outcome.proposal_id, locations: [location] })) };
 }
 
 async function sha256(body: string): Promise<string> {
@@ -81,8 +99,9 @@ async function sha256(body: string): Promise<string> {
  * Run `RUN` of a request of this tab. It serves only the requests of these tests, and it records and throws on each
  * other request. As on the Server, the list of the open suggestions of a Chapter has each open Proposal of the Chapter
  * at its current revision, and a Proposal read gives the current revision. A Chapter switch settles a new Snapshot,
- * which the Editor Session base and the switch response name. `run` is the answer of the next Run reads. Each Run read
- * waits for `release(RUN_READ)`. `holdNext(name)` holds the next request of that name until `release(name)`.
+ * which the Editor Session base and the switch response name. `run` is the answer of the next Run reads. As on the
+ * Server, each change location of a Run read has the current state of its Proposal. Each Run read waits for
+ * `release(RUN_READ)`. `holdNext(name)` holds the next request of that name until `release(name)`.
  * `failNext(name)` answers the next request of that name with a 503 problem.
  */
 function fakeServer() {
@@ -95,7 +114,7 @@ function fakeServer() {
   let snapshot = { id: scenario.session.base_snapshot.snapshot_id, position: "0" };
   const server = {
     requests: [] as string[], unexpected: [] as string[], inFlight: 0,
-    run: undefined as object | undefined,
+    run: undefined as ReturnType<typeof runRead> | undefined,
     /** The Server stores `proposal` as the current revision of its Proposal. */
     store(proposal: Proposal) { proposals.set(proposal.proposalId, proposal); },
     failNext(name: string) { failing.add(name); },
@@ -186,7 +205,18 @@ function fakeServer() {
     }
     const proposal = [...proposals.values()].find((item) => name === proposalRead(item.proposalId));
     if (proposal !== undefined) return proposalAnswer(proposal);
-    if (name === RUN_READ && server.run !== undefined) return jsonResponse(server.run);
+    if (name === RUN_READ && server.run !== undefined) {
+      const hydrate = (location: Location) => {
+        const stored = proposals.get(location.outcome.proposal_id);
+        return { ...location, current: stored === undefined ? null : { revision_id: stored.revisionId,
+          generation: "ready", validation: "valid", closure: "open", resolution: "pending",
+          reservation_state: "unresolved" } };
+      };
+      const { decision, results } = server.run;
+      return jsonResponse({ ...server.run, results: results.map((result) => ({ ...result,
+        locations: result.locations.map(hydrate) })), decision: "locations" in decision
+        ? { ...decision, locations: decision.locations.map(hydrate) } : decision });
+    }
     server.unexpected.push(name);
     throw new Error(`unexpected request: ${name}`);
   };
@@ -274,7 +304,7 @@ async function answerRun(server: Server) {
 /** Opens the workspace on the Run, and answers the first Run read, which shows the Proposal `OWN` of the Run. */
 async function openOnRun(server: Server) {
   server.store(OWN);
-  server.run = runRead("claimed", OWN.decisionId, [changeAt(OWN, "opened")]);
+  server.run = runRead("claimed", [opened(OWN)]);
   const workspace = await openWorkspace(server);
   await expect.poll(server.heldRuns, { timeout: 5_000 }).toBe(1);
   await answerRun(server);
@@ -290,7 +320,7 @@ it("sends no read of the open suggestions for five Run reads and the settling Ru
 
   for (let read = 0; read < 5; read += 1) await answerRun(server);
   const working = server.suggestionReads(before);
-  server.run = runRead("completed", OWN.decisionId, [changeAt(OWN, "opened")]);
+  server.run = runRead("completed", [opened(OWN)]);
   server.release(RUN_READ);
   await expect.poll(() => workspace.settled() && server.inFlight === 0).toBe(true);
   await workspace.rendered();
@@ -300,11 +330,12 @@ it("sends no read of the open suggestions for five Run reads and the settling Ru
     unexpected: [] });
 });
 
-it("shows a second Proposal of a later step of the Run after the Run read that has it", async () => {
+it("shows a second Proposal of a settled call of the Run after the Run read that has it, also between two steps",
+  async () => {
   const server = fakeServer();
   const workspace = await openOnRun(server);
   server.store(SECOND);
-  server.run = runRead("claimed", SECOND.decisionId, [changeAt(SECOND, "opened")]);
+  server.run = runRead("claimed", [opened(OWN), opened(SECOND)], null);
 
   await answerRun(server);
 
@@ -317,7 +348,7 @@ it("shows a new revision of the Proposal of the Run after the Run read that has 
   const server = fakeServer();
   const workspace = await openOnRun(server);
   server.store(REVISED);
-  server.run = runRead("claimed", id("015"), [changeAt(REVISED, "revised", OWN.revisionId)]);
+  server.run = runRead("claimed", [opened(OWN), revisedBy(id("015"), REVISED, OWN)]);
 
   await answerRun(server);
   await expect.poll(() => workspace.card(REVISED)).toBe(REVISED.text);
@@ -328,10 +359,22 @@ it("shows a new revision of the Proposal of the Run after the Run read that has 
     unexpected: [] });
 });
 
+it("shows the new current revision of the Proposal that a later Run read has after an edit in another tab",
+  async () => {
+  const server = fakeServer();
+  const workspace = await openOnRun(server);
+  server.store(EDITED);
+
+  await answerRun(server);
+
+  await expect.poll(() => workspace.card(EDITED)).toBe(EDITED.text);
+  expect(server.unexpected).toEqual([]);
+});
+
 it("shows the Proposal that a Run read reported during a Chapter switch in the editor of the new Chapter, with no"
   + " reload", async () => {
   const server = fakeServer();
-  server.run = runRead("claimed", IN_B.decisionId, [changeAt(IN_B, "opened")]);
+  server.run = runRead("claimed", [opened(IN_B)]);
   const workspace = await openWorkspace(server);
   await expect.poll(server.heldRuns, { timeout: 5_000 }).toBe(1);
   server.holdNext(SWITCH);
@@ -352,23 +395,23 @@ it("shows the Proposal that a Run read reported during a Chapter switch in the e
 it("reads the revision of a Proposal again at the next Run read after the read of the panel failed", async () => {
   const server = fakeServer();
   const workspace = await openOnRun(server);
-  server.store(REVISED);
-  server.run = runRead("claimed", id("015"), [changeAt(REVISED, "revised", OWN.revisionId)]);
-  server.failNext(proposalRead(OWN.proposalId));
+  server.store(EARLIER_REVISED);
+  server.run = runRead("claimed", [opened(OWN), revisedBy(id("015"), EARLIER_REVISED, EARLIER[0]!)]);
+  server.failNext(proposalRead(EARLIER_REVISED.proposalId));
   const before = server.requests.length;
 
   await answerRun(server);
-  const failed = { reads: server.suggestionReads(before), shown: workspace.card(OWN) };
+  const failed = { reads: server.suggestionReads(before), shown: workspace.card(EARLIER[0]!) };
   await answerRun(server);
 
-  await expect.poll(() => workspace.card(REVISED)).toBe(REVISED.text);
+  await expect.poll(() => workspace.card(EARLIER_REVISED)).toBe(EARLIER_REVISED.text);
   expect({ failed, unexpected: server.unexpected }).toEqual({
-    failed: { reads: [proposalRead(OWN.proposalId)], shown: OWN.text }, unexpected: [] });
+    failed: { reads: [proposalRead(EARLIER_REVISED.proposalId)], shown: EARLIER[0]!.text }, unexpected: [] });
 });
 
 it("reads the open suggestions again at the next Run read after a Proposal read of the editor failed", async () => {
   const server = fakeServer();
-  server.run = runRead("claimed", OWN.decisionId, [changeAt(OWN, "opened")]);
+  server.run = runRead("claimed", [opened(OWN)]);
   const workspace = await openWorkspace(server);
   await expect.poll(server.heldRuns, { timeout: 5_000 }).toBe(1);
   server.store(OWN);
@@ -379,5 +422,29 @@ it("reads the open suggestions again at the next Run read after a Proposal read 
   await answerRun(server);
 
   await expect.poll(() => workspace.card(OWN)).toBe(OWN.text);
+  expect({ failed, unexpected: server.unexpected }).toEqual({ failed: undefined, unexpected: [] });
+});
+
+it("reads the open suggestions again at the next Run read after a Proposal read failed that a later refresh used",
+  async () => {
+  const server = fakeServer();
+  server.run = runRead("claimed", [opened(OWN)]);
+  const workspace = await openWorkspace(server);
+  await expect.poll(server.heldRuns, { timeout: 5_000 }).toBe(1);
+  // The list read of the report finds `OTHER` while the read of `OWN` is open, so a new effect uses that read.
+  server.store(OWN);
+  server.store(OTHER);
+  server.holdNext(proposalRead(OWN.proposalId));
+  server.failNext(proposalRead(OWN.proposalId));
+  server.release(RUN_READ);
+  await expect.poll(() => server.requests.includes(proposalRead(OTHER.proposalId))
+    && server.inFlight === server.held()).toBe(true);
+  server.release(proposalRead(OWN.proposalId));
+  await expect.poll(() => server.heldRuns() === 1 && server.inFlight === 1, { timeout: 5_000 }).toBe(true);
+  const failed = workspace.card(OWN);
+
+  await answerRun(server);
+
+  await expect.poll(() => [workspace.card(OWN), workspace.card(OTHER)]).toEqual([OWN.text, OTHER.text]);
   expect({ failed, unexpected: server.unexpected }).toEqual({ failed: undefined, unexpected: [] });
 });

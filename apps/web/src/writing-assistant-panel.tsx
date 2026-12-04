@@ -6,8 +6,8 @@ import {
   StoryOSProtocolError,
 } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import type {
-  CreateAgentRunRequest, CreateAgentRunResponse, GetAgentRunResponse, GetManuscriptTreeResponse,
-  GetProjectAssistanceResponse, ProjectAssistanceModel, ProjectConversationRun, ProjectScope,
+  AgentRunResultInspect, CreateAgentRunRequest, CreateAgentRunResponse, GetAgentRunResponse,
+  GetManuscriptTreeResponse, GetProjectAssistanceResponse, ProjectAssistanceModel, ProjectConversationRun, ProjectScope,
   ProseChangeLocationInspect, SelectionReference, SkillCatalogEntry, SkillPackageReference,
 } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { RELEASE_1_PROTOCOL_PROFILE } from "../../../generated/typescript/storyos-public-release-1/release-profile.mjs";
@@ -38,6 +38,7 @@ import { SubrunList } from "./subrun-list.tsx";
 import { SkillUseList } from "./skill-use-list.tsx";
 import type { ProposalDestination } from "./proposal-navigation.ts";
 import type { ProposalLocator } from "./block-proposal-display.tsx";
+import { canonicalValue } from "./canonical-value.ts";
 import { mergeReferences } from "./selection-reference.ts";
 import {
   clearDraftReferences, draftEntries, draftLabels, sentDraftEntries, setRunReferences,
@@ -266,13 +267,18 @@ function openedExchange(row: ProjectConversationRun, conversationId: string, run
   return { ...exchange, run, status: run.status, ...selectedSkillNames(run), ...(result === undefined ? {} : { result }) };
 }
 
-/** The Proposals that a Run shows: each Proposal result of a settled Run, or else the Proposal of its decision. */
+/**
+ * The Proposals that a Run shows: each Proposal result of a settled Run. Else each Proposal result of the settled calls
+ * of a Run that works, and the Proposal of its decision.
+ */
 function shownProposals(run: GetAgentRunResponse): { decisionId: string; proposalId?: string; locations: ProseChangeLocationInspect[] }[] {
-  const results = runResults(run);
-  if (results !== undefined) return results.flatMap(result => result.kind === "proposal"
+  const proposals = (results: readonly AgentRunResultInspect[]) => results.flatMap(result => result.kind === "proposal"
     ? [{ decisionId: result.decision_id, proposalId: result.proposal_id, locations: result.locations }] : []);
-  if (run.decision.kind !== "prose_change") return [];
-  return [{ decisionId: run.decision.decision_id, locations: run.decision.locations ?? [],
+  const results = runResults(run);
+  if (results !== undefined) return proposals(results);
+  const settled = settledRun(run) ? [] : proposals(run.results ?? []);
+  if (run.decision.kind !== "prose_change") return settled;
+  return [...settled, { decisionId: run.decision.decision_id, locations: run.decision.locations ?? [],
     ...(run.decision.opened_proposal.kind === "present" ? { proposalId: run.decision.opened_proposal.proposal_id } : {}) }];
 }
 
@@ -305,6 +311,9 @@ function AuthorMessages({ message, labels, skills, run, guidance }: {
   </>;
 }
 
+/** The source of a Proposal revision that a Run revised, or the failure of its read. */
+type RevisedSource = { source: ProposalLocator | undefined } | { error: unknown };
+
 /** Each status of a Run. A stored exchange with another status is not valid. */
 const RUN_STATUSES: readonly unknown[] = [
   "queued", "claimed", "waiting", "paused", "completed", "refused", "cancelled",
@@ -325,8 +334,8 @@ export function WritingAssistantPanel({
   onNavigateProposal?: ((destination: ProposalDestination) => void) | undefined;
   collapsed: boolean;
   context?: AssistantContext | undefined;
-  /** Each Run read reports each Proposal of the Run again, with the Proposal revision of its change location. */
-  onOpenedProposal?: ((locator: ProposalLocator, revisionId: string | undefined) => void) | undefined;
+  /** Each Run read reports each Proposal of the Run again, with the Proposal state of its change location. */
+  onOpenedProposal?: ((locator: ProposalLocator, state: string) => void) | undefined;
 }) {
   // Before the first answer of the assistance read, the panel shows no availability sentence.
   const [availability, setAvailability] = useState<"unknown" | "available" | "unavailable">(
@@ -340,9 +349,10 @@ export function WritingAssistantPanel({
   const [refused, setRefused] = useState(false);
   const [resultUnavailable, setResultUnavailable] = useState(false);
   const inspectSequence = useRef(0);
-  // The source of each Proposal revision that a Run revised, as `{project}:{proposal}@{revision}`. A revision and
-  // its source do not change, so a later Run read of the same revision reads no Proposal (#2072).
-  const revisedSources = useRef(new Map<string, ProposalLocator | undefined>());
+  // The read of the source of each Proposal revision that a Run revised, as `{project}:{proposal}@{revision}`. A
+  // revision and its source do not change, so a later Run read of the same revision reads no Proposal (#2072). A
+  // failed read goes, so the next Run read reads again.
+  const revisedSources = useRef(new Map<string, Promise<RevisedSource>>());
   // The Run read that is open, the number of the Run reads that ended, and the open read of the Run with its outcome.
   const openRead = useRef<Promise<void> | undefined>(undefined);
   const [endedReads, setEndedReads] = useState(0);
@@ -553,22 +563,30 @@ export function WritingAssistantPanel({
       if (location.outcome.kind !== "revised") return undefined;
       const { proposal_id: proposalId, revision_id: revisionId } = location.outcome;
       const key = `${projectId}:${proposalId}@${revisionId}`;
-      if (revisedSources.current.has(key)) return Promise.resolve({ source: revisedSources.current.get(key) });
-      return getProposal({ baseUrl: context.baseUrl, fetchImpl: context.fetchImpl, projectId, proposalId })
-        .then((response): { source: ProposalLocator | undefined } | { error: unknown } => {
+      const known = revisedSources.current.get(key);
+      if (known !== undefined) return known;
+      const read = getProposal({ baseUrl: context.baseUrl, fetchImpl: context.fetchImpl, projectId, proposalId })
+        .then((response): RevisedSource => {
           // A response of another Project is not a fact of this revision, so the next Run read reads it again.
           if (response.project_scope.owner_user_id !== ownerId || response.project_scope.project_id !== projectId) {
+            revisedSources.current.delete(key);
             return { source: undefined };
           }
-          const { source: from } = response.proposal;
-          const source = from.kind !== "agent_run_decision" ? undefined
-            : { proposalId: response.proposal.proposal_id, runId: from.run_id, decisionId: from.decision_id };
-          revisedSources.current.set(key, source);
-          return { source };
-        }, (error: unknown) => ({ error }));
+          const { source } = response.proposal;
+          return { source: source.kind !== "agent_run_decision" ? undefined
+            : { proposalId: response.proposal.proposal_id, runId: source.run_id, decisionId: source.decision_id } };
+        }, (error: unknown) => {
+          revisedSources.current.delete(key);
+          return { error };
+        });
+      revisedSources.current.set(key, read);
+      return read;
     }));
-    const locators: { locator: ProposalLocator; revisionId: string | undefined }[] = [];
-    const give = () => { for (const { locator, revisionId } of locators) onOpenedProposal?.(locator, revisionId); };
+    // The state of a change location: the revision that the Run made and the current state of its Proposal.
+    const stateOf = (location: ProseChangeLocationInspect) => location.outcome.kind === "refused" ? ""
+      : `${location.outcome.revision_id}:${canonicalValue(location.current)}`;
+    const locators: { locator: ProposalLocator; state: string }[] = [];
+    const give = () => { for (const { locator, state } of locators) onOpenedProposal?.(locator, state); };
     for (const [index, proposal] of shown.entries()) {
       for (const [position, location] of proposal.locations.entries()) {
         const read = reads[index]![position];
@@ -579,17 +597,15 @@ export function WritingAssistantPanel({
             give();
             throw answer.error;
           }
-          if (answer.source !== undefined && location.outcome.kind === "revised") {
-            locators.push({ locator: answer.source, revisionId: location.outcome.revision_id });
-          }
+          if (answer.source !== undefined) locators.push({ locator: answer.source, state: stateOf(location) });
         }
         if (location.outcome.kind === "opened") locators.push({ locator: {
           proposalId: location.outcome.proposal_id, runId: result.run_id, decisionId: proposal.decisionId,
-        }, revisionId: location.outcome.revision_id });
+        }, state: stateOf(location) });
       }
       if (proposal.locations.length === 0 && proposal.proposalId !== undefined) locators.push({ locator: {
         proposalId: proposal.proposalId, runId: result.run_id, decisionId: proposal.decisionId,
-      }, revisionId: undefined });
+      }, state: "" });
     }
     // A Proposal that needs no read goes to the editor only while its Conversation is the selected one. A full
     // browser storage keeps the earlier record, so this check does not read the record (#1696).

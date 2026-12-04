@@ -43,7 +43,7 @@ import { AuthorUndoUnavailableError, InputBoundStopError, createEditorSessionWri
 import {
   BlockProposalDisplay,
 } from "./block-proposal-display.tsx";
-import type { ProposalLocator } from "./block-proposal-display.tsx";
+import type { ProposalLocator, SuggestionReadPart } from "./block-proposal-display.tsx";
 import { ChapterCreationMenu } from "./chapter-creation-menu.tsx";
 import { createOwnedChapter } from "./create-chapter.ts";
 import { createOwnedVolume } from "./create-volume.ts";
@@ -108,8 +108,8 @@ interface ProjectEditorHandle {
   removeVolume: (volumeId: string) => void;
   navigateProposal: (destination: ProposalDestination) => void;
   openedProposal: (locator: ProposalLocator) => void;
-  /** A report of a Proposal of a Run read of the assistant panel, with the revision of its change location. */
-  reportedProposal: (locator: ProposalLocator, revisionId: string | undefined) => void;
+  /** A report of a Proposal of a Run read of the assistant panel, with the Proposal state of its change location. */
+  reportedProposal: (locator: ProposalLocator, state: string) => void;
   showRecovery: (sentence: string) => void;
 }
 
@@ -266,7 +266,7 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
     <WritingWorkspace
       holdAddressConversation={holdAddressConversation}
       onNavigateProposal={(destination) => editor.current?.navigateProposal(destination)}
-      onOpenedProposal={(locator, revisionId) => editor.current?.reportedProposal(locator, revisionId)}
+      onOpenedProposal={(locator, state) => editor.current?.reportedProposal(locator, state)}
       assistant={{
         scope: state.project.project_scope,
         chapterId: currentChapterId, tree,
@@ -479,7 +479,8 @@ function ProjectEditorView({
   // The report of a Proposal starts a new read of the list, and an answer of an earlier read does not decide.
   const reportedRef = useRef(0);
   const takenReportsRef = useRef(new Set<string>());
-  const suggestionReadFailedRef = useRef(false);
+  // The reads of the last refresh of the display that failed: the list, the Proposals, or both.
+  const failedReadsRef = useRef(new Set<SuggestionReadPart>());
   const decideHandOver = (heads: readonly string[] | undefined, refreshKey = reportedRef.current) => {
     const typed = handOverRef.current;
     if (typed === undefined || refreshKey < reportedRef.current) return;
@@ -1079,12 +1080,12 @@ function ProjectEditorView({
     setProposalRefresh(reportedRef.current);
   };
   // Each Run read of the assistant panel reports the Proposals of the Run again. Only a report that this editor part
-  // did not take, or a report after a failed read of the suggestions, starts a new read of the suggestions (#2072).
-  const reportedProposal = (locator: ProposalLocator, revisionId: string | undefined) => {
-    const report = `${locator.proposalId}:${locator.runId}:${locator.decisionId}@${revisionId ?? ""}`;
-    if (takenReportsRef.current.has(report) && !suggestionReadFailedRef.current) return;
+  // did not take, or a report after a failed read of the last refresh, starts a new read of the suggestions (#2072).
+  const reportedProposal = (locator: ProposalLocator, state: string) => {
+    const report = `${locator.proposalId}:${locator.runId}:${locator.decisionId}@${state}`;
+    if (takenReportsRef.current.has(report) && failedReadsRef.current.size === 0) return;
     takenReportsRef.current.add(report);
-    suggestionReadFailedRef.current = false;
+    failedReadsRef.current.clear();
     openedProposal(locator);
   };
   const own: ProjectEditorHandle = {
@@ -1193,7 +1194,10 @@ function ProjectEditorView({
         focusProposal={proposalFocus}
         locators={proposalLocators}
         refreshKey={proposalRefresh}
-        onReadFailed={() => { suggestionReadFailedRef.current = true; }}
+        onSuggestionReads={(part, failed) => {
+          if (failed) failedReadsRef.current.add(part);
+          else failedReadsRef.current.delete(part);
+        }}
         safeToProject={(state.editor.kind !== "editor-ready" && pending === null)
           || selectedChapter.chapter.chapter_id !== currentChapterId
           || saveState === "saved"

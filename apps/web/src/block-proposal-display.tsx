@@ -63,9 +63,15 @@ type ProposalRead = {
   proposal?: BlockProposalInspect | undefined;
 };
 
+/** The Proposal reads that failed. A refresh can use a read that an earlier refresh started. */
+const failedReads = new WeakSet<ProposalRead>();
+
+/** A part of a refresh of the open suggestions: the list read or the Proposal reads. */
+export type SuggestionReadPart = "list" | "proposals";
+
 export function BlockProposalDisplay({
   scope, chapterId, authoritativeRevisionId, locators, refreshKey, safeToProject,
-  onAccepted, onDecisionEnd, startSuggestionRead, onSuggestionList, onReadFailed, arriving, ...editorProps
+  onAccepted, onDecisionEnd, startSuggestionRead, onSuggestionList, onSuggestionReads, arriving, ...editorProps
 }: ManuscriptEditorProps & {
   scope: ProjectScope;
   chapterId: string;
@@ -96,8 +102,8 @@ export function BlockProposalDisplay({
    * read that gave the answer.
    */
   onSuggestionList?: ((heads: readonly string[] | undefined, refreshKey: number) => void) | undefined;
-  /** Each failed read of the list of the open suggestions or of a Proposal of the current refresh. */
-  onReadFailed?: (() => void) | undefined;
+  /** The end of the list read or of the Proposal reads of the current refresh: `failed` when a read failed. */
+  onSuggestionReads?: ((part: SuggestionReadPart, failed: boolean) => void) | undefined;
   persistWorkspace: EditorReadyState | undefined;
   onFailure: (error: unknown) => void;
   baseUrl: string;
@@ -232,8 +238,8 @@ export function BlockProposalDisplay({
   startSuggestionReadRef.current = startSuggestionRead;
   const onSuggestionListRef = useRef(onSuggestionList);
   onSuggestionListRef.current = onSuggestionList;
-  const onReadFailedRef = useRef(onReadFailed);
-  onReadFailedRef.current = onReadFailed;
+  const onSuggestionReadsRef = useRef(onSuggestionReads);
+  onSuggestionReadsRef.current = onSuggestionReads;
   const [suggestionList, setSuggestionList] = useState<{ heads: readonly string[] | undefined; refreshKey: number }>();
   useEffect(() => {
     let active = true;
@@ -242,7 +248,7 @@ export function BlockProposalDisplay({
     const listStart = listReadStarts.current;
     void readOpenProposalList(scope, chapterId, editorProps.baseUrl, editorProps.fetchImpl).then((next) => {
       if (!active) return;
-      if (next.kind === "failed") onReadFailedRef.current?.();
+      onSuggestionReadsRef.current?.("list", next.kind === "failed");
       setOpenList((current) => canonical(current) === canonical(next) ? current : next);
       if (next.kind === "listed") record?.(next.complete ? next.heads : undefined);
       setSuggestionList({ heads: next.kind === "listed" && next.complete ? next.heads : undefined, refreshKey });
@@ -312,8 +318,9 @@ export function BlockProposalDisplay({
           decisionId: response.proposal.source.decision_id,
         } : locator, proposal: response.proposal };
       } catch {
-        if (active) onReadFailedRef.current?.();
-        return { locator };
+        const failed = { locator };
+        failedReads.add(failed);
+        return failed;
       }
     };
     void Promise.all(effectiveLocators.map(readOnce)).then((result) => {
@@ -321,6 +328,7 @@ export function BlockProposalDisplay({
       const unordered = (items: readonly ProposalRead[]) => canonical([...items].sort((left, right) =>
         left.locator.proposalId.localeCompare(right.locator.proposalId)));
       if (!active) return;
+      onSuggestionReadsRef.current?.("proposals", result.some((read) => failedReads.has(read)));
       setReads((current) => unordered(current) === unordered(result) ? current : result);
       setShownReadStart(readStart);
     });
