@@ -20,6 +20,9 @@ import { USER_A, admitRun, attempt, drainLeftoverWork, id, inspectFirstRunStep, 
 
 const ORDINARY = "Help with this passage.";
 const COMPACT = "Compact active context between calls.";
+// The Host refuses the scripted call, so the `finish` call beside it does not count, and the Run has a second RunStep
+// (ADR 0111).
+const SECOND_RUN_STEP = "SCRIPT:refuse look_up_notes {}";
 const ADVICE = "This passage is inspectable Host-fake advice. It is not Authoritative State.";
 const OUTPUT = "Bounded later-request summary. Semantic preservation is unknown.";
 
@@ -63,11 +66,11 @@ test("active context compaction summarizes the prior response, then installs or 
   try {
     await drainLeftoverWork();
     const prepared = await prepare(started.baseUrl, id("d210"), "Compact Novel", "d21");
-    const first = await admitRun(started.baseUrl, prepared, id("d217"), COMPACT);
+    const first = await admitRun(started.baseUrl, prepared, id("d217"), `${COMPACT} ${SECOND_RUN_STEP}`);
     await settleOnce();
     const firstInspect = await inspectRun(started.baseUrl, prepared, first.effect.run_id);
     assert.equal(firstInspect.status, "completed");
-    // The first RunStep has no prior response. The closing RunStep has one, so it compacts (ADR 0055, ADR 0091).
+    // The first RunStep has no prior response. The second RunStep has one, so it compacts (ADR 0055, ADR 0111).
     assert.equal(compaction(firstInspect).install_state, "installed");
     assert.equal(await attemptRoles(prepared.projectId, first.effect.run_id), "compaction,decision,decision");
     const conversation = { kind: "existing" as const, conversation_id: first.conversation_id };
@@ -79,7 +82,7 @@ test("active context compaction summarizes the prior response, then installs or 
     assert.equal(ordinaryInspect.compactions, undefined);
     assert.equal(attempt(ordinaryInspect).input_mapping, "incremental");
 
-    // Compact, and hold after the summary stages. Each Run has a first and a closing RunStep (ADR 0091).
+    // Compact, and hold after the summary stages. Each Run ends at its first RunStep (ADR 0111).
     async function heldCompaction(key: string) {
       writeFileSync(hold, "hold");
       const run = await admitRun(started.baseUrl, prepared, id(key), COMPACT, conversation);
@@ -113,7 +116,7 @@ test("active context compaction summarizes the prior response, then installs or 
     assert.equal(installedCompaction.admission.adapter_mapping, "storyos.host-fake.mapping.v2");
     assert.deepEqual(installedCompaction.preserved_item_ids, ["1"]);
     if (installedCompaction.installed.kind !== "present") throw new Error("expected install");
-    // The default read shows the closing RunStep. The later request is the attempt of the first RunStep (ADR 0091).
+    // The Run has one RunStep, and the later request is its attempt (ADR 0111).
     const later = await inspectFirstRunStep(started.baseUrl, prepared, happy.run.effect.run_id);
     assert.equal(installedCompaction.installed.model_attempt_id, decisionAttempt(later));
     assert.equal(installedCompaction.installed.model_invocation_id, attempt(later).model_invocation_id);
@@ -125,10 +128,11 @@ test("active context compaction summarizes the prior response, then installs or 
     assert.equal(selected(later, "author_instruction"), COMPACT);
     assert.equal(selected(later, "working_target"), "");
     assert.equal(selected(later, "conversation_summary"), undefined);
-    assert.equal(installed.decision.kind, "advisory");
-    assert.equal(installed.items[0]?.text, ADVICE);
+    // The final answer is the argument of the `finish` call (ADR 0111).
+    if (installed.decision.kind !== "advisory") throw new Error("expected the final answer");
+    assert.equal(installed.decision.text, ADVICE);
     assert.equal(installed.memory_settings_revision, happy.staged.memory_settings_revision);
-    assert.equal(await attemptRoles(prepared.projectId, happy.run.effect.run_id), "compaction,decision,decision");
+    assert.equal(await attemptRoles(prepared.projectId, happy.run.effect.run_id), "compaction,decision");
     assert.equal(await sentAssembly(prepared.projectId, happy.run.effect.run_id), "later_request,conversation_summary");
     await assert.rejects(
       () => inspectRun(started.baseUrl, prepared, happy.run.effect.run_id, installedCompaction.producer_model_attempt_id),
@@ -157,7 +161,7 @@ test("active context compaction summarizes the prior response, then installs or 
     assert.equal(changedCompaction.installed.kind, "absent");
     assert.equal(attempt(await inspectFirstRunStep(started.baseUrl, prepared, changed.run.effect.run_id)).input_mapping, "incremental");
     assert.equal(selected(await inspectFirstRunStep(started.baseUrl, prepared, changed.run.effect.run_id), "author_instruction"), COMPACT);
-    assert.equal(await attemptRoles(prepared.projectId, changed.run.effect.run_id), "compaction,decision,decision");
+    assert.equal(await attemptRoles(prepared.projectId, changed.run.effect.run_id), "compaction,decision");
     assert.equal(await sentAssembly(prepared.projectId, changed.run.effect.run_id), "decision,author_instruction");
 
     const restricted = await heldCompaction("d214");
@@ -212,7 +216,7 @@ test("active context compaction summarizes the prior response, then installs or 
 
     // The Host fake compacts at each RunStep that the message names. The read gives each record in
     // RunStep order, and `active_compaction` is the last one (ADR 0093).
-    const twice = await admitRun(started.baseUrl, prepared, id("d218"), `${COMPACT} At RunSteps 0 1. Help again.`, conversation);
+    const twice = await admitRun(started.baseUrl, prepared, id("d218"), `${COMPACT} At RunSteps 0 1. Help again. ${SECOND_RUN_STEP}`, conversation);
     await settleOnce();
     const twiceInspect = await inspectRun(started.baseUrl, prepared, twice.effect.run_id);
     const records = (twiceInspect.compactions ?? []).map((record) => {

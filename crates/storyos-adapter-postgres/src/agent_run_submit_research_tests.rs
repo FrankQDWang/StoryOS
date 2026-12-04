@@ -324,3 +324,42 @@ async fn a_refused_call_gives_its_reason_and_one_run_records_one_artifact() {
 
     assert_eq!(observed, want);
 }
+
+/// ADR 0111 section 4 and ADR 0088: when the successor Attempt holds the `finish` call with an
+/// empty answer, the research synthesis of the Run keeps the binding of that successor. The test
+/// gives the Attempt of the `finish` call the successor role, as a successor that settled the
+/// lost request.
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn a_quiet_successor_keeps_its_binding_in_the_research_synthesis() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let project = research_project("8e5").await;
+    let arguments = synthesis("The tides.", json!(["$SOURCE"]));
+    let quiet = project
+        .settle(
+            "8e6",
+            &script("quiet", "web_search", arguments),
+            SEARCH_TEXT,
+        )
+        .await;
+    let binding: Option<String> = project
+        .admin
+        .query_one(
+            "UPDATE storyos.model_attempts SET attempt_role = 'successor'
+              WHERE run_id = $1::text::uuid AND decision_position = 1
+              RETURNING continuation_binding_id::text",
+            &[&quiet],
+        )
+        .await
+        .unwrap()
+        .get(/*idx*/ 0);
+
+    let shown = match project.decision(&quiet).await {
+        AgentRunDecisionInspect::ResearchSynthesis {
+            continuation_binding_id,
+            ..
+        } => continuation_binding_id,
+        other => panic!("expected a research synthesis: {other:?}"),
+    };
+    assert_eq!((shown.is_some(), shown), (true, binding));
+}

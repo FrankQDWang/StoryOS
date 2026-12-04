@@ -64,7 +64,10 @@ export async function verifyProductionRunPreviewJourney(context: BrowserContext)
       await worker.catch(() => undefined);
     });
     const current = page.locator("[data-assistant-current-run]");
-    await expect(current.locator(".assistant-run-preview-answer")).toHaveText("I revise the passage and");
+    // The answer text of the preview is the partial message and then the started answer of the `finish` call, the first
+    // half of the advice of the fake (ADR 0111 section 7).
+    await expect(current.locator(".assistant-run-preview-answer > *"))
+      .toHaveText(["I revise the passage and", "This passage is inspectable Host-fake"]);
     await expect(current.locator("[data-run-preview-notice]")).toHaveText("正在写修改建议…");
     await expect(current.locator("[data-run-preview-change]")).toHaveText(["Guard the narrator v"]);
     await expect(current.locator("[data-run-preview-changes] :is(button, a)")).toHaveCount(0);

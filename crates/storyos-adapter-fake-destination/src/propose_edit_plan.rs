@@ -26,6 +26,10 @@
 //!
 //! `SCRIPT:propose_block <block identity>` at the end of a message of each intent gets one call
 //! that changes the named Block with a `finish` call beside it, in the first request only.
+//!
+//! `SCRIPT:finish_later` in a message with no other script, or before the growth script, puts no
+//! `finish` call beside the call of the case with no script. The next request then gets only
+//! `finish`, so a test can hold the Worker at the dispatch of that second RunStep (ADR 0111).
 
 use storyos_application::CreateRequest;
 use storyos_core::{
@@ -35,6 +39,9 @@ use storyos_core::{
 use crate::create_plan::Intent;
 
 use crate::prose_changes::{produce_fake_candidate_revision, produce_fake_changes};
+
+/// The script that moves the `finish` call of the case with no script to the next request.
+const FINISH_LATER: &str = "SCRIPT:finish_later";
 
 /// The calls of one request, and whether a `finish` call follows them. `None` when the script
 /// does not apply.
@@ -192,7 +199,7 @@ pub(crate) fn calls(
             ),
             _,
         ) => (Vec::new(), true),
-        _ if step_results == 0 => (vec![correct(0)], true),
+        _ if step_results == 0 => (vec![correct(0)], !message.contains(FINISH_LATER)),
         _ => (Vec::new(), true),
     })
 }

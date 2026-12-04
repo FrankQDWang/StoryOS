@@ -47,7 +47,7 @@ function assertEvidence(queried: GetAgentRunResponse, sentContent: string | unde
   // The tool loop fake records its whole wire request as the sent content (ADR 0091).
   const evidence = queried.evidence.map((item) => item.kind === "sent_content"
     ? { ...item, content: (JSON.parse(item.content) as { author_message?: string }).author_message } : item);
-  // The default read shows the closing RunStep. It also refers to the binding of the RunStep before it.
+  // The default read shows the active RunStep. It also refers to the binding of the response before it.
   const known = queried.model_attempt.known_prior_continuation;
   const prior = known.kind === "present" ? known.continuation_binding_id : null;
   const reference = (referenceId: string) => ({ kind: "stored_reference", attempt_id: attemptId, availability: "current",
@@ -158,7 +158,6 @@ test("Worker distinguishes prose-change, a question, and CFP holds", async () =>
   const started = await startServer();
   const dispatchHold = join(tmpdir(), `storyos-fake-dispatch-${process.pid}`);
   const streamHold = join(tmpdir(), `storyos-fake-stream-${process.pid}`);
-  const decisionHold = join(tmpdir(), `storyos-fake-decision-${process.pid}`);
   try {
     await drainLeftoverWork();
     const prepared = await prepare(started.baseUrl, id("e191"), "Hold Novel", "ea");
@@ -251,16 +250,9 @@ test("Worker distinguishes prose-change, a question, and CFP holds", async () =>
       }
     }
 
-    writeFileSync(decisionHold, "hold");
+    // The Run completes at the response with its `finish` call, so no decision shows before the Run completes (ADR 0111).
     const decisionRun = await admitRun(started.baseUrl, prepared, id("eb17"), "Help with this passage.");
-    const decisionWorker = settleOnce({ STORYOS_TEST_FAKE_DECISION_HOLD_PATH: decisionHold });
-    const beforeContinuation = await waitFor(
-      () => inspectRun(started.baseUrl, prepared, decisionRun.effect.run_id),
-      (current) => current.decision.kind === "advisory" && current.decision.continuation.kind === "absent",
-    );
-    assert.equal(beforeContinuation.status, "claimed");
-    unlinkSync(decisionHold);
-    await decisionWorker;
+    await settleOnce();
     const afterDecision = await inspectRun(started.baseUrl, prepared, decisionRun.effect.run_id);
     assert.equal(afterDecision.status, "completed");
     assert.equal(afterDecision.decision.kind, "advisory");
@@ -277,9 +269,8 @@ test("Worker distinguishes prose-change, a question, and CFP holds", async () =>
     if (afterDecision.model_attempt.kind !== "present") throw new Error("expected attempt");
     assert.match(afterDecision.model_attempt.model_attempt_id, UUID_V7);
     assert.equal(afterDecision.model_attempt.dispatch_state, "settled");
-    // The closing RunStep continues the prior response with the same input, so it sends only the
-    // Tool output (ADR 0085).
-    assertEvidence(afterDecision, undefined);
+    // The one RunStep of the Run sends the author message.
+    assertEvidence(afterDecision, "Help with this passage.");
     assert.equal(afterDecision.redaction_profile, "storyos.author.v1");
     assert.equal(afterDecision.items[0]?.state, "complete");
     assert.equal(afterDecision.items[0]?.phase, "complete");
@@ -304,7 +295,6 @@ test("Worker distinguishes prose-change, a question, and CFP holds", async () =>
   } finally {
     if (existsSync(dispatchHold)) unlinkSync(dispatchHold);
     if (existsSync(streamHold)) unlinkSync(streamHold);
-    if (existsSync(decisionHold)) unlinkSync(decisionHold);
     await stopRealServer(started.server);
   }
 });

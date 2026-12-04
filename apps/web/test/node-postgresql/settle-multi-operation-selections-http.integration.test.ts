@@ -484,26 +484,33 @@ test.each(["collection_stream", "collection_decision", "collection_cancelled", "
     const { fetchImpl, projectId, chapterId } = collection ?? await prepare(started.baseUrl, id(`${ns}11`), "Recovered locations", `${ns}2`);
     if (!collection) await seedTwoBlocks(started.baseUrl, fetchImpl, projectId, `${ns}3`);
     const before = await getChapter({ baseUrl: started.baseUrl, projectId, chapterId, fetchImpl });
-    let admitted = await admitPassages(started.baseUrl, fetchImpl, projectId, chapterId,
-      "Revise these passages: keep the voice.", id(`${ns}41`), undefined, false, collection?.target);
     const candidateMode = scenario.startsWith("candidate_");
+    // At the decision boundary, the `finish` call comes in the second RunStep, and the Worker holds at its dispatch,
+    // after the Proposal of the first RunStep (ADR 0111).
+    const later = phase === "decision" ? " SCRIPT:finish_later" : "";
+    let admitted = await admitPassages(started.baseUrl, fetchImpl, projectId, chapterId,
+      `Revise these passages: keep the voice.${candidateMode ? "" : later}`, id(`${ns}41`), undefined, false,
+      collection?.target);
     if (candidateMode) {
       await settleOnce();
       admitted = await getAgentRun({ baseUrl: started.baseUrl, projectId, runId: admitted.run_id, fetchImpl });
       const proposal = await getProposal({ baseUrl: started.baseUrl, projectId, fetchImpl, proposalId: openedProposal(admitted) });
       const fresh = await admitCandidateRevision(started.baseUrl, fetchImpl, projectId, proposal.proposal,
-        proposal.proposal.operations[1]!.operation_id, id(`${ns}43`), "revise the candidate consistently.");
+        proposal.proposal.operations[1]!.operation_id, id(`${ns}43`), `revise the candidate consistently.${later}`);
       admitted = await getAgentRun({ baseUrl: started.baseUrl, projectId, fetchImpl, runId: fresh.created.effect.run_id });
     }
     writeFileSync(hold, "hold");
-    ({ child, exited } = heldWorker({
-      [phase === "decision" ? "STORYOS_TEST_FAKE_DECISION_HOLD_PATH" : "STORYOS_TEST_FAKE_STREAM_HOLD_PATH"]: hold }));
+    ({ child, exited } = heldWorker(phase === "decision"
+      ? { STORYOS_TEST_FAKE_DISPATCH_HOLD_PATH: hold, STORYOS_TEST_FAKE_DISPATCH_HOLD_FROM: "2" }
+      : { STORYOS_TEST_FAKE_STREAM_HOLD_PATH: hold }));
     let held = admitted;
-    // Each Decision of the Run in RunStep order. The decision hold stops the Worker after the closing Decision.
+    // Each Decision of the Run in RunStep order. The dispatch hold stops the Worker before the request of the second
+    // RunStep.
     const decisions = () => queryPostgres(`SELECT jsonb_agg(payload->'decision' ORDER BY decision_position)::text
       FROM storyos.model_attempts WHERE run_id='${admitted.run_id}'::uuid AND attempt_role='decision';`);
     await vi.waitUntil(async () => phase === "decision"
-      ? (await decisions()).includes('"kind": "advisory"')
+      ? await queryPostgres(`SELECT count(*)::text FROM storyos.model_attempts
+          WHERE run_id='${admitted.run_id}'::uuid AND decision_position = 1;`) === "1"
       : (await getAgentRun({ baseUrl: started.baseUrl, projectId, runId: admitted.run_id, fetchImpl })).items.length > 0,
     { timeout: 10_000, interval: 10 });
     // The Worker waits at the hold, so the Run does not change until the test removes the hold file.

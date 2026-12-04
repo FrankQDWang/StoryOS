@@ -15,7 +15,8 @@ use storyos_core::{
 
 use crate::shared_tests::agent_run_finish_rule::{calls, complete};
 use crate::shared_tests::author_edit::AUTHOR_EDIT_TEST_LOCK;
-use crate::shared_tests::command_sequence_support::stores;
+use crate::shared_tests::command_sequence_steer_agent_run::STEER_AGENT_RUN;
+use crate::shared_tests::command_sequence_support::{CommandCall, issued, stores};
 use crate::shared_tests::model_gateway::{Admission, RuntimeClock, claim_run, queued_run_offering};
 
 /// The author message of each create that the destination does not lose. RunStep 2 (position
@@ -294,4 +295,138 @@ async fn a_recovered_response_gives_the_agent_decision_of_a_direct_response_at_e
             "{message} {recovered:?}"
         );
     }
+}
+
+/// `LoseOneCreate` on the successor path, and the author who sends one steering input while the
+/// successor request is out.
+struct SteerDuringSuccessor<'a> {
+    lose: LoseOneCreate,
+    store: &'a crate::PostgresProjectReader,
+    steering: CommandCall<storyos_application::SteerAgentRunInput>,
+}
+
+impl ModelProviderAdapter for SteerDuringSuccessor<'_> {
+    const ADAPTERS: &'static [storyos_core::ModelAdapter] = FakeDestination::ADAPTERS;
+    type Prepared = LostExchange;
+
+    async fn prepare(
+        &self,
+        request: &DestinationRequest,
+    ) -> Result<PreparedRequest<Self::Prepared>, PreDispatchRefusal> {
+        self.lose.prepare(request).await
+    }
+
+    async fn exchange(
+        &self,
+        prepared: Self::Prepared,
+        sink: &mut impl ModelStreamSink,
+    ) -> Observation {
+        if matches!(prepared, LostExchange::Recovered) {
+            let settlement = self
+                .store
+                .steer_agent_run(&self.steering.envelope, &self.steering.input)
+                .await
+                .unwrap();
+            assert!(matches!(
+                settlement.outcome,
+                storyos_core::TransitionOutcome::NoEffect(
+                    storyos_core::SteerAgentRunNoEffect::SteeringRetained
+                )
+            ));
+        }
+        self.lose.exchange(prepared, sink).await
+    }
+}
+
+/// ADR 0111 section 5 on the successor path (criteria 11 and 12 of the ticket): a steering input
+/// that arrives while the successor request with the counted `finish` call is out is retained.
+/// The Run completes at that call and opens again, and the next RunStep reads the input, as on
+/// the direct path.
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn a_successor_finish_call_reopens_the_run_for_a_retained_steering_input() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, admin) = stores().await;
+    let destination = DeploymentDestination::HostFakeToolLoop;
+    let (scope, chapter_id, first_run) =
+        queued_run_offering(&store, "64a", destination.clone(), None).await;
+    complete(&store, &admin, &scope, &first_run).await;
+    let run_id = Admission {
+        destination,
+        message: "SCRIPT:successor-once",
+        ..Default::default()
+    }
+    .admit(&store, &scope, &chapter_id, "64b")
+    .await;
+    let conversation_id: String = admin
+        .query_one(
+            "SELECT conversation_id::text FROM storyos.agent_runs WHERE run_id = $1::text::uuid",
+            &[&run_id],
+        )
+        .await
+        .unwrap()
+        .get(0);
+    let input = storyos_application::SteerAgentRunInput {
+        run_id: run_id.clone(),
+        conversation_id,
+        author_message: "Keep the voice.".to_owned(),
+        selection_references: None,
+    };
+    let steering = issued(&store, &scope, 0x64b0, &STEER_AGENT_RUN, input).await;
+    let claim = claim_run(&admin, scope.clone(), run_id.clone()).await;
+    let adapter = SteerDuringSuccessor {
+        lose: LoseOneCreate {
+            retrieved: false,
+            recovered: vec![call(
+                "finish",
+                &json!({ "answer": RECOVERED_ANSWER }).to_string(),
+            )],
+            creates: Mutex::new(Vec::new()),
+        },
+        store: &store,
+        steering,
+    };
+    tokio::time::timeout(
+        std::time::Duration::from_secs(60),
+        complete_agent_run(&store, &adapter, &NoContractFaults, &RuntimeClock, &claim),
+    )
+    .await
+    .expect("The Run ends")
+    .unwrap();
+    let record = store
+        .read_agent_run(&scope, &run_id, &AgentRunReadSelection::Current)
+        .await
+        .unwrap()
+        .unwrap();
+    let inputs: Vec<_> = record
+        .steering_inputs
+        .iter()
+        .map(|input| {
+            (
+                input.input_position.clone(),
+                input.model_attempt_id.is_some(),
+            )
+        })
+        .collect();
+    let answer = match record.decision {
+        AgentRunDecisionInspect::Advisory { text, .. } => text,
+        other => format!("{other:?}"),
+    };
+
+    // RunStep 1 ends at the counted `finish` call of the successor, and RunStep 2 reads the
+    // input and ends at its own `finish` call.
+    assert_eq!(
+        (
+            record.status,
+            inputs,
+            answer,
+            calls(&admin, &run_id).await.last().cloned()
+        ),
+        (
+            AgentRunStatus::Completed,
+            vec![("2".to_owned(), true)],
+            ADVISORY_TEXT.to_owned(),
+            Some(json!([2, "finish", "settled", null, ""]))
+        )
+    );
 }

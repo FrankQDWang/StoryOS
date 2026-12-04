@@ -316,6 +316,7 @@ fn the_phase_requests_compaction_from_the_threshold_or_the_host_fake_prefix() {
         prior_decision_id: None,
         prior_input: crate::PriorInput::Current,
         prior_response: crate::PriorResponseCalls::Other,
+        earlier_run_outputs: &[],
         decision_position: "0",
         compacted_earlier: false,
     };
@@ -379,6 +380,7 @@ fn the_text_of_overlapping_selection_references_counts_toward_compaction() {
             prior_decision_id: None,
             prior_input: crate::PriorInput::Current,
             prior_response: crate::PriorResponseCalls::Other,
+            earlier_run_outputs: &[],
             decision_position: "0",
             compacted_earlier: false,
         })
@@ -420,6 +422,7 @@ fn the_host_fake_compacts_one_time_or_at_each_named_run_step() {
             prior_decision_id: None,
             prior_input: crate::PriorInput::Current,
             prior_response: crate::PriorResponseCalls::Other,
+            earlier_run_outputs: &[],
             decision_position,
             compacted_earlier,
         })
@@ -552,6 +555,7 @@ fn the_expected_input_counts_the_chapter_list_with_the_current_input() {
         prior_decision_id: None,
         prior_input: crate::PriorInput::Current,
         prior_response: crate::PriorResponseCalls::Other,
+        earlier_run_outputs: &[],
         decision_position: "0",
         compacted_earlier: false,
     })
@@ -581,6 +585,7 @@ fn the_expected_input_after_a_response_with_no_function_call_counts_the_host_sen
             prior_decision_id: None,
             prior_input,
             prior_response,
+            earlier_run_outputs: &[],
             decision_position: "1",
             compacted_earlier: false,
         })
@@ -599,6 +604,41 @@ fn the_expected_input_after_a_response_with_no_function_call_counts_the_host_sen
             sent(crate::PriorInput::Replaced, last),
         ],
         [sentence, current + sentence, facts, current + facts]
+    );
+}
+
+/// ADR 0056 and ADR 0111 section 4: the first request of a Run that continues the response with
+/// the `finish` call of an earlier Run sends the current input and the output of each call of that
+/// response. The expected input counts the Host sentence of each call other than `finish`.
+#[test]
+fn the_expected_input_counts_the_outputs_of_the_calls_of_an_earlier_run() {
+    let decision =
+        crate::assemble_current_passage_context(&passage_assembly("Write the quarrel.", "Rain."));
+    let current: u64 = decision.selected.iter().map(|item| item.token_count).sum();
+    let sentence =
+        crate::assemble_context::count_context_item_tokens(crate::EARLIER_RUN_CALL_OUTPUT);
+    let sent = |earlier_run_outputs: &[String]| {
+        CompactionTrigger::from_facts(&super::CompactionRequestFacts {
+            model_registration_revision: crate::AGENT_PLAN_REGISTRATION.revision,
+            budget_bounds: crate::BudgetBounds::AgentPlanRequestV2.as_str(),
+            author_message: "Write the quarrel.",
+            decision: Some(&decision),
+            declared_target_texts: &[],
+            prior_reported_tokens: Some(0),
+            prior_decision_id: None,
+            prior_input: crate::PriorInput::Current,
+            prior_response: crate::PriorResponseCalls::EarlierRun,
+            earlier_run_outputs,
+            decision_position: "0",
+            compacted_earlier: false,
+        })
+        .sent_input_tokens
+    };
+    let outputs = [crate::EARLIER_RUN_CALL_OUTPUT.to_owned(), String::new()];
+
+    assert_eq!(
+        (sent(&outputs[1..]), sent(&outputs)),
+        (current, current + sentence)
     );
 }
 
@@ -633,6 +673,7 @@ fn the_expected_input_counts_the_memory_index_with_the_current_input() {
         prior_decision_id: None,
         prior_input: crate::PriorInput::Current,
         prior_response: crate::PriorResponseCalls::Other,
+        earlier_run_outputs: &[],
         decision_position: "0",
         compacted_earlier: false,
     })
@@ -674,6 +715,7 @@ fn the_expected_input_counts_the_skill_catalog_and_each_exact_load_and_read_outp
             prior_decision_id: Some("decision-1"),
             prior_input,
             prior_response: crate::PriorResponseCalls::Other,
+            earlier_run_outputs: &[],
             decision_position: "1",
             compacted_earlier: false,
         })
@@ -773,6 +815,7 @@ fn the_expected_input_counts_each_exact_chapter_read_and_search_output() {
             prior_decision_id: Some("decision-1"),
             prior_input,
             prior_response: crate::PriorResponseCalls::Other,
+            earlier_run_outputs: &[],
             decision_position: "1",
             compacted_earlier: false,
         })

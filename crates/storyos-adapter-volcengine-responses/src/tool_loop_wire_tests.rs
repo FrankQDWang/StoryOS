@@ -183,6 +183,11 @@ async fn a_request_that_names_a_response_of_the_last_run_step_gives_each_of_its_
     );
 }
 
+/// The Host sentence of ADR 0111 section 4 for a call other than `finish` of the response that
+/// ended an earlier Run. The test names the text, so a change of the code text fails it.
+const EARLIER_RUN_SENTENCE: &str =
+    "StoryOS executed this call for an earlier author request. Its result is not repeated here.";
+
 /// ADR 0111: the first request of a Run after a Run that ended at its `finish` call names that
 /// response. It sends the new author request, and then exactly one output for each call of that
 /// response: the empty result of `finish`, and the Host sentence for another call. A summary
@@ -232,11 +237,11 @@ async fn the_first_request_after_a_run_that_ended_at_finish_sends_the_new_input_
                     "Author request:\nTighten this paragraph.\n\nWorking text:\nThe rain fell \
                      hard.\n\nTarget blocks:\n[block_id: 018f0000-0000-7001-8000-0000000000b1]\n\
                      The rain fell hard on the old roof."}]},
-                output("call_propose_edit", storyos_core::EARLIER_RUN_CALL_OUTPUT),
+                output("call_propose_edit", EARLIER_RUN_SENTENCE),
                 output("call_finish", ""),
             ]),
             &json!([
-                output("call_propose_edit", storyos_core::EARLIER_RUN_CALL_OUTPUT),
+                output("call_propose_edit", EARLIER_RUN_SENTENCE),
                 output("call_finish", ""),
                 {"role": "user", "content": [{"type": "input_text",
                     "text": "Summarize the conversation so far."}]},
@@ -288,13 +293,13 @@ async fn the_mapping_declares_the_answer_of_finish_and_the_short_answer_after_a_
         (
             "storyos.volcengine-agent-plan.responses.create.v18",
             &json!(
-                "Ends your work on the author request and gives the complete final answer to the \
-                 author. The author sees only this answer."
+                "Ends your work on the request and gives your complete final answer. Only this \
+                 answer is given: the text that you write outside it is not."
             ),
             &json!({
                 "type": "object",
                 "properties": {"answer": {"type": "string", "description":
-                    "The complete final answer to the author, also a question to the author."}},
+                    "The complete final answer, also a question that you must ask."}},
                 "required": ["answer"],
                 "additionalProperties": false,
             }),

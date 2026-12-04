@@ -491,13 +491,23 @@ async fn a_recovered_response_of_the_last_run_step_executes_no_call() {
     }
 }
 
-/// A destination whose first response is cut before it is complete. The response holds one
-/// `finish` call with an answer, in `call_state`.
-struct CutFinish {
-    call_state: StreamItemState,
+/// The one item of a response that is cut before it is complete.
+#[derive(Clone, Copy, Debug)]
+enum CutItem {
+    /// A `finish` call with an answer, in this state.
+    Finish(StreamItemState),
+    /// A partial message text.
+    Text,
+    /// No item: the response ends before its first item.
+    Nothing,
 }
 
-impl ModelProviderAdapter for CutFinish {
+/// A destination whose first response is cut before it is complete.
+struct CutResponse {
+    item: CutItem,
+}
+
+impl ModelProviderAdapter for CutResponse {
     const ADAPTERS: &'static [storyos_core::ModelAdapter] = FakeDestination::ADAPTERS;
     type Prepared = <FakeDestination as ModelProviderAdapter>::Prepared;
 
@@ -513,24 +523,39 @@ impl ModelProviderAdapter for CutFinish {
         _prepared: Self::Prepared,
         _sink: &mut impl ModelStreamSink,
     ) -> Observation {
-        let arguments = match self.call_state {
-            StreamItemState::Complete => json!({ "answer": ADVISORY_TEXT }).to_string(),
-            _ => r#"{"answer":"Keep the"#.to_owned(),
+        let item = |role, state, text: Option<&str>, arguments: Option<String>| NativeStreamItem {
+            item_id: "item_cut".to_owned(),
+            role,
+            state,
+            text: text.map(str::to_owned),
+            summary: None,
+            call_id: arguments.as_ref().map(|_| "call_finish_cut".to_owned()),
+            native_type: arguments
+                .as_ref()
+                .map(|_| storyos_core::FUNCTION_CALL_NATIVE_TYPE.to_owned()),
+            name: arguments.as_ref().map(|_| "finish".to_owned()),
+            arguments,
+            refusal: None,
+        };
+        let items = match self.item {
+            CutItem::Finish(state) => {
+                let arguments = match state {
+                    StreamItemState::Complete => json!({ "answer": ADVISORY_TEXT }).to_string(),
+                    _ => r#"{"answer":"Keep the"#.to_owned(),
+                };
+                vec![item(StreamItemRole::Tool, state, None, Some(arguments))]
+            }
+            CutItem::Text => vec![item(
+                StreamItemRole::Assistant,
+                StreamItemState::Incomplete,
+                Some("Keep the"),
+                None,
+            )],
+            CutItem::Nothing => Vec::new(),
         };
         Observation::Terminal(ModelResponse {
             state: StreamItemState::Incomplete,
-            items: vec![NativeStreamItem {
-                item_id: "fc_cut".to_owned(),
-                role: StreamItemRole::Tool,
-                state: self.call_state,
-                text: None,
-                summary: None,
-                call_id: Some("call_finish_cut".to_owned()),
-                arguments: Some(arguments),
-                refusal: None,
-                native_type: Some(storyos_core::FUNCTION_CALL_NATIVE_TYPE.to_owned()),
-                name: Some("finish".to_owned()),
-            }],
+            items,
             usage: ModelUsage::Unknown,
             cache_use: CacheUse::Unknown,
             response_reference: None,
@@ -540,23 +565,26 @@ impl ModelProviderAdapter for CutFinish {
 
 /// Criterion 9 of the ticket: a response that is cut before it is complete gives the outcome of a
 /// cut closing response before ADR 0111. The Run completes with no Agent Decision, no ToolCall,
-/// and no result, also when its `finish` call is complete.
+/// and no result, also when its `finish` call is complete, and also when the response ends before
+/// its first Tool item. No second RunStep opens.
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
-async fn a_cut_response_with_a_finish_call_completes_the_run_with_no_result() {
+async fn a_cut_response_completes_the_run_with_no_result() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
     let cases = [
-        ("2e3", StreamItemState::Complete),
-        ("2e4", StreamItemState::Incomplete),
+        ("2e3", CutItem::Finish(StreamItemState::Complete)),
+        ("2e4", CutItem::Finish(StreamItemState::Incomplete)),
+        ("2e5", CutItem::Text),
+        ("2e6", CutItem::Nothing),
     ];
-    for (prefix, call_state) in cases {
+    for (prefix, item) in cases {
         let destination = DeploymentDestination::HostFakeToolLoop;
         let (scope, _, run_id) = queued_run_offering(&store, prefix, destination, None).await;
         let claim = claim_run(&admin, scope.clone(), run_id.clone()).await;
         complete_agent_run(
             &store,
-            &CutFinish { call_state },
+            &CutResponse { item },
             &NoContractFaults,
             &RuntimeClock,
             &claim,
@@ -578,7 +606,114 @@ async fn a_cut_response_with_a_finish_call_completes_the_run_with_no_result() {
                 result_kinds(&store, &scope, &run_id).await,
             ),
             (1, 0, AgentRunStatus::Completed, true, json!([])),
-            "{call_state:?}"
+            "{item:?}"
+        );
+    }
+}
+
+/// A destination whose first response is complete and holds one `finish` call for each answer,
+/// in order.
+struct FinishCalls {
+    answers: &'static [&'static str],
+}
+
+impl ModelProviderAdapter for FinishCalls {
+    const ADAPTERS: &'static [storyos_core::ModelAdapter] = FakeDestination::ADAPTERS;
+    type Prepared = <FakeDestination as ModelProviderAdapter>::Prepared;
+
+    async fn prepare(
+        &self,
+        request: &DestinationRequest,
+    ) -> Result<PreparedRequest<Self::Prepared>, PreDispatchRefusal> {
+        FakeDestination.prepare(request).await
+    }
+
+    async fn exchange(
+        &self,
+        _prepared: Self::Prepared,
+        _sink: &mut impl ModelStreamSink,
+    ) -> Observation {
+        let items = (self.answers.iter().enumerate())
+            .map(|(index, answer)| NativeStreamItem {
+                item_id: format!("fc_finish_{index}"),
+                role: StreamItemRole::Tool,
+                state: StreamItemState::Complete,
+                text: None,
+                summary: None,
+                call_id: Some(format!("call_finish_{index}")),
+                arguments: Some(json!({ "answer": answer }).to_string()),
+                refusal: None,
+                native_type: Some(storyos_core::FUNCTION_CALL_NATIVE_TYPE.to_owned()),
+                name: Some("finish".to_owned()),
+            })
+            .collect();
+        Observation::Terminal(ModelResponse {
+            state: StreamItemState::Complete,
+            items,
+            usage: ModelUsage::Unknown,
+            cache_use: CacheUse::Unknown,
+            response_reference: None,
+        })
+    }
+}
+
+/// ADR 0111 section 3: each reader gets the same final answer. When a response has more than one
+/// `finish` call, the first in item order gives the answer. An answer of only white space, also
+/// U+00A0, is no answer for the Run read and for the shared SQL source of the other readers.
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn each_reader_gets_the_answer_of_the_first_finish_call_and_one_blank_rule() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, admin) = stores().await;
+    let cases: [(&str, &'static [&'static str], Value); 3] = [
+        ("2e7", &["\u{a0}"], json!([])),
+        ("2e8", &["", "The second answer."], json!([])),
+        (
+            "2e9",
+            &["The first answer.", "The second answer."],
+            json!(["The first answer."]),
+        ),
+    ];
+    for (prefix, answers, expected) in cases {
+        let destination = DeploymentDestination::HostFakeToolLoop;
+        let (scope, _, run_id) = queued_run_offering(&store, prefix, destination, None).await;
+        let claim = claim_run(&admin, scope.clone(), run_id.clone()).await;
+        complete_agent_run(
+            &store,
+            &FinishCalls { answers },
+            &NoContractFaults,
+            &RuntimeClock,
+            &claim,
+        )
+        .await
+        .unwrap();
+        let shared: Vec<String> = admin
+            .query(
+                concat!(
+                    "SELECT answer.text FROM storyos.agent_runs AS run
+                      CROSS JOIN LATERAL (",
+                    crate::agent_run_final_answer::final_answer_rows!("run"),
+                    ") AS answer WHERE run.run_id = $1::text::uuid"
+                ),
+                &[&run_id],
+            )
+            .await
+            .unwrap()
+            .iter()
+            .map(|row| row.get(0))
+            .collect();
+        let answers: Vec<Value> = result_kinds(&store, &scope, &run_id)
+            .await
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|result| result[1].clone())
+            .collect();
+
+        assert_eq!(
+            (json!(answers), json!(shared)),
+            (expected.clone(), expected),
+            "{prefix}"
         );
     }
 }

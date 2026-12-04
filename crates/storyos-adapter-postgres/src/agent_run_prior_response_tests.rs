@@ -404,7 +404,13 @@ async fn the_request_after_a_response_with_no_function_call_sends_the_host_sente
             json!([
                 [true, null, false],
                 [true, null, true],
-                [false, NO_FUNCTION_CALL_INPUT, false]
+                // The Host sentence of ADR 0111 section 8.
+                [
+                    false,
+                    "Your last response had no function call, and the author does not see its \
+                     text: call a Tool, or call finish with the complete final answer.",
+                    false
+                ]
             ]),
             AgentRunStatus::Completed,
             Some(ADVISORY_TEXT.to_owned()),

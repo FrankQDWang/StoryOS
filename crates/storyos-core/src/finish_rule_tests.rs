@@ -103,6 +103,60 @@ fn only_a_complete_response_of_the_last_run_step_gives_its_text_as_the_final_ans
     );
 }
 
+/// ADR 0111: a response before the last RunStep that is cut before its first Tool item makes no
+/// Agent Decision and opens no next RunStep. Only a complete response with no call opens one. A
+/// text of only white space, also U+00A0, is a blank final answer.
+#[test]
+fn a_cut_response_with_no_tool_item_opens_no_next_run_step() {
+    let text = NativeStreamItem {
+        item_id: "msg_1".to_owned(),
+        role: StreamItemRole::Assistant,
+        state: StreamItemState::Incomplete,
+        text: Some("Keep the".to_owned()),
+        summary: None,
+        call_id: None,
+        arguments: None,
+        refusal: None,
+        native_type: None,
+        name: None,
+    };
+    let open = |state, items: &[NativeStreamItem]| {
+        apply_finish_rule(
+            RunStepLimit::Open,
+            AgentDecisionOutcome::NoDecision,
+            state,
+            items,
+        )
+    };
+    let no_decision = FinishRuleOutcome::Settle(AgentDecisionOutcome::NoDecision);
+    assert_eq!(
+        [
+            open(StreamItemState::Incomplete, std::slice::from_ref(&text)),
+            open(StreamItemState::Incomplete, &[]),
+            open(StreamItemState::Complete, std::slice::from_ref(&text)),
+        ],
+        [
+            no_decision.clone(),
+            no_decision,
+            FinishRuleOutcome::NextRunStep
+        ]
+    );
+    let blank = NativeStreamItem {
+        state: StreamItemState::Complete,
+        text: Some(" \u{a0}\n".to_owned()),
+        ..text
+    };
+    assert_eq!(
+        apply_finish_rule(
+            RunStepLimit::Last,
+            AgentDecisionOutcome::NoDecision,
+            StreamItemState::Complete,
+            &[blank],
+        ),
+        FinishRuleOutcome::NoResult
+    );
+}
+
 #[test]
 fn each_run_step_at_or_after_the_limit_is_the_last_and_sends_none() {
     assert_eq!(

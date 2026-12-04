@@ -131,7 +131,12 @@ pub(crate) fn plan(request: &CreateRequest) -> FakeCreate {
         ToolChoice::Required
             if run_script == "SCRIPT:text_first"
                 && request.tool_outputs.is_empty()
-                && request.prior_response == PriorResponseCalls::Other =>
+                // The first request of the Run, also when it continues the response with the
+                // `finish` call of an earlier Run.
+                && matches!(
+                    request.prior_response,
+                    PriorResponseCalls::Other | PriorResponseCalls::EarlierRun
+                ) =>
         {
             complete(TEXT_BEFORE_FINISH)
         }

@@ -84,7 +84,8 @@ async fn a_request_of_a_run_of_the_author_gives_its_limit_and_the_last_four_give
             ),
             format!(
                 "{limit}\n\nStep limit: this is your last step. StoryOS executes no function \
-                 call now. Write your final answer with the results that you have."
+                 call now, so do not call finish. Write your complete final answer as text, with \
+                 the results that you have: in this step, this text is the final answer."
             )
             .as_str(),
             "none",

@@ -23,9 +23,12 @@ necessary work, and call finish in time.";
 pub(crate) const STEPS_LEFT_OUTPUT_SENTENCE: &str =
     "Step limit: after this step, {left}. Call {tool} in time.";
 
-/// The sentence of the last RunStep of a Run whose Host executes no call of that RunStep.
+/// The sentence of the last RunStep of a Run whose Host executes no call of that RunStep. It
+/// replaces the rule that puts the final answer in the argument of `finish`: the text of this
+/// RunStep is the final answer (ADR 0111 section 2).
 pub(crate) const LAST_STEP_SENTENCE: &str = "Step limit: this is your last step. StoryOS executes \
-no function call now. Write your final answer with the results that you have.";
+no function call now, so do not call finish. Write your complete final answer as text, with the \
+results that you have: in this step, this text is the final answer.";
 
 /// The sentence of the last RunStep of a Run with an output Tool.
 pub(crate) const LAST_STEP_OUTPUT_SENTENCE: &str =

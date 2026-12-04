@@ -519,3 +519,7 @@ mod pass_refusal_tests;
 #[cfg(test)]
 #[path = "intent_plan_tests.rs"]
 mod intent_plan_tests;
+
+#[cfg(test)]
+#[path = "tool_loop_plan_tests.rs"]
+mod tool_loop_plan_tests;

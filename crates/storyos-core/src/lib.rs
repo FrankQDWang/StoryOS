@@ -223,7 +223,7 @@ pub use embedding_request::{
 pub use finish_rule::{
     EARLIER_RUN_CALL_OUTPUT, FinishRuleOutcome, MAX_RUN_STEPS, NO_FUNCTION_CALL_FACTS,
     NO_FUNCTION_CALL_INPUT, RunStepLimit, RunStepPlace, StepCall, StepLimitNotice, ToolChoice,
-    apply_finish_rule, earlier_run_call_output, finish_counts,
+    apply_finish_rule, earlier_run_call_output, finish_counts, is_blank_answer,
 };
 pub use function_calling::{
     PROBE_FIXTURE_CAPABILITY_PROFILE, PROBE_FIXTURE_REGISTRATION, ToolProbe, tool_probe,

@@ -33,11 +33,17 @@ pub(crate) async fn derive(
                JOIN storyos.research_artifacts AS artifact
                  ON (artifact.owner_user_id, artifact.project_id, artifact.run_id) =
                     (run.owner_user_id, run.project_id, run.run_id)
-               LEFT JOIN storyos.model_attempts AS last
-                 ON (last.owner_user_id, last.project_id, last.run_id,
-                     last.decision_position, last.attempt_role) =
-                    (run.owner_user_id, run.project_id, run.run_id,
-                     run.active_decision_position, 'decision')
+               -- The Attempt that ended the Run holds the binding: the successor, when the
+               -- recovery of an unknown Attempt settled the response (ADR 0088).
+               LEFT JOIN LATERAL (
+                 SELECT attempt.continuation_binding_id FROM storyos.model_attempts AS attempt
+                  WHERE (attempt.owner_user_id, attempt.project_id, attempt.run_id,
+                         attempt.decision_position) =
+                        (run.owner_user_id, run.project_id, run.run_id,
+                         run.active_decision_position)
+                    AND attempt.attempt_role IN ('decision', 'successor')
+                    AND attempt.continuation_binding_id IS NOT NULL
+                  ORDER BY attempt.attempt_role = 'successor' DESC LIMIT 1) AS last ON true
               WHERE run.owner_user_id = $1::text::uuid AND run.project_id = $2::text::uuid
                 AND run.run_id = $3::text::uuid AND run.status = 'completed'",
             &[

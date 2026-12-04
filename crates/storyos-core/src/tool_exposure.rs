@@ -221,9 +221,11 @@ impl ToolOperation {
                  needs facts that the supplied text does not give."
             }
             Self::WebFetch => "Reads the text of up to 5 web pages that you give by URL.",
+            // A Run of the author and a Subrun declare the same `finish` call. Their instructions
+            // say who gets the answer (ADR 0111 section 6).
             Self::Finish => {
-                "Ends your work on the author request and gives the complete final answer to the \
-                 author. The author sees only this answer."
+                "Ends your work on the request and gives your complete final answer. Only this \
+                 answer is given: the text that you write outside it is not."
             }
             Self::ProposeEdit => {
                 "Proposes a change of the target blocks of the request. StoryOS validates the \
@@ -310,7 +312,7 @@ impl ExposedTool {
                 "type": "object",
                 "properties": {"answer": {
                     "type": "string",
-                    "description": "The complete final answer to the author, also a question to the author.",
+                    "description": "The complete final answer, also a question that you must ask.",
                 }},
                 "required": ["answer"],
                 "additionalProperties": false,

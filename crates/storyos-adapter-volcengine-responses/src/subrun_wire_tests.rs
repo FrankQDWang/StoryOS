@@ -55,10 +55,14 @@ fn names(body: &serde_json::Value) -> Vec<&str> {
 /// instructions of a Subrun with its limit of 12 RunSteps, then the paragraphs of the Chapter list
 /// and of the Memory index with the sentences of the read and search Tools. Its user message has
 /// the Project instruction, the task, the Chapter list, and the Memory index. It declares only the
-/// read Tools and `finish`, and it names no prior response.
+/// read Tools and `finish`, and it names no prior response. The declaration of `finish` does not
+/// name the author, because the assistant gets the answer of a Subrun (ADR 0111 section 6).
 #[tokio::test]
 async fn the_first_request_of_a_subrun_has_its_instructions_its_items_and_only_the_read_tools() {
     let body = body(subrun()).await;
+    let finish = (body["tools"].as_array().unwrap().iter())
+        .find(|tool| tool["name"] == "finish")
+        .unwrap();
 
     assert_eq!(
         (
@@ -67,6 +71,10 @@ async fn the_first_request_of_a_subrun_has_its_instructions_its_items_and_only_t
             names(&body),
             &body["tool_choice"],
             body.get("previous_response_id"),
+            (
+                &finish["description"],
+                &finish["parameters"]["properties"]["answer"]["description"]
+            ),
         ),
         (
             &json!(
@@ -125,6 +133,13 @@ Memory index:\ncharacter\n1 林舟: 船夫。"}]}]),
             ],
             &json!("required"),
             None,
+            (
+                &json!(
+                    "Ends your work on the request and gives your complete final answer. Only \
+                     this answer is given: the text that you write outside it is not."
+                ),
+                &json!("The complete final answer, also a question that you must ask.")
+            ),
         )
     );
 }
@@ -147,8 +162,9 @@ async fn the_last_request_of_a_subrun_has_the_sentence_of_the_last_step() {
         ),
         (
             Some(
-                "Step limit: this is your last step. StoryOS executes no function call now. Write \
-                 your final answer with the results that you have."
+                "Step limit: this is your last step. StoryOS executes no function call now, so \
+                 do not call finish. Write your complete final answer as text, with the results \
+                 that you have: in this step, this text is the final answer."
             ),
             &json!("none"),
         )

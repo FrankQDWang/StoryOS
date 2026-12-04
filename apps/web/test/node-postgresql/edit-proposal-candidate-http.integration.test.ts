@@ -501,7 +501,7 @@ test("a fresh instruction revises the exact pending candidate through the real W
         validation_receipt_id: revised.proposal.validation_receipt.validation_receipt_id },
       current: { revision_id: revised.proposal.revision_id, generation: "ready", validation: "valid",
         closure: "open", resolution: "pending", reservation_state: "unresolved" } }]);
-    // The first RunStep sends the candidate that the Run revises. The closing RunStep sends the revised candidate.
+    // The first RunStep sends the candidate that the Run revises.
     const first = await inspectFirstRunStep(started.baseUrl, { projectId, fetchImpl }, run.run_id);
     const sent = first.evidence.find((item) => item.kind === "sent_content");
     if (sent?.kind !== "sent_content") throw new Error("expected actual sent bytes");
@@ -549,7 +549,7 @@ test("a fresh instruction revises the exact pending candidate through the real W
 test("guidance after a candidate Decision revises that Run's exact output and preserves history", async () => {
   const started = await startServer();
   const directory = await mkdtemp(join(tmpdir(), "storyos-candidate-guidance-"));
-  const hold = join(directory, "decision");
+  const hold = join(directory, "dispatch");
   let worker: Promise<void> | undefined;
   try {
     await drainLeftoverWork();
@@ -560,13 +560,14 @@ test("guidance after a candidate Decision revises that Run's exact output and pr
     const before = await getProposal({ baseUrl: started.baseUrl, projectId, proposalId, fetchImpl });
     const chapter = await getChapter({ baseUrl: started.baseUrl, projectId, chapterId, fetchImpl });
     const { created } = await admitCandidateRevision(started.baseUrl, fetchImpl, projectId,
-      before.proposal, before.proposal.operation_id, id("cb41"));
+      before.proposal, before.proposal.operation_id, id("cb41"), "make the candidate calmer. SCRIPT:propose_alone");
     const options = { baseUrl: started.baseUrl, projectId, runId: created.effect.run_id, fetchImpl };
     await writeFile(hold, "hold");
-    worker = settleOnce({ STORYOS_TEST_FAKE_DECISION_HOLD_PATH: hold });
-    // The first RunStep revises the candidate. The Worker holds after the decision of the closing RunStep (ADR 0091).
-    await expect.poll(() => queryPostgres(`SELECT payload #>> '{decision,kind}' FROM storyos.model_attempts
-      WHERE run_id = '${created.effect.run_id}'::uuid AND decision_position = 1;`)).toBe("advisory");
+    worker = settleOnce({ STORYOS_TEST_FAKE_DISPATCH_HOLD_PATH: hold, STORYOS_TEST_FAKE_DISPATCH_HOLD_FROM: "2" });
+    // The first RunStep revises the candidate with the `propose_edit` call alone. The Worker holds at the dispatch of
+    // the second RunStep, before the response with the `finish` call ends the Run (ADR 0111).
+    await expect.poll(() => queryPostgres(`SELECT count(*)::text FROM storyos.model_attempts
+      WHERE run_id = '${created.effect.run_id}'::uuid AND decision_position = 1;`)).toBe("1");
     const held = await getAgentRun(options);
     assert.equal(held.status, "claimed");
     if (held.model_attempt.kind !== "present") throw new Error("expected original Attempt");
@@ -615,9 +616,9 @@ test("guidance after a candidate Decision revises that Run's exact output and pr
     assert.deepEqual(historical.context.selection_references?.[0]?.availability,
       { kind: "superseded", current_revision_id: after.proposal.revision_id });
     assert.deepEqual(historical.model_attempt, { ...held.model_attempt, dispatch_state: "settled" });
-    // A read of one Model Attempt gives the decision of its RunStep: the held closing RunStep gave the final text, and
-    // the Run decision gave the first revision (ADR 0091).
-    assert.equal(historical.decision.kind, "advisory");
+    // A read of one Model Attempt gives the decision of its RunStep: the held RunStep gave the `finish` call, and the
+    // Run decision gave the first revision (ADR 0111).
+    assert.equal(historical.decision.kind, "tool_request");
     // The results belong to the Run, so a read of one Model Attempt has none.
     assert.equal(historical.results, undefined);
     if (held.decision.kind !== "prose_change") throw new Error("expected historical revision");

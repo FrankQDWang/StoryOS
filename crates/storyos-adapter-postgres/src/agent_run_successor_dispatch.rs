@@ -499,8 +499,13 @@ pub(crate) async fn finish_dispatched(
             &row.payload,
         )
         .await?;
-        crate::agent_run_tool_result::open_next_step(client, claim, run).await?;
-        return Ok(SuccessorWork::Hold("tool_result_continuation"));
+        // A `finish` call that counted completes the Run here. The Worker then reads a steering
+        // input that waits, as on the direct path (ADR 0111 section 5).
+        let phase = crate::agent_run_tool_result::open_next_step(client, claim, run).await?;
+        return Ok(match phase {
+            WorkPhase::Done(result) => SuccessorWork::Done(result),
+            _ => SuccessorWork::Hold("tool_result_continuation"),
+        });
     }
     // The allowance is spent and the successor outcome is unknown: the Run waits with
     // `outcome_unknown` and keeps the evidence of each Attempt (ADR 0033, ADR 0088 section 3).

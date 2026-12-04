@@ -153,6 +153,13 @@ impl RunStepLimit {
     }
 }
 
+/// Whether a final answer is blank: each of its characters is white space by the Unicode
+/// property `White_Space`. A blank answer gives no result (ADR 0111 section 3). The SQL readers of
+/// the final answer use the same set of characters.
+pub fn is_blank_answer(text: &str) -> bool {
+    text.chars().all(char::is_whitespace)
+}
+
 /// One resolved ToolCall of a RunStep.
 #[derive(Clone, Copy, Debug)]
 pub struct StepCall {
@@ -243,6 +250,11 @@ pub fn apply_finish_rule(
         RunStepLimit::Open if function_request => FinishRuleOutcome::Settle(outcome),
         // A Tool item that is not a complete function call is a structural fault (ADR 0091).
         RunStepLimit::Open if tool_item => FinishRuleOutcome::Settle(outcome),
+        // A response that is cut before its first Tool item makes no Agent Decision, as a cut
+        // response of the last RunStep, and opens no next RunStep (ADR 0111).
+        RunStepLimit::Open if response_state != StreamItemState::Complete => {
+            FinishRuleOutcome::Settle(AgentDecisionOutcome::NoDecision)
+        }
         RunStepLimit::Open => FinishRuleOutcome::NextRunStep,
     }
 }
@@ -269,7 +281,7 @@ fn closing_answer(
         .collect::<Vec<_>>()
         .join("\n\n");
     // PostgreSQL refuses U+0000 in `text` and `jsonb`.
-    if text.trim().is_empty() || text.contains('\0') {
+    if is_blank_answer(&text) || text.contains('\0') {
         return FinishRuleOutcome::NoResult;
     }
     FinishRuleOutcome::Settle(AgentDecisionOutcome::Decision {
