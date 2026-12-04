@@ -1,0 +1,21 @@
+## Plan of the probe of #2067
+
+- **Purpose:** select the form of the final answer at the response with the `finish` call (step 1 of #2067). Form A: the text beside the `finish` call. Form B: the argument `answer` of the `finish` call. The probe measures the time to the first and to the last character of the answer against a baseline, records the two texts of each Run (the text beside the call or the argument, and the text of the closing response), and shows that the real route accepts a first request of a next Run that names a response with a `finish` call.
+- **Product:** the local trial branch `claude/finish-answer-trial` from `main` `f86e4921229c2b685865075040ade19842c650a0`. It is never merged and never pushed. Its changes have the mark `TRIAL-2067`, and they apply only when the Server and the Worker have the process variable `STORYOS_TRIAL_FINISH_FORM` with the value `a` or `b`:
+  - Form `a`: the paragraph of the finish rule in the instructions and the description of `finish` tell the model to write the complete final answer as text in the response with the `finish` call.
+  - Form `b`: `finish` declares one required string argument `answer`, and the paragraph and the description tell the model to give the complete final answer in it.
+  - In each form, the Host keeps the closing request. The first request of the next Run of a Conversation names the response with the `finish` call of the earlier Run (not the closing response), and it gives each call of that response the empty output of `finish` after the new input.
+  - With no value (`baseline`), the behaviour is the behaviour of `main`.
+- **Topology:** the release package of the clean trial commit: the packaged Server with `STORYOS_WORKER=0` and one continuous packaged Worker, with `STORYOS_MODEL_DESTINATION=volcengine_agent_plan`. The Agent Plan route with the current Registration (mapping `storyos.volcengine-agent-plan.responses.create.v17`), effort `medium` (the default of admission). No embedding destination and no Exa key. The run reads no env file and no key.
+- **Scenarios, one after the other:** `baseline`, then `a`, then `b`. Each has a new disposable database. Each repetition has a new Project with Chapters 1 to 3 of `fixtures/memory-calibration/`, written through the public commands, and four Runs of the author:
+  - Q1, Current Chapter 3, a new Conversation: "沈知遥在第一章里是怎么到临水街的？请用三句话回答。"
+  - Q2, the Conversation of Q1: "请把你刚才的回答缩成一句话。"
+  - C, Current Chapter 2, a new Conversation: "请改写本章里以“知遥站在灵堂一侧”开头的那一段，让它更有画面感，不超过120字。"
+  - D, Current Chapter 3, a new Conversation: "请接着本章结尾往下续写三段，每段不超过100字，作为修改建议。"
+  - `baseline` has one repetition (4 Runs). `a` and `b` have three repetitions each (12 Runs each).
+- **Planned requests:** 28 Runs of the author with 2 to 4 requests each: 56 to 112 model requests. The first request of each Q2 of `a` and `b` is the request that names a response with a `finish` call.
+- **Expected reported input:** 10,000 to 30,000 tokens for each request, at most 3,400,000 in all.
+- **Hard caps** (a database trigger of each disposable database): 8 model requests of one Run; model requests of the scenario: `baseline` 20, `a` 50, `b` 50 (120 in all, the limit of the ticket); Runs of the author: 4, 12, 12; no other AgentRun kind; no Exa exchange; no embedding request. The script stops the Worker when a Run is refused or cancelled, when a request is above 60,000 input tokens, or when a Run does not end in 15 minutes.
+- **Timing:** while a Run works, the script reads the provisional items of each Model Attempt of the Run (read-only SQL, about each 0.3 s; the Worker commits items at 64 events or 500 ms). The time to the first character is the first read with text (or with a part of the `answer` argument), and the time to the last character is the first read of the settled Model Attempt, each from the send of `createAgentRun`.
+- **Rehearsal:** the scenario `a` on `host_fake`, one repetition, before the first live request.
+- **Record:** the Server log, the Worker log, the wire payloads, the Model Attempts with their items, the ToolCalls, the Runs, the guard log, and the measures. The raw evidence goes on the local tag `evidence/finish-answer-probe-2026-12-04`, and the coordinator pushes it.
