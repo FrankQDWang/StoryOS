@@ -802,11 +802,16 @@ async fn the_signals_of_a_turn_give_one_more_turn_at_once() {
     let (signals, wake) = mpsc::channel(3);
     store.work.lock().unwrap().signals_at_first_read = Some((signals, 3));
 
-    let stopped =
-        tokio::time::timeout(Duration::from_secs(45), turns(&store, &fake_destination(), wake))
-            .await;
+    let stopped = tokio::time::timeout(
+        Duration::from_secs(45),
+        turns(&store, &fake_destination(), wake),
+    )
+    .await;
 
-    assert_eq!((stopped.is_err(), idle_turns(&store, start)), (true, vec![0, 0, 30]));
+    assert_eq!(
+        (stopped.is_err(), idle_turns(&store, start)),
+        (true, vec![0, 0, 30])
+    );
 }
 
 /// After a turn that did work, the next turn starts with no wait. In paused time, the claim of the
@@ -817,14 +822,23 @@ async fn a_turn_that_did_work_starts_the_next_turn_at_once() {
     let start = tokio::time::Instant::now();
     let (_signals, wake) = mpsc::channel::<()>(1);
 
-    let stopped =
-        tokio::time::timeout(Duration::from_secs(1), turns(&store, &fake_destination(), wake))
-            .await;
+    let stopped = tokio::time::timeout(
+        Duration::from_secs(1),
+        turns(&store, &fake_destination(), wake),
+    )
+    .await;
 
     let work = store.work.lock().unwrap();
-    let offsets = work.event_times.iter().map(|time| (*time - start).as_secs());
+    let offsets = work
+        .event_times
+        .iter()
+        .map(|time| (*time - start).as_secs());
     assert_eq!(
-        (stopped.is_err(), work.events.clone(), offsets.collect::<Vec<_>>()),
+        (
+            stopped.is_err(),
+            work.events.clone(),
+            offsets.collect::<Vec<_>>()
+        ),
         (
             true,
             vec![
@@ -848,9 +862,14 @@ async fn with_no_listener_connection_the_worker_turns_each_30_seconds() {
     let (signals, wake) = mpsc::channel::<()>(1);
     drop(signals);
 
-    let stopped =
-        tokio::time::timeout(Duration::from_secs(95), turns(&store, &fake_destination(), wake))
-            .await;
+    let stopped = tokio::time::timeout(
+        Duration::from_secs(95),
+        turns(&store, &fake_destination(), wake),
+    )
+    .await;
 
-    assert_eq!((stopped.is_err(), idle_turns(&store, start)), (true, vec![0, 30, 60, 90]));
+    assert_eq!(
+        (stopped.is_err(), idle_turns(&store, start)),
+        (true, vec![0, 30, 60, 90])
+    );
 }

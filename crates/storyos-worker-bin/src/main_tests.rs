@@ -313,3 +313,22 @@ async fn the_rebuild_flag_marks_the_index_work_and_sends_no_request() {
         ("rebuild_passage_index", vec!["rebuild".to_owned()])
     );
 }
+
+/// `--listen` takes a number of seconds. With no `--listen`, the binary runs the Worker loop.
+#[test]
+fn the_listen_option_takes_a_number_of_seconds() {
+    let options = |line: &[&str]| {
+        let arguments: Vec<String> = line.iter().map(|&argument| argument.to_owned()).collect();
+        super::listen_options(&arguments).map(Result::ok)
+    };
+
+    assert_eq!(
+        [
+            options(&["storyos-worker", "--listen", "28800", "--no-liveness"]),
+            options(&["storyos-worker", "--listen", "hours"]),
+            options(&["storyos-worker", "--listen"]),
+            options(&["storyos-worker"]),
+        ],
+        [Some(Some(28_800)), Some(None), Some(None), None]
+    );
+}

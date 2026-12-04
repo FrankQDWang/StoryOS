@@ -6,7 +6,7 @@
 use storyos_application::{
     DestinationRequest, MemoryCaptureSource, MemoryWorkOutcome, MemoryWorkScheduleStore as _,
     ModelProviderAdapter, ModelStreamSink, NoContractFaults, NoToolDestination, Observation,
-    PreDispatchRefusal, PreparedRequest, ProjectScope,
+    PassageIndexWorkStore as _, PreDispatchRefusal, PreparedRequest, ProjectScope,
 };
 use storyos_worker::ModelDestination;
 
@@ -71,7 +71,10 @@ async fn each_table_of_a_worker_claim_has_a_storyos_work_trigger() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (_store, admin) = stores().await;
 
-    assert_eq!(tables_without_work_trigger(&admin).await, Vec::<String>::new());
+    assert_eq!(
+        tables_without_work_trigger(&admin).await,
+        Vec::<String>::new()
+    );
 }
 
 #[tokio::test]
@@ -165,7 +168,11 @@ async fn a_cancellation_with_a_model_attempt_in_flight_sends_a_wake_notification
     let (store, admin) = stores().await;
     let (scope, _, run_id) = queued(&store, "3f5").await;
     let cancel = Box::new(cancellation(&store, &scope, 0x3ff1, &run_id).await);
-    let author = AuthorAt::new(&store, Moment::DuringRequest(1), AuthorAction::Cancel(cancel));
+    let author = AuthorAt::new(
+        &store,
+        Moment::DuringRequest(1),
+        AuthorAction::Cancel(cancel),
+    );
     let mut probe = WakeProbe::listen().await;
 
     let _fenced = settle(&store, &admin, &scope, &run_id, &author).await;
@@ -252,20 +259,26 @@ async fn uuid_of(admin: &Client, key: &str) -> String {
         .get(/*idx*/ 0)
 }
 
-/// A Chapter capture settles after the Chapter changed. The commit and the quiet time of 1 hour
-/// are before the settlement, so the row of the Chapter is due at once.
+/// A Chapter capture settles after the Chapter changed. The commit with the quiet time of 1 hour,
+/// and the capture start with the interval of 6 hours, are before the settlement, so the row of
+/// the Chapter is due at once.
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
 async fn a_chapter_row_due_at_the_capture_settlement_sends_a_wake_notification() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
-    let (f, chapter_a, _fog) = fixture("3f9", 0x3f90, &["潮水。"]).await;
+    let (f, chapter_a, _fog) = fixture("3f9", 0x3f00, &["潮水。"]).await;
     let capture = f.start_capture(&chapter_a).await;
-    f.edit((1, 0x3f93), &chapter_a, &["雨。"]).await;
+    f.edit((1, 0x3f03), &chapter_a, &["雨。"]).await;
     let moved = "UPDATE storyos.authoritative_commits
-                    SET committed_at = committed_at - interval '2 hours'
+                    SET committed_at = committed_at - interval '8 hours'
+                  WHERE project_id = $1::text::uuid;
+                 UPDATE storyos.memory_captures
+                    SET started_at = started_at - interval '7 hours'
                   WHERE project_id = $1::text::uuid";
     let project_id = f.scope.project_id.as_ref();
-    f.admin.execute(moved, &[&project_id]).await.unwrap();
+    for statement in moved.split_inclusive(';') {
+        f.admin.execute(statement, &[&project_id]).await.unwrap();
+    }
     park_queued_author_runs(&f.admin).await;
     let mut probe = WakeProbe::listen().await;
 
@@ -330,7 +343,6 @@ async fn a_passage_index_mark_with_a_quiet_time_sends_no_wake_notification() {
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
 async fn the_rebuild_of_the_passage_index_sends_a_wake_notification() {
-    use storyos_application::PassageIndexWorkStore as _;
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = configured().await;
     embedding_project(&store, &admin, ["3f1", "3f2"], FAKE).await;
@@ -338,7 +350,10 @@ async fn the_rebuild_of_the_passage_index_sends_a_wake_notification() {
 
     store.mark_each_passage_index_work().await.unwrap();
 
-    assert_eq!(probe.arrived().await, [WORK_CHANNEL]);
+    // The rebuild commits one transaction for each Project, and each sends a Wake Notification.
+    let mut arrived = probe.arrived().await;
+    arrived.dedup();
+    assert_eq!(arrived, [WORK_CHANNEL]);
 }
 
 /// The model destination of a Worker that serves no Model Registration, so that its turns claim
@@ -385,9 +400,13 @@ async fn an_idle_turn_sends_no_wake_notification_and_the_worker_reaches_its_wait
     };
     let mut probe = WakeProbe::listen().await;
 
-    storyos_worker::run_once(&store, &destination).await.unwrap();
+    storyos_worker::run_once(&store, &destination)
+        .await
+        .unwrap();
     let work_turn = probe.arrived().await;
-    storyos_worker::run_once(&store, &destination).await.unwrap();
+    storyos_worker::run_once(&store, &destination)
+        .await
+        .unwrap();
     let idle_turn = probe.arrived().await;
 
     let settled: bool = admin

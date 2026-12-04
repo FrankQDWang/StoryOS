@@ -149,7 +149,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         };
         let (signals, wake) = tokio::sync::mpsc::channel(/*buffer*/ 1);
         let channels = vec![storyos_adapter_postgres::ListenerChannel {
-            name: storyos_adapter_postgres::WORK_CHANNEL,
+            channel: storyos_adapter_postgres::WakeChannel::Work,
             signals,
         }];
         tokio::spawn(storyos_adapter_postgres::keep_listener_connection(

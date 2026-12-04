@@ -9,8 +9,10 @@ use std::ops::{Deref, DerefMut};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
-use tokio_postgres::NoTls;
+use tokio::io::{AsyncRead, AsyncWrite};
+use tokio::sync::mpsc;
 use tokio_postgres::config::{Config, SslMode};
+use tokio_postgres::{AsyncMessage, Connection, NoTls};
 
 use crate::postgres_tls::VerifiedTls;
 use crate::statement_cache::Client;
@@ -60,25 +62,57 @@ impl fmt::Debug for ConnectionPool {
 /// The one connect path of the production connections: verified TLS with `sslmode=require`, and
 /// a plain connection as before with each other mode (ADR 0104 section 5).
 pub(crate) async fn open(database_url: &str) -> Result<Client, tokio_postgres::Error> {
+    open_with(database_url, None).await
+}
+
+/// Opens the listener connection of ADR 0112 section 3 with the rule of `open`. It is not a
+/// connection of the pool. The channel of each notification goes to `arrivals`, and the end of the
+/// connection drops `arrivals`.
+pub(crate) async fn listener(
+    database_url: &str,
+    arrivals: mpsc::UnboundedSender<String>,
+) -> Result<Client, tokio_postgres::Error> {
+    open_with(database_url, Some(arrivals)).await
+}
+
+async fn open_with(
+    database_url: &str,
+    arrivals: Option<mpsc::UnboundedSender<String>>,
+) -> Result<Client, tokio_postgres::Error> {
     let config = config(database_url)?;
     if config.get_ssl_mode() == SslMode::Require {
         // A boxed connect future keeps each future that opens a connection small on the stack.
         let (client, connection) = Box::pin(config.connect(VerifiedTls::shared())).await?;
-        tokio::spawn(async move {
-            let _connection_result = connection.await;
-        });
+        tokio::spawn(drive(connection, arrivals));
         return Ok(Client::new(client));
     }
     let (client, connection) = Box::pin(config.connect(NoTls)).await?;
-    tokio::spawn(async move {
-        let _connection_result = connection.await;
-    });
+    tokio::spawn(drive(connection, arrivals));
     Ok(Client::new(client))
+}
+
+/// Drives `connection` until it ends, and gives the channel of each notification to `arrivals`.
+async fn drive<S, T>(
+    mut connection: Connection<S, T>,
+    arrivals: Option<mpsc::UnboundedSender<String>>,
+) where
+    S: AsyncRead + AsyncWrite + Unpin,
+    T: AsyncRead + AsyncWrite + Unpin,
+{
+    while let Some(Ok(message)) =
+        std::future::poll_fn(|context| connection.poll_message(context)).await
+    {
+        if let (AsyncMessage::Notification(notification), Some(arrivals)) = (message, &arrivals)
+            && arrivals.send(notification.channel().to_owned()).is_err()
+        {
+            return;
+        }
+    }
 }
 
 /// The connect configuration of `database_url`. With `sslmode=require` and only `hostaddr`, the
 /// driver gives the TLS connector no name, so the address is the name.
-pub(crate) fn config(database_url: &str) -> Result<Config, tokio_postgres::Error> {
+fn config(database_url: &str) -> Result<Config, tokio_postgres::Error> {
     let mut config = database_url.parse::<Config>()?;
     if config.get_ssl_mode() == SslMode::Require && config.get_hosts().is_empty() {
         for address in config.get_hostaddrs().to_vec() {

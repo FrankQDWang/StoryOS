@@ -69,7 +69,7 @@ async fn the_listener_listens_again_after_the_end_of_its_session() {
     let _default = tracing::subscriber::set_default(subscriber);
     let (signals, mut wake) = mpsc::channel(4);
     let channels = vec![ListenerChannel {
-        name: WORK_CHANNEL,
+        channel: WakeChannel::Work,
         signals,
     }];
     let listener = keep_listener_connection(listener_url(), channels, Liveness::NoStatement);

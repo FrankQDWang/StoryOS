@@ -387,6 +387,9 @@ async fn a_cancellation_of_a_working_subrun_with_a_model_attempt_in_flight_sends
 
     assert_eq!(
         (stopped, probe.arrived().await),
-        (true, vec![crate::listener_connection::WORK_CHANNEL.to_owned()])
+        (
+            true,
+            vec![crate::listener_connection::WORK_CHANNEL.to_owned()]
+        )
     );
 }

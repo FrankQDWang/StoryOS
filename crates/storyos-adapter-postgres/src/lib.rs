@@ -250,7 +250,8 @@ use storyos_application::{
 
 pub use database_url::{DatabaseUrlRefusal, check_database_url};
 pub use listener_connection::{
-    Liveness, ListenerChannel, WORK_CHANNEL, WakeSignal, keep_listener_connection, listen_command,
+    ListenerChannel, Liveness, WORK_CHANNEL, WakeChannel, WakeSignal, keep_listener_connection,
+    listen_command,
 };
 pub use storage_activation::{
     StorageActivation, StorageActivationError, activate_release1_storage,

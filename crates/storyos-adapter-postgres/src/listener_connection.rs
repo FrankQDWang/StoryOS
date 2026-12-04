@@ -6,15 +6,34 @@ use std::future::Future;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use storyos_application::DiagnosticField;
-use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::sync::mpsc;
-use tokio_postgres::config::SslMode;
-use tokio_postgres::{AsyncMessage, Connection, NoTls};
 
-use crate::postgres_tls::VerifiedTls;
+use crate::PostgresProjectReader;
+use crate::statement_cache::Client;
 
 /// The channel of the Wake Notifications for the Worker.
 pub const WORK_CHANNEL: &str = "storyos_work";
+
+/// A channel of the Wake Notifications (ADR 0112 section 2).
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum WakeChannel {
+    /// `storyos_work`: work for the Worker can be there.
+    Work,
+}
+
+impl WakeChannel {
+    fn name(self) -> &'static str {
+        match self {
+            Self::Work => WORK_CHANNEL,
+        }
+    }
+
+    async fn listen(self, client: &Client) -> Result<(), tokio_postgres::Error> {
+        match self {
+            Self::Work => client.batch_execute("LISTEN storyos_work").await,
+        }
+    }
+}
 
 /// The wait before a new connection after a loss.
 const RETRY_WAIT: Duration = Duration::from_secs(1);
@@ -44,7 +63,7 @@ pub enum Liveness {
 
 /// One channel of a listener connection and the signals to its user.
 pub struct ListenerChannel {
-    pub name: &'static str,
+    pub channel: WakeChannel,
     pub signals: mpsc::Sender<WakeSignal>,
 }
 
@@ -89,15 +108,13 @@ pub async fn keep_listener_connection(
 /// One database session of the listener connection, until its loss.
 async fn session(database_url: &str, channels: &[ListenerChannel], liveness: Liveness) -> Loss {
     let (arrivals, mut arrived) = mpsc::unbounded_channel();
-    let Ok(client) = connect(database_url, arrivals).await else {
+    let Ok(client) = crate::connection_pool::listener(database_url, arrivals).await else {
         return Loss::ConnectFailed;
     };
-    let listen: String = channels
-        .iter()
-        .map(|channel| format!("LISTEN {};", channel.name))
-        .collect();
-    if client.batch_execute(&listen).await.is_err() {
-        return Loss::ListenFailed;
+    for channel in channels {
+        if channel.channel.listen(&client).await.is_err() {
+            return Loss::ListenFailed;
+        }
     }
     tracing::info!("listener connection listens");
     for channel in channels {
@@ -113,7 +130,7 @@ async fn session(database_url: &str, channels: &[ListenerChannel], liveness: Liv
                 let Some(name) = arrival else {
                     return Loss::ConnectionClosed;
                 };
-                for channel in channels.iter().filter(|channel| channel.name == name) {
+                for channel in channels.iter().filter(|channel| channel.channel.name() == name) {
                     let _coalesced = channel.signals.try_send(WakeSignal::Notification);
                 }
             }
@@ -150,42 +167,6 @@ fn record_queue_use(usage: f64) {
     }
 }
 
-/// Opens one connection with the database URL and the TLS rule of the connection pool. A task
-/// keeps the `Connection` and gives the channel of each notification to `arrivals`.
-pub(crate) async fn connect(
-    database_url: &str,
-    arrivals: mpsc::UnboundedSender<String>,
-) -> Result<tokio_postgres::Client, tokio_postgres::Error> {
-    let config = crate::connection_pool::config(database_url)?;
-    if config.get_ssl_mode() == SslMode::Require {
-        let (client, connection) = Box::pin(config.connect(VerifiedTls::shared())).await?;
-        tokio::spawn(forward_notifications(connection, arrivals));
-        return Ok(client);
-    }
-    let (client, connection) = Box::pin(config.connect(NoTls)).await?;
-    tokio::spawn(forward_notifications(connection, arrivals));
-    Ok(client)
-}
-
-/// Drives `connection` until it ends. The end drops `arrivals`, and the session sees the loss.
-async fn forward_notifications<S, T>(
-    mut connection: Connection<S, T>,
-    arrivals: mpsc::UnboundedSender<String>,
-) where
-    S: AsyncRead + AsyncWrite + Unpin,
-    T: AsyncRead + AsyncWrite + Unpin,
-{
-    while let Some(Ok(message)) =
-        std::future::poll_fn(|context| connection.poll_message(context)).await
-    {
-        if let AsyncMessage::Notification(notification) = message
-            && arrivals.send(notification.channel().to_owned()).is_err()
-        {
-            return;
-        }
-    }
-}
-
 /// The listen command of the Worker binary: it listens on `storyos_work` for `duration` and gives
 /// one line for each completed `LISTEN` and one for each Wake Notification, with the arrival time
 /// in UTC and the use of the notification queue. It claims no work.
@@ -197,10 +178,11 @@ pub async fn listen_command(
 ) {
     let (signals, mut wake) = mpsc::channel(/*buffer*/ 64);
     let channels = vec![ListenerChannel {
-        name: WORK_CHANNEL,
+        channel: WakeChannel::Work,
         signals,
     }];
     let listener = keep_listener_connection(database_url.to_owned(), channels, liveness);
+    let store = PostgresProjectReader::new(database_url);
     let lines = async {
         while let Some(signal) = wake.recv().await {
             let at = utc_milliseconds(SystemTime::now());
@@ -208,7 +190,7 @@ pub async fn listen_command(
                 WakeSignal::ListenCompleted => line(format!("listen_completed at={at}")),
                 WakeSignal::Notification => line(format!(
                     "wake_notification at={at} queue_usage={}",
-                    queue_usage(database_url).await
+                    queue_usage(&store).await
                 )),
             }
         }
@@ -222,10 +204,10 @@ pub async fn listen_command(
     .await;
 }
 
-/// The use of the notification queue, read on a new connection so that the listener connection
-/// sends no statement.
-async fn queue_usage(database_url: &str) -> String {
-    let Ok(client) = crate::connection_pool::open(database_url).await else {
+/// The use of the notification queue, read on a connection of the pool so that the listener
+/// connection sends no statement.
+async fn queue_usage(store: &PostgresProjectReader) -> String {
+    let Ok(client) = store.connect().await else {
         return "unavailable".to_owned();
     };
     client

@@ -18,7 +18,7 @@ use secrecy::ExposeSecret as _;
 use storyos_adapter_diagnostics::or_exit;
 use storyos_adapter_fake_destination::FakeDestination;
 use storyos_adapter_postgres::{
-    ListenerChannel, Liveness, PostgresProjectReader, WORK_CHANNEL, keep_listener_connection,
+    ListenerChannel, Liveness, PostgresProjectReader, WakeChannel, keep_listener_connection,
     listen_command, require_release1_storage_activation_proof,
 };
 use storyos_adapter_volcengine_responses::{AgentPlanEmbeddings, AgentPlanResponses};
@@ -120,10 +120,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     }
     let (signals, wake) = tokio::sync::mpsc::channel(/*buffer*/ 1);
     let channels = vec![ListenerChannel {
-        name: WORK_CHANNEL,
+        channel: WakeChannel::Work,
         signals,
     }];
-    let listener = keep_listener_connection(database_url.to_owned(), channels, Liveness::Statements);
+    let listener =
+        keep_listener_connection(database_url.to_owned(), channels, Liveness::Statements);
     tokio::spawn(listener);
     storyos_worker::run(store, destination, wake).await;
     Ok(())
@@ -131,7 +132,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
 
 /// The seconds of `--listen <seconds>`, or `None` with no `--listen`.
 fn listen_options(arguments: &[String]) -> Option<Result<u64, std::num::ParseIntError>> {
-    let position = arguments.iter().position(|argument| argument == "--listen")?;
+    let position = arguments
+        .iter()
+        .position(|argument| argument == "--listen")?;
     let seconds = arguments.get(position + 1).map_or("", String::as_str);
     Some(seconds.parse())
 }

@@ -662,7 +662,9 @@ fn archive_export_command(
 #[ignore = "run through scripts/verify-project-scope.sh"]
 async fn a_readable_export_request_sends_a_wake_notification() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
-    let store = crate::shared_tests::command_sequence_support::stores().await.0;
+    let store = crate::shared_tests::command_sequence_support::stores()
+        .await
+        .0;
     let scope = ProjectScope::new(UserId::new(USER), ProjectId::new(PROJECT));
     let mut probe = WakeProbe::listen().await;
 
@@ -677,7 +679,9 @@ async fn a_readable_export_request_sends_a_wake_notification() {
 #[ignore = "run through scripts/verify-project-scope.sh"]
 async fn an_archive_export_request_sends_a_wake_notification() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
-    let store = crate::shared_tests::command_sequence_support::stores().await.0;
+    let store = crate::shared_tests::command_sequence_support::stores()
+        .await
+        .0;
     let scope = ProjectScope::new(UserId::new(USER), ProjectId::new(PROJECT));
     let mut probe = WakeProbe::listen().await;
 

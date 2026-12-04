@@ -3,14 +3,15 @@
 
 use tokio::sync::mpsc;
 
-use crate::listener_connection::{WORK_CHANNEL, connect};
+use crate::connection_pool::listener;
+use crate::statement_cache::Client;
 
 /// The channel of the marker that ends one read of the probe.
 const MARKER: &str = "storyos_wake_probe";
 
 /// A connection that listens on `storyos_work` and on the marker channel.
 pub(crate) struct WakeProbe {
-    client: tokio_postgres::Client,
+    client: Client,
     arrived: mpsc::UnboundedReceiver<String>,
 }
 
@@ -19,9 +20,9 @@ impl WakeProbe {
         let runtime_url = std::env::var("STORYOS_TEST_DATABASE_URL")
             .expect("run through scripts/verify-project-scope.sh");
         let (arrivals, arrived) = mpsc::unbounded_channel();
-        let client = connect(&runtime_url, arrivals).await.unwrap();
+        let client = listener(&runtime_url, arrivals).await.unwrap();
         client
-            .batch_execute(&format!("LISTEN {WORK_CHANNEL}; LISTEN {MARKER};"))
+            .batch_execute("LISTEN storyos_work; LISTEN storyos_wake_probe;")
             .await
             .unwrap();
         Self { client, arrived }
@@ -32,7 +33,7 @@ impl WakeProbe {
     /// of their commits, so each earlier notification arrives before the marker.
     pub(crate) async fn arrived(&mut self) -> Vec<String> {
         self.client
-            .batch_execute(&format!("NOTIFY {MARKER}"))
+            .batch_execute("NOTIFY storyos_wake_probe")
             .await
             .unwrap();
         let mut channels = Vec::new();
