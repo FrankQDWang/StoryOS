@@ -1,8 +1,8 @@
 use super::{AgentRunKind, MEMORY_CAPTURE_MAX_RUN_STEPS, SUBRUN_MAX_RUN_STEPS, yields_to_author};
 use crate::{
-    AGENT_PLAN_REGISTRATION, BudgetBounds, HOST_FAKE_TOOL_LOOP_REGISTRATION, MAX_RUN_STEPS,
-    MemoryCaptureAssembly, ModelCapability, ProjectionMode, RunStepLimit, StepLimitNotice,
-    ToolChoice, ToolOperation, assemble_memory_capture_context,
+    AGENT_PLAN_REGISTRATION, BudgetBounds, FinishRuleLimit, HOST_FAKE_TOOL_LOOP_REGISTRATION,
+    MAX_RUN_STEPS, MemoryCaptureAssembly, ModelCapability, ProjectionMode, RunStepLimit,
+    StepLimitNotice, ToolChoice, ToolOperation, assemble_memory_capture_context,
 };
 
 #[test]
@@ -70,8 +70,8 @@ fn only_a_run_of_the_author_compacts_with_a_registration_that_compacts() {
 fn a_background_run_has_no_chapter_work_and_requires_a_call_in_each_request() {
     const REQUIRED: ToolChoice = ToolChoice::Required;
     const NONE: ToolChoice = ToolChoice::None;
-    const LAST: RunStepLimit = RunStepLimit::Last;
-    const OPEN: RunStepLimit = RunStepLimit::Open;
+    const LAST: FinishRuleLimit = FinishRuleLimit::Last;
+    const BACKGROUND: FinishRuleLimit = FinishRuleLimit::Background;
     assert_eq!(
         AgentRunKind::ALL.map(|kind| (
             kind.rebuilds_expired_reference(),
@@ -91,7 +91,7 @@ fn a_background_run_has_no_chapter_work_and_requires_a_call_in_each_request() {
                 Some(REQUIRED),
                 false,
                 [REQUIRED; 2],
-                OPEN
+                BACKGROUND
             ),
             (
                 false,
@@ -100,7 +100,7 @@ fn a_background_run_has_no_chapter_work_and_requires_a_call_in_each_request() {
                 Some(REQUIRED),
                 false,
                 [REQUIRED; 2],
-                OPEN
+                BACKGROUND
             ),
             (
                 false,
@@ -109,7 +109,7 @@ fn a_background_run_has_no_chapter_work_and_requires_a_call_in_each_request() {
                 Some(REQUIRED),
                 false,
                 [REQUIRED; 2],
-                OPEN
+                BACKGROUND
             ),
             (false, false, false, None, true, [REQUIRED, NONE], LAST),
         ]

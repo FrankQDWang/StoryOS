@@ -31,7 +31,7 @@ This section amends ADR 0091 section 4. It applies to each Run kind that follows
 - After a `finish` call that does not count, the next request has `tool_choice: "required"`, as each request before a `finish` call had before. Its result tells the model that the author did not get its answer.
 - Each request before the last RunStep has `tool_choice: "required"`. The position of the RunStep alone decides the `tool_choice`. The request of the last RunStep is the only request with `tool_choice: "none"`. Its text is the final answer, as ADR 0091 section 5 says. The sentence of the last RunStep (ADR 0103 section 5) replaces the rule of section 6 for that request: it tells the model not to call `finish` and to write the complete final answer as text.
 - A text with no `finish` call does not end a Run. The Host sentence of ADR 0110 section 5 says the new action (section 8).
-- A response that is cut before it is complete gives the outcome that it gave before: it makes no Decision, and its calls do not settle. This is also true for a response that ends before its first Tool item: the Run completes with no result, and no next RunStep opens.
+- A response that is cut before it is complete gives the outcome that it gave before: it makes no Decision, and its calls do not settle. This is also true for a response that ends before its first Tool item, and for a complete response with an incomplete item and no call: the Run completes with no result, and no next RunStep opens. A background Run keeps its rule: such a response opens its next RunStep.
 
 ### 3. The final answer and its readers
 
@@ -59,7 +59,7 @@ A steering input that arrives while the response with the `finish` call is in fl
 
 ### 7. The Run Preview
 
-This section amends ADR 0109 section 1 and its Context. The answer text of the Run Preview is the text of the message items of the Model Attempt and then the started `answer` of its newest `finish` call. The preview decodes the argument up to the last complete character, so it shows no JSON syntax and no escape sequence. The panel does not change.
+This section amends ADR 0109 section 1 and its Context. The answer text of the Run Preview is the text of the message items of the Model Attempt and then the started `answer` of its first `finish` call, the only call that can give the final answer (section 3). The preview decodes the argument up to the last complete character, so it shows no JSON syntax and no escape sequence. The panel does not change.
 
 ### 8. ADR 0110
 

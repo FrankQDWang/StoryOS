@@ -198,9 +198,11 @@ pub struct CompactionRequestFacts<'a> {
     pub prior_input: crate::PriorInput,
     /// Whether the prior response is a response of this Run with no function call.
     pub prior_response: crate::PriorResponseCalls,
-    /// The output text of each call of the prior response when it ended an earlier Run of the
-    /// Conversation. The request sends these outputs (ADR 0111 section 4).
-    pub earlier_run_outputs: &'a [String],
+    /// The output text that the Host gives each call of the prior response that no selected tool
+    /// result answers: the Host sentence for a call of the response with the `finish` call of an
+    /// earlier Run (ADR 0111 section 4), and the sentence of an unexecuted call of a last RunStep
+    /// (ADR 0091 section 5). The request sends these outputs.
+    pub host_call_outputs: &'a [String],
     /// The Decision position of the RunStep of the request.
     pub decision_position: &'a str,
     /// Whether the Run compacted at an earlier RunStep.
@@ -255,15 +257,15 @@ fn sent_input_tokens(
         };
     }
     let tool_results = crate::function_outputs(record);
-    let earlier_run_outputs = facts
-        .earlier_run_outputs
+    let host_call_outputs = facts
+        .host_call_outputs
         .iter()
         .map(|output| crate::assemble_context::count_context_item_tokens(output));
     let outputs: u64 = tool_results
         .iter()
         .filter(|(source, _)| facts.prior_decision_id == Some(source.decision_id.as_str()))
         .map(|(_, item)| item.token_count)
-        .chain(earlier_run_outputs)
+        .chain(host_call_outputs)
         .sum();
     if !tool_results.is_empty() && facts.prior_input == crate::PriorInput::Current {
         return outputs;

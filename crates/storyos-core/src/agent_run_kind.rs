@@ -1,6 +1,6 @@
 //! The kind of an AgentRun (ADR 0094 section 5).
 
-use crate::{RunStepLimit, RunStepPlace, ToolChoice, ToolOperation};
+use crate::{FinishRuleLimit, RunStepLimit, RunStepPlace, ToolChoice, ToolOperation};
 
 /// The most RunSteps of one capture. It is an initial value, and S7-D7 can change it. A Run of
 /// the author keeps `MAX_RUN_STEPS` (ADR 0091 section 5).
@@ -155,13 +155,17 @@ impl AgentRunKind {
         RunStepLimit::within(self.max_run_steps(), decision_position)
     }
 
-    /// The RunStep limit that the finish rule applies to a response at `decision_position`. A
-    /// background Run requires its output call also in its last RunStep, so the rule reads each
-    /// of its RunSteps as open (ADR 0111 section 2).
-    pub fn finish_rule_limit(self, decision_position: u64) -> RunStepLimit {
-        match self.ends_at_finish() {
-            true => self.run_step_limit(decision_position),
-            false => RunStepLimit::Open,
+    /// The rule that the finish rule applies to a response at `decision_position`. A background
+    /// Run requires its output call also in its last RunStep, so the rule reads each of its
+    /// RunSteps as a background RunStep (ADR 0111 section 2).
+    pub fn finish_rule_limit(self, decision_position: u64) -> FinishRuleLimit {
+        match (
+            self.ends_at_finish(),
+            self.run_step_limit(decision_position),
+        ) {
+            (false, _) => FinishRuleLimit::Background,
+            (true, RunStepLimit::Open) => FinishRuleLimit::Open,
+            (true, RunStepLimit::Last) => FinishRuleLimit::Last,
         }
     }
 

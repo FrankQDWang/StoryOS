@@ -275,7 +275,7 @@ fn the_expected_input_of_a_pass_counts_each_section() {
         prior_decision_id: None,
         prior_input: crate::PriorInput::Current,
         prior_response: crate::PriorResponseCalls::Other,
-        earlier_run_outputs: &[],
+        host_call_outputs: &[],
         decision_position: "0",
         compacted_earlier: false,
     });

@@ -121,18 +121,19 @@ fn only_a_function_call_named_propose_edit_gives_change_texts() {
     );
 }
 
-/// ADR 0111: the started `answer` of the newest `finish` call follows the message texts. The
+/// ADR 0111: the started `answer` of the first `finish` call follows the message texts, as only
+/// that call can give the final answer of the Run. The
 /// preview decodes it up to the last complete character, so it shows no JSON syntax and no
 /// escape sequence.
 #[test]
-fn the_started_answer_of_the_newest_finish_call_follows_the_messages() {
+fn the_started_answer_of_the_first_finish_call_follows_the_messages() {
     let items = [
         message("I checked the Chapter."),
-        call("finish", r#"{"answer":"Old answer."}"#),
         call(
             "finish",
             r#"{"answer":"Line one.\n\"Run,\" she said. \u4e2d\u"#,
         ),
+        call("finish", r#"{"answer":"Another answer."}"#),
     ];
     let cut_in_escape = [call("finish", r#"{"answer":"Rain\"#)];
 

@@ -246,7 +246,7 @@ fn request_facts<'a>(
         prior_decision_id: chain.decision_id.as_deref(),
         prior_input: chain.prior_input,
         prior_response: chain.prior_response,
-        earlier_run_outputs: &chain.earlier_run_outputs,
+        host_call_outputs: &chain.host_call_outputs,
         decision_position: &run.decision_position,
         compacted_earlier,
     }

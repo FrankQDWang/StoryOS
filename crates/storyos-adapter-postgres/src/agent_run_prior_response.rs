@@ -142,6 +142,23 @@ impl PriorResponse {
             .collect()
     }
 
+    /// The output text that a request at `place` gives each call of the response that has no
+    /// ToolCall of the Run of the request: the outputs of `earlier_run_outputs`, or for a response
+    /// that is not a function request the sentence of an unexecuted call (ADR 0091 section 5). The
+    /// compaction estimate counts these texts, as the request sends them.
+    pub(crate) fn host_call_outputs(
+        &self,
+        claim: &ClaimedAgentRun,
+        place: storyos_core::RunStepPlace,
+    ) -> Vec<String> {
+        match self.function_request {
+            true => (self.earlier_run_outputs(claim).into_iter())
+                .map(|output| output.output)
+                .collect(),
+            false => vec![place.unexecuted_call_output(); self.calls.len()],
+        }
+    }
+
     /// The calls of the response that no output of `outputs` with the origin `PriorResponse`
     /// answers. The Host executed none of them: they are the calls of the last RunStep of the
     /// limit (ADR 0091 section 5). A function request has a ToolCall for each call, so each of

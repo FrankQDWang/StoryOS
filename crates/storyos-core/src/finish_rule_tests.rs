@@ -1,6 +1,6 @@
 use super::{
-    EARLIER_RUN_CALL_OUTPUT, FinishRuleOutcome, RunStepLimit, StepCall, ToolChoice,
-    apply_finish_rule, earlier_run_call_output, finish_counts,
+    EARLIER_RUN_CALL_OUTPUT, FinishRuleLimit, FinishRuleOutcome, RunStepLimit, StepCall,
+    ToolChoice, apply_finish_rule, earlier_run_call_output, finish_counts,
 };
 use crate::{
     AgentDecisionKind, AgentDecisionOutcome, NativeStreamItem, StreamItemRole, StreamItemState,
@@ -68,7 +68,7 @@ fn only_a_complete_response_of_the_last_run_step_gives_its_text_as_the_final_ans
     };
     let closing = |state| {
         apply_finish_rule(
-            RunStepLimit::Last,
+            FinishRuleLimit::Last,
             AgentDecisionOutcome::NoDecision,
             state,
             std::slice::from_ref(&text),
@@ -94,7 +94,7 @@ fn only_a_complete_response_of_the_last_run_step_gives_its_text_as_the_final_ans
     };
     assert_eq!(
         apply_finish_rule(
-            RunStepLimit::Last,
+            FinishRuleLimit::Last,
             AgentDecisionOutcome::NoDecision,
             StreamItemState::Complete,
             &[nul],
@@ -103,9 +103,11 @@ fn only_a_complete_response_of_the_last_run_step_gives_its_text_as_the_final_ans
     );
 }
 
-/// ADR 0111: a response before the last RunStep that is cut before its first Tool item makes no
-/// Agent Decision and opens no next RunStep. Only a complete response with no call opens one. A
-/// text of only white space, also U+00A0, is a blank final answer.
+/// ADR 0111: a response before the last RunStep that is cut before its first Tool item, or that
+/// has an incomplete item, makes no Agent Decision and opens no next RunStep. Only a complete
+/// response with complete items and no call opens one. A background Run keeps its rule: each of
+/// these responses opens its next RunStep. A text of only white space, also U+00A0, is a blank
+/// final answer.
 #[test]
 fn a_cut_response_with_no_tool_item_opens_no_next_run_step() {
     let text = NativeStreamItem {
@@ -120,25 +122,48 @@ fn a_cut_response_with_no_tool_item_opens_no_next_run_step() {
         native_type: None,
         name: None,
     };
-    let open = |state, items: &[NativeStreamItem]| {
-        apply_finish_rule(
-            RunStepLimit::Open,
-            AgentDecisionOutcome::NoDecision,
-            state,
-            items,
-        )
+    let complete = NativeStreamItem {
+        state: StreamItemState::Complete,
+        ..text.clone()
+    };
+    let rule = |limit, state, items: &[NativeStreamItem]| {
+        apply_finish_rule(limit, AgentDecisionOutcome::NoDecision, state, items)
+    };
+    let cases = |limit| {
+        [
+            rule(
+                limit,
+                StreamItemState::Incomplete,
+                std::slice::from_ref(&text),
+            ),
+            rule(limit, StreamItemState::Incomplete, &[]),
+            rule(
+                limit,
+                StreamItemState::Complete,
+                std::slice::from_ref(&text),
+            ),
+            rule(
+                limit,
+                StreamItemState::Complete,
+                std::slice::from_ref(&complete),
+            ),
+        ]
     };
     let no_decision = FinishRuleOutcome::Settle(AgentDecisionOutcome::NoDecision);
+    let next = FinishRuleOutcome::NextRunStep;
     assert_eq!(
         [
-            open(StreamItemState::Incomplete, std::slice::from_ref(&text)),
-            open(StreamItemState::Incomplete, &[]),
-            open(StreamItemState::Complete, std::slice::from_ref(&text)),
+            cases(FinishRuleLimit::Open),
+            cases(FinishRuleLimit::Background)
         ],
         [
-            no_decision.clone(),
-            no_decision,
-            FinishRuleOutcome::NextRunStep
+            [
+                no_decision.clone(),
+                no_decision.clone(),
+                no_decision,
+                next.clone()
+            ],
+            [next.clone(), next.clone(), next.clone(), next]
         ]
     );
     let blank = NativeStreamItem {
@@ -148,7 +173,7 @@ fn a_cut_response_with_no_tool_item_opens_no_next_run_step() {
     };
     assert_eq!(
         apply_finish_rule(
-            RunStepLimit::Last,
+            FinishRuleLimit::Last,
             AgentDecisionOutcome::NoDecision,
             StreamItemState::Complete,
             &[blank],
@@ -233,32 +258,32 @@ fn a_response_with_a_call_that_no_output_can_answer_does_not_advance_the_continu
         // The last RunStep: a later request gives each call of a valid batch an output that
         // says that StoryOS did not execute it.
         (
-            RunStepLimit::Last,
+            FinishRuleLimit::Last,
             batch.clone(),
             vec![text.clone(), call.clone()],
             answer(true),
         ),
         (
-            RunStepLimit::Last,
+            FinishRuleLimit::Last,
             batch,
             vec![call.clone()],
             FinishRuleOutcome::NoResult,
         ),
         // A batch with a structural fault has a call that no output can answer.
         (
-            RunStepLimit::Last,
+            FinishRuleLimit::Last,
             AgentDecisionOutcome::NoDecision,
             vec![text.clone(), cut_call.clone()],
             answer(false),
         ),
         (
-            RunStepLimit::Last,
+            FinishRuleLimit::Last,
             AgentDecisionOutcome::NoDecision,
             vec![cut_call.clone()],
             no_decision.clone(),
         ),
         (
-            RunStepLimit::Last,
+            FinishRuleLimit::Last,
             AgentDecisionOutcome::NoDecision,
             vec![text.clone()],
             answer(true),
@@ -266,13 +291,13 @@ fn a_response_with_a_call_that_no_output_can_answer_does_not_advance_the_continu
         // Before the last RunStep, a text with a cut call is not the prior response of the next
         // RunStep: the Run completes with the results that it made.
         (
-            RunStepLimit::Open,
+            FinishRuleLimit::Open,
             AgentDecisionOutcome::NoDecision,
             vec![text.clone(), cut_call],
             no_decision,
         ),
         (
-            RunStepLimit::Open,
+            FinishRuleLimit::Open,
             AgentDecisionOutcome::NoDecision,
             vec![text],
             FinishRuleOutcome::NextRunStep,

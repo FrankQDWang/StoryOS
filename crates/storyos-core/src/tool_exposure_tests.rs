@@ -229,8 +229,8 @@ fn a_registration_of_the_tool_loop_profile_declares_the_host_tools_of_its_mappin
                 "properties": {
                     "answer": {
                         "type": "string",
-                        "description": "The complete final answer to the author, also a question \
-                                        to the author."
+                        "description": "The complete final answer, also a question that you \
+                                        must ask."
                     }
                 },
                 "required": ["answer"],

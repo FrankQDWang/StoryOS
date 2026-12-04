@@ -27,20 +27,24 @@ impl RunPreview {
     }
 
     /// The Run Preview of the items of one Model Attempt: the text of its message items in item
-    /// order and then the started `answer` of its newest `finish` call (ADR 0111), and the change
-    /// texts of its newest `propose_edit` function call. No reasoning summary, no refusal, no
-    /// JSON syntax, and no other Tool arguments. `None` when no text is there.
+    /// order and then the started `answer` of its first `finish` call, the only one that can
+    /// count (ADR 0111), and the change texts of its newest `propose_edit` function call. No
+    /// reasoning summary, no refusal, no JSON syntax, and no other Tool arguments. `None` when no
+    /// text is there.
     pub fn of_items(items: &[NativeStreamItem]) -> Option<Self> {
+        let is_call = |item: &&NativeStreamItem, operation: ToolOperation| {
+            item.role == StreamItemRole::Tool
+                && item.native_type.as_deref() == Some(FUNCTION_CALL_NATIVE_TYPE)
+                && item.name.as_deref() == Some(operation.function_name())
+        };
         let newest_call = |operation: ToolOperation| {
             (items.iter().rev())
-                .find(|item| {
-                    item.role == StreamItemRole::Tool
-                        && item.native_type.as_deref() == Some(FUNCTION_CALL_NATIVE_TYPE)
-                        && item.name.as_deref() == Some(operation.function_name())
-                })
+                .find(|item| is_call(item, operation))
                 .and_then(|item| item.arguments.as_deref())
         };
-        let answer = newest_call(ToolOperation::Finish)
+        let answer = (items.iter())
+            .find(|item| is_call(item, ToolOperation::Finish))
+            .and_then(|item| item.arguments.as_deref())
             .and_then(crate::propose_edit_preview::started_answer);
         let answer_text = (items.iter())
             .filter(|item| item.role == StreamItemRole::Assistant)

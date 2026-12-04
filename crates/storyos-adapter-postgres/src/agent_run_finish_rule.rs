@@ -24,7 +24,7 @@ pub(crate) fn run_step_limit(
 /// The RunStep limit that the finish rule applies to a response of the active RunStep of `run`.
 pub(crate) fn finish_rule_limit(
     run: &RunPhaseRow,
-) -> Result<storyos_core::RunStepLimit, CompleteAgentRunError> {
+) -> Result<storyos_core::FinishRuleLimit, CompleteAgentRunError> {
     run_step_place(run).map(|place| run.kind.finish_rule_limit(place.decision_position))
 }
 

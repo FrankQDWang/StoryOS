@@ -520,3 +520,49 @@ async fn a_model_that_never_calls_a_function_stops_at_the_limit_of_24_run_steps(
         AgentRunDecisionInspect::Advisory { text, .. } if text == ADVISORY_TEXT
     ));
 }
+
+/// The compaction estimate counts the output text that the request sends for each call of the
+/// prior response with no ToolCall of the Run: the sentence of an unexecuted call for each call of
+/// a response of the last RunStep, and the Host sentence for each call of the response with the
+/// `finish` call of an earlier Run (ADR 0056, ADR 0091 section 5, ADR 0111).
+#[test]
+fn the_estimate_gets_the_output_text_that_the_request_sends_for_each_call() {
+    let call = |call_id: &str, name: &str| super::PriorCall {
+        call_id: call_id.to_owned(),
+        name: name.to_owned(),
+        arguments: "{}".to_owned(),
+    };
+    let response = |function_request: bool| super::PriorResponse {
+        decision_id: None,
+        function_request,
+        calls: vec![
+            call("call_notes", "look_up_notes"),
+            call("call_finish", "finish"),
+        ],
+        run_id: "earlier".to_owned(),
+    };
+    let claim = storyos_application::ClaimedAgentRun {
+        project_scope: storyos_application::ProjectScope::new(
+            storyos_application::UserId::new("018f0000-0000-7001-8000-000000000001"),
+            storyos_application::ProjectId::new("018f0000-0000-7001-8000-000000000002"),
+        ),
+        run_id: "current".to_owned(),
+        fence_token: 1,
+    };
+    let place = storyos_core::AgentRunKind::Author.run_step_place(0);
+    let unexecuted = "StoryOS did not execute this call, because the Run reached its limit of 24 \
+                      RunSteps. No result is available, and this is not an empty result.";
+    let earlier = "StoryOS executed this call for an earlier author request. Its result is not \
+                   repeated here.";
+
+    assert_eq!(
+        [
+            response(false).host_call_outputs(&claim, place),
+            response(true).host_call_outputs(&claim, place),
+        ],
+        [
+            vec![unexecuted.to_owned(), unexecuted.to_owned()],
+            vec![earlier.to_owned(), String::new()],
+        ]
+    );
+}
