@@ -45,7 +45,7 @@ pub(crate) use profile::{
     PersistFacts, PersistInput, SelectsRecords, SettlementProfile, SingleRecordSet,
 };
 pub(crate) use records::{CommitCounters, allocate_commit_counters, insert_author_action};
-use records::{ReceiptRecord, insert_activity_payload, insert_receipt, lock_project};
+use records::{ProjectRead, ReceiptRecord, insert_activity_payload, insert_receipt};
 pub(crate) use response::CommandResponse;
 pub(crate) use settle::{
     AdmittedCommand, AdmittedRefusal, admit_and_settle, replay_settled as replay_settled_command,
@@ -198,18 +198,19 @@ impl<C: ProjectCommand> FirstUse for Settle<'_, C> {
     type Output = SettledCommand<C>;
     type Error = C::Error;
     const REFUSAL_ON_CONTENTION: Option<fn() -> C::Error> = C::SPEC.contention_refusal;
+    const PROJECT_READ: ProjectRead = ProjectRead::Locked;
 
     async fn write(
         &self,
         client: &Client,
         envelope: &ProjectCommandEnvelope,
+        project: LockedProject,
     ) -> Result<SettledCommand<C>, C::Error> {
         record_ids(
             &envelope.ids.command_id,
             &envelope.ids.author_command_admission_id,
         );
         let command = self.0;
-        let project = lock_project(client, envelope).await?;
         let Classification {
             outcome,
             admission,
@@ -291,28 +292,34 @@ async fn settle_classified<C: ProjectCommand>(
                 receipt.heads.resulting.clone_from(&revision_ids);
             }
             receipt.revision_ids = revision_ids;
-            let receipt_created_at = insert_receipt(
-                client,
-                envelope,
-                &receipt,
-                &C::Profile::commit_ids(&sequences),
-            )
-            .await?;
-            let CommandWrite {
-                profile,
-                after_authority,
-            } = command
-                .apply(client, envelope, project, &sequences, plan, applied)
-                .await?;
-            let input = PersistInput::from_facts(&PersistFacts {
-                project,
-                activity_kind: C::SPEC.activity_kind,
-                variant,
-            });
-            let applied = C::Profile::persist(client, envelope, input, sequences, profile).await?;
-            if let Some(after_authority) = after_authority {
-                after_authority(command, client, envelope, &applied).await?;
-            }
+            let commit_ids = C::Profile::commit_ids(&sequences);
+            // The applied rows do not use the Receipt answer, so they start with the Receipt insert.
+            let applied_rows = async {
+                let CommandWrite {
+                    profile,
+                    after_authority,
+                } = command
+                    .apply(client, envelope, project, &sequences, plan, applied)
+                    .await?;
+                let input = PersistInput::from_facts(&PersistFacts {
+                    project,
+                    activity_kind: C::SPEC.activity_kind,
+                    variant,
+                });
+                let applied =
+                    C::Profile::persist(client, envelope, input, sequences, profile).await?;
+                if let Some(after_authority) = after_authority {
+                    after_authority(command, client, envelope, &applied).await?;
+                }
+                Ok::<_, C::Error>(applied)
+            };
+            let (receipt_created_at, applied) = tokio::join!(
+                biased;
+                insert_receipt(client, envelope, &receipt, &commit_ids),
+                applied_rows,
+            );
+            let receipt_created_at = receipt_created_at?;
+            let applied = applied?;
             (receipt_created_at, TransitionOutcome::Applied(applied))
         }
         TransitionOutcome::NoEffect(reason) => (

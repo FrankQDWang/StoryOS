@@ -7,22 +7,6 @@ pub(crate) enum CommandResponseProjectEvidence {
     Captured(Project),
 }
 
-pub(crate) fn encode_command_response_project(project: &Project) -> String {
-    let open = match &project.current_chapter_id {
-        Some(chapter_id) => serde_json::json!({
-            "kind": "current_chapter",
-            "current_chapter_id": chapter_id.as_ref(),
-        }),
-        None => serde_json::json!({ "kind": "empty" }),
-    };
-    serde_json::json!({
-        "project_id": project.project_id.as_ref(),
-        "title": project.title,
-        "open": open,
-    })
-    .to_string()
-}
-
 pub(crate) fn read_command_response_project(
     format: Option<&str>,
     payload: Option<&str>,
