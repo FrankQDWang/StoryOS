@@ -582,22 +582,22 @@ export function WritingAssistantPanel({
       revisedSources.current.set(key, read);
       return read;
     }));
-    // The state of a change location: the revision that the Run made and the current state of its Proposal.
+    // The state of a change location: its Operation, the revision that the Run made, and the current state of the
+    // Operation. Two Operations of one Proposal can have the same revision and a different current state.
     const stateOf = (location: ProseChangeLocationInspect) => location.outcome.kind === "refused" ? ""
-      : `${location.outcome.revision_id}:${canonicalValue(location.current)}`;
+      : `${location.outcome.operation_id}:${location.outcome.revision_id}:${canonicalValue(location.current)}`;
     const locators: { locator: ProposalLocator; state: string }[] = [];
     const give = () => { for (const { locator, state } of locators) onOpenedProposal?.(locator, state); };
+    // A failed source read does not stop the other Proposals of the Run read. The next Run read reads it again.
+    let failure: { error: unknown } | undefined;
     for (const [index, proposal] of shown.entries()) {
       for (const [position, location] of proposal.locations.entries()) {
         const read = reads[index]![position];
         if (read !== undefined) {
           const answer = await read;
           if (!stillCurrent()) return false;
-          if ("error" in answer) {
-            give();
-            throw answer.error;
-          }
-          if (answer.source !== undefined) locators.push({ locator: answer.source, state: stateOf(location) });
+          if ("error" in answer) failure ??= answer;
+          else if (answer.source !== undefined) locators.push({ locator: answer.source, state: stateOf(location) });
         }
         if (location.outcome.kind === "opened") locators.push({ locator: {
           proposalId: location.outcome.proposal_id, runId: result.run_id, decisionId: proposal.decisionId,
@@ -606,6 +606,10 @@ export function WritingAssistantPanel({
       if (proposal.locations.length === 0 && proposal.proposalId !== undefined) locators.push({ locator: {
         proposalId: proposal.proposalId, runId: result.run_id, decisionId: proposal.decisionId,
       }, state: "" });
+    }
+    if (failure !== undefined) {
+      give();
+      throw failure.error;
     }
     // A Proposal that needs no read goes to the editor only while its Conversation is the selected one. A full
     // browser storage keeps the earlier record, so this check does not read the record (#1696).

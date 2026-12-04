@@ -63,7 +63,10 @@ type ProposalRead = {
   proposal?: BlockProposalInspect | undefined;
 };
 
-/** The Proposal reads that failed. A refresh can use a read that an earlier refresh started. */
+/**
+ * The Proposal reads that failed or gave a Proposal of another source. A refresh can use a read that an earlier refresh
+ * started.
+ */
 const failedReads = new WeakSet<ProposalRead>();
 
 /** A part of a refresh of the open suggestions: the list read or the Proposal reads. */
@@ -310,7 +313,10 @@ export function BlockProposalDisplay({
           || (locator.decisionId !== ""
             && (response.proposal.source.kind !== "agent_run_decision"
               || response.proposal.source.decision_id !== locator.decisionId))) {
-          return { locator };
+          // The answer does not agree with the locator, so the next report reads the Proposal again.
+          const mismatched = { locator };
+          failedReads.add(mismatched);
+          return mismatched;
         }
         return { locator: locator.runId === "" && response.proposal.source.kind === "agent_run_decision" ? {
           proposalId: locator.proposalId,

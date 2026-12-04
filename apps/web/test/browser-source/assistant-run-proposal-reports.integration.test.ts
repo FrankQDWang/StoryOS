@@ -29,8 +29,9 @@ const SESSION_READ = `GET ${P}/editor-sessions/${SESSION}`;
 const SWITCH = `PUT ${P}/current-chapter`;
 const proposalRead = (proposalId: string) => `GET ${P}/proposals/${proposalId}`;
 
+/** A stored Proposal. `rejected` has the Operations that the author rejected. */
 type Proposal = { proposalId: string; revisionId: string; text: string; runId: string; decisionId: string;
-  chapterId: string };
+  chapterId: string; rejected?: readonly string[] };
 const OWN: Proposal = { proposalId: id("011"), revisionId: id("012"), text: "Own candidate.", runId: RUN,
   decisionId: id("013"), chapterId: CHAPTER };
 // The second Proposal of the Run, from its next step.
@@ -69,24 +70,33 @@ function changeAt(proposal: Proposal, kind: "opened" | "revised", priorRevisionI
 }
 
 type Location = ReturnType<typeof changeAt>;
-/** A settled change call of the Run: its decision and its location. */
-type Change = { decisionId: string; location: Location };
+/** A settled change call of the Run: its decision and its locations. */
+type Change = { decisionId: string; locations: Location[] };
 const opened = (proposal: Proposal): Change =>
-  ({ decisionId: proposal.decisionId, location: changeAt(proposal, "opened") });
+  ({ decisionId: proposal.decisionId, locations: [changeAt(proposal, "opened")] });
 const revisedBy = (decisionId: string, proposal: Proposal, prior: Proposal): Change =>
-  ({ decisionId, location: changeAt(proposal, "revised", prior.revisionId) });
+  ({ decisionId, locations: [changeAt(proposal, "revised", prior.revisionId)] });
+// The second Operation of a Proposal with two Operations.
+const SECOND_OPERATION = id("091");
+/** `change` with a second location: the Operation `SECOND_OPERATION` of the same Proposal and revision. */
+const withSecondOperation = (change: Change): Change => ({ ...change, locations: [...change.locations,
+  { ...change.locations[0]!, outcome: { ...change.locations[0]!.outcome, operation_id: SECOND_OPERATION } }] });
 
 /**
  * A Run read. `results` are the Proposal results of the settled calls of the Run. The decision is the change decision
- * `decided`, or no decision between two steps.
+ * `decided`, or the active Tool request of a later step of the Run. The Server keeps an active Tool request as the
+ * decision of the read.
  */
-function runRead(status: "claimed" | "completed", results: Change[], decided: Change | null = results.at(-1) ?? null) {
-  const decision = decided === null ? { kind: "absent" } : { kind: "prose_change", decision_id: decided.decisionId,
-    selected: true, text: "Kept the voice.", producer_input: "[]", locations: [decided.location],
-    continuation: { kind: "absent" }, authoritative: false, opened_proposal: { kind: "absent" } };
+function runRead(status: "claimed" | "completed", results: Change[],
+  decided: Change | "tool_request" = results.at(-1)!) {
+  const decision = decided === "tool_request" ? { kind: "tool_request", decision_id: id("092"),
+    calls: [{ kind: "search", query: "Keep the voice.", outcome: "pending" }] } : { kind: "prose_change",
+    decision_id: decided.decisionId, selected: true, text: "Kept the voice.", producer_input: "[]",
+    locations: decided.locations, continuation: { kind: "absent" }, authoritative: false,
+    opened_proposal: { kind: "absent" } };
   return { ...agentRunFixture, project_scope: scope, run_id: RUN, conversation_id: agentRunFixture.conversation_id,
-    status, decision, results: results.map(({ decisionId, location }) => ({ kind: "proposal", decision_id: decisionId,
-      proposal_id: location.outcome.proposal_id, locations: [location] })) };
+    status, decision, results: results.map(({ decisionId, locations }) => ({ kind: "proposal", decision_id: decisionId,
+      proposal_id: locations[0]!.outcome.proposal_id, locations })) };
 }
 
 async function sha256(body: string): Promise<string> {
@@ -209,7 +219,8 @@ function fakeServer() {
       const hydrate = (location: Location) => {
         const stored = proposals.get(location.outcome.proposal_id);
         return { ...location, current: stored === undefined ? null : { revision_id: stored.revisionId,
-          generation: "ready", validation: "valid", closure: "open", resolution: "pending",
+          generation: "ready", validation: "valid", closure: "open",
+          resolution: stored.rejected?.includes(location.outcome.operation_id) === true ? "rejected" : "pending",
           reservation_state: "unresolved" } };
       };
       const { decision, results } = server.run;
@@ -330,12 +341,12 @@ it("sends no read of the open suggestions for five Run reads and the settling Ru
     unexpected: [] });
 });
 
-it("shows a second Proposal of a settled call of the Run after the Run read that has it, also between two steps",
+it("shows a second Proposal of a settled call of the Run after the Run read that has it, also during a Tool request",
   async () => {
   const server = fakeServer();
   const workspace = await openOnRun(server);
   server.store(SECOND);
-  server.run = runRead("claimed", [opened(OWN), opened(SECOND)], null);
+  server.run = runRead("claimed", [opened(OWN), opened(SECOND)], "tool_request");
 
   await answerRun(server);
 
@@ -381,6 +392,8 @@ it("shows the Proposal that a Run read reported during a Chapter switch in the e
   workspace.chapter(CHAPTER_B).click();
   await expect.poll(() => server.held()).toBe(2);
   server.store(IN_B);
+  // The list read of the new editor part fails, so only the reported locator can show the Proposal.
+  server.failNext(LIST_B);
 
   await answerRun(server);
   await answerRun(server);
@@ -409,6 +422,40 @@ it("reads the revision of a Proposal again at the next Run read after the read o
     failed: { reads: [proposalRead(EARLIER_REVISED.proposalId)], shown: EARLIER[0]!.text }, unexpected: [] });
 });
 
+it("shows the other Proposals of a Run read when the read of the panel for one Proposal failed", async () => {
+  const server = fakeServer();
+  const workspace = await openOnRun(server);
+  server.store(EARLIER_REVISED);
+  server.store(SECOND);
+  server.run = runRead("claimed", [opened(OWN), revisedBy(id("015"), EARLIER_REVISED, EARLIER[0]!), opened(SECOND)]);
+  server.failNext(proposalRead(EARLIER_REVISED.proposalId));
+
+  await answerRun(server);
+
+  await expect.poll(() => workspace.card(SECOND)).toBe(SECOND.text);
+  expect(server.unexpected).toEqual([]);
+});
+
+it("reads the open suggestions again at the Run read that has a new state of the second Operation of a Proposal",
+  async () => {
+  const server = fakeServer();
+  server.store(OWN);
+  server.run = runRead("claimed", [withSecondOperation(opened(OWN))]);
+  const workspace = await openWorkspace(server);
+  await expect.poll(server.heldRuns, { timeout: 5_000 }).toBe(1);
+  await answerRun(server);
+  await expect.poll(() => workspace.card(OWN)).toBe(OWN.text);
+  server.store({ ...OWN, rejected: [operationOf(OWN)] });
+  await answerRun(server);
+  const before = server.requests.length;
+
+  server.store({ ...OWN, rejected: [operationOf(OWN), SECOND_OPERATION] });
+  await answerRun(server);
+
+  await expect.poll(() => server.suggestionReads(before).filter((name) => name === LIST)).toEqual([LIST]);
+  expect(server.unexpected).toEqual([]);
+});
+
 it("reads the open suggestions again at the next Run read after a Proposal read of the editor failed", async () => {
   const server = fakeServer();
   server.run = runRead("claimed", [opened(OWN)]);
@@ -423,6 +470,22 @@ it("reads the open suggestions again at the next Run read after a Proposal read 
 
   await expect.poll(() => workspace.card(OWN)).toBe(OWN.text);
   expect({ failed, unexpected: server.unexpected }).toEqual({ failed: undefined, unexpected: [] });
+});
+
+it("reads the open suggestions again at the next Run read after a Proposal read gave another source", async () => {
+  const server = fakeServer();
+  server.run = runRead("claimed", [opened(OWN)]);
+  const workspace = await openWorkspace(server);
+  await expect.poll(server.heldRuns, { timeout: 5_000 }).toBe(1);
+  server.store({ ...OWN, decisionId: id("019") });
+
+  await answerRun(server);
+  const mismatched = workspace.card(OWN);
+  server.store(OWN);
+  await answerRun(server);
+
+  await expect.poll(() => workspace.card(OWN)).toBe(OWN.text);
+  expect({ mismatched, unexpected: server.unexpected }).toEqual({ mismatched: undefined, unexpected: [] });
 });
 
 it("reads the open suggestions again at the next Run read after a Proposal read failed that a later refresh used",
