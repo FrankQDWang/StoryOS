@@ -181,17 +181,9 @@ assert_packaged_worker_listens() {
   runtime_url=$1
   listen_log=$(mktemp "${TMPDIR:-/tmp}/storyos-listen.XXXXXX")
   listen_lines=$(STORYOS_DATABASE_URL="$runtime_url" "$worker_bin" --listen 1 2>"$listen_log")
-  case "$(printf '%s\n' "$listen_lines" | head -n 1)" in
-    "listen_completed at="*) ;;
-    *)
-      echo "The listen command of the packaged Worker printed no completed LISTEN: $listen_lines" >&2
-      cat "$listen_log" >&2
-      rm -f "$listen_log"
-      exit 1
-      ;;
-  esac
-  if ! grep '"message":"listener connection listens"' "$listen_log" | grep '"channel":"storyos_work"' >/dev/null; then
-    echo "The packaged Worker wrote no diagnostic event of its completed LISTEN" >&2
+  if ! printf '%s\n' "$listen_lines" | head -n 1 | grep '^listen_completed at=' >/dev/null ||
+    ! grep '"message":"listener connection listens"' "$listen_log" | grep '"channel":"storyos_work"' >/dev/null; then
+    echo "The listen command of the packaged Worker gave no completed LISTEN: $listen_lines" >&2
     cat "$listen_log" >&2
     rm -f "$listen_log"
     exit 1

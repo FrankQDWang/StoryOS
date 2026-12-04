@@ -20,8 +20,9 @@ use crate::statement_cache::Client;
 
 /// The one statement text of `LISTEN` that the fake accepts.
 const LISTEN: &[u8] = b"LISTEN storyos_work\0";
-/// The one statement text of the liveness statement that the fake accepts.
-const LIVENESS: &[u8] = b"SELECT pg_notification_queue_usage()\0";
+/// The one statement text of the liveness statement that the fake accepts, between the end byte
+/// of the statement name and its own end byte in a `Parse` message.
+const LIVENESS: &[u8] = b"\0SELECT pg_notification_queue_usage()\0";
 
 /// A request of the client, as the fake server reports it.
 #[derive(Clone, Debug, PartialEq)]
@@ -157,7 +158,7 @@ async fn serve(
     let mut told = told.lock().await;
     let mut batch = Vec::new();
     let mut waits = None;
-    let mut prepared = Vec::new();
+    let mut prepared = false;
     loop {
         tokio::select! {
             message = messages.recv() => {
@@ -226,54 +227,27 @@ enum Classified {
     Ignore,
 }
 
-/// The request of one batch of messages up to a simple query, a `Sync`, or a `Terminate`.
-fn classify(batch: &[Message], prepared: &mut Vec<u8>) -> Classified {
+/// The request of one batch of messages up to a simple query, a `Sync`, or a `Terminate`. A
+/// `Bind` is the run of the liveness statement only after its `Parse`.
+fn classify(batch: &[Message], prepared: &mut bool) -> Classified {
     let kinds: Vec<u8> = batch.iter().map(|(kind, _)| *kind).collect();
     match (kinds.as_slice(), batch) {
         (b"Q", [(_, body)]) if body.as_slice() == LISTEN => Classified::Wait(Request::Listen),
-        (b"PDS", [(_, parse), ..]) if statement_text(parse) == Some(LIVENESS) => {
-            *prepared = name(parse).to_vec();
+        (b"PDS", [(_, parse), ..])
+            if parse.windows(LIVENESS.len()).any(|text| text == LIVENESS) =>
+        {
+            *prepared = true;
             Classified::Prepare
         }
-        (b"BES", [(_, bind), ..])
-            if !prepared.is_empty() && bind_statement(bind) == prepared.as_slice() =>
-        {
-            Classified::Wait(Request::Liveness)
-        }
+        (b"BES", _) if *prepared => Classified::Wait(Request::Liveness),
         (b"X", _) => Classified::Ignore,
-        _ => Classified::Report(unexpected(batch)),
+        _ => {
+            let text = batch.iter().map(|(kind, body)| {
+                format!("{}:{}", char::from(*kind), String::from_utf8_lossy(body))
+            });
+            Classified::Report(Request::Unexpected(text.collect::<Vec<_>>().join(" ")))
+        }
     }
-}
-
-fn unexpected(batch: &[Message]) -> Request {
-    let text = batch
-        .iter()
-        .map(|(kind, body)| format!("{}:{}", char::from(*kind), String::from_utf8_lossy(body)))
-        .collect::<Vec<_>>()
-        .join(" ");
-    Request::Unexpected(text)
-}
-
-/// The name of a `Parse` message, with its end byte.
-fn name(parse: &[u8]) -> &[u8] {
-    let end = parse
-        .iter()
-        .position(|byte| *byte == 0)
-        .map_or(0, |end| end + 1);
-    &parse[..end]
-}
-
-/// The statement text of a `Parse` message, with its end byte.
-fn statement_text(parse: &[u8]) -> Option<&[u8]> {
-    let rest = &parse[name(parse).len()..];
-    let end = rest.iter().position(|byte| *byte == 0)?;
-    Some(&rest[..=end])
-}
-
-/// The statement name of a `Bind` message (after the portal name), with its end byte.
-fn bind_statement(bind: &[u8]) -> &[u8] {
-    let rest = &bind[name(bind).len()..];
-    name(rest)
 }
 
 /// One message of the server with its type and length.
@@ -287,32 +261,23 @@ fn ready() -> Vec<u8> {
 }
 
 fn notification() -> Vec<u8> {
-    backend(
-        b'A',
-        &[&1_i32.to_be_bytes()[..], b"storyos_work\0\0"].concat(),
-    )
+    backend(b'A', b"\0\0\0\x01storyos_work\0\0")
 }
 
 fn listen_answer() -> Vec<u8> {
     [backend(b'C', b"LISTEN\0"), ready()].concat()
 }
 
-/// `ParseComplete`, no parameter, and one `double precision` column (type 701).
+/// `ParseComplete`, no parameter, and one column: its name, table 0, column number 0, type 701
+/// (`double precision`), size 8, modifier -1, and the text format.
 fn prepare_answer() -> Vec<u8> {
-    let column = [
-        &b"pg_notification_queue_usage\0"[..],
-        &0_i32.to_be_bytes(),
-        &0_i16.to_be_bytes(),
-        &701_i32.to_be_bytes(),
-        &8_i16.to_be_bytes(),
-        &(-1_i32).to_be_bytes(),
-        &0_i16.to_be_bytes(),
-    ]
-    .concat();
+    let column =
+        b"\0\x01pg_notification_queue_usage\0\0\0\0\0\0\0\0\0\x02\xbd\0\x08\xff\xff\xff\xff\0\0";
+    let parameters = backend(b't', b"\0\0");
     [
         backend(b'1', b""),
-        backend(b't', &0_i16.to_be_bytes()),
-        backend(b'T', &[&1_i16.to_be_bytes()[..], &column].concat()),
+        parameters,
+        backend(b'T', column),
         ready(),
     ]
     .concat()
@@ -320,17 +285,7 @@ fn prepare_answer() -> Vec<u8> {
 
 /// `BindComplete`, one row with `usage` in binary form, and the end of the statement.
 fn liveness_answer(usage: f64) -> Vec<u8> {
-    let row = [
-        &1_i16.to_be_bytes()[..],
-        &8_i32.to_be_bytes(),
-        &usage.to_be_bytes(),
-    ]
-    .concat();
-    [
-        backend(b'2', b""),
-        backend(b'D', &row),
-        backend(b'C', b"SELECT 1\0"),
-        ready(),
-    ]
-    .concat()
+    let row = [&b"\0\x01\0\0\0\x08"[..], &usage.to_be_bytes()].concat();
+    let end = backend(b'C', b"SELECT 1\0");
+    [backend(b'2', b""), backend(b'D', &row), end, ready()].concat()
 }
