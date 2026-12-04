@@ -26,11 +26,11 @@ fn listener_url() -> String {
     format!("{runtime_url}{separator}application_name={LISTENER_NAME}")
 }
 
-/// The kind of a signal, without its time.
+/// The kind of a signal, without its time: the channel of a Wake Notification.
 fn kind(signal: Option<WakeSignal>) -> &'static str {
     match signal {
         Some(WakeSignal::ListenCompleted { .. }) => "listen_completed",
-        Some(WakeSignal::Notification { .. }) => "notification",
+        Some(WakeSignal::Notification { channel, .. }) => channel.name(),
         None => "closed",
     }
 }
@@ -101,9 +101,9 @@ async fn the_listener_gives_each_committed_notification_and_listens_again_after_
         (
             vec![
                 "listen_completed",
-                "notification",
+                "storyos_work",
                 "listen_completed",
-                "notification"
+                "storyos_work"
             ],
             1,
             vec![
@@ -262,7 +262,7 @@ async fn a_notification_arrives_while_the_liveness_statement_waits() {
             Loss::LivenessTimeout,
             Duration::from_secs(40),
             vec![ListenerEvent::Listens],
-            vec!["listen_completed", "notification"],
+            vec!["listen_completed", "storyos_work"],
             Some(b'P')
         )
     );

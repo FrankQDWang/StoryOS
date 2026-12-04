@@ -50,8 +50,11 @@ const QUEUE_USE_LIMIT: f64 = 0.1;
 /// connection received the Wake Notification or the answer of `LISTEN`.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum WakeSignal {
-    /// A Wake Notification on the channel arrived.
-    Notification { at: SystemTime },
+    /// A Wake Notification on `channel` arrived.
+    Notification {
+        channel: WakeChannel,
+        at: SystemTime,
+    },
     /// A `LISTEN` completed, at the start or after a loss. The user reads the rows again.
     ListenCompleted { at: SystemTime },
 }
@@ -217,7 +220,10 @@ async fn session<F: Future<Output = Opened>>(
                     return Loss::ConnectionClosed;
                 };
                 for channel in channels.iter().filter(|channel| channel.channel.name() == name) {
-                    channel.signals.give(WakeSignal::Notification { at });
+                    channel.signals.give(WakeSignal::Notification {
+                        channel: channel.channel,
+                        at,
+                    });
                 }
             }
             _ = async { ticks.as_mut().map(tokio::time::Interval::tick)?.await; Some(()) },
@@ -274,7 +280,7 @@ pub async fn listen_command(
                 WakeSignal::ListenCompleted { at } => {
                     line(format!("listen_completed at={}", utc_milliseconds(at)));
                 }
-                WakeSignal::Notification { at } => line(format!(
+                WakeSignal::Notification { at, .. } => line(format!(
                     "wake_notification at={} queue_usage={}",
                     utc_milliseconds(at),
                     queue_usage(&store).await
