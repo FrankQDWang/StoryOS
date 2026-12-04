@@ -166,7 +166,7 @@ async fn serve(
                     return;
                 };
                 batch.push((kind, body));
-                if ![b'Q', b'S', b'X'].contains(&kind) {
+                if !b"QSX".contains(&kind) {
                     continue;
                 }
                 match classify(&std::mem::take(&mut batch), &mut prepared) {
