@@ -70,6 +70,7 @@ async function watchEvents({ baseUrl, path, onAnswer, fetchImpl = globalThis.fet
         try { answer = JSON.parse(text); } catch {
           throw new StoryOSProtocolError("query_invalid_json", "StoryOS watch returned invalid JSON", { status: response.status, responseBody: text });
         }
+        signal?.throwIfAborted();
         onAnswer(answer);
       }
     }

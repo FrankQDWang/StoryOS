@@ -63,13 +63,19 @@ function eventReader(body: ReadableStream<Uint8Array>) {
   };
 }
 
-/** The first JSON line of the Server stderr that `matches`, when the Server writes it. */
-function stderrLine(started: StoryOSServer, matches: (line: Record<string, unknown>) => boolean) {
-  const find = () => started.stderr().split("\n").filter((line) => line.startsWith("{"))
-    .map((line) => JSON.parse(line) as Record<string, unknown>).find(matches);
-  return new Promise<Record<string, unknown>>((resolve) => {
+/** The fields of each complete diagnostic line of the end of a watch of `runId` in the Server stderr. */
+function watchEnds(started: StoryOSServer, runId: string): Record<string, unknown>[] {
+  const text = started.stderr();
+  return text.slice(0, text.lastIndexOf("\n") + 1).split("\n").filter((line) => line.startsWith("{"))
+    .map((line) => (JSON.parse(line) as { fields: Record<string, unknown> }).fields)
+    .filter((fields) => fields.message === "run watch ended" && fields.run_id === runId);
+}
+
+/** The one diagnostic line of the end of the watch of `runId`, when the Server writes it. */
+function watchEnd(started: StoryOSServer, runId: string): Promise<Record<string, unknown>> {
+  return new Promise((resolve) => {
     const check = () => {
-      const line = find();
+      const [line] = watchEnds(started, runId);
       if (line === undefined) return;
       started.server.stderr?.off("data", check);
       resolve(line);
@@ -81,6 +87,10 @@ function stderrLine(started: StoryOSServer, matches: (line: Record<string, unkno
 
 const withoutCorrelation = ({ correlation_id: _, ...answer }: GetAgentRunResponse) => answer;
 
+function watchUrl(story: TestStory, runId: string): string {
+  return `${story.baseUrl}/api/v1/projects/${story.projectId}/agent-runs/${runId}/watch`;
+}
+
 // In this ticket the event after the settlement comes from the read of a quiet watch, approximately 15 seconds
 // after the first event. EW-03 makes it come at once with no change of this test.
 test("the Run Watch of a real Run gives the Run read, and after the settlement its last event and the end", async () => {
@@ -89,8 +99,7 @@ test("the Run Watch of a real Run gives the Run read, and after the settlement i
   try {
     const story = await createStory(TestServer.at(started.baseUrl), { title: "Run Watch Novel", assistance: true });
     const runId = await startRun(story, "Help with this passage.");
-    const response = await story.fetchImpl(`${story.baseUrl}/api/v1/projects/${story.projectId}/agent-runs/${runId}/watch`,
-      { headers: { accept: "text/event-stream" } });
+    const response = await story.fetchImpl(watchUrl(story, runId), { headers: { accept: "text/event-stream" } });
     assert.deepEqual([response.status, response.headers.get("content-type"), response.headers.get("cache-control")],
       [200, "text/event-stream", "no-store"]);
     assert.ok(response.body !== null);
@@ -105,11 +114,32 @@ test("the Run Watch of a real Run gives the Run read, and after the settlement i
     assert.equal(settled.status, "completed");
     assert.equal(await watch.end(), "");
     const last = watch.events.at(-1);
-    assert.deepEqual([watch.events.length, withoutCorrelation(last?.answer ?? read)], [2, withoutCorrelation(settled)]);
+    assert.deepEqual(withoutCorrelation(last?.answer ?? read), withoutCorrelation(settled));
 
-    const ended = await stderrLine(started, (line) => (line.fields as { message?: string }).message === "run watch ended");
-    assert.deepEqual(ended.fields, { message: "run watch ended", project_id: story.projectId, run_id: runId, events: 2,
-      last_sent_at: last?.sentAt, outcome: "settled" });
+    assert.deepEqual(await watchEnd(started, runId), { message: "run watch ended", project_id: story.projectId,
+      run_id: runId, events: watch.events.length, last_sent_at: last?.sentAt, outcome: "settled" });
+    assert.equal(watchEnds(started, runId).length, 1);
+  } finally {
+    await stopStoryOSServer(started.server);
+  }
+  await drainLeftoverWork();
+});
+
+test("a client close of a real Run Watch ends the watch with one diagnostic line", async () => {
+  await drainLeftoverWork();
+  const started = await startServer();
+  try {
+    const story = await createStory(TestServer.at(started.baseUrl), { title: "Run Watch Close Novel", assistance: true });
+    const runId = await startRun(story, "Help with this passage.");
+    const abort = new AbortController();
+    const response = await story.fetchImpl(watchUrl(story, runId), { signal: abort.signal });
+    assert.ok(response.body !== null);
+    const watch = eventReader(response.body);
+    await watch.until(1);
+    abort.abort();
+    assert.deepEqual(await watchEnd(started, runId), { message: "run watch ended", project_id: story.projectId,
+      run_id: runId, events: 1, last_sent_at: watch.events[0]?.sentAt, outcome: "client_closed" });
+    assert.equal(watchEnds(started, runId).length, 1);
   } finally {
     await stopStoryOSServer(started.server);
   }
@@ -158,6 +188,9 @@ test("each refusal of the Run read is the refusal of the open of the Run Watch",
       [name, await refusal(started.baseUrl, run(runId), headers)] as const));
     assert.deepEqual(answers, expected);
     assert.ok(expected.every(([, [status]]) => status >= 400), JSON.stringify(expected));
+    const other = await story.fetchImpl(`${story.baseUrl}${run(parentId)}/watch`, { method: "POST" });
+    assert.deepEqual([other.status, other.headers.get("cache-control"), ((await other.json()) as { code: string }).code],
+      [405, "no-store", "method_not_allowed"]);
   } finally {
     await stopStoryOSServer(started.server);
   }

@@ -43,15 +43,22 @@ function fakeServer(response: (body: ReadableStream<Uint8Array>) => Response = (
 }
 
 /** Starts a watch and gives each answer and the settlement of the returned promise. */
-function watch(server: ReturnType<typeof fakeServer>, signal?: AbortSignal) {
+function watch(server: ReturnType<typeof fakeServer>, signal?: AbortSignal,
+  onEach: (answer: GetAgentRunResponse) => void = () => undefined) {
   const answers: GetAgentRunResponse[] = [];
   const waiters: (() => void)[] = [];
   const done = watchAgentRun({ baseUrl: BASE, projectId: PROJECT, runId: RUN, fetchImpl: server.fetchImpl,
-    ...(signal === undefined ? {} : { signal }), onAnswer: (answer) => { answers.push(answer); waiters.splice(0).forEach((wake) => wake()); } });
+    ...(signal === undefined ? {} : { signal }), onAnswer: (answer) => {
+      answers.push(answer);
+      onEach(answer);
+      waiters.splice(0).forEach((wake) => wake());
+    } });
   const answered = (count: number) => answers.length >= count ? Promise.resolve()
     : new Promise<void>((resolve) => { waiters.push(() => { if (answers.length >= count) resolve(); }); });
   return { answers, done, answered };
 }
+
+const failure = (done: Promise<void>) => done.then(() => undefined, (error: unknown) => error);
 
 test("an event that arrives in two parts is one answer, and the end of the response settles the watch", async () => {
   const server = fakeServer();
@@ -81,7 +88,7 @@ test("two events in one part are two answers, and a comment line alone gives no 
 test("a refused open gives its status and its response body", async () => {
   const problem = '{"schema_id":"storyos.problem.v1","code":"authentication_required","message":"Authentication is required."}';
   const server = fakeServer(() => new Response(problem, { status: 401, headers: { "content-type": "application/json" } }));
-  const error = await watch(server).done.then(() => undefined, (failure: unknown) => failure);
+  const error = await failure(watch(server).done);
   assert.ok(error instanceof StoryOSProtocolError);
   assert.deepEqual([error.status, error.responseBody], [401, problem]);
   assert.deepEqual(server.unexpected, []);
@@ -94,8 +101,37 @@ test("an abort stops the read of the response", async () => {
   server.write(event(ANSWER));
   await watching.answered(1);
   abort.abort();
-  const error = await watching.done.then(() => undefined, (failure: unknown) => failure);
+  const error = await failure(watching.done);
   assert.equal(error instanceof Error && error.name, "AbortError");
   assert.deepEqual(watching.answers, [ANSWER]);
   assert.deepEqual(server.unexpected, []);
+});
+
+test("an abort in the answer of the first of two events in one part gives no second answer", async () => {
+  const server = fakeServer();
+  const abort = new AbortController();
+  const watching = watch(server, abort.signal, () => abort.abort());
+  server.write(event(ANSWER) + event(SETTLED));
+  const error = await failure(watching.done);
+  assert.equal(error instanceof Error && error.name, "AbortError");
+  assert.deepEqual(watching.answers, [ANSWER]);
+});
+
+test("a watch with no answer function is refused before a request", async () => {
+  const server = fakeServer();
+  // @ts-expect-error The type of the function also refuses a call with no answer function.
+  const call = watchAgentRun({ baseUrl: BASE, projectId: PROJECT, runId: RUN, fetchImpl: server.fetchImpl });
+  const error = await failure(call);
+  assert.ok(error instanceof TypeError);
+  assert.deepEqual([error.message, server.requests.length], ["watchAgentRun requires onAnswer", 0]);
+});
+
+test("an event with invalid JSON is refused with its text", async () => {
+  const server = fakeServer();
+  const watching = watch(server);
+  server.write("data: {not json\n\n");
+  const error = await failure(watching.done);
+  assert.ok(error instanceof StoryOSProtocolError);
+  assert.deepEqual([error.code, error.status, error.responseBody, watching.answers],
+    ["query_invalid_json", 200, "{not json", []]);
 });

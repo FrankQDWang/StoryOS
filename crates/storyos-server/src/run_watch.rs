@@ -1,16 +1,18 @@
 //! The Run Watch: the Run read in a response that stays open (ADR 0112 section 5).
 
 use std::convert::Infallible;
+use std::future::Future;
 use std::pin::Pin;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::task::{Context, Poll};
 use std::time::Duration;
 
 use axum::body::{Body, Bytes};
 use axum::http::HeaderValue;
 use storyos_application::{DiagnosticField, DiagnosticId};
-use tokio::sync::mpsc;
 
 use super::create_agent_run::read_agent_run;
+use super::snapshot::snapshot_method_not_allowed;
 use super::*;
 
 /// The time after the last event of a watch at which the Server reads the Run again.
@@ -21,20 +23,18 @@ pub(super) async fn watch_agent_run(
     Path((project_id, run_id)): Path<(String, String)>,
     headers: HeaderMap,
 ) -> Result<Response, ApiError> {
-    let mut source = KeptRequest {
+    let registration = RunWatches::register(&state.run_watches, &project_id, &run_id);
+    let source = KeptRequest {
         state,
         headers,
-        project_id,
-        run_id,
+        project_id: project_id.clone(),
+        run_id: run_id.clone(),
     };
-    let first = source.read().await.map_err(ApiError::with_no_store)?;
-    let (sender, receiver) = mpsc::channel(1);
-    tokio::spawn(async move {
-        let (project_id, run_id) = (source.project_id.clone(), source.run_id.clone());
-        let end = watch(source, first, sender).await;
-        record_end(&project_id, &run_id, &end);
-    });
-    let mut response = Body::from_stream(Events(receiver)).into_response();
+    let record = Box::new(move |end: &WatchEnd| record_end(&project_id, &run_id, end));
+    let watch = Watch::open(source, registration, record)
+        .await
+        .map_err(ApiError::with_no_store)?;
+    let mut response = Body::from_stream(Events::new(watch)).into_response();
     let response_headers = response.headers_mut();
     response_headers.insert(
         header::CONTENT_TYPE,
@@ -44,11 +44,65 @@ pub(super) async fn watch_agent_run(
     Ok(response)
 }
 
+pub(super) async fn watch_method_not_allowed() -> ApiError {
+    snapshot_method_not_allowed().await.with_no_store()
+}
+
+/// The open watches of the Server. A watch is in this set from before its first read until it ends.
+#[derive(Default)]
+pub(super) struct RunWatches {
+    open: Mutex<HashMap<u64, (String, String)>>,
+    next_id: AtomicU64,
+}
+
+impl RunWatches {
+    pub(super) fn register(
+        watches: &Arc<Self>,
+        project_id: &str,
+        run_id: &str,
+    ) -> WatchRegistration {
+        let id = watches.next_id.fetch_add(1, Ordering::Relaxed);
+        watches
+            .open
+            .lock()
+            .expect("run watches")
+            .insert(id, (project_id.to_owned(), run_id.to_owned()));
+        WatchRegistration {
+            watches: Arc::clone(watches),
+            id,
+        }
+    }
+
+    #[cfg(test)]
+    pub(super) fn watched(&self) -> Vec<(String, String)> {
+        self.open
+            .lock()
+            .expect("run watches")
+            .values()
+            .cloned()
+            .collect()
+    }
+}
+
+/// The place of one watch in `RunWatches`. A drop releases it.
+pub(super) struct WatchRegistration {
+    watches: Arc<RunWatches>,
+    id: u64,
+}
+
+impl Drop for WatchRegistration {
+    fn drop(&mut self) {
+        if let Ok(mut open) = self.watches.open.lock() {
+            open.remove(&self.id);
+        }
+    }
+}
+
 /// The admission and the read of the Run before one event of a watch.
 pub(super) trait RunRead {
     fn read(
         &mut self,
-    ) -> impl std::future::Future<Output = Result<contracts::GetAgentRunResponse, ApiError>> + Send;
+    ) -> impl Future<Output = Result<contracts::GetAgentRunResponse, ApiError>> + Send;
 }
 
 /// The request that opened the watch, which the Server admits again before each event.
@@ -99,40 +153,73 @@ pub(super) struct WatchEnd {
     pub(super) last_sent_at: Option<SendTime>,
 }
 
-/// Sends `first` and each later answer until the Run works no more, a read refuses, or the client
-/// closes the response.
-pub(super) async fn watch(
-    mut source: impl RunRead,
-    first: contracts::GetAgentRunResponse,
-    sender: mpsc::Sender<Bytes>,
-) -> WatchEnd {
-    let mut answer = first;
-    let mut end = WatchEnd {
-        outcome: WatchOutcome::ClientClosed,
-        events: 0,
-        last_sent_at: None,
-    };
-    loop {
-        let sent_at = SendTime::now();
-        if sender.send(event(&sent_at, &answer)).await.is_err() {
-            return end;
-        }
-        end.events += 1;
-        end.last_sent_at = Some(sent_at);
-        if works_no_more(&answer) {
-            end.outcome = WatchOutcome::Settled;
-            return end;
-        }
-        tokio::select! {
-            () = tokio::time::sleep(QUIET_WATCH) => {}
-            () = sender.closed() => return end,
-        }
-        match source.read().await {
-            Ok(next) => answer = next,
-            Err(_) => {
-                end.outcome = WatchOutcome::AdmissionRefused;
-                return end;
+/// The record of the end of a watch. The Server writes the diagnostic line.
+pub(super) type EndRecord = Box<dyn FnOnce(&WatchEnd) + Send>;
+
+/// One open watch. The response body asks for each event after it took the earlier event. Thus the
+/// admission, the send time, the count, and the 15 seconds of a quiet watch follow the response
+/// body. The drop of the watch releases its registration and records its end one time.
+pub(super) struct Watch<S: RunRead> {
+    source: S,
+    first: Option<contracts::GetAgentRunResponse>,
+    end: WatchEnd,
+    record: Option<EndRecord>,
+    _registration: WatchRegistration,
+}
+
+impl<S: RunRead> Watch<S> {
+    /// Reads the Run after the registration. A refused read releases the registration and records
+    /// no end, because no watch opened.
+    pub(super) async fn open(
+        mut source: S,
+        registration: WatchRegistration,
+        record: EndRecord,
+    ) -> Result<Self, ApiError> {
+        let first = source.read().await?;
+        Ok(Self {
+            source,
+            first: Some(first),
+            end: WatchEnd {
+                outcome: WatchOutcome::ClientClosed,
+                events: 0,
+                last_sent_at: None,
+            },
+            record: Some(record),
+            _registration: registration,
+        })
+    }
+
+    /// The next event, or `None` when the Run worked no more at the last event or a read refused.
+    async fn next(mut self) -> Option<(Bytes, Self)> {
+        let answer = match self.first.take() {
+            Some(first) => first,
+            None if self.end.outcome == WatchOutcome::Settled => return None,
+            None => {
+                tokio::time::sleep(QUIET_WATCH).await;
+                match self.source.read().await {
+                    Ok(answer) => answer,
+                    Err(_) => {
+                        self.end.outcome = WatchOutcome::AdmissionRefused;
+                        return None;
+                    }
+                }
             }
+        };
+        let sent_at = SendTime::now();
+        let event = event(&sent_at, &answer);
+        self.end.events += 1;
+        self.end.last_sent_at = Some(sent_at);
+        if works_no_more(&answer) {
+            self.end.outcome = WatchOutcome::Settled;
+        }
+        Some((event, self))
+    }
+}
+
+impl<S: RunRead> Drop for Watch<S> {
+    fn drop(&mut self) {
+        if let Some(record) = self.record.take() {
+            record(&self.end);
         }
     }
 }
@@ -225,14 +312,36 @@ impl DiagnosticField for LastSentAt<'_> {
     }
 }
 
-/// The body of the response: the events that the watch task writes into the channel.
-struct Events(mpsc::Receiver<Bytes>);
+type NextEvent<S> = Pin<Box<dyn Future<Output = Option<(Bytes, Watch<S>)>> + Send>>;
 
-impl futures_core::Stream for Events {
+/// The body of the response. Each poll for the next event continues the watch, and a drop of the
+/// body (the client closed the response) drops the watch with its read.
+pub(super) struct Events<S: RunRead>(Option<NextEvent<S>>);
+
+impl<S: RunRead + Send + 'static> Events<S> {
+    pub(super) fn new(watch: Watch<S>) -> Self {
+        Self(Some(Box::pin(watch.next())))
+    }
+}
+
+impl<S: RunRead + Send + 'static> futures_core::Stream for Events<S> {
     type Item = Result<Bytes, Infallible>;
 
     fn poll_next(mut self: Pin<&mut Self>, context: &mut Context<'_>) -> Poll<Option<Self::Item>> {
-        self.0.poll_recv(context).map(|event| event.map(Ok))
+        let Some(next) = self.0.as_mut() else {
+            return Poll::Ready(None);
+        };
+        match next.as_mut().poll(context) {
+            Poll::Pending => Poll::Pending,
+            Poll::Ready(None) => {
+                self.0 = None;
+                Poll::Ready(None)
+            }
+            Poll::Ready(Some((event, watch))) => {
+                self.0 = Some(Box::pin(watch.next()));
+                Poll::Ready(Some(Ok(event)))
+            }
+        }
     }
 }
 

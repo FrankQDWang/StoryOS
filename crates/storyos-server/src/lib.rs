@@ -122,7 +122,7 @@ use readable_export::{
 use reject_proposal_operations::reject_proposal_operations;
 use request_origin::{RequestOriginPolicy, TupleOrigin, request_origin};
 use research_source::{get_research_artifact, get_research_source, list_research_sources};
-use run_watch::watch_agent_run;
+use run_watch::{watch_agent_run, watch_method_not_allowed};
 use set_current_chapter::set_current_chapter;
 use snapshot::{activity_stream, get_snapshot, snapshot_method_not_allowed};
 use steer_agent_run::steer_agent_run;
@@ -198,6 +198,7 @@ struct ServerState {
     session_allowed_origins: HashMap<String, TupleOrigin>,
     live_session_bindings: Arc<Mutex<HashMap<String, ClientSessionBinding>>>,
     project_store: Option<PostgresProjectReader>,
+    run_watches: Arc<run_watch::RunWatches>,
 }
 
 impl ServerState {
@@ -227,6 +228,7 @@ impl ServerState {
             session_allowed_origins,
             live_session_bindings,
             project_store,
+            run_watches: Arc::default(),
         }
     }
 
@@ -400,7 +402,8 @@ pub(crate) fn api_router(state: Arc<ServerState>) -> Router {
             routing::on(
                 method_filter(contracts::WATCH_AGENT_RUN_METHOD),
                 watch_agent_run,
-            ),
+            )
+            .fallback(watch_method_not_allowed),
         )
         .route(
             contracts::GET_SUBRUN_PATH,

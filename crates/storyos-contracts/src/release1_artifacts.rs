@@ -423,6 +423,7 @@ fn typescript_client_bytes(operations: &[&RegisteredOperation]) -> Vec<u8> {
             "        let answer;\n",
             "        try {{ answer = JSON.parse(text); }} catch {{\n",
             "          throw new StoryOSProtocolError(\"query_invalid_json\", \"StoryOS watch returned invalid JSON\", {{ status: response.status, responseBody: text }});\n        }}\n",
+            "        signal?.throwIfAborted();\n",
             "        onAnswer(answer);\n",
             "      }}\n",
             "    }}\n",
