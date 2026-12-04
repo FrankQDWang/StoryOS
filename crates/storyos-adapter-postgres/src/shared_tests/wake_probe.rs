@@ -3,7 +3,7 @@
 
 use tokio::sync::mpsc;
 
-use crate::connection_pool::listener;
+use crate::connection_pool::{Arrival, ListenerDriver, listener};
 use crate::statement_cache::Client;
 
 /// The channel of the marker that ends one read of the probe.
@@ -12,7 +12,8 @@ const MARKER: &str = "storyos_wake_probe";
 /// A connection that listens on `storyos_work` and on the marker channel.
 pub(crate) struct WakeProbe {
     client: Client,
-    arrived: mpsc::UnboundedReceiver<String>,
+    _driver: ListenerDriver,
+    arrived: mpsc::UnboundedReceiver<Arrival>,
 }
 
 impl WakeProbe {
@@ -20,12 +21,16 @@ impl WakeProbe {
         let runtime_url = std::env::var("STORYOS_TEST_DATABASE_URL")
             .expect("run through scripts/verify-project-scope.sh");
         let (arrivals, arrived) = mpsc::unbounded_channel();
-        let client = listener(&runtime_url, arrivals).await.unwrap();
+        let (client, driver) = listener(&runtime_url, arrivals).await.unwrap();
         client
             .batch_execute("LISTEN storyos_work; LISTEN storyos_wake_probe;")
             .await
             .unwrap();
-        Self { client, arrived }
+        Self {
+            client,
+            _driver: driver,
+            arrived,
+        }
     }
 
     /// The channels of the notifications that arrived after the last read. The probe sends a
@@ -38,7 +43,7 @@ impl WakeProbe {
             .unwrap();
         let mut channels = Vec::new();
         loop {
-            let channel = self.arrived.recv().await.expect("the probe listens");
+            let (channel, _at) = self.arrived.recv().await.expect("the probe listens");
             if channel == MARKER {
                 return channels;
             }

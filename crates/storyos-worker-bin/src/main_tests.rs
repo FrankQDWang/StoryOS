@@ -314,9 +314,11 @@ async fn the_rebuild_flag_marks_the_index_work_and_sends_no_request() {
     );
 }
 
-/// `--listen` takes a number of seconds. With no `--listen`, the binary runs the Worker loop.
+/// `--listen` takes a number of seconds, and `--no-liveness` turns off the liveness statement.
+/// With no `--listen`, the binary runs the Worker loop.
 #[test]
 fn the_listen_option_takes_a_number_of_seconds() {
+    use storyos_adapter_postgres::Liveness::{NoStatement, Statements};
     let options = |line: &[&str]| {
         let arguments: Vec<String> = line.iter().map(|&argument| argument.to_owned()).collect();
         super::listen_options(&arguments).map(Result::ok)
@@ -325,10 +327,17 @@ fn the_listen_option_takes_a_number_of_seconds() {
     assert_eq!(
         [
             options(&["storyos-worker", "--listen", "28800", "--no-liveness"]),
+            options(&["storyos-worker", "--listen", "60"]),
             options(&["storyos-worker", "--listen", "hours"]),
             options(&["storyos-worker", "--listen"]),
             options(&["storyos-worker"]),
         ],
-        [Some(Some(28_800)), Some(None), Some(None), None]
+        [
+            Some(Some((28_800, NoStatement))),
+            Some(Some((60, Statements))),
+            Some(None),
+            Some(None),
+            None
+        ]
     );
 }

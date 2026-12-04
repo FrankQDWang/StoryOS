@@ -797,7 +797,7 @@
         "forced": true
       },
       "triggers": {
-        "agent_runs_storyos_work": "CREATE TRIGGER agent_runs_storyos_work AFTER INSERT OR UPDATE ON storyos.agent_runs FOR EACH ROW WHEN (((((new.status)::text = 'queued'::text) AND (new.run_kind = ANY (ARRAY['author'::text, 'memory_capture'::text, 'memory_consolidation'::text, 'intent_pass'::text]))) OR (((new.status)::text = 'cancelled'::text) AND new.wakeup_pending AND (new.lease_expires_at IS NULL)))) EXECUTE FUNCTION storyos.notify_storyos_work()"
+        "agent_runs_storyos_work": "CREATE TRIGGER agent_runs_storyos_work AFTER INSERT OR UPDATE ON storyos.agent_runs FOR EACH ROW WHEN (((((new.status)::text = 'queued'::text) AND (new.run_kind = ANY (ARRAY['author'::text, 'memory_capture'::text, 'memory_consolidation'::text, 'intent_pass'::text]))) OR (((new.status)::text = 'cancelled'::text) AND new.wakeup_pending AND ((new.lease_expires_at IS NULL) OR (new.lease_expires_at <= clock_timestamp()))))) EXECUTE FUNCTION storyos.notify_storyos_work()"
       }
     },
     "author_action_entries": {
@@ -4659,7 +4659,7 @@
         "forced": true
       },
       "triggers": {
-        "passage_index_work_storyos_work": "CREATE TRIGGER passage_index_work_storyos_work AFTER INSERT OR UPDATE ON storyos.passage_index_work FOR EACH ROW WHEN (((new.mark_generation > new.completed_generation) AND (new.not_before <= clock_timestamp()) AND (new.lease_expires_at IS NULL))) EXECUTE FUNCTION storyos.notify_storyos_work()"
+        "passage_index_work_storyos_work": "CREATE TRIGGER passage_index_work_storyos_work AFTER INSERT OR UPDATE ON storyos.passage_index_work FOR EACH ROW WHEN (((new.mark_generation > new.completed_generation) AND (new.not_before <= clock_timestamp()) AND ((new.lease_expires_at IS NULL) OR (new.lease_expires_at <= clock_timestamp())))) EXECUTE FUNCTION storyos.notify_storyos_work()"
       }
     },
     "passage_vectors": {

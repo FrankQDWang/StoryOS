@@ -8,9 +8,11 @@ use std::fmt;
 use std::ops::{Deref, DerefMut};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::SystemTime;
 
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::sync::mpsc;
+use tokio::task::JoinHandle;
 use tokio_postgres::config::{Config, SslMode};
 use tokio_postgres::{AsyncMessage, Connection, NoTls};
 
@@ -62,39 +64,59 @@ impl fmt::Debug for ConnectionPool {
 /// The one connect path of the production connections: verified TLS with `sslmode=require`, and
 /// a plain connection as before with each other mode (ADR 0104 section 5).
 pub(crate) async fn open(database_url: &str) -> Result<Client, tokio_postgres::Error> {
-    open_with(database_url, None).await
+    // The task of a pool connection stays after its handle drops, until the connection ends.
+    let (client, _detached) = open_with(database_url, None).await?;
+    Ok(client)
+}
+
+/// A notification that arrived on a listener connection: its channel and its arrival time.
+pub(crate) type Arrival = (String, SystemTime);
+
+/// The task that drives a listener connection. Its drop stops the task and closes the socket,
+/// also while a statement waits for an answer.
+pub(crate) struct ListenerDriver(JoinHandle<()>);
+
+impl Drop for ListenerDriver {
+    fn drop(&mut self) {
+        self.0.abort();
+    }
 }
 
 /// Opens the listener connection of ADR 0112 section 3 with the rule of `open`. It is not a
-/// connection of the pool. The channel of each notification goes to `arrivals`, and the end of the
-/// connection drops `arrivals`.
+/// connection of the pool. Each notification goes to `arrivals`, and the end of the connection
+/// drops `arrivals`.
 pub(crate) async fn listener(
     database_url: &str,
-    arrivals: mpsc::UnboundedSender<String>,
-) -> Result<Client, tokio_postgres::Error> {
-    open_with(database_url, Some(arrivals)).await
+    arrivals: mpsc::UnboundedSender<Arrival>,
+) -> Result<(Client, ListenerDriver), tokio_postgres::Error> {
+    let (client, task) = open_with(database_url, Some(arrivals)).await?;
+    Ok((client, ListenerDriver(task)))
 }
 
 async fn open_with(
     database_url: &str,
-    arrivals: Option<mpsc::UnboundedSender<String>>,
-) -> Result<Client, tokio_postgres::Error> {
+    arrivals: Option<mpsc::UnboundedSender<Arrival>>,
+) -> Result<(Client, JoinHandle<()>), tokio_postgres::Error> {
     let config = config(database_url)?;
     if config.get_ssl_mode() == SslMode::Require {
         // A boxed connect future keeps each future that opens a connection small on the stack.
         let (client, connection) = Box::pin(config.connect(VerifiedTls::shared())).await?;
-        tokio::spawn(drive(connection, arrivals));
-        return Ok(Client::new(client));
+        return Ok((
+            Client::new(client),
+            tokio::spawn(drive(connection, arrivals)),
+        ));
     }
     let (client, connection) = Box::pin(config.connect(NoTls)).await?;
-    tokio::spawn(drive(connection, arrivals));
-    Ok(Client::new(client))
+    Ok((
+        Client::new(client),
+        tokio::spawn(drive(connection, arrivals)),
+    ))
 }
 
-/// Drives `connection` until it ends, and gives the channel of each notification to `arrivals`.
+/// Drives `connection` until it ends, and gives each notification to `arrivals`.
 async fn drive<S, T>(
     mut connection: Connection<S, T>,
-    arrivals: Option<mpsc::UnboundedSender<String>>,
+    arrivals: Option<mpsc::UnboundedSender<Arrival>>,
 ) where
     S: AsyncRead + AsyncWrite + Unpin,
     T: AsyncRead + AsyncWrite + Unpin,
@@ -103,7 +125,9 @@ async fn drive<S, T>(
         std::future::poll_fn(|context| connection.poll_message(context)).await
     {
         if let (AsyncMessage::Notification(notification), Some(arrivals)) = (message, &arrivals)
-            && arrivals.send(notification.channel().to_owned()).is_err()
+            && arrivals
+                .send((notification.channel().to_owned(), SystemTime::now()))
+                .is_err()
         {
             return;
         }

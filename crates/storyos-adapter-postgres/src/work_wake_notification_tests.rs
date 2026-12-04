@@ -10,8 +10,10 @@ use storyos_application::{
 };
 use storyos_worker::ModelDestination;
 
+use std::time::Duration;
+
 use crate::PostgresProjectReader;
-use crate::listener_connection::WORK_CHANNEL;
+use crate::listener_connection::{WORK_CHANNEL, start_work_listener};
 use crate::passage_index_work::{MarkedChapters, mark_passage_index_work};
 use crate::shared_tests::agent_run_steering::{
     AuthorAction, AuthorAt, Moment, cancellation, queued, settle,
@@ -43,7 +45,8 @@ const CLAIM_TABLES: [&str; 5] = [
     "passage_index_work",
 ];
 
-/// The tables of `CLAIM_TABLES` that have no enabled trigger with `storyos.notify_storyos_work`.
+/// The tables of `CLAIM_TABLES` that have no trigger of `storyos.notify_storyos_work()` that fires
+/// for an ordinary write.
 async fn tables_without_work_trigger(admin: &Client) -> Vec<String> {
     admin
         .query(
@@ -52,10 +55,9 @@ async fn tables_without_work_trigger(admin: &Client) -> Vec<String> {
                 SELECT 1 FROM pg_trigger AS trigger
                   JOIN pg_class AS class ON class.oid = trigger.tgrelid
                   JOIN pg_namespace AS namespace ON namespace.oid = class.relnamespace
-                  JOIN pg_proc AS function ON function.oid = trigger.tgfoid
                  WHERE namespace.nspname = 'storyos' AND class.relname = claim.name
-                   AND function.proname = 'notify_storyos_work'
-                   AND trigger.tgenabled <> 'D' AND NOT trigger.tgisinternal)",
+                   AND trigger.tgfoid = 'storyos.notify_storyos_work()'::regprocedure
+                   AND trigger.tgenabled IN ('O', 'A') AND NOT trigger.tgisinternal)",
             &[&CLAIM_TABLES.as_slice()],
         )
         .await
@@ -85,7 +87,8 @@ async fn the_trigger_guard_refuses_a_claim_table_with_no_trigger() {
     admin
         .batch_execute(
             "BEGIN;
-             DROP TRIGGER passage_index_work_storyos_work ON storyos.passage_index_work;",
+             DROP TRIGGER passage_index_work_storyos_work ON storyos.passage_index_work;
+             ALTER TABLE storyos.agent_runs ENABLE REPLICA TRIGGER agent_runs_storyos_work;",
         )
         .await
         .unwrap();
@@ -93,7 +96,7 @@ async fn the_trigger_guard_refuses_a_claim_table_with_no_trigger() {
     let refused = tables_without_work_trigger(&admin).await;
     admin.batch_execute("ROLLBACK").await.unwrap();
 
-    assert_eq!(refused, ["passage_index_work"]);
+    assert_eq!(refused, ["agent_runs", "passage_index_work"]);
 }
 
 #[tokio::test]
@@ -307,7 +310,7 @@ async fn a_memory_work_row_due_later_sends_no_wake_notification() {
 
 /// The Live mark of a new embedding binding, the rebuild of the index, and the mark of a change
 /// with its quiet time.
-async fn index_marks(admin: &Client, scope: &ProjectScope, marks: MarkedChapters<'_>) {
+pub(crate) async fn index_marks(admin: &Client, scope: &ProjectScope, marks: MarkedChapters<'_>) {
     admin.batch_execute("BEGIN").await.unwrap();
     deploy(admin).await;
     mark_passage_index_work(admin, scope, marks).await.unwrap();
@@ -346,14 +349,36 @@ async fn the_rebuild_of_the_passage_index_sends_a_wake_notification() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = configured().await;
     embedding_project(&store, &admin, ["3f1", "3f2"], FAKE).await;
+    let before = "CREATE TEMPORARY TABLE marks_before AS
+                    SELECT owner_user_id, project_id, chapter_id, mark_generation
+                      FROM storyos.passage_index_work";
+    admin.batch_execute(before).await.unwrap();
     let mut probe = WakeProbe::listen().await;
 
     store.mark_each_passage_index_work().await.unwrap();
 
-    // The rebuild commits one transaction for each Project, and each sends a Wake Notification.
-    let mut arrived = probe.arrived().await;
-    arrived.dedup();
-    assert_eq!(arrived, [WORK_CHANNEL]);
+    // The rebuild commits one transaction for each Project. Each Project with a row that the
+    // rebuild made claimable sends one Wake Notification.
+    let claimable: i64 = admin
+        .query_one(
+            "SELECT count(DISTINCT (work.owner_user_id, work.project_id))
+               FROM storyos.passage_index_work AS work
+               LEFT JOIN marks_before AS before USING (owner_user_id, project_id, chapter_id)
+              WHERE before.mark_generation IS DISTINCT FROM work.mark_generation
+                AND work.mark_generation > work.completed_generation
+                AND work.not_before <= clock_timestamp()
+                AND (work.lease_expires_at IS NULL OR work.lease_expires_at <= clock_timestamp())",
+            &[],
+        )
+        .await
+        .unwrap()
+        .get(/*idx*/ 0);
+    let arrived = probe.arrived().await;
+    assert!(claimable >= 1);
+    assert_eq!(
+        arrived,
+        vec![WORK_CHANNEL; usize::try_from(claimable).unwrap()]
+    );
 }
 
 /// The model destination of a Worker that serves no Model Registration, so that its turns claim
@@ -380,47 +405,89 @@ impl ModelProviderAdapter for NoModelKinds {
     }
 }
 
-/// ADR 0112 section 4 and parent D1: a turn of the Worker with work and the idle turn after it
-/// send no Wake Notification, so the Worker reaches its wait.
+/// The URL of the Worker in the test, with an application name, so that the admin connection
+/// finds its sessions.
+fn worker_url() -> String {
+    let runtime_url = std::env::var("STORYOS_TEST_DATABASE_URL")
+        .expect("run through scripts/verify-project-scope.sh");
+    let separator = if runtime_url.contains('?') { '&' } else { '?' };
+    format!("{runtime_url}{separator}application_name=storyos_worker_test")
+}
+
+/// Waits until each session of the Worker in the test sent no statement for 1 second: the Worker
+/// waits. A Worker that does not wait stops the test after 10 seconds.
+async fn worker_waits(admin: &Client) {
+    let quiet = async {
+        loop {
+            let busy: i64 = admin
+                .query_one(
+                    "SELECT count(*) FROM pg_stat_activity
+                      WHERE application_name = 'storyos_worker_test'
+                        AND (state <> 'idle' OR state_change > clock_timestamp() - interval '1 second')",
+                    &[],
+                )
+                .await
+                .unwrap()
+                .get(/*idx*/ 0);
+            if busy == 0 {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+    };
+    tokio::time::timeout(Duration::from_secs(10), quiet)
+        .await
+        .expect("the Worker reaches its wait");
+}
+
+/// ADR 0112 section 4 and parent D1: the Worker of the binary and of the Server
+/// (`start_work_listener` and `storyos_worker::run`) waits while idle. The Wake Notification of an
+/// export request wakes it at once, much before its turn after 30 seconds. Its turns send no Wake
+/// Notification, so it reaches its wait again.
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
-async fn an_idle_turn_sends_no_wake_notification_and_the_worker_reaches_its_wait() {
+async fn an_idle_worker_wakes_at_an_export_request_and_reaches_its_wait_again() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
     remove_export_work_rows(&admin).await;
     let not_due = "UPDATE storyos.memory_work_schedules SET due_at = NULL WHERE due_at IS NOT NULL";
     admin.execute(not_due, &[]).await.unwrap();
     let scope = seed_project(&store, "3ff8").await;
-    let export_id = admit_readable_export(&store, &scope).await;
     let destination = ModelDestination {
         adapter: NoModelKinds,
         observer: NoContractFaults,
         tools: NoToolDestination,
         embeddings: NoEmbeddings,
     };
+    let url = worker_url();
+    let wake = start_work_listener(&url);
+    let worker = tokio::spawn(storyos_worker::run(
+        PostgresProjectReader::new(url),
+        destination,
+        wake,
+    ));
+    worker_waits(&admin).await;
     let mut probe = WakeProbe::listen().await;
 
-    storyos_worker::run_once(&store, &destination)
-        .await
-        .unwrap();
-    let work_turn = probe.arrived().await;
-    storyos_worker::run_once(&store, &destination)
-        .await
-        .unwrap();
-    let idle_turn = probe.arrived().await;
-
-    let settled: bool = admin
-        .query_one(
-            "SELECT settled_result IS NOT NULL
-               FROM storyos.human_readable_manuscript_export_operations
-              WHERE export_id = $1::text::uuid",
-            &[&export_id],
-        )
+    let requested = tokio::time::Instant::now();
+    let export_id = admit_readable_export(&store, &scope).await;
+    let settled = "SELECT settled_result IS NOT NULL
+                     FROM storyos.human_readable_manuscript_export_operations
+                    WHERE export_id = $1::text::uuid";
+    while !admin
+        .query_one(settled, &[&export_id])
         .await
         .unwrap()
-        .get(/*idx*/ 0);
-    assert_eq!(
-        (settled, work_turn, idle_turn),
-        (true, Vec::<String>::new(), Vec::<String>::new())
-    );
+        .get::<_, bool>(/*idx*/ 0)
+    {
+        assert!(
+            requested.elapsed() < Duration::from_secs(5),
+            "the Worker woke"
+        );
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    worker_waits(&admin).await;
+    worker.abort();
+
+    assert_eq!(probe.arrived().await, [WORK_CHANNEL]);
 }

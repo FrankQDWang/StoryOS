@@ -18,8 +18,8 @@ use secrecy::ExposeSecret as _;
 use storyos_adapter_diagnostics::or_exit;
 use storyos_adapter_fake_destination::FakeDestination;
 use storyos_adapter_postgres::{
-    ListenerChannel, Liveness, PostgresProjectReader, WakeChannel, keep_listener_connection,
-    listen_command, require_release1_storage_activation_proof,
+    Liveness, PostgresProjectReader, listen_command, require_release1_storage_activation_proof,
+    start_work_listener,
 };
 use storyos_adapter_volcengine_responses::{AgentPlanEmbeddings, AgentPlanResponses};
 use storyos_worker::{ModelDestination, WorkerStore};
@@ -57,23 +57,18 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
             storyos_settings::SettingsError::new("STORYOS_DATABASE_URL", env_file.as_deref())
         })?
         .expose_secret();
+    or_exit(
+        require_release1_storage_activation_proof(database_url).await,
+        "storage_activation",
+    );
     if let Some(listen) = listen_options(&arguments) {
-        let Ok(seconds) = listen else {
+        let Ok((seconds, liveness)) = listen else {
             return Err("--listen needs a number of seconds".into());
-        };
-        let liveness = if arguments.iter().any(|argument| argument == "--no-liveness") {
-            Liveness::NoStatement
-        } else {
-            Liveness::Statements
         };
         let duration = std::time::Duration::from_secs(seconds);
         listen_command(database_url, duration, liveness, |line| println!("{line}")).await;
         std::process::exit(0);
     }
-    or_exit(
-        require_release1_storage_activation_proof(database_url).await,
-        "storage_activation",
-    );
     let store = PostgresProjectReader::new(database_url)
         .with_readable_export_lease_ttl(storyos_worker::readable_export_lease_ttl(
             settings.export_lease_ttl_secs,
@@ -118,25 +113,25 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         );
         std::process::exit(0);
     }
-    let (signals, wake) = tokio::sync::mpsc::channel(/*buffer*/ 1);
-    let channels = vec![ListenerChannel {
-        channel: WakeChannel::Work,
-        signals,
-    }];
-    let listener =
-        keep_listener_connection(database_url.to_owned(), channels, Liveness::Statements);
-    tokio::spawn(listener);
-    storyos_worker::run(store, destination, wake).await;
+    storyos_worker::run(store, destination, start_work_listener(database_url)).await;
     Ok(())
 }
 
-/// The seconds of `--listen <seconds>`, or `None` with no `--listen`.
-fn listen_options(arguments: &[String]) -> Option<Result<u64, std::num::ParseIntError>> {
+/// The seconds of `--listen <seconds>` and the liveness of `--no-liveness`, or `None` with no
+/// `--listen`.
+fn listen_options(
+    arguments: &[String],
+) -> Option<Result<(u64, Liveness), std::num::ParseIntError>> {
     let position = arguments
         .iter()
         .position(|argument| argument == "--listen")?;
     let seconds = arguments.get(position + 1).map_or("", String::as_str);
-    Some(seconds.parse())
+    let liveness = if arguments.iter().any(|argument| argument == "--no-liveness") {
+        Liveness::NoStatement
+    } else {
+        Liveness::Statements
+    };
+    Some(seconds.parse().map(|seconds| (seconds, liveness)))
 }
 
 /// The result of a one-shot command, and the stage name of its failure.

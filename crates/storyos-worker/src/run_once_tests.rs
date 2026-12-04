@@ -757,11 +757,15 @@ fn idle_store() -> RaceStore {
     }
 }
 
-/// The seconds from `start` to each idle turn of `store`.
-fn idle_turns(store: &RaceStore, start: tokio::time::Instant) -> Vec<u64> {
+/// The exact time from `start` to each idle turn of `store`.
+fn idle_turns(store: &RaceStore, start: tokio::time::Instant) -> Vec<Duration> {
     let work = store.work.lock().unwrap();
     let times = work.read_times.iter();
-    times.map(|time| (*time - start).as_secs()).collect()
+    times.map(|time| *time - start).collect()
+}
+
+fn seconds<const N: usize>(values: [u64; N]) -> Vec<Duration> {
+    values.into_iter().map(Duration::from_secs).collect()
 }
 
 /// ADR 0112 section 4: an idle Worker turns at once at each signal of the listener connection (a
@@ -790,7 +794,7 @@ async fn an_idle_worker_turns_at_a_signal_and_else_after_30_seconds() {
         () = driver => {}
     }
 
-    assert_eq!(idle_turns(&store, start), [0, 10, 20, 50, 80]);
+    assert_eq!(idle_turns(&store, start), seconds([0, 10, 20, 50, 80]));
 }
 
 /// The signals that arrive during a turn are not lost: they give one more turn at once, and not
@@ -810,7 +814,7 @@ async fn the_signals_of_a_turn_give_one_more_turn_at_once() {
 
     assert_eq!(
         (stopped.is_err(), idle_turns(&store, start)),
-        (true, vec![0, 0, 30])
+        (true, seconds([0, 0, 30]))
     );
 }
 
@@ -829,10 +833,7 @@ async fn a_turn_that_did_work_starts_the_next_turn_at_once() {
     .await;
 
     let work = store.work.lock().unwrap();
-    let offsets = work
-        .event_times
-        .iter()
-        .map(|time| (*time - start).as_secs());
+    let offsets = work.event_times.iter().map(|time| *time - start);
     assert_eq!(
         (
             stopped.is_err(),
@@ -849,7 +850,7 @@ async fn a_turn_that_did_work_starts_the_next_turn_at_once() {
                 "request",
                 "completed"
             ],
-            vec![0; 6]
+            vec![Duration::ZERO; 6]
         )
     );
 }
@@ -870,6 +871,6 @@ async fn with_no_listener_connection_the_worker_turns_each_30_seconds() {
 
     assert_eq!(
         (stopped.is_err(), idle_turns(&store, start)),
-        (true, vec![0, 30, 60, 90])
+        (true, seconds([0, 30, 60, 90]))
     );
 }
