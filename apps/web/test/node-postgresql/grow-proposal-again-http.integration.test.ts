@@ -17,7 +17,8 @@ const started = serverForFile();
 
 // ADR 0071: after a growth, the steering references move to the new Operations, and the Proposal can grow again.
 const SENTENCES = ["Rain fell.", "Wind rose.", "Night came.", "Dawn broke."];
-const GROW = "make these lines one tight scene. SCRIPT:grow_proposal";
+// The `finish` call comes in the second RunStep, so the Worker can hold at its dispatch (ADR 0111).
+const GROW = "make these lines one tight scene. SCRIPT:finish_later SCRIPT:grow_proposal";
 const REVISED = " Keep the voice consistent.";
 const JOINED = " Join the scene.";
 type Proposal = GetProposalResponse["proposal"];
@@ -65,15 +66,17 @@ async function admit(started: Started, seeded: Seeded, text: string, key: string
   if (created.effect.kind !== "admitted") throw new Error("expected admitted");
   const options = { baseUrl: started.baseUrl, projectId, runId: created.effect.run_id, fetchImpl };
   const settle = () => settleRun(started.baseUrl, { projectId, fetchImpl }, created.effect.run_id);
-  // The steering starts the third RunStep, after the first RunStep and the closing RunStep (ADR 0091).
+  // The steering starts the third RunStep, after the RunStep of the growth and the RunStep of the `finish` call.
   const steeredStep = async () => inspectRun(started.baseUrl, { projectId, fetchImpl }, created.effect.run_id,
     await queryPostgres(`SELECT model_attempt_id::text FROM storyos.model_attempts
       WHERE run_id = '${created.effect.run_id}'::uuid AND decision_position = 2;`));
   const steerAfterDecision = async (message: string, steerKey: string, added: SelectionReference[]) => {
     const directory = await mkdtemp(join(tmpdir(), "storyos-grow-again-"));
-    const hold = join(directory, "decision");
+    const hold = join(directory, "dispatch");
     await writeFile(hold, "hold");
-    const worker = runWorker(["--once"], { extraEnv: { STORYOS_TEST_FAKE_DECISION_HOLD_PATH: hold } });
+    // The Worker holds at the dispatch of the second RunStep, after the growth and before the `finish` call.
+    const worker = runWorker(["--once"], { extraEnv: { STORYOS_TEST_FAKE_DISPATCH_HOLD_PATH: hold,
+      STORYOS_TEST_FAKE_DISPATCH_HOLD_FROM: "2" } });
     try {
       await expect.poll(async () => (await getAgentRun(options)).decision.kind).toBe("prose_change");
       await steer(message, steerKey, added);

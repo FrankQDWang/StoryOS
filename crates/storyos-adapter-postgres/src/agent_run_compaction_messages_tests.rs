@@ -77,7 +77,9 @@ async fn the_later_request_sends_the_earlier_author_messages_of_the_conversation
     let conversation = ConversationSelection::Existing {
         conversation_id: "018f0000-0000-7001-8000-000000068606".to_owned(),
     };
-    let current = format!("{ACTIVE_COMPACTION_REQUEST_PREFIX} Help again.");
+    // The Host refuses the first call of RunStep 0 of the fourth Run, so its `finish` call does
+    // not count, and the Run has RunStep 1 (ADR 0111).
+    let current = format!("{ACTIVE_COMPACTION_REQUEST_PREFIX} SCRIPT:refuse look_up_notes {{}}");
     let mut runs = vec![first];
     for (prefix, message) in [
         ("861", "Make Mara older."),
@@ -185,8 +187,10 @@ async fn a_compaction_in_the_first_run_of_a_conversation_sends_no_earlier_author
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
     // The Run of another Conversation of the Project completes first.
+    // The Host refuses the first call of RunStep 0, so its `finish` call does not count, and the
+    // Run has RunStep 1 (ADR 0111).
     let current = format!(
-        "{ACTIVE_COMPACTION_REQUEST_PREFIX} {ACTIVE_COMPACTION_POSITIONS_PREFIX} 1. Help again."
+        "{ACTIVE_COMPACTION_REQUEST_PREFIX} {ACTIVE_COMPACTION_POSITIONS_PREFIX} 1. SCRIPT:refuse look_up_notes {{}}"
     );
     let (scope, _, _, run_id) = tool_loop_run(
         &store,

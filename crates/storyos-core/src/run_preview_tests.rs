@@ -121,6 +121,37 @@ fn only_a_function_call_named_propose_edit_gives_change_texts() {
     );
 }
 
+/// ADR 0111: the started `answer` of the first `finish` call follows the message texts, as only
+/// that call can give the final answer of the Run. The
+/// preview decodes it up to the last complete character, so it shows no JSON syntax and no
+/// escape sequence.
+#[test]
+fn the_started_answer_of_the_first_finish_call_follows_the_messages() {
+    let items = [
+        message("I checked the Chapter."),
+        call(
+            "finish",
+            r#"{"answer":"Line one.\n\"Run,\" she said. \u4e2d\u"#,
+        ),
+        call("finish", r#"{"answer":"Another answer."}"#),
+    ];
+    let cut_in_escape = [call("finish", r#"{"answer":"Rain\"#)];
+
+    assert_eq!(
+        [
+            RunPreview::of_items(&items),
+            RunPreview::of_items(&cut_in_escape),
+        ],
+        [
+            preview(
+                Some("I checked the Chapter.\n\nLine one.\n\"Run,\" she said. 中"),
+                None
+            ),
+            preview(Some("Rain"), None),
+        ]
+    );
+}
+
 /// A Run Preview needs one text that is not empty.
 #[test]
 fn items_with_no_text_give_no_preview() {
@@ -133,10 +164,12 @@ fn items_with_no_text_give_no_preview() {
             "propose_edit",
             r#"{"summary":"Shorter.","changes":[{"block_id":"b1","candidate_text":""#,
         )],
+        vec![call("finish", r#"{"answer":"#)],
+        vec![call("finish", r#"{"answer":""#)],
     ];
 
     assert_eq!(
         cases.map(|items| RunPreview::of_items(&items)),
-        [None, None, None, None, None]
+        [None, None, None, None, None, None, None]
     );
 }

@@ -23,7 +23,9 @@ use crate::shared_tests::command_sequence_support::stores;
 use crate::shared_tests::json_row::json_of;
 use crate::shared_tests::model_gateway::Admission;
 
-const MESSAGE: &str = "Help with this passage.";
+/// The Host refuses the first call of RunStep 0, so its `finish` call does not count, and the Run
+/// has a next RunStep that reads the edit (ADR 0111).
+const MESSAGE: &str = "SCRIPT:refuse look_up_notes {}";
 const EDITED: &str = "Still, ";
 const FINAL_TEXT: &str =
     "This passage is inspectable Host-fake advice. It is not Authoritative State.";
@@ -125,7 +127,7 @@ async fn outcome(
 
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
-async fn the_closing_run_step_reads_the_chapter_head_after_an_author_edit_of_another_block() {
+async fn the_next_run_step_reads_the_chapter_head_after_an_author_edit_of_another_block() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
     let tool_loop = DeploymentDestination::HostFakeToolLoop;
@@ -154,8 +156,8 @@ async fn the_closing_run_step_reads_the_chapter_head_after_an_author_edit_of_ano
     let moved = range(&fixture, &head(&admin, &fixture).await, (1, 0), (2, 11));
     let sent_moved = sent_reference(&fixture, &moved, &[1, 2], "Wind rose.\nNight came.");
 
-    // The first RunStep calls only `finish`. The closing RunStep sends the reference with the
-    // head as its base, the same range, and the same text, and the Run completes.
+    // The `finish` call of the first RunStep does not count. The next RunStep sends the reference
+    // with the head as its base, the same range, and the same text, and the Run completes.
     assert_eq!(
         (
             outcome(&store, &fixture, &run_id).await,
@@ -456,7 +458,7 @@ async fn the_run_drops_a_reference_whose_covered_text_the_author_removed_and_con
         .map(|(_, _, steps, _)| steps[0][1][0].clone())
         .collect();
 
-    // The closing RunStep sends no reference, and the Run completes.
+    // The next RunStep sends no reference, and the Run completes.
     assert_eq!(
         observed,
         vec![

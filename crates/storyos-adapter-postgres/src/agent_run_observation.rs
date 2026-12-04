@@ -34,8 +34,9 @@ pub(crate) enum CreateSettlement<'a> {
     /// A text with no function call before a `finish` call that counted (ADR 0091): no Agent
     /// Decision, and the claimed Run continues to the next RunStep.
     NextRunStep,
-    /// A complete closing response with no text (ADR 0091): no Agent Decision, and the Run
-    /// completes. The response gets its continuation binding, so the next Run continues from it.
+    /// A complete response of the last RunStep with no text (ADR 0091, ADR 0111): no Agent
+    /// Decision, and the Run completes. The response gets its continuation binding, so the next
+    /// Run continues from it.
     NoResult,
     NotSubmitted,
     Rejected(&'a str),

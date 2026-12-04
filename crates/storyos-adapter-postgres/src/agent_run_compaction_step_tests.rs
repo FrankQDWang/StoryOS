@@ -14,7 +14,9 @@ use crate::shared_tests::json_row::json_of;
 async fn the_first_run_step_with_a_prior_response_installs_the_summary_and_the_run_continues() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
-    let message = format!("{ACTIVE_COMPACTION_REQUEST_PREFIX} Help with this passage.");
+    // The Host refuses the first call of RunStep 1, so its `finish` call does not count, and the
+    // Run has RunStep 2 (ADR 0111).
+    let message = format!("{ACTIVE_COMPACTION_REQUEST_PREFIX} SCRIPT:refuse look_up_notes {{}}");
     // In a new Conversation, only RunStep 2 has a prior response: the response of RunStep 1. In
     // the Conversation of the first Run, RunStep 1 compacts, and RunStep 2 continues the later
     // request.
@@ -53,7 +55,7 @@ async fn the_first_run_step_with_a_prior_response_installs_the_summary_and_the_r
             .collect();
         let outputs = match position {
             0 => Value::Null,
-            _ => json!(["call_finish"]),
+            _ => json!(["call_look_up_notes_refused", "call_finish"]),
         };
 
         assert_eq!(

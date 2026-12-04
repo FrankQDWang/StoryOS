@@ -10,8 +10,8 @@ use storyos_core::{
 };
 
 use crate::shared_tests::agent_run_compaction_summary::{
-    ADVICE, ChangingFake, finish_events, near_threshold, second_run_on_agent_plan,
-    second_run_on_agent_plan_after, streamed, with_usage,
+    ADVICE, ChangingFake, finish_events, near_threshold, refused_finish_events,
+    second_run_on_agent_plan, second_run_on_agent_plan_after, streamed, with_usage,
 };
 use crate::shared_tests::agent_run_finish_rule::tool_loop_run;
 use crate::shared_tests::author_edit::AUTHOR_EDIT_TEST_LOCK;
@@ -19,10 +19,12 @@ use crate::shared_tests::command_sequence_support::stores;
 use crate::shared_tests::json_row::json_of;
 use crate::shared_tests::model_gateway::{Admission, RuntimeClock, claim_run, queued_run};
 
-/// An author message that asks the Host fake to compact at RunSteps 0 and 1.
+/// An author message that asks the Host fake to compact at RunSteps 0 and 1. The Host refuses
+/// the first call of RunStep 0, so its `finish` call does not count, and the Run has RunStep 1
+/// (ADR 0111).
 fn compact_twice() -> String {
     format!(
-        "{ACTIVE_COMPACTION_REQUEST_PREFIX} {ACTIVE_COMPACTION_POSITIONS_PREFIX} 0 1. Help with this passage."
+        "{ACTIVE_COMPACTION_REQUEST_PREFIX} {ACTIVE_COMPACTION_POSITIONS_PREFIX} 0 1. SCRIPT:refuse look_up_notes {{}}"
     )
 }
 
@@ -65,7 +67,7 @@ async fn one_run_compacts_at_two_run_steps_and_the_second_summary_continues_the_
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
     // RunStep 0 continues the response of the first Run of the Conversation. RunStep 1 continues
-    // the later request of RunStep 0, and it waits for the output of its `finish` call.
+    // the later request of RunStep 0, and it waits for the outputs of its two calls.
     let (scope, _, _, run_id) = tool_loop_run(
         &store,
         &admin,
@@ -142,7 +144,7 @@ async fn one_run_compacts_at_two_run_steps_and_the_second_summary_continues_the_
             ],
             true,
             true,
-            json!(["call_finish"]),
+            json!(["call_look_up_notes_refused", "call_finish"]),
             2,
             AgentRunStatus::Completed,
             true,
@@ -230,14 +232,13 @@ async fn the_install_check_refuses_a_changed_input_or_a_restricted_source_at_the
             SET payload = jsonb_set(payload, '{produced_binding,covered_copy_restricted}', 'true')
           WHERE run_id = '{run}'::uuid AND attempt_role = 'decision'
             AND decision_position = 0";
-    // Of the requests of the Run, only the second summary request and the second later request
-    // answer a call: the `finish` call of RunStep 0.
+    // The second summary request and the second later request are the requests of RunStep 1.
     let second_summary: fn(&storyos_application::CreateRequest) -> bool = |create| {
-        create.purpose == CreatePurpose::CompactionSummary && !create.tool_outputs.is_empty()
+        create.purpose == CreatePurpose::CompactionSummary && create.run_step.decision_position == 1
     };
     let second_later: fn(&storyos_application::CreateRequest) -> bool = |create| {
         create.purpose == CreatePurpose::Decision
-            && !create.tool_outputs.is_empty()
+            && create.run_step.decision_position == 1
             && create.context.first().map(|item| item.source_class)
                 == Some(storyos_core::ContextSourceClass::ConversationSummary)
     };
@@ -278,31 +279,32 @@ const SECOND_SUMMARY: &str = "The author keeps the rain scene and the open lette
 async fn a_run_that_crosses_the_threshold_two_times_compacts_two_times() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
-    // RunStep 0 compacts: the closing response of the first Run puts the new turn above the
-    // threshold of 812,646 tokens. The later request is a full input, and its response reports
-    // its usage. RunStep 1 sends only the output of the `finish` call of that response, because
+    // RunStep 0 compacts: the response with the `finish` call of the first Run puts the new turn
+    // above the threshold of 812,646 tokens. The later request is a full input, and its response
+    // reports its usage. Its `finish` call does not count, because the Host refuses the call
+    // beside it. RunStep 1 sends only the outputs of the two calls of that response, because
     // that response read the author message of 4,800 tokens.
     let message = "Help again. ".repeat(/*n*/ 400);
     let cases = [
-        // 810,646 tokens and the short output are below the threshold.
+        // 810,646 tokens and the short outputs are below the threshold.
         (["846", "847"], 810_546, None),
-        // 812,646 tokens and the output are above the threshold, so RunStep 1 compacts again.
+        // 812,646 tokens and the outputs are above the threshold, so RunStep 1 compacts again.
         (["848", "849"], 812_546, Some(SECOND_SUMMARY)),
     ];
     for (prefixes, input_tokens, second) in cases {
         let closing = match second {
             Some(summary) => vec![
                 streamed("resp_summary_2", summary),
-                streamed("resp_later_closing", ADVICE),
+                finish_events("resp_later_finish"),
             ],
-            None => vec![streamed("resp_closing", ADVICE)],
+            None => vec![finish_events("resp_finish")],
         };
         let replies = [
             near_threshold().to_vec(),
             vec![
                 streamed("resp_summary", FIRST_SUMMARY),
                 with_usage(
-                    finish_events("resp_later"),
+                    refused_finish_events("resp_later"),
                     input_tokens,
                     /*output*/ 100,
                 ),
@@ -373,9 +375,11 @@ async fn a_run_that_a_compaction_cannot_fit_ends_as_too_long() {
         ]
         .concat()
     };
+    // The Host refuses the first call of the later response, so its `finish` call does not
+    // count, and the Run has RunStep 1.
     let later = |input_tokens| {
         with_usage(
-            finish_events("resp_later"),
+            refused_finish_events("resp_later"),
             input_tokens,
             /*output*/ 100,
         )
@@ -407,7 +411,7 @@ async fn a_run_that_a_compaction_cannot_fit_ends_as_too_long() {
                 vec![
                     later(812_546),
                     streamed("resp_long", &"a".repeat(/*n*/ 32_001)),
-                    streamed("resp_closing", ADVICE),
+                    finish_events("resp_finish"),
                 ],
             ]
             .concat(),
@@ -461,14 +465,12 @@ async fn the_request_after_a_response_with_no_function_call_counts_only_the_host
     let message = "Help again. ".repeat(/*n*/ 400);
     let replies = vec![
         finish_events("resp_finish"),
-        streamed("resp_decision", ADVICE),
         with_usage(
             streamed("resp_text", ADVICE),
             /*input*/ 809_900,
             /*output*/ 100,
         ),
         finish_events("resp_finish_2"),
-        streamed("resp_closing", ADVICE),
     ];
     let run_id = second_run_on_agent_plan(&store, &admin, ["85a", "85c"], &message, replies).await;
 
@@ -477,6 +479,6 @@ async fn the_request_after_a_response_with_no_function_call_counts_only_the_host
             Value::from(records(&admin, &run_id).await),
             settlement(&admin, &run_id).await
         ),
-        (json!([]), json!(["completed", null, 3]))
+        (json!([]), json!(["completed", null, 2]))
     );
 }

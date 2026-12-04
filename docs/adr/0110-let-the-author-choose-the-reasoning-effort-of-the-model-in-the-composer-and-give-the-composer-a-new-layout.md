@@ -67,6 +67,8 @@ This section amends [ADR 0085](0085-reenter-each-settled-tool-result-through-con
 - The Host does not send the full author request again after such a response.
 - The limit of 24 RunSteps of a Run stays the stop of a model that does not follow the sentence.
 
+> Amended by [ADR 0111](0111-end-a-run-at-the-response-with-the-finish-call-and-take-the-final-answer-from-its-argument.md) section 8 on 2026-12-04: the sentence tells the model to call a Tool, or to call `finish` with the complete final answer, because no request comes after the result of `finish`.
+
 ### 6. Live check and installation
 
 - One ticket after the first slice that sends `reasoning.effort` runs the live check on the real route: one Run with each of the four values, two Runs with different values in one Project Conversation, one Run with a Subrun, and one background Run of each kind. It records the time of each Run and the reported output tokens. (Amended on 2026-12-01 with the record of #2035: the first text required the reported reasoning tokens, but the product keeps no count of them. The output tokens include the reasoning tokens.) It makes no new calibration of the Memory entries: it shows that each background Run settles with a valid result.
@@ -76,7 +78,7 @@ This section amends [ADR 0085](0085-reenter-each-settled-tool-result-through-con
 ### 7. Not in this ADR
 
 - **A choice between models.** The Model Route Override stays deferred ([ADR 0103](0103-deliver-a-smaller-stage-9-with-a-plan-list-of-a-run-and-a-subrun-of-one-level-that-the-parent-waits-for.md)). A second model needs the Host-held conversation record for a Provider without Server-side state ([ADR 0102](0102-send-the-earlier-turns-of-a-project-conversation-from-the-host-records-when-a-request-has-no-prior-response.md)) and a decision of the author on the Provider. The menu of section 4 has the place for it.
-- A shorter end of a Run (the `finish` call and the closing request are two model requests).
+- A shorter end of a Run (the `finish` call and the closing request are two model requests). Delivered on 2026-12-04 by [ADR 0111](0111-end-a-run-at-the-response-with-the-finish-call-and-take-the-final-answer-from-its-argument.md): the Run ends at the response with the `finish` call.
 - The display of the work of the model before it writes text.
 - A setting of the effort in the Project settings.
 

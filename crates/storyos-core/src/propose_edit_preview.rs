@@ -1,5 +1,6 @@
-//! The change texts of a Run Preview (ADR 0109 section 1). The arguments text of a
-//! `propose_edit` call grows while the model writes it, so it can stop at any character.
+//! The change texts and the answer text of a Run Preview (ADR 0109 section 1, ADR 0111). The
+//! arguments text of a `propose_edit` call or of a `finish` call grows while the model writes it,
+//! so it can stop at any character.
 
 use std::iter::Peekable;
 use std::str::Chars;
@@ -7,13 +8,48 @@ use std::str::Chars;
 /// The decoded text of each started `candidate_text` of `changes`, in item order, up to the last
 /// complete character. A value that has not started gives no entry.
 pub(crate) fn started_candidate_texts(arguments: &str) -> Vec<String> {
+    started_texts(arguments, in_candidate_text)
+}
+
+/// The decoded text of the started `answer` of the arguments of a `finish` call, up to the last
+/// complete character, or `None` when the value has not started.
+pub(crate) fn started_answer(arguments: &str) -> Option<String> {
+    started_texts(arguments, in_answer).pop()
+}
+
+/// The decoded text of each started string value at a path that `target` accepts.
+fn started_texts(arguments: &str, target: fn(&[Frame]) -> bool) -> Vec<String> {
     let mut scan = Scan {
         chars: arguments.chars().peekable(),
         path: Vec::new(),
         texts: Vec::new(),
+        target,
     };
     scan.run();
     scan.texts
+}
+
+/// Whether the next string is the value of `candidate_text` in an item of `changes`.
+fn in_candidate_text(path: &[Frame]) -> bool {
+    match path {
+        [
+            Frame::Object {
+                key: Some(changes),
+                value: true,
+            },
+            Frame::Array,
+            Frame::Object {
+                key: Some(field),
+                value: true,
+            },
+        ] => changes == "changes" && field == "candidate_text",
+        _ => false,
+    }
+}
+
+/// Whether the next string is the value of the top member `answer`.
+fn in_answer(path: &[Frame]) -> bool {
+    matches!(path, [Frame::Object { key: Some(key), value: true }] if key == "answer")
 }
 
 enum Frame {
@@ -29,6 +65,7 @@ struct Scan<'a> {
     chars: Peekable<Chars<'a>>,
     path: Vec<Frame>,
     texts: Vec<String>,
+    target: fn(&[Frame]) -> bool,
 }
 
 impl Scan<'_> {
@@ -63,7 +100,7 @@ impl Scan<'_> {
 
     /// Reads one string after its opening quote. Returns false when the text stops in it.
     fn string(&mut self) -> bool {
-        let target = self.in_candidate_text();
+        let target = (self.target)(&self.path);
         let (text, complete) = read_string(&mut self.chars);
         match self.path.last_mut() {
             Some(Frame::Object { key, value: false }) => *key = Some(text),
@@ -74,24 +111,6 @@ impl Scan<'_> {
             }
         }
         complete
-    }
-
-    /// Whether the next string is the value of `candidate_text` in an item of `changes`.
-    fn in_candidate_text(&self) -> bool {
-        match self.path.as_slice() {
-            [
-                Frame::Object {
-                    key: Some(changes),
-                    value: true,
-                },
-                Frame::Array,
-                Frame::Object {
-                    key: Some(field),
-                    value: true,
-                },
-            ] => changes == "changes" && field == "candidate_text",
-            _ => false,
-        }
     }
 }
 

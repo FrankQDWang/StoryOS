@@ -19,10 +19,13 @@ pub enum PriorInput {
 /// 0110 section 5).
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub enum PriorResponseCalls {
-    /// The request names no prior response, the prior response has a function call, or it is a
-    /// response of an earlier Run.
+    /// The request names no prior response, the prior response has a function call of this Run,
+    /// or it is a response of an earlier Run with no function call.
     #[default]
     Other,
+    /// The response with the `finish` call that ended an earlier Run. The request sends the
+    /// current input and then the output of each call of that response (ADR 0111).
+    EarlierRun,
     /// A response of an earlier RunStep of this Run with no function call, and the request is of a
     /// RunStep before the last. The request sends `NO_FUNCTION_CALL_INPUT` in place of an empty
     /// input or of the full author request.
@@ -38,8 +41,10 @@ impl PriorResponseCalls {
     /// `tool_choice: "required"` gives such a response that a request names: another response with
     /// no function call ends its Run.
     pub fn of(of_claimed_run: bool, function_calls: usize, place: crate::RunStepPlace) -> Self {
-        if !of_claimed_run || function_calls > 0 {
-            return Self::Other;
+        match (of_claimed_run, function_calls > 0) {
+            (false, true) => return Self::EarlierRun,
+            (false, false) | (true, true) => return Self::Other,
+            (true, false) => {}
         }
         match crate::RunStepLimit::within(place.max_run_steps, place.decision_position) {
             crate::RunStepLimit::Open => Self::NoFunctionCall,
@@ -50,7 +55,7 @@ impl PriorResponseCalls {
     /// The Host sentence of the request, or `None`.
     pub fn host_sentence(self) -> Option<&'static str> {
         match self {
-            Self::Other => None,
+            Self::Other | Self::EarlierRun => None,
             Self::NoFunctionCall => Some(crate::NO_FUNCTION_CALL_INPUT),
             Self::NoFunctionCallInLastStep => Some(crate::NO_FUNCTION_CALL_FACTS),
         }

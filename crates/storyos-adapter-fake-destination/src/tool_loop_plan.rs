@@ -1,5 +1,5 @@
-//! The script of the fake model (ADR 0091): the fake calls `finish` in each request with
-//! `tool_choice: "required"`, and it writes the final answer in the closing request. Other author
+//! The script of the fake model (ADR 0091, ADR 0111): the fake calls `finish` with the final
+//! answer in its argument `answer` in each request with `tool_choice: "required"`. Other author
 //! messages script the other cases of the finish rule and the RunStep limit:
 //!
 //! - A message that ends with `SCRIPT:text_before_finish` gets a text with no function call when
@@ -8,13 +8,13 @@
 //!   (`propose_edit_plan`), and then the text of `SCRIPT:text_before_finish`.
 //! - `SCRIPT:text_first` gets a text with no function call in the first request.
 //! - `SCRIPT:always_text` gets a text with no function call in each request. The fake rejects
-//!   a closing request before the last RunStep, and a request of the last RunStep that is not
-//!   a closing request.
-//! - `SCRIPT:finish_twice` gets a second `finish` call in the first closing request.
-//! - `SCRIPT:empty_final_answer` gets a closing response with an empty text.
+//!   a request with `tool_choice: "none"` before the last RunStep, and a request of the last
+//!   RunStep with another `tool_choice`.
+//! - `SCRIPT:empty_final_answer` gets a `finish` call with an empty `answer`.
 //! - `SCRIPT:refuse <name> <arguments>` gets a call of `<name>` with the `<arguments>` text
 //!   before the `finish` call of the first request. The later requests are as usual, so the
-//!   model corrects the call.
+//!   model corrects the call. The script can follow the compaction prefix, so a Run that compacts
+//!   has a second RunStep.
 //! - `SCRIPT:never_finish` gets a call of an unexposed name beside each `finish` call, so no
 //!   `finish` call counts. Its request with `tool_choice: "none"` gets a text and a `finish`
 //!   call, and `SCRIPT:never_finish_quietly` gets only the `finish` call.
@@ -126,18 +126,17 @@ pub(crate) fn plan(request: &CreateRequest) -> FakeCreate {
             }
             planned
         }
-        ToolChoice::None if message == "SCRIPT:finish_twice" && finished == 1 => {
-            calls(request, finished)
-        }
-        ToolChoice::None => complete(&match message {
-            "SCRIPT:empty_final_answer" => String::new(),
-            _ => final_answer(request),
-        }),
+        ToolChoice::None => complete(&answer(request)),
         ToolChoice::Required if run_script == "SCRIPT:always_text" => complete(TEXT_BEFORE_FINISH),
         ToolChoice::Required
             if run_script == "SCRIPT:text_first"
                 && request.tool_outputs.is_empty()
-                && request.prior_response == PriorResponseCalls::Other =>
+                // The first request of the Run, also when it continues the response with the
+                // `finish` call of an earlier Run.
+                && matches!(
+                    request.prior_response,
+                    PriorResponseCalls::Other | PriorResponseCalls::EarlierRun
+                ) =>
         {
             complete(TEXT_BEFORE_FINISH)
         }
@@ -156,18 +155,44 @@ pub(crate) fn plan(request: &CreateRequest) -> FakeCreate {
     }
 }
 
-/// The question of the fake for `request`, or else the advice text: a question to the author is
-/// a final answer text (ADR 0091).
-fn final_answer(request: &CreateRequest) -> String {
+/// The final answer of the fake for `request`: the answer of a Run with a Subrun result, an
+/// empty answer for `SCRIPT:empty_final_answer`, the question of the fake, or else the advice
+/// text. A question to the author is a final answer (ADR 0091).
+pub(crate) fn answer(request: &CreateRequest) -> String {
+    if let Some(answer) = crate::subrun_plan::answer(request) {
+        return answer;
+    }
+    if request.author_message == "SCRIPT:empty_final_answer" {
+        return String::new();
+    }
     match crate::create_plan::intent(request).0 {
         Intent::Question(question) => question,
         Intent::Advice | Intent::ProseChange(_) => ADVISORY_TEXT.to_owned(),
     }
 }
 
-/// A `finish` call and no text. A request with an author message that holds `Search the web:
-/// <query>` and no `web_search` output also gets one `web_search` call first when the Run
-/// exposes it, and the first request of `SCRIPT:refuse` gets its scripted call first.
+/// The arguments of the `finish` call of the fake for `request`.
+pub(crate) fn finish_arguments(request: &CreateRequest) -> String {
+    serde_json::json!({ "answer": answer(request) }).to_string()
+}
+
+/// `request` with only the function outputs of its own Run. The first request of a Run after a
+/// Run that ended at its `finish` call also answers the calls of that response (ADR 0111), but
+/// those outputs are no step of this Run, so each script reads that request as the first of its
+/// Run.
+pub(crate) fn run_request(request: &CreateRequest) -> std::borrow::Cow<'_, CreateRequest> {
+    if request.prior_response != PriorResponseCalls::EarlierRun {
+        return std::borrow::Cow::Borrowed(request);
+    }
+    let mut own = request.clone();
+    own.tool_outputs
+        .retain(|output| output.origin != ToolOutputOrigin::PriorResponse);
+    std::borrow::Cow::Owned(own)
+}
+
+/// A `finish` call with the final answer and no text. A request with an author message that holds
+/// `Search the web: <query>` and no `web_search` output also gets one `web_search` call first when
+/// the Run exposes it, and the first request of `SCRIPT:refuse` gets its scripted call first.
 fn calls(request: &CreateRequest, finished: usize) -> FakeCreate {
     let call = |name: &str, suffix: String, arguments: String| NativeStreamItem {
         item_id: format!("fc_{name}{suffix}"),
@@ -189,8 +214,8 @@ fn calls(request: &CreateRequest, finished: usize) -> FakeCreate {
     };
     let refused = request
         .author_message
-        .strip_prefix("SCRIPT:refuse ")
-        .and_then(|script| script.split_once(' '))
+        .split_once("SCRIPT:refuse ")
+        .and_then(|(_, script)| script.split_once(' '))
         .filter(|_| request.tool_outputs.is_empty())
         .map(|(name, arguments)| call(name, "_refused".to_owned(), arguments.to_owned()));
     let run_script = request.author_message.lines().next().unwrap_or_default();
@@ -205,7 +230,7 @@ fn calls(request: &CreateRequest, finished: usize) -> FakeCreate {
             .chain(refused)
             .chain(proposed)
             .chain(unexposed)
-            .chain(finish.then(|| call("finish", suffix, "{}".to_owned())))
+            .chain(finish.then(|| call("finish", suffix, finish_arguments(request))))
             .collect(),
     }
 }

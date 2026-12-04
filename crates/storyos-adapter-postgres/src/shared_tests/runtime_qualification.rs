@@ -1,6 +1,6 @@
 //! The shared test support from `runtime_qualification_tests.rs`.
 
-use crate::shared_tests::agent_run_finish_rule::finish_before;
+use crate::shared_tests::agent_run_finish_rule::finish_with_text;
 use crate::shared_tests::model_gateway::RuntimeClock;
 use crate::shared_tests::model_gateway::claim_run;
 use crate::statement_cache::Client;
@@ -36,8 +36,8 @@ impl ScriptedAgentPlan {
     }
 }
 
-/// The scripted observation answers the closing request. A request before a `finish` call that
-/// counted gets the `finish` call first.
+/// The scripted observation answers each request. A complete response becomes one `finish` call
+/// whose answer is its text, as a model of the tool loop ends its Run (ADR 0111).
 impl ModelProviderAdapter for ScriptedAgentPlan {
     const ADAPTERS: &'static [ModelAdapter] = &[ModelAdapter::VolcengineAgentPlanResponses];
     type Prepared = ToolChoice;
@@ -80,8 +80,10 @@ impl ModelProviderAdapter for ScriptedAgentPlan {
         _sink: &mut impl ModelStreamSink,
     ) -> Observation {
         match (&self.observation, tool_choice) {
-            (Observation::Terminal(response), ToolChoice::Required) => {
-                Observation::Terminal(finish_before(response))
+            (Observation::Terminal(response), ToolChoice::Required)
+                if response.state == storyos_core::StreamItemState::Complete =>
+            {
+                Observation::Terminal(finish_with_text(response))
             }
             (observation, _) => observation.clone(),
         }

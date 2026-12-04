@@ -89,7 +89,7 @@ async fn a_read_gives_the_stored_result_as_the_first_read_and_submit_research_ci
             json!({
                 "status": "completed",
                 "steps": [["tool_request", "required"], ["tool_request", "required"],
-                          ["tool_request", "required"], ["advisory", "none"]],
+                          ["tool_request", "required"]],
                 "calls": [["web_search", "settled", null, null],
                           ["read_tool_result", "settled", null, search_output],
                           ["submit_research", "settled", null, RESEARCH_RECORDED_RESULT],

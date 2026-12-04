@@ -12,7 +12,7 @@ use crate::shared_tests::agent_run_tool_call::{
 use crate::shared_tests::agent_run_tool_dispatch::{
     Hooked, RESULT, SEARCH, exa_tools, mcp_replies, reply, tool_run,
 };
-use crate::shared_tests::agent_run_tool_exposure::{advisory_stream, finish_stream, host_exposure};
+use crate::shared_tests::agent_run_tool_exposure::{finish_stream, host_exposure};
 use crate::shared_tests::author_edit::AUTHOR_EDIT_TEST_LOCK;
 use crate::shared_tests::command_sequence_support::stores;
 use crate::shared_tests::json_row::json_of;
@@ -178,7 +178,6 @@ async fn a_quarantined_offer_binds_nothing_and_a_research_call_is_a_refused_call
     let (base, served) = destination(vec![
         text_and_call_stream("resp_6e7", "call_01", "web_search", SEARCH, "completed"),
         finish_stream("resp_6e7b"),
-        advisory_stream("resp_6e7c"),
     ])
     .await;
     let (scope, run_id) = research_run(&store, &admin, "6e7", &base).await;
@@ -218,7 +217,7 @@ async fn a_quarantined_offer_binds_nothing_and_a_research_call_is_a_refused_call
                 "snapshot": host_exposure().snapshot(),
                 "refusal": "unexposed_name",
             }),
-            3,
+            2,
         )
     );
 }

@@ -61,7 +61,7 @@ test("a retained complete result settles once and a repeat keeps that identity",
     assert.equal(first.model_attempt.dispatch_state, "settled");
     assert.equal(found.disposition, "settled");
     assert.equal(found.keep_reason, undefined);
-    // The lost create and its retrieval belong to the first RunStep. The default read shows the closing RunStep.
+    // The lost create and its retrieval belong to the first RunStep, which is the one RunStep of the Run (ADR 0111).
     const firstStep = await inspectFirstRunStep(started.baseUrl, prepared, created.effect.run_id);
     assert.equal(found.original_model_attempt_id, attempt(firstStep).model_attempt_id);
     assert.equal(attempt(firstStep).dispatch_state, "settled");
@@ -73,14 +73,15 @@ test("a retained complete result settles once and a repeat keeps that identity",
     assert.equal(found.proves_create_idempotency, false);
     assert.equal(found.supplies_decision, true);
     // The retrieved result is the `finish` call of the first RunStep, so it supplies a ToolCall. A tool request
-    // does not advance the continuation; the response of the closing RunStep does (ADR 0091).
+    // does not advance the continuation. The Run completes at that call that counted (ADR 0111).
     assert.equal(found.supplies_tool_call, true);
     assert.equal(found.advances_continuation, false);
     assert.equal(found.reservation_released, true);
     assert.equal(found.usage_kind, "unknown");
-    assert.equal(first.items.every((item) => item.call_id === null), true);
-    // The closing RunStep adds one decision Attempt (ADR 0091).
-    assert.equal(await attemptCounts(prepared.projectId, created.effect.run_id), "2 1");
+    // The one call of the Run is the `finish` call.
+    assert.deepEqual(first.items.flatMap((item) => item.call_id === null ? [] : [item.item_id]), ["fc_finish"]);
+    // No closing RunStep adds a decision Attempt (ADR 0111).
+    assert.equal(await attemptCounts(prepared.projectId, created.effect.run_id), "1 1");
     assert.equal(await queryPostgres(`
       SELECT payload->'wire'->>'author_message'
         FROM storyos.model_attempts
@@ -120,7 +121,7 @@ test("a retained complete result settles once and a repeat keeps that identity",
     assert.equal(retrieval(repeated).retrieval_attempt_id, found.retrieval_attempt_id);
     if (repeated.decision.kind !== "advisory") throw new Error("expected advisory");
     assert.equal(repeated.decision.decision_id, first.decision.decision_id);
-    assert.equal(await attemptCounts(prepared.projectId, created.effect.run_id), "2 1");
+    assert.equal(await attemptCounts(prepared.projectId, created.effect.run_id), "1 1");
     const foreignFetch = browserFetch(started.baseUrl, "session-b");
     await assert.rejects(
       () => getAgentRun({

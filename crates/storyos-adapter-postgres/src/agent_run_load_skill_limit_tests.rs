@@ -191,11 +191,6 @@ async fn two_loads_are_two_outputs_in_call_order_and_each_full_input_sends_both_
     let (comms_md, dialogue_md) = (skill_md(&comms), skill_md(&dialogue));
     let first = json!(["call_load_skill_0", comms_md]);
     let second = json!(["call_load_skill_1", dialogue_md]);
-    let finish = json!([
-        "call_finish",
-        "<tool_result source=\"call_finish\" state=\"empty\">The tool answered with no \
-         entry.</tool_result>"
-    ]);
     assert_eq!(
         (
             sent(&admin, &one_response).await,
@@ -206,8 +201,6 @@ async fn two_loads_are_two_outputs_in_call_order_and_each_full_input_sends_both_
                 ["decision", 0, false, []],
                 ["rejected_create", 1, true, [first, second]],
                 ["decision", 1, false, [first, second]],
-                ["rejected_create", 2, true, [first, second, finish]],
-                ["decision", 2, false, [first, second, finish]],
             ]),
             json!([
                 ["decision", 0, false, []],
@@ -215,8 +208,6 @@ async fn two_loads_are_two_outputs_in_call_order_and_each_full_input_sends_both_
                 ["decision", 1, false, [first]],
                 ["rejected_create", 2, true, [first, second]],
                 ["decision", 2, false, [first, second]],
-                ["rejected_create", 3, true, [first, second, finish]],
-                ["decision", 3, false, [first, second, finish]],
             ]),
         )
     );
@@ -263,8 +254,8 @@ async fn a_compaction_after_the_loads_keeps_each_load_output_exact_and_names_no_
     let (store, admin) = stores().await;
     let dialogue = fixture("dialogue-style-guide");
     let comms = fixture("internal-comms");
-    // RunStep 0 and RunStep 1 load one Skill each, and the Run compacts at RunStep 2. Each later
-    // RunStep then sends its full input.
+    // RunStep 0 and RunStep 1 load one Skill each, and the Run compacts at RunStep 2, whose
+    // `finish` call ends the Run.
     let message = format!(
         "{ACTIVE_COMPACTION_REQUEST_PREFIX} {ACTIVE_COMPACTION_POSITIONS_PREFIX} 2. \
          SCRIPT:load_skill dialogue-style-guide;internal-comms\n{EXPIRES}"
@@ -309,8 +300,8 @@ async fn a_compaction_after_the_loads_keeps_each_load_output_exact_and_names_no_
         &[&run_id],
     )
     .await;
-    // The summary request sends the output of the load that waits for it. The later request and
-    // each later full input send each load output in its exact form, and no call is a stub.
+    // The summary request sends the output of the load that waits for it. The later request
+    // sends each load output in its exact form, and no call is a stub.
     assert_eq!(
         (
             roles,
@@ -329,15 +320,8 @@ async fn a_compaction_after_the_loads_keeps_each_load_output_exact_and_names_no_
                 json!(["decision", 1, false]),
                 json!(["compaction", 2, true]),
                 json!(["decision", 2, false]),
-                json!(["rejected_create", 3, true]),
-                json!(["decision", 3, false]),
             ],
-            vec![
-                vec![second.clone()],
-                vec![first.clone(), second.clone()],
-                vec![first.clone(), second.clone()],
-                vec![first, second],
-            ],
+            vec![vec![second.clone()], vec![first, second]],
             json!([[2, null]]),
         )
     );

@@ -10,8 +10,7 @@ use crate::shared_tests::agent_run_retrieval::{
     adapter, broken_stream, destination, real_run, recovery, research_run,
 };
 use crate::shared_tests::agent_run_tool_exposure::{
-    ARGUMENTS, QuarantineBeforeClaim, call, finish_then_advisory, function_call_stream,
-    host_exposure,
+    ARGUMENTS, QuarantineBeforeClaim, call, finish_stream, function_call_stream, host_exposure,
 };
 use crate::shared_tests::author_edit::AUTHOR_EDIT_TEST_LOCK;
 use crate::shared_tests::command_sequence_support::stores;
@@ -95,10 +94,10 @@ async fn attempt_facts(admin: &Client, run_id: &str) -> [Option<serde_json::Valu
 async fn a_bound_tool_is_declared_on_a_new_transport_and_its_function_call_settles_the_run() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
-    let mut replies = finish_then_advisory("resp_t1").to_vec();
+    let mut replies = vec![finish_stream("resp_t1")];
     replies.push(function_call_stream("resp_t2"));
     // The continuation RunStep answers the refused ToolCall.
-    replies.extend(finish_then_advisory("resp_t3"));
+    replies.push(finish_stream("resp_t3"));
     let (base, served) = destination(replies).await;
     let plan = DeploymentDestination::VolcengineAgentPlan {
         qualification_authorization: None,
@@ -200,7 +199,7 @@ async fn a_bound_tool_is_declared_on_a_new_transport_and_its_function_call_settl
                 "native_type": "function_call",
                 "name": "web_search"
             }])),
-            vec!["POST /api/plan/v3/responses HTTP/1.1".to_owned(); 5],
+            vec!["POST /api/plan/v3/responses HTTP/1.1".to_owned(); 3],
         )
     );
 }
@@ -225,7 +224,7 @@ async fn a_retrieved_call_of_an_unexposed_name_is_a_refused_call_and_the_run_con
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
     let mut replies = vec![broken_stream("resp_f73"), stored_function_call("resp_f73")];
-    replies.extend(finish_then_advisory("resp_f73b"));
+    replies.push(finish_stream("resp_f73b"));
     let (base, served) = destination(replies).await;
     let (scope, run_id) = real_run(&store, &admin, "f73", &base).await;
     let claim = claim_run(&admin, scope, run_id.clone()).await;
@@ -248,7 +247,7 @@ async fn a_retrieved_call_of_an_unexposed_name_is_a_refused_call_and_the_run_con
                 Some("settled".to_owned()),
                 None,
                 Some("true".to_owned()),
-                Some("decision:true,retrieval:true,decision:true,decision:true".to_owned()),
+                Some("decision:true,retrieval:true,decision:true".to_owned()),
             ],
             (
                 Some("complete_selected".to_owned()),
@@ -284,7 +283,6 @@ async fn a_retrieved_call_of_an_unexposed_name_is_a_refused_call_and_the_run_con
                 "POST /api/plan/v3/responses HTTP/1.1".to_owned(),
                 "GET /api/plan/v3/responses/resp_f73 HTTP/1.1".to_owned(),
                 "POST /api/plan/v3/responses HTTP/1.1".to_owned(),
-                "POST /api/plan/v3/responses HTTP/1.1".to_owned(),
             ],
         )
     );
@@ -295,7 +293,7 @@ async fn a_retrieved_call_of_an_unexposed_name_is_a_refused_call_and_the_run_con
 async fn an_exposure_change_before_the_claim_sends_the_request_again_with_the_current_exposure() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
-    let (base, served) = destination(finish_then_advisory("resp_f79").to_vec()).await;
+    let (base, served) = destination(vec![finish_stream("resp_f79")]).await;
     let (scope, run_id) = research_run(&store, &admin, "f79", &base).await;
     let claim = claim_run(&admin, scope.clone(), run_id.clone()).await;
     let route = QuarantineBeforeClaim {
@@ -335,13 +333,12 @@ async fn an_exposure_change_before_the_claim_sends_the_request_again_with_the_cu
                     Some(declared(&research_exposure()))
                 ),
                 (host_exposure().snapshot(), Some(declared(&host_exposure()))),
-                (host_exposure().snapshot(), Some(declared(&host_exposure()))),
             ],
-            2,
+            1,
             Some(json!("completed")),
             Some(host_exposure().snapshot()),
             Some(declared(&host_exposure())),
-            vec!["POST /api/plan/v3/responses HTTP/1.1".to_owned(); 2],
+            vec!["POST /api/plan/v3/responses HTTP/1.1".to_owned(); 1],
         )
     );
 }

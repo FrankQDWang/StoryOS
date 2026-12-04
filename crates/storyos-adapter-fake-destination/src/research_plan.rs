@@ -8,11 +8,12 @@
 //! - `twice`: two calls and a `finish` call in one response.
 //! - `finish_first`: a `finish` call and one call, in that order.
 //! - `again`: one call, and in the next request a second call and a `finish` call.
-//! - `quiet`: as `once`, and the closing response has an empty text.
+//! - `quiet`: as `once`, and the `finish` call has an empty `answer`.
 //! - `propose`: one call, and in the next request a `propose_edit` call of the declared targets
 //!   and a `finish` call.
-//! - `late`: one call, a `read_tool_result` call of an unknown identity in the next request, and
-//!   then the calls of `once`.
+//! - `late`: one call, a `read_tool_result` call of an unknown identity in the next request, one
+//!   call in the request after it, and then a `finish` call alone. The Run thus has a RunStep
+//!   after its `submit_research` call (ADR 0111).
 //!
 //! The script can follow the compaction prefix of the Host fake (ADR 0093).
 //!
@@ -21,7 +22,7 @@
 use storyos_application::CreateRequest;
 use storyos_core::{NativeStreamItem, StreamItemRole, StreamItemState, ToolChoice, ToolOperation};
 
-use crate::create_plan::{FakeCreate, complete, evidence_item};
+use crate::create_plan::{FakeCreate, evidence_item};
 
 const SEARCH: &str = r#"{"query":"tide tables of 1890","result_count":null}"#;
 const FETCH: &str = r#"{"urls":["https://example.org/c","https://example.org/d"]}"#;
@@ -33,7 +34,7 @@ pub(crate) fn plan(request: &CreateRequest) -> Option<FakeCreate> {
     let mut parts = script.splitn(3, ' ');
     let (variant, first, arguments) = (parts.next()?, parts.next()?, parts.next()?);
     if request.tool_choice == ToolChoice::None {
-        return (variant == "quiet").then(|| complete(""));
+        return None;
     }
     let output = |operation: ToolOperation| {
         request
@@ -44,7 +45,11 @@ pub(crate) fn plan(request: &CreateRequest) -> Option<FakeCreate> {
     let submit = |suffix: &str, arguments: &str| {
         function_call(ToolOperation::SubmitResearch, suffix, arguments)
     };
-    let finish = function_call(ToolOperation::Finish, "", "{}");
+    let finish_arguments = match variant {
+        "quiet" => serde_json::json!({ "answer": "" }).to_string(),
+        _ => crate::tool_loop_plan::finish_arguments(request),
+    };
+    let finish = function_call(ToolOperation::Finish, "", &finish_arguments);
     let items = if request.tool_outputs.is_empty() {
         let first = match first {
             "web_fetch" => function_call(ToolOperation::WebFetch, "", FETCH),
@@ -64,11 +69,13 @@ pub(crate) fn plan(request: &CreateRequest) -> Option<FakeCreate> {
         match variant {
             "twice" => vec![submit("", &arguments), submit("_2", &arguments), finish],
             "finish_first" => vec![finish, submit("", &arguments)],
-            "again" | "propose" => vec![submit("", &arguments)],
+            "again" | "propose" | "late" => vec![submit("", &arguments)],
             _ => vec![submit("", &arguments), finish],
         }
     } else if variant == "again" && !output(ToolOperation::Finish) {
         vec![submit("_2", arguments), finish]
+    } else if variant == "late" && !output(ToolOperation::Finish) {
+        vec![finish]
     } else if variant == "propose" && !output(ToolOperation::ProposeEdit) {
         let changes = crate::prose_changes::produce_fake_changes(request, "");
         let arguments = crate::propose_edit_plan::arguments(&changes, "Kept the narrator voice.");

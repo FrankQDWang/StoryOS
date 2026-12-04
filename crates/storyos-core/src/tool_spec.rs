@@ -126,9 +126,10 @@ pub const WEB_FETCH_TOOL_SPEC: ToolSpec = ToolSpec {
     result_text_max_bytes: TOOL_RESULT_TEXT_MAX_BYTES,
 };
 
-/// The Host Tool `finish`: no arguments and an empty result (ADR 0091).
+/// The Host Tool `finish`: one argument `answer`, the final answer of the Run, and an empty
+/// result when the call counts (ADR 0091, ADR 0111).
 pub const FINISH_TOOL_SPEC: ToolSpec = ToolSpec {
-    revision: "storyos.tool.finish.v1",
+    revision: "storyos.tool.finish.v2",
     operation: ToolOperation::Finish,
     intake_contract: &[],
     envelope: None,
@@ -181,7 +182,10 @@ pub enum ToolIntake {
     WebFetch {
         urls: Vec<String>,
     },
-    Finish,
+    /// The final answer of the Run (ADR 0111). It can be empty.
+    Finish {
+        answer: String,
+    },
     ProposeEdit(crate::ProposedEdit),
     SubmitResearch {
         summary: String,
@@ -266,7 +270,9 @@ struct FetchArguments {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct NoArguments {}
+struct FinishArguments {
+    answer: String,
+}
 
 /// The strict JSON Schema of the arguments of an exact search (`search_manuscript` and
 /// `search_memory`).
@@ -348,8 +354,13 @@ impl ToolSpec {
                 Ok(ToolIntake::WebFetch { urls })
             }
             ToolOperation::Finish => {
-                NoArguments::deserialize(arguments).map_err(|_| IntakeRefusal::Malformed)?;
-                Ok(ToolIntake::Finish)
+                let FinishArguments { answer } = FinishArguments::deserialize(arguments)
+                    .map_err(|_| IntakeRefusal::Malformed)?;
+                // PostgreSQL refuses U+0000 in `jsonb`, which keeps the arguments.
+                if answer.contains('\0') {
+                    return Err(IntakeRefusal::Malformed);
+                }
+                Ok(ToolIntake::Finish { answer })
             }
             ToolOperation::ProposeEdit => crate::ProposedEdit::deserialize(arguments)
                 .map(ToolIntake::ProposeEdit)
@@ -433,7 +444,7 @@ impl ServerArguments {
             (
                 Self::Search { .. },
                 ToolIntake::WebFetch { .. }
-                | ToolIntake::Finish
+                | ToolIntake::Finish { .. }
                 | ToolIntake::ProposeEdit(_)
                 | ToolIntake::SubmitResearch { .. }
                 | ToolIntake::ReadToolResult { .. }
@@ -454,7 +465,7 @@ impl ServerArguments {
             | (
                 Self::Fetch { .. },
                 ToolIntake::WebSearch { .. }
-                | ToolIntake::Finish
+                | ToolIntake::Finish { .. }
                 | ToolIntake::ProposeEdit(_)
                 | ToolIntake::SubmitResearch { .. }
                 | ToolIntake::ReadToolResult { .. }

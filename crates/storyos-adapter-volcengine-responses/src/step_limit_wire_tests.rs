@@ -1,7 +1,7 @@
 use storyos_application::CreateRequest;
 use storyos_core::AgentRunKind;
 
-use crate::skill_wire_tests::{body, closing, first, summary};
+use crate::skill_wire_tests::{body, first, summary};
 use crate::tests::write_memory_paragraph;
 use crate::wire::{
     READ_TOOL_RESULT_INSTRUCTION, START_SUBRUN_INSTRUCTION, SUMMARY_INSTRUCTIONS,
@@ -12,11 +12,10 @@ use crate::wire::{
 const CURRENT: &str = storyos_core::AGENT_PLAN_MAPPING_REVISION;
 
 /// The decision request of a Run of `kind` at `position` from `request`, with the `tool_choice`
-/// of the finish rule for a request that is not a closing request.
+/// of that position (ADR 0111).
 fn at(kind: AgentRunKind, position: u64, request: CreateRequest) -> CreateRequest {
     CreateRequest {
-        tool_choice: (kind.fixed_tool_choice())
-            .unwrap_or_else(|| storyos_core::step_tool_choice(kind.run_step_limit(position), &[])),
+        tool_choice: kind.tool_choice(position),
         run_step: kind.run_step_place(position),
         ..request
     }
@@ -85,7 +84,8 @@ async fn a_request_of_a_run_of_the_author_gives_its_limit_and_the_last_four_give
             ),
             format!(
                 "{limit}\n\nStep limit: this is your last step. StoryOS executes no function \
-                 call now. Write your final answer with the results that you have."
+                 call now, so do not call finish. Write your complete final answer as text, with \
+                 the results that you have: in this step, this text is the final answer."
             )
             .as_str(),
             "none",
@@ -125,25 +125,6 @@ async fn a_capture_has_one_limit_sentence_and_its_last_four_name_the_output_tool
                  record_memory_observations call now."
             ),
         )
-    );
-}
-
-/// ADR 0103 section 5: a closing request after a `finish` call that counted is not the last
-/// RunStep, so it has no sentence near the limit, also in the last 4 RunSteps.
-#[tokio::test]
-async fn a_closing_request_before_the_last_run_step_has_no_sentence_near_the_limit() {
-    let closing_at = |position| CreateRequest {
-        run_step: AgentRunKind::Author.run_step_place(position),
-        ..closing(author(0))
-    };
-    let early = instructions(closing_at(5)).await;
-
-    assert_eq!(
-        (
-            early.contains("Step limit:"),
-            instructions(closing_at(21)).await,
-        ),
-        (false, early.clone())
     );
 }
 

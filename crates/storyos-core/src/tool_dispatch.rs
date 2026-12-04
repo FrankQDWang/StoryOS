@@ -73,7 +73,7 @@ impl ToolEffectRequest {
         let disclosed = match intake {
             ToolIntake::WebSearch { query, .. } => vec![query.clone()],
             ToolIntake::WebFetch { urls } => urls.clone(),
-            ToolIntake::Finish
+            ToolIntake::Finish { .. }
             | ToolIntake::ProposeEdit(_)
             | ToolIntake::SubmitResearch { .. }
             | ToolIntake::ReadToolResult { .. }

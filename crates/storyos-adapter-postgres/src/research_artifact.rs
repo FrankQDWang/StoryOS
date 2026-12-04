@@ -169,8 +169,9 @@ pub(crate) async fn proposal_lineage(
                  ON (prior.owner_user_id, prior.project_id) = (run.owner_user_id, run.project_id)
                 AND prior.continuation_binding_id::text =
                     attempt.payload #>> '{continuation,prior_continuation_binding_id}'
-               -- In the tool loop profile, the closing response of the Run continues the response
-               -- that recorded the Artifact (ADR 0091). A Run records at most one Artifact.
+               -- In the tool loop profile, the last response of the Run is the response that
+               -- recorded the Artifact or a later one (ADR 0091, ADR 0111). A Run records at most
+               -- one Artifact.
                CROSS JOIN LATERAL (
                  SELECT artifact.research_artifact_id FROM storyos.research_artifacts AS artifact
                   WHERE (artifact.owner_user_id, artifact.project_id, artifact.run_id) =

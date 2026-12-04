@@ -104,6 +104,7 @@ mod agent_run_current_candidate;
 mod agent_run_current_chapter;
 mod agent_run_dispatch;
 mod agent_run_expiry;
+mod agent_run_final_answer;
 mod agent_run_finish_rule;
 mod agent_run_give_way;
 mod agent_run_host_tool;

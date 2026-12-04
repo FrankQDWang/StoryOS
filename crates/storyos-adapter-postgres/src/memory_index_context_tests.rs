@@ -28,6 +28,10 @@ const INDEX: &str = "{\"type\":\"foreshadowing\"}\n\
     {\"description\":\"铃声。\",\"id\":2,\"title\":\"铃\"}\n{\"type\":\"character\"}\n\
     {\"author_part\":true,\"description\":\"沉默的船夫。\",\"id\":1,\"title\":\"林舟\"}";
 
+/// The author message of a Run with two RunSteps. The Host refuses the `look_up_notes` call of
+/// the first response, so its `finish` call does not count, and the second response ends the Run.
+const TWO_RUN_STEPS: &str = "Help. SCRIPT:refuse look_up_notes {}";
+
 /// A Project of `prefix` whose first Run is complete, with two current entries at the Memory
 /// revision 2.
 async fn seeded(
@@ -101,7 +105,7 @@ async fn a_run_keeps_its_pinned_index_and_a_later_run_gets_the_new_index() {
         &project.0,
         &project.1,
         "c55",
-        "Help.",
+        TWO_RUN_STEPS,
         conversation_of("c54"),
     )
     .await;
@@ -125,8 +129,8 @@ async fn a_run_keeps_its_pinned_index_and_a_later_run_gets_the_new_index() {
     let new = "{\"type\":\"character\"}\n{\"author_part\":true,\"description\":\"沉默的船夫。\",\"id\":1,\"title\":\"林舟\"}\n\
                {\"author_part\":true,\"description\":\"林舟的妹妹。\",\"id\":3,\"title\":\"阿青\"}";
 
-    // The request after the `finish` output continues with an unchanged input, so it sends no
-    // Index, but its Context Assembly records the same item.
+    // The request of RunStep 1 continues with an unchanged input, so it sends no Index, but its
+    // Context Assembly records the same item.
     assert_eq!(
         (
             recorded(&admin, &pinned).await,
@@ -136,7 +140,7 @@ async fn a_run_keeps_its_pinned_index_and_a_later_run_gets_the_new_index() {
         (
             json!([[0, 2, [item(INDEX)]], [1, 2, [item(INDEX)]]]),
             json!([["decision", 0, [INDEX], null], ["decision", 1, [], null]]),
-            json!([[0, 4, [item(new)]], [1, 4, [item(new)]]]),
+            json!([[0, 4, [item(new)]]]),
         )
     );
 }
@@ -146,7 +150,7 @@ async fn a_run_keeps_its_pinned_index_and_a_later_run_gets_the_new_index() {
 async fn a_full_input_a_compaction_a_steering_input_and_a_chapter_edit_send_the_same_index() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
-    // The destination lost the closing reference of the Run before the second Run, so the second
+    // The destination lost the reference of the last response of the first Run, so the second
     // Run sends its full input again.
     let project = seeded(&store, &admin, "c57").await;
     let message = "Help with this passage. SCRIPT:reference-expires";
@@ -172,7 +176,8 @@ async fn a_full_input_a_compaction_a_steering_input_and_a_chapter_edit_send_the_
     complete(&store, &admin, &project.0, &expired).await;
     let project = seeded(&store, &admin, "c5a").await;
     let compacting = format!(
-        "{ACTIVE_COMPACTION_REQUEST_PREFIX} {ACTIVE_COMPACTION_POSITIONS_PREFIX} 1. Help again."
+        "{ACTIVE_COMPACTION_REQUEST_PREFIX} {ACTIVE_COMPACTION_POSITIONS_PREFIX} 1. Help again. \
+         SCRIPT:refuse look_up_notes {{}}"
     );
     let new = ConversationSelection::New;
     let compacted = admitted(&store, &project.0, &project.1, "c5b", &compacting, new).await;
@@ -209,7 +214,7 @@ async fn a_full_input_a_compaction_a_steering_input_and_a_chapter_edit_send_the_
         &project.0,
         &project.1,
         "c5e",
-        "Help.",
+        TWO_RUN_STEPS,
         ConversationSelection::New,
     )
     .await;
@@ -237,7 +242,6 @@ async fn a_full_input_a_compaction_a_steering_input_and_a_chapter_edit_send_the_
             json!([
                 ["rejected_create", 0, [INDEX], null],
                 ["decision", 0, [INDEX], null],
-                ["decision", 1, [], null],
             ]),
             json!([
                 ["decision", 0, [INDEX], null],
@@ -248,7 +252,6 @@ async fn a_full_input_a_compaction_a_steering_input_and_a_chapter_edit_send_the_
             json!([
                 ["decision", 0, [INDEX], null],
                 ["decision", 1, [INDEX], true],
-                ["decision", 2, [], null]
             ]),
             // The rename changes the Chapter list, so RunStep 1 sends the current input again.
             json!([
@@ -322,10 +325,10 @@ async fn a_run_without_use_or_without_a_current_entry_has_no_index() {
             recorded(&admin, &empty).await,
         ),
         (
-            json!([[0, null, []], [1, null, []]]),
-            json!([[0, null, []], [1, null, []]]),
-            json!([["decision", 0, [], null], ["decision", 1, [], null]]),
-            json!([[0, 2, []], [1, 2, []]]),
+            json!([[0, null, []]]),
+            json!([[0, null, []]]),
+            json!([["decision", 0, [], null]]),
+            json!([[0, 2, []]]),
         )
     );
 }

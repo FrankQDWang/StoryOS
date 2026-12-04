@@ -15,9 +15,7 @@ use crate::shared_tests::agent_run_finish_rule::{finish_item, propose_edit_item,
 use crate::shared_tests::agent_run_retrieval::{
     AfterExchange, adapter, broken_stream, destination, real_run, research_run, stored,
 };
-use crate::shared_tests::agent_run_tool_exposure::{
-    advisory_stream, finish_stream, function_call_stream,
-};
+use crate::shared_tests::agent_run_tool_exposure::{finish_stream, function_call_stream};
 use crate::shared_tests::author_edit::AUTHOR_EDIT_TEST_LOCK;
 use crate::shared_tests::command_sequence_support::stores;
 use crate::shared_tests::model_gateway::RuntimeClock;
@@ -81,7 +79,6 @@ async fn an_unknown_real_create_sends_the_same_request_once_and_keeps_its_late_r
         stored("resp_c46", "in_progress"),
         finish_stream("resp_c46s"),
         stored("resp_c46", "completed"),
-        advisory_stream("resp_c46c"),
     ])
     .await;
     let (scope, run_id) = real_run(&store, &admin, "c46", &base).await;
@@ -121,7 +118,7 @@ async fn an_unknown_real_create_sends_the_same_request_once_and_keeps_its_late_r
                 Some("true,true".to_owned()),
                 Some("true,reported".to_owned()),
                 None,
-                Some("decision,retrieval,successor,late_retrieval,decision".to_owned()),
+                Some("decision,retrieval,successor,late_retrieval".to_owned()),
             ],
             true,
             vec![
@@ -129,7 +126,6 @@ async fn an_unknown_real_create_sends_the_same_request_once_and_keeps_its_late_r
                 "GET /api/plan/v3/responses/resp_c46 HTTP/1.1".to_owned(),
                 "POST /api/plan/v3/responses HTTP/1.1".to_owned(),
                 "GET /api/plan/v3/responses/resp_c46 HTTP/1.1".to_owned(),
-                "POST /api/plan/v3/responses HTTP/1.1".to_owned(),
             ],
         )
     );
@@ -146,7 +142,6 @@ async fn a_successor_call_of_an_unexposed_name_is_a_refused_call_and_the_run_con
         function_call_stream("resp_f74s"),
         stored("resp_f74", "in_progress"),
         finish_stream("resp_f74c"),
-        advisory_stream("resp_f74d"),
     ])
     .await;
     let (scope, run_id) = real_run(&store, &admin, "f74", &base).await;
@@ -179,7 +174,7 @@ async fn a_successor_call_of_an_unexposed_name_is_a_refused_call_and_the_run_con
                 Some("true,true".to_owned()),
                 Some("false,unknown".to_owned()),
                 None,
-                Some("decision,retrieval,successor,late_retrieval,decision,decision".to_owned()),
+                Some("decision,retrieval,successor,late_retrieval,decision".to_owned()),
             ],
             Some("web_search".to_owned()),
             vec![
@@ -187,7 +182,6 @@ async fn a_successor_call_of_an_unexposed_name_is_a_refused_call_and_the_run_con
                 "GET /api/plan/v3/responses/resp_f74 HTTP/1.1".to_owned(),
                 "POST /api/plan/v3/responses HTTP/1.1".to_owned(),
                 "GET /api/plan/v3/responses/resp_f74 HTTP/1.1".to_owned(),
-                "POST /api/plan/v3/responses HTTP/1.1".to_owned(),
                 "POST /api/plan/v3/responses HTTP/1.1".to_owned(),
             ],
         )
@@ -334,8 +328,8 @@ async fn an_exposure_change_before_the_successor_claim_pauses_the_successor_befo
 }
 
 /// An Agent Plan route whose first Create outcome is unknown and whose stored response is a
-/// `propose_edit` call of each declared target beside a `finish` call. A later Create gets the
-/// closing text. It records the declared targets of the Retrieve.
+/// `propose_edit` call of each declared target beside a `finish` call. A later Create gets a
+/// `finish` call, or a text in the last RunStep. It records the declared targets of the Retrieve.
 struct StoredProseChange {
     declared: Mutex<Vec<String>>,
 }
@@ -503,7 +497,9 @@ async fn a_retrieved_prose_change_settles_with_its_proposal_and_sends_no_success
             Some("settled".to_owned()),
             Some("true".to_owned()),
             true,
-            Some("decision,retrieval,decision".to_owned()),
+            // The retrieved response has the `finish` call that counted, so the Run completes
+            // with no later request (ADR 0111).
+            Some("decision,retrieval".to_owned()),
         )
     );
 }
@@ -511,8 +507,7 @@ async fn a_retrieved_prose_change_settles_with_its_proposal_and_sends_no_success
 /// An Agent Plan route whose first Create outcome stays unknown. The successor Create returns a
 /// `propose_edit` call of `successor_block`, or of each declared target when it is `None`, beside
 /// a `finish` call. The late Retrieve of the predecessor returns a `propose_edit` call of each
-/// declared target. A later Create gets a `finish` call, or the closing text in a closing
-/// request.
+/// declared target. A later Create gets a `finish` call, or a text in the last RunStep.
 struct SuccessorProseChange {
     successor_block: Option<&'static str>,
     created: std::sync::atomic::AtomicBool,
@@ -646,7 +641,7 @@ async fn a_successor_prose_change_opens_one_proposal_and_a_late_result_opens_non
             Some("tool_request".to_owned()),
             Some("true".to_owned()),
             Some("true".to_owned()),
-            Some("decision,retrieval,successor,late_retrieval,decision".to_owned()),
+            Some("decision,retrieval,successor,late_retrieval".to_owned()),
         ]
     );
 }
@@ -668,7 +663,7 @@ async fn a_successor_prose_change_of_an_undeclared_target_opens_no_proposal() {
             Some("tool_request".to_owned()),
             None,
             Some("true".to_owned()),
-            Some("decision,retrieval,successor,late_retrieval,decision,decision".to_owned()),
+            Some("decision,retrieval,successor,late_retrieval,decision".to_owned()),
         ]
     );
 }

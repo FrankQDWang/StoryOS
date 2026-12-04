@@ -180,10 +180,11 @@ pub(crate) async fn agent_plan_run(
 pub(crate) async fn recovery(admin: &Client, run_id: &str) -> [Option<String>; 7] {
     let row = admin
         .query_one(
-            "SELECT run.status, run.settlement::text,
-                    (SELECT last.payload->'decision'->>'text' FROM storyos.model_attempts AS last
-                      WHERE last.run_id = run.run_id AND last.attempt_role = 'decision'
-                      ORDER BY last.decision_position DESC LIMIT 1),
+            concat!(
+                "SELECT run.status, run.settlement::text,
+                    (SELECT answer.text FROM (",
+                crate::agent_run_final_answer::final_answer_rows!("run"),
+                ") AS answer),
                     decision.payload->'original_result_retrieval'->>'disposition',
                     decision.payload->'original_result_retrieval'->>'keep_reason',
                     decision.payload->'reservation'->>'released',
@@ -196,7 +197,8 @@ pub(crate) async fn recovery(admin: &Client, run_id: &str) -> [Option<String>; 7
                JOIN storyos.model_attempts AS decision
                  ON decision.run_id = run.run_id AND decision.attempt_role = 'decision'
                 AND decision.decision_position = 0
-              WHERE run.run_id = $1::text::uuid",
+              WHERE run.run_id = $1::text::uuid"
+            ),
             &[&run_id],
         )
         .await

@@ -23,15 +23,14 @@ use crate::shared_tests::model_gateway::{RuntimeClock, claim_run, queued_run};
 
 /// The requests of the Run, in order: the first Create, whose outcome stays unknown, the
 /// Retrieve of its original result, the successor Create at the same decision position, the
-/// Retrieve of the late result of the first Create, the next request after the refused
-/// `propose_edit` call, and the closing request.
-const REQUESTS: [&str; 6] = [
+/// Retrieve of the late result of the first Create, and the next request after the refused
+/// `propose_edit` call, whose `finish` call ends the Run (ADR 0111).
+const REQUESTS: [&str; 5] = [
     "create",
     "original_result",
     "successor",
     "late_result",
     "required",
-    "closing",
 ];
 
 /// The response reference that the route reports.
@@ -109,8 +108,16 @@ fn plan(name: &'static str) -> Planned {
                 Some(complete),
             )
         }
-        "required" => (Vec::new(), Some(vec![finish_item("call_finish_2")])),
-        "closing" => (Vec::new(), Some(vec![text_item("Shorter.")])),
+        // The `answer` argument grows. Its stream ends in an escape sequence that is not
+        // complete, so the preview shows the text up to the last complete character (ADR 0111).
+        "required" => (
+            vec![NativeStreamItem {
+                arguments: Some(r#"{"answer":"Keep \"the\" voi\"#.to_owned()),
+                state: StreamItemState::Provisional,
+                ..finish_item("call_finish_2")
+            }],
+            Some(vec![finish_item("call_finish_2")]),
+        ),
         _ => (Vec::new(), None),
     }
 }
@@ -332,6 +339,7 @@ async fn the_run_read_gives_the_texts_of_the_attempt_that_runs_now_until_the_run
                     ),
                     None,
                 ],
+                [preview("Keep \"the\" voi", None), None],
             ],
             AgentRunStatus::Completed,
             None,

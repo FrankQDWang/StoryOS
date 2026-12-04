@@ -270,20 +270,14 @@ pub(crate) async fn record(
                 }
                 validate_agent_decision(batch)
             };
-            let (outcome, rule) = match crate::agent_run_finish_rule::recovered_outcome(
-                client,
-                claim,
-                run,
-                &mut response,
-                outcome,
-            )
-            .await?
-            {
-                FinishRuleOutcome::Settle(outcome) => (outcome, None),
-                rule @ (FinishRuleOutcome::NextRunStep | FinishRuleOutcome::NoResult) => {
-                    (AgentDecisionOutcome::NoDecision, Some(rule))
-                }
-            };
+            let (outcome, rule) =
+                match crate::agent_run_finish_rule::recovered_outcome(run, &mut response, outcome)?
+                {
+                    FinishRuleOutcome::Settle(outcome) => (outcome, None),
+                    rule @ (FinishRuleOutcome::NextRunStep | FinishRuleOutcome::NoResult) => {
+                        (AgentDecisionOutcome::NoDecision, Some(rule))
+                    }
+                };
             opens_next_run_step = rule == Some(FinishRuleOutcome::NextRunStep);
             match outcome {
                 AgentDecisionOutcome::Decision {
@@ -328,8 +322,8 @@ pub(crate) async fn record(
                     }
                     ("settled", Some(decision_id), binding_id, tool_calls_pending)
                 }
-                // A closing response with no text gets the continuation binding, so the next
-                // Run continues from it. A text before a counted `finish` call gets its binding
+                // A response of the last RunStep with no text gets the continuation binding, so
+                // the next Run continues from it. A text with no function call gets its binding
                 // when the next RunStep opens.
                 AgentDecisionOutcome::NoDecision if rule == Some(FinishRuleOutcome::NoResult) => {
                     let binding_id = Uuid::now_v7().to_string();
@@ -505,8 +499,13 @@ pub(crate) async fn finish_dispatched(
             &row.payload,
         )
         .await?;
-        crate::agent_run_tool_result::open_next_step(client, claim, run).await?;
-        return Ok(SuccessorWork::Hold("tool_result_continuation"));
+        // A `finish` call that counted completes the Run here. The Worker then reads a steering
+        // input that waits, as on the direct path (ADR 0111 section 5).
+        let phase = crate::agent_run_tool_result::open_next_step(client, claim, run).await?;
+        return Ok(match phase {
+            WorkPhase::Done(result) => SuccessorWork::Done(result),
+            _ => SuccessorWork::Hold("tool_result_continuation"),
+        });
     }
     // The allowance is spent and the successor outcome is unknown: the Run waits with
     // `outcome_unknown` and keeps the evidence of each Attempt (ADR 0033, ADR 0088 section 3).

@@ -95,13 +95,8 @@ async fn a_load_settles_with_the_exact_skill_md_and_the_next_request_sends_it_as
 
     // The load settles with the exact text of the Snapshot. The request after it continues the
     // response of the load with an unchanged input: it sends only the output, the exact text
-    // with no tag. The closing request sends the output of `finish`.
+    // with no tag. Its `finish` call ends the Run (ADR 0111).
     let output = json!({"call_id": "call_load_skill_0", "output": text});
-    let finish = json!({
-        "call_id": "call_finish",
-        "output": "<tool_result source=\"call_finish\" state=\"empty\">The tool answered with no \
-                   entry.</tool_result>",
-    });
     assert_eq!(
         (
             calls(&admin, &run_id).await,
@@ -118,7 +113,6 @@ async fn a_load_settles_with_the_exact_skill_md_and_the_next_request_sends_it_as
             json!([
                 ["decision", 0, TOOLS, [], true],
                 ["decision", 1, TOOLS, [output], false],
-                ["decision", 2, TOOLS, [output, finish], false],
             ]),
         )
     );

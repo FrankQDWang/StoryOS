@@ -50,14 +50,15 @@ test("the Run read gives each result in the order in which the model made them",
       [[prepared.chapterId, PROSE]]);
     assert.ok(answer?.kind === "answer");
     assert.equal(answer.text, ADVISORY);
-    assert.notEqual(answer.decision_id, proposal.decision_id);
+    // The `finish` call is in the response of the Proposal, so the two results have one Decision (ADR 0111).
+    assert.equal(answer.decision_id, proposal.decision_id);
 
-    // A read of one Model Attempt gives the Decision of its RunStep and no results of the Run.
-    const closing = await inspectRun(started.baseUrl, prepared, created.effect.run_id,
+    // A read of one Model Attempt gives the Decision of its RunStep and no results of the Run. The last RunStep made
+    // the Proposal and the `finish` call, so its Decision is the tool request.
+    const last = await inspectRun(started.baseUrl, prepared, created.effect.run_id,
       run.model_attempt.kind === "present" ? run.model_attempt.model_attempt_id : "");
-    assert.ok(closing.decision.kind === "advisory");
-    assert.equal(closing.decision.text, ADVISORY);
-    assert.equal(closing.results, undefined);
+    assert.equal(last.decision.kind, "tool_request");
+    assert.equal(last.results, undefined);
   } finally {
     await stopRealServer(started.server);
     await mcp.close();

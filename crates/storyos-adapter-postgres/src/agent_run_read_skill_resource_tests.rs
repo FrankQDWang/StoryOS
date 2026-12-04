@@ -178,11 +178,6 @@ async fn a_read_of_the_resource_of_each_fixture_settles_with_its_exact_text() {
     // The request after the read sends the exact text as the output of the call, with no tag.
     let load = json!(["call_load_skill_0", skill_md(&comms)]);
     let read = |text: &str| json!(["call_read_skill_resource_0", text]);
-    let finish_output = json!([
-        "call_finish",
-        "<tool_result source=\"call_finish\" state=\"empty\">The tool answered with no \
-         entry.</tool_result>"
-    ]);
     assert_eq!(
         (sent(&admin, &loaded).await, sent(&admin, &selected).await),
         (
@@ -190,12 +185,10 @@ async fn a_read_of_the_resource_of_each_fixture_settles_with_its_exact_text() {
                 ["decision", 0, TOOLS, []],
                 ["decision", 1, TOOLS, [load]],
                 ["decision", 2, TOOLS, [load, read(&updates)]],
-                ["decision", 3, TOOLS, [load, read(&updates), finish_output]],
             ]),
             json!([
                 ["decision", 0, TOOLS, []],
                 ["decision", 1, TOOLS, [read(&examples)]],
-                ["decision", 2, TOOLS, [read(&examples), finish_output]],
             ]),
         )
     );
@@ -444,7 +437,7 @@ async fn seventeen_reads_of_one_file_settle_sixteen_and_refuse_the_last_at_the_l
     ]);
     expected.extend([refused(SkillResourceRefusal::ReadLimit), finish()]);
     assert_eq!(calls(&admin, &run_id).await, json!(["completed", expected]));
-    let call_ids: Vec<Value> = sent(&admin, &run_id).await[3][3]
+    let call_ids: Vec<Value> = sent(&admin, &run_id).await[2][3]
         .as_array()
         .unwrap()
         .iter()
@@ -452,7 +445,6 @@ async fn seventeen_reads_of_one_file_settle_sixteen_and_refuse_the_last_at_the_l
         .collect();
     let mut order = vec![json!("call_load_skill_0")];
     order.extend((0..17).map(|index| json!(format!("call_read_skill_resource_{index}"))));
-    order.push(json!("call_finish"));
     assert_eq!(call_ids, order);
 }
 
@@ -463,8 +455,8 @@ async fn a_compaction_keeps_a_long_read_output_exact_and_names_no_read_stub() {
     let (store, admin) = stores().await;
     let text = "Write each scene in the present tense. ".repeat(80);
     let long = with_files("long-notes", vec![("notes.md", text.clone().into_bytes())]);
-    // RunStep 0 loads the Skill, RunStep 1 reads the file, and the Run compacts at RunStep 2.
-    // Each later RunStep then sends its full input.
+    // RunStep 0 loads the Skill, RunStep 1 reads the file, and the Run compacts at RunStep 2,
+    // whose `finish` call ends the Run.
     let message = format!(
         "{ACTIVE_COMPACTION_REQUEST_PREFIX} {ACTIVE_COMPACTION_POSITIONS_PREFIX} 2. \
          SCRIPT:read_skill_resource load long-notes notes.md\n{EXPIRES}"
@@ -504,8 +496,8 @@ async fn a_compaction_keeps_a_long_read_output_exact_and_names_no_read_stub() {
         &[&run_id],
     )
     .await;
-    // The summary request sends the read output that waits for it. The later request and each
-    // later full input send the read output in its exact form, and no call is a stub.
+    // The summary request sends the read output that waits for it. The later request sends the
+    // read output in its exact form, and no call is a stub.
     assert_eq!(
         (reads, stubs),
         (
@@ -515,20 +507,18 @@ async fn a_compaction_keeps_a_long_read_output_exact_and_names_no_read_stub() {
                 json!(["decision", 1, []]),
                 json!(["compaction", 2, [read]]),
                 json!(["decision", 2, [read]]),
-                json!(["rejected_create", 3, [read]]),
-                json!(["decision", 3, [read]]),
             ],
             json!([[2, []]]),
         )
     );
-    // The current input of the later full input has no read item, so the read output is not a
-    // part of the current input digest (ADR 0085).
+    // The current input of the later request, a full input, has no read item, so the read output
+    // is not a part of the current input digest (ADR 0085).
     let context: Value = json_of(
         &admin,
         "SELECT ((payload #>> '{wire,serialized_payload}')::jsonb -> 'context')::text
                    FROM storyos.model_attempts
                   WHERE run_id = $1::text::uuid AND attempt_role = 'decision'
-                    AND decision_position = 3",
+                    AND decision_position = 2",
         &[&run_id],
     )
     .await;

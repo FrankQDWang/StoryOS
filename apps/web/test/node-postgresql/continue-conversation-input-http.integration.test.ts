@@ -52,7 +52,9 @@ async function retain(baseUrl: string, prepared: Awaited<ReturnType<typeof prepa
     });
 }
 
-test.each([FIRST, "Compact active context between calls."])("ordered guidance is consumed by the same active Run with exact replay: %s", async (original) => {
+// The refused call of the compaction case makes the `finish` call beside it not count, so a second RunStep with a prior
+// response opens (ADR 0111).
+test.each([FIRST, "Compact active context between calls. SCRIPT:refuse look_up_notes {}"])("ordered guidance is consumed by the same active Run with exact replay: %s", async (original) => {
   await drainLeftoverWork();
   const ns = original.startsWith("Compact") ? "d6" : "d4";
   const prepared = await prepare(started.baseUrl, id(`${ns}11`), "Guidance Novel", `${ns}2`);
@@ -78,7 +80,7 @@ test.each([FIRST, "Compact active context between calls."])("ordered guidance is
   assert.equal(queried.conversation_id, created.conversation_id);
   assert.deepEqual(queried.steering_inputs.map((item) => [item.input_position, item.author_message, item.model_attempt_id !== null]),
     corrections.map((text, index) => [String(index + 1), text, true]));
-  // A new Conversation has no prior response before the first decision request. The next RunStep
+  // A new Conversation has no prior response before the first decision request. The second RunStep
   // continues the prior response, so the compaction request compacts before it (ADR 0085).
   assert.equal(queried.active_compaction.kind, original === FIRST ? "absent" : "present");
   assert.equal(selected(queried, "author_instruction"), [original, ...corrections].join("\n"));

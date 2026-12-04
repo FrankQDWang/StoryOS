@@ -1,6 +1,7 @@
-//! The finish rule of ADR 0091 section 4: a Run ends only after a `finish` call that counted. Each request before such a call has `tool_choice: "required"`, and
-//! the closing request after it has `tool_choice: "none"`. The RunStep limit of section 5 ends a
-//! Run at its last RunStep.
+//! The finish rule of ADR 0091 section 4 as ADR 0111 amends it: a Run ends at the response with
+//! a `finish` call that counted, and the argument `answer` of that call is the final answer. Each
+//! request before the last RunStep has `tool_choice: "required"`. The RunStep limit of section 5
+//! ends a Run at its last RunStep, whose request has `tool_choice: "none"`.
 
 use crate::{
     AgentDecisionKind, AgentDecisionOutcome, NativeStreamItem, StreamItemRole, StreamItemState,
@@ -10,10 +11,10 @@ use crate::{
 /// The `tool_choice` of one decision request.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ToolChoice {
-    /// A request before a `finish` call that counted: the response holds a function call.
+    /// A request before the last RunStep: the response holds a function call.
     Required,
-    /// The closing request after a `finish` call that counted, the request of the last RunStep,
-    /// and a compaction summary request. The route does not enforce it.
+    /// The request of the last RunStep and a compaction summary request. The route does not
+    /// enforce it.
     None,
 }
 
@@ -37,12 +38,26 @@ macro_rules! no_function_call_facts {
 /// current input when that input replaced the earlier input (ADR 0110 section 5).
 pub const NO_FUNCTION_CALL_INPUT: &str = concat!(
     no_function_call_facts!(),
-    ": call a Tool, or call finish and then write the final answer."
+    ": call a Tool, or call finish with the complete final answer."
 );
 
 /// The Host sentence of the last RunStep: only the two facts, because the instructions of that
 /// request give the one action that is left (ADR 0110 section 5).
 pub const NO_FUNCTION_CALL_FACTS: &str = concat!(no_function_call_facts!(), ".");
+
+/// The output of a call other than `finish` in the response with the `finish` call that ended
+/// an earlier Run, in the first request of the next Run that names that response (ADR 0111).
+pub const EARLIER_RUN_CALL_OUTPUT: &str = "StoryOS executed this call for an earlier author \
+request. Its result is not repeated here.";
+
+/// The output of the call of `function_name` in the response with the `finish` call that ended
+/// an earlier Run. The `finish` call gets its own empty result.
+pub fn earlier_run_call_output(function_name: &str) -> &'static str {
+    match function_name == ToolOperation::Finish.function_name() {
+        true => "",
+        false => EARLIER_RUN_CALL_OUTPUT,
+    }
+}
 
 /// The most RunSteps of one Run (ADR 0091 section 5).
 pub const MAX_RUN_STEPS: u64 = 24;
@@ -71,10 +86,9 @@ pub enum StepLimitNotice {
 }
 
 impl RunStepPlace {
-    /// The sentence near the limit of the decision request with `tool_choice` at this place. Only
-    /// the last 4 RunSteps of a Run with more than 2 RunSteps have one. A closing request before
-    /// the last RunStep has none.
-    pub fn notice(self, tool_choice: ToolChoice) -> Option<StepLimitNotice> {
+    /// The sentence near the limit of the decision request at this place. Only the last 4
+    /// RunSteps of a Run with more than 2 RunSteps have one.
+    pub fn notice(self) -> Option<StepLimitNotice> {
         if self.max_run_steps <= 2 {
             return None;
         }
@@ -82,8 +96,7 @@ impl RunStepPlace {
             return Some(StepLimitNotice::LastStep);
         }
         let left = self.max_run_steps - 1 - self.decision_position;
-        (left < NOTICE_RUN_STEPS && tool_choice == ToolChoice::Required)
-            .then_some(StepLimitNotice::StepsLeft(left))
+        (left < NOTICE_RUN_STEPS).then_some(StepLimitNotice::StepsLeft(left))
     }
 
     /// The output of each function call of a response of the last RunStep. The request that
@@ -96,6 +109,19 @@ impl RunStepPlace {
             self.max_run_steps
         )
     }
+}
+
+/// The rule that `apply_finish_rule` applies to a response, from the kind of its Run and the place
+/// of its RunStep. `AgentRunKind::finish_rule_limit` gives it.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum FinishRuleLimit {
+    /// A RunStep before the last of a Run that ends at its `finish` call.
+    Open,
+    /// The last RunStep of a Run that ends at its `finish` call.
+    Last,
+    /// A RunStep of a background Run. Such a Run requires its output call also in its last
+    /// RunStep, and a response with no call opens the next RunStep (ADR 0111 section 2).
+    Background,
 }
 
 /// The place of the active RunStep against `MAX_RUN_STEPS`.
@@ -129,34 +155,42 @@ impl RunStepLimit {
     pub fn executes_calls(self) -> bool {
         self == Self::Open
     }
+
+    /// The `tool_choice` of the decision request of a RunStep with this limit. A request before
+    /// the last RunStep requires a call, also after a `finish` call that did not count (ADR 0111).
+    pub fn tool_choice(self) -> ToolChoice {
+        match self {
+            Self::Open => ToolChoice::Required,
+            Self::Last => ToolChoice::None,
+        }
+    }
 }
 
-/// One ToolCall of the RunStep before the active RunStep.
+/// Whether a final answer is blank: each of its characters is white space by the Unicode
+/// property `White_Space`. A blank answer gives no result (ADR 0111 section 3). The SQL readers of
+/// the final answer use the same set of characters.
+pub fn is_blank_answer(text: &str) -> bool {
+    text.chars().all(char::is_whitespace)
+}
+
+/// One resolved ToolCall of a RunStep.
 #[derive(Clone, Copy, Debug)]
-pub struct PriorStepCall {
+pub struct StepCall {
     /// `None` for a refused call whose name the Run does not expose.
     pub operation: Option<ToolOperation>,
     pub state: ToolCallState,
 }
 
-/// The `tool_choice` of the request of the active RunStep. The last RunStep sends `none`. A `finish` call of the prior RunStep counts when
-/// it settled and no other call of that response was refused: then the request is the closing
-/// request.
-pub fn step_tool_choice(limit: RunStepLimit, prior_step: &[PriorStepCall]) -> ToolChoice {
-    if limit == RunStepLimit::Last {
-        return ToolChoice::None;
-    }
-    let finished = prior_step.iter().any(|call| {
+/// Whether the resolved calls of one response end the Run: a `finish` call counts when it settled
+/// and no other call of that response was refused (ADR 0091 section 4, ADR 0111).
+pub fn finish_counts(calls: &[StepCall]) -> bool {
+    let finished = calls.iter().any(|call| {
         call.operation == Some(ToolOperation::Finish) && call.state == ToolCallState::Settled
     });
-    let refused = prior_step
-        .iter()
-        .any(|call| call.state == ToolCallState::Refused);
-    if finished && !refused {
-        ToolChoice::None
-    } else {
-        ToolChoice::Required
-    }
+    finished
+        && !calls
+            .iter()
+            .any(|call| call.state == ToolCallState::Refused)
 }
 
 /// What one terminal response does to its Run under the finish rule.
@@ -165,22 +199,21 @@ pub enum FinishRuleOutcome {
     /// The response settles with this outcome: the Agent Decision of a function request, a
     /// response with function calls that makes no Agent Decision, or the final answer.
     Settle(AgentDecisionOutcome),
-    /// A response with no function call before a `finish` call that counted: it makes no Agent
-    /// Decision, and the Host opens the next RunStep with the same `tool_choice`.
+    /// A response with no function call before the last RunStep: it makes no Agent Decision, and
+    /// the Host opens the next RunStep.
     NextRunStep,
-    /// A complete closing response with no text: the Run completes with no result, and the
-    /// next Run of the Conversation continues from this response.
+    /// A complete response of the last RunStep with no text: the Run completes with no result,
+    /// and the next Run of the Conversation continues from this response.
     NoResult,
 }
 
 /// Applies the finish rule to the outcome of one terminal response in `response_state` of a
-/// request with `tool_choice`. A function request continues to its ToolCalls in each state
-/// before the last RunStep. In the closing RunStep, the text of a complete response is the final
-/// answer as an Advisory, and a final answer with no text gives no result. A response with a Tool
-/// item that no function output can answer is never a prior response (ADR 0091 section 5).
+/// RunStep with `limit`. A function request continues to its ToolCalls in each state before the
+/// last RunStep. In the last RunStep, the text of a complete response is the final answer as an
+/// Advisory, and a final answer with no text gives no result. A response with a Tool item that no
+/// function output can answer is never a prior response (ADR 0091 section 5).
 pub fn apply_finish_rule(
-    tool_choice: ToolChoice,
-    limit: RunStepLimit,
+    limit: FinishRuleLimit,
     outcome: AgentDecisionOutcome,
     response_state: StreamItemState,
     items: &[NativeStreamItem],
@@ -193,11 +226,12 @@ pub fn apply_finish_rule(
         }
     ) || requests_function(items);
     let tool_item = items.iter().any(|item| item.role == StreamItemRole::Tool);
-    match (tool_choice, limit) {
+    match limit {
         // The Host executes no call of the last RunStep. A later request gives each call of a
-        // valid batch the output `RunStepPlace::unexecuted_call_output`. A batch with a structural fault has a
-        // call that no output can name, so its response does not advance the continuation.
-        (ToolChoice::None, RunStepLimit::Last) => {
+        // valid batch the output `RunStepPlace::unexecuted_call_output`. A batch with a
+        // structural fault has a call that no output can name, so its response does not advance
+        // the continuation.
+        FinishRuleLimit::Last => {
             let answer: Vec<_> = items
                 .iter()
                 .filter(|item| item.role != StreamItemRole::Tool)
@@ -226,15 +260,29 @@ pub fn apply_finish_rule(
                 rule => rule,
             }
         }
-        _ if function_request => FinishRuleOutcome::Settle(outcome),
+        FinishRuleLimit::Open | FinishRuleLimit::Background if function_request => {
+            FinishRuleOutcome::Settle(outcome)
+        }
         // A Tool item that is not a complete function call is a structural fault (ADR 0091).
-        (ToolChoice::Required, _) if tool_item => FinishRuleOutcome::Settle(outcome),
-        (ToolChoice::Required, _) => FinishRuleOutcome::NextRunStep,
-        (ToolChoice::None, RunStepLimit::Open) => closing_answer(response_state, items),
+        FinishRuleLimit::Open | FinishRuleLimit::Background if tool_item => {
+            FinishRuleOutcome::Settle(outcome)
+        }
+        // A response that is cut before its first Tool item, or that has an incomplete item,
+        // makes no Agent Decision, as such a response of the last RunStep, and opens no next
+        // RunStep (ADR 0111).
+        FinishRuleLimit::Open
+            if response_state != StreamItemState::Complete
+                || items
+                    .iter()
+                    .any(|item| item.state != StreamItemState::Complete) =>
+        {
+            FinishRuleOutcome::Settle(AgentDecisionOutcome::NoDecision)
+        }
+        FinishRuleLimit::Open | FinishRuleLimit::Background => FinishRuleOutcome::NextRunStep,
     }
 }
 
-/// The final answer of a closing response with no function call: the text of its messages. A
+/// The final answer of a response of the last RunStep: the text of its messages. A
 /// response that is not complete, or that has an incomplete item, a refusal, or a Tool item,
 /// makes no Agent Decision (ADR 0052).
 fn closing_answer(
@@ -256,7 +304,7 @@ fn closing_answer(
         .collect::<Vec<_>>()
         .join("\n\n");
     // PostgreSQL refuses U+0000 in `text` and `jsonb`.
-    if text.trim().is_empty() || text.contains('\0') {
+    if is_blank_answer(&text) || text.contains('\0') {
         return FinishRuleOutcome::NoResult;
     }
     FinishRuleOutcome::Settle(AgentDecisionOutcome::Decision {

@@ -3,9 +3,11 @@
 //! call (`web_search` or `web_search_late`), one `web_search` call with an empty query that the
 //! Host refuses (`refused_search`), or no call (`none`). With `web_search_late`, the next request
 //! gets a `read_tool_result` call of an unknown identity. The next request gets one
-//! `read_tool_result` call with the `<identity>`. The request that carries the output of the read gets a `submit_research`
-//! call that cites the first source of that output and a `finish` call, or only a `finish` call
-//! when the output has no source. Each later request gets the usual script of the fake model.
+//! `read_tool_result` call with the `<identity>`. The request that carries the output of the read
+//! gets a `submit_research` call that cites the first source of that output and a `finish` call,
+//! or only a `finish` call when the output has no source. With `web_search_late`, the
+//! `submit_research` call is alone, and the next request gets the `finish` call, so the Run has a
+//! RunStep after it (ADR 0111). Each later request gets the usual script of the fake model.
 //! The script can follow the compaction prefix of the Host fake (ADR 0093).
 
 use storyos_application::CreateRequest;
@@ -33,7 +35,11 @@ pub(crate) fn plan(request: &CreateRequest) -> Option<FakeCreate> {
         "",
         &serde_json::json!({"call_id": identity}).to_string(),
     );
-    let finish = function_call(ToolOperation::Finish, "", "{}");
+    let finish = function_call(
+        ToolOperation::Finish,
+        "",
+        &crate::tool_loop_plan::finish_arguments(request),
+    );
     // The `read_tool_result` call of the `<identity>`, not the read of an unknown identity.
     let read_output = request
         .tool_outputs
@@ -62,6 +68,7 @@ pub(crate) fn plan(request: &CreateRequest) -> Option<FakeCreate> {
         },
         None => vec![read],
         Some(_) if output(ToolOperation::Finish).is_some() => return None,
+        Some(_) if output(ToolOperation::SubmitResearch).is_some() => vec![finish],
         Some(read) => {
             let source = read
                 .output
@@ -73,7 +80,10 @@ pub(crate) fn plan(request: &CreateRequest) -> Option<FakeCreate> {
                     {"text": "High water came at 10.42.", "citations": [source]}]});
                 function_call(ToolOperation::SubmitResearch, "", &arguments.to_string())
             });
-            submit.into_iter().chain([finish]).collect()
+            match (first, submit) {
+                ("web_search_late", Some(submit)) => vec![submit],
+                (_, submit) => submit.into_iter().chain([finish]).collect(),
+            }
         }
     };
     Some(FakeCreate { items })

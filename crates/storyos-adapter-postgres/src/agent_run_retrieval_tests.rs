@@ -8,10 +8,11 @@ use crate::shared_tests::command_sequence_support::stores;
 use crate::shared_tests::model_gateway::RuntimeClock;
 use crate::shared_tests::model_gateway::claim_run;
 
-/// The stored complete response that a Retrieve reads: one complete `finish` call.
+/// The stored complete response that a Retrieve reads: one complete `finish` call whose answer is
+/// "Keep it." (ADR 0111).
 pub(crate) fn stored_finish(reference: &str) -> String {
     let body = format!(
-        r#"{{"id":"{reference}","status":"completed","output":[{{"id":"fc_finish","type":"function_call","status":"completed","call_id":"call_finish_{reference}","name":"finish","arguments":"{{}}"}}],"usage":{{"input_tokens":40,"output_tokens":4}}}}"#
+        r#"{{"id":"{reference}","status":"completed","output":[{{"id":"fc_finish","type":"function_call","status":"completed","call_id":"call_finish_{reference}","name":"finish","arguments":"{{\"answer\":\"Keep it.\"}}"}}],"usage":{{"input_tokens":40,"output_tokens":4}}}}"#
     );
     format!(
         "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
@@ -24,12 +25,8 @@ pub(crate) fn stored_finish(reference: &str) -> String {
 async fn a_restarted_worker_retrieves_the_committed_reference_once_and_settles_the_result() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
-    let (base, served) = destination(vec![
-        broken_stream("resp_c41"),
-        stored_finish("resp_c41"),
-        crate::shared_tests::agent_run_tool_exposure::advisory_stream("resp_c41_closing"),
-    ])
-    .await;
+    let (base, served) =
+        destination(vec![broken_stream("resp_c41"), stored_finish("resp_c41")]).await;
     let (scope, run_id) = real_run(&store, &admin, "c41", &base).await;
     let crash = AfterExchange {
         admin: &admin,
@@ -62,12 +59,11 @@ async fn a_restarted_worker_retrieves_the_committed_reference_once_and_settles_t
                 Some("settled".to_owned()),
                 None,
                 Some("true".to_owned()),
-                Some("decision:true,retrieval:true,decision:true".to_owned()),
+                Some("decision:true,retrieval:true".to_owned()),
             ],
             vec![
                 "POST /api/plan/v3/responses HTTP/1.1".to_owned(),
                 "GET /api/plan/v3/responses/resp_c41 HTTP/1.1".to_owned(),
-                "POST /api/plan/v3/responses HTTP/1.1".to_owned(),
             ],
         )
     );

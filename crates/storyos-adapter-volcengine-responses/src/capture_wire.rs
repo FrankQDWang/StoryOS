@@ -97,13 +97,11 @@ pub(crate) fn capture_body(
     provider_model_id: &str,
     bounds: RequestBounds,
 ) -> String {
+    let instructions =
+        crate::step_limit_wire::with_notice(capture_instructions(), request.run_step);
     let mut body = serde_json::json!({
         "model": provider_model_id,
-        "instructions": crate::step_limit_wire::with_notice(
-            capture_instructions(),
-            request.run_step,
-            request.tool_choice,
-        ),
+        "instructions": instructions,
         "input": crate::wire::input(request, &capture_text(request, kind)),
         "max_output_tokens": bounds.max_output_tokens,
         "stream": true,

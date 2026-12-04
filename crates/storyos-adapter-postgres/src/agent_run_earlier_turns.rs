@@ -17,7 +17,8 @@ pub(crate) async fn load(
 ) -> Result<Vec<EarlierTurn>, CreateAgentRunError> {
     let rows = client
         .query(
-            "SELECT earlier.run_id::text, message.message_id, message.author, message.text
+            concat!(
+                "SELECT earlier.run_id::text, message.message_id, message.author, message.text
                FROM storyos.agent_runs AS run
                JOIN storyos.agent_runs AS earlier
                  ON (earlier.owner_user_id, earlier.project_id, earlier.conversation_id) =
@@ -38,16 +39,11 @@ pub(crate) async fn load(
                    AND (input.payload->>'input_position')::numeric <=
                        earlier.active_decision_position
                 UNION ALL
-                (SELECT attempt.model_attempt_id::text, false,
-                        attempt.payload #>> '{decision,text}', 1e30
-                   FROM storyos.model_attempts AS attempt
-                  WHERE (attempt.owner_user_id, attempt.project_id, attempt.run_id) =
-                        (earlier.owner_user_id, earlier.project_id, earlier.run_id)
-                    AND attempt.attempt_role IN ('decision', 'successor')
-                    AND attempt.decision_position = earlier.active_decision_position
-                    AND attempt.payload #>> '{decision,kind}' = 'advisory'
-                    AND attempt.payload #> '{decision,selected}' = 'true'::jsonb
-                    AND COALESCE(attempt.payload #>> '{decision,text}', '') <> ''
+                (SELECT answer.model_attempt_id::text, false, answer.text, 1e30
+                   FROM (",
+                crate::agent_run_final_answer::final_answer_rows!("earlier"),
+                ") AS answer
+                  WHERE COALESCE(answer.text, '') <> ''
                   LIMIT 1)
               ) AS message
               WHERE (run.owner_user_id, run.project_id, run.run_id) =
@@ -57,7 +53,8 @@ pub(crate) async fn load(
                    WHERE (compaction.owner_user_id, compaction.project_id, compaction.run_id) =
                          (run.owner_user_id, run.project_id, run.run_id)
                      AND compaction.install_state = 'installed')
-              ORDER BY earlier.run_id, message.position, message.message_id",
+              ORDER BY earlier.run_id, message.position, message.message_id"
+            ),
             &[
                 &scope.owner_user_id.as_ref(),
                 &scope.project_id.as_ref(),

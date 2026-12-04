@@ -3,8 +3,9 @@ use storyos_application::{
     ModelStreamSink, ResponseReference, StreamControl,
 };
 use storyos_core::{
-    AgentRunKind, DeclaredTargetKind, ExposureFacts, NativeStreamItem, PROSE_CHANGE_TEXT,
-    ProseChangeCandidate, RunPreview, StreamItemState, ToolExposure, ToolOperation,
+    ADVISORY_TEXT, AgentRunKind, DeclaredTargetKind, ExposureFacts, NativeStreamItem,
+    PROSE_CHANGE_TEXT, ProseChangeCandidate, RunPreview, StreamItemState, ToolExposure,
+    ToolOperation,
 };
 
 use crate::FakeDestination;
@@ -75,10 +76,14 @@ fn preview(answer_text: &str, change_text: &str) -> Option<RunPreview> {
     })
 }
 
-/// The script commits the partial answer and the partial change first, then the complete items.
-/// With no script, the fake commits its complete items once.
+/// The script commits the partial message, the partial change, and the partial `answer` of the
+/// `finish` call first, then the complete items. With no script, the fake commits its complete
+/// items once. The preview shows the answer as text (ADR 0111).
 #[tokio::test]
 async fn the_script_commits_a_partial_answer_and_a_partial_change_before_the_complete_items() {
+    let half: String = (ADVISORY_TEXT.chars())
+        .take(ADVISORY_TEXT.chars().count() / 2)
+        .collect();
     let previews = [
         batch_previews(decision(
             "Revise this passage: keep the voice. SCRIPT:stream_preview",
@@ -91,16 +96,18 @@ async fn the_script_commits_a_partial_answer_and_a_partial_change_before_the_com
         previews,
         [
             vec![
-                preview("I revise the passage and", "Guard the narrator v"),
                 preview(
-                    "I revise the passage and keep the narrator voice.",
+                    &format!("I revise the passage and\n\n{half}"),
+                    "Guard the narrator v"
+                ),
+                preview(
+                    &format!(
+                        "I revise the passage and keep the narrator voice.\n\n{ADVISORY_TEXT}"
+                    ),
                     PROSE_CHANGE_TEXT
                 ),
             ],
-            vec![Some(RunPreview {
-                answer_text: None,
-                change_texts: Some(vec![PROSE_CHANGE_TEXT.to_owned()]),
-            })],
+            vec![preview(ADVISORY_TEXT, PROSE_CHANGE_TEXT)],
         ]
     );
 }

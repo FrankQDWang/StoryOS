@@ -1,50 +1,59 @@
 use super::{
-    FinishRuleOutcome, PriorStepCall, RunStepLimit, ToolChoice, apply_finish_rule, step_tool_choice,
+    EARLIER_RUN_CALL_OUTPUT, FinishRuleLimit, FinishRuleOutcome, RunStepLimit, StepCall,
+    ToolChoice, apply_finish_rule, earlier_run_call_output, finish_counts,
 };
 use crate::{
     AgentDecisionKind, AgentDecisionOutcome, NativeStreamItem, StreamItemRole, StreamItemState,
     ToolCallState, ToolOperation,
 };
 
-fn call(operation: ToolOperation, state: ToolCallState) -> PriorStepCall {
-    PriorStepCall {
+fn call(operation: ToolOperation, state: ToolCallState) -> StepCall {
+    StepCall {
         operation: Some(operation),
         state,
     }
 }
 
+/// ADR 0111: only a settled `finish` call with no refused call beside it ends the Run. Each
+/// request before the last RunStep requires a call, also after a `finish` call that did not
+/// count.
 #[test]
-fn only_a_settled_finish_call_with_no_refused_call_beside_it_closes_the_run() {
+fn only_a_settled_finish_call_with_no_refused_call_beside_it_ends_the_run() {
     let finish = call(ToolOperation::Finish, ToolCallState::Settled);
     let search = |state| call(ToolOperation::WebSearch, state);
     let cases = [
-        (vec![], ToolChoice::Required),
-        (vec![finish], ToolChoice::None),
+        (vec![], false),
+        (vec![finish], true),
+        (vec![search(ToolCallState::Settled), finish], true),
+        (vec![search(ToolCallState::Failed), finish], true),
+        (vec![search(ToolCallState::Refused), finish], false),
+        (vec![search(ToolCallState::Settled)], false),
         (
-            vec![search(ToolCallState::Settled), finish],
-            ToolChoice::None,
+            vec![call(ToolOperation::Finish, ToolCallState::Refused)],
+            false,
         ),
-        (
-            vec![search(ToolCallState::Failed), finish],
-            ToolChoice::None,
-        ),
-        (
-            vec![search(ToolCallState::Refused), finish],
-            ToolChoice::Required,
-        ),
-        (vec![search(ToolCallState::Settled)], ToolChoice::Required),
     ];
-    for (prior_step, expected) in cases {
-        assert_eq!(
-            step_tool_choice(RunStepLimit::Open, &prior_step),
-            expected,
-            "{prior_step:?}"
-        );
+    for (calls, expected) in cases {
+        assert_eq!(finish_counts(&calls), expected, "{calls:?}");
     }
+    assert_eq!(RunStepLimit::Open.tool_choice(), ToolChoice::Required);
+}
+
+/// ADR 0111: the first request of the next Run gives the `finish` call of the earlier Run its
+/// empty result, and each other call of that response a Host sentence.
+#[test]
+fn the_next_run_gives_the_finish_call_its_empty_result() {
+    assert_eq!(
+        [
+            earlier_run_call_output(ToolOperation::Finish.function_name()),
+            earlier_run_call_output(ToolOperation::ProposeEdit.function_name()),
+        ],
+        ["", EARLIER_RUN_CALL_OUTPUT]
+    );
 }
 
 #[test]
-fn only_a_complete_closing_response_gives_its_text_as_the_final_answer() {
+fn only_a_complete_response_of_the_last_run_step_gives_its_text_as_the_final_answer() {
     let text = NativeStreamItem {
         item_id: "msg_1".to_owned(),
         role: StreamItemRole::Assistant,
@@ -59,8 +68,7 @@ fn only_a_complete_closing_response_gives_its_text_as_the_final_answer() {
     };
     let closing = |state| {
         apply_finish_rule(
-            ToolChoice::None,
-            RunStepLimit::Open,
+            FinishRuleLimit::Last,
             AgentDecisionOutcome::NoDecision,
             state,
             std::slice::from_ref(&text),
@@ -79,24 +87,114 @@ fn only_a_complete_closing_response_gives_its_text_as_the_final_answer() {
         closing(StreamItemState::Incomplete),
         FinishRuleOutcome::Settle(AgentDecisionOutcome::NoDecision)
     );
+    // PostgreSQL refuses U+0000 in `text` and `jsonb`, so such a text gives no result.
+    let nul = NativeStreamItem {
+        text: Some("Keep\0it.".to_owned()),
+        ..text.clone()
+    };
+    assert_eq!(
+        apply_finish_rule(
+            FinishRuleLimit::Last,
+            AgentDecisionOutcome::NoDecision,
+            StreamItemState::Complete,
+            &[nul],
+        ),
+        FinishRuleOutcome::NoResult
+    );
+}
+
+/// ADR 0111: a response before the last RunStep that is cut before its first Tool item, or that
+/// has an incomplete item, makes no Agent Decision and opens no next RunStep. Only a complete
+/// response with complete items and no call opens one. A background Run keeps its rule: each of
+/// these responses opens its next RunStep. A text of only white space, also U+00A0, is a blank
+/// final answer.
+#[test]
+fn a_cut_response_with_no_tool_item_opens_no_next_run_step() {
+    let text = NativeStreamItem {
+        item_id: "msg_1".to_owned(),
+        role: StreamItemRole::Assistant,
+        state: StreamItemState::Incomplete,
+        text: Some("Keep the".to_owned()),
+        summary: None,
+        call_id: None,
+        arguments: None,
+        refusal: None,
+        native_type: None,
+        name: None,
+    };
+    let complete = NativeStreamItem {
+        state: StreamItemState::Complete,
+        ..text.clone()
+    };
+    let rule = |limit, state, items: &[NativeStreamItem]| {
+        apply_finish_rule(limit, AgentDecisionOutcome::NoDecision, state, items)
+    };
+    let cases = |limit| {
+        [
+            rule(
+                limit,
+                StreamItemState::Incomplete,
+                std::slice::from_ref(&text),
+            ),
+            rule(limit, StreamItemState::Incomplete, &[]),
+            rule(
+                limit,
+                StreamItemState::Complete,
+                std::slice::from_ref(&text),
+            ),
+            rule(
+                limit,
+                StreamItemState::Complete,
+                std::slice::from_ref(&complete),
+            ),
+        ]
+    };
+    let no_decision = FinishRuleOutcome::Settle(AgentDecisionOutcome::NoDecision);
+    let next = FinishRuleOutcome::NextRunStep;
+    assert_eq!(
+        [
+            cases(FinishRuleLimit::Open),
+            cases(FinishRuleLimit::Background)
+        ],
+        [
+            [
+                no_decision.clone(),
+                no_decision.clone(),
+                no_decision,
+                next.clone()
+            ],
+            [next.clone(), next.clone(), next.clone(), next]
+        ]
+    );
+    let blank = NativeStreamItem {
+        state: StreamItemState::Complete,
+        text: Some(" \u{a0}\n".to_owned()),
+        ..text
+    };
+    assert_eq!(
+        apply_finish_rule(
+            FinishRuleLimit::Last,
+            AgentDecisionOutcome::NoDecision,
+            StreamItemState::Complete,
+            &[blank],
+        ),
+        FinishRuleOutcome::NoResult
+    );
 }
 
 #[test]
 fn each_run_step_at_or_after_the_limit_is_the_last_and_sends_none() {
-    let finish = call(ToolOperation::Finish, ToolCallState::Settled);
     assert_eq!(
         (
             [22, 23, 24].map(RunStepLimit::at),
             [6, 7].map(|position| RunStepLimit::within(8, position)),
             [RunStepLimit::Last, RunStepLimit::Open].map(RunStepLimit::executes_calls),
-            step_tool_choice(RunStepLimit::Last, &[]),
-            step_tool_choice(RunStepLimit::Last, &[finish]),
+            RunStepLimit::Last.tool_choice(),
         ),
         (
             [RunStepLimit::Open, RunStepLimit::Last, RunStepLimit::Last],
             [RunStepLimit::Open, RunStepLimit::Last],
             [false, true],
-            ToolChoice::None,
             ToolChoice::None,
         )
     );
@@ -160,55 +258,54 @@ fn a_response_with_a_call_that_no_output_can_answer_does_not_advance_the_continu
         // The last RunStep: a later request gives each call of a valid batch an output that
         // says that StoryOS did not execute it.
         (
-            RunStepLimit::Last,
+            FinishRuleLimit::Last,
             batch.clone(),
             vec![text.clone(), call.clone()],
             answer(true),
         ),
         (
-            RunStepLimit::Last,
+            FinishRuleLimit::Last,
             batch,
             vec![call.clone()],
             FinishRuleOutcome::NoResult,
         ),
         // A batch with a structural fault has a call that no output can answer.
         (
-            RunStepLimit::Last,
+            FinishRuleLimit::Last,
             AgentDecisionOutcome::NoDecision,
             vec![text.clone(), cut_call.clone()],
             answer(false),
         ),
         (
-            RunStepLimit::Last,
+            FinishRuleLimit::Last,
             AgentDecisionOutcome::NoDecision,
             vec![cut_call.clone()],
             no_decision.clone(),
         ),
         (
-            RunStepLimit::Last,
+            FinishRuleLimit::Last,
             AgentDecisionOutcome::NoDecision,
             vec![text.clone()],
             answer(true),
         ),
-        // Before a `finish` call that counted, a text with a cut call is not the prior response
-        // of the next RunStep: the Run completes with the results that it made.
+        // Before the last RunStep, a text with a cut call is not the prior response of the next
+        // RunStep: the Run completes with the results that it made.
         (
-            RunStepLimit::Open,
+            FinishRuleLimit::Open,
             AgentDecisionOutcome::NoDecision,
             vec![text.clone(), cut_call],
             no_decision,
         ),
         (
-            RunStepLimit::Open,
+            FinishRuleLimit::Open,
             AgentDecisionOutcome::NoDecision,
             vec![text],
             FinishRuleOutcome::NextRunStep,
         ),
     ];
     for (limit, outcome, items, expected) in cases {
-        let choice = step_tool_choice(limit, &[]);
         assert_eq!(
-            apply_finish_rule(choice, limit, outcome, StreamItemState::Complete, &items),
+            apply_finish_rule(limit, outcome, StreamItemState::Complete, &items),
             expected,
             "{limit:?} {items:?}"
         );

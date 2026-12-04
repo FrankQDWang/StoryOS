@@ -1,10 +1,11 @@
 //! The stream preview script of the fake model (ADR 0109). A decision request with no function
 //! output, whose author message ends with `SCRIPT:stream_preview`, gets one message item before
 //! its calls. Before its complete items, the fake commits a partial form of them: the first half
-//! of the characters of the message text, and the newest `propose_edit` call with its arguments
-//! up to the first half of the characters of its last `candidate_text`. A test that holds the
-//! Worker at that first commit with `STORYOS_TEST_FAKE_STREAM_HOLD_PATH` reads a Run that works
-//! with a Run Preview.
+//! of the characters of the message text, the newest `propose_edit` call with its arguments up to
+//! the first half of the characters of its last `candidate_text`, and the newest `finish` call
+//! with its arguments up to the first half of the characters of its `answer` (ADR 0111). A test
+//! that holds the Worker at that first commit with `STORYOS_TEST_FAKE_STREAM_HOLD_PATH` reads a
+//! Run that works with a Run Preview.
 
 use std::iter::once;
 
@@ -33,6 +34,9 @@ pub(crate) fn apply(request: &CreateRequest, planned: &mut FakeCreate) -> Vec<Na
     let proposed = (planned.items.iter().rev())
         .find(|item| item.name.as_deref() == Some(ToolOperation::ProposeEdit.function_name()))
         .and_then(partial_call);
+    let finish = (planned.items.iter().rev())
+        .find(|item| item.name.as_deref() == Some(ToolOperation::Finish.function_name()))
+        .and_then(partial_answer);
     planned.items.insert(0, message.clone());
     once(NativeStreamItem {
         state: StreamItemState::Provisional,
@@ -40,7 +44,20 @@ pub(crate) fn apply(request: &CreateRequest, planned: &mut FakeCreate) -> Vec<Na
         ..message
     })
     .chain(proposed)
+    .chain(finish)
     .collect()
+}
+
+/// The `finish` call `call` with its arguments up to the first half of the decoded characters of
+/// its `answer`.
+fn partial_answer(call: &NativeStreamItem) -> Option<NativeStreamItem> {
+    let parsed: serde_json::Value = serde_json::from_str(call.arguments.as_deref()?).ok()?;
+    let encoded = serde_json::to_string(&first_half(parsed["answer"].as_str()?)).ok()?;
+    Some(NativeStreamItem {
+        state: StreamItemState::Provisional,
+        arguments: Some(format!(r#"{{"answer":{}"#, encoded.strip_suffix('"')?)),
+        ..call.clone()
+    })
 }
 
 /// `call` with its arguments up to the first half of the decoded characters of its last

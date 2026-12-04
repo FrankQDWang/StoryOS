@@ -14,6 +14,7 @@
 //!   only `finish`.
 //! - `SCRIPT:propose_twice`: two correct calls in one response.
 //! - `SCRIPT:propose_again`: a correct call alone, then a second correct call alone.
+//! - `SCRIPT:propose_alone`: a correct call alone, then only `finish`.
 //! - `SCRIPT:propose_text_before_finish`: a correct call alone, then a text with no function
 //!   call (`tool_loop_plan`), then only `finish`.
 //! - `SCRIPT:propose_finish_first`: a `finish` call before a correct call in one response.
@@ -25,6 +26,10 @@
 //!
 //! `SCRIPT:propose_block <block identity>` at the end of a message of each intent gets one call
 //! that changes the named Block with a `finish` call beside it, in the first request only.
+//!
+//! `SCRIPT:finish_later` in a message with no other script, or before the growth script, puts no
+//! `finish` call beside the call of the case with no script. The next request then gets only
+//! `finish`, so a test can hold the Worker at the dispatch of that second RunStep (ADR 0111).
 
 use storyos_application::CreateRequest;
 use storyos_core::{
@@ -34,6 +39,9 @@ use storyos_core::{
 use crate::create_plan::Intent;
 
 use crate::prose_changes::{produce_fake_candidate_revision, produce_fake_changes};
+
+/// The script that moves the `finish` call of the case with no script to the next request.
+const FINISH_LATER: &str = "SCRIPT:finish_later";
 
 /// The calls of one request, and whether a `finish` call follows them. `None` when the script
 /// does not apply.
@@ -139,13 +147,22 @@ pub(crate) fn calls(
         (Some("propose_always_refused"), 0..5) => (vec![undeclared(0)], false),
         (Some("propose_twice"), 0) => (vec![correct(0), correct(1)], true),
         (Some("propose_again"), 0 | 1) => (vec![correct(0)], false),
+        (Some("propose_alone"), 0) => (vec![correct(0)], false),
         (Some("propose_text_before_finish"), 0) => (vec![correct(0)], false),
         (Some("propose_finish_first"), 0) => {
-            let finish = call("finish", format!("_{results}_9"), "{}".into());
+            let finish = call(
+                "finish",
+                format!("_{results}_9"),
+                crate::tool_loop_plan::finish_arguments(request),
+            );
             (vec![finish, correct(0)], false)
         }
         (Some("propose_research_finish_first"), 0) => {
-            let finish = call("finish", format!("_{results}_9"), "{}".into());
+            let finish = call(
+                "finish",
+                format!("_{results}_9"),
+                crate::tool_loop_plan::finish_arguments(request),
+            );
             let research = serde_json::json!({
                 "summary": "The tides.",
                 "claims": [{"text": "Two high waters.", "citations": ["uncaptured"]}],
@@ -174,6 +191,7 @@ pub(crate) fn calls(
                 | "propose_always_refused"
                 | "propose_twice"
                 | "propose_again"
+                | "propose_alone"
                 | "propose_text_before_finish"
                 | "propose_mixed"
                 | "propose_finish_first"
@@ -181,7 +199,7 @@ pub(crate) fn calls(
             ),
             _,
         ) => (Vec::new(), true),
-        _ if step_results == 0 => (vec![correct(0)], true),
+        _ if step_results == 0 => (vec![correct(0)], !message.contains(FINISH_LATER)),
         _ => (Vec::new(), true),
     })
 }

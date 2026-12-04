@@ -16,14 +16,13 @@ use crate::shared_tests::agent_run_retrieval::{adapter, broken_stream, destinati
 use crate::shared_tests::agent_run_steering::{
     AuthorAction, AuthorAt, Moment, cancellation, queued, settle, steering,
 };
-use crate::shared_tests::agent_run_tool_exposure::{
-    advisory_stream, finish_stream, finish_then_advisory,
-};
+use crate::shared_tests::agent_run_tool_exposure::finish_stream;
 use crate::shared_tests::author_edit::AUTHOR_EDIT_TEST_LOCK;
 use crate::shared_tests::command_sequence_support::stores;
 use crate::shared_tests::create_volume_authority::{NamedEdit, apply_named_edit};
 use crate::shared_tests::json_row::json_of;
 use crate::shared_tests::model_gateway::{Admission, RuntimeClock, claim_run, queued_run};
+use crate::shared_tests::research_source::calls_stream;
 use crate::shared_tests::set_current_chapter_authority::open_session_request;
 
 const FULL: &str = "Submit the complete current request. Repeat the first sentence.";
@@ -189,12 +188,9 @@ async fn a_full_input_with_no_prior_response_sends_the_earlier_turn_in_exact_wor
         (
             AgentRunStatus::Completed,
             vec![ADVISORY_TEXT.to_owned()],
-            // The mapping `Full` sends the full input with no prior response reference at each
-            // RunStep, so each request sends the earlier turn.
-            json!([
-                ["decision", 0, false, &earlier],
-                ["decision", 1, false, &earlier]
-            ]),
+            // The mapping `Full` sends the full input with no prior response reference, so the
+            // request sends the earlier turn.
+            json!([["decision", 0, false, &earlier]]),
             Value::Null,
             // The current input digest does not count the earlier turns (ADR 0085).
             true,
@@ -253,9 +249,9 @@ async fn a_continuing_request_sends_no_earlier_turn_and_a_refused_or_cancelled_r
         (
             [AgentRunStatus::Refused, AgentRunStatus::Cancelled],
             // The ordinary Run continues the prior response and sends no earlier turn.
-            json!([["decision", 0, true, null], ["decision", 1, true, null]]),
+            json!([["decision", 0, true, null]]),
             // Only the two completed Runs give a turn.
-            json!([[0, &kept], [1, &kept]]),
+            json!([[0, &kept]]),
         )
     );
 }
@@ -305,15 +301,10 @@ async fn a_new_transport_and_a_rebuilt_full_input_send_the_earlier_turns() {
             // input that follows it sends the earlier turns.
             json!([
                 ["rejected_create", 0, true, null],
-                ["decision", 0, false, earlier(2)],
-                ["decision", 1, true, null]
+                ["decision", 0, false, earlier(2)]
             ]),
-            // The changed Tool Exposure sends a new transport with the earlier turns. The RunStep
-            // after the `finish` call continues its response with no earlier turn.
-            json!([
-                ["decision", 0, false, earlier(3)],
-                ["decision", 1, true, null]
-            ]),
+            // The changed Tool Exposure sends a new transport with the earlier turns.
+            json!([["decision", 0, false, earlier(3)]]),
         )
     );
 }
@@ -420,7 +411,7 @@ async fn long_plan_run(
 async fn a_full_input_with_the_earlier_turns_above_the_window_refuses_before_the_dispatch() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
-    let replies = finish_then_advisory("resp_e1").to_vec();
+    let replies = vec![finish_stream("resp_e1")];
     let (scope, chapter_id, first, served) = plan_run(&store, &admin, "48e", replies).await;
     complete_plan(&store, &admin, &scope, &first).await;
     let request = open_session_request(&store, &scope, "49e0").await;
@@ -450,28 +441,31 @@ async fn a_full_input_with_the_earlier_turns_above_the_window_refuses_before_the
 
     assert_eq!(
         (refused.await, served.await.unwrap().len()),
-        (json!(["refused", "conversation_too_long", 0]), 2)
+        (json!(["refused", "conversation_too_long", 0]), 1)
     );
 }
 
 /// ADR 0102 section 2: the final answer of a completed Run is an earlier turn also when the
-/// successor Model Attempt of an unknown closing request holds it.
+/// successor Model Attempt of an unknown continuation request holds its `finish` call.
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
 async fn a_final_answer_on_a_successor_attempt_is_an_earlier_turn() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
+    // The Host refuses the call of the first response, so the Run continues. The stream of the
+    // continuation breaks, and its successor holds the `finish` call.
     let replies = vec![
-        finish_stream("resp_491"),
+        calls_stream("resp_491", &[("call_notes", "look_up_notes", "{}")]),
         broken_stream("resp_491c"),
         stored("resp_491c", "in_progress"),
-        advisory_stream("resp_491s"),
+        finish_stream("resp_491s"),
         stored("resp_491c", "completed"),
     ];
     let (scope, chapter_id, first, served) = plan_run(&store, &admin, "491", replies).await;
     complete_plan(&store, &admin, &scope, &first).await;
     // After the unknown create, the next Run refuses before the dispatch
-    // (`expiry_rebuild_unknown_create`), and its record holds the earlier turns.
+    // (`expiry_rebuild_unknown_create`) with no Model Attempt, and its record holds the earlier
+    // turns.
     let second = Admission {
         destination: plan(),
         message: "Make Mara older.",
@@ -482,10 +476,27 @@ async fn a_final_answer_on_a_successor_attempt_is_an_earlier_turn() {
     .await;
     complete_plan(&store, &admin, &scope, &second).await;
     let earlier = json!([[&first, "author"], [&first, "answer"]]);
+    let refusal = json_of(
+        &admin,
+        "SELECT jsonb_build_array(status, settlement->>'capability',
+                (SELECT count(*) FROM storyos.model_attempts AS attempt
+                  WHERE attempt.run_id = run.run_id))::text
+           FROM storyos.agent_runs AS run WHERE run_id = $1::text::uuid",
+        &[&second],
+    )
+    .await;
 
     assert_eq!(
-        (recorded(&admin, &second).await, served.await.unwrap().len()),
-        (json!([[0, &earlier]]), 5)
+        (
+            refusal,
+            recorded(&admin, &second).await,
+            served.await.unwrap().len()
+        ),
+        (
+            json!(["refused", "expiry_rebuild_unknown_create", 0]),
+            json!([[0, &earlier]]),
+            5
+        )
     );
 }
 
@@ -496,7 +507,7 @@ async fn a_final_answer_on_a_successor_attempt_is_an_earlier_turn() {
 async fn a_prior_binding_with_no_reference_sends_a_full_input_that_must_fit() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
-    let replies = finish_then_advisory("resp_493").to_vec();
+    let replies = vec![finish_stream("resp_493")];
     let (scope, chapter_id, first, served) = plan_run(&store, &admin, "493", replies).await;
     complete_plan(&store, &admin, &scope, &first).await;
     admin
@@ -513,6 +524,6 @@ async fn a_prior_binding_with_no_reference_sends_a_full_input_that_must_fit() {
 
     assert_eq!(
         (refused.await, served.await.unwrap().len()),
-        (json!(["refused", "conversation_too_long", 0]), 2)
+        (json!(["refused", "conversation_too_long", 0]), 1)
     );
 }

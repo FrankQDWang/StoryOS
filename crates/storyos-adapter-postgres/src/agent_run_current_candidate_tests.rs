@@ -149,8 +149,7 @@ async fn the_next_run_step_reads_the_candidate_that_the_author_edited_and_a_late
             json!([
                 [0, [reference]],
                 [1, [moved(&reference, &edited_revision, &edited_text)]],
-                [2, [moved(&reference, &revised, &revised_text)]],
-                [3, [moved(&reference, &revised, &revised_text)]]
+                [2, [moved(&reference, &revised, &revised_text)]]
             ]),
             json!([[edited_text], [edited_text]]),
             json!("completed"),
@@ -194,26 +193,22 @@ async fn a_run_with_no_accepted_call_after_the_author_edit_completes_with_its_fi
     };
 
     // The call of the first RunStep is refused and its `finish` call does not count. The next
-    // RunStep reads the edited text and calls only `finish`. The closing RunStep continues that
-    // response with the same input, so its request sends only the output, and it answers.
+    // RunStep reads the edited text and calls only `finish`, which ends the Run with its answer.
     assert_eq!(
         (
             status,
             text,
             step_references(&admin, &run_id).await,
             sent_revision(&admin, &run_id, "1", &edited).await,
-            sent_revision(&admin, &run_id, "2", &edited).await,
         ),
         (
             "Completed".to_owned(),
             FINAL_TEXT.to_owned(),
             json!([
                 [0, [reference]],
-                [1, [moved(&reference, &edited, &edited_text)]],
-                [2, [moved(&reference, &edited, &edited_text)]]
+                [1, [moved(&reference, &edited, &edited_text)]]
             ]),
             json!([[edited_text], [edited_text]]),
-            json!([[edited_text], []]),
         )
     );
 }
@@ -430,24 +425,22 @@ async fn a_run_whose_candidate_the_author_emptied_completes_with_its_final_text(
         panic!("{decision:?}");
     };
 
-    // The reference covers the empty candidate. The next RunStep sends it, and the closing
-    // RunStep continues that response with the same input and answers.
+    // The reference covers the empty candidate. The next RunStep sends it, and its `finish`
+    // call ends the Run with its answer.
     assert_eq!(
         (
             status,
             text,
             emptied_text.clone(),
-            step_references(&admin, &run_id).await[2].clone(),
+            step_references(&admin, &run_id).await[1].clone(),
             sent_revision(&admin, &run_id, "1", &emptied).await,
-            sent_revision(&admin, &run_id, "2", &emptied).await,
         ),
         (
             "Completed".to_owned(),
             FINAL_TEXT.to_owned(),
             String::new(),
-            json!([2, [moved(&reference, &emptied, "")]]),
+            json!([1, [moved(&reference, &emptied, "")]]),
             json!([[""], [""]]),
-            json!([[""], []]),
         )
     );
 }

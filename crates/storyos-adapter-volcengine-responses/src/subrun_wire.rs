@@ -21,9 +21,9 @@ You work in steps. In each step, call one or more of the supplied functions. Sto
 each call and gives you its result in the next step. When StoryOS refuses a call, the result \
 gives the reason, and you can correct the call.
 
-When the task is complete, call finish. After the result of finish, write your final answer as \
-text, and call no function. The assistant gets only this final answer, and it does not see your \
-steps. Thus the answer must be complete by itself. Give each fact with the Chapter that it comes \
+When the task is complete, call finish, and put your complete final answer in its argument \
+answer. The assistant gets only this answer: it does not see your steps or the text that you \
+write outside the answer. Thus the answer must be complete by itself. Give each fact with the Chapter that it comes \
 from. When you did not find something, say so. Write in the language of the manuscript.";
 
 /// The Host instructions of one RunStep of a Subrun: the instructions of a Subrun, its limit,
@@ -66,11 +66,7 @@ pub(crate) fn subrun_instructions(request: &CreateRequest) -> String {
     if !request.tool_outputs.is_empty() {
         paragraphs.push(storyos_core::TOOL_RESULT_SOURCE_TAG_INSTRUCTION.to_owned());
     }
-    crate::step_limit_wire::with_notice(
-        paragraphs.join("\n\n"),
-        request.run_step,
-        request.tool_choice,
-    )
+    crate::step_limit_wire::with_notice(paragraphs.join("\n\n"), request.run_step)
 }
 
 /// The canonical JSON body of one RunStep of a Subrun.

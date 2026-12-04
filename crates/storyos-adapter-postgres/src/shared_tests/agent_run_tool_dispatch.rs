@@ -2,7 +2,7 @@
 
 use crate::shared_tests::agent_run_retrieval::{TestCredential, destination, research_run};
 use crate::shared_tests::agent_run_tool_call::text_and_call_stream;
-use crate::shared_tests::agent_run_tool_exposure::{advisory_stream, finish_stream};
+use crate::shared_tests::agent_run_tool_exposure::finish_stream;
 use crate::shared_tests::json_row::json_of;
 use crate::statement_cache::Client;
 use serde_json::{Value, json};
@@ -107,8 +107,8 @@ pub(crate) fn mcp_replies(tools: Value, call: Option<String>) -> Vec<String> {
 }
 
 /// One Run whose decision requests one `web_search` ToolCall, with the research Tool enabled
-/// and its evidence endpoint at the fake MCP server `mcp_base`. The continuation RunStep gets an
-/// Advisory.
+/// and its evidence endpoint at the fake MCP server `mcp_base`. The continuation RunStep gets a
+/// `finish` call with the final answer (ADR 0111).
 pub(crate) async fn tool_run(
     store: &crate::PostgresProjectReader,
     admin: &Client,
@@ -124,7 +124,6 @@ pub(crate) async fn tool_run(
             "completed",
         ),
         finish_stream(&format!("resp_{prefix}_2")),
-        advisory_stream(&format!("resp_{prefix}_3")),
     ])
     .await;
     let (scope, run_id) = research_run(store, admin, prefix, &model_base).await;

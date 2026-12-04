@@ -2,9 +2,9 @@
 //! `SCRIPT:start_subrun` gets one `start_subrun` call in its first request, with the call
 //! identifier `call_start_subrun`. Its brief is `SCRIPT:read_chapter <number>`, where `<number>`
 //! is the number of the Current Chapter in the Chapter list, so the Subrun reads the Current
-//! Chapter, then calls `finish`, and then gives its final answer. The parent then calls `finish`,
-//! and its final answer is `SUBRUN_ANSWER_PREFIX` and the result of each `start_subrun` call, one
-//! for each line. `SCRIPT:start_subrun <count>` gets `<count>` such calls in one response, with
+//! Chapter, and then calls `finish` with its final answer. The parent then calls `finish`, and
+//! its final answer is `SUBRUN_ANSWER_PREFIX` and the result of each `start_subrun` call, one for
+//! each line. `SCRIPT:start_subrun <count>` gets `<count>` such calls in one response, with
 //! the call identifiers `call_start_subrun_0`, `call_start_subrun_1`, and so on. The count is at
 //! most `SUBRUN_SCRIPT_CALLS_MAX`. The script can follow the compaction prefix of the Host fake
 //! (ADR 0093).
@@ -31,16 +31,9 @@ const SUBRUN_SCRIPT_CALLS_MAX: usize = SUBRUN_REQUESTS_MAX as usize + 1;
 /// The scripted response of `request`, or `None` when the usual script applies.
 pub(crate) fn plan(request: &CreateRequest) -> Option<FakeCreate> {
     let count = call_count(crate::script_message(&request.author_message))?;
-    let answers: Vec<&str> = (request.tool_outputs.iter())
-        .filter(|output| output.name == ToolOperation::StartSubrun.function_name())
-        .map(|output| output.output.as_str())
-        .collect();
-    match (request.tool_choice, answers.is_empty()) {
-        (ToolChoice::None, false) => Some(crate::create_plan::complete(
-            &[&[SUBRUN_ANSWER_PREFIX][..], &answers].concat().join("\n"),
-        )),
-        (ToolChoice::None, true) | (_, false) => None,
-        (_, true) => {
+    match (request.tool_choice, answer(request)) {
+        (ToolChoice::None, _) | (_, Some(_)) => None,
+        (ToolChoice::Required, None) => {
             let brief = format!("SCRIPT:read_chapter {}", current_chapter(request));
             let arguments =
                 serde_json::json!({ "title": SUBRUN_SCRIPT_TITLE, "brief": brief }).to_string();
@@ -52,6 +45,17 @@ pub(crate) fn plan(request: &CreateRequest) -> Option<FakeCreate> {
             Some(FakeCreate { items })
         }
     }
+}
+
+/// The final answer of the parent Run of the script after the result of its `start_subrun`
+/// calls, or `None`.
+pub(crate) fn answer(request: &CreateRequest) -> Option<String> {
+    call_count(crate::script_message(&request.author_message))?;
+    let answers: Vec<&str> = (request.tool_outputs.iter())
+        .filter(|output| output.name == ToolOperation::StartSubrun.function_name())
+        .map(|output| output.output.as_str())
+        .collect();
+    (!answers.is_empty()).then(|| [&[SUBRUN_ANSWER_PREFIX][..], &answers].concat().join("\n"))
 }
 
 /// The count of `start_subrun` calls of `script`: `Some(None)` for one call with no index,

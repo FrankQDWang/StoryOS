@@ -256,7 +256,7 @@ test("pauseAgentRun and cancelAgentRun stay distinct and keep a terminal Run imm
 
 test("cancellation fences late Worker output and does not hide a Proposal", async () => {
   const dispatchHold = join(tmpdir(), `storyos-s3-17-dispatch-${randomBytes(6).toString("hex")}.hold`);
-  const decisionHold = join(tmpdir(), `storyos-s3-17-decision-${randomBytes(6).toString("hex")}.hold`);
+  const stepHold = join(tmpdir(), `storyos-s3-17-step-${randomBytes(6).toString("hex")}.hold`);
   const started = await startServer();
   const workers: Array<Promise<void>> = [];
   try {
@@ -265,7 +265,7 @@ test("cancellation fences late Worker output and does not hide a Proposal", asyn
     const cancelFetch: typeof fetch = (input, init) => {
       const path = new URL(input instanceof Request ? input.url : String(input)).pathname;
       if (path.endsWith("/anti-forgery-challenges")) {
-        assert.ok(!existsSync(dispatchHold) && !existsSync(decisionHold),
+        assert.ok(!existsSync(dispatchHold) && !existsSync(stepHold),
           "cancellation Challenge requested while a Worker is held");
       }
       return prepared.fetchImpl(input, init);
@@ -327,7 +327,7 @@ test("cancellation fences late Worker output and does not hide a Proposal", asyn
     unlinkSync(dispatchHold);
     await Promise.all([staleWorker, recoverer]);
     assert.equal(recovered.status, "completed");
-    // The recovery settles the held Attempt of the first RunStep. The default read shows the closing RunStep.
+    // The recovery settles the held Attempt of the first RunStep, the one RunStep of the Run (ADR 0111).
     const recoveredFirst = await inspectFirstRunStep(started.baseUrl, prepared, recoverRun.effect.run_id);
     if (recoveredFirst.model_attempt.kind !== "present") throw new Error("expected recovered attempt");
     assert.equal(recoveredFirst.model_attempt.model_attempt_id, attemptId);
@@ -360,21 +360,24 @@ test("cancellation fences late Worker output and does not hide a Proposal", asyn
     };
     await challenged(started.baseUrl, prepared.fetchImpl, prepared.projectId, "PUT", "/api/v1/projects/{project_id}/assistance", restore.command_schema, await digestUpdateProjectAssistance(restore), id("c255"), (antiForgery) => updateProjectAssistance({ baseUrl: started.baseUrl, projectId: prepared.projectId, fetchImpl: prepared.fetchImpl, idempotencyKey: id("c255"), antiForgery, request: restore }));
 
-    const proposalRun = await admit(started.baseUrl, prepared.fetchImpl, prepared.projectId, prepared.chapterId, id("c261"), "Revise this passage: keep the voice.");
+    const proposalRun = await admit(started.baseUrl, prepared.fetchImpl, prepared.projectId, prepared.chapterId, id("c261"),
+      "Revise this passage: keep the voice. SCRIPT:propose_alone");
     const proposalCancelChallenge = await cancelChallenge(started.baseUrl, cancelFetch, prepared.projectId, id("c271"), id("c272"));
-    writeFileSync(decisionHold, "hold");
-    const decisionWorker = settleHeld({ STORYOS_TEST_FAKE_DECISION_HOLD_PATH: decisionHold });
+    writeFileSync(stepHold, "hold");
+    // The first RunStep opens the Proposal with the `propose_edit` call alone. The Worker holds at the dispatch of the
+    // second RunStep, before the response with the `finish` call ends the Run (ADR 0111).
+    const decisionWorker = settleHeld({ STORYOS_TEST_FAKE_DISPATCH_HOLD_PATH: stepHold,
+      STORYOS_TEST_FAKE_DISPATCH_HOLD_FROM: "2" });
     workers.push(decisionWorker);
-    // The first RunStep opens the Proposal. The Worker holds after the decision of the closing RunStep (ADR 0091).
-    await waitFor(() => queryPostgres(`SELECT payload #>> '{decision,kind}' FROM storyos.model_attempts
-      WHERE run_id = '${proposalRun.effect.run_id}'::uuid AND decision_position = 1;`), (kind) => kind === "advisory");
+    await waitFor(() => queryPostgres(`SELECT count(*)::text FROM storyos.model_attempts
+      WHERE run_id = '${proposalRun.effect.run_id}'::uuid AND decision_position = 1;`), (count) => count === "1");
     const beforeCancelProposal = await inspectRun(started.baseUrl, prepared, proposalRun.effect.run_id);
     if (beforeCancelProposal.decision.kind !== "prose_change") throw new Error("expected prose");
     if (beforeCancelProposal.decision.opened_proposal.kind !== "present") throw new Error("expected proposal");
     const proposalId = beforeCancelProposal.decision.opened_proposal.proposal_id;
     const cancelledProposal = await postCancel(started.baseUrl, cancelFetch, prepared.projectId, proposalRun.effect.run_id, id("c271"), id("c272"), proposalCancelChallenge);
     assert.equal(cancelledProposal.response.effect.kind, "applied");
-    unlinkSync(decisionHold);
+    unlinkSync(stepHold);
     await decisionWorker;
     const proposal = await getProposal({
       baseUrl: started.baseUrl,
@@ -390,7 +393,7 @@ test("cancellation fences late Worker output and does not hide a Proposal", asyn
     assert.equal(cancelledProposalInspect.decision.kind, "prose_change");
   } finally {
     if (existsSync(dispatchHold)) unlinkSync(dispatchHold);
-    if (existsSync(decisionHold)) unlinkSync(decisionHold);
+    if (existsSync(stepHold)) unlinkSync(stepHold);
     await Promise.allSettled(workers);
     await stopRealServer(started.server);
   }

@@ -242,7 +242,8 @@ async fn load_prior_binding(
 ) -> Result<Option<LoadedPrior>, CompleteAgentRunError> {
     let row = client
         .query_opt(
-            "SELECT attempt.continuation_binding_id::text, attempt.payload::text
+            concat!(
+                "SELECT attempt.continuation_binding_id::text, attempt.payload::text
                FROM storyos.model_attempts AS attempt
                JOIN storyos.agent_runs AS run
                  ON (run.owner_user_id, run.project_id, run.run_id) =
@@ -256,10 +257,17 @@ async fn load_prior_binding(
                 AND attempt.continuation_binding_id IS NOT NULL
                 AND attempt.dispatch_state = 'settled'
                 AND ((run.status = 'completed' AND run.run_id <> $4::text::uuid
-                      -- A function request response has calls with no output outside its Run.
-                      AND attempt.payload #>> '{decision,kind}' IS DISTINCT FROM 'tool_request')
+                      -- A function request response has calls with no output outside its Run,
+                      -- but the response with the `finish` call that ended its Run gets an
+                      -- output for each call in the next Run (ADR 0111).
+                      AND (attempt.payload #>> '{decision,kind}' IS DISTINCT FROM 'tool_request'
+                           OR EXISTS (SELECT 1 FROM (",
+                crate::agent_run_final_answer::counted_finish_rows!("run"),
+                ") AS counted
+                                       WHERE counted.model_attempt_id = attempt.model_attempt_id)))
                      OR run.run_id = $4::text::uuid)
-              ORDER BY run.run_id DESC, attempt.decision_position DESC LIMIT 1",
+              ORDER BY run.run_id DESC, attempt.decision_position DESC LIMIT 1"
+            ),
             &[
                 &claim.project_scope.owner_user_id.as_ref(),
                 &claim.project_scope.project_id.as_ref(),

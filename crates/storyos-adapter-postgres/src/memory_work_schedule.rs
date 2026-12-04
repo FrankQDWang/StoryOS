@@ -523,7 +523,8 @@ async fn unread_runs(
 ) -> Result<Vec<ConversationRunMessages>, ProjectReadError> {
     let rows = client
         .query(
-            "SELECT run.run_id::text, message.author, message.text
+            concat!(
+                "SELECT run.run_id::text, message.author, message.text
                FROM storyos.agent_runs AS run
               CROSS JOIN LATERAL (
                 SELECT true AS author, run.author_message AS text, -1::numeric AS position
@@ -536,15 +537,11 @@ async fn unread_runs(
                    AND input.payload->>'run_id' = run.run_id::text
                    AND (input.payload->>'input_position')::numeric <= run.active_decision_position
                 UNION ALL
-                (SELECT false, attempt.payload #>> '{decision,text}', 1e30
-                   FROM storyos.model_attempts AS attempt
-                  WHERE (attempt.owner_user_id, attempt.project_id, attempt.run_id) =
-                        (run.owner_user_id, run.project_id, run.run_id)
-                    AND attempt.attempt_role = 'decision'
-                    AND attempt.decision_position = run.active_decision_position
-                    AND attempt.payload #>> '{decision,kind}' = 'advisory'
-                    AND attempt.payload #> '{decision,selected}' = 'true'::jsonb
-                    AND COALESCE(attempt.payload #>> '{decision,text}', '') <> ''
+                (SELECT false, answer.text, 1e30
+                   FROM (",
+                crate::agent_run_final_answer::final_answer_rows!("run"),
+                ") AS answer
+                  WHERE COALESCE(answer.text, '') <> ''
                   LIMIT 1)
               ) AS message
               WHERE (run.owner_user_id, run.project_id, run.conversation_id) =
@@ -558,7 +555,8 @@ async fn unread_runs(
                         ORDER BY capture.capture_id DESC
                         LIMIT 1),
                       '00000000-0000-0000-0000-000000000000'::uuid)
-              ORDER BY run.run_id, message.position",
+              ORDER BY run.run_id, message.position"
+            ),
             keys,
         )
         .await

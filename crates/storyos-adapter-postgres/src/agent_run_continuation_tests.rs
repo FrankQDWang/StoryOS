@@ -99,9 +99,11 @@ async fn the_request_after_an_opened_proposal_continues_the_prior_response_with_
     let tool_loop = DeploymentDestination::HostFakeToolLoop;
     let fixture = Fixture::new(&store, &admin, 0xcd0, tool_loop.clone()).await;
     let (scope, first) = (&fixture.scope, &fixture.source_run);
+    // RunStep 0 calls `propose_edit` alone, and RunStep 1 calls `finish`.
+    let message = format!("{REVISE} SCRIPT:propose_alone");
     let edit = Admission {
         destination: tool_loop,
-        message: REVISE,
+        message: &message,
         conversation: ConversationSelection::Existing {
             conversation_id: conversation(&admin, first).await,
         },
@@ -110,7 +112,7 @@ async fn the_request_after_an_opened_proposal_continues_the_prior_response_with_
     .admit(&store, scope, &fixture.chapter_id, "cd8")
     .await;
     complete(&store, &admin, scope, &edit).await;
-    let first_closing = requests(&admin, first).await.last().unwrap()[3].clone();
+    let first_finish = requests(&admin, first).await.last().unwrap()[3].clone();
     let steps = requests(&admin, &edit).await;
     let reserved = reserved_blocks(&admin, &edit).await;
     let targets = steps[0][4].as_array().unwrap().clone();
@@ -120,8 +122,8 @@ async fn the_request_after_an_opened_proposal_continues_the_prior_response_with_
         .cloned()
         .collect();
 
-    // The `propose_edit` call of RunStep 0 reserves its block, so the closing request has other
-    // targets. It still continues the response of RunStep 0, and it sends the current input.
+    // The `propose_edit` call of RunStep 0 reserves its block, so the request of RunStep 1 has
+    // other targets. It still continues the response of RunStep 0, and it sends the current input.
     assert_eq!(
         (
             steps.clone(),
@@ -133,7 +135,7 @@ async fn the_request_after_an_opened_proposal_continues_the_prior_response_with_
                 json!([
                     0,
                     "incremental",
-                    first_closing,
+                    first_finish,
                     steps[0][3],
                     targets,
                     steps[0][6],
@@ -186,7 +188,9 @@ async fn a_run_step_after_a_steering_input_an_author_edit_or_a_head_move_continu
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
     let tool_loop = DeploymentDestination::HostFakeToolLoop;
-    let message = "Help with this passage.";
+    // The first response of each Run with an Author Edit is a text, so the Run has a next
+    // RunStep. A `finish` call that counted would end the Run (ADR 0111).
+    let message = "SCRIPT:text_first";
     let edited = "Still, ";
     // A steering input while the first request is out.
     let (scope, _, steered) = queued(&store, "cca").await;

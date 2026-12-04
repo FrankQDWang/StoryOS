@@ -67,6 +67,9 @@ pub(crate) struct PriorChain {
     pub prior_input: storyos_application::PriorInput,
     /// What the prior response called, for the RunStep of the request.
     pub prior_response: storyos_application::PriorResponseCalls,
+    /// The output text that the Host gives each call of the prior response with no ToolCall of
+    /// this Run, as `PriorResponse::host_call_outputs` gives it.
+    pub host_call_outputs: Vec<String>,
 }
 
 /// The prior binding that the current continuation decision selects, or `None` when the decision
@@ -116,13 +119,15 @@ pub(crate) async fn prior_chain(
     let Some(row) = row else {
         return Ok(None);
     };
-    let prior_response = crate::agent_run_prior_response::PriorResponse::load(
+    let prior = crate::agent_run_prior_response::PriorResponse::load(
         client,
         claim,
         crate::agent_run_prior_response::PriorKey::Binding(&binding),
     )
-    .await?
-    .calls(claim, crate::agent_run_finish_rule::run_step_place(run)?);
+    .await?;
+    let prior_response = prior.calls(claim, crate::agent_run_finish_rule::run_step_place(run)?);
+    let host_call_outputs =
+        prior.host_call_outputs(claim, crate::agent_run_finish_rule::run_step_place(run)?);
     Ok(Some(PriorChain {
         model_attempt_id: row.get(/*idx*/ 0),
         reference: row.get(/*idx*/ 1),
@@ -132,6 +137,7 @@ pub(crate) async fn prior_chain(
         decision_id: row.get(/*idx*/ 3),
         prior_input: continuation.prior_input,
         prior_response,
+        host_call_outputs,
     }))
 }
 
@@ -202,6 +208,7 @@ async fn waiting_outputs(
         None => Vec::new(),
     };
     outputs.retain(|output| output.origin == ToolOutputOrigin::PriorResponse);
+    outputs.extend(prior.earlier_run_outputs(claim));
     let unexecuted = prior.unexecuted_calls(&outputs)?;
     Ok((outputs, unexecuted))
 }

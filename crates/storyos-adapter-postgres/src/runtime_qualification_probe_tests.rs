@@ -275,10 +275,7 @@ async fn only_an_authorized_pending_tool_entry_dispatches_its_probe_with_no_deci
                 }),
                 text("resp_b4b")
             )],
-            vec![
-                (CreatePurpose::Decision, None),
-                (CreatePurpose::Decision, text("resp_b4d_finish"))
-            ],
+            vec![(CreatePurpose::Decision, None)],
             [
                 text("completed"),
                 None,

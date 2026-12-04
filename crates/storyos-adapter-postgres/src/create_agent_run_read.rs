@@ -189,6 +189,7 @@ pub(super) async fn load_agent_run(
         )
         .await?,
     };
+    let mut answer_binding = row.get::<_, Option<String>>(12);
     if let Some(selection) = crate::agent_run_successor::load_successor_selection(
         client,
         scope,
@@ -198,6 +199,7 @@ pub(super) async fn load_agent_run(
     .await?
         && let Some(model) = record.model.as_mut()
     {
+        answer_binding.clone_from(&selection.continuation_binding_id);
         record.decision = inspect_decision(
             /*settlement*/ None,
             Some(&selection.payload),
@@ -218,6 +220,14 @@ pub(super) async fn load_agent_run(
             .to_owned();
     }
     if requested_attempt.is_none() {
+        crate::agent_run_final_answer::public_decision(
+            client,
+            scope,
+            run_id,
+            answer_binding,
+            &mut record.decision,
+        )
+        .await?;
         record.results = Some(
             crate::agent_run_results::load(client, scope, run_id, status, &record.decision).await?,
         );

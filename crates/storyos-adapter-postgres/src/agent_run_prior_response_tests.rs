@@ -151,12 +151,11 @@ async fn a_request_after_a_steering_input_between_two_requests_answers_each_call
     let (store, admin) = stores().await;
     let (scope, _, run_id) = queued(&store, "570").await;
     let input = steering(&store, &scope, 0x57f0, &run_id, "Keep the voice.", None).await;
-    // After the result of the `finish` call of RunStep 1, and before the closing request goes
-    // out: the RunStep that reads the input has the next position, and the closing RunStep has
-    // no Model Attempt.
+    // While the response of RunStep 1 with the `finish` call is out: the Run completes at that
+    // call and opens again, and the next RunStep reads the input (ADR 0111 section 5).
     let author = AuthorAt::new(
         &store,
-        Moment::BeforeRequest(2),
+        Moment::DuringRequest(1),
         AuthorAction::Steer(vec![input]),
     );
     let adapter = RealWire::new(author);
@@ -169,18 +168,15 @@ async fn a_request_after_a_steering_input_between_two_requests_answers_each_call
         .unwrap()
         .unwrap();
 
-    // The closing request of RunStep 2 is prepared, and then the input stops it. The request of
-    // the RunStep that read the input names the response of RunStep 1, so it answers the
-    // `finish` call of that response after the current input. The response of that RunStep read
-    // the input, so the closing request after it sends only the output of its call.
+    // The request of the RunStep that read the input names the response of RunStep 1, so it
+    // answers the `finish` call of that response after the current input. Its own `finish` call
+    // ends the Run.
     assert_eq!(
         (adapter.requests(), record.status),
         (
             json!([
                 ["decision", false, ["message"]],
-                ["decision", true, [["output", "call_finish"]]],
                 ["decision", true, ["message", ["output", "call_finish"]]],
-                ["decision", true, [["output", "call_finish_1"]]],
             ]),
             AgentRunStatus::Completed,
         )
@@ -203,10 +199,7 @@ async fn the_next_run_sends_the_author_request_and_answers_each_call_of_the_earl
             ["571", "572", "573"],
             "SCRIPT:never_finish",
             "Help again.".to_owned(),
-            json!([
-                ["decision", true, ["message", unexecuted[0], unexecuted[1]]],
-                ["decision", true, [["output", "call_finish"]]],
-            ]),
+            json!([["decision", true, ["message", unexecuted[0], unexecuted[1]]]]),
         ),
         // The response of RunStep 24 has only the two calls. The summary request of the next
         // Run answers them before its instruction, and the later request starts a new
@@ -218,20 +211,15 @@ async fn the_next_run_sends_the_author_request_and_answers_each_call_of_the_earl
             json!([
                 ["summary", true, [unexecuted[0], unexecuted[1], "message"]],
                 ["decision", false, ["message"]],
-                ["decision", true, [["output", "call_finish"]]],
             ]),
         ),
-        // The closing response of the earlier Run has a final answer and no call. It is not a
-        // response of the next Run, so the first request of the next Run sends the author request
-        // and no Host sentence (ADR 0110 section 5).
+        // The earlier Run ended at its response with the `finish` call. The first request of the
+        // next Run sends the author request, and then the empty result of that call (ADR 0111).
         (
             ["577", "578", "579"],
             "Help with this passage.",
             "Help again.".to_owned(),
-            json!([
-                ["decision", true, ["message"]],
-                ["decision", true, [["output", "call_finish"]]],
-            ]),
+            json!([["decision", true, ["message", ["output", "call_finish"]]]]),
         ),
     ];
     for ([first, limited, next], script, message, expected) in cases {
@@ -278,7 +266,7 @@ struct NoCallRun {
     recorded: Value,
     status: AgentRunStatus,
     decision: AgentRunDecisionInspect,
-    /// The text of the response of the last RunStep.
+    /// The final answer of the Run.
     final_answer: Option<String>,
     proposals: i64,
 }
@@ -317,11 +305,14 @@ async fn no_call_run(prefix: &str, message: &str, steering_input: Option<&str>) 
         .unwrap();
     let row = admin
         .query_one(
-            "SELECT (SELECT payload #>> '{decision,text}' FROM storyos.model_attempts
-                      WHERE run_id = $1::text::uuid AND attempt_role = 'decision'
-                      ORDER BY decision_position DESC LIMIT 1),
+            concat!(
+                "SELECT (SELECT answer.text FROM (",
+                crate::agent_run_final_answer::final_answer_rows!("run"),
+                ") AS answer),
                     (SELECT count(*) FROM storyos.proposals
-                      WHERE source_run_id = $1::text::uuid)",
+                      WHERE source_run_id = $1::text::uuid)
+               FROM storyos.agent_runs AS run WHERE run.run_id = $1::text::uuid"
+            ),
             &[&run_id],
         )
         .await
@@ -390,7 +381,7 @@ async fn the_request_after_a_response_with_no_function_call_sends_the_host_sente
     // RunStep 0 settles a `propose_edit` call, and RunStep 1 answers with a text. The Proposal
     // changes the target blocks, so the request of RunStep 1 sends the current input again. The
     // request of RunStep 2 sends the Host sentence and no Tool output, and the fake destination
-    // records the same.
+    // records the same. The `finish` call of RunStep 2 ends the Run.
     assert_eq!(
         (
             run.requests,
@@ -409,13 +400,17 @@ async fn the_request_after_a_response_with_no_function_call_sends_the_host_sente
                     ["message", ["output", "call_propose_edit_0_0"]]
                 ],
                 ["decision", true, ["no_function_call"]],
-                ["decision", true, [["output", "call_finish"]]],
             ]),
             json!([
                 [true, null, false],
                 [true, null, true],
-                [false, NO_FUNCTION_CALL_INPUT, false],
-                [false, null, true]
+                // The Host sentence of ADR 0111 section 8.
+                [
+                    false,
+                    "Your last response had no function call, and the author does not see its \
+                     text: call a Tool, or call finish with the complete final answer.",
+                    false
+                ]
             ]),
             AgentRunStatus::Completed,
             Some(ADVISORY_TEXT.to_owned()),
@@ -439,13 +434,8 @@ async fn a_run_with_no_settled_tool_call_does_not_send_the_author_request_again(
             json!([
                 ["decision", false, ["message"]],
                 ["decision", true, ["no_function_call"]],
-                ["decision", true, [["output", "call_finish"]]],
             ]),
-            json!([
-                [true, null, false],
-                [false, NO_FUNCTION_CALL_INPUT, false],
-                [false, null, true]
-            ]),
+            json!([[true, null, false], [false, NO_FUNCTION_CALL_INPUT, false]]),
             AgentRunStatus::Completed,
         )
     );
@@ -490,7 +480,6 @@ async fn a_steering_input_goes_before_the_host_sentence() {
                 ],
                 ["decision", true, ["no_function_call"]],
                 ["decision", true, ["message", "no_function_call"]],
-                ["decision", true, [["output", "call_finish"]]],
             ]),
             AgentRunStatus::Completed,
             1,
@@ -530,4 +519,53 @@ async fn a_model_that_never_calls_a_function_stops_at_the_limit_of_24_run_steps(
         run.decision,
         AgentRunDecisionInspect::Advisory { text, .. } if text == ADVISORY_TEXT
     ));
+}
+
+/// The compaction estimate counts the output text that the request sends for each call of the
+/// prior response with no ToolCall of the Run: the sentence of an unexecuted call for each call of
+/// a response of the last RunStep, and the Host sentence for each call of the response with the
+/// `finish` call of an earlier Run (ADR 0056, ADR 0091 section 5, ADR 0111).
+#[test]
+fn the_estimate_gets_the_output_text_that_the_request_sends_for_each_call() {
+    let call = |call_id: &str, name: &str| super::PriorCall {
+        call_id: call_id.to_owned(),
+        name: name.to_owned(),
+        arguments: "{}".to_owned(),
+    };
+    let response = |function_request: bool| super::PriorResponse {
+        decision_id: None,
+        function_request,
+        calls: vec![
+            call("call_notes", "look_up_notes"),
+            call("call_finish", "finish"),
+        ],
+        run_id: "earlier".to_owned(),
+    };
+    let claim = storyos_application::ClaimedAgentRun {
+        project_scope: storyos_application::ProjectScope::new(
+            storyos_application::UserId::new("018f0000-0000-7001-8000-000000000001"),
+            storyos_application::ProjectId::new("018f0000-0000-7001-8000-000000000002"),
+        ),
+        run_id: "current".to_owned(),
+        fence_token: 1,
+    };
+    let place = storyos_core::AgentRunKind::Author.run_step_place(0);
+    let unexecuted = "StoryOS did not execute this call, because the Run reached its limit of 24 \
+                      RunSteps. No result is available, and this is not an empty result.";
+    let earlier = "StoryOS executed this call for an earlier author request. Its result is not \
+                   repeated here.";
+
+    let last_step_response = response(/*function_request*/ false);
+    let earlier_run_finish_response = response(/*function_request*/ true);
+
+    assert_eq!(
+        [
+            last_step_response.host_call_outputs(&claim, place),
+            earlier_run_finish_response.host_call_outputs(&claim, place),
+        ],
+        [
+            vec![unexecuted.to_owned(), unexecuted.to_owned()],
+            vec![earlier.to_owned(), String::new()],
+        ]
+    );
 }

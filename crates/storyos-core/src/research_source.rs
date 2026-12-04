@@ -131,7 +131,7 @@ pub fn capture_research_sources(
     let requested: &[String] = match intake {
         ToolIntake::WebFetch { urls } => urls,
         ToolIntake::WebSearch { .. }
-        | ToolIntake::Finish
+        | ToolIntake::Finish { .. }
         | ToolIntake::ProposeEdit(_)
         | ToolIntake::SubmitResearch { .. }
         | ToolIntake::ReadToolResult { .. }

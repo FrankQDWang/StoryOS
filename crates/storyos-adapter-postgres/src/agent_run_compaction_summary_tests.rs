@@ -6,8 +6,8 @@ use storyos_core::{ACTIVE_COMPACTION_REQUEST_PREFIX, DeploymentDestination};
 
 use crate::PostgresProjectReader;
 use crate::shared_tests::agent_run_compaction_summary::{
-    ADVICE, ChangingFake, finish_events, near_threshold, second_run_on_agent_plan, streamed,
-    with_usage,
+    ADVICE, ChangingFake, finish_events, near_threshold, refused_finish_events,
+    second_run_on_agent_plan, streamed, with_usage,
 };
 use crate::shared_tests::author_edit::AUTHOR_EDIT_TEST_LOCK;
 use crate::shared_tests::command_sequence_support::stores;
@@ -424,8 +424,9 @@ async fn a_chain_below_the_threshold_continues_with_no_compaction() {
 async fn a_chain_at_the_window_without_an_installed_summary_refuses_as_too_long() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
-    // The closing response of the first Run reports 1,015,900 tokens. The window after the output bound is
-    // 1,015,808 tokens. The summary stream drops, so no summary installs.
+    // The response with the `finish` call of the first Run reports 1,015,900 tokens. The window
+    // after the output bound is 1,015,808 tokens. The summary stream drops, so no summary
+    // installs.
     let mut dropped = streamed("resp_dropped", "The author keeps the rain.");
     dropped.truncate(/*len*/ 3);
     let run_id = compact_on_agent_plan(
@@ -433,9 +434,8 @@ async fn a_chain_at_the_window_without_an_installed_summary_refuses_as_too_long(
         &admin,
         ["ecd", "ece"],
         vec![
-            finish_events("resp_finish"),
             with_usage(
-                streamed("resp_decision", ADVICE),
+                finish_events("resp_finish"),
                 /*input*/ 1_015_800,
                 /*output*/ 100,
             ),
@@ -472,14 +472,14 @@ async fn a_chain_at_the_window_without_an_installed_summary_refuses_as_too_long(
 async fn a_later_run_step_counts_only_the_outputs_of_its_prior_response_in_the_expected_input() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
-    // The request at position 1 of the second Run sends only the output of the `finish` call of
-    // the response at position 0. The reported usage of that response already has the author
-    // message of 4,800 tokens. The threshold is 812,646 tokens.
+    // The request at position 1 of the second Run sends only the outputs of the two calls of the
+    // response at position 0, whose `finish` call does not count. The reported usage of that
+    // response already has the author message of 4,800 tokens. The threshold is 812,646 tokens.
     let message = "Help again. ".repeat(/*n*/ 400);
     let cases = [
-        // 810,646 tokens and the short output are below the threshold.
+        // 810,646 tokens and the short outputs are below the threshold.
         (["811", "812"], 810_546, None),
-        // 812,645 tokens are one token below the threshold, and the output puts them above it.
+        // 812,645 tokens are one token below the threshold, and the outputs put them above it.
         (["813", "814"], 812_545, Some("installed")),
     ];
     for (prefixes, input_tokens, install_state) in cases {
@@ -488,16 +488,18 @@ async fn a_later_run_step_counts_only_the_outputs_of_its_prior_response_in_the_e
             &admin,
             prefixes,
             &message,
+            // With no compaction, the request at position 1 gets the text, and the request at
+            // position 2 gets the `finish` call. With a compaction, the summary request gets the
+            // text, and the request at position 1 gets the `finish` call.
             vec![
                 finish_events("resp_finish"),
-                streamed("resp_decision", ADVICE),
                 with_usage(
-                    finish_events("resp_again"),
+                    refused_finish_events("resp_again"),
                     input_tokens,
                     /*output*/ 100,
                 ),
-                streamed("resp_closing", ADVICE),
-                streamed("resp_later_closing", ADVICE),
+                streamed("resp_text", ADVICE),
+                finish_events("resp_later"),
             ],
         )
         .await;

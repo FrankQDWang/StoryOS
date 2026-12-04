@@ -2,9 +2,9 @@
 //! gets one `update_plan` call with the same three step texts in each of its first three
 //! requests: in the first request the first step is `in_progress`, in the second request the
 //! first step is `completed` and the second step is `in_progress`, and in the third request each
-//! step is `completed` and a `finish` call follows. The call identifiers are
-//! `call_update_plan_<n>`, where `<n>` is the RunStep from 1. Each later request gets the usual
-//! script of the fake model, so the closing request writes the final answer. The script can
+//! step is `completed` and a `finish` call with the final answer follows. The call identifiers
+//! are `call_update_plan_<n>`, where `<n>` is the RunStep from 1. Each later request gets the
+//! usual script of the fake model. The script can
 //! follow the compaction prefix of the Host fake (ADR 0093).
 
 use storyos_application::CreateRequest;
@@ -44,7 +44,13 @@ pub(crate) fn plan(request: &CreateRequest) -> Option<FakeCreate> {
         &format!("_{}", recorded + 1),
         &arguments,
     );
-    let finish = (recorded == 2).then(|| function_call(ToolOperation::Finish, "", "{}"));
+    let finish = (recorded == 2).then(|| {
+        function_call(
+            ToolOperation::Finish,
+            "",
+            &crate::tool_loop_plan::finish_arguments(request),
+        )
+    });
     Some(FakeCreate {
         items: std::iter::once(call).chain(finish).collect(),
     })

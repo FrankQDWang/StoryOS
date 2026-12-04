@@ -18,9 +18,6 @@ use crate::shared_tests::model_gateway::{
     Admission, RuntimeClock, claim_run, queued_run, queued_run_offering,
 };
 
-/// The `tool_result` projection of an empty result (ADR 0085).
-const EMPTY_OUTPUT: &str = r#"<tool_result source="call_finish" state="empty">The tool answered with no entry.</tool_result>"#;
-
 /// The Run, each of its RunSteps in order with the `tool_choice`, the declared function names,
 /// the sent function outputs, and the `tool_result` sources of the Operation Requirement, each
 /// ToolCall row without its identities, and each Activity Run Event.
@@ -65,7 +62,7 @@ async fn run_facts(admin: &Client, run_id: &str) -> Value {
 
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
-async fn a_finish_call_settles_in_process_and_reenters_as_one_tool_result() {
+async fn a_finish_call_settles_in_process_and_ends_the_run_with_its_answer() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
     let (scope, _, run_id) =
@@ -88,29 +85,27 @@ async fn a_finish_call_settles_in_process_and_reenters_as_one_tool_result() {
     assert_eq!(
         run_facts(&admin, &run_id).await,
         json!({
-            "status": "completed", "position": 1,
+            "status": "completed", "position": 0,
+            // The `finish` call counts, so the Run sends no closing request (ADR 0111).
             "steps": [
                 {"position": 0, "decision": "tool_request", "tool_choice": "required",
                  "tools": ["propose_edit", "submit_research", "read_tool_result", "read_chapter", "search_manuscript", "write_memory", "read_memory_entry", "search_memory", "update_plan", "start_subrun", "finish"], "tool_outputs": [], "tool_results": []},
-                {"position": 1, "decision": "advisory", "tool_choice": "none",
-                 "tools": ["propose_edit", "submit_research", "read_tool_result", "read_chapter", "search_manuscript", "write_memory", "read_memory_entry", "search_memory", "update_plan", "start_subrun", "finish"],
-                 "tool_outputs": [{"call_id": "call_finish", "output": EMPTY_OUTPUT}],
-                 "tool_results": ["empty"]},
             ],
             "calls": [{
                 "decision_position": 0, "call_id": "call_finish", "call_position": 0,
                 "caller_route": "model", "function_name": "finish",
                 "registration_id": "host_tools", "tool_registration_revision": host,
-                "tool_spec_revision": "storyos.tool.finish.v1", "arguments": {},
+                "tool_spec_revision": "storyos.tool.finish.v2",
+                "arguments": {"answer": ADVISORY_TEXT},
                 "argument_digest":
-                  "sha256:44136fa355b3678a1146ad16f7e8649e94fb4fc21fe77e8310c060f61caaff8a",
+                  "sha256:9a99488439c469dba2796e68f1fa68cfd9ec415d824e256af424ace1c59ad1bf",
                 "state": "settled", "refusal": null, "destination_attempt_id": null,
                 "attempt": null, "effect_outcome": null, "result_text": "",
                 "result_digest": empty, "result_bytes": 0,
             }],
             "events": [{"kind": "tool_call_settled", "payload": {
                 "call_id": "call_finish", "tool_registration_revision": host,
-                "tool_spec_revision": "storyos.tool.finish.v1", "destination_attempt_id": null,
+                "tool_spec_revision": "storyos.tool.finish.v2", "destination_attempt_id": null,
                 "state": "settled", "refusal": null, "outcome": null, "result_bytes": 0,
             }}],
         })
@@ -214,7 +209,6 @@ async fn a_process_with_no_tool_adapter_executes_finish_and_refuses_the_research
             vec![
                 json!(["tool_request", "required", []]),
                 json!(["tool_request", "required", ["rejected", "ok"]]),
-                json!(["advisory", "none", ["rejected", "ok", "empty"]]),
             ],
             &json!("completed"),
         )

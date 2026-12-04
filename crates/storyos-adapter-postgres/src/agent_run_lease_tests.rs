@@ -12,14 +12,14 @@ use crate::statement_cache::Client;
 use crate::PostgresProjectReader;
 use crate::shared_tests::agent_run_lease::SteppedClock;
 use crate::shared_tests::agent_run_retrieval::{adapter, real_run};
-use crate::shared_tests::agent_run_tool_exposure::{advisory_stream, finish_stream};
+use crate::shared_tests::agent_run_tool_exposure::finish_stream;
 use crate::shared_tests::author_edit::AUTHOR_EDIT_TEST_LOCK;
 use crate::shared_tests::command_sequence_support::stores;
 use crate::shared_tests::model_gateway::claim_run;
 
 /// Serves one streamed Create. It reports the reference, then holds the response until the test
 /// releases it. A dropped release closes the stream with no terminal event. A released response
-/// ends with a `finish` call, and the closing request gets the final answer.
+/// ends with a `finish` call, which ends the Run (ADR 0111).
 async fn held_destination(
     reference: &'static str,
 ) -> (String, oneshot::Receiver<()>, oneshot::Sender<()>) {
@@ -40,10 +40,6 @@ async fn held_destination(
             let finish = finish_stream(reference);
             let (_head, events) = finish.split_once("\r\n\r\n").unwrap();
             stream.write_all(events.as_bytes()).await.unwrap();
-            drop(stream);
-            let mut closing = accepted(&listener).await;
-            let answer = advisory_stream(&format!("{reference}_closing"));
-            closing.write_all(answer.as_bytes()).await.unwrap();
         }
     });
     (base, received_rx, release)

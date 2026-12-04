@@ -105,10 +105,10 @@ async fn an_ordinary_request_dispatches_with_no_prompt_and_records_its_grant_sco
         grant_scope.as_deref(),
         Some("project_writing_assistance_v8")
     );
-    // The `finish` RunStep and the closing RunStep.
+    // The `finish` RunStep is the only RunStep.
     assert_eq!(
         (evidence.model_attempts, evidence.disclosure_events),
-        (2, 2)
+        (1, 1)
     );
     let admitted = serde_json::json!({
         "grant_id": grant_id,
@@ -403,7 +403,7 @@ async fn the_dispatch_claim_checks_the_current_grant_again_and_sends_nothing() {
     );
     assert_eq!(
         (rebound.status.as_str(), rebound.model_attempts),
-        ("completed", 2)
+        ("completed", 1)
     );
 }
 
@@ -431,7 +431,7 @@ async fn each_project_dispatches_only_under_its_own_grant() {
     assert_eq!(other, refused_before_claim());
     assert_eq!(
         (granted.status.as_str(), granted.model_attempts),
-        ("completed", 2)
+        ("completed", 1)
     );
 }
 
