@@ -44,6 +44,10 @@ _Avoid_: Split runtime repositories, separately authoritative generated SDK, pro
 The modular-monolith boundary in which the Server owns public transport and trusted request admission, Core owns authoritative transitions, and the Worker executes only durably claimed asynchronous or external work through Core-owned contracts. Server and Worker remain independently startable and deployable, while the Foundation default may co-locate them; neither becomes a separate authority store, microservice, or broker-owned workflow.
 _Avoid_: HTTP background thread as recovery boundary, mandatory separate service fleet, worker-owned truth
 
+**Wake Notification**:
+A PostgreSQL notification that a transaction sends with a write, so that the Worker or the Server reads the changed rows at once and not at its next timed read. It is a hint and carries no fact: a Wake Notification that is lost, late, or repeated changes only the time of the read. It is no broker, no queue, and no path for data between the Server and the Worker ([ADR 0112](../adr/0112-wake-the-worker-and-the-server-with-a-database-notification-and-push-the-run-read-to-the-page.md)).
+_Avoid_: Event bus, message queue, work message, Run event
+
 **Prototype Evidence Asset**:
 A disposable, bounded-risk experiment retained only to reproduce and inspect the exact question, environment, observations, and limitations that informed an accepted StoryOS contract. It is frozen rather than absorbed into production, and may be deleted only through an explicit reviewable decision after its durable evidence record is sufficient.
 _Avoid_: Production seed, evolving pre-production branch, runtime dependency, unrecorded experiment
