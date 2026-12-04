@@ -106,7 +106,9 @@ impl PriorResponse {
             })
             .cloned()
             .collect();
-        if self.function_request && !unexecuted.is_empty() {
+        // TRIAL-2067: in a form of the probe, the calls of the response with the `finish` call of
+        // the earlier Run get the empty output of `finish`.
+        if self.function_request && !unexecuted.is_empty() && storyos_core::trial_finish_form().is_none() {
             return Err(damaged("A ToolCall of the prior response has no output"));
         }
         Ok(unexecuted)

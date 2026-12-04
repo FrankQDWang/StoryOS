@@ -257,7 +257,9 @@ async fn load_prior_binding(
                 AND attempt.dispatch_state = 'settled'
                 AND ((run.status = 'completed' AND run.run_id <> $4::text::uuid
                       -- A function request response has calls with no output outside its Run.
-                      AND attempt.payload #>> '{decision,kind}' IS DISTINCT FROM 'tool_request')
+                      -- TRIAL-2067: in a form of the probe, only a function request response.
+                      AND ((NOT $5::bool AND attempt.payload #>> '{decision,kind}' IS DISTINCT FROM 'tool_request')
+                           OR ($5::bool AND attempt.payload #>> '{decision,kind}' = 'tool_request')))
                      OR run.run_id = $4::text::uuid)
               ORDER BY run.run_id DESC, attempt.decision_position DESC LIMIT 1",
             &[
@@ -265,6 +267,7 @@ async fn load_prior_binding(
                 &claim.project_scope.project_id.as_ref(),
                 &conversation_id,
                 &claim.run_id,
+                &storyos_core::trial_finish_form().is_some(),
             ],
         )
         .await

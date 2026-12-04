@@ -7,6 +7,16 @@ use crate::{
     ToolCallState, ToolOperation, requests_function,
 };
 
+/// TRIAL-2067: the form of the probe of #2067 from the process variable `STORYOS_TRIAL_FINISH_FORM`
+/// (`a`: text beside the `finish` call, `b`: an `answer` argument). `None` is the behaviour of `main`.
+pub fn trial_finish_form() -> Option<char> {
+    match std::env::var("STORYOS_TRIAL_FINISH_FORM").as_deref() {
+        Ok("a") => Some('a'),
+        Ok("b") => Some('b'),
+        _ => None,
+    }
+}
+
 /// The `tool_choice` of one decision request.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ToolChoice {

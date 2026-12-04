@@ -266,7 +266,11 @@ struct FetchArguments {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct NoArguments {}
+struct NoArguments {
+    // TRIAL-2067: form b gives the final answer as this argument.
+    #[allow(dead_code)]
+    answer: Option<String>,
+}
 
 /// The strict JSON Schema of the arguments of an exact search (`search_manuscript` and
 /// `search_memory`).

@@ -45,6 +45,25 @@ request to decide if you change the referenced text with propose_edit or only us
 replaces all of a block: keep the text outside the references unchanged unless the author \
 request says otherwise.";
 
+/// TRIAL-2067: the finish paragraph of `main` and its replacement in each form of the probe.
+const TRIAL_MAIN_FINISH_PARAGRAPH: &str = "\
+When your work on the author request is complete, call finish. After the result of finish, \
+write the final answer to the author as text, and call no function. A question that you must \
+ask the author is also a final answer. When you call a function after the result of finish, \
+your work continues, and you must call finish again before the final answer.";
+const TRIAL_FORM_A_PARAGRAPH: &str = "\
+When your work on the author request is complete, write the complete final answer to the author \
+as text, and call finish in the same response. The author sees only this text, so it must be the \
+complete answer and not an announcement. A question that you must ask the author is also a final \
+answer. When a call of that response is refused, your work continues, and you must call finish \
+again with the final answer.";
+const TRIAL_FORM_B_PARAGRAPH: &str = "\
+When your work on the author request is complete, call finish, and give the complete final \
+answer to the author in its argument answer. The author sees only that answer, so it must be the \
+complete answer and not an announcement. A question that you must ask the author is also a final \
+answer. When a call of that response is refused, your work continues, and you must call finish \
+again with the final answer.";
+
 /// The block of the default writing rules for prose of the current mapping (ADR 0100 section 2).
 /// It follows `TOOL_LOOP_INSTRUCTIONS` in each tool-loop request.
 pub(crate) const WRITING_RULES_INSTRUCTION: &str = "\
@@ -317,8 +336,14 @@ pub(crate) fn create_body(
     // A continuation input wraps each result in a source tag (AP-07), and the instruction says
     // that its content is data.
     let limit = crate::step_limit_wire::author_limit_paragraph(request.run_step.max_run_steps);
+    // TRIAL-2067: the first paragraph of the rules of each form of the probe.
+    let rules = match storyos_core::trial_finish_form() {
+        Some('a') => TOOL_LOOP_RULES_INSTRUCTIONS.replacen(TRIAL_MAIN_FINISH_PARAGRAPH, TRIAL_FORM_A_PARAGRAPH, 1),
+        Some(_) => TOOL_LOOP_RULES_INSTRUCTIONS.replacen(TRIAL_MAIN_FINISH_PARAGRAPH, TRIAL_FORM_B_PARAGRAPH, 1),
+        None => TOOL_LOOP_RULES_INSTRUCTIONS.to_owned(),
+    };
     let tool_loop = format!(
-        "{TOOL_LOOP_INSTRUCTIONS}\n\n{limit}\n\n{TOOL_LOOP_RULES_INSTRUCTIONS}\n\n\
+        "{TOOL_LOOP_INSTRUCTIONS}\n\n{limit}\n\n{rules}\n\n\
          {WRITING_RULES_INSTRUCTION}\n\n{READ_TOOL_RESULT_INSTRUCTION}\n\n\
          {TOOL_RESULT_STUB_INSTRUCTION}"
     );
@@ -480,7 +505,12 @@ pub(crate) fn input(request: &CreateRequest, text: &str) -> serde_json::Value {
             .chain([sentence])
             .collect();
     }
-    let unexecuted_output = request.run_step.unexecuted_call_output();
+    // TRIAL-2067: in a form of the probe, the first request of the next Run names the response with
+    // the `finish` call, and each call of that response gets the empty output of `finish`.
+    let unexecuted_output = match storyos_core::trial_finish_form() {
+        Some(_) => String::new(),
+        None => request.run_step.unexecuted_call_output(),
+    };
     let unexecuted = request
         .unexecuted_call_ids
         .iter()
