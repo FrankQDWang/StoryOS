@@ -96,6 +96,7 @@ function watchUrl(story: TestStory, runId: string): string {
 test("the Run Watch of a real Run gives the Run read, and after the settlement its last event and the end", async () => {
   await drainLeftoverWork();
   const started = await startServer();
+  let lines = () => 0;
   try {
     const story = await createStory(TestServer.at(started.baseUrl), { title: "Run Watch Novel", assistance: true });
     const runId = await startRun(story, "Help with this passage.");
@@ -118,18 +119,19 @@ test("the Run Watch of a real Run gives the Run read, and after the settlement i
 
     assert.deepEqual(await watchEnd(started, runId), { message: "run watch ended", project_id: story.projectId,
       run_id: runId, events: watch.events.length, last_sent_at: last?.sentAt, outcome: "settled" });
-    // The stop writes each line of the Server, so a second line of this watch is in the count.
-    await stopStoryOSServer(started.server);
-    assert.equal(watchEnds(started, runId).length, 1);
+    lines = () => watchEnds(started, runId).length;
   } finally {
     await stopStoryOSServer(started.server);
   }
+  // After the stop, the count has each line of the Server.
+  assert.equal(lines(), 1);
   await drainLeftoverWork();
 });
 
 test("a client close of a real Run Watch ends the watch with one diagnostic line", async () => {
   await drainLeftoverWork();
   const started = await startServer();
+  let lines = () => 0;
   try {
     const story = await createStory(TestServer.at(started.baseUrl), { title: "Run Watch Close Novel", assistance: true });
     const runId = await startRun(story, "Help with this passage.");
@@ -143,11 +145,11 @@ test("a client close of a real Run Watch ends the watch with one diagnostic line
     const { events: _, last_sent_at: __, ...end } = await watchEnd(started, runId);
     assert.deepEqual(end, { message: "run watch ended", project_id: story.projectId, run_id: runId,
       outcome: "client_closed" });
-    await stopStoryOSServer(started.server);
-    assert.equal(watchEnds(started, runId).length, 1);
+    lines = () => watchEnds(started, runId).length;
   } finally {
     await stopStoryOSServer(started.server);
   }
+  assert.equal(lines(), 1);
   await drainLeftoverWork();
 });
 
