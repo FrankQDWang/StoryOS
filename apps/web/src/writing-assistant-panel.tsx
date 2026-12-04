@@ -549,14 +549,15 @@ export function WritingAssistantPanel({
 
   /**
    * Gives each Proposal of the Run to the editor. Gives false and no locator when the request record changed, or when
-   * the author selected a Conversation after `selection`. The Proposal reads go together, and the locators go in their
-   * order in one step, so the editor refreshes one time.
+   * the author selected a Conversation after `selection`. The open of a Conversation does not check the request record
+   * (`checkRecord` false), because a full browser storage keeps the earlier record (#1696). The Proposal reads go
+   * together, and the locators go in their order in one step, so the editor refreshes one time.
    */
   const showProposals = async (current: RequestReference, result: GetAgentRunResponse,
-    selection = openSequence.current): Promise<boolean> => {
+    selection = openSequence.current, checkRecord = true): Promise<boolean> => {
     if (context === undefined) return false;
     const stillCurrent = () => selection === openSequence.current
-      && readReference(current.scope)?.correlationId === current.correlationId;
+      && (!checkRecord || readReference(current.scope)?.correlationId === current.correlationId);
     const shown = shownProposals(result);
     const { owner_user_id: ownerId, project_id: projectId } = current.scope;
     const reads = shown.map((proposal) => proposal.locations.map((location) => {
@@ -567,8 +568,10 @@ export function WritingAssistantPanel({
       if (known !== undefined) return known;
       const read = getProposal({ baseUrl: context.baseUrl, fetchImpl: context.fetchImpl, projectId, proposalId })
         .then((response): RevisedSource => {
-          // A response of another Project is not a fact of this revision, so the next Run read reads it again.
-          if (response.project_scope.owner_user_id !== ownerId || response.project_scope.project_id !== projectId) {
+          // A response of another Project or of another Proposal is not a fact of this revision, so the next Run read
+          // reads it again.
+          if (response.project_scope.owner_user_id !== ownerId || response.project_scope.project_id !== projectId
+            || response.proposal.proposal_id !== proposalId) {
             revisedSources.current.delete(key);
             return { source: undefined };
           }
@@ -582,8 +585,7 @@ export function WritingAssistantPanel({
       revisedSources.current.set(key, read);
       return read;
     }));
-    // The state of a change location: its Operation, the revision that the Run made, and the current state of the
-    // Operation. Two Operations of one Proposal can have the same revision and a different current state.
+    // Two Operations of one Proposal can have the same revision and a different current state.
     const stateOf = (location: ProseChangeLocationInspect) => location.outcome.kind === "refused" ? ""
       : `${location.outcome.operation_id}:${location.outcome.revision_id}:${canonicalValue(location.current)}`;
     const locators: { locator: ProposalLocator; state: string }[] = [];
@@ -743,7 +745,7 @@ export function WritingAssistantPanel({
       setOpening(undefined);
       setReference(next);
       setRun(newest.run);
-      void showProposals(next, newest.run).catch(() => {});
+      void showProposals(next, newest.run, openSequence.current, false).catch(() => {});
     } catch {
       if (!latest()) return;
       if (pageHidden.current) {

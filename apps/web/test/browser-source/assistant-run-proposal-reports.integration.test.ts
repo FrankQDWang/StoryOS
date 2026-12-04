@@ -29,9 +29,12 @@ const SESSION_READ = `GET ${P}/editor-sessions/${SESSION}`;
 const SWITCH = `PUT ${P}/current-chapter`;
 const proposalRead = (proposalId: string) => `GET ${P}/proposals/${proposalId}`;
 
-/** A stored Proposal. `rejected` has the Operations that the author rejected. */
+/**
+ * A stored Proposal. `operationIds` are its Operations, by default one Operation. `rejected` has the Operations that
+ * the author rejected.
+ */
 type Proposal = { proposalId: string; revisionId: string; text: string; runId: string; decisionId: string;
-  chapterId: string; rejected?: readonly string[] };
+  chapterId: string; operationIds?: readonly string[]; rejected?: readonly string[] };
 const OWN: Proposal = { proposalId: id("011"), revisionId: id("012"), text: "Own candidate.", runId: RUN,
   decisionId: id("013"), chapterId: CHAPTER };
 // The second Proposal of the Run, from its next step.
@@ -58,6 +61,11 @@ const TEXTS: Record<string, { revision: string; title: string; body: string; blo
 };
 
 const operationOf = (proposal: Proposal) => `${proposal.proposalId.slice(0, -3)}9${proposal.proposalId.slice(-2)}`;
+const operationsOf = (proposal: Proposal) => proposal.operationIds ?? [operationOf(proposal)];
+/** The resolution and the reservation state of the Operation `operationId`, as the Server gives them. */
+const operationState = (proposal: Proposal, operationId: string) => proposal.rejected?.includes(operationId) === true
+  ? { resolution: "rejected", reservation_state: "resolved" }
+  : { resolution: "pending", reservation_state: "unresolved" };
 
 /** One change location of the Run. `opened` makes a new Proposal, and `revised` makes a new revision of a Proposal. */
 function changeAt(proposal: Proposal, kind: "opened" | "revised", priorRevisionId = "") {
@@ -112,13 +120,15 @@ async function sha256(body: string): Promise<string> {
  * which the Editor Session base and the switch response name. `run` is the answer of the next Run reads. As on the
  * Server, each change location of a Run read has the current state of its Proposal. Each Run read waits for
  * `release(RUN_READ)`. `holdNext(name)` holds the next request of that name until `release(name)`.
- * `failNext(name)` answers the next request of that name with a 503 problem.
+ * `failNext(name)` answers the next request of that name with a 503 problem. `answerNext(name, proposal)` answers the
+ * next Proposal read of that name with `proposal`.
  */
 function fakeServer() {
   const scenario = createBrowserScenario();
   const proposals = new Map(EARLIER.map((proposal) => [proposal.proposalId, proposal]));
   const failing = new Set<string>();
   const holding = new Set<string>();
+  const substitutes = new Map<string, Proposal>();
   const waiting = new Map<string, (() => void)[]>();
   let current = CHAPTER;
   let snapshot = { id: scenario.session.base_snapshot.snapshot_id, position: "0" };
@@ -128,6 +138,7 @@ function fakeServer() {
     /** The Server stores `proposal` as the current revision of its Proposal. */
     store(proposal: Proposal) { proposals.set(proposal.proposalId, proposal); },
     failNext(name: string) { failing.add(name); },
+    answerNext(name: string, proposal: Proposal) { substitutes.set(name, proposal); },
     holdNext(name: string) { holding.add(name); },
     release(name: string) { waiting.get(name)?.shift()?.(); },
     runReads: () => server.requests.filter((name) => name === RUN_READ).length,
@@ -142,11 +153,15 @@ function fakeServer() {
   const open = () => ({ kind: "current_chapter" as const, current_chapter_id: current });
   const proposalAnswer = (proposal: Proposal) => {
     const { block, revision } = TEXTS[proposal.chapterId]!;
+    const [first] = operationsOf(proposal);
+    const { resolution, reservation_state } = operationState(proposal, first!);
     return jsonResponse({ ...proposalFixture, project_scope: scope, proposal: { ...proposalFixture.proposal,
       proposal_id: proposal.proposalId, revision_id: proposal.revisionId, chapter_id: proposal.chapterId,
       manuscript_block_id: block, base_authoritative_revision_id: revision, candidate_text: proposal.text,
-      operation_id: operationOf(proposal), operations: [{ ...proposalFixture.proposal.operations[0]!,
-        manuscript_block_id: block, operation_id: operationOf(proposal), candidate_text: proposal.text }],
+      operation_id: first, operation_resolution: resolution, reservation_state,
+      operations: operationsOf(proposal).map((operationId) => ({ ...proposalFixture.proposal.operations[0]!,
+        manuscript_block_id: block, operation_id: operationId, candidate_text: proposal.text,
+        ...operationState(proposal, operationId) })),
       source: { kind: "agent_run_decision", run_id: proposal.runId, decision_id: proposal.decisionId } } });
   };
   const session = async () => {
@@ -209,9 +224,16 @@ function fakeServer() {
     if (listed !== undefined) {
       return jsonResponse({ schema_id: "storyos.query.chapter-open-proposals.response.v1", correlation_id: id("805"),
         project_scope: scope, chapter_id: listed, completeness: "complete", proposals: [...proposals.values()]
-          .filter((proposal) => proposal.chapterId === listed).map((proposal) => ({ kind: "block_edit",
+          .filter((proposal) => proposal.chapterId === listed && operationsOf(proposal)
+            .some((operationId) => operationState(proposal, operationId).resolution === "pending"))
+          .map((proposal) => ({ kind: "block_edit",
             proposal_id: proposal.proposalId, revision_id: proposal.revisionId, source: { kind: "agent_run_decision",
               run_id: proposal.runId, decision_id: proposal.decisionId } })) });
+    }
+    const substitute = substitutes.get(name);
+    if (substitute !== undefined) {
+      substitutes.delete(name);
+      return proposalAnswer(substitute);
     }
     const proposal = [...proposals.values()].find((item) => name === proposalRead(item.proposalId));
     if (proposal !== undefined) return proposalAnswer(proposal);
@@ -220,8 +242,7 @@ function fakeServer() {
         const stored = proposals.get(location.outcome.proposal_id);
         return { ...location, current: stored === undefined ? null : { revision_id: stored.revisionId,
           generation: "ready", validation: "valid", closure: "open",
-          resolution: stored.rejected?.includes(location.outcome.operation_id) === true ? "rejected" : "pending",
-          reservation_state: "unresolved" } };
+          ...operationState(stored, location.outcome.operation_id) } };
       };
       const { decision, results } = server.run;
       return jsonResponse({ ...server.run, results: results.map((result) => ({ ...result,
@@ -439,21 +460,39 @@ it("shows the other Proposals of a Run read when the read of the panel for one P
 it("reads the open suggestions again at the Run read that has a new state of the second Operation of a Proposal",
   async () => {
   const server = fakeServer();
-  server.store(OWN);
+  const twoOperations = { ...OWN, operationIds: [operationOf(OWN), SECOND_OPERATION] };
+  server.store(twoOperations);
   server.run = runRead("claimed", [withSecondOperation(opened(OWN))]);
   const workspace = await openWorkspace(server);
   await expect.poll(server.heldRuns, { timeout: 5_000 }).toBe(1);
   await answerRun(server);
   await expect.poll(() => workspace.card(OWN)).toBe(OWN.text);
-  server.store({ ...OWN, rejected: [operationOf(OWN)] });
+  server.store({ ...twoOperations, rejected: [operationOf(OWN)] });
   await answerRun(server);
   const before = server.requests.length;
 
-  server.store({ ...OWN, rejected: [operationOf(OWN), SECOND_OPERATION] });
+  server.store({ ...twoOperations, rejected: [operationOf(OWN), SECOND_OPERATION] });
   await answerRun(server);
 
   await expect.poll(() => server.suggestionReads(before).filter((name) => name === LIST)).toEqual([LIST]);
   expect(server.unexpected).toEqual([]);
+});
+
+it("reads the revision of a Proposal again at the next Run read after the read of the panel gave another Proposal",
+  async () => {
+  const server = fakeServer();
+  const workspace = await openOnRun(server);
+  server.store(EARLIER_REVISED);
+  server.run = runRead("claimed", [opened(OWN), revisedBy(id("015"), EARLIER_REVISED, EARLIER[0]!)]);
+  server.answerNext(proposalRead(EARLIER_REVISED.proposalId), OTHER);
+
+  await answerRun(server);
+  await workspace.rendered();
+  const mismatched = workspace.card(EARLIER[0]!);
+  await answerRun(server);
+
+  await expect.poll(() => workspace.card(EARLIER_REVISED)).toBe(EARLIER_REVISED.text);
+  expect({ mismatched, unexpected: server.unexpected }).toEqual({ mismatched: EARLIER[0]!.text, unexpected: [] });
 });
 
 it("reads the open suggestions again at the next Run read after a Proposal read of the editor failed", async () => {
@@ -477,11 +516,11 @@ it("reads the open suggestions again at the next Run read after a Proposal read 
   server.run = runRead("claimed", [opened(OWN)]);
   const workspace = await openWorkspace(server);
   await expect.poll(server.heldRuns, { timeout: 5_000 }).toBe(1);
-  server.store({ ...OWN, decisionId: id("019") });
+  server.store(OWN);
+  server.answerNext(proposalRead(OWN.proposalId), { ...OWN, decisionId: id("019") });
 
   await answerRun(server);
   const mismatched = workspace.card(OWN);
-  server.store(OWN);
   await answerRun(server);
 
   await expect.poll(() => workspace.card(OWN)).toBe(OWN.text);
