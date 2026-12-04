@@ -175,6 +175,30 @@ assert_packaged_worker_refuses_claim() {
   fi
 }
 
+# The listen command of the packaged Worker (ADR 0112 section 3) prints the line of its completed LISTEN to stdout,
+# and writes the diagnostic event of that LISTEN to stderr.
+assert_packaged_worker_listens() {
+  runtime_url=$1
+  listen_log=$(mktemp "${TMPDIR:-/tmp}/storyos-listen.XXXXXX")
+  listen_lines=$(STORYOS_DATABASE_URL="$runtime_url" "$worker_bin" --listen 1 2>"$listen_log")
+  case "$(printf '%s\n' "$listen_lines" | head -n 1)" in
+    "listen_completed at="*) ;;
+    *)
+      echo "The listen command of the packaged Worker printed no completed LISTEN: $listen_lines" >&2
+      cat "$listen_log" >&2
+      rm -f "$listen_log"
+      exit 1
+      ;;
+  esac
+  if ! grep '"message":"listener connection listens"' "$listen_log" | grep '"channel":"storyos_work"' >/dev/null; then
+    echo "The packaged Worker wrote no diagnostic event of its completed LISTEN" >&2
+    cat "$listen_log" >&2
+    rm -f "$listen_log"
+    exit 1
+  fi
+  rm -f "$listen_log"
+}
+
 prove_bound_request_path_activation() {
   echo "Checking bound Server request-path Activation refusals"
   log=$(mktemp "${TMPDIR:-/tmp}/storyos-gate-http.XXXXXX")
@@ -477,6 +501,8 @@ run_activation_checks() {
   STORYOS_DATABASE_URL="$activation_runtime" \
   STORYOS_STORAGE_ADMIN_URL="$canary_admin_url" \
     "$worker_bin" --claim-only
+  echo "Running the listen command of the packaged Worker for 1 second"
+  assert_packaged_worker_listens "$activation_runtime"
 
   prepare_server_database "$container"
   prove_bound_request_path_activation

@@ -65,7 +65,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
             return Err("--listen needs a number of seconds".into());
         };
         let duration = std::time::Duration::from_secs(seconds);
-        listen_command(database_url, duration, liveness, |line| println!("{line}")).await;
+        let listened = listen_command(database_url, duration, liveness, |line| println!("{line}"));
+        or_exit(listened.await, "listen");
         std::process::exit(0);
     }
     let store = PostgresProjectReader::new(database_url)

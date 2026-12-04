@@ -113,7 +113,7 @@ The dump is a backup of the whole instance, and not Project Restore. The dumps s
 
 ## The notification queue
 
-A listener connection of the Worker binary uses the runtime URL ([ADR 0112](../adr/0112-wake-the-worker-and-the-server-with-a-database-notification-and-push-the-run-read-to-the-page.md) section 3). The Server of the instance runs with `STORYOS_WORKER=0`, so it keeps none. A listener connection must keep one database session, so the runtime URL must use the session pooler, and not a pooler in transaction mode. The listener connection opens no transaction. The Worker log records each loss of the listener connection (`listener connection lost` with its `reason`), each completed `LISTEN` (`listener connection listens`), and a use of the notification queue above 0.1 (`notification queue use is high` with `queue_usage_permille`): `journalctl -u storyos-worker`.
+A listener connection of the Worker binary uses the runtime URL ([ADR 0112](../adr/0112-wake-the-worker-and-the-server-with-a-database-notification-and-push-the-run-read-to-the-page.md) section 3). The Server of the instance runs with `STORYOS_WORKER=0`, so it keeps none. A listener connection must keep one database session, so the runtime URL must use the session pooler, and not a pooler in transaction mode. The listener connection opens no transaction. A listener connection writes each loss (`listener connection lost` with its `reason`), each completed `LISTEN` (`listener connection listens` with its `channel`), and a use of the notification queue above 0.1 (`notification queue use is high` with `queue_usage_permille`) to stderr of its process. In this release, only the listen command below starts a listener connection, so read these events in stderr of that command.
 
 A session of another client that listens and stays in one transaction holds back the cleanup of the notification queue. When the queue is full, PostgreSQL refuses each commit that sends a Wake Notification, and the Run start, the export request, and other writes fail. Do these steps when the log shows a high queue use or such failures:
 
@@ -123,7 +123,7 @@ A session of another client that listens and stays in one transaction holds back
 4. **(author)** Read the use of the queue: `SELECT pg_notification_queue_usage();`. Confirm that the value falls. When it does not fall, the next warning names the next session: do steps 1 to 4 again.
 5. A write that failed at its commit succeeds when the browser or the Worker sends it again after the use fell.
 
-`storyos-worker --listen <seconds>` listens on `storyos_work` for the given number of seconds and claims no work. It prints one line for each completed `LISTEN` and one line for each Wake Notification, with the arrival time in UTC and the use of the queue. `--no-liveness` turns off the liveness statement.
+`storyos-worker --listen <seconds>` listens on `storyos_work` for the given number of seconds and claims no work. It prints one line to stdout for each completed `LISTEN` and one line for each Wake Notification, with the arrival time in UTC and the use of the queue. `--no-liveness` turns off the liveness statement. When it cannot read the use of the queue for a Wake Notification in 10 seconds, it stops with an error and a status that is not 0.
 
 ## Checklist of the acceptance run
 

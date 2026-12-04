@@ -61,18 +61,19 @@ impl fmt::Debug for ConnectionPool {
     }
 }
 
-/// The one connect path of the production connections: verified TLS with `sslmode=require`, and
-/// a plain connection as before with each other mode (ADR 0104 section 5).
+/// The entry of the pool and of the startup gate: verified TLS with `sslmode=require`, and a
+/// plain connection as before with each other mode (ADR 0104 section 5). `listener` connects with
+/// the same rule.
 pub(crate) async fn open(database_url: &str) -> Result<Client, tokio_postgres::Error> {
     // The task of a pool connection stays after its handle drops, until the connection ends.
-    let (client, _detached) = open_with(database_url, None).await?;
+    let (client, _detached) = open_with(database_url, Notifications::Dropped).await?;
     Ok(client)
 }
 
 /// A notification that arrived on a listener connection: its channel and its arrival time.
 pub(crate) type Arrival = (String, SystemTime);
 
-/// The task that drives a listener connection. Its drop stops the task and closes the socket,
+/// The task that drives a listener connection. Its drop stops the task and closes the connection,
 /// also while a statement waits for an answer.
 pub(crate) struct ListenerDriver(JoinHandle<()>);
 
@@ -89,28 +90,37 @@ pub(crate) async fn listener(
     database_url: &str,
     arrivals: mpsc::UnboundedSender<Arrival>,
 ) -> Result<(Client, ListenerDriver), tokio_postgres::Error> {
-    let (client, task) = open_with(database_url, Some(arrivals)).await?;
+    let (client, task) = open_with(database_url, Notifications::Forwarded(arrivals)).await?;
     Ok((client, ListenerDriver(task)))
 }
 
-/// A listener connection over `stream`, for tests with a fake server.
+/// Starts the driver of a listener connection that is open on another stream.
 #[cfg(test)]
-pub(crate) async fn listener_over<S>(
-    stream: S,
+pub(crate) fn listener_driver<S, T>(
+    connection: Connection<S, T>,
     arrivals: mpsc::UnboundedSender<Arrival>,
-) -> Result<(Client, ListenerDriver), tokio_postgres::Error>
+) -> ListenerDriver
 where
     S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
+    T: AsyncRead + AsyncWrite + Unpin + Send + 'static,
 {
-    let config = Config::new().user("storyos").clone();
-    let (client, connection) = config.connect_raw(stream, NoTls).await?;
-    let driver = ListenerDriver(tokio::spawn(drive(connection, Some(arrivals))));
-    Ok((Client::new(client), driver))
+    ListenerDriver(tokio::spawn(drive(
+        connection,
+        Notifications::Forwarded(arrivals),
+    )))
+}
+
+/// What the driver of a connection does with its notifications.
+enum Notifications {
+    /// A connection of the pool listens to no channel.
+    Dropped,
+    /// A listener connection gives each notification with its arrival time.
+    Forwarded(mpsc::UnboundedSender<Arrival>),
 }
 
 async fn open_with(
     database_url: &str,
-    arrivals: Option<mpsc::UnboundedSender<Arrival>>,
+    notifications: Notifications,
 ) -> Result<(Client, JoinHandle<()>), tokio_postgres::Error> {
     let config = config(database_url)?;
     if config.get_ssl_mode() == SslMode::Require {
@@ -118,28 +128,27 @@ async fn open_with(
         let (client, connection) = Box::pin(config.connect(VerifiedTls::shared())).await?;
         return Ok((
             Client::new(client),
-            tokio::spawn(drive(connection, arrivals)),
+            tokio::spawn(drive(connection, notifications)),
         ));
     }
     let (client, connection) = Box::pin(config.connect(NoTls)).await?;
     Ok((
         Client::new(client),
-        tokio::spawn(drive(connection, arrivals)),
+        tokio::spawn(drive(connection, notifications)),
     ))
 }
 
 /// Drives `connection` until it ends, and gives each notification to `arrivals`.
-async fn drive<S, T>(
-    mut connection: Connection<S, T>,
-    arrivals: Option<mpsc::UnboundedSender<Arrival>>,
-) where
+async fn drive<S, T>(mut connection: Connection<S, T>, notifications: Notifications)
+where
     S: AsyncRead + AsyncWrite + Unpin,
     T: AsyncRead + AsyncWrite + Unpin,
 {
     while let Some(Ok(message)) =
         std::future::poll_fn(|context| connection.poll_message(context)).await
     {
-        if let (AsyncMessage::Notification(notification), Some(arrivals)) = (message, &arrivals)
+        if let (AsyncMessage::Notification(notification), Notifications::Forwarded(arrivals)) =
+            (message, &notifications)
             && arrivals
                 .send((notification.channel().to_owned(), SystemTime::now()))
                 .is_err()
