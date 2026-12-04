@@ -187,5 +187,51 @@ pub(crate) async fn public_decision(
 }
 
 #[cfg(test)]
-#[path = "agent_run_final_answer_tests.rs"]
-mod tests;
+mod tests {
+    /// The first character of `rest`, a literal or an escape of the pattern, and the text after it.
+    fn next_character(rest: &str) -> (char, &str) {
+        match rest.strip_prefix('\\') {
+            Some(escape) if escape.starts_with('t') => ('\t', &escape[1..]),
+            Some(escape) if escape.starts_with('r') => ('\r', &escape[1..]),
+            Some(escape) => {
+                let code = u32::from_str_radix(&escape[1..5], 16).unwrap();
+                (char::from_u32(code).unwrap(), &escape[5..])
+            }
+            None => (rest.chars().next().unwrap(), &rest[1..]),
+        }
+    }
+
+    /// The character ranges of the bracket expression of the SQL pattern of a blank answer.
+    fn pattern_ranges() -> Vec<(char, char)> {
+        let pattern = blank_answer_pattern!();
+        let mut rest = &pattern[pattern.find('[').unwrap() + 1..pattern.rfind(']').unwrap()];
+        let mut ranges = Vec::new();
+        while !rest.is_empty() {
+            let (first, after) = next_character(rest);
+            let (last, after) = match after.strip_prefix('-') {
+                Some(range) => next_character(range),
+                None => (first, after),
+            };
+            ranges.push((first, last));
+            rest = after;
+        }
+        ranges
+    }
+
+    /// ADR 0111 section 3: the SQL readers and the last RunStep use one blank rule. The SQL
+    /// pattern holds exactly the characters for which `storyos_core::is_blank_answer` is true.
+    #[test]
+    fn the_sql_blank_pattern_holds_the_characters_of_the_core_rule() {
+        let ranges = pattern_ranges();
+        let differences: Vec<char> = (0..=u32::from(char::MAX))
+            .filter_map(char::from_u32)
+            .filter(|character| {
+                let in_pattern = ranges
+                    .iter()
+                    .any(|(first, last)| (*first..=*last).contains(character));
+                in_pattern != storyos_core::is_blank_answer(&character.to_string())
+            })
+            .collect();
+        assert_eq!(differences, Vec::<char>::new());
+    }
+}

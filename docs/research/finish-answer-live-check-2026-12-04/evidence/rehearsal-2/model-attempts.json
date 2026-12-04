@@ -1,0 +1,158 @@
+[
+  {
+    "model_attempt_id": "01a24088-945c-7f50-ac6d-6c6b119fb4f0",
+    "run_id": "01a24088-90af-72b2-a733-746d8991cf99",
+    "run_kind": "author",
+    "model_registration_revision": "018f0000-0000-7001-8000-00000000fa32",
+    "decision_position": 0,
+    "attempt_role": "decision",
+    "dispatch_state": "settled",
+    "mapping_revision": "storyos.host-fake.mapping.v2",
+    "response_reference": "d59c58ed-3e74-7702-9816-002c7ebea159",
+    "usage": {
+      "kind": "unknown"
+    },
+    "decision": {
+      "kind": "tool_request",
+      "call_ids": [
+        "call_finish"
+      ],
+      "selected": true,
+      "decision_id": "01a24088-9466-7d12-9718-f6da56b2230d",
+      "authoritative": false,
+      "advances_continuation": false
+    },
+    "items": [
+      {
+        "name": "finish",
+        "role": "tool",
+        "text": null,
+        "phase": "complete",
+        "state": "complete",
+        "call_id": "call_finish",
+        "item_id": "fc_finish",
+        "refusal": null,
+        "summary": "host_fake_function_call",
+        "arguments": "{\"answer\":\"This passage is inspectable Host-fake advice. It is not Authoritative State.\"}",
+        "native_type": "function_call"
+      }
+    ]
+  },
+  {
+    "model_attempt_id": "01a24089-7be7-7820-992d-06cfeadeafe1",
+    "run_id": "01a24089-7ae7-73d0-82ec-9ddcddc438f1",
+    "run_kind": "author",
+    "model_registration_revision": "018f0000-0000-7001-8000-00000000fa32",
+    "decision_position": 0,
+    "attempt_role": "decision",
+    "dispatch_state": "settled",
+    "mapping_revision": "storyos.host-fake.mapping.v2",
+    "response_reference": "d59c58ed-647b-7443-9195-004f3a657802",
+    "usage": {
+      "kind": "unknown"
+    },
+    "decision": {
+      "kind": "tool_request",
+      "call_ids": [
+        "call_finish"
+      ],
+      "selected": true,
+      "decision_id": "01a24089-7bee-7253-9a87-76fad786a310",
+      "authoritative": false,
+      "advances_continuation": false
+    },
+    "items": [
+      {
+        "name": "finish",
+        "role": "tool",
+        "text": null,
+        "phase": "complete",
+        "state": "complete",
+        "call_id": "call_finish",
+        "item_id": "fc_finish",
+        "refusal": null,
+        "summary": "host_fake_function_call",
+        "arguments": "{\"answer\":\"This passage is inspectable Host-fake advice. It is not Authoritative State.\"}",
+        "native_type": "function_call"
+      }
+    ]
+  },
+  {
+    "model_attempt_id": "01a24089-7d74-7612-954e-50b8824cfd7e",
+    "run_id": "01a24089-7cd9-76b1-a54c-105873ff2f3b",
+    "run_kind": "author",
+    "model_registration_revision": "018f0000-0000-7001-8000-00000000fa32",
+    "decision_position": 0,
+    "attempt_role": "decision",
+    "dispatch_state": "settled",
+    "mapping_revision": "storyos.host-fake.mapping.v2",
+    "response_reference": "d59c58ed-df63-7960-9d2e-009de27b3685",
+    "usage": {
+      "kind": "unknown"
+    },
+    "decision": {
+      "kind": "tool_request",
+      "call_ids": [
+        "call_finish"
+      ],
+      "selected": true,
+      "decision_id": "01a24089-7d79-7721-a50b-194f9992fcd7",
+      "authoritative": false,
+      "advances_continuation": false
+    },
+    "items": [
+      {
+        "name": "finish",
+        "role": "tool",
+        "text": null,
+        "phase": "complete",
+        "state": "complete",
+        "call_id": "call_finish",
+        "item_id": "fc_finish",
+        "refusal": null,
+        "summary": "host_fake_function_call",
+        "arguments": "{\"answer\":\"This passage is inspectable Host-fake advice. It is not Authoritative State.\"}",
+        "native_type": "function_call"
+      }
+    ]
+  },
+  {
+    "model_attempt_id": "01a24089-7efe-71e1-a2ba-69edbad89310",
+    "run_id": "01a24089-7e73-7a40-9bfc-868bd4f19b57",
+    "run_kind": "author",
+    "model_registration_revision": "018f0000-0000-7001-8000-00000000fa32",
+    "decision_position": 0,
+    "attempt_role": "decision",
+    "dispatch_state": "settled",
+    "mapping_revision": "storyos.host-fake.mapping.v2",
+    "response_reference": "d59c58ed-0c62-708f-99e3-001b02c2df97",
+    "usage": {
+      "kind": "unknown"
+    },
+    "decision": {
+      "kind": "tool_request",
+      "call_ids": [
+        "call_finish"
+      ],
+      "selected": true,
+      "decision_id": "01a24089-7f03-7830-86e7-3179d9867f23",
+      "authoritative": false,
+      "advances_continuation": false
+    },
+    "items": [
+      {
+        "name": "finish",
+        "role": "tool",
+        "text": null,
+        "phase": "complete",
+        "state": "complete",
+        "call_id": "call_finish",
+        "item_id": "fc_finish",
+        "refusal": null,
+        "summary": "host_fake_function_call",
+        "arguments": "{\"answer\":\"Which unique Chapter and paragraph numbers should I revise?\"}",
+        "native_type": "function_call"
+      }
+    ]
+  }
+]

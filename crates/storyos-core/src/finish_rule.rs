@@ -111,19 +111,6 @@ impl RunStepPlace {
     }
 }
 
-/// The rule that `apply_finish_rule` applies to a response, from the kind of its Run and the place
-/// of its RunStep. `AgentRunKind::finish_rule_limit` gives it.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum FinishRuleLimit {
-    /// A RunStep before the last of a Run that ends at its `finish` call.
-    Open,
-    /// The last RunStep of a Run that ends at its `finish` call.
-    Last,
-    /// A RunStep of a background Run. Such a Run requires its output call also in its last
-    /// RunStep, and a response with no call opens the next RunStep (ADR 0111 section 2).
-    Background,
-}
-
 /// The place of the active RunStep against `MAX_RUN_STEPS`.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum RunStepLimit {
@@ -213,7 +200,7 @@ pub enum FinishRuleOutcome {
 /// Advisory, and a final answer with no text gives no result. A response with a Tool item that no
 /// function output can answer is never a prior response (ADR 0091 section 5).
 pub fn apply_finish_rule(
-    limit: FinishRuleLimit,
+    limit: RunStepLimit,
     outcome: AgentDecisionOutcome,
     response_state: StreamItemState,
     items: &[NativeStreamItem],
@@ -231,7 +218,7 @@ pub fn apply_finish_rule(
         // valid batch the output `RunStepPlace::unexecuted_call_output`. A batch with a
         // structural fault has a call that no output can name, so its response does not advance
         // the continuation.
-        FinishRuleLimit::Last => {
+        RunStepLimit::Last => {
             let answer: Vec<_> = items
                 .iter()
                 .filter(|item| item.role != StreamItemRole::Tool)
@@ -260,25 +247,15 @@ pub fn apply_finish_rule(
                 rule => rule,
             }
         }
-        FinishRuleLimit::Open | FinishRuleLimit::Background if function_request => {
-            FinishRuleOutcome::Settle(outcome)
-        }
+        RunStepLimit::Open if function_request => FinishRuleOutcome::Settle(outcome),
         // A Tool item that is not a complete function call is a structural fault (ADR 0091).
-        FinishRuleLimit::Open | FinishRuleLimit::Background if tool_item => {
-            FinishRuleOutcome::Settle(outcome)
-        }
-        // A response that is cut before its first Tool item, or that has an incomplete item,
-        // makes no Agent Decision, as such a response of the last RunStep, and opens no next
-        // RunStep (ADR 0111).
-        FinishRuleLimit::Open
-            if response_state != StreamItemState::Complete
-                || items
-                    .iter()
-                    .any(|item| item.state != StreamItemState::Complete) =>
-        {
+        RunStepLimit::Open if tool_item => FinishRuleOutcome::Settle(outcome),
+        // A response that is cut before its first Tool item makes no Agent Decision, as a cut
+        // response of the last RunStep, and opens no next RunStep (ADR 0111).
+        RunStepLimit::Open if response_state != StreamItemState::Complete => {
             FinishRuleOutcome::Settle(AgentDecisionOutcome::NoDecision)
         }
-        FinishRuleLimit::Open | FinishRuleLimit::Background => FinishRuleOutcome::NextRunStep,
+        RunStepLimit::Open => FinishRuleOutcome::NextRunStep,
     }
 }
 

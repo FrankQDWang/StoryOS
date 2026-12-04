@@ -154,7 +154,7 @@ fn the_expected_input_counts_the_earlier_turns_only_in_a_full_input() {
             prior_decision_id: None,
             prior_input: crate::PriorInput::Replaced,
             prior_response: crate::PriorResponseCalls::Other,
-            host_call_outputs: &[],
+            earlier_run_outputs: &[],
             decision_position: "0",
             compacted_earlier: false,
         })

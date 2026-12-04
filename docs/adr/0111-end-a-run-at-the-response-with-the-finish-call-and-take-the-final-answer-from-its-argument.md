@@ -31,7 +31,7 @@ This section amends ADR 0091 section 4. It applies to each Run kind that follows
 - After a `finish` call that does not count, the next request has `tool_choice: "required"`, as each request before a `finish` call had before. Its result tells the model that the author did not get its answer.
 - Each request before the last RunStep has `tool_choice: "required"`. The position of the RunStep alone decides the `tool_choice`. The request of the last RunStep is the only request with `tool_choice: "none"`. Its text is the final answer, as ADR 0091 section 5 says. The sentence of the last RunStep (ADR 0103 section 5) replaces the rule of section 6 for that request: it tells the model not to call `finish` and to write the complete final answer as text.
 - A text with no `finish` call does not end a Run. The Host sentence of ADR 0110 section 5 says the new action (section 8).
-- A response that is cut before it is complete gives the outcome that it gave before: it makes no Decision, and its calls do not settle. This is also true for a response that ends before its first Tool item, and for a complete response with an incomplete item and no call: the response adds no final answer, the Run completes and keeps the results of its earlier RunSteps, and no next RunStep opens. Each background Run keeps its existing rule for such a response.
+- A response that is cut before it is complete gives the outcome that it gave before: it makes no Decision, and its calls do not settle. This is also true for a response that ends before its first Tool item: the Run completes with no result, and no next RunStep opens.
 
 ### 3. The final answer and its readers
 
@@ -46,7 +46,7 @@ This section amends the amendment of 2026-11-14 of ADR 0091.
 - The first request sends the current input and then these outputs, as the probe showed. A compaction summary request sends these outputs and then its instruction, as for the calls of the last RunStep.
 - A request from the Host records with no prior response (ADR 0102) reads the answer from section 3.
 - The compaction estimate (ADR 0056) counts the output of each of these calls.
-- A successor Attempt that settles the response with the `finish` call keeps the rule of ADR 0088 section 4 and of ADR 0091: a successor binding is used only in its own Run. The next Run does not continue from it: it refuses before its dispatch with `expiry_rebuild_unknown_create`, as after a successor of the closing request before this ADR. This ADR does not change that rule. The issue [After a Successor Attempt Ends a Run, Each Next Run of the Conversation Refuses](https://github.com/FrankQDWang/StoryOS/issues/2069) owns it. The research synthesis of such a Run keeps the binding of the successor.
+- A successor Attempt that settles the response with the `finish` call keeps the rule of ADR 0088 section 4 and of ADR 0091: a successor binding is used only in its own Run. The next Run does not continue from it: it refuses before its dispatch with `expiry_rebuild_unknown_create`, as after a successor of the closing request before this ADR. This ADR does not change that rule. The research synthesis of such a Run keeps the binding of the successor.
 
 ### 5. Steering
 
@@ -59,7 +59,7 @@ A steering input that arrives while the response with the `finish` call is in fl
 
 ### 7. The Run Preview
 
-This section amends ADR 0109 section 1 and its Context. The answer text of the Run Preview is the text of the message items of the Model Attempt and then the started `answer` of its first `finish` call, the only call that can give the final answer (section 3). The preview decodes the argument up to the last complete character, so it shows no JSON syntax and no escape sequence. The panel does not change.
+This section amends ADR 0109 section 1 and its Context. The answer text of the Run Preview is the text of the message items of the Model Attempt and then the started `answer` of its newest `finish` call. The preview decodes the argument up to the last complete character, so it shows no JSON syntax and no escape sequence. The panel does not change.
 
 ### 8. ADR 0110
 
