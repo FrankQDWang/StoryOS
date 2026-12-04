@@ -285,8 +285,8 @@ test("ordinary clarification keeps the Conversation and resolves fresh targets w
       "A different boat reached the shore.", "Chapter A");
     const question = await admitPassages(started.baseUrl, fetchImpl, projectId, chapterId,
       'Rewrite the first paragraph of chapter "Chapter A"', id(`${ns}81`));
-    // A question to the author is the final text of an advisory decision, and the closing RunStep keeps its
-    // continuation (ADR 0091 section 1). The request that does not resolve has the text of the Current Chapter,
+    // A question to the author is the answer of the `finish` call, and the RunStep of that call keeps its
+    // continuation (ADR 0091 section 1, ADR 0111). The request that does not resolve has the text of the Current Chapter,
     // as a message with no passage request does (#1496).
     if (question.decision.kind !== "advisory") throw new Error("expected the question as advice");
     assert.deepEqual({ question: question.decision.text, continuation: question.decision.continuation.kind,
@@ -295,7 +295,7 @@ test("ordinary clarification keeps the Conversation and resolves fresh targets w
       { question: "Which unique Chapter and paragraph numbers should I revise?", continuation: "present", targets: undefined,
         prose: ["Hello \nWorld"] });
     const questionText = question.decision.text;
-    assert.equal(question.items.some((item) => item.text === questionText), true);
+    assert.equal(question.items.some((item) => item.arguments === JSON.stringify({ answer: questionText })), true);
     const conversation = { kind: "existing", conversation_id: question.conversation_id } as const;
     const first = await admitPassages(started.baseUrl, fetchImpl, projectId, chapterId,
       "Rewrite the first paragraph of chapter 2", id(`${ns}82`), undefined, true, undefined, conversation);
@@ -504,10 +504,11 @@ test.each(["collection_stream", "collection_decision", "collection_cancelled", "
       ? { STORYOS_TEST_FAKE_DISPATCH_HOLD_PATH: hold, STORYOS_TEST_FAKE_DISPATCH_HOLD_FROM: "2" }
       : { STORYOS_TEST_FAKE_STREAM_HOLD_PATH: hold }));
     let held = admitted;
-    // Each Decision of the Run in RunStep order. The dispatch hold stops the Worker before the request of the second
-    // RunStep.
-    const decisions = () => queryPostgres(`SELECT jsonb_agg(payload->'decision' ORDER BY decision_position)::text
-      FROM storyos.model_attempts WHERE run_id='${admitted.run_id}'::uuid AND attempt_role='decision';`);
+    // The Decision of the first RunStep, which opens the Proposal. The dispatch hold stops the Worker before the
+    // request of the second RunStep.
+    const decisions = () => queryPostgres(`SELECT (payload->'decision')::text
+      FROM storyos.model_attempts WHERE run_id='${admitted.run_id}'::uuid AND attempt_role='decision'
+       AND decision_position = 0;`);
     await vi.waitUntil(async () => phase === "decision"
       ? await queryPostgres(`SELECT count(*)::text FROM storyos.model_attempts
           WHERE run_id='${admitted.run_id}'::uuid AND decision_position = 1;`) === "1"
@@ -517,10 +518,14 @@ test.each(["collection_stream", "collection_decision", "collection_cancelled", "
     held = await getAgentRun({ baseUrl: started.baseUrl, projectId, runId: admitted.run_id, fetchImpl });
     if (phase === "decision") assert.equal(held.decision.kind, "prose_change");
     const frozen = await decisions();
-    const raw = held.items;
+    // At the decision boundary, the held Model Attempt is the first RunStep, which made the Proposal. The second
+    // RunStep has no request yet.
+    const step = phase === "decision" ? await inspectFirstRunStep(started.baseUrl, { projectId, fetchImpl },
+      admitted.run_id) : held;
+    const raw = step.items;
     // The Run has more than one RunStep, so the test reads the held Model Attempt again after the restart.
-    if (held.model_attempt.kind !== "present") throw new Error("expected the held Model Attempt");
-    const heldAttempt = held.model_attempt.model_attempt_id;
+    if (step.model_attempt.kind !== "present") throw new Error("expected the held Model Attempt");
+    const heldAttempt = step.model_attempt.model_attempt_id;
     const readProposals = async () => Promise.all((JSON.parse(await queryPostgres(
       `SELECT coalesce(jsonb_agg(proposal_id::text ORDER BY proposal_id), '[]'::jsonb)::text FROM storyos.proposals WHERE source_run_id='${admitted.run_id}'::uuid;`
     )) as string[]).map(async (proposalId) => (await getProposal({ baseUrl: started.baseUrl,
@@ -582,8 +587,8 @@ test.each(["collection_stream", "collection_decision", "collection_cancelled", "
     const historical = await inspectRun(started.baseUrl, { projectId, fetchImpl }, admitted.run_id, heldAttempt);
     assert.deepEqual(historical.items, raw);
     if (priorProposals) assert.deepEqual(await readProposals(), priorProposals);
-    assert.deepEqual(historical.model_attempt, terminal ? held.model_attempt
-      : { ...held.model_attempt, dispatch_state: "settled" });
+    assert.deepEqual(historical.model_attempt, terminal ? step.model_attempt
+      : { ...step.model_attempt, dispatch_state: "settled" });
     if (terminal) {
       assert.equal(after.status, phase);
       assert.deepEqual(after.decision, { kind: "absent" });

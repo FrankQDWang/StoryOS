@@ -78,7 +78,8 @@ test("a retained complete result settles once and a repeat keeps that identity",
     assert.equal(found.advances_continuation, false);
     assert.equal(found.reservation_released, true);
     assert.equal(found.usage_kind, "unknown");
-    assert.equal(first.items.every((item) => item.call_id === null), true);
+    // The one call of the Run is the `finish` call.
+    assert.deepEqual(first.items.flatMap((item) => item.call_id === null ? [] : [item.item_id]), ["fc_finish"]);
     // No closing RunStep adds a decision Attempt (ADR 0111).
     assert.equal(await attemptCounts(prepared.projectId, created.effect.run_id), "1 1");
     assert.equal(await queryPostgres(`

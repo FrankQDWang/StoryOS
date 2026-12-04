@@ -114,7 +114,8 @@ test("active context compaction summarizes the prior response, then installs or 
     assert.deepEqual(installedCompaction.loss_facts, ["semantic_preservation_unknown"]);
     // The admission names the mapping of the tool loop Registration (ADR 0091).
     assert.equal(installedCompaction.admission.adapter_mapping, "storyos.host-fake.mapping.v2");
-    assert.deepEqual(installedCompaction.preserved_item_ids, ["1"]);
+    // The prior response is the response with the `finish` call of the earlier Run (ADR 0111).
+    assert.deepEqual(installedCompaction.preserved_item_ids, ["fc_finish"]);
     if (installedCompaction.installed.kind !== "present") throw new Error("expected install");
     // The Run has one RunStep, and the later request is its attempt (ADR 0111).
     const later = await inspectFirstRunStep(started.baseUrl, prepared, happy.run.effect.run_id);
@@ -185,9 +186,11 @@ test("active context compaction summarizes the prior response, then installs or 
     unlinkSync(hold);
     await exact.worker;
     const exactInspect = await inspectRun(started.baseUrl, prepared, exact.run.effect.run_id);
-    // The closing RunStep assembles its context again, and the long Chapter blocks it (ADR 0085, ADR 0091).
-    assert.deepEqual([exactInspect.status, exactInspect.decision],
-      ["refused", { kind: "execution_refused", capability: "blocked_context" }]);
+    // The Run ends at the `finish` call of its one RunStep, so no later RunStep assembles the long Chapter
+    // (ADR 0111). The refused compaction does not stop the decision request.
+    assert.equal(exactInspect.status, "completed");
+    assert.ok(exactInspect.decision.kind === "advisory");
+    assert.equal(exactInspect.decision.text, ADVICE);
     assert.equal(compaction(exactInspect).install_state, "refused");
     assert.equal(compaction(exactInspect).refusal_reason, "exact_required_unsatisfied");
     assert.equal(compaction(exactInspect).installed.kind, "absent");
@@ -229,9 +232,9 @@ test("active context compaction summarizes the prior response, then installs or 
     assert.equal(records[1]?.prior_model_attempt_id, records[0]?.installed.kind === "present" ? records[0].installed.model_attempt_id : undefined);
     // The result of `finish` is short, so it keeps its exact form, and no record names a stub (ADR 0093).
     assert.deepEqual(records.map((record) => record.stub_tool_call_ids), [undefined, undefined]);
-    // Each compaction keeps the messages of the earlier completed Runs of the Conversation, oldest first. The Run that the
-    // long Chapter refused is not one of them (ADR 0093).
-    const earlier = [first, ordinary, happy.run, changed.run, restricted.run, stale.run].map((run) => run.effect.run_id);
+    // Each compaction keeps the messages of the earlier completed Runs of the Conversation, oldest first (ADR 0093).
+    const earlier = [first, ordinary, happy.run, changed.run, restricted.run, exact.run, stale.run]
+      .map((run) => run.effect.run_id);
     assert.deepEqual(records.map((record) => record.kept_author_message_ids), [earlier, earlier]);
   } finally {
     if (existsSync(hold)) unlinkSync(hold);

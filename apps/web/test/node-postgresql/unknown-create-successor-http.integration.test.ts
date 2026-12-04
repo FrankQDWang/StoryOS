@@ -36,7 +36,7 @@ function presentAttempt(response: GetAgentRunResponse) {
   return response.model_attempt;
 }
 
-// The lost create, its retrieval, and its successor belong to the first RunStep. The closing RunStep adds one
+// The lost create, its retrieval, and its successor belong to the first RunStep. A later RunStep adds one
 // Invocation and one decision Attempt (ADR 0091), so these queries read the first RunStep only.
 async function roles(projectId: string, runId: string) {
   return queryPostgres(`
@@ -96,7 +96,8 @@ test("one successor shares the invocation and a restart does not add another", a
     assert.equal(first.decision.kind, "advisory");
     if (first.decision.kind !== "advisory") throw new Error("expected advisory");
     assert.equal(first.decision.text, ADVISORY);
-    assert.equal(first.items.every((item) => item.call_id === null), true);
+    // The one call of the Run is the `finish` call of the successor (ADR 0111).
+    assert.deepEqual(first.items.flatMap((item) => item.call_id === null ? [] : [item.call_id]), ["call_finish"]);
     assert.equal(attempt.model_attempt_id, found.predecessor_model_attempt_id);
     assert.equal(attempt.dispatch_state, "uncertain");
     assert.equal(attempt.model_invocation_id, found.model_invocation_id);
@@ -396,8 +397,8 @@ test("a late predecessor updates evidence and usage only", async () => {
         && found.predecessor_reservation_released === false;
     });
     const before = successor(held);
-    // The successor answers the first RunStep with its `finish` call. The final answer comes in the closing RunStep
-    // (ADR 0091).
+    // The successor answers the first RunStep with its `finish` call, and the answer of that call is the final
+    // answer of the Run (ADR 0111).
     if (held.decision.kind !== "tool_request") throw new Error("expected tool request");
     const decisionId = held.decision.decision_id;
     assert.equal(before.disposition, "dispatched");
@@ -424,7 +425,7 @@ test("a late predecessor updates evidence and usage only", async () => {
     const firstStep = await inspectFirstRunStep(started.baseUrl, prepared, created.effect.run_id);
     assert.deepEqual([firstStep.decision.kind, "decision_id" in firstStep.decision ? firstStep.decision.decision_id : null],
       ["tool_request", decisionId]);
-    assert.equal(after.items.every((item) => item.call_id === null), true);
+    assert.deepEqual(after.items.flatMap((item) => item.call_id === null ? [] : [item.call_id]), ["call_finish"]);
     assert.equal(found.predecessor_usage_kind, "reported");
     assert.equal(found.predecessor_reservation_released, true);
     assert.equal(found.successor_model_attempt_id, before.successor_model_attempt_id);
