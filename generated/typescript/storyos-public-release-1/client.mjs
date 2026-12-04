@@ -45,6 +45,40 @@ async function queryText({ baseUrl, path, queryHeaders = {}, fetchImpl = globalT
   return responseBody;
 }
 
+async function watchEvents({ baseUrl, path, onAnswer, fetchImpl = globalThis.fetch, signal }) {
+  if (typeof baseUrl !== "string" || baseUrl.length === 0) throw new TypeError("StoryOS watch requires a non-empty baseUrl");
+  if (typeof fetchImpl !== "function") throw new TypeError("StoryOS watch requires a fetch implementation");
+  const response = await fetchImpl(new URL(path, baseUrl), { method: "GET", headers: { accept: "text/event-stream" }, credentials: "same-origin", signal });
+  if (!response.ok) throw new StoryOSProtocolError("query_http_error", `StoryOS watch failed with HTTP ${response.status}`, { status: response.status, responseBody: await response.text() });
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  let data = [];
+  try {
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) return;
+      buffer += decoder.decode(value, { stream: true });
+      for (let end = buffer.indexOf("\n"); end !== -1; end = buffer.indexOf("\n")) {
+        const line = buffer.slice(0, end).replace(/\r$/, "");
+        buffer = buffer.slice(end + 1);
+        if (line.startsWith("data:")) data.push(line.slice(line.startsWith("data: ") ? 6 : 5));
+        if (line !== "" || data.length === 0) continue;
+        const text = data.join("\n");
+        data = [];
+        let answer;
+        try { answer = JSON.parse(text); } catch {
+          throw new StoryOSProtocolError("query_invalid_json", "StoryOS watch returned invalid JSON", { status: response.status, responseBody: text });
+        }
+        onAnswer(answer);
+      }
+    }
+  } catch (error) {
+    reader.cancel().catch(() => {});
+    throw error;
+  }
+}
+
 async function commandJson({ baseUrl, path, body, method = "POST", commandHeaders = {}, fetchImpl = globalThis.fetch, signal }) {
   if (typeof baseUrl !== "string" || baseUrl.length === 0) throw new TypeError("StoryOS command requires a non-empty baseUrl");
   if (typeof fetchImpl !== "function") throw new TypeError("StoryOS command requires a fetch implementation");
@@ -401,6 +435,13 @@ export async function getAgentRun({ projectId, runId, modelAttemptId, ...options
   if (typeof runId !== "string" || runId.length === 0) throw new TypeError("getAgentRun requires runId");
   const query = modelAttemptId == null || modelAttemptId === "" ? "" : `?model_attempt_id=${encodeURIComponent(modelAttemptId)}`;
   return queryJson({ ...options, path: `/api/v1/projects/${encodeURIComponent(projectId)}/agent-runs/${encodeURIComponent(runId)}${query}` });
+}
+
+export async function watchAgentRun({ projectId, runId, onAnswer, ...options } = {}) {
+  if (typeof projectId !== "string" || projectId.length === 0) throw new TypeError("watchAgentRun requires projectId");
+  if (typeof runId !== "string" || runId.length === 0) throw new TypeError("watchAgentRun requires runId");
+  if (typeof onAnswer !== "function") throw new TypeError("watchAgentRun requires onAnswer");
+  return watchEvents({ ...options, path: `/api/v1/projects/${encodeURIComponent(projectId)}/agent-runs/${encodeURIComponent(runId)}/watch`, onAnswer });
 }
 
 export async function getSubrun({ projectId, subrunId, ...options } = {}) {

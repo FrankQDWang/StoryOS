@@ -147,13 +147,7 @@ pub(super) const GET_AGENT_RUN_ROW: OperationRow = OperationRow {
     .client(ClientOverride::OptionalQueryParameter("model_attempt_id")),
     summary: "Inspect one durable AgentRun status",
     headers: Headers::NONE,
-    schemas: SchemaSources::get(SchemaSource::typed(
-        "agent-run-response",
-        raw_schema::<GetAgentRunResponse>,
-        "StoryOS Agent Run Response",
-        GET_AGENT_RUN_RESPONSE,
-    ))
-    .query_value(QueryValue::Uuid),
+    schemas: SchemaSources::get(AGENT_RUN_RESPONSE).query_value(QueryValue::Uuid),
     typescript: &[
         AgentRunStatus::decl,
         ContextPurpose::decl,
@@ -214,8 +208,19 @@ pub(super) const GET_AGENT_RUN_ROW: OperationRow = OperationRow {
         UnknownCreateSuccessorDisposition::decl,
         OptionalUnknownCreateSuccessorInspect::decl,
     ],
-    fixture: Fixture::Json(
-        r#"{
+    fixture: Fixture::Json(AGENT_RUN_FIXTURE),
+};
+
+/// The response schema of the Run read, which each event of the Run Watch also has.
+pub(super) const AGENT_RUN_RESPONSE: SchemaSource = SchemaSource::typed(
+    "agent-run-response",
+    raw_schema::<GetAgentRunResponse>,
+    "StoryOS Agent Run Response",
+    GET_AGENT_RUN_RESPONSE,
+);
+
+/// One answer of the Run read: the fixture of the Run read and of one event of the Run Watch.
+pub(super) const AGENT_RUN_FIXTURE: &str = r#"{
       "active_compaction": {"kind": "absent"},
       "cache": {"kind": "not_recorded"},
       "captured_memory_settings": {
@@ -306,9 +311,7 @@ pub(super) const GET_AGENT_RUN_ROW: OperationRow = OperationRow {
       "steering_inputs": [],
       "unknown_create_successor": {"kind": "absent"},
       "usage": {"kind": "unknown"}
-    }"#,
-    ),
-};
+    }"#;
 
 const CREATE_AGENT_RUN_NOTES: &str = "Stage 3 planned v2: closed conversation selection new or existing with exact conversation_id; atomic new identity/settings and Run admission; accepted response and getAgentRun return conversation_id and captured memory_settings_revision; exact retries reuse all identities. See protocol section 13.9. Foreground admission serializes with settings changes.";
 

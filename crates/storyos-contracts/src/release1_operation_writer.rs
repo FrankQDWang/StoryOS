@@ -52,7 +52,10 @@ pub(super) fn table_source() -> ArtifactSource {
         operations: registered_operations().collect(),
         openapi_methods: rows().map(openapi_method).collect(),
         schemas: rows().flat_map(schema_files).collect(),
-        typescript_types: rows().map(|(row, _)| declarations(row)).collect(),
+        typescript_types: rows()
+            .filter(|(row, _)| !row.typescript.is_empty())
+            .map(|(row, _)| declarations(row))
+            .collect(),
     }
 }
 
@@ -122,6 +125,7 @@ fn openapi_method((row, paths): (&OperationRow, &RowPaths)) -> OpenApiMethod {
             ));
             "text/event-stream"
         }
+        OperationKind::Watch(_) => "text/event-stream",
     };
     parameters.push_str(&header_parameters(row.headers));
     if registered.kind == OperationKind::Stream {
@@ -220,9 +224,17 @@ fn header_parameters(headers: Headers) -> String {
 }
 
 /// The request schema file, when the operation has a request body, and the response schema file.
+/// A watch emits none: each event has the response schema that the row of its query emits.
 fn schema_files(
     (row, paths): (&'static OperationRow, &'static RowPaths),
 ) -> impl Iterator<Item = GeneratedSchema> {
+    let emitted = match row.operation.kind {
+        OperationKind::Query
+        | OperationKind::Command
+        | OperationKind::Challenge
+        | OperationKind::Stream => true,
+        OperationKind::Watch(_) => false,
+    };
     let operation = row.operation.operation;
     let request = row
         .schemas
@@ -237,6 +249,7 @@ fn schema_files(
             operation.response_schema,
             &paths.response_schema,
         )])
+        .filter(move |_| emitted)
         .map(|(source, schema_id, path)| GeneratedSchema {
             schema_id,
             path,

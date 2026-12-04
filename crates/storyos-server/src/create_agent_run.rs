@@ -170,28 +170,46 @@ pub(super) async fn get_agent_run(
     Query(query): Query<contracts::GetAgentRunRequest>,
     headers: HeaderMap,
 ) -> Result<Json<contracts::GetAgentRunResponse>, ApiError> {
-    let scope = authenticate_scope(
+    read_agent_run(
         &state,
         &headers,
         &project_id,
+        &run_id,
+        query.model_attempt_id,
+    )
+    .await
+    .map(Json)
+}
+
+/// The admission and the answer of the Run read. The Run Watch calls it again before each event.
+pub(super) async fn read_agent_run(
+    state: &ServerState,
+    headers: &HeaderMap,
+    project_id: &str,
+    run_id: &str,
+    model_attempt_id: Option<String>,
+) -> Result<contracts::GetAgentRunResponse, ApiError> {
+    let scope = authenticate_scope(
+        state,
+        headers,
+        project_id,
         RequestOriginPolicy::SensitiveSafeReadWithRefererFallback,
     )?;
-    valid_uuid(&run_id)?;
-    if let Some(model_attempt_id) = query.model_attempt_id.as_deref() {
+    valid_uuid(run_id)?;
+    if let Some(model_attempt_id) = model_attempt_id.as_deref() {
         valid_uuid(model_attempt_id)?;
     }
-    let reader = project_reader(&state).await?;
-    let selection = query
-        .model_attempt_id
+    let reader = project_reader(state).await?;
+    let selection = model_attempt_id
         .map(storyos_application::AgentRunReadSelection::ModelAttempt)
         .unwrap_or(storyos_application::AgentRunReadSelection::Current);
-    let Some(record) = inspect_agent_run(&reader, &scope, &run_id, &selection)
+    let Some(record) = inspect_agent_run(&reader, &scope, run_id, &selection)
         .await
         .map_err(agent_run_read_error)?
     else {
         return Err(resource_unavailable());
     };
-    Ok(Json(contracts::GetAgentRunResponse {
+    Ok(contracts::GetAgentRunResponse {
         schema_id: contracts::GET_AGENT_RUN_RESPONSE_SCHEMA_ID.to_owned(),
         correlation_id: Uuid::now_v7().to_string(),
         project_scope: contract_scope(&scope),
@@ -349,7 +367,7 @@ pub(super) async fn get_agent_run(
         },
         cache: inspect_cache(record.model.as_ref().and_then(|model| model.cache)),
         redaction_profile: "storyos.author.v1".to_owned(),
-    }))
+    })
 }
 
 fn inspect_cache(

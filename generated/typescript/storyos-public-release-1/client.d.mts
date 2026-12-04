@@ -732,6 +732,7 @@ export declare function undoLatestAuthorAction(options: StoryOSQueryOptions & { 
 export declare function digestCreateAgentRun(request: CreateAgentRunRequest, cryptoImpl?: Crypto): Promise<DigestValue>;
 export declare function createAgentRun(options: StoryOSQueryOptions & { projectId: string; request: CreateAgentRunRequest; idempotencyKey: string; antiForgery: string }): Promise<CreateAgentRunResponse>;
 export declare function getAgentRun(options: StoryOSQueryOptions & { projectId: string; runId: string; modelAttemptId?: string | null }): Promise<GetAgentRunResponse>;
+export declare function watchAgentRun(options: StoryOSQueryOptions & { projectId: string; runId: string; onAnswer: (answer: GetAgentRunResponse) => void }): Promise<void>;
 export declare function getSubrun(options: StoryOSQueryOptions & { projectId: string; subrunId: string }): Promise<GetSubrunResponse>;
 export declare function listProjectConversations(options: StoryOSQueryOptions & { projectId: string }): Promise<ListProjectConversationsResponse>;
 export declare function getProjectConversation(options: StoryOSQueryOptions & { projectId: string; conversationId: string }): Promise<GetProjectConversationResponse>;
