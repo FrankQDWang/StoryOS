@@ -43,8 +43,7 @@ function eventReader(body: ReadableStream<Uint8Array>) {
   };
   return {
     events,
-    /** Reads until the response has `count` events, or to its end. At the end it gives the bytes after the last
-     * event. */
+    /** Reads until the response has `count` events, or to its end, where it gives the bytes after the last event. */
     async read(count = Infinity): Promise<string | undefined> {
       for (;;) {
         while (events.length < count && take());

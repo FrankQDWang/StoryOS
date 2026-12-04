@@ -91,6 +91,7 @@ Each layer records only the fields in this table:
 
 - Rust tests install no subscriber. Spans do nothing there, and the test output does not change.
   Exception: a credential canary test of an adapter crate or the Worker binary installs a subscriber that writes to memory, and asserts that no key, no content, and no secret identifier reaches its lines. It writes nothing to the test output.
+  Exception: a test of a diagnostic event that is outside a span installs a subscriber that writes to memory as the default of that test only, and asserts the fields of the event lines. It writes nothing to the test output.
 - Node and shell tests start the packaged binaries without `STORYOS_LOG`. Thus they run at `info`. The existing `STORYOS_SERVER_URL=` matches do not change.
 - Only the canary corpus test uses `debug`. It is in the existing `node-postgresql` suite. No new verification stage is necessary.
 - Verification observation under [ADR 0037](0037-keep-verification-execution-local-and-observe-cost-separately.md) does not read product logs.
