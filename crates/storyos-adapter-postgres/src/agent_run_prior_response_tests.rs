@@ -555,10 +555,13 @@ fn the_estimate_gets_the_output_text_that_the_request_sends_for_each_call() {
     let earlier = "StoryOS executed this call for an earlier author request. Its result is not \
                    repeated here.";
 
+    let last_step_response = response(/*function_request*/ false);
+    let earlier_run_finish_response = response(/*function_request*/ true);
+
     assert_eq!(
         [
-            response(false).host_call_outputs(&claim, place),
-            response(true).host_call_outputs(&claim, place),
+            last_step_response.host_call_outputs(&claim, place),
+            earlier_run_finish_response.host_call_outputs(&claim, place),
         ],
         [
             vec![unexecuted.to_owned(), unexecuted.to_owned()],

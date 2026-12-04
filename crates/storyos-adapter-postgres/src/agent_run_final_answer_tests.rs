@@ -1,3 +1,4 @@
+use crate::shared_tests::author_edit::AUTHOR_EDIT_TEST_LOCK;
 use crate::shared_tests::command_sequence_support::stores;
 
 /// ADR 0111 section 3: the SQL readers and the last RunStep use one blank rule. PostgreSQL finds
@@ -6,6 +7,7 @@ use crate::shared_tests::command_sequence_support::stores;
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
 async fn the_sql_blank_pattern_holds_the_characters_of_the_core_rule() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (_, admin) = stores().await;
     let row = admin
         .query_one(

@@ -464,7 +464,8 @@ async fn a_final_answer_on_a_successor_attempt_is_an_earlier_turn() {
     let (scope, chapter_id, first, served) = plan_run(&store, &admin, "491", replies).await;
     complete_plan(&store, &admin, &scope, &first).await;
     // After the unknown create, the next Run refuses before the dispatch
-    // (`expiry_rebuild_unknown_create`), and its record holds the earlier turns.
+    // (`expiry_rebuild_unknown_create`) with no Model Attempt, and its record holds the earlier
+    // turns.
     let second = Admission {
         destination: plan(),
         message: "Make Mara older.",
@@ -475,10 +476,27 @@ async fn a_final_answer_on_a_successor_attempt_is_an_earlier_turn() {
     .await;
     complete_plan(&store, &admin, &scope, &second).await;
     let earlier = json!([[&first, "author"], [&first, "answer"]]);
+    let refusal = json_of(
+        &admin,
+        "SELECT jsonb_build_array(status, settlement->>'capability',
+                (SELECT count(*) FROM storyos.model_attempts AS attempt
+                  WHERE attempt.run_id = run.run_id))::text
+           FROM storyos.agent_runs AS run WHERE run_id = $1::text::uuid",
+        &[&second],
+    )
+    .await;
 
     assert_eq!(
-        (recorded(&admin, &second).await, served.await.unwrap().len()),
-        (json!([[0, &earlier]]), 5)
+        (
+            refusal,
+            recorded(&admin, &second).await,
+            served.await.unwrap().len()
+        ),
+        (
+            json!(["refused", "expiry_rebuild_unknown_create", 0]),
+            json!([[0, &earlier]]),
+            5
+        )
     );
 }
 
