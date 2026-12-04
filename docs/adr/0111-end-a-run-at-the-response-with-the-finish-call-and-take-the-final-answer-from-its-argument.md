@@ -46,7 +46,7 @@ This section amends the amendment of 2026-11-14 of ADR 0091.
 - The first request sends the current input and then these outputs, as the probe showed. A compaction summary request sends these outputs and then its instruction, as for the calls of the last RunStep.
 - A request from the Host records with no prior response (ADR 0102) reads the answer from section 3.
 - The compaction estimate (ADR 0056) counts the output of each of these calls.
-- A successor Attempt that settles the response with the `finish` call keeps the rule of ADR 0088 section 4 and of ADR 0091: a successor binding is used only in its own Run. The next Run does not continue from it: it refuses before its dispatch with `expiry_rebuild_unknown_create`, as after a successor of the closing request before this ADR. This ADR does not change that rule. The research synthesis of such a Run keeps the binding of the successor.
+- A successor Attempt that settles the response with the `finish` call keeps the rule of ADR 0088 section 4 and of ADR 0091: a successor binding is used only in its own Run. The next Run does not continue from it: it refuses before its dispatch with `expiry_rebuild_unknown_create`, as after a successor of the closing request before this ADR. This ADR does not change that rule. The issue [After a Successor Attempt Ends a Run, Each Next Run of the Conversation Refuses](https://github.com/FrankQDWang/StoryOS/issues/2069) owns it. The research synthesis of such a Run keeps the binding of the successor.
 
 ### 5. Steering
 
