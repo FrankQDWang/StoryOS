@@ -1,10 +1,7 @@
 //! A fake PostgreSQL server for the tests of the listener connection. It serves each connection
-//! on an in-memory stream, reports each request of the client with its time, and answers only
-//! when the test tells it to.
-//!
-//! The streams are in memory and not sockets. With paused time, the clock moves to the next timer
-//! when no task can run, also while socket bytes are on their way. A write to an in-memory stream
-//! makes its reader ready at once, so each time in the tests is exact.
+//! on an in-memory stream, reports each request with its time, and answers only when the test
+//! tells it to. With paused time, the clock moves to the next timer when no task can run, also
+//! while socket bytes are on their way. An in-memory write makes its reader ready at once.
 
 use std::future::Future;
 use std::pin::Pin;
@@ -48,6 +45,9 @@ pub(crate) enum Action {
     AnswerListen,
     /// Answer the liveness statement that waits with this use of the queue.
     AnswerLiveness(f64),
+    /// Send one Wake Notification and an error for the liveness statement that waits, in one
+    /// write.
+    FailLiveness,
 }
 
 /// Whether the fake server answers the startup message.
@@ -190,6 +190,11 @@ async fn serve(
                     (Action::AnswerLiveness(usage), Some(Request::Liveness)) => {
                         waits = None;
                         liveness_answer(usage)
+                    }
+                    (Action::FailLiveness, Some(Request::Liveness)) => {
+                        waits = None;
+                        let error = backend(b'E', b"SERROR\0C57014\0Mcanceled\0\0");
+                        [notification(), error, ready()].concat()
                     }
                     (action, waits) => {
                         report(Request::Unexpected(format!("{action:?} with {waits:?}")));

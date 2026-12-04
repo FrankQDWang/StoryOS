@@ -63,14 +63,6 @@ fn events_of(events: &Arc<Mutex<Vec<ListenerEvent>>>) -> Vec<ListenerEvent> {
     events.lock().unwrap().clone()
 }
 
-/// Opens a listener connection to the test database.
-fn open_database(url: String) -> Open {
-    Box::new(move |arrivals| -> OpenFuture {
-        let url = url.clone();
-        Box::pin(async move { crate::connection_pool::listener(&url, arrivals).await })
-    })
-}
-
 /// The next signal in `SIGNAL_LIMIT` of real time, so that a missing signal fails the test and
 /// releases the test lock.
 async fn signal_in_time(wake: &mut mpsc::UnboundedReceiver<WakeSignal>) -> WakeSignal {
@@ -85,14 +77,18 @@ async fn signal_in_time(wake: &mut mpsc::UnboundedReceiver<WakeSignal>) -> WakeS
 /// back. After the end of its session, it opens a new connection, completes `LISTEN`, gives the
 /// signal of a completed `LISTEN`, and gets a later Wake Notification. The events record the loss
 /// and each `LISTEN`. The signals come in order, so a signal of the rollback would show before
-/// the second `LISTEN`.
+/// the second `LISTEN`. The liveness statement reads the queue use as a `double precision`.
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
 async fn the_listener_gives_each_committed_notification_and_listens_again_after_a_loss() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (_store, admin) = stores().await;
-    let (listener, mut wake, events) =
-        listener(open_database(listener_url()), Liveness::NoStatement);
+    let url = listener_url();
+    let open: Open = Box::new(move |arrivals| -> OpenFuture {
+        let url = url.clone();
+        Box::pin(async move { crate::connection_pool::listener(&url, arrivals).await })
+    });
+    let (listener, mut wake, events) = listener(open, Liveness::NoStatement);
 
     let mut signals = vec![kind(Some(signal_in_time(&mut wake).await))];
     let rolled_back = "BEGIN; NOTIFY storyos_work; ROLLBACK";
@@ -115,9 +111,14 @@ async fn the_listener_gives_each_committed_notification_and_listens_again_after_
     admin.batch_execute("NOTIFY storyos_work").await.unwrap();
     signals.push(kind(Some(signal_in_time(&mut wake).await)));
     listener.abort();
+    let (arrivals, _arrived) = mpsc::unbounded_channel();
+    let (client, _driver) = crate::connection_pool::listener(&listener_url(), arrivals)
+        .await
+        .unwrap();
+    let usage = liveness_statement(&client).await.unwrap();
 
     assert_eq!(
-        (signals, in_window, ended, events_of(&events)),
+        (signals, in_window, ended, events_of(&events), usage < 1.0),
         (
             vec![
                 "listen_completed",
@@ -131,25 +132,10 @@ async fn the_listener_gives_each_committed_notification_and_listens_again_after_
                 ListenerEvent::Listens(WakeChannel::Work),
                 ListenerEvent::Lost(Loss::ConnectionClosed),
                 ListenerEvent::Listens(WakeChannel::Work)
-            ]
+            ],
+            true
         )
     );
-}
-
-/// The liveness statement reads the use of the notification queue on a real listener
-/// connection: the server gives a `double precision` that the statement reads.
-#[tokio::test]
-#[ignore = "run through scripts/verify-project-scope.sh"]
-async fn the_liveness_statement_reads_the_queue_use_of_a_real_database() {
-    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
-    let (arrivals, _arrived) = mpsc::unbounded_channel();
-    let (client, _driver) = crate::connection_pool::listener(&listener_url(), arrivals)
-        .await
-        .unwrap();
-
-    let usage = liveness_statement(&client).await.unwrap();
-
-    assert!((0.0..1.0).contains(&usage), "{usage}");
 }
 
 /// A connect or a `LISTEN` with no answer in 10 seconds is a loss: no event, no signal of a
@@ -307,6 +293,34 @@ async fn a_liveness_statement_with_no_answer_in_10_seconds_is_a_loss() {
     );
 }
 
+/// A Wake Notification that arrives with a failed answer of the liveness statement gives its
+/// signal before the loss ends the session. Both are ready in one poll, and `select!` takes a
+/// random branch, so the test runs the case 8 times.
+#[tokio::test(start_paused = true)]
+async fn a_notification_with_a_failed_liveness_answer_gives_its_signal() {
+    for _ in 0..8 {
+        let mut server = FakeServer::new(Startup::Answered);
+        let (listener, mut wake, events) = listener(server.open(), Liveness::Statements);
+        listen_and_wait_for_the_liveness_statement(&mut server, &mut wake).await;
+
+        server.act(Action::FailLiveness);
+        let ended = server.request().await;
+        listener.abort();
+
+        assert_eq!(
+            (ended, kind(wake.try_recv().ok()), events_of(&events)),
+            (
+                (Request::End, Duration::from_secs(30)),
+                "storyos_work",
+                vec![
+                    ListenerEvent::Listens(WakeChannel::Work),
+                    ListenerEvent::Lost(Loss::LivenessFailed)
+                ]
+            )
+        );
+    }
+}
+
 /// The drop of the driver closes the listener connection, also while its client stays.
 #[tokio::test(start_paused = true)]
 async fn the_drop_of_the_listener_driver_closes_its_connection() {
@@ -330,19 +344,12 @@ async fn the_drop_of_the_listener_driver_closes_its_connection() {
 #[test]
 fn a_coalesced_channel_gives_one_signal_to_a_user_that_was_not_waiting() {
     let (channel, mut wake) = ListenerChannel::coalesced(WakeChannel::Work);
-    let signal = WakeSignal::Notification {
-        channel: WakeChannel::Work,
-        at: SystemTime::UNIX_EPOCH,
-    };
+    let at = SystemTime::UNIX_EPOCH;
 
-    for _ in 0..3 {
-        channel.give(signal);
-    }
+    (0..3).for_each(|_| channel.give(WakeSignal::ListenCompleted { at }));
 
-    assert_eq!(
-        (wake.try_recv().ok(), wake.try_recv().ok()),
-        (Some(signal), None)
-    );
+    let signals = [wake.try_recv().ok(), wake.try_recv().ok()];
+    assert_eq!(signals, [Some(WakeSignal::ListenCompleted { at }), None]);
 }
 
 /// The line of a Wake Notification has its arrival time, also when the read of the queue use
@@ -350,21 +357,16 @@ fn a_coalesced_channel_gives_one_signal_to_a_user_that_was_not_waiting() {
 #[tokio::test(start_paused = true)]
 async fn the_line_of_a_wake_notification_has_its_arrival_time() {
     let at = SystemTime::UNIX_EPOCH + Duration::from_millis(1_700_000_000_250);
-    let signal = WakeSignal::Notification {
-        channel: WakeChannel::Work,
-        at,
-    };
+    let channel = WakeChannel::Work;
     let slow_read = || async {
         tokio::time::sleep(Duration::from_secs(5)).await;
         Some("0.25".to_owned())
     };
 
-    let line = signal_line(signal, slow_read).await;
+    let line = signal_line(WakeSignal::Notification { channel, at }, slow_read).await;
 
-    assert_eq!(
-        line.ok().as_deref(),
-        Some("wake_notification at=2023-11-14T22:13:20.250Z queue_usage=0.25")
-    );
+    let expected = "wake_notification at=2023-11-14T22:13:20.250Z queue_usage=0.25";
+    assert_eq!(line.ok().as_deref(), Some(expected));
 }
 
 /// Starts the listen command on a fake server for `duration` with `read` as the read of the queue
@@ -480,21 +482,17 @@ async fn listen_lines(admin: &Client, liveness: Liveness, count: usize) -> Vec<S
 /// The kind of a line, its arrival time, and whether it has a queue use in `[0, 1)` exactly when
 /// it is the line of a Wake Notification.
 fn parts(line: &str) -> (&str, &str, bool) {
-    let mut words = line.split(' ');
-    let (kind, time) = (
-        words.next().unwrap_or_default(),
-        words.next().unwrap_or_default(),
-    );
-    let usage = words
-        .next()
-        .and_then(|word| word.strip_prefix("queue_usage="));
-    let usage = usage.map(|usage| {
-        usage
-            .parse::<f64>()
-            .is_ok_and(|usage| (0.0..1.0).contains(&usage))
-    });
-    let checked = usage == (kind == "wake_notification").then_some(true) && words.next().is_none();
-    (kind, time.strip_prefix("at=").unwrap_or_default(), checked)
+    let words: Vec<&str> = line.split(' ').collect();
+    let usage = |word: &str| word.strip_prefix("queue_usage=")?.parse::<f64>().ok();
+    let checked = match words.as_slice() {
+        ["listen_completed", _] => true,
+        ["wake_notification", _, last] => {
+            usage(last).is_some_and(|usage| (0.0..1.0).contains(&usage))
+        }
+        _ => false,
+    };
+    let time = words.get(1).and_then(|word| word.strip_prefix("at="));
+    (words[0], time.unwrap_or_default(), checked)
 }
 
 /// The listen command gives one line for the completed `LISTEN` and one line for each of 100 Wake
