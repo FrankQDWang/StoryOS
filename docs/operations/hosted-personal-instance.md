@@ -123,7 +123,7 @@ A session of another client that listens and stays in one transaction holds back
 4. **(author)** Read the use of the queue: `SELECT pg_notification_queue_usage();`. Confirm that the value falls. When it does not fall, the next warning names the next session: do steps 1 to 4 again.
 5. A write that failed at its commit succeeds when the browser or the Worker sends it again after the use fell.
 
-`storyos-worker --listen <seconds>` listens on `storyos_work` for the given number of seconds and claims no work. It prints one line to stdout for each completed `LISTEN` and one line for each Wake Notification, with the arrival time in UTC and the use of the queue. `--no-liveness` turns off the liveness statement. When it cannot read the use of the queue for a Wake Notification in 10 seconds, it stops with an error and a status that is not 0.
+`storyos-worker --listen <seconds>` listens on `storyos_work` for the given number of seconds and claims no work. It prints one line to stdout for each completed `LISTEN`, with the time of the answer in UTC (`listen_completed at=<time>`). It prints one line for each Wake Notification, with the arrival time in UTC and the use of the queue (`wake_notification at=<time> queue_usage=<use>`). `--no-liveness` turns off the liveness statement. When it cannot read the use of the queue for a Wake Notification in 10 seconds, it stops with an error and a status that is not 0.
 
 ## Checklist of the acceptance run
 

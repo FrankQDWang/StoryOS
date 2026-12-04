@@ -175,12 +175,22 @@ assert_packaged_worker_refuses_claim() {
   fi
 }
 
-# The listen command of the packaged Worker (ADR 0112 section 3) prints the line of its completed LISTEN to stdout,
-# and writes the diagnostic event of that LISTEN to stderr.
+# The listen command of the packaged Worker (ADR 0112 section 3) runs only after the check of the Storage Activation
+# proof: with no database, it stops at that check and prints no line. With the Active proof, it prints the line of its
+# completed LISTEN to stdout and writes the diagnostic event of that LISTEN to stderr. Both runs have no STORYOS_LOG,
+# so they write at info.
 assert_packaged_worker_listens() {
   runtime_url=$1
   listen_log=$(mktemp "${TMPDIR:-/tmp}/storyos-listen.XXXXXX")
-  listen_lines=$(STORYOS_DATABASE_URL="$runtime_url" "$worker_bin" --listen 1 2>"$listen_log")
+  if listen_lines=$(env -u STORYOS_LOG STORYOS_DATABASE_URL="$closed_postgres_url" \
+      "$worker_bin" --listen 1 2>"$listen_log") ||
+    [ -n "$listen_lines" ] || ! grep '"stage":"storage_activation"' "$listen_log" >/dev/null; then
+    echo "The listen command of the packaged Worker ran before the Storage Activation check: $listen_lines" >&2
+    cat "$listen_log" >&2
+    rm -f "$listen_log"
+    exit 1
+  fi
+  listen_lines=$(env -u STORYOS_LOG STORYOS_DATABASE_URL="$runtime_url" "$worker_bin" --listen 1 2>"$listen_log")
   if ! printf '%s\n' "$listen_lines" | head -n 1 | grep '^listen_completed at=' >/dev/null ||
     ! grep '"message":"listener connection listens"' "$listen_log" | grep '"channel":"storyos_work"' >/dev/null; then
     echo "The listen command of the packaged Worker gave no completed LISTEN: $listen_lines" >&2

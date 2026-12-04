@@ -24,6 +24,7 @@ storyos-adapter-mcp-client = { path = "../storyos-adapter-mcp-client" }
 storyos-adapter-volcengine-responses = { path = "../storyos-adapter-volcengine-responses" }
 storyos-worker = { path = "../storyos-worker" }
 tokio = { workspace = true, features = ["io-util", "net", "test-util"] }
+tracing-subscriber.workspace = true
 
 [build-dependencies]
 serde_json.workspace = true

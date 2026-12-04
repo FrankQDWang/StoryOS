@@ -10,9 +10,9 @@ use std::sync::Arc;
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _, DuplexStream, ReadHalf};
 use tokio::sync::{Mutex, mpsc};
 use tokio::time::Instant;
-use tokio_postgres::{Config, NoTls};
 
-use crate::connection_pool::{Arrival, ListenerDriver, listener_driver};
+use crate::connection_pool::listener_support::listener_over;
+use crate::connection_pool::{Arrival, ListenerDriver};
 use crate::statement_cache::Client;
 
 /// The one statement text of `LISTEN` that the fake accepts.
@@ -97,11 +97,7 @@ impl FakeServer {
                 reported.clone(),
                 Arc::clone(&told),
             ));
-            Box::pin(async move {
-                let config = Config::new().user("storyos").clone();
-                let (client, connection) = config.connect_raw(client_end, NoTls).await?;
-                Ok((Client::new(client), listener_driver(connection, arrivals)))
-            })
+            Box::pin(listener_over(client_end, arrivals))
         })
     }
 
@@ -112,10 +108,11 @@ impl FakeServer {
         limit: std::time::Duration,
     ) -> Option<(Request, std::time::Duration)> {
         let request = tokio::time::timeout(limit, self.requests.recv()).await;
-        request
-            .ok()
-            .flatten()
-            .map(|(request, at)| (request, at - self.start))
+        let request = request.ok().flatten();
+        if let Some((Request::Unexpected(text), _)) = &request {
+            panic!("the listener sent an unexpected request: {text}");
+        }
+        request.map(|(request, at)| (request, at - self.start))
     }
 
     /// The next request and its time since the creation of the server.
@@ -127,6 +124,19 @@ impl FakeServer {
 
     pub(crate) fn act(&self, action: Action) {
         self.actions.send(action).unwrap();
+    }
+}
+
+/// An unexpected request that no test read fails the test at the end.
+impl Drop for FakeServer {
+    fn drop(&mut self) {
+        while let Ok((request, _)) = self.requests.try_recv() {
+            if let Request::Unexpected(text) = request
+                && !std::thread::panicking()
+            {
+                panic!("the listener sent an unexpected request: {text}");
+            }
+        }
     }
 }
 
@@ -158,7 +168,7 @@ async fn serve(
     let mut told = told.lock().await;
     let mut batch = Vec::new();
     let mut waits = None;
-    let mut prepared = false;
+    let mut prepared = Vec::new();
     loop {
         tokio::select! {
             message = messages.recv() => {
@@ -233,18 +243,31 @@ enum Classified {
 }
 
 /// The request of one batch of messages up to a simple query, a `Sync`, or a `Terminate`. A
-/// `Bind` is the run of the liveness statement only after its `Parse`.
-fn classify(batch: &[Message], prepared: &mut bool) -> Classified {
+/// `Bind` is the run of the liveness statement only when it names the prepared statement.
+fn classify(batch: &[Message], prepared: &mut Vec<u8>) -> Classified {
     let kinds: Vec<u8> = batch.iter().map(|(kind, _)| *kind).collect();
+    // A `Parse` starts with the statement name, and a `Bind` with the portal name and then the
+    // statement name, each with its end byte.
+    let name = |body: &[u8]| {
+        body[..body
+            .iter()
+            .position(|byte| *byte == 0)
+            .map_or(0, |end| end + 1)]
+            .to_vec()
+    };
     match (kinds.as_slice(), batch) {
         (b"Q", [(_, body)]) if body.as_slice() == LISTEN => Classified::Wait(Request::Listen),
         (b"PDS", [(_, parse), ..])
             if parse.windows(LIVENESS.len()).any(|text| text == LIVENESS) =>
         {
-            *prepared = true;
+            *prepared = name(parse);
             Classified::Prepare
         }
-        (b"BES", _) if *prepared => Classified::Wait(Request::Liveness),
+        (b"BES", [(_, bind), ..])
+            if !prepared.is_empty() && name(&bind[name(bind).len()..]) == *prepared =>
+        {
+            Classified::Wait(Request::Liveness)
+        }
         (b"X", _) => Classified::Ignore,
         _ => {
             let text = batch.iter().map(|(kind, body)| {

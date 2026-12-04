@@ -4,6 +4,10 @@
 #[path = "connection_pool_tests.rs"]
 mod tests;
 
+#[cfg(test)]
+#[path = "connection_pool_listener_tests.rs"]
+pub(crate) mod listener_support;
+
 use std::fmt;
 use std::ops::{Deref, DerefMut};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -92,22 +96,6 @@ pub(crate) async fn listener(
 ) -> Result<(Client, ListenerDriver), tokio_postgres::Error> {
     let (client, task) = open_with(database_url, Notifications::Forwarded(arrivals)).await?;
     Ok((client, ListenerDriver(task)))
-}
-
-/// Starts the driver of a listener connection that is open on another stream.
-#[cfg(test)]
-pub(crate) fn listener_driver<S, T>(
-    connection: Connection<S, T>,
-    arrivals: mpsc::UnboundedSender<Arrival>,
-) -> ListenerDriver
-where
-    S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
-    T: AsyncRead + AsyncWrite + Unpin + Send + 'static,
-{
-    ListenerDriver(tokio::spawn(drive(
-        connection,
-        Notifications::Forwarded(arrivals),
-    )))
 }
 
 /// What the driver of a connection does with its notifications.
