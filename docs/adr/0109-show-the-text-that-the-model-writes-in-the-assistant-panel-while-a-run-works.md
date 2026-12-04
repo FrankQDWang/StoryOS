@@ -41,7 +41,7 @@ The read gives no Run Preview after the Run settles. The Run Preview has no reas
 - The Web client reads the Run each 500 ms while the Run works, one read at a time. After the Run settles, it reads no more, as today.
 - StoryOS adds no new channel: no Server-Sent Events, no WebSocket, and no database notification.
 
-  > Replaced by [ADR 0112](0112-wake-the-worker-and-the-server-with-a-database-notification-and-push-the-run-read-to-the-page.md) on 2026-12-04: the page keeps one Run Watch for a Run that works, and the Server sends the Run read again when a Wake Notification names the Run. This section stays in force until the tickets of that ADR merge.
+  > Replaced by [ADR 0112](0112-wake-the-worker-and-the-server-with-a-database-notification-and-push-the-run-read-to-the-page.md) on 2026-12-04. The second item no longer holds: StoryOS has the Wake Notification and the Run Watch route of the Server. The first item stays in force until the page change of ADR 0112 section 6 merges: until then the Web client reads the Run each 500 ms.
 
 ### 4. Authority
 

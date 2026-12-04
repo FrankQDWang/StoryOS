@@ -109,7 +109,7 @@ The provisional answer text of the Model Attempt that runs now, and the provisio
 _Avoid_: Proposal, streamed Proposal generation, partial result
 
 **Run Watch**:
-The Run read in a form that stays open while a Run works: the Server sends the answer of the Run read again each time the Run changes, and it ends the response when the Run works no more. It is a pushed query answer for display. It has no position, no cursor, and no replay, and it is not a part of the Project Activity Stream ([ADR 0112](../adr/0112-wake-the-worker-and-the-server-with-a-database-notification-and-push-the-run-read-to-the-page.md)).
+The Run read in a form that stays open, so that the page shows the progress of a Run of the author with no timed read. The Server sends the answer of the Run read again each time the Run changes. It ends the response when the Run works no more. It is a pushed query answer for display. It has no position, no cursor, and no replay, and it is not a part of the Project Activity Stream ([ADR 0112](../adr/0112-wake-the-worker-and-the-server-with-a-database-notification-and-push-the-run-read-to-the-page.md)).
 _Avoid_: Run event stream, per-Run truth stream, live Activity Stream, Run subscription
 
 **Run Cancellation**:
