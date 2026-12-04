@@ -108,6 +108,8 @@ interface ProjectEditorHandle {
   removeVolume: (volumeId: string) => void;
   navigateProposal: (destination: ProposalDestination) => void;
   openedProposal: (locator: ProposalLocator) => void;
+  /** A report of a Proposal of a Run read of the assistant panel, with the revision of its change location. */
+  reportedProposal: (locator: ProposalLocator, revisionId: string | undefined) => void;
   showRecovery: (sentence: string) => void;
 }
 
@@ -264,7 +266,7 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
     <WritingWorkspace
       holdAddressConversation={holdAddressConversation}
       onNavigateProposal={(destination) => editor.current?.navigateProposal(destination)}
-      onOpenedProposal={(locator) => editor.current?.openedProposal(locator)}
+      onOpenedProposal={(locator, revisionId) => editor.current?.reportedProposal(locator, revisionId)}
       assistant={{
         scope: state.project.project_scope,
         chapterId: currentChapterId, tree,
@@ -476,6 +478,8 @@ function ProjectEditorView({
   // sends the input to the notice.
   // The report of a Proposal starts a new read of the list, and an answer of an earlier read does not decide.
   const reportedRef = useRef(0);
+  const takenReportsRef = useRef(new Set<string>());
+  const suggestionReadFailedRef = useRef(false);
   const decideHandOver = (heads: readonly string[] | undefined, refreshKey = reportedRef.current) => {
     const typed = handOverRef.current;
     if (typed === undefined || refreshKey < reportedRef.current) return;
@@ -1074,8 +1078,18 @@ function ProjectEditorView({
     reportedRef.current += 1;
     setProposalRefresh(reportedRef.current);
   };
+  // Each Run read of the assistant panel reports the Proposals of the Run again. Only a report that this editor part
+  // did not take, or a report after a failed read of the suggestions, starts a new read of the suggestions (#2072).
+  const reportedProposal = (locator: ProposalLocator, revisionId: string | undefined) => {
+    const report = `${locator.proposalId}:${locator.runId}:${locator.decisionId}@${revisionId ?? ""}`;
+    if (takenReportsRef.current.has(report) && !suggestionReadFailedRef.current) return;
+    takenReportsRef.current.add(report);
+    suggestionReadFailedRef.current = false;
+    openedProposal(locator);
+  };
   const own: ProjectEditorHandle = {
-    selectChapter, openCreatedChapter, removeChapter, removeVolume, openedProposal, showRecovery: setSwitchRecovery,
+    selectChapter, openCreatedChapter, removeChapter, removeVolume, openedProposal, reportedProposal,
+    showRecovery: setSwitchRecovery,
     navigateProposal: (destination) => {
       if (handOverComposing()) {
         setSwitchRecovery("请先完成当前输入。");
@@ -1179,6 +1193,7 @@ function ProjectEditorView({
         focusProposal={proposalFocus}
         locators={proposalLocators}
         refreshKey={proposalRefresh}
+        onReadFailed={() => { suggestionReadFailedRef.current = true; }}
         safeToProject={(state.editor.kind !== "editor-ready" && pending === null)
           || selectedChapter.chapter.chapter_id !== currentChapterId
           || saveState === "saved"

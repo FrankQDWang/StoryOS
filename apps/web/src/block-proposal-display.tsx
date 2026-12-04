@@ -65,7 +65,7 @@ type ProposalRead = {
 
 export function BlockProposalDisplay({
   scope, chapterId, authoritativeRevisionId, locators, refreshKey, safeToProject,
-  onAccepted, onDecisionEnd, startSuggestionRead, onSuggestionList, arriving, ...editorProps
+  onAccepted, onDecisionEnd, startSuggestionRead, onSuggestionList, onReadFailed, arriving, ...editorProps
 }: ManuscriptEditorProps & {
   scope: ProjectScope;
   chapterId: string;
@@ -96,6 +96,8 @@ export function BlockProposalDisplay({
    * read that gave the answer.
    */
   onSuggestionList?: ((heads: readonly string[] | undefined, refreshKey: number) => void) | undefined;
+  /** Each failed read of the list of the open suggestions or of a Proposal of the current refresh. */
+  onReadFailed?: (() => void) | undefined;
   persistWorkspace: EditorReadyState | undefined;
   onFailure: (error: unknown) => void;
   baseUrl: string;
@@ -230,6 +232,8 @@ export function BlockProposalDisplay({
   startSuggestionReadRef.current = startSuggestionRead;
   const onSuggestionListRef = useRef(onSuggestionList);
   onSuggestionListRef.current = onSuggestionList;
+  const onReadFailedRef = useRef(onReadFailed);
+  onReadFailedRef.current = onReadFailed;
   const [suggestionList, setSuggestionList] = useState<{ heads: readonly string[] | undefined; refreshKey: number }>();
   useEffect(() => {
     let active = true;
@@ -238,6 +242,7 @@ export function BlockProposalDisplay({
     const listStart = listReadStarts.current;
     void readOpenProposalList(scope, chapterId, editorProps.baseUrl, editorProps.fetchImpl).then((next) => {
       if (!active) return;
+      if (next.kind === "failed") onReadFailedRef.current?.();
       setOpenList((current) => canonical(current) === canonical(next) ? current : next);
       if (next.kind === "listed") record?.(next.complete ? next.heads : undefined);
       setSuggestionList({ heads: next.kind === "listed" && next.complete ? next.heads : undefined, refreshKey });
@@ -307,6 +312,7 @@ export function BlockProposalDisplay({
           decisionId: response.proposal.source.decision_id,
         } : locator, proposal: response.proposal };
       } catch {
+        if (active) onReadFailedRef.current?.();
         return { locator };
       }
     };

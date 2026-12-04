@@ -26,7 +26,7 @@ export function WritingWorkspace({
   editor: ReactNode;
   assistant?: AssistantContext;
   onNavigateProposal?: (destination: ProposalDestination) => void;
-  onOpenedProposal?: (locator: ProposalLocator) => void;
+  onOpenedProposal?: (locator: ProposalLocator, revisionId: string | undefined) => void;
   /** True while the workspace opens the Chapter of its address. The Conversation of the address waits for that open. */
   holdAddressConversation?: boolean;
 }) {
