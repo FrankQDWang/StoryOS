@@ -60,14 +60,8 @@ impl fmt::Debug for ConnectionPool {
 /// The one connect path of the production connections: verified TLS with `sslmode=require`, and
 /// a plain connection as before with each other mode (ADR 0104 section 5).
 pub(crate) async fn open(database_url: &str) -> Result<Client, tokio_postgres::Error> {
-    let mut config = database_url.parse::<Config>()?;
+    let config = config(database_url)?;
     if config.get_ssl_mode() == SslMode::Require {
-        // With only `hostaddr`, the driver gives the TLS connector no name; the address is the name.
-        if config.get_hosts().is_empty() {
-            for address in config.get_hostaddrs().to_vec() {
-                config.host(address.to_string());
-            }
-        }
         // A boxed connect future keeps each future that opens a connection small on the stack.
         let (client, connection) = Box::pin(config.connect(VerifiedTls::shared())).await?;
         tokio::spawn(async move {
@@ -80,6 +74,18 @@ pub(crate) async fn open(database_url: &str) -> Result<Client, tokio_postgres::E
         let _connection_result = connection.await;
     });
     Ok(Client::new(client))
+}
+
+/// The connect configuration of `database_url`. With `sslmode=require` and only `hostaddr`, the
+/// driver gives the TLS connector no name, so the address is the name.
+pub(crate) fn config(database_url: &str) -> Result<Config, tokio_postgres::Error> {
+    let mut config = database_url.parse::<Config>()?;
+    if config.get_ssl_mode() == SslMode::Require && config.get_hosts().is_empty() {
+        for address in config.get_hostaddrs().to_vec() {
+            config.host(address.to_string());
+        }
+    }
+    Ok(config)
 }
 
 /// One checked-out connection; drop returns it and its prepared statements to the pool only

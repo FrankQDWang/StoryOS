@@ -80,6 +80,10 @@ struct Work {
     events: Vec<&'static str>,
     /// The paused time of each event.
     event_times: Vec<tokio::time::Instant>,
+    /// The paused time of each read of waiting index work: one in each turn with no other work.
+    read_times: Vec<tokio::time::Instant>,
+    /// The signals that the first read sends, as a listener connection does during a turn.
+    signals_at_first_read: Option<(mpsc::Sender<()>, usize)>,
 }
 
 impl Work {
@@ -100,6 +104,8 @@ impl Default for Work {
             claimed_registrations: Vec::new(),
             events: Vec::new(),
             event_times: Vec::new(),
+            read_times: Vec::new(),
+            signals_at_first_read: None,
         }
     }
 }
@@ -322,6 +328,12 @@ impl PassageIndexWorkStore for RaceStore {
     ) -> Result<bool, ProjectReadError> {
         let mut work = self.work.lock().unwrap();
         work.index_reads += 1;
+        work.read_times.push(tokio::time::Instant::now());
+        if let Some((signals, count)) = work.signals_at_first_read.take() {
+            for _ in 0..count {
+                signals.try_send(()).unwrap();
+            }
+        }
         Ok(work.index.is_some() && !work.index_claimed)
     }
 
@@ -734,73 +746,111 @@ impl storyos_application::EmbeddingProviderAdapter for NoEmbeddings {
     }
 }
 
-/// #2063: the idle waits double from 50 ms to the limit of 1 second.
-#[test]
-fn the_idle_waits_double_to_the_limit_of_one_second() {
-    let mut idle = IdleWait::default();
-    let waits: Vec<_> = (0..7).map(|_| idle.next_wait()).collect();
-
-    assert_eq!(
-        waits,
-        [50, 100, 200, 400, 800, 1_000, 1_000].map(Duration::from_millis)
-    );
-}
-
-/// #2063: after a turn that did work, the next turn starts at once, and the first idle wait after
-/// it is 50 ms again.
-#[test]
-fn a_turn_that_did_work_resets_the_idle_wait() {
-    let mut idle = IdleWait::default();
-    for _ in 0..6 {
-        idle.next_wait();
-    }
-
-    idle.reset();
-    let waits = [idle.next_wait(), idle.next_wait()];
-
-    assert_eq!(waits, [50, 100].map(Duration::from_millis));
-}
-
-/// #2063: in 60 seconds with no work, the loop makes 64 turns: 5 turns in the first 1.55 seconds, and
-/// then one turn in each second. Each idle turn reads one
-/// time whether index work waits.
-#[tokio::test(start_paused = true)]
-async fn the_idle_loop_makes_64_turns_in_60_seconds() {
-    let idle = RaceStore {
+/// A store with no work.
+fn idle_store() -> RaceStore {
+    RaceStore {
         work: Mutex::new(Work {
             schedule_rows: 0,
             ..Work::default()
         }),
         ..index_store(0)
-    };
-
-    let stopped =
-        tokio::time::timeout(Duration::from_secs(60), turns(&idle, &fake_destination())).await;
-
-    let idle_turns = idle.work.lock().unwrap().index_reads;
-    assert_eq!((stopped.is_err(), idle_turns), (true, 64));
+    }
 }
 
-/// #2063: the loop starts the next turn at once after each turn that did work. In paused time, the
-/// claim of the schedule row and the completion of the index work have the same time.
+/// The seconds from `start` to each idle turn of `store`.
+fn idle_turns(store: &RaceStore, start: tokio::time::Instant) -> Vec<u64> {
+    let work = store.work.lock().unwrap();
+    let times = work.read_times.iter();
+    times.map(|time| (*time - start).as_secs()).collect()
+}
+
+/// ADR 0112 section 4: an idle Worker turns at once at each signal of the listener connection (a
+/// Wake Notification or a completed `LISTEN`), and else 30 seconds after its last turn.
 #[tokio::test(start_paused = true)]
-async fn the_loop_waits_only_after_an_idle_turn() {
-    let store = index_store(1);
+async fn an_idle_worker_turns_at_a_signal_and_else_after_30_seconds() {
+    let store = idle_store();
+    let start = tokio::time::Instant::now();
+    let (signals, wake) = mpsc::channel(1);
+    let signal_at = |seconds| {
+        let signals = signals.clone();
+        async move {
+            tokio::time::sleep_until(start + Duration::from_secs(seconds)).await;
+            signals.send(()).await.unwrap();
+        }
+    };
+    let driver = async {
+        // A Wake Notification at 10 seconds, and a completed `LISTEN` after a loss at 20 seconds.
+        tokio::join!(signal_at(10), signal_at(20));
+        tokio::time::sleep_until(start + Duration::from_secs(85)).await;
+    };
+
+    let destination = fake_destination();
+    tokio::select! {
+        () = turns(&store, &destination, wake) => unreachable!("the loop does not end"),
+        () = driver => {}
+    }
+
+    assert_eq!(idle_turns(&store, start), [0, 10, 20, 50, 80]);
+}
+
+/// The signals that arrive during a turn are not lost: they give one more turn at once, and not
+/// one turn each.
+#[tokio::test(start_paused = true)]
+async fn the_signals_of_a_turn_give_one_more_turn_at_once() {
+    let store = idle_store();
+    let start = tokio::time::Instant::now();
+    let (signals, wake) = mpsc::channel(3);
+    store.work.lock().unwrap().signals_at_first_read = Some((signals, 3));
 
     let stopped =
-        tokio::time::timeout(Duration::from_secs(1), turns(&store, &fake_destination())).await;
+        tokio::time::timeout(Duration::from_secs(45), turns(&store, &fake_destination(), wake))
+            .await;
+
+    assert_eq!((stopped.is_err(), idle_turns(&store, start)), (true, vec![0, 0, 30]));
+}
+
+/// After a turn that did work, the next turn starts with no wait. In paused time, the claim of the
+/// schedule row and the completion of the index work have the same time.
+#[tokio::test(start_paused = true)]
+async fn a_turn_that_did_work_starts_the_next_turn_at_once() {
+    let store = index_store(1);
+    let start = tokio::time::Instant::now();
+    let (_signals, wake) = mpsc::channel::<()>(1);
+
+    let stopped =
+        tokio::time::timeout(Duration::from_secs(1), turns(&store, &fake_destination(), wake))
+            .await;
 
     let work = store.work.lock().unwrap();
+    let offsets = work.event_times.iter().map(|time| (*time - start).as_secs());
     assert_eq!(
-        (
-            stopped.is_err(),
-            work.events.first().zip(work.event_times.first()),
-            work.events.last().zip(work.event_times.last()),
-        ),
+        (stopped.is_err(), work.events.clone(), offsets.collect::<Vec<_>>()),
         (
             true,
-            Some((&"schedule", &work.event_times[0])),
-            Some((&"completed", &work.event_times[0])),
+            vec![
+                "schedule",
+                "index_claim",
+                "request",
+                "agent_run",
+                "request",
+                "completed"
+            ],
+            vec![0; 6]
         )
     );
+}
+
+/// With no listener connection, the turns continue each 30 seconds.
+#[tokio::test(start_paused = true)]
+async fn with_no_listener_connection_the_worker_turns_each_30_seconds() {
+    let store = idle_store();
+    let start = tokio::time::Instant::now();
+    let (signals, wake) = mpsc::channel::<()>(1);
+    drop(signals);
+
+    let stopped =
+        tokio::time::timeout(Duration::from_secs(95), turns(&store, &fake_destination(), wake))
+            .await;
+
+    assert_eq!((stopped.is_err(), idle_turns(&store, start)), (true, vec![0, 30, 60, 90]));
 }

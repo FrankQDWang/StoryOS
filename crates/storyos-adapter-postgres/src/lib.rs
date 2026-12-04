@@ -14,6 +14,9 @@ mod create_project_challenge_tests;
 #[cfg(test)]
 #[path = "postgres_test_lock_tests.rs"]
 mod postgres_test_lock_tests;
+#[cfg(test)]
+#[path = "work_wake_notification_tests.rs"]
+mod work_wake_notification_tests;
 
 #[cfg(test)]
 #[path = "closed_list_domain_tests.rs"]
@@ -172,6 +175,7 @@ mod export_work;
 mod get_proposal;
 mod intent_pass;
 mod list_projects;
+mod listener_connection;
 mod manuscript_block;
 mod manuscript_search;
 mod manuscript_tree;
@@ -245,6 +249,9 @@ use storyos_application::{
 };
 
 pub use database_url::{DatabaseUrlRefusal, check_database_url};
+pub use listener_connection::{
+    Liveness, ListenerChannel, WORK_CHANNEL, WakeSignal, keep_listener_connection, listen_command,
+};
 pub use storage_activation::{
     StorageActivation, StorageActivationError, activate_release1_storage,
 };
