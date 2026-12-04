@@ -2,21 +2,78 @@
 
 This record is the live check of criteria 16, 17, and 18 of [End a Run at the Response With the Finish Call and Take the Final Answer From That Response](https://github.com/FrankQDWang/StoryOS/issues/2067), for [ADR 0111](../adr/0111-end-a-run-at-the-response-with-the-finish-call-and-take-the-final-answer-from-its-argument.md).
 
-Raw evidence of the two runs is on the tag `evidence/finish-answer-live-check-2-2026-12-04`, in `docs/research/finish-answer-live-check-2026-12-04/evidence/`. The earlier tag `evidence/finish-answer-live-check-2026-12-04` holds only the first run. The tag holds the plans, the request guard, the scripts, and for each part the Server log, the Worker log, the script log, the wire payloads, the Model Attempts, the ToolCalls, the stored Runs, the guard log, and the measures. It holds no database dump, no Project Export Archive, and no key.
+Raw evidence of the three runs is on the tag `evidence/finish-answer-live-check-3-2026-12-04`, in `docs/research/finish-answer-live-check-2026-12-04/evidence/`. The earlier tag `evidence/finish-answer-live-check-2-2026-12-04` holds the first two runs, and the tag `evidence/finish-answer-live-check-2026-12-04` holds only the first run. The tag holds the plans, the request guard, the scripts, and for each part the Server log, the Worker log, the script log, the wire payloads, the Model Attempts, the ToolCalls, the stored Runs, the guard log, and the measures. It holds no database dump, no Project Export Archive, and no key.
 
-The check has two runs. The first run used the release package of `6362516f`. Review round 1 then changed the text that the model reads (the description of `finish` and the instruction of the last RunStep) and the Host rule for a cut response, so the coordinator decided a second run with the release package of `ba7e920c`. The times and the repeat check of criterion 18 come from the second run. The two runs used 24 model requests of the limit of 40: 13 in the first run and 11 in the second run.
+The check has three runs. The first run used the release package of `6362516f`. Review round 1 then changed the text that the model reads (the description of `finish` and the instruction of the last RunStep) and the Host rule for a cut response, so the coordinator decided a second run with the release package of `ba7e920c`. Review round 2 then changed the Host rule at the response with the `finish` call, so the coordinator decided a third run with the release package of `520eeb6b`, the head of the product code that merges. The three runs used 37 model requests of the limit of 40: 13 in the first run, 11 in the second run, and 13 in the third run.
 
 ## Results
 
-Items that wait for the coordinator: 1.
+Items that wait: 2.
 
-1. Decide [The Final Answer of a Run Can Refer to a Text That the Author Does Not See](https://github.com/FrankQDWang/StoryOS/issues/1832) (criterion 16): in the two runs, 0 of 12 responses with a `finish` call had a text beside the call.
+1. The author decides the waiver of criterion 18 for the third run. Criterion 18 is met in the second run (2 of 2) and not met in the third run (0 of 2). The cause has the owner issue [After a Proposal Opens, the Model Can Read the Removed Target Block as a Failure](https://github.com/FrankQDWang/StoryOS/issues/2070).
+2. The coordinator decides [The Final Answer of a Run Can Refer to a Text That the Author Does Not See](https://github.com/FrankQDWang/StoryOS/issues/1832) (criterion 16): in the three runs, 0 of 18 responses with a `finish` call had a text beside the call.
+
+Change Runs with a short answer that does not repeat the candidate text (criterion 18):
+
+| Source | Met |
+| --- | --- |
+| Probe, before the instruction of criterion 18 (forms A and B) | 0 of 12 |
+| First run (`6362516f`) | 2 of 2 |
+| Second run (`ba7e920c`) | 2 of 2 |
+| Third run (`520eeb6b`) | 0 of 2 |
+
+## Third run (the release package of `520eeb6b`)
+
+The third run was necessary because review round 2 changed the Host rule at the response with the `finish` call (a cut response, and a complete response with an incomplete item and no call) after the second run. The plan was posted on the ticket before the first request ([plan comment](https://github.com/FrankQDWang/StoryOS/issues/2067#issuecomment-7409466024)).
+
+- Product: the release package of `make release-package` on the clean head `520eeb6b1681fa747ffa85c920415a4cee864456` of [pull request #2068](https://github.com/FrankQDWang/StoryOS/pull/2068) (tree `641587f52aeb556b34e33bce251806dba6630508`), with the Registration, the mapping, the effort, the topology, the sample, the messages, the scripts, and the request guard of the second run. After this head, only the commit of this record follows, and it changes only documents.
+- Part 1 (11:01 to 11:05 UTC): Q1, Q2, D, and C in one Conversation, with a guard cap of 10 model requests. Part 2 (11:06 to 11:09 UTC): Run S alone in a new Conversation of a new disposable database, with a guard cap of 6 model requests.
+- A rehearsal of part 1 on `host_fake` passed before the first live request.
+
+| Item | Planned | Stop at | Actual |
+| --- | --- | --- | --- |
+| Runs of the author | 5 | 5 in one database | 5, each `completed` |
+| Subruns | 1 | 1 | 1, `completed` |
+| Model requests | about 11 | 10 (part 1), 6 (part 2) | 13 (part 1 9, part 2 4) |
+| Reported input tokens | not planned | a request above 60,000 | 357,178 in all; the largest request 55,011 |
+| Reported output tokens | not planned | none | 5,391 in all |
+| Other AgentRun kinds, Exa exchanges, embedding requests | 0 | 1 | 0 |
+| Refusals of the request guard | 0 | 1 | 0 |
+
+### Each Run completes at its finish call (criterion 17)
+
+Each Run and the Subrun completed at the response with a `finish` call that counted. No Run sent a request after it. Each request had `tool_choice: "required"`. The answer was complete in each Run.
+
+| Run | Requests | Calls of each request | Answer | Text beside `finish` | First result | Settled | First result to settled |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Q1 | 2 | `read_chapter`; `finish` | 3 sentences, complete | none | 11.2 s | 11.2 s | 0 s |
+| Q2 | 1 | `finish` | 1 sentence, complete | none | 5.8 s | 5.8 s | 0 s |
+| D | 3 | `propose_edit`; `propose_edit` (refused); `finish` | 249 characters, complete | none | 34.5 s (Proposal) | 73.6 s | 39.1 s |
+| C | 3 | `propose_edit`; no call (a text); `finish` | 181 characters, complete | none | 13.2 s (Proposal) | 32.6 s | 19.4 s |
+| S (part 2) | 2 | `start_subrun`; `finish` | the place list of the Subrun, complete | none | 38.6 s | 38.6 s | 0 s |
+| Subrun of S | 2 | `read_chapter`; `finish` | the Subrun Result: the place list with the source of each place, complete | none | not measured | not measured | not measured |
+
+The times are from the send of `createAgentRun`. The Run Preview showed the answer before the settlement: Q1 at 10.0 s, Q2 at 5.3 s, and S at 32.2 s.
+
+The first request of Q2, D, and C named the response with the `finish` call of the Run before it. It sent the new author message, and then one `function_call_output` with the output `""` for that `finish` call. The route accepted each of the 3 requests (`wire/M3.json`, `M4.json`, and `M7.json` of `run-3/`).
+
+### The answer after a suggestion (criterion 18)
+
+Criterion 18 is not met in this run: 0 of 2. The answers of D and C repeat a candidate text.
+
+- D (continuation): the first request opened a Proposal on block `…eb`, and the tool result said that StoryOS opened the Proposal. In the second request, the model called `propose_edit` again on block `…ea`, the last block of the chapter. The Host refused this call (`after_proposal`), because the Run already had an open Proposal. The `finish` answer (249 characters) says that a Proposal waits, and then it gives the three new paragraphs of the refused candidate in full.
+- C (rewrite): the first request opened the Proposal, and the tool result said that StoryOS opened the Proposal. The next request removed the block from the target list of the input. The model read this as a failure (its reasoning: "target block 5c has been removed from the target list"). It wrote a text with no call, and the Host sent the reminder of `main` for a response with no call. The `finish` answer (181 characters) repeats the full candidate (78 characters) and says "所以我无法直接把改写提交成建议". This sentence is false: the Proposal was open.
+
+The tool results and the form of the request after the Proposal (`wire/M5.json` and `M8.json` of `run-3/`) are the same as in the second run (`wire/M5.json` and `M7.json` of `run-2/`). The sentence of the removed target is in `main` (`wire.rs`). Thus the cause is not in pull request #2068. Its owner issue is [After a Proposal Opens, the Model Can Read the Removed Target Block as a Failure](https://github.com/FrankQDWang/StoryOS/issues/2070). The waiver of criterion 18 for this run waits for the author. The 3 requests that are left of the limit of 40 were not used.
+
 
 ## Second run (the release package of `ba7e920c`)
 
+The results of this run are kept as they were. The third run replaces its times.
+
 The plan was posted on the ticket before the first request ([plan comment](https://github.com/FrankQDWang/StoryOS/issues/2067#issuecomment-7408307999)).
 
-- Product: the release package of `make release-package` on the clean head `ba7e920cb3c0731aa5869d21ead5f8012c0ca612` of [pull request #2068](https://github.com/FrankQDWang/StoryOS/pull/2068) (tree `67598c9e7b8687e10a5b1ce3f28d3cbc84848465`), with the Registration, the mapping, the effort, the topology, the sample, the messages, and the request guard of the first run. A later commit of the pull request changes only tests, documents, and comments.
+- Product: the release package of `make release-package` on the clean head `ba7e920cb3c0731aa5869d21ead5f8012c0ca612` of [pull request #2068](https://github.com/FrankQDWang/StoryOS/pull/2068) (tree `67598c9e7b8687e10a5b1ce3f28d3cbc84848465`), with the Registration, the mapping, the effort, the topology, the sample, the messages, and the request guard of the first run. Review round 2 then changed the Host rule at the response with the `finish` call, so this run does not prove the head that merges.
 - Part 1 (10:12 to 10:15 UTC): Q1, Q2, D, and C in one Conversation, with a guard cap of 16 model requests. Part 2 (10:16 to 10:18 UTC): Run S alone in a new Conversation of a new disposable database, with a guard cap of 9 model requests. S runs alone because in the first run, S as the fifth Run of one Conversation went above the stop rule of 60,000 input tokens.
 - A rehearsal of part 1 on `host_fake` passed before the first live request.
 
@@ -58,7 +115,7 @@ The reported output of the response with the `finish` call is 369 tokens for D a
 
 ## First run (the release package of `6362516f`)
 
-The results of this run are kept as they were. Its product is older than the reviewed head, so the times and the repeat check of criterion 18 of the second run replace its values.
+The results of this run are kept as they were. Its product is older than the reviewed head, so the later runs replace its times.
 
 ### Plan
 
@@ -135,4 +192,5 @@ The time from the first result to the settlement is 19.3 s for D and 4.1 s for C
 - `request-guard.sql`, `run.sh`, `live.ts`: the request guard and the scripts. The second run added the mode `STORYOS_LIVE_ONLY=QDC` to `live.ts`, which stops after Run C.
 - First run: `plan.md`; `run/` (the first part), `run-s/` (the second part), and `rehearsal/` (the rehearsal on `host_fake`).
 - Second run: `plan-2.md`; `run-2/` (part 1), `run-2s/` (part 2), and `rehearsal-2/` (the rehearsal of part 1 on `host_fake`).
+- Third run: `plan-3.md`; `run-3/` (part 1), `run-3s/` (part 2), and `rehearsal-3/` (the rehearsal of part 1 on `host_fake`).
 - Each folder has `loader.log` (the script log), `server.log`, `worker.log`, `wire/M<n>.json` (the wire payloads in the order of the Model Attempts), `model-attempts.json`, `tool-calls.json`, `runs.json`, `guard-log.json`, and `measures.json`.
