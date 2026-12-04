@@ -4,15 +4,13 @@ use std::sync::Mutex as StdMutex;
 use tokio::time::Instant;
 
 use super::*;
+use crate::tests::{HOST, bound_config};
 
 const WORKS: &str =
     include_str!("../../../generated/golden-wire/storyos-public-release-1/get-agent-run.json");
-const USER_ID: &str = "018f0000-0000-7001-8000-000000000001";
 const PROJECT_ID: &str = "018f0000-0000-7001-8000-000000000002";
 const RUN_ID: &str = "018f0000-0000-7001-8000-000000000a34";
-const HOST: &str = "127.0.0.1:3000";
 const ORIGIN: &str = "http://127.0.0.1:3000";
-const CLIENT_CONTRACT: &str = "storyos.web-client.release-1.v1";
 
 fn answer(status: contracts::AgentRunStatus) -> contracts::GetAgentRunResponse {
     let mut answer: contracts::GetAgentRunResponse =
@@ -21,23 +19,20 @@ fn answer(status: contracts::AgentRunStatus) -> contracts::GetAgentRunResponse {
     answer
 }
 
-/// A Run read that gives its scripted answers, each after `delay`. It records when each read starts
-/// and how many watches the Server holds at that time.
+/// A Run read that gives its scripted answers, each after `delay`. It records the second at which
+/// each read starts and how many watches the Server holds at that time.
 struct ScriptedRead {
     answers: VecDeque<Result<contracts::GetAgentRunResponse, ApiError>>,
     delay: Duration,
-    reads: Arc<StdMutex<Vec<(Duration, usize)>>>,
+    reads: Arc<StdMutex<Vec<(u64, usize)>>>,
     watches: Arc<RunWatches>,
     origin: Instant,
 }
 
 impl RunRead for ScriptedRead {
     async fn read(&mut self) -> Result<contracts::GetAgentRunResponse, ApiError> {
-        let registered = self.watches.watched().len();
-        self.reads
-            .lock()
-            .expect("read record")
-            .push((self.origin.elapsed(), registered));
+        let read = (self.origin.elapsed().as_secs(), self.watches.open_count());
+        self.reads.lock().expect("read record").push(read);
         tokio::time::sleep(self.delay).await;
         self.answers.pop_front().expect("a scripted answer")
     }
@@ -45,19 +40,14 @@ impl RunRead for ScriptedRead {
 
 /// The records of one watch: the reads, the ends, and the open watches of the Server.
 struct Record {
-    reads: Arc<StdMutex<Vec<(Duration, usize)>>>,
+    reads: Arc<StdMutex<Vec<(u64, usize)>>>,
     ends: Arc<StdMutex<Vec<WatchEnd>>>,
     watches: Arc<RunWatches>,
 }
 
 impl Record {
-    /// The start time of each read, and the count of the open watches at that time.
     fn reads(&self) -> Vec<(u64, usize)> {
-        let reads = self.reads.lock().expect("read record");
-        reads
-            .iter()
-            .map(|(at, open)| (at.as_secs(), *open))
-            .collect()
+        self.reads.lock().expect("read record").clone()
     }
 
     fn ends(&self) -> Vec<WatchEnd> {
@@ -66,9 +56,8 @@ impl Record {
 }
 
 impl RunWatches {
-    fn watched(&self) -> Vec<(String, String)> {
-        let open = self.open.lock().expect("run watches");
-        open.values().cloned().collect()
+    fn open_count(&self) -> usize {
+        self.open.lock().expect("run watches").len()
     }
 }
 
@@ -94,13 +83,7 @@ async fn open(
     };
     let ends = Arc::clone(&record.ends);
     let end_record = end_record.unwrap_or_else(|| {
-        Box::new(move |end: &WatchEnd| {
-            ends.lock().expect("end record").push(WatchEnd {
-                outcome: end.outcome,
-                events: end.events,
-                last_sent_at: end.last_sent_at.clone(),
-            });
-        })
+        Box::new(move |end: &WatchEnd| ends.lock().expect("end record").push(end.clone()))
     });
     let registration = RunWatches::register(&watches, PROJECT_ID, RUN_ID);
     let events = Watch::open(source, registration, end_record)
@@ -143,12 +126,11 @@ async fn all(events: &mut Events<ScriptedRead>) -> Vec<(SendTime, contracts::Get
     all
 }
 
-/// `count` reads that each give `answer`.
+/// One read for each answer.
 fn oks(
-    answer: &contracts::GetAgentRunResponse,
-    count: usize,
+    answers: &[&contracts::GetAgentRunResponse],
 ) -> Vec<Result<contracts::GetAgentRunResponse, ApiError>> {
-    std::iter::repeat_n(answer.clone(), count).map(Ok).collect()
+    answers.iter().map(|answer| Ok((*answer).clone())).collect()
 }
 
 fn opened(events: Result<Events<ScriptedRead>, ApiError>) -> Events<ScriptedRead> {
@@ -172,13 +154,13 @@ fn ended(outcome: WatchOutcome, events: &[(SendTime, contracts::GetAgentRunRespo
 #[tokio::test(start_paused = true)]
 async fn a_run_that_works_no_more_at_the_open_gives_one_event_and_the_end() {
     let settled = answer(contracts::AgentRunStatus::Completed);
-    let (events, record) = open(oks(&settled, 2), Duration::ZERO, None).await;
+    let (events, record) = open(oks(&[&settled; 2]), Duration::ZERO, None).await;
     let sent = all(&mut opened(events)).await;
     assert_eq!(answers(&sent), [&settled]);
     // The Server holds the watch during the read of the open, and releases it at the end.
     assert_eq!(record.reads(), [(0, 1), (0, 1)]);
     assert_eq!(record.ends(), [ended(WatchOutcome::Settled, &sent)]);
-    assert_eq!(record.watches.watched(), Vec::<(String, String)>::new());
+    assert_eq!(record.watches.open_count(), 0);
 }
 
 #[tokio::test(start_paused = true)]
@@ -190,7 +172,7 @@ async fn a_refused_open_releases_the_watch_and_records_no_end() {
     );
     assert_eq!(record.reads(), [(0, 1)]);
     assert_eq!(record.ends(), []);
-    assert_eq!(record.watches.watched(), Vec::<(String, String)>::new());
+    assert_eq!(record.watches.open_count(), 0);
 }
 
 #[tokio::test(start_paused = true)]
@@ -199,12 +181,7 @@ async fn a_quiet_watch_reads_again_fifteen_seconds_after_its_last_event() {
     let settled = answer(contracts::AgentRunStatus::Completed);
     // Each read takes 2 seconds, so each event comes 2 seconds after the start of its read.
     let (events, record) = open(
-        vec![
-            Ok(works.clone()),
-            Ok(works.clone()),
-            Ok(works.clone()),
-            Ok(settled.clone()),
-        ],
+        oks(&[&works, &works, &works, &settled]),
         Duration::from_secs(2),
         None,
     )
@@ -219,12 +196,7 @@ async fn a_quiet_watch_reads_again_fifteen_seconds_after_its_last_event() {
 async fn a_slow_response_body_keeps_the_quiet_time_from_the_last_event() {
     let works = answer(contracts::AgentRunStatus::Queued);
     let settled = answer(contracts::AgentRunStatus::Completed);
-    let (events, record) = open(
-        vec![Ok(works.clone()), Ok(works.clone()), Ok(settled.clone())],
-        Duration::ZERO,
-        None,
-    )
-    .await;
+    let (events, record) = open(oks(&[&works, &works, &settled]), Duration::ZERO, None).await;
     let mut events = opened(events);
     let mut sent = vec![next(&mut events).await.expect("the first event")];
     // The body asks for the next event after 20 seconds, so the read starts at once.
@@ -252,14 +224,14 @@ async fn a_refused_read_before_a_later_event_ends_the_response_with_no_event() {
             record.ends(),
             [ended(WatchOutcome::AdmissionRefused, &sent)]
         );
-        assert_eq!(record.watches.watched(), Vec::<(String, String)>::new());
+        assert_eq!(record.watches.open_count(), 0);
     }
 }
 
 #[tokio::test(start_paused = true)]
 async fn a_closed_response_starts_no_more_read() {
     let works = answer(contracts::AgentRunStatus::Queued);
-    let (events, record) = open(oks(&works, 3), Duration::ZERO, None).await;
+    let (events, record) = open(oks(&[&works; 3]), Duration::ZERO, None).await;
     let mut events = opened(events);
     let sent = vec![next(&mut events).await.expect("the first event")];
     // The time of the next read passes with no request of the body, and then the client closes.
@@ -268,13 +240,13 @@ async fn a_closed_response_starts_no_more_read() {
     tokio::time::sleep(Duration::from_secs(60)).await;
     assert_eq!(record.reads(), [(0, 1), (0, 1)]);
     assert_eq!(record.ends(), [ended(WatchOutcome::ClientClosed, &sent)]);
-    assert_eq!(record.watches.watched(), Vec::<(String, String)>::new());
+    assert_eq!(record.watches.open_count(), 0);
 }
 
 #[tokio::test(start_paused = true)]
 async fn a_close_during_a_read_drops_that_read_and_sends_no_event() {
     let works = answer(contracts::AgentRunStatus::Queued);
-    let (events, record) = open(oks(&works, 3), Duration::from_secs(2), None).await;
+    let (events, record) = open(oks(&[&works; 3]), Duration::from_secs(2), None).await;
     let mut events = opened(events);
     let sent = vec![next(&mut events).await.expect("the first event")];
     // The next read starts at 19 seconds and takes 2 seconds. The client closes at 20 seconds.
@@ -315,21 +287,12 @@ async fn each_outcome_writes_one_diagnostic_line_with_its_count_and_last_send_ti
     let _default = tracing::subscriber::set_default(subscriber);
     let works = answer(contracts::AgentRunStatus::Queued);
     let settled = answer(contracts::AgentRunStatus::Completed);
-    let scripts = [
-        vec![Ok(works.clone()), Ok(settled)],
-        vec![
-            Ok(works.clone()),
-            Ok(works.clone()),
-            Err(authentication_required()),
-        ],
-        vec![Ok(works)],
-    ];
+    let mut refused = oks(&[&works, &works]);
+    refused.push(Err(authentication_required()));
+    let scripts = [oks(&[&works, &settled]), refused, oks(&[&works])];
+    let outcomes = ["settled", "admission_refused", "client_closed"];
     let mut expected = Vec::new();
-    for (script, outcome) in
-        scripts
-            .into_iter()
-            .zip(["settled", "admission_refused", "client_closed"])
-    {
+    for (script, outcome) in scripts.into_iter().zip(outcomes) {
         let record = diagnostic(PROJECT_ID.to_owned(), RUN_ID.to_owned());
         let (events, _) = open(script, Duration::ZERO, Some(record)).await;
         let mut events = opened(events);
@@ -410,29 +373,7 @@ fn the_server_rule_of_a_run_that_works_no_more_is_the_rule_of_the_page() {
 
 /// A kept request whose Client Session Binding the Server holds.
 fn kept_request() -> KeptRequest {
-    let now = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .expect("test clock should be after the Unix epoch")
-        .as_secs();
-    let binding = ClientSessionBinding {
-        owner_user_id: UserId::new(USER_ID),
-        allowed_host: HOST.to_owned(),
-        allowed_origin: ORIGIN.to_owned(),
-        session_generation: 7,
-        issued_at_unix_seconds: now.saturating_sub(60),
-        expires_at_unix_seconds: now + 60,
-        client_contract_revision: CLIENT_CONTRACT.to_owned(),
-        security_policy_revision: RELEASE_1_SECURITY_POLICY_REVISION.to_owned(),
-    };
-    let state = Arc::new(ServerState::new(ServerConfig {
-        session_bindings: HashMap::from([("opaque-a".to_owned(), binding)]),
-        current_session_generation: 7,
-        accepted_client_contract_revision: Some(CLIENT_CONTRACT.to_owned()),
-        accepted_security_policy_revision: Some(RELEASE_1_SECURITY_POLICY_REVISION.to_owned()),
-        allowed_host: Some(HOST.to_owned()),
-        allowed_origin: Some(ORIGIN.to_owned()),
-        ..ServerConfig::default()
-    }));
+    let state = Arc::new(ServerState::new(bound_config(ORIGIN, ORIGIN)));
     let mut headers = HeaderMap::new();
     for (name, value) in [
         ("host", HOST),

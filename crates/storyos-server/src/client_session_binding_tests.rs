@@ -5,14 +5,11 @@ use tower::ServiceExt as _;
 
 const USER_ID: &str = "018f0000-0000-7001-8000-000000000001";
 const PROJECT_ID: &str = "018f0000-0000-7001-8000-000000000002";
-const HOST: &str = "127.0.0.1:3000";
+pub(crate) const HOST: &str = "127.0.0.1:3000";
 const CLIENT_CONTRACT: &str = "storyos.web-client.release-1.v1";
 
-async fn public_read_status(
-    configured_origin: &str,
-    binding_origin: &str,
-    header_origin: &str,
-) -> StatusCode {
+/// A configuration with the current Client Session Binding `opaque-a` for `binding_origin`.
+pub(crate) fn bound_config(configured_origin: &str, binding_origin: &str) -> ServerConfig {
     let now = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .expect("test clock should be after the Unix epoch")
@@ -27,7 +24,7 @@ async fn public_read_status(
         client_contract_revision: CLIENT_CONTRACT.to_owned(),
         security_policy_revision: RELEASE_1_SECURITY_POLICY_REVISION.to_owned(),
     };
-    let config = ServerConfig {
+    ServerConfig {
         session_bindings: HashMap::from([("opaque-a".to_owned(), binding)]),
         current_session_generation: 7,
         accepted_client_contract_revision: Some(CLIENT_CONTRACT.to_owned()),
@@ -35,7 +32,15 @@ async fn public_read_status(
         allowed_host: Some(HOST.to_owned()),
         allowed_origin: Some(configured_origin.to_owned()),
         ..ServerConfig::default()
-    };
+    }
+}
+
+async fn public_read_status(
+    configured_origin: &str,
+    binding_origin: &str,
+    header_origin: &str,
+) -> StatusCode {
+    let config = bound_config(configured_origin, binding_origin);
     let request = Request::builder()
         .uri(format!("/api/v1/projects/{PROJECT_ID}"))
         .header("host", HOST)

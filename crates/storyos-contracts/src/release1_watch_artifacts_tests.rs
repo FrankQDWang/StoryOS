@@ -40,12 +40,11 @@ fn each_watch_operation_pushes_the_response_of_its_query_with_no_stream_binding(
         .openapi_methods
         .iter()
         .zip(&source.operations)
-        .filter_map(|(method, registered)| match registered.kind {
-            OperationKind::Watch(query) => Some((method, registered, query)),
-            OperationKind::Query
-            | OperationKind::Command
-            | OperationKind::Challenge
-            | OperationKind::Stream => None,
+        .filter_map(|(method, registered)| {
+            let OperationKind::Watch(query) = registered.kind else {
+                return None;
+            };
+            Some((method, registered, query))
         })
         .collect::<Vec<_>>();
     assert_eq!(
@@ -111,16 +110,7 @@ fn each_watch_operation_pushes_the_response_of_its_query_with_no_stream_binding(
         assert!(!client.contains("EventSource"), "{id}");
         assert_eq!(
             declaration_source(registered),
-            format!(
-                "export declare function {id}(options: StoryOSQueryOptions & {{ projectId: string; runId: string; onAnswer: (answer: {}Response) => void }}): Promise<void>;\n",
-                pascal_case(query.operation_id)
-            ),
+            "export declare function watchAgentRun(options: StoryOSQueryOptions & { projectId: string; runId: string; onAnswer: (answer: GetAgentRunResponse) => void }): Promise<void>;\n",
         );
     }
-}
-
-fn pascal_case(id: &str) -> String {
-    let mut name = id[..1].to_ascii_uppercase();
-    name.push_str(&id[1..]);
-    name
 }

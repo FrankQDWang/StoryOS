@@ -81,8 +81,7 @@ test("two events in one part are two answers, and a comment line alone gives no 
   server.write(event(ANSWER) + event(SETTLED) + ": 2026-12-04T10:00:15.000Z\n\n");
   server.end();
   await watching.done;
-  assert.deepEqual(watching.answers, [ANSWER, SETTLED]);
-  assert.deepEqual(server.unexpected, []);
+  assert.deepEqual([watching.answers, server.unexpected], [[ANSWER, SETTLED], []]);
 });
 
 test("a refused open gives its status and its response body", async () => {
@@ -103,8 +102,7 @@ test("an abort stops the read of the response", async () => {
   abort.abort();
   const error = await failure(watching.done);
   assert.equal(error instanceof Error && error.name, "AbortError");
-  assert.deepEqual(watching.answers, [ANSWER]);
-  assert.deepEqual(server.unexpected, []);
+  assert.deepEqual([watching.answers, server.unexpected], [[ANSWER], []]);
 });
 
 test("an abort in the answer of the first of two events in one part stops before the second event", async () => {

@@ -143,7 +143,7 @@ impl DiagnosticField for WatchOutcome {
 }
 
 /// The facts of the diagnostic line at the end of one watch.
-#[derive(Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub(super) struct WatchEnd {
     pub(super) outcome: WatchOutcome,
     pub(super) events: u64,
@@ -205,7 +205,7 @@ impl<S: RunRead> Watch<S> {
             self.end.outcome = WatchOutcome::AdmissionRefused;
             return None;
         };
-        let sent_at = SendTime::now();
+        let sent_at = SendTime::at(SystemTime::now());
         let event = event(&sent_at, &answer);
         self.next_read_at = Some(Instant::now() + QUIET_WATCH);
         self.end.events += 1;
@@ -266,10 +266,6 @@ fn record_end(project_id: &str, run_id: &str, end: &WatchEnd) {
 pub(super) struct SendTime(pub(super) String);
 
 impl SendTime {
-    fn now() -> Self {
-        Self::at(SystemTime::now())
-    }
-
     pub(super) fn at(time: SystemTime) -> Self {
         let since_epoch = time.duration_since(UNIX_EPOCH).unwrap_or_default();
         let seconds = since_epoch.as_secs();

@@ -42,19 +42,12 @@ function eventReader(body: ReadableStream<Uint8Array>) {
   };
   return {
     events,
-    /** Reads until the response has `count` events. */
-    async until(count: number): Promise<void> {
-      while (events.length < count) {
-        if (take()) continue;
-        const { value, done } = await reader.read();
-        assert.equal(done, false, "the response ended before the event");
-        text += decoder.decode(value, { stream: true });
-      }
-    },
-    /** Reads to the end of the response and gives the bytes after the last event. */
-    async end(): Promise<string> {
+    /** Reads until the response has `count` events, or to its end. At the end it gives the bytes after the last
+     * event. */
+    async read(count = Infinity): Promise<string | undefined> {
       for (;;) {
-        while (take());
+        while (events.length < count && take());
+        if (events.length >= count) return undefined;
         const { value, done } = await reader.read();
         if (done) return text;
         text += decoder.decode(value, { stream: true });
@@ -91,21 +84,34 @@ function watchUrl(story: TestStory, runId: string): string {
   return `${story.baseUrl}/api/v1/projects/${story.projectId}/agent-runs/${runId}/watch`;
 }
 
-// In this ticket the event after the settlement comes from the read of a quiet watch, approximately 15 seconds
-// after the first event. EW-03 makes it come at once with no change of this test.
-test("the Run Watch of a real Run gives the Run read, and after the settlement its last event and the end", async () => {
+/** Runs `check` with a real Server and a new Run. Then the Server must have written one end line for the watch. */
+async function withRunWatch(title: string, check: (started: StoryOSServer, story: TestStory, runId: string) =>
+  Promise<void>): Promise<void> {
   await drainLeftoverWork();
   const started = await startServer();
-  let lines = () => 0;
+  let runId = "";
   try {
-    const story = await createStory(TestServer.at(started.baseUrl), { title: "Run Watch Novel", assistance: true });
-    const runId = await startRun(story, "Help with this passage.");
+    const story = await createStory(TestServer.at(started.baseUrl), { title, assistance: true });
+    runId = await startRun(story, "Help with this passage.");
+    await check(started, story, runId);
+  } finally {
+    await stopStoryOSServer(started.server);
+  }
+  // After the stop, the count has each line of the Server.
+  assert.equal(watchEnds(started, runId).length, 1);
+  await drainLeftoverWork();
+}
+
+// In this ticket the event after the settlement comes from the read of a quiet watch, approximately 15 seconds
+// after the first event. EW-03 makes it come at once with no change of this test.
+test("the Run Watch of a real Run gives the Run read, and after the settlement its last event and the end", () =>
+  withRunWatch("Run Watch Novel", async (started, story, runId) => {
     const response = await story.fetchImpl(watchUrl(story, runId), { headers: { accept: "text/event-stream" } });
     assert.deepEqual([response.status, response.headers.get("content-type"), response.headers.get("cache-control")],
       [200, "text/event-stream", "no-store"]);
     assert.ok(response.body !== null);
     const watch = eventReader(response.body);
-    await watch.until(1);
+    assert.equal(await watch.read(1), undefined, "the response ended before the event");
     const read = await client.getAgentRun({ baseUrl: story.baseUrl, projectId: story.projectId, runId,
       fetchImpl: story.fetchImpl });
     assert.deepEqual(withoutCorrelation(watch.events[0]?.answer ?? read), withoutCorrelation(read));
@@ -113,45 +119,27 @@ test("the Run Watch of a real Run gives the Run read, and after the settlement i
 
     const settled = await settleRun(story.baseUrl, story, runId);
     assert.equal(settled.status, "completed");
-    assert.equal(await watch.end(), "");
+    assert.equal(await watch.read(), "");
     const last = watch.events.at(-1);
     assert.deepEqual(withoutCorrelation(last?.answer ?? read), withoutCorrelation(settled));
 
     assert.deepEqual(await watchEnd(started, runId), { message: "run watch ended", project_id: story.projectId,
       run_id: runId, events: watch.events.length, last_sent_at: last?.sentAt, outcome: "settled" });
-    lines = () => watchEnds(started, runId).length;
-  } finally {
-    await stopStoryOSServer(started.server);
-  }
-  // After the stop, the count has each line of the Server.
-  assert.equal(lines(), 1);
-  await drainLeftoverWork();
-});
+  }));
 
-test("a client close of a real Run Watch ends the watch with one diagnostic line", async () => {
-  await drainLeftoverWork();
-  const started = await startServer();
-  let lines = () => 0;
-  try {
-    const story = await createStory(TestServer.at(started.baseUrl), { title: "Run Watch Close Novel", assistance: true });
-    const runId = await startRun(story, "Help with this passage.");
+test("a client close of a real Run Watch ends the watch with one diagnostic line", () =>
+  withRunWatch("Run Watch Close Novel", async (started, story, runId) => {
     const abort = new AbortController();
     const response = await story.fetchImpl(watchUrl(story, runId), { signal: abort.signal });
     assert.ok(response.body !== null);
     const watch = eventReader(response.body);
-    await watch.until(1);
+    assert.equal(await watch.read(1), undefined, "the response ended before the event");
     abort.abort();
     // The paused-time tests prove the count and the send time at a close.
     const { events: _, last_sent_at: __, ...end } = await watchEnd(started, runId);
     assert.deepEqual(end, { message: "run watch ended", project_id: story.projectId, run_id: runId,
       outcome: "client_closed" });
-    lines = () => watchEnds(started, runId).length;
-  } finally {
-    await stopStoryOSServer(started.server);
-  }
-  assert.equal(lines(), 1);
-  await drainLeftoverWork();
-});
+  }));
 
 /** The status and the problem code of one GET with exactly these headers. */
 function refusal(baseUrl: string, path: string, headers: Record<string, string>): Promise<[number, string]> {
