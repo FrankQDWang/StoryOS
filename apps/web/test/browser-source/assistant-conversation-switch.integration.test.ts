@@ -636,6 +636,19 @@ it("gives the Proposal of the opened Run to the editor when the browser storage 
     .toEqual({ opened: [PROPOSAL_1], runId: PROSE.runId, unexpected: [], unused: [] });
 });
 
+it("gives the Proposals of the revised locations of the opened Run to the editor when the browser storage is full",
+  async () => {
+  const panel = await openPanel({ conversations: [P] });
+  const setItem = Storage.prototype.setItem;
+  Storage.prototype.setItem = () => { throw new DOMException("full", "QuotaExceededError"); };
+  cleanup.push(async () => { Storage.prototype.setItem = setItem; });
+  await panel.select(P);
+
+  await expect.poll(() => panel.opened).toEqual([PROPOSAL_1, PROPOSAL_2]);
+  expect({ runId: panel.shownRunId(), unexpected: panel.unexpected, unused: panel.unused() })
+    .toEqual({ runId: PROSE.runId, unexpected: [], unused: [] });
+});
+
 /** Makes the browser storage refuse each record that names `conversationId`, as a full storage refuses a large one. */
 function refuseRecordsOf(conversationId: string) {
   const setItem = Storage.prototype.setItem;
