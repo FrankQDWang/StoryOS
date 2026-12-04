@@ -107,23 +107,31 @@ test("an abort stops the read of the response", async () => {
   assert.deepEqual(server.unexpected, []);
 });
 
-test("an abort in the answer of the first of two events in one part gives no second answer", async () => {
+test("an abort in the answer of the first of two events in one part stops before the second event", async () => {
   const server = fakeServer();
   const abort = new AbortController();
   const watching = watch(server, abort.signal, () => abort.abort());
-  server.write(event(ANSWER) + event(SETTLED));
+  server.write(`${event(ANSWER)}data: {not json\n\n`);
   const error = await failure(watching.done);
   assert.equal(error instanceof Error && error.name, "AbortError");
-  assert.deepEqual(watching.answers, [ANSWER]);
+  assert.deepEqual([watching.answers, server.unexpected], [[ANSWER], []]);
 });
 
-test("a watch with no answer function is refused before a request", async () => {
+test("a watch with no answer function, no base URL, or no fetch is refused before a request", async () => {
   const server = fakeServer();
-  // @ts-expect-error The type of the function also refuses a call with no answer function.
-  const call = watchAgentRun({ baseUrl: BASE, projectId: PROJECT, runId: RUN, fetchImpl: server.fetchImpl });
-  const error = await failure(call);
-  assert.ok(error instanceof TypeError);
-  assert.deepEqual([error.message, server.requests.length], ["watchAgentRun requires onAnswer", 0]);
+  const valid = { baseUrl: BASE, projectId: PROJECT, runId: RUN, fetchImpl: server.fetchImpl, onAnswer: () => undefined };
+  const { onAnswer: _, ...noAnswer } = valid;
+  const refusals = await Promise.all([
+    // @ts-expect-error The type of the function also refuses a call with no answer function.
+    failure(watchAgentRun(noAnswer)),
+    failure(watchAgentRun({ ...valid, baseUrl: "" })),
+    // @ts-expect-error The type of the function also refuses a fetch that is not a function.
+    failure(watchAgentRun({ ...valid, fetchImpl: "fetch" })),
+  ]);
+  assert.deepEqual(refusals.map((error) => error instanceof TypeError && error.message), [
+    "watchAgentRun requires onAnswer", "StoryOS watch requires a non-empty baseUrl",
+    "StoryOS watch requires a fetch implementation"]);
+  assert.deepEqual([server.requests, server.unexpected], [[], []]);
 });
 
 test("an event with invalid JSON is refused with its text", async () => {
@@ -132,6 +140,6 @@ test("an event with invalid JSON is refused with its text", async () => {
   server.write("data: {not json\n\n");
   const error = await failure(watching.done);
   assert.ok(error instanceof StoryOSProtocolError);
-  assert.deepEqual([error.code, error.status, error.responseBody, watching.answers],
-    ["query_invalid_json", 200, "{not json", []]);
+  assert.deepEqual([error.code, error.status, error.responseBody, watching.answers, server.unexpected],
+    ["query_invalid_json", 200, "{not json", [], []]);
 });

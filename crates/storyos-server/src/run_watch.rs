@@ -11,6 +11,8 @@ use axum::body::{Body, Bytes};
 use axum::http::HeaderValue;
 use storyos_application::{DiagnosticField, DiagnosticId};
 
+use tokio::time::Instant;
+
 use super::create_agent_run::read_agent_run;
 use super::snapshot::snapshot_method_not_allowed;
 use super::*;
@@ -20,9 +22,14 @@ const QUIET_WATCH: Duration = Duration::from_secs(15);
 
 pub(super) async fn watch_agent_run(
     State(state): State<Arc<ServerState>>,
+    method: Method,
     Path((project_id, run_id)): Path<(String, String)>,
     headers: HeaderMap,
 ) -> Result<Response, ApiError> {
+    // The router gives HEAD to a GET route, and a HEAD opens no watch.
+    if method == Method::HEAD {
+        return Err(snapshot_method_not_allowed().await);
+    }
     let registration = RunWatches::register(&state.run_watches, &project_id, &run_id);
     let source = KeptRequest {
         state,
@@ -30,22 +37,22 @@ pub(super) async fn watch_agent_run(
         project_id: project_id.clone(),
         run_id: run_id.clone(),
     };
-    let record = Box::new(move |end: &WatchEnd| record_end(&project_id, &run_id, end));
-    let watch = Watch::open(source, registration, record)
-        .await
-        .map_err(ApiError::with_no_store)?;
+    let watch = Watch::open(source, registration, diagnostic(project_id, run_id)).await?;
     let mut response = Body::from_stream(Events::new(watch)).into_response();
-    let response_headers = response.headers_mut();
-    response_headers.insert(
+    response.headers_mut().insert(
         header::CONTENT_TYPE,
         HeaderValue::from_static("text/event-stream"),
     );
-    response_headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
     Ok(response)
 }
 
-pub(super) async fn watch_method_not_allowed() -> ApiError {
-    snapshot_method_not_allowed().await.with_no_store()
+/// Each response of the watch route, also a refusal of the router or of an extractor, has
+/// `Cache-Control: no-store`.
+pub(super) async fn no_store(mut response: Response) -> Response {
+    response
+        .headers_mut()
+        .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    response
 }
 
 /// The open watches of the Server. A watch is in this set from before its first read until it ends.
@@ -71,16 +78,6 @@ impl RunWatches {
             watches: Arc::clone(watches),
             id,
         }
-    }
-
-    #[cfg(test)]
-    pub(super) fn watched(&self) -> Vec<(String, String)> {
-        self.open
-            .lock()
-            .expect("run watches")
-            .values()
-            .cloned()
-            .collect()
     }
 }
 
@@ -153,32 +150,39 @@ pub(super) struct WatchEnd {
     pub(super) last_sent_at: Option<SendTime>,
 }
 
-/// The record of the end of a watch. The Server writes the diagnostic line.
+/// The record of the end of a watch.
 pub(super) type EndRecord = Box<dyn FnOnce(&WatchEnd) + Send>;
 
-/// One open watch. The response body asks for each event after it took the earlier event. Thus the
-/// admission, the send time, the count, and the 15 seconds of a quiet watch follow the response
-/// body. The drop of the watch releases its registration and records its end one time.
+/// The record of the Server: the diagnostic line of the end of the watch of this Run.
+pub(super) fn diagnostic(project_id: String, run_id: String) -> EndRecord {
+    Box::new(move |end| record_end(&project_id, &run_id, end))
+}
+
+/// One open watch. The response body asks for each event after it took the earlier event, and the
+/// Server reads the Run with its admission at that time. Thus the admission, the send time, and the
+/// count follow the response body. The quiet time runs from the last event that the body took. The
+/// drop of the watch releases its registration and records its end one time.
 pub(super) struct Watch<S: RunRead> {
     source: S,
-    first: Option<contracts::GetAgentRunResponse>,
+    /// The time of the next read, or `None` before the first event.
+    next_read_at: Option<Instant>,
     end: WatchEnd,
     record: Option<EndRecord>,
     _registration: WatchRegistration,
 }
 
 impl<S: RunRead> Watch<S> {
-    /// Reads the Run after the registration. A refused read releases the registration and records
-    /// no end, because no watch opened.
+    /// Reads the Run after the registration, for the refusal of the open. A refused read releases
+    /// the registration and records no end, because no watch opened.
     pub(super) async fn open(
         mut source: S,
         registration: WatchRegistration,
         record: EndRecord,
     ) -> Result<Self, ApiError> {
-        let first = source.read().await?;
+        source.read().await?;
         Ok(Self {
             source,
-            first: Some(first),
+            next_read_at: None,
             end: WatchEnd {
                 outcome: WatchOutcome::ClientClosed,
                 events: 0,
@@ -191,22 +195,19 @@ impl<S: RunRead> Watch<S> {
 
     /// The next event, or `None` when the Run worked no more at the last event or a read refused.
     async fn next(mut self) -> Option<(Bytes, Self)> {
-        let answer = match self.first.take() {
-            Some(first) => first,
-            None if self.end.outcome == WatchOutcome::Settled => return None,
-            None => {
-                tokio::time::sleep(QUIET_WATCH).await;
-                match self.source.read().await {
-                    Ok(answer) => answer,
-                    Err(_) => {
-                        self.end.outcome = WatchOutcome::AdmissionRefused;
-                        return None;
-                    }
-                }
-            }
+        if self.end.outcome == WatchOutcome::Settled {
+            return None;
+        }
+        if let Some(at) = self.next_read_at {
+            tokio::time::sleep_until(at).await;
+        }
+        let Ok(answer) = self.source.read().await else {
+            self.end.outcome = WatchOutcome::AdmissionRefused;
+            return None;
         };
         let sent_at = SendTime::now();
         let event = event(&sent_at, &answer);
+        self.next_read_at = Some(Instant::now() + QUIET_WATCH);
         self.end.events += 1;
         self.end.last_sent_at = Some(sent_at);
         if works_no_more(&answer) {

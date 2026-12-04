@@ -64,13 +64,13 @@ async function watchEvents({ baseUrl, path, onAnswer, fetchImpl = globalThis.fet
         buffer = buffer.slice(end + 1);
         if (line.startsWith("data:")) data.push(line.slice(line.startsWith("data: ") ? 6 : 5));
         if (line !== "" || data.length === 0) continue;
+        signal?.throwIfAborted();
         const text = data.join("\n");
         data = [];
         let answer;
         try { answer = JSON.parse(text); } catch {
           throw new StoryOSProtocolError("query_invalid_json", "StoryOS watch returned invalid JSON", { status: response.status, responseBody: text });
         }
-        signal?.throwIfAborted();
         onAnswer(answer);
       }
     }

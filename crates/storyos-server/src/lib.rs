@@ -122,7 +122,7 @@ use readable_export::{
 use reject_proposal_operations::reject_proposal_operations;
 use request_origin::{RequestOriginPolicy, TupleOrigin, request_origin};
 use research_source::{get_research_artifact, get_research_source, list_research_sources};
-use run_watch::{watch_agent_run, watch_method_not_allowed};
+use run_watch::watch_agent_run;
 use set_current_chapter::set_current_chapter;
 use snapshot::{activity_stream, get_snapshot, snapshot_method_not_allowed};
 use steer_agent_run::steer_agent_run;
@@ -403,7 +403,8 @@ pub(crate) fn api_router(state: Arc<ServerState>) -> Router {
                 method_filter(contracts::WATCH_AGENT_RUN_METHOD),
                 watch_agent_run,
             )
-            .fallback(watch_method_not_allowed),
+            .fallback(snapshot_method_not_allowed)
+            .layer(axum::middleware::map_response(run_watch::no_store)),
         )
         .route(
             contracts::GET_SUBRUN_PATH,

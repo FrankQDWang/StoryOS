@@ -118,6 +118,8 @@ test("the Run Watch of a real Run gives the Run read, and after the settlement i
 
     assert.deepEqual(await watchEnd(started, runId), { message: "run watch ended", project_id: story.projectId,
       run_id: runId, events: watch.events.length, last_sent_at: last?.sentAt, outcome: "settled" });
+    // The stop writes each line of the Server, so a second line of this watch is in the count.
+    await stopStoryOSServer(started.server);
     assert.equal(watchEnds(started, runId).length, 1);
   } finally {
     await stopStoryOSServer(started.server);
@@ -137,8 +139,11 @@ test("a client close of a real Run Watch ends the watch with one diagnostic line
     const watch = eventReader(response.body);
     await watch.until(1);
     abort.abort();
-    assert.deepEqual(await watchEnd(started, runId), { message: "run watch ended", project_id: story.projectId,
-      run_id: runId, events: 1, last_sent_at: watch.events[0]?.sentAt, outcome: "client_closed" });
+    // The paused-time tests prove the count and the send time at a close.
+    const { events: _, last_sent_at: __, ...end } = await watchEnd(started, runId);
+    assert.deepEqual(end, { message: "run watch ended", project_id: story.projectId, run_id: runId,
+      outcome: "client_closed" });
+    await stopStoryOSServer(started.server);
     assert.equal(watchEnds(started, runId).length, 1);
   } finally {
     await stopStoryOSServer(started.server);
@@ -188,9 +193,11 @@ test("each refusal of the Run read is the refusal of the open of the Run Watch",
       [name, await refusal(started.baseUrl, run(runId), headers)] as const));
     assert.deepEqual(answers, expected);
     assert.ok(expected.every(([, [status]]) => status >= 400), JSON.stringify(expected));
-    const other = await story.fetchImpl(`${story.baseUrl}${run(parentId)}/watch`, { method: "POST" });
-    assert.deepEqual([other.status, other.headers.get("cache-control"), ((await other.json()) as { code: string }).code],
-      [405, "no-store", "method_not_allowed"]);
+    // A refusal of the router or of the path also has no-store. `%FF` is not UTF-8.
+    const other = (method: string, runId: string) => story.fetchImpl(`${story.baseUrl}${run(runId)}/watch`, { method })
+      .then((answer) => [method, runId, answer.status, answer.headers.get("cache-control")]);
+    assert.deepEqual(await Promise.all([other("POST", parentId), other("HEAD", parentId), other("GET", "%FF")]),
+      [["POST", parentId, 405, "no-store"], ["HEAD", parentId, 405, "no-store"], ["GET", "%FF", 400, "no-store"]]);
   } finally {
     await stopStoryOSServer(started.server);
   }
