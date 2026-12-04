@@ -1,0 +1,1252 @@
+{
+  "scenario": "b",
+  "runs": [
+    {
+      "label": "Q1",
+      "repetition": 1,
+      "run_id": "01a23fc4-ee18-7aa1-95d3-ba2b3e388ba2",
+      "status": "completed",
+      "requests": 3,
+      "finish_position": 1,
+      "finish_beside_other_calls": [
+        {
+          "position": 1,
+          "others": []
+        }
+      ],
+      "text_beside_finish": "",
+      "answer_argument": "沈知遥从上海乘 G7351 次高铁到青溪站，出站后拦了一辆出租车，报上“青溪镇，临水街”的地址。因为临水街路面太窄，出租车开不进去，她在镇口下车，拖着一只坏了轮子的行李箱冒雨走进石板路。她一路走到街最里头、正对着青溪的临水茶馆，在门口遇见撑伞来接她的顾青禾，随后从侧门进了茶馆。",
+      "closing_text": "\n\n沈知遥从上海乘 G7351 次高铁到青溪站，出站后乘出租车前往临水街。由于临水街太窄，出租车在镇口停下，她拖着坏了一个轮子的行李箱冒雨走进石板路。她一路走到街最里头的临水茶馆，在门口遇见顾青禾，随后由顾青禾打开侧门带她进去。",
+      "decision_text_of_closing": "沈知遥从上海乘 G7351 次高铁到青溪站，出站后乘出租车前往临水街。由于临水街太窄，出租车在镇口停下，她拖着坏了一个轮子的行李箱冒雨走进石板路。她一路走到街最里头的临水茶馆，在门口遇见顾青禾，随后由顾青禾打开侧门带她进去。",
+      "times_ms": {
+        "finish_response_first_text": null,
+        "finish_response_first_answer_argument": 9627,
+        "finish_response_settled": 11386,
+        "closing_first_text": 16324,
+        "closing_settled": 17265,
+        "run_settled": 17272,
+        "first_preview": 16332,
+        "first_result": 17272
+      },
+      "output_tokens": [
+        56,
+        186,
+        145
+      ]
+    },
+    {
+      "label": "Q2",
+      "repetition": 1,
+      "run_id": "01a23fc5-d7f3-7c53-a4ad-ead5e789c69d",
+      "status": "completed",
+      "requests": 2,
+      "finish_position": 0,
+      "finish_beside_other_calls": [
+        {
+          "position": 0,
+          "others": []
+        }
+      ],
+      "text_beside_finish": "",
+      "answer_argument": "沈知遥从上海坐高铁到青溪站，再打车到镇口，因街窄车开不进去，便拖着坏了轮子的行李箱冒雨走进临水街，到街最里头的临水茶馆与顾青禾会合。",
+      "closing_text": "\n\n沈知遥从上海坐高铁到青溪站，再打车到镇口，因街窄车开不进去，便拖着坏了轮子的行李箱冒雨走进临水街，到街最里头的临水茶馆与顾青禾会合。",
+      "decision_text_of_closing": "沈知遥从上海坐高铁到青溪站，再打车到镇口，因街窄车开不进去，便拖着坏了轮子的行李箱冒雨走进临水街，到街最里头的临水茶馆与顾青禾会合。",
+      "times_ms": {
+        "finish_response_first_text": null,
+        "finish_response_first_answer_argument": 5323,
+        "finish_response_settled": 5985,
+        "closing_first_text": 11447,
+        "closing_settled": 11447,
+        "run_settled": 11455,
+        "first_preview": 11191,
+        "first_result": 11455
+      },
+      "output_tokens": [
+        90,
+        62
+      ]
+    },
+    {
+      "label": "C",
+      "repetition": 1,
+      "run_id": "01a23fc6-0585-7a00-8f15-3c57fc419a63",
+      "status": "completed",
+      "requests": 4,
+      "finish_position": 2,
+      "finish_beside_other_calls": [
+        {
+          "position": 2,
+          "others": []
+        }
+      ],
+      "text_beside_finish": "",
+      "answer_argument": "已按要求改写该段，当前修改已作为待处理提案提交，等待你确认：\n\n知遥站在灵堂一侧，背后是白烛和青烟。门外压着嗓子的话音一阵阵飘进来，说的事她一件也不知道。她攥着孝布的边角，看着灵前那张遗像，像第一次认识爷爷。\n\n这一版控制在 120 字以内，用白烛、青烟、孝布和遗像增强画面感，同时保留她对爷爷感到陌生的核心意思。",
+      "closing_text": "\n\n已提交改写提案。",
+      "decision_text_of_closing": "已提交改写提案。",
+      "times_ms": {
+        "finish_response_first_text": null,
+        "finish_response_first_answer_argument": 17269,
+        "finish_response_settled": 18373,
+        "closing_first_text": 23240,
+        "closing_settled": 23240,
+        "run_settled": 23248,
+        "first_preview": 3661,
+        "first_result": 7248
+      },
+      "output_tokens": [
+        212,
+        179,
+        152,
+        89
+      ]
+    },
+    {
+      "label": "D",
+      "repetition": 1,
+      "run_id": "01a23fc6-6128-76f1-8656-8c51bc7b5dca",
+      "status": "completed",
+      "requests": 3,
+      "finish_position": 1,
+      "finish_beside_other_calls": [
+        {
+          "position": 1,
+          "others": []
+        }
+      ],
+      "text_beside_finish": "",
+      "answer_argument": "已在本章最后一段后续写三段作为修改建议，核心是把“初九寄钱”的时间与知遥二〇〇三年夏天来到茶馆的记忆连起来，并让她在深夜想追问顾青禾，结尾停在犹豫上，不提前揭底：\n\n她重新开了灯，把最后一本账本又抽出来。那张抄着一百五十六笔账的纸还夹在原处，她拿起来，对着灯又看了一遍。一九九一年一月，为什么偏偏是那一年开始，又为什么在二〇〇三年六月停住？\n\n二〇〇三年六月。她在心里默念这个月份。那是她来青溪过暑假的前一个月，七月她就到了茶馆，爷爷牵着她在河边看船。寄钱的事，偏偏停在她来之前。\n\n楼下传来藤椅轻轻响了一声。顾青禾大概还没睡。知遥把那张纸折好，攥在手里，起身朝门口走去，走到楼梯口又停住——夜这么深了，问出口的话，顾青禾会答吗？\n\n修改建议已提交为待审提案，您可以选择接受、修改或拒绝。",
+      "closing_text": "\n\n已为您在本章结尾续写三段，并作为修改建议提交为待审提案。",
+      "decision_text_of_closing": "已为您在本章结尾续写三段，并作为修改建议提交为待审提案。",
+      "times_ms": {
+        "finish_response_first_text": null,
+        "finish_response_first_answer_argument": 29596,
+        "finish_response_settled": 33186,
+        "closing_first_text": 36086,
+        "closing_settled": 36086,
+        "run_settled": 36095,
+        "first_preview": 3022,
+        "first_result": 11358
+      },
+      "output_tokens": [
+        375,
+        682,
+        26
+      ]
+    },
+    {
+      "label": "Q1",
+      "repetition": 2,
+      "run_id": "01a23fc8-3b38-7c63-a73a-8b5ea26583e3",
+      "status": "completed",
+      "requests": 4,
+      "finish_position": 2,
+      "finish_beside_other_calls": [
+        {
+          "position": 1,
+          "others": []
+        },
+        {
+          "position": 2,
+          "others": []
+        }
+      ],
+      "text_beside_finish": "",
+      "answer_argument": "沈知遥在上海接到爷爷去世的消息后，乘坐 G7351 次高铁回到青溪站。出站时父亲还没到，她便拦了一辆出租车，报出“青溪镇，临水街”。因为临水街太窄，出租车只能停在镇口，她只好拖着坏了一个轮子的行李箱，冒雨沿石板路走到街尽头的临水茶馆。",
+      "closing_text": "\n\n沈知遥在上海接到爷爷去世的消息后，乘坐 G7351 次高铁回到青溪站。出站时父亲还没到，她便拦了一辆出租车，报出“青溪镇，临水街”。因为临水街太窄，出租车只能停在镇口，她只好拖着坏了一个轮子的行李箱，冒雨沿石板路走到街尽头的临水茶馆。",
+      "decision_text_of_closing": "沈知遥在上海接到爷爷去世的消息后，乘坐 G7351 次高铁回到青溪站。出站时父亲还没到，她便拦了一辆出租车，报出“青溪镇，临水街”。因为临水街太窄，出租车只能停在镇口，她只好拖着坏了一个轮子的行李箱，冒雨沿石板路走到街尽头的临水茶馆。",
+      "times_ms": {
+        "finish_response_first_text": null,
+        "finish_response_first_answer_argument": 20304,
+        "finish_response_settled": 20720,
+        "closing_first_text": 24043,
+        "closing_settled": 24260,
+        "run_settled": 24268,
+        "first_preview": 24051,
+        "first_result": 24268
+      },
+      "output_tokens": [
+        56,
+        237,
+        224,
+        126
+      ]
+    },
+    {
+      "label": "Q2",
+      "repetition": 2,
+      "run_id": "01a23fc8-c793-7841-8d53-f3fa3f026294",
+      "status": "completed",
+      "requests": 2,
+      "finish_position": 0,
+      "finish_beside_other_calls": [
+        {
+          "position": 0,
+          "others": []
+        }
+      ],
+      "text_beside_finish": "",
+      "answer_argument": "沈知遥乘高铁到青溪站，再搭出租车到镇口，因临水街太窄车开不进去，便拖着坏了一个轮子的行李箱冒雨走到临水街的茶馆。",
+      "closing_text": "\n\n沈知遥乘高铁到青溪站，再搭出租车到镇口，因临水街太窄车开不进去，便拖着坏了一个轮子的行李箱冒雨走到临水街的茶馆。",
+      "decision_text_of_closing": "沈知遥乘高铁到青溪站，再搭出租车到镇口，因临水街太窄车开不进去，便拖着坏了一个轮子的行李箱冒雨走到临水街的茶馆。",
+      "times_ms": {
+        "finish_response_first_text": null,
+        "finish_response_first_answer_argument": 3830,
+        "finish_response_settled": 4476,
+        "closing_first_text": 7573,
+        "closing_settled": 7773,
+        "run_settled": 7780,
+        "first_preview": 7578,
+        "first_result": 7780
+      },
+      "output_tokens": [
+        82,
+        50
+      ]
+    },
+    {
+      "label": "C",
+      "repetition": 2,
+      "run_id": "01a23fc8-e6e1-7483-a0d1-35c4d5458c3b",
+      "status": "completed",
+      "requests": 3,
+      "finish_position": 1,
+      "finish_beside_other_calls": [
+        {
+          "position": 1,
+          "others": []
+        }
+      ],
+      "text_beside_finish": "",
+      "answer_argument": "已为该段提交改写建议（约90字）：\n\n知遥站在灵堂一侧，白烛的火苗被穿堂风吹得一晃。门外的话音压得很低，一句一句落进她耳朵里——门板、茶钱、吵架后先笑的人。她攥着孝布，看着棺木前那张照片，像在听一个陌生人的事。\n\n改动思路：用白烛、穿堂风、压低的话音、孝布和遗像等可见可感的细节替代原来的抽象陈述，同时保留“她从未真正了解爷爷”这一核心情绪。请在提案中选择接受、修改或拒绝。",
+      "closing_text": "\n\n已完成该段的改写提案，等待你在提案中确认。",
+      "decision_text_of_closing": "已完成该段的改写提案，等待你在提案中确认。",
+      "times_ms": {
+        "finish_response_first_text": null,
+        "finish_response_first_answer_argument": 11024,
+        "finish_response_settled": 12957,
+        "closing_first_text": 14954,
+        "closing_settled": 14954,
+        "run_settled": 14962,
+        "first_preview": 3730,
+        "first_result": 6795
+      },
+      "output_tokens": [
+        218,
+        201,
+        18
+      ]
+    },
+    {
+      "label": "D",
+      "repetition": 2,
+      "run_id": "01a23fc9-222a-7762-92ba-2a13ac0077ca",
+      "status": "completed",
+      "requests": 4,
+      "finish_position": 2,
+      "finish_beside_other_calls": [
+        {
+          "position": 2,
+          "others": []
+        }
+      ],
+      "text_beside_finish": "",
+      "answer_argument": "已在本章结尾（“爷爷记这一行的时候，用的是什么样的心情呢？”之后）续写三段，作为待您决定的修改建议：\n\n第一段：黑暗中知遥重翻最后一本账本，在夹层里发现一张泛黄的汇款收据，收款人名字只露出一个“明”字。\n\n第二段：她压平折痕，看见收款人是“刘明川”，地址在邻省一个陌生县城，日期正是二〇〇三年六月初九；那枚小圆圈不是结束，而是爷爷留给自己的记号。\n\n第三段：楼下传来柜门开合的轻响，她走到楼梯口，发现柜台后空着、顾青禾屋里灯已灭，只有白天那张效果图被人翻回了正面。\n\n三段都控制在100字以内，分别承接“寄二百”的旧线、点明“明川”身份的悬念，并借夜间动静和效果图翻面，把账本之谜与茶馆收购两条线悄悄扣在一起。请您在提案中选择接受、修改或拒绝。",
+      "closing_text": "\n\n续写建议已提交为待审提案，三段分别引出汇款收据、刘明川身份悬念和夜间异动，静候您接受、修改或拒绝。",
+      "decision_text_of_closing": "续写建议已提交为待审提案，三段分别引出汇款收据、刘明川身份悬念和夜间异动，静候您接受、修改或拒绝。",
+      "times_ms": {
+        "finish_response_first_text": null,
+        "finish_response_first_answer_argument": 29279,
+        "finish_response_settled": 34482,
+        "closing_first_text": 36687,
+        "closing_settled": 36910,
+        "run_settled": 36918,
+        "first_preview": 3775,
+        "first_result": 21467
+      },
+      "output_tokens": [
+        496,
+        315,
+        361,
+        47
+      ]
+    },
+    {
+      "label": "Q1",
+      "repetition": 3,
+      "run_id": "01a23fca-fc6f-78f3-95ec-55b64304d54a",
+      "status": "completed",
+      "requests": 3,
+      "finish_position": 1,
+      "finish_beside_other_calls": [
+        {
+          "position": 1,
+          "others": []
+        }
+      ],
+      "text_beside_finish": "",
+      "answer_argument": "沈知遥坐 G7351 次高铁到青溪站下车，出站后打了一辆出租车，报的地址是“青溪镇，临水街”。车到镇口停下，因为临水街路面太窄，出租车开不进去。她便拖着那只坏了一个轮子的行李箱，沿被雨水泡亮的石板路走进街里，一直走到最里头的临水茶馆。",
+      "closing_text": "\n\n沈知遥坐 G7351 次高铁到青溪站下车，出站后打了一辆出租车，报的地址是“青溪镇，临水街”。车到镇口停下，因为临水街路面太窄，出租车开不进去。她便拖着那只坏了一个轮子的行李箱，沿被雨水泡亮的石板路走进街里，一直走到最里头的临水茶馆。",
+      "decision_text_of_closing": "沈知遥坐 G7351 次高铁到青溪站下车，出站后打了一辆出租车，报的地址是“青溪镇，临水街”。车到镇口停下，因为临水街路面太窄，出租车开不进去。她便拖着那只坏了一个轮子的行李箱，沿被雨水泡亮的石板路走进街里，一直走到最里头的临水茶馆。",
+      "times_ms": {
+        "finish_response_first_text": null,
+        "finish_response_first_answer_argument": 9342,
+        "finish_response_settled": 10198,
+        "closing_first_text": 12283,
+        "closing_settled": 12782,
+        "run_settled": 12723,
+        "first_preview": 12291,
+        "first_result": 12723
+      },
+      "output_tokens": [
+        56,
+        163,
+        91
+      ]
+    },
+    {
+      "label": "Q2",
+      "repetition": 3,
+      "run_id": "01a23fcb-8bd2-7491-a305-14eba31f95b8",
+      "status": "completed",
+      "requests": 2,
+      "finish_position": 0,
+      "finish_beside_other_calls": [
+        {
+          "position": 0,
+          "others": []
+        }
+      ],
+      "text_beside_finish": "",
+      "answer_argument": "沈知遥坐高铁到青溪站后打车到镇口，因临水街太窄车开不进去，便拖着坏了轮子的行李箱沿石板路走进街里，到了最里头的临水茶馆。",
+      "closing_text": "\n\n沈知遥坐高铁到青溪站后打车到镇口，因临水街太窄车开不进去，便拖着坏了轮子的行李箱沿石板路走进街里，到了最里头的临水茶馆。",
+      "decision_text_of_closing": "沈知遥坐高铁到青溪站后打车到镇口，因临水街太窄车开不进去，便拖着坏了轮子的行李箱沿石板路走进街里，到了最里头的临水茶馆。",
+      "times_ms": {
+        "finish_response_first_text": null,
+        "finish_response_first_answer_argument": 4291,
+        "finish_response_settled": 4774,
+        "closing_first_text": 8106,
+        "closing_settled": 8106,
+        "run_settled": 8113,
+        "first_preview": null,
+        "first_result": 8113
+      },
+      "output_tokens": [
+        81,
+        50
+      ]
+    },
+    {
+      "label": "C",
+      "repetition": 3,
+      "run_id": "01a23fcb-ac58-74d2-a51f-3f86e2728223",
+      "status": "completed",
+      "requests": 4,
+      "finish_position": 2,
+      "finish_beside_other_calls": [
+        {
+          "position": 1,
+          "others": []
+        },
+        {
+          "position": 2,
+          "others": []
+        }
+      ],
+      "text_beside_finish": "",
+      "answer_argument": "已完成改写，并提交为待审提案。建议改为：\n\n知遥站在灵堂一侧，白蜡烛烧得火苗发颤，香灰落进炉里。她听着门外那些从未听过的事，看棺木前爷爷的照片，像在看一个陌生人。\n\n这一版加入了烛火、香灰和遗像等灵堂物象，更有画面感，也保留了原意；全段在120字以内。",
+      "closing_text": "\n\n已完成改写，并提交为待审提案。建议改为：\n\n知遥站在灵堂一侧，白蜡烛烧得火苗发颤，香灰落进炉里。她听着门外那些从未听过的事，看棺木前爷爷的照片，像在看一个陌生人。",
+      "decision_text_of_closing": "已完成改写，并提交为待审提案。建议改为：\n\n知遥站在灵堂一侧，白蜡烛烧得火苗发颤，香灰落进炉里。她听着门外那些从未听过的事，看棺木前爷爷的照片，像在看一个陌生人。",
+      "times_ms": {
+        "finish_response_first_text": null,
+        "finish_response_first_answer_argument": 18282,
+        "finish_response_settled": 19550,
+        "closing_first_text": 24935,
+        "closing_settled": 25149,
+        "run_settled": 25157,
+        "first_preview": 3748,
+        "first_result": 6867
+      },
+      "output_tokens": [
+        211,
+        157,
+        143,
+        122
+      ]
+    },
+    {
+      "label": "D",
+      "repetition": 3,
+      "run_id": "01a23fcc-0fa7-7833-a44f-43e5ba7271c0",
+      "status": "completed",
+      "requests": 4,
+      "finish_position": 2,
+      "finish_beside_other_calls": [
+        {
+          "position": 2,
+          "others": []
+        }
+      ],
+      "text_beside_finish": "",
+      "answer_argument": "已按要求在本章结尾后续写三段，每段均在100字以内，作为修改建议提交。内容延续“初九寄钱”的账目悬念，并在末尾引出新的线索，以推动下一章：\n\n她重新开了灯，把最后一本账本抽出来，翻到三月最后那一页。“茶叶，二斤，一百六十元”的下面，还有半行被水渍晕开的铅笔字，只看得出“初九”两个字，墨色比账目淡。\n\n她用指腹蹭了蹭那两个字，纸面发毛。铅笔不是爷爷平时用的圆珠笔，字也比最后几页更抖，像是躺在床上写的。\n\n楼下传来门板响动。顾青禾站在柜台边，手里拿着一把黄铜钥匙，看着她：“你爷爷走前，让我把阁楼最里头那口旧箱子交给你。明天再开吧。”\n\n一点提醒：第二章标题为“箱”，若第二章已经出现过一只关键箱子，第三段的“阁楼旧箱子”可能会与之重复或冲突；你可决定保留、改为其他物件（如一封未寄出的信、一把钥匙），或让这只箱子与前章箱子明确区分。",
+      "closing_text": "\n\n续写建议已提交，等待你决定是否接受。如需调整新线索（避免与第二章“箱”重复），或想要不同方向的结尾，请告诉我。",
+      "decision_text_of_closing": "续写建议已提交，等待你决定是否接受。如需调整新线索（避免与第二章“箱”重复），或想要不同方向的结尾，请告诉我。",
+      "times_ms": {
+        "finish_response_first_text": null,
+        "finish_response_first_answer_argument": 29479,
+        "finish_response_settled": 32217,
+        "closing_first_text": 34582,
+        "closing_settled": 35214,
+        "run_settled": 35222,
+        "first_preview": 4059,
+        "first_result": 11157
+      },
+      "output_tokens": [
+        316,
+        468,
+        301,
+        53
+      ]
+    }
+  ],
+  "q2": [
+    {
+      "run_id": "01a23fc5-d7f3-7c53-a4ad-ead5e789c69d",
+      "previous_response_id": "resp_02179636620453091086942d6b69e2d45a41d49ebee6cb943e6c0",
+      "named_attempt": {
+        "run_id": "01a23fc4-ee18-7aa1-95d3-ba2b3e388ba2",
+        "decision_position": 1,
+        "decision_kind": "tool_request",
+        "calls": [
+          "finish:call_wty0brlqvcd2qdnu4fd6jyc9"
+        ]
+      },
+      "input": [
+        {
+          "type": "message",
+          "role": "user"
+        },
+        {
+          "type": "function_call_output",
+          "call_id": "call_wty0brlqvcd2qdnu4fd6jyc9",
+          "output": ""
+        }
+      ]
+    },
+    {
+      "run_id": "01a23fc8-c793-7841-8d53-f3fa3f026294",
+      "previous_response_id": "resp_021796366429367ffa6de5c2b897780065677c7b474feacb3a9e6",
+      "named_attempt": {
+        "run_id": "01a23fc8-3b38-7c63-a73a-8b5ea26583e3",
+        "decision_position": 2,
+        "decision_kind": "tool_request",
+        "calls": [
+          "finish:call_v71ses28y19gx0oj4t2d1byz"
+        ]
+      },
+      "input": [
+        {
+          "type": "message",
+          "role": "user"
+        },
+        {
+          "type": "function_call_output",
+          "call_id": "call_v71ses28y19gx0oj4t2d1byz",
+          "output": ""
+        }
+      ]
+    },
+    {
+      "run_id": "01a23fcb-8bd2-7491-a305-14eba31f95b8",
+      "previous_response_id": "resp_0217963666013698ef3174bc8dd9ae11efdbe70df080ea41d01b5",
+      "named_attempt": {
+        "run_id": "01a23fca-fc6f-78f3-95ec-55b64304d54a",
+        "decision_position": 1,
+        "decision_kind": "tool_request",
+        "calls": [
+          "finish:call_joh1vhacy1uwb0z6d021f09j"
+        ]
+      },
+      "input": [
+        {
+          "type": "message",
+          "role": "user"
+        },
+        {
+          "type": "function_call_output",
+          "call_id": "call_joh1vhacy1uwb0z6d021f09j",
+          "output": ""
+        }
+      ]
+    }
+  ],
+  "timeline": [
+    {
+      "label": "Q1",
+      "repetition": 1,
+      "project_id": "01a23fc3-ff2e-7e31-933b-ee4d6adc61f7",
+      "run_id": "01a23fc4-ee18-7aa1-95d3-ba2b3e388ba2",
+      "text": "沈知遥在第一章里是怎么到临水街的？请用三句话回答。",
+      "sent_at": "2026-12-04T06:36:40.341Z",
+      "first_preview_ms": 16332,
+      "first_result_ms": 17272,
+      "settled_ms": 17272,
+      "status": "completed",
+      "results": [
+        {
+          "kind": "answer",
+          "decision_id": "01a23fc5-30af-7411-a6e8-beccfd0fec6c",
+          "text": "沈知遥从上海乘 G7351 次高铁到青溪站，出站后乘出租车前往临水街。由于临水街太窄，出租车在镇口停下，她拖着坏了一个轮子的行李箱冒雨走进石板路。她一路走到街最里头的临水茶馆，在门口遇见顾青禾，随后由顾青禾打开侧门带她进去。"
+        }
+      ],
+      "attempts": [
+        {
+          "model_attempt_id": "01a23fc4-f1a0-7d82-aaaa-3b590cc52165",
+          "decision_position": 0,
+          "attempt_role": "decision",
+          "seen_ms": 955,
+          "first_text_ms": null,
+          "first_answer_argument_ms": null,
+          "settled_ms": 3908
+        },
+        {
+          "model_attempt_id": "01a23fc4-fd5b-7710-85d5-aa9b13b48e63",
+          "decision_position": 1,
+          "attempt_role": "decision",
+          "seen_ms": 4300,
+          "first_text_ms": null,
+          "first_answer_argument_ms": 9627,
+          "settled_ms": 11386
+        },
+        {
+          "model_attempt_id": "01a23fc5-1a4a-7000-b2d9-4acc9902557c",
+          "decision_position": 2,
+          "attempt_role": "decision",
+          "seen_ms": 11386,
+          "first_text_ms": 16324,
+          "first_answer_argument_ms": null,
+          "settled_ms": 17265
+        }
+      ]
+    },
+    {
+      "label": "Q2",
+      "repetition": 1,
+      "project_id": "01a23fc3-ff2e-7e31-933b-ee4d6adc61f7",
+      "run_id": "01a23fc5-d7f3-7c53-a4ad-ead5e789c69d",
+      "text": "请把你刚才的回答缩成一句话。",
+      "sent_at": "2026-12-04T06:37:40.193Z",
+      "first_preview_ms": 11191,
+      "first_result_ms": 11455,
+      "settled_ms": 11455,
+      "status": "completed",
+      "results": [
+        {
+          "kind": "answer",
+          "decision_id": "01a23fc6-0390-7c21-a202-75c45a8739df",
+          "text": "沈知遥从上海坐高铁到青溪站，再打车到镇口，因街窄车开不进去，便拖着坏了轮子的行李箱冒雨走进临水街，到街最里头的临水茶馆与顾青禾会合。"
+        }
+      ],
+      "attempts": [
+        {
+          "model_attempt_id": "01a23fc5-d8e4-77a3-ac0d-030f4cb7ba28",
+          "decision_position": 0,
+          "attempt_role": "decision",
+          "seen_ms": 315,
+          "first_text_ms": null,
+          "first_answer_argument_ms": 5323,
+          "settled_ms": 5985
+        },
+        {
+          "model_attempt_id": "01a23fc5-eecb-7f72-b4d0-dd9e81256f6a",
+          "decision_position": 1,
+          "attempt_role": "decision",
+          "seen_ms": 5985,
+          "first_text_ms": 11447,
+          "first_answer_argument_ms": null,
+          "settled_ms": 11447
+        }
+      ]
+    },
+    {
+      "label": "C",
+      "repetition": 1,
+      "project_id": "01a23fc3-ff2e-7e31-933b-ee4d6adc61f7",
+      "run_id": "01a23fc6-0585-7a00-8f15-3c57fc419a63",
+      "text": "请改写本章里以“知遥站在灵堂一侧”开头的那一段，让它更有画面感，不超过120字。",
+      "sent_at": "2026-12-04T06:37:51.875Z",
+      "first_preview_ms": 3661,
+      "first_result_ms": 7248,
+      "settled_ms": 23248,
+      "status": "completed",
+      "results": [
+        {
+          "kind": "proposal",
+          "decision_id": "01a23fc6-217a-7963-8c80-ae87f9815ab9",
+          "proposal_id": "01a23fc6-218e-7810-a334-3c8eb6362470",
+          "locations": [
+            {
+              "chapter_id": "01a23fc3-ffcb-71e1-86b8-b992c7026305",
+              "manuscript_block_id": "018f0000-0000-7001-8000-f6cefcfd005c",
+              "base_authoritative_revision_id": "01a23fc4-ec3a-7681-a3a9-4bd3c887c657",
+              "candidate_text": "知遥站在灵堂一侧，背后是白烛和青烟。门外压着嗓子的话音一阵阵飘进来，说的事她一件也不知道。她攥着孝布的边角，看着灵前那张遗像，像第一次认识爷爷。",
+              "explanation": "用白烛、青烟、孝布和遗像等具体画面替换笼统叙述，并保留她对爷爷感到陌生的核心意思；全段约60字，符合不超过120字的要求。",
+              "outcome": {
+                "kind": "opened",
+                "proposal_id": "01a23fc6-218e-7810-a334-3c8eb6362470",
+                "operation_id": "01a23fc6-2196-7cb1-94c7-1214448000b7",
+                "revision_id": "01a23fc6-218e-7810-a334-3c934fcc6345",
+                "validation_receipt_id": "01a23fc6-218e-7810-a334-3ca4e2b9f205"
+              },
+              "current": {
+                "revision_id": "01a23fc6-218e-7810-a334-3c934fcc6345",
+                "generation": "ready",
+                "validation": "valid",
+                "closure": "open",
+                "resolution": "pending",
+                "reservation_state": "unresolved"
+              }
+            }
+          ]
+        },
+        {
+          "kind": "answer",
+          "decision_id": "01a23fc6-5fe9-7292-9f33-63a7f98d5e8d",
+          "text": "已提交改写提案。"
+        }
+      ],
+      "attempts": [
+        {
+          "model_attempt_id": "01a23fc6-06ac-7c92-b8c7-da7ed9e44bb2",
+          "decision_position": 0,
+          "attempt_role": "decision",
+          "seen_ms": 409,
+          "first_text_ms": null,
+          "first_answer_argument_ms": null,
+          "settled_ms": 7240
+        },
+        {
+          "model_attempt_id": "01a23fc6-21c0-7340-af1d-b2db33861d51",
+          "decision_position": 1,
+          "attempt_role": "decision",
+          "seen_ms": 7240,
+          "first_text_ms": 14187,
+          "first_answer_argument_ms": null,
+          "settled_ms": 15506
+        },
+        {
+          "model_attempt_id": "01a23fc6-4202-7c73-8292-e06e2e3c995a",
+          "decision_position": 2,
+          "attempt_role": "decision",
+          "seen_ms": 15506,
+          "first_text_ms": null,
+          "first_answer_argument_ms": 17269,
+          "settled_ms": 18373
+        },
+        {
+          "model_attempt_id": "01a23fc6-4d2a-7472-8a9c-57bb6db594af",
+          "decision_position": 3,
+          "attempt_role": "decision",
+          "seen_ms": 18373,
+          "first_text_ms": 23240,
+          "first_answer_argument_ms": null,
+          "settled_ms": 23240
+        }
+      ]
+    },
+    {
+      "label": "D",
+      "repetition": 1,
+      "project_id": "01a23fc3-ff2e-7e31-933b-ee4d6adc61f7",
+      "run_id": "01a23fc6-6128-76f1-8656-8c51bc7b5dca",
+      "text": "请接着本章结尾往下续写三段，每段不超过100字，作为修改建议。",
+      "sent_at": "2026-12-04T06:38:15.333Z",
+      "first_preview_ms": 3022,
+      "first_result_ms": 11358,
+      "settled_ms": 36095,
+      "status": "completed",
+      "results": [
+        {
+          "kind": "proposal",
+          "decision_id": "01a23fc6-8d55-7f30-81bb-754d0ce1da40",
+          "proposal_id": "01a23fc6-8d65-7352-b964-bb309e119770",
+          "locations": [
+            {
+              "chapter_id": "01a23fc4-ec53-7ed2-bc63-0aed8ace7dc7",
+              "manuscript_block_id": "018f0000-0000-7001-8000-f6cefcfd00eb",
+              "base_authoritative_revision_id": "01a23fc4-ec90-7102-9ffb-10efa494e8ee",
+              "candidate_text": "她想起账本边上那一行小字：“遥遥会背唐诗了”。爷爷记这一行的时候，用的是什么样的心情呢？\n她重新开了灯，把最后一本账本又抽出来。那张抄着一百五十六笔账的纸还夹在原处，她拿起来，对着灯又看了一遍。一九九一年一月，为什么偏偏是那一年开始，又为什么在二〇〇三年六月停住？\n二〇〇三年六月。她在心里默念这个月份。那是她来青溪过暑假的前一个月，七月她就到了茶馆，爷爷牵着她在河边看船。寄钱的事，偏偏停在她来之前。\n楼下传来藤椅轻轻响了一声。顾青禾大概还没睡。知遥把那张纸折好，攥在手里，起身朝门口走去，走到楼梯口又停住——夜这么深了，问出口的话，顾青禾会答吗？",
+              "explanation": "在结尾思绪后接续三小段：重新核对账目、把停寄时间与自己二〇〇三年夏天来茶馆的记忆连起来、想下楼追问顾青禾又犹豫。延续账本悬念与收购压力，不直接揭底。",
+              "outcome": {
+                "kind": "opened",
+                "proposal_id": "01a23fc6-8d65-7352-b964-bb309e119770",
+                "operation_id": "01a23fc6-8d69-7af0-8227-34af3a9f6225",
+                "revision_id": "01a23fc6-8d65-7352-b964-bb4f6ad3fb44",
+                "validation_receipt_id": "01a23fc6-8d65-7352-b964-bb5feac7b17c"
+              },
+              "current": {
+                "revision_id": "01a23fc6-8d65-7352-b964-bb4f6ad3fb44",
+                "generation": "ready",
+                "validation": "valid",
+                "closure": "open",
+                "resolution": "pending",
+                "reservation_state": "unresolved"
+              }
+            }
+          ]
+        },
+        {
+          "kind": "answer",
+          "decision_id": "01a23fc6-ed72-7622-95da-3c20cd41a97e",
+          "text": "已为您在本章结尾续写三段，并作为修改建议提交为待审提案。"
+        }
+      ],
+      "attempts": [
+        {
+          "model_attempt_id": "01a23fc6-6175-7533-af3f-61ef3ed7d00e",
+          "decision_position": 0,
+          "attempt_role": "decision",
+          "seen_ms": 220,
+          "first_text_ms": null,
+          "first_answer_argument_ms": null,
+          "settled_ms": 11352
+        },
+        {
+          "model_attempt_id": "01a23fc6-8d88-72b3-b74c-9732d203b4a9",
+          "decision_position": 1,
+          "attempt_role": "decision",
+          "seen_ms": 11546,
+          "first_text_ms": null,
+          "first_answer_argument_ms": 29596,
+          "settled_ms": 33186
+        },
+        {
+          "model_attempt_id": "01a23fc6-e2cc-7fe2-877d-2504fe70c188",
+          "decision_position": 2,
+          "attempt_role": "decision",
+          "seen_ms": 33386,
+          "first_text_ms": 36086,
+          "first_answer_argument_ms": null,
+          "settled_ms": 36086
+        }
+      ]
+    },
+    {
+      "label": "Q1",
+      "repetition": 2,
+      "project_id": "01a23fc6-eed2-7e52-9048-ef14cf07471e",
+      "run_id": "01a23fc8-3b38-7c63-a73a-8b5ea26583e3",
+      "text": "沈知遥在第一章里是怎么到临水街的？请用三句话回答。",
+      "sent_at": "2026-12-04T06:40:16.689Z",
+      "first_preview_ms": 24051,
+      "first_result_ms": 24268,
+      "settled_ms": 24268,
+      "status": "completed",
+      "results": [
+        {
+          "kind": "answer",
+          "decision_id": "01a23fc8-99c6-7523-8c18-ffea0a1d3e8f",
+          "text": "沈知遥在上海接到爷爷去世的消息后，乘坐 G7351 次高铁回到青溪站。出站时父亲还没到，她便拦了一辆出租车，报出“青溪镇，临水街”。因为临水街太窄，出租车只能停在镇口，她只好拖着坏了一个轮子的行李箱，冒雨沿石板路走到街尽头的临水茶馆。"
+        }
+      ],
+      "attempts": [
+        {
+          "model_attempt_id": "01a23fc8-3b69-72a2-babe-5b2b393b92fd",
+          "decision_position": 0,
+          "attempt_role": "decision",
+          "seen_ms": 81,
+          "first_text_ms": null,
+          "first_answer_argument_ms": null,
+          "settled_ms": 3111
+        },
+        {
+          "model_attempt_id": "01a23fc8-4749-7960-baf6-18a068e05f84",
+          "decision_position": 1,
+          "attempt_role": "decision",
+          "seen_ms": 3111,
+          "first_text_ms": null,
+          "first_answer_argument_ms": 11555,
+          "settled_ms": 12596
+        },
+        {
+          "model_attempt_id": "01a23fc8-6bca-73d3-8ace-b30474a1faf8",
+          "decision_position": 2,
+          "attempt_role": "decision",
+          "seen_ms": 12596,
+          "first_text_ms": null,
+          "first_answer_argument_ms": 20304,
+          "settled_ms": 20720
+        },
+        {
+          "model_attempt_id": "01a23fc8-8c14-75d1-b283-79a108fe618c",
+          "decision_position": 3,
+          "attempt_role": "decision",
+          "seen_ms": 20720,
+          "first_text_ms": 24043,
+          "first_answer_argument_ms": null,
+          "settled_ms": 24260
+        }
+      ]
+    },
+    {
+      "label": "Q2",
+      "repetition": 2,
+      "project_id": "01a23fc6-eed2-7e52-9048-ef14cf07471e",
+      "run_id": "01a23fc8-c793-7841-8d53-f3fa3f026294",
+      "text": "请把你刚才的回答缩成一句话。",
+      "sent_at": "2026-12-04T06:40:52.606Z",
+      "first_preview_ms": 7578,
+      "first_result_ms": 7780,
+      "settled_ms": 7780,
+      "status": "completed",
+      "results": [
+        {
+          "kind": "answer",
+          "decision_id": "01a23fc8-e55c-71f3-9b25-5844c2079923",
+          "text": "沈知遥乘高铁到青溪站，再搭出租车到镇口，因临水街太窄车开不进去，便拖着坏了一个轮子的行李箱冒雨走到临水街的茶馆。"
+        }
+      ],
+      "attempts": [
+        {
+          "model_attempt_id": "01a23fc8-c81b-7813-86e3-2575ec5cba8c",
+          "decision_position": 0,
+          "attempt_role": "decision",
+          "seen_ms": 340,
+          "first_text_ms": null,
+          "first_answer_argument_ms": 3830,
+          "settled_ms": 4476
+        },
+        {
+          "model_attempt_id": "01a23fc8-d90c-75f3-8af4-36912847a87d",
+          "decision_position": 1,
+          "attempt_role": "decision",
+          "seen_ms": 4715,
+          "first_text_ms": 7573,
+          "first_answer_argument_ms": null,
+          "settled_ms": 7773
+        }
+      ]
+    },
+    {
+      "label": "C",
+      "repetition": 2,
+      "project_id": "01a23fc6-eed2-7e52-9048-ef14cf07471e",
+      "run_id": "01a23fc8-e6e1-7483-a0d1-35c4d5458c3b",
+      "text": "请改写本章里以“知遥站在灵堂一侧”开头的那一段，让它更有画面感，不超过120字。",
+      "sent_at": "2026-12-04T06:41:00.638Z",
+      "first_preview_ms": 3730,
+      "first_result_ms": 6795,
+      "settled_ms": 14962,
+      "status": "completed",
+      "results": [
+        {
+          "kind": "proposal",
+          "decision_id": "01a23fc9-00c1-7b33-be4c-6529a6b36ecb",
+          "proposal_id": "01a23fc9-00cb-7283-894e-4db2c547c6dd",
+          "locations": [
+            {
+              "chapter_id": "01a23fc7-4d82-7f90-a402-dc8f5a8837cc",
+              "manuscript_block_id": "018f0000-0000-7001-8000-8fb06344005c",
+              "base_authoritative_revision_id": "01a23fc7-db91-7d10-ac51-62e41302920d",
+              "candidate_text": "知遥站在灵堂一侧，白烛的火苗被穿堂风吹得一晃。门外的话音压得很低，一句一句落进她耳朵里——门板、茶钱、吵架后先笑的人。她攥着孝布，看着棺木前那张照片，像在听一个陌生人的事。",
+              "explanation": "用白烛、穿堂风、孝布、遗像等具体意象替代抽象陈述，保留她对爷爷陌生这一核心情绪，并控制在120字以内。",
+              "outcome": {
+                "kind": "opened",
+                "proposal_id": "01a23fc9-00cb-7283-894e-4db2c547c6dd",
+                "operation_id": "01a23fc9-00cd-7d43-8cd5-a05f8ac9ef03",
+                "revision_id": "01a23fc9-00cb-7283-894e-4dc5a1454bd9",
+                "validation_receipt_id": "01a23fc9-00cb-7283-894e-4dde9f77aedc"
+              },
+              "current": {
+                "revision_id": "01a23fc9-00cb-7283-894e-4dc5a1454bd9",
+                "generation": "ready",
+                "validation": "valid",
+                "closure": "open",
+                "resolution": "pending",
+                "reservation_state": "unresolved"
+              }
+            }
+          ]
+        },
+        {
+          "kind": "answer",
+          "decision_id": "01a23fc9-2107-7e52-9f53-7bf0d7e70108",
+          "text": "已完成该段的改写提案，等待你在提案中确认。"
+        }
+      ],
+      "attempts": [
+        {
+          "model_attempt_id": "01a23fc8-e889-71b1-ae3d-4a07b8fa629c",
+          "decision_position": 0,
+          "attempt_role": "decision",
+          "seen_ms": 643,
+          "first_text_ms": null,
+          "first_answer_argument_ms": null,
+          "settled_ms": 6787
+        },
+        {
+          "model_attempt_id": "01a23fc9-00e6-7101-b7d6-45682a860f6a",
+          "decision_position": 1,
+          "attempt_role": "decision",
+          "seen_ms": 6787,
+          "first_text_ms": null,
+          "first_answer_argument_ms": 11024,
+          "settled_ms": 12957
+        },
+        {
+          "model_attempt_id": "01a23fc9-1981-7573-855a-6560c1b84173",
+          "decision_position": 2,
+          "attempt_role": "decision",
+          "seen_ms": 13214,
+          "first_text_ms": 14954,
+          "first_answer_argument_ms": null,
+          "settled_ms": 14954
+        }
+      ]
+    },
+    {
+      "label": "D",
+      "repetition": 2,
+      "project_id": "01a23fc6-eed2-7e52-9048-ef14cf07471e",
+      "run_id": "01a23fc9-222a-7762-92ba-2a13ac0077ca",
+      "text": "请接着本章结尾往下续写三段，每段不超过100字，作为修改建议。",
+      "sent_at": "2026-12-04T06:41:15.816Z",
+      "first_preview_ms": 3775,
+      "first_result_ms": 21467,
+      "settled_ms": 36918,
+      "status": "completed",
+      "results": [
+        {
+          "kind": "proposal",
+          "decision_id": "01a23fc9-753b-7831-8a8a-8a03dadaad83",
+          "proposal_id": "01a23fc9-7547-74b1-960e-146957ff4f05",
+          "locations": [
+            {
+              "chapter_id": "01a23fc7-dba0-7a53-9372-07cd66ee3fa3",
+              "manuscript_block_id": "018f0000-0000-7001-8000-8fb0634400eb",
+              "base_authoritative_revision_id": "01a23fc8-39b1-7c30-8449-3979983d84dc",
+              "candidate_text": "她想起账本边上那一行小字：“遥遥会背唐诗了”。爷爷记这一行的时候，用的是什么样的心情呢？\n黑暗里，她把最后一本账本重新抽出来，借着手机的光翻到夹层。里面压着一张泛黄的汇款收据，收款人的名字露出一个“明”字。\n她用指甲压平折痕：刘明川，邻省一个她没听过的县城，日期正是二〇〇三年六月初九。那枚小圆圈不是结束，是爷爷留给自己的记号。\n楼下忽然响了一声。柜门被慢慢推开，又轻轻合上。她走到楼梯口，柜台后空着，顾青禾屋里的灯也灭了，只有那张效果图被翻回了正面。",
+              "explanation": "在本章最后一段后续写三段，每段不超过100字；分别引出汇款收据、刘明川线索和夜间异动，保持原文结尾不动。",
+              "outcome": {
+                "kind": "opened",
+                "proposal_id": "01a23fc9-7547-74b1-960e-146957ff4f05",
+                "operation_id": "01a23fc9-7548-7e40-9f5d-3fb5bdb693fd",
+                "revision_id": "01a23fc9-7547-74b1-960e-1471b93fba9f",
+                "validation_receipt_id": "01a23fc9-7547-74b1-960e-148a669abb1e"
+              },
+              "current": {
+                "revision_id": "01a23fc9-7547-74b1-960e-1471b93fba9f",
+                "generation": "ready",
+                "validation": "valid",
+                "closure": "open",
+                "resolution": "pending",
+                "reservation_state": "unresolved"
+              }
+            }
+          ]
+        },
+        {
+          "kind": "answer",
+          "decision_id": "01a23fc9-b1c7-7dc2-acd0-9341939805ef",
+          "text": "续写建议已提交为待审提案，三段分别引出汇款收据、刘明川身份悬念和夜间异动，静候您接受、修改或拒绝。"
+        }
+      ],
+      "attempts": [
+        {
+          "model_attempt_id": "01a23fc9-2295-7290-877e-868d49028cc9",
+          "decision_position": 0,
+          "attempt_role": "decision",
+          "seen_ms": 220,
+          "first_text_ms": null,
+          "first_answer_argument_ms": null,
+          "settled_ms": 13061
+        },
+        {
+          "model_attempt_id": "01a23fc9-5522-7593-a7ea-c6111d738340",
+          "decision_position": 1,
+          "attempt_role": "decision",
+          "seen_ms": 13326,
+          "first_text_ms": null,
+          "first_answer_argument_ms": null,
+          "settled_ms": 21458
+        },
+        {
+          "model_attempt_id": "01a23fc9-7566-7f73-bc74-4fe20240cce5",
+          "decision_position": 2,
+          "attempt_role": "decision",
+          "seen_ms": 21458,
+          "first_text_ms": null,
+          "first_answer_argument_ms": 29279,
+          "settled_ms": 34482
+        },
+        {
+          "model_attempt_id": "01a23fc9-a898-7160-94d0-e5c1cf337ec4",
+          "decision_position": 3,
+          "attempt_role": "decision",
+          "seen_ms": 34482,
+          "first_text_ms": 36687,
+          "first_answer_argument_ms": null,
+          "settled_ms": 36910
+        }
+      ]
+    },
+    {
+      "label": "Q1",
+      "repetition": 3,
+      "project_id": "01a23fc9-b30b-78c3-92ec-e74f10dac0d2",
+      "run_id": "01a23fca-fc6f-78f3-95ec-55b64304d54a",
+      "text": "沈知遥在第一章里是怎么到临水街的？请用三句话回答。",
+      "sent_at": "2026-12-04T06:43:17.228Z",
+      "first_preview_ms": 12291,
+      "first_result_ms": 12723,
+      "settled_ms": 12723,
+      "status": "completed",
+      "results": [
+        {
+          "kind": "answer",
+          "decision_id": "01a23fcb-2e0c-7f62-836f-f9d229197a3e",
+          "text": "沈知遥坐 G7351 次高铁到青溪站下车，出站后打了一辆出租车，报的地址是“青溪镇，临水街”。车到镇口停下，因为临水街路面太窄，出租车开不进去。她便拖着那只坏了一个轮子的行李箱，沿被雨水泡亮的石板路走进街里，一直走到最里头的临水茶馆。"
+        }
+      ],
+      "attempts": [
+        {
+          "model_attempt_id": "01a23fcb-002f-7193-b805-75805b46166e",
+          "decision_position": 0,
+          "attempt_role": "decision",
+          "seen_ms": 1136,
+          "first_text_ms": null,
+          "first_answer_argument_ms": null,
+          "settled_ms": 4038
+        },
+        {
+          "model_attempt_id": "01a23fcb-0ba4-7423-8443-a9f9a1e45c8d",
+          "decision_position": 1,
+          "attempt_role": "decision",
+          "seen_ms": 4038,
+          "first_text_ms": null,
+          "first_answer_argument_ms": 9342,
+          "settled_ms": 10198
+        },
+        {
+          "model_attempt_id": "01a23fcb-2446-79b0-9d33-94374b801ab4",
+          "decision_position": 2,
+          "attempt_role": "decision",
+          "seen_ms": 10421,
+          "first_text_ms": 12283,
+          "first_answer_argument_ms": null,
+          "settled_ms": 12782
+        }
+      ]
+    },
+    {
+      "label": "Q2",
+      "repetition": 3,
+      "project_id": "01a23fc9-b30b-78c3-92ec-e74f10dac0d2",
+      "run_id": "01a23fcb-8bd2-7491-a305-14eba31f95b8",
+      "text": "请把你刚才的回答缩成一句话。",
+      "sent_at": "2026-12-04T06:43:53.910Z",
+      "first_preview_ms": null,
+      "first_result_ms": 8113,
+      "settled_ms": 8113,
+      "status": "completed",
+      "results": [
+        {
+          "kind": "answer",
+          "decision_id": "01a23fcb-ab2a-7a22-ad2d-dac03bb4c6ad",
+          "text": "沈知遥坐高铁到青溪站后打车到镇口，因临水街太窄车开不进去，便拖着坏了轮子的行李箱沿石板路走进街里，到了最里头的临水茶馆。"
+        }
+      ],
+      "attempts": [
+        {
+          "model_attempt_id": "01a23fcb-8f61-7330-9df7-da7a2c2a4a60",
+          "decision_position": 0,
+          "attempt_role": "decision",
+          "seen_ms": 952,
+          "first_text_ms": null,
+          "first_answer_argument_ms": 4291,
+          "settled_ms": 4774
+        },
+        {
+          "model_attempt_id": "01a23fcb-9e53-74e2-b945-df0b6006a981",
+          "decision_position": 1,
+          "attempt_role": "decision",
+          "seen_ms": 4986,
+          "first_text_ms": 8106,
+          "first_answer_argument_ms": null,
+          "settled_ms": 8106
+        }
+      ]
+    },
+    {
+      "label": "C",
+      "repetition": 3,
+      "project_id": "01a23fc9-b30b-78c3-92ec-e74f10dac0d2",
+      "run_id": "01a23fcb-ac58-74d2-a51f-3f86e2728223",
+      "text": "请改写本章里以“知遥站在灵堂一侧”开头的那一段，让它更有画面感，不超过120字。",
+      "sent_at": "2026-12-04T06:44:02.262Z",
+      "first_preview_ms": 3748,
+      "first_result_ms": 6867,
+      "settled_ms": 25157,
+      "status": "completed",
+      "results": [
+        {
+          "kind": "proposal",
+          "decision_id": "01a23fcb-c6f4-7563-92e1-dce874128040",
+          "proposal_id": "01a23fcb-c709-7e03-8e2d-dc885f25c0c7",
+          "locations": [
+            {
+              "chapter_id": "01a23fca-0e8b-7a11-9d1f-6195c876ce4d",
+              "manuscript_block_id": "018f0000-0000-7001-8000-81875d5f005c",
+              "base_authoritative_revision_id": "01a23fca-9fb8-79c2-9a56-d46a172080f6",
+              "candidate_text": "知遥站在灵堂一侧，白蜡烛烧得火苗发颤，香灰落进炉里。她听着门外那些从未听过的事，看棺木前爷爷的照片，像在看一个陌生人。",
+              "explanation": "用烛火、香灰和遗像等可见可闻的细节替代直接概述，增强灵堂现场的画面感，同时保留“爷爷像陌生人”的原意，字数在120字以内。",
+              "outcome": {
+                "kind": "opened",
+                "proposal_id": "01a23fcb-c709-7e03-8e2d-dc885f25c0c7",
+                "operation_id": "01a23fcb-c70d-7160-8952-4418ac42bdd0",
+                "revision_id": "01a23fcb-c709-7e03-8e2d-dc98b79a19f8",
+                "validation_receipt_id": "01a23fcb-c709-7e03-8e2d-dca4cfd3c28a"
+              },
+              "current": {
+                "revision_id": "01a23fcb-c709-7e03-8e2d-dc98b79a19f8",
+                "generation": "ready",
+                "validation": "valid",
+                "closure": "open",
+                "resolution": "pending",
+                "reservation_state": "unresolved"
+              }
+            }
+          ]
+        },
+        {
+          "kind": "answer",
+          "decision_id": "01a23fcc-0dc7-72b0-98c3-7f917f7e3fe3",
+          "text": "已完成改写，并提交为待审提案。建议改为：\n\n知遥站在灵堂一侧，白蜡烛烧得火苗发颤，香灰落进炉里。她听着门外那些从未听过的事，看棺木前爷爷的照片，像在看一个陌生人。"
+        }
+      ],
+      "attempts": [
+        {
+          "model_attempt_id": "01a23fcb-acb3-7212-8265-2eca695b3a66",
+          "decision_position": 0,
+          "attempt_role": "decision",
+          "seen_ms": 223,
+          "first_text_ms": null,
+          "first_answer_argument_ms": null,
+          "settled_ms": 6859
+        },
+        {
+          "model_attempt_id": "01a23fcb-c72e-7a62-8f0e-bb65d8a16ac7",
+          "decision_position": 1,
+          "attempt_role": "decision",
+          "seen_ms": 7068,
+          "first_text_ms": null,
+          "first_answer_argument_ms": 11706,
+          "settled_ms": 13640
+        },
+        {
+          "model_attempt_id": "01a23fcb-e0cb-74b3-a1a6-2de76d5ed97b",
+          "decision_position": 2,
+          "attempt_role": "decision",
+          "seen_ms": 13640,
+          "first_text_ms": null,
+          "first_answer_argument_ms": 18282,
+          "settled_ms": 19550
+        },
+        {
+          "model_attempt_id": "01a23fcb-f89a-7890-a692-9f9475fa3a91",
+          "decision_position": 3,
+          "attempt_role": "decision",
+          "seen_ms": 19550,
+          "first_text_ms": 24935,
+          "first_answer_argument_ms": null,
+          "settled_ms": 25149
+        }
+      ]
+    },
+    {
+      "label": "D",
+      "repetition": 3,
+      "project_id": "01a23fc9-b30b-78c3-92ec-e74f10dac0d2",
+      "run_id": "01a23fcc-0fa7-7833-a44f-43e5ba7271c0",
+      "text": "请接着本章结尾往下续写三段，每段不超过100字，作为修改建议。",
+      "sent_at": "2026-12-04T06:44:27.685Z",
+      "first_preview_ms": 4059,
+      "first_result_ms": 11157,
+      "settled_ms": 35222,
+      "status": "completed",
+      "results": [
+        {
+          "kind": "proposal",
+          "decision_id": "01a23fcc-3ae0-7573-89a8-e8e03c14da4b",
+          "proposal_id": "01a23fcc-3af6-7ef0-923d-3be5d8c1f341",
+          "locations": [
+            {
+              "chapter_id": "01a23fca-9fd2-7fc2-9d63-64c27b84a645",
+              "manuscript_block_id": "018f0000-0000-7001-8000-81875d5f00eb",
+              "base_authoritative_revision_id": "01a23fca-fad9-7020-b494-b62f1dbeea30",
+              "candidate_text": "她想起账本边上那一行小字：“遥遥会背唐诗了”。爷爷记这一行的时候，用的是什么样的心情呢？\n她重新开了灯，把最后一本账本抽出来，翻到三月最后那一页。“茶叶，二斤，一百六十元”的下面，还有半行被水渍晕开的铅笔字，只看得出“初九”两个字，墨色比账目淡。\n她用指腹蹭了蹭那两个字，纸面发毛。铅笔不是爷爷平时用的圆珠笔，字也比最后几页更抖，像是躺在床上写的。\n楼下传来门板响动。顾青禾站在柜台边，手里拿着一把黄铜钥匙，看着她：“你爷爷走前，让我把阁楼最里头那口旧箱子交给你。明天再开吧。”",
+              "explanation": "在结尾续写三段，每段均不超过100字，延续账本谜团并引出阁楼箱子，保持原文克制的叙述语气。",
+              "outcome": {
+                "kind": "opened",
+                "proposal_id": "01a23fcc-3af6-7ef0-923d-3be5d8c1f341",
+                "operation_id": "01a23fcc-3afe-7802-aa9e-fe1992315221",
+                "revision_id": "01a23fcc-3af6-7ef0-923d-3bf486de74c4",
+                "validation_receipt_id": "01a23fcc-3af6-7ef0-923d-3c02c563f9ee"
+              },
+              "current": {
+                "revision_id": "01a23fcc-3af6-7ef0-923d-3bf486de74c4",
+                "generation": "ready",
+                "validation": "valid",
+                "closure": "open",
+                "resolution": "pending",
+                "reservation_state": "unresolved"
+              }
+            }
+          ]
+        },
+        {
+          "kind": "answer",
+          "decision_id": "01a23fcc-98e7-7790-be4b-f96731efdc30",
+          "text": "续写建议已提交，等待你决定是否接受。如需调整新线索（避免与第二章“箱”重复），或想要不同方向的结尾，请告诉我。"
+        }
+      ],
+      "attempts": [
+        {
+          "model_attempt_id": "01a23fcc-10ed-7a43-820f-00f1fee1321d",
+          "decision_position": 0,
+          "attempt_role": "decision",
+          "seen_ms": 419,
+          "first_text_ms": null,
+          "first_answer_argument_ms": null,
+          "settled_ms": 11149
+        },
+        {
+          "model_attempt_id": "01a23fcc-3b2d-7ec1-9ea4-82e9e1a08360",
+          "decision_position": 1,
+          "attempt_role": "decision",
+          "seen_ms": 11412,
+          "first_text_ms": 21469,
+          "first_answer_argument_ms": null,
+          "settled_ms": 26159
+        },
+        {
+          "model_attempt_id": "01a23fcc-75d9-72d1-8db7-2b7122527d84",
+          "decision_position": 2,
+          "attempt_role": "decision",
+          "seen_ms": 26402,
+          "first_text_ms": null,
+          "first_answer_argument_ms": 29479,
+          "settled_ms": 32217
+        },
+        {
+          "model_attempt_id": "01a23fcc-8d93-7db1-9830-32d9d6eb94fc",
+          "decision_position": 3,
+          "attempt_role": "decision",
+          "seen_ms": 32418,
+          "first_text_ms": 34582,
+          "first_answer_argument_ms": null,
+          "settled_ms": 35214
+        }
+      ]
+    }
+  ]
+}

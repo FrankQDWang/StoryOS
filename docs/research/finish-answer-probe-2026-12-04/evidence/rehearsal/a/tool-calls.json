@@ -1,0 +1,46 @@
+[
+  {
+    "tool_call_id": "01a23fb6-9dc4-7e70-a3bd-f2f7ed93118f",
+    "run_id": "01a23fb6-9a68-7e50-833a-ec98e09d4a6e",
+    "decision_position": 0,
+    "call_position": 0,
+    "function_name": "finish",
+    "state": "settled",
+    "refusal": null,
+    "arguments": {},
+    "result_text": ""
+  },
+  {
+    "tool_call_id": "01a23fb7-8583-7b12-a57a-bd9e12a50a2d",
+    "run_id": "01a23fb7-8447-7973-acde-18c9e906a6f9",
+    "decision_position": 0,
+    "call_position": 0,
+    "function_name": "finish",
+    "state": "settled",
+    "refusal": null,
+    "arguments": {},
+    "result_text": ""
+  },
+  {
+    "tool_call_id": "01a23fb7-88cf-7233-97f8-138dea80ee60",
+    "run_id": "01a23fb7-875f-7b92-ae42-0653eb563b14",
+    "decision_position": 0,
+    "call_position": 0,
+    "function_name": "finish",
+    "state": "settled",
+    "refusal": null,
+    "arguments": {},
+    "result_text": ""
+  },
+  {
+    "tool_call_id": "01a23fb7-8a80-76f1-830b-d323dd830725",
+    "run_id": "01a23fb7-89db-7f20-b673-f52c796f32af",
+    "decision_position": 0,
+    "call_position": 0,
+    "function_name": "finish",
+    "state": "settled",
+    "refusal": null,
+    "arguments": {},
+    "result_text": ""
+  }
+]
