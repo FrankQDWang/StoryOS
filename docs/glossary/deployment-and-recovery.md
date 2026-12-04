@@ -45,7 +45,7 @@ The modular-monolith boundary in which the Server owns public transport and trus
 _Avoid_: HTTP background thread as recovery boundary, mandatory separate service fleet, worker-owned truth
 
 **Wake Notification**:
-A PostgreSQL notification that a transaction sends with a write, so that the Worker or the Server reads the changed rows at once and not at its next timed read. It is a hint and carries no fact: a Wake Notification that is lost, late, or repeated changes only the time of the read. It is no broker, no queue, and no path for data between the Server and the Worker ([ADR 0112](../adr/0112-wake-the-worker-and-the-server-with-a-database-notification-and-push-the-run-read-to-the-page.md)).
+A hint from the database that committed rows changed, so that the Worker or the Server reads them at once and not at its next timed read. It carries no fact: a Wake Notification that is lost, late, or repeated changes only the time of the read. It is no broker, no queue, and no path for data between the Server and the Worker ([ADR 0112](../adr/0112-wake-the-worker-and-the-server-with-a-database-notification-and-push-the-run-read-to-the-page.md)).
 _Avoid_: Event bus, message queue, work message, Run event
 
 **Prototype Evidence Asset**:
