@@ -131,6 +131,8 @@ export function ManuscriptEditor({
   const composingRef = useRef(false);
   const focusedProposalRef = useRef<string | undefined>(undefined);
   const placedRef = useRef<ManuscriptPlace | undefined>(undefined);
+  // The Proposal focus when the editor went to the last place. The place is the later choice of the author.
+  const placedFocusRef = useRef<ProposalFocus | undefined>(undefined);
   // The first owner part of a composition over a crossing selection, and the document at its start.
   const crossingCompositionRef = useRef<{ from: number; to: number; anchor: number; head: number } | undefined>(undefined);
   const crossingCompositionStartRef = useRef<ProseMirrorNode | null>(null);
@@ -341,7 +343,7 @@ export function ManuscriptEditor({
     if (editor === null || editor.view.composing || composingRef.current) return;
     projectBlockProposals(editor, proposals);
     if (!editable) { focusedProposalRef.current = undefined; return; }
-    if (focusProposal === undefined) return;
+    if (focusProposal === undefined || focusProposal === placedFocusRef.current) return;
     editor.state.doc.descendants((node, position) => {
       if (node.type.name !== "blockProposal" || node.attrs.proposalId !== focusProposal.proposalId
         || node.attrs.operationId !== focusProposal.operationId || node.attrs.revisionId !== focusProposal.revisionId
@@ -362,9 +364,12 @@ export function ManuscriptEditor({
   useEffect(() => {
     if (editor === null || focusPlace === undefined || placedRef.current === focusPlace || !editable) return;
     placedRef.current = focusPlace;
+    placedFocusRef.current = focusProposal;
     editor.state.doc.forEach((node, offset) => {
       if (node.type.name === "blockProposal" || node.attrs.id !== focusPlace.blockId) return;
       if (node.textContent.slice(focusPlace.start, focusPlace.end) !== focusPlace.text) {
+        // An earlier selection does not stay, so the editor selects nothing.
+        editor.view.dispatch(editor.state.tr.setSelection(TextSelection.create(editor.state.doc, offset + 1)));
         const block = editor.view.nodeDOM(offset);
         if (block instanceof HTMLElement) block.scrollIntoView({ block: "nearest" });
         return;

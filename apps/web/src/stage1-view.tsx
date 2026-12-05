@@ -682,8 +682,9 @@ function ProjectEditorView({
     if (structureInFlightRef.current && earlier?.waiting !== true) {
       // With no Arrival Input, a selection during a switch in the contents replaces the Arriving Chapter at once. The
       // switch then goes on to the newest selection (ADR 0105, section 6).
-      // With Arrival Input, the selection waits until the switch ended.
-      if (contents && newestRef.current !== undefined) {
+      // With Arrival Input, the selection waits until the switch ended. A search result is a selection as a click in
+      // the contents is.
+      if ((contents || place !== undefined) && newestRef.current !== undefined) {
         if (arrivalInputExists()) return waitFor({ chapterId, contents, place }, newestRef.current);
         // A later selection replaces a waiting selection, also when the input of that time is no longer there.
         waitingStore.current = undefined;
@@ -710,6 +711,9 @@ function ProjectEditorView({
     // After a command had an effect, a selection of the Chapter of the editor opens it again on the new base. After an
     // unknown result, it reads the Current Chapter of the Server.
     if (chapterId === selectedChapterIdRef.current && !movedRef.current && !resultUnknownRef.current) {
+      // The match of a search result is the latest place of the author, so an earlier Proposal navigation opens no
+      // Chapter after it.
+      if (place !== undefined) proposalNavigation.sequence += 1;
       return Promise.resolve(false);
     }
     // The selection is the latest choice of the author, so an earlier Proposal navigation opens no Chapter after it.
