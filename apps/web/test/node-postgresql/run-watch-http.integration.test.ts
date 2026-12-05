@@ -56,26 +56,35 @@ function eventReader(body: ReadableStream<Uint8Array>) {
   };
 }
 
-/** The fields of each complete diagnostic line of the end of a watch of `runId` in the Server stderr. */
-function watchEnds(started: StoryOSServer, runId: string): Record<string, unknown>[] {
+/** The fields of each complete diagnostic line in the Server stderr. */
+function diagnostics(started: StoryOSServer): Record<string, unknown>[] {
   const text = started.stderr();
   return text.slice(0, text.lastIndexOf("\n") + 1).split("\n").filter((line) => line.startsWith("{"))
-    .map((line) => (JSON.parse(line) as { fields: Record<string, unknown> }).fields)
-    .filter((fields) => fields.message === "run watch ended" && fields.run_id === runId);
+    .map((line) => (JSON.parse(line) as { fields: Record<string, unknown> }).fields);
 }
 
-/** The one diagnostic line of the end of the watch of `runId`, when the Server writes it. */
-function watchEnd(started: StoryOSServer, runId: string): Promise<Record<string, unknown>> {
+/** The fields of each diagnostic line of the end of a watch of `runId`. */
+function watchEnds(started: StoryOSServer, runId: string): Record<string, unknown>[] {
+  return diagnostics(started).filter((fields) => fields.message === "run watch ended" && fields.run_id === runId);
+}
+
+/** The first value of `found` that is not `undefined`, when the Server writes the line that gives it. */
+function written<T>(started: StoryOSServer, found: () => T | undefined): Promise<T> {
   return new Promise((resolve) => {
     const check = () => {
-      const [line] = watchEnds(started, runId);
-      if (line === undefined) return;
+      const value = found();
+      if (value === undefined) return;
       started.server.stderr?.off("data", check);
-      resolve(line);
+      resolve(value);
     };
     started.server.stderr?.on("data", check);
     check();
   });
+}
+
+/** The one diagnostic line of the end of the watch of `runId`, when the Server writes it. */
+function watchEnd(started: StoryOSServer, runId: string): Promise<Record<string, unknown>> {
+  return written(started, () => watchEnds(started, runId)[0]);
 }
 
 const withoutCorrelation = ({ correlation_id: _, ...answer }: GetAgentRunResponse) => answer;
@@ -104,7 +113,7 @@ async function withRunWatch(title: string, check: (started: StoryOSServer, story
 }
 
 // The Wake Notifications of the Worker on `storyos_run` make the Server send each change at once (ADR 0112 section
-// 5), so the events after the first one come before the read of a quiet watch 15 seconds after the first event.
+// 5), so the client gets the second event while the Worker works, before the quiet read 15 seconds after the first.
 test("the Run Watch of a real Run gives the Run read, and after the settlement its last event and the end", () =>
   withRunWatch("Run Watch Novel", async (started, story, runId) => {
     const response = await story.fetchImpl(watchUrl(story, runId), { headers: { accept: "text/event-stream" } });
@@ -113,19 +122,21 @@ test("the Run Watch of a real Run gives the Run read, and after the settlement i
     assert.ok(response.body !== null);
     const watch = eventReader(response.body);
     assert.equal(await watch.read(1), undefined, "the response ended before the event");
+    const firstAt = performance.now();
     const read = await client.getAgentRun({ baseUrl: story.baseUrl, projectId: story.projectId, runId,
       fetchImpl: story.fetchImpl });
     assert.deepEqual(withoutCorrelation(watch.events[0]?.answer ?? read), withoutCorrelation(read));
     assert.equal(read.status, "queued");
 
-    const settled = await settleRun(story.baseUrl, story, runId);
+    const settling = settleRun(story.baseUrl, story, runId);
+    assert.equal(await watch.read(2), undefined, "the response ended before the second event");
+    const secondAfter = performance.now() - firstAt;
+    assert.ok(secondAfter < 15_000, `the client got the second event ${secondAfter} ms after the first`);
+    const settled = await settling;
     assert.equal(settled.status, "completed");
     assert.equal(await watch.read(), "");
     const last = watch.events.at(-1);
     assert.deepEqual(withoutCorrelation(last?.answer ?? read), withoutCorrelation(settled));
-    const quiet = Date.parse(watch.events[0]?.sentAt ?? "") + 15_000;
-    assert.ok(watch.events.length > 1 && Date.parse(last?.sentAt ?? "") < quiet,
-      `more than one event before the quiet read: ${watch.events.map(({ sentAt }) => sentAt).join(" ")}`);
 
     assert.deepEqual(await watchEnd(started, runId), { message: "run watch ended", project_id: story.projectId,
       run_id: runId, events: watch.events.length, last_sent_at: last?.sentAt, outcome: "settled" });
@@ -144,6 +155,29 @@ test("a client close of a real Run Watch ends the watch with one diagnostic line
     assert.deepEqual(end, { message: "run watch ended", project_id: story.projectId, run_id: runId,
       outcome: "client_closed" });
   }));
+
+// ADR 0112 section 3: the Server keeps one listener connection. With its in-process Worker, that one database session
+// listens on `storyos_run` for the Run Watches and on `storyos_work` for the Worker.
+test("the Server with its in-process Worker listens on both channels in one database session", async () => {
+  await drainLeftoverWork();
+  const since = await queryStoryOSPostgres("SELECT clock_timestamp()");
+  const started = await startServer({ extraEnv: { STORYOS_WORKER: "1" } });
+  try {
+    const listens = () => diagnostics(started).filter((fields) => fields.message === "listener connection listens")
+      .map((fields) => fields.channel);
+    const channels = await written(started, () => {
+      const listened = listens();
+      return listened.includes("storyos_run") && listened.includes("storyos_work") ? listened : undefined;
+    });
+    const sessions = await queryStoryOSPostgres(`SELECT count(*) FROM pg_stat_activity
+      WHERE backend_start > '${since}'::timestamptz
+        AND query IN ('LISTEN storyos_run', 'LISTEN storyos_work', 'SELECT pg_notification_queue_usage()')`);
+    assert.deepEqual([channels, sessions], [["storyos_run", "storyos_work"], "1"]);
+  } finally {
+    await stopStoryOSServer(started.server);
+  }
+  await drainLeftoverWork();
+});
 
 /** The status and the problem code of one GET with exactly these headers. */
 function refusal(baseUrl: string, path: string, headers: Record<string, string>): Promise<[number, string]> {

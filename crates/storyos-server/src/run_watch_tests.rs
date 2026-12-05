@@ -12,6 +12,7 @@ const SUBRUN: &str =
     include_str!("../../../generated/golden-wire/storyos-public-release-1/get-subrun.json");
 const PROJECT_ID: &str = "018f0000-0000-7001-8000-000000000002";
 const RUN_ID: &str = "018f0000-0000-7001-8000-000000000a34";
+const SUBRUN_ID: &str = "018f0000-0000-7001-8000-000000000b51";
 const ORIGIN: &str = "http://127.0.0.1:3000";
 
 fn answer(status: contracts::AgentRunStatus) -> contracts::GetAgentRunResponse {
@@ -28,7 +29,7 @@ fn with_subrun(
 ) -> contracts::GetAgentRunResponse {
     let mut run = answer(status);
     run.subruns = Some(vec![contracts::SubrunEntryInspect {
-        subrun_id: RUN_ID.to_owned(),
+        subrun_id: SUBRUN_ID.to_owned(),
         title: "A Subrun".to_owned(),
         state,
     }]);
@@ -38,6 +39,7 @@ fn with_subrun(
 fn subrun(step_count: u32) -> contracts::GetSubrunResponse {
     let mut subrun: contracts::GetSubrunResponse =
         serde_json::from_str(SUBRUN).expect("the Subrun read fixture decodes");
+    subrun.subrun_id = SUBRUN_ID.to_owned();
     subrun.step_count = step_count;
     subrun
 }
@@ -73,7 +75,7 @@ impl RunRead for ScriptedRead {
         &mut self,
         subrun_id: &str,
     ) -> Result<contracts::GetSubrunResponse, ApiError> {
-        assert_eq!(subrun_id, RUN_ID);
+        assert_eq!(subrun_id, SUBRUN_ID);
         tokio::time::sleep(self.delay).await;
         Ok(self.subruns.pop_front().expect("a scripted Subrun answer"))
     }
@@ -387,6 +389,27 @@ async fn a_signal_with_equal_answers_gives_no_event_and_keeps_the_quiet_time() {
     )
     .await;
     assert_eq!(sent, [(0, works), (15, settled)]);
+}
+
+/// Each read takes 2 seconds, so the quiet read is due at 19 seconds. The examination of the
+/// signal at 18 seconds still works then: the watch stops it and starts the quiet read at 19
+/// seconds.
+#[tokio::test(start_paused = true)]
+async fn the_end_of_the_quiet_time_stops_an_examination_that_works() {
+    let works = answer(contracts::AgentRunStatus::Claimed);
+    let settled = answer(contracts::AgentRunStatus::Completed);
+    let watches = Arc::new(RunWatches::default());
+    let (events, record) = open_in(
+        &watches,
+        oks(&[&works, &works, &works, &settled]),
+        Vec::new(),
+        Duration::from_secs(2),
+        None,
+    )
+    .await;
+    let sent = signalled(opened(events), &watches, &[18], record.origin).await;
+    assert_eq!(record.reads(), [(0, 1), (2, 1), (18, 1), (19, 1), (36, 1)]);
+    assert_eq!(sent, [(4, works.clone()), (21, works), (38, settled)]);
 }
 
 #[tokio::test(start_paused = true)]

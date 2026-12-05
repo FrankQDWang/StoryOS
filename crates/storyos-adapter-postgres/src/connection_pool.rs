@@ -11,7 +11,7 @@ pub(crate) mod listener_support;
 use std::fmt;
 use std::ops::{Deref, DerefMut};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex};
 use std::time::SystemTime;
 
 use tokio::io::{AsyncRead, AsyncWrite};
@@ -113,17 +113,6 @@ enum Notifications {
     Forwarded(ArrivalSender),
 }
 
-impl Drop for Notifications {
-    fn drop(&mut self) {
-        if let Self::Forwarded(arrivals) = self {
-            arrivals
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .take();
-        }
-    }
-}
-
 async fn open_with(
     database_url: &str,
     notifications: Notifications,
@@ -144,9 +133,8 @@ async fn open_with(
     ))
 }
 
-/// Drives `connection` until it ends, and gives each notification to `arrivals`. Each end of the
-/// task drops `notifications`, also a panic, and the drop removes the sender, so that the
-/// receiver sees the end.
+/// Drives `connection` until it ends, and gives each notification to `arrivals`. The end of the
+/// connection removes the sender, so that the receiver sees the end.
 async fn drive<S, T>(mut connection: Connection<S, T>, notifications: Notifications)
 where
     S: AsyncRead + AsyncWrite + Unpin,
@@ -168,6 +156,9 @@ where
                 break;
             }
         }
+    }
+    if let Notifications::Forwarded(arrivals) = notifications {
+        arrivals.lock().map(|mut arrivals| arrivals.take()).ok();
     }
 }
 

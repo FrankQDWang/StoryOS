@@ -11,6 +11,7 @@ use storyos_application::{
     PreDispatchRefusal, PreparedRequest, ToolCallRequest, ToolDestinationAdapter,
 };
 use storyos_core::{EXA_TOOL_REGISTRATION, ToolObservation};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 pub(crate) const SEARCH: &str = r#"{"query":"tide tables of 1890","result_count":null}"#;
 
@@ -65,6 +66,80 @@ pub(crate) fn reply(id: u64, result: Value) -> String {
         "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
         body.len()
     )
+}
+
+/// The JSON-RPC method of each MCP request of one `web_search` call, with the tool name of
+/// `tools/call`.
+pub(crate) const WEB_SEARCH_REQUESTS: [&str; 4] = [
+    "initialize",
+    "notifications/initialized",
+    "tools/list",
+    "tools/call web_search_exa",
+];
+
+/// Serves one connection for each reply, in order, as `destination` does. It sends the reply only
+/// when the JSON-RPC method of the request, with the tool name of a `tools/call`, is the method of
+/// `expected` at that place, and else the answer 400. Returns the method of each request.
+pub(crate) async fn checked_destination(
+    expected: &'static [&'static str],
+    replies: Vec<String>,
+) -> (String, tokio::task::JoinHandle<Vec<String>>) {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}/mcp", listener.local_addr().unwrap());
+    let served = tokio::spawn(async move {
+        let mut methods = Vec::new();
+        for (expected, reply) in expected.iter().zip(replies) {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            let request: Value =
+                serde_json::from_slice(&request_body(&mut stream).await).unwrap_or_default();
+            let mut method = request["method"].as_str().unwrap_or_default().to_owned();
+            if method == "tools/call" {
+                method = format!(
+                    "{method} {}",
+                    request["params"]["name"].as_str().unwrap_or_default()
+                );
+            }
+            let answer = if method == *expected {
+                reply
+            } else {
+                "HTTP/1.1 400 Bad Request\r\ncontent-length: 0\r\nconnection: close\r\n\r\n"
+                    .to_owned()
+            };
+            methods.push(method);
+            stream.write_all(answer.as_bytes()).await.unwrap();
+        }
+        methods
+    });
+    (base, served)
+}
+
+/// The body of one HTTP request, by its `content-length`.
+async fn request_body(stream: &mut tokio::net::TcpStream) -> Vec<u8> {
+    let mut request = Vec::new();
+    let mut chunk = [0_u8; 4096];
+    let mut read = async |request: &mut Vec<u8>| {
+        let count = stream.read(&mut chunk).await.unwrap();
+        assert_ne!(count, 0, "the request ends early");
+        request.extend_from_slice(&chunk[..count]);
+    };
+    let end = loop {
+        if let Some(at) = request
+            .windows(/*size*/ 4)
+            .position(|window| window == b"\r\n\r\n")
+        {
+            break at + 4;
+        }
+        read(&mut request).await;
+    };
+    let head = String::from_utf8_lossy(&request[..end]).to_ascii_lowercase();
+    let length: usize = head
+        .lines()
+        .find_map(|line| line.strip_prefix("content-length:"))
+        .map_or(0, |length| length.trim().parse().unwrap());
+    while request.len() < end + length {
+        read(&mut request).await;
+    }
+    request[end..end + length].to_vec()
 }
 
 /// The `tools/list` result of the Discovery Record appendix, after `edit`.

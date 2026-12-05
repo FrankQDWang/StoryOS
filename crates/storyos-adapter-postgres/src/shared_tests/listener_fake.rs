@@ -3,14 +3,9 @@
 //! tells it to. With paused time, the clock moves to the next timer when no task can run, also
 //! while socket bytes are on their way. An in-memory write makes its reader ready at once.
 
-use std::pin::Pin;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::task::{Context, Poll};
 
-use tokio::io::{
-    AsyncRead, AsyncReadExt as _, AsyncWrite, AsyncWriteExt as _, DuplexStream, ReadBuf, ReadHalf,
-};
+use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _, DuplexStream, ReadHalf};
 use tokio::sync::{Mutex, mpsc};
 use tokio::time::Instant;
 
@@ -88,25 +83,6 @@ impl FakeServer {
 
     /// Each call of the returned function opens a new connection to the fake server.
     pub(crate) fn open(&self) -> Open {
-        self.open_over(|stream| stream)
-    }
-
-    /// As `open`, and the client stream of each connection panics at its next read after the
-    /// test sets the returned flag. The panic clears the flag.
-    pub(crate) fn open_panicking(&self) -> (Open, Arc<AtomicBool>) {
-        let panics = Arc::new(AtomicBool::new(false));
-        let armed = Arc::clone(&panics);
-        let open = self.open_over(move |stream| PanicAtRead {
-            stream,
-            panics: Arc::clone(&armed),
-        });
-        (open, panics)
-    }
-
-    fn open_over<S: AsyncRead + AsyncWrite + Unpin + Send + 'static>(
-        &self,
-        client_stream: impl Fn(DuplexStream) -> S + Send + Sync + 'static,
-    ) -> Open {
         let (startup, reported, told) =
             (self.startup, self.reported.clone(), Arc::clone(&self.told));
         Box::new(move |arrivals| -> OpenedFuture {
@@ -117,7 +93,7 @@ impl FakeServer {
                 reported.clone(),
                 Arc::clone(&told),
             ));
-            Box::pin(listener_over(client_stream(client_end), arrivals))
+            Box::pin(listener_over(client_end, arrivals))
         })
     }
 
@@ -157,50 +133,6 @@ impl Drop for FakeServer {
                 panic!("the listener sent an unexpected request: {text}");
             }
         }
-    }
-}
-
-/// A client stream that panics at its next read after `panics` becomes true.
-struct PanicAtRead {
-    stream: DuplexStream,
-    panics: Arc<AtomicBool>,
-}
-
-impl AsyncRead for PanicAtRead {
-    fn poll_read(
-        mut self: Pin<&mut Self>,
-        context: &mut Context<'_>,
-        buffer: &mut ReadBuf<'_>,
-    ) -> Poll<std::io::Result<()>> {
-        assert!(
-            !self.panics.swap(false, Ordering::SeqCst),
-            "the test stream panics at a read"
-        );
-        Pin::new(&mut self.stream).poll_read(context, buffer)
-    }
-}
-
-impl AsyncWrite for PanicAtRead {
-    fn poll_write(
-        mut self: Pin<&mut Self>,
-        context: &mut Context<'_>,
-        bytes: &[u8],
-    ) -> Poll<std::io::Result<usize>> {
-        Pin::new(&mut self.stream).poll_write(context, bytes)
-    }
-
-    fn poll_flush(
-        mut self: Pin<&mut Self>,
-        context: &mut Context<'_>,
-    ) -> Poll<std::io::Result<()>> {
-        Pin::new(&mut self.stream).poll_flush(context)
-    }
-
-    fn poll_shutdown(
-        mut self: Pin<&mut Self>,
-        context: &mut Context<'_>,
-    ) -> Poll<std::io::Result<()>> {
-        Pin::new(&mut self.stream).poll_shutdown(context)
     }
 }
 

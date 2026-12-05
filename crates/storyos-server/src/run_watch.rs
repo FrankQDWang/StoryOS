@@ -235,27 +235,36 @@ impl<S: RunRead> Watch<S> {
     /// The next event, or `None` when the Run worked no more at the last event or a read refused.
     /// After the first event, the watch reads at the end of the quiet time, and examines the Run
     /// at each signal. An examination sends an event only when the mark changed, and it does not
-    /// move the end of the quiet time.
+    /// move the end of the quiet time. The end of the quiet time stops an examination that works.
     async fn next(mut self) -> Option<(Bytes, Self)> {
         if self.end.outcome == WatchOutcome::Settled {
             return None;
         }
-        let (answer, mark) = loop {
-            let examination = match self.next_read_at {
-                None => false,
-                Some(at) => tokio::select! {
-                    biased;
-                    () = tokio::time::sleep_until(at) => false,
-                    () = self.registration.signal.notified() => true,
-                },
+        let read = loop {
+            let Some(at) = self.next_read_at else {
+                break self.read().await;
             };
-            let Ok(read) = self.read().await else {
-                self.end.outcome = WatchOutcome::AdmissionRefused;
-                return None;
-            };
-            if !(examination && self.mark == Some(read.1)) {
-                break read;
+            tokio::select! {
+                biased;
+                () = tokio::time::sleep_until(at) => break self.read().await,
+                () = self.registration.signal.notified() => {}
             }
+            // The end of the quiet time stops an examination that works then, so that the quiet
+            // read starts at its time.
+            let examined = tokio::select! {
+                biased;
+                () = tokio::time::sleep_until(at) => None,
+                read = self.read() => Some(read),
+            };
+            match examined {
+                Some(Ok(read)) if self.mark == Some(read.1) => {}
+                Some(read) => break read,
+                None => break self.read().await,
+            }
+        };
+        let Ok((answer, mark)) = read else {
+            self.end.outcome = WatchOutcome::AdmissionRefused;
+            return None;
         };
         self.mark = Some(mark);
         let sent_at = SendTime::at(SystemTime::now());

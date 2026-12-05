@@ -60,7 +60,7 @@ impl WakeProbe {
 /// Parks the work that a wake test leaves in `projects`, at the end of the test: each queued Run
 /// becomes paused, each cancelled Run loses its wake-up mark, each Memory work row loses its due
 /// time, and each passage index row waits 1 day. A later test that claims the next work of the
-/// database then claims its own work. These writes send no Wake Notification.
+/// database then claims its own work. These writes send no Wake Notification on `storyos_work`.
 pub(crate) async fn park_work_of(admin: &Client, projects: &[&storyos_application::ProjectScope]) {
     let project_ids: Vec<&str> = projects
         .iter()

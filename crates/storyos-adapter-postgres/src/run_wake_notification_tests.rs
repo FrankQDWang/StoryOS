@@ -1,40 +1,56 @@
 //! The Wake Notification on `storyos_run` (ADR 0112 section 2): the trigger of each table of the
 //! Run read and of the Subrun read, one test for each transaction site that changes them while a
-//! Run works, and a rollback. Test prefix leads `24` and `25`.
+//! Run works, and a rollback. Test prefix leads `24` and `25`: the prefixes `241` to `24f` and
+//! `25a` to `25d`, and the bases `0x2500` to `0x2586`.
 
 use std::sync::Mutex;
 use std::time::Duration;
 
 use serde_json::json;
-use storyos_adapter_fake_destination::{FakeDestination, START_SUBRUN_SCRIPT};
+use storyos_adapter_fake_destination::{FakeDestination, FakeEmbeddings, START_SUBRUN_SCRIPT};
 use storyos_application::{
-    ClaimedAgentRun, CompleteAgentRunError, DestinationRequest, DispatchClaim, DispatchRecord,
-    EmbeddingResult, ModelDispatchStore, NextDispatchWork, NoContractFaults, QuestionSearch,
-    ResponseReference, StreamStop, SubrunWork, ToolCallRequest, ToolDispatchClaim,
+    ChapterId, ClaimedAgentRun, CompleteAgentRunError, ConversationSelection, DestinationRequest,
+    DispatchClaim, DispatchRecord, EmbeddingClaim, EmbeddingDispatchStore, EmbeddingProjection,
+    EmbeddingRecord, EmbeddingResult, EmbeddingRoute, ModelDispatchStore, NextDispatchWork,
+    NoContractFaults, NoToolDestination, OpenChapter, ProjectReadError, ProjectScope,
+    QuestionSearch, ResponseReference, StreamStop, SubrunWork, ToolCallRequest, ToolDispatchClaim,
     ToolDispatchRecord, ToolDispatchStore, ToolWork, WirePayloadProjection, complete_agent_run,
-    complete_agent_run_with_tools,
+    complete_agent_run_with_destinations, complete_agent_run_with_tools, open_chapter,
 };
-use storyos_core::{ModelAdapter, NativeStreamItem};
+use storyos_core::{
+    EmbeddingInput, EmbeddingRefusal, EmbeddingRegistration, ModelAdapter, NativeStreamItem,
+    TransitionOutcome,
+};
 
 use crate::PostgresProjectReader;
 use crate::command_sequence::{ProjectCommand, settle_project_command};
 use crate::listener_connection::RUN_CHANNEL;
-use crate::shared_tests::agent_run_retrieval::{adapter, destination};
+use crate::shared_tests::agent_run_retrieval::adapter;
 use crate::shared_tests::agent_run_steering::{cancellation, queued, steering};
 use crate::shared_tests::agent_run_tool_dispatch::{
-    Hooked, RESULT, exa_tools, mcp_replies, reply, tool_run,
+    Hooked, RESULT, WEB_SEARCH_REQUESTS, checked_destination, exa_tools, mcp_replies, reply,
+    tool_run,
 };
 use crate::shared_tests::author_edit::AUTHOR_EDIT_TEST_LOCK;
 use crate::shared_tests::chapter_capture_schedule::fixture;
+use crate::shared_tests::chapter_list_context::admitted;
 use crate::shared_tests::command_sequence_acceptance::accept_proposal_call;
 use crate::shared_tests::command_sequence_agent_run::pause_agent_run_call;
 use crate::shared_tests::command_sequence_background_run::claim_in_project;
 use crate::shared_tests::command_sequence_proposal_decision::{
     reject_proposal_operations_call, withdraw_proposal_call,
 };
-use crate::shared_tests::command_sequence_support::{CommandCall, SequenceError, stores};
+use crate::shared_tests::command_sequence_support::{
+    CommandCall, SequenceError, applied, seed_project, stores, undo_named,
+};
+use crate::shared_tests::command_sequence_undo::{Case, undo_call};
+use crate::shared_tests::delete_structure::settle_delete_chapter;
 use crate::shared_tests::memory_capture::park_queued_author_runs;
 use crate::shared_tests::model_gateway::{Admission, RuntimeClock, assisted_chapter, claim_run};
+use crate::shared_tests::passage_vectors::{chapter, index, texts};
+use crate::shared_tests::project_embedding_binding::FAKE;
+use crate::shared_tests::set_current_chapter_authority::open_session;
+use crate::shared_tests::update_structure::{Seeded, Sibling};
 use crate::shared_tests::wake_probe::{WakeProbe, park_work_of};
 use crate::statement_cache::Client;
 
@@ -275,6 +291,36 @@ impl ModelDispatchStore for Probed<'_> {
     }
 }
 
+impl EmbeddingDispatchStore for Probed<'_> {
+    async fn embedding_route(
+        &self,
+        scope: &ProjectScope,
+    ) -> Result<Option<EmbeddingRoute>, ProjectReadError> {
+        self.store.embedding_route(scope).await
+    }
+
+    async fn commit_embedding_claim(
+        &self,
+        scope: &ProjectScope,
+        registration: Option<&'static EmbeddingRegistration>,
+        input: &EmbeddingInput,
+        projection: &EmbeddingProjection,
+    ) -> Result<Result<EmbeddingClaim, EmbeddingRefusal>, ProjectReadError> {
+        (self.store)
+            .commit_embedding_claim(scope, registration, input, projection)
+            .await
+    }
+
+    async fn record_embedding(
+        &self,
+        scope: &ProjectScope,
+        claim: &EmbeddingClaim,
+        record: &EmbeddingRecord<'_>,
+    ) -> Result<(), ProjectReadError> {
+        self.store.record_embedding(scope, claim, record).await
+    }
+}
+
 impl ToolDispatchStore for Probed<'_> {
     async fn next_tool_call(
         &self,
@@ -377,15 +423,17 @@ fn each_one(count: usize) -> Vec<Vec<String>> {
     vec![vec![RUN_CHANNEL.to_owned()]; count]
 }
 
-/// Asserts that each call of `names` for `run` happened and gave one Wake Notification on
-/// `storyos_run`.
+/// Asserts that each name of `names` has at least one call for `run`, and that each such call
+/// gave one Wake Notification on `storyos_run`.
 fn assert_each_call_notifies(calls: &[Call], run: &str, names: &[&str]) {
-    let arrived = arrivals_of(calls, run, names);
-    assert_eq!(
-        arrived,
-        each_one(arrived.len().max(1)),
-        "{names:?} of {run}: {calls:?}"
-    );
+    for name in names {
+        let arrived = arrivals_of(calls, run, &[name]);
+        assert_eq!(
+            arrived,
+            each_one(arrived.len().max(1)),
+            "{name} of {run}: {calls:?}"
+        );
+    }
 }
 
 #[tokio::test]
@@ -435,7 +483,7 @@ async fn each_write_of_a_destination_tool_call_sends_a_run_wake_notification() {
     let (store, admin) = stores().await;
     let text = json!({"content": [{"type": "text", "text": RESULT}], "isError": false});
     let replies = mcp_replies(exa_tools(|_| {}), Some(reply(0, text)));
-    let (mcp_base, mcp) = destination(replies).await;
+    let (mcp_base, mcp) = checked_destination(&WEB_SEARCH_REQUESTS, replies).await;
     let (scope, run_id) = tool_run(&store, &admin, "24d", &mcp_base).await;
     let claim = claim_run(&admin, scope.clone(), run_id.clone()).await;
     let probed = Probed::new(&store).await;
@@ -456,12 +504,50 @@ async fn each_write_of_a_destination_tool_call_sends_a_run_wake_notification() {
     .await;
 
     park_work_of(&admin, &[&scope]).await;
-    assert!(completed.is_ok() && mcp.await.is_ok());
+    assert!(completed.is_ok(), "{completed:?}");
+    assert_eq!(mcp.await.unwrap(), WEB_SEARCH_REQUESTS);
     let calls = probed.calls.into_inner().unwrap();
-    let writes = ["commit_tool_dispatch_claim", "record_tool_call"];
+    for write in ["commit_tool_dispatch_claim", "record_tool_call"] {
+        assert_eq!(
+            arrivals_of(&calls, &run_id, &[write]),
+            each_one(1),
+            "{calls:?}"
+        );
+    }
+}
+
+/// The settlement of one `hybrid_search_manuscript` call with the vector of its question.
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn the_record_of_a_question_search_sends_a_run_wake_notification() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, admin) = stores().await;
+    let store = store.with_embedding_registration(FAKE);
+    let ours = chapter(&store, &admin, ["25a", "25b"], "25c", &texts()).await;
+    index(&store, &admin, &ours).await;
+    let message = "SCRIPT:hybrid_search_manuscript 谁在早上回到了港口？|渔船";
+    let new = ConversationSelection::New;
+    let run_id = admitted(&store, &ours.scope, &ours.chapter_id, "25d", message, new).await;
+    let claim = claim_run(&admin, ours.scope.clone(), run_id.clone()).await;
+    let probed = Probed::new(&store).await;
+
+    let completed = complete_agent_run_with_destinations(
+        &probed,
+        &FakeDestination,
+        &NoToolDestination,
+        &FakeEmbeddings,
+        &NoContractFaults,
+        &RuntimeClock,
+        &claim,
+    )
+    .await;
+
+    park_work_of(&admin, &[&ours.scope]).await;
+    assert!(completed.is_ok(), "{completed:?}");
+    let calls = probed.calls.into_inner().unwrap();
     assert_eq!(
-        arrivals_of(&calls, &run_id, &writes),
-        each_one(2),
+        arrivals_of(&calls, &run_id, &["record_question_search"]),
+        each_one(1),
         "{calls:?}"
     );
 }
@@ -568,6 +654,58 @@ async fn the_withdrawal_of_a_proposal_sends_a_run_wake_notification() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
     let call = withdraw_proposal_call(&store, &admin, /*base*/ 0x2550).await;
+
+    assert_eq!(command_arrivals(&store, &admin, &call).await, [RUN_CHANNEL]);
+}
+
+/// The deletion of a Chapter changes the availability of the target Chapter of a Run, and its
+/// Author Undo restores the Chapter.
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn a_chapter_deletion_and_its_undo_send_a_run_wake_notification() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, admin) = stores().await;
+    let suffix = |offset: u16| format!("{:04x}", 0x2570 + offset);
+    let scope = seed_project(&store, &suffix(0)).await;
+    let Seeded { a, b, .. } = Sibling::Chapter.seed(&store, &scope, 0x2570).await;
+    let editor_session_id = open_session(&store, &scope, &suffix(5)).await;
+    let mut probe = WakeProbe::listen_to(RUN_CHANNEL).await;
+
+    let deleted = settle_delete_chapter(&store, &scope, &suffix(4), &a, 4).await;
+    let at_deletion = probe.arrived().await;
+    let OpenChapter::Found(kept) = open_chapter(&store, &scope, &ChapterId::new(b))
+        .await
+        .unwrap()
+    else {
+        panic!("the kept Chapter opens");
+    };
+    let (_, authority) = applied(&deleted);
+    let revision_id = kept.chapter.revision_id.as_ref();
+    let sequence = authority.author_action_sequence;
+    let undo_suffix = suffix(6);
+    let undone = undo_named(
+        &store,
+        &scope,
+        &editor_session_id,
+        sequence,
+        revision_id,
+        &undo_suffix,
+    )
+    .await;
+    let at_undo = probe.arrived().await;
+
+    park_work_of(&admin, &[&scope]).await;
+    assert!(matches!(undone.outcome, TransitionOutcome::Applied(_)));
+    assert_eq!([at_deletion, at_undo], [[RUN_CHANNEL], [RUN_CHANNEL]]);
+}
+
+/// The Author Undo of a withdrawal moves the head of the Proposal back.
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn the_undo_of_a_withdrawal_sends_a_run_wake_notification() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, admin) = stores().await;
+    let call = undo_call(&store, &admin, Case::WithdrawProposal, /*base*/ 0x2580).await;
 
     assert_eq!(command_arrivals(&store, &admin, &call).await, [RUN_CHANNEL]);
 }
