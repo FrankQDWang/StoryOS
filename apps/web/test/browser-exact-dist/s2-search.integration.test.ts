@@ -15,6 +15,8 @@ import {
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const TOKEN_A = "AlphaSearch";
 const TOKEN_B = "BetaSearch";
+// The text of Chapter A has text on each side of its match.
+const TEXT_A = `前文${TOKEN_A}后文`;
 
 afterEach(async () => {
   await closeApplicationFrame();
@@ -67,7 +69,7 @@ it("searches the current Chapter and manuscript with bounded Snapshot identity",
   await openProjectWithChapters(frame, "Search Novel", ["Chapter A", "Chapter B"]);
 
   const root = appRoot(frame);
-  await typeIntoCurrent(frame, TOKEN_A);
+  await typeIntoCurrent(frame, TEXT_A);
   const chapterAId = chapterButton(root, "Chapter A")?.getAttribute("data-chapter-id");
   const chapterBId = chapterButton(root, "Chapter B")?.getAttribute("data-chapter-id");
   if (chapterAId === null || chapterAId === undefined
@@ -104,6 +106,15 @@ it("searches the current Chapter and manuscript with bounded Snapshot identity",
   expect(manuscriptHit.querySelector("[data-search-match]")?.getAttribute("data-chapter-id"))
     .toBe(chapterAId);
   expect(matchIdentities(manuscriptHit)).toHaveLength(1);
+  // The row shows the text of the match, and a click selects the match in Chapter A, which the editor does not show.
+  const result = manuscriptHit.querySelector<HTMLButtonElement>("[data-search-match] button");
+  expect({ title: result?.querySelector("[data-search-chapter]")?.textContent,
+    line: result?.querySelector("[data-search-text]")?.textContent, marked: result?.querySelector("mark")?.textContent })
+    .toEqual({ title: "Chapter A", line: TEXT_A, marked: TOKEN_A });
+  result?.click();
+  await expect.poll(() => ({ title: appRoot(frame).querySelector("h2")?.textContent,
+    selected: frame.contentWindow?.getSelection()?.toString() }), { timeout: 15_000 })
+    .toEqual({ title: "Chapter A", selected: TOKEN_A });
 
   const none = await search(frame, "zzz-no-match", "manuscript");
   expect(none.getAttribute("data-search-count")).toBe("0");
