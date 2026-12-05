@@ -147,7 +147,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             // The in-process Worker takes only the fake embedding adapter (ADR 0039).
             embeddings: storyos_adapter_fake_destination::FakeEmbeddings,
         };
-        let worker = tokio::spawn(storyos_worker::run(store, destination));
+        let wake = storyos_adapter_postgres::start_work_listener(database_url.expose_secret());
+        let worker = tokio::spawn(storyos_worker::run(store, destination, wake));
         tokio::spawn(async move {
             let stop = match worker.await {
                 Err(error) if error.is_panic() => "panic",

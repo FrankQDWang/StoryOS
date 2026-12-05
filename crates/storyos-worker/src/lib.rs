@@ -3,6 +3,8 @@
 use std::future::Future;
 use std::time::Duration;
 
+use tokio::sync::mpsc;
+
 use storyos_application::{
     AgentRunWorkStore, ClaimedAgentRun, ClaimedArchiveExport, ClaimedExportWork,
     ClaimedPassageIndex, ClaimedReadableExport, CompleteAgentRun, CompleteAgentRunError,
@@ -56,64 +58,60 @@ pub fn readable_export_lease_ttl(seconds: Option<u64>) -> Duration {
     Duration::from_secs(seconds.unwrap_or(/*default*/ 30))
 }
 
+/// The longest wait of an idle Worker (ADR 0112 section 4). The turn after it finds work that
+/// becomes due with time, and work whose Wake Notification was lost.
+const IDLE_LIMIT: Duration = Duration::from_secs(30);
+
+/// Runs the Worker loop. `wake` gives the signals of the listener connection of the process: a
+/// Wake Notification on `storyos_work` or a completed `LISTEN`. The loop does not need a signal:
+/// with none, it turns each 30 seconds.
 pub async fn run<
     A: ModelProviderAdapter,
     O: ContractFaultObserver,
     T: ToolDestinationAdapter,
     E: EmbeddingProviderAdapter,
+    W,
 >(
     store: impl WorkerStore,
     destination: ModelDestination<A, O, T, E>,
+    wake: mpsc::Receiver<W>,
 ) {
-    turns(&store, &destination).await
+    turns(&store, &destination, wake).await
 }
 
-/// The turns of the loop. Each turn claims the next work and does its next step, and then waits
-/// by `IdleWait`.
+/// The turns of the loop. Each turn claims the next work and does its next step. After a turn
+/// that did work, the next turn starts at once. After a turn that did no work, the loop waits by
+/// `idle_wait`. A failed claim is a turn that did no work.
 async fn turns<
     A: ModelProviderAdapter,
     O: ContractFaultObserver,
     T: ToolDestinationAdapter,
     E: EmbeddingProviderAdapter,
+    W,
 >(
     store: &impl WorkerStore,
     destination: &ModelDestination<A, O, T, E>,
+    mut wake: mpsc::Receiver<W>,
 ) {
     let mut index = None;
-    let mut idle = IdleWait::default();
     loop {
-        if step(store, destination, &mut index).await {
-            idle.reset();
-        } else {
-            tokio::time::sleep(idle.next_wait()).await;
+        if !step(store, destination, &mut index).await {
+            idle_wait(&mut wake).await;
         }
     }
 }
 
-const IDLE_WAIT_FIRST: Duration = Duration::from_millis(50);
-const IDLE_WAIT_FACTOR: u32 = 2;
-const IDLE_WAIT_LIMIT: Duration = Duration::from_secs(1);
-
-/// The wait of the loop after an idle turn (#2063). An idle turn waits 50 ms, and each subsequent idle turn
-/// doubles the wait to a limit of 1 second. A turn that did work resets the wait: the next turn
-/// starts at once, and the first idle wait after it is 50 ms again. A failed claim is an idle turn.
-#[derive(Debug, Default)]
-struct IdleWait {
-    next: Option<Duration>,
-}
-
-impl IdleWait {
-    /// The wait after an idle turn.
-    fn next_wait(&mut self) -> Duration {
-        let wait = self.next.unwrap_or(IDLE_WAIT_FIRST);
-        self.next = Some((wait * IDLE_WAIT_FACTOR).min(IDLE_WAIT_LIMIT));
-        wait
-    }
-
-    /// After a turn that did work: the next turn starts at once, and the next idle wait is 50 ms.
-    fn reset(&mut self) {
-        self.next = None;
-    }
+/// Waits for the first of a signal and `IDLE_LIMIT`. A signal that arrived during the turn is in
+/// the channel, so the wait ends at once. The signals that are in the channel give one turn
+/// together. A closed channel leaves the limit only.
+async fn idle_wait<W>(wake: &mut mpsc::Receiver<W>) {
+    let signal = async {
+        if wake.recv().await.is_none() {
+            std::future::pending::<()>().await;
+        }
+        while wake.try_recv().is_ok() {}
+    };
+    let _signal_or_limit = tokio::time::timeout(IDLE_LIMIT, signal).await;
 }
 
 pub async fn run_once<

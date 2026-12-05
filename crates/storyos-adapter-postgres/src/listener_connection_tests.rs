@@ -511,6 +511,43 @@ fn a_coalesced_channel_gives_one_signal_to_a_user_that_was_not_waiting() {
     assert_eq!(signals, [Some(WakeSignal::ListenCompleted { at }), None]);
 }
 
+/// The listener of the Worker (`start_work_listener`) listens on `storyos_work`, gives one signal
+/// for two Wake Notifications to a Worker that was not waiting, and sends the liveness statement
+/// 30 seconds after `LISTEN`. When the Worker drops its signals, the listener ends its connection.
+#[tokio::test(start_paused = true)]
+async fn the_listener_of_the_worker_coalesces_its_signals_and_ends_with_the_worker() {
+    let _test_guard = EVENT_TEST_LOCK.lock().await;
+    let mut server = FakeServer::new(Startup::Answered);
+    let (stop, mut wake) = work_listener(server.open());
+    let requests = [server.request().await.0, server.request().await.0];
+    server.act(Action::AnswerListen);
+    let listened = tokio::time::timeout(SIGNAL_LIMIT, wake.recv()).await;
+    server.act(Action::Notify);
+    server.act(Action::Notify);
+    let liveness = server.request().await;
+    let signals = [kind(wake.try_recv().ok()), kind(wake.try_recv().ok())];
+    drop(wake);
+    let stopped = tokio::time::timeout(SIGNAL_LIMIT, stop).await.is_ok();
+    let end = server.request_in(Duration::from_secs(1)).await;
+
+    assert_eq!(
+        (
+            requests,
+            kind(listened.ok().flatten()),
+            liveness,
+            signals,
+            (stopped, end)
+        ),
+        (
+            [Request::Connect, Request::Listen],
+            "listen_completed",
+            (Request::Liveness, Duration::from_secs(30)),
+            ["storyos_work", "none"],
+            (true, Some((Request::End, Duration::from_secs(30))))
+        )
+    );
+}
+
 /// The line of a Wake Notification has its arrival time, also when the read of the queue use
 /// takes time.
 #[tokio::test(start_paused = true)]

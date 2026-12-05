@@ -6,7 +6,7 @@ rust-version.workspace = true
 
 [dependencies]
 storyos-application = { path = "../storyos-application" }
-tokio = { workspace = true, features = ["time"] }
+tokio = { workspace = true, features = ["sync", "time"] }
 tracing.workspace = true
 
 [dev-dependencies]

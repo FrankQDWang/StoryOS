@@ -8,11 +8,13 @@ use storyos_application::{
 use tokio_postgres::NoTls;
 
 use crate::PostgresProjectReader;
+use crate::listener_connection::WORK_CHANNEL;
 use crate::shared_tests::author_edit::AUTHOR_EDIT_TEST_LOCK;
 use crate::shared_tests::export_work::{
     PROJECT_EXPORT_COMMAND_KIND, PROJECT_EXPORT_DIGEST_PROFILE, PROJECT_EXPORT_REQUEST_SCHEMA,
     PROJECT_EXPORT_ROUTE, admit_readable_export, command_digest, fresh_id, remove_export_work_rows,
 };
+use crate::shared_tests::wake_probe::WakeProbe;
 
 const USER: &str = "018f0000-0000-7001-8000-000000000001";
 const PROJECT: &str = "018f0000-0000-7001-8000-000000000002";
@@ -652,4 +654,38 @@ fn archive_export_command(
         },
     };
     (envelope, ExportProjectArchiveInput { export_id })
+}
+
+/// ADR 0112 section 2: the request of a readable export sends a Wake Notification on
+/// `storyos_work`. The test removes its export, so that a later test claims its own export.
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn a_readable_export_request_sends_a_wake_notification() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, admin) = crate::shared_tests::command_sequence_support::stores().await;
+    let scope = ProjectScope::new(UserId::new(USER), ProjectId::new(PROJECT));
+    let mut probe = WakeProbe::listen().await;
+
+    admit_readable_export(&store, &scope).await;
+
+    let arrived = probe.arrived().await;
+    remove_export_work_rows(&admin).await;
+    assert_eq!(arrived, [WORK_CHANNEL]);
+}
+
+/// ADR 0112 section 2: the request of an archive export sends a Wake Notification on
+/// `storyos_work`. The test removes its export, so that a later test claims its own export.
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn an_archive_export_request_sends_a_wake_notification() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, admin) = crate::shared_tests::command_sequence_support::stores().await;
+    let scope = ProjectScope::new(UserId::new(USER), ProjectId::new(PROJECT));
+    let mut probe = WakeProbe::listen().await;
+
+    admit_archive_export(&store, &scope).await;
+
+    let arrived = probe.arrived().await;
+    remove_export_work_rows(&admin).await;
+    assert_eq!(arrived, [WORK_CHANNEL]);
 }

@@ -19,6 +19,7 @@ use storyos_adapter_diagnostics::or_exit;
 use storyos_adapter_fake_destination::FakeDestination;
 use storyos_adapter_postgres::{
     Liveness, PostgresProjectReader, listen_command, require_release1_storage_activation_proof,
+    start_work_listener,
 };
 use storyos_adapter_volcengine_responses::{AgentPlanEmbeddings, AgentPlanResponses};
 use storyos_worker::{ModelDestination, WorkerStore};
@@ -113,7 +114,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         );
         std::process::exit(0);
     }
-    storyos_worker::run(store, destination).await;
+    storyos_worker::run(store, destination, start_work_listener(database_url)).await;
     Ok(())
 }
 

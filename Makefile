@@ -23,6 +23,7 @@ CHECK_LANES = \
 	--lane "lanes-tests=python3 scripts/check-lanes-tests.py" \
 	--lane "package=python3 scripts/package-release.py; \
 		pnpm --dir apps/web exec vitest run --project node-contract $(CHECK_PACKAGE_CONTRACT_FILES)" \
+	--lane "project-scope-tests:package=python3 scripts/verify-project-scope-tests.py" \
 	--lane "build=cargo test --workspace --all-targets --all-features; cargo test --workspace --doc --all-features" \
 	--browser-source \
 	--lane "phases:package=scripts/dev-postgres.sh with python3 scripts/check-phases.py" \

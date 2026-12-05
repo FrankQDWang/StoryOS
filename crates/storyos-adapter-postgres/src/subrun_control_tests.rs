@@ -368,3 +368,30 @@ async fn no_worker_claim_no_run_read_and_no_earlier_turn_gives_a_subrun() {
         )
     );
 }
+
+/// ADR 0112 section 2: a cancellation of the parent while its Subrun has a Model Attempt in flight
+/// sends a Wake Notification on `storyos_work`. The parent waits for its Subrun and has no Attempt
+/// in flight, so the Subrun alone makes the cancelled Run claimable. The writes of the claims and
+/// of the work before it send none.
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn a_cancellation_of_a_working_subrun_with_a_model_attempt_in_flight_sends_a_wake_notification()
+ {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, admin) = stores().await;
+    let (scope, run_id) = scripted(&store, &admin, "424", "428", START_SUBRUN_SCRIPT).await;
+    let cancel = Command::Cancel(cancellation(&store, &scope, 0x42f2, &run_id).await);
+    let mut probe = crate::shared_tests::wake_probe::WakeProbe::listen().await;
+
+    let stopped = commanded(&store, &admin, (&scope, &run_id), cancel).await;
+
+    let arrived = probe.arrived().await;
+    crate::shared_tests::wake_probe::park_work_of(&admin, &[&scope]).await;
+    assert_eq!(
+        (stopped, arrived),
+        (
+            true,
+            vec![crate::listener_connection::WORK_CHANNEL.to_owned()]
+        )
+    );
+}
