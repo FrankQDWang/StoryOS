@@ -13,7 +13,7 @@ pub const CREATE_AGENT_RUN_RESPONSE_SCHEMA_ID: &str =
     "storyos.command.create-agent-run.response.v2";
 pub const CREATE_AGENT_RUN_DIGEST_PROFILE: &str = "storyos.command.createAgentRun.jcs.v1";
 pub const GET_AGENT_RUN_REQUEST_SCHEMA_ID: &str = "storyos.query.agent-run.request.v2";
-pub const GET_AGENT_RUN_RESPONSE_SCHEMA_ID: &str = "storyos.query.agent-run.response.v2";
+pub const GET_AGENT_RUN_RESPONSE_SCHEMA_ID: &str = "storyos.query.agent-run.response.v3";
 
 pub(super) const CREATE_AGENT_RUN: QueryOperation = QueryOperation {
     operation_id: "createAgentRun",
@@ -981,7 +981,12 @@ pub struct GetAgentRunResponse {
     pub reference_recovery: OptionalReferenceRecoveryInspect,
     pub original_result_retrieval: OptionalOriginalResultRetrievalInspect,
     pub unknown_create_successor: OptionalUnknownCreateSuccessorInspect,
-    pub evidence: Vec<AttemptEvidence>,
+    // Only the read of one Model Attempt has it: the content that StoryOS sent to the model in
+    // that Model Attempt (ADR 0113 section 1).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "Vec<AttemptEvidence>")]
+    #[ts(optional)]
+    pub evidence: Option<Vec<AttemptEvidence>>,
     pub items: Vec<AgentRunStreamItemInspect>,
     pub usage: AgentRunUsageInspect,
     pub cache: AttemptCacheInspect,

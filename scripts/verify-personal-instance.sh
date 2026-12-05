@@ -21,15 +21,21 @@ if [ "${1:-}" != --inside ]; then
   mkdir "$work/deploy"
   cp "$repository_root"/deploy/personal-instance/* "$archive" "$archive.sha256" "$work/deploy/"
   cp "$repository_root/scripts/verify-personal-instance.sh" "$repository_root/scripts/lib/fake-systemctl.sh" "$work/"
-  # The stream check of the inner part sends the golden Project Activity event of the public release as one frame.
-  python3 - "$repository_root/generated/golden-wire/storyos-public-release-1/activity-stream.json" \
-    > "$work/activity-event" <<'PYTHON'
+  # The stream checks of the inner part send two events of a Run Watch: the golden event of the public release, then
+  # the same event with a small change, as while the model writes. The file watch-path has the path of the watch.
+  python3 - "$repository_root/generated/golden-wire/storyos-public-release-1/watch-agent-run.json" "$work" <<'PYTHON'
 import json
 import sys
 
-frame = json.load(open(sys.argv[1], encoding="utf-8"))
-data = json.dumps(frame["data"], separators=(",", ":"), ensure_ascii=False)
-sys.stdout.write(f"id: {frame['id']}\nevent: {frame['event']}\ndata: {data}\n\n")
+answer = json.load(open(sys.argv[1], encoding="utf-8"))
+scope = answer["project_scope"]
+with open(f"{sys.argv[2]}/watch-path", "w", encoding="utf-8") as path:
+    path.write(f"/api/v1/projects/{scope['project_id']}/agent-runs/{answer['run_id']}/watch")
+for name, sent_at, status in (("1", "00.000", answer["status"]), ("2", "00.300", "claimed")):
+    answer["status"] = status
+    data = json.dumps(answer, separators=(",", ":"), ensure_ascii=False)
+    with open(f"{sys.argv[2]}/watch-event-{name}", "w", encoding="utf-8") as event:
+        event.write(f": 2026-12-05T00:00:{sent_at}Z\ndata: {data}\n\n")
 PYTHON
   # Each secret is a value of this run. The admin password has the characters that a URL must encode.
   admin_password="a $(openssl rand -hex 8)%@:/?#"
@@ -78,7 +84,7 @@ files_state() {
 step "Prepare the container"
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -q > /dev/null
-apt-get install -y -q --no-install-recommends procps systemd > /dev/null
+apt-get install -y -q --no-install-recommends procps systemd zstd > /dev/null
 install -m 755 /check/fake-systemctl.sh /usr/local/bin/systemctl
 (set +e; while :; do ps -eo args >> /tmp/ps; sleep 0.1; done) &
 watcher=$!
@@ -185,16 +191,103 @@ await_server() {
 script=$(grep -o '/assets/[^"]*\.js' /opt/storyos/current/web/index.html | head -n 1)
 [ -n "$script" ] || fail "index.html names no Web script"
 
-step "An instance with the Caddyfile of today sends the Web script with no compression"
-# The Caddyfile of today is the template with no encode block.
-mkdir /tmp/today
-find "$deploy" -maxdepth 1 -type f ! -name '*.tar.gz*' -exec cp {} /tmp/today/ \;
-sed -i '/^\t# Compress the document/,/^\t}$/d' /tmp/today/Caddyfile.template
-! grep -q encode /tmp/today/Caddyfile.template || fail "the Caddyfile of today has an encode block"
-run 0 sh /tmp/today/install.sh "$archive"
+# A stub in place of the Server answers only the route of the Run Watch of the two events. For each request, it sends
+# the first event, and then it waits until the client has the complete first event. After 10 s with no client, it
+# sends the second event anyway. Before the second event, it writes /tmp/second-sent. Then it ends the response.
+watch=$(cat /check/watch-path)
+cp /check/watch-event-1 /check/watch-event-2 /tmp/
+cat /tmp/watch-event-1 /tmp/watch-event-2 > /tmp/watch-events
+[ "$(wc -c < /tmp/watch-event-1)" -gt 256 ] || fail "the first event is not larger than the minimum of the encode block"
+listening() { grep -q ':0BB8 00000000:0000 0A' /proc/net/tcp; }
+start_stub() {
+  systemctl stop storyos-server.service
+  attempt=0
+  while listening; do
+    attempt=$((attempt + 1))
+    [ "$attempt" -lt 50 ] || fail "the Server did not stop"
+    sleep 0.1
+  done
+  STUB_PATH=$watch perl -MIO::Socket::INET -e '
+    my $server = IO::Socket::INET->new(LocalAddr => "127.0.0.1:3000", Listen => 5, ReuseAddr => 1) or die "$!\n";
+    sub text { local $/; open(my $file, "<", $_[0]) or die "$!\n"; return <$file> }
+    while (my $client = $server->accept) {
+      my $request = <$client>;
+      while (my $line = <$client>) { last if $line =~ /^\r?\n$/ }
+      $client->autoflush(1);
+      if ($request !~ /^GET \Q$ENV{STUB_PATH}\E HTTP\/1\.1\r?\n$/) {
+        print $client "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+        close $client;
+        next;
+      }
+      print $client "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nCache-Control: no-store\r\n\r\n",
+        text("/tmp/watch-event-1");
+      for (1 .. 200) { last if -e "/tmp/first-decoded"; select(undef, undef, undef, 0.05) }
+      if (!-e "/tmp/first-decoded") { open(my $late, ">", "/tmp/first-late") or die "$!\n"; close $late }
+      open(my $sent, ">", "/tmp/second-sent") or die "$!\n";
+      close $sent;
+      print $client text("/tmp/watch-event-2");
+      close $client;
+    }' &
+  stub=$!
+  attempt=0
+  until listening; do
+    attempt=$((attempt + 1))
+    [ "$attempt" -lt 50 ] || fail "the stub does not listen"
+    sleep 0.1
+  done
+}
+stop_stub() {
+  kill "$stub" 2>/dev/null || true
+  wait "$stub" 2>/dev/null || true
+  systemctl start storyos-server.service
+  await_server
+}
+# The stub sends the second event only after the client decoded the first, so a buffering proxy cannot pass.
+stream_case() {
+  rm -f /tmp/first-decoded /tmp/first-late /tmp/second-sent
+  : > /tmp/headers
+  : > /tmp/raw
+  curl -fsSk -N --resolve "$host:443:127.0.0.1" --netrc-file /tmp/netrc -D /tmp/headers -o /tmp/raw \
+    -H "Accept-Encoding:${1:+ $1}" -H 'Accept: text/event-stream' "https://$host$watch" &
+  client=$!
+  attempt=0
+  until tr -d '\r' < /tmp/headers | grep -q '^$'; do
+    attempt=$((attempt + 1))
+    [ "$attempt" -lt 400 ] || fail "with Accept-Encoding '$1', the response headers did not arrive in 20 s"
+    sleep 0.05
+  done
+  encoding=$(header_value content-encoding)
+  [ "$encoding" = "$2" ] || fail "with Accept-Encoding '$1', the Content-Encoding is '$encoding' and not '$2'"
+  case $2 in
+    gzip) decode='gzip -dc' ;;
+    zstd) decode='zstd -dcq' ;;
+    *) decode=cat ;;
+  esac
+  until $decode 2>/dev/null < /tmp/raw | cmp -s - /tmp/watch-event-1; do
+    [ ! -e /tmp/second-sent ] || fail "with Accept-Encoding '$1', the first event did not arrive before the second"
+    sleep 0.05
+  done
+  first_wire=$(wc -c < /tmp/raw)
+  touch /tmp/first-decoded
+  wait "$client" || fail "with Accept-Encoding '$1', the read of the stream failed"
+  [ ! -e /tmp/first-late ] || fail "with Accept-Encoding '$1', the first event did not arrive before the second"
+  $decode < /tmp/raw > /tmp/decoded || fail "with Accept-Encoding '$1', the decoder refused the body"
+  cmp -s /tmp/decoded /tmp/watch-events || fail "with Accept-Encoding '$1', the body is not the two events"
+  wire=$(wc -c < /tmp/raw)
+}
+
+step "An instance with the Caddyfile of main does not compress an event stream"
+# The Caddyfile of main is the template with no match of text/event-stream.
+mkdir /tmp/main
+find "$deploy" -maxdepth 1 -type f ! -name '*.tar.gz*' -exec cp {} /tmp/main/ \;
+sed -i '/text\/event-stream/d' /tmp/main/Caddyfile.template
+grep -q encode /tmp/main/Caddyfile.template && ! grep -q event-stream /tmp/main/Caddyfile.template \
+  || fail "the Caddyfile of main is not the template with no match of text/event-stream"
+run 0 sh /tmp/main/install.sh "$archive"
 await_server
-read_through_proxy "$script" -H 'Accept-Encoding: gzip'
-[ -z "$(header_value content-encoding)" ] || fail "the Caddyfile of today compressed the Web script"
+start_stub
+stream_case gzip ''
+stop_stub
 
 step "install.sh, the step of the upgrade, gives the instance the compression of the template"
 run 0 sh "$deploy/install.sh" "$archive"
@@ -218,51 +311,16 @@ read_through_proxy /api/v1/protocol -H 'Accept-Encoding: gzip'
 curl -fsS -o /tmp/direct.json http://127.0.0.1:3000/api/v1/protocol
 decompressed_body_is /tmp/direct.json || fail "the decompressed JSON response is not the response"
 
-step "An event of the Project Activity Stream goes through Caddy before the stream ends"
-# A stub in place of the Server answers only the route of the stream of the golden event. It sends that complete
-# event, which is larger than the minimum of the encode block, and then it keeps the stream open for 30 s.
-cp /check/activity-event /tmp/event
-[ "$(wc -c < /tmp/event)" -gt 256 ] || fail "the golden event is not larger than the minimum of the encode block"
-project=$(grep -o '"project_id":"[^"]*"' /tmp/event | head -n 1 | cut -d '"' -f 4)
-[ -n "$project" ] || fail "the golden event has no project_id"
-activity="/api/v1/projects/$project/activity?snapshot_id=019a0000-0000-7000-8000-000000000002&protocol_release=storyos.public.release.1"
-listening() { grep -q ':0BB8 00000000:0000 0A' /proc/net/tcp; }
-systemctl stop storyos-server.service
-attempt=0
-while listening; do
-  attempt=$((attempt + 1))
-  [ "$attempt" -lt 50 ] || fail "the Server did not stop"
-  sleep 0.1
-done
-STUB_PATH=$activity perl -MIO::Socket::INET -e '
-  my $server = IO::Socket::INET->new(LocalAddr => "127.0.0.1:3000", Listen => 1, ReuseAddr => 1) or die "$!\n";
-  my $client = $server->accept or die "$!\n";
-  my $request = <$client>;
-  while (my $line = <$client>) { last if $line =~ /^\r?\n$/ }
-  $client->autoflush(1);
-  if ($request !~ /^GET \Q$ENV{STUB_PATH}\E HTTP\/1\.1\r?\n$/) {
-    print $client "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n";
-    exit;
-  }
-  open(my $event, "<", "/tmp/event") or die "$!\n";
-  print $client "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nCache-Control: no-store\r\n\r\n", <$event>;
-  sleep 30;' &
-stub=$!
-attempt=0
-until listening; do
-  attempt=$((attempt + 1))
-  [ "$attempt" -lt 50 ] || fail "the stub does not listen"
-  sleep 0.1
-done
-status=0
-read_through_proxy "$activity" -N --max-time 5 -H 'Accept-Encoding: gzip' -H 'Accept: text/event-stream' || status=$?
-kill "$stub" 2>/dev/null || true
-wait "$stub" 2>/dev/null || true
-[ "$status" = 28 ] || fail "the stream ended or failed before the time limit with status $status"
-[ -z "$(header_value content-encoding)" ] || fail "Caddy compressed the Project Activity Stream"
-cmp -s /tmp/body /tmp/event || fail "the complete event did not arrive in 5 s"
-systemctl start storyos-server.service
-await_server
+step "Caddy compresses an event stream, and each event leaves Caddy when the Server sends it"
+start_stub
+stream_case gzip gzip
+# The compression keeps the bytes that it sent before, so the second event costs less than one half of its text.
+second_wire=$((wire - first_wire))
+[ $((2 * second_wire)) -lt "$(wc -c < /tmp/watch-event-2)" ] \
+  || fail "the second event has $second_wire bytes on the wire, not less than one half of its text"
+stream_case zstd zstd
+stream_case '' ''
+stop_stub
 
 step "backup.sh removes the dumps older than 14 days, and a failed dump keeps the older dumps"
 install -m 600 /dev/null /var/backups/storyos/storyos-old.dump

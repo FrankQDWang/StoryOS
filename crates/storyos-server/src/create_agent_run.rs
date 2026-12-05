@@ -181,7 +181,22 @@ pub(super) async fn get_agent_run(
     .map(Json)
 }
 
-/// The admission and the answer of the Run read. The Run Watch calls it again before each event.
+/// The admission of the Run read. It sends no statement to the database.
+pub(super) fn admit_agent_run_read(
+    state: &ServerState,
+    headers: &HeaderMap,
+    project_id: &str,
+) -> Result<ApplicationScope, ApiError> {
+    authenticate_scope(
+        state,
+        headers,
+        project_id,
+        RequestOriginPolicy::SensitiveSafeReadWithRefererFallback,
+    )
+}
+
+/// The admission and the answer of the Run read. The Run Watch calls it at the open and at each
+/// later read.
 pub(super) async fn read_agent_run(
     state: &ServerState,
     headers: &HeaderMap,
@@ -189,12 +204,7 @@ pub(super) async fn read_agent_run(
     run_id: &str,
     model_attempt_id: Option<String>,
 ) -> Result<contracts::GetAgentRunResponse, ApiError> {
-    let scope = authenticate_scope(
-        state,
-        headers,
-        project_id,
-        RequestOriginPolicy::SensitiveSafeReadWithRefererFallback,
-    )?;
+    let scope = admit_agent_run_read(state, headers, project_id)?;
     valid_uuid(run_id)?;
     if let Some(model_attempt_id) = model_attempt_id.as_deref() {
         valid_uuid(model_attempt_id)?;
@@ -351,8 +361,8 @@ pub(super) async fn read_agent_run(
         evidence: record
             .model
             .as_ref()
-            .map(|model| inspect_evidence(&model.evidence))
-            .unwrap_or_default(),
+            .and_then(|model| model.evidence.as_deref())
+            .map(inspect_evidence),
         items: record
             .model
             .as_ref()

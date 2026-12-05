@@ -327,7 +327,8 @@ pub struct AgentRunModelInspect {
     pub known_prior_continuation_binding_id: Option<String>,
     pub input_mapping: AgentRunInputMapping,
     pub admission: AgentRunContinuationAdmission,
-    pub evidence: Vec<AgentRunEvidence>,
+    /// `None` in the Run read: only the read of one Model Attempt has the evidence (ADR 0113).
+    pub evidence: Option<Vec<AgentRunEvidence>>,
     pub items: Vec<AgentRunStreamItem>,
     pub usage_kind: String,
     /// `None` for an Attempt that reaches no Provider.

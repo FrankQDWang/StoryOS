@@ -67,7 +67,11 @@ export async function verifyProductionRunEvidence(context: BrowserContext): Prom
     // ADR 0095: the Chapter list gives the length of the Chapter in characters.
     [["author_instruction", message], ["working_target", original],
       ["chapter_list", `{"volume":"Volume A"}\n[1,${[...original].length},"Chapter A","current"]`]]);
-    assert.ok(first.evidence.some((item) => item.kind === "provider_opaque"));
+    // The read of one Model Attempt has the evidence (ADR 0113 section 1).
+    if (first.model_attempt.kind !== "present") throw new Error("expected the Model Attempt of the Run");
+    const attempt = await getAgentRun({ baseUrl: server.baseUrl, projectId: setup.projectId, runId: firstId,
+      modelAttemptId: first.model_attempt.model_attempt_id, fetchImpl: setup.fetchImpl });
+    assert.ok(attempt.evidence?.some((item) => item.kind === "provider_opaque"));
     assert.equal(first.run_id, firstId);
     assert.equal(first.project_scope.project_id, setup.projectId);
     await editor.click();

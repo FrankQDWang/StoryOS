@@ -237,7 +237,7 @@ test.each(["", "chinese", " SCRIPT:reverse_locations"])("one collection request 
     assert.deepEqual(run.context.passage_targets, target.targets);
     // The first RunStep sends the targets and proposes the changes (ADR 0091).
     const step = await inspectFirstRunStep(started.baseUrl, { projectId, fetchImpl }, run.run_id);
-    const sent = step.evidence.find((evidence) => evidence.kind === "sent_content");
+    const sent = step.evidence?.find((evidence) => evidence.kind === "sent_content");
     if (sent?.kind !== "sent_content") throw new Error("expected actual sent content");
     const wire = JSON.parse(sent.content);
     assert.deepEqual(wire.targets, target.targets);
@@ -352,7 +352,7 @@ test.each(["deleted", "foreign", "stale", "missing_block", "over_budget", "reser
     } else {
       assert.equal(run.context.sufficiency.kind, "blocked");
       assert.deepEqual(run.model_attempt, { kind: "absent" });
-      assert.deepEqual(run.evidence, []);
+      assert.equal("evidence" in run, false);
       if (boundary === "over_budget") {
         assert.equal(run.context.selected.some((source) => source.source_class === "working_target"), false);
         // The first passage is "Hello " and "World" with one line break. The second passage is 32,000 scalars.
@@ -411,7 +411,7 @@ test.each(["current", "stale", "empty", "reversed"])("a %s selection reference d
     if (run.decision.kind !== "prose_change") throw new Error("expected reference Decision");
     assert.deepEqual(run.decision.locations!.map(({ manuscript_block_id, outcome }) => ({ manuscript_block_id, kind: outcome.kind })),
       covered.flat().map((manuscript_block_id) => ({ manuscript_block_id, kind: "opened" })));
-    const sent = step.evidence.find((evidence) => evidence.kind === "sent_content");
+    const sent = step.evidence?.find((evidence) => evidence.kind === "sent_content");
     if (sent?.kind !== "sent_content") throw new Error("expected actual sent content");
     assert.deepEqual(JSON.parse(sent.content).selection_references.map(({ selected_text }: { selected_text: string }) => selected_text),
       ["lo \nWo", "lantern"]);
@@ -463,7 +463,7 @@ test("guidance adds its distinct references to the Run up to eight references", 
     // The request that read the steering input sends its references. A later request with the same
     // input sends only its Tool outputs (ADR 0085).
     const read = await inspectRun(started.baseUrl, setup, queued.run_id, run.steering_inputs[0]?.model_attempt_id ?? "");
-    const sent = read.evidence.find((evidence) => evidence.kind === "sent_content");
+    const sent = read.evidence?.find((evidence) => evidence.kind === "sent_content");
     if (sent?.kind !== "sent_content") throw new Error("expected actual sent content");
     assert.deepEqual(JSON.parse(sent.content).selection_references.map(({ selected_text }: { selected_text: string }) => selected_text),
       ["lo \nWo", "lantern"]);
@@ -1235,7 +1235,7 @@ test("a candidate reference sends its exact range and a stale candidate referenc
     const step = await inspectFirstRunStep(started.baseUrl, { projectId, fetchImpl }, revised.run_id);
     assert.deepEqual(step.context.selection_references, [{ reference, manuscript_block_ids: [operation.manuscript_block_id],
       availability: { kind: "superseded", current_revision_id: after.revision_id } }]);
-    const sent = step.evidence.find((evidence) => evidence.kind === "sent_content");
+    const sent = step.evidence?.find((evidence) => evidence.kind === "sent_content");
     if (sent?.kind !== "sent_content") throw new Error("expected actual sent content");
     assert.deepEqual(JSON.parse(sent.content).selection_references.map(({ selected_text }: { selected_text: string }) =>
       selected_text), [operation.candidate_text.slice(2, 9)]);
