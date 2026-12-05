@@ -47,7 +47,7 @@ export async function verifyProductionSubrunJourney(context: BrowserContext): Pr
       subrunId: run.subruns[0]!.subrun_id });
     assert.ok(subrun.state === "completed" && subrun.answer !== undefined && subrun.answer.length > 0);
 
-    // The refresh of the panel brings the card of the ended Run.
+    // An event of the Run Watch brings the card of the ended Run.
     await page.locator(`[data-assistant-run-id="${runId}"][data-assistant-dispatch="completed"]`).waitFor();
     const card = page.locator("[data-assistant-current-run] [data-assistant-subrun]");
     await expect(card).toHaveCount(1);

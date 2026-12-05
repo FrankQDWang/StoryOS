@@ -29,6 +29,10 @@ export async function verifyProductionPlanJourney(context: BrowserContext): Prom
     started.push(() => page.close());
     const errors: string[] = [];
     page.on("pageerror", (error) => errors.push(error.message));
+    const gets: string[] = [];
+    page.on("request", (request) => {
+      if (request.method() === "GET") gets.push(new URL(request.url()).pathname);
+    });
     page.setDefaultTimeout(10_000);
     await page.setViewportSize({ width: 1487, height: 1058 });
     // Each `settleOnce` claims the oldest queued Run, so the Runs that earlier journeys left settle first.
@@ -45,8 +49,13 @@ export async function verifyProductionPlanJourney(context: BrowserContext): Prom
     const answer = run.results?.[0];
     assert.ok(answer?.kind === "answer" && answer.text.length > 0);
 
-    // The refresh of the panel brings the plan of the ended Run, directly above the answer.
+    // An event of the Run Watch brings the plan of the ended Run, directly above the answer.
     await page.locator(`[data-assistant-run-id="${runId}"][data-assistant-dispatch="completed"]`).waitFor();
+    // ADR 0112 section 6: the panel read the Run one time after the send, and then followed it with one Run Watch.
+    // The Server sends the change of the Run to the Run Watch at once, so the panel sends no other Run read.
+    const runPath = `/api/v1/projects/${setup.projectId}/agent-runs/${runId}`;
+    assert.deepEqual({ runReads: gets.filter((path) => path === runPath).length,
+      runWatches: gets.filter((path) => path === `${runPath}/watch`).length }, { runReads: 1, runWatches: 1 });
     const steps = page.locator("[data-assistant-current-run] [data-assistant-plan] > li");
     await expect(steps).toHaveText(STEPS);
     assert.deepEqual(await steps.evaluateAll((items) => items.map((item) => item.getAttribute("data-plan-step-status"))),
