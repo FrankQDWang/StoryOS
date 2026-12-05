@@ -6,7 +6,10 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use secrecy::ExposeSecret as _;
 use storyos_adapter_diagnostics::or_exit;
-use storyos_adapter_postgres::{PostgresProjectReader, require_release1_storage_activation_proof};
+use storyos_adapter_postgres::{
+    ListenerChannel, Liveness, PostgresProjectReader, WakeChannel,
+    require_release1_storage_activation_proof,
+};
 use storyos_application::{DiagnosticField as _, UserId};
 use tokio::net::TcpListener;
 use uuid::Uuid;
@@ -129,9 +132,18 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         model_destination,
         embedding,
         skills: std::sync::Arc::new(skills),
+        run_watches: std::sync::Arc::default(),
     };
     println!("STORYOS_SERVER_URL={printed_server_url}");
     or_exit(io::stdout().flush(), "startup_line");
+    // The one listener connection of the process: `storyos_run` for the Run Watches, and
+    // `storyos_work` for the Worker when it runs in the process (ADR 0112 section 3).
+    let (run_channel, run_signals) = ListenerChannel::coalesced(WakeChannel::Run);
+    let mut channels = vec![run_channel];
+    tokio::spawn(storyos_server::signal_run_watches(
+        std::sync::Arc::clone(&config.run_watches),
+        run_signals,
+    ));
     if settings.in_process_worker()
         && let Some(database_url) = config.database_url.clone()
     {
@@ -147,7 +159,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             // The in-process Worker takes only the fake embedding adapter (ADR 0039).
             embeddings: storyos_adapter_fake_destination::FakeEmbeddings,
         };
-        let wake = storyos_adapter_postgres::start_work_listener(database_url.expose_secret());
+        let (work_channel, wake) = ListenerChannel::coalesced(WakeChannel::Work);
+        channels.push(work_channel);
         let worker = tokio::spawn(storyos_worker::run(store, destination, wake));
         tokio::spawn(async move {
             let stop = match worker.await {
@@ -159,6 +172,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 "the in-process Worker loop stopped"
             );
         });
+    }
+    if let Some(database_url) = config.database_url.as_ref() {
+        storyos_adapter_postgres::start_listener_connection(
+            database_url.expose_secret().to_owned(),
+            channels,
+            Liveness::Statements,
+        );
     }
     or_exit(
         axum::serve(listener, storyos_server::router_with_web(config, assets)).await,

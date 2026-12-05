@@ -103,8 +103,8 @@ async function withRunWatch(title: string, check: (started: StoryOSServer, story
   await drainLeftoverWork();
 }
 
-// In this ticket the event after the settlement comes from the read of a quiet watch, approximately 15 seconds
-// after the first event. EW-03 makes it come at once with no change of this test.
+// The Wake Notifications of the Worker on `storyos_run` make the Server send each change at once (ADR 0112 section
+// 5), so the events after the first one come before the read of a quiet watch 15 seconds after the first event.
 test("the Run Watch of a real Run gives the Run read, and after the settlement its last event and the end", () =>
   withRunWatch("Run Watch Novel", async (started, story, runId) => {
     const response = await story.fetchImpl(watchUrl(story, runId), { headers: { accept: "text/event-stream" } });
@@ -123,6 +123,9 @@ test("the Run Watch of a real Run gives the Run read, and after the settlement i
     assert.equal(await watch.read(), "");
     const last = watch.events.at(-1);
     assert.deepEqual(withoutCorrelation(last?.answer ?? read), withoutCorrelation(settled));
+    const quiet = Date.parse(watch.events[0]?.sentAt ?? "") + 15_000;
+    assert.ok(watch.events.length > 1 && Date.parse(last?.sentAt ?? "") < quiet,
+      `more than one event before the quiet read: ${watch.events.map(({ sentAt }) => sentAt).join(" ")}`);
 
     assert.deepEqual(await watchEnd(started, runId), { message: "run watch ended", project_id: story.projectId,
       run_id: runId, events: watch.events.length, last_sent_at: last?.sentAt, outcome: "settled" });
