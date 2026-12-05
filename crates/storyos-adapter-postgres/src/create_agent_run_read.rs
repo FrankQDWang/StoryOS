@@ -29,7 +29,10 @@ pub(super) async fn load_agent_run(
                     attempt.outbound_disclosure_event_id::text,
                     attempt.model_invocation_id::text, attempt.dispatch_state,
                     attempt.decision_id::text, attempt.continuation_binding_id::text,
-                    attempt.payload::text, settings.use_enabled, settings.contribution_enabled, COALESCE(attempt.decision_position,run.active_decision_position)::text,
+                    -- Only the read of one Model Attempt takes the evidence (ADR 0113 section 1).
+                    (CASE WHEN $4::text IS NULL THEN attempt.payload - 'evidence'
+                          ELSE attempt.payload END)::text,
+                    settings.use_enabled, settings.contribution_enabled, COALESCE(attempt.decision_position,run.active_decision_position)::text,
                     registration.model_kind
                FROM storyos.agent_runs AS run
                JOIN storyos.model_registration_revisions AS registration
@@ -100,14 +103,19 @@ pub(super) async fn load_agent_run(
                 .as_ref()
                 .map(|wire| crate::agent_run_continuation::inspect_admission(&wire.admission))
                 .unwrap_or_else(crate::agent_run_continuation::default_inspect_admission),
-            evidence: payload
-                .as_ref()
-                .and_then(|value: &serde_json::Value| value.get("evidence"))
-                .and_then(serde_json::Value::as_array)
-                .map(Vec::as_slice)
-                .map(parse_evidence)
-                .transpose()?
-                .unwrap_or_default(),
+            evidence: match requested_attempt {
+                None => None,
+                Some(_) => Some(
+                    payload
+                        .as_ref()
+                        .and_then(|value: &serde_json::Value| value.get("evidence"))
+                        .and_then(serde_json::Value::as_array)
+                        .map(Vec::as_slice)
+                        .map(parse_evidence)
+                        .transpose()?
+                        .unwrap_or_default(),
+                ),
+            },
             items: payload
                 .as_ref()
                 .and_then(|value: &serde_json::Value| value.get("items"))

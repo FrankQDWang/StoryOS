@@ -2090,7 +2090,7 @@ and its initial Memory Settings from release defaults in the same transaction
 as Run admission. For `existing`, it validates the exact identity under current
 Project Scope and access; an absent or inaccessible identity never creates one.
 The accepted response v2 returns the durable `conversation_id` and captured
-`memory_settings_revision` with the Run reference. `getAgentRun` response v2
+`memory_settings_revision` with the Run reference. `getAgentRun` response v3
 preserves both fields. The Client uses that conversation identity for later
 Runs, Memory inspection, and settings changes; it never uses a Provider id.
 An exact retry returns the original conversation, settings revision, and Run
@@ -2117,9 +2117,12 @@ Represent context evidence with a closed `evidence_kind`:
 Each variant binds its owning Attempt, source/version or reference identity,
 and current availability. Secret injection uses opaque placeholders, never a
 secret or secret digest. Unknown internal content is not an empty input list.
-Public inspection projects these records through `getAgentRun` request/response
-v2. An optional exact `model_attempt_id` selects only evidence within that Run;
-without it, the Query returns a bounded summary and references. Existing Snapshot
+Public inspection projects these records through `getAgentRun` request v2 and
+response v3. An optional exact `model_attempt_id` selects one Model Attempt of
+that Run, and only that read has `evidence`: the context evidence of the selected
+Model Attempt. Without it, the Query returns a bounded summary and references
+with no `evidence` field, and each event of the Run Watch is the same read
+(ADR 0113 section 1). Existing Snapshot
 pagination, current redaction, and non-oracular Scope checks apply.
 Provider identifiers are evidence, never public authorization or Core identity.
 
@@ -3037,6 +3040,7 @@ All rows bind the same-release profile; additive does not permit mixed releases.
 | --- | --- | --- | --- | --- |
 | `storyos.command.create-agent-run.{request,response}.v1` → `.v2` | Ledger; later Rust | planned Wire set | breaking closed conversation selection and exact identity/settings binding; security-sensitive | Stage 3 |
 | `storyos.query.agent-run.{request,response}.v1` → `.v2` | Ledger; later Rust | planned Wire set | breaking evidence variants and exact Attempt filter; security-sensitive redaction | Stage 3; Stage 4 Provider proof |
+| `storyos.query.agent-run.response.v2` → `.v3` | Rust | current Wire set | breaking: only the read of one Model Attempt (`model_attempt_id`) has `evidence`; the Run read and each event of the Run Watch have no `evidence`; the request schema stays `.v2` (ADR 0113 section 1) | Specification 2075 |
 | `ModelContinuationBinding`, context evidence, active compaction records | Ledger; later owning Rust modules | planned projections through Agent Run v2; no independent public schema | new records; security-sensitive continuation, disclosure, cancellation, and recovery bindings | Stage 3; Stage 4 Provider proof |
 | `storyos.command.decide-approval.{request,response}.v1` → `.v2` | Ledger; later Rust | planned Wire set | breaking closed ToolCall target; security-sensitive | later Stage with an effect outside the Project grant (ADR 0084) |
 | `storyos.event.approval-decision-recorded.v1` → `.v2` | Ledger; later Rust | planned Wire set | breaking target meaning; security-sensitive; Activity envelope v1 stays | later Stage with an effect outside the Project grant (ADR 0084) |
