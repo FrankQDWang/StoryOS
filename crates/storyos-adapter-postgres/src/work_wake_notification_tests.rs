@@ -104,7 +104,7 @@ async fn the_trigger_guard_refuses_a_claim_table_with_no_trigger() {
 async fn a_run_start_sends_a_wake_notification() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, _admin) = stores().await;
-    let call = create_agent_run_call(&store, /*base*/ 0x3fa0).await;
+    let call = create_agent_run_call(&store, /*base*/ 0x42a0).await;
     let mut probe = WakeProbe::listen().await;
 
     store
@@ -121,7 +121,7 @@ async fn a_run_start_sends_a_wake_notification() {
 async fn a_transaction_that_rolls_back_sends_no_wake_notification() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
-    let (_scope, _chapter_id, run_id) = queued(&store, "3f3").await;
+    let (_scope, _chapter_id, run_id) = queued(&store, "423").await;
     park_queued_author_runs(&admin).await;
     let mut probe = WakeProbe::listen().await;
     let queue = |end: &str| {
@@ -147,11 +147,11 @@ async fn a_transaction_that_rolls_back_sends_no_wake_notification() {
 async fn a_steering_input_for_a_paused_run_sends_a_wake_notification() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
-    let scope = seed_project(&store, "3ff3").await;
+    let scope = seed_project(&store, "42f3").await;
     let run_id = uuid::Uuid::now_v7().to_string();
     seed_run(&admin, &scope, &run_id, "paused").await;
     let input = steering(&admin, &run_id, /*characters*/ 12).await;
-    let call = issued(&store, &scope, 0x3ff4, &STEER_AGENT_RUN, input).await;
+    let call = issued(&store, &scope, 0x42f4, &STEER_AGENT_RUN, input).await;
     let mut probe = WakeProbe::listen().await;
 
     store
@@ -169,8 +169,8 @@ async fn a_steering_input_for_a_paused_run_sends_a_wake_notification() {
 async fn a_cancellation_with_a_model_attempt_in_flight_sends_a_wake_notification() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
-    let (scope, _, run_id) = queued(&store, "3f5").await;
-    let cancel = Box::new(cancellation(&store, &scope, 0x3ff1, &run_id).await);
+    let (scope, _, run_id) = queued(&store, "425").await;
+    let cancel = Box::new(cancellation(&store, &scope, 0x42f1, &run_id).await);
     let author = AuthorAt::new(
         &store,
         Moment::DuringRequest(1),
@@ -189,7 +189,7 @@ async fn a_cancellation_with_a_model_attempt_in_flight_sends_a_wake_notification
 async fn a_new_background_run_sends_a_wake_notification() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
-    due_conversation(&store, &admin, "3f6").await;
+    due_conversation(&store, &admin, "426").await;
     let mut probe = WakeProbe::listen().await;
 
     store.claim_due_memory_work().await.unwrap().unwrap();
@@ -219,7 +219,7 @@ async fn due_conversation(
 async fn a_background_run_that_gives_way_sends_a_wake_notification() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
-    let (scope, _) = due_conversation(&store, &admin, "3f7").await;
+    let (scope, _) = due_conversation(&store, &admin, "427").await;
     let claimed = store.claim_due_memory_work().await.unwrap().unwrap();
     let MemoryWorkOutcome::Started(capture) = claimed.outcome else {
         unreachable!("the due row starts a capture")
@@ -239,7 +239,7 @@ async fn a_background_run_that_gives_way_sends_a_wake_notification() {
 async fn a_memory_entry_delete_that_makes_the_intent_pass_due_sends_a_wake_notification() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
-    let scope = seed_project(&store, "3ff5").await;
+    let scope = seed_project(&store, "42f5").await;
     let rows = [
         (1, "character", "chapter", "林舟"),
         (2, "character", "author_request", "林舟"),
@@ -248,7 +248,7 @@ async fn a_memory_entry_delete_that_makes_the_intent_pass_due_sends_a_wake_notif
     let entry_id = uuid_of(&admin, &format!("{}:2", scope.project_id.as_ref())).await;
     let mut probe = WakeProbe::listen().await;
 
-    delete(&store, &scope, 0x3ff6, &entry_id, 1).await.unwrap();
+    delete(&store, &scope, 0x42f6, &entry_id, 1).await.unwrap();
 
     assert_eq!(probe.arrived().await, [WORK_CHANNEL]);
 }
@@ -269,9 +269,9 @@ async fn uuid_of(admin: &Client, key: &str) -> String {
 #[ignore = "run through scripts/verify-project-scope.sh"]
 async fn a_chapter_row_due_at_the_capture_settlement_sends_a_wake_notification() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
-    let (f, chapter_a, _fog) = fixture("3f9", 0x3f00, &["潮水。"]).await;
+    let (f, chapter_a, _fog) = fixture("429", 0x4200, &["潮水。"]).await;
     let capture = f.start_capture(&chapter_a).await;
-    f.edit((1, 0x3f03), &chapter_a, &["雨。"]).await;
+    f.edit((1, 0x4203), &chapter_a, &["雨。"]).await;
     let moved = "UPDATE storyos.authoritative_commits
                     SET committed_at = committed_at - interval '8 hours'
                   WHERE project_id = $1::text::uuid;
@@ -295,7 +295,7 @@ async fn a_chapter_row_due_at_the_capture_settlement_sends_a_wake_notification()
 async fn a_memory_work_row_due_later_sends_no_wake_notification() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
-    let scope = seed_project(&store, "3ff7").await;
+    let scope = seed_project(&store, "42f7").await;
     let mut probe = WakeProbe::listen().await;
     let later = std::time::SystemTime::now() + std::time::Duration::from_secs(3600);
 
@@ -322,7 +322,7 @@ pub(crate) async fn index_marks(admin: &Client, scope: &ProjectScope, marks: Mar
 async fn a_live_passage_index_mark_sends_a_wake_notification() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = configured().await;
-    let (scope, _, _) = embedding_project(&store, &admin, ["3fb", "3fc"], FAKE).await;
+    let (scope, _, _) = embedding_project(&store, &admin, ["42b", "42c"], FAKE).await;
     let mut probe = WakeProbe::listen().await;
 
     index_marks(&admin, &scope, MarkedChapters::Live).await;
@@ -335,7 +335,7 @@ async fn a_live_passage_index_mark_sends_a_wake_notification() {
 async fn a_passage_index_mark_with_a_quiet_time_sends_no_wake_notification() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = configured().await;
-    let (scope, chapter_id, _) = embedding_project(&store, &admin, ["3fd", "3fe"], FAKE).await;
+    let (scope, chapter_id, _) = embedding_project(&store, &admin, ["42d", "42e"], FAKE).await;
     let mut probe = WakeProbe::listen().await;
 
     index_marks(&admin, &scope, MarkedChapters::Changed(&[&chapter_id])).await;
@@ -348,7 +348,7 @@ async fn a_passage_index_mark_with_a_quiet_time_sends_no_wake_notification() {
 async fn the_rebuild_of_the_passage_index_sends_a_wake_notification() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = configured().await;
-    embedding_project(&store, &admin, ["3f1", "3f2"], FAKE).await;
+    embedding_project(&store, &admin, ["421", "422"], FAKE).await;
     let before = "CREATE TEMPORARY TABLE marks_before AS
                     SELECT owner_user_id, project_id, chapter_id, mark_generation
                       FROM storyos.passage_index_work";
@@ -452,7 +452,7 @@ async fn an_idle_worker_wakes_at_an_export_request_and_reaches_its_wait_again() 
     remove_export_work_rows(&admin).await;
     let not_due = "UPDATE storyos.memory_work_schedules SET due_at = NULL WHERE due_at IS NOT NULL";
     admin.execute(not_due, &[]).await.unwrap();
-    let scope = seed_project(&store, "3ff8").await;
+    let scope = seed_project(&store, "42f8").await;
     let destination = ModelDestination {
         adapter: NoModelKinds,
         observer: NoContractFaults,

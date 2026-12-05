@@ -32,7 +32,7 @@ use crate::work_wake_notification_tests::index_marks;
 async fn a_conversation_capture_that_settles_after_a_later_run_sends_a_wake_notification() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
-    let (scope, chapter_id, source) = project(&store, &admin, "3e5").await;
+    let (scope, chapter_id, source) = project(&store, &admin, "415").await;
     let MemoryCaptureSource::Conversation {
         conversation_id, ..
     } = source
@@ -46,7 +46,7 @@ async fn a_conversation_capture_that_settles_after_a_later_run_sends_a_wake_noti
     };
     let conversation = ConversationSelection::Existing { conversation_id };
     let message = "Help with the next passage.";
-    let later = admitted(&store, &scope, &chapter_id, "3e6", message, conversation).await;
+    let later = admitted(&store, &scope, &chapter_id, "416", message, conversation).await;
     complete(&store, &admin, &scope, &later).await;
     park_queued_author_runs(&admin).await;
     let mut probe = WakeProbe::listen().await;
@@ -63,7 +63,7 @@ async fn a_conversation_capture_that_settles_after_a_later_run_sends_a_wake_noti
 async fn a_capture_with_an_observation_makes_the_consolidation_due_and_sends_a_wake_notification() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
-    let (scope, _, source) = project(&store, &admin, "3e7").await;
+    let (scope, _, source) = project(&store, &admin, "417").await;
     let observation = json!([{ "type": "other", "title": "渡口", "text": "渡口在河边。" }]);
     let input = script(&[record(observation)]);
     let started = start(&store, &scope, &source, &input).await.unwrap();
@@ -82,7 +82,7 @@ async fn a_capture_with_an_observation_makes_the_consolidation_due_and_sends_a_w
 async fn the_release_of_a_held_chapter_row_sends_a_wake_notification() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
-    let (scope, chapter_id, first) = queued(&store, "3e8").await;
+    let (scope, chapter_id, first) = queued(&store, "418").await;
     make_chapter_due(&admin, &scope, &chapter_id, /*seconds*/ 1).await;
     let project_id = scope.project_id.as_ref();
     let held = "UPDATE storyos.memory_work_schedules SET held = true, due_at = NULL
@@ -106,7 +106,7 @@ async fn the_release_of_a_held_chapter_row_sends_a_wake_notification() {
 #[ignore = "run through scripts/verify-project-scope.sh"]
 async fn the_claimed_chapter_row_that_gets_its_due_time_back_sends_a_wake_notification() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
-    let (f, chapter_a, fog) = fixture("3e9", 0x3ee0, &["潮水。"]).await;
+    let (f, chapter_a, fog) = fixture("419", 0x41e0, &["潮水。"]).await;
     let capture = f.start_capture(&chapter_a).await;
     f.run_capture(&capture).await;
     make_chapter_due(&f.admin, &f.scope, &fog, /*seconds*/ 2).await;
@@ -136,7 +136,7 @@ async fn the_claimed_chapter_row_that_gets_its_due_time_back_sends_a_wake_notifi
 async fn the_completion_of_an_index_claim_after_a_live_mark_sends_a_wake_notification() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = configured().await;
-    let (scope, _, _) = embedding_project(&store, &admin, ["3ea", "3eb"], FAKE).await;
+    let (scope, _, _) = embedding_project(&store, &admin, ["41a", "41b"], FAKE).await;
     index_marks(&admin, &scope, MarkedChapters::Live).await;
     park_other_work(&admin, &scope).await;
     let claimed = claim(&store, FAKE_ONLY).await.unwrap();
@@ -160,7 +160,7 @@ async fn the_completion_of_an_index_claim_after_a_live_mark_sends_a_wake_notific
 async fn a_live_mark_on_a_row_with_an_expired_lease_sends_a_wake_notification() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = configured().await;
-    let (scope, chapter_id, _) = embedding_project(&store, &admin, ["3ec", "3ed"], FAKE).await;
+    let (scope, chapter_id, _) = embedding_project(&store, &admin, ["41c", "41d"], FAKE).await;
     index_marks(&admin, &scope, MarkedChapters::Changed(&[&chapter_id])).await;
     let expired = "UPDATE storyos.passage_index_work
                       SET claim_generation = claim_generation + 1,

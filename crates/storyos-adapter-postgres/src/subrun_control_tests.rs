@@ -379,8 +379,8 @@ async fn a_cancellation_of_a_working_subrun_with_a_model_attempt_in_flight_sends
  {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
-    let (scope, run_id) = scripted(&store, &admin, "3f4", "3f8", START_SUBRUN_SCRIPT).await;
-    let cancel = Command::Cancel(cancellation(&store, &scope, 0x3ff2, &run_id).await);
+    let (scope, run_id) = scripted(&store, &admin, "424", "428", START_SUBRUN_SCRIPT).await;
+    let cancel = Command::Cancel(cancellation(&store, &scope, 0x42f2, &run_id).await);
     let mut probe = crate::shared_tests::wake_probe::WakeProbe::listen().await;
 
     let stopped = commanded(&store, &admin, (&scope, &run_id), cancel).await;
