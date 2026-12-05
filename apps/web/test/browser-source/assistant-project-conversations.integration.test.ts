@@ -72,44 +72,50 @@ async function openPanel(setup: Setup) {
       ? { kind: "advisory", decision_id: id("f99"), selected: true, text: `Answer to ${run.message}`,
         continuation: { kind: "absent" } } : { kind: "absent" },
     ...run.uses === undefined ? {} : { skill_uses: run.uses }, ...setup.runOverride });
+  // The problems of the Server (crates/storyos-server/src/lib.rs).
+  const problem = (code: string, status: number) => jsonResponse({ schema_id: "storyos.problem.v1", code,
+    message: "Not available." }, status);
+  const P = `/api/v1/projects/${PROJECT}`;
+  // The fake matches the method and the whole path. It records and throws on each other request.
   const fetchImpl: typeof fetch = async (input, init) => {
     const path = new URL(input instanceof Request ? input.url : input).pathname;
-    const route = path.replace(`/api/v1/projects/${PROJECT}`, "");
-    if (route === "/assistance") return jsonResponse({ ...assistanceFixture, project_scope: scope });
-    if (route === "/skills") return jsonResponse({ ...skillsFixture, project_scope: scope, skills: [] });
-    if (route === "/manuscript/tree") return jsonResponse({ ...treeFixture, project_scope: scope,
+    const name = `${init?.method ?? "GET"} ${path.startsWith(`${P}/`) ? path.slice(P.length) : path}`;
+    if (name === "GET /assistance") return jsonResponse({ ...assistanceFixture, project_scope: scope });
+    if (name === "GET /skills") return jsonResponse({ ...skillsFixture, project_scope: scope, skills: [] });
+    if (name === "GET /manuscript/tree") return jsonResponse({ ...treeFixture, project_scope: scope,
       snapshot: { ...treeFixture.snapshot, project_scope: scope } });
     // The current exchange reads its research sources, as today.
-    if (route.endsWith("/research-sources")) return jsonResponse({ code: "not_found" }, 404);
-    requests.push(`${init?.method ?? "GET"} ${route}`);
-    if (route === "/conversations") {
-      if (setup.list === "failed") return jsonResponse({ code: "service_unavailable" }, 503);
+    if (runs.some((run) => name === `GET /agent-runs/${run.runId}/research-sources`)) {
+      return problem("resource_unavailable", 404);
+    }
+    requests.push(name);
+    if (name === "GET /conversations") {
+      if (setup.list === "failed") return problem("project_store_unavailable", 503);
       return jsonResponse({ ...listFixture, conversations: Array.isArray(setup.list) ? setup.list : [],
         completeness: setup.truncated === true ? "truncated" : "complete",
         project_scope: setup.list === "other_scope" ? { ...scope, project_id: id("f98") } : scope });
     }
-    if (route.startsWith("/conversations/")) {
-      const conversationId = route.split("/").at(-1)!;
+    const conversationId = /^GET \/conversations\/([^/]+)$/.exec(name)?.[1];
+    if (conversationId !== undefined) {
       const rows = runs.filter((run) => run.conversationId === conversationId);
-      if (rows.length === 0) return jsonResponse({ code: "not_found" }, 404);
+      if (rows.length === 0) return problem("resource_unavailable", 404);
       return jsonResponse({ ...conversationFixture, project_scope: scope, conversation_id: conversationId,
         completeness: setup.truncated === true ? "truncated" : "complete",
         runs: rows.map((run) => ({ run_id: run.runId, author_message: run.message, chapter_id: CHAPTER,
           status: run.status, created_at: "2026-11-16T09:30:00.000Z" })), ...setup.conversationOverride });
     }
-    const method = init?.method ?? "GET";
-    if (method === "GET" && runs.some((run) => route === `/agent-runs/${run.runId}/watch`)) return watch.answer(init);
-    const read = runs.find((run) => route === `/agent-runs/${run.runId}`);
-    if (method === "GET" && read !== undefined) {
+    if (runs.some((run) => name === `GET /agent-runs/${run.runId}/watch`)) return watch.answer(init);
+    const read = runs.find((run) => name === `GET /agent-runs/${run.runId}`);
+    if (read !== undefined) {
       const gate = heldRun;
       heldRun = undefined;
       await gate;
       return jsonResponse(runRead(read));
     }
-    if (method === "POST" && route === "/anti-forgery-challenges") return jsonResponse(challengeFixture);
-    if (method !== "POST" || route !== "/agent-runs") {
-      unexpected.push(`${method} ${route}`);
-      throw new Error(`unexpected request ${method} ${route}`);
+    if (name === "POST /anti-forgery-challenges") return jsonResponse(challengeFixture);
+    if (name !== "POST /agent-runs") {
+      unexpected.push(name);
+      throw new Error(`unexpected request ${name}`);
     }
     // createAgentRun: the Host admits the Run in the Conversation that the request names, or in Conversation C.
     const request = JSON.parse(String(init?.body)) as CreateAgentRunRequest;

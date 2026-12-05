@@ -1,5 +1,5 @@
 import { act, createElement } from "react";
-import { afterEach, expect, it } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 import { userEvent } from "vitest/browser";
 import agentRunFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-agent-run.json";
 import assistanceFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-project-assistance.json";
@@ -165,18 +165,27 @@ it("sends the tree read and the Challenge request, then the command, then the Ru
   });
 
 // ADR 0112 section 6: a failed Run read after the send gives the sentence of its HTTP status, and the panel stops.
-it.each([
-  ["401", () => problem("authentication_required", 401), "登录状态已过期，请刷新页面。"],
-  ["404", () => problem("resource_unavailable", 404), "请求结果暂不可读取，请稍后检查。"],
-] as const)("shows the sentence of the status %s of the Run read after the send, and opens no Run Watch",
-  async (_, failure, sentence) => {
-    const panel = await openPanel({ answers: { [RUN]: failure } });
-    await panel.send();
-    await expect.poll(() => panel.view().status).toBe(sentence);
-    await drained();
+it("waits 1 s, and then reads the Run again, after a Run read after the send that gets no answer", async () => {
+  const panel = await openPanel({ answers: { [RUN]: () => { throw new TypeError("Failed to fetch"); } },
+    held: [CREATE] });
+  await panel.send();
+  await expect.poll(() => panel.isHeld(CREATE)).toBe(true);
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  cleanup.push(async () => { vi.useRealTimers(); });
 
-    expect(panel.requests.slice(2)).toEqual([CREATE, RUN]);
-  });
+  await panel.release(CREATE);
+  await drained();
+  const shown = [...panel.requests];
+  await act(async () => { vi.advanceTimersByTime(999); });
+  await drained();
+  const early = [...panel.requests];
+  await act(async () => { vi.advanceTimersByTime(1); });
+  await drained();
+
+  expect({ shown: shown.slice(2), early: early.slice(2), later: panel.requests.slice(2), status: panel.view().status })
+    .toEqual({ shown: [CREATE, RUN], early: [CREATE, RUN], later: [CREATE, RUN, RUN],
+      status: "无法确认请求结果，请稍后检查。" });
+});
 
 it("opens the tree read and the Challenge request at the same time", async () => {
   const panel = await openPanel({ held: [TREE, CHALLENGE] });

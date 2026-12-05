@@ -44,6 +44,9 @@ export async function verifyProductionPlanJourney(context: BrowserContext): Prom
     await page.locator('[data-assistant-availability="available"]').waitFor();
 
     const { runId } = await send(page, SCRIPT);
+    // The Worker settles the Run after the panel opened its Run Watch, so that the end of the Run comes as an event.
+    const runPath = `/api/v1/projects/${setup.projectId}/agent-runs/${runId}`;
+    await expect.poll(() => gets.includes(`${runPath}/watch`)).toBe(true);
     const run = await settleRun(server.baseUrl, setup, runId);
     assert.equal(run.status, "completed");
     const answer = run.results?.[0];
@@ -53,7 +56,6 @@ export async function verifyProductionPlanJourney(context: BrowserContext): Prom
     await page.locator(`[data-assistant-run-id="${runId}"][data-assistant-dispatch="completed"]`).waitFor();
     // ADR 0112 section 6: the panel read the Run one time after the send, and then followed it with one Run Watch.
     // The Server sends the change of the Run to the Run Watch at once, so the panel sends no other Run read.
-    const runPath = `/api/v1/projects/${setup.projectId}/agent-runs/${runId}`;
     assert.deepEqual({ runReads: gets.filter((path) => path === runPath).length,
       runWatches: gets.filter((path) => path === `${runPath}/watch`).length }, { runReads: 1, runWatches: 1 });
     const steps = page.locator("[data-assistant-current-run] [data-assistant-plan] > li");

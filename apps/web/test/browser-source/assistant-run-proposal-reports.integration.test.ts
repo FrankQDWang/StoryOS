@@ -137,7 +137,7 @@ function fakeServer() {
   let current = CHAPTER;
   let snapshot = { id: scenario.session.base_snapshot.snapshot_id, position: "0" };
   const server = {
-    requests: [] as string[], unexpected: [] as string[], inFlight: 0, watch: runWatchFake(), events: 0,
+    requests: [] as string[], unexpected: [] as string[], inFlight: 0, watch: runWatchFake(), events: 0, answers: 0,
     run: undefined as ReturnType<typeof runRead> | undefined,
     /** The Server stores `proposal` as the current revision of its Proposal. */
     store(proposal: Proposal) { proposals.set(proposal.proposalId, proposal); },
@@ -167,7 +167,9 @@ function fakeServer() {
         ...operationState(stored, location.outcome.operation_id) } };
     };
     const { decision, results } = server.run!;
-    return { ...server.run!, results: results.map((result) => ({ ...result,
+    // A Run that works has a plan step that names the answer, so that a test sees when the panel took it.
+    const plan = server.run!.status === "claimed" ? [{ text: `回答 ${server.answers}`, status: "in_progress" }] : [];
+    return { ...server.run!, plan, results: results.map((result) => ({ ...result,
       locations: result.locations.map(hydrate) })), decision: "locations" in decision
       ? { ...decision, locations: decision.locations.map(hydrate) } : decision };
   };
@@ -328,27 +330,27 @@ async function openWorkspace(server: Server) {
       const editor = root.querySelector(MANUSCRIPT_EDITOR_SELECTOR);
       return editor !== null && manuscriptIsEditable(editor);
     },
-    rendered: frames,
+    /** Waits two frames, so that the effects of the last answer started their requests. */
+    rendered: async () => {
+      for (let frame = 0; frame < 2; frame += 1) await new Promise((resolve) => requestAnimationFrame(resolve));
+    },
     /** The candidate text of the suggestion card of `proposal`, or undefined when the editor shows no card. */
     card: (proposal: Proposal) => loaded.root.querySelector(`.block-proposal[data-proposal-id="${proposal.proposalId}"]`)
       ?.textContent?.includes(proposal.text) === true ? proposal.text : undefined,
   };
 }
 
-/** Waits two frames, so that the effects of the last answer started their requests. */
-const frames = async () => {
-  for (let frame = 0; frame < 2; frame += 1) await new Promise((resolve) => requestAnimationFrame(resolve));
-};
-
 /**
- * Answers the held Run read, or else sends the Run as an event. Then waits until the Run Watch is open and each open
- * request is held.
+ * Answers the held Run read, or else sends the Run as an event. Then waits until the panel shows the plan step of this
+ * answer, the Run Watch is open, and each open request is held.
  */
 async function answerRun(server: Server) {
+  server.answers += 1;
+  const step = `回答 ${server.answers}`;
   if (server.heldRuns() > 0) server.release(RUN_READ);
   else server.send();
-  await frames();
-  await expect.poll(() => server.watch.open === 1 && server.inFlight === server.held(), { timeout: 5_000 }).toBe(true);
+  await expect.poll(() => document.querySelector("[data-assistant-plan] li")?.textContent === step
+    && server.watch.open === 1 && server.inFlight === server.held(), { timeout: 5_000 }).toBe(true);
 }
 
 /** Opens the workspace on the Run, and answers the first Run read, which shows the Proposal `OWN` of the Run. */

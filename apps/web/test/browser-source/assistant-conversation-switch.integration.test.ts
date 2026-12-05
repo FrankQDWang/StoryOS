@@ -52,6 +52,10 @@ const A_READ = `GET /conversations/${A}`;
 const [PROPOSAL_READ_1, PROPOSAL_READ_2] = [PROPOSAL_1, PROPOSAL_2]
   .map((proposalId) => `GET /proposals/${proposalId}`) as [string, string];
 
+// The problems of the Server (crates/storyos-server/src/lib.rs).
+const problem = (code: string, status: number) => jsonResponse({ schema_id: "storyos.problem.v1", code,
+  message: "Not available." }, status);
+
 let cleanup: Array<() => Promise<void>> = [];
 afterEach(async () => {
   for (const step of cleanup) await step();
@@ -95,7 +99,7 @@ async function openPanel({ conversations, answers = {}, stored: storedRun = STOR
       source: { kind: "agent_run_decision", run_id: PROSE.runId, decision_id: id("e6b") } } });
   // The current exchange reads its research sources, as today.
   const current = (stored: StoredRun): [string, () => Response][] => [[runRoute(stored), () => runRead(stored)],
-    [`${runRoute(stored)}/research-sources`, () => jsonResponse({ code: "not_found" }, 404)]];
+    [`${runRoute(stored)}/research-sources`, () => problem("resource_unavailable", 404)]];
   let runningReads = 0;
   const served: Record<string, (() => Response) | null> = {
     "GET /assistance": () => jsonResponse({ ...assistanceFixture, project_scope: scope }),
@@ -143,8 +147,9 @@ async function openPanel({ conversations, answers = {}, stored: storedRun = STOR
   const fetchImpl: typeof fetch = async (input, init) => {
     const path = new URL(input instanceof Request ? input.url : input).pathname;
     const request = `${init?.method ?? "GET"} ${path.startsWith(`${PREFIX}/`) ? path.slice(PREFIX.length) : path}`;
-    // The Run Watch of a Run that the fake serves stays open. Its response is answered at the open.
-    if (request.endsWith("/watch") && routes[request.slice(0, -"/watch".length)] !== undefined) {
+    // The Run Watch of a Run that the fake serves, in the Project, stays open. Its response is answered at the open.
+    const watched = /^(GET \/agent-runs\/[^/]+)\/watch$/.exec(request)?.[1];
+    if (path.startsWith(`${PREFIX}/`) && watched !== undefined && routes[watched] !== undefined) {
       requests.push({ request, held: false, answered: true });
       return watch.answer(init);
     }
@@ -221,6 +226,13 @@ async function openPanel({ conversations, answers = {}, stored: storedRun = STOR
       await act(async () => { watch.last.send(body as object); });
       await settle();
     },
+    /** Sends `body` as an event of the newest Run Watch. */
+    event: async (body: object) => {
+      await act(async () => { watch.last.send(body); });
+      await settle();
+    },
+    /** The number of the open Run Watches. */
+    watching: () => watch.open,
     /** Each route that the fake serves and the panel did not request. */
     unused: () => Object.keys(routes).filter((route) => !requests.some((entry) => entry.request === route)),
     /** Each request that has no answer yet, also a second request of the same route. */
@@ -265,7 +277,7 @@ type Panel = Awaited<ReturnType<typeof openPanel>>;
 const B_SHOWN = [["B first", "Answer to B first"]];
 const A_SHOWN = [["A first", "Answer to A first"], ["A second", "Answer to A second"], ["A third", "Answer to A third"]];
 const C_SHOWN = [["C first", "Answer to C first"]];
-const SERVICE_UNAVAILABLE = () => jsonResponse({ code: "service_unavailable" }, 503);
+const SERVICE_UNAVAILABLE = () => problem("project_store_unavailable", 503);
 
 it("shows the author messages of the selected Conversation before its Runs answer, and no part of the earlier one",
   async () => {
@@ -643,6 +655,24 @@ it("gives the Proposals of the revised locations of the opened Run to the editor
   expect({ runId: panel.shownRunId(), unexpected: panel.unexpected, unused: panel.unused() })
     .toEqual({ runId: PROSE.runId, unexpected: [], unused: [] });
 });
+
+it("takes the events of the Run Watch of an opened Conversation when the browser storage refuses its record",
+  async () => {
+    const newest = { ...agentRunFixture, project_scope: scope, run_id: RUNS[2]!.runId, conversation_id: A, results: [] };
+    const panel = await openPanel({ conversations: [A], rows: { [RUNS[2]!.runId]: "claimed" }, answers: {
+      [A3]: () => jsonResponse({ ...newest, status: "claimed", decision: { kind: "absent" } }) } });
+    refuseRecordsOf(A);
+    await panel.select(A);
+    const working = { dispatch: panel.dispatch(), watching: panel.watching() };
+
+    await panel.event({ ...newest, status: "completed", decision: { kind: "advisory", decision_id: id("e6f"),
+      selected: true, text: "Answer to A third", continuation: { kind: "absent" } } });
+
+    expect({ working, dispatch: panel.dispatch(), shown: panel.exchanges(), watching: panel.watching(),
+      stored: panel.stored()?.includes(A), unexpected: panel.unexpected, unused: panel.unused() }).toEqual({
+      working: { dispatch: "claimed", watching: 1 }, dispatch: "completed", shown: A_SHOWN, watching: 0, stored: false,
+      unexpected: [], unused: [] });
+  });
 
 /** Makes the browser storage refuse each record that names `conversationId`, as a full storage refuses a large one. */
 function refuseRecordsOf(conversationId: string) {

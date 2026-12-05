@@ -23,14 +23,16 @@ export class RunReadFailure extends Error {
   }
 }
 
-/** The sentence of a failed Run read or open, and whether the panel tries again, by the HTTP status. */
+/**
+ * The sentence of a failed Run read or open, and whether the panel tries again, by the HTTP status. The panel tries
+ * again only after no answer, the status 429, and a status 5xx. Each other status stops the follow.
+ */
 function failureOf(error: unknown): { sentence: string; again: boolean } {
   const status = error instanceof StoryOSProtocolError ? error.status : undefined;
-  if (status === 401) return { sentence: SESSION_EXPIRED_SENTENCE, again: false };
-  if (status !== undefined && status >= 400 && status < 500 && status !== 429) {
-    return { sentence: RESULT_UNREADABLE_SENTENCE, again: false };
+  if (status === undefined || status === 429 || status >= 500) {
+    return { sentence: RESULT_UNCONFIRMED_SENTENCE, again: true };
   }
-  return { sentence: RESULT_UNCONFIRMED_SENTENCE, again: true };
+  return { sentence: status === 401 ? SESSION_EXPIRED_SENTENCE : RESULT_UNREADABLE_SENTENCE, again: false };
 }
 
 /**
@@ -51,6 +53,11 @@ export function hearing(fetchImpl: typeof fetch, heard: () => void): typeof fetc
   };
 }
 
+/** True when a read that failed with `error` is sent again: no answer, the status 429, or a status 5xx. */
+export function triesAgain(error: unknown): boolean {
+  return failureOf(error).again;
+}
+
 /** The sentence of a failed read of a Run: by its HTTP status for a failure of the Run read, else P1. */
 export function readFailureSentence(error: unknown): string {
   return error instanceof RunReadFailure ? failureOf(error.failure).sentence : RESULT_UNCONFIRMED_SENTENCE;
@@ -60,7 +67,7 @@ export function readFailureSentence(error: unknown): string {
  * Keeps one Run Watch for a Run that works, and does the recovery after its loss or after 40 seconds with no byte
  * (ADR 0112 section 6). The first recovery after a Run Watch that gave an event starts at once. A failure of the Run
  * read or of the open, or a Run Watch that gave no event, waits 1 s, doubled to 8 s, and an event sets the wait back to
- * 1 s. The status 401 and each other status of 400 to 499 except 429 stop the follow. Returns the close.
+ * 1 s. Each status other than 429 and 5xx stops the follow. Returns the close.
  */
 export function followRun({ start, read, watch, onEvent, onFailure }: {
   /** `watch` when the panel shows an answer of the Run that works, else `read`. */
@@ -73,7 +80,8 @@ export function followRun({ start, read, watch, onEvent, onFailure }: {
    */
   watch: (signal: AbortSignal, onAnswer: (run: GetAgentRunResponse) => void, onBytes: () => void) => Promise<void>;
   onEvent: (run: GetAgentRunResponse) => void;
-  onFailure: (sentence: string) => void;
+  /** Gets the failure of a Run read or of an open. */
+  onFailure: (failure: unknown) => void;
 }): () => void {
   let closed = false;
   let hidden = false;
@@ -93,9 +101,8 @@ export function followRun({ start, read, watch, onEvent, onFailure }: {
   };
   const failed = (error: unknown) => {
     step();
-    const { sentence, again } = failureOf(error);
-    onFailure(sentence);
-    if (!again) {
+    onFailure(error);
+    if (!failureOf(error).again) {
       close();
       return;
     }

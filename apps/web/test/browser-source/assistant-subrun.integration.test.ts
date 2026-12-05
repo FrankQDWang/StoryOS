@@ -317,7 +317,6 @@ it("reads the record again while the Subrun works, and stops after the end and a
     perStep.push(await sent(shown.tick));
     records.push(shownRecord());
     perStep.push(await sent(shown.tick));
-    const readRun = `GET ${project}/agent-runs/${run}`;
     const readSubrun = `GET ${project}/subruns/${subrun}`;
 
     expect([perStep, records, shown.unexpected]).toEqual([

@@ -138,7 +138,7 @@ it("shows the plan of an earlier turn above its results, with no control", async
 
 // ADR 0103 section 2: a Run with no plan shows no list. The panel shows the newest list, and a changed plan comes with
 // an event of a Run that exists: the panel sends the same requests as for a Run with no plan.
-it("replaces the list with the plan of a later read and sends no other request", async () => {
+it("replaces the list with the plan of a later event and sends no other request", async () => {
   const first = plan(["in_progress", "pending"], ["读第一章", "列出不一致之处"]);
   const withPlan = await renderPanel(RUNS[2]!, [read("claimed", first), read("claimed", MIXED), read("completed", DONE)]);
   const lists: unknown[] = [];
