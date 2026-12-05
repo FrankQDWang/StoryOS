@@ -60,6 +60,8 @@ const FAILURES = [
 
 type Answer = (init: RequestInit | undefined) => Response | Promise<Response>;
 const ok = (body: object): Answer => () => jsonResponse(body);
+/** An answer that never comes. */
+const NEVER: Answer = () => new Promise<Response>(() => {});
 
 /** Runs the next task. A message is a task also when the test fakes `setTimeout`. */
 const nextTask = () => new Promise((resolve) => {
@@ -217,35 +219,40 @@ it.each([
     unexpected: [] });
 });
 
-it("reads the Run one time and opens the Run Watch again when the Run Watch ends while the Run works", async () => {
-  const server: Server = fakeServer({ [RUN_READ]: [ok(WORKING), ok(WORKING)],
+// The recovery after a Run Watch that gave an event starts at once.
+it.each([
+  ["works, reads the Run one time and opens the Run Watch again", WORKING, [RUN_READ, WATCH, RUN_READ, WATCH],
+    { working: true, result: null, status: [] }],
+  ["works no more, reads the Run one time and opens no Run Watch", DONE, [RUN_READ, WATCH, RUN_READ],
+    { working: false, result: ANSWER, status: [] }],
+] as const)("when the Run Watch ends and the Run %s", async (_, answer, requests, shown) => {
+  const server: Server = fakeServer({ [RUN_READ]: [ok(WORKING), ok(answer)],
     [WATCH]: [held(() => server), held(() => server)] });
-  await mount(server);
-  await send(server, WORKING);
-
-  await end(server);
-
-  expect({ requests: server.requests, open: server.watch.open, unexpected: server.unexpected }).toEqual({
-    requests: [RUN_READ, WATCH, RUN_READ, WATCH], open: 1, unexpected: [] });
-});
-
-it("opens no Run Watch when the read of the recovery gives a Run that works no more", async () => {
-  const server: Server = fakeServer({ [RUN_READ]: [ok(WORKING), ok(DONE)], [WATCH]: [held(() => server)] });
   const { state } = await mount(server);
   await send(server, WORKING);
 
   await end(server);
-  await advance(60_000);
+  const recovered = [...server.requests];
+  // A settled Run gets no request in the next 60 s.
+  if (!shown.working) await advance(60_000);
 
-  expect({ requests: server.requests, state: state(), unexpected: server.unexpected }).toEqual({
-    requests: [RUN_READ, WATCH, RUN_READ], state: { working: false, result: ANSWER, status: [] }, unexpected: [] });
+  expect({ recovered, requests: server.requests, state: state(), unexpected: server.unexpected }).toEqual({
+    recovered: requests, requests, state: shown, unexpected: [] });
 });
 
-it("closes a Run Watch that gives no byte for 40 seconds and starts the recovery", async () => {
+it.each([
+  ["after an event", false],
+  ["after a part of the response with no event, which starts the 40 seconds again", true],
+] as const)("closes a Run Watch that gives no byte for 40 seconds %s, and starts the recovery", async (_, part) => {
   const server: Server = fakeServer({ [RUN_READ]: [ok(WORKING), ok(WORKING)],
     [WATCH]: [held(() => server), held(() => server)] });
   await mount(server);
   await send(server, WORKING);
+  if (part) {
+    await advance(39_999);
+    await act(async () => { server.watch.last.comment(); });
+    await settle();
+  }
 
   await advance(39_999);
   const before = { requests: server.requests.length, closed: server.watch.last.closed };
@@ -254,23 +261,6 @@ it("closes a Run Watch that gives no byte for 40 seconds and starts the recovery
   expect({ before, closed: server.watch.watches.map((watch) => watch.closed), requests: server.requests,
     unexpected: server.unexpected }).toEqual({ before: { requests: 2, closed: false }, closed: [true, false],
     requests: [RUN_READ, WATCH, RUN_READ, WATCH], unexpected: [] });
-});
-
-it("starts the 40 seconds again at each part of the response, also at a part with no event", async () => {
-  const server: Server = fakeServer({ [RUN_READ]: [ok(WORKING), ok(WORKING)],
-    [WATCH]: [held(() => server), held(() => server)] });
-  await mount(server);
-  await send(server, WORKING);
-  await advance(39_999);
-  await act(async () => { server.watch.last.comment(); });
-  await settle();
-
-  await advance(39_999);
-  const before = { requests: server.requests.length, closed: server.watch.last.closed };
-  await advance(1);
-
-  expect({ before, requests: server.requests, unexpected: server.unexpected }).toEqual({
-    before: { requests: 2, closed: false }, requests: [RUN_READ, WATCH, RUN_READ, WATCH], unexpected: [] });
 });
 
 // The Server sends the first event at once after the open (ADR 0112 section 5).
@@ -345,13 +335,14 @@ describe.each(FAILURES)("after %s", (_, failure) => {
     });
 });
 
-describe.each([
+const STOPS = [
   // ADR 0112 section 6: the page gets a new Client Session Binding only with a document request.
   ["the status 401 gives the sentence of ADR 0112 section 6", problem(401, "authentication_required"), P2],
   ["the status 404 gives the sentence of a failed check", problem(404, "resource_unavailable"), P3],
   // The Server gives no status 300. A proxy can give it, and the panel tries again only after no answer, 429, and 5xx.
   ["the status 300 gives the sentence of a failed check", () => new Response(null, { status: 300 }), P3],
-] as const)("%s", (_, failure, sentence) => {
+] as const;
+describe.each(STOPS)("%s", (_, failure, sentence) => {
   it.each(["the Run read", "the open"] as const)(
     "for %s, and the panel sends no more request for the Run, also for `刷新`", async (place) => {
       const server: Server = fakeServer(place === "the Run read"
@@ -368,33 +359,7 @@ describe.each([
         requests: place === "the Run read" ? [RUN_READ, WATCH, RUN_READ] : [RUN_READ, WATCH, RUN_READ, WATCH],
         state: { working: true, result: null, status: [sentence] }, unexpected: [] });
     });
-
-  it("for the Run read at the mount, also after the refusal of the Conversation of the address, and the panel opens "
-    + "no Run Watch", async () => {
-    const server: Server = fakeServer({ [RUN_READ]: [failure] });
-    const { state } = await mount(server, id("141"));
-
-    await advance(60_000);
-
-    expect({ requests: server.requests, status: state().status, unexpected: server.unexpected }).toEqual({
-      requests: [RUN_READ], status: [sentence], unexpected: [] });
-  });
 });
-
-it("keeps the Run settled when the answer of `刷新` that shows it working comes after the event of its end",
-  async () => {
-    const check = waiting(ok(WORKING));
-    const server: Server = fakeServer({ [RUN_READ]: [ok(WORKING), check.answer], [WATCH]: [held(() => server)] });
-    const { state, check: press } = await mount(server);
-    await press();
-
-    await send(server, DONE);
-    await act(async () => { check.release(); });
-    await settle();
-
-    expect({ requests: server.requests, state: state(), unexpected: server.unexpected }).toEqual({
-      requests: [RUN_READ, WATCH, RUN_READ], state: { working: false, result: ANSWER, status: [] }, unexpected: [] });
-  });
 
 it("closes the Run Watch at once when the answer of `刷新` shows the Run settled, before the panel shows it",
   async () => {
@@ -434,38 +399,53 @@ it("opens the Run Watch of the recovery after its read and the Proposal read of 
     state: { working: false, result: ANSWER, status: [] }, unexpected: [] });
 });
 
-it("keeps the newer Run Preview of an event when the answer of `刷新` that started before the event comes later",
-  async () => {
-    const preview = (text: string) => runRead("claimed", { run_preview: { answer_text: text } } as
-      Partial<GetAgentRunResponse>);
-    const check = waiting(ok(preview("Older text")));
+// The answer of a read of `刷新` that started before an event shows an older state of the Run.
+it.each([
+  ["the end of the Run", ok(WORKING), DONE, { working: false, result: ANSWER, status: [] }],
+  ["a newer Run Preview", ok(runRead("claimed", { run_preview: { answer_text: "Older text" } } as
+    Partial<GetAgentRunResponse>)), runRead("claimed", { run_preview: { answer_text: "Newer, longer text" } } as
+    Partial<GetAgentRunResponse>), { working: true, result: "Newer, longer text", status: [] }],
+] as const)("keeps %s of an event when the answer of `刷新` that started before the event comes later",
+  async (_, answer, event, shown) => {
+    const check = waiting(answer);
     const server: Server = fakeServer({ [RUN_READ]: [ok(WORKING), check.answer], [WATCH]: [held(() => server)] });
     const { state, check: press } = await mount(server);
     await press();
 
-    await send(server, preview("Newer, longer text"));
+    await send(server, event);
     await act(async () => { check.release(); });
     await settle();
 
-    expect({ state: state(), open: server.watch.open, unexpected: server.unexpected }).toEqual({
-      state: { working: true, result: "Newer, longer text", status: [] }, open: 1, unexpected: [] });
+    expect({ requests: server.requests, state: state(), open: server.watch.open, unexpected: server.unexpected })
+      .toEqual({ requests: [RUN_READ, WATCH, RUN_READ], state: shown, open: shown.working ? 1 : 0, unexpected: [] });
   });
 
-it("sends one Run read for `刷新` during the read of the recovery, and opens no Run Watch when it finds the Run settled",
-  async () => {
-    const recovery = waiting(ok(DONE));
-    const server: Server = fakeServer({ [RUN_READ]: [ok(WORKING), recovery.answer], [WATCH]: [held(() => server)] });
-    const { state, check } = await mount(server);
-    await send(server, WORKING);
-    await end(server);
+it.each([
+  ["after a Run Watch that gave an event, and opens no Run Watch when it finds the Run settled", ok(DONE),
+    async (server: Server) => { await send(server, WORKING); await end(server); }, [],
+    { working: false, result: ANSWER, status: [] }],
+  ["after P1, and its answer clears P1", ok(PREVIEW), async (server: Server) => { await end(server); await advance(1_000); },
+    [P1], { working: true, result: SEARCHED, status: [] }],
+] as const)("sends one Run read for `刷新` during the read of the recovery %s, also when the browser storage refuses "
+  + "the record", async (_, answer, lose, before, shown) => {
+  const recovery = waiting(answer);
+  const server: Server = fakeServer({ [RUN_READ]: [ok(WORKING), recovery.answer],
+    [WATCH]: [held(() => server), held(() => server)] });
+  const { state, check } = await mount(server);
+  await lose(server);
+  const refusal = refuseStorage();
+  await check();
+  const reading = { requests: [...server.requests], status: state().status };
 
-    await check();
-    await act(async () => { recovery.release(); });
-    await settle();
+  await act(async () => { recovery.release(); });
+  await settle();
 
-    expect({ requests: server.requests, state: state(), unexpected: server.unexpected }).toEqual({
-      requests: [RUN_READ, WATCH, RUN_READ], state: { working: false, result: ANSWER, status: [] }, unexpected: [] });
-  });
+  expect({ reading, refused: refusal.mock.calls.length > 0, requests: server.requests, state: state(),
+    open: server.watch.open, unexpected: server.unexpected }).toEqual({
+    reading: { requests: [RUN_READ, WATCH, RUN_READ], status: before }, refused: true,
+    requests: shown.working ? [RUN_READ, WATCH, RUN_READ, WATCH] : [RUN_READ, WATCH, RUN_READ], state: shown,
+    open: shown.working ? 1 : 0, unexpected: [] });
+});
 
 it("stops the follow when the read of `刷新` gets the status 401, and shows only the sentence of the stop",
   async () => {
@@ -517,48 +497,30 @@ it("treats a read of the recovery that gives another Run as a read with no answe
   });
 
 // A Proposal read clears no failure sentence: only a later answer of the Run that the panel applies clears it.
+// A Proposal read clears no failure sentence: only a later answer of the Run that the panel applies clears it.
 it.each([
-  ["P2 after the stop", problem(401, "authentication_required"), 0, P2],
-  ["P1 in the wait of the recovery", problem(503, "project_store_unavailable"), 0, P1],
-  ["P1 while the read of the recovery is open", problem(503, "project_store_unavailable"), 1_000, P1],
-] as const)("keeps %s when the Proposal read of an earlier event ends after it", async (_, failure, wait, sentence) => {
+  ["P2 after the stop", [problem(401, "authentication_required")], (server: Server) => end(server), [P2]],
+  ["P1 in the wait of the recovery", [problem(503, "project_store_unavailable")], (server: Server) => end(server), [P1]],
+  ["P1 while the read of the recovery is open", [problem(503, "project_store_unavailable"), NEVER],
+    async (server: Server) => { await end(server); await advance(1_000); }, [P1]],
+  ["no sentence while the Run Watch is open", [], (server: Server) => send(server, WORKING), []],
+  ["no sentence after the Run settled", [], (server: Server) => send(server, DONE), []],
+] as const)("keeps %s when the Proposal read of an earlier event ends after it", async (_, reads, step, sentence) => {
   const source = waiting(ok({ ...proposalFixture, project_scope: scope, proposal: { ...proposalFixture.proposal,
     proposal_id: PROPOSAL, source: { kind: "agent_run_decision", run_id: RUN, decision_id: id("113") } } }));
-  const recovery = waiting(ok(WORKING));
-  const server: Server = fakeServer({ [RUN_READ]: [ok(WORKING), failure, ...wait === 0 ? [] : [recovery.answer]],
-    [WATCH]: [held(() => server)], [PROPOSAL_READ]: [source.answer] });
-  const { state } = await mount(server);
-  await send(server, REVISED);
-  await end(server);
-  await advance(wait);
-  const failed = state().status;
-
-  await act(async () => { source.release(); });
-  await settle();
-
-  expect({ failed, status: state().status, requests: server.requests, unexpected: server.unexpected }).toEqual({
-    failed: [sentence], status: [sentence],
-    requests: [RUN_READ, WATCH, PROPOSAL_READ, RUN_READ, ...wait === 0 ? [] : [RUN_READ]], unexpected: [] });
-});
-
-it.each([
-  ["while the Run Watch is open", WORKING, { working: true, closed: false }],
-  ["after the Run settled", DONE, { working: false, closed: true }],
-] as const)("shows no sentence when the Proposal read of an earlier event ends %s", async (_, later, shown) => {
-  const source = waiting(ok({ ...proposalFixture, project_scope: scope, proposal: { ...proposalFixture.proposal,
-    proposal_id: PROPOSAL, source: { kind: "agent_run_decision", run_id: RUN, decision_id: id("113") } } }));
-  const server: Server = fakeServer({ [RUN_READ]: [ok(WORKING)], [WATCH]: [held(() => server)],
+  const server: Server = fakeServer({ [RUN_READ]: [ok(WORKING), ...reads], [WATCH]: [held(() => server)],
     [PROPOSAL_READ]: [source.answer] });
   const { state } = await mount(server);
   await send(server, REVISED);
-  await send(server, later);
+  await step(server);
+  const before = state();
 
   await act(async () => { source.release(); });
   await settle();
 
-  expect({ working: state().working, status: state().status, closed: server.watch.last.closed,
-    requests: server.requests, unexpected: server.unexpected }).toEqual({ ...shown, status: [],
-    requests: [RUN_READ, WATCH, PROPOSAL_READ], unexpected: [] });
+  expect({ before: before.status, state: state(), requests: server.requests, unexpected: server.unexpected }).toEqual({
+    before: sentence, state: { ...before, status: sentence },
+    requests: [RUN_READ, WATCH, PROPOSAL_READ, ...reads.map(() => RUN_READ)], unexpected: [] });
 });
 
 it("shows P1 when the read of `刷新` gets no answer while the Run Watch is open, keeps the Run Watch, and the next "
@@ -594,28 +556,6 @@ it("takes the answer of `刷新` in the wait of the recovery, also when the brow
     refused: true, requests: [RUN_READ, WATCH, RUN_READ, RUN_READ, WATCH], open: 1, unexpected: [] });
 });
 
-it("sends one Run read for `刷新` during the read of the recovery after P1, and its answer clears P1, also when the "
-  + "browser storage refuses the record", async () => {
-  const recovery = waiting(ok(PREVIEW));
-  const server: Server = fakeServer({ [RUN_READ]: [ok(WORKING), recovery.answer],
-    [WATCH]: [held(() => server), held(() => server)] });
-  const { state, check } = await mount(server);
-  await end(server);
-  await advance(1_000);
-  const refusal = refuseStorage();
-  await check();
-  const reading = { requests: [...server.requests], status: state().status };
-
-  await act(async () => { recovery.release(); });
-  await settle();
-
-  expect({ reading, refused: refusal.mock.calls.length > 0, requests: server.requests, state: state(),
-    open: server.watch.open, unexpected: server.unexpected }).toEqual({
-    reading: { requests: [RUN_READ, WATCH, RUN_READ], status: [P1] }, refused: true,
-    requests: [RUN_READ, WATCH, RUN_READ, WATCH], state: { working: true, result: SEARCHED, status: [] },
-    open: 1, unexpected: [] });
-});
-
 // A read of `刷新` can start while an open waits for its answer. When the open fails with the status 401, the answer of
 // that read comes after the stop.
 it.each([
@@ -648,32 +588,32 @@ it.each([
     requests: [RUN_READ, WATCH, RUN_READ, WATCH, RUN_READ], unexpected: [] });
 });
 
-it("keeps P1 of the Run read at the mount after the refusal of the Conversation of the address", async () => {
-  const server: Server = fakeServer({ [RUN_READ]: [problem(503, "project_store_unavailable")] });
+// After a stop, the panel sends no request in the next 60 s. After P1, it waits 1 s for the recovery.
+it.each([
+  ...STOPS.map(([name, failure, sentence]) => [name, failure, sentence, 60_000] as const),
+  ["the status 503 gives P1", problem(503, "project_store_unavailable"), P1, 999],
+] as const)("for the Run read at the mount, %s, also after the refusal of the Conversation of the address, and the "
+  + "panel opens no Run Watch", async (_, failure, sentence, wait) => {
+  const server: Server = fakeServer({ [RUN_READ]: [failure] });
   const { state } = await mount(server, id("141"));
 
+  await advance(wait);
+
   expect({ requests: server.requests, status: state().status, unexpected: server.unexpected }).toEqual({
-    requests: [RUN_READ], status: [P1], unexpected: [] });
+    requests: [RUN_READ], status: [sentence], unexpected: [] });
 });
 
-it("changes nothing for an event of another Run", async () => {
+it.each([
+  ["of another Run changes nothing", { ...DONE, run_id: id("102") }, { working: true, result: null, status: [] }],
+  ["that shows the Run settled closes the Run Watch", DONE, { working: false, result: ANSWER, status: [] }],
+] as const)("an event %s", async (_, event, shown) => {
   const server: Server = fakeServer({ [RUN_READ]: [ok(WORKING)], [WATCH]: [held(() => server)] });
   const { state } = await mount(server);
 
-  await send(server, { ...DONE, run_id: id("102") });
+  await send(server, event);
 
-  expect({ state: state(), open: server.watch.open, unexpected: server.unexpected }).toEqual({
-    state: { working: true, result: null, status: [] }, open: 1, unexpected: [] });
-});
-
-it("closes the Run Watch when an event shows the Run settled", async () => {
-  const server: Server = fakeServer({ [RUN_READ]: [ok(WORKING)], [WATCH]: [held(() => server)] });
-  const { state } = await mount(server);
-
-  await send(server, DONE);
-
-  expect({ closed: server.watch.last.closed, state: state(), unexpected: server.unexpected }).toEqual({
-    closed: true, state: { working: false, result: ANSWER, status: [] }, unexpected: [] });
+  expect({ state: state(), closed: server.watch.last.closed, unexpected: server.unexpected }).toEqual({
+    state: shown, closed: !shown.working, unexpected: [] });
 });
 
 it("closes the Run Watch at `pagehide`, sends nothing while the page is hidden, and does the recovery at `pageshow`",
