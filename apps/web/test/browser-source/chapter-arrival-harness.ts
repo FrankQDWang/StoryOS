@@ -1,0 +1,570 @@
+// The fake Server and the workspace of the Chapter switch tests (ADR 0105). A test file that uses `openWorkspace`
+// calls `useArrivalWorkspace` one time at its top.
+import { afterEach, beforeEach, expect } from "vitest";
+import agentRunFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-agent-run.json";
+import assistanceFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-project-assistance.json";
+import createRunFixture from "../../../../generated/golden-wire/storyos-public-release-1/create-agent-run.json";
+import deleteChapterFixture from "../../../../generated/golden-wire/storyos-public-release-1/delete-chapter.json";
+import setCurrentChapterFixture from "../../../../generated/golden-wire/storyos-public-release-1/set-current-chapter.json";
+import type { AgentRunStatus } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
+import { RELEASE_1_PROTOCOL_PROFILE } from "../../../../generated/typescript/storyos-public-release-1/release-profile.mjs";
+import { loadStoryOSWebState } from "../../src/app.ts";
+import { POINTER_STAY_MS } from "../../src/chapter-copies.ts";
+import { AUTHOR_EDIT_BATCH_IDLE_MS } from "../../src/local-edit-journal.ts";
+import { mountStage1View } from "../../src/stage1-view.tsx";
+import { applyTrustedInput } from "../support/browser-command-client.ts";
+import { focusManuscriptEnd, manuscriptBody, manuscriptEditor, manuscriptIsEditable } from "../support/manuscript-surface.ts";
+import {
+  BLOCK, CHAPTER, OWNER, PROJECT, REVISION, SESSION, chapterRevision, closeTrackedDatabases,
+  createAppliedAuthorEditResponse, createBrowserScenario, deleteJournal, jsonResponse, requestHeaders,
+  requireDigestValue, trackDatabase,
+} from "./scenario.ts";
+
+// The Arriving Chapter of a selection in the contents (ADR 0105, sections 1 and 2).
+export const CHAPTER_B = "018f0000-0000-7001-8000-000000000803";
+export const CHAPTER_C = "018f0000-0000-7001-8000-000000000804";
+export const CHAPTER_D = "018f0000-0000-7001-8000-000000199101";
+export const VOLUME = "018f0000-0000-7001-8000-000000000815";
+export const P = `/api/v1/projects/${PROJECT}`;
+export const READ_B = `GET ${P}/chapters/${CHAPTER_B}`;
+export const READ_C = `GET ${P}/chapters/${CHAPTER_C}`;
+export const CHALLENGE = `POST ${P}/anti-forgery-challenges`;
+export const SWITCH = `PUT ${P}/current-chapter`;
+export const AUTHOR_EDITS = `POST ${P}/manuscript/author-edits`;
+export const ACTIVITY = `GET ${P}/activity`;
+export const SEARCH = `POST ${P}/queries/manuscript-search`;
+export const SESSION_READ = `GET ${P}/editor-sessions/${SESSION}`;
+export const UNDO = `POST ${P}/author-actions/undo`;
+export const RUN_START = `POST ${P}/agent-runs`;
+export const openProposals = (chapterId: string) => `GET ${P}/chapters/${chapterId}/open-proposals`;
+export const PROPOSAL = "018f0000-0000-7001-8000-000000000471";
+
+export type Text = { revision: string; title: string; body: string;
+  blocks?: { manuscript_block_id: string; text: string }[] };
+export type Primitive = { kind: string; from: number; to: number; text: string };
+export type Timer = { callback: () => void; cleared: boolean; fired: boolean };
+
+export async function sha256(body: string): Promise<string> {
+  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(body)));
+  return [...digest].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+/** The Revision of `text`: one Block `BLOCK`, or the Blocks of `text.blocks`. */
+export function revisionOf(text: Text) {
+  return text.blocks === undefined ? chapterRevision(text.revision, text.body) : { revision_id: text.revision,
+    body: text.body, blocks: text.blocks.map((block) => ({ ...block, block_kind: "paragraph" as const })) };
+}
+
+/** A search match as the Server gives it, with no text before and after the match unless `sides` gives it. */
+export function searchMatch(chapterId: string, blockId: string, start: number, end: number, sides: Record<string, unknown> = {}) {
+  return { chapter_id: chapterId, manuscript_block_id: blockId, start: String(start), end: String(end),
+    before_text: "", before_truncated: false, after_text: "", after_truncated: false, ...sides };
+}
+
+/**
+ * A fake Server with Chapters A (current), B, and C. It serves only the requests of these tests, records each request
+ * with no filter, and throws on each other request. `hold(name)` holds the next request of that name until
+ * `release(name)`, which releases the earliest held request of that name. `refuse` answers each request of the given names with a refusal. A switch settles a new Snapshot,
+ * which the Editor Session base and the switch response name. `activity` is the frame of the Activity read. With
+ * `assistance`, the writing assistant is available. With `undo`, the Editor Session has an Author Action to undo, and
+ * the Server refuses the Undo. `lists` gives, for a Chapter, the Revision of the one open Proposal `PROPOSAL` in its
+ * list. The Server does not find the Proposal itself. `effect` is the effect of each switch, which then changes nothing.
+ * With `limited`, the Server refuses the next
+ * Challenge with a Challenge rate limit. With `emptyAfterSwitch`, the switch response names its Chapter, and each later
+ * read of the Project gives a Project with no Current Chapter. With `truncated`, each list of open suggestions is not
+ * complete.
+ * `answered` has each request whose response is complete. With `acceptEdits`, each Author Edit applies the primitives of
+ * its units, in their order, to the text of the Current Chapter, and `editRequests` has its request. A name in `refuse` of the open
+ * suggestions of a Chapter fails its read. `moveTo` changes the Current Chapter as another tab does. `switches` has the
+ * expected and the new Current Chapter of each Set Current Chapter command. As the Server does, the fake refuses a command
+ * whose expected Current Chapter is not the Current Chapter with the conflict `stale_current_chapter`. With
+ * `lostSwitch`, the next `lostSwitch` responses of a switch do not arrive, after the fake answered each one. A repeat
+ * with the same idempotency key gets the response of the first one. The Server does not get the next `unreachableSwitch`
+ * switch requests. A switch to a Chapter in `conflicts` has the conflict `wrong_target_head`. With `deleteChapter`, the
+ * removal of Chapter C applies.
+ * `holdAnswer(name)` holds the response of the next request of that name, after the fake answered it, until
+ * `release(name)`. With `reconfirmEdits`, the response of each Author Edit does not arrive, and the read of its outcome
+ * gives `requires_reconfirmation`. A name in `refuse` of the Activity read, the Project read, the Editor Session read, or the Command
+ * Challenge has no answer. `search` has the matches of each manuscript search.
+ */
+export function arrivalServer() {
+  const scenario = createBrowserScenario();
+  const scope = scenario.project.project_scope;
+  const texts: Record<string, Text> = {
+    [CHAPTER]: { revision: REVISION, title: "Chapter A", body: "Base" },
+    [CHAPTER_B]: { revision: "018f0000-0000-7001-8000-000000000805", title: "Chapter B", body: "Beta" },
+    [CHAPTER_C]: { revision: "018f0000-0000-7001-8000-000000000806", title: "Chapter C", body: "Gamma" },
+  };
+  let current = CHAPTER;
+  let snapshot = { id: scenario.session.base_snapshot.snapshot_id, position: "0" };
+  const holding = new Set<string>();
+  const holdingAnswers = new Set<string>();
+  const held = new Map<string, (() => void)[]>();
+  const wait = (name: string) => new Promise<void>((resolve) => { held.set(name, [...held.get(name) ?? [], resolve]); });
+  // The idempotency keys of the Author Edit commands that the network refused.
+  const editKeys = new Set<string>();
+  // The idempotency keys of the Author Edit commands whose outcome needs a reconfirmation.
+  const reconfirmKeys = new Set<string>();
+  // The command digest that the Challenge of the next Author Edit names.
+  let editDigest: ReturnType<typeof requireDigestValue> | undefined;
+  // The response of each applied switch, by its idempotency key.
+  const switchReplies = new Map<string, unknown>();
+  const server = { requests: [] as string[], unexpected: [] as string[], texts, refuse: new Set<string>(),
+    activity: undefined as unknown, assistance: false, undo: false, editKeys, lists: {} as Record<string, string>,
+    effect: undefined as unknown, limited: false, emptyAfterSwitch: false,
+    answered: [] as string[], acceptEdits: false, editRequests: [] as Record<string, unknown>[], truncated: false,
+    run: undefined as ({ run_id: string; status: AgentRunStatus } & Record<string, unknown>) | undefined, switches: [] as string[][],
+    lostSwitch: 0, unreachableSwitch: 0, conflicts: new Set<string>(), deleteChapter: false, createChapter: false,
+    reconfirmEdits: false, acceptRuns: false, admitRuns: false, runChallenges: 0,
+    search: [searchMatch(CHAPTER_B, BLOCK, 0, 4)],
+    runRequests: [] as { body: Record<string, unknown>; answered: string[] }[],
+    hold(name: string) { holding.add(name); },
+    holdAnswer(name: string) { holdingAnswers.add(name); },
+    /** Another tab makes `chapterId` the Current Chapter. */
+    moveTo(chapterId: string) { current = chapterId; },
+    isHeld(name: string) { return (held.get(name)?.length ?? 0) > 0; },
+    release(name: string) { held.get(name)?.shift()?.(); } };
+  const session = async () => {
+    const text = texts[current]!;
+    const base = { ...scenario.session.base_snapshot, chapter_id: current, authoritative_head_revision_id: text.revision,
+      target_refs: [`manuscript:${current}`], materialized_revision: revisionOf(text),
+      materialized_payload_digest: { ...scenario.session.base_snapshot.materialized_payload_digest,
+        value_hex_lowercase: await sha256(text.body) } };
+    return { ...scenario.session, ...(server.undo ? { author_undo_frontier_sequence: "1" } : {}),
+      base_snapshot: { ...base, snapshot_id: snapshot.id, project_activity_position: snapshot.position } };
+  };
+  // With `emptyAfterSwitch`, the Project becomes empty after the response of the switch.
+  let empty = false;
+  const open = () => empty ? { kind: "empty" as const }
+    : { kind: "current_chapter" as const, current_chapter_id: current };
+  const answer = async (name: string, init: RequestInit | undefined): Promise<Response> => {
+    if (name === "GET /api/v1/protocol") return jsonResponse(RELEASE_1_PROTOCOL_PROFILE);
+    if (name === "GET /api/v1/projects") {
+      return jsonResponse({ schema_id: "storyos.query.project-list.response.v1",
+        correlation_id: "018f0000-0000-7001-8000-000000000013", owner_user_id: OWNER,
+        projects: [{ project_scope: scope, title: "Project A", revision: "1", open: open() }] });
+    }
+    if (name === `GET ${P}` && server.refuse.has(name)) throw new TypeError("Failed to fetch");
+    if (name === `GET ${P}`) return jsonResponse({ ...scenario.project, project: { ...scenario.project.project, open: open() } });
+    const chapterId = Object.keys(texts).find((id) => name === `GET ${P}/chapters/${id}`);
+    if (chapterId !== undefined) {
+      if (server.refuse.has(name)) {
+        return jsonResponse({ schema_id: "storyos.problem.v1", code: "snapshot_expired",
+          message: "The Snapshot is no longer available." }, 409);
+      }
+      const text = texts[chapterId]!;
+      return jsonResponse({ ...scenario.chapter, project_activity_position: snapshot.position,
+        chapter: { chapter_id: chapterId, title: text.title, current_revision: revisionOf(text) } });
+    }
+    const listed = Object.keys(texts).find((id) => name === openProposals(id));
+    if (listed !== undefined && server.refuse.has(name)) {
+      return jsonResponse({ schema_id: "storyos.problem.v1", code: "resource_unavailable", message: "Not found." }, 404);
+    }
+    if (listed !== undefined) {
+      return jsonResponse({ schema_id: "storyos.query.chapter-open-proposals.response.v1",
+        correlation_id: "018f0000-0000-7001-8000-000000000c71", project_scope: scope, chapter_id: listed,
+        completeness: server.truncated ? "truncated" : "complete", proposals: server.lists[listed] === undefined ? [] : [{ kind: "block_edit",
+          proposal_id: PROPOSAL, revision_id: server.lists[listed], source: { kind: "agent_run_decision",
+            run_id: "018f0000-0000-7001-8000-000000000472", decision_id: "018f0000-0000-7001-8000-000000000473" } }] });
+    }
+    if (name === `GET ${P}/proposals/${PROPOSAL}` && (Object.keys(server.lists).length > 0 || server.run !== undefined)) {
+      return jsonResponse({ schema_id: "storyos.problem.v1", code: "resource_unavailable", message: "Not found." }, 404);
+    }
+    if (name === `GET ${P}/manuscript/tree`) {
+      return jsonResponse({ schema_id: "storyos.query.manuscript-tree.response.v1",
+        correlation_id: "018f0000-0000-7001-8000-000000000014", project_scope: scope, tree_revision: "3",
+        snapshot: { snapshot_id: "018f0000-0000-7001-8000-000000000032", project_scope: scope },
+        volumes: [{ volume_id: VOLUME, title: "Volume A", order: "1", chapters: Object.keys(texts)
+          .map((id, index) => ({ chapter_id: id, title: texts[id]!.title, order: String(index + 1) })) }] });
+    }
+    if (name === CHALLENGE && server.refuse.has(name)) throw new TypeError("Failed to fetch");
+    if (name === CHALLENGE && server.limited) {
+      server.limited = false;
+      return new Response(JSON.stringify({ schema_id: "storyos.problem.v1", code: "challenge_rate_limited",
+        message: "The command challenge rate limit is exceeded." }),
+      { status: 429, headers: { "content-type": "application/json", "retry-after": "7" } });
+    }
+    if (name === CHALLENGE) {
+      const request = JSON.parse(String(init?.body)) as Record<string, unknown>;
+      if (request.command_schema === "storyos.command.apply-author-edit.request.v2") {
+        editDigest = requireDigestValue(request.canonical_command_digest, "command digest");
+      }
+      if (request.command_schema === "storyos.command.create-agent-run.request.v2") server.runChallenges += 1;
+      return jsonResponse({ nonce: "a".repeat(64), expires_at: "2026-09-12T00:00:00.000Z",
+        limit_profile_revision: "storyos.foundation.absolute.v1" });
+    }
+    if (name === `POST ${P}/editor-sessions`) return jsonResponse(await session());
+    if (name === UNDO && server.undo) {
+      return jsonResponse({ schema_id: "storyos.problem.v1", code: "resource_unavailable", message: "Not found." }, 404);
+    }
+    if (name === SESSION_READ && server.refuse.has(name)) throw new TypeError("Failed to fetch");
+    if (name === SESSION_READ) {
+      return jsonResponse({ ...await session(), schema_id: "storyos.query.editor-session.response.v2" });
+    }
+    if (name === ACTIVITY && server.refuse.has(name)) throw new TypeError("Failed to fetch");
+    if (name === ACTIVITY) {
+      return new Response(server.activity === undefined ? ""
+        : `id: cursor-1\nevent: storyos.project-activity\ndata: ${JSON.stringify(server.activity)}\n\n`,
+      { status: 200, headers: { "content-type": "text/event-stream" } });
+    }
+    if (name === SEARCH) {
+      return jsonResponse({ schema_id: "storyos.query.manuscript-search.response.v1", completeness: "complete",
+        items: server.search, lag: "0", projection_watermark: "1",
+        source_snapshot: { snapshot_id: "018f0000-0000-7001-8000-000000000032", project_scope: scope } });
+    }
+    // With no network, the Author Edit command and the read of its outcome fail.
+    if (name === AUTHOR_EDITS && server.refuse.has(name)) {
+      editKeys.add(new Headers(init?.headers).get("idempotency-key") ?? "");
+      throw new TypeError("Failed to fetch");
+    }
+    if ([...editKeys].some((key) => name === `GET ${P}/manuscript/author-edit-outcomes/${key}`)) {
+      throw new TypeError("Failed to fetch");
+    }
+    if (name === AUTHOR_EDITS && server.acceptEdits) {
+      const request = JSON.parse(String(init?.body)) as Record<string, unknown>;
+      server.editRequests.push(request);
+      const units = request.author_edit_units as { normalized_primitives: Primitive[] }[];
+      const body = units.flatMap((unit) => unit.normalized_primitives).reduce((text, primitive) => {
+        if (primitive.kind !== "replace_block_selection") throw new Error(`unexpected primitive: ${primitive.kind}`);
+        return `${text.slice(0, primitive.from)}${primitive.text}${text.slice(primitive.to)}`;
+      }, texts[current]!.body);
+      const prior = texts[current]!.revision;
+      const revision = `018f0000-0000-7001-8000-00000000096${server.editRequests.length}`;
+      texts[current] = { ...texts[current]!, revision, body };
+      const position = Number(snapshot.position) + 1;
+      snapshot = { id: `018f0000-0000-7001-8000-00000000095${position}`, position: String(position) };
+      return jsonResponse(createAppliedAuthorEditResponse({ request, body, priorRevisionId: prior,
+        authoritativeRevisionId: revision, projectActivityPosition: snapshot.position,
+        commandDigest: editDigest!,
+        idempotencyKey: requestHeaders(init).get("idempotency-key") ?? "" }));
+    }
+    if ([...reconfirmKeys].some((key) => name === `GET ${P}/manuscript/author-edit-outcomes/${key}`)) {
+      return jsonResponse({ schema_id: "storyos.query.apply-author-edit-outcome.response.v1",
+        correlation_id: "018f0000-0000-7001-8000-000000199401", project_scope: scope,
+        outcome: { outcome_kind: "requires_reconfirmation", command_id: "018f0000-0000-7001-8000-000000199402",
+          author_command_admission_id: "018f0000-0000-7001-8000-000000199403",
+          reconfirmation_reason: "direct_edit_intent_unrecoverable" } });
+    }
+    // With `acceptRuns`, the request of each new AgentRun is recorded with the responses that the fake gave before
+    // it. It gets no response. With `admitRuns` also, the fake admits it as the claimed Run `RUN`.
+    if (name === RUN_START && server.acceptRuns) {
+      server.runRequests.push({ body: JSON.parse(String(init?.body)) as Record<string, unknown>,
+        answered: [...server.answered] });
+      if (!server.admitRuns) return new Promise<Response>(() => {});
+      // As the Server answers: the correlation ID of the request, and one Run and Conversation in each field.
+      const input = server.runRequests.at(-1)!.body.create_agent_run_input as { correlation_id: string };
+      const conversation = agentRunFixture.conversation_id;
+      server.run = { ...agentRunFixture, project_scope: scope, run_id: RUN, status: "claimed", decision: { kind: "absent" } };
+      return jsonResponse({ ...createRunFixture, correlation_id: input.correlation_id, project_scope: scope,
+        project: { ...scenario.project.project, open: open() }, conversation_id: conversation,
+        operation_ref: { kind: "agent_run", run_id: RUN },
+        effect: { ...createRunFixture.effect, run_id: RUN, conversation_id: conversation } }, 202);
+    }
+    if (server.run !== undefined && name === `GET ${P}/agent-runs/${server.run.run_id}`) return jsonResponse(server.run);
+    if (server.run !== undefined && name === `GET ${P}/agent-runs/${server.run.run_id}/research-sources`) {
+      return jsonResponse({ schema_id: "storyos.problem.v1", code: "resource_unavailable", message: "Not found." }, 404);
+    }
+    if (name === `GET ${P}/assistance` && server.assistance) {
+      return jsonResponse({ ...assistanceFixture, project_scope: scope });
+    }
+    // With `createChapter`, Create Chapter appends Chapter D to the Volume. The Current Chapter stays.
+    if (name === `POST ${P}/volumes/${VOLUME}/chapters` && server.createChapter) {
+      texts[CHAPTER_D] = { revision: "018f0000-0000-7001-8000-000000199102", title: "Chapter D", body: "" };
+      return jsonResponse({ effect: { kind: "authoritative_applied", volume_id: VOLUME, chapter_id: CHAPTER_D,
+        title: "Chapter D", tree_revision: "4", order: "4", current_chapter_id: current,
+        project_activity_position: snapshot.position } });
+    }
+    if (name === `DELETE ${P}/chapters/${CHAPTER_C}` && server.refuse.has(name)) {
+      return jsonResponse({ schema_id: "storyos.problem.v1", code: "resource_unavailable", message: "Not found." }, 404);
+    }
+    if (name === `DELETE ${P}/chapters/${CHAPTER_C}` && server.deleteChapter) {
+      const reply = JSON.parse(JSON.stringify(deleteChapterFixture).replaceAll(deleteChapterFixture.project.project_id,
+        PROJECT)) as typeof deleteChapterFixture;
+      return jsonResponse({ ...reply, project: { ...reply.project, open: open() },
+        effect: { ...reply.effect, chapter_id: CHAPTER_C, volume_id: VOLUME } });
+    }
+    const switchInput = name !== SWITCH ? undefined : (JSON.parse(String(init?.body)) as {
+      set_current_chapter_input: { chapter_id: string; expected_current_chapter_id: string } }).set_current_chapter_input;
+    if (switchInput !== undefined) server.switches.push([switchInput.expected_current_chapter_id, switchInput.chapter_id]);
+    const replied = switchReplies.get(requestHeaders(init).get("idempotency-key") ?? "");
+    if (switchInput !== undefined && replied !== undefined) return jsonResponse(replied);
+    if (switchInput !== undefined && server.effect === undefined && switchInput.expected_current_chapter_id !== current) {
+      return jsonResponse({ ...setCurrentChapterFixture, project: { ...setCurrentChapterFixture.project, open: open() },
+        effect: { kind: "conflicted", reason: "stale_current_chapter" },
+        receipt: { ...setCurrentChapterFixture.receipt, result: "conflicted" } });
+    }
+    if (switchInput !== undefined && server.conflicts.has(switchInput.chapter_id)) {
+      return jsonResponse({ ...setCurrentChapterFixture, project: { ...setCurrentChapterFixture.project, open: open() },
+        effect: { kind: "conflicted", reason: "wrong_target_head" },
+        receipt: { ...setCurrentChapterFixture.receipt, result: "conflicted" } });
+    }
+    if (name === SWITCH && server.refuse.has(name)) {
+      return jsonResponse({ schema_id: "storyos.problem.v1", code: "resource_unavailable", message: "Not found." }, 404);
+    }
+    if (name === SWITCH && server.effect !== undefined) {
+      const effect = server.effect as { kind: string };
+      return jsonResponse({ ...setCurrentChapterFixture, project: { ...setCurrentChapterFixture.project, open: open() },
+        effect, receipt: { ...setCurrentChapterFixture.receipt, result: effect.kind } });
+    }
+    if (name === SWITCH) {
+      current = (JSON.parse(String(init?.body)) as { set_current_chapter_input: { chapter_id: string } })
+        .set_current_chapter_input.chapter_id;
+      const position = Number(snapshot.position) + 1;
+      snapshot = { id: `018f0000-0000-7001-8000-00000000094${position}`, position: String(position) };
+      const revision = texts[current]!.revision;
+      const reply = { ...setCurrentChapterFixture,
+        project: { ...setCurrentChapterFixture.project, open: open() },
+        effect: { ...setCurrentChapterFixture.effect, base_snapshot_id: snapshot.id, current_chapter_id: current,
+          project_activity_position: snapshot.position },
+        receipt: { ...setCurrentChapterFixture.receipt, expected_heads: [revision], prior_heads: [revision],
+          resulting_heads: [revision] } };
+      switchReplies.set(requestHeaders(init).get("idempotency-key") ?? "", reply);
+      empty = server.emptyAfterSwitch;
+      return jsonResponse(reply);
+    }
+    // The tests are not about these panels.
+    if ([`GET ${P}/manuscript/statistics`, `GET ${P}/assistance`, `GET ${P}/skills`].includes(name)) {
+      return jsonResponse({ schema_id: "storyos.problem.v1", code: "resource_unavailable", message: "Not found." }, 404);
+    }
+    server.unexpected.push(name);
+    throw new Error(`unexpected request: ${name}`);
+  };
+  const fetchImpl: typeof fetch = async (input, init) => {
+    const name = `${init?.method ?? "GET"} ${new URL(input instanceof Request ? input.url : input).pathname}`;
+    server.requests.push(name);
+    if (holding.delete(name)) await wait(name);
+    if (name === SWITCH && server.unreachableSwitch > 0) {
+      server.unreachableSwitch -= 1;
+      throw new TypeError("Failed to fetch");
+    }
+    const lostEdit = name === AUTHOR_EDITS && server.reconfirmEdits;
+    const response = lostEdit ? undefined : await answer(name, init);
+    if (name === SWITCH && server.lostSwitch > 0) {
+      server.lostSwitch -= 1;
+      throw new TypeError("Failed to fetch");
+    }
+    if (holdingAnswers.delete(name)) await wait(name);
+    if (response === undefined) {
+      reconfirmKeys.add(requestHeaders(init).get("idempotency-key") ?? "");
+      throw new TypeError("Failed to fetch");
+    }
+    server.answered.push(name);
+    return response;
+  };
+  return { scenario, server, fetchImpl };
+}
+
+const openDatabases = new Set<IDBDatabase>();
+// The workspace that opens again after a switch opens the Journal again, so the test closes each connection.
+const openJournal = indexedDB.open.bind(indexedDB);
+const unmounts: (() => void)[] = [];
+const servers: ReturnType<typeof arrivalServer>["server"][] = [];
+// The stores of the read of the Acceptance records of the Local Edit Journal.
+const ACCEPTANCE_STORES = ["intents", "submission_groups", "transport_capsules", "transport_attempts"].join();
+// While `acceptanceRead` is true, a transaction of the Acceptance stores fails, as a read of the Journal can fail.
+// `opens` is the number of the next opens of the Journal that fail. Each test starts with no fault.
+export const journalFaults = { acceptanceRead: false, opens: 0 };
+
+const resetJournal = () => {
+  journalFaults.acceptanceRead = false;
+  journalFaults.opens = 0;
+  Object.defineProperty(indexedDB, "open", { configurable: true, value: (name: string, version?: number) => {
+    if (journalFaults.opens > 0) {
+      journalFaults.opens -= 1;
+      throw new DOMException("The Journal did not open.", "UnknownError");
+    }
+    const request = openJournal(name, version);
+    request.addEventListener("success", () => {
+      const database = request.result;
+      trackDatabase(database, openDatabases);
+      const transaction = database.transaction.bind(database);
+      database.transaction = ((stores, mode, options) => {
+        if (journalFaults.acceptanceRead && [stores].flat().join() === ACCEPTANCE_STORES) {
+          throw new DOMException("The read of the Journal failed.", "UnknownError");
+        }
+        return transaction(stores, mode, options);
+      }) as IDBDatabase["transaction"];
+    });
+    return request;
+  } });
+};
+
+const cleanUp = async () => {
+  const unexpected = servers.splice(0).flatMap((server) => server.unexpected);
+  for (const unmount of unmounts.splice(0)) unmount();
+  Reflect.deleteProperty(indexedDB, "open");
+  closeTrackedDatabases(openDatabases);
+  document.body.replaceChildren();
+  sessionStorage.clear();
+  await deleteJournal(createBrowserScenario().journalName);
+  expect(unexpected).toEqual([]);
+};
+
+/** Registers the hooks of the fake Server and of the Local Edit Journal in the test file. */
+export function useArrivalWorkspace() {
+  beforeEach(resetJournal);
+  afterEach(cleanUp);
+}
+
+/**
+ * Opens the workspace of Chapter A with the writer. The stay timers of the pointer wait until the test runs them; each
+ * other timer is a real timer.
+ */
+export async function openWorkspace(prepare: (server: ReturnType<typeof arrivalServer>["server"]) => void = () => {},
+  { editable = true } = {}) {
+  const { scenario, server, fetchImpl } = arrivalServer();
+  servers.push(server);
+  prepare(server);
+  await deleteJournal(scenario.journalName);
+  document.body.innerHTML = '<main id="app"></main>';
+  const loaded = await loadStoryOSWebState({ documentImpl: document,
+    locationImpl: { origin: location.origin, pathname: `/projects/${PROJECT}` },
+    fetchImpl, indexedDBImpl: indexedDB, cryptoImpl: crypto });
+  const stays: Timer[] = [];
+  // The wait for the Retry-After of a Challenge rate limit, which the test ends.
+  const waits: (() => void)[] = [];
+  // After `stopIdle()`, an idle timer of the Author Edit batch runs only when the test calls `runIdle()`. Then the
+  // writing controller reads the outcome of a refused Author Edit no second time while a test examines the requests of
+  // the quiet step.
+  let idleStopped = false;
+  const idles: { callback: () => void; cleared: boolean }[] = [];
+  const stopIdle = () => { idleStopped = true; };
+  /** Runs each idle timer that is not cleared, and gives false when no idle timer waits. */
+  const runIdle = () => {
+    const live = idles.filter((idle) => !idle.cleared);
+    for (const idle of live) {
+      idle.cleared = true;
+      idle.callback();
+    }
+    return live.length > 0;
+  };
+  const view = mountStage1View(loaded.root, { ...loaded, writingTimers: {
+    setTimeoutImpl: (callback, timeout) => timeout === POINTER_STAY_MS
+      ? -stays.push({ callback, cleared: false, fired: false })
+      : timeout === 7_000 ? -1_000 - waits.push(callback)
+      : idleStopped && timeout === AUTHOR_EDIT_BATCH_IDLE_MS ? -100_000 - idles.push({ callback, cleared: false })
+      : globalThis.setTimeout(callback, timeout),
+    // A cleared wait stays in `waits`, and the test does not run it.
+    clearTimeoutImpl: (timer) => {
+      if (typeof timer !== "number" || timer >= 0) globalThis.clearTimeout(timer);
+      else if (timer <= -100_000) idles[-timer - 100_001]!.cleared = true;
+      else if (timer > -1_000) stays[-timer - 1]!.cleared = true;
+    },
+  } });
+  unmounts.push(() => view.unmount());
+  const root = loaded.root;
+  const button = (chapterId: string) =>
+    root.querySelector<HTMLButtonElement>(`.tree-panel button[data-chapter-id="${chapterId}"]`)!;
+  await expect.poll(() => root.querySelector(`.tree-panel button[data-chapter-id="${CHAPTER_C}"]`)).not.toBeNull();
+  await expect.poll(() => manuscriptIsEditable(manuscriptEditor(root, window))).toBe(editable);
+  const editor = () => manuscriptEditor(root, window);
+  const shown = () => ({ title: root.querySelector(".editor-panel h2")?.textContent, body: manuscriptBody(editor()),
+    editable: manuscriptIsEditable(editor()), alert: root.querySelector('.editor-panel [role="alert"]')?.textContent });
+  /**
+   * The screen when no arrival is in progress. An Arriving Chapter can be editable, so during an arrival the result has
+   * one more key, `arriving`, and is not equal to the screen of a ready editor.
+   */
+  const ready = () => {
+    const arriving = root.querySelector("[data-arrival-no-open-suggestion]")?.getAttribute("data-arrival-no-open-suggestion");
+    return { ...shown(), ...(arriving === "" ? {} : { arriving }) };
+  };
+  /** The fact "no open suggestion" of the Arriving Chapter on the screen. */
+  const fact = () => root.querySelector("[data-arrival-no-open-suggestion]")?.getAttribute("data-arrival-no-open-suggestion");
+  const pointer = (chapterId: string, inside: boolean) => button(chapterId)
+    .dispatchEvent(new PointerEvent(inside ? "pointerover" : "pointerout", { bubbles: true }));
+  /** Runs each stay timer that waits. */
+  const stay = () => {
+    const waiting = stays.filter((timer) => !timer.cleared && !timer.fired);
+    for (const timer of waiting) { timer.fired = true; timer.callback(); }
+    return waiting.length;
+  };
+  /** The number of stay timers that a stay of the pointer on a Chapter starts. A Chapter with a copy starts none. */
+  const stayTimers = (chapterId: string) => {
+    pointer(chapterId, true);
+    const started = stays.filter((timer) => !timer.cleared && !timer.fired).length;
+    pointer(chapterId, false);
+    return started;
+  };
+  /**
+   * Keeps the pointer on a Chapter until the tab has its copy. A copy with no fact "no open suggestion" reads its open
+   * suggestions again at each stay (#1934). Such a read starts only after the copy has text, so then the helper waits
+   * for one such read and its answer.
+   */
+  const copy = async (chapterId: string) => {
+    const list = openProposals(chapterId);
+    const lists = (names: readonly string[]) => names.filter((name) => name === list).length;
+    pointer(chapterId, true);
+    expect(stay()).toBe(1);
+    pointer(chapterId, false);
+    await expect.poll(() => [`GET ${P}/chapters/${chapterId}`, list].every((name) => server.answered.includes(name)))
+      .toBe(true);
+    const before = lists(server.requests);
+    await expect.poll(() => {
+      if (stayTimers(chapterId) === 0) return true;
+      pointer(chapterId, true);
+      stay();
+      pointer(chapterId, false);
+      return lists(server.requests) > before;
+    }).toBe(true);
+    await expect.poll(() => lists(server.answered)).toBe(lists(server.requests));
+  };
+  // Each read of the open answered before a test starts, so no read of the open comes after `requests.length`. A read
+  // that the test holds in `prepare` waits until the test releases it.
+  const openReads = [openProposals(CHAPTER), `GET ${P}/assistance`, `GET ${P}/skills`, `GET ${P}/manuscript/tree`,
+    ACTIVITY, `GET ${P}/manuscript/statistics`];
+  if (editable) {
+    await expect.poll(() => openReads.filter((name) => !server.answered.includes(name) && !server.isHeld(name)))
+      .toEqual([]);
+  }
+  /** The notice of Arrival Input that is not saved, and whether it is directly under the Chapter title. */
+  const notice = () => {
+    const element = root.querySelector("[data-arrival-notice]");
+    return element === null ? undefined : { role: element.getAttribute("role"),
+      chapter: element.getAttribute("data-arrival-notice"), heading: element.querySelector("h3")?.textContent,
+      sentence: element.querySelector("h3 + p")?.textContent,
+      text: element.querySelector("[data-arrival-notice-text]")?.textContent,
+      underTitle: element.previousElementSibling?.matches(".editor-panel h2") === true };
+  };
+  const saveState = () => root.querySelector("[data-save-state]")?.getAttribute("data-save-state");
+  /** The sentence of the Activity status. */
+  const activity = () => root.querySelector("[data-activity-resync]")?.textContent;
+  const failure = () => root.querySelector("[data-editor-failure]")?.getAttribute("data-editor-failure");
+  /** The text of the save state in the footer of the editor. */
+  const footer = () => root.querySelector("[data-save-state]")?.textContent;
+  /** The text of each notice, in order. */
+  const noticeTexts = () => [...root.querySelectorAll("[data-arrival-notice-text]")].map((text) => text.textContent);
+  /**
+   * Types `text` with trusted input: at the end of the shown editor when it is editable. A read-only editor cannot have
+   * the focus, so then the key goes to the Chapter button in the contents, which has the focus after a click.
+   */
+  const typeAtEnd = async (text: string, chapterId = CHAPTER_B) => {
+    if (manuscriptIsEditable(editor())) focusManuscriptEnd(editor(), window);
+    else button(chapterId).focus();
+    await applyTrustedInput({ operation: "insert_text", text });
+  };
+  return { server, root, button, editor, shown, ready, fact, pointer, stay, stays, stayTimers, copy, notice, noticeTexts,
+    saveState, failure, activity, footer,
+    typeAtEnd, waits, stopIdle, runIdle, journal: scenario.journalName };
+}
+
+
+export const RUN = "018f0000-0000-7001-8000-000000000c81";
+// A change location of a Run in Chapter C. Its result then has a return to Chapter C.
+export const RETURN_C = { chapter_id: CHAPTER_C, manuscript_block_id: BLOCK,
+  base_authoritative_revision_id: "018f0000-0000-7001-8000-000000000806", candidate_text: "Gamma two.",
+  explanation: "Keep the voice.", current: null, outcome: { kind: "opened", proposal_id: PROPOSAL,
+    operation_id: "018f0000-0000-7001-8000-000000000c85", revision_id: "018f0000-0000-7001-8000-000000000c86",
+    validation_receipt_id: "018f0000-0000-7001-8000-000000000c87" } };
+
+/** Stores an assistant request of this tab whose completed Run from `chapterId` opened a Proposal at `locations`. */
+export function seedRun(server: ReturnType<typeof arrivalServer>["server"], chapterId: string, locations: object[]) {
+  const scope = { owner_user_id: OWNER, project_id: PROJECT };
+  sessionStorage.setItem(`prose_request:${OWNER}:${PROJECT}`, JSON.stringify({ scope, message: "Help.", chapterId,
+    correlationId: "018f0000-0000-7001-8000-000000000c82", idempotencyKey: "018f0000-0000-7001-8000-000000000c83",
+    snapshotId: "018f0000-0000-7001-8000-000000000c84", runId: RUN, conversationId: agentRunFixture.conversation_id }));
+  server.assistance = true;
+  server.run = { ...agentRunFixture, project_scope: scope, run_id: RUN, status: "completed",
+    decision: { kind: "prose_change", decision_id: "018f0000-0000-7001-8000-000000000473", selected: true,
+      text: "Kept the voice.", producer_input: "[]", locations, continuation: { kind: "absent" },
+      authoritative: false, opened_proposal: { kind: "present", proposal_id: PROPOSAL } } };
+}

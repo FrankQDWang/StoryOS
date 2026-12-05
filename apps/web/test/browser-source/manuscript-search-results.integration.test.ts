@@ -1,0 +1,270 @@
+import { expect, it } from "vitest";
+import { focusManuscriptEnd, manuscriptBody } from "../support/manuscript-surface.ts";
+import { BLOCK, CHAPTER, REVISION } from "./scenario.ts";
+import {
+  CHAPTER_B, CHAPTER_C, READ_B, READ_C, CHALLENGE, AUTHOR_EDITS, type Text, searchMatch, useArrivalWorkspace,
+  openWorkspace, RETURN_C, seedRun,
+} from "./chapter-arrival-harness.ts";
+
+useArrivalWorkspace();
+
+// A Chapter whose second Block is below a first Block that is higher than the screen (#2092).
+const FILLER = "长".repeat(6000);
+const BLOCK_2 = "018f0000-0000-7001-8000-000000209201";
+const twoBlocks = (revision: string, title: string, second: string): Text => ({ revision, title,
+  body: `${FILLER}\n${second}`,
+  blocks: [{ manuscript_block_id: BLOCK, text: FILLER }, { manuscript_block_id: BLOCK_2, text: second }] });
+
+/** Searches the manuscript for `query`, and gives the button of each result. */
+async function searchFor(workspace: Awaited<ReturnType<typeof openWorkspace>>, query: string) {
+  workspace.root.querySelector<HTMLInputElement>('input[name="manuscript-search-selection"][value="manuscript"]')!
+    .click();
+  const input = workspace.root.querySelector<HTMLInputElement>('input[name="manuscript-search-query"]')!;
+  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, query);
+  input.dispatchEvent(new Event("input", { bubbles: true }));
+  input.form!.requestSubmit();
+  await expect.poll(() => workspace.root.querySelectorAll("[data-search-match] button").length)
+    .toBe(workspace.server.search.length);
+  return [...workspace.root.querySelectorAll<HTMLButtonElement>("[data-search-match] button")];
+}
+
+/** The selection: the index of the Block of the editor that has it, its range in that Block, and its text. */
+function selected(editor: HTMLElement) {
+  const selection = getSelection()!;
+  const block = [...editor.querySelectorAll(":scope > p")].findIndex((paragraph) =>
+    paragraph.contains(selection.anchorNode));
+  return { block, from: selection.anchorOffset, to: selection.focusOffset, text: selection.toString() };
+}
+
+const inView = (target: Element | Range) => {
+  const rect = target.getBoundingClientRect();
+  // A scroll to the bottom edge can leave a part of a pixel below it.
+  return Math.round(rect.top) >= 0 && Math.round(rect.bottom) <= innerHeight;
+};
+
+it("shows the Chapter title and the text around the match in each search result, with no character range",
+  async () => {
+    const workspace = await openWorkspace((server) => {
+      server.search = [
+        searchMatch(CHAPTER, BLOCK, 21, 23, { before_text: "前文", before_truncated: true, after_text: "后文" }),
+        searchMatch(CHAPTER_B, BLOCK, 0, 2, { after_text: "其后", after_truncated: true }),
+        searchMatch(CHAPTER_C, BLOCK, 3, 5, { before_text: "开头" }),
+      ];
+    });
+    const rows = await searchFor(workspace, "星辰");
+    expect(rows.map((row) => ({ title: row.querySelector("[data-search-chapter]")?.textContent,
+      line: row.querySelector("[data-search-text]")?.textContent, marked: row.querySelector("mark")?.textContent,
+      range: row.textContent.includes("第") }))).toEqual([
+      { title: "Chapter A", line: "…前文星辰后文", marked: "星辰", range: false },
+      { title: "Chapter B", line: "星辰其后…", marked: "星辰", range: false },
+      { title: "Chapter C", line: "开头星辰", marked: "星辰", range: false },
+    ]);
+  });
+
+it("selects the match of a result of the shown Chapter and moves it into view, with no change of the text",
+  async () => {
+    const workspace = await openWorkspace((server) => {
+      server.texts[CHAPTER] = twoBlocks(REVISION, "Chapter A", "开头星辰结尾");
+      server.search = [searchMatch(CHAPTER, BLOCK_2, 2, 4)];
+    });
+    const [row] = await searchFor(workspace, "星辰");
+    const target = () => workspace.editor().querySelectorAll(":scope > p")[1]!;
+    expect(inView(target())).toBe(false);
+    const before = workspace.server.requests.length;
+
+    row!.click();
+
+    await expect.poll(() => selected(workspace.editor())).toEqual({ block: 1, from: 2, to: 4, text: "星辰" });
+    expect({ inView: inView(getSelection()!.getRangeAt(0)), body: manuscriptBody(workspace.editor()),
+      save: workspace.saveState(), requests: workspace.server.requests.slice(before) })
+      .toEqual({ inView: true, body: `${FILLER}\n开头星辰结尾`, save: "saved", requests: [] });
+  });
+
+it("opens the Chapter of a result, and then selects the match of the latest result in it", async () => {
+  const workspace = await openWorkspace((server) => {
+    server.texts[CHAPTER_B] = twoBlocks(server.texts[CHAPTER_B]!.revision, "Chapter B", "星辰甲星辰乙");
+    server.search = [searchMatch(CHAPTER_B, BLOCK_2, 0, 2), searchMatch(CHAPTER_B, BLOCK_2, 3, 5)];
+  });
+  const [first, second] = await searchFor(workspace, "星辰");
+  workspace.server.hold(READ_B);
+
+  first!.click();
+  await expect.poll(() => workspace.server.isHeld(READ_B)).toBe(true);
+  second!.click();
+  expect({ title: workspace.shown().title, text: selected(workspace.editor()).text })
+    .toEqual({ title: "Chapter A", text: "" });
+  workspace.server.release(READ_B);
+
+  await expect.poll(() => workspace.shown().title).toBe("Chapter B");
+  await expect.poll(() => selected(workspace.editor())).toEqual({ block: 1, from: 3, to: 5, text: "星辰" });
+  expect({ inView: inView(getSelection()!.getRangeAt(0)), body: manuscriptBody(workspace.editor()),
+    edits: workspace.server.requests.filter((name) => name === AUTHOR_EDITS) })
+    .toEqual({ inView: true, body: `${FILLER}\n星辰甲星辰乙`, edits: [] });
+});
+
+it("moves a Block whose text changed after the search into view and selects nothing", async () => {
+  const workspace = await openWorkspace((server) => {
+    server.texts[CHAPTER] = twoBlocks(REVISION, "Chapter A", "开头星辰结尾");
+    server.search = [searchMatch(CHAPTER, BLOCK_2, 0, 2)];
+  });
+  const [row] = await searchFor(workspace, "星辰");
+  const target = () => workspace.editor().querySelectorAll(":scope > p")[1]!;
+  expect(inView(target())).toBe(false);
+  const before = workspace.server.requests.length;
+
+  row!.click();
+
+  await expect.poll(() => inView(target())).toBe(true);
+  expect({ text: selected(workspace.editor()).text, body: manuscriptBody(workspace.editor()),
+    requests: workspace.server.requests.slice(before) })
+    .toEqual({ text: "", body: `${FILLER}\n开头星辰结尾`, requests: [] });
+});
+
+it("removes an earlier selection when the Block text of a later result changed after the search", async () => {
+  const workspace = await openWorkspace((server) => {
+    server.texts[CHAPTER] = twoBlocks(REVISION, "Chapter A", "开头星辰结尾");
+    server.search = [searchMatch(CHAPTER, BLOCK_2, 2, 4), searchMatch(CHAPTER, BLOCK_2, 0, 2)];
+  });
+  const [current, changed] = await searchFor(workspace, "星辰");
+  current!.click();
+  await expect.poll(() => selected(workspace.editor()).text).toBe("星辰");
+
+  changed!.click();
+
+  await expect.poll(() => selected(workspace.editor()).text).toBe("");
+  expect({ inView: inView(workspace.editor().querySelectorAll(":scope > p")[1]!),
+    body: manuscriptBody(workspace.editor()) }).toEqual({ inView: true, body: `${FILLER}\n开头星辰结尾` });
+});
+
+it("only opens the Chapter of a result whose Block the Chapter no longer has", async () => {
+  const workspace = await openWorkspace((server) => {
+    server.search = [searchMatch(CHAPTER_B, BLOCK_2, 0, 4)];
+  });
+  const [row] = await searchFor(workspace, "Beta");
+
+  row!.click();
+
+  await expect.poll(workspace.ready).toEqual({ title: "Chapter B", body: "Beta", editable: true, alert: undefined });
+  expect({ text: selected(workspace.editor()).text,
+    edits: workspace.server.requests.filter((name) => name === AUTHOR_EDITS) }).toEqual({ text: "", edits: [] });
+});
+
+it("does not select a match again when the editor of its Chapter starts again after a switch that failed", async () => {
+  const workspace = await openWorkspace((server) => {
+    server.texts[CHAPTER] = twoBlocks(REVISION, "Chapter A", "开头星辰结尾");
+    server.search = [searchMatch(CHAPTER, BLOCK_2, 2, 4)];
+  });
+  const [row] = await searchFor(workspace, "星辰");
+  row!.click();
+  await expect.poll(() => selected(workspace.editor()).text).toBe("星辰");
+  await workspace.copy(CHAPTER_B);
+  workspace.server.refuse.add(READ_B);
+  const arriving = workspace.editor();
+  focusManuscriptEnd(arriving, window);
+
+  workspace.button(CHAPTER_B).click();
+
+  await expect.poll(() => ({ title: workspace.shown().title, alert: workspace.shown().alert }))
+    .toEqual({ title: "Chapter A", alert: "无法打开这一章：快照已过期。" });
+  expect({ started: workspace.editor() !== arriving, text: selected(workspace.editor()).text })
+    .toEqual({ started: true, text: "" });
+});
+
+it("opens the Chapter of a later result of another Chapter during the open, and selects its match", async () => {
+  const workspace = await openWorkspace((server) => {
+    server.texts[CHAPTER_B] = { ...server.texts[CHAPTER_B]!, body: "Beta星辰" };
+    server.texts[CHAPTER_C] = { ...server.texts[CHAPTER_C]!, body: "Gamma星辰" };
+    server.search = [searchMatch(CHAPTER_B, BLOCK, 4, 6), searchMatch(CHAPTER_C, BLOCK, 5, 7)];
+  });
+  const [inB, inC] = await searchFor(workspace, "星辰");
+  workspace.server.hold(READ_B);
+
+  inB!.click();
+  await expect.poll(() => workspace.server.isHeld(READ_B)).toBe(true);
+  inC!.click();
+  workspace.server.release(READ_B);
+
+  await expect.poll(() => workspace.shown().title).toBe("Chapter C");
+  await expect.poll(() => selected(workspace.editor())).toEqual({ block: 0, from: 5, to: 7, text: "星辰" });
+  expect(workspace.server.switches).toEqual([[CHAPTER, CHAPTER_C]]);
+});
+
+it("selects the match of a result that waits for a switch with Arrival Input after a Challenge rate limit", async () => {
+  const workspace = await openWorkspace((server) => {
+    server.texts[CHAPTER_C] = { ...server.texts[CHAPTER_C]!, body: "Gamma星辰" };
+    server.search = [searchMatch(CHAPTER_C, BLOCK, 5, 7)];
+  });
+  const [inC] = await searchFor(workspace, "星辰");
+  await workspace.copy(CHAPTER_B);
+  workspace.stopIdle();
+  workspace.server.limited = true;
+  workspace.server.hold(CHALLENGE);
+  workspace.button(CHAPTER_B).click();
+  await expect.poll(() => workspace.server.isHeld(CHALLENGE)).toBe(true);
+  await workspace.typeAtEnd("?");
+  workspace.server.release(CHALLENGE);
+  await expect.poll(() => workspace.waits.length).toBe(1);
+
+  inC!.click();
+  workspace.server.acceptEdits = true;
+  workspace.waits[0]!();
+
+  await expect.poll(() => workspace.shown().title).toBe("Chapter C");
+  await expect.poll(() => selected(workspace.editor())).toEqual({ block: 0, from: 5, to: 7, text: "星辰" });
+  expect({ stored: workspace.server.texts[CHAPTER_B]!.body, switches: workspace.server.switches })
+    .toEqual({ stored: "Beta?", switches: [[CHAPTER, CHAPTER_B], [CHAPTER_B, CHAPTER_C]] });
+});
+
+it.each([
+  { input: "no Arrival Input", typed: false, switches: [[CHAPTER, CHAPTER_C]] },
+  { input: "Arrival Input", typed: true, switches: [[CHAPTER, CHAPTER_B], [CHAPTER_B, CHAPTER_C]] },
+])("opens the Chapter of a result clicked during a switch in the contents with $input, and selects its match",
+  async ({ typed, switches }) => {
+    const workspace = await openWorkspace((server) => {
+      server.texts[CHAPTER_C] = { ...server.texts[CHAPTER_C]!, body: "Gamma星辰" };
+      server.search = [searchMatch(CHAPTER_C, BLOCK, 5, 7)];
+    });
+    const [inC] = await searchFor(workspace, "星辰");
+    await workspace.copy(CHAPTER_B);
+    workspace.stopIdle();
+    workspace.server.hold(READ_B);
+    workspace.button(CHAPTER_B).click();
+    await expect.poll(() => workspace.server.isHeld(READ_B)).toBe(true);
+    if (typed) await workspace.typeAtEnd("?");
+
+    inC!.click();
+    workspace.server.acceptEdits = true;
+    workspace.server.release(READ_B);
+
+    await expect.poll(() => workspace.shown().title).toBe("Chapter C");
+    await expect.poll(() => selected(workspace.editor())).toEqual({ block: 0, from: 5, to: 7, text: "星辰" });
+    expect({ stored: workspace.server.texts[CHAPTER_B]!.body, switches: workspace.server.switches })
+      .toEqual({ stored: typed ? "Beta?" : "Beta", switches });
+  });
+
+it("opens no Chapter for a Proposal navigation that started before a click on a result of the shown Chapter", async () => {
+  const workspace = await openWorkspace((server) => {
+    seedRun(server, CHAPTER_C, [RETURN_C]);
+    server.search = [searchMatch(CHAPTER, BLOCK, 1, 3)];
+  });
+  await expect.poll(() => workspace.root.querySelector("[data-proposal-return]")?.tagName).toBe("BUTTON");
+  const [row] = await searchFor(workspace, "as");
+  workspace.stopIdle();
+  // The navigation to Chapter C waits for its Chapter read when the author clicks the result.
+  workspace.server.hold(READ_C);
+  workspace.root.querySelector<HTMLButtonElement>("[data-proposal-return]")!.click();
+  await expect.poll(() => workspace.server.isHeld(READ_C)).toBe(true);
+  row!.click();
+  await expect.poll(() => selected(workspace.editor()).text).toBe("as");
+
+  workspace.server.release(READ_C);
+  await expect.poll(() => workspace.server.answered.includes(READ_C)).toBe(true);
+  // A save after the read: the navigation sends no request after its read.
+  workspace.server.acceptEdits = true;
+  await workspace.typeAtEnd("!");
+  await expect.poll(workspace.runIdle).toBe(true);
+  await expect.poll(workspace.saveState).toBe("saved");
+
+  expect({ title: workspace.shown().title, switches: workspace.server.switches })
+    .toEqual({ title: "Chapter A", switches: [] });
+});
