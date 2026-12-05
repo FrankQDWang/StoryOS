@@ -200,13 +200,31 @@ fn evaluate_search(
                     }
                     utf16 += utf16_len(&block.text[byte..start_byte]);
                     byte = start_byte + request.query_text.len();
+                    let head = &block.text[..start_byte];
+                    let tail = &block.text[byte..];
+                    // Each side has whole characters, so a cut divides no UTF-8 or UTF-16 sequence.
+                    let first = head
+                        .char_indices()
+                        .rev()
+                        .nth(MANUSCRIPT_SEARCH_SIDE_CHARS - 1)
+                        .map_or(0, |(index, _)| index);
+                    let last = tail
+                        .char_indices()
+                        .nth(MANUSCRIPT_SEARCH_SIDE_CHARS)
+                        .map_or(tail.len(), |(index, _)| index);
                     items.push(ManuscriptSearchMatch {
                         chapter_id: chapter.chapter_id.clone(),
                         manuscript_block_id: block.manuscript_block_id.clone(),
                         start: utf16,
                         end: utf16 + query_utf16,
-                        before: side_before(&block.text[..start_byte]),
-                        after: side_after(&block.text[byte..]),
+                        before: ManuscriptSearchSide {
+                            text: head[first..].to_owned(),
+                            truncated: first > 0,
+                        },
+                        after: ManuscriptSearchSide {
+                            text: tail[..last].to_owned(),
+                            truncated: last < tail.len(),
+                        },
                     });
                     utf16 += query_utf16;
                 }
@@ -236,36 +254,6 @@ fn evaluate_search(
         items,
         page_count,
     })
-}
-
-fn side_before(head: &str) -> ManuscriptSearchSide {
-    match head
-        .char_indices()
-        .rev()
-        .nth(MANUSCRIPT_SEARCH_SIDE_CHARS - 1)
-    {
-        Some((start, _)) => ManuscriptSearchSide {
-            text: head[start..].to_owned(),
-            truncated: start > 0,
-        },
-        None => ManuscriptSearchSide {
-            text: head.to_owned(),
-            truncated: false,
-        },
-    }
-}
-
-fn side_after(tail: &str) -> ManuscriptSearchSide {
-    match tail.char_indices().nth(MANUSCRIPT_SEARCH_SIDE_CHARS) {
-        Some((end, _)) => ManuscriptSearchSide {
-            text: tail[..end].to_owned(),
-            truncated: true,
-        },
-        None => ManuscriptSearchSide {
-            text: tail.to_owned(),
-            truncated: false,
-        },
-    }
 }
 
 #[cfg(test)]
