@@ -1,5 +1,6 @@
 // ADR 0107, section 2: a tab that comes to the front shows the later Revision of another tab, with its own input on it.
 import { afterEach, expect, it, vi } from "vitest";
+import { userEvent } from "vitest/browser";
 
 import assistanceFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-project-assistance.json";
 import setCurrentChapterFixture from "../../../../generated/golden-wire/storyos-public-release-1/set-current-chapter.json";
@@ -1279,30 +1280,36 @@ it("shows the text of a group with no Admission on its Chapter at each load, wit
     .toEqual({ requests: [...load, ...load, `${OUTCOME}${server.keys[0]}`].sort(), switches: [], unexpected: [] });
 });
 
-it("selects the match of a search result that the author clicked while the tab catches up, on the later Revision",
-  async () => {
-    const server = fakeServer();
-    await withView(server, async (root) => {
-      server.writeInOtherTab();
-      const creation = gate();
-      server.gates.creation = creation.opened;
-      document.dispatchEvent(new Event("visibilitychange"));
-      // The catch-up makes the editor read-only, and the new Editor Session of the later Revision waits.
-      await expect.poll(() => server.requests.includes(CREATION)
-        && !manuscriptIsEditable(manuscriptEditor(root, window))).toBe(true);
-      root.querySelector<HTMLInputElement>('input[name="manuscript-search-selection"][value="manuscript"]')!.click();
-      const input = root.querySelector<HTMLInputElement>('input[name="manuscript-search-query"]')!;
-      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, "渡口");
-      input.dispatchEvent(new Event("input", { bubbles: true }));
-      input.form!.requestSubmit();
-      await expect.poll(() => root.querySelector<HTMLButtonElement>("[data-search-match] button")).not.toBeNull();
+it.each([
+  { action: "no action", press: false },
+  { action: "a pointer press", press: true },
+])("gives the place of a search result clicked while the tab catches up to the editor of the later Revision, with "
+  + "$action in the editor after the click", async ({ press }) => {
+  const server = fakeServer();
+  await withView(server, async (root) => {
+    server.writeInOtherTab();
+    const creation = gate();
+    server.gates.creation = creation.opened;
+    document.dispatchEvent(new Event("visibilitychange"));
+    // The catch-up makes the editor read-only, and the new Editor Session of the later Revision waits.
+    await expect.poll(() => server.requests.includes(CREATION)
+      && !manuscriptIsEditable(manuscriptEditor(root, window))).toBe(true);
+    root.querySelector<HTMLInputElement>('input[name="manuscript-search-selection"][value="manuscript"]')!.click();
+    const input = root.querySelector<HTMLInputElement>('input[name="manuscript-search-query"]')!;
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, "渡口");
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    input.form!.requestSubmit();
+    await expect.poll(() => root.querySelector<HTMLButtonElement>("[data-search-match] button")).not.toBeNull();
 
-      root.querySelector<HTMLButtonElement>("[data-search-match] button")!.click();
-      creation.open();
+    root.querySelector<HTMLButtonElement>("[data-search-match] button")!.click();
+    // The read-only editor holds the place in its state until the new editor takes it.
+    if (press) await userEvent.click(manuscriptEditor(root, window).querySelector("p")!);
+    creation.open();
 
-      await expect.poll(() => ({ ...shown(root), selected: getSelection()!.toString() }), { timeout: 10_000 })
-        .toEqual({ text: "雨夜，风起。\n渡口。", editable: true, save: "saved", failure: "", stored: NEW_SESSION,
-          selected: "渡口" });
-      expect(server.unexpected).toEqual([]);
-    });
+    await expect.poll(() => shown(root), { timeout: 10_000 }).toEqual({ text: "雨夜，风起。\n渡口。", editable: true,
+      save: "saved", failure: "", stored: NEW_SESSION });
+    for (let frame = 0; frame < 5; frame += 1) await new Promise(requestAnimationFrame);
+    await expect.poll(() => getSelection()!.toString()).toBe(press ? "" : "渡口");
+    expect(server.unexpected).toEqual([]);
   });
+});

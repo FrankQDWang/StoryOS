@@ -45,7 +45,7 @@ async function searchRows(query: string, items: Record<string, unknown>[], unexp
     const request = `${init?.method ?? "GET"} ${new URL(input instanceof Request ? input.url : input).pathname}`;
     if (request !== `POST ${SEARCH}`) {
       unexpected.push(request);
-      return new Response("", { status: 404 });
+      throw new Error(`unexpected request: ${request}`);
     }
     return new Response(JSON.stringify({
       schema_id: "storyos.query.manuscript-search.response.v1", completeness: "complete", items, lag: "0",
