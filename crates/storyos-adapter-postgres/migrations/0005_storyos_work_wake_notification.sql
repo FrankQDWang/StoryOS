@@ -37,8 +37,7 @@ CREATE TRIGGER agent_runs_storyos_work
     FOR EACH ROW WHEN (
         (NEW.status = 'queued'
          AND NEW.run_kind IN ('author', 'memory_capture', 'memory_consolidation', 'intent_pass'))
-        OR (NEW.status = 'cancelled' AND NEW.wakeup_pending
-            AND (NEW.lease_expires_at IS NULL OR NEW.lease_expires_at <= clock_timestamp())))
+        OR (NEW.status = 'cancelled' AND NEW.wakeup_pending AND NEW.lease_expires_at IS NULL))
     EXECUTE FUNCTION storyos.notify_storyos_work();
 
 CREATE TRIGGER memory_work_schedules_storyos_work

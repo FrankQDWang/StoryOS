@@ -130,7 +130,8 @@ async fn the_claimed_chapter_row_that_gets_its_due_time_back_sends_a_wake_notifi
 }
 
 /// A Live mark came during an index claim. The completion of the claim clears the lease, and the
-/// row stays claimable for the new mark.
+/// row stays claimable for the new mark. The claims, the mark during a claim, and a completion
+/// with no new mark send none.
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
 async fn the_completion_of_an_index_claim_after_a_live_mark_sends_a_wake_notification() {
@@ -139,19 +140,22 @@ async fn the_completion_of_an_index_claim_after_a_live_mark_sends_a_wake_notific
     let (scope, _, _) = embedding_project(&store, &admin, ["41a", "41b"], FAKE).await;
     index_marks(&admin, &scope, MarkedChapters::Live).await;
     park_other_work(&admin, &scope).await;
+    let mut probe = WakeProbe::listen().await;
     let claimed = claim(&store, FAKE_ONLY).await.unwrap();
     index_marks(&admin, &scope, MarkedChapters::Live).await;
-    let mut probe = WakeProbe::listen().await;
+    let claim_and_mark = probe.arrived().await;
 
-    let completed = store
-        .complete_passage_index_work(&claimed, PASSAGE_CUT_REVISION)
-        .await
-        .unwrap();
+    let complete = |claimed| store.complete_passage_index_work(claimed, PASSAGE_CUT_REVISION);
+    let completed = complete(&claimed).await.unwrap();
+    let after_mark = probe.arrived().await;
+    let claimed = claim(&store, FAKE_ONLY).await.unwrap();
+    let completed_again = complete(&claimed).await.unwrap();
 
     assert_eq!(
-        (completed, probe.arrived().await),
-        (true, vec![WORK_CHANNEL.to_owned()])
+        (claim_and_mark, completed, after_mark),
+        (vec![], true, vec![WORK_CHANNEL.to_owned()])
     );
+    assert_eq!((completed_again, probe.arrived().await), (true, vec![]));
 }
 
 /// A Live mark on a row with an expired lease and a quiet time makes the row claimable at once.
