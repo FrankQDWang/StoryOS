@@ -1,6 +1,5 @@
 import { StoryOSProtocolError } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import type { GetAgentRunResponse } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
-import { settledRun } from "./assistant-run-outcome.ts";
 
 /** P1 of #2075: the panel tries again by itself. */
 export const RESULT_UNCONFIRMED_SENTENCE = "无法确认请求结果，请稍后检查。";
@@ -67,7 +66,8 @@ export function readFailureSentence(error: unknown): string {
  * Keeps one Run Watch for a Run that works, and does the recovery after its loss or after 40 seconds with no byte
  * (ADR 0112 section 6). The first recovery after a Run Watch that gave an event starts at once. A failure of the Run
  * read or of the open, or a Run Watch that gave no event, waits 1 s, doubled to 8 s, and an event sets the wait back to
- * 1 s. Each status other than 429 and 5xx stops the follow. Returns the close.
+ * 1 s. Each status other than 429 and 5xx stops the follow. The panel closes the follow when an answer shows the Run
+ * settled, before the follow takes that answer. Returns the close.
  */
 export function followRun({ start, read, watch, onEvent, onFailure }: {
   /** `watch` when the panel shows an answer of the Run that works, else `read`. */
@@ -114,7 +114,6 @@ export function followRun({ start, read, watch, onEvent, onFailure }: {
     const live = step();
     const signal = (controller = new AbortController()).signal;
     let evented = false;
-    let settled = false;
     const silent = () => {
       clearTimeout(quiet);
       quiet = setTimeout(() => { if (live()) ended(undefined); }, SILENCE_MS);
@@ -129,13 +128,12 @@ export function followRun({ start, read, watch, onEvent, onFailure }: {
       if (!live()) return;
       evented = true;
       wait = FIRST_WAIT_MS;
-      settled = settledRun(run);
       onEvent(run);
-    }, () => { if (live()) silent(); }).then(() => { if (live() && !settled) ended(undefined); }, (error: unknown) => { if (live()) ended(error); });
+    }, () => { if (live()) silent(); }).then(() => { if (live()) ended(undefined); }, (error: unknown) => { if (live()) ended(error); });
   };
   const recover = () => {
     const live = step();
-    read().then((run) => { if (live() && run !== undefined && !settledRun(run)) open(); }, (error: unknown) => {
+    read().then((run) => { if (live() && run !== undefined) open(); }, (error: unknown) => {
       if (live()) failed(error instanceof RunReadFailure ? error.failure : error);
     });
   };
