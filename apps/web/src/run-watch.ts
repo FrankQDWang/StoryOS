@@ -86,9 +86,9 @@ export const ENDED_FOLLOW: Follow = { read: () => Promise.resolve("none"), close
  * starts between `pagehide` and `pageshow` starts in that state.
  */
 export function followRequest({ start, hidden: startHidden, read, check, apply, watch, fail }: {
-  /** `watch` after an applied answer of a Run that works, `read` for a first read, `end` after a settled Run. */
-  start: "watch" | "read" | "idle" | "end";
-  /** True when the follow starts between `pagehide` and `pageshow`: a start `watch` or `read` waits for `pageshow`. */
+  /** `watch` after an applied answer of a Run that works, `idle` before the first read, `end` after a settled Run. */
+  start: "watch" | "idle" | "end";
+  /** True when the follow starts between `pagehide` and `pageshow`: a start `watch` waits for `pageshow`. */
   hidden: boolean;
   /** The Run read, with the search of the Run ID when the record has none. `undefined` when no Run was found. */
   read: (signal: AbortSignal) => Promise<GetAgentRunResponse | undefined>;
@@ -102,8 +102,7 @@ export function followRequest({ start, hidden: startHidden, read, check, apply, 
   fail: (failure: unknown) => void;
 }): Follow {
   let hidden = startHidden;
-  let state: "read" | "watch" | "wait" | "idle" | "hidden" | "end" = hidden && (start === "watch" || start === "read")
-    ? "hidden" : start;
+  let state: "read" | "watch" | "wait" | "idle" | "hidden" | "end" = hidden && start === "watch" ? "hidden" : start;
   let turn = 0;
   let wait = FIRST_WAIT_MS;
   // True after the follow applied an answer of the Run.
@@ -209,7 +208,6 @@ export function followRequest({ start, hidden: startHidden, read, check, apply, 
   globalThis.addEventListener("pagehide", hide);
   globalThis.addEventListener("pageshow", show);
   if (state === "watch") open();
-  else if (state === "read") void readStep();
   return {
     read: (request) => {
       if (state === "end") return Promise.resolve("none");

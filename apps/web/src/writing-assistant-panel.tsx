@@ -561,7 +561,7 @@ export function WritingAssistantPanel({
    * Run, and the Conversation of the request record that the panel shows at that moment, in the Conversation selection
    * of the start. Else it changes nothing.
    */
-  const startFollow = (current: RequestReference, start: "watch" | "read" | "idle" | "end"): Follow => {
+  const startFollow = (current: RequestReference, start: "watch" | "idle" | "end"): Follow => {
     follow.current?.follow.close();
     const selection = openSequence.current;
     const { correlationId } = current;
@@ -671,7 +671,7 @@ export function WritingAssistantPanel({
 
   useEffect(() => {
     if (reference === undefined || context === undefined) return;
-    void startFollow(reference, "read").read("share").finally(() => setStoredReadDone(true));
+    void startFollow(reference, "idle").read("share").finally(() => setStoredReadDone(true));
   }, [context?.scope.owner_user_id, context?.scope.project_id]);
 
   const terminal = run !== undefined && settledRun(run);
