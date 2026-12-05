@@ -22,7 +22,7 @@ use crate::shared_tests::memory_capture_loop::{record, script};
 use crate::shared_tests::memory_work_schedule::claim_due;
 use crate::shared_tests::passage_index_work::{FAKE_ONLY, claim, configured, park_other_work};
 use crate::shared_tests::project_embedding_binding::{FAKE, embedding_project};
-use crate::shared_tests::wake_probe::WakeProbe;
+use crate::shared_tests::wake_probe::{WakeProbe, park_work_of};
 use crate::work_wake_notification_tests::index_marks;
 
 /// A Conversation capture that settles after a later completed Run of the author makes the
@@ -53,7 +53,9 @@ async fn a_conversation_capture_that_settles_after_a_later_run_sends_a_wake_noti
 
     run_capture(&store, &admin, &scope, &capture.run_id).await;
 
-    assert_eq!(probe.arrived().await, [WORK_CHANNEL]);
+    let arrived = probe.arrived().await;
+    park_work_of(&admin, &[&scope]).await;
+    assert_eq!(arrived, [WORK_CHANNEL]);
 }
 
 /// A capture that stores an observation makes the consolidation row of the Project due now when
@@ -72,7 +74,9 @@ async fn a_capture_with_an_observation_makes_the_consolidation_due_and_sends_a_w
 
     run_capture(&store, &admin, &scope, &started.run_id).await;
 
-    assert_eq!(probe.arrived().await, [WORK_CHANNEL]);
+    let arrived = probe.arrived().await;
+    park_work_of(&admin, &[&scope]).await;
+    assert_eq!(arrived, [WORK_CHANNEL]);
 }
 
 /// The completion of a Run of the author releases the held row of a Chapter. The commit and the
@@ -97,7 +101,9 @@ async fn the_release_of_a_held_chapter_row_sends_a_wake_notification() {
 
     complete(&store, &admin, &scope, &first).await;
 
-    assert_eq!(probe.arrived().await, [WORK_CHANNEL]);
+    let arrived = probe.arrived().await;
+    park_work_of(&admin, &[&scope]).await;
+    assert_eq!(arrived, [WORK_CHANNEL]);
 }
 
 /// The claim of a due Chapter row decides for an earlier Chapter in Chapter order. That Chapter
@@ -115,12 +121,10 @@ async fn the_claimed_chapter_row_that_gets_its_due_time_back_sends_a_wake_notifi
 
     let claimed = f.store.claim_due_memory_work().await.unwrap().unwrap();
 
+    let arrived = probe.arrived().await;
+    park_work_of(&f.admin, &[&f.scope]).await;
     assert_eq!(
-        (
-            claimed.source,
-            claimed.outcome.diagnostic(),
-            probe.arrived().await
-        ),
+        (claimed.source, claimed.outcome.diagnostic(), arrived),
         (
             MemoryWorkSource::Chapter(chapter_a),
             "revision_read",
@@ -155,7 +159,9 @@ async fn the_completion_of_an_index_claim_after_a_live_mark_sends_a_wake_notific
         (claim_and_mark, completed, after_mark),
         (vec![], true, vec![WORK_CHANNEL.to_owned()])
     );
-    assert_eq!((completed_again, probe.arrived().await), (true, vec![]));
+    let arrived = probe.arrived().await;
+    park_work_of(&admin, &[&scope]).await;
+    assert_eq!((completed_again, arrived), (true, vec![]));
 }
 
 /// A Live mark on a row with an expired lease and a quiet time makes the row claimable at once.
@@ -177,5 +183,7 @@ async fn a_live_mark_on_a_row_with_an_expired_lease_sends_a_wake_notification() 
 
     index_marks(&admin, &scope, MarkedChapters::Live).await;
 
-    assert_eq!(probe.arrived().await, [WORK_CHANNEL]);
+    let arrived = probe.arrived().await;
+    park_work_of(&admin, &[&scope]).await;
+    assert_eq!(arrived, [WORK_CHANNEL]);
 }

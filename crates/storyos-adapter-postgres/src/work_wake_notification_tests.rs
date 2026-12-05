@@ -32,7 +32,7 @@ use crate::shared_tests::memory_work_schedule::make_due;
 use crate::shared_tests::model_gateway::{NoEmbeddings, claim_run};
 use crate::shared_tests::passage_index_work::{configured, deploy};
 use crate::shared_tests::project_embedding_binding::{FAKE, embedding_project};
-use crate::shared_tests::wake_probe::WakeProbe;
+use crate::shared_tests::wake_probe::{WakeProbe, park_work_of};
 use crate::statement_cache::Client;
 
 /// The tables from which the Worker claims: the claims of `claim_next_work` (readable export,
@@ -104,7 +104,7 @@ async fn the_trigger_guard_refuses_a_claim_table_with_no_trigger() {
 #[ignore = "run through scripts/verify-project-scope.sh"]
 async fn a_run_start_sends_a_wake_notification() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
-    let (store, _admin) = stores().await;
+    let (store, admin) = stores().await;
     let call = create_agent_run_call(&store, /*base*/ 0x42a0).await;
     let mut probe = WakeProbe::listen().await;
 
@@ -113,7 +113,9 @@ async fn a_run_start_sends_a_wake_notification() {
         .await
         .unwrap();
 
-    assert_eq!(probe.arrived().await, [WORK_CHANNEL]);
+    let arrived = probe.arrived().await;
+    park_work_of(&admin, &[&call.envelope.project_scope]).await;
+    assert_eq!(arrived, [WORK_CHANNEL]);
 }
 
 /// The same write sends a Wake Notification when it commits, and none when it rolls back.
@@ -122,7 +124,7 @@ async fn a_run_start_sends_a_wake_notification() {
 async fn a_transaction_that_rolls_back_sends_no_wake_notification() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
-    let (_scope, _chapter_id, run_id) = queued(&store, "423").await;
+    let (scope, _chapter_id, run_id) = queued(&store, "423").await;
     park_queued_author_runs(&admin).await;
     let mut probe = WakeProbe::listen().await;
     let queue = |end: &str| {
@@ -137,8 +139,10 @@ async fn a_transaction_that_rolls_back_sends_no_wake_notification() {
     let rolled_back = probe.arrived().await;
     admin.batch_execute(&queue("COMMIT")).await.unwrap();
 
+    let committed = probe.arrived().await;
+    park_work_of(&admin, &[&scope]).await;
     assert_eq!(
-        (rolled_back, probe.arrived().await),
+        (rolled_back, committed),
         (vec![], vec![WORK_CHANNEL.to_owned()])
     );
 }
@@ -160,7 +164,9 @@ async fn a_steering_input_for_a_paused_run_sends_a_wake_notification() {
         .await
         .unwrap();
 
-    assert_eq!(probe.arrived().await, [WORK_CHANNEL]);
+    let arrived = probe.arrived().await;
+    park_work_of(&admin, &[&scope]).await;
+    assert_eq!(arrived, [WORK_CHANNEL]);
 }
 
 /// The author cancels while the request of RunStep 1 is out. The claim of the Worker and its
@@ -181,7 +187,9 @@ async fn a_cancellation_with_a_model_attempt_in_flight_sends_a_wake_notification
 
     let _fenced = settle(&store, &admin, &scope, &run_id, &author).await;
 
-    assert_eq!(probe.arrived().await, [WORK_CHANNEL]);
+    let arrived = probe.arrived().await;
+    park_work_of(&admin, &[&scope]).await;
+    assert_eq!(arrived, [WORK_CHANNEL]);
 }
 
 /// The claim of a due Conversation row starts a capture: a new background Run.
@@ -190,12 +198,14 @@ async fn a_cancellation_with_a_model_attempt_in_flight_sends_a_wake_notification
 async fn a_new_background_run_sends_a_wake_notification() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
-    due_conversation(&store, &admin, "426").await;
+    let (scope, _) = due_conversation(&store, &admin, "426").await;
     let mut probe = WakeProbe::listen().await;
 
     store.claim_due_memory_work().await.unwrap().unwrap();
 
-    assert_eq!(probe.arrived().await, [WORK_CHANNEL]);
+    let arrived = probe.arrived().await;
+    park_work_of(&admin, &[&scope]).await;
+    assert_eq!(arrived, [WORK_CHANNEL]);
 }
 
 /// A Project of `prefix` with one completed Run of the author, and its Conversation row due now.
@@ -225,12 +235,14 @@ async fn a_background_run_that_gives_way_sends_a_wake_notification() {
     let MemoryWorkOutcome::Started(capture) = claimed.outcome else {
         unreachable!("the due row starts a capture")
     };
-    let claim = claim_run(&admin, scope, capture.run_id).await;
+    let claim = claim_run(&admin, scope.clone(), capture.run_id).await;
     let mut probe = WakeProbe::listen().await;
 
     store.give_back(&claim).await.unwrap();
 
-    assert_eq!(probe.arrived().await, [WORK_CHANNEL]);
+    let arrived = probe.arrived().await;
+    park_work_of(&admin, &[&scope]).await;
+    assert_eq!(arrived, [WORK_CHANNEL]);
 }
 
 /// The delete of a character entry of the Project makes the intent pass of the Project due now
@@ -251,7 +263,9 @@ async fn a_memory_entry_delete_that_makes_the_intent_pass_due_sends_a_wake_notif
 
     delete(&store, &scope, 0x42f6, &entry_id, 1).await.unwrap();
 
-    assert_eq!(probe.arrived().await, [WORK_CHANNEL]);
+    let arrived = probe.arrived().await;
+    park_work_of(&admin, &[&scope]).await;
+    assert_eq!(arrived, [WORK_CHANNEL]);
 }
 
 /// The id that the seed of Memory entries gives to `key`.
@@ -288,7 +302,9 @@ async fn a_chapter_row_due_at_the_capture_settlement_sends_a_wake_notification()
 
     f.run_capture(&capture).await;
 
-    assert_eq!(probe.arrived().await, [WORK_CHANNEL]);
+    let arrived = probe.arrived().await;
+    park_work_of(&f.admin, &[&f.scope]).await;
+    assert_eq!(arrived, [WORK_CHANNEL]);
 }
 
 #[tokio::test]
@@ -306,7 +322,9 @@ async fn a_memory_work_row_due_later_sends_no_wake_notification() {
         .unwrap();
     admin.batch_execute("COMMIT").await.unwrap();
 
-    assert_eq!(probe.arrived().await, Vec::<String>::new());
+    let arrived = probe.arrived().await;
+    park_work_of(&admin, &[&scope]).await;
+    assert_eq!(arrived, Vec::<String>::new());
 }
 
 /// The Live mark of a new embedding binding, the rebuild of the index, and the mark of a change
@@ -328,7 +346,9 @@ async fn a_live_passage_index_mark_sends_a_wake_notification() {
 
     index_marks(&admin, &scope, MarkedChapters::Live).await;
 
-    assert_eq!(probe.arrived().await, [WORK_CHANNEL]);
+    let arrived = probe.arrived().await;
+    park_work_of(&admin, &[&scope]).await;
+    assert_eq!(arrived, [WORK_CHANNEL]);
 }
 
 #[tokio::test]
@@ -341,7 +361,9 @@ async fn a_passage_index_mark_with_a_quiet_time_sends_no_wake_notification() {
 
     index_marks(&admin, &scope, MarkedChapters::Changed(&[&chapter_id])).await;
 
-    assert_eq!(probe.arrived().await, Vec::<String>::new());
+    let arrived = probe.arrived().await;
+    park_work_of(&admin, &[&scope]).await;
+    assert_eq!(arrived, Vec::<String>::new());
 }
 
 /// The Projects in which the Live mark of the rebuild makes a row claimable: a Project with a
@@ -416,6 +438,9 @@ async fn the_rebuild_of_the_passage_index_sends_a_wake_notification() {
     for project in projects {
         before.push(marks(project).await);
     }
+    let snapshot = "CREATE TEMPORARY TABLE marks_before AS
+                    SELECT project_id, chapter_id, mark_generation FROM storyos.passage_index_work";
+    admin.batch_execute(snapshot).await.unwrap();
     let mut probe = WakeProbe::listen().await;
     tokio::time::sleep(Duration::from_millis(1100)).await;
 
@@ -426,7 +451,17 @@ async fn the_rebuild_of_the_passage_index_sends_a_wake_notification() {
         rose.push(marks(project).await > before);
     }
     assert_eq!((claimable >= 2, rose), (true, vec![true; 3]));
-    assert_eq!(probe.arrived().await, vec![WORK_CHANNEL; claimable]);
+    let arrived = probe.arrived().await;
+    park_work_of(admin, &projects).await;
+    // The rebuild also marks the rows of the Projects of other tests.
+    let marked = "UPDATE storyos.passage_index_work AS work
+                     SET not_before = clock_timestamp() + interval '1 day'
+                   WHERE NOT EXISTS (SELECT 1 FROM marks_before AS b
+                                      WHERE (b.project_id, b.chapter_id, b.mark_generation)
+                                          = (work.project_id, work.chapter_id, work.mark_generation));
+                  DROP TABLE marks_before";
+    admin.batch_execute(marked).await.unwrap();
+    assert_eq!(arrived, vec![WORK_CHANNEL; claimable]);
 }
 
 /// The model destination of a Worker that serves no Model Registration, so that its turns claim

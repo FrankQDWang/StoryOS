@@ -385,8 +385,10 @@ async fn a_cancellation_of_a_working_subrun_with_a_model_attempt_in_flight_sends
 
     let stopped = commanded(&store, &admin, (&scope, &run_id), cancel).await;
 
+    let arrived = probe.arrived().await;
+    crate::shared_tests::wake_probe::park_work_of(&admin, &[&scope]).await;
     assert_eq!(
-        (stopped, probe.arrived().await),
+        (stopped, arrived),
         (
             true,
             vec![crate::listener_connection::WORK_CHANNEL.to_owned()]

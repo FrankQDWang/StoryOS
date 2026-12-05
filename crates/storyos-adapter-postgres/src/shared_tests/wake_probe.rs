@@ -51,3 +51,27 @@ impl WakeProbe {
         }
     }
 }
+
+/// Parks the work that a wake test leaves in `projects`, at the end of the test: each queued Run
+/// becomes paused, each cancelled Run loses its wake-up mark, each Memory work row loses its due
+/// time, and each passage index row waits 1 day. A later test that claims the next work of the
+/// database then claims its own work. These writes send no Wake Notification.
+pub(crate) async fn park_work_of(admin: &Client, projects: &[&storyos_application::ProjectScope]) {
+    let project_ids: Vec<&str> = projects
+        .iter()
+        .map(|scope| scope.project_id.as_ref())
+        .collect();
+    let parked = "UPDATE storyos.agent_runs
+                     SET status = 'paused', lease_expires_at = NULL, wakeup_pending = false
+                   WHERE project_id = ANY($1::text[]::uuid[]) AND status = 'queued';
+                  UPDATE storyos.agent_runs SET wakeup_pending = false
+                   WHERE project_id = ANY($1::text[]::uuid[]) AND status = 'cancelled';
+                  UPDATE storyos.memory_work_schedules SET due_at = NULL
+                   WHERE project_id = ANY($1::text[]::uuid[]);
+                  UPDATE storyos.passage_index_work
+                     SET not_before = clock_timestamp() + interval '1 day'
+                   WHERE project_id = ANY($1::text[]::uuid[])";
+    for statement in parked.split_inclusive(';') {
+        admin.execute(statement, &[&project_ids]).await.unwrap();
+    }
+}
