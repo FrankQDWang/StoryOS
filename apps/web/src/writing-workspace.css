@@ -605,7 +605,7 @@ li[data-chapter-id] { position: relative; }
 .tree-panel :is([data-confirm-delete-volume], [data-confirm-delete-chapter]) { margin-left: auto; }
 .tree-panel :is([data-confirm-delete-volume], [data-confirm-delete-chapter], [data-cancel-delete-volume], [data-cancel-delete-chapter]) { order: 2; border: 0; background: transparent; padding: 5px; font-size: 12px; }
 
-.tree-panel nav > ul { overflow: auto; min-height: 0; padding: 18px 0 8px; scrollbar-width: thin; }
+.tree-panel nav > ul { overflow: auto; min-height: 0; padding: 18px 0 8px; scrollbar-width: thin; scrollbar-gutter: stable; }
 .tree-panel nav > ul > li { margin-bottom: 10px; }
 
 .tree-panel [data-manuscript-search] { flex: none; padding: 0 22px 8px; }

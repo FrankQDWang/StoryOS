@@ -28,8 +28,8 @@ afterEach(async () => {
 });
 
 /**
- * Shows the contents of a Volume `第一卷` with the Chapter `雨夜来客` in the tree panel of a workspace. The fake Server
- * records and throws at each request: the delete question sends no request.
+ * Shows the contents of a Volume `第一卷` with the Chapter `雨夜来客` in the tree panel of a workspace, with a height in
+ * which the list just fits. The fake Server records and throws at each request: the delete question sends no request.
  */
 async function showContents(unexpected: string[]) {
   const page = document.createElement("section");
@@ -54,6 +54,12 @@ async function showContents(unexpected: string[]) {
         onRemoveChapter: () => {}, onRemoveVolume: () => {} }));
     });
   });
+  // The list just fits in the panel, so the line of the question makes it scroll.
+  const list = page.querySelector<HTMLElement>(".tree-panel nav > ul")!;
+  const free = page.querySelector("nav")!.getBoundingClientRect().bottom - list.getBoundingClientRect().bottom;
+  page.style.height = `${600 - Math.floor(free)}px`;
+  expect({ fits: list.scrollHeight <= list.clientHeight, free: Math.floor(page.querySelector("nav")!
+    .getBoundingClientRect().bottom - list.getBoundingClientRect().bottom) }).toEqual({ fits: true, free: 0 });
   return page;
 }
 
@@ -85,6 +91,11 @@ it.each([
     });
 
     const shown = measure(titleOf());
+    // Headless Chrome shows no scroll bar. With a classic scroll bar, as on Windows or Linux, the list keeps the width
+    // of the title only when it reserves the space of the scroll bar before it scrolls.
+    const list = page.querySelector<HTMLElement>(".tree-panel nav > ul")!;
+    expect({ scrolls: list.scrollHeight > list.clientHeight, gutter: getComputedStyle(list).scrollbarGutter })
+      .toEqual({ scrolls: true, gutter: "stable" });
     const rowBox = page.querySelector(row)!.getBoundingClientRect();
     const question = [`[data-confirm-delete-${kind}]`, `[data-cancel-delete-${kind}]`]
       .map((name) => page.querySelector(name)!.getBoundingClientRect());
