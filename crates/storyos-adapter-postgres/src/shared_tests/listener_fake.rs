@@ -3,17 +3,15 @@
 //! tells it to. With paused time, the clock moves to the next timer when no task can run, also
 //! while socket bytes are on their way. An in-memory write makes its reader ready at once.
 
-use std::future::Future;
-use std::pin::Pin;
 use std::sync::Arc;
 
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _, DuplexStream, ReadHalf};
 use tokio::sync::{Mutex, mpsc};
 use tokio::time::Instant;
 
+use crate::connection_pool::Arrival;
 use crate::connection_pool::listener_support::listener_over;
-use crate::connection_pool::{Arrival, ListenerDriver};
-use crate::statement_cache::Client;
+use crate::listener_connection::OpenedFuture;
 
 /// The one statement text of `LISTEN` that the fake accepts.
 const LISTEN: &[u8] = b"LISTEN storyos_work\0";
@@ -57,10 +55,8 @@ pub(crate) enum Startup {
     Silent,
 }
 
-pub(crate) type OpenFuture =
-    Pin<Box<dyn Future<Output = Result<(Client, ListenerDriver), tokio_postgres::Error>> + Send>>;
 /// Opens a listener connection to the fake server.
-pub(crate) type Open = Box<dyn Fn(mpsc::UnboundedSender<Arrival>) -> OpenFuture + Send + Sync>;
+pub(crate) type Open = Box<dyn Fn(mpsc::UnboundedSender<Arrival>) -> OpenedFuture + Send + Sync>;
 
 pub(crate) struct FakeServer {
     startup: Startup,
@@ -89,7 +85,7 @@ impl FakeServer {
     pub(crate) fn open(&self) -> Open {
         let (startup, reported, told) =
             (self.startup, self.reported.clone(), Arc::clone(&self.told));
-        Box::new(move |arrivals| -> OpenFuture {
+        Box::new(move |arrivals| -> OpenedFuture {
             let (client_end, server_end) = tokio::io::duplex(/*max_buf_size*/ 4096);
             tokio::spawn(serve(
                 server_end,

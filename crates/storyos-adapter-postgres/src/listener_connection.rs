@@ -173,11 +173,17 @@ pub fn start_listener_connection(
     channels: Vec<ListenerChannel>,
     liveness: Liveness,
 ) -> JoinHandle<()> {
-    let open = move |arrivals| {
+    spawn_listener(database_open(database_url), channels, liveness)
+}
+
+/// The connect of a listener connection to `database_url`.
+fn database_open(
+    database_url: String,
+) -> impl Fn(mpsc::UnboundedSender<Arrival>) -> OpenedFuture + Send + Sync + 'static {
+    move |arrivals| {
         let database_url = database_url.clone();
-        async move { crate::connection_pool::listener(&database_url, arrivals).await }
-    };
-    spawn_listener(open, channels, liveness)
+        Box::pin(async move { crate::connection_pool::listener(&database_url, arrivals).await })
+    }
 }
 
 fn spawn_listener<F>(
@@ -193,6 +199,7 @@ where
 
 /// The result of an attempt to open the listener connection.
 type Opened = Result<(Client, ListenerDriver), tokio_postgres::Error>;
+pub(crate) type OpenedFuture = Pin<Box<dyn Future<Output = Opened> + Send>>;
 
 /// Keeps the listener connection that `open` opens: after each loss, it waits and opens a new one.
 /// The drop of the future drops `channels`, and thus ends the signals to their users.
@@ -255,7 +262,7 @@ async fn session<F: Future<Output = Opened>>(
     let mut statement: Option<LivenessAnswer<'_>> = None;
     loop {
         // The answer comes first: a loss then leaves each arrival in `arrived`, and its drop gives
-        // their signals.
+        // their signals. A due statement comes before the arrivals, so that they cannot delay it.
         tokio::select! {
             biased;
             answer = async { statement.as_mut()?.await.into() }, if statement.is_some() => {
@@ -266,15 +273,15 @@ async fn session<F: Future<Output = Opened>>(
                     Some(Err(loss)) => return loss,
                 }
             }
+            _ = async { ticks.as_mut().map(tokio::time::Interval::tick)?.await; Some(()) },
+                if ticks.is_some() && statement.is_none() => {
+                statement = Some(Box::pin(answer_in_time(liveness_statement(&client))));
+            }
             arrival = arrived.receiver.recv() => {
                 let Some(arrival) = arrival else {
                     return Loss::ConnectionClosed;
                 };
                 give(channels, arrival);
-            }
-            _ = async { ticks.as_mut().map(tokio::time::Interval::tick)?.await; Some(()) },
-                if ticks.is_some() && statement.is_none() => {
-                statement = Some(Box::pin(answer_in_time(liveness_statement(&client))));
             }
         }
     }
@@ -373,42 +380,44 @@ pub async fn listen_command(
     line: impl FnMut(String),
 ) -> Result<(), ListenFailure> {
     let store = PostgresProjectReader::new(database_url);
-    let url = database_url.to_owned();
-    let start = |channels| start_listener_connection(url, channels, liveness);
+    let open = database_open(database_url.to_owned());
     let end = tokio::time::sleep(duration);
-    listen(start, end, || queue_usage(&store), line).await
+    listen(open, liveness, end, || queue_usage(&store), line).await
 }
 
-/// The listen command with the start of its listener and the read of the queue use. At `end`, the
-/// listener stops, and the command gives the lines of the signals of each Wake Notification that
-/// the listener accepted before. A queue use that it cannot read stops the command with an error.
-async fn listen<Q, E>(
-    start: impl FnOnce(Vec<ListenerChannel>) -> JoinHandle<()>,
-    end: impl Future<Output = ()>,
+/// The listen command with the connect of its listener and the read of the queue use. At `end`,
+/// the listener stops, also while a line waits for its output, and the command gives the lines of
+/// the signals of each Wake Notification that the listener accepted before. A queue use that it
+/// cannot read stops the command with an error.
+async fn listen<F, Q, E>(
+    open: impl Fn(mpsc::UnboundedSender<Arrival>) -> F + Send + Sync + 'static,
+    liveness: Liveness,
+    end: impl Future<Output = ()> + Send + 'static,
     read_queue_use: impl Fn() -> Q,
     mut line: impl FnMut(String),
 ) -> Result<(), ListenFailure>
 where
+    F: Future<Output = Opened> + Send + 'static,
     Q: Future<Output = Result<String, E>>,
     E: Into<Box<dyn std::error::Error + Send + Sync>>,
 {
     let (channel, mut wake) = ListenerChannel::each(WakeChannel::Work);
-    let listener = start(vec![channel]);
-    let mut output = Box::pin(async {
+    let listener = spawn_listener(open, vec![channel], liveness);
+    let stop = listener.abort_handle();
+    let deadline = tokio::spawn(async move {
+        end.await;
+        stop.abort();
+    });
+    let output = async {
         while let Some(signal) = wake.recv().await {
             line(signal_line(signal, &read_queue_use).await?);
         }
         Ok(())
-    });
-    let stopped = tokio::select! {
-        () = end => None,
-        stopped = &mut output => Some(stopped),
     };
+    let stopped = output.await;
     listener.abort();
-    match stopped {
-        Some(stopped) => stopped,
-        None => output.await,
-    }
+    deadline.abort();
+    stopped
 }
 
 /// The line of one signal. The time is the arrival time of the signal, not the time of the line.

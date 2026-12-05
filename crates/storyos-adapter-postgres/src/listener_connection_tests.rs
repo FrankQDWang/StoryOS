@@ -6,13 +6,12 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime};
 
 use tokio::sync::mpsc;
-use tracing::Instrument as _;
 use tracing_subscriber::fmt::format::FmtSpan;
 
 use super::*;
 use crate::shared_tests::author_edit::AUTHOR_EDIT_TEST_LOCK;
 use crate::shared_tests::command_sequence_support::stores;
-use crate::shared_tests::listener_fake::{Action, FakeServer, Open, OpenFuture, Request, Startup};
+use crate::shared_tests::listener_fake::{Action, FakeServer, Open, Request, Startup};
 use crate::statement_cache::Client;
 
 /// The application name that the tests give to the listener connection, so that the admin
@@ -103,11 +102,7 @@ async fn signal_in_time(wake: &mut mpsc::UnboundedReceiver<WakeSignal>) -> WakeS
 async fn the_listener_gives_each_committed_notification_and_listens_again_after_a_loss() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (_store, admin) = stores().await;
-    let url = listener_url();
-    let open: Open = Box::new(move |arrivals| -> OpenFuture {
-        let url = url.clone();
-        Box::pin(async move { crate::connection_pool::listener(&url, arrivals).await })
-    });
+    let open: Open = Box::new(database_open(listener_url()));
     let (listener, mut wake, events) = listener(open, Liveness::NoStatement);
 
     let mut signals = vec![kind(Some(signal_in_time(&mut wake).await))];
@@ -188,29 +183,18 @@ async fn a_connect_or_a_listen_with_no_answer_in_10_seconds_is_a_loss() {
     }
 
     let ten = Duration::from_secs(10);
-    assert_eq!(
-        results,
-        [
-            (
-                Loss::ConnectFailed,
-                ten,
-                vec![],
-                "none",
-                vec![(Request::Connect, ZERO)]
-            ),
-            (
-                Loss::ListenFailed,
-                ten,
-                vec![],
-                "none",
-                vec![
-                    (Request::Connect, ZERO),
-                    (Request::Listen, ZERO),
-                    (Request::End, ten)
-                ]
-            )
-        ]
-    );
+    let failed = |loss, requests| (loss, ten, Vec::<ListenerEvent>::new(), "none", requests);
+    let connect = vec![(Request::Connect, ZERO)];
+    let listen = vec![
+        (Request::Connect, ZERO),
+        (Request::Listen, ZERO),
+        (Request::End, ten),
+    ];
+    let expected = [
+        failed(Loss::ConnectFailed, connect),
+        failed(Loss::ListenFailed, listen),
+    ];
+    assert_eq!(results, expected);
 }
 
 /// Each `LISTEN` that completes gives its event and the signal of its channel before the next
@@ -256,21 +240,14 @@ async fn a_notification_before_the_answer_of_listen_gives_its_signal_first() {
     let later = server.request_in(Duration::from_secs(95)).await;
     listener.abort();
 
+    let kinds = [first, second].map(|signal| kind(Some(signal)));
+    let ordered = at(first) <= at(second);
+    let listened = [Request::Connect, Request::Listen];
+    let given = ["storyos_work", "listen_completed"];
+    let listens = vec![ListenerEvent::Listens(WakeChannel::Work)];
     assert_eq!(
-        (
-            requests,
-            [kind(Some(first)), kind(Some(second))],
-            at(first) <= at(second),
-            later,
-            events_of(&events)
-        ),
-        (
-            [Request::Connect, Request::Listen],
-            ["storyos_work", "listen_completed"],
-            true,
-            None,
-            vec![ListenerEvent::Listens(WakeChannel::Work)]
-        )
+        (requests, kinds, ordered, later, events_of(&events)),
+        (listened, given, true, None, listens)
     );
 }
 
@@ -362,6 +339,37 @@ async fn a_liveness_statement_with_no_answer_in_10_seconds_is_a_loss() {
     );
 }
 
+/// ADR 0112 section 3: a due liveness statement starts before the Wake Notifications that are
+/// ready at that time. The listener gives their signals while the statement waits, so the fake
+/// server sees the statement before the listener gave them all.
+#[tokio::test(start_paused = true)]
+async fn a_due_liveness_statement_starts_before_the_ready_notifications() {
+    let mut server = FakeServer::new(Startup::Answered);
+    let (fake, (senders, mut sender)) = (server.open(), mpsc::unbounded_channel());
+    let open: Open = Box::new(move |arrivals: mpsc::UnboundedSender<Arrival>| {
+        senders.send(arrivals.clone()).unwrap();
+        fake(arrivals)
+    });
+    let (listener, mut wake, _events) = listener(open, Liveness::Statements);
+    let arrivals = sender.recv().await.unwrap();
+    let requests = [server.request().await.0, server.request().await.0];
+    server.act(Action::AnswerListen);
+    let completed = kind(wake.recv().await);
+
+    let arrival = (WORK_CHANNEL.to_owned(), SystemTime::UNIX_EPOCH);
+    (0..10_000).for_each(|_| arrivals.send(arrival.clone()).unwrap());
+    tokio::time::advance(Duration::from_secs(30)).await;
+    let liveness = (completed, server.request().await.0);
+    let given = std::iter::from_fn(|| wake.try_recv().ok()).count();
+    listener.abort();
+
+    let listened = [Request::Connect, Request::Listen];
+    assert_eq!(
+        (requests, liveness, given < 10_000),
+        (listened, ("listen_completed", Request::Liveness), true)
+    );
+}
+
 /// A Wake Notification that arrives in one read with a failed answer of the liveness statement
 /// gives its signal before the loss ends the session. The driver accepts both before the session
 /// runs, and the session takes the answer first, so the loss finds the arrival still in its queue.
@@ -432,28 +440,27 @@ async fn the_events_of_the_listener_connection_have_their_fields_and_no_span() {
         .finish();
     let _default = tracing::subscriber::set_default(subscriber);
 
-    async {
-        let mut server = FakeServer::new(Startup::Answered);
-        let (channel, mut wake) = ListenerChannel::each(WakeChannel::Work);
-        let listener = spawn_listener(server.open(), vec![channel], Liveness::Statements);
-        listen_and_wait_for_the_liveness_statement(&mut server, &mut wake).await;
-        server.act(Action::AnswerLiveness(0.5));
-        let requests = [server.request().await, server.request().await];
-        let reopened = server.request().await;
-        listener.abort();
-        assert_eq!(
-            (requests, reopened),
-            (
-                [
-                    (Request::Liveness, Duration::from_secs(60)),
-                    (Request::End, Duration::from_secs(70))
-                ],
-                (Request::Connect, Duration::from_secs(71))
-            )
-        );
-    }
-    .instrument(tracing::info_span!("caller"))
-    .await;
+    let mut server = FakeServer::new(Startup::Answered);
+    let (channel, mut wake) = ListenerChannel::each(WakeChannel::Work);
+    let listener = {
+        let _caller = tracing::info_span!("caller").entered();
+        spawn_listener(server.open(), vec![channel], Liveness::Statements)
+    };
+    listen_and_wait_for_the_liveness_statement(&mut server, &mut wake).await;
+    server.act(Action::AnswerLiveness(0.5));
+    let requests = [server.request().await, server.request().await];
+    let reopened = server.request().await;
+    listener.abort();
+    assert_eq!(
+        (requests, reopened),
+        (
+            [
+                (Request::Liveness, Duration::from_secs(60)),
+                (Request::End, Duration::from_secs(70))
+            ],
+            (Request::Connect, Duration::from_secs(71))
+        )
+    );
 
     let caller = lines_of(&projection, module_path!());
     let listener = lines_of(&projection, "storyos_adapter_postgres::listener_connection");
@@ -470,7 +477,9 @@ async fn the_events_of_the_listener_connection_have_their_fields_and_no_span() {
     );
 }
 
-/// The drop of the driver closes the listener connection, also while its client stays.
+/// The drop of the driver closes the listener connection, also while its client stays. When the
+/// drop returns, no send of the driver can add an arrival, also when the task of the driver has
+/// not stopped yet. Thus a drain after the drop gets each arrival.
 #[tokio::test(start_paused = true)]
 async fn the_drop_of_the_listener_driver_closes_its_connection() {
     let mut server = FakeServer::new(Startup::Answered);
@@ -478,14 +487,15 @@ async fn the_drop_of_the_listener_driver_closes_its_connection() {
     let (_client, driver) = (server.open())(arrivals).await.unwrap();
 
     drop(driver);
+    let at_drop = arrived.try_recv();
 
     assert_eq!(
+        (server.request().await.0, server.request().await.0, at_drop),
         (
-            server.request().await.0,
-            server.request().await.0,
-            arrived.recv().await
-        ),
-        (Request::Connect, Request::End, None)
+            Request::Connect,
+            Request::End,
+            Err(mpsc::error::TryRecvError::Disconnected)
+        )
     );
 }
 
@@ -518,10 +528,11 @@ async fn the_line_of_a_wake_notification_has_its_arrival_time() {
     assert_eq!(line.ok().as_deref(), Some(expected));
 }
 
-/// Starts the listen command on a fake server for `duration` with `read` as the read of the queue
-/// use. The lines have no time.
+/// Starts the listen command on a fake server for `duration` with `liveness` and with `read` as
+/// the read of the queue use. The lines have no time.
 fn listen_on_fake<Q, E>(
     duration: Duration,
+    liveness: Liveness,
     read: impl Fn() -> Q + Send + Sync + 'static,
 ) -> (
     FakeServer,
@@ -540,8 +551,7 @@ where
             let kind = line.split(" at=").next().unwrap_or_default();
             printed.send(kind.to_owned()).unwrap();
         };
-        let start = |channels| spawn_listener(open, channels, Liveness::NoStatement);
-        listen(start, tokio::time::sleep(duration), read, line).await
+        listen(open, liveness, tokio::time::sleep(duration), read, line).await
     });
     (server, lines, command)
 }
@@ -564,7 +574,8 @@ async fn the_listen_command_gives_the_lines_of_the_signals_before_its_end() {
         tokio::time::sleep(Duration::from_secs(8)).await;
         Ok::<_, std::io::Error>("0".to_owned())
     };
-    let (mut server, mut lines, command) = listen_on_fake(Duration::from_secs(5), read);
+    let (mut server, mut lines, command) =
+        listen_on_fake(Duration::from_secs(5), Liveness::NoStatement, read);
     listen_completes(&mut server, &mut lines).await;
     let start = tokio::time::Instant::now();
     server.act(Action::Notify);
@@ -572,19 +583,17 @@ async fn the_listen_command_gives_the_lines_of_the_signals_before_its_end() {
     let result = tokio::time::timeout(Duration::from_secs(60), command).await;
     let result = result.expect("the command ends").unwrap();
 
+    let (printed, ended) = (
+        [lines.recv().await, lines.recv().await],
+        server.request().await,
+    );
+    let (wake, end) = (
+        [Some("wake_notification".to_owned()), None],
+        Duration::from_secs(5),
+    );
     assert_eq!(
-        (
-            result.is_ok(),
-            start.elapsed(),
-            [lines.recv().await, lines.recv().await],
-            server.request().await
-        ),
-        (
-            true,
-            Duration::from_secs(8),
-            [Some("wake_notification".to_owned()), None],
-            (Request::End, Duration::from_secs(5))
-        )
+        (result.is_ok(), start.elapsed(), printed, ended),
+        (true, Duration::from_secs(8), wake, (Request::End, end))
     );
 }
 
@@ -594,26 +603,91 @@ async fn the_listen_command_gives_the_lines_of_the_signals_before_its_end() {
 async fn the_listen_command_gives_the_line_of_an_arrival_before_the_answer_of_listen() {
     let _test_guard = EVENT_TEST_LOCK.lock().await;
     let read = || async { Ok::<_, std::io::Error>("0".to_owned()) };
-    let (mut server, mut lines, command) = listen_on_fake(Duration::from_secs(5), read);
+    let (mut server, mut lines, command) =
+        listen_on_fake(Duration::from_secs(5), Liveness::NoStatement, read);
     let requests = [server.request().await.0, server.request().await.0];
     server.act(Action::Notify);
 
     let result = tokio::time::timeout(Duration::from_secs(60), command).await;
     let result = result.expect("the command ends").unwrap();
 
+    let (printed, ended) = (
+        [lines.recv().await, lines.recv().await],
+        server.request().await,
+    );
+    let (wake, end) = (
+        [Some("wake_notification".to_owned()), None],
+        Duration::from_secs(5),
+    );
     assert_eq!(
-        (
-            requests,
-            result.is_ok(),
-            [lines.recv().await, lines.recv().await],
-            server.request().await
-        ),
+        (requests, result.is_ok(), printed, ended),
         (
             [Request::Connect, Request::Listen],
             true,
-            [Some("wake_notification".to_owned()), None],
-            (Request::End, Duration::from_secs(5))
+            wake,
+            (Request::End, end)
         )
+    );
+}
+
+/// The end of the listen command stops the listener also while the output of a line blocks its
+/// thread, so that the listener accepts no Wake Notification after the end.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_end_of_the_listen_command_stops_the_listener_while_a_line_blocks() {
+    let _test_guard = EVENT_TEST_LOCK.lock().await;
+    let mut server = FakeServer::new(Startup::Answered);
+    let ((printed, mut lines), (release, blocked)) =
+        (mpsc::unbounded_channel(), std::sync::mpsc::channel());
+    let line = move |line: String| {
+        let kind = line.split(" at=").next().unwrap_or_default().to_owned();
+        let wake = kind == "wake_notification";
+        printed.send(kind).unwrap();
+        wake.then(|| blocked.recv().unwrap());
+    };
+    let (ended, end) = tokio::sync::oneshot::channel::<()>();
+    let end = async { end.await.unwrap() };
+    let read = || async { Ok::<_, std::io::Error>("0".to_owned()) };
+    let command = listen(server.open(), Liveness::NoStatement, end, read, line);
+    let command = tokio::spawn(command);
+    listen_completes(&mut server, &mut lines).await;
+    server.act(Action::Notify);
+    let held = lines.recv().await;
+
+    ended.send(()).unwrap();
+    let stopped = server.request_in(SIGNAL_LIMIT).await;
+    release.send(()).unwrap();
+
+    assert_eq!(
+        (
+            held.as_deref(),
+            stopped.map(|(request, _)| request),
+            command.await.unwrap().is_ok()
+        ),
+        (Some("wake_notification"), Some(Request::End), true)
+    );
+}
+
+/// The listen command sends the liveness statement 30 seconds after `LISTEN` only with
+/// `Liveness::Statements`.
+#[tokio::test(start_paused = true)]
+async fn the_listen_command_sends_the_liveness_statement_only_in_its_mode() {
+    let _test_guard = EVENT_TEST_LOCK.lock().await;
+    let mut requests = Vec::new();
+    for liveness in [Liveness::Statements, Liveness::NoStatement] {
+        let read = || async { Ok::<_, std::io::Error>("0".to_owned()) };
+        let (mut server, mut lines, command) =
+            listen_on_fake(Duration::from_secs(40), liveness, read);
+        listen_completes(&mut server, &mut lines).await;
+        requests.push(server.request().await);
+        command.await.unwrap().unwrap();
+    }
+
+    assert_eq!(
+        requests,
+        [
+            (Request::Liveness, Duration::from_secs(30)),
+            (Request::End, Duration::from_secs(40))
+        ]
     );
 }
 
@@ -630,7 +704,8 @@ async fn a_queue_use_that_the_listen_command_cannot_read_stops_it() {
             }
             Err::<String, _>(std::io::Error::other("refused"))
         };
-        let (mut server, mut lines, command) = listen_on_fake(Duration::from_secs(60), read);
+        let (mut server, mut lines, command) =
+            listen_on_fake(Duration::from_secs(60), Liveness::NoStatement, read);
         listen_completes(&mut server, &mut lines).await;
         let start = tokio::time::Instant::now();
         server.act(Action::Notify);
@@ -656,28 +731,33 @@ async fn a_queue_use_that_the_listen_command_cannot_read_stops_it() {
     );
 }
 
-/// The lines of the listen command until the line of the last of `count` Wake Notifications after
-/// its first line. The end of the command waits for those lines, and a deadline of 60 seconds
-/// stops a test that does not get them.
+/// The lines of the listen command with `count` Wake Notifications after its first line. The
+/// command ends when its listener connection accepted `count` arrivals, which the test counts
+/// before the listener gets them, and not when it printed a number of lines. A deadline of 60
+/// seconds stops a test that does not get them.
 async fn listen_lines(admin: &Client, liveness: Liveness, count: usize) -> Vec<String> {
     let url = listener_url();
     let store = PostgresProjectReader::new(&url);
     let (printed, mut lines) = mpsc::unbounded_channel();
-    let (all_printed, end) = tokio::sync::oneshot::channel();
-    let mut all_printed = Some(all_printed);
-    let mut seen = 0;
-    let line = move |line| {
-        printed.send(line).unwrap();
-        seen += 1;
-        if seen == count + 1 {
-            all_printed.take().map(|all_printed| all_printed.send(()));
+    let line = move |line| printed.send(line).unwrap();
+    let (counted, mut accepted) = mpsc::unbounded_channel();
+    let connect = database_open(url);
+    let open = move |arrivals: mpsc::UnboundedSender<Arrival>| {
+        let (tee, mut teed) = mpsc::unbounded_channel();
+        let counted = counted.clone();
+        tokio::spawn(async move {
+            while let Some(arrival) = teed.recv().await {
+                let _sent = (arrivals.send(arrival), counted.send(()));
+            }
+        });
+        connect(tee)
+    };
+    let end = async move {
+        for _ in 0..count {
+            accepted.recv().await;
         }
     };
-    let start = |channels| start_listener_connection(url, channels, liveness);
-    let end = async {
-        let _all_printed = end.await;
-    };
-    let command = listen(start, end, || queue_usage(&store), line);
+    let command = listen(open, liveness, end, || queue_usage(&store), line);
     let notifications = async {
         let first = tokio::time::timeout(SIGNAL_LIMIT, lines.recv())
             .await
@@ -694,9 +774,7 @@ async fn listen_lines(admin: &Client, liveness: Liveness, count: usize) -> Vec<S
         .expect("the command ends in 60 seconds");
     result.unwrap();
     let mut received = vec![first];
-    while let Ok(line) = lines.try_recv() {
-        received.push(line);
-    }
+    received.extend(std::iter::from_fn(|| lines.try_recv().ok()));
     received
 }
 

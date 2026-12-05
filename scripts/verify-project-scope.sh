@@ -190,7 +190,17 @@ assert_packaged_worker_listens() {
     rm -f "$listen_log"
     exit 1
   fi
-  listen_lines=$(env -u STORYOS_LOG STORYOS_DATABASE_URL="$runtime_url" "$worker_bin" --listen 1 2>"$listen_log")
+  # The check waits up to 30 seconds for the first line of the command, and then stops it.
+  env -u STORYOS_LOG STORYOS_DATABASE_URL="$runtime_url" "$worker_bin" --listen 600 >"$listen_log.out" 2>"$listen_log" &
+  listen_pid=$!
+  attempt=0
+  while [ ! -s "$listen_log.out" ] && [ "$attempt" -lt 300 ] && kill -0 "$listen_pid" 2>/dev/null; do
+    attempt=$((attempt + 1)) && sleep 0.1
+  done
+  kill "$listen_pid" 2>/dev/null || true
+  wait "$listen_pid" 2>/dev/null || true
+  listen_lines=$(cat "$listen_log.out")
+  rm -f "$listen_log.out"
   if ! printf '%s\n' "$listen_lines" | head -n 1 | grep '^listen_completed at=' >/dev/null ||
     ! grep '"message":"listener connection listens"' "$listen_log" | grep '"channel":"storyos_work"' >/dev/null; then
     echo "The listen command of the packaged Worker gave no completed LISTEN: $listen_lines" >&2

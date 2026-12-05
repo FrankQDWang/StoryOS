@@ -77,13 +77,18 @@ pub(crate) async fn open(database_url: &str) -> Result<Client, tokio_postgres::E
 /// A notification that arrived on a listener connection: its channel and its arrival time.
 pub(crate) type Arrival = (String, SystemTime);
 
+/// The sender of the arrivals of a listener connection. The driver sends while it holds the lock.
+type ArrivalSender = Arc<Mutex<Option<mpsc::UnboundedSender<Arrival>>>>;
+
 /// The task that drives a listener connection. Its drop stops the task and closes the connection,
-/// also while a statement waits for an answer.
-pub(crate) struct ListenerDriver(JoinHandle<()>);
+/// also while a statement waits for an answer. The abort of the task does not wait for the task,
+/// so the drop also removes the sender: after the drop, no arrival comes.
+pub(crate) struct ListenerDriver(JoinHandle<()>, ArrivalSender);
 
 impl Drop for ListenerDriver {
     fn drop(&mut self) {
         self.0.abort();
+        self.1.lock().map(|mut arrivals| arrivals.take()).ok();
     }
 }
 
@@ -94,8 +99,10 @@ pub(crate) async fn listener(
     database_url: &str,
     arrivals: mpsc::UnboundedSender<Arrival>,
 ) -> Result<(Client, ListenerDriver), tokio_postgres::Error> {
-    let (client, task) = open_with(database_url, Notifications::Forwarded(arrivals)).await?;
-    Ok((client, ListenerDriver(task)))
+    let arrivals = Arc::new(Mutex::new(Some(arrivals)));
+    let notifications = Notifications::Forwarded(Arc::clone(&arrivals));
+    let (client, task) = open_with(database_url, notifications).await?;
+    Ok((client, ListenerDriver(task, arrivals)))
 }
 
 /// What the driver of a connection does with its notifications.
@@ -103,7 +110,7 @@ enum Notifications {
     /// A connection of the pool listens to no channel.
     Dropped,
     /// A listener connection gives each notification with its arrival time.
-    Forwarded(mpsc::UnboundedSender<Arrival>),
+    Forwarded(ArrivalSender),
 }
 
 async fn open_with(
@@ -126,7 +133,8 @@ async fn open_with(
     ))
 }
 
-/// Drives `connection` until it ends, and gives each notification to `arrivals`.
+/// Drives `connection` until it ends, and gives each notification to `arrivals`. The end of the
+/// connection removes the sender, so that the receiver sees the end.
 async fn drive<S, T>(mut connection: Connection<S, T>, notifications: Notifications)
 where
     S: AsyncRead + AsyncWrite + Unpin,
@@ -137,12 +145,20 @@ where
     {
         if let (AsyncMessage::Notification(notification), Notifications::Forwarded(arrivals)) =
             (message, &notifications)
-            && arrivals
-                .send((notification.channel().to_owned(), SystemTime::now()))
-                .is_err()
         {
-            return;
+            let arrival = (notification.channel().to_owned(), SystemTime::now());
+            let arrivals = arrivals.lock();
+            let sender = arrivals
+                .as_ref()
+                .ok()
+                .and_then(|arrivals| arrivals.as_ref());
+            if sender.is_none_or(|sender| sender.send(arrival).is_err()) {
+                break;
+            }
         }
+    }
+    if let Notifications::Forwarded(arrivals) = notifications {
+        arrivals.lock().map(|mut arrivals| arrivals.take()).ok();
     }
 }
 

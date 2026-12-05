@@ -1,6 +1,8 @@
 //! Test support of the connection module: a listener connection over another stream, for the
 //! fake server of the listener tests.
 
+use std::sync::{Arc, Mutex};
+
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::sync::mpsc;
 use tokio_postgres::{Config, NoTls};
@@ -18,7 +20,8 @@ where
 {
     let config = Config::new().user("storyos").clone();
     let (client, connection) = config.connect_raw(stream, NoTls).await?;
-    let notifications = Notifications::Forwarded(arrivals);
-    let driver = ListenerDriver(tokio::spawn(drive(connection, notifications)));
+    let arrivals = Arc::new(Mutex::new(Some(arrivals)));
+    let notifications = Notifications::Forwarded(Arc::clone(&arrivals));
+    let driver = ListenerDriver(tokio::spawn(drive(connection, notifications)), arrivals);
     Ok((Client::new(client), driver))
 }
