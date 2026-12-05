@@ -12,7 +12,7 @@ serde_json.workspace = true
 storyos-application = { path = "../storyos-application" }
 storyos-core = { path = "../storyos-core" }
 storyos-contracts = { path = "../storyos-contracts" }
-tokio.workspace = true
+tokio = { workspace = true, features = ["sync", "time"] }
 tokio-postgres.workspace = true
 tokio-rustls.workspace = true
 tracing.workspace = true
@@ -23,6 +23,8 @@ storyos-adapter-fake-destination = { path = "../storyos-adapter-fake-destination
 storyos-adapter-mcp-client = { path = "../storyos-adapter-mcp-client" }
 storyos-adapter-volcengine-responses = { path = "../storyos-adapter-volcengine-responses" }
 storyos-worker = { path = "../storyos-worker" }
+tokio = { workspace = true, features = ["io-util", "net", "test-util"] }
+tracing-subscriber.workspace = true
 
 [build-dependencies]
 serde_json.workspace = true

@@ -111,6 +111,20 @@ The dump is a backup of the whole instance, and not Project Restore. The dumps s
 
 `make check-full` runs the same scripts in the drill `scripts/verify-personal-instance-restore.sh`: it writes one Chapter through the packaged Server, runs `backup.sh`, runs `restore.sh` into a second new database, and reads the Chapter there. `make verify-personal-instance` runs the other scripts in an Ubuntu 24.04 container with the Linux package of the commit. It needs the network, and a fake `systemctl` starts the commands of the units, because a container has no systemd.
 
+## The notification queue
+
+A listener connection of the Worker binary uses the runtime URL ([ADR 0112](../adr/0112-wake-the-worker-and-the-server-with-a-database-notification-and-push-the-run-read-to-the-page.md) section 3). The Server of the instance runs with `STORYOS_WORKER=0`, so it keeps none. A listener connection must keep one database session, so the runtime URL must use the session pooler, and not a pooler in transaction mode. The listener connection opens no transaction. A listener connection writes each loss (`listener connection lost` with its `reason`), each completed `LISTEN` (`listener connection listens` with its `channel`), and a use of the notification queue above 0.1 (`notification queue use is high` with `queue_usage_permille`) to stderr of its process. In this release, only the listen command below starts a listener connection, so read these events in stderr of that command.
+
+A session of another client that listens and stays in one transaction holds back the cleanup of the notification queue. When the queue is full, PostgreSQL refuses each commit that sends a Wake Notification, and the Run start, the export request, and other writes fail. Do these steps when the log shows a high queue use or such failures:
+
+1. **(author)** Find the warning of PostgreSQL in the log of the database project. PostgreSQL writes it when the queue is half full, and it names the process ID of a session that holds back the queue. Use only that process ID.
+2. **(author)** With the admin connection, confirm that the session with that process ID is in a transaction: `SELECT pid, state, xact_start FROM pg_stat_activity WHERE pid = <process ID>;`. The `state` is `idle in transaction` or `active`, and `xact_start` is not empty.
+3. **(author)** End that session: `SELECT pg_terminate_backend(<process ID>);`. Do not end a session that the warning does not name. The oldest open transaction of the database can be of a session that does not listen, and the end of that session cleans nothing.
+4. **(author)** Read the use of the queue: `SELECT pg_notification_queue_usage();`. Confirm that the value falls. When it does not fall, the next warning names the next session: do steps 1 to 4 again.
+5. A write that failed at its commit succeeds when the browser or the Worker sends it again after the use fell.
+
+`storyos-worker --listen <seconds>` listens on `storyos_work` for the given number of seconds and claims no work. It prints one line to stdout for each completed `LISTEN`, with the time of the answer in UTC (`listen_completed at=<time>`). It prints one line for each Wake Notification, with the arrival time in UTC and the use of the queue (`wake_notification at=<time> queue_usage=<use>`). `--no-liveness` turns off the liveness statement. When it cannot read the use of the queue for a Wake Notification in 10 seconds, it stops with an error and a status that is not 0.
+
 ## Checklist of the acceptance run
 
 Do these checks on the real instance in the acceptance run (S12-07), and record the result of each one with no secret:
