@@ -9,6 +9,7 @@ import subrunFixture from "../../../../generated/golden-wire/storyos-public-rele
 import { SubrunList } from "../../src/subrun-list.tsx";
 import { WritingAssistantPanel } from "../../src/writing-assistant-panel.tsx";
 import { openPanelHost, seedProseRequest } from "./assistant-panel-harness.ts";
+import { runWatchFake } from "./run-watch-fake.ts";
 import { CHAPTER, OWNER, PROJECT, jsonResponse } from "./scenario.ts";
 
 const scope = { owner_user_id: OWNER, project_id: PROJECT };
@@ -56,8 +57,9 @@ beforeAll(async () => {
 
 /**
  * Renders the panel for the current Run `run` with `earlier` as one history turn when it is given. Each read of the
- * Run gives the next item of `reads`, and each read of a Subrun gives the next item of its list in `records`; the last
- * item stays after that. `tick` fires each refresh that the panel and the drawer scheduled.
+ * Run and each event of its Run Watch give the next item of `reads`, and each read of a Subrun gives the next item of
+ * its list in `records`; the last item stays after that. `tick` sends the next event of the open Run Watch and fires
+ * each refresh that the drawer scheduled.
  */
 async function renderPanel(run: string, reads: readonly object[],
   { earlier, records = {} }: { earlier?: object; records?: Record<string, readonly (object | null)[]> } = {}) {
@@ -74,13 +76,15 @@ async function renderPanel(run: string, reads: readonly object[],
     counts.set(key, count);
     return list[Math.min(count, list.length) - 1];
   };
-  const routes = new Map<string, () => Response>([
+  const watch = runWatchFake();
+  const routes = new Map<string, (init: RequestInit | undefined) => Response>([
     [`GET ${project}/assistance`, () => jsonResponse({ ...assistanceFixture, project_scope: scope })],
     [`GET ${project}/skills`, () => jsonResponse({ ...skillsFixture, project_scope: scope, skills: [] })],
     // A completed Run reads its research sources. This Run has none.
     [`GET ${project}/agent-runs/${run}/research-sources`, () => jsonResponse({ ...sourcesFixture,
       project_scope: scope, run_id: run, snapshots: [], gaps: [], unknown_calls: [] })],
     [`GET ${project}/agent-runs/${run}`, () => jsonResponse({ ...next(run, reads), run_id: run })],
+    [`GET ${project}/agent-runs/${run}/watch`, (init) => watch.answer(init)],
     ...Object.entries(records).map(([subrun, list]) =>
       // A `null` record is a failed read.
       [`GET ${project}/subruns/${subrun}`, () => {
@@ -96,7 +100,7 @@ async function renderPanel(run: string, reads: readonly object[],
       unexpected.push(request);
       throw new Error(`unexpected request: ${request}`);
     }
-    return route();
+    return route(init);
   };
   const scheduled: Array<() => void> = [];
   const panel = openPanelHost();
@@ -132,7 +136,10 @@ async function renderPanel(run: string, reads: readonly object[],
     },
     async tick() {
       const refreshes = scheduled.splice(0);
-      await act(async () => { for (const refresh of refreshes) refresh(); });
+      await act(async () => {
+        if (watch.open > 0) watch.last.send({ ...next(run, reads), run_id: run });
+        for (const refresh of refreshes) refresh();
+      });
       await settle();
     },
   };
@@ -314,7 +321,7 @@ it("reads the record again while the Subrun works, and stops after the end and a
     const readSubrun = `GET ${project}/subruns/${subrun}`;
 
     expect([perStep, records, shown.unexpected]).toEqual([
-      [[readRun], [readSubrun], [readRun, readSubrun], [], [readRun], [readSubrun], [readRun, readSubrun], [readRun]],
+      [[], [readSubrun], [readSubrun], [], [], [readSubrun], [readSubrun], []],
       [["进行中 · 第 1 步", ["指令", BRIEF], ["过程", "先读第一章。"]],
         ["进行中 · 第 2 步", ["指令", BRIEF], ["过程", "先读第一章。", "读取 渡口"]],
         ["进行中 · 第 3 步", ["指令", BRIEF], ["过程", "先读第一章。", "读取 渡口", "查看记忆 林舟"]],

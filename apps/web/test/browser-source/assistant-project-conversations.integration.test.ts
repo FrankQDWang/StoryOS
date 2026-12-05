@@ -13,6 +13,7 @@ import type { AgentRunStatus, CreateAgentRunRequest, ProjectConversationEntry, S
 import { WritingAssistantPanel } from "../../src/writing-assistant-panel.tsx";
 import { applyTrustedInput } from "../support/browser-command-client.ts";
 import { openPanelHost, seedProseRequest } from "./assistant-panel-harness.ts";
+import { runWatchFake } from "./run-watch-fake.ts";
 import { CHAPTER, OWNER, PROJECT, jsonResponse } from "./scenario.ts";
 
 // ADR 0094 section 10: the author opens an earlier Project Conversation in the panel and continues it.
@@ -60,7 +61,11 @@ async function openPanel(setup: Setup) {
   }
   const requests: string[] = [];
   const creates: CreateAgentRunRequest[] = [];
-  const scheduled: Array<() => void> = [];
+  const watch = runWatchFake();
+  const unexpected: string[] = [];
+  // The next Run read waits for `releaseRun`, and then answers with the Run as it is at that time.
+  let heldRun: Promise<void> | undefined;
+  let releaseHeld = () => {};
   const runRead = (run: StoredRun) => ({ ...agentRunFixture, project_scope: scope,
     run_id: run.runId, conversation_id: run.conversationId, status: run.status, results: [],
     decision: ["completed", "refused", "cancelled"].includes(run.status)
@@ -92,8 +97,20 @@ async function openPanel(setup: Setup) {
         runs: rows.map((run) => ({ run_id: run.runId, author_message: run.message, chapter_id: CHAPTER,
           status: run.status, created_at: "2026-11-16T09:30:00.000Z" })), ...setup.conversationOverride });
     }
-    if (route.startsWith("/agent-runs/")) return jsonResponse(runRead(runs.find((run) => run.runId === route.split("/").at(-1))!));
-    if (route === "/anti-forgery-challenges") return jsonResponse(challengeFixture);
+    const method = init?.method ?? "GET";
+    if (method === "GET" && runs.some((run) => route === `/agent-runs/${run.runId}/watch`)) return watch.answer(init);
+    const read = runs.find((run) => route === `/agent-runs/${run.runId}`);
+    if (method === "GET" && read !== undefined) {
+      const gate = heldRun;
+      heldRun = undefined;
+      await gate;
+      return jsonResponse(runRead(read));
+    }
+    if (method === "POST" && route === "/anti-forgery-challenges") return jsonResponse(challengeFixture);
+    if (method !== "POST" || route !== "/agent-runs") {
+      unexpected.push(`${method} ${route}`);
+      throw new Error(`unexpected request ${method} ${route}`);
+    }
     // createAgentRun: the Host admits the Run in the Conversation that the request names, or in Conversation C.
     const request = JSON.parse(String(init?.body)) as CreateAgentRunRequest;
     creates.push(request);
@@ -113,17 +130,16 @@ async function openPanel(setup: Setup) {
     await act(async () => {
       panelHost.root.render(createElement(WritingAssistantPanel, {
         collapsed: false, requestedConversationId: requested,
-        scheduleRefresh: (refresh) => {
-          scheduled.push(refresh);
-          return () => { scheduled.splice(scheduled.indexOf(refresh) >>> 0, 1); };
-        },
         context: { scope, chapterId: CHAPTER, canSubmit: !saving, waitsForSave: saving, baseUrl: location.origin, fetchImpl,
           cryptoImpl: crypto },
       }));
     });
     await settle();
   };
-  cleanup.push(() => panelHost.close());
+  cleanup.push(async () => {
+    await panelHost.close();
+    expect({ unexpected, open: watch.open }).toEqual({ unexpected: [], open: 0 });
+  });
   await mount(setup.requested);
   const click = async (selector: string) => {
     await act(async () => { host.querySelector<HTMLElement>(selector)!.click(); });
@@ -150,15 +166,16 @@ async function openPanel(setup: Setup) {
       await mount();
     },
     text: () => host.querySelector("textarea")!.value,
-    /** The Run reads that the panel scheduled, each with the reference of its render. */
-    scheduled: () => [...scheduled],
-    /** Runs a Run read that `scheduled` gave. */
-    read: async (refresh: () => void) => {
-      await act(async () => { refresh(); });
+    /** Holds the next Run read until `releaseRun`. */
+    holdRunRead: () => { heldRun = new Promise((resolve) => { releaseHeld = resolve; }); },
+    releaseRun: async () => {
+      await act(async () => { releaseHeld(); });
       await settle();
     },
+    /** Sends the newest Run of the open Run Watch, as it is now, as one event. */
     refresh: async () => {
-      await act(async () => { scheduled.shift()!(); });
+      const runId = host.querySelector("[data-writing-assistant]")!.getAttribute("data-assistant-run-id");
+      await act(async () => { watch.last.send(runRead(runs.find((run) => run.runId === runId)!)); });
       await settle();
     },
     reload: async () => {
@@ -290,14 +307,17 @@ it("follows the newest Run of an opened Conversation until it settles, with the 
     const panel = await openPanel({ runs: [earlier[0]!, claimed], stored: current,
       list: [entry(A, "A first", "2026-11-16T09:45:00.000Z")] });
     await panel.open(A);
+    // The panel shows the answer of the Run read of the open, so it opens the Run Watch with no second Run read.
     const inProgress = { runStatus: panel.runStatus(), history: panel.historyButton().disabled,
       cancel: document.querySelector("[data-cancel-agent-run]") !== null,
-      send: document.querySelector(".send-button")?.getAttribute("aria-label") };
+      send: document.querySelector(".send-button")?.getAttribute("aria-label"),
+      reads: panel.requests.filter((request) => request.startsWith(`GET /agent-runs/${claimed.runId}`)) };
     claimed.status = "completed";
     await panel.refresh();
 
     expect({ inProgress, settled: panel.exchanges().at(-1), history: panel.historyButton().disabled }).toEqual({
-      inProgress: { runStatus: "正在处理…", history: true, cancel: true, send: "暂停" },
+      inProgress: { runStatus: "正在处理…", history: true, cancel: true, send: "暂停",
+        reads: [`GET /agent-runs/${claimed.runId}`, `GET /agent-runs/${claimed.runId}/watch`] },
       settled: ["A in progress", "Answer to A in progress"],
       history: false,
     });
@@ -320,7 +340,7 @@ it.each([
   ["a Run read of another Conversation", { requested: A, runOverride: { conversation_id: B } },
     [`GET /conversations/${A}`, `GET /agent-runs/${id("f11")}`, `GET /agent-runs/${id("f12")}`], NOT_FOUND],
   ["a panel with a request that is not settled", { requested: A, stored: run(id("f15"), B, "B waits", { status: "queued" }) },
-    [`GET /agent-runs/${id("f15")}`], NOT_FOUND],
+    [`GET /agent-runs/${id("f15")}`, `GET /agent-runs/${id("f15")}/watch`], NOT_FOUND],
 ] as const)("opens the Conversation of the address for %s, or gives one sentence", async (_, setup, requests, status) => {
   const panel = await openPanel({ runs: earlier, ...setup });
   const shown = panel.exchanges().filter((exchange) => exchange.some((line) => line?.startsWith("A")));
@@ -355,14 +375,15 @@ it("sends a message that waited for the save one time when a later Run read give
   async () => {
     const stored = run(id("f16"), B, "B first", { status: "claimed" });
     const panel = await openPanel({ stored, saving: true });
-    // A read of the Run that answers after the read that settles it.
-    const later = panel.scheduled()[0]!;
+    // A check of the author whose Run read answers after the event that settles the Run.
+    panel.holdRunRead();
+    await panel.click("[data-assistant-inspect]");
     stored.status = "completed";
     await panel.refresh();
     await panel.send("Help.");
     const waiting = panel.creates.length;
     // The read makes a new reference of the same Run and Conversation.
-    await panel.read(later);
+    await panel.releaseRun();
     await panel.saved();
     await expect.poll(() => panel.creates.length).toBe(1);
 

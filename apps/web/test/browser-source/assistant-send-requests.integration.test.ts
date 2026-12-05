@@ -11,6 +11,7 @@ import type { CreateAgentRunRequest } from "../../../../generated/typescript/sto
 import { addDraftReferences } from "../../src/selection-reference-draft.ts";
 import { WritingAssistantPanel } from "../../src/writing-assistant-panel.tsx";
 import { openPanelHost } from "./assistant-panel-harness.ts";
+import { runWatchFake } from "./run-watch-fake.ts";
 import { BLOCK, CHAPTER, OWNER, PROJECT, REVISION, jsonResponse } from "./scenario.ts";
 
 // The requests of one send of the writing assistant (#2059).
@@ -59,6 +60,7 @@ async function openPanel({ answers = {}, held = [] }: { answers?: Record<string,
   const read = new Set<string>();
   const timers: Array<{ callback: () => void; timeout: number; cleared: boolean }> = [];
   let opened = false;
+  const watch = runWatchFake();
   const routes: Record<string, (init: RequestInit | undefined) => Response> = {
     [ASSISTANCE]: () => assistance("available"),
     [SKILLS]: () => jsonResponse({ ...skillsFixture, project_scope: scope, skills: [] }),
@@ -72,6 +74,7 @@ async function openPanel({ answers = {}, held = [] }: { answers?: Record<string,
         open: { kind: "current_chapter", current_chapter_id: CHAPTER } } }, 202),
     // The admitted Run of the fake stays queued.
     [RUN]: () => jsonResponse({ ...agentRunFixture, project_scope: scope, run_id: createFixture.effect.run_id }),
+    [`${RUN}/watch`]: (init) => watch.answer(init),
   };
   // After the open, the panel reads the assistance and the Skills only when the test gives an answer for it.
   const served = (route: string) => answers[route] !== undefined && opened ? answers[route]
@@ -99,7 +102,7 @@ async function openPanel({ answers = {}, held = [] }: { answers?: Record<string,
   const { host } = panelHost;
   cleanup.push(async () => {
     await panelHost.close();
-    expect(unexpected).toEqual([]);
+    expect({ unexpected, open: watch.open }).toEqual({ unexpected: [], open: 0 });
   });
   addDraftReferences(scope, [{ moved: false,
     reference: { kind: "chapter_text", chapter_id: CHAPTER, base_authoritative_revision_id: REVISION,
@@ -108,7 +111,7 @@ async function openPanel({ answers = {}, held = [] }: { answers?: Record<string,
     label: { chapter: "第 1 章 渡口", part: { kind: "paragraphs", first: 1, last: 1 } } }]);
   await act(async () => {
     panelHost.root.render(createElement(WritingAssistantPanel, {
-      collapsed: false, scheduleRefresh: () => () => {},
+      collapsed: false,
       context: { scope, chapterId: CHAPTER, canSubmit: true, baseUrl: location.origin, fetchImpl, cryptoImpl: crypto },
       challengeTimers: {
         setTimeoutImpl: (callback, timeout) => timers.push({ callback, timeout, cleared: false }) - 1,
@@ -150,14 +153,29 @@ async function openPanel({ answers = {}, held = [] }: { answers?: Record<string,
   };
 }
 
-it("sends the tree read and the Challenge request, then the command, then the Run read, and no assistance read",
-  async () => {
+it("sends the tree read and the Challenge request, then the command, then the Run read and the Run Watch, and no "
+  + "assistance read", async () => {
     const panel = await openPanel();
     await panel.send();
     await expect.poll(() => panel.view().dispatch).toBe("queued");
+    await expect.poll(() => panel.requests.length).toBe(5);
 
     expect({ pair: panel.requests.slice(0, 2).sort(), rest: panel.requests.slice(2) })
-      .toEqual({ pair: [TREE, CHALLENGE].sort(), rest: [CREATE, RUN] });
+      .toEqual({ pair: [TREE, CHALLENGE].sort(), rest: [CREATE, RUN, `${RUN}/watch`] });
+  });
+
+// ADR 0112 section 6: a failed Run read after the send gives the sentence of its HTTP status, and the panel stops.
+it.each([
+  ["401", () => problem("authentication_required", 401), "登录状态已过期，请刷新页面。"],
+  ["404", () => problem("resource_unavailable", 404), "请求结果暂不可读取，请稍后检查。"],
+] as const)("shows the sentence of the status %s of the Run read after the send, and opens no Run Watch",
+  async (_, failure, sentence) => {
+    const panel = await openPanel({ answers: { [RUN]: failure } });
+    await panel.send();
+    await expect.poll(() => panel.view().status).toBe(sentence);
+    await drained();
+
+    expect(panel.requests.slice(2)).toEqual([CREATE, RUN]);
   });
 
 it("opens the tree read and the Challenge request at the same time", async () => {

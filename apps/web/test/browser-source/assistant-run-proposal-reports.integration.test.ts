@@ -8,12 +8,14 @@ import { RELEASE_1_PROTOCOL_PROFILE } from "../../../../generated/typescript/sto
 import { loadStoryOSWebState } from "../../src/app.ts";
 import { mountStage1View } from "../../src/stage1-view.tsx";
 import { MANUSCRIPT_EDITOR_SELECTOR, manuscriptIsEditable } from "../support/manuscript-surface.ts";
+import { runWatchFake } from "./run-watch-fake.ts";
 import {
   BLOCK, CHAPTER, OWNER, PROJECT, REVISION, SESSION, chapterRevision, closeTrackedDatabases, createBrowserScenario,
   deleteJournal, emptyActivityStream, jsonResponse, trackDatabase,
 } from "./scenario.ts";
 
-// #2072: a Run read whose Proposal results the editor already has starts no read of the open suggestions.
+// #2072: a Run answer whose Proposal results the editor already has starts no read of the open suggestions. The first
+// answer comes from the Run read, and each later answer from an event of the Run Watch (ADR 0112 section 6).
 const P = `/api/v1/projects/${PROJECT}`;
 const id = (suffix: string) => `018f0000-0000-7001-8000-000000207${suffix}`;
 const scope = { owner_user_id: OWNER, project_id: PROJECT };
@@ -24,6 +26,7 @@ const BLOCK_B = id("032");
 const LIST = `GET ${P}/chapters/${CHAPTER}/open-proposals`;
 const LIST_B = `GET ${P}/chapters/${CHAPTER_B}/open-proposals`;
 const RUN_READ = `GET ${P}/agent-runs/${RUN}`;
+const WATCH = `${RUN_READ}/watch`;
 const SESSION_CREATE = `POST ${P}/editor-sessions`;
 const SESSION_READ = `GET ${P}/editor-sessions/${SESSION}`;
 const SWITCH = `PUT ${P}/current-chapter`;
@@ -117,9 +120,10 @@ async function sha256(body: string): Promise<string> {
  * Run `RUN` of a request of this tab. It serves only the requests of these tests, and it records and throws on each
  * other request. As on the Server, the list of the open suggestions of a Chapter has each open Proposal of the Chapter
  * at its current revision, and a Proposal read gives the current revision. A Chapter switch settles a new Snapshot,
- * which the Editor Session base and the switch response name. `run` is the answer of the next Run reads. As on the
- * Server, each change location of a Run read has the current state of its Proposal. Each Run read waits for
- * `release(RUN_READ)`. `holdNext(name)` holds the next request of that name until `release(name)`.
+ * which the Editor Session base and the switch response name. `run` is the answer of the next Run read and event. As
+ * on the Server, each change location of a Run answer has the current state of its Proposal. Each Run read waits for
+ * `release(RUN_READ)`, and `send` sends `run` as an event of the Run Watch. `holdNext(name)` holds the next request of
+ * that name until `release(name)`.
  * `failNext(name)` answers the next request of that name with a 503 problem. `answerNext(name, proposal)` answers the
  * next Proposal read of that name with `proposal`.
  */
@@ -133,7 +137,7 @@ function fakeServer() {
   let current = CHAPTER;
   let snapshot = { id: scenario.session.base_snapshot.snapshot_id, position: "0" };
   const server = {
-    requests: [] as string[], unexpected: [] as string[], inFlight: 0,
+    requests: [] as string[], unexpected: [] as string[], inFlight: 0, watch: runWatchFake(), events: 0,
     run: undefined as ReturnType<typeof runRead> | undefined,
     /** The Server stores `proposal` as the current revision of its Proposal. */
     store(proposal: Proposal) { proposals.set(proposal.proposalId, proposal); },
@@ -141,6 +145,10 @@ function fakeServer() {
     answerNext(name: string, proposal: Proposal) { substitutes.set(name, proposal); },
     holdNext(name: string) { holding.add(name); },
     release(name: string) { waiting.get(name)?.shift()?.(); },
+    send() {
+      server.events += 1;
+      server.watch.last.send(currentRun());
+    },
     runReads: () => server.requests.filter((name) => name === RUN_READ).length,
     held: () => [...waiting.values()].reduce((count, list) => count + list.length, 0),
     heldRuns: () => waiting.get(RUN_READ)?.length ?? 0,
@@ -151,6 +159,18 @@ function fakeServer() {
   const problem = (status: number, code: string) => jsonResponse({ schema_id: "storyos.problem.v1", code,
     message: "Not available." }, status);
   const open = () => ({ kind: "current_chapter" as const, current_chapter_id: current });
+  const currentRun = () => {
+    const hydrate = (location: Location) => {
+      const stored = proposals.get(location.outcome.proposal_id);
+      return { ...location, current: stored === undefined ? null : { revision_id: stored.revisionId,
+        generation: "ready", validation: "valid", closure: "open",
+        ...operationState(stored, location.outcome.operation_id) } };
+    };
+    const { decision, results } = server.run!;
+    return { ...server.run!, results: results.map((result) => ({ ...result,
+      locations: result.locations.map(hydrate) })), decision: "locations" in decision
+      ? { ...decision, locations: decision.locations.map(hydrate) } : decision };
+  };
   const proposalAnswer = (proposal: Proposal) => {
     const { block, revision } = TEXTS[proposal.chapterId]!;
     const [first] = operationsOf(proposal);
@@ -237,18 +257,8 @@ function fakeServer() {
     }
     const proposal = [...proposals.values()].find((item) => name === proposalRead(item.proposalId));
     if (proposal !== undefined) return proposalAnswer(proposal);
-    if (name === RUN_READ && server.run !== undefined) {
-      const hydrate = (location: Location) => {
-        const stored = proposals.get(location.outcome.proposal_id);
-        return { ...location, current: stored === undefined ? null : { revision_id: stored.revisionId,
-          generation: "ready", validation: "valid", closure: "open",
-          ...operationState(stored, location.outcome.operation_id) } };
-      };
-      const { decision, results } = server.run;
-      return jsonResponse({ ...server.run, results: results.map((result) => ({ ...result,
-        locations: result.locations.map(hydrate) })), decision: "locations" in decision
-        ? { ...decision, locations: decision.locations.map(hydrate) } : decision });
-    }
+    if (name === RUN_READ && server.run !== undefined) return jsonResponse(currentRun());
+    if (name === WATCH && server.run !== undefined) return server.watch.answer(init);
     server.unexpected.push(name);
     throw new Error(`unexpected request: ${name}`);
   };
@@ -270,6 +280,7 @@ function fakeServer() {
 
 type Server = ReturnType<typeof fakeServer>;
 const unmounts: (() => void)[] = [];
+const servers: Server[] = [];
 const openDatabases = new Set<IDBDatabase>();
 // The view keeps the Journal open, so the test closes each connection before it deletes the Journal.
 const openJournal = indexedDB.open.bind(indexedDB);
@@ -282,6 +293,7 @@ beforeEach(() => {
 });
 afterEach(async () => {
   for (const unmount of unmounts.splice(0)) unmount();
+  expect(servers.splice(0).map((server) => server.watch.open)).toEqual([0]);
   Reflect.deleteProperty(indexedDB, "open");
   closeTrackedDatabases(openDatabases);
   document.body.replaceChildren();
@@ -291,6 +303,7 @@ afterEach(async () => {
 
 /** Opens the workspace of Chapter A with a stored request of this tab whose Run is `RUN`. */
 async function openWorkspace(server: Server) {
+  servers.push(server);
   const scenario = createBrowserScenario();
   await deleteJournal(scenario.journalName);
   sessionStorage.setItem(`prose_request:${OWNER}:${PROJECT}`, JSON.stringify({ scope, message: "Help.",
@@ -315,22 +328,27 @@ async function openWorkspace(server: Server) {
       const editor = root.querySelector(MANUSCRIPT_EDITOR_SELECTOR);
       return editor !== null && manuscriptIsEditable(editor);
     },
-    /** Waits two frames, so that the effects of the last answer started their requests. */
-    rendered: async () => {
-      for (let frame = 0; frame < 2; frame += 1) await new Promise((resolve) => requestAnimationFrame(resolve));
-    },
+    rendered: frames,
     /** The candidate text of the suggestion card of `proposal`, or undefined when the editor shows no card. */
     card: (proposal: Proposal) => loaded.root.querySelector(`.block-proposal[data-proposal-id="${proposal.proposalId}"]`)
       ?.textContent?.includes(proposal.text) === true ? proposal.text : undefined,
   };
 }
 
-/** Answers the held Run read, and waits until the next Run read is held and each open request is held. */
+/** Waits two frames, so that the effects of the last answer started their requests. */
+const frames = async () => {
+  for (let frame = 0; frame < 2; frame += 1) await new Promise((resolve) => requestAnimationFrame(resolve));
+};
+
+/**
+ * Answers the held Run read, or else sends the Run as an event. Then waits until the Run Watch is open and each open
+ * request is held.
+ */
 async function answerRun(server: Server) {
-  const reads = server.runReads();
-  server.release(RUN_READ);
-  await expect.poll(() => server.runReads() === reads + 1 && server.heldRuns() === 1
-    && server.inFlight === server.held(), { timeout: 5_000 }).toBe(true);
+  if (server.heldRuns() > 0) server.release(RUN_READ);
+  else server.send();
+  await frames();
+  await expect.poll(() => server.watch.open === 1 && server.inFlight === server.held(), { timeout: 5_000 }).toBe(true);
 }
 
 /** Opens the workspace on the Run, and answers the first Run read, which shows the Proposal `OWN` of the Run. */
@@ -344,25 +362,25 @@ async function openOnRun(server: Server) {
   return workspace;
 }
 
-it("sends no read of the open suggestions for five Run reads and the settling Run read with the Proposal results that"
-  + " the editor has", async () => {
+it("sends no read of the open suggestions for five events and the settling event with the Proposal results that the"
+  + " editor has", async () => {
   const server = fakeServer();
   const workspace = await openOnRun(server);
   const before = server.requests.length;
 
-  for (let read = 0; read < 5; read += 1) await answerRun(server);
+  for (let event = 0; event < 5; event += 1) await answerRun(server);
   const working = server.suggestionReads(before);
   server.run = runRead("completed", [opened(OWN)]);
-  server.release(RUN_READ);
+  server.send();
   await expect.poll(() => workspace.settled() && server.inFlight === 0).toBe(true);
   await workspace.rendered();
 
   expect({ working, settling: server.suggestionReads(before), shown: workspace.card(OWN), runReads: server.runReads(),
-    unexpected: server.unexpected }).toEqual({ working: [], settling: [], shown: OWN.text, runReads: 7,
-    unexpected: [] });
+    events: server.events, unexpected: server.unexpected }).toEqual({ working: [], settling: [], shown: OWN.text,
+    runReads: 1, events: 6, unexpected: [] });
 });
 
-it("shows a second Proposal of a settled call of the Run after the Run read that has it, also during a Tool request",
+it("shows a second Proposal of a settled call of the Run after the event that has it, also during a Tool request",
   async () => {
   const server = fakeServer();
   const workspace = await openOnRun(server);
@@ -375,7 +393,7 @@ it("shows a second Proposal of a settled call of the Run after the Run read that
   expect(server.unexpected).toEqual([]);
 });
 
-it("shows a new revision of the Proposal of the Run after the Run read that has it, and reads it one time",
+it("shows a new revision of the Proposal of the Run after the event that has it, and reads it one time",
   async () => {
   const server = fakeServer();
   const workspace = await openOnRun(server);
@@ -391,7 +409,7 @@ it("shows a new revision of the Proposal of the Run after the Run read that has 
     unexpected: [] });
 });
 
-it("shows the new current revision of the Proposal that a later Run read has after an edit in another tab",
+it("shows the new current revision of the Proposal that a later event has after an edit in another tab",
   async () => {
   const server = fakeServer();
   const workspace = await openOnRun(server);
@@ -403,7 +421,7 @@ it("shows the new current revision of the Proposal that a later Run read has aft
   expect(server.unexpected).toEqual([]);
 });
 
-it("shows the Proposal that a Run read reported during a Chapter switch in the editor of the new Chapter, with no"
+it("shows the Proposal that an event reported during a Chapter switch in the editor of the new Chapter, with no"
   + " reload", async () => {
   const server = fakeServer();
   server.run = runRead("claimed", [opened(IN_B)]);
@@ -426,7 +444,7 @@ it("shows the Proposal that a Run read reported during a Chapter switch in the e
   expect({ during, unexpected: server.unexpected }).toEqual({ during: undefined, unexpected: [] });
 });
 
-it("reads the revision of a Proposal again at the next Run read after the read of the panel failed", async () => {
+it("reads the revision of a Proposal again at the next event after the read of the panel failed", async () => {
   const server = fakeServer();
   const workspace = await openOnRun(server);
   server.store(EARLIER_REVISED);
@@ -443,7 +461,7 @@ it("reads the revision of a Proposal again at the next Run read after the read o
     failed: { reads: [proposalRead(EARLIER_REVISED.proposalId)], shown: EARLIER[0]!.text }, unexpected: [] });
 });
 
-it("shows the other Proposals of a Run read when the read of the panel for one Proposal failed", async () => {
+it("shows the other Proposals of an event when the read of the panel for one Proposal failed", async () => {
   const server = fakeServer();
   const workspace = await openOnRun(server);
   server.store(EARLIER_REVISED);
@@ -457,7 +475,7 @@ it("shows the other Proposals of a Run read when the read of the panel for one P
   expect(server.unexpected).toEqual([]);
 });
 
-it("reads the open suggestions again at the Run read that has a new state of the second Operation of a Proposal",
+it("reads the open suggestions again at the event that has a new state of the second Operation of a Proposal",
   async () => {
   const server = fakeServer();
   const twoOperations = { ...OWN, operationIds: [operationOf(OWN), SECOND_OPERATION] };
@@ -478,7 +496,7 @@ it("reads the open suggestions again at the Run read that has a new state of the
   expect(server.unexpected).toEqual([]);
 });
 
-it("reads the revision of a Proposal again at the next Run read after the read of the panel gave another Proposal",
+it("reads the revision of a Proposal again at the next event after the read of the panel gave another Proposal",
   async () => {
   const server = fakeServer();
   const workspace = await openOnRun(server);
@@ -495,7 +513,7 @@ it("reads the revision of a Proposal again at the next Run read after the read o
   expect({ mismatched, unexpected: server.unexpected }).toEqual({ mismatched: EARLIER[0]!.text, unexpected: [] });
 });
 
-it("reads the open suggestions again at the next Run read after a Proposal read of the editor failed", async () => {
+it("reads the open suggestions again at the next event after a Proposal read of the editor failed", async () => {
   const server = fakeServer();
   server.run = runRead("claimed", [opened(OWN)]);
   const workspace = await openWorkspace(server);
@@ -511,7 +529,7 @@ it("reads the open suggestions again at the next Run read after a Proposal read 
   expect({ failed, unexpected: server.unexpected }).toEqual({ failed: undefined, unexpected: [] });
 });
 
-it("reads the open suggestions again at the next Run read after a Proposal read gave another source", async () => {
+it("reads the open suggestions again at the next event after a Proposal read gave another source", async () => {
   const server = fakeServer();
   server.run = runRead("claimed", [opened(OWN)]);
   const workspace = await openWorkspace(server);
@@ -527,7 +545,7 @@ it("reads the open suggestions again at the next Run read after a Proposal read 
   expect({ mismatched, unexpected: server.unexpected }).toEqual({ mismatched: undefined, unexpected: [] });
 });
 
-it("reads the open suggestions again at the next Run read after a Proposal read failed that a later refresh used",
+it("reads the open suggestions again at the next event after a Proposal read failed that a later refresh used",
   async () => {
   const server = fakeServer();
   server.run = runRead("claimed", [opened(OWN)]);
@@ -542,7 +560,7 @@ it("reads the open suggestions again at the next Run read after a Proposal read 
   await expect.poll(() => server.requests.includes(proposalRead(OTHER.proposalId))
     && server.inFlight === server.held()).toBe(true);
   server.release(proposalRead(OWN.proposalId));
-  await expect.poll(() => server.heldRuns() === 1 && server.inFlight === 1, { timeout: 5_000 }).toBe(true);
+  await expect.poll(() => server.watch.open === 1 && server.inFlight === 0, { timeout: 5_000 }).toBe(true);
   const failed = workspace.card(OWN);
 
   await answerRun(server);

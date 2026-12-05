@@ -9,6 +9,7 @@ import steerFixture from "../../../../generated/golden-wire/storyos-public-relea
 import { WritingAssistantPanel } from "../../src/writing-assistant-panel.tsx";
 import { applyTrustedInput } from "../support/browser-command-client.ts";
 import { openPanelHost, seedProseRequest } from "./assistant-panel-harness.ts";
+import { runWatchFake } from "./run-watch-fake.ts";
 import { CHAPTER, OWNER, PROJECT, jsonResponse } from "./scenario.ts";
 
 // ADR 0108 section 1: a steering input that the author sends after a scroll up shows in the panel, as a request does.
@@ -22,6 +23,7 @@ const ROUTES = {
   assistance: `GET ${project}/assistance`,
   skills: `GET ${project}/skills`,
   run: `GET ${project}/agent-runs/${RUN}`,
+  watch: `GET ${project}/agent-runs/${RUN}/watch`,
   sources: `GET ${project}/agent-runs/${RUN}/research-sources`,
   challenge: `POST ${project}/anti-forgery-challenges`,
   steer: `POST ${project}/agent-runs/${RUN}/steering-inputs`,
@@ -51,8 +53,8 @@ afterEach(async () => {
 /**
  * Opens the panel on a claimed Run after two earlier exchanges. With `kept`, the Run shows that answer, else it has no
  * decision yet. The fake serves only the exact routes of `ROUTES` and records each
- * other request. When the steering input arrives, the Server keeps it, so each later Run read gives it. The steering
- * reply waits for `releaseSteer`.
+ * other request. When the steering input arrives, the Server keeps it, so each later Run read and event gives it. The
+ * steering reply waits for `releaseSteer`.
  */
 async function openPanel(kept: string | undefined) {
   seedProseRequest({ scope, message: "帮我看看这一段。", chapterId: CHAPTER, correlationId: id("fb2"),
@@ -65,6 +67,11 @@ async function openPanel(kept: string | undefined) {
   let releaseSteer = () => {};
   const steerHeld = new Promise<void>((resolve) => { releaseSteer = resolve; });
   const unexpected: string[] = [];
+  const watch = runWatchFake();
+  const claimedRun = () => ({ ...agentRunFixture, project_scope: scope, run_id: RUN, status: "claimed",
+    decision: kept === undefined ? { kind: "absent" } : advisory(kept), steering_inputs: steered ? [{
+      steering_input_id: STEERING, input_position: "1", author_message: GUIDANCE, input_snapshot_id: null,
+      model_attempt_id: null }] : [] });
   const fetchImpl: typeof fetch = async (input, init) => {
     const route = `${init?.method ?? "GET"} ${new URL(input instanceof Request ? input.url : input).pathname}`;
     if (route === ROUTES.assistance) return jsonResponse({ ...assistanceFixture, project_scope: scope });
@@ -73,10 +80,9 @@ async function openPanel(kept: string | undefined) {
       snapshots: [], gaps: [], unknown_calls: [] });
     if (route === ROUTES.run) {
       runReads += 1;
-      return jsonResponse({ ...agentRunFixture, project_scope: scope, run_id: RUN, status: "claimed",
-        decision: kept === undefined ? { kind: "absent" } : advisory(kept), steering_inputs: steered ? [{ steering_input_id: STEERING, input_position: "1", author_message: GUIDANCE,
-        input_snapshot_id: null, model_attempt_id: null }] : [] });
+      return jsonResponse(claimedRun());
     }
+    if (route === ROUTES.watch) return watch.answer(init);
     if (route === ROUTES.challenge) return jsonResponse(challengeFixture);
     if (route === ROUTES.steer && !steered) {
       steered = true;
@@ -87,24 +93,16 @@ async function openPanel(kept: string | undefined) {
     unexpected.push(route);
     throw new TypeError(`unexpected request ${route}`);
   };
-  const scheduled: Array<() => void> = [];
   const panelHost = openPanelHost();
   const { host } = panelHost;
   closers.push(async () => {
     await panelHost.close();
-    expect(unexpected).toEqual([]);
+    expect({ unexpected, open: watch.open }).toEqual({ unexpected: [], open: 0 });
   });
   const render = (collapsed: boolean) => act(async () => {
     panelHost.root.render(createElement(WritingAssistantPanel, {
       collapsed,
       context: { scope, chapterId: CHAPTER, canSubmit: true, baseUrl: location.origin, fetchImpl, cryptoImpl: crypto },
-      scheduleRefresh: (refresh) => {
-        scheduled.push(refresh);
-        return () => {
-          const index = scheduled.indexOf(refresh);
-          if (index >= 0) scheduled.splice(index, 1);
-        };
-      },
     }));
   });
   await render(false);
@@ -121,10 +119,11 @@ async function openPanel(kept: string | undefined) {
     collapse: () => render(true),
     expand: () => render(false),
     shown: () => guidance() !== undefined,
-    pending: () => scheduled.length,
-    /** Starts the next scheduled read of the Run. */
-    fire: async () => {
-      await act(async () => { scheduled.shift()!(); });
+    /** The number of open Run Watches. */
+    watching: () => watch.open,
+    /** Sends the current Run as an event of the Run Watch. */
+    event: async () => {
+      await act(async () => { watch.last.send(claimedRun()); });
     },
     /** True when the panel shows its bottom. */
     atBottom: () => view().scrollHeight - view().scrollTop - view().clientHeight < 2,
@@ -149,25 +148,25 @@ async function openPanel(kept: string | undefined) {
 }
 
 it.each([
-  ["no result, and the steering reply comes before the Run read that gives the input", undefined, false, false],
-  ["no result, and a scheduled Run read gives the input before the steering reply comes", undefined, true, false],
+  ["no result, and the steering reply comes before the event that gives the input", undefined, false, false],
+  ["no result, and an event gives the input before the steering reply comes", undefined, true, false],
   ["a kept result higher than the panel, and the steering reply comes first", LONG_ANSWER, false, false],
-  ["a kept result higher than the panel, and the Run read that gives the input comes first", LONG_ANSWER, true, false],
+  ["a kept result higher than the panel, and the event that gives the input comes first", LONG_ANSWER, true, false],
   ["a kept result, the panel collapsed during the send, and the steering reply first", LONG_ANSWER, false, true],
-  ["a kept result, the panel collapsed during the send, and the Run read first", LONG_ANSWER, true, true],
+  ["a kept result, the panel collapsed during the send, and the event first", LONG_ANSWER, true, true],
 ] as const)("shows a steering input that the author sends after a scroll up, for a Run with %s", async (
   _, kept, early, collapsed,
 ) => {
   const panel = await openPanel(kept);
-  // The panel shows the answers at the bottom, read the Run, and scheduled the next read.
+  // The panel shows the answers at the bottom, read the Run, and opened the Run Watch.
   await expect.poll(() => panel.results() === (kept === undefined ? 2 : 3) && panel.atBottom()
-    && panel.runReads() === 1 && panel.pending() === 1).toBe(true);
+    && panel.runReads() === 1 && panel.watching() === 1).toBe(true);
   await panel.scrollUp();
   await panel.send(GUIDANCE);
   await expect.poll(panel.steered).toBe(true);
   if (collapsed) await panel.collapse();
   if (early) {
-    await panel.fire();
+    await panel.event();
     await expect.poll(panel.shown).toBe(true);
   }
   panel.releaseSteer();

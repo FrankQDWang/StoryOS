@@ -15,6 +15,7 @@ import { CHAPTER_SWITCH_WAITING_SENTENCE } from "../../src/chapter-navigation.ts
 import { applyImeComposition, applyTrustedInput, updateClipboardPermission } from "../support/browser-command-client.ts";
 import { beginInlineChapterCreation, beginTreeAction } from "../support/inline-chapter-creation.ts";
 import { focusManuscriptEnd, manuscriptBody, manuscriptEditor, manuscriptIsEditable } from "../support/manuscript-surface.ts";
+import { runWatchFake } from "./run-watch-fake.ts";
 import {
   BLOCK, CHAPTER, OWNER, PROJECT, REVISION, SESSION, chapterRevision, closeTrackedDatabases, createAppliedActivityEvent,
   createAppliedAuthorEditResponse, createBrowserScenario, deleteJournal, jsonResponse, requestHeaders, requireDigestValue,
@@ -103,7 +104,7 @@ function arrivalServer() {
     answered: [] as string[], acceptEdits: false, editRequests: [] as Record<string, unknown>[], truncated: false,
     run: undefined as ({ run_id: string; status: AgentRunStatus } & Record<string, unknown>) | undefined, switches: [] as string[][],
     lostSwitch: 0, unreachableSwitch: 0, conflicts: new Set<string>(), deleteChapter: false, createChapter: false,
-    reconfirmEdits: false, acceptRuns: false, admitRuns: false, runChallenges: 0,
+    reconfirmEdits: false, acceptRuns: false, admitRuns: false, runChallenges: 0, watch: runWatchFake(),
     runRequests: [] as { body: Record<string, unknown>; answered: string[] }[],
     hold(name: string) { holding.add(name); },
     holdAnswer(name: string) { holdingAnswers.add(name); },
@@ -249,6 +250,9 @@ function arrivalServer() {
         effect: { ...createRunFixture.effect, run_id: RUN, conversation_id: conversation } }, 202);
     }
     if (server.run !== undefined && name === `GET ${P}/agent-runs/${server.run.run_id}`) return jsonResponse(server.run);
+    if (server.run !== undefined && name === `GET ${P}/agent-runs/${server.run.run_id}/watch`) {
+      return server.watch.answer(init);
+    }
     if (server.run !== undefined && name === `GET ${P}/agent-runs/${server.run.run_id}/research-sources`) {
       return jsonResponse({ schema_id: "storyos.problem.v1", code: "resource_unavailable", message: "Not found." }, 404);
     }
@@ -379,14 +383,16 @@ beforeEach(() => {
 });
 
 afterEach(async () => {
-  const unexpected = servers.splice(0).flatMap((server) => server.unexpected);
+  const closed = servers.splice(0);
+  const unexpected = closed.flatMap((server) => server.unexpected);
   for (const unmount of unmounts.splice(0)) unmount();
+  const open = closed.map((server) => server.watch.open);
   Reflect.deleteProperty(indexedDB, "open");
   closeTrackedDatabases(openDatabases);
   document.body.replaceChildren();
   sessionStorage.clear();
   await deleteJournal(createBrowserScenario().journalName);
-  expect(unexpected).toEqual([]);
+  expect({ unexpected, open }).toEqual({ unexpected: [], open: closed.map(() => 0) });
 });
 
 /**

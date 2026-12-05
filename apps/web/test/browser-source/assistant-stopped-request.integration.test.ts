@@ -55,6 +55,8 @@ it.each([
     correlationId: "018f0000-0000-7001-8000-000000000c66", idempotencyKey: "018f0000-0000-7001-8000-000000000c67",
     snapshotId: "018f0000-0000-7001-8000-000000000c68", runId: RUN, conversationId: agentRunFixture.conversation_id,
   });
+  // A stopped request opens no Run Watch.
+  const watches: string[] = [];
   const fetchImpl: typeof fetch = async (input) => {
     const path = new URL(input instanceof Request ? input.url : input).pathname;
     if (path.endsWith("/assistance")) {
@@ -65,10 +67,9 @@ it.each([
         decision: { kind: "absent" }, original_result_retrieval: { kind: "absent" },
         unknown_create_successor: { kind: "absent" }, ...run });
     }
+    if (path.endsWith("/watch")) watches.push(path);
     throw new Error(`Unexpected request ${path}`);
   };
-  // The refreshes that are still scheduled. A stopped request leaves none.
-  let pendingRefreshes = 0;
   const panel = openPanelHost();
   const { host, root } = panel;
   try {
@@ -76,10 +77,6 @@ it.each([
       root.render(createElement(WritingAssistantPanel, {
         collapsed: false,
         context: { scope, chapterId: CHAPTER, canSubmit: true, baseUrl: location.origin, fetchImpl, cryptoImpl: crypto },
-        scheduleRefresh: () => {
-          pendingRefreshes += 1;
-          return () => { pendingRefreshes -= 1; };
-        },
       }));
     });
     for (let turn = 0; turn < 5; turn += 1) await act(async () => { await Promise.resolve(); });
@@ -96,7 +93,7 @@ it.each([
       runStatus: host.querySelector("[data-assistant-run-status]")?.textContent ?? null,
       newConversationEnabled: newConversation?.disabled === false,
       sendLabel: host.querySelector(".send-button")?.getAttribute("aria-label") ?? null,
-      pendingRefreshes,
+      watches,
     }).toEqual({
       result: sentence,
       researchControl: false,
@@ -104,7 +101,7 @@ it.each([
       runStatus: null,
       newConversationEnabled: true,
       sendLabel: "发送",
-      pendingRefreshes: 0,
+      watches: [],
     });
   } finally {
     await panel.close();

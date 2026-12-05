@@ -13,6 +13,7 @@ import treeFixture from "../../../../generated/golden-wire/storyos-public-releas
 import { WritingAssistantPanel } from "../../src/writing-assistant-panel.tsx";
 import { applyTrustedInput } from "../support/browser-command-client.ts";
 import { openPanelHost, seedProseRequest } from "./assistant-panel-harness.ts";
+import { runWatchFake } from "./run-watch-fake.ts";
 import { BLOCK, CHAPTER, OWNER, PROJECT, REVISION, jsonResponse } from "./scenario.ts";
 
 // #1936: a Conversation switch shows the author messages at once and reads the Runs and the Proposals together.
@@ -138,9 +139,15 @@ async function openPanel({ conversations, answers = {}, stored: storedRun = STOR
     }
   };
   hold(...heldAtStart);
+  const watch = runWatchFake();
   const fetchImpl: typeof fetch = async (input, init) => {
     const path = new URL(input instanceof Request ? input.url : input).pathname;
     const request = `${init?.method ?? "GET"} ${path.startsWith(`${PREFIX}/`) ? path.slice(PREFIX.length) : path}`;
+    // The Run Watch of a Run that the fake serves stays open. Its response is answered at the open.
+    if (request.endsWith("/watch") && routes[request.slice(0, -"/watch".length)] !== undefined) {
+      requests.push({ request, held: false, answered: true });
+      return watch.answer(init);
+    }
     const answer = path.startsWith(`${PREFIX}/`) ? routes[request] : undefined;
     if (answer === undefined) {
       unexpected.push(request);
@@ -174,7 +181,6 @@ async function openPanel({ conversations, answers = {}, stored: storedRun = STOR
     return response;
   };
   const opened: string[] = [];
-  const scheduled: Array<() => void> = [];
   const panelHost = openPanelHost();
   const host = panelHost.host;
   cleanup.push(() => panelHost.close());
@@ -188,10 +194,6 @@ async function openPanel({ conversations, answers = {}, stored: storedRun = STOR
   const render = () => act(async () => {
     panelHost.root.render(createElement(WritingAssistantPanel, {
       collapsed: false,
-      scheduleRefresh: (refresh) => {
-        scheduled.push(refresh);
-        return () => { scheduled.splice(scheduled.indexOf(refresh) >>> 0, 1); };
-      },
       onOpenedProposal: (locator) => { opened.push(locator.proposalId); },
       context: { scope, chapterId: CHAPTER, canSubmit: true, baseUrl: location.origin, fetchImpl, cryptoImpl: crypto },
     }));
@@ -213,9 +215,10 @@ async function openPanel({ conversations, answers = {}, stored: storedRun = STOR
     },
     /** The request that the session storage holds. */
     stored: () => sessionStorage.getItem(`prose_request:${OWNER}:${PROJECT}`),
-    /** Runs the next scheduled read of the current Run. */
+    /** Sends the next answer of the route of the Run `RUNNING` as an event of its Run Watch. */
     poll: async () => {
-      await act(async () => { scheduled.shift()!(); });
+      const body: unknown = await routes[runRoute(RUNNING)]!().json();
+      await act(async () => { watch.last.send(body as object); });
       await settle();
     },
     /** Each route that the fake serves and the panel did not request. */
@@ -499,22 +502,15 @@ const CANCELLED = runningRead("cancelled", { kind: "absent" });
 
 const CHECK = "button[data-assistant-inspect]";
 const CONTROL = "button[data-cancel-agent-run]";
-const NO_CONTROL = { "POST /anti-forgery-challenges": null, [`POST /agent-runs/${RUNNING.runId}/cancel`]: null };
 
-// ADR 0109 section 3: one Run read is open at a time. A scheduled read, the check of the author, and the read after a
-// run control each start no Run read while another Run read is open. A check and the read after a run control wait for
-// the open read and then read the Run again. A scheduled refresh starts no read, and the end of the open read schedules
-// the next one.
+// One Run read is open at a time. The check of the author and the read after a run control each start no Run read
+// while the other is open: they wait for the open read and then read the Run again.
 describe.each([
-  ["a scheduled Run read", "the check of the author", OPENED_PROPOSAL, NO_CONTROL,
-    async (panel: Panel) => { await panel.poll(); await panel.click(CHECK); }, async () => {}],
-  ["the check of the author", "a scheduled Run read", OPENED_PROPOSAL, NO_CONTROL,
-    async (panel: Panel) => { await panel.click(CHECK); await panel.poll(); }, (panel: Panel) => panel.poll()],
   ["the Run read after a run control", "the check of the author", CANCELLED, {},
-    async (panel: Panel) => { await panel.click(CONTROL); await panel.click(CHECK); }, async () => {}],
+    async (panel: Panel) => { await panel.click(CONTROL); await panel.click(CHECK); }],
   ["the check of the author", "the Run read after a run control", CANCELLED, {},
-    async (panel: Panel) => { await panel.click(CHECK); await panel.click(CONTROL); }, async () => {}],
-] as const)("while %s is open, %s", (_, __, settled, unusedRoutes, start, next) => {
+    async (panel: Panel) => { await panel.click(CHECK); await panel.click(CONTROL); }],
+] as const)("while %s is open, %s", (_, __, settled, unusedRoutes, start) => {
   it.each([["fails", SERVICE_UNAVAILABLE], ["answers", runningRead("claimed", { kind: "absent" })]] as const)(
     "starts no Run read, and reads the Run after the open read %s", async (___, late) => {
       let reads = 0;
@@ -528,7 +524,6 @@ describe.each([
       await start(panel);
       const whileOpen = { reads, inFlight: panel.inFlight() };
       await panel.release(heldRead);
-      await next(panel);
 
       expect({ whileOpen, reads, dispatch: panel.dispatch(), unexpected: panel.unexpected, unused: panel.unused() })
         .toEqual({ whileOpen: { reads: 1, inFlight: [runRoute(RUNNING)] }, reads: 3,
@@ -579,7 +574,7 @@ it.each(["the Run read", "the later selection"] as const)(
     const cancel = `POST /agent-runs/${RUNNING.runId}/cancel`;
     panel.hold(cancel);
     await panel.click("button[data-cancel-agent-run]");
-    // The scheduled read finds the Run completed with its Proposal, and the list of Conversations becomes usable.
+    // An event finds the Run completed with its Proposal, and the list of Conversations becomes usable.
     await panel.poll();
     const beforeSelection = [...panel.opened];
     panel.hold(runRoute(RUNNING), A_READ);
@@ -606,7 +601,7 @@ it.each(["before", "after"] as const)(
     const cancel = `POST /agent-runs/${RUNNING.runId}/cancel`;
     panel.hold(cancel);
     await panel.click("button[data-cancel-agent-run]");
-    // The scheduled read finds the Run cancelled, and the list of Conversations becomes usable.
+    // An event finds the Run cancelled, and the list of Conversations becomes usable.
     await panel.poll();
     if (order === "before") {
       panel.hold(A_READ);
@@ -669,11 +664,11 @@ it.each(["before", "after"] as const)(
     const cancel = `POST /agent-runs/${RUNNING.runId}/cancel`;
     panel.hold(cancel);
     await panel.click("button[data-cancel-agent-run]");
-    // The scheduled read finds the Run completed, and the list of Conversations becomes usable. One Run read is open at
-    // a time (ADR 0109 section 3), so the earlier Run read is the read after the run control.
+    // An event finds the Run completed, and the list of Conversations becomes usable. The earlier Run read is the read
+    // after the run control.
     await panel.poll();
     const beforeSelection = [...panel.opened];
-    const heldRead = `${runRoute(RUNNING)}#3`;
+    const heldRead = `${runRoute(RUNNING)}#2`;
     panel.hold(heldRead);
     await panel.release(cancel);
     refuseRecordsOf(A);
@@ -703,7 +698,7 @@ it("keeps the draft that the author typed after a later selection when an earlie
   panel.hold(steer);
   await panel.type("guide");
   await panel.click("button.send-button");
-  // The scheduled read finds the Run settled, and the list of Conversations becomes usable.
+  // An event finds the Run settled, and the list of Conversations becomes usable.
   await panel.poll();
   await panel.select(A);
   await panel.type(" for A");

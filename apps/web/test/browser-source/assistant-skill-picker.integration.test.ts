@@ -18,6 +18,7 @@ import { addDraftReferences } from "../../src/selection-reference-draft.ts";
 import { WritingAssistantPanel } from "../../src/writing-assistant-panel.tsx";
 import { applyTrustedInput } from "../support/browser-command-client.ts";
 import { openPanelHost, seedProseRequest } from "./assistant-panel-harness.ts";
+import { runWatchFake } from "./run-watch-fake.ts";
 import { BLOCK, CHAPTER, OWNER, PROJECT, REVISION, jsonResponse } from "./scenario.ts";
 
 // ADR 0089 sections 5, 7, and 8 and ADR 0108 section 1: the author selects Skills with the $ or / picker, Enter sends
@@ -95,6 +96,7 @@ async function openPanel(setup: { skills?: SkillCatalogEntry[] | "failed"; claim
   const unexpected: string[] = [];
   const project = `/api/v1/projects/${PROJECT}`;
   const runIds = [RUN_IN_PROGRESS, ...RUNS];
+  const watch = runWatchFake();
   const fetchImpl: typeof fetch = async (input, init) => {
     const path = new URL(input instanceof Request ? input.url : input).pathname;
     const method = init?.method ?? "GET";
@@ -114,6 +116,7 @@ async function openPanel(setup: { skills?: SkillCatalogEntry[] | "failed"; claim
     const sources = runIds.find((id) => route === `GET ${project}/agent-runs/${id}/research-sources`);
     if (sources !== undefined) return jsonResponse({ ...sourcesFixture, project_scope: scope, run_id: sources,
       snapshots: [], gaps: [], unknown_calls: [] });
+    if (runIds.some((id) => route === `GET ${project}/agent-runs/${id}/watch`)) return watch.answer(init);
     const readRun = runIds.find((id) => route === `GET ${project}/agent-runs/${id}`);
     if (readRun !== undefined) {
       const inProgress = readRun === RUN_IN_PROGRESS && !posts.some((post) => post.route === "steering-inputs");
@@ -149,7 +152,7 @@ async function openPanel(setup: { skills?: SkillCatalogEntry[] | "failed"; claim
   // The panel is ready when it shows the availability and read the Skills, and shows a stored Run in progress.
   const render = () => act(async () => {
     panelHost.root.render(createElement(WritingAssistantPanel, {
-      collapsed: false, scheduleRefresh: () => () => {},
+      collapsed: false,
       context: { scope, chapterId: CHAPTER, canSubmit: !saving, waitsForSave: saving, baseUrl: location.origin, fetchImpl,
         cryptoImpl: crypto },
     }));
@@ -161,7 +164,10 @@ async function openPanel(setup: { skills?: SkillCatalogEntry[] | "failed"; claim
       && skillReads > reads && (setup.claimed !== true || host.querySelector("[data-cancel-agent-run]") !== null))
       .toBe(true);
   };
-  cleanup.push(() => panelHost.close());
+  cleanup.push(async () => {
+    await panelHost.close();
+    expect(watch.open).toBe(0);
+  });
   cleanup.push(async () => { expect(unexpected).toEqual([]); });
   await mount();
   const field = () => host.querySelector("textarea")!;
