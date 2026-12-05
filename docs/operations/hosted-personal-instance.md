@@ -21,7 +21,7 @@ The repository is public. Do not write the address of the VPS, the Host, the ref
 
 Each file of `/etc/storyos/` and each dump has mode 600. The service user `storyos` has no login shell. The units are `storyos-server.service`, `storyos-worker.service`, `storyos-backup.service`, and `storyos-backup.timer`. Their logs go to the journal: `journalctl -u storyos-server`.
 
-The Server listens on `127.0.0.1:3000` in the public HTTPS profile, with `STORYOS_WORKER=0`. The Worker has the real model route (ADR 0104 section 3). Caddy asks for the proxy password on each path, sends HSTS, and redirects port 80 to `https`. It compresses the document, the style sheet, the Web script, and the JSON responses with zstd or gzip. It does not compress the Project Activity Stream, so each event goes to the browser when the Server sends it. The URLs of the binaries have `sslmode=require`. `psql`, `pg_dump`, and `pg_restore` of the scripts use `sslmode=verify-full` with `sslrootcert=system`.
+The Server listens on `127.0.0.1:3000` in the public HTTPS profile, with `STORYOS_WORKER=0`. The Worker has the real model route (ADR 0104 section 3). Caddy asks for the proxy password on each path, sends HSTS, and redirects port 80 to `https`. It compresses the document, the style sheet, the Web script, the JSON responses, and the event streams (the Run Watch and the Project Activity Stream) with zstd or gzip. Each event goes to the browser when the Server sends it, also compressed (ADR 0113 section 3). The URLs of the binaries have `sslmode=require`. `psql`, `pg_dump`, and `pg_restore` of the scripts use `sslmode=verify-full` with `sslrootcert=system`.
 
 ## The certificate of the database
 
@@ -81,7 +81,7 @@ The Server keeps the binding of the session in its memory for 8 hours from the s
 
 1. On the Mac, build the new Linux package, and run `push.sh` with the new archive.
 2. **(author)** On the VPS, run `sudo sh storyos-deploy/upgrade.sh storyos-deploy/<archive>`.
-3. **(author)** On the VPS, run the `install.sh` command that `push.sh` prints. `upgrade.sh` does not write the Caddyfile, and `install.sh` writes it from the template of the new scripts and reloads Caddy. When the Caddyfile changes, `install.sh` also restarts the Server and the Worker. When nothing changed, the run changes nothing. `make verify-personal-instance` runs this step on an instance with the Caddyfile that has no compression.
+3. **(author)** On the VPS, run the `install.sh` command that `push.sh` prints. `upgrade.sh` does not write the Caddyfile, and `install.sh` writes it from the template of the new scripts and reloads Caddy. When the Caddyfile changes, `install.sh` also restarts the Server and the Worker. When nothing changed, the run changes nothing. `make verify-personal-instance` runs this step on an instance with the Caddyfile that does not compress the event streams (ADR 0113 section 3).
 
 `upgrade.sh` verifies the SHA-256, extracts the package, and checks its Web root. It then stops the Worker and the Server, makes one dump with `backup.sh`, runs `storyos-storage` of the new package, changes the link `/opt/storyos/current`, and starts the two services. When `storyos-storage` fails, the script runs it a second time, because the edge can commit and lose its result: a second run of a committed upgrade answers `Active`, and the script continues with the new package. When the backup fails, or `storyos-storage` fails on the second run too, the script starts the old package again and exits with an error. The earlier package stays in `/opt/storyos/releases/`.
 

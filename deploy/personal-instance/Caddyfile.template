@@ -4,8 +4,8 @@
 @HOST@ {
 	import /etc/storyos/proxy-auth.caddy
 	header Strict-Transport-Security "max-age=31536000; includeSubDomains"
-	# Compress the document, the style sheet, the Web script, and the JSON responses (issue 1878). The match has no
-	# text/event-stream, so each event of the Project Activity Stream goes to the browser when the Server sends it.
+	# Compress the document, the style sheet, the Web script, the JSON responses (issue 1878), and the event streams
+	# (ADR 0113 section 3). Caddy sends each event of an event stream when the Server sends it, also compressed.
 	# The packaged document has about 440 bytes, so the minimum is 256 bytes and not the default 512 bytes.
 	encode {
 		zstd
@@ -17,6 +17,7 @@
 			header Content-Type text/javascript*
 			header Content-Type application/json*
 			header Content-Type application/problem+json*
+			header Content-Type text/event-stream*
 		}
 	}
 	reverse_proxy 127.0.0.1:3000 {
