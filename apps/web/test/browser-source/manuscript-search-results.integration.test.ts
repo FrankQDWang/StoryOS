@@ -1,9 +1,10 @@
 import { expect, it } from "vitest";
+import { userEvent } from "vitest/browser";
 import { focusManuscriptEnd, manuscriptBody } from "../support/manuscript-surface.ts";
 import { BLOCK, CHAPTER, REVISION } from "./scenario.ts";
 import {
-  CHAPTER_B, CHAPTER_C, READ_B, READ_C, CHALLENGE, AUTHOR_EDITS, type Text, searchMatch, useArrivalWorkspace,
-  openWorkspace, RETURN_C, seedRun,
+  CHAPTER_B, CHAPTER_C, READ_B, READ_C, CHALLENGE, SWITCH, AUTHOR_EDITS, type Text, searchMatch, useArrivalWorkspace,
+  journalFaults, openWorkspace, RETURN_C, seedRun,
 } from "./chapter-arrival-harness.ts";
 
 useArrivalWorkspace();
@@ -267,4 +268,113 @@ it("opens no Chapter for a Proposal navigation that started before a click on a 
 
   expect({ title: workspace.shown().title, switches: workspace.server.switches })
     .toEqual({ title: "Chapter A", switches: [] });
+});
+
+it("opens the shown Chapter again and selects the match of a result clicked while a Proposal navigation command waits",
+  async () => {
+    const workspace = await openWorkspace((server) => {
+      seedRun(server, CHAPTER_C, [RETURN_C]);
+      server.search = [searchMatch(CHAPTER, BLOCK, 1, 3)];
+    });
+    await expect.poll(() => workspace.root.querySelector("[data-proposal-return]")?.tagName).toBe("BUTTON");
+    const [row] = await searchFor(workspace, "as");
+    // The Set Current Chapter command of the navigation to Chapter C went out, and its answer waits.
+    workspace.server.hold(SWITCH);
+    workspace.root.querySelector<HTMLButtonElement>("[data-proposal-return]")!.click();
+    await expect.poll(() => workspace.server.isHeld(SWITCH)).toBe(true);
+
+    row!.click();
+    workspace.server.release(SWITCH);
+
+    await expect.poll(() => ({ ...workspace.ready(), text: selected(workspace.editor()).text }))
+      .toEqual({ title: "Chapter A", body: "Base", editable: true, alert: undefined, text: "as" });
+    expect(workspace.server.switches).toEqual([[CHAPTER, CHAPTER_C], [CHAPTER_C, CHAPTER]]);
+  });
+
+it("opens no Chapter for a Proposal navigation that started during a switch in the contents before a click on a result"
+  + " of the Arriving Chapter", async () => {
+  const workspace = await openWorkspace((server) => {
+    seedRun(server, CHAPTER_C, [RETURN_C]);
+    server.texts[CHAPTER_B] = { ...server.texts[CHAPTER_B]!, body: "Beta星辰" };
+    server.search = [searchMatch(CHAPTER_B, BLOCK, 4, 6)];
+  });
+  await expect.poll(() => workspace.root.querySelector("[data-proposal-return]")?.tagName).toBe("BUTTON");
+  const [inB] = await searchFor(workspace, "星辰");
+  await workspace.copy(CHAPTER_B);
+  workspace.stopIdle();
+  workspace.server.hold(READ_B);
+  workspace.button(CHAPTER_B).click();
+  await expect.poll(() => workspace.server.isHeld(READ_B)).toBe(true);
+  // The navigation to Chapter C starts during the switch and waits for its Chapter read.
+  workspace.server.hold(READ_C);
+  workspace.root.querySelector<HTMLButtonElement>("[data-proposal-return]")!.click();
+  await expect.poll(() => workspace.server.isHeld(READ_C)).toBe(true);
+
+  inB!.click();
+  workspace.server.release(READ_B);
+  await expect.poll(() => selected(workspace.editor())).toEqual({ block: 0, from: 4, to: 6, text: "星辰" });
+  workspace.server.release(READ_C);
+  await expect.poll(() => workspace.server.answered.includes(READ_C)).toBe(true);
+  // A save after the read: the navigation sends no request after its read.
+  workspace.server.acceptEdits = true;
+  await workspace.typeAtEnd("!");
+  await expect.poll(workspace.runIdle).toBe(true);
+  await expect.poll(workspace.saveState).toBe("saved");
+
+  expect({ title: workspace.shown().title, switches: workspace.server.switches })
+    .toEqual({ title: "Chapter B", switches: [[CHAPTER, CHAPTER_B]] });
+});
+
+it("keeps the shown Chapter of a later result while the read of the Chapter of an earlier result is open, in a"
+  + " read-only workspace", async () => {
+  // The Journal does not open, so the tab opens in read-only local recovery.
+  journalFaults.opens = 1;
+  const workspace = await openWorkspace((server) => {
+    server.search = [searchMatch(CHAPTER_B, BLOCK, 0, 2), searchMatch(CHAPTER, BLOCK, 0, 2)];
+  }, { editable: false });
+  const [inB, inA] = await searchFor(workspace, "Ba");
+  workspace.server.hold(READ_B);
+  inB!.click();
+  await expect.poll(() => workspace.server.isHeld(READ_B)).toBe(true);
+
+  inA!.click();
+  workspace.server.release(READ_B);
+
+  await expect.poll(() => workspace.server.answered.includes(READ_B)).toBe(true);
+  // The read gave its answer, and the page shows its result in the next frames.
+  for (let frame = 0; frame < 5; frame += 1) await new Promise(requestAnimationFrame);
+  expect(workspace.shown().title).toBe("Chapter A");
+});
+
+it.each([
+  { action: "a key", typed: true },
+  { action: "a click", typed: false },
+])("keeps the caret of $action in the Arriving Chapter after a click on a result of that Chapter", async ({ typed }) => {
+  const workspace = await openWorkspace((server) => {
+    server.texts[CHAPTER_B] = { ...server.texts[CHAPTER_B]!, body: "Beta星辰" };
+    server.search = [searchMatch(CHAPTER_B, BLOCK, 4, 6)];
+  });
+  const [inB] = await searchFor(workspace, "星辰");
+  await workspace.copy(CHAPTER_B);
+  workspace.stopIdle();
+  workspace.server.hold(READ_B);
+  workspace.button(CHAPTER_B).click();
+  await expect.poll(() => workspace.server.isHeld(READ_B)).toBe(true);
+
+  inB!.click();
+  if (typed) await workspace.typeAtEnd("?");
+  else await userEvent.click(workspace.editor().querySelector("p")!);
+  const caret = getSelection()!.anchorOffset;
+  workspace.server.acceptEdits = true;
+  workspace.server.release(READ_B);
+
+  await expect.poll(() => ({ title: workspace.ready().title, body: workspace.ready().body, editable:
+    workspace.ready().editable })).toEqual({ title: "Chapter B", body: typed ? "Beta星辰?" : "Beta星辰", editable: true });
+  // The editor goes to a place in an effect after the frame that shows it.
+  for (let frame = 0; frame < 5; frame += 1) await new Promise(requestAnimationFrame);
+  expect(selected(workspace.editor())).toEqual({ block: 0, from: caret, to: caret, text: "" });
+  if (typed) {
+    await expect.poll(workspace.runIdle).toBe(true);
+    await expect.poll(workspace.saveState).toBe("saved");
+  }
 });

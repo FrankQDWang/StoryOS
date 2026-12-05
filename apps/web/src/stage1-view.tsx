@@ -151,6 +151,9 @@ type ChapterCaret = { chapterId: string; selection: EditorSelection };
 type WaitingSelection = { chapterId: string; contents: boolean; place?: SearchPlace | undefined };
 
 const noChanges = () => () => {};
+// The state of Arrival Input that a later key or caret move changes.
+const inputState = (input: ArrivalInput | undefined) =>
+  ({ input, version: input?.version() ?? 0, selection: JSON.stringify(input?.selection()) });
 
 /** Resolves when no IME composition is open in the Arrival Input `typed`, after the capture of its end. */
 function compositionEnded(typed: ArrivalInput): Promise<void> {
@@ -427,6 +430,8 @@ function ProjectEditorView({
     return given?.chapterId === state.chapter.chapter.chapter_id ? given : undefined;
   });
   const placeRef = useRef<SearchPlace | undefined>(undefined);
+  // The Arrival Input, its change count, and its selection when the author clicked the latest search result.
+  const placeInputRef = useRef<ReturnType<typeof inputState> | undefined>(undefined);
   // Each end of an arrival with no hand-over shows the Arrival Input as text that is not saved.
   const showUnsaved = (ended: ArrivalInput | undefined) => {
     if (ended?.hasInput() === true) unsavedNotice.show({ chapterId: ended.chapterId, blocks: ended.blocks() });
@@ -676,6 +681,7 @@ function ProjectEditorView({
   const selectChapter = (chapterId: string, contents = false, place?: SearchPlace): Promise<boolean> => {
     // Each selection is a later choice of the author than an earlier search result.
     placeRef.current = place;
+    placeInputRef.current = inputState(inputRef.current);
     if (place?.chapterId === selectedChapterIdRef.current) setPlace(place);
     // The latest click of the author wins: with no Arrival Input, a click ends the wait of an earlier switch (#1679).
     const earlier = switchWaitRef.current;
@@ -688,9 +694,11 @@ function ProjectEditorView({
         if (arrivalInputExists()) return waitFor({ chapterId, contents, place }, newestRef.current);
         // A later selection replaces a waiting selection, also when the input of that time is no longer there.
         waitingStore.current = undefined;
+        // The match of a search result is the latest place of the author, also in the Arriving Chapter, so an earlier
+        // Proposal navigation opens no Chapter after it.
+        if (newestRef.current !== chapterId || place !== undefined) proposalNavigation.sequence += 1;
         if (newestRef.current !== chapterId) {
           newestRef.current = chapterId;
-          proposalNavigation.sequence += 1;
           setArrival(chapterId);
         }
       }
@@ -710,10 +718,16 @@ function ProjectEditorView({
     waitingStore.current = undefined;
     // After a command had an effect, a selection of the Chapter of the editor opens it again on the new base. After an
     // unknown result, it reads the Current Chapter of the Server.
-    if (chapterId === selectedChapterIdRef.current && !movedRef.current && !resultUnknownRef.current) {
-      // The match of a search result is the latest place of the author, so an earlier Proposal navigation opens no
-      // Chapter after it.
-      if (place !== undefined) proposalNavigation.sequence += 1;
+    // The command of a Proposal navigation that is in flight can move the Current Chapter, so the match of a search
+    // result in the Chapter of the editor then opens the Chapter again after that command.
+    if (chapterId === selectedChapterIdRef.current && !movedRef.current && !resultUnknownRef.current
+      && !(place !== undefined && navigationCommandRef.current)) {
+      // The match of a search result is the latest place of the author, so an earlier Proposal navigation and an
+      // earlier read of a Chapter without a ready editor open no Chapter after it.
+      if (place !== undefined) {
+        proposalNavigation.sequence += 1;
+        switchGenerationRef.current += 1;
+      }
       return Promise.resolve(false);
     }
     // The selection is the latest choice of the author, so an earlier Proposal navigation opens no Chapter after it.
@@ -938,8 +952,14 @@ function ProjectEditorView({
                   caretStore.current = selection === undefined ? undefined : { chapterId: typed.chapterId, selection };
                 }
               }
+              // A key or a caret move in the Arriving Chapter after the click of a search result is a later choice of
+              // the author than the match.
               const clicked = placeRef.current;
-              if (clicked !== undefined && next.kind === "project-ready"
+              const mark = placeInputRef.current;
+              const acted = typed !== undefined && (mark?.input === typed
+                ? mark.version !== typed.version() || mark.selection !== JSON.stringify(typed.selection())
+                : typed.version() > 0 || typed.selection() !== undefined);
+              if (clicked !== undefined && !acted && next.kind === "project-ready"
                 && next.chapter.chapter.chapter_id === clicked.chapterId) placeStore.current = clicked;
               handedOff = true;
               // The editor changes in the task of the check, so no key goes to the Arriving Chapter after it (#1960).
