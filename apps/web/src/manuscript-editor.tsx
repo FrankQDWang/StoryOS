@@ -35,8 +35,21 @@ import {
   rebaseDraftReferences, showAcceptedSplits, trackableDraftReferences, trackDraftReferences,
 } from "./selection-reference-draft.ts";
 
+/** The range of a search match in the text of its Block (#2092). */
+export interface ManuscriptPlace {
+  blockId: string;
+  start: number;
+  end: number;
+  text: string;
+}
+
 export interface ManuscriptEditorProps {
   focusProposal?: ProposalFocus | undefined;
+  /**
+   * Each new place is one go to it, when the editor accepts input: the editor selects the place and moves it into view.
+   * When the Block no longer has the text at the place, the editor only moves the Block into view.
+   */
+  focusPlace?: ManuscriptPlace | undefined;
   blocks: readonly ManuscriptParagraph[];
   proposals?: readonly BlockProposalProjection[];
   editable: boolean;
@@ -102,7 +115,7 @@ export function ManuscriptEditor({
   proposals = [],
   editable,
   writing,
-  onCandidateSettled, onUndoCurrentChapter, focusProposal,
+  onCandidateSettled, onUndoCurrentChapter, focusProposal, focusPlace,
   onAcceptProposal,
   onRejectProposal,
   onWithdrawProposal,
@@ -115,6 +128,7 @@ export function ManuscriptEditor({
   const capturedInputRef = useRef(0);
   const composingRef = useRef(false);
   const focusedProposalRef = useRef<string | undefined>(undefined);
+  const placedRef = useRef<ManuscriptPlace | undefined>(undefined);
   // The first owner part of a composition over a crossing selection, and the document at its start.
   const crossingCompositionRef = useRef<{ from: number; to: number; anchor: number; head: number } | undefined>(undefined);
   const crossingCompositionStartRef = useRef<ProseMirrorNode | null>(null);
@@ -342,6 +356,24 @@ export function ManuscriptEditor({
       }
     });
   }, [editor, proposals, focusProposal, editable]);
+
+  useEffect(() => {
+    if (editor === null || focusPlace === undefined || placedRef.current === focusPlace || !editable) return;
+    placedRef.current = focusPlace;
+    editor.state.doc.forEach((node, offset) => {
+      if (node.type.name === "blockProposal" || node.attrs.id !== focusPlace.blockId) return;
+      if (node.textContent.slice(focusPlace.start, focusPlace.end) !== focusPlace.text) {
+        const block = editor.view.nodeDOM(offset);
+        if (block instanceof HTMLElement) block.scrollIntoView({ block: "nearest" });
+        return;
+      }
+      // The view scrolls to a selection only when the selection of the page is in the view.
+      editor.view.focus();
+      const { state } = editor;
+      editor.view.dispatch(state.tr.setSelection(TextSelection.create(state.doc, offset + 1 + focusPlace.start,
+        offset + 1 + focusPlace.end)).scrollIntoView());
+    });
+  }, [editor, focusPlace, editable]);
 
   useEffect(() => {
     if (editor === null) return;

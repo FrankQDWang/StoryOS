@@ -40,13 +40,26 @@ const RUN_START = `POST ${P}/agent-runs`;
 const openProposals = (chapterId: string) => `GET ${P}/chapters/${chapterId}/open-proposals`;
 const PROPOSAL = "018f0000-0000-7001-8000-000000000471";
 
-type Text = { revision: string; title: string; body: string };
+type Text = { revision: string; title: string; body: string;
+  blocks?: { manuscript_block_id: string; text: string }[] };
 type Primitive = { kind: string; from: number; to: number; text: string };
 type Timer = { callback: () => void; cleared: boolean; fired: boolean };
 
 async function sha256(body: string): Promise<string> {
   const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(body)));
   return [...digest].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+/** The Revision of `text`: one Block `BLOCK`, or the Blocks of `text.blocks`. */
+function revisionOf(text: Text) {
+  return text.blocks === undefined ? chapterRevision(text.revision, text.body) : { revision_id: text.revision,
+    body: text.body, blocks: text.blocks.map((block) => ({ ...block, block_kind: "paragraph" as const })) };
+}
+
+/** A search match as the Server gives it, with no text before and after the match unless `sides` gives it. */
+function searchMatch(chapterId: string, blockId: string, start: number, end: number, sides: Record<string, unknown> = {}) {
+  return { chapter_id: chapterId, manuscript_block_id: blockId, start: String(start), end: String(end),
+    before_text: "", before_truncated: false, after_text: "", after_truncated: false, ...sides };
 }
 
 /**
@@ -73,7 +86,7 @@ async function sha256(body: string): Promise<string> {
  * `holdAnswer(name)` holds the response of the next request of that name, after the fake answered it, until
  * `release(name)`. With `reconfirmEdits`, the response of each Author Edit does not arrive, and the read of its outcome
  * gives `requires_reconfirmation`. A name in `refuse` of the Activity read, the Project read, the Editor Session read, or the Command
- * Challenge has no answer.
+ * Challenge has no answer. `search` has the matches of each manuscript search.
  */
 function arrivalServer() {
   const scenario = createBrowserScenario();
@@ -104,6 +117,7 @@ function arrivalServer() {
     run: undefined as ({ run_id: string; status: AgentRunStatus } & Record<string, unknown>) | undefined, switches: [] as string[][],
     lostSwitch: 0, unreachableSwitch: 0, conflicts: new Set<string>(), deleteChapter: false, createChapter: false,
     reconfirmEdits: false, acceptRuns: false, admitRuns: false, runChallenges: 0,
+    search: [searchMatch(CHAPTER_B, BLOCK, 0, 4)],
     runRequests: [] as { body: Record<string, unknown>; answered: string[] }[],
     hold(name: string) { holding.add(name); },
     holdAnswer(name: string) { holdingAnswers.add(name); },
@@ -114,7 +128,7 @@ function arrivalServer() {
   const session = async () => {
     const text = texts[current]!;
     const base = { ...scenario.session.base_snapshot, chapter_id: current, authoritative_head_revision_id: text.revision,
-      target_refs: [`manuscript:${current}`], materialized_revision: chapterRevision(text.revision, text.body),
+      target_refs: [`manuscript:${current}`], materialized_revision: revisionOf(text),
       materialized_payload_digest: { ...scenario.session.base_snapshot.materialized_payload_digest,
         value_hex_lowercase: await sha256(text.body) } };
     return { ...scenario.session, ...(server.undo ? { author_undo_frontier_sequence: "1" } : {}),
@@ -141,7 +155,7 @@ function arrivalServer() {
       }
       const text = texts[chapterId]!;
       return jsonResponse({ ...scenario.chapter, project_activity_position: snapshot.position,
-        chapter: { chapter_id: chapterId, title: text.title, current_revision: chapterRevision(text.revision, text.body) } });
+        chapter: { chapter_id: chapterId, title: text.title, current_revision: revisionOf(text) } });
     }
     const listed = Object.keys(texts).find((id) => name === openProposals(id));
     if (listed !== undefined && server.refuse.has(name)) {
@@ -196,8 +210,7 @@ function arrivalServer() {
     }
     if (name === SEARCH) {
       return jsonResponse({ schema_id: "storyos.query.manuscript-search.response.v1", completeness: "complete",
-        items: [{ chapter_id: CHAPTER_B, manuscript_block_id: "018f0000-0000-7001-8000-0000000000b1", start: "0",
-          end: "4" }], lag: "0", projection_watermark: "1",
+        items: server.search, lag: "0", projection_watermark: "1",
         source_snapshot: { snapshot_id: "018f0000-0000-7001-8000-000000000032", project_scope: scope } });
     }
     // With no network, the Author Edit command and the read of its outcome fail.
@@ -3605,4 +3618,127 @@ it("sends the Selection References of the send, also when the author removes one
     { working_target: { kind: string; references?: unknown[] } };
   expect({ kind: run.working_target.kind, references: run.working_target.references?.length })
     .toEqual({ kind: "selection_references", references: 1 });
+});
+
+// A Chapter whose second Block is below a first Block that is higher than the screen (#2092).
+const FILLER = "长".repeat(6000);
+const BLOCK_2 = "018f0000-0000-7001-8000-000000209201";
+const twoBlocks = (revision: string, title: string, second: string): Text => ({ revision, title,
+  body: `${FILLER}\n${second}`,
+  blocks: [{ manuscript_block_id: BLOCK, text: FILLER }, { manuscript_block_id: BLOCK_2, text: second }] });
+
+/** Searches the manuscript for `query`, and gives the button of each result. */
+async function searchFor(workspace: Awaited<ReturnType<typeof openWorkspace>>, query: string) {
+  const input = workspace.root.querySelector<HTMLInputElement>('input[name="manuscript-search-query"]')!;
+  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, query);
+  input.dispatchEvent(new Event("input", { bubbles: true }));
+  input.form!.requestSubmit();
+  await expect.poll(() => workspace.root.querySelectorAll("[data-search-match] button").length)
+    .toBe(workspace.server.search.length);
+  return [...workspace.root.querySelectorAll<HTMLButtonElement>("[data-search-match] button")];
+}
+
+/** The selection: the index of the Block of the editor that has it, its range in that Block, and its text. */
+function selected(editor: HTMLElement) {
+  const selection = getSelection()!;
+  const block = [...editor.querySelectorAll(":scope > p")].findIndex((paragraph) =>
+    paragraph.contains(selection.anchorNode));
+  return { block, from: selection.anchorOffset, to: selection.focusOffset, text: selection.toString() };
+}
+
+const inView = (target: Element | Range) => {
+  const rect = target.getBoundingClientRect();
+  // A scroll to the bottom edge can leave a part of a pixel below it.
+  return Math.round(rect.top) >= 0 && Math.round(rect.bottom) <= innerHeight;
+};
+
+it("shows the Chapter title and the text around the match in each search result, with no character range",
+  async () => {
+    const workspace = await openWorkspace((server) => {
+      server.search = [
+        searchMatch(CHAPTER, BLOCK, 21, 23, { before_text: "前文", before_truncated: true, after_text: "后文" }),
+        searchMatch(CHAPTER_B, BLOCK, 0, 2, { after_text: "其后", after_truncated: true }),
+        searchMatch(CHAPTER_C, BLOCK, 3, 5, { before_text: "开头" }),
+      ];
+    });
+    const rows = await searchFor(workspace, "星辰");
+    expect(rows.map((row) => ({ title: row.querySelector("[data-search-chapter]")?.textContent,
+      line: row.querySelector("[data-search-text]")?.textContent, marked: row.querySelector("mark")?.textContent,
+      range: row.textContent.includes("第") }))).toEqual([
+      { title: "Chapter A", line: "…前文星辰后文", marked: "星辰", range: false },
+      { title: "Chapter B", line: "星辰其后…", marked: "星辰", range: false },
+      { title: "Chapter C", line: "开头星辰", marked: "星辰", range: false },
+    ]);
+  });
+
+it("selects the match of a result of the shown Chapter and moves it into view, with no change of the text",
+  async () => {
+    const workspace = await openWorkspace((server) => {
+      server.texts[CHAPTER] = twoBlocks(REVISION, "Chapter A", "开头星辰结尾");
+      server.search = [searchMatch(CHAPTER, BLOCK_2, 2, 4)];
+    });
+    const [row] = await searchFor(workspace, "星辰");
+    const target = () => workspace.editor().querySelectorAll(":scope > p")[1]!;
+    expect(inView(target())).toBe(false);
+    const before = workspace.server.requests.length;
+
+    row!.click();
+
+    await expect.poll(() => selected(workspace.editor())).toEqual({ block: 1, from: 2, to: 4, text: "星辰" });
+    expect({ inView: inView(getSelection()!.getRangeAt(0)), body: manuscriptBody(workspace.editor()),
+      save: workspace.saveState(), requests: workspace.server.requests.slice(before) })
+      .toEqual({ inView: true, body: `${FILLER}\n开头星辰结尾`, save: "saved", requests: [] });
+  });
+
+it("opens the Chapter of a result, and then selects the match of the latest result in it", async () => {
+  const workspace = await openWorkspace((server) => {
+    server.texts[CHAPTER_B] = twoBlocks(server.texts[CHAPTER_B]!.revision, "Chapter B", "星辰甲星辰乙");
+    server.search = [searchMatch(CHAPTER_B, BLOCK_2, 0, 2), searchMatch(CHAPTER_B, BLOCK_2, 3, 5)];
+  });
+  const [first, second] = await searchFor(workspace, "星辰");
+  workspace.server.hold(READ_B);
+
+  first!.click();
+  await expect.poll(() => workspace.server.isHeld(READ_B)).toBe(true);
+  second!.click();
+  expect({ title: workspace.shown().title, text: selected(workspace.editor()).text })
+    .toEqual({ title: "Chapter A", text: "" });
+  workspace.server.release(READ_B);
+
+  await expect.poll(() => workspace.shown().title).toBe("Chapter B");
+  await expect.poll(() => selected(workspace.editor())).toEqual({ block: 1, from: 3, to: 5, text: "星辰" });
+  expect({ inView: inView(getSelection()!.getRangeAt(0)), body: manuscriptBody(workspace.editor()),
+    edits: workspace.server.requests.filter((name) => name === AUTHOR_EDITS) })
+    .toEqual({ inView: true, body: `${FILLER}\n星辰甲星辰乙`, edits: [] });
+});
+
+it("moves a Block whose text changed after the search into view and selects nothing", async () => {
+  const workspace = await openWorkspace((server) => {
+    server.texts[CHAPTER] = twoBlocks(REVISION, "Chapter A", "开头星辰结尾");
+    server.search = [searchMatch(CHAPTER, BLOCK_2, 0, 2)];
+  });
+  const [row] = await searchFor(workspace, "星辰");
+  const target = () => workspace.editor().querySelectorAll(":scope > p")[1]!;
+  expect(inView(target())).toBe(false);
+  const before = workspace.server.requests.length;
+
+  row!.click();
+
+  await expect.poll(() => inView(target())).toBe(true);
+  expect({ text: selected(workspace.editor()).text, body: manuscriptBody(workspace.editor()),
+    requests: workspace.server.requests.slice(before) })
+    .toEqual({ text: "", body: `${FILLER}\n开头星辰结尾`, requests: [] });
+});
+
+it("only opens the Chapter of a result whose Block the Chapter no longer has", async () => {
+  const workspace = await openWorkspace((server) => {
+    server.search = [searchMatch(CHAPTER_B, BLOCK_2, 0, 4)];
+  });
+  const [row] = await searchFor(workspace, "Beta");
+
+  row!.click();
+
+  await expect.poll(workspace.ready).toEqual({ title: "Chapter B", body: "Beta", editable: true, alert: undefined });
+  expect({ text: selected(workspace.editor()).text,
+    edits: workspace.server.requests.filter((name) => name === AUTHOR_EDITS) }).toEqual({ text: "", edits: [] });
 });
