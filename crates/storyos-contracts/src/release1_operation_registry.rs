@@ -36,6 +36,21 @@ impl RegisteredOperation {
         Self::graphed(operation, OperationKind::Stream, preconditions, catalog)
     }
 
+    /// The Run Watch form of ADR 0112: the Server pushes the response of `query` again.
+    pub(super) const fn watch(
+        operation: &'static QueryOperation,
+        query: &'static QueryOperation,
+        preconditions: &'static [&'static str],
+        catalog: OperationCatalog,
+    ) -> Self {
+        Self::graphed(
+            operation,
+            OperationKind::Watch(query),
+            preconditions,
+            catalog,
+        )
+    }
+
     pub(super) const fn challenge(
         operation: &'static QueryOperation,
         preconditions: &'static [&'static str],
@@ -103,6 +118,8 @@ pub(super) enum OperationKind {
     Command,
     Challenge,
     Stream,
+    /// An event stream whose events are the responses of this query operation (ADR 0112).
+    Watch(&'static QueryOperation),
 }
 
 impl OperationKind {
@@ -112,6 +129,7 @@ impl OperationKind {
             Self::Command => "command",
             Self::Challenge => "challenge",
             Self::Stream => "stream",
+            Self::Watch(_) => "watch",
         }
     }
 }

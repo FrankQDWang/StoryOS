@@ -517,6 +517,16 @@ const READS: Record<string, ReadRow> = {
     call: ({ story, proposal }, fetchImpl) => client.getAgentRun({ ...scope(story), fetchImpl,
       runId: proposal.source.run_id }),
   },
+  // The Run of the Proposal works no more, so the watch gives one answer and ends.
+  watchAgentRun: {
+    call: async ({ story, proposal }, fetchImpl) => {
+      const answers: unknown[] = [];
+      await client.watchAgentRun({ ...scope(story), fetchImpl, runId: proposal.source.run_id,
+        onAnswer: (answer) => { answers.push(answer); } });
+      assert.equal(answers.length, 1);
+      return answers[0];
+    },
+  },
   getSubrun: {
     call: ({ story, subrunId }, fetchImpl) => client.getSubrun({ ...scope(story), fetchImpl, subrunId }),
   },

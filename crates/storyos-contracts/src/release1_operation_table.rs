@@ -39,6 +39,8 @@ mod research_artifact_rows;
 mod research_source_rows;
 #[path = "release1_operation_rows_run_control.rs"]
 mod run_control_rows;
+#[path = "release1_operation_rows_run_watch.rs"]
+mod run_watch_rows;
 #[path = "release1_operation_rows_skill.rs"]
 mod skill_rows;
 #[path = "release1_operation_rows_stream.rs"]
@@ -362,6 +364,7 @@ pub(super) const OPERATION_TABLE: &[&OperationRow] = &[
     &author_edit_rows::UNDO_LATEST_AUTHOR_ACTION_ROW,
     &agent_run_rows::CREATE_AGENT_RUN_ROW,
     &agent_run_rows::GET_AGENT_RUN_ROW,
+    &run_watch_rows::WATCH_AGENT_RUN_ROW,
     &subrun_rows::GET_SUBRUN_ROW,
     &conversation_rows::LIST_PROJECT_CONVERSATIONS_ROW,
     &conversation_rows::GET_PROJECT_CONVERSATION_ROW,

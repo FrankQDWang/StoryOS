@@ -23,6 +23,8 @@ axum = "=0.8.9"
 # ADR 0050: the typed settings of the Server and the Worker.
 dotenvy = "=0.15.7"
 figment = { version = "=0.10.19", default-features = false }
+# ADR 0112 section 5: storyos-server gives the Run Watch body to axum as a `futures_core::Stream`.
+futures-core = "=0.3.33"
 hmac = "=0.13.0"
 jsonschema = { version = "=0.50.1", default-features = false }
 mime = "=0.3.17"

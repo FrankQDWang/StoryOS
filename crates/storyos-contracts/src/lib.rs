@@ -103,7 +103,7 @@ pub use release1_agent_run::{
     RunPreviewInspect, SelectionCoordinateProfile, SelectionPoint, SelectionReference,
     SelectionReferenceInspect, SkillPackageReference, SourceAvailability,
     TokenCountingProfileInspect, ToolCallInspect, ToolCallOutcomeInspect,
-    UnknownCreateSuccessorDisposition,
+    UnknownCreateSuccessorDisposition, WATCH_AGENT_RUN_METHOD, WATCH_AGENT_RUN_PATH,
 };
 pub use release1_agent_run_control::{
     CANCEL_AGENT_RUN_DIGEST_PROFILE, CANCEL_AGENT_RUN_METHOD, CANCEL_AGENT_RUN_PATH,
