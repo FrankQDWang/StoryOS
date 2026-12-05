@@ -1,7 +1,7 @@
 //! The Wake Notification on `storyos_work` (ADR 0112 section 2): the trigger of each table from
 //! which the Worker claims, one test for each write that makes a row claimable at once, the
 //! writes that make work due later, a rollback, and the idle turn of the Worker. Test prefix lead
-//! `3f`.
+//! `42`.
 
 use storyos_application::{
     DestinationRequest, MemoryCaptureSource, MemoryWorkOutcome, MemoryWorkScheduleStore as _,

@@ -1,6 +1,6 @@
 //! The Wake Notification on `storyos_work` (ADR 0112 section 2) for the writes of the Memory work
 //! schedule, the Chapter capture schedule, and the passage index that make a row claimable at
-//! once. Test prefix leads `3e5` to `3ed`, and the challenges `3ee0` to `3ee3`.
+//! once. Test prefix leads `415` to `41d`, and the challenges `41e0` to `41e3`.
 
 use serde_json::json;
 use storyos_application::{

@@ -211,6 +211,44 @@ assert_packaged_worker_listens() {
   rm -f "$listen_log"
 }
 
+# The packaged Worker and the in-process Worker of the Server start the listener connection, and a Wake Notification
+# starts an idle turn at once (ADR 0112 section 4). Without the Wake Notification, the next idle turn comes 30 seconds
+# after the last one. The check waits until no Worker statement started for 1 second, sends NOTIFY, and requires a new
+# statement of the process in 5 seconds. $1 names the process, $2 is the container, and the other arguments start it.
+assert_packaged_process_wakes() {
+  wake_name=$1 && wake_container=$2 && shift 2
+  wake_log=$(mktemp "${TMPDIR:-/tmp}/storyos-wake.XXXXXX")
+  wake_sql() { docker exec "$wake_container" psql -X -v ON_ERROR_STOP=1 -U postgres -Atc "$1"; }
+  started=$(wake_sql "SELECT clock_timestamp()")
+  "$@" >"$wake_log" 2>&1 &
+  wake_pid=$!
+  of_process="FROM pg_stat_activity WHERE usename = 'storyos_runtime' AND backend_start > '$started'"
+  listener="" && attempt=0
+  while [ -z "$listener" ] && [ "$attempt" -lt 100 ]; do
+    attempt=$((attempt + 1)) && sleep 0.1
+    listener=$(wake_sql "SELECT pid $of_process AND query = 'LISTEN storyos_work'")
+  done
+  last="" && quiet=$(wake_sql "SELECT max(query_start) $of_process AND pid <> ${listener:-0}") && attempt=0
+  while [ -n "$listener" ] && [ "$quiet" != "$last" ] && [ "$attempt" -lt 10 ]; do
+    last=$quiet && attempt=$((attempt + 1)) && sleep 1
+    quiet=$(wake_sql "SELECT max(query_start) $of_process AND pid <> $listener")
+  done
+  woke=f && wake_sql "NOTIFY storyos_work" >/dev/null && attempt=0
+  while [ -n "$listener" ] && [ "$woke" = f ] && [ "$attempt" -lt 50 ]; do
+    attempt=$((attempt + 1)) && sleep 0.1
+    woke=$(wake_sql "SELECT max(query_start) > '$quiet' $of_process AND pid <> $listener")
+  done
+  kill "$wake_pid" 2>/dev/null || true
+  wait "$wake_pid" 2>/dev/null || true
+  if [ "$woke" != t ]; then
+    echo "The idle packaged $wake_name did not wake at a Wake Notification (listener: ${listener:-none})" >&2
+    cat "$wake_log" >&2
+    rm -f "$wake_log"
+    exit 1
+  fi
+  rm -f "$wake_log"
+}
+
 prove_bound_request_path_activation() {
   echo "Checking bound Server request-path Activation refusals"
   log=$(mktemp "${TMPDIR:-/tmp}/storyos-gate-http.XXXXXX")
@@ -515,6 +553,12 @@ run_activation_checks() {
     "$worker_bin" --claim-only
   echo "Running the listen command of the packaged Worker for 1 second"
   assert_packaged_worker_listens "$activation_runtime"
+  echo "Waking the idle packaged Worker and the in-process Worker of the Server with a Wake Notification"
+  assert_packaged_process_wakes Worker "$activation_container" env STORYOS_DATABASE_URL="$activation_runtime" "$worker_bin"
+  assert_packaged_process_wakes Server "$activation_container" env STORYOS_DATABASE_URL="$activation_runtime" \
+    STORYOS_STORAGE_ADMIN_URL="$canary_admin_url" STORYOS_BOOTSTRAP_SESSIONS="$gate_sessions" \
+    STORYOS_CHALLENGE_SECRET="$gate_secret" STORYOS_MODEL_DESTINATION=host_fake \
+    "$server_bin" --bind 127.0.0.1:0 --web-root "$web_root"
 
   prepare_server_database "$container"
   prove_bound_request_path_activation
