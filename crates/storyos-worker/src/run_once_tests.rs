@@ -329,6 +329,7 @@ impl PassageIndexWorkStore for RaceStore {
         let mut work = self.work.lock().unwrap();
         work.index_reads += 1;
         work.read_times.push(tokio::time::Instant::now());
+        assert!(work.read_times.len() < 100, "the Worker turns with no wait");
         if let Some((signals, count)) = work.signals_at_first_read.take() {
             for _ in 0..count {
                 signals.try_send(()).unwrap();
@@ -779,7 +780,7 @@ async fn an_idle_worker_turns_at_a_signal_and_else_after_30_seconds() {
         let signals = signals.clone();
         async move {
             tokio::time::sleep_until(start + Duration::from_secs(seconds)).await;
-            signals.send(()).await.unwrap();
+            signals.try_send(()).unwrap();
         }
     };
     let driver = async {
