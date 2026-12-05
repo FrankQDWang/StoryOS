@@ -1,7 +1,7 @@
 //! The Wake Notification on `storyos_run` (ADR 0112 section 2): the trigger of each table of the
 //! Run read and of the Subrun read, one test for each transaction site that changes them while a
 //! Run works, and a rollback. Test prefix leads `24` and `25`: the prefixes `241` to `24f` and
-//! `25a` to `25d`, and the bases `0x2500` to `0x259a` and `0x25e0` to `0x25ea`.
+//! `25a` to `25d`, and the bases `0x2500` to `0x259a` and `0x25e0` to `0x25fa`.
 
 use std::sync::Mutex;
 use std::time::Duration;
@@ -734,15 +734,21 @@ async fn a_candidate_edit_and_its_undo_send_a_run_wake_notification() {
     assert_eq!([at_edit, at_undo], [[RUN_CHANNEL], [RUN_CHANNEL]]);
 }
 
-/// The Author Undo of an Acceptance opens the accepted Operation again.
+/// The Author Undo of an Acceptance opens the accepted Operation again, and the Author Undo of an
+/// Author Edit writes a new Chapter revision.
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
-async fn the_undo_of_an_acceptance_sends_a_run_wake_notification() {
+async fn the_undo_of_an_acceptance_or_an_edit_sends_a_run_wake_notification() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
-    let call = undo_call(&store, &admin, Case::AcceptProposal, /*base*/ 0x25e0).await;
+    for (case, base) in [
+        (Case::AcceptProposal, 0x25e0),
+        (Case::ApplyAuthorEdit, 0x25f0),
+    ] {
+        let call = undo_call(&store, &admin, case, base).await;
 
-    assert_eq!(command_arrivals(&store, &admin, &call).await, [RUN_CHANNEL]);
+        assert_eq!(command_arrivals(&store, &admin, &call).await, [RUN_CHANNEL]);
+    }
 }
 
 /// The context of a Run reads the current Chapter, so an Author Edit can change the Run read.

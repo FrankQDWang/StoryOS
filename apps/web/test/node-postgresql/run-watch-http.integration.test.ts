@@ -133,13 +133,17 @@ test("the Run Watch of a real Run gives the Run read, and after the settlement i
     assert.deepEqual(withoutCorrelation(watch.events[0]?.answer ?? read), withoutCorrelation(read));
     assert.equal(read.status, "queued");
 
-    // Each Worker pass of the settlement has 100 seconds. Only the second event has the 15-second limit.
-    const settling = settleRun(story.baseUrl, story, runId, undefined,
-      () => runWorker(["--once"], { timeoutMs: 100_000 }));
-    assert.equal(await watch.read(2), undefined, "the response ended before the second event");
-    const secondAfter = performance.now() - firstAt;
-    assert.ok(secondAfter < 15_000, `the client got the second event ${secondAfter} ms after the first`);
-    const settled = await settling;
+    // Each Worker pass of the settlement has 100 seconds. Only the second event has the 15-second limit. The test
+    // waits for the settlement before each check, so that no Worker pass continues after the stop of the Server.
+    const [second, settling] = await Promise.allSettled([
+      watch.read(2).then((ended) => ({ ended, after: performance.now() - firstAt })),
+      settleRun(story.baseUrl, story, runId, undefined, () => runWorker(["--once"], { timeoutMs: 100_000 })),
+    ]);
+    if (second.status === "rejected") throw second.reason;
+    if (settling.status === "rejected") throw settling.reason;
+    assert.equal(second.value.ended, undefined, "the response ended before the second event");
+    assert.ok(second.value.after < 15_000, `the client got the second event ${second.value.after} ms after the first`);
+    const settled = settling.value;
     assert.equal(settled.status, "completed");
     assert.equal(await watch.read(), "");
     const last = watch.events.at(-1);
@@ -170,8 +174,12 @@ test("the Server with its in-process Worker listens on both channels in one data
   const since = await queryStoryOSPostgres("SELECT clock_timestamp()");
   const started = await startServer({ extraEnv: { STORYOS_WORKER: "1" } });
   try {
-    const listens = () => diagnostics(started).filter((fields) => fields.message === "listener connection listens")
-      .map((fields) => fields.channel);
+    // The channels of the current connection: those after the last loss.
+    const listens = () => {
+      const lines = diagnostics(started);
+      return lines.slice(lines.map((fields) => fields.message).lastIndexOf("listener connection lost") + 1)
+        .filter((fields) => fields.message === "listener connection listens").map((fields) => fields.channel);
+    };
     const channels = await written(started, () => {
       const listened = listens();
       return listened.includes("storyos_run") && listened.includes("storyos_work") ? listened : undefined;
