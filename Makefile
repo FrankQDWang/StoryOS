@@ -23,6 +23,7 @@ CHECK_LANES = \
 	--lane "lanes-tests=python3 scripts/check-lanes-tests.py" \
 	--lane "package=python3 scripts/package-release.py; \
 		pnpm --dir apps/web exec vitest run --project node-contract $(CHECK_PACKAGE_CONTRACT_FILES)" \
+	--lane "project-scope-tests:package=python3 scripts/verify-project-scope-tests.py" \
 	--lane "build=cargo test --workspace --all-targets --all-features; cargo test --workspace --doc --all-features" \
 	--browser-source \
 	--lane "phases:package=scripts/dev-postgres.sh with python3 scripts/check-phases.py" \
@@ -35,13 +36,11 @@ CHECK_LANES = \
 CHECK_STEPS = $(CHECK_FAST_STEPS); \
 	python3 scripts/review-tests.py; \
 	python3 scripts/check-linux-package-tests.py; \
-	python3 scripts/verify-project-scope-tests.py; \
 	python3 scripts/check-lanes.py $(CHECK_LANES)
 # make check-full runs the lanes of make check and the project-scope lanes in one run of the lane runner.
 CHECK_FULL_STEPS = $(CHECK_FAST_STEPS); \
 	python3 scripts/review-tests.py; \
 	python3 scripts/check-linux-package-tests.py; \
-	python3 scripts/verify-project-scope-tests.py; \
 	python3 scripts/check-lanes.py $(CHECK_LANES) --project-scope
 
 check-fast:
