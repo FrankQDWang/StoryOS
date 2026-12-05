@@ -78,6 +78,7 @@ pub use public_origin::{
     PackagedPublicOrigin, PackagedTransportError, PackagedTransportPlan, SessionCookieSecure,
     packaged_transport_plan,
 };
+pub use run_watch::{RunWatches, signal_run_watches};
 pub use session_bootstrap::{
     CLIENT_SESSION_BINDING_LIFETIME_SECS, MultipleMappingAllowance, PackagedSessionBootstrapError,
     TrustedLocalSessionBootstrap, packaged_session_mappings,
@@ -165,6 +166,9 @@ pub struct ServerConfig {
     pub embedding: Option<&'static storyos_core::EmbeddingRegistration>,
     /// The Skills of the deployment, read one time at the start of the Server (ADR 0089).
     pub skills: Arc<storyos_core::SkillSet>,
+    /// The open Run Watches. The process gives them the signals of its listener connection
+    /// (`signal_run_watches`).
+    pub run_watches: Arc<RunWatches>,
 }
 
 impl ServerConfig {
@@ -223,12 +227,12 @@ impl ServerState {
             .collect();
         let live_session_bindings = Arc::new(Mutex::new(config.session_bindings.clone()));
         Self {
-            config,
             allowed_origin,
             session_allowed_origins,
             live_session_bindings,
             project_store,
-            run_watches: Arc::default(),
+            run_watches: Arc::clone(&config.run_watches),
+            config,
         }
     }
 

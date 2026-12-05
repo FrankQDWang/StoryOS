@@ -127,6 +127,8 @@ interface StoryOSWorkerOptions {
   readonly args: readonly string[];
   readonly extraEnv?: Readonly<Record<string, string>>;
   readonly databaseUrl?: string;
+  /** The time limit of the process. The default is 15 seconds. */
+  readonly timeoutMs?: number;
 }
 
 export async function runStoryOSWorker(options: StoryOSWorkerOptions): Promise<void> {
@@ -143,7 +145,7 @@ export async function runStoryOSWorkerStderr(options: StoryOSWorkerOptions): Pro
   const { stderr } = await execFileAsync(options.workerBinary, [...options.args], {
     cwd: options.repositoryRoot,
     env,
-    timeout: 15_000,
+    timeout: options.timeoutMs ?? 15_000,
     killSignal: "SIGKILL",
   });
   return stderr;

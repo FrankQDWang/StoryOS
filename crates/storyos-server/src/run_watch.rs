@@ -9,11 +9,14 @@ use std::time::Duration;
 
 use axum::body::{Body, Bytes};
 use axum::http::HeaderValue;
+use sha2::{Digest as _, Sha256};
 use storyos_application::{DiagnosticField, DiagnosticId};
 
+use tokio::sync::{Notify, mpsc};
 use tokio::time::Instant;
 
 use super::create_agent_run::read_agent_run;
+use super::subrun::read_subrun;
 use super::*;
 
 /// The time after the last event of a watch at which the Server reads the Run again.
@@ -24,7 +27,7 @@ pub(super) async fn watch_agent_run(
     Path((project_id, run_id)): Path<(String, String)>,
     headers: HeaderMap,
 ) -> Result<Response, ApiError> {
-    let registration = RunWatches::register(&state.run_watches, &project_id, &run_id);
+    let registration = RunWatches::register(&state.run_watches);
     let source = KeptRequest {
         state,
         headers,
@@ -53,36 +56,53 @@ pub(super) async fn no_store(mut response: Response) -> Response {
     response
 }
 
-/// The open watches of the Server. A watch is in this set from before its first read until it ends.
+/// The open watches of the Server, each with its signal. A watch is in this set from before its
+/// first read until it ends.
 #[derive(Default)]
-pub(super) struct RunWatches {
-    open: Mutex<HashMap<u64, (String, String)>>,
+pub struct RunWatches {
+    open: Mutex<HashMap<u64, Arc<Notify>>>,
     next_id: AtomicU64,
 }
 
 impl RunWatches {
-    pub(super) fn register(
-        watches: &Arc<Self>,
-        project_id: &str,
-        run_id: &str,
-    ) -> WatchRegistration {
+    pub(super) fn register(watches: &Arc<Self>) -> WatchRegistration {
         let id = watches.next_id.fetch_add(1, Ordering::Relaxed);
+        let signal = Arc::new(Notify::new());
         watches
             .open
             .lock()
             .expect("run watches")
-            .insert(id, (project_id.to_owned(), run_id.to_owned()));
+            .insert(id, Arc::clone(&signal));
         WatchRegistration {
             watches: Arc::clone(watches),
             id,
+            signal,
+        }
+    }
+
+    /// Tells each open watch to examine its Run. A watch keeps one signal at most, so the signals
+    /// during an examination give one more examination after it.
+    fn signal_each(&self) {
+        if let Ok(open) = self.open.lock() {
+            open.values().for_each(|signal| signal.notify_one());
         }
     }
 }
 
-/// The place of one watch in `RunWatches`. A drop releases it.
+/// Gives each signal of the listener connection on `storyos_run` (a Wake Notification or a
+/// completed `LISTEN`) to each open watch, until the listener ends. A watch does not need the
+/// signals: with none, it reads its Run 15 seconds after its last event.
+pub async fn signal_run_watches<W>(watches: Arc<RunWatches>, mut signals: mpsc::Receiver<W>) {
+    while signals.recv().await.is_some() {
+        watches.signal_each();
+    }
+}
+
+/// The place of one watch in `RunWatches`, with its signal. A drop releases it.
 pub(super) struct WatchRegistration {
     watches: Arc<RunWatches>,
     id: u64,
+    signal: Arc<Notify>,
 }
 
 impl Drop for WatchRegistration {
@@ -93,11 +113,16 @@ impl Drop for WatchRegistration {
     }
 }
 
-/// The admission and the read of the Run before one event of a watch.
+/// The admission and the reads of the Run and of its Subruns before one event of a watch.
 pub(super) trait RunRead {
     fn read(
         &mut self,
     ) -> impl Future<Output = Result<contracts::GetAgentRunResponse, ApiError>> + Send;
+
+    fn read_subrun(
+        &mut self,
+        subrun_id: &str,
+    ) -> impl Future<Output = Result<contracts::GetSubrunResponse, ApiError>> + Send;
 }
 
 /// The request that opened the watch, which the Server admits again before each event.
@@ -118,6 +143,13 @@ impl RunRead for KeptRequest {
             None,
         )
         .await
+    }
+
+    async fn read_subrun(
+        &mut self,
+        subrun_id: &str,
+    ) -> Result<contracts::GetSubrunResponse, ApiError> {
+        read_subrun(&self.state, &self.headers, &self.project_id, subrun_id).await
     }
 }
 
@@ -156,6 +188,9 @@ pub(super) fn diagnostic(project_id: String, run_id: String) -> EndRecord {
     Box::new(move |end| record_end(&project_id, &run_id, end))
 }
 
+/// The digest of the answers of one read, without each correlation ID (parent decision D5).
+type Mark = [u8; 32];
+
 /// One open watch. The response body asks for each event after it took the earlier event, and the
 /// Server reads the Run with its admission at that time. Thus the admission, the send time, and the
 /// count follow the response body. The quiet time runs from the last event that the body took. The
@@ -166,9 +201,11 @@ pub(super) struct Watch<S: RunRead> {
     next_read_at: Option<Instant>,
     /// The answer of the open when the Run worked no more. The first event sends it.
     settled_at_open: Option<contracts::GetAgentRunResponse>,
+    /// The mark of the last event.
+    mark: Option<Mark>,
     end: WatchEnd,
     record: Option<EndRecord>,
-    _registration: WatchRegistration,
+    registration: WatchRegistration,
 }
 
 impl<S: RunRead> Watch<S> {
@@ -184,29 +221,52 @@ impl<S: RunRead> Watch<S> {
             source,
             next_read_at: None,
             settled_at_open: works_no_more(&first).then_some(first),
+            mark: None,
             end: WatchEnd {
                 outcome: WatchOutcome::ClientClosed,
                 events: 0,
                 last_sent_at: None,
             },
             record: Some(record),
-            _registration: registration,
+            registration,
         })
     }
 
     /// The next event, or `None` when the Run worked no more at the last event or a read refused.
+    /// After the first event, the watch reads at the end of the quiet time, and examines the Run
+    /// at each signal. An examination sends an event only when the mark changed, and it does not
+    /// move the end of the quiet time. The end of the quiet time stops an examination that works.
     async fn next(mut self) -> Option<(Bytes, Self)> {
         if self.end.outcome == WatchOutcome::Settled {
             return None;
         }
-        if let Some(at) = self.next_read_at {
-            tokio::time::sleep_until(at).await;
-        }
-        let Ok(read) = self.source.read().await else {
+        let read = loop {
+            let Some(at) = self.next_read_at else {
+                break self.read().await;
+            };
+            tokio::select! {
+                biased;
+                () = tokio::time::sleep_until(at) => break self.read().await,
+                () = self.registration.signal.notified() => {}
+            }
+            // The end of the quiet time stops an examination that works then, so that the quiet
+            // read starts at its time.
+            let examined = tokio::select! {
+                biased;
+                () = tokio::time::sleep_until(at) => None,
+                read = self.read() => Some(read),
+            };
+            match examined {
+                Some(Ok(read)) if self.mark == Some(read.1) => {}
+                Some(read) => break read,
+                None => break self.read().await,
+            }
+        };
+        let Ok((answer, mark)) = read else {
             self.end.outcome = WatchOutcome::AdmissionRefused;
             return None;
         };
-        let answer = self.settled_at_open.take().unwrap_or(read);
+        self.mark = Some(mark);
         let sent_at = SendTime::at(SystemTime::now());
         let event = event(&sent_at, &answer);
         self.next_read_at = Some(Instant::now() + QUIET_WATCH);
@@ -216,6 +276,31 @@ impl<S: RunRead> Watch<S> {
             self.end.outcome = WatchOutcome::Settled;
         }
         Some((event, self))
+    }
+
+    /// The Run answer with the admission, and the mark of that answer and of the Subrun answer of
+    /// each Subrun that it shows as `working`.
+    async fn read(&mut self) -> Result<(contracts::GetAgentRunResponse, Mark), ApiError> {
+        let read = self.source.read().await?;
+        let mut answer = self.settled_at_open.take().unwrap_or(read);
+        let working = answer
+            .subruns
+            .iter()
+            .flatten()
+            .filter(|subrun| matches!(subrun.state, contracts::SubrunStateInspect::Working));
+        let mut digest = Sha256::new();
+        for subrun_id in working
+            .map(|subrun| subrun.subrun_id.clone())
+            .collect::<Vec<_>>()
+        {
+            let mut subrun = self.source.read_subrun(&subrun_id).await?;
+            subrun.correlation_id.clear();
+            digest.update(serde_json::to_vec(&subrun).expect("the Subrun answer serializes"));
+        }
+        let correlation_id = std::mem::take(&mut answer.correlation_id);
+        digest.update(serde_json::to_vec(&answer).expect("the Run read answer serializes"));
+        answer.correlation_id = correlation_id;
+        Ok((answer, digest.finalize().into()))
     }
 }
 

@@ -12,34 +12,47 @@ pub(super) async fn get_subrun(
     Path((project_id, subrun_id)): Path<(String, String)>,
     headers: HeaderMap,
 ) -> Result<Json<contracts::GetSubrunResponse>, ApiError> {
+    read_subrun(&state, &headers, &project_id, &subrun_id)
+        .await
+        .map(Json)
+}
+
+/// The admission and the answer of the Subrun read. The Run Watch calls it for each Subrun that
+/// works before each event.
+pub(super) async fn read_subrun(
+    state: &ServerState,
+    headers: &HeaderMap,
+    project_id: &str,
+    subrun_id: &str,
+) -> Result<contracts::GetSubrunResponse, ApiError> {
     let scope = authenticate_scope(
-        &state,
-        &headers,
-        &project_id,
+        state,
+        headers,
+        project_id,
         RequestOriginPolicy::SensitiveSafeReadWithRefererFallback,
     )?;
-    valid_uuid(&subrun_id)?;
-    let reader = project_reader(&state).await?;
+    valid_uuid(subrun_id)?;
+    let reader = project_reader(state).await?;
     // Each identity that is not a Subrun of a Run of the author of the Project answers as an
     // AgentRun that does not exist.
-    let Some(record) = inspect_subrun(&reader, &scope, &subrun_id)
+    let Some(record) = inspect_subrun(&reader, &scope, subrun_id)
         .await
         .map_err(agent_run_read_error)?
     else {
         return Err(resource_unavailable());
     };
-    Ok(Json(contracts::GetSubrunResponse {
+    Ok(contracts::GetSubrunResponse {
         schema_id: contracts::GET_SUBRUN_RESPONSE_SCHEMA_ID.to_owned(),
         correlation_id: Uuid::now_v7().to_string(),
         project_scope: contract_scope(&scope),
-        subrun_id,
+        subrun_id: subrun_id.to_owned(),
         title: record.title,
         brief: record.brief,
         state: subrun_state(record.state),
         step_count: record.step_count,
         steps: record.steps.into_iter().map(subrun_step).collect(),
         answer: record.answer,
-    }))
+    })
 }
 
 pub(super) fn subrun_state(state: SubrunState) -> contracts::SubrunStateInspect {
