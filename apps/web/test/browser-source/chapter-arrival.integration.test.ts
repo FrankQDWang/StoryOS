@@ -3763,3 +3763,48 @@ it("does not select a match again when the editor of its Chapter starts again af
   expect({ started: workspace.editor() !== arriving, text: selected(workspace.editor()).text })
     .toEqual({ started: true, text: "" });
 });
+
+it("opens the Chapter of a later result of another Chapter during the open, and selects its match", async () => {
+  const workspace = await openWorkspace((server) => {
+    server.texts[CHAPTER_B] = { ...server.texts[CHAPTER_B]!, body: "Beta星辰" };
+    server.texts[CHAPTER_C] = { ...server.texts[CHAPTER_C]!, body: "Gamma星辰" };
+    server.search = [searchMatch(CHAPTER_B, BLOCK, 4, 6), searchMatch(CHAPTER_C, BLOCK, 5, 7)];
+  });
+  const [inB, inC] = await searchFor(workspace, "星辰");
+  workspace.server.hold(READ_B);
+
+  inB!.click();
+  await expect.poll(() => workspace.server.isHeld(READ_B)).toBe(true);
+  inC!.click();
+  workspace.server.release(READ_B);
+
+  await expect.poll(() => workspace.shown().title).toBe("Chapter C");
+  await expect.poll(() => selected(workspace.editor())).toEqual({ block: 0, from: 5, to: 7, text: "星辰" });
+  expect(workspace.server.switches).toEqual([[CHAPTER, CHAPTER_C]]);
+});
+
+it("selects the match of a result that waits for a switch with Arrival Input after a Challenge rate limit", async () => {
+  const workspace = await openWorkspace((server) => {
+    server.texts[CHAPTER_C] = { ...server.texts[CHAPTER_C]!, body: "Gamma星辰" };
+    server.search = [searchMatch(CHAPTER_C, BLOCK, 5, 7)];
+  });
+  const [inC] = await searchFor(workspace, "星辰");
+  await workspace.copy(CHAPTER_B);
+  workspace.stopIdle();
+  workspace.server.limited = true;
+  workspace.server.hold(CHALLENGE);
+  workspace.button(CHAPTER_B).click();
+  await expect.poll(() => workspace.server.isHeld(CHALLENGE)).toBe(true);
+  await workspace.typeAtEnd("?");
+  workspace.server.release(CHALLENGE);
+  await expect.poll(() => workspace.waits.length).toBe(1);
+
+  inC!.click();
+  workspace.server.acceptEdits = true;
+  workspace.waits[0]!();
+
+  await expect.poll(() => workspace.shown().title).toBe("Chapter C");
+  await expect.poll(() => selected(workspace.editor())).toEqual({ block: 0, from: 5, to: 7, text: "星辰" });
+  expect({ stored: workspace.server.texts[CHAPTER_B]!.body, switches: workspace.server.switches })
+    .toEqual({ stored: "Beta?", switches: [[CHAPTER, CHAPTER_B], [CHAPTER_B, CHAPTER_C]] });
+});
