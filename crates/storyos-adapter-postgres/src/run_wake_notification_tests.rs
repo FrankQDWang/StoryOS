@@ -5,19 +5,25 @@
 use std::sync::Mutex;
 use std::time::Duration;
 
+use serde_json::json;
 use storyos_adapter_fake_destination::{FakeDestination, START_SUBRUN_SCRIPT};
 use storyos_application::{
     ClaimedAgentRun, CompleteAgentRunError, DestinationRequest, DispatchClaim, DispatchRecord,
     EmbeddingResult, ModelDispatchStore, NextDispatchWork, NoContractFaults, QuestionSearch,
     ResponseReference, StreamStop, SubrunWork, ToolCallRequest, ToolDispatchClaim,
     ToolDispatchRecord, ToolDispatchStore, ToolWork, WirePayloadProjection, complete_agent_run,
+    complete_agent_run_with_tools,
 };
 use storyos_core::{ModelAdapter, NativeStreamItem};
 
 use crate::PostgresProjectReader;
 use crate::command_sequence::{ProjectCommand, settle_project_command};
 use crate::listener_connection::RUN_CHANNEL;
+use crate::shared_tests::agent_run_retrieval::{adapter, destination};
 use crate::shared_tests::agent_run_steering::{cancellation, queued, steering};
+use crate::shared_tests::agent_run_tool_dispatch::{
+    Hooked, RESULT, exa_tools, mcp_replies, reply, tool_run,
+};
 use crate::shared_tests::author_edit::AUTHOR_EDIT_TEST_LOCK;
 use crate::shared_tests::chapter_capture_schedule::fixture;
 use crate::shared_tests::command_sequence_acceptance::accept_proposal_call;
@@ -195,7 +201,16 @@ struct Probed<'a> {
     calls: Mutex<Vec<Call>>,
 }
 
-impl Probed<'_> {
+impl<'a> Probed<'a> {
+    async fn new(store: &'a PostgresProjectReader) -> Self {
+        let probe = tokio::sync::Mutex::new(WakeProbe::listen_to(RUN_CHANNEL).await);
+        Self {
+            store,
+            probe,
+            calls: Mutex::default(),
+        }
+    }
+
     async fn after<T>(&self, name: &'static str, claim: &ClaimedAgentRun, result: T) -> T {
         let arrived = self.probe.lock().await.arrived().await;
         let call = (name, claim.run_id.clone(), arrived);
@@ -327,12 +342,7 @@ async fn probed_run(prefix: &str) -> (Vec<Call>, String, String) {
     };
     let run_id = admission.admit(&store, &scope, &chapter_id, prefix).await;
     let claim = claim_run(&admin, scope.clone(), run_id.clone()).await;
-    let probe = tokio::sync::Mutex::new(WakeProbe::listen_to(RUN_CHANNEL).await);
-    let probed = Probed {
-        store: &store,
-        probe,
-        calls: Mutex::default(),
-    };
+    let probed = Probed::new(&store).await;
 
     let completed = complete_agent_run(
         &probed,
@@ -405,16 +415,54 @@ async fn the_record_of_a_run_step_sends_a_run_wake_notification() {
     assert_each_call_notifies(&calls, &run_id, &["record"]);
 }
 
+/// The store settles each call of a Host Tool (`start_subrun`, `read_chapter`, `finish`) in
+/// `next_tool_call`.
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
-async fn each_write_of_a_tool_call_sends_a_run_wake_notification() {
+async fn each_write_of_a_host_tool_call_sends_a_run_wake_notification() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
-    let (calls, _run_id, subrun_id) = probed_run("247").await;
+    let (calls, run_id, subrun_id) = probed_run("247").await;
 
-    assert_each_call_notifies(
-        &calls,
-        &subrun_id,
-        &["commit_tool_dispatch_claim", "record_tool_call"],
+    assert_each_call_notifies(&calls, &run_id, &["next_tool_call"]);
+    assert_each_call_notifies(&calls, &subrun_id, &["next_tool_call"]);
+}
+
+/// The claim and the record of one `web_search` call at the fake MCP server.
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn each_write_of_a_destination_tool_call_sends_a_run_wake_notification() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, admin) = stores().await;
+    let text = json!({"content": [{"type": "text", "text": RESULT}], "isError": false});
+    let replies = mcp_replies(exa_tools(|_| {}), Some(reply(0, text)));
+    let (mcp_base, mcp) = destination(replies).await;
+    let (scope, run_id) = tool_run(&store, &admin, "24d", &mcp_base).await;
+    let claim = claim_run(&admin, scope.clone(), run_id.clone()).await;
+    let probed = Probed::new(&store).await;
+    let tools = Hooked {
+        admin: &admin,
+        after_prepare: String::new(),
+        after_exchange: String::new(),
+    };
+
+    let completed = complete_agent_run_with_tools(
+        &probed,
+        &adapter(),
+        &tools,
+        &NoContractFaults,
+        &RuntimeClock,
+        &claim,
+    )
+    .await;
+
+    park_work_of(&admin, &[&scope]).await;
+    assert!(completed.is_ok() && mcp.await.is_ok());
+    let calls = probed.calls.into_inner().unwrap();
+    let writes = ["commit_tool_dispatch_claim", "record_tool_call"];
+    assert_eq!(
+        arrivals_of(&calls, &run_id, &writes),
+        each_one(2),
+        "{calls:?}"
     );
 }
 
