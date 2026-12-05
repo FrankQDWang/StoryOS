@@ -222,6 +222,7 @@ start_stub() {
       print $client "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nCache-Control: no-store\r\n\r\n",
         text("/tmp/watch-event-1");
       for (1 .. 200) { last if -e "/tmp/first-decoded"; select(undef, undef, undef, 0.05) }
+      if (!-e "/tmp/first-decoded") { open(my $late, ">", "/tmp/first-late") or die "$!\n"; close $late }
       open(my $sent, ">", "/tmp/second-sent") or die "$!\n";
       close $sent;
       print $client text("/tmp/watch-event-2");
@@ -241,12 +242,9 @@ stop_stub() {
   systemctl start storyos-server.service
   await_server
 }
-# Reads the Run Watch of the stub through Caddy with Accept-Encoding $1, or with no Accept-Encoding when $1 is empty.
-# The response must have Content-Encoding $2, or no Content-Encoding when $2 is empty. The client decodes the body as
-# it arrives, and the complete first event must arrive before the stub sends the second. Then the decoded body must
-# be the two events. Sets first_wire to the bytes on the wire of the first event and wire to the bytes of the body.
+# The stub sends the second event only after the client decoded the first, so a buffering proxy cannot pass.
 stream_case() {
-  rm -f /tmp/first-decoded /tmp/second-sent
+  rm -f /tmp/first-decoded /tmp/first-late /tmp/second-sent
   : > /tmp/headers
   : > /tmp/raw
   curl -fsSk -N --resolve "$host:443:127.0.0.1" --netrc-file /tmp/netrc -D /tmp/headers -o /tmp/raw \
@@ -272,7 +270,9 @@ stream_case() {
   first_wire=$(wc -c < /tmp/raw)
   touch /tmp/first-decoded
   wait "$client" || fail "with Accept-Encoding '$1', the read of the stream failed"
-  $decode < /tmp/raw | cmp -s - /tmp/watch-events || fail "with Accept-Encoding '$1', the body is not the two events"
+  [ ! -e /tmp/first-late ] || fail "with Accept-Encoding '$1', the first event did not arrive before the second"
+  $decode < /tmp/raw > /tmp/decoded || fail "with Accept-Encoding '$1', the decoder refused the body"
+  cmp -s /tmp/decoded /tmp/watch-events || fail "with Accept-Encoding '$1', the body is not the two events"
   wire=$(wc -c < /tmp/raw)
 }
 
