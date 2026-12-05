@@ -34,6 +34,8 @@ const plan = (status: string) => [{ text: "读第一章", status: "completed" },
 const PREVIEW = runRead("claimed", { decision: { kind: "tool_request", decision_id: id("112"),
   calls: [{ kind: "search", query: "tide tables", outcome: "settled" }] }, plan: plan("in_progress"),
 run_preview: { answer_text: "I revise **the** passage", change_texts: ["Guard the narr"] } } as Partial<GetAgentRunResponse>);
+// The first result line of `PREVIEW`.
+const SEARCHED = "已联网搜索：tide tables";
 // A settled Run with a plan and a result list.
 const RESULT = "The settled result.";
 const SETTLED = { ...DONE, plan: plan("completed"), results: [{ kind: "answer", decision_id: id("111"), text: RESULT }] };
@@ -72,6 +74,10 @@ const until = async (done: () => boolean) => {
     await nextTask();
   }
 };
+/** Makes the browser storage refuse each record, as a full storage does (#1696). */
+const refuseStorage = () => vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+  throw new DOMException("full", "QuotaExceededError");
+});
 const settle = async () => {
   for (let turn = 0; turn < 20; turn += 1) await act(async () => { await nextTask(); });
 };
@@ -132,6 +138,7 @@ beforeEach(() => { vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
 afterEach(async () => {
   for (const panel of panels.splice(0)) await panel.close();
   vi.useRealTimers();
+  vi.restoreAllMocks();
   // Each Run Watch that a test opened is closed or ended.
   const used = servers.splice(0);
   expect(used.map((server) => server.watch.open)).toEqual(used.map(() => 0));
@@ -467,12 +474,13 @@ it("stops the follow when the read of `刷新` gets the status 401, and shows on
     const { state, check } = await mount(server);
 
     await check();
+    const closed = server.watch.last.closed;
     await advance(60_000);
     await check();
 
-    expect({ requests: server.requests, state: state(), closed: server.watch.last.closed,
-      unexpected: server.unexpected }).toEqual({ requests: [RUN_READ, WATCH, RUN_READ],
-      state: { working: true, result: null, status: [P2] }, closed: true, unexpected: [] });
+    expect({ requests: server.requests, state: state(), closed, unexpected: server.unexpected }).toEqual({
+      requests: [RUN_READ, WATCH, RUN_READ], state: { working: true, result: null, status: [P2] }, closed: true,
+      unexpected: [] });
   });
 
 it("takes the answer of the open read of `刷新` for the recovery when the Run Watch ends during that read", async () => {
@@ -508,22 +516,154 @@ it("treats a read of the recovery that gives another Run as a read with no answe
       unexpected: [] });
   });
 
-it("keeps the sentence of the status 401 when the Proposal read of an earlier event ends after it", async () => {
+// A Proposal read clears no failure sentence: only a later answer of the Run that the panel applies clears it.
+it.each([
+  ["P2 after the stop", problem(401, "authentication_required"), 0, P2],
+  ["P1 in the wait of the recovery", problem(503, "project_store_unavailable"), 0, P1],
+  ["P1 while the read of the recovery is open", problem(503, "project_store_unavailable"), 1_000, P1],
+] as const)("keeps %s when the Proposal read of an earlier event ends after it", async (_, failure, wait, sentence) => {
   const source = waiting(ok({ ...proposalFixture, project_scope: scope, proposal: { ...proposalFixture.proposal,
     proposal_id: PROPOSAL, source: { kind: "agent_run_decision", run_id: RUN, decision_id: id("113") } } }));
-  const server: Server = fakeServer({ [RUN_READ]: [ok(WORKING), problem(401, "authentication_required")],
+  const recovery = waiting(ok(WORKING));
+  const server: Server = fakeServer({ [RUN_READ]: [ok(WORKING), failure, ...wait === 0 ? [] : [recovery.answer]],
     [WATCH]: [held(() => server)], [PROPOSAL_READ]: [source.answer] });
   const { state } = await mount(server);
   await send(server, REVISED);
   await end(server);
-  const stopped = state().status;
+  await advance(wait);
+  const failed = state().status;
 
   await act(async () => { source.release(); });
   await settle();
+
+  expect({ failed, status: state().status, requests: server.requests, unexpected: server.unexpected }).toEqual({
+    failed: [sentence], status: [sentence],
+    requests: [RUN_READ, WATCH, PROPOSAL_READ, RUN_READ, ...wait === 0 ? [] : [RUN_READ]], unexpected: [] });
+});
+
+it.each([
+  ["while the Run Watch is open", WORKING, { working: true, closed: false }],
+  ["after the Run settled", DONE, { working: false, closed: true }],
+] as const)("shows no sentence when the Proposal read of an earlier event ends %s", async (_, later, shown) => {
+  const source = waiting(ok({ ...proposalFixture, project_scope: scope, proposal: { ...proposalFixture.proposal,
+    proposal_id: PROPOSAL, source: { kind: "agent_run_decision", run_id: RUN, decision_id: id("113") } } }));
+  const server: Server = fakeServer({ [RUN_READ]: [ok(WORKING)], [WATCH]: [held(() => server)],
+    [PROPOSAL_READ]: [source.answer] });
+  const { state } = await mount(server);
+  await send(server, REVISED);
+  await send(server, later);
+
+  await act(async () => { source.release(); });
+  await settle();
+
+  expect({ working: state().working, status: state().status, closed: server.watch.last.closed,
+    requests: server.requests, unexpected: server.unexpected }).toEqual({ ...shown, status: [],
+    requests: [RUN_READ, WATCH, PROPOSAL_READ], unexpected: [] });
+});
+
+it("shows P1 when the read of `刷新` gets no answer while the Run Watch is open, keeps the Run Watch, and the next "
+  + "event clears P1", async () => {
+  const server: Server = fakeServer({ [RUN_READ]: [ok(WORKING), problem(503, "project_store_unavailable")],
+    [WATCH]: [held(() => server)] });
+  const { state, check } = await mount(server);
+  await check();
+  const failed = { status: state().status, open: server.watch.open };
+
+  await send(server, PREVIEW);
+
+  expect({ failed, state: state(), requests: server.requests, unexpected: server.unexpected }).toEqual({
+    failed: { status: [P1], open: 1 }, state: { working: true, result: SEARCHED, status: [] },
+    requests: [RUN_READ, WATCH, RUN_READ], unexpected: [] });
+});
+
+it("takes the answer of `刷新` in the wait of the recovery, also when the browser storage refuses the record, and "
+  + "reads the Run again after the wait", async () => {
+  const server: Server = fakeServer({ [RUN_READ]: [ok(WORKING), ok(PREVIEW), ok(WORKING)],
+    [WATCH]: [held(() => server), held(() => server)] });
+  const { state, check } = await mount(server);
+  await end(server);
+  const refusal = refuseStorage();
+
+  await check();
+  const checked = { state: state(), requests: [...server.requests] };
+  await advance(1_000);
+
+  expect({ checked, refused: refusal.mock.calls.length > 0, requests: server.requests, open: server.watch.open,
+    unexpected: server.unexpected }).toEqual({
+    checked: { state: { working: true, result: SEARCHED, status: [] }, requests: [RUN_READ, WATCH, RUN_READ] },
+    refused: true, requests: [RUN_READ, WATCH, RUN_READ, RUN_READ, WATCH], open: 1, unexpected: [] });
+});
+
+it("sends one Run read for `刷新` during the read of the recovery after P1, and its answer clears P1, also when the "
+  + "browser storage refuses the record", async () => {
+  const recovery = waiting(ok(PREVIEW));
+  const server: Server = fakeServer({ [RUN_READ]: [ok(WORKING), recovery.answer],
+    [WATCH]: [held(() => server), held(() => server)] });
+  const { state, check } = await mount(server);
+  await end(server);
+  await advance(1_000);
+  const refusal = refuseStorage();
+  await check();
+  const reading = { requests: [...server.requests], status: state().status };
+
+  await act(async () => { recovery.release(); });
+  await settle();
+
+  expect({ reading, refused: refusal.mock.calls.length > 0, requests: server.requests, state: state(),
+    open: server.watch.open, unexpected: server.unexpected }).toEqual({
+    reading: { requests: [RUN_READ, WATCH, RUN_READ], status: [P1] }, refused: true,
+    requests: [RUN_READ, WATCH, RUN_READ, WATCH], state: { working: true, result: SEARCHED, status: [] },
+    open: 1, unexpected: [] });
+});
+
+// A read of `刷新` can start while an open waits for its answer. When the open fails with the status 401, the answer of
+// that read comes after the stop.
+it.each([
+  ["a Run that works changes nothing", ok(WORKING), false, { working: true, result: null, status: [P2] }],
+  ["the settled Run shows it", ok(DONE), true, { working: false, result: ANSWER, status: [] }],
+  ["no answer keeps the sentence of the stop", problem(503, "project_store_unavailable"), false,
+    { working: true, result: null, status: [P2] }],
+] as const)("after a stop, the answer of a read of `刷新` that started before it with %s, also when the browser storage "
+  + "refuses the record", async (_, answer, saves, shown) => {
+  const check = waiting(answer);
+  const open = waiting(problem(401, "authentication_required"));
+  const server: Server = fakeServer({ [RUN_READ]: [ok(WORKING), ok(WORKING), check.answer],
+    [WATCH]: [held(() => server), open.answer] });
+  const { state, check: press } = await mount(server);
+  await send(server, WORKING);
+  await end(server);
+  await press();
+  await act(async () => { open.release(); });
+  await settle();
+  const stopped = state();
+  const refusal = refuseStorage();
+
+  await act(async () => { check.release(); });
+  await settle();
   await advance(60_000);
 
-  expect({ stopped, status: state().status, requests: server.requests, unexpected: server.unexpected }).toEqual({
-    stopped: [P2], status: [P2], requests: [RUN_READ, WATCH, PROPOSAL_READ, RUN_READ], unexpected: [] });
+  expect({ stopped, state: state(), refused: refusal.mock.calls.length > 0 || !saves,
+    requests: server.requests, unexpected: server.unexpected }).toEqual({
+    stopped: { working: true, result: null, status: [P2] }, state: shown, refused: true,
+    requests: [RUN_READ, WATCH, RUN_READ, WATCH, RUN_READ], unexpected: [] });
+});
+
+it("keeps P1 of the Run read at the mount after the refusal of the Conversation of the address", async () => {
+  const server: Server = fakeServer({ [RUN_READ]: [problem(503, "project_store_unavailable")] });
+  const { state } = await mount(server, id("141"));
+
+  expect({ requests: server.requests, status: state().status, unexpected: server.unexpected }).toEqual({
+    requests: [RUN_READ], status: [P1], unexpected: [] });
+});
+
+it("changes nothing for an event of another Run", async () => {
+  const server: Server = fakeServer({ [RUN_READ]: [ok(WORKING)], [WATCH]: [held(() => server)] });
+  const { state } = await mount(server);
+
+  await send(server, { ...DONE, run_id: id("102") });
+
+  expect({ state: state(), open: server.watch.open, unexpected: server.unexpected }).toEqual({
+    state: { working: true, result: null, status: [] }, open: 1, unexpected: [] });
 });
 
 it("closes the Run Watch when an event shows the Run settled", async () => {

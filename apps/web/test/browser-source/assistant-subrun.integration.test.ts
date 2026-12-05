@@ -1,5 +1,5 @@
 import { act, createElement } from "react";
-import { beforeAll, expect, it } from "vitest";
+import { afterEach, beforeAll, expect, it } from "vitest";
 import { userEvent } from "vitest/browser";
 import agentRunFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-agent-run.json";
 import assistanceFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-project-assistance.json";
@@ -77,6 +77,7 @@ async function renderPanel(run: string, reads: readonly object[],
     return list[Math.min(count, list.length) - 1];
   };
   const watch = runWatchFake();
+  watches.push(watch);
   const routes = new Map<string, (init: RequestInit | undefined) => Response>([
     [`GET ${project}/assistance`, () => jsonResponse({ ...assistanceFixture, project_scope: scope })],
     [`GET ${project}/skills`, () => jsonResponse({ ...skillsFixture, project_scope: scope, skills: [] })],
@@ -144,6 +145,13 @@ async function renderPanel(run: string, reads: readonly object[],
     },
   };
 }
+
+// Each test closes each Run Watch that it opened.
+const watches: ReturnType<typeof runWatchFake>[] = [];
+afterEach(() => {
+  const used = watches.splice(0);
+  expect(used.map((watch) => watch.open)).toEqual(used.map(() => 0));
+});
 
 /** Line 1, line 2, and the state attribute of each card. */
 function shownCards(cards: Element[]) {

@@ -1,5 +1,5 @@
 import { act, createElement } from "react";
-import { expect, it } from "vitest";
+import { afterEach, expect, it } from "vitest";
 import agentRunFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-agent-run.json";
 import assistanceFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-project-assistance.json";
 import sourcesFixture from "../../../../generated/golden-wire/storyos-public-release-1/list-research-sources.json";
@@ -33,6 +33,13 @@ function read(status: "claimed" | "completed", steps?: readonly object[]) {
     ...(steps === undefined ? {} : { plan: steps }) };
 }
 
+// Each test closes each Run Watch that it opened.
+const watches: ReturnType<typeof runWatchFake>[] = [];
+afterEach(() => {
+  const used = watches.splice(0);
+  expect(used.map((watch) => watch.open)).toEqual(used.map(() => 0));
+});
+
 /** The text, the state attribute, and the accessible name of the mark of each step of the list in `section`. */
 function shownPlan(section: Element | null | undefined) {
   return [...section?.querySelectorAll("[data-assistant-plan] > li") ?? []].map(step => [
@@ -60,6 +67,7 @@ async function renderPanel(run: string, reads: readonly object[], { earlier }: {
   const requests: string[] = [];
   const unexpected: string[] = [];
   const watch = runWatchFake();
+  watches.push(watch);
   let sent = 1;
   const routes = new Map<string, () => Promise<Response>>([
     [`GET ${project}/assistance`, async () => jsonResponse({ ...assistanceFixture, project_scope: scope })],

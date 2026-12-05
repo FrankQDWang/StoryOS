@@ -24,6 +24,9 @@ const NOT_FOUND = "找不到这段对话。";
 const SKILL: SkillUseInspect = { provenance: "author_selected", name: "dialogue-style-guide" };
 
 type StoredRun = { runId: string; conversationId: string; message: string; status: AgentRunStatus; uses?: SkillUseInspect[] };
+// A Conversation that the Host does not give.
+const MISSING = id("f04");
+
 type Setup = {
   runs?: StoredRun[];
   /** The Run of this browser session that `sessionStorage` holds. */
@@ -95,7 +98,9 @@ async function openPanel(setup: Setup) {
         completeness: setup.truncated === true ? "truncated" : "complete",
         project_scope: setup.list === "other_scope" ? { ...scope, project_id: id("f98") } : scope });
     }
-    const conversationId = /^GET \/conversations\/([^/]+)$/.exec(name)?.[1];
+    // The Conversations of the stored Runs, and `MISSING`, which the Host does not give.
+    const conversationId = [...runs.map((run) => run.conversationId), MISSING]
+      .find((conversation) => name === `GET /conversations/${conversation}`);
     if (conversationId !== undefined) {
       const rows = runs.filter((run) => run.conversationId === conversationId);
       if (rows.length === 0) return problem("resource_unavailable", 404);
@@ -339,7 +344,7 @@ it.each([
   ["a Conversation of the Project", { requested: A }, [`GET /conversations/${A}`, `GET /agent-runs/${id("f11")}`,
     `GET /agent-runs/${id("f12")}`], null],
   ["a value that is not a UUID", { requested: "conversation-a" }, [], NOT_FOUND],
-  ["a Conversation that the Host does not give", { requested: id("f04") }, [`GET /conversations/${id("f04")}`], NOT_FOUND],
+  ["a Conversation that the Host does not give", { requested: MISSING }, [`GET /conversations/${MISSING}`], NOT_FOUND],
   ["a response of another Project Scope", { requested: A,
     conversationOverride: { project_scope: { ...scope, project_id: id("f98") } } }, [`GET /conversations/${A}`], NOT_FOUND],
   // The Run reads go together, so the second read starts before the first one answers.
@@ -358,7 +363,7 @@ it.each([
 // ADR 0108, section 1 (#1994): a message sent during the automatic save waits for that save.
 it.each([
   ["opens", A, null],
-  ["fails to open", id("f04"), "无法打开这段对话，请稍后再试。"],
+  ["fails to open", MISSING, "无法打开这段对话，请稍后再试。"],
 ] as const)("sends no message that waited for the save after the author %s a Conversation from the history",
   async (_, conversationId, status) => {
     const panel = await openPanel({ runs: earlier, saving: true, list: [entry(conversationId, "A first",

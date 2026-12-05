@@ -190,20 +190,20 @@ it("sends no Run read for a check of `刷新` that waited for a check that found
     .toEqual({ requested: 2, unavailable: false });
 });
 
-// A check of `刷新` that waited for an open check of the same Run uses only an outcome that passed the checks of the
-// read. A Run of another Project is a failure, so the second check reads the Run itself and shows its failure.
-it("shows the failure of a check of `刷新` that waited for a check that found a Run of another Project", async () => {
+// A check of `刷新` that comes while a check of the same Run is open gets the outcome of that check, also a failure
+// (ADR 0112 section 6). A Run of another Project changes nothing, so both checks show that the result is unreadable.
+it("gives the outcome of an open check that found a Run of another Project to a later check of `刷新`", async () => {
   const other = { ...settled, project_scope: { ...scope, project_id: id("fae") } };
-  const panel = await openPanel([{ status: "claimed", decision: advisory(DECISION, "先看第二句。") }, other, other],
+  const panel = await openPanel([{ status: "claimed", decision: advisory(DECISION, "先看第二句。") }, other],
     { held: [1] });
   await expect.poll(() => panel.shown().results).toEqual(["先看第二句。"]);
   await panel.press();
   await panel.press();
   await panel.answer(1);
 
-  await expect.poll(panel.answered).toBe(3);
   await expect.poll(() => panel.text().includes("请求结果暂不可读取")).toBe(true);
-  expect(panel.requested()).toBe(3);
+  expect({ requested: panel.requested(), answered: panel.answered(), results: panel.shown().results })
+    .toEqual({ requested: 2, answered: 2, results: ["先看第二句。"] });
 });
 
 it.each(["queued", "claimed", "paused"] as const)(

@@ -164,7 +164,7 @@ it("sends the tree read and the Challenge request, then the command, then the Ru
       .toEqual({ pair: [TREE, CHALLENGE].sort(), rest: [CREATE, RUN, `${RUN}/watch`] });
   });
 
-// ADR 0112 section 6: a failed Run read after the send gives the sentence of its HTTP status, and the panel stops.
+// ADR 0112 section 6: a Run read after the send that gets no answer gives P1, and the panel reads again after 1 s.
 it("waits 1 s, and then reads the Run again, after a Run read after the send that gets no answer", async () => {
   const panel = await openPanel({ answers: { [RUN]: () => { throw new TypeError("Failed to fetch"); } },
     held: [CREATE] });
@@ -186,6 +186,25 @@ it("waits 1 s, and then reads the Run again, after a Run read after the send tha
     .toEqual({ shown: [CREATE, RUN], early: [CREATE, RUN], later: [CREATE, RUN, RUN],
       status: "无法确认请求结果，请稍后检查。" });
 });
+
+// ADR 0112 section 6: the status 401 of the Run read after the send stops the follow of the Run.
+it("shows P2 and sends no more request for the Run after a Run read after the send that gets the status 401",
+  async () => {
+    const panel = await openPanel({ answers: { [RUN]: () => problem("authentication_required", 401) },
+      held: [CREATE] });
+    await panel.send();
+    await expect.poll(() => panel.isHeld(CREATE)).toBe(true);
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    cleanup.push(async () => { vi.useRealTimers(); });
+
+    await panel.release(CREATE);
+    await drained();
+    await act(async () => { vi.advanceTimersByTime(60_000); });
+    await drained();
+
+    expect({ requests: panel.requests.slice(2), status: panel.view().status })
+      .toEqual({ requests: [CREATE, RUN], status: "登录状态已过期，请刷新页面。" });
+  });
 
 it("opens the tree read and the Challenge request at the same time", async () => {
   const panel = await openPanel({ held: [TREE, CHALLENGE] });

@@ -148,8 +148,9 @@ async function openPanel({ conversations, answers = {}, stored: storedRun = STOR
     const path = new URL(input instanceof Request ? input.url : input).pathname;
     const request = `${init?.method ?? "GET"} ${path.startsWith(`${PREFIX}/`) ? path.slice(PREFIX.length) : path}`;
     // The Run Watch of a Run that the fake serves, in the Project, stays open. Its response is answered at the open.
-    const watched = /^(GET \/agent-runs\/[^/]+)\/watch$/.exec(request)?.[1];
-    if (path.startsWith(`${PREFIX}/`) && watched !== undefined && routes[watched] !== undefined) {
+    const watched = Object.keys(routes).some((route) => route.startsWith("GET /agent-runs/")
+      && request === `${route}/watch`);
+    if (path.startsWith(`${PREFIX}/`) && watched) {
       requests.push({ request, held: false, answered: true });
       return watch.answer(init);
     }
