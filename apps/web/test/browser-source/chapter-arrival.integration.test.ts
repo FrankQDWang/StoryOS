@@ -3742,3 +3742,24 @@ it("only opens the Chapter of a result whose Block the Chapter no longer has", a
   expect({ text: selected(workspace.editor()).text,
     edits: workspace.server.requests.filter((name) => name === AUTHOR_EDITS) }).toEqual({ text: "", edits: [] });
 });
+
+it("does not select a match again when the editor of its Chapter starts again after a switch that failed", async () => {
+  const workspace = await openWorkspace((server) => {
+    server.texts[CHAPTER] = twoBlocks(REVISION, "Chapter A", "开头星辰结尾");
+    server.search = [searchMatch(CHAPTER, BLOCK_2, 2, 4)];
+  });
+  const [row] = await searchFor(workspace, "星辰");
+  row!.click();
+  await expect.poll(() => selected(workspace.editor()).text).toBe("星辰");
+  await workspace.copy(CHAPTER_B);
+  workspace.server.refuse.add(READ_B);
+  const arriving = workspace.editor();
+  focusManuscriptEnd(arriving, window);
+
+  workspace.button(CHAPTER_B).click();
+
+  await expect.poll(() => ({ title: workspace.shown().title, alert: workspace.shown().alert }))
+    .toEqual({ title: "Chapter A", alert: "无法打开这一章：快照已过期。" });
+  expect({ started: workspace.editor() !== arriving, text: selected(workspace.editor()).text })
+    .toEqual({ started: true, text: "" });
+});

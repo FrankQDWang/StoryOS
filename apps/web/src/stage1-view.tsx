@@ -1220,6 +1220,7 @@ function ProjectEditorView({
           : selectedChapter.chapter.current_revision.revision_id}
         focusProposal={proposalFocus}
         focusPlace={place?.chapterId === selectedChapter.chapter.chapter_id ? place : undefined}
+        onPlaceShown={(shown) => { setPlace((current) => current === shown ? undefined : current); }}
         locators={proposalLocators}
         refreshKey={proposalRefresh}
         onSuggestionReads={(part, failed) => {

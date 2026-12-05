@@ -50,6 +50,8 @@ export interface ManuscriptEditorProps {
    * When the Block no longer has the text at the place, the editor only moves the Block into view.
    */
   focusPlace?: ManuscriptPlace | undefined;
+  /** Receives each place after the editor went to it, so that an editor that starts again does not go to it again. */
+  onPlaceShown?: ((place: ManuscriptPlace) => void) | undefined;
   blocks: readonly ManuscriptParagraph[];
   proposals?: readonly BlockProposalProjection[];
   editable: boolean;
@@ -115,7 +117,7 @@ export function ManuscriptEditor({
   proposals = [],
   editable,
   writing,
-  onCandidateSettled, onUndoCurrentChapter, focusProposal, focusPlace,
+  onCandidateSettled, onUndoCurrentChapter, focusProposal, focusPlace, onPlaceShown,
   onAcceptProposal,
   onRejectProposal,
   onWithdrawProposal,
@@ -373,6 +375,7 @@ export function ManuscriptEditor({
       editor.view.dispatch(state.tr.setSelection(TextSelection.create(state.doc, offset + 1 + focusPlace.start,
         offset + 1 + focusPlace.end)).scrollIntoView());
     });
+    onPlaceShown?.(focusPlace);
   }, [editor, focusPlace, editable]);
 
   useEffect(() => {
