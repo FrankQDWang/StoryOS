@@ -2668,10 +2668,7 @@
       "items": {
         "$ref": "#/$defs/AttemptEvidence"
       },
-      "type": [
-        "array",
-        "null"
-      ]
+      "type": "array"
     },
     "items": {
       "items": {

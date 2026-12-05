@@ -292,10 +292,7 @@ pub(crate) async fn load_unknown_create_successor(
     scope: &ProjectScope,
     run_id: &str,
 ) -> Result<Option<UnknownCreateSuccessorInspect>, storyos_application::CreateAgentRunError> {
-    let Some(payload) = decision_payload(client, scope, run_id).await? else {
-        return Ok(None);
-    };
-    let Some(marker) = payload.get("unknown_create_successor") else {
+    let Some(marker) = &decision_marker(client, scope, run_id).await? else {
         return Ok(None);
     };
     if !flag(marker, "decided") {
@@ -456,14 +453,14 @@ pub(crate) async fn load_decision(
     })
 }
 
-async fn decision_payload(
+async fn decision_marker(
     client: &crate::statement_cache::Client,
     scope: &ProjectScope,
     run_id: &str,
 ) -> Result<Option<serde_json::Value>, storyos_application::CreateAgentRunError> {
     let Some(row) = client
         .query_opt(
-            "SELECT payload::text
+            "SELECT (payload -> 'unknown_create_successor')::text
                FROM storyos.model_attempts
               WHERE owner_user_id = $1::text::uuid
                 AND project_id = $2::text::uuid

@@ -27,14 +27,14 @@ pub(super) async fn watch_agent_run(
     Path((project_id, run_id)): Path<(String, String)>,
     headers: HeaderMap,
 ) -> Result<Response, ApiError> {
-    let registration = RunWatches::register(&state.run_watches);
+    let watches = Arc::clone(&state.run_watches);
     let source = KeptRequest {
         state,
         headers,
         project_id: project_id.clone(),
         run_id: run_id.clone(),
     };
-    let watch = Watch::open(source, registration, diagnostic(project_id, run_id)).await?;
+    let watch = Watch::open(source, &watches, diagnostic(project_id, run_id)).await?;
     let mut response = Body::from_stream(Events::new(watch)).into_response();
     response.headers_mut().insert(
         header::CONTENT_TYPE,
@@ -202,8 +202,9 @@ type Mark = [u8; 32];
 type MarkedRead = (contracts::GetAgentRunResponse, Mark);
 
 /// One open watch. The response body asks for each event after it took the earlier event, and the
-/// Server admits the request and reads the Run at that time. Thus the admission, the send time, and
-/// the count follow the response body. The quiet time runs from the last event that the body took.
+/// Server admits the request again at that time. The first event sends the read of the open, and
+/// each later event reads the Run at that time. Thus the admission, the send time, and the count
+/// follow the response body. The quiet time runs from the last event that the body took.
 /// The drop of the watch releases its registration and records its end one time.
 pub(super) struct Watch<S: RunRead> {
     source: S,
@@ -219,13 +220,16 @@ pub(super) struct Watch<S: RunRead> {
 }
 
 impl<S: RunRead> Watch<S> {
-    /// Reads the Run one time after the registration. The first event sends the answer of this
-    /// read. A refused read releases the registration and records no end, because no watch opened.
+    /// Admits the request, registers the watch in `watches`, and then reads the Run one time
+    /// (ADR 0113 section 2). The first event sends the answer of this read. A refusal releases the
+    /// registration and records no end, because no watch opened.
     pub(super) async fn open(
         mut source: S,
-        registration: WatchRegistration,
+        watches: &Arc<RunWatches>,
         record: EndRecord,
     ) -> Result<Self, ApiError> {
+        source.admit()?;
+        let registration = RunWatches::register(watches);
         let opened = marked_read(&mut source).await?;
         Ok(Self {
             source,

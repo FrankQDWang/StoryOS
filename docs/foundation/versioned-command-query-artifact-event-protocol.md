@@ -2090,7 +2090,7 @@ and its initial Memory Settings from release defaults in the same transaction
 as Run admission. For `existing`, it validates the exact identity under current
 Project Scope and access; an absent or inaccessible identity never creates one.
 The accepted response v2 returns the durable `conversation_id` and captured
-`memory_settings_revision` with the Run reference. `getAgentRun` response v2
+`memory_settings_revision` with the Run reference. `getAgentRun` response v3
 preserves both fields. The Client uses that conversation identity for later
 Runs, Memory inspection, and settings changes; it never uses a Provider id.
 An exact retry returns the original conversation, settings revision, and Run
@@ -2117,9 +2117,12 @@ Represent context evidence with a closed `evidence_kind`:
 Each variant binds its owning Attempt, source/version or reference identity,
 and current availability. Secret injection uses opaque placeholders, never a
 secret or secret digest. Unknown internal content is not an empty input list.
-Public inspection projects these records through `getAgentRun` request/response
-v2. An optional exact `model_attempt_id` selects only evidence within that Run;
-without it, the Query returns a bounded summary and references. Existing Snapshot
+Public inspection projects these records through `getAgentRun` request v2 and
+response v3. An optional exact `model_attempt_id` selects one Model Attempt of
+that Run, and only that read has `evidence`: the context evidence of the selected
+Model Attempt. Without it, the Query returns a bounded summary and references
+with no `evidence` field, and each event of the Run Watch is the same read
+(ADR 0113 section 1). Existing Snapshot
 pagination, current redaction, and non-oracular Scope checks apply.
 Provider identifiers are evidence, never public authorization or Core identity.
 

@@ -137,9 +137,32 @@ async fn open_in(
     delay: Duration,
     end_record: Option<EndRecord>,
 ) -> (Result<Events<ScriptedRead>, ApiError>, Record) {
+    let admission = Admission::Passes;
+    open_with(watches, admission, answers, subruns, delay, end_record).await
+}
+
+/// The admission of the source at the open.
+enum Admission {
+    Passes,
+    Refused,
+}
+
+/// `open_in` with the admission `admission` at the open.
+async fn open_with(
+    watches: &Arc<RunWatches>,
+    admission: Admission,
+    answers: Vec<Result<contracts::GetAgentRunResponse, ApiError>>,
+    subruns: Vec<contracts::GetSubrunResponse>,
+    delay: Duration,
+    end_record: Option<EndRecord>,
+) -> (Result<Events<ScriptedRead>, ApiError>, Record) {
+    let admits = match admission {
+        Admission::Passes => true,
+        Admission::Refused => false,
+    };
     let record = Record {
         origin: Instant::now(),
-        admits: Arc::new(AtomicBool::new(true)),
+        admits: Arc::new(AtomicBool::new(admits)),
         reads: Arc::default(),
         ends: Arc::default(),
         watches: Arc::clone(watches),
@@ -157,8 +180,7 @@ async fn open_in(
     let end_record = end_record.unwrap_or_else(|| {
         Box::new(move |end: &WatchEnd| ends.lock().expect("end record").push(end.clone()))
     });
-    let registration = RunWatches::register(watches);
-    let events = Watch::open(source, registration, end_record)
+    let events = Watch::open(source, watches, end_record)
         .await
         .map(Events::new);
     (events, record)
@@ -250,6 +272,29 @@ async fn a_run_that_works_at_the_open_gives_the_answer_of_that_read_as_the_first
     let sent = all(&mut events).await;
     assert_eq!(answers(&sent), [&settled]);
     assert_eq!(record.reads(), [(0, 1), (17, 1)]);
+}
+
+/// ADR 0113 section 2: the admission comes before the registration and the read of the open.
+#[tokio::test(start_paused = true)]
+async fn a_refused_admission_at_the_open_registers_no_watch_and_reads_nothing() {
+    let watches = Arc::new(RunWatches::default());
+    let works = answer(contracts::AgentRunStatus::Queued);
+    let (events, record) = open_with(
+        &watches,
+        Admission::Refused,
+        oks(&[&works]),
+        Vec::new(),
+        Duration::ZERO,
+        None,
+    )
+    .await;
+    assert_eq!(
+        events.err().map(problem_of),
+        Some(problem_of(authentication_required()))
+    );
+    assert_eq!(record.reads(), []);
+    assert_eq!(record.ends(), []);
+    assert_eq!(watches.next_id.load(Ordering::SeqCst), 0);
 }
 
 #[tokio::test(start_paused = true)]

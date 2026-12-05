@@ -984,6 +984,7 @@ pub struct GetAgentRunResponse {
     // Only the read of one Model Attempt has it: the content that StoryOS sent to the model in
     // that Model Attempt (ADR 0113 section 1).
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "Vec<AttemptEvidence>")]
     #[ts(optional)]
     pub evidence: Option<Vec<AttemptEvidence>>,
     pub items: Vec<AgentRunStreamItemInspect>,
