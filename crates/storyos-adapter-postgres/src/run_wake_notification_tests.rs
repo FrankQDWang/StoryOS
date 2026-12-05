@@ -1,0 +1,540 @@
+//! The Wake Notification on `storyos_run` (ADR 0112 section 2): the trigger of each table of the
+//! Run read and of the Subrun read, one test for each transaction site that changes them while a
+//! Run works, and a rollback. Test prefix leads `24` and `25`.
+
+use std::sync::Mutex;
+use std::time::Duration;
+
+use storyos_adapter_fake_destination::{FakeDestination, START_SUBRUN_SCRIPT};
+use storyos_application::{
+    ClaimedAgentRun, CompleteAgentRunError, DestinationRequest, DispatchClaim, DispatchRecord,
+    EmbeddingResult, ModelDispatchStore, NextDispatchWork, NoContractFaults, QuestionSearch,
+    ResponseReference, StreamStop, SubrunWork, ToolCallRequest, ToolDispatchClaim,
+    ToolDispatchRecord, ToolDispatchStore, ToolWork, WirePayloadProjection, complete_agent_run,
+};
+use storyos_core::{ModelAdapter, NativeStreamItem};
+
+use crate::PostgresProjectReader;
+use crate::command_sequence::{ProjectCommand, settle_project_command};
+use crate::listener_connection::RUN_CHANNEL;
+use crate::shared_tests::agent_run_steering::{cancellation, queued, steering};
+use crate::shared_tests::author_edit::AUTHOR_EDIT_TEST_LOCK;
+use crate::shared_tests::chapter_capture_schedule::fixture;
+use crate::shared_tests::command_sequence_acceptance::accept_proposal_call;
+use crate::shared_tests::command_sequence_agent_run::pause_agent_run_call;
+use crate::shared_tests::command_sequence_background_run::claim_in_project;
+use crate::shared_tests::command_sequence_proposal_decision::{
+    reject_proposal_operations_call, withdraw_proposal_call,
+};
+use crate::shared_tests::command_sequence_support::{CommandCall, SequenceError, stores};
+use crate::shared_tests::memory_capture::park_queued_author_runs;
+use crate::shared_tests::model_gateway::{Admission, RuntimeClock, assisted_chapter, claim_run};
+use crate::shared_tests::wake_probe::{WakeProbe, park_work_of};
+use crate::statement_cache::Client;
+
+/// The tables of the Run read and of the Subrun read that a transaction can change while a Run
+/// works (the list of the migration `0006`).
+const RUN_TABLES: [&str; 19] = [
+    "agent_runs",
+    "model_attempts",
+    "tool_calls",
+    "subrun_requests",
+    "context_assembly_manifests",
+    "active_context_compactions",
+    "context_reference_recoveries",
+    "research_artifacts",
+    "memory_entry_versions",
+    "project_activity_event_payloads",
+    "proposals",
+    "proposal_heads",
+    "proposal_revisions",
+    "proposal_operations",
+    "proposal_generations",
+    "proposal_stream_events",
+    "manuscript_objects",
+    "authoritative_heads",
+    "chapter_removal_decisions",
+];
+
+/// The tables of `RUN_TABLES` that have no trigger of `storyos.notify_storyos_run()` that fires
+/// for an ordinary insert, update, and delete.
+async fn tables_without_run_trigger(admin: &Client) -> Vec<String> {
+    admin
+        .query(
+            "SELECT watched.name FROM unnest($1::text[]) AS watched(name)
+              WHERE NOT EXISTS (
+                SELECT 1 FROM pg_trigger AS trigger
+                  JOIN pg_class AS class ON class.oid = trigger.tgrelid
+                  JOIN pg_namespace AS namespace ON namespace.oid = class.relnamespace
+                 WHERE namespace.nspname = 'storyos' AND class.relname = watched.name
+                   AND trigger.tgfoid = 'storyos.notify_storyos_run()'::regprocedure
+                   AND trigger.tgenabled IN ('O', 'A') AND NOT trigger.tgisinternal
+                   -- A row trigger (1) for insert (4), delete (8), and update (16).
+                   AND trigger.tgtype & 29 = 29)",
+            &[&RUN_TABLES.as_slice()],
+        )
+        .await
+        .unwrap()
+        .iter()
+        .map(|row| row.get(/*idx*/ 0))
+        .collect()
+}
+
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn each_table_of_the_two_reads_has_a_storyos_run_trigger() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (_store, admin) = stores().await;
+
+    assert_eq!(
+        tables_without_run_trigger(&admin).await,
+        Vec::<String>::new()
+    );
+}
+
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn the_run_trigger_guard_refuses_a_table_with_no_trigger() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (_store, admin) = stores().await;
+    admin
+        .batch_execute(
+            "BEGIN;
+             DROP TRIGGER tool_calls_storyos_run ON storyos.tool_calls;
+             ALTER TABLE storyos.agent_runs ENABLE REPLICA TRIGGER agent_runs_storyos_run;
+             DROP TRIGGER model_attempts_storyos_run ON storyos.model_attempts;
+             CREATE TRIGGER model_attempts_storyos_run AFTER UPDATE ON storyos.model_attempts
+               FOR EACH ROW EXECUTE FUNCTION storyos.notify_storyos_run();",
+        )
+        .await
+        .unwrap();
+
+    let refused = tables_without_run_trigger(&admin).await;
+    admin.batch_execute("ROLLBACK").await.unwrap();
+
+    assert_eq!(refused, ["agent_runs", "model_attempts", "tool_calls"]);
+}
+
+/// The same write sends a Wake Notification on `storyos_run` when it commits, and none when it
+/// rolls back.
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn a_transaction_that_rolls_back_sends_no_run_wake_notification() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, admin) = stores().await;
+    let (scope, _chapter_id, run_id) = queued(&store, "241").await;
+    let claim = claim_run(&admin, scope.clone(), run_id).await;
+    let mut probe = WakeProbe::listen_to(RUN_CHANNEL).await;
+    let renew = |end: &str| {
+        format!(
+            "BEGIN;
+             UPDATE storyos.agent_runs SET lease_expires_at = clock_timestamp()
+              WHERE run_id = '{}';
+             {end};",
+            claim.run_id
+        )
+    };
+
+    admin.batch_execute(&renew("ROLLBACK")).await.unwrap();
+    let rolled_back = probe.arrived().await;
+    admin.batch_execute(&renew("COMMIT")).await.unwrap();
+
+    let committed = probe.arrived().await;
+    park_work_of(&admin, &[&scope]).await;
+    assert_eq!(
+        (rolled_back, committed),
+        (vec![], vec![RUN_CHANNEL.to_owned()])
+    );
+}
+
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn the_claim_of_a_run_sends_a_run_wake_notification() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, admin) = stores().await;
+    park_queued_author_runs(&admin).await;
+    let (scope, _chapter_id, run_id) = queued(&store, "242").await;
+    let mut probe = WakeProbe::listen_to(RUN_CHANNEL).await;
+
+    let claimed = claim_in_project(&store, &scope)
+        .await
+        .map(|claim| claim.run_id);
+
+    let arrived = probe.arrived().await;
+    park_work_of(&admin, &[&scope]).await;
+    assert_eq!(
+        (claimed, arrived),
+        (Some(run_id), vec![RUN_CHANNEL.to_owned()])
+    );
+}
+
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn the_renewal_of_the_run_lease_sends_a_run_wake_notification() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, admin) = stores().await;
+    let (scope, _chapter_id, run_id) = queued(&store, "243").await;
+    let claim = claim_run(&admin, scope.clone(), run_id).await;
+    let mut probe = WakeProbe::listen_to(RUN_CHANNEL).await;
+
+    let renewed = store.renew_agent_run_lease(&claim).await.unwrap().is_some();
+
+    let arrived = probe.arrived().await;
+    park_work_of(&admin, &[&scope]).await;
+    assert_eq!((renewed, arrived), (true, vec![RUN_CHANNEL.to_owned()]));
+}
+
+/// One call of the gateway: its name, the Run of its claim, and the channels of the notifications
+/// that arrived after it.
+type Call = (&'static str, String, Vec<String>);
+
+/// A store of the gateway that reads the probe after each call, and keeps each call.
+struct Probed<'a> {
+    store: &'a PostgresProjectReader,
+    probe: tokio::sync::Mutex<WakeProbe>,
+    calls: Mutex<Vec<Call>>,
+}
+
+impl Probed<'_> {
+    async fn after<T>(&self, name: &'static str, claim: &ClaimedAgentRun, result: T) -> T {
+        let arrived = self.probe.lock().await.arrived().await;
+        let call = (name, claim.run_id.clone(), arrived);
+        self.calls.lock().unwrap().push(call);
+        result
+    }
+}
+
+impl ModelDispatchStore for Probed<'_> {
+    async fn next_dispatch_work(
+        &self,
+        claim: &ClaimedAgentRun,
+        adapters: &'static [ModelAdapter],
+    ) -> Result<NextDispatchWork, CompleteAgentRunError> {
+        let work = self.store.next_dispatch_work(claim, adapters).await;
+        self.after("next_dispatch_work", claim, work).await
+    }
+
+    async fn commit_dispatch_claim(
+        &self,
+        claim: &ClaimedAgentRun,
+        request: &DestinationRequest,
+        projection: &WirePayloadProjection,
+    ) -> Result<Option<DispatchClaim>, CompleteAgentRunError> {
+        let claimed = self
+            .store
+            .commit_dispatch_claim(claim, request, projection)
+            .await;
+        self.after("commit_dispatch_claim", claim, claimed).await
+    }
+
+    async fn append_model_stream_events(
+        &self,
+        claim: &ClaimedAgentRun,
+        dispatch: &DispatchClaim,
+        events: &[NativeStreamItem],
+        reference: Option<&ResponseReference>,
+    ) -> Result<Option<StreamStop>, CompleteAgentRunError> {
+        let appended = self
+            .store
+            .append_model_stream_events(claim, dispatch, events, reference)
+            .await;
+        self.after("append_model_stream_events", claim, appended)
+            .await
+    }
+
+    async fn renew_agent_run_lease(
+        &self,
+        claim: &ClaimedAgentRun,
+    ) -> Result<Option<Duration>, CompleteAgentRunError> {
+        let renewed = self.store.renew_agent_run_lease(claim).await;
+        self.after("renew_agent_run_lease", claim, renewed).await
+    }
+
+    async fn record(
+        &self,
+        claim: &ClaimedAgentRun,
+        record: DispatchRecord<'_>,
+    ) -> Result<(), CompleteAgentRunError> {
+        let recorded = ModelDispatchStore::record(self.store, claim, record).await;
+        self.after("record", claim, recorded).await
+    }
+}
+
+impl ToolDispatchStore for Probed<'_> {
+    async fn next_tool_call(
+        &self,
+        claim: &ClaimedAgentRun,
+    ) -> Result<Option<ToolWork>, CompleteAgentRunError> {
+        let work = self.store.next_tool_call(claim).await;
+        self.after("next_tool_call", claim, work).await
+    }
+
+    async fn record_question_search(
+        &self,
+        claim: &ClaimedAgentRun,
+        search: &QuestionSearch,
+        result: EmbeddingResult,
+    ) -> Result<(), CompleteAgentRunError> {
+        let recorded = self
+            .store
+            .record_question_search(claim, search, result)
+            .await;
+        self.after("record_question_search", claim, recorded).await
+    }
+
+    async fn take_subrun(
+        &self,
+        claim: &ClaimedAgentRun,
+        work: &SubrunWork,
+    ) -> Result<Option<ClaimedAgentRun>, CompleteAgentRunError> {
+        let taken = self.store.take_subrun(claim, work).await;
+        self.after("take_subrun", claim, taken).await
+    }
+
+    async fn commit_tool_dispatch_claim(
+        &self,
+        claim: &ClaimedAgentRun,
+        request: &ToolCallRequest,
+        projection: &WirePayloadProjection,
+    ) -> Result<Option<ToolDispatchClaim>, CompleteAgentRunError> {
+        let claimed = self
+            .store
+            .commit_tool_dispatch_claim(claim, request, projection)
+            .await;
+        self.after("commit_tool_dispatch_claim", claim, claimed)
+            .await
+    }
+
+    async fn record_tool_call(
+        &self,
+        claim: &ClaimedAgentRun,
+        record: ToolDispatchRecord<'_>,
+    ) -> Result<(), CompleteAgentRunError> {
+        let recorded = self.store.record_tool_call(claim, record).await;
+        self.after("record_tool_call", claim, recorded).await
+    }
+}
+
+/// The calls of the gateway for one Run of the Subrun script of the fake model, in a new Project
+/// of `prefix`, with the parent Run and its Subrun.
+async fn probed_run(prefix: &str) -> (Vec<Call>, String, String) {
+    let (store, admin) = stores().await;
+    let (scope, chapter_id) = assisted_chapter(&store, prefix).await;
+    let message = START_SUBRUN_SCRIPT;
+    let admission = Admission {
+        message,
+        ..Default::default()
+    };
+    let run_id = admission.admit(&store, &scope, &chapter_id, prefix).await;
+    let claim = claim_run(&admin, scope.clone(), run_id.clone()).await;
+    let probe = tokio::sync::Mutex::new(WakeProbe::listen_to(RUN_CHANNEL).await);
+    let probed = Probed {
+        store: &store,
+        probe,
+        calls: Mutex::default(),
+    };
+
+    let completed = complete_agent_run(
+        &probed,
+        &FakeDestination,
+        &NoContractFaults,
+        &RuntimeClock,
+        &claim,
+    )
+    .await;
+
+    park_work_of(&admin, &[&scope]).await;
+    assert!(completed.is_ok(), "{completed:?}");
+    let calls = probed.calls.into_inner().unwrap();
+    let subrun_id = calls
+        .iter()
+        .map(|(_, run, _)| run.clone())
+        .find(|run| *run != run_id)
+        .expect("a call of the Subrun");
+    (calls, run_id, subrun_id)
+}
+
+/// The channels of each call of `run` with a name of `names`.
+fn arrivals_of(calls: &[Call], run: &str, names: &[&str]) -> Vec<Vec<String>> {
+    calls
+        .iter()
+        .filter(|(name, of, _)| of == run && names.contains(name))
+        .map(|(_, _, arrived)| arrived.clone())
+        .collect()
+}
+
+fn each_one(count: usize) -> Vec<Vec<String>> {
+    vec![vec![RUN_CHANNEL.to_owned()]; count]
+}
+
+/// Asserts that each call of `names` for `run` happened and gave one Wake Notification on
+/// `storyos_run`.
+fn assert_each_call_notifies(calls: &[Call], run: &str, names: &[&str]) {
+    let arrived = arrivals_of(calls, run, names);
+    assert_eq!(
+        arrived,
+        each_one(arrived.len().max(1)),
+        "{names:?} of {run}: {calls:?}"
+    );
+}
+
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn the_new_model_attempt_of_a_dispatch_sends_a_run_wake_notification() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (calls, run_id, _subrun_id) = probed_run("244").await;
+
+    assert_each_call_notifies(&calls, &run_id, &["commit_dispatch_claim"]);
+}
+
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn each_progress_commit_of_a_model_attempt_sends_a_run_wake_notification() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (calls, run_id, _subrun_id) = probed_run("245").await;
+
+    assert_each_call_notifies(&calls, &run_id, &["append_model_stream_events"]);
+}
+
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn the_record_of_a_run_step_sends_a_run_wake_notification() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (calls, run_id, _subrun_id) = probed_run("246").await;
+
+    assert_each_call_notifies(&calls, &run_id, &["record"]);
+}
+
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn each_write_of_a_tool_call_sends_a_run_wake_notification() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (calls, _run_id, subrun_id) = probed_run("247").await;
+
+    assert_each_call_notifies(
+        &calls,
+        &subrun_id,
+        &["commit_tool_dispatch_claim", "record_tool_call"],
+    );
+}
+
+/// The take of the Subrun by its parent, and each write of the Subrun.
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn the_start_and_the_progress_of_a_subrun_send_a_run_wake_notification() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (calls, run_id, subrun_id) = probed_run("248").await;
+
+    assert_each_call_notifies(&calls, &run_id, &["take_subrun"]);
+    let writes = [
+        "commit_dispatch_claim",
+        "append_model_stream_events",
+        "record",
+    ];
+    assert_each_call_notifies(&calls, &subrun_id, &writes);
+}
+
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn the_settlement_of_the_run_sends_a_run_wake_notification() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (calls, run_id, _subrun_id) = probed_run("249").await;
+
+    let last = calls.iter().rev().find(|(_, of, _)| *of == run_id);
+    let (_, _, arrived) = last.expect("a call of the parent");
+    assert_eq!(arrived, &[RUN_CHANNEL]);
+}
+
+/// The channels of the notifications of the settlement of `call`, an author command in a new
+/// Project.
+async fn command_arrivals<C: ProjectCommand<Error: SequenceError>>(
+    store: &PostgresProjectReader,
+    admin: &Client,
+    call: &CommandCall<C>,
+) -> Vec<String> {
+    let mut probe = WakeProbe::listen_to(RUN_CHANNEL).await;
+    let settled = settle_project_command(store, &call.envelope, &call.input).await;
+    let arrived = probe.arrived().await;
+    park_work_of(admin, &[&call.envelope.project_scope]).await;
+    assert!(settled.map_err(SequenceError::sequence).is_ok());
+    arrived
+}
+
+/// A Run of a new Project of `prefix` that the Worker claimed.
+async fn claimed(store: &PostgresProjectReader, admin: &Client, prefix: &str) -> ClaimedAgentRun {
+    let (scope, _chapter_id, run_id) = queued(store, prefix).await;
+    claim_run(admin, scope, run_id).await
+}
+
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn a_steering_input_for_a_working_run_sends_a_run_wake_notification() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, admin) = stores().await;
+    let claim = claimed(&store, &admin, "24a").await;
+    let (scope, run_id) = (&claim.project_scope, &claim.run_id);
+    let call = steering(&store, scope, 0x2500, run_id, "再短一点。", None).await;
+
+    assert_eq!(command_arrivals(&store, &admin, &call).await, [RUN_CHANNEL]);
+}
+
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn the_cancellation_of_a_working_run_sends_a_run_wake_notification() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, admin) = stores().await;
+    let claim = claimed(&store, &admin, "24b").await;
+    let call = cancellation(&store, &claim.project_scope, 0x2510, &claim.run_id).await;
+
+    assert_eq!(command_arrivals(&store, &admin, &call).await, [RUN_CHANNEL]);
+}
+
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn a_pause_sends_a_run_wake_notification() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, admin) = stores().await;
+    let call = pause_agent_run_call(&store, &admin, /*base*/ 0x2520).await;
+
+    assert_eq!(command_arrivals(&store, &admin, &call).await, [RUN_CHANNEL]);
+}
+
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn a_decision_on_a_proposal_sends_a_run_wake_notification() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, admin) = stores().await;
+    let accept = accept_proposal_call(&store, &admin, /*base*/ 0x2530).await;
+    let reject = reject_proposal_operations_call(&store, &admin, /*base*/ 0x2540).await;
+
+    let arrived = [
+        command_arrivals(&store, &admin, &accept).await,
+        command_arrivals(&store, &admin, &reject).await,
+    ];
+    assert_eq!(arrived, [[RUN_CHANNEL], [RUN_CHANNEL]]);
+}
+
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn the_withdrawal_of_a_proposal_sends_a_run_wake_notification() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, admin) = stores().await;
+    let call = withdraw_proposal_call(&store, &admin, /*base*/ 0x2550).await;
+
+    assert_eq!(command_arrivals(&store, &admin, &call).await, [RUN_CHANNEL]);
+}
+
+/// The context of a Run reads the current Chapter, so an Author Edit can change the Run read.
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn an_author_edit_sends_a_run_wake_notification() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (f, chapter_id, _fog) = fixture("24c", 0x2560, &["潮水。"]).await;
+    let mut probe = WakeProbe::listen_to(RUN_CHANNEL).await;
+
+    f.edit((1, 0x2563), &chapter_id, &["雨。"]).await;
+
+    let arrived = probe.arrived().await;
+    park_work_of(&f.admin, &[&f.scope]).await;
+    assert_eq!(arrived, [RUN_CHANNEL]);
+}
