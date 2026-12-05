@@ -62,10 +62,12 @@ Each layer records only the fields in this table:
 | Worker claim | `project_id`, `run_id`, `export_id`, or `chapter_id`, `kind`, `fence_token`, `attempt`, `outcome` |
 | Model Gateway | `project_id`, `run_id`, `request_kind`, `adapter`, `observation`, usage counters |
 | MCP client | `server_url`, `method`, `session_tag`, `request_bytes`, `response_bytes`, `observation`, `refused_method` |
+| Run Watch | `project_id`, `run_id`, `events`, `last_sent_at`, `outcome` |
 
 - `outcome` is a static category: the name of the applied variant, `replayed`, or a refusal reason code.
 - `kind` is the static kind of a claimed schedule row of background Memory work: `conversation_capture` or `consolidation` (ADR 0094).
 - `correlation_id` is the client UUID that the Server validates.
+- The Run Watch writes one `info` event outside a span at the end of each watch ([ADR 0112](0112-wake-the-worker-and-the-server-with-a-database-notification-and-push-the-run-read-to-the-page.md) section 5). `events` is the count of the events that it sent. `last_sent_at` is the send time of the last event in UTC with milliseconds, or `none`. `outcome` is `settled`, `admission_refused`, or `client_closed`.
 - No span records `owner_user_id`. `project_id` identifies the Project Scope.
 - No span records a digest, an idempotency key, a nonce, a Credential Reference, or a credential value.
 - `server_url` has no credential, query, or fragment. `session_tag` is the first 8 hex digits of the SHA-256 of the `Mcp-Session-Id`, never the identifier, because the MCP specification treats it as security-sensitive. `refused_method` is a static category of the server method.
@@ -89,6 +91,7 @@ Each layer records only the fields in this table:
 
 - Rust tests install no subscriber. Spans do nothing there, and the test output does not change.
   Exception: a credential canary test of an adapter crate or the Worker binary installs a subscriber that writes to memory, and asserts that no key, no content, and no secret identifier reaches its lines. It writes nothing to the test output.
+  Exception: a test of a diagnostic event that is outside a span installs a subscriber that writes to memory as the default of that test only, and asserts the fields of the event lines. It writes nothing to the test output.
 - Node and shell tests start the packaged binaries without `STORYOS_LOG`. Thus they run at `info`. The existing `STORYOS_SERVER_URL=` matches do not change.
 - Only the canary corpus test uses `debug`. It is in the existing `node-postgresql` suite. No new verification stage is necessary.
 - Verification observation under [ADR 0037](0037-keep-verification-execution-local-and-observe-cost-separately.md) does not read product logs.

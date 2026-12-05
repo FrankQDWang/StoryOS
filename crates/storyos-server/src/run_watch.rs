@@ -1,0 +1,349 @@
+//! The Run Watch: the Run read in a response that stays open (ADR 0112 section 5).
+
+use std::convert::Infallible;
+use std::future::Future;
+use std::pin::Pin;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::task::{Context, Poll};
+use std::time::Duration;
+
+use axum::body::{Body, Bytes};
+use axum::http::HeaderValue;
+use storyos_application::{DiagnosticField, DiagnosticId};
+
+use tokio::time::Instant;
+
+use super::create_agent_run::read_agent_run;
+use super::*;
+
+/// The time after the last event of a watch at which the Server reads the Run again.
+const QUIET_WATCH: Duration = Duration::from_secs(15);
+
+pub(super) async fn watch_agent_run(
+    State(state): State<Arc<ServerState>>,
+    Path((project_id, run_id)): Path<(String, String)>,
+    headers: HeaderMap,
+) -> Result<Response, ApiError> {
+    let registration = RunWatches::register(&state.run_watches, &project_id, &run_id);
+    let source = KeptRequest {
+        state,
+        headers,
+        project_id: project_id.clone(),
+        run_id: run_id.clone(),
+    };
+    let watch = Watch::open(source, registration, diagnostic(project_id, run_id)).await?;
+    let mut response = Body::from_stream(Events::new(watch)).into_response();
+    response.headers_mut().insert(
+        header::CONTENT_TYPE,
+        HeaderValue::from_static("text/event-stream"),
+    );
+    Ok(response)
+}
+
+/// Each response of the watch route, also a refusal of the router or of an extractor, has
+/// `Cache-Control: no-store`. A 405 gives the one method of the route.
+pub(super) async fn no_store(mut response: Response) -> Response {
+    if response.status() == StatusCode::METHOD_NOT_ALLOWED {
+        let allow = HeaderValue::from_static("GET");
+        response.headers_mut().insert(header::ALLOW, allow);
+    }
+    response
+        .headers_mut()
+        .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    response
+}
+
+/// The open watches of the Server. A watch is in this set from before its first read until it ends.
+#[derive(Default)]
+pub(super) struct RunWatches {
+    open: Mutex<HashMap<u64, (String, String)>>,
+    next_id: AtomicU64,
+}
+
+impl RunWatches {
+    pub(super) fn register(
+        watches: &Arc<Self>,
+        project_id: &str,
+        run_id: &str,
+    ) -> WatchRegistration {
+        let id = watches.next_id.fetch_add(1, Ordering::Relaxed);
+        watches
+            .open
+            .lock()
+            .expect("run watches")
+            .insert(id, (project_id.to_owned(), run_id.to_owned()));
+        WatchRegistration {
+            watches: Arc::clone(watches),
+            id,
+        }
+    }
+}
+
+/// The place of one watch in `RunWatches`. A drop releases it.
+pub(super) struct WatchRegistration {
+    watches: Arc<RunWatches>,
+    id: u64,
+}
+
+impl Drop for WatchRegistration {
+    fn drop(&mut self) {
+        if let Ok(mut open) = self.watches.open.lock() {
+            open.remove(&self.id);
+        }
+    }
+}
+
+/// The admission and the read of the Run before one event of a watch.
+pub(super) trait RunRead {
+    fn read(
+        &mut self,
+    ) -> impl Future<Output = Result<contracts::GetAgentRunResponse, ApiError>> + Send;
+}
+
+/// The request that opened the watch, which the Server admits again before each event.
+struct KeptRequest {
+    state: Arc<ServerState>,
+    headers: HeaderMap,
+    project_id: String,
+    run_id: String,
+}
+
+impl RunRead for KeptRequest {
+    async fn read(&mut self) -> Result<contracts::GetAgentRunResponse, ApiError> {
+        read_agent_run(
+            &self.state,
+            &self.headers,
+            &self.project_id,
+            &self.run_id,
+            None,
+        )
+        .await
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) enum WatchOutcome {
+    Settled,
+    AdmissionRefused,
+    ClientClosed,
+}
+
+impl DiagnosticField for WatchOutcome {
+    type Value<'a> = &'static str;
+
+    fn diagnostic(&self) -> Self::Value<'_> {
+        match self {
+            Self::Settled => "settled",
+            Self::AdmissionRefused => "admission_refused",
+            Self::ClientClosed => "client_closed",
+        }
+    }
+}
+
+/// The facts of the diagnostic line at the end of one watch.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(super) struct WatchEnd {
+    pub(super) outcome: WatchOutcome,
+    pub(super) events: u64,
+    pub(super) last_sent_at: Option<SendTime>,
+}
+
+/// The record of the end of a watch.
+pub(super) type EndRecord = Box<dyn FnOnce(&WatchEnd) + Send>;
+
+/// The record of the Server: the diagnostic line of the end of the watch of this Run.
+pub(super) fn diagnostic(project_id: String, run_id: String) -> EndRecord {
+    Box::new(move |end| record_end(&project_id, &run_id, end))
+}
+
+/// One open watch. The response body asks for each event after it took the earlier event, and the
+/// Server reads the Run with its admission at that time. Thus the admission, the send time, and the
+/// count follow the response body. The quiet time runs from the last event that the body took. The
+/// drop of the watch releases its registration and records its end one time.
+pub(super) struct Watch<S: RunRead> {
+    source: S,
+    /// The time of the next read, or `None` before the first event.
+    next_read_at: Option<Instant>,
+    /// The answer of the open when the Run worked no more. The first event sends it.
+    settled_at_open: Option<contracts::GetAgentRunResponse>,
+    end: WatchEnd,
+    record: Option<EndRecord>,
+    _registration: WatchRegistration,
+}
+
+impl<S: RunRead> Watch<S> {
+    /// Reads the Run after the registration, for the refusal of the open. A refused read releases
+    /// the registration and records no end, because no watch opened.
+    pub(super) async fn open(
+        mut source: S,
+        registration: WatchRegistration,
+        record: EndRecord,
+    ) -> Result<Self, ApiError> {
+        let first = source.read().await?;
+        Ok(Self {
+            source,
+            next_read_at: None,
+            settled_at_open: works_no_more(&first).then_some(first),
+            end: WatchEnd {
+                outcome: WatchOutcome::ClientClosed,
+                events: 0,
+                last_sent_at: None,
+            },
+            record: Some(record),
+            _registration: registration,
+        })
+    }
+
+    /// The next event, or `None` when the Run worked no more at the last event or a read refused.
+    async fn next(mut self) -> Option<(Bytes, Self)> {
+        if self.end.outcome == WatchOutcome::Settled {
+            return None;
+        }
+        if let Some(at) = self.next_read_at {
+            tokio::time::sleep_until(at).await;
+        }
+        let Ok(read) = self.source.read().await else {
+            self.end.outcome = WatchOutcome::AdmissionRefused;
+            return None;
+        };
+        let answer = self.settled_at_open.take().unwrap_or(read);
+        let sent_at = SendTime::at(SystemTime::now());
+        let event = event(&sent_at, &answer);
+        self.next_read_at = Some(Instant::now() + QUIET_WATCH);
+        self.end.events += 1;
+        self.end.last_sent_at = Some(sent_at);
+        if works_no_more(&answer) {
+            self.end.outcome = WatchOutcome::Settled;
+        }
+        Some((event, self))
+    }
+}
+
+impl<S: RunRead> Drop for Watch<S> {
+    fn drop(&mut self) {
+        if let Some(record) = self.record.take() {
+            record(&self.end);
+        }
+    }
+}
+
+/// One event: a comment line with the send time, then the Run read answer as one data line.
+fn event(sent_at: &SendTime, answer: &contracts::GetAgentRunResponse) -> Bytes {
+    let data = serde_json::to_string(answer).expect("the Run read answer serializes");
+    Bytes::from(format!(": {}\ndata: {data}\n\n", sent_at.0))
+}
+
+/// The rule of the page (`settledRun`) for a Run that changes no more by itself.
+pub(super) fn works_no_more(run: &contracts::GetAgentRunResponse) -> bool {
+    let no_decision = matches!(run.decision, contracts::OptionalDecisionInspect::Absent);
+    match run.status {
+        contracts::AgentRunStatus::Completed
+        | contracts::AgentRunStatus::Refused
+        | contracts::AgentRunStatus::Cancelled => true,
+        contracts::AgentRunStatus::Waiting => no_decision,
+        contracts::AgentRunStatus::Paused => {
+            no_decision
+                && matches!(
+                    run.unknown_create_successor,
+                    contracts::OptionalUnknownCreateSuccessorInspect::Present { .. }
+                )
+        }
+        contracts::AgentRunStatus::Queued | contracts::AgentRunStatus::Claimed => false,
+    }
+}
+
+fn record_end(project_id: &str, run_id: &str, end: &WatchEnd) {
+    tracing::info!(
+        project_id = DiagnosticId(project_id).diagnostic(),
+        run_id = DiagnosticId(run_id).diagnostic(),
+        events = end.events.diagnostic(),
+        last_sent_at = LastSentAt(end.last_sent_at.as_ref()).diagnostic(),
+        outcome = end.outcome.diagnostic(),
+        "run watch ended"
+    );
+}
+
+/// A send time of the Server in UTC with milliseconds, `YYYY-MM-DDTHH:MM:SS.mmmZ`.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(super) struct SendTime(pub(super) String);
+
+impl SendTime {
+    pub(super) fn at(time: SystemTime) -> Self {
+        let since_epoch = time.duration_since(UNIX_EPOCH).unwrap_or_default();
+        let seconds = since_epoch.as_secs();
+        let (days, second_of_day) = (seconds / 86_400, seconds % 86_400);
+        // The civil date of a day count (Howard Hinnant, "chrono-Compatible Low-Level Date Algorithms").
+        let shifted = days + 719_468;
+        let era = shifted / 146_097;
+        let day_of_era = shifted % 146_097;
+        let year_of_era =
+            (day_of_era - day_of_era / 1_460 + day_of_era / 36_524 - day_of_era / 146_096) / 365;
+        let day_of_year = day_of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
+        let month_index = (5 * day_of_year + 2) / 153;
+        let day = day_of_year - (153 * month_index + 2) / 5 + 1;
+        let month = if month_index < 10 {
+            month_index + 3
+        } else {
+            month_index - 9
+        };
+        let year = year_of_era + era * 400 + u64::from(month <= 2);
+        Self(format!(
+            "{year:04}-{month:02}-{day:02}T{:02}:{:02}:{:02}.{:03}Z",
+            second_of_day / 3_600,
+            second_of_day / 60 % 60,
+            second_of_day % 60,
+            since_epoch.subsec_millis()
+        ))
+    }
+}
+
+/// The send time of the last event, or `none` when the client closed before the first event.
+struct LastSentAt<'a>(Option<&'a SendTime>);
+
+impl DiagnosticField for LastSentAt<'_> {
+    type Value<'b>
+        = &'b str
+    where
+        Self: 'b;
+
+    fn diagnostic(&self) -> Self::Value<'_> {
+        self.0.map_or("none", |time| time.0.as_str())
+    }
+}
+
+type NextEvent<S> = Pin<Box<dyn Future<Output = Option<(Bytes, Watch<S>)>> + Send>>;
+
+/// The body of the response. Each poll for the next event continues the watch, and a drop of the
+/// body (the client closed the response) drops the watch with its read.
+pub(super) struct Events<S: RunRead>(Option<NextEvent<S>>);
+
+impl<S: RunRead + Send + 'static> Events<S> {
+    pub(super) fn new(watch: Watch<S>) -> Self {
+        Self(Some(Box::pin(watch.next())))
+    }
+}
+
+impl<S: RunRead + Send + 'static> futures_core::Stream for Events<S> {
+    type Item = Result<Bytes, Infallible>;
+
+    fn poll_next(mut self: Pin<&mut Self>, context: &mut Context<'_>) -> Poll<Option<Self::Item>> {
+        let Some(next) = self.0.as_mut() else {
+            return Poll::Ready(None);
+        };
+        match next.as_mut().poll(context) {
+            Poll::Pending => Poll::Pending,
+            Poll::Ready(None) => {
+                self.0 = None;
+                Poll::Ready(None)
+            }
+            Poll::Ready(Some((event, watch))) => {
+                self.0 = Some(Box::pin(watch.next()));
+                Poll::Ready(Some(Ok(event)))
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+#[path = "run_watch_tests.rs"]
+mod tests;

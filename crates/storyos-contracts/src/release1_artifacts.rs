@@ -41,7 +41,7 @@ const RELEASE_PROFILE_MODULE_PATH: &str =
 const RELEASE_PROFILE_DECLARATION_PATH: &str =
     "generated/typescript/storyos-public-release-1/release-profile.d.mts";
 const REVIEWED_CONTRACT_GRAPH_SHA256: &str =
-    "sha256:c6c89b7b8f1b7b7fa043ed80214cee49f26ed7bedb817c20a29f69fb8cc44467";
+    "sha256:25d48d215e811fc839b63f06afa0492966334e0a7a45544a9217ba674c797856";
 
 type GeneratedFile = (&'static str, Vec<u8>);
 
@@ -399,6 +399,38 @@ fn typescript_client_bytes(operations: &[&RegisteredOperation]) -> Vec<u8> {
             "  const responseBody = await response.text();\n",
             "  if (!response.ok) throw new StoryOSProtocolError(\"query_http_error\", `StoryOS query failed with HTTP ${{response.status}}`, {{ status: response.status, responseBody }});\n",
             "  return responseBody;\n}}\n\n",
+            "async function watchEvents({{ baseUrl, path, onAnswer, fetchImpl = globalThis.fetch, signal }}) {{\n",
+            "  if (typeof baseUrl !== \"string\" || baseUrl.length === 0) throw new TypeError(\"StoryOS watch requires a non-empty baseUrl\");\n",
+            "  if (typeof fetchImpl !== \"function\") throw new TypeError(\"StoryOS watch requires a fetch implementation\");\n",
+            "  const response = await fetchImpl(new URL(path, baseUrl), {{ method: \"GET\", headers: {{ accept: \"text/event-stream\" }}, credentials: \"same-origin\", signal }});\n",
+            "  if (!response.ok) throw new StoryOSProtocolError(\"query_http_error\", `StoryOS watch failed with HTTP ${{response.status}}`, {{ status: response.status, responseBody: await response.text() }});\n",
+            "  const reader = response.body.getReader();\n",
+            "  const decoder = new TextDecoder();\n",
+            "  let buffer = \"\";\n",
+            "  let data = [];\n",
+            "  try {{\n",
+            "    for (;;) {{\n",
+            "      const {{ value, done }} = await reader.read();\n",
+            "      if (done) return;\n",
+            "      buffer += decoder.decode(value, {{ stream: true }});\n",
+            "      for (let end = buffer.indexOf(\"\\n\"); end !== -1; end = buffer.indexOf(\"\\n\")) {{\n",
+            "        const line = buffer.slice(0, end).replace(/\\r$/, \"\");\n",
+            "        buffer = buffer.slice(end + 1);\n",
+            "        if (line.startsWith(\"data:\")) data.push(line.slice(line.startsWith(\"data: \") ? 6 : 5));\n",
+            "        if (line !== \"\" || data.length === 0) continue;\n",
+            "        signal?.throwIfAborted();\n",
+            "        const text = data.join(\"\\n\");\n",
+            "        data = [];\n",
+            "        let answer;\n",
+            "        try {{ answer = JSON.parse(text); }} catch {{\n",
+            "          throw new StoryOSProtocolError(\"query_invalid_json\", \"StoryOS watch returned invalid JSON\", {{ status: response.status, responseBody: text }});\n        }}\n",
+            "        onAnswer(answer);\n",
+            "      }}\n",
+            "    }}\n",
+            "  }} catch (error) {{\n",
+            "    reader.cancel().catch(() => {{}});\n",
+            "    throw error;\n",
+            "  }}\n}}\n\n",
             "async function commandJson({{ baseUrl, path, body, method = \"POST\", commandHeaders = {{}}, fetchImpl = globalThis.fetch, signal }}) {{\n",
             "  if (typeof baseUrl !== \"string\" || baseUrl.length === 0) throw new TypeError(\"StoryOS command requires a non-empty baseUrl\");\n",
             "  if (typeof fetchImpl !== \"function\") throw new TypeError(\"StoryOS command requires a fetch implementation\");\n",
@@ -489,3 +521,7 @@ mod fixture_corpus_tests;
 #[cfg(test)]
 #[path = "release1_artifacts_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "release1_watch_artifacts_tests.rs"]
+mod watch_tests;

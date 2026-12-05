@@ -1976,6 +1976,7 @@ name = "storyos-server"
 version = "0.1.0"
 dependencies = [
  "axum",
+ "futures-core",
  "hmac",
  "mime",
  "secrecy",
@@ -1993,6 +1994,7 @@ dependencies = [
  "tokio",
  "tower",
  "tracing",
+ "tracing-subscriber",
  "url",
  "uuid",
  "yaml-rust2",

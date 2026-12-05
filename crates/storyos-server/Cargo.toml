@@ -5,6 +5,7 @@ edition.workspace = true
 rust-version.workspace = true
 [dependencies]
 axum.workspace = true
+futures-core.workspace = true
 hmac.workspace = true
 mime.workspace = true
 secrecy.workspace = true
@@ -19,12 +20,14 @@ storyos-contracts = { path = "../storyos-contracts" }
 storyos-core = { path = "../storyos-core" }
 storyos-settings = { path = "../storyos-settings" }
 storyos-worker = { path = "../storyos-worker" }
-tokio.workspace = true
+tokio = { workspace = true, features = ["time"] }
 tracing.workspace = true
 url.workspace = true
 uuid.workspace = true
 yaml-rust2.workspace = true
 [dev-dependencies]
+tokio = { workspace = true, features = ["test-util"] }
 tower.workspace = true
+tracing-subscriber.workspace = true
 [lints]
 workspace = true
