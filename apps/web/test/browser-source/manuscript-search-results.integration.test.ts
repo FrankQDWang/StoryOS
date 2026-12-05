@@ -1,13 +1,17 @@
-import { expect, it } from "vitest";
+import { beforeEach, expect, it } from "vitest";
 import { userEvent } from "vitest/browser";
+import { applyImeComposition, applyTrustedInput } from "../support/browser-command-client.ts";
 import { focusManuscriptEnd, manuscriptBody } from "../support/manuscript-surface.ts";
 import { BLOCK, CHAPTER, REVISION } from "./scenario.ts";
 import {
-  CHAPTER_B, CHAPTER_C, READ_B, READ_C, CHALLENGE, SWITCH, AUTHOR_EDITS, type Text, searchMatch, useArrivalWorkspace,
+  CHAPTER_B, CHAPTER_C, READ_B, READ_C, CHALLENGE, SWITCH, SESSION_READ, AUTHOR_EDITS, type Text, searchMatch,
+  useArrivalWorkspace,
   journalFaults, openWorkspace, openProposals, RETURN_C, seedRun,
 } from "./chapter-arrival-harness.ts";
 
 useArrivalWorkspace();
+// An earlier test can leave the page scrolled, so each test starts at the top of the page.
+beforeEach(() => { scrollTo(0, 0); });
 
 // A Chapter whose second Block is below a first Block that is higher than the screen (#2092).
 const FILLER = "长".repeat(6000);
@@ -301,7 +305,9 @@ it("keeps the shown Chapter of a later result while the read of the Chapter of a
 it.each([
   { action: "a key", typed: true },
   { action: "a click", typed: false },
-])("keeps the caret of $action in the Arriving Chapter after a click on a result of that Chapter", async ({ typed }) => {
+  { action: "a caret move away and back", typed: false },
+])("keeps the caret of $action in the Arriving Chapter after a click on a result of that Chapter",
+  async ({ action, typed }) => {
   const workspace = await openWorkspace((server) => {
     // The match is at the end of a Block higher than the screen, so a move to it changes the position of the text.
     server.texts[CHAPTER_B] = { ...server.texts[CHAPTER_B]!, body: `${FILLER}Beta星辰` };
@@ -314,9 +320,15 @@ it.each([
   workspace.button(CHAPTER_B).click();
   await expect.poll(() => workspace.server.isHeld(READ_B)).toBe(true);
 
+  const text = () => workspace.editor().querySelector("p")!;
+  if (action === "a caret move away and back") await userEvent.click(text());
   inB!.click();
   if (typed) await workspace.typeAtEnd("?");
-  else await userEvent.click(workspace.editor().querySelector("p")!);
+  else if (action === "a click") await userEvent.click(text());
+  else {
+    workspace.editor().focus();
+    await userEvent.keyboard("{ArrowLeft}{ArrowRight}");
+  }
   const caret = getSelection()!.anchorOffset;
   const textTop = () => workspace.editor().querySelector("p")!.getBoundingClientRect().top;
   const top = textTop();
@@ -482,3 +494,129 @@ it.each([
     expect({ text: selected(workspace.editor()).text, editable: workspace.shown().editable })
       .toEqual({ text: "", editable: false });
   });
+
+it("keeps the text of an IME composition that the author confirms while the Arriving Chapter waits for it after a click"
+  + " on its result", async () => {
+  const workspace = await openWorkspace(withMatches);
+  const rows = await searchFor(workspace, "星辰");
+  await workspace.copy(CHAPTER_B);
+  workspace.stopIdle();
+  workspace.server.hold(READ_B);
+  workspace.button(CHAPTER_B).click();
+  await expect.poll(() => workspace.server.isHeld(READ_B)).toBe(true);
+  focusManuscriptEnd(workspace.editor(), window);
+  await applyImeComposition({ text: "zhong", replacementStart: 6, replacementEnd: 6, selectionStart: 5,
+    selectionEnd: 5 });
+  rows[1]!.click();
+  const answered = workspace.server.answered.length;
+  workspace.server.release(READ_B);
+  // The editor of Chapter B waits for the end of the composition, and the author confirms the text.
+  await expect.poll(() => workspace.server.answered.slice(answered).includes(SESSION_READ)).toBe(true);
+  workspace.server.acceptEdits = true;
+  await applyTrustedInput({ operation: "insert_text", text: "中" });
+
+  await expect.poll(() => ({ title: workspace.ready().title, body: workspace.ready().body,
+    editable: workspace.ready().editable })).toEqual({ title: "Chapter B", body: "Beta星辰中", editable: true });
+  for (let frame = 0; frame < 5; frame += 1) await new Promise(requestAnimationFrame);
+  expect(selected(workspace.editor())).toEqual({ block: 0, from: 7, to: 7, text: "" });
+  await expect.poll(() => (workspace.runIdle(), workspace.server.texts[CHAPTER_B]!.body)).toBe("Beta星辰中");
+});
+
+it.each([
+  { action: "a caret move in the shown Chapter", result: 0, switches: [[CHAPTER, CHAPTER_B], [CHAPTER_B, CHAPTER]] },
+  { action: "a key in the Arriving Chapter", result: 2, switches: [[CHAPTER, CHAPTER_B], [CHAPTER_B, CHAPTER_C]] },
+])("selects no match of a result after $action that came after the click", async ({ result, switches }) => {
+  const workspace = await openWorkspace(withMatches);
+  const rows = await searchFor(workspace, "星辰");
+  await workspace.copy(CHAPTER_B);
+  workspace.stopIdle();
+  const name = result === 0 ? SWITCH : READ_B;
+  workspace.server.hold(name);
+  // A switch from a result has no Arrival Input. A switch from the contents has Arrival Input, so a result waits.
+  (result === 0 ? rows[1]! : workspace.button(CHAPTER_B)).click();
+  await expect.poll(() => workspace.server.isHeld(name)).toBe(true);
+  if (result === 2) await workspace.typeAtEnd("?");
+
+  rows[result]!.click();
+  if (result === 0) await userEvent.click(workspace.editor().querySelector("p")!);
+  else await workspace.typeAtEnd("!");
+  workspace.server.acceptEdits = true;
+  workspace.server.release(name);
+
+  const title = Object.keys(MATCH)[result];
+  await expect.poll(() => ({ title: workspace.ready().title, editable: workspace.ready().editable }))
+    .toEqual({ title, editable: true });
+  for (let frame = 0; frame < 5; frame += 1) await new Promise(requestAnimationFrame);
+  expect({ text: selected(workspace.editor()).text, switches: workspace.server.switches })
+    .toEqual({ text: "", switches });
+  if (result === 2) {
+    await expect.poll(() => (workspace.runIdle(), workspace.server.texts[CHAPTER_B]!.body)).toBe("Beta星辰?!");
+  }
+});
+
+it("selects the match of a result in the Arriving Chapter when the Chapter read gives a later Revision with the same "
+  + "text", async () => {
+  const workspace = await openWorkspace(withMatches);
+  const rows = await searchFor(workspace, "星辰");
+  await workspace.copy(CHAPTER_B);
+  workspace.stopIdle();
+  workspace.server.texts[CHAPTER_B] = { ...workspace.server.texts[CHAPTER_B]!,
+    revision: "018f0000-0000-7001-8000-000000209231" };
+  workspace.server.hold(READ_B);
+  workspace.button(CHAPTER_B).click();
+  await expect.poll(() => workspace.server.isHeld(READ_B)).toBe(true);
+  await workspace.typeAtEnd("?");
+
+  rows[1]!.click();
+  workspace.server.release(READ_B);
+
+  // The read stops the input of the earlier Revision. That is not an action of the author.
+  expect(await shownMatch(workspace, "Chapter B")).toEqual([[CHAPTER, CHAPTER_B]]);
+});
+
+it("moves the Block of a result into view in the Arriving Chapter that accepts no input while its read waits",
+  async () => {
+    const workspace = await openWorkspace((server) => {
+      server.texts[CHAPTER_B] = twoBlocks(server.texts[CHAPTER_B]!.revision, "Chapter B", "开头星辰结尾");
+      server.search = [searchMatch(CHAPTER_B, BLOCK_2, 2, 4)];
+      // The copy has an open suggestion, so the Arriving Chapter accepts no input.
+      server.lists[CHAPTER_B] = "018f0000-0000-7001-8000-000000209232";
+    });
+    const [row] = await searchFor(workspace, "星辰");
+    await workspace.copy(CHAPTER_B);
+    workspace.server.hold(READ_B);
+    workspace.button(CHAPTER_B).click();
+    await expect.poll(() => workspace.server.isHeld(READ_B)).toBe(true);
+
+    row!.click();
+
+    await expect.poll(() => inView(workspace.editor().querySelectorAll(":scope > p")[1]!)).toBe(true);
+    expect({ title: workspace.shown().title, editable: workspace.shown().editable,
+      text: selected(workspace.editor()).text }).toEqual({ title: "Chapter B", editable: false, text: "" });
+    workspace.server.release(READ_B);
+    await expect.poll(() => ({ title: workspace.ready().title, editable: workspace.ready().editable,
+      save: workspace.saveState() })).toEqual({ title: "Chapter B", editable: true, save: "saved" });
+  });
+
+it("moves the Block of an earlier result into view no second time after selections in the contents, in a read-only "
+  + "workspace", async () => {
+  journalFaults.opens = 1;
+  const workspace = await openWorkspace((server) => {
+    server.texts[CHAPTER_B] = twoBlocks(server.texts[CHAPTER_B]!.revision, "Chapter B", "开头星辰结尾");
+    server.search = [searchMatch(CHAPTER_B, BLOCK_2, 2, 4)];
+  }, { editable: false });
+  const [row] = await searchFor(workspace, "星辰");
+  const target = () => workspace.editor().querySelectorAll(":scope > p")[1]!;
+  row!.click();
+  await expect.poll(() => workspace.shown().title === "Chapter B" && inView(target())).toBe(true);
+
+  workspace.button(CHAPTER).click();
+  await expect.poll(() => workspace.shown().title).toBe("Chapter A");
+  // The page is at its top, so the scroll anchor of the browser does not move it when the tall Block comes back.
+  scrollTo(0, 0);
+  workspace.button(CHAPTER_B).click();
+
+  await expect.poll(() => workspace.shown().title).toBe("Chapter B");
+  for (let frame = 0; frame < 5; frame += 1) await new Promise(requestAnimationFrame);
+  expect(inView(target())).toBe(false);
+});

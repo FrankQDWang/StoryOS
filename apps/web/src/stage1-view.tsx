@@ -151,9 +151,6 @@ type ChapterCaret = { chapterId: string; selection: EditorSelection };
 type WaitingSelection = { chapterId: string; contents: boolean; place?: SearchPlace | undefined };
 
 const noChanges = () => () => {};
-// The state of Arrival Input that a later key or caret move changes.
-const inputState = (input: ArrivalInput | undefined) =>
-  ({ input, version: input?.version() ?? 0, selection: JSON.stringify(input?.selection()) });
 
 /** Resolves when no IME composition is open in the Arrival Input `typed`, after the capture of its end. */
 function compositionEnded(typed: ArrivalInput): Promise<void> {
@@ -429,9 +426,26 @@ function ProjectEditorView({
     placeStore.current = undefined;
     return given?.chapterId === state.chapter.chapter.chapter_id ? given : undefined;
   });
+  const pendingPlaceRef = useRef(place);
+  pendingPlaceRef.current = place;
+  // The Chapter of the latest search result, which a later action of the author in the editor does not change.
+  const placeChapterRef = useRef<string | undefined>(undefined);
   const placeRef = useRef<SearchPlace | undefined>(undefined);
-  // The Arrival Input, its change count, and its selection when the author clicked the latest search result.
-  const placeInputRef = useRef<ReturnType<typeof inputState> | undefined>(undefined);
+  // A key, a text input, an IME composition, or a pointer press of the author in the manuscript editor after a click
+  // on a search result is a later choice of the author, so it ends the place, also of a waiting selection (#2092).
+  useEffect(() => {
+    const act = (event: Event) => {
+      if (!(event.target instanceof Element) || event.target.closest("[data-manuscript-editor]") === null
+        || (event instanceof KeyboardEvent && ["Shift", "Control", "Alt", "Meta"].includes(event.key))) return;
+      placeRef.current = undefined;
+      setPlace(undefined);
+      const waiting = waitingStore.current;
+      if (waiting?.place !== undefined) waitingStore.current = { ...waiting, place: undefined };
+    };
+    const kinds = ["keydown", "beforeinput", "compositionstart", "pointerdown"];
+    for (const kind of kinds) document.addEventListener(kind, act, true);
+    return () => { for (const kind of kinds) document.removeEventListener(kind, act, true); };
+  }, []);
   // Each end of an arrival with no hand-over shows the Arrival Input as text that is not saved.
   const showUnsaved = (ended: ArrivalInput | undefined) => {
     if (ended?.hasInput() === true) unsavedNotice.show({ chapterId: ended.chapterId, blocks: ended.blocks() });
@@ -554,7 +568,14 @@ function ProjectEditorView({
   const reopenWith = async (shown: readonly ManuscriptParagraph[], read: GetChapterResponse | undefined) => {
     const next = await reopenControlledProject({ baseUrl, fetchImpl, cryptoImpl, opened, shown, chapter: read });
     if (next.kind === "chapter-kept") keptRef.current = shown;
-    else onReopened(next);
+    else {
+      // The new editor of the same Chapter selects a place that this editor did not select, on the later Revision.
+      const pending = pendingPlaceRef.current;
+      if (next.kind === "project-ready" && pending?.chapterId === next.chapter.chapter.chapter_id) {
+        placeStore.current = pending;
+      }
+      onReopened(next);
+    }
   };
   const catchUp = (chapter?: GetChapterResponse) => {
     if (catchingUpRef.current || writing === undefined) return;
@@ -669,8 +690,6 @@ function ProjectEditorView({
       });
       selectedChapterIdRef.current = opened.chapter.chapter.chapter_id;
       setSelectedChapter(opened.chapter);
-      // The editor of the Chapter of the latest search result moves the Block of its match into view.
-      if (placeRef.current?.chapterId === opened.chapter.chapter.chapter_id) setPlace(placeRef.current);
       setPending(surface.pending);
       setSaveState(surface.save_state);
       setReadOnly(!surface.editable);
@@ -682,8 +701,9 @@ function ProjectEditorView({
   // a search result: the editor of its Chapter selects it.
   const selectChapter = (chapterId: string, contents = false, place?: SearchPlace): Promise<boolean> => {
     // Each selection is a later choice of the author than an earlier search result.
+    placeChapterRef.current = place?.chapterId;
     placeRef.current = place;
-    if (place?.chapterId === selectedChapterIdRef.current) setPlace(place);
+    setPlace(place);
     // The latest click of the author wins: with no Arrival Input, a click ends the wait of an earlier switch (#1679).
     const earlier = switchWaitRef.current;
     if (structureInFlightRef.current && earlier?.waiting !== true) {
@@ -741,7 +761,7 @@ function ProjectEditorView({
     newestRef.current = arrives ? chapterId : undefined;
     if (arrives) setArrival(chapterId);
     // The Chapter that the switch goes to: the newest selection.
-    const goal = () => newestRef.current ?? placeRef.current?.chapterId ?? chapterId;
+    const goal = () => newestRef.current ?? placeChapterRef.current ?? chapterId;
     return (async () => {
       let reopened = false;
       let cancelled = false;
@@ -907,7 +927,6 @@ function ProjectEditorView({
                 changed = true;
                 reopenAt = serverChapterRef.current;
               }
-              endPlaceAfterInput();
               // A selection back to the Current Chapter of the editor before a command had an effect needs no command.
               // Arrival Input on the settled base of this editor stays in this part as a hand-over, after an open IME
               // composition ended (ADR 0105, section 4). A new read of the open suggestions of this editor decides it.
@@ -934,7 +953,6 @@ function ProjectEditorView({
                 setSwitchRecovery(chapterSwitchRecoveryMessage("unavailable"));
                 return;
               }
-              endPlaceAfterInput();
               // Arrival Input on the base of the new editor goes to it. The editor changes only after an open IME
               // composition ended, so the composition is not cut (ADR 0105, section 4).
               const typed = inputRef.current;
@@ -1131,21 +1149,10 @@ function ProjectEditorView({
   // A click on a search result is the latest selection of the author (#2092). It ends each earlier navigation that is
   // not complete: a Proposal navigation, and a Chapter read with no switch in the contents. A switch in the contents
   // goes on to the Chapter of the result, as a click in the contents does. This also applies when the Chapter of the
-  // result is on the screen or is the destination of the switch. A key or a caret move in the Arriving Chapter after
-  // the click is a later choice of the author, so at the end of the switch it ends the place.
-  const endPlaceAfterInput = () => {
-    const typed = inputRef.current;
-    const mark = placeInputRef.current;
-    if (typed === undefined || (mark?.input === typed
-      ? mark.version === typed.version() && mark.selection === JSON.stringify(typed.selection())
-      : typed.version() === 0 && typed.selection() === undefined)) return;
-    placeRef.current = undefined;
-    setPlace(undefined);
-  };
+  // result is on the screen or is the destination of the switch.
   const showPlace = (clicked: SearchPlace) => {
     proposalNavigation.sequence += 1;
     if (!structureInFlightRef.current) switchGenerationRef.current += 1;
-    placeInputRef.current = inputState(inputRef.current);
     void selectChapter(clicked.chapterId, false, clicked);
   };
   const own: ProjectEditorHandle = {
@@ -1246,7 +1253,9 @@ function ProjectEditorView({
         arriving={arrival === undefined ? undefined
           : input === undefined ? { key: "earlier", blocks: editorBlocks }
           : { key: `${arrival}:${input.revisionId}`, blocks: input.blocks(), editable: accepting, input,
-            initialSelection: input.focusAt() }}
+            initialSelection: input.focusAt(),
+            // An Arriving Chapter that accepts no input moves the Block of the place into view.
+            place: !accepting && place?.chapterId === arrival ? place : undefined }}
         scope={state.project.project_scope}
         chapterId={selectedChapter.chapter.chapter_id}
         authoritativeRevisionId={selectedChapter.chapter.chapter_id === currentChapterId

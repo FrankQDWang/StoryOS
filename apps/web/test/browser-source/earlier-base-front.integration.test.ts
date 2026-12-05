@@ -285,6 +285,14 @@ function fakeServer(applies?: Revision | Revision[]) {
         correlation_id: "018f0000-0000-7001-8000-000000000a73", project_scope: scenario.project.project_scope,
         outcome: answers[hooks.outcome] });
     }
+    if (route === `POST ${project}/queries/manuscript-search`) {
+      // The match `渡口` of the second Block.
+      return jsonResponse({ schema_id: "storyos.query.manuscript-search.response.v1", completeness: "complete",
+        lag: "0", items: [{ chapter_id: CHAPTER, manuscript_block_id: SECOND, start: "0", end: "2", before_text: "",
+          before_truncated: false, after_text: "。", after_truncated: false }], projection_watermark: "1",
+        source_snapshot: { snapshot_id: "018f0000-0000-7001-8000-000000000a74",
+          project_scope: scenario.project.project_scope } });
+    }
     unexpected.push(route);
     throw new Error(`unexpected request: ${route}`);
   };
@@ -1270,3 +1278,31 @@ it("shows the text of a group with no Admission on its Chapter at each load, wit
   expect({ requests: server.requests.slice(before).sort(), switches: server.switches, unexpected: server.unexpected })
     .toEqual({ requests: [...load, ...load, `${OUTCOME}${server.keys[0]}`].sort(), switches: [], unexpected: [] });
 });
+
+it("selects the match of a search result that the author clicked while the tab catches up, on the later Revision",
+  async () => {
+    const server = fakeServer();
+    await withView(server, async (root) => {
+      server.writeInOtherTab();
+      const creation = gate();
+      server.gates.creation = creation.opened;
+      document.dispatchEvent(new Event("visibilitychange"));
+      // The catch-up makes the editor read-only, and the new Editor Session of the later Revision waits.
+      await expect.poll(() => server.requests.includes(CREATION)
+        && !manuscriptIsEditable(manuscriptEditor(root, window))).toBe(true);
+      root.querySelector<HTMLInputElement>('input[name="manuscript-search-selection"][value="manuscript"]')!.click();
+      const input = root.querySelector<HTMLInputElement>('input[name="manuscript-search-query"]')!;
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, "渡口");
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      input.form!.requestSubmit();
+      await expect.poll(() => root.querySelector<HTMLButtonElement>("[data-search-match] button")).not.toBeNull();
+
+      root.querySelector<HTMLButtonElement>("[data-search-match] button")!.click();
+      creation.open();
+
+      await expect.poll(() => ({ ...shown(root), selected: getSelection()!.toString() }), { timeout: 10_000 })
+        .toEqual({ text: "雨夜，风起。\n渡口。", editable: true, save: "saved", failure: "", stored: NEW_SESSION,
+          selected: "渡口" });
+      expect(server.unexpected).toEqual([]);
+    });
+  });
