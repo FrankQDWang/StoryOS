@@ -905,6 +905,7 @@ function ProjectEditorView({
                 changed = true;
                 reopenAt = serverChapterRef.current;
               }
+              endPlaceAfterInput();
               // A selection back to the Current Chapter of the editor before a command had an effect needs no command.
               // Arrival Input on the settled base of this editor stays in this part as a hand-over, after an open IME
               // composition ended (ADR 0105, section 4). A new read of the open suggestions of this editor decides it.
@@ -931,6 +932,7 @@ function ProjectEditorView({
                 setSwitchRecovery(chapterSwitchRecoveryMessage("unavailable"));
                 return;
               }
+              endPlaceAfterInput();
               // Arrival Input on the base of the new editor goes to it. The editor changes only after an open IME
               // composition ended, so the composition is not cut (ADR 0105, section 4).
               const typed = inputRef.current;
@@ -948,14 +950,8 @@ function ProjectEditorView({
                   caretStore.current = selection === undefined ? undefined : { chapterId: typed.chapterId, selection };
                 }
               }
-              // A key or a caret move in the Arriving Chapter after the click of a search result is a later choice of
-              // the author than the match.
               const clicked = placeRef.current;
-              const mark = placeInputRef.current;
-              const acted = typed !== undefined && (mark?.input === typed
-                ? mark.version !== typed.version() || mark.selection !== JSON.stringify(typed.selection())
-                : typed.version() > 0 || typed.selection() !== undefined);
-              if (clicked !== undefined && !acted && next.kind === "project-ready"
+              if (clicked !== undefined && next.kind === "project-ready"
                 && next.chapter.chapter.chapter_id === clicked.chapterId) placeStore.current = clicked;
               handedOff = true;
               // The editor changes in the task of the check, so no key goes to the Arriving Chapter after it (#1960).
@@ -1134,7 +1130,16 @@ function ProjectEditorView({
   // not complete: a Proposal navigation, and a Chapter read with no switch in the contents. A switch in the contents
   // goes on to the Chapter of the result, as a click in the contents does. This also applies when the Chapter of the
   // result is on the screen or is the destination of the switch. A key or a caret move in the Arriving Chapter after
-  // the click ends the place at the hand-over.
+  // the click is a later choice of the author, so at the end of the switch it ends the place.
+  const endPlaceAfterInput = () => {
+    const typed = inputRef.current;
+    const mark = placeInputRef.current;
+    if (typed === undefined || (mark?.input === typed
+      ? mark.version === typed.version() && mark.selection === JSON.stringify(typed.selection())
+      : typed.version() === 0 && typed.selection() === undefined)) return;
+    placeRef.current = undefined;
+    setPlace(undefined);
+  };
   const showPlace = (clicked: SearchPlace) => {
     proposalNavigation.sequence += 1;
     if (!structureInFlightRef.current) switchGenerationRef.current += 1;

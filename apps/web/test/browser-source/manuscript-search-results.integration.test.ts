@@ -429,3 +429,29 @@ it.each([
   expect(await shownMatch(workspace, result)).toEqual(switches);
   await expect.poll(() => (workspace.runIdle(), workspace.server.texts[CHAPTER_B]!.body)).toBe("Beta星辰?");
 });
+
+it("keeps the caret of a key typed in the shown Chapter after a click on its result during a switch in the contents",
+  async () => {
+    const workspace = await openWorkspace(withMatches);
+    const rows = await searchFor(workspace, "星辰");
+    await workspace.copy(CHAPTER_B);
+    workspace.stopIdle();
+    workspace.server.hold(READ_B);
+    workspace.button(CHAPTER_B).click();
+    await expect.poll(() => workspace.server.isHeld(READ_B)).toBe(true);
+
+    rows[0]!.click();
+    // Chapter A is now the Arriving Chapter, and it accepts input.
+    await expect.poll(() => ({ title: workspace.shown().title, editable: workspace.shown().editable }))
+      .toEqual({ title: "Chapter A", editable: true });
+    await workspace.typeAtEnd("?", CHAPTER);
+    const caret = getSelection()!.anchorOffset;
+    workspace.server.acceptEdits = true;
+    workspace.server.release(READ_B);
+
+    await expect.poll(() => ({ title: workspace.ready().title, body: workspace.ready().body,
+      editable: workspace.ready().editable })).toEqual({ title: "Chapter A", body: "Base星辰?", editable: true });
+    for (let frame = 0; frame < 5; frame += 1) await new Promise(requestAnimationFrame);
+    expect(selected(workspace.editor())).toEqual({ block: 0, from: caret, to: caret, text: "" });
+    await expect.poll(() => (workspace.runIdle(), workspace.server.texts[CHAPTER]!.body)).toBe("Base星辰?");
+  });
