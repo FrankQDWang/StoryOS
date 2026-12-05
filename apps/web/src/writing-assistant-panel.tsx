@@ -533,8 +533,9 @@ export function WritingAssistantPanel({
     // The Run exists, so its references go from the composer also after a lost acknowledgement.
     clearDraftReferences(current.scope, current.referenceKeys ?? []);
     const last = () => lastAnswer.current === mine && record.current?.correlationId === current.correlationId;
-    return showProposals(current, result, selection, last).then((shown) => { if (shown && last()) setStatus(""); },
-      () => { if (last()) setStatus(RESULT_UNCONFIRMED_SENTENCE); });
+    // `showProposals` gives false, and throws no failure, when this answer is not the last applied answer.
+    return showProposals(current, result, selection, last).then((shown) => { if (shown) setStatus(""); },
+      () => setStatus(RESULT_UNCONFIRMED_SENTENCE));
   };
 
   /**
@@ -570,7 +571,10 @@ export function WritingAssistantPanel({
     follow.current = { correlationId, follow: started };
     return started;
   };
-  /** The follow of the request record that the panel shows. A record with no follow gets one with no request. */
+  /**
+   * The follow of the request record that the panel shows. A record with no follow, as a sent request before its
+   * admission, gets one with no step: it sends no request until the admission or `刷新` asks for a read.
+   */
   const followOf = (current: RequestReference) => follow.current?.correlationId === current.correlationId
     ? follow.current.follow : startFollow(current, "idle");
 
@@ -884,8 +888,6 @@ export function WritingAssistantPanel({
       followNewest.current = true;
       setReference(current);
       setRun(undefined);
-      // The follow of the record has no step until the admission or `刷新`, also after a lost acknowledgement.
-      startFollow(current, "idle");
       commandSent = true;
       let admitted: CreateAgentRunResponse;
       try {

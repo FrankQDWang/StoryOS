@@ -488,12 +488,16 @@ it("sends no Run read for `刷新` during the read of the recovery, and shows it
 });
 
 type Row = "idle" | "search" | "read" | "open" | "watch" | "wait" | "stop" | "settled";
-type Arrival = "works" | "settled" | "foreign" | "no answer" | "401" | "404" | "300" | "end" | "refresh" | "control"
+type Arrival = "works" | "settled" | "foreign" | "conversation" | "no answer" | "401" | "404" | "300" | "end" | "refresh" | "control"
   | "page" | "late";
+// The settled Run of the request in another Conversation.
+const MOVED = { ...DONE, conversation_id: id("1ff") };
 const ANSWERS: Partial<Record<Arrival, Answer>> = { works: ok(PREVIEW), settled: ok(DONE), foreign: ok(FOREIGN),
+  conversation: ok(MOVED),
   "no answer": problem(503, "project_store_unavailable"), 401: problem(401, "authentication_required"),
   404: problem(404, "resource_unavailable"), 300: () => new Response(null, { status: 300 }) };
-const EVENTS: Partial<Record<Arrival, object>> = { works: PREVIEW, settled: DONE, foreign: FOREIGN };
+const EVENTS: Partial<Record<Arrival, object>> = { works: PREVIEW, settled: DONE, foreign: FOREIGN,
+  conversation: MOVED };
 const ACTIVITY_BODY = `data: ${JSON.stringify({ event_kind: "agent_run_created", correlation_id: CORRELATION,
   project_scope: scope, payload: { run_id: RUN } })}\n\n`;
 const activity = (body: string): Answer => () => new Response(body, { headers: { "content-type": "text/event-stream" } });
@@ -561,9 +565,10 @@ async function arrive(row: Row, arrival: Arrival, { server, panel, held }: Await
     else if (arrival === "no answer") await act(async () => { server.watch.last.fail(); });
     else {
       await send(server, EVENTS[arrival]!);
-      // An event of another Run is no event: the open row then ends with no event, and the watch row gets an event.
+      // An event of another Run or Conversation is no event: the open row then ends with no event, and the watch row
+      // gets an event.
       if (arrival === "foreign" && row === "open") await end(server);
-      if (arrival === "foreign" && row === "watch") await send(server, PREVIEW);
+      if ((arrival === "foreign" || arrival === "conversation") && row === "watch") await send(server, PREVIEW);
     }
   }
 }
@@ -587,6 +592,7 @@ it.each([
   ["read", "works", "RWRW", "", SEARCHED, 1],
   ["read", "settled", "RWR", "", ANSWER, 0],
   ["read", "foreign", "RWR", P1, "working", 0],
+  ["read", "conversation", "RWR", P1, "working", 0],
   ["read", "no answer", "RWR", P1, "working", 0],
   ["read", "401", "RWR", P2, "working", 0],
   ["read", "404", "RWR", P3, "working", 0],
@@ -610,6 +616,7 @@ it.each([
   ["watch", "works", "RW", "", SEARCHED, 1],
   ["watch", "settled", "RW", "", ANSWER, 0],
   ["watch", "foreign", "RW", "", SEARCHED, 1],
+  ["watch", "conversation", "RW", "", SEARCHED, 1],
   ["watch", "no answer", "RWR", "", "working", 0],
   ["watch", "end", "RWR", "", "working", 0],
   ["watch", "refresh", "RWR", "", "working", 0],
