@@ -3,7 +3,7 @@ use super::{
     ManuscriptSearchBlockFact, ManuscriptSearchChapterFact, ManuscriptSearchCompleteness,
     ManuscriptSearchFactExtent, ManuscriptSearchFacts, ManuscriptSearchMatch, ManuscriptSearchPage,
     ManuscriptSearchRead, ManuscriptSearchReader, ManuscriptSearchRequest,
-    ManuscriptSearchSelection, SearchManuscript, search_manuscript,
+    ManuscriptSearchSelection, ManuscriptSearchSide, SearchManuscript, search_manuscript,
 };
 use crate::{CanonicalSnapshot, ChapterId, ProjectId, ProjectReadError, ProjectScope, UserId};
 
@@ -115,12 +115,16 @@ async fn astral_unicode_before_and_inside_matches_keeps_exact_utf16_ranges() {
                     manuscript_block_id: "block-a".to_owned(),
                     start: 3,
                     end: 6,
+                    before: whole("😀a"),
+                    after: whole("b😀cx😀d"),
                 },
                 ManuscriptSearchMatch {
                     chapter_id: ChapterId::new("chapter-a"),
                     manuscript_block_id: "block-a".to_owned(),
                     start: 10,
                     end: 13,
+                    before: whole("😀ax😀b😀c"),
+                    after: whole("d"),
                 },
             ],
             page_count: 2,
@@ -173,4 +177,100 @@ async fn dense_ascii_page_decodes_each_utf16_unit_once() {
         other => panic!("expected ready search, got {other:?}"),
     }
     assert_eq!(super::utf16_decode_count::take(), TARGET_UTF16_UNITS);
+}
+
+fn whole(text: &str) -> ManuscriptSearchSide {
+    ManuscriptSearchSide {
+        text: text.to_owned(),
+        truncated: false,
+    }
+}
+
+fn cut(text: &str) -> ManuscriptSearchSide {
+    ManuscriptSearchSide {
+        text: text.to_owned(),
+        truncated: true,
+    }
+}
+
+/// The text before and after each match of `query` in a Chapter with one Block `text`.
+async fn sides_of(text: &str, query: &str) -> Vec<(ManuscriptSearchSide, ManuscriptSearchSide)> {
+    let reader = FixtureReader {
+        read: ready(facts(vec![chapter(
+            "chapter-a",
+            /*volume_order*/ 1,
+            /*chapter_order*/ 1,
+            "block-a",
+            text,
+        )])),
+    };
+    match search_manuscript(&reader, &owned_scope(), &manuscript_request(query))
+        .await
+        .unwrap()
+    {
+        SearchManuscript::Ready(page) => page
+            .items
+            .into_iter()
+            .map(|item| (item.before, item.after))
+            .collect(),
+        other => panic!("expected ready search, got {other:?}"),
+    }
+}
+
+#[tokio::test]
+async fn match_in_a_long_block_shows_twenty_characters_on_each_side_with_cut_signs() {
+    let before = "前".repeat(5) + "一二三四五六七八九十甲乙丙丁戊己庚辛壬癸";
+    let after = "子丑寅卯辰巳午未申酉戌亥天地玄黄宇宙洪荒".to_owned() + &"后".repeat(5);
+
+    let sides = sides_of(&format!("{before}星辰{after}"), "星辰").await;
+
+    assert_eq!(
+        sides,
+        vec![(
+            cut("一二三四五六七八九十甲乙丙丁戊己庚辛壬癸"),
+            cut("子丑寅卯辰巳午未申酉戌亥天地玄黄宇宙洪荒"),
+        )]
+    );
+}
+
+#[tokio::test]
+async fn match_at_the_start_or_the_end_of_a_block_has_an_empty_side_with_no_cut_sign() {
+    let twenty = "一二三四五六七八九十甲乙丙丁戊己庚辛壬癸";
+
+    let at_start = sides_of(&format!("星辰{twenty}"), "星辰").await;
+    let at_end = sides_of(&format!("{twenty}星辰"), "星辰").await;
+
+    assert_eq!(
+        (at_start, at_end),
+        (
+            vec![(whole(""), whole(twenty))],
+            vec![(whole(twenty), whole(""))],
+        )
+    );
+}
+
+#[tokio::test]
+async fn side_near_characters_of_more_than_one_utf16_unit_or_byte_keeps_whole_characters() {
+    let before = "a".repeat(3) + &"😀é".repeat(10);
+    let after = "漢😀".repeat(10) + "z";
+
+    let sides = sides_of(&format!("{before}X{after}"), "X").await;
+
+    assert_eq!(
+        sides,
+        vec![(cut(&"😀é".repeat(10)), cut(&"漢😀".repeat(10)))]
+    );
+}
+
+#[tokio::test]
+async fn two_matches_in_one_block_each_have_their_own_sides() {
+    let sides = sides_of("甲星辰乙星辰丙", "星辰").await;
+
+    assert_eq!(
+        sides,
+        vec![
+            (whole("甲"), whole("乙星辰丙")),
+            (whole("甲星辰乙"), whole("丙")),
+        ]
+    );
 }

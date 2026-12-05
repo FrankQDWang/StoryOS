@@ -663,7 +663,7 @@ export type ManuscriptSearchSelection = "current_chapter" | "manuscript";
 
 export type SearchManuscriptRequest = { schema_id: string, selection: ManuscriptSearchSelection, query_text: string, required_watermark: string | null, };
 
-export type ManuscriptSearchMatch = { chapter_id: string, manuscript_block_id: string, start: string, end: string, };
+export type ManuscriptSearchMatch = { chapter_id: string, manuscript_block_id: string, start: string, end: string, before_text: string, before_truncated: boolean, after_text: string, after_truncated: boolean, };
 
 export type ManuscriptSearchCompleteness = "complete" | "truncated";
 

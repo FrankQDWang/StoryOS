@@ -35,8 +35,23 @@ import {
   rebaseDraftReferences, showAcceptedSplits, trackableDraftReferences, trackDraftReferences,
 } from "./selection-reference-draft.ts";
 
+/** The range of a search match in the text of its Block (#2092). */
+export interface ManuscriptPlace {
+  blockId: string;
+  start: number;
+  end: number;
+  text: string;
+}
+
 export interface ManuscriptEditorProps {
   focusProposal?: ProposalFocus | undefined;
+  /**
+   * Each new place is one go to it, when the editor accepts input: the editor selects the place and moves it into view.
+   * When the Block no longer has the text at the place, the editor only moves the Block into view.
+   */
+  focusPlace?: ManuscriptPlace | undefined;
+  /** Receives each place after the editor went to it, so that an editor that starts again does not go to it again. */
+  onPlaceShown?: ((place: ManuscriptPlace) => void) | undefined;
   blocks: readonly ManuscriptParagraph[];
   proposals?: readonly BlockProposalProjection[];
   editable: boolean;
@@ -102,7 +117,7 @@ export function ManuscriptEditor({
   proposals = [],
   editable,
   writing,
-  onCandidateSettled, onUndoCurrentChapter, focusProposal,
+  onCandidateSettled, onUndoCurrentChapter, focusProposal, focusPlace, onPlaceShown,
   onAcceptProposal,
   onRejectProposal,
   onWithdrawProposal,
@@ -115,6 +130,10 @@ export function ManuscriptEditor({
   const capturedInputRef = useRef(0);
   const composingRef = useRef(false);
   const focusedProposalRef = useRef<string | undefined>(undefined);
+  const placedRef = useRef<ManuscriptPlace | undefined>(undefined);
+  const revealedRef = useRef<ManuscriptPlace | undefined>(undefined);
+  // The Proposal focus when the editor went to the last place. The place is the later choice of the author.
+  const placedFocusRef = useRef<ProposalFocus | undefined>(undefined);
   // The first owner part of a composition over a crossing selection, and the document at its start.
   const crossingCompositionRef = useRef<{ from: number; to: number; anchor: number; head: number } | undefined>(undefined);
   const crossingCompositionStartRef = useRef<ProseMirrorNode | null>(null);
@@ -325,7 +344,7 @@ export function ManuscriptEditor({
     if (editor === null || editor.view.composing || composingRef.current) return;
     projectBlockProposals(editor, proposals);
     if (!editable) { focusedProposalRef.current = undefined; return; }
-    if (focusProposal === undefined) return;
+    if (focusProposal === undefined || focusProposal === placedFocusRef.current) return;
     editor.state.doc.descendants((node, position) => {
       if (node.type.name !== "blockProposal" || node.attrs.proposalId !== focusProposal.proposalId
         || node.attrs.operationId !== focusProposal.operationId || node.attrs.revisionId !== focusProposal.revisionId
@@ -342,6 +361,33 @@ export function ManuscriptEditor({
       }
     });
   }, [editor, proposals, focusProposal, editable]);
+
+  useEffect(() => {
+    if (editor === null || focusPlace === undefined || placedRef.current === focusPlace) return;
+    // An editor that accepts no input moves the Block of the place into view one time, and it selects the place when
+    // it accepts input.
+    if (!editable && revealedRef.current === focusPlace) return;
+    if (editable) placedRef.current = focusPlace;
+    else revealedRef.current = focusPlace;
+    placedFocusRef.current = focusProposal;
+    editor.state.doc.forEach((node, offset) => {
+      if (node.type.name === "blockProposal" || node.attrs.id !== focusPlace.blockId) return;
+      if (!editable || node.textContent.slice(focusPlace.start, focusPlace.end) !== focusPlace.text) {
+        // An earlier selection does not stay, so the editor selects nothing.
+        const { state } = editor;
+        if (editable) editor.view.dispatch(state.tr.setSelection(TextSelection.create(state.doc, offset + 1)));
+        const block = editor.view.nodeDOM(offset);
+        if (block instanceof HTMLElement) block.scrollIntoView({ block: "nearest" });
+        return;
+      }
+      // The view scrolls to a selection only when the selection of the page is in the view.
+      editor.view.focus();
+      const { state } = editor;
+      editor.view.dispatch(state.tr.setSelection(TextSelection.create(state.doc, offset + 1 + focusPlace.start,
+        offset + 1 + focusPlace.end)).scrollIntoView());
+    });
+    if (editable) onPlaceShown?.(focusPlace);
+  }, [editor, focusPlace, editable]);
 
   useEffect(() => {
     if (editor === null) return;

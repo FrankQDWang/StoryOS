@@ -150,7 +150,8 @@ pub use manuscript_search::{
     MANUSCRIPT_SEARCH_LIMIT_PROFILE_REVISION, ManuscriptSearchBlockFact,
     ManuscriptSearchChapterFact, ManuscriptSearchCompleteness, ManuscriptSearchFactExtent,
     ManuscriptSearchFacts, ManuscriptSearchMatch, ManuscriptSearchRead, ManuscriptSearchReader,
-    ManuscriptSearchRequest, ManuscriptSearchSelection, SearchManuscript, search_manuscript,
+    ManuscriptSearchRequest, ManuscriptSearchSelection, ManuscriptSearchSide, SearchManuscript,
+    search_manuscript,
 };
 pub use manuscript_statistics::{
     ChapterStatistics, GetManuscriptStatistics, MANUSCRIPT_STATISTICS_LIMIT_PROFILE_REVISION,
