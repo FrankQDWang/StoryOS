@@ -4,7 +4,7 @@ status: accepted
 
 # Give the Attempt Evidence Only in a Read of One Model Attempt, and Compress the Event Streams at the Reverse Proxy
 
-The author decided the direction on 2026-12-05 in conversation, after the probe of section 7 of [ADR 0112](0112-wake-the-worker-and-the-server-with-a-database-notification-and-push-the-run-read-to-the-page.md) met two of its stop conditions: the cause must go, and no tuned number stays in its place. The coordinator decided the details of this ADR, and the author approves them with this ADR. This ADR changes two items of section 5 of ADR 0112: the content of an event, and the order at the start. It changes the rule of [SP1-04: Compress the Responses at the Proxy of the Personal Instance](https://github.com/FrankQDWang/StoryOS/issues/1878) for the event streams. Each other part of ADR 0112 stays.
+The probe of section 7 of [ADR 0112](0112-wake-the-worker-and-the-server-with-a-database-notification-and-push-the-run-read-to-the-page.md) met two of its stop conditions on 2026-12-05. The author decided the direction on that day in conversation: the cause must go, and no tuned number stays in its place. The coordinator decided the details of this ADR, and the author approves them with this ADR. This ADR changes two items of section 5 of ADR 0112: the content of an event, and the order at the start. It changes the rule of [SP1-04: Compress the Responses at the Proxy of the Personal Instance](https://github.com/FrankQDWang/StoryOS/issues/1878) for the event streams. Each other part of ADR 0112 stays.
 
 ## Context
 
@@ -40,7 +40,7 @@ A probe on 2026-12-05 examined the compression of an event stream: Caddy v2.11.9
 
 - The proxy sends each event at once, also when it compresses the stream.
 - The compression of a response keeps the bytes that it sent before. An event that is the event before it with a small change thus costs some hundred bytes on the wire.
-- gzip keeps the last 32 kB. An event larger than 32 kB gets no such saving with gzip.
+- gzip keeps the last 32 kB. An event larger than 32 kB gets no such saving with gzip: gzip then makes each event smaller by itself only, to approximately one half in the probe.
 
 ## Decision
 
@@ -49,6 +49,7 @@ A probe on 2026-12-05 examined the compression of an event stream: Caddy v2.11.9
 The Run read has two forms today. With no `model_attempt_id`, it is the Run read: the page sends it, and each event of a Run Watch has its answer. With a `model_attempt_id`, it is the read of one Model Attempt of the Run.
 
 - **The field.** The answer of the read of one Model Attempt has the field `evidence`, as today. The answer of the Run read has no field `evidence`. Thus an event of a Run Watch has none.
+- **The schema identifier.** The schema of the answer requires the field today, so its removal is a breaking change of a payload schema ([Versioned Command, Query, Artifact, and Event Protocol](../foundation/versioned-command-query-artifact-event-protocol.md), section 14.1). The answer gets the new schema identifier `storyos.query.agent-run.response.v3`, in place of `storyos.query.agent-run.response.v2`. In the new schema, `evidence` is a field that only the answer of the read of one Model Attempt has. The two forms of the read and each event of a Run Watch give the new identifier. The request schema does not change. An answer of this read is not a stored fact, so no stored record needs a projection. The Web client and the Server change in one release, as the same-release rule of that protocol requires. The ticket adds the row of this change to the table of the contract changes of that protocol.
 - **The statement.** The statement of the Run read does not take the evidence from the database. Only the statement of the read of one Model Attempt takes it.
 - **The record stays.** StoryOS records the evidence of each Model Attempt as before ([ADR 0033](0033-use-volcengine-responses-for-the-first-real-model-path.md), ADR 0040). This ADR changes no row, no retention rule, and no migration.
 - **A reader of the evidence.** A test or a tool that needs the evidence of the active Model Attempt takes the Model Attempt ID from the answer of the Run read, and it sends the read of that Model Attempt.
@@ -61,12 +62,13 @@ Today the open reads the Run for the refusal, and the first event reads it again
 - The Server does the admission, then it registers the watch, then it reads the Run one time.
 - When that read refuses the request, the Server releases the registration and gives the answer of the refusal, as today.
 - The answer of that read is the first event. The Server sends no second read for it.
+- **The admission before the first event stays.** Immediately before the Server sends the first event, it does the admission of the request again, as before each event (ADR 0112 section 5): the Client Session Binding, the Host, the Origin, and the Project Scope. This admission sends no statement to the database. When it fails, the Server ends the response and sends no event.
 - The order of ADR 0112 stays: the registration comes before the read, so a write that commits after the read gives a Wake Notification to the watch.
 
 ### 3. The reverse proxy compresses the event streams
 
 - The `encode` block of the Caddyfile of the personal instance matches also `text/event-stream`. This applies to the Run Watch and to the Project Activity Stream.
-- **Each event leaves the proxy when the Server sends it.** `make verify-personal-instance` proves it through the proxy of its container: a stub sends one event, waits, and sends a second event, and the check gets the text of the first event before the stub sends the second.
+- **Each event leaves the proxy when the Server sends it.** `make verify-personal-instance` proves it through the proxy of its container. A stub sends one event, waits, and sends a second event. The check asks for a compression in its request, and it proves that the response has that `Content-Encoding`. It decodes the complete first event before the stub sends the second. A response with no compression fails the check.
 - The Server gets no compression layer. A deployment with no reverse proxy sends plain events.
 - A running instance gets the new Caddyfile by the step of `docs/operations/hosted-personal-instance.md`, as for issue 1878.
 
@@ -80,7 +82,7 @@ The probe of section 7 of ADR 0112 runs again on the personal instance, after th
 - **A second, smaller answer for the page.** Rejected. Two answers of one read must stay equal in each field that they share. The read of one Model Attempt exists already, and it is the place of the evidence.
 - **A new route for the evidence.** Rejected. The read of one Model Attempt gives it today.
 - **A minimum time between two events.** Rejected by the rule of the author: it is a tuned number, and the cause stays.
-- **Only the compression, with the evidence in each event.** Rejected. The database still sends the evidence to the Server for each read, the page still gets content that it does not read, and gzip gives no saving for an event larger than 32 kB.
+- **Only the compression, with the evidence in each event.** Rejected. The database still sends the evidence to the Server for each read, the page still gets content that it does not read, and gzip gives no saving between two events for an event larger than 32 kB.
 - **Only the smaller answer, with no compression.** Rejected. An event has the full text that the model wrote until then, so a long answer makes large events again.
 - **The compression in the Server.** Rejected. The reverse proxy compresses each other response already, and the probe shows that it holds back no event.
 - **The answer with no field `context`.** Not decided here. The field has approximately 7 kB. With the compression it costs bytes only in the first event of a response.
@@ -91,6 +93,7 @@ The probe of section 7 of ADR 0112 runs again on the personal instance, after th
 - The answer of the Run read of the page gets smaller by the same size, also in the recovery of section 6 of ADR 0112.
 - The database sends the evidence to the Server only for a read of one Model Attempt. The Web client sends no such read.
 - A client that took `evidence` from the Run read must send the read of the Model Attempt. The Web client is the one client, and it reads no evidence. The tests that read the evidence change.
+- The answer of the Run read has a new schema identifier. A reader that validates the schema of before refuses the new answer, so the generated client, the schemas, the fixtures, and the golden wire records change with the Server.
 - The first event of a Run Watch comes with one Run read, and not with two.
 - The proxy keeps the state of one compression for each open event stream. For one author this is one or two streams.
 - A client that asks for gzip only gets the saving between events only while an event is smaller than 32 kB. Google Chrome asks also for zstd, and the proxy prefers zstd.
