@@ -8,8 +8,11 @@ use crate::tests::{HOST, bound_config};
 
 const WORKS: &str =
     include_str!("../../../generated/golden-wire/storyos-public-release-1/get-agent-run.json");
+const SUBRUN: &str =
+    include_str!("../../../generated/golden-wire/storyos-public-release-1/get-subrun.json");
 const PROJECT_ID: &str = "018f0000-0000-7001-8000-000000000002";
 const RUN_ID: &str = "018f0000-0000-7001-8000-000000000a34";
+const SUBRUN_ID: &str = "018f0000-0000-7001-8000-000000000b51";
 const ORIGIN: &str = "http://127.0.0.1:3000";
 
 fn answer(status: contracts::AgentRunStatus) -> contracts::GetAgentRunResponse {
@@ -19,10 +22,41 @@ fn answer(status: contracts::AgentRunStatus) -> contracts::GetAgentRunResponse {
     answer
 }
 
-/// A Run read that gives its scripted answers, each after `delay`. It records the second at which
-/// each read starts and how many watches the Server holds at that time.
+/// A Run that shows one Subrun with `state`.
+fn with_subrun(
+    status: contracts::AgentRunStatus,
+    state: contracts::SubrunStateInspect,
+) -> contracts::GetAgentRunResponse {
+    let mut run = answer(status);
+    run.subruns = Some(vec![contracts::SubrunEntryInspect {
+        subrun_id: SUBRUN_ID.to_owned(),
+        title: "A Subrun".to_owned(),
+        state,
+    }]);
+    run
+}
+
+fn subrun(step_count: u32) -> contracts::GetSubrunResponse {
+    let mut subrun: contracts::GetSubrunResponse =
+        serde_json::from_str(SUBRUN).expect("the Subrun read fixture decodes");
+    subrun.subrun_id = SUBRUN_ID.to_owned();
+    subrun.step_count = step_count;
+    subrun
+}
+
+/// `answer` with another correlation ID.
+fn correlated<T: Clone>(answer: &T, correlation_id: impl FnOnce(&mut T) -> &mut String) -> T {
+    let mut answer = answer.clone();
+    *correlation_id(&mut answer) = "018f0000-0000-7001-8000-0000000000ff".to_owned();
+    answer
+}
+
+/// A Run read that gives its scripted answers, and a Subrun read that gives its scripted Subrun
+/// answers, each after `delay`. It records the second at which each Run read starts and how many
+/// watches the Server holds at that time.
 struct ScriptedRead {
     answers: VecDeque<Result<contracts::GetAgentRunResponse, ApiError>>,
+    subruns: VecDeque<contracts::GetSubrunResponse>,
     delay: Duration,
     reads: Arc<StdMutex<Vec<(u64, usize)>>>,
     watches: Arc<RunWatches>,
@@ -36,10 +70,21 @@ impl RunRead for ScriptedRead {
         tokio::time::sleep(self.delay).await;
         self.answers.pop_front().expect("a scripted answer")
     }
+
+    async fn read_subrun(
+        &mut self,
+        subrun_id: &str,
+    ) -> Result<contracts::GetSubrunResponse, ApiError> {
+        assert_eq!(subrun_id, SUBRUN_ID);
+        tokio::time::sleep(self.delay).await;
+        Ok(self.subruns.pop_front().expect("a scripted Subrun answer"))
+    }
 }
 
 /// The records of one watch: the reads, the ends, and the open watches of the Server.
 struct Record {
+    /// The start of the open.
+    origin: Instant,
     reads: Arc<StdMutex<Vec<(u64, usize)>>>,
     ends: Arc<StdMutex<Vec<WatchEnd>>>,
     watches: Arc<RunWatches>,
@@ -69,23 +114,36 @@ async fn open(
     end_record: Option<EndRecord>,
 ) -> (Result<Events<ScriptedRead>, ApiError>, Record) {
     let watches = Arc::new(RunWatches::default());
+    open_in(&watches, answers, Vec::new(), delay, end_record).await
+}
+
+/// `open` in the watches `watches`, with the Subrun answers `subruns`.
+async fn open_in(
+    watches: &Arc<RunWatches>,
+    answers: Vec<Result<contracts::GetAgentRunResponse, ApiError>>,
+    subruns: Vec<contracts::GetSubrunResponse>,
+    delay: Duration,
+    end_record: Option<EndRecord>,
+) -> (Result<Events<ScriptedRead>, ApiError>, Record) {
     let record = Record {
+        origin: Instant::now(),
         reads: Arc::default(),
         ends: Arc::default(),
-        watches: Arc::clone(&watches),
+        watches: Arc::clone(watches),
     };
     let source = ScriptedRead {
         answers: answers.into(),
+        subruns: subruns.into(),
         delay,
         reads: Arc::clone(&record.reads),
-        watches: Arc::clone(&watches),
-        origin: Instant::now(),
+        watches: Arc::clone(watches),
+        origin: record.origin,
     };
     let ends = Arc::clone(&record.ends);
     let end_record = end_record.unwrap_or_else(|| {
         Box::new(move |end: &WatchEnd| ends.lock().expect("end record").push(end.clone()))
     });
-    let registration = RunWatches::register(&watches, PROJECT_ID, RUN_ID);
+    let registration = RunWatches::register(watches);
     let events = Watch::open(source, registration, end_record)
         .await
         .map(Events::new);
@@ -261,6 +319,218 @@ async fn a_close_during_a_read_drops_that_read_and_sends_no_event() {
     tokio::time::sleep(Duration::from_secs(60)).await;
     assert_eq!(record.reads(), [(0, 1), (2, 1), (19, 1)]);
     assert_eq!(record.ends(), [ended(WatchOutcome::ClientClosed, &sent)]);
+}
+
+/// The second and the answer of each event of `events` until the end of the response. A task
+/// gives a signal to each watch of `watches` at each second of `signals`. Each second counts from
+/// `start`.
+async fn signalled(
+    mut events: Events<ScriptedRead>,
+    watches: &Arc<RunWatches>,
+    signals: &[u64],
+    start: Instant,
+) -> Vec<(u64, contracts::GetAgentRunResponse)> {
+    let (watches, signals) = (Arc::clone(watches), signals.to_vec());
+    let signaller = tokio::spawn(async move {
+        for second in signals {
+            tokio::time::sleep_until(start + Duration::from_secs(second)).await;
+            watches.signal_each();
+        }
+    });
+    let mut sent = Vec::new();
+    while let Some((_, answer)) = next(&mut events).await {
+        sent.push((start.elapsed().as_secs(), answer));
+    }
+    signaller.abort();
+    sent
+}
+
+/// A watch of `answers` and `subruns` with no delay, and its events with the signals at `signals`.
+async fn watch(
+    answers: &[&contracts::GetAgentRunResponse],
+    subruns: &[contracts::GetSubrunResponse],
+    signals: &[u64],
+) -> Vec<(u64, contracts::GetAgentRunResponse)> {
+    let watches = Arc::new(RunWatches::default());
+    let (events, record) = open_in(
+        &watches,
+        oks(answers),
+        subruns.to_vec(),
+        Duration::ZERO,
+        None,
+    )
+    .await;
+    signalled(opened(events), &watches, signals, record.origin).await
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_signal_with_a_changed_run_answer_gives_one_event_at_once() {
+    let (queued, claimed) = (
+        answer(contracts::AgentRunStatus::Queued),
+        answer(contracts::AgentRunStatus::Claimed),
+    );
+    let settled = answer(contracts::AgentRunStatus::Completed);
+    let sent = watch(&[&queued, &queued, &claimed, &settled], &[], &[5]).await;
+    assert_eq!(sent, [(0, queued), (5, claimed), (20, settled)]);
+}
+
+/// The examination at 5 seconds sends no event, so the quiet read stays at 15 seconds.
+#[tokio::test(start_paused = true)]
+async fn a_signal_with_equal_answers_gives_no_event_and_keeps_the_quiet_time() {
+    let works = with_subrun(
+        contracts::AgentRunStatus::Claimed,
+        contracts::SubrunStateInspect::Working,
+    );
+    let settled = answer(contracts::AgentRunStatus::Completed);
+    let sent = watch(
+        &[&works, &works, &works, &settled],
+        &[subrun(1), subrun(1)],
+        &[5],
+    )
+    .await;
+    assert_eq!(sent, [(0, works), (15, settled)]);
+}
+
+/// Each read takes 2 seconds, so the quiet read is due at 19 seconds. The examination of the
+/// signal at 18 seconds still works then: the watch stops it and starts the quiet read at 19
+/// seconds.
+#[tokio::test(start_paused = true)]
+async fn the_end_of_the_quiet_time_stops_an_examination_that_works() {
+    let works = answer(contracts::AgentRunStatus::Claimed);
+    let settled = answer(contracts::AgentRunStatus::Completed);
+    let watches = Arc::new(RunWatches::default());
+    let (events, record) = open_in(
+        &watches,
+        oks(&[&works, &works, &works, &settled]),
+        Vec::new(),
+        Duration::from_secs(2),
+        None,
+    )
+    .await;
+    let sent = signalled(opened(events), &watches, &[18], record.origin).await;
+    assert_eq!(record.reads(), [(0, 1), (2, 1), (18, 1), (19, 1), (36, 1)]);
+    assert_eq!(sent, [(4, works.clone()), (21, works), (38, settled)]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_changed_answer_of_a_working_subrun_gives_one_event() {
+    let works = with_subrun(
+        contracts::AgentRunStatus::Claimed,
+        contracts::SubrunStateInspect::Working,
+    );
+    let settled = with_subrun(
+        contracts::AgentRunStatus::Completed,
+        contracts::SubrunStateInspect::Completed,
+    );
+    let sent = watch(
+        &[&works, &works, &works, &settled],
+        &[subrun(1), subrun(2)],
+        &[5],
+    )
+    .await;
+    assert_eq!(sent, [(0, works.clone()), (5, works), (20, settled)]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn answers_that_differ_only_in_their_correlation_id_give_no_event() {
+    let works = with_subrun(
+        contracts::AgentRunStatus::Claimed,
+        contracts::SubrunStateInspect::Working,
+    );
+    let other = correlated(&works, |run| &mut run.correlation_id);
+    let settled = answer(contracts::AgentRunStatus::Completed);
+    let subruns = [
+        subrun(1),
+        correlated(&subrun(1), |subrun| &mut subrun.correlation_id),
+    ];
+    let sent = watch(&[&works, &works, &other, &settled], &subruns, &[5]).await;
+    assert_eq!(sent, [(0, works), (15, settled)]);
+}
+
+/// Each read takes 2 seconds. The signals at 6 seconds come during the examination of 5 to 7
+/// seconds, and give one examination from 7 to 9 seconds.
+#[tokio::test(start_paused = true)]
+async fn signals_during_an_examination_give_exactly_one_more_examination() {
+    let works = answer(contracts::AgentRunStatus::Claimed);
+    let settled = answer(contracts::AgentRunStatus::Completed);
+    let watches = Arc::new(RunWatches::default());
+    let script = oks(&[&works, &works, &works, &works, &settled]);
+    let (events, record) =
+        open_in(&watches, script, Vec::new(), Duration::from_secs(2), None).await;
+    let sent = signalled(opened(events), &watches, &[5, 6, 6, 6], record.origin).await;
+    assert_eq!(record.reads(), [(0, 1), (2, 1), (5, 1), (7, 1), (19, 1)]);
+    assert_eq!(sent, [(4, works), (21, settled)]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_completed_listen_gives_an_examination() {
+    let (queued, claimed) = (
+        answer(contracts::AgentRunStatus::Queued),
+        answer(contracts::AgentRunStatus::Claimed),
+    );
+    let settled = answer(contracts::AgentRunStatus::Completed);
+    let watches = Arc::new(RunWatches::default());
+    let (signals, receiver) = mpsc::channel(/*buffer*/ 1);
+    tokio::spawn(signal_run_watches(Arc::clone(&watches), receiver));
+    let script = oks(&[&queued, &queued, &claimed, &settled]);
+    let (events, record) = open_in(&watches, script, Vec::new(), Duration::ZERO, None).await;
+    tokio::spawn(async move {
+        tokio::time::sleep(Duration::from_secs(5)).await;
+        let at = std::time::SystemTime::now();
+        let listened = storyos_adapter_postgres::WakeSignal::ListenCompleted { at };
+        signals.send(listened).await.expect("the signal task runs");
+    });
+    let sent = signalled(opened(events), &watches, &[], record.origin).await;
+    assert_eq!(sent, [(0, queued), (5, claimed), (20, settled)]);
+}
+
+/// With no listener connection, the signals of the Server end, and the quiet read stays.
+#[tokio::test(start_paused = true)]
+async fn with_no_listener_connection_a_watch_gets_the_event_of_the_quiet_read() {
+    let works = answer(contracts::AgentRunStatus::Claimed);
+    let settled = answer(contracts::AgentRunStatus::Completed);
+    let watches = Arc::new(RunWatches::default());
+    let (_, closed) = mpsc::channel::<storyos_adapter_postgres::WakeSignal>(/*buffer*/ 1);
+    signal_run_watches(Arc::clone(&watches), closed).await;
+    let (events, record) = open_in(
+        &watches,
+        oks(&[&works, &works, &settled]),
+        Vec::new(),
+        Duration::ZERO,
+        None,
+    )
+    .await;
+    let sent = signalled(opened(events), &watches, &[], record.origin).await;
+    assert_eq!(sent, [(0, works), (15, settled)]);
+}
+
+/// The signal has no Project, so it reaches the watch of each Project. The watch of the second
+/// Project gets no event, and its quiet read stays at 15 seconds after its last event: the time
+/// of its events shows nothing of the write for the first Project.
+#[tokio::test(start_paused = true)]
+async fn a_write_for_the_run_of_one_project_gives_no_event_to_the_watch_of_another_project() {
+    let (queued, claimed) = (
+        answer(contracts::AgentRunStatus::Queued),
+        answer(contracts::AgentRunStatus::Claimed),
+    );
+    let settled = answer(contracts::AgentRunStatus::Completed);
+    let mut other = answer(contracts::AgentRunStatus::Queued);
+    other.project_scope.project_id = "018f0000-0000-7001-8000-0000000000aa".to_owned();
+    let other_settled = contracts::GetAgentRunResponse {
+        status: contracts::AgentRunStatus::Completed,
+        ..other.clone()
+    };
+    let watches = Arc::new(RunWatches::default());
+    let first = oks(&[&queued, &queued, &claimed, &settled]);
+    let (first, record) = open_in(&watches, first, Vec::new(), Duration::ZERO, None).await;
+    let second = oks(&[&other, &other, &other, &other_settled]);
+    let (second, _) = open_in(&watches, second, Vec::new(), Duration::ZERO, None).await;
+    let (shared, start) = (Arc::clone(&watches), record.origin);
+    let second = tokio::spawn(async move { signalled(opened(second), &shared, &[], start).await });
+    let first = signalled(opened(first), &watches, &[5], start).await;
+    let second = second.await.expect("the second watch ends");
+    assert_eq!(first, [(0, queued), (5, claimed), (20, settled)]);
+    assert_eq!(second, [(0, other), (15, other_settled)]);
 }
 
 /// A writer that keeps each diagnostic line.

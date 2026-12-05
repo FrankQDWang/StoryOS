@@ -16,18 +16,23 @@ use crate::statement_cache::Client;
 
 /// The channel of the Wake Notifications for the Worker.
 pub const WORK_CHANNEL: &str = "storyos_work";
+/// The channel of the Wake Notifications for the Run Watch of the Server.
+pub const RUN_CHANNEL: &str = "storyos_run";
 
 /// A channel of the Wake Notifications (ADR 0112 section 2).
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum WakeChannel {
     /// `storyos_work`: work for the Worker can be there.
     Work,
+    /// `storyos_run`: the Run read of a Run that works can give a new answer.
+    Run,
 }
 
 impl WakeChannel {
     fn name(self) -> &'static str {
         match self {
             Self::Work => WORK_CHANNEL,
+            Self::Run => RUN_CHANNEL,
         }
     }
 }
@@ -267,6 +272,7 @@ async fn session<F: Future<Output = Opened>>(
     for channel in channels {
         let listen = match channel.channel {
             WakeChannel::Work => client.batch_execute("LISTEN storyos_work"),
+            WakeChannel::Run => client.batch_execute("LISTEN storyos_run"),
         };
         let listened = tokio::time::timeout(TIME_LIMIT, listen).await;
         // A Wake Notification that arrived before the answer of `LISTEN` gives its signal first,
