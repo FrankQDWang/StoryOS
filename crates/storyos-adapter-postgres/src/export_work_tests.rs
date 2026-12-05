@@ -657,35 +657,35 @@ fn archive_export_command(
 }
 
 /// ADR 0112 section 2: the request of a readable export sends a Wake Notification on
-/// `storyos_work`.
+/// `storyos_work`. The test removes its export, so that a later test claims its own export.
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
 async fn a_readable_export_request_sends_a_wake_notification() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
-    let store = crate::shared_tests::command_sequence_support::stores()
-        .await
-        .0;
+    let (store, admin) = crate::shared_tests::command_sequence_support::stores().await;
     let scope = ProjectScope::new(UserId::new(USER), ProjectId::new(PROJECT));
     let mut probe = WakeProbe::listen().await;
 
     admit_readable_export(&store, &scope).await;
 
-    assert_eq!(probe.arrived().await, [WORK_CHANNEL]);
+    let arrived = probe.arrived().await;
+    remove_export_work_rows(&admin).await;
+    assert_eq!(arrived, [WORK_CHANNEL]);
 }
 
 /// ADR 0112 section 2: the request of an archive export sends a Wake Notification on
-/// `storyos_work`.
+/// `storyos_work`. The test removes its export, so that a later test claims its own export.
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
 async fn an_archive_export_request_sends_a_wake_notification() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
-    let store = crate::shared_tests::command_sequence_support::stores()
-        .await
-        .0;
+    let (store, admin) = crate::shared_tests::command_sequence_support::stores().await;
     let scope = ProjectScope::new(UserId::new(USER), ProjectId::new(PROJECT));
     let mut probe = WakeProbe::listen().await;
 
     admit_archive_export(&store, &scope).await;
 
-    assert_eq!(probe.arrived().await, [WORK_CHANNEL]);
+    let arrived = probe.arrived().await;
+    remove_export_work_rows(&admin).await;
+    assert_eq!(arrived, [WORK_CHANNEL]);
 }
