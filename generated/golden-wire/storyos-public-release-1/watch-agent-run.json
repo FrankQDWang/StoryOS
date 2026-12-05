@@ -91,7 +91,6 @@
   "decision": {
     "kind": "absent"
   },
-  "evidence": [],
   "items": [],
   "memory_settings_revision": "018f0000-0000-7001-8000-000000000a38",
   "model_attempt": {
@@ -111,7 +110,7 @@
   },
   "results": [],
   "run_id": "018f0000-0000-7001-8000-000000000a34",
-  "schema_id": "storyos.query.agent-run.response.v2",
+  "schema_id": "storyos.query.agent-run.response.v3",
   "status": "queued",
   "steering_inputs": [],
   "unknown_create_successor": {

@@ -2628,7 +2628,7 @@
       "type": "string"
     }
   },
-  "$id": "storyos.query.agent-run.response.v2",
+  "$id": "storyos.query.agent-run.response.v3",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "properties": {
@@ -2743,7 +2743,7 @@
       ]
     },
     "schema_id": {
-      "const": "storyos.query.agent-run.response.v2",
+      "const": "storyos.query.agent-run.response.v3",
       "type": "string"
     },
     "skill_uses": {
@@ -2800,7 +2800,6 @@
     "reference_recovery",
     "original_result_retrieval",
     "unknown_create_successor",
-    "evidence",
     "items",
     "usage",
     "cache",

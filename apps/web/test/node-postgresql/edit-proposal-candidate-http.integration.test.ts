@@ -503,7 +503,7 @@ test("a fresh instruction revises the exact pending candidate through the real W
         closure: "open", resolution: "pending", reservation_state: "unresolved" } }]);
     // The first RunStep sends the candidate that the Run revises.
     const first = await inspectFirstRunStep(started.baseUrl, { projectId, fetchImpl }, run.run_id);
-    const sent = first.evidence.find((item) => item.kind === "sent_content");
+    const sent = first.evidence?.find((item) => item.kind === "sent_content");
     if (sent?.kind !== "sent_content") throw new Error("expected actual sent bytes");
     const wire = JSON.parse(sent.content);
     assert.deepEqual(wire.selection_references.map(({ selected_text }: { selected_text: string }) => selected_text),

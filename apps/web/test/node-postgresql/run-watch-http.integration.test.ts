@@ -149,6 +149,20 @@ test("the Run Watch of a real Run gives the Run read, and after the settlement i
     const last = watch.events.at(-1);
     assert.deepEqual(withoutCorrelation(last?.answer ?? read), withoutCorrelation(settled));
 
+    // ADR 0113 section 1: only the read of one Model Attempt has the evidence, as the Run recorded it.
+    if (settled.model_attempt.kind !== "present") throw new Error("expected the Model Attempt of the Run");
+    const attemptId = settled.model_attempt.model_attempt_id;
+    const attempt = await client.getAgentRun({ baseUrl: story.baseUrl, projectId: story.projectId, runId,
+      modelAttemptId: attemptId, fetchImpl: story.fetchImpl });
+    const recorded: unknown = JSON.parse(await queryStoryOSPostgres(`SELECT payload->'evidence'
+      FROM storyos.model_attempts WHERE model_attempt_id = '${attemptId}'::uuid`));
+    const answers = [read, settled, ...watch.events.map(({ answer }) => answer), attempt];
+    assert.deepEqual(answers.map((answer) => [answer.schema_id, "evidence" in answer]), [
+      ...answers.slice(0, -1).map(() => ["storyos.query.agent-run.response.v3", false]),
+      ["storyos.query.agent-run.response.v3", true]]);
+    assert.ok(Array.isArray(recorded) && recorded.length > 0, "the Model Attempt recorded its evidence");
+    assert.deepEqual(attempt.evidence, recorded);
+
     assert.deepEqual(await watchEnd(started, runId), { message: "run watch ended", project_id: story.projectId,
       run_id: runId, events: watch.events.length, last_sent_at: last?.sentAt, outcome: "settled" });
   }));

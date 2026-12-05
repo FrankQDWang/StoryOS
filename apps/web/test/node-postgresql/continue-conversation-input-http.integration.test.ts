@@ -89,7 +89,7 @@ test.each([FIRST, "Compact active context between calls. SCRIPT:refuse look_up_n
   // sends only its Tool outputs (ADR 0085).
   const reader = queried.steering_inputs.at(-1)?.model_attempt_id ?? "";
   const read = await inspectRun(started.baseUrl, prepared, runId, reader);
-  const sent = read.evidence.find((item) => item.kind === "sent_content");
+  const sent = read.evidence?.find((item) => item.kind === "sent_content");
   assert.deepEqual(sent && { ...sent, content: (JSON.parse(sent.content) as { author_message: string }).author_message }, {
     kind: "sent_content", attempt_id: attempt(read).model_attempt_id,
     availability: "current", content: [original, ...corrections].join("\n"),
@@ -156,7 +156,7 @@ test("continuation consumes an eligible prior binding and keeps current input in
   assert.equal(attempt(await step(second.effect.run_id)).admission.adapter_mapping, "storyos.host-fake.mapping.v2");
   assert.equal(selected(secondInspect, "author_instruction"), CORRECTION);
   assert.equal(selected(secondInspect, "working_target"), EDITED);
-  assert.equal((await step(second.effect.run_id)).evidence.some((item) => item.kind === "stored_reference" && item.reference_id === firstBinding), true);
+  assert.equal((await step(second.effect.run_id)).evidence?.some((item) => item.kind === "stored_reference" && item.reference_id === firstBinding), true);
   const afterEdit = await inspectRun(started.baseUrl, prepared, first.effect.run_id);
   assert.equal(selected(afterEdit, "author_instruction"), FIRST);
   assert.equal(selected(afterEdit, "working_target"), "");

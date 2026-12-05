@@ -2346,7 +2346,7 @@
       "idempotency": "none",
       "kind": "query",
       "method": "GET",
-      "notes": "Stage 3 planned v2 inspection: exact conversation/settings binding, bounded Attempt/continuation evidence, typed known/reported/opaque content and availability. Real Provider capability proof remains Stage 4/5.",
+      "notes": "Stage 3 planned v2 inspection: exact conversation/settings binding, bounded Attempt/continuation evidence, typed known/reported/opaque content and availability. Real Provider capability proof remains Stage 4/5. v3: only the read of one Model Attempt (model_attempt_id) gives the Attempt evidence (ADR 0113).",
       "operation_id": "getAgentRun",
       "path": "/api/v1/projects/{project_id}/agent-runs/{run_id}",
       "preconditions": [
@@ -2356,7 +2356,7 @@
       "schemas": {
         "request": "storyos.query.agent-run.request.v2",
         "request_source": "protocol",
-        "response": "storyos.query.agent-run.response.v2",
+        "response": "storyos.query.agent-run.response.v3",
         "response_source": "protocol",
         "semantic_source": "context"
       },
@@ -2413,7 +2413,7 @@
       "schemas": {
         "request": "storyos.query.agent-run-watch.request.v1",
         "request_source": "protocol",
-        "response": "storyos.query.agent-run.response.v2",
+        "response": "storyos.query.agent-run.response.v3",
         "response_source": "protocol",
         "semantic_source": "context"
       },

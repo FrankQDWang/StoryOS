@@ -41,11 +41,15 @@ const REFUSALS = [
   ["Please run an eval on this.", "eval"],
 ] as const;
 
-function assertEvidence(queried: GetAgentRunResponse, sentContent: string | undefined) {
+/** Only the read of the Model Attempt that the Run read `queried` names has the evidence (ADR 0113 section 1). */
+async function assertEvidence(baseUrl: string, prepared: { projectId: string; fetchImpl: typeof fetch },
+  queried: GetAgentRunResponse, sentContent: string | undefined) {
+  assert.equal("evidence" in queried, false);
   if (queried.model_attempt.kind !== "present") throw new Error("expected attempt");
   const attemptId = queried.model_attempt.model_attempt_id;
+  const read = await inspectRun(baseUrl, prepared, queried.run_id, attemptId);
   // The tool loop fake records its whole wire request as the sent content (ADR 0091).
-  const evidence = queried.evidence.map((item) => item.kind === "sent_content"
+  const evidence = read.evidence?.map((item) => item.kind === "sent_content"
     ? { ...item, content: (JSON.parse(item.content) as { author_message?: string }).author_message } : item);
   // The default read shows the active RunStep. It also refers to the binding of the response before it.
   const known = queried.model_attempt.known_prior_continuation;
@@ -126,7 +130,7 @@ test("Worker refuses Tool, MCP, research, embedding, Memory, Subrun, and Eval wi
       assert.equal(queried.status, "refused");
       assert.deepEqual(queried.decision, { kind: "execution_refused", capability });
       assert.equal(queried.model_attempt.kind, "absent");
-      assert.deepEqual(queried.evidence, []);
+      assert.equal("evidence" in queried, false);
       assert.equal(queried.context.destination_io.kind, "none");
     }
     const blocked = await prepare(started.baseUrl, id("e161"), "Blocked Novel", "e7");
@@ -206,7 +210,7 @@ test("Worker distinguishes prose-change, a question, and CFP holds", async () =>
     );
     assert.equal(beforeDecision.decision.kind, "absent");
     assert.equal(beforeDecision.context.destination_io.kind, "host_fake");
-    assertEvidence(beforeDecision, "Help with this passage.");
+    await assertEvidence(started.baseUrl, prepared, beforeDecision, "Help with this passage.");
     unlinkSync(dispatchHold);
     await dispatchWorker;
     writeFileSync(streamHold, "hold");
@@ -270,7 +274,7 @@ test("Worker distinguishes prose-change, a question, and CFP holds", async () =>
     assert.match(afterDecision.model_attempt.model_attempt_id, UUID_V7);
     assert.equal(afterDecision.model_attempt.dispatch_state, "settled");
     // The one RunStep of the Run sends the author message.
-    assertEvidence(afterDecision, "Help with this passage.");
+    await assertEvidence(started.baseUrl, prepared, afterDecision, "Help with this passage.");
     assert.equal(afterDecision.redaction_profile, "storyos.author.v1");
     assert.equal(afterDecision.items[0]?.state, "complete");
     assert.equal(afterDecision.items[0]?.phase, "complete");
