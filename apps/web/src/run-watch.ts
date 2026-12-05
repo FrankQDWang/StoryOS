@@ -35,7 +35,10 @@ export function hearing(fetchImpl: typeof fetch, heard: () => void): typeof fetc
     const response = await fetchImpl(input, init);
     if (!response.ok || response.body === null) return response;
     const body = response.body.pipeThrough(new TransformStream<Uint8Array, Uint8Array>({
-      transform(part, controller) { heard(); controller.enqueue(part); },
+      transform(part, controller) {
+        heard();
+        controller.enqueue(part);
+      },
     }));
     return new Response(body, { status: response.status, statusText: response.statusText, headers: response.headers });
   };

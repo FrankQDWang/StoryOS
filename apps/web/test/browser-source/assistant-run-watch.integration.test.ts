@@ -415,6 +415,22 @@ it.each([
       reading: "RWRQW", status, open: 1, unexpected: [] });
   });
 
+// Point 5 of the decision after the first full check: an applied answer removes P1, a sentence of the follow.
+it("removes P1 of a failed Proposal read at the next event, whose Proposal read passes", async () => {
+  const server = fakeServer({ [RUN_READ]: [ok(WORKING)],
+    [PROPOSAL_READ]: [problem(503, "project_store_unavailable"), ok(SOURCE)] });
+  const { state } = await mount(server);
+  await until(() => server.watch.open === 1);
+  await send(server, REVISED);
+  await until(() => state().status.includes(P1));
+
+  await send(server, REVISED);
+  await until(() => server.letters() === "RWQQ");
+
+  expect({ status: state().status, open: server.watch.open, unexpected: server.unexpected })
+    .toEqual({ status: [], open: 1, unexpected: [] });
+});
+
 // The Proposal read of an earlier answer changes the panel only while that answer is the last applied answer, and it
 // changes no failure sentence.
 describe.each([["passes", ok(SOURCE)], ["fails", problem(503, "project_store_unavailable")]] as const)(
