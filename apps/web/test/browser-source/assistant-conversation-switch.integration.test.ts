@@ -670,6 +670,26 @@ it("opens the Run Watch of the working newest Run of an opened Conversation only
     dispatch: "claimed", unexpected: [], unused: [] });
 });
 
+// The decision in the review of the fix of round 3: a follow that starts between `pagehide` and `pageshow` starts in
+// the hidden step. It reads the Run at `pageshow`, and opens the Run Watch after that read.
+it("opens no Run Watch for the working newest Run of a Conversation that opened after `pagehide` until `pageshow`",
+  async () => {
+    let reads = 0;
+    const panel = await openPanel({ conversations: [A], rows: { [RUNS[2]!.runId]: "claimed" }, answers: {
+      [A3]: () => { reads += 1; return WORKING_A3(); }, [A3_SOURCES]: null } });
+    panel.hold(A3);
+    await panel.select(A);
+    await pageEvent("pagehide");
+    await panel.release(A3);
+    await expect.poll(panel.dispatch).toBe("claimed");
+    const hidden = { watching: panel.watching(), reads };
+    await pageEvent("pageshow");
+    await expect.poll(panel.watching).toBe(1);
+
+    expect({ hidden, reads, unexpected: panel.unexpected, unused: panel.unused() })
+      .toEqual({ hidden: { watching: 0, reads: 1 }, reads: 2, unexpected: [], unused: [] });
+  });
+
 it("opens no Run Watch for the working newest Run of an earlier selection whose Run read answers after a later "
   + "selection", async () => {
   const panel = await openPanel({ conversations: [A, C], rows: { [RUNS[2]!.runId]: "claimed" }, answers: {

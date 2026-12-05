@@ -54,8 +54,8 @@ export type ReadOutcome = "answer" | "failure" | "none";
 
 /**
  * A request for a Run read. `share` (`刷新`) gets the outcome of an open read. `fresh` (a run control) gets a read
- * that started after the request. `admission` (the admitted send) asks for no read when the follow has an open Run
- * Watch or an applied answer, and else is `share`.
+ * that started after the request. `admission` (the admitted send) asks for no read when the follow has an applied
+ * answer, and else is `share`. The follow opens a Run Watch only after an applied answer.
  */
 export type ReadRequest = "share" | "fresh" | "admission";
 
@@ -82,11 +82,14 @@ export const ENDED_FOLLOW: Follow = { read: () => Promise.resolve("none"), close
  * A Run read that found a Run that works opens the Run Watch. A Run Watch that gave an event and then ended or gave no
  * byte for 40 seconds starts a read at once. A failed read or open, an answer that `check` refused, and a Run Watch
  * that gave no event wait 1 s, doubled to 8 s, and then read the Run. An event sets the wait back to 1 s. Each status
- * other than 429 and 5xx stops the follow. `pagehide` ends the step, and `pageshow` reads the Run.
+ * other than 429 and 5xx stops the follow. `pagehide` ends the step, and `pageshow` reads the Run. A follow that
+ * starts between `pagehide` and `pageshow` starts in that state.
  */
-export function followRequest({ start, read, check, apply, watch, fail }: {
+export function followRequest({ start, hidden: startHidden, read, check, apply, watch, fail }: {
   /** `watch` after an applied answer of a Run that works, `read` for a first read, `end` after a settled Run. */
   start: "watch" | "read" | "idle" | "end";
+  /** True when the follow starts between `pagehide` and `pageshow`: a start `watch` or `read` waits for `pageshow`. */
+  hidden: boolean;
   /** The Run read, with the search of the Run ID when the record has none. `undefined` when no Run was found. */
   read: (signal: AbortSignal) => Promise<GetAgentRunResponse | undefined>;
   /** True when the answer is of the Project, the Run, and the Conversation of the record that the panel shows now. */
@@ -98,10 +101,11 @@ export function followRequest({ start, read, check, apply, watch, fail }: {
   /** Shows the failure of a step: P1, P2, or P3 by its status. */
   fail: (failure: unknown) => void;
 }): Follow {
-  let state: "read" | "watch" | "wait" | "idle" | "hidden" | "end" = start;
+  let hidden = startHidden;
+  let state: "read" | "watch" | "wait" | "idle" | "hidden" | "end" = hidden && (start === "watch" || start === "read")
+    ? "hidden" : start;
   let turn = 0;
   let wait = FIRST_WAIT_MS;
-  let hidden = false;
   // True after the follow applied an answer of the Run.
   let answered = start === "watch" || start === "end";
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -204,12 +208,12 @@ export function followRequest({ start, read, check, apply, watch, fail }: {
   };
   globalThis.addEventListener("pagehide", hide);
   globalThis.addEventListener("pageshow", show);
-  if (start === "watch") open();
-  else if (start === "read") void readStep();
+  if (state === "watch") open();
+  else if (state === "read") void readStep();
   return {
     read: (request) => {
       if (state === "end") return Promise.resolve("none");
-      if (request === "admission" && (answered || state === "watch")) return Promise.resolve("answer");
+      if (request === "admission" && answered) return Promise.resolve("answer");
       if (hidden) {
         // The step ends, and the request gets the read of `pageshow`.
         if (state !== "hidden") step("hidden");

@@ -349,9 +349,8 @@ export function WritingAssistantPanel({
   // answer use this record and not the stored one (#1696).
   const record = useRef(reference);
   // The follow of the request record that the panel shows: the one owner of its Run reads and of its Run Watch (ADR
-  // 0112 section 6). A change of the record closes it, and the panel starts no follow after it went away.
+  // 0112 section 6). A change of the record closes it, and so does the unmount.
   const follow = useRef<{ correlationId: string; follow: Follow }>(undefined);
-  const gone = useRef(false);
   const setReference = (next: RequestReference | undefined) => {
     if (next?.correlationId !== follow.current?.correlationId) {
       follow.current?.follow.close();
@@ -563,7 +562,6 @@ export function WritingAssistantPanel({
    * of the start. Else it changes nothing.
    */
   const startFollow = (current: RequestReference, start: "watch" | "read" | "idle" | "end"): Follow => {
-    if (gone.current) return ENDED_FOLLOW;
     follow.current?.follow.close();
     const selection = openSequence.current;
     const { correlationId } = current;
@@ -571,6 +569,7 @@ export function WritingAssistantPanel({
       ? record.current : undefined;
     const started = followRequest({
       start,
+      hidden: pageHidden.current,
       read: (signal) => readRun(correlationId, selection, signal),
       check: (result) => {
         const request = shown();
@@ -671,8 +670,6 @@ export function WritingAssistantPanel({
   };
 
   useEffect(() => {
-    // The panel is shown again, also after a second run of its effects.
-    gone.current = false;
     if (reference === undefined || context === undefined) return;
     void startFollow(reference, "read").read("share").finally(() => setStoredReadDone(true));
   }, [context?.scope.owner_user_id, context?.scope.project_id]);
@@ -703,7 +700,6 @@ export function WritingAssistantPanel({
       globalThis.removeEventListener("pagehide", hide);
       globalThis.removeEventListener("pageshow", show);
       openSequence.current += 1;
-      gone.current = true;
       follow.current?.follow.close();
     };
   }, []);

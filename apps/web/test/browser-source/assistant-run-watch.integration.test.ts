@@ -126,6 +126,8 @@ interface Server {
   watch: ReturnType<typeof runWatchFake>;
   requests: string[];
   unexpected: string[];
+  /** The answers that the fake gives next, by request. */
+  queues: Partial<Record<string, Answer[]>>;
   /** The served requests, one letter for each. */
   letters(): string;
   /** The number of the served requests `name`. */
@@ -159,7 +161,7 @@ function fakeServer(queues: Partial<Record<string, Answer[]>>): Server {
     requests.push(name);
     return await answer(init);
   };
-  const server: Server = { fetchImpl, watch, requests, unexpected,
+  const server: Server = { fetchImpl, watch, requests, unexpected, queues,
     letters: () => requests.map((request) => LETTERS[request]).join(""),
     count: (name) => requests.filter((request) => request === name).length };
   servers.push(server);
@@ -460,7 +462,9 @@ it("shows only the sentence of no Run when the search after the wait of P1 finds
   });
 
 // A failure is the last outcome of the follow, so the Proposal read of an earlier event changes no status after it.
-it("keeps the sentence of a failed run control when the Proposal read of an earlier event passes after it", async () => {
+it.each([["passes", ok(SOURCE)], ["fails", problem(503, "project_store_unavailable")]] as const)(
+  "keeps the sentence of a failed run control when the Proposal read of an earlier event %s after it",
+  async (_, proposal) => {
   const source = gate();
   const server = fakeServer({ [RUN_READ]: [ok(WORKING), problem(401, "authentication_required")],
     [PROPOSAL_READ]: [source.answer] });
@@ -471,12 +475,12 @@ it("keeps the sentence of a failed run control when the Proposal read of an earl
   await until(() => server.letters() === "RWQCXR" && !state().status.includes(CHECKING));
   const failed = state().status;
 
-  source.give(ok(SOURCE));
+  source.give(proposal);
   await after(source.used);
 
   expect({ failed, status: state().status, unexpected: server.unexpected })
     .toEqual({ failed: [CONTROL_FAILED], status: [CONTROL_FAILED], unexpected: [] });
-});
+  });
 
 // The panel refuses a stored request with no Run ID and no Snapshot ID, and each request of the page has one of them.
 it("shows no request and sends no request for a stored request with no Run ID and no Snapshot ID", async () => {
@@ -511,7 +515,7 @@ it("sends no Run read for `刷新` during the read of the recovery, and shows it
 
 type Row = "idle" | "search" | "read" | "open" | "watch" | "wait" | "stop" | "settled";
 type Arrival = "works" | "settled" | "foreign" | "conversation" | "no answer" | "401" | "404" | "300" | "end" | "refresh"
-  | "control" | "page" | "late" | "close" | "hidden refresh" | "hidden control" | "storage";
+  | "control" | "page" | "late" | "close" | "hidden refresh" | "hidden control" | "hidden cancel" | "storage";
 // The settled Run of the request in another Conversation.
 const MOVED = { ...DONE, conversation_id: id("1ff") };
 const ANSWERS: Partial<Record<Arrival, Answer>> = { works: ok(PREVIEW), settled: ok(DONE), foreign: ok(FOREIGN),
@@ -559,11 +563,13 @@ async function arrive(row: Row, arrival: Arrival, { server, panel, held, next }:
     held.give(activity(ACTIVITY_BODY));
     next.give(answer);
   };
-  if (arrival === "hidden refresh" || arrival === "hidden control") {
-    // Between `pagehide` and `pageshow`, the follow keeps the request for the read at `pageshow`.
+  if (arrival.startsWith("hidden")) {
+    // Between `pagehide` and `pageshow`, the follow keeps the request for the read at `pageshow`. For `hidden cancel`,
+    // that read finds the Run settled.
     await page("pagehide");
     await (arrival === "hidden refresh" ? panel.check() : panel.cancel());
     await after(() => server.letters() === (arrival === "hidden refresh" ? "RW" : "RWCX"));
+    if (arrival === "hidden cancel") server.queues[RUN_READ]!.push(ok(DONE));
     await page("pageshow");
   } else if (arrival === "storage") {
     refuseStorage();
@@ -678,6 +684,7 @@ it.each([
   ["watch", "page", "RWR", "", "working", 0],
   ["watch", "hidden refresh", "RWR", "", "working", 0],
   ["watch", "hidden control", "RWCXR", CHECKING, "working", 0],
+  ["watch", "hidden cancel", "RWCXR", "任务已取消。", ANSWER, 0],
   ["wait", "refresh", "RWR", P1, "working", 0],
   ["wait", "control", "RWCXR", P1, "working", 0],
   ["wait", "page", "RWR", P1, "working", 0],

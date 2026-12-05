@@ -279,6 +279,24 @@ it.each([
     hidden: step === "hidden" ? [CREATE] : undefined, open, status });
 });
 
+// The decision in the review of the fix of round 3: the follow of a send that starts after `pagehide` keeps the read of
+// its admission until `pageshow`.
+it("sends no Run read and opens no Run Watch until `pageshow` for a send whose Challenge answers after `pagehide`",
+  async () => {
+    const panel = await openPanel({ held: [CHALLENGE] });
+    await panel.send();
+    await expect.poll(() => panel.isHeld(CHALLENGE)).toBe(true);
+    await page("pagehide");
+    await panel.release(CHALLENGE);
+    await panel.handled(CREATE);
+    const hidden = { requests: panel.requests.slice(2), open: panel.watch.open };
+    await page("pageshow");
+    await expect.poll(() => panel.watch.open).toBe(1);
+
+    expect({ hidden, requests: panel.requests.slice(2) })
+      .toEqual({ hidden: { requests: [CREATE], open: 0 }, requests: [CREATE, RUN, WATCH] });
+  });
+
 it("opens the tree read and the Challenge request at the same time", async () => {
   const panel = await openPanel({ held: [TREE, CHALLENGE] });
   await panel.send();
