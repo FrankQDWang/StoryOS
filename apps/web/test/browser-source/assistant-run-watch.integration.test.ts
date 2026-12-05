@@ -515,7 +515,8 @@ it("sends no Run read for `刷新` during the read of the recovery, and shows it
 
 type Row = "idle" | "search" | "read" | "open" | "watch" | "wait" | "stop" | "settled";
 type Arrival = "works" | "settled" | "foreign" | "conversation" | "no answer" | "401" | "404" | "300" | "end" | "refresh"
-  | "control" | "page" | "late" | "close" | "hidden refresh" | "hidden control" | "hidden cancel" | "storage";
+  | "control" | "page" | "late" | "close" | "hidden refresh" | "hidden control" | "hidden cancel" | "storage"
+  | "lost control";
 // The settled Run of the request in another Conversation.
 const MOVED = { ...DONE, conversation_id: id("1ff") };
 const ANSWERS: Partial<Record<Arrival, Answer>> = { works: ok(PREVIEW), settled: ok(DONE), foreign: ok(FOREIGN),
@@ -571,6 +572,12 @@ async function arrive(row: Row, arrival: Arrival, { server, panel, held, next }:
     await after(() => server.letters() === (arrival === "hidden refresh" ? "RW" : "RWCX"));
     if (arrival === "hidden cancel") server.queues[RUN_READ]!.push(ok(DONE));
     await page("pageshow");
+  } else if (arrival === "lost control") {
+    // The Server applied the cancel, its response is lost, and then the Run Watch gives an event.
+    server.queues[CANCEL] = [() => { throw new TypeError("Failed to fetch"); }];
+    await panel.cancel();
+    await after(() => server.letters() === "RWCX");
+    await send(server, PREVIEW);
   } else if (arrival === "storage") {
     refuseStorage();
     search(ok(WORKING));
@@ -685,6 +692,7 @@ it.each([
   ["watch", "hidden refresh", "RWR", "", "working", 0],
   ["watch", "hidden control", "RWCXR", CHECKING, "working", 0],
   ["watch", "hidden cancel", "RWCXR", "任务已取消。", ANSWER, 0],
+  ["watch", "lost control", "RWCX", "操作结果待确认。重新打开后将检查同一条操作，不会创建新任务。", SEARCHED, 1],
   ["wait", "refresh", "RWR", P1, "working", 0],
   ["wait", "control", "RWCXR", P1, "working", 0],
   ["wait", "page", "RWR", P1, "working", 0],

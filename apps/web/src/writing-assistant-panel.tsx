@@ -26,7 +26,7 @@ import {
   stoppedWithoutResult,
 } from "./assistant-run-outcome.ts";
 import { ProposalLocationLinks } from "./proposal-location-links.tsx";
-import { ENDED_FOLLOW, RESULT_UNCONFIRMED_SENTENCE, type Follow, failureSentence, followRequest, hearing }
+import { ENDED_FOLLOW, RESULT_UNCONFIRMED_SENTENCE, type Follow, failureOf, followRequest, hearing }
   from "./run-watch.ts";
 import { ProjectConversationList } from "./project-conversation-list.tsx";
 import {
@@ -549,10 +549,10 @@ export function WritingAssistantPanel({
     setRun((shown) => keptRun(shown, result));
     // The Run exists, so its references go from the composer also after a lost acknowledgement.
     clearDraftReferences(current.scope, current.referenceKeys ?? []);
-    // The status of an earlier step goes with the answer. The sentence of a caller of the read comes after this, so a
-    // passed Proposal read changes no status. `showProposals` throws no failure when this answer is not the last
-    // outcome.
-    setStatus("");
+    // A sentence of the follow goes with the answer. A sentence of a run control stays until the composer writes the
+    // line again. A passed Proposal read changes no status, and `showProposals` throws no failure when this answer is
+    // not the last outcome.
+    setStatus((shown) => shown === RESULT_PENDING_SENTENCE || shown === RESULT_UNCONFIRMED_SENTENCE ? "" : shown);
     void showProposals(current, result, selection, last).catch(() => setStatus(RESULT_UNCONFIRMED_SENTENCE));
   };
 
@@ -587,7 +587,7 @@ export function WritingAssistantPanel({
       },
       fail: (error) => {
         newOutcome(correlationId);
-        setFailure({ correlationId, sentence: failureSentence(error) });
+        setFailure({ correlationId, sentence: failureOf(error).sentence });
       },
     });
     follow.current = { correlationId, follow: started };

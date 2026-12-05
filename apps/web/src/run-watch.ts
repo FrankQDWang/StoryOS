@@ -18,7 +18,7 @@ const LAST_WAIT_MS = 8_000;
  * The sentence of a failed step, and whether the follow tries again, by the HTTP status. The follow tries again only
  * after no answer, the status 429, and a status 5xx. Each other status stops the follow.
  */
-function failureOf(error: unknown): { sentence: string; again: boolean } {
+export function failureOf(error: unknown): { sentence: string; again: boolean } {
   const status = error instanceof StoryOSProtocolError ? error.status : undefined;
   if (status === undefined || status === 429 || status >= 500) {
     return { sentence: RESULT_UNCONFIRMED_SENTENCE, again: true };
@@ -35,18 +35,10 @@ export function hearing(fetchImpl: typeof fetch, heard: () => void): typeof fetc
     const response = await fetchImpl(input, init);
     if (!response.ok || response.body === null) return response;
     const body = response.body.pipeThrough(new TransformStream<Uint8Array, Uint8Array>({
-      transform(part, controller) {
-        heard();
-        controller.enqueue(part);
-      },
+      transform(part, controller) { heard(); controller.enqueue(part); },
     }));
     return new Response(body, { status: response.status, statusText: response.statusText, headers: response.headers });
   };
-}
-
-/** The sentence of a failed step of a follow, by its HTTP status. */
-export function failureSentence(error: unknown): string {
-  return failureOf(error).sentence;
 }
 
 /** The outcome of a Run read for `刷新` and a run control: an answer, a failure, or no read of a Run. */

@@ -46,9 +46,7 @@ export function runWatchFake() {
         send(run) {
           stream.enqueue(encoder.encode(`: ${new Date().toISOString()}\ndata: ${JSON.stringify(run)}\n\n`));
         },
-        comment() {
-          stream.enqueue(encoder.encode(`: ${new Date().toISOString()}\n`));
-        },
+        comment() { stream.enqueue(encoder.encode(`: ${new Date().toISOString()}\n`)); },
         end() {
           state.ended = true;
           stream.close();
