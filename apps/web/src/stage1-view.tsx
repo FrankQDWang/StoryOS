@@ -426,8 +426,8 @@ function ProjectEditorView({
     placeStore.current = undefined;
     return given?.chapterId === state.chapter.chapter.chapter_id ? given : undefined;
   });
-  const pendingPlaceRef = useRef(place);
-  pendingPlaceRef.current = place;
+  const unselectedPlaceRef = useRef(place);
+  unselectedPlaceRef.current = place;
   // The Chapter of the latest search result, which a later action of the author in the editor does not change.
   const placeChapterRef = useRef<string | undefined>(undefined);
   const placeRef = useRef<SearchPlace | undefined>(undefined);
@@ -570,9 +570,9 @@ function ProjectEditorView({
     if (next.kind === "chapter-kept") keptRef.current = shown;
     else {
       // The new editor of the same Chapter selects a place that this editor did not select, on the later Revision.
-      const pending = pendingPlaceRef.current;
-      if (next.kind === "project-ready" && pending?.chapterId === next.chapter.chapter.chapter_id) {
-        placeStore.current = pending;
+      const unselected = unselectedPlaceRef.current;
+      if (next.kind === "project-ready" && unselected?.chapterId === next.chapter.chapter.chapter_id) {
+        placeStore.current = unselected;
       }
       onReopened(next);
     }
