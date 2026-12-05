@@ -81,7 +81,7 @@ async function openPanel(runs: Run[], subrun?: object) {
   cleanup.push(async () => { expect(unexpected).toEqual([]); });
   await act(async () => {
     panelHost.root.render(createElement(WritingAssistantPanel, {
-      collapsed: false, scheduleRefresh: () => () => {},
+      collapsed: false,
       context: { scope, chapterId: CHAPTER, canSubmit: true, baseUrl: location.origin, fetchImpl, cryptoImpl: crypto },
     }));
   });

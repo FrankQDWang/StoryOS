@@ -40,7 +40,6 @@ it("adds the references of a paste from the editor, and pastes text when the mes
       panel.root.render(createElement(WritingAssistantPanel, {
         collapsed: false,
         context: { scope, chapterId: CHAPTER, canSubmit: true, baseUrl: location.origin, fetchImpl, cryptoImpl: crypto },
-        scheduleRefresh: () => () => {},
       }));
     });
     for (let turn = 0; turn < 5; turn += 1) await act(async () => { await Promise.resolve(); });

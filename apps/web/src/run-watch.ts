@@ -11,8 +11,9 @@ export const RESULT_UNREADABLE_SENTENCE = "请求结果暂不可读取，请稍�
 
 /** The time with no byte after which the panel closes a Run Watch and does the recovery (ADR 0112 section 6). */
 const SILENCE_MS = 40_000;
-const FIRST_WAIT_MS = 1_000;
-const LAST_WAIT_MS = 8_000;
+/** The first wait before a read again after a failure. It doubles to `LAST_WAIT_MS`. */
+export const FIRST_WAIT_MS = 1_000;
+export const LAST_WAIT_MS = 8_000;
 
 /** A failure of the Run read itself, and not of a step after its answer. */
 export class RunReadFailure extends Error {
@@ -49,6 +50,11 @@ export function hearing(fetchImpl: typeof fetch, heard: () => void): typeof fetc
     }));
     return new Response(body, { status: response.status, statusText: response.statusText, headers: response.headers });
   };
+}
+
+/** True when a read that failed with `error` is sent again: no answer, the status 429, or a status 5xx. */
+export function triesAgain(error: unknown): boolean {
+  return failureOf(error).again;
 }
 
 /** The sentence of a failed read of a Run: by its HTTP status for a failure of the Run read, else P1. */

@@ -118,18 +118,6 @@ export type SentReferences = { references: SelectionReference[]; labels: string[
 /** The Skills that a message selects, and the step that removes them when the deployment refuses them. */
 export type SentSkills = { references: SkillPackageReference[]; unavailable: () => void };
 
-/** Calls `refresh` later, and returns a function that cancels the call. */
-type RefreshSchedule = (refresh: () => void) => () => void;
-
-/** Calls `refresh` after `ms` milliseconds. */
-const refreshAfter = (ms: number): RefreshSchedule => (refresh) => {
-  const timer = setTimeout(refresh, ms);
-  return () => clearTimeout(timer);
-};
-
-/** A working Subrun of the drawer is read 2000 ms after its previous read answered. */
-const scheduleSubrunRefresh = refreshAfter(2000);
-
 export type AssistantContext = {
   scope: ProjectScope;
   chapterId?: string;
@@ -321,15 +309,12 @@ const RUN_STATUSES: readonly unknown[] = [
 const PROCESSING_WORDS = "正在处理…";
 
 export function WritingAssistantPanel({
-  collapsed, context, onOpenedProposal, onNavigateProposal, scheduleRefresh,
-  requestedConversationId, challengeTimers,
+  collapsed, context, onOpenedProposal, onNavigateProposal, requestedConversationId, challengeTimers,
 }: {
   /** The timers of the Retry-After wait of a Command Challenge rate limit. Tests inject their own clock. */
   challengeTimers?: ChallengeAdmissionTimers | undefined;
   /** The Conversation that the workspace address names. The panel opens it one time, when it first gets it. */
   requestedConversationId?: string | undefined;
-  /** Schedules the next read of a working Subrun. Tests inject their own clock. */
-  scheduleRefresh?: RefreshSchedule | undefined;
   onNavigateProposal?: ((destination: ProposalDestination) => void) | undefined;
   collapsed: boolean;
   context?: AssistantContext | undefined;
@@ -356,6 +341,8 @@ export function WritingAssistantPanel({
   const openRead = useRef<{ runId: string; answer: Promise<GetAgentRunResponse>; ended: Promise<void> }>(undefined);
   // The last Run that the panel showed settled. An answer that is older than the shown one does not show it working.
   const settledShown = useRef<string>(undefined);
+  // The count of the Run answers that the panel took.
+  const [answers, setAnswers] = useState(0);
   const openInspect = useRef<{ runId: string; outcome: Promise<GetAgentRunResponse | undefined> } | undefined>(undefined);
   const [skills, setSkills] = useState<SkillCatalogEntry[]>();
   // The model of the assistance read and the last effort that the author selected in the Project (ADR 0110 section 4).
@@ -542,6 +529,8 @@ export function WritingAssistantPanel({
         && result.conversation_id !== current.conversationId)) throw new Error("Run Scope mismatch");
     if (settledRun(result)) settledShown.current = result.run_id;
     else if (settledShown.current === result.run_id) return true;
+    // Each Run answer starts one read of the Subrun that the drawer shows (ADR 0112 section 6).
+    setAnswers((count) => count + 1);
     current = { ...(readReference(current.scope) ?? current), conversationId: result.conversation_id };
     saveReference(current);
     setReference(current);
@@ -1057,8 +1046,7 @@ export function WritingAssistantPanel({
                 ? <p className="assistant-status" data-assistant-result-loading="">{RESULT_LOADING_SENTENCE}</p> : null}
               {exchange.run === undefined ? null : <RunPlanList run={exchange.run} />}
               {exchange.run === undefined ? null
-                : <SubrunList run={exchange.run} context={context}
-                  scheduleRefresh={scheduleRefresh ?? scheduleSubrunRefresh} />}
+                : <SubrunList run={exchange.run} context={context} />}
               {/* The button "用到故事里" stays with the current Run, because it sends in the current Conversation. */}
               {exchange.run !== undefined && runResults(exchange.run) !== undefined
                 ? <RunResultList run={exchange.run} results={runResults(exchange.run)!} context={context} history
@@ -1093,8 +1081,7 @@ export function WritingAssistantPanel({
                 after it ends (ADR 0103). */}
               {currentRun === undefined ? null : <RunPlanList run={currentRun} />}
               {currentRun === undefined ? null
-                : <SubrunList run={currentRun} context={context}
-                  scheduleRefresh={scheduleRefresh ?? scheduleSubrunRefresh} />}
+                : <SubrunList run={currentRun} context={context} answers={answers} />}
               {currentRun === undefined ? null : runResults(currentRun) !== undefined
                 ? <RunResultList run={currentRun} results={runResults(currentRun)!} context={context} history={false}
                   tree={context?.tree} sourceChapterId={current.chapterId} onNavigate={onNavigateProposal}>
