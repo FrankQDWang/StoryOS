@@ -85,7 +85,7 @@ export function searchMatch(chapterId: string, blockId: string, start: number, e
  * `holdAnswer(name)` holds the response of the next request of that name, after the fake answered it, until
  * `release(name)`. With `reconfirmEdits`, the response of each Author Edit does not arrive, and the read of its outcome
  * gives `requires_reconfirmation`. A name in `refuse` of the Activity read, the Project read, the Editor Session read, or the Command
- * Challenge has no answer. `search` has the matches of each manuscript search.
+ * Challenge has no answer. `search` has the matches of each search of the manuscript scope.
  */
 export function arrivalServer() {
   const scenario = createBrowserScenario();
@@ -207,7 +207,7 @@ export function arrivalServer() {
         : `id: cursor-1\nevent: storyos.project-activity\ndata: ${JSON.stringify(server.activity)}\n\n`,
       { status: 200, headers: { "content-type": "text/event-stream" } });
     }
-    if (name === SEARCH) {
+    if (name === SEARCH && (JSON.parse(String(init?.body)) as { selection?: string }).selection === "manuscript") {
       return jsonResponse({ schema_id: "storyos.query.manuscript-search.response.v1", completeness: "complete",
         items: server.search, lag: "0", projection_watermark: "1",
         source_snapshot: { snapshot_id: "018f0000-0000-7001-8000-000000000032", project_scope: scope } });

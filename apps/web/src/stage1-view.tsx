@@ -681,7 +681,6 @@ function ProjectEditorView({
   const selectChapter = (chapterId: string, contents = false, place?: SearchPlace): Promise<boolean> => {
     // Each selection is a later choice of the author than an earlier search result.
     placeRef.current = place;
-    placeInputRef.current = inputState(inputRef.current);
     if (place?.chapterId === selectedChapterIdRef.current) setPlace(place);
     // The latest click of the author wins: with no Arrival Input, a click ends the wait of an earlier switch (#1679).
     const earlier = switchWaitRef.current;
@@ -694,11 +693,9 @@ function ProjectEditorView({
         if (arrivalInputExists()) return waitFor({ chapterId, contents, place }, newestRef.current);
         // A later selection replaces a waiting selection, also when the input of that time is no longer there.
         waitingStore.current = undefined;
-        // The match of a search result is the latest place of the author, also in the Arriving Chapter, so an earlier
-        // Proposal navigation opens no Chapter after it.
-        if (newestRef.current !== chapterId || place !== undefined) proposalNavigation.sequence += 1;
         if (newestRef.current !== chapterId) {
           newestRef.current = chapterId;
+          proposalNavigation.sequence += 1;
           setArrival(chapterId);
         }
       }
@@ -718,16 +715,10 @@ function ProjectEditorView({
     waitingStore.current = undefined;
     // After a command had an effect, a selection of the Chapter of the editor opens it again on the new base. After an
     // unknown result, it reads the Current Chapter of the Server.
-    // The command of a Proposal navigation that is in flight can move the Current Chapter, so the match of a search
-    // result in the Chapter of the editor then opens the Chapter again after that command.
+    // The command of a cancelled Proposal navigation can move the Current Chapter, so a search result in the Chapter
+    // of the editor then waits for that command and opens the Chapter again.
     if (chapterId === selectedChapterIdRef.current && !movedRef.current && !resultUnknownRef.current
       && !(place !== undefined && navigationCommandRef.current)) {
-      // The match of a search result is the latest place of the author, so an earlier Proposal navigation and an
-      // earlier read of a Chapter without a ready editor open no Chapter after it.
-      if (place !== undefined) {
-        proposalNavigation.sequence += 1;
-        switchGenerationRef.current += 1;
-      }
       return Promise.resolve(false);
     }
     // The selection is the latest choice of the author, so an earlier Proposal navigation opens no Chapter after it.
@@ -908,6 +899,11 @@ function ProjectEditorView({
               if (await waitForNavigation()) {
                 if (generation !== switchGenerationRef.current) return;
                 continue;
+              }
+              // A navigation command that ended before this step moved the base of this editor.
+              if (!changed && movedRef.current) {
+                changed = true;
+                reopenAt = serverChapterRef.current;
               }
               // A selection back to the Current Chapter of the editor before a command had an effect needs no command.
               // Arrival Input on the settled base of this editor stays in this part as a hand-over, after an open IME
@@ -1134,9 +1130,19 @@ function ProjectEditorView({
     failedReadsRef.current.clear();
     openedProposal(locator);
   };
+  // A click on a search result is the latest selection of the author (#2092). It ends each earlier navigation that is
+  // not complete: a Proposal navigation, and a Chapter read with no switch in the contents. A switch in the contents
+  // goes on to the Chapter of the result, as a click in the contents does. This also applies when the Chapter of the
+  // result is on the screen or is the destination of the switch. A key or a caret move in the Arriving Chapter after
+  // the click ends the place at the hand-over.
+  const showPlace = (clicked: SearchPlace) => {
+    proposalNavigation.sequence += 1;
+    if (!structureInFlightRef.current) switchGenerationRef.current += 1;
+    placeInputRef.current = inputState(inputRef.current);
+    void selectChapter(clicked.chapterId, false, clicked);
+  };
   const own: ProjectEditorHandle = {
-    selectChapter,
-    showPlace: (clicked) => { void selectChapter(clicked.chapterId, false, clicked); },
+    selectChapter, showPlace,
     openCreatedChapter, removeChapter, removeVolume, openedProposal, reportedProposal,
     showRecovery: setSwitchRecovery,
     navigateProposal: (destination) => {

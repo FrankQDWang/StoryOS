@@ -147,6 +147,8 @@ it.each([
   const workspace = await openWorkspace();
   if (source !== "a search result with no copy") await workspace.copy(CHAPTER_B);
   if (source !== "contents") {
+    workspace.root.querySelector<HTMLInputElement>('input[name="manuscript-search-selection"][value="manuscript"]')!
+      .click();
     const query = workspace.root.querySelector<HTMLInputElement>('input[name="manuscript-search-query"]')!;
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(query, "Beta");
     query.dispatchEvent(new Event("input", { bubbles: true }));
