@@ -499,6 +499,48 @@ async fn the_drop_of_the_listener_driver_closes_its_connection() {
     );
 }
 
+/// A panic of the driver task ends the session at once: the driver removes the sender of its
+/// arrivals also at a panic, so the listener records the loss `connection_closed` and opens a new
+/// connection after 1 second, also with `Liveness::NoStatement`.
+#[tokio::test(start_paused = true)]
+async fn a_panic_of_the_driver_task_is_a_loss_and_a_new_connection_follows() {
+    let mut server = FakeServer::new(Startup::Answered);
+    let (open, panics) = server.open_panicking();
+    let (listener, mut wake, events) = listener(open, Liveness::NoStatement);
+    let mut requests = vec![server.request().await, server.request().await];
+    server.act(Action::AnswerListen);
+    let listened = kind(wake.recv().await);
+    panics.store(true, std::sync::atomic::Ordering::SeqCst);
+    server.act(Action::Notify);
+    while let Some(request) = server.request_in(Duration::from_secs(5)).await {
+        let listen = request.0 == Request::Listen;
+        requests.push(request);
+        if listen {
+            break;
+        }
+    }
+    listener.abort();
+
+    let one = Duration::from_secs(1);
+    assert_eq!(
+        (listened, requests, events_of(&events)),
+        (
+            "listen_completed",
+            vec![
+                (Request::Connect, ZERO),
+                (Request::Listen, ZERO),
+                (Request::End, ZERO),
+                (Request::Connect, one),
+                (Request::Listen, one),
+            ],
+            vec![
+                ListenerEvent::Listens(WakeChannel::Work),
+                ListenerEvent::Lost(Loss::ConnectionClosed),
+            ]
+        )
+    );
+}
+
 /// A coalesced channel owns one slot: three signals before the user waits give one signal.
 #[test]
 fn a_coalesced_channel_gives_one_signal_to_a_user_that_was_not_waiting() {
