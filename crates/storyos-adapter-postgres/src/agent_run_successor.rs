@@ -351,7 +351,7 @@ pub(crate) async fn load_successor_selection(
 ) -> Result<Option<SuccessorSelection>, storyos_application::CreateAgentRunError> {
     let Some(row) = client
         .query_opt(
-            "SELECT continuation_binding_id::text, payload::text
+            "SELECT continuation_binding_id::text, (payload - 'evidence')::text
                FROM storyos.model_attempts
               WHERE owner_user_id = $1::text::uuid
                 AND project_id = $2::text::uuid

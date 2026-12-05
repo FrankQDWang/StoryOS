@@ -15,7 +15,7 @@ use storyos_application::{DiagnosticField, DiagnosticId};
 use tokio::sync::{Notify, mpsc};
 use tokio::time::Instant;
 
-use super::create_agent_run::read_agent_run;
+use super::create_agent_run::{admit_agent_run_read, read_agent_run};
 use super::subrun::read_subrun;
 use super::*;
 
@@ -115,6 +115,9 @@ impl Drop for WatchRegistration {
 
 /// The admission and the reads of the Run and of its Subruns before one event of a watch.
 pub(super) trait RunRead {
+    /// The admission of the kept request. It sends no statement to the database.
+    fn admit(&mut self) -> Result<(), ApiError>;
+
     fn read(
         &mut self,
     ) -> impl Future<Output = Result<contracts::GetAgentRunResponse, ApiError>> + Send;
@@ -134,6 +137,10 @@ struct KeptRequest {
 }
 
 impl RunRead for KeptRequest {
+    fn admit(&mut self) -> Result<(), ApiError> {
+        admit_agent_run_read(&self.state, &self.headers, &self.project_id).map(drop)
+    }
+
     async fn read(&mut self) -> Result<contracts::GetAgentRunResponse, ApiError> {
         read_agent_run(
             &self.state,
@@ -191,16 +198,19 @@ pub(super) fn diagnostic(project_id: String, run_id: String) -> EndRecord {
 /// The digest of the answers of one read, without each correlation ID (parent decision D5).
 type Mark = [u8; 32];
 
+/// The answer of one read and its mark.
+type MarkedRead = (contracts::GetAgentRunResponse, Mark);
+
 /// One open watch. The response body asks for each event after it took the earlier event, and the
-/// Server reads the Run with its admission at that time. Thus the admission, the send time, and the
-/// count follow the response body. The quiet time runs from the last event that the body took. The
-/// drop of the watch releases its registration and records its end one time.
+/// Server admits the request and reads the Run at that time. Thus the admission, the send time, and
+/// the count follow the response body. The quiet time runs from the last event that the body took.
+/// The drop of the watch releases its registration and records its end one time.
 pub(super) struct Watch<S: RunRead> {
     source: S,
-    /// The time of the next read, or `None` before the first event.
-    next_read_at: Option<Instant>,
-    /// The answer of the open when the Run worked no more. The first event sends it.
-    settled_at_open: Option<contracts::GetAgentRunResponse>,
+    /// The read of the open, until the first event sends it (ADR 0113 section 2).
+    opened: Option<Box<MarkedRead>>,
+    /// The time of the quiet read. Each event sets it again.
+    next_read_at: Instant,
     /// The mark of the last event.
     mark: Option<Mark>,
     end: WatchEnd,
@@ -209,18 +219,18 @@ pub(super) struct Watch<S: RunRead> {
 }
 
 impl<S: RunRead> Watch<S> {
-    /// Reads the Run after the registration, for the refusal of the open. A refused read releases
-    /// the registration and records no end, because no watch opened.
+    /// Reads the Run one time after the registration. The first event sends the answer of this
+    /// read. A refused read releases the registration and records no end, because no watch opened.
     pub(super) async fn open(
         mut source: S,
         registration: WatchRegistration,
         record: EndRecord,
     ) -> Result<Self, ApiError> {
-        let first = source.read().await?;
+        let opened = marked_read(&mut source).await?;
         Ok(Self {
             source,
-            next_read_at: None,
-            settled_at_open: works_no_more(&first).then_some(first),
+            opened: Some(Box::new(opened)),
+            next_read_at: Instant::now() + QUIET_WATCH,
             mark: None,
             end: WatchEnd {
                 outcome: WatchOutcome::ClientClosed,
@@ -232,35 +242,15 @@ impl<S: RunRead> Watch<S> {
         })
     }
 
-    /// The next event, or `None` when the Run worked no more at the last event or a read refused.
-    /// After the first event, the watch reads at the end of the quiet time, and examines the Run
-    /// at each signal. An examination sends an event only when the mark changed, and it does not
-    /// move the end of the quiet time. The end of the quiet time stops an examination that works.
+    /// The next event, or `None` when the Run worked no more at the last event or an admission or
+    /// a read refused. The first event sends the read of the open after the admission.
     async fn next(mut self) -> Option<(Bytes, Self)> {
         if self.end.outcome == WatchOutcome::Settled {
             return None;
         }
-        let read = loop {
-            let Some(at) = self.next_read_at else {
-                break self.read().await;
-            };
-            tokio::select! {
-                biased;
-                () = tokio::time::sleep_until(at) => break self.read().await,
-                () = self.registration.signal.notified() => {}
-            }
-            // The end of the quiet time stops an examination that works then, so that the quiet
-            // read starts at its time.
-            let examined = tokio::select! {
-                biased;
-                () = tokio::time::sleep_until(at) => None,
-                read = self.read() => Some(read),
-            };
-            match examined {
-                Some(Ok(read)) if self.mark == Some(read.1) => {}
-                Some(read) => break read,
-                None => break self.read().await,
-            }
+        let read = match self.opened.take() {
+            Some(opened) => self.source.admit().map(|()| *opened),
+            None => self.examine().await,
         };
         let Ok((answer, mark)) = read else {
             self.end.outcome = WatchOutcome::AdmissionRefused;
@@ -269,7 +259,7 @@ impl<S: RunRead> Watch<S> {
         self.mark = Some(mark);
         let sent_at = SendTime::at(SystemTime::now());
         let event = event(&sent_at, &answer);
-        self.next_read_at = Some(Instant::now() + QUIET_WATCH);
+        self.next_read_at = Instant::now() + QUIET_WATCH;
         self.end.events += 1;
         self.end.last_sent_at = Some(sent_at);
         if works_no_more(&answer) {
@@ -278,30 +268,55 @@ impl<S: RunRead> Watch<S> {
         Some((event, self))
     }
 
-    /// The Run answer with the admission, and the mark of that answer and of the Subrun answer of
-    /// each Subrun that it shows as `working`.
-    async fn read(&mut self) -> Result<(contracts::GetAgentRunResponse, Mark), ApiError> {
-        let read = self.source.read().await?;
-        let mut answer = self.settled_at_open.take().unwrap_or(read);
-        let working = answer
-            .subruns
-            .iter()
-            .flatten()
-            .filter(|subrun| matches!(subrun.state, contracts::SubrunStateInspect::Working));
-        let mut digest = Sha256::new();
-        for subrun_id in working
-            .map(|subrun| subrun.subrun_id.clone())
-            .collect::<Vec<_>>()
-        {
-            let mut subrun = self.source.read_subrun(&subrun_id).await?;
-            subrun.correlation_id.clear();
-            digest.update(serde_json::to_vec(&subrun).expect("the Subrun answer serializes"));
+    /// The read of the event after the first: at the end of the quiet time, and at each signal. An
+    /// examination at a signal gives the event only when the mark changed, and it does not move
+    /// the end of the quiet time. The end of the quiet time stops an examination that works.
+    async fn examine(&mut self) -> Result<MarkedRead, ApiError> {
+        let at = self.next_read_at;
+        loop {
+            tokio::select! {
+                biased;
+                () = tokio::time::sleep_until(at) => return marked_read(&mut self.source).await,
+                () = self.registration.signal.notified() => {}
+            }
+            // The end of the quiet time stops an examination that works then, so that the quiet
+            // read starts at its time.
+            let examined = tokio::select! {
+                biased;
+                () = tokio::time::sleep_until(at) => None,
+                read = marked_read(&mut self.source) => Some(read),
+            };
+            match examined {
+                Some(Ok(read)) if self.mark == Some(read.1) => {}
+                Some(read) => return read,
+                None => return marked_read(&mut self.source).await,
+            }
         }
-        let correlation_id = std::mem::take(&mut answer.correlation_id);
-        digest.update(serde_json::to_vec(&answer).expect("the Run read answer serializes"));
-        answer.correlation_id = correlation_id;
-        Ok((answer, digest.finalize().into()))
     }
+}
+
+/// The Run answer with the admission, and the mark of that answer and of the Subrun answer of each
+/// Subrun that it shows as `working`.
+async fn marked_read<S: RunRead>(source: &mut S) -> Result<MarkedRead, ApiError> {
+    let mut answer = source.read().await?;
+    let working = answer
+        .subruns
+        .iter()
+        .flatten()
+        .filter(|subrun| matches!(subrun.state, contracts::SubrunStateInspect::Working));
+    let mut digest = Sha256::new();
+    for subrun_id in working
+        .map(|subrun| subrun.subrun_id.clone())
+        .collect::<Vec<_>>()
+    {
+        let mut subrun = source.read_subrun(&subrun_id).await?;
+        subrun.correlation_id.clear();
+        digest.update(serde_json::to_vec(&subrun).expect("the Subrun answer serializes"));
+    }
+    let correlation_id = std::mem::take(&mut answer.correlation_id);
+    digest.update(serde_json::to_vec(&answer).expect("the Run read answer serializes"));
+    answer.correlation_id = correlation_id;
+    Ok((answer, digest.finalize().into()))
 }
 
 impl<S: RunRead> Drop for Watch<S> {

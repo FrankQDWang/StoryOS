@@ -715,16 +715,25 @@ async fn real_attempt_evidence(
     complete_agent_run(store, &adapter, &NoContractFaults, &RuntimeClock, &claim)
         .await
         .unwrap();
-    let current = storyos_application::AgentRunReadSelection::Current;
-    let record = storyos_application::inspect_agent_run(store, &scope, &run_id, &current)
-        .await
-        .unwrap()
-        .unwrap();
+    let (scope, run_id) = (&scope, &run_id);
+    let read = |selection| async move {
+        storyos_application::inspect_agent_run(store, scope, run_id, &selection)
+            .await
+            .unwrap()
+            .unwrap()
+    };
+    let current = read(storyos_application::AgentRunReadSelection::Current).await;
+    // Only the read of one Model Attempt has the evidence (ADR 0113 section 1).
+    let attempt_id = current.model.unwrap().model_attempt_id;
+    let record = read(storyos_application::AgentRunReadSelection::ModelAttempt(
+        attempt_id,
+    ))
+    .await;
     let model = record.model.unwrap();
     (
         record.adapter,
         model.admission.adapter_mapping,
-        model.evidence,
+        model.evidence.unwrap(),
         model.cache,
     )
 }

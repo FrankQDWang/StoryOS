@@ -21,12 +21,22 @@ pub(crate) struct SentMessages {
 
 /// A TCP proxy in front of the database that counts the client messages of its connections.
 pub(crate) fn message_counting_proxy(database_url: &str) -> (String, Arc<Mutex<SentMessages>>) {
+    let (proxy_url, messages, _answers) = recording_proxy(database_url);
+    (proxy_url, messages)
+}
+
+/// Each byte that the database sent to the clients of a [`recording_proxy`].
+pub(crate) type Answers = Arc<Mutex<Vec<u8>>>;
+
+/// A [`message_counting_proxy`] that also keeps each byte that the database sent to its clients.
+pub(crate) fn recording_proxy(database_url: &str) -> (String, Arc<Mutex<SentMessages>>, Answers) {
     let config = database_url.parse::<tokio_postgres::Config>().unwrap();
     let port = config.get_ports()[0];
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let proxy_port = listener.local_addr().unwrap().port();
     let messages = Arc::new(Mutex::new(SentMessages::default()));
-    let counted = Arc::clone(&messages);
+    let answers = Arc::new(Mutex::new(Vec::new()));
+    let (counted, recorded) = (Arc::clone(&messages), Arc::clone(&answers));
     std::thread::spawn(move || {
         for client in listener.incoming() {
             let (Ok(mut client), Ok(mut server)) =
@@ -36,19 +46,32 @@ pub(crate) fn message_counting_proxy(database_url: &str) -> (String, Arc<Mutex<S
             };
             let (mut client_read, mut server_write) =
                 (client.try_clone().unwrap(), server.try_clone().unwrap());
-            let counted = Arc::clone(&counted);
+            let (counted, recorded) = (Arc::clone(&counted), Arc::clone(&recorded));
             std::thread::spawn(move || {
                 count_and_forward(&mut client_read, &mut server_write, &counted);
                 close_both(&client_read, &server_write);
             });
             std::thread::spawn(move || {
-                let _copied = std::io::copy(&mut server, &mut client);
+                record_and_forward(&mut server, &mut client, &recorded);
                 close_both(&server, &client);
             });
         }
     });
     let proxy_url = database_url.replacen(&format!(":{port}/"), &format!(":{proxy_port}/"), 1);
-    (proxy_url, messages)
+    (proxy_url, messages, answers)
+}
+
+// The record grows before the bytes go on, so a client that has its answer sees them.
+fn record_and_forward(server: &mut TcpStream, client: &mut TcpStream, answers: &Mutex<Vec<u8>>) {
+    let mut buffer = [0; 8192];
+    while let Ok(read @ 1..) = server.read(&mut buffer) {
+        if let Ok(mut answers) = answers.lock() {
+            answers.extend_from_slice(&buffer[..read]);
+        }
+        if client.write_all(&buffer[..read]).is_err() {
+            return;
+        }
+    }
 }
 
 // When one side ends, the other side sees the end too.
