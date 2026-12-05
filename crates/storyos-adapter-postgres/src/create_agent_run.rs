@@ -35,6 +35,10 @@ mod read;
 mod write;
 
 #[cfg(test)]
+#[path = "create_agent_run_read_tests.rs"]
+mod read_tests;
+
+#[cfg(test)]
 #[path = "create_agent_run_wait_tests.rs"]
 mod wait_tests;
 

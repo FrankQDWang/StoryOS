@@ -228,9 +228,9 @@ pub(crate) async fn load_original_result_retrieval(
     Option<storyos_application::OriginalResultRetrievalInspect>,
     storyos_application::CreateAgentRunError,
 > {
-    let Some(payload) = client
+    let Some(row) = client
         .query_opt(
-            "SELECT payload::text
+            "SELECT (payload -> 'original_result_retrieval')::text
                FROM storyos.model_attempts
               WHERE owner_user_id = $1::text::uuid
                 AND project_id = $2::text::uuid
@@ -249,11 +249,8 @@ pub(crate) async fn load_original_result_retrieval(
     else {
         return Ok(None);
     };
-    let payload: serde_json::Value =
-        serde_json::from_str(&payload.get::<_, String>(0)).map_err(read_error)?;
-    let Some(subject) = payload.get("original_result_retrieval") else {
-        return Ok(None);
-    };
+    let subject =
+        &serde_json::from_str::<serde_json::Value>(&row.get::<_, String>(0)).map_err(read_error)?;
     if subject
         .get("reconciled")
         .and_then(serde_json::Value::as_bool)
