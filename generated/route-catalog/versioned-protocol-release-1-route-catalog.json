@@ -2396,6 +2396,63 @@
       "editor": {
         "session": "optional"
       },
+      "error_profile": "query_projection",
+      "fixtures": {
+        "positive": "storyos.golden.watchAgentRun.positive.v1"
+      },
+      "idempotency": "none",
+      "kind": "watch",
+      "method": "GET",
+      "notes": "Each event is one getAgentRun response after a comment line with the send time. The Server admits the kept request again before each event, reads the Run again 15 seconds after the last event, and ends the response after a Run that works no more. No cursor, no position, no replay.",
+      "operation_id": "watchAgentRun",
+      "path": "/api/v1/projects/{project_id}/agent-runs/{run_id}/watch",
+      "preconditions": [
+        "run_scope_join",
+        "reauthorize_before_each_event"
+      ],
+      "schemas": {
+        "request": "storyos.query.agent-run-watch.request.v1",
+        "request_source": "protocol",
+        "response": "storyos.query.agent-run.response.v2",
+        "response_source": "protocol",
+        "semantic_source": "context"
+      },
+      "semantic_owner": "context",
+      "settlement": {
+        "acknowledgements": [],
+        "http_statuses": [
+          200,
+          400,
+          401,
+          403,
+          404,
+          405,
+          409,
+          413,
+          415,
+          422,
+          429,
+          503
+        ],
+        "mode": "read",
+        "operation_ref": null,
+        "settlement_query": null
+      },
+      "shape": "agent-run:watch",
+      "wire_owner": "protocol"
+    },
+    {
+      "action_class": "none",
+      "activity": {
+        "no_effect": [],
+        "pre_admission": "none",
+        "success": [],
+        "visibility": "only after the durable transition or async settlement named by the operation"
+      },
+      "admission": "query",
+      "editor": {
+        "session": "optional"
+      },
       "error_profile": "query_canonical",
       "fixtures": {
         "positive": "storyos.golden.getSubrun.positive.v1"

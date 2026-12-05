@@ -41,6 +41,9 @@ pub(super) fn client_source(registered: &RegisteredOperation) -> String {
     if let Some((name, _)) = &shape.query_parameter {
         parameters.push(name);
     }
+    if shape.watch {
+        parameters.push("onAnswer");
+    }
     if parameters.is_empty() {
         source.push_str(&format!(
             "\nexport async function {id}(options = {{}}) {{\n"
@@ -59,6 +62,11 @@ pub(super) fn client_source(registered: &RegisteredOperation) -> String {
     if shape.has_body {
         source.push_str(&format!(
             "  if (!request || typeof request !== \"object\") throw new TypeError(\"{id} requires request\");\n"
+        ));
+    }
+    if shape.watch {
+        source.push_str(&format!(
+            "  if (typeof onAnswer !== \"function\") throw new TypeError(\"{id} requires onAnswer\");\n"
         ));
     }
     let mut headers = "";
@@ -96,6 +104,7 @@ pub(super) fn client_source(registered: &RegisteredOperation) -> String {
             shape.method
         ),
         OperationKind::Stream => panic!("{id}: a stream client needs ClientOverride::Source"),
+        OperationKind::Watch(_) => format!("watchEvents({{ ...options, path: {path}, onAnswer }})"),
     };
     source.push_str(&format!("  return {call};\n}}\n"));
     source
@@ -133,14 +142,23 @@ pub(super) fn declaration_source(registered: &RegisteredOperation) -> String {
     if let Some((name, _)) = &shape.query_parameter {
         fields.push(format!("{name}?: string | null"));
     }
+    let result = if shape.watch {
+        fields.push(format!(
+            "onAnswer: (answer: {}) => void",
+            shape.response_type
+        ));
+        "void"
+    } else {
+        &shape.response_type
+    };
     let options = if fields.is_empty() {
         "StoryOSQueryOptions".to_owned()
     } else {
         format!("StoryOSQueryOptions & {{ {} }}", fields.join("; "))
     };
     source.push_str(&format!(
-        "export declare function {}(options: {options}): Promise<{}>;\n",
-        shape.id, shape.response_type
+        "export declare function {}(options: {options}): Promise<{result}>;\n",
+        shape.id
     ));
     source
 }
@@ -162,6 +180,8 @@ struct Shape {
     optional_anti_forgery: bool,
     /// The TypeScript name and the wire name of the optional query parameter.
     query_parameter: Option<(String, &'static str)>,
+    /// A watch gives each event to `onAnswer` and settles when the response ends.
+    watch: bool,
 }
 
 impl Shape {
@@ -169,14 +189,20 @@ impl Shape {
         let operation = registered.operation;
         let id = operation.operation_id;
         let kind = registered.kind;
-        let mut type_prefix = id[..1].to_ascii_uppercase();
-        type_prefix.push_str(&id[1..]);
+        let type_prefix = pascal_case(id);
+        let response_type = match kind {
+            OperationKind::Watch(query) => format!("{}Response", pascal_case(query.operation_id)),
+            OperationKind::Query
+            | OperationKind::Command
+            | OperationKind::Challenge
+            | OperationKind::Stream => format!("{type_prefix}Response"),
+        };
         let mut shape = Self {
             id,
             kind,
             method: operation.method.as_str(),
             path: operation.path,
-            response_type: format!("{type_prefix}Response"),
+            response_type,
             type_prefix,
             path_parameters: operation
                 .path
@@ -187,11 +213,12 @@ impl Shape {
             has_body: match kind {
                 OperationKind::Command | OperationKind::Challenge => true,
                 OperationKind::Query => operation.method == HttpMethod::Post,
-                OperationKind::Stream => false,
+                OperationKind::Stream | OperationKind::Watch(_) => false,
             },
             digest: (kind == OperationKind::Command).then(|| "canonicalJson(request)".to_owned()),
             optional_anti_forgery: false,
             query_parameter: None,
+            watch: matches!(kind, OperationKind::Watch(_)),
         };
         match registered.client {
             ClientOverride::None | ClientOverride::Source { .. } => {}
@@ -233,6 +260,13 @@ impl Shape {
         }
         format!("`{path}`")
     }
+}
+
+/// `getAgentRun` becomes `GetAgentRun`.
+fn pascal_case(id: &str) -> String {
+    let mut pascal = id[..1].to_ascii_uppercase();
+    pascal.push_str(&id[1..]);
+    pascal
 }
 
 /// The name of a `{name}` path segment.

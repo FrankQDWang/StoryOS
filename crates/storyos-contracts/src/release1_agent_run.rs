@@ -62,10 +62,36 @@ pub(super) const GET_AGENT_RUN: QueryOperation = QueryOperation {
     fixture: "storyos.golden.getAgentRun.positive.v1",
 };
 
+/// The Run Watch (ADR 0112 section 5): each event is the response of the Run read.
+pub(super) const WATCH_AGENT_RUN: QueryOperation = QueryOperation {
+    operation_id: "watchAgentRun",
+    method: HttpMethod::Get,
+    path: "/api/v1/projects/{project_id}/agent-runs/{run_id}/watch",
+    request_schema: "storyos.query.agent-run-watch.request.v1",
+    response_schema: GET_AGENT_RUN.response_schema,
+    responses: &[
+        (200, "Run Watch events"),
+        (400, "Invalid request"),
+        (401, "Authentication required"),
+        (403, "Request origin refused"),
+        (404, "Resource unavailable"),
+        (405, "Method not allowed"),
+        (409, "Active release conflict"),
+        (413, "Request too large"),
+        (415, "Unsupported content type"),
+        (422, "Request refused"),
+        (429, "Rate limited"),
+        (503, "Service unavailable"),
+    ],
+    fixture: "storyos.golden.watchAgentRun.positive.v1",
+};
+
 pub const CREATE_AGENT_RUN_PATH: &str = CREATE_AGENT_RUN.path;
 pub const CREATE_AGENT_RUN_METHOD: &str = CREATE_AGENT_RUN.method.as_str();
 pub const GET_AGENT_RUN_PATH: &str = GET_AGENT_RUN.path;
 pub const GET_AGENT_RUN_METHOD: &str = GET_AGENT_RUN.method.as_str();
+pub const WATCH_AGENT_RUN_PATH: &str = WATCH_AGENT_RUN.path;
+pub const WATCH_AGENT_RUN_METHOD: &str = WATCH_AGENT_RUN.method.as_str();
 
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]

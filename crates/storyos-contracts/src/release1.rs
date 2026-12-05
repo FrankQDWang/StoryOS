@@ -68,6 +68,7 @@ impl HttpMethod {
     }
 }
 
+#[derive(PartialEq, Eq)]
 pub(super) struct QueryOperation {
     pub operation_id: &'static str,
     pub method: HttpMethod,

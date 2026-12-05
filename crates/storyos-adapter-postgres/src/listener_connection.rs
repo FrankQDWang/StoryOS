@@ -8,8 +8,10 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use storyos_application::DiagnosticField;
 use tokio::sync::mpsc;
+use tokio::task::JoinHandle;
 
 use crate::PostgresProjectReader;
+use crate::connection_pool::{Arrival, ListenerDriver};
 use crate::statement_cache::Client;
 
 /// The channel of the Wake Notifications for the Worker.
@@ -28,11 +30,13 @@ impl WakeChannel {
             Self::Work => WORK_CHANNEL,
         }
     }
+}
 
-    async fn listen(self, client: &Client) -> Result<(), tokio_postgres::Error> {
-        match self {
-            Self::Work => client.batch_execute("LISTEN storyos_work").await,
-        }
+impl DiagnosticField for WakeChannel {
+    type Value<'a> = &'static str;
+
+    fn diagnostic(&self) -> Self::Value<'_> {
+        self.name()
     }
 }
 
@@ -40,7 +44,8 @@ impl WakeChannel {
 const RETRY_WAIT: Duration = Duration::from_secs(1);
 /// The time between two liveness statements.
 const LIVENESS_INTERVAL: Duration = Duration::from_secs(30);
-/// The time limit of the connect, of each `LISTEN`, and of one liveness statement.
+/// The time limit of the connect, of each `LISTEN`, of one liveness statement, and of one read of
+/// the queue use by the listen command.
 const TIME_LIMIT: Duration = Duration::from_secs(10);
 /// The use of the notification queue above which the listener records an event.
 const QUEUE_USE_LIMIT: f64 = 0.1;
@@ -49,28 +54,49 @@ const QUEUE_USE_LIMIT: f64 = 0.1;
 /// connection received the Wake Notification or the answer of `LISTEN`.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum WakeSignal {
-    /// A Wake Notification on the channel arrived.
-    Notification { at: SystemTime },
+    /// A Wake Notification on `channel` arrived.
+    Notification {
+        channel: WakeChannel,
+        at: SystemTime,
+    },
     /// A `LISTEN` completed, at the start or after a loss. The user reads the rows again.
     ListenCompleted { at: SystemTime },
 }
 
 /// How a channel gives its signals to its user.
-pub enum Signals {
-    /// One slot: the signals coalesce, and a user that was not waiting sees one signal at its next
-    /// wait. For the Worker.
+enum Signals {
     Coalesced(mpsc::Sender<WakeSignal>),
-    /// Each signal in order. For the listen command.
     Each(mpsc::UnboundedSender<WakeSignal>),
 }
 
-impl Signals {
+/// One channel of a listener connection and the signals to its user.
+pub struct ListenerChannel {
+    channel: WakeChannel,
+    signals: Signals,
+}
+
+impl ListenerChannel {
+    /// One slot: the signals coalesce, and a user that was not waiting sees one signal at its next
+    /// wait. For the Worker.
+    pub fn coalesced(channel: WakeChannel) -> (Self, mpsc::Receiver<WakeSignal>) {
+        let (signals, receiver) = mpsc::channel(/*buffer*/ 1);
+        let signals = Signals::Coalesced(signals);
+        (Self { channel, signals }, receiver)
+    }
+
+    /// Each signal in order. For the listen command.
+    pub fn each(channel: WakeChannel) -> (Self, mpsc::UnboundedReceiver<WakeSignal>) {
+        let (signals, receiver) = mpsc::unbounded_channel();
+        let signals = Signals::Each(signals);
+        (Self { channel, signals }, receiver)
+    }
+
     fn give(&self, signal: WakeSignal) {
-        match self {
-            Self::Coalesced(signals) => {
+        match &self.signals {
+            Signals::Coalesced(signals) => {
                 let _coalesced = signals.try_send(signal);
             }
-            Self::Each(signals) => {
+            Signals::Each(signals) => {
                 let _user_ended = signals.send(signal);
             }
         }
@@ -82,21 +108,6 @@ impl Signals {
 pub enum Liveness {
     Statements,
     NoStatement,
-}
-
-impl Liveness {
-    fn interval(self) -> Option<Duration> {
-        match self {
-            Self::Statements => Some(LIVENESS_INTERVAL),
-            Self::NoStatement => None,
-        }
-    }
-}
-
-/// One channel of a listener connection and the signals to its user.
-pub struct ListenerChannel {
-    pub channel: WakeChannel,
-    pub signals: Signals,
 }
 
 /// Why a listener connection is lost. A static category for the diagnostic event. A connect or a
@@ -127,20 +138,25 @@ impl DiagnosticField for Loss {
 /// An event of the listener connection for its diagnostic line (ADR 0047).
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum ListenerEvent {
-    Listens,
+    Listens(WakeChannel),
     Lost(Loss),
     QueueUseHigh(f64),
 }
 
+/// Writes the diagnostic line of `event`. The event has no parent span, also when the caller
+/// polls the listener inside a span.
 fn record(event: ListenerEvent) {
     match event {
-        ListenerEvent::Listens => tracing::info!("listener connection listens"),
+        ListenerEvent::Listens(channel) => {
+            tracing::info!(parent: None, channel = channel.diagnostic(), "listener connection listens");
+        }
         ListenerEvent::Lost(loss) => {
-            tracing::warn!(reason = loss.diagnostic(), "listener connection lost");
+            tracing::warn!(parent: None, reason = loss.diagnostic(), "listener connection lost");
         }
         ListenerEvent::QueueUseHigh(usage) => {
             let permille = (usage * 1000.0).round() as u64;
             tracing::warn!(
+                parent: None,
                 queue_usage_permille = permille.diagnostic(),
                 "notification queue use is high"
             );
@@ -148,39 +164,63 @@ fn record(event: ListenerEvent) {
     }
 }
 
-/// Starts the listener connection of the Worker on `storyos_work`, with the liveness statement.
-/// The Worker binary and the in-process Worker of the Server give the returned signals to
-/// `storyos_worker::run`.
-pub fn start_work_listener(database_url: &str) -> mpsc::Receiver<WakeSignal> {
-    let (signals, wake) = mpsc::channel(/*buffer*/ 1);
-    let channels = vec![ListenerChannel {
-        channel: WakeChannel::Work,
-        signals: Signals::Coalesced(signals),
-    }];
-    let listener =
-        keep_listener_connection(database_url.to_owned(), channels, Liveness::Statements);
-    tokio::spawn(listener);
-    wake
-}
-
-/// Keeps the listener connection of `channels` while the caller polls the future, with the
-/// connection rule of the connection pool. After a loss it opens a new connection each second.
-pub async fn keep_listener_connection(
+/// Starts the listener connection of `channels` in its own task, with the connection rule of the
+/// connection pool. After a loss it opens a new connection each second. The drop of the handle
+/// leaves the task; its abort ends the signals. The task runs in no span of the caller, so its
+/// events have no span.
+pub fn start_listener_connection(
     database_url: String,
     channels: Vec<ListenerChannel>,
     liveness: Liveness,
-) {
-    keep(database_url, channels, liveness.interval(), record).await;
+) -> JoinHandle<()> {
+    spawn_listener(database_open(database_url), channels, liveness)
 }
 
-async fn keep(
+/// Starts the listener connection of the Worker on `storyos_work`, with the liveness statement.
+/// The Worker binary and the in-process Worker of the Server give the returned signals to
+/// `storyos_worker::run`. The task of the connection lives as long as the process.
+pub fn start_work_listener(database_url: &str) -> mpsc::Receiver<WakeSignal> {
+    let (channel, wake) = ListenerChannel::coalesced(WakeChannel::Work);
+    let url = database_url.to_owned();
+    let _process_lifetime = start_listener_connection(url, vec![channel], Liveness::Statements);
+    wake
+}
+
+/// The connect of a listener connection to `database_url`.
+fn database_open(
     database_url: String,
+) -> impl Fn(mpsc::UnboundedSender<Arrival>) -> OpenedFuture + Send + Sync + 'static {
+    move |arrivals| {
+        let database_url = database_url.clone();
+        Box::pin(async move { crate::connection_pool::listener(&database_url, arrivals).await })
+    }
+}
+
+fn spawn_listener<F>(
+    open: impl Fn(mpsc::UnboundedSender<Arrival>) -> F + Send + Sync + 'static,
     channels: Vec<ListenerChannel>,
-    liveness: Option<Duration>,
+    liveness: Liveness,
+) -> JoinHandle<()>
+where
+    F: Future<Output = Opened> + Send + 'static,
+{
+    tokio::spawn(keep(open, channels, liveness, record))
+}
+
+/// The result of an attempt to open the listener connection.
+type Opened = Result<(Client, ListenerDriver), tokio_postgres::Error>;
+pub(crate) type OpenedFuture = Pin<Box<dyn Future<Output = Opened> + Send>>;
+
+/// Keeps the listener connection that `open` opens: after each loss, it waits and opens a new one.
+/// The drop of the future drops `channels`, and thus ends the signals to their users.
+async fn keep<F: Future<Output = Opened>>(
+    open: impl Fn(mpsc::UnboundedSender<Arrival>) -> F,
+    channels: Vec<ListenerChannel>,
+    liveness: Liveness,
     mut event: impl FnMut(ListenerEvent),
 ) {
     loop {
-        let loss = session(&database_url, &channels, liveness, &mut event).await;
+        let loss = session(&open, &channels, liveness, &mut event).await;
         event(ListenerEvent::Lost(loss));
         tokio::time::sleep(RETRY_WAIT).await;
     }
@@ -191,53 +231,50 @@ type LivenessAnswer<'a> = Pin<Box<dyn Future<Output = Result<f64, Loss>> + Send 
 
 /// One database session of the listener connection, until its loss. The return drops the
 /// connection and stops its driver.
-async fn session(
-    database_url: &str,
+async fn session<F: Future<Output = Opened>>(
+    open: &impl Fn(mpsc::UnboundedSender<Arrival>) -> F,
     channels: &[ListenerChannel],
-    liveness: Option<Duration>,
+    liveness: Liveness,
     event: &mut impl FnMut(ListenerEvent),
 ) -> Loss {
-    let (arrivals, mut arrived) = mpsc::unbounded_channel();
-    let opened = tokio::time::timeout(
-        TIME_LIMIT,
-        crate::connection_pool::listener(database_url, arrivals),
-    );
+    let (arrivals, receiver) = mpsc::unbounded_channel();
+    // Declared before the driver, so that the driver stops before the drop of `arrived`.
+    let mut arrived = Arrived { receiver, channels };
+    let opened = tokio::time::timeout(TIME_LIMIT, open(arrivals));
     let Ok(Ok((client, _driver))) = opened.await else {
         return Loss::ConnectFailed;
     };
     for channel in channels {
-        let listened = tokio::time::timeout(TIME_LIMIT, channel.channel.listen(&client)).await;
+        let listen = match channel.channel {
+            WakeChannel::Work => client.batch_execute("LISTEN storyos_work"),
+        };
+        let listened = tokio::time::timeout(TIME_LIMIT, listen).await;
+        // A Wake Notification that arrived before the answer of `LISTEN` gives its signal first,
+        // so that the signals keep the order of their times.
+        arrived.give_all();
         if !matches!(listened, Ok(Ok(()))) {
             return Loss::ListenFailed;
         }
+        event(ListenerEvent::Listens(channel.channel));
+        channel.give(WakeSignal::ListenCompleted {
+            at: SystemTime::now(),
+        });
     }
-    let at = SystemTime::now();
-    event(ListenerEvent::Listens);
-    for channel in channels {
-        channel.signals.give(WakeSignal::ListenCompleted { at });
-    }
-    let mut ticks = liveness.map(|interval| {
-        let mut ticks = tokio::time::interval_at(tokio::time::Instant::now() + interval, interval);
-        ticks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
-        ticks
-    });
+    let mut ticks = match liveness {
+        Liveness::Statements => {
+            let first = tokio::time::Instant::now() + LIVENESS_INTERVAL;
+            let mut ticks = tokio::time::interval_at(first, LIVENESS_INTERVAL);
+            ticks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+            Some(ticks)
+        }
+        Liveness::NoStatement => None,
+    };
     let mut statement: Option<LivenessAnswer<'_>> = None;
     loop {
+        // The answer comes first: a loss then leaves each arrival in `arrived`, and its drop gives
+        // their signals. A due statement comes before the arrivals, so that they cannot delay it.
         tokio::select! {
-            arrival = arrived.recv() => {
-                let Some((name, at)) = arrival else {
-                    return Loss::ConnectionClosed;
-                };
-                for channel in channels.iter().filter(|channel| channel.channel.name() == name) {
-                    channel.signals.give(WakeSignal::Notification { at });
-                }
-            }
-            _ = async { ticks.as_mut().map(tokio::time::Interval::tick)?.await; Some(()) },
-                if ticks.is_some() && statement.is_none() => {
-                let usage = client.query_one("SELECT pg_notification_queue_usage()", &[]);
-                let usage = async { usage.await.map(|row| row.get::<_, f64>(/*idx*/ 0)) };
-                statement = Some(Box::pin(answer_in_time(usage)));
-            }
+            biased;
             answer = async { statement.as_mut()?.await.into() }, if statement.is_some() => {
                 statement = None;
                 match answer {
@@ -246,8 +283,60 @@ async fn session(
                     Some(Err(loss)) => return loss,
                 }
             }
+            _ = async { ticks.as_mut().map(tokio::time::Interval::tick)?.await; Some(()) },
+                if ticks.is_some() && statement.is_none() => {
+                statement = Some(Box::pin(answer_in_time(liveness_statement(&client))));
+            }
+            arrival = arrived.receiver.recv() => {
+                let Some(arrival) = arrival else {
+                    return Loss::ConnectionClosed;
+                };
+                give(channels, arrival);
+            }
         }
     }
+}
+
+/// The Wake Notifications that the driver of one session accepted. The drop, at the end of the
+/// session or at the drop of the listener, gives the signal of each one that has none yet.
+struct Arrived<'a> {
+    receiver: mpsc::UnboundedReceiver<Arrival>,
+    channels: &'a [ListenerChannel],
+}
+
+impl Arrived<'_> {
+    fn give_all(&mut self) {
+        while let Ok(arrival) = self.receiver.try_recv() {
+            give(self.channels, arrival);
+        }
+    }
+}
+
+impl Drop for Arrived<'_> {
+    fn drop(&mut self) {
+        self.give_all();
+    }
+}
+
+/// Gives the signal of a Wake Notification to the user of its channel.
+fn give(channels: &[ListenerChannel], (name, at): Arrival) {
+    for channel in channels
+        .iter()
+        .filter(|channel| channel.channel.name() == name)
+    {
+        channel.give(WakeSignal::Notification {
+            channel: channel.channel,
+            at,
+        });
+    }
+}
+
+/// The liveness statement: the use of the notification queue (`double precision`).
+async fn liveness_statement(client: &Client) -> Result<f64, tokio_postgres::Error> {
+    let row = client
+        .query_one("SELECT pg_notification_queue_usage()", &[])
+        .await?;
+    row.try_get(/*idx*/ 0)
 }
 
 /// The event of a measured use of the notification queue: one for each use above 0.1.
@@ -264,6 +353,33 @@ async fn answer_in_time<T, E>(statement: impl Future<Output = Result<T, E>>) -> 
     }
 }
 
+/// Why the listen command stopped before the end of its time.
+#[derive(Debug)]
+pub enum ListenFailure {
+    /// The read of the queue use for a Wake Notification failed.
+    QueueUseRead(Box<dyn std::error::Error + Send + Sync>),
+    /// The read of the queue use for a Wake Notification had no answer in 10 seconds.
+    QueueUseTimeout,
+}
+
+impl std::fmt::Display for ListenFailure {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(match self {
+            Self::QueueUseRead(_) => "the read of the notification queue use failed",
+            Self::QueueUseTimeout => "the read of the notification queue use had no answer",
+        })
+    }
+}
+
+impl std::error::Error for ListenFailure {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::QueueUseRead(error) => Some(&**error),
+            Self::QueueUseTimeout => None,
+        }
+    }
+}
+
 /// The listen command of the Worker binary: it listens on `storyos_work` for `duration` and gives
 /// one line for each completed `LISTEN` and one for each Wake Notification, with the arrival time
 /// in UTC and the use of the notification queue. It claims no work.
@@ -271,48 +387,85 @@ pub async fn listen_command(
     database_url: &str,
     duration: Duration,
     liveness: Liveness,
-    mut line: impl FnMut(String),
-) {
-    let (signals, mut wake) = mpsc::unbounded_channel();
-    let channels = vec![ListenerChannel {
-        channel: WakeChannel::Work,
-        signals: Signals::Each(signals),
-    }];
-    let listener = keep_listener_connection(database_url.to_owned(), channels, liveness);
+    line: impl FnMut(String),
+) -> Result<(), ListenFailure> {
     let store = PostgresProjectReader::new(database_url);
-    let lines = async {
+    let open = database_open(database_url.to_owned());
+    let end = tokio::time::sleep(duration);
+    listen(open, liveness, end, || queue_usage(&store), line).await
+}
+
+/// The listen command with the connect of its listener and the read of the queue use. At `end`,
+/// the listener stops, also while a line waits for its output, and the command gives the lines of
+/// the signals of each Wake Notification that the listener accepted before. A queue use that it
+/// cannot read stops the command with an error.
+async fn listen<F, Q, E>(
+    open: impl Fn(mpsc::UnboundedSender<Arrival>) -> F + Send + Sync + 'static,
+    liveness: Liveness,
+    end: impl Future<Output = ()> + Send + 'static,
+    read_queue_use: impl Fn() -> Q,
+    mut line: impl FnMut(String),
+) -> Result<(), ListenFailure>
+where
+    F: Future<Output = Opened> + Send + 'static,
+    Q: Future<Output = Result<String, E>>,
+    E: Into<Box<dyn std::error::Error + Send + Sync>>,
+{
+    let (channel, mut wake) = ListenerChannel::each(WakeChannel::Work);
+    let listener = spawn_listener(open, vec![channel], liveness);
+    let stop = listener.abort_handle();
+    let deadline = tokio::spawn(async move {
+        end.await;
+        stop.abort();
+    });
+    let output = async {
         while let Some(signal) = wake.recv().await {
-            match signal {
-                WakeSignal::ListenCompleted { at } => {
-                    line(format!("listen_completed at={}", utc_milliseconds(at)));
-                }
-                WakeSignal::Notification { at } => line(format!(
-                    "wake_notification at={} queue_usage={}",
-                    utc_milliseconds(at),
-                    queue_usage(&store).await
-                )),
-            }
+            line(signal_line(signal, &read_queue_use).await?);
         }
+        Ok(())
     };
-    let _duration_ended = tokio::time::timeout(duration, async {
-        tokio::select! {
-            () = listener => {}
-            () = lines => {}
+    let stopped = output.await;
+    listener.abort();
+    deadline.abort();
+    stopped
+}
+
+/// The line of one signal. The time is the arrival time of the signal, not the time of the line.
+async fn signal_line<Q, E>(
+    signal: WakeSignal,
+    read_queue_use: impl Fn() -> Q,
+) -> Result<String, ListenFailure>
+where
+    Q: Future<Output = Result<String, E>>,
+    E: Into<Box<dyn std::error::Error + Send + Sync>>,
+{
+    match signal {
+        WakeSignal::ListenCompleted { at } => {
+            Ok(format!("listen_completed at={}", utc_milliseconds(at)))
         }
-    })
-    .await;
+        WakeSignal::Notification { at, .. } => {
+            let read = tokio::time::timeout(TIME_LIMIT, read_queue_use()).await;
+            let usage = read
+                .map_err(|_| ListenFailure::QueueUseTimeout)?
+                .map_err(|error| ListenFailure::QueueUseRead(error.into()))?;
+            Ok(format!(
+                "wake_notification at={} queue_usage={usage}",
+                utc_milliseconds(at)
+            ))
+        }
+    }
 }
 
 /// The use of the notification queue, read on a connection of the pool so that the listener
 /// connection sends no statement.
-async fn queue_usage(store: &PostgresProjectReader) -> String {
-    let Ok(client) = store.connect().await else {
-        return "unavailable".to_owned();
-    };
-    client
+async fn queue_usage(
+    store: &PostgresProjectReader,
+) -> Result<String, Box<dyn std::error::Error + Send + Sync>> {
+    let client = store.connect().await?;
+    let row = client
         .query_one("SELECT pg_notification_queue_usage()::text", &[])
-        .await
-        .map_or_else(|_| "unavailable".to_owned(), |row| row.get(/*idx*/ 0))
+        .await?;
+    Ok(row.try_get(/*idx*/ 0)?)
 }
 
 /// `time` in UTC with milliseconds, for example `2026-12-04T09:30:00.250Z`.

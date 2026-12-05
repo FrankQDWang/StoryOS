@@ -4,6 +4,10 @@
 #[path = "connection_pool_tests.rs"]
 mod tests;
 
+#[cfg(test)]
+#[path = "connection_pool_listener_tests.rs"]
+pub(crate) mod listener_support;
+
 use std::fmt;
 use std::ops::{Deref, DerefMut};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -61,24 +65,30 @@ impl fmt::Debug for ConnectionPool {
     }
 }
 
-/// The one connect path of the production connections: verified TLS with `sslmode=require`, and
-/// a plain connection as before with each other mode (ADR 0104 section 5).
+/// The entry of the pool and of the startup gate: verified TLS with `sslmode=require`, and a
+/// plain connection as before with each other mode (ADR 0104 section 5). `listener` connects with
+/// the same rule.
 pub(crate) async fn open(database_url: &str) -> Result<Client, tokio_postgres::Error> {
     // The task of a pool connection stays after its handle drops, until the connection ends.
-    let (client, _detached) = open_with(database_url, None).await?;
+    let (client, _detached) = open_with(database_url, Notifications::Dropped).await?;
     Ok(client)
 }
 
 /// A notification that arrived on a listener connection: its channel and its arrival time.
 pub(crate) type Arrival = (String, SystemTime);
 
-/// The task that drives a listener connection. Its drop stops the task and closes the socket,
-/// also while a statement waits for an answer.
-pub(crate) struct ListenerDriver(JoinHandle<()>);
+/// The sender of the arrivals of a listener connection. The driver sends while it holds the lock.
+type ArrivalSender = Arc<Mutex<Option<mpsc::UnboundedSender<Arrival>>>>;
+
+/// The task that drives a listener connection. Its drop stops the task and closes the connection,
+/// also while a statement waits for an answer. The abort of the task does not wait for the task,
+/// so the drop also removes the sender: after the drop, no arrival comes.
+pub(crate) struct ListenerDriver(JoinHandle<()>, ArrivalSender);
 
 impl Drop for ListenerDriver {
     fn drop(&mut self) {
         self.0.abort();
+        self.1.lock().map(|mut arrivals| arrivals.take()).ok();
     }
 }
 
@@ -89,13 +99,23 @@ pub(crate) async fn listener(
     database_url: &str,
     arrivals: mpsc::UnboundedSender<Arrival>,
 ) -> Result<(Client, ListenerDriver), tokio_postgres::Error> {
-    let (client, task) = open_with(database_url, Some(arrivals)).await?;
-    Ok((client, ListenerDriver(task)))
+    let arrivals = Arc::new(Mutex::new(Some(arrivals)));
+    let notifications = Notifications::Forwarded(Arc::clone(&arrivals));
+    let (client, task) = open_with(database_url, notifications).await?;
+    Ok((client, ListenerDriver(task, arrivals)))
+}
+
+/// What the driver of a connection does with its notifications.
+enum Notifications {
+    /// A connection of the pool listens to no channel.
+    Dropped,
+    /// A listener connection gives each notification with its arrival time.
+    Forwarded(ArrivalSender),
 }
 
 async fn open_with(
     database_url: &str,
-    arrivals: Option<mpsc::UnboundedSender<Arrival>>,
+    notifications: Notifications,
 ) -> Result<(Client, JoinHandle<()>), tokio_postgres::Error> {
     let config = config(database_url)?;
     if config.get_ssl_mode() == SslMode::Require {
@@ -103,34 +123,42 @@ async fn open_with(
         let (client, connection) = Box::pin(config.connect(VerifiedTls::shared())).await?;
         return Ok((
             Client::new(client),
-            tokio::spawn(drive(connection, arrivals)),
+            tokio::spawn(drive(connection, notifications)),
         ));
     }
     let (client, connection) = Box::pin(config.connect(NoTls)).await?;
     Ok((
         Client::new(client),
-        tokio::spawn(drive(connection, arrivals)),
+        tokio::spawn(drive(connection, notifications)),
     ))
 }
 
-/// Drives `connection` until it ends, and gives each notification to `arrivals`.
-async fn drive<S, T>(
-    mut connection: Connection<S, T>,
-    arrivals: Option<mpsc::UnboundedSender<Arrival>>,
-) where
+/// Drives `connection` until it ends, and gives each notification to `arrivals`. The end of the
+/// connection removes the sender, so that the receiver sees the end.
+async fn drive<S, T>(mut connection: Connection<S, T>, notifications: Notifications)
+where
     S: AsyncRead + AsyncWrite + Unpin,
     T: AsyncRead + AsyncWrite + Unpin,
 {
     while let Some(Ok(message)) =
         std::future::poll_fn(|context| connection.poll_message(context)).await
     {
-        if let (AsyncMessage::Notification(notification), Some(arrivals)) = (message, &arrivals)
-            && arrivals
-                .send((notification.channel().to_owned(), SystemTime::now()))
-                .is_err()
+        if let (AsyncMessage::Notification(notification), Notifications::Forwarded(arrivals)) =
+            (message, &notifications)
         {
-            return;
+            let arrival = (notification.channel().to_owned(), SystemTime::now());
+            let arrivals = arrivals.lock();
+            let sender = arrivals
+                .as_ref()
+                .ok()
+                .and_then(|arrivals| arrivals.as_ref());
+            if sender.is_none_or(|sender| sender.send(arrival).is_err()) {
+                break;
+            }
         }
+    }
+    if let Notifications::Forwarded(arrivals) = notifications {
+        arrivals.lock().map(|mut arrivals| arrivals.take()).ok();
     }
 }
 

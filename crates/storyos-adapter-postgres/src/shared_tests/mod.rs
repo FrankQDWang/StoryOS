@@ -47,6 +47,7 @@ pub(crate) mod export_work;
 pub(crate) mod failing_write;
 pub(crate) mod grant_scope;
 pub(crate) mod json_row;
+pub(crate) mod listener_fake;
 pub(crate) mod memory_capture;
 pub(crate) mod memory_capture_loop;
 pub(crate) mod memory_capture_tools;

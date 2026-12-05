@@ -21,7 +21,7 @@ storyos-application = { path = "../storyos-application" }
 storyos-core = { path = "../storyos-core" }
 storyos-settings = { path = "../storyos-settings" }
 storyos-worker = { path = "../storyos-worker" }
-tokio = { workspace = true, features = ["sync", "time"] }
+tokio = { workspace = true, features = ["time"] }
 tracing.workspace = true
 
 [dev-dependencies]

@@ -37,6 +37,7 @@ A uniform Rust style keeps boundaries, call sites, and reviews legible across th
 
 - Add a span only to a boundary function of [ADR 0047](docs/adr/0047-write-server-and-worker-diagnostic-projections-as-json-lines-to-stderr.md). These are the HTTP request middleware, the `command_sequence` entries, the Worker claims, and the Model Gateway dispatch with its port implementations. The `prepare` and `exchange` of the MCP client are also boundary functions. The listener connection has no span, and it records only its events of the ADR 0047 table.
 - Instrument a boundary function at its definition with `#[tracing::instrument(skip_all, fields(...))]`. Attach no span to a future with `.instrument(...)` at a call site.
+- The Run Watch writes one `info` event outside a span at the end of each watch. It records only `project_id`, `run_id`, `events`, `last_sent_at`, and `outcome` of the ADR 0047 table.
 - Record only the fields of the ADR 0047 table. Each field value is a literal or a `DiagnosticField` value. Never record the `Display` or `Debug` text of a value or an error.
 - Before you add instrumentation, find whether the callee, or the implementation method it directly delegates to, already has it.
 

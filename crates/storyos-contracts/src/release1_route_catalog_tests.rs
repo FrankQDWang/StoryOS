@@ -60,16 +60,29 @@ fn catalog_ids_routes_schemas_and_fixtures_are_unique() {
         })
         .collect::<Vec<_>>();
     assert_unique("method and path", routes.iter().map(String::as_str));
+    // Each event of a watch is the response of its query, so the watch names that schema again.
+    let (watches, owners): (Vec<&Value>, Vec<&Value>) = operations
+        .iter()
+        .partition(|operation| operation["kind"] == "watch");
+    for watch in &watches {
+        let response = &watch["schemas"]["response"];
+        assert!(
+            owners
+                .iter()
+                .any(|owner| owner["kind"] == "query" && &owner["schemas"]["response"] == response),
+            "{}",
+            text(&watch["operation_id"])
+        );
+    }
     let operation_schemas = operations.iter().flat_map(|operation| {
         let causes = settlements(operation)
             .skip(1)
             .flat_map(|cause| [&cause["request_schema"], &cause["response_schema"]]);
-        [
-            &operation["schemas"]["request"],
-            &operation["schemas"]["response"],
-        ]
-        .into_iter()
-        .chain(causes)
+        let response = (operation["kind"] != "watch").then_some(&operation["schemas"]["response"]);
+        [&operation["schemas"]["request"]]
+            .into_iter()
+            .chain(response)
+            .chain(causes)
     });
     assert_unique(
         "schema ID",
