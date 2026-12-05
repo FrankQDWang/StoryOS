@@ -52,21 +52,33 @@ export function failureSentence(error: unknown): string {
 /** The outcome of a Run read for `刷新` and a run control: an answer, a failure, or no read of a Run. */
 export type ReadOutcome = "answer" | "failure" | "none";
 
+/**
+ * A request for a Run read. `share` (`刷新`) gets the outcome of an open read. `fresh` (a run control) gets a read
+ * that started after the request. `admission` (the admitted send) asks for no read when the follow has an open Run
+ * Watch or an applied answer, and else is `share`.
+ */
+export type ReadRequest = "share" | "fresh" | "admission";
+
 /** The follow of one request record: the one owner of its Run reads and of its Run Watch (ADR 0112 section 6). */
 export type Follow = {
   /**
    * Asks for a Run read. The follow ends an open Run Watch or a wait, reads the Run, and opens a new Run Watch for a
-   * Run that works. During an open read, the request gets the outcome of that read, and with `fresh` (a run control)
-   * the follow ends that read and reads again. After the end, the follow sends no request.
+   * Run that works. Between `pagehide` and `pageshow`, the request waits for the read at `pageshow`. After the end,
+   * the follow sends no request. The outcome comes when the follow applied the answer, with no wait for its Proposal
+   * reads.
    */
-  read: (fresh: boolean) => Promise<ReadOutcome>;
+  read: (request: ReadRequest) => Promise<ReadOutcome>;
+  /** Ends the follow. The end is final. */
   close: () => void;
 };
 
+/** The follow of a record that has no follow of its own: it sends no request. */
+export const ENDED_FOLLOW: Follow = { read: () => Promise.resolve("none"), close: () => {} };
+
 /**
  * Starts the follow of a request record. The follow is in one step at a time: a Run read, an open Run Watch, a wait,
- * no request (`idle`), or the end (the Run settled, or a stop). When a step ends, the follow aborts its request, and
- * an outcome of a step that is not the step in progress changes nothing (ADR 0112 section 6).
+ * no request (`idle`), or the end (the Run settled, a stop, or the close). When a step ends, the follow aborts its
+ * request, and an outcome of a step that is not the step in progress changes nothing (ADR 0112 section 6).
  * A Run read that found a Run that works opens the Run Watch. A Run Watch that gave an event and then ended or gave no
  * byte for 40 seconds starts a read at once. A failed read or open, an answer that `check` refused, and a Run Watch
  * that gave no event wait 1 s, doubled to 8 s, and then read the Run. An event sets the wait back to 1 s. Each status
@@ -79,8 +91,8 @@ export function followRequest({ start, read, check, apply, watch, fail }: {
   read: (signal: AbortSignal) => Promise<GetAgentRunResponse | undefined>;
   /** True when the answer is of the Project, the Run, and the Conversation of the record that the panel shows now. */
   check: (run: GetAgentRunResponse) => boolean;
-  /** Shows a checked answer, and gives the end of its Proposal reads, which change no step. */
-  apply: (run: GetAgentRunResponse) => Promise<void>;
+  /** Shows a checked answer. Its Proposal reads continue after this, and they change no step. */
+  apply: (run: GetAgentRunResponse) => void;
   /** Opens the Run Watch, calls `onBytes` for each part of the response, and gives each event to `onAnswer`. */
   watch: (signal: AbortSignal, onAnswer: (run: GetAgentRunResponse) => void, onBytes: () => void) => Promise<void>;
   /** Shows the failure of a step: P1, P2, or P3 by its status. */
@@ -89,12 +101,17 @@ export function followRequest({ start, read, check, apply, watch, fail }: {
   let state: "read" | "watch" | "wait" | "idle" | "hidden" | "end" = start;
   let turn = 0;
   let wait = FIRST_WAIT_MS;
+  let hidden = false;
+  // True after the follow applied an answer of the Run.
+  let answered = start === "watch" || start === "end";
   let timer: ReturnType<typeof setTimeout> | undefined;
   let quiet: ReturnType<typeof setTimeout> | undefined;
   let controller = new AbortController();
   // The outcome of the read in progress, and of the last read, which an ended read gives to its requests.
   let reading: Promise<ReadOutcome> | undefined;
   let latest: Promise<ReadOutcome> | undefined;
+  // The requests for a read that wait for `pageshow`.
+  let shown: { outcome: Promise<ReadOutcome>; give: (outcome: Promise<ReadOutcome>) => void } | undefined;
   const step = (next: typeof state) => {
     const mine = ++turn;
     clearTimeout(timer);
@@ -114,10 +131,14 @@ export function followRequest({ start, read, check, apply, watch, fail }: {
     } else step("end");
     fail(error);
   };
+  const applied = (run: GetAgentRunResponse) => {
+    answered = true;
+    apply(run);
+  };
   const readStep = (): Promise<ReadOutcome> => {
     const { live, signal } = step("read");
     const ended = (): Promise<ReadOutcome> | ReadOutcome => latest !== outcome && latest !== undefined ? latest : "none";
-    const outcome: Promise<ReadOutcome> = read(signal).then(async (run) => {
+    const outcome: Promise<ReadOutcome> = read(signal).then((run) => {
       if (!live()) return ended();
       if (run === undefined) {
         step("idle");
@@ -127,10 +148,9 @@ export function followRequest({ start, read, check, apply, watch, fail }: {
         failed(undefined);
         return "failure";
       }
-      const shown = apply(run);
+      applied(run);
       if (settledRun(run)) step("end");
       else open();
-      await shown;
       return "answer";
     }, (error: unknown) => {
       if (!live()) return ended();
@@ -158,16 +178,27 @@ export function followRequest({ start, read, check, apply, watch, fail }: {
       if (!live() || !check(run)) return;
       evented = true;
       wait = FIRST_WAIT_MS;
-      void apply(run);
+      applied(run);
       if (settledRun(run)) step("end");
     }, () => { if (live()) silent(); }).then(() => { if (live()) ended(undefined); }, (error: unknown) => {
       if (live()) ended(error);
     });
   };
-  const hide = () => { if (state !== "end" && state !== "idle") step("hidden"); };
-  const show = () => { if (state === "hidden") void readStep(); };
+  const hide = () => {
+    hidden = true;
+    if (state === "read" || state === "watch" || state === "wait") step("hidden");
+  };
+  const show = () => {
+    hidden = false;
+    if (state !== "hidden") return;
+    const outcome = readStep();
+    shown?.give(outcome);
+    shown = undefined;
+  };
   const close = () => {
     step("end");
+    shown?.give(Promise.resolve("none"));
+    shown = undefined;
     globalThis.removeEventListener("pagehide", hide);
     globalThis.removeEventListener("pageshow", show);
   };
@@ -176,8 +207,21 @@ export function followRequest({ start, read, check, apply, watch, fail }: {
   if (start === "watch") open();
   else if (start === "read") void readStep();
   return {
-    read: (fresh) => state === "end" ? Promise.resolve("none")
-      : state === "read" && !fresh && reading !== undefined ? reading : readStep(),
+    read: (request) => {
+      if (state === "end") return Promise.resolve("none");
+      if (request === "admission" && (answered || state === "watch")) return Promise.resolve("answer");
+      if (hidden) {
+        // The step ends, and the request gets the read of `pageshow`.
+        if (state !== "hidden") step("hidden");
+        if (shown === undefined) {
+          let give: (outcome: Promise<ReadOutcome>) => void = () => {};
+          const outcome = new Promise<ReadOutcome>((resolve) => { give = (next) => resolve(next); });
+          shown = { outcome, give };
+        }
+        return shown.outcome;
+      }
+      return state === "read" && request !== "fresh" && reading !== undefined ? reading : readStep();
+    },
     close,
   };
 }

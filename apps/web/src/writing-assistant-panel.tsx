@@ -26,7 +26,8 @@ import {
   stoppedWithoutResult,
 } from "./assistant-run-outcome.ts";
 import { ProposalLocationLinks } from "./proposal-location-links.tsx";
-import { RESULT_UNCONFIRMED_SENTENCE, type Follow, failureSentence, followRequest, hearing } from "./run-watch.ts";
+import { ENDED_FOLLOW, RESULT_UNCONFIRMED_SENTENCE, type Follow, failureSentence, followRequest, hearing }
+  from "./run-watch.ts";
 import { ProjectConversationList } from "./project-conversation-list.tsx";
 import {
   readConversationRows, readConversationRuns, type ConversationRows, type OpenedConversation,
@@ -348,8 +349,9 @@ export function WritingAssistantPanel({
   // answer use this record and not the stored one (#1696).
   const record = useRef(reference);
   // The follow of the request record that the panel shows: the one owner of its Run reads and of its Run Watch (ADR
-  // 0112 section 6). A change of the record closes it.
+  // 0112 section 6). A change of the record closes it, and the panel starts no follow after it went away.
   const follow = useRef<{ correlationId: string; follow: Follow }>(undefined);
+  const gone = useRef(false);
   const setReference = (next: RequestReference | undefined) => {
     if (next?.correlationId !== follow.current?.correlationId) {
       follow.current?.follow.close();
@@ -366,8 +368,17 @@ export function WritingAssistantPanel({
   // revision and its source do not change, so a later Run read of the same revision reads no Proposal (#2072). A
   // failed read goes, so the next Run read reads again.
   const revisedSources = useRef(new Map<string, Promise<RevisedSource>>());
-  // The last Run answer that the panel applied. Its Proposal reads change the panel only while it is the last one.
-  const lastAnswer = useRef<object>(undefined);
+  // The last outcome of the follow: an applied answer or a failure. The Proposal reads of an answer change the panel
+  // only while that answer is the last outcome.
+  const lastOutcome = useRef<object>(undefined);
+  // The correlation ID of the record of the last applied answer.
+  const answeredRecord = useRef<string>(undefined);
+  /** Makes a new last outcome, and gives the check that it is still the last outcome of the record `correlationId`. */
+  const newOutcome = (correlationId: string) => {
+    const mine = {};
+    lastOutcome.current = mine;
+    return () => lastOutcome.current === mine && record.current?.correlationId === correlationId;
+  };
   // The failure sentence of the follow of a request record (P1, P2, or P3). It stays until the next outcome of the
   // follow. The sentence of a run control shows in its place (`yielded`) until then.
   const [failure, setFailure] = useState<{ correlationId: string; sentence: string; yielded?: true }>();
@@ -500,11 +511,18 @@ export function WritingAssistantPanel({
       });
       current = record.current;
       if (signal.aborted || current?.correlationId !== correlationId) return;
-      runId = runFromActivity(body, current);
+      // The admission can give the Run ID during the search, so an empty search is final only for a record with none.
+      runId = current.runId ?? runFromActivity(body, current);
       if (runId === undefined) return none();
-      current = { ...current, runId };
-      saveReference(current);
-      setReference(current);
+      if (current.runId === undefined) {
+        current = { ...current, runId };
+        setReference(current);
+        try {
+          saveReference(current);
+        } catch {
+          // A full browser storage loses only the record for a reload (#1696).
+        }
+      }
     }
     return await getAgentRun({ baseUrl: context.baseUrl, fetchImpl: context.fetchImpl, signal,
       projectId: current.scope.project_id, runId });
@@ -516,10 +534,10 @@ export function WritingAssistantPanel({
    * the answer start after this. They change the panel only while it is the last applied answer, and no step of the
    * follow waits for them. Gives the end of the Proposal reads.
    */
-  const applyAnswer = (result: GetAgentRunResponse, selection: number): Promise<void> => {
-    const mine = {};
-    lastAnswer.current = mine;
+  const applyAnswer = (result: GetAgentRunResponse, selection: number): void => {
     const current = { ...record.current!, conversationId: result.conversation_id };
+    const last = newOutcome(current.correlationId);
+    answeredRecord.current = current.correlationId;
     setFailure(undefined);
     try {
       saveReference(current);
@@ -532,10 +550,11 @@ export function WritingAssistantPanel({
     setRun((shown) => keptRun(shown, result));
     // The Run exists, so its references go from the composer also after a lost acknowledgement.
     clearDraftReferences(current.scope, current.referenceKeys ?? []);
-    const last = () => lastAnswer.current === mine && record.current?.correlationId === current.correlationId;
-    // `showProposals` gives false, and throws no failure, when this answer is not the last applied answer.
-    return showProposals(current, result, selection, last).then((shown) => { if (shown) setStatus(""); },
-      () => setStatus(RESULT_UNCONFIRMED_SENTENCE));
+    // The status of an earlier step goes with the answer. The sentence of a caller of the read comes after this, so a
+    // passed Proposal read changes no status. `showProposals` throws no failure when this answer is not the last
+    // outcome.
+    setStatus("");
+    void showProposals(current, result, selection, last).catch(() => setStatus(RESULT_UNCONFIRMED_SENTENCE));
   };
 
   /**
@@ -544,6 +563,7 @@ export function WritingAssistantPanel({
    * of the start. Else it changes nothing.
    */
   const startFollow = (current: RequestReference, start: "watch" | "read" | "idle" | "end"): Follow => {
+    if (gone.current) return ENDED_FOLLOW;
     follow.current?.follow.close();
     const selection = openSequence.current;
     const { correlationId } = current;
@@ -566,17 +586,20 @@ export function WritingAssistantPanel({
         await watchAgentRun({ baseUrl: context.baseUrl, fetchImpl: hearing(context.fetchImpl, onBytes),
           projectId: request.scope.project_id, runId: request.runId, signal, onAnswer });
       },
-      fail: (error) => setFailure({ correlationId, sentence: failureSentence(error) }),
+      fail: (error) => {
+        newOutcome(correlationId);
+        setFailure({ correlationId, sentence: failureSentence(error) });
+      },
     });
     follow.current = { correlationId, follow: started };
     return started;
   };
   /**
-   * The follow of the request record that the panel shows. A record with no follow, as a sent request before its
-   * admission, gets one with no step: it sends no request until the admission or `刷新` asks for a read.
+   * The follow of the request record `current`. The mount, the send, and the open of a Conversation start it, and no
+   * later caller starts one. A record with no follow, or a closed follow, sends no request.
    */
   const followOf = (current: RequestReference) => follow.current?.correlationId === current.correlationId
-    ? follow.current.follow : startFollow(current, "idle");
+    ? follow.current.follow : ENDED_FOLLOW;
 
   /**
    * Gives each Proposal of the Run to the editor. Gives false and no locator when `still` became false, or when the
@@ -648,8 +671,10 @@ export function WritingAssistantPanel({
   };
 
   useEffect(() => {
+    // The panel is shown again, also after a second run of its effects.
+    gone.current = false;
     if (reference === undefined || context === undefined) return;
-    void startFollow(reference, "read").read(false).finally(() => setStoredReadDone(true));
+    void startFollow(reference, "read").read("share").finally(() => setStoredReadDone(true));
   }, [context?.scope.owner_user_id, context?.scope.project_id]);
 
   const terminal = run !== undefined && settledRun(run);
@@ -678,6 +703,7 @@ export function WritingAssistantPanel({
       globalThis.removeEventListener("pagehide", hide);
       globalThis.removeEventListener("pageshow", show);
       openSequence.current += 1;
+      gone.current = true;
       follow.current?.follow.close();
     };
   }, []);
@@ -734,7 +760,8 @@ export function WritingAssistantPanel({
       setRun(newest.run);
       // The panel applied the answer of the newest Run, so the follow of a Run that works starts with its Run Watch.
       startFollow(next, settledRun(newest.run) ? "end" : "watch");
-      void showProposals(next, newest.run, openSequence.current, () => true).catch(() => {});
+      answeredRecord.current = next.correlationId;
+      void showProposals(next, newest.run, openSequence.current, newOutcome(next.correlationId)).catch(() => {});
     } catch {
       if (!latest()) return;
       if (pageHidden.current) {
@@ -792,6 +819,7 @@ export function WritingAssistantPanel({
     const previousRun = run;
     let storedNew = false;
     let commandSent = false;
+    let sentRecord: string | undefined;
     const restorePrevious = () => {
       if (previous === undefined) {
         globalThis.sessionStorage?.removeItem(storageKey(context.scope));
@@ -888,6 +916,9 @@ export function WritingAssistantPanel({
       followNewest.current = true;
       setReference(current);
       setRun(undefined);
+      // The follow of the record lives from here to the end of the record, also after a lost acknowledgement.
+      startFollow(current, "idle");
+      sentRecord = current.correlationId;
       commandSent = true;
       let admitted: CreateAgentRunResponse;
       try {
@@ -933,12 +964,13 @@ export function WritingAssistantPanel({
       setReference(acknowledged);
       clearDraftReferences(context.scope, current.referenceKeys ?? []);
       onAdmitted();
-      await followOf(acknowledged).read(false);
+      await followOf(acknowledged).read("admission");
     })().catch((error: unknown) => {
       if (!commandSent) {
         if (storedNew) restorePrevious();
         setStatus("无法提交请求，请稍后再试。");
-      } else {
+      } else if (answeredRecord.current !== sentRecord) {
+        // The sentence of a send with no answer shows only while the panel applied no answer of its Run.
         setStatus(RESULT_UNCONFIRMED_SENTENCE);
       }
     })
@@ -1076,7 +1108,7 @@ export function WritingAssistantPanel({
                     : <ProposalLocationLinks locations={currentRun.decision.locations ?? []} tree={context?.tree}
                       sourceChapterId={current.chapterId} onNavigate={onNavigateProposal} />}</>}
               {currentTerminal || opening !== undefined ? null : <button type="button" data-assistant-inspect=""
-                onClick={() => { if (record.current !== undefined) void followOf(record.current).read(false); }}>刷新</button>}
+                onClick={() => { if (record.current !== undefined) void followOf(record.current).read("share"); }}>刷新</button>}
             </section>
           )}
           {/* After a failed open, the panel has no Conversation, and the next message starts a new one. */}
@@ -1101,7 +1133,7 @@ export function WritingAssistantPanel({
               // about the message shows in place of the failure sentence until the next outcome of the follow.
               refresh: async () => {
                 if (selection !== openSequence.current || record.current?.correlationId !== current?.correlationId
-                  || await followOf(record.current!).read(true) !== "failure") return;
+                  || await followOf(record.current!).read("fresh") !== "failure") return;
                 setFailure((shown) => shown && { ...shown, yielded: true });
                 throw new Error("The Run read after the run control failed.");
               },

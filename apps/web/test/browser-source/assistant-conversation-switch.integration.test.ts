@@ -77,6 +77,10 @@ type Setup = {
   rows?: Readonly<Record<string, "queued" | "claimed" | "paused">>;
 };
 
+const proposalRead = (proposalId: string) => jsonResponse({ ...proposalFixture, project_scope: scope,
+  proposal: { ...proposalFixture.proposal, proposal_id: proposalId,
+    source: { kind: "agent_run_decision", run_id: PROSE.runId, decision_id: id("e6b") } } });
+
 /**
  * Opens the panel on a Run of Conversation B on a fake Server. The fake serves only the requests of the panel and of
  * `conversations`, with the Project in the path. A held request answers only after `release`.
@@ -94,9 +98,6 @@ async function openPanel({ conversations, answers = {}, stored: storedRun = STOR
     conversation_id: conversationId, completeness: "complete", runs: runsOf(conversationId).map((stored) => ({
       run_id: stored.runId, author_message: stored.message, chapter_id: CHAPTER,
       status: rows[stored.runId] ?? "completed", created_at: "2026-11-27T09:30:00.000Z" })) });
-  const proposalRead = (proposalId: string) => jsonResponse({ ...proposalFixture, project_scope: scope,
-    proposal: { ...proposalFixture.proposal, proposal_id: proposalId,
-      source: { kind: "agent_run_decision", run_id: PROSE.runId, decision_id: id("e6b") } } });
   // The current exchange reads its research sources, as today.
   const current = (stored: StoredRun): [string, () => Response][] => [[runRoute(stored), () => runRead(stored)],
     [`${runRoute(stored)}/research-sources`, () => problem("resource_unavailable", 404)]];
@@ -536,7 +537,9 @@ it.each([
 
 // A run control that waits for an open check of the same Run ends after the whole check, also after its Proposal
 // read, so the check does not clear the sentence of the run control.
-it("keeps the sentence of a run control that waited for an open check until the Proposal read of the check", async () => {
+// A run control gets the outcome of its Run read when the panel applied the answer, with no wait for its Proposal read.
+it("gives the sentence of a run control after an open check at the answer of its Run read, before the Proposal read",
+  async () => {
   const panel = await openPanel({ conversations: [], stored: RUNNING, answers: { "GET /conversations": null } });
   const heldRead = `${runRoute(RUNNING)}#2`;
   panel.hold(heldRead, PROPOSAL_READ_1);
@@ -548,8 +551,8 @@ it("keeps the sentence of a run control that waited for an open check until the 
 
   expect({ beforeProposal, status: panel.status(), opened: panel.opened, dispatch: panel.dispatch(),
     unexpected: panel.unexpected, unused: panel.unused() }).toEqual({
-    beforeProposal: { status: "正在确认任务操作…", opened: [] }, status: "任务已取消。", opened: [PROPOSAL_1], dispatch: "completed",
-    unexpected: [], unused: [] });
+    beforeProposal: { status: "任务已取消。", opened: [] }, status: "任务已取消。", opened: [PROPOSAL_1],
+    dispatch: "completed", unexpected: [], unused: [] });
 });
 
 it.each(["the Run read", "the later selection"] as const)(
@@ -679,6 +682,25 @@ it("opens no Run Watch for the working newest Run of an earlier selection whose 
   expect({ watching: panel.watching(), shown: panel.exchanges(), runId: panel.shownRunId(),
     unexpected: panel.unexpected, unused: panel.unused() }).toEqual({ watching: 0, shown: C_SHOWN,
     runId: RUNS[3]!.runId, unexpected: [], unused: [] });
+});
+
+// The first answer of an opened Conversation gets the check of the last outcome, as an event does: its Proposal read
+// gives nothing to the editor after a newer answer.
+it("gives no Proposal of the first answer of an opened Conversation to the editor after a newer event", async () => {
+  const newest = (status: string, proposalId: string, suffix: string) => () => jsonResponse({ ...agentRunFixture,
+    project_scope: scope, run_id: RUNS[2]!.runId, conversation_id: A, results: [], status,
+    decision: { ...PROSE.decision, locations: [revised(proposalId, suffix)] } });
+  const panel = await openPanel({ conversations: [A], rows: { [RUNS[2]!.runId]: "claimed" }, answers: {
+    [A3]: newest("claimed", PROPOSAL_1, "3"), [PROPOSAL_READ_1]: () => proposalRead(PROPOSAL_1),
+    [PROPOSAL_READ_2]: () => proposalRead(PROPOSAL_2) } });
+  panel.hold(PROPOSAL_READ_1);
+  await panel.select(A);
+  await panel.event(await newest("completed", PROPOSAL_2, "4")().json() as object);
+  const newer = [...panel.opened];
+  await panel.release(PROPOSAL_READ_1);
+
+  expect({ newer, opened: panel.opened, unexpected: panel.unexpected, unused: panel.unused() })
+    .toEqual({ newer: [PROPOSAL_2], opened: [PROPOSAL_2], unexpected: [], unused: [] });
 });
 
 /** Makes the browser storage refuse each record that names `conversationId`, as a full storage refuses a large one. */

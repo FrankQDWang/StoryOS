@@ -34,6 +34,8 @@ const P2 = "登录状态已过期，请刷新页面。";
 const P3 = "请求结果暂不可读取，请稍后检查。";
 // The sentence of a run control while it waits for its Run read.
 const CHECKING = "正在确认任务操作…";
+/** The sentence of a run control whose Run read failed. */
+const CONTROL_FAILED = "操作已确认，任务状态暂不可读取。请稍后检查。";
 /** The search found no Run of the request. */
 const STILL = "请求结果仍待确认。请稍后检查。";
 
@@ -457,11 +459,31 @@ it("shows only the sentence of no Run when the search after the wait of P1 finds
       .toEqual({ status: [STILL], requests: "AA", unexpected: [] });
   });
 
+// A failure is the last outcome of the follow, so the Proposal read of an earlier event changes no status after it.
+it("keeps the sentence of a failed run control when the Proposal read of an earlier event passes after it", async () => {
+  const source = gate();
+  const server = fakeServer({ [RUN_READ]: [ok(WORKING), problem(401, "authentication_required")],
+    [PROPOSAL_READ]: [source.answer] });
+  const { state, cancel } = await mount(server);
+  await until(() => server.watch.open === 1);
+  await send(server, REVISED);
+  await cancel();
+  await until(() => server.letters() === "RWQCXR" && !state().status.includes(CHECKING));
+  const failed = state().status;
+
+  source.give(ok(SOURCE));
+  await after(source.used);
+
+  expect({ failed, status: state().status, unexpected: server.unexpected })
+    .toEqual({ failed: [CONTROL_FAILED], status: [CONTROL_FAILED], unexpected: [] });
+});
+
 // The panel refuses a stored request with no Run ID and no Snapshot ID, and each request of the page has one of them.
 it("shows no request and sends no request for a stored request with no Run ID and no Snapshot ID", async () => {
   const server = fakeServer({});
   const { panel, state } = await mount(server, { search: true, snapshot: false });
-  await after(() => true);
+  await until(() => panel.host.querySelector("[data-writing-assistant]")?.getAttribute("data-assistant-availability")
+    === "available");
 
   expect({ section: panel.host.querySelector("[data-assistant-current-run]"), status: state().status,
     requests: server.letters(), unexpected: server.unexpected })
@@ -488,8 +510,8 @@ it("sends no Run read for `刷新` during the read of the recovery, and shows it
 });
 
 type Row = "idle" | "search" | "read" | "open" | "watch" | "wait" | "stop" | "settled";
-type Arrival = "works" | "settled" | "foreign" | "conversation" | "no answer" | "401" | "404" | "300" | "end" | "refresh" | "control"
-  | "page" | "late";
+type Arrival = "works" | "settled" | "foreign" | "conversation" | "no answer" | "401" | "404" | "300" | "end" | "refresh"
+  | "control" | "page" | "late" | "close" | "hidden refresh" | "hidden control" | "storage";
 // The settled Run of the request in another Conversation.
 const MOVED = { ...DONE, conversation_id: id("1ff") };
 const ANSWERS: Partial<Record<Arrival, Answer>> = { works: ok(PREVIEW), settled: ok(DONE), foreign: ok(FOREIGN),
@@ -503,35 +525,61 @@ const ACTIVITY_BODY = `data: ${JSON.stringify({ event_kind: "agent_run_created",
 const activity = (body: string): Answer => () => new Response(body, { headers: { "content-type": "text/event-stream" } });
 
 /**
- * Brings a panel to the step `row` of its follow. `held` holds the Run read of the rows `search` and `read`, and the
- * open of the row `open`, until the test gives the answer.
+ * Brings a panel to the step `row` of its follow. `held` holds the Activity read of the row `search`, the Run read of
+ * the row `read`, and the open of the row `open`, until the test gives the answer. In the row `search`, `next` holds
+ * the next request: the Run read after the search, or the next search.
  */
 async function reach(row: Row) {
   const held = gate();
+  const next = gate();
   const server = fakeServer({
     // The search of the row `idle` finds no Run, and the next search finds it.
-    [ACTIVITY]: row === "idle" ? [activity(""), activity(ACTIVITY_BODY)] : [activity(ACTIVITY_BODY)],
-    [RUN_READ]: row === "idle" ? [ok(PREVIEW)] : row === "search" ? [held.answer] : row === "read" ? [ok(WORKING), held.answer]
-      : [ok(row === "settled" ? DONE : WORKING)],
+    [ACTIVITY]: row === "idle" ? [activity(""), activity(ACTIVITY_BODY)] : row === "search" ? [held.answer, next.answer]
+      : [activity(ACTIVITY_BODY)],
+    [RUN_READ]: row === "idle" ? [ok(PREVIEW)] : row === "search" ? [next.answer]
+      : row === "read" ? [ok(WORKING), held.answer] : [ok(row === "settled" ? DONE : WORKING)],
     [WATCH]: row === "open" ? [held.answer] : row === "stop" ? [problem(404, "resource_unavailable")] : [],
   });
   const panel = await mount(server, { search: row === "search" || row === "idle" });
   const { state, shown } = panel;
-  await until(() => server.letters() === ({ idle: "A", search: "AR", settled: "R" }[row as string] ?? "RW"));
+  await until(() => server.letters() === ({ idle: "A", search: "A", settled: "R" }[row as string] ?? "RW"));
   if (row === "read" || row === "watch") await send(server, WORKING);
   if (row === "read" || row === "wait") await end(server);
-  await until({ idle: () => state().status.includes(STILL), search: () => true, read: () => server.letters() === "RWR", open: () => true, watch: () => true,
+  await until({ idle: () => state().status.includes(STILL), search: () => true, read: () => server.letters() === "RWR",
+    open: () => true, watch: () => true,
     wait: () => state().status.includes(P1) && inWait(), stop: () => state().status.includes(P3),
     settled: () => shown() === ANSWER }[row]);
-  return { server, panel, held };
+  return { server, panel, held, next };
 }
 
 /** Gives the arrival `arrival` to the step `row`. */
-async function arrive(row: Row, arrival: Arrival, { server, panel, held }: Awaited<ReturnType<typeof reach>>) {
-  if (arrival === "refresh") {
+async function arrive(row: Row, arrival: Arrival, { server, panel, held, next }: Awaited<ReturnType<typeof reach>>) {
+  // The search finds the Run, and its Run read gets `answer`.
+  const search = (answer: Answer) => {
+    held.give(activity(ACTIVITY_BODY));
+    next.give(answer);
+  };
+  if (arrival === "hidden refresh" || arrival === "hidden control") {
+    // Between `pagehide` and `pageshow`, the follow keeps the request for the read at `pageshow`.
+    await page("pagehide");
+    await (arrival === "hidden refresh" ? panel.check() : panel.cancel());
+    await after(() => server.letters() === (arrival === "hidden refresh" ? "RW" : "RWCX"));
+    await page("pageshow");
+  } else if (arrival === "storage") {
+    refuseStorage();
+    search(ok(WORKING));
+  } else if (arrival === "close") {
+    await panel.close();
+    // The close ended the open request, and its answer changes nothing.
+    if (row === "search") search(ok(DONE));
+    if (row === "read") held.give(ok(DONE));
+    if (row === "open") held.give(ANSWERS[401]!);
+    if (row === "search" || row === "read" || row === "open") await after(held.used);
+  } else if (arrival === "refresh") {
     await panel.check();
     // `刷新` gets the outcome of the open read, so its answer goes as for `works`.
-    if (row === "search" || row === "read") held.give(ok(PREVIEW));
+    if (row === "search") search(ok(PREVIEW));
+    if (row === "read") held.give(ok(PREVIEW));
   } else if (arrival === "control") {
     await panel.cancel();
     // The run control ended the open read, and the answer of that read changes nothing.
@@ -545,16 +593,21 @@ async function arrive(row: Row, arrival: Arrival, { server, panel, held }: Await
     await page("pagehide");
     await advance(60_000);
     await page("pageshow");
+    // The next search finds no Run.
+    if (row === "search") next.give(activity(""));
   } else if (arrival === "late") {
-    // A step ends, and then the answer of its request comes.
+    // A step ends, and then the answer of its request comes. The old search gives no Run ID: the next search finds no
+    // Run, and the follow reads no Run.
     if (row === "open") await panel.check();
     else {
       await page("pagehide");
       await page("pageshow");
     }
-    held.give(row === "open" ? ANSWERS[401]! : ok(DONE));
+    held.give(row === "open" ? ANSWERS[401]! : row === "search" ? activity(ACTIVITY_BODY) : ok(DONE));
     await after(held.used);
-  } else if (row === "search" || row === "read" || (row === "open" && EVENTS[arrival] === undefined
+    if (row === "search") next.give(activity(""));
+  } else if (row === "search") search(ANSWERS[arrival]!);
+  else if (row === "read" || (row === "open" && EVENTS[arrival] === undefined
     && arrival !== "end")) held.give(ANSWERS[arrival]!);
   else {
     if (row === "open") {
@@ -587,8 +640,9 @@ it.each([
   ["search", "404", "AR", P3, "working", 0],
   ["search", "300", "AR", P3, "working", 0],
   ["search", "refresh", "ARW", "", SEARCHED, 1],
-  ["search", "page", "ARR", "", "working", 0],
-  ["search", "late", "ARR", "", "working", 0],
+  ["search", "storage", "ARW", "", "working", 1],
+  ["search", "page", "AA", STILL, "working", 0],
+  ["search", "late", "AA", STILL, "working", 0],
   ["read", "works", "RWRW", "", SEARCHED, 1],
   ["read", "settled", "RWR", "", ANSWER, 0],
   ["read", "foreign", "RWR", P1, "working", 0],
@@ -622,6 +676,8 @@ it.each([
   ["watch", "refresh", "RWR", "", "working", 0],
   ["watch", "control", "RWCXR", CHECKING, "working", 0],
   ["watch", "page", "RWR", "", "working", 0],
+  ["watch", "hidden refresh", "RWR", "", "working", 0],
+  ["watch", "hidden control", "RWCXR", CHECKING, "working", 0],
   ["wait", "refresh", "RWR", P1, "working", 0],
   ["wait", "control", "RWCXR", P1, "working", 0],
   ["wait", "page", "RWR", P1, "working", 0],
@@ -629,6 +685,15 @@ it.each([
   ["stop", "control", "RWCX", P3, "working", 0],
   ["stop", "page", "RW", P3, "working", 0],
   ["settled", "page", "R", "", ANSWER, 0],
+  // The close of the panel in each step: the follow sends no request after it, and no Run Watch stays open.
+  ["idle", "close", "A", "", "none", 0],
+  ["search", "close", "A", "", "none", 0],
+  ["read", "close", "RWR", "", "none", 0],
+  ["open", "close", "RW", "", "none", 0],
+  ["watch", "close", "RW", "", "none", 0],
+  ["wait", "close", "RW", "", "none", 0],
+  ["stop", "close", "RW", "", "none", 0],
+  ["settled", "close", "R", "", "none", 0],
 ] as const)("step × arrival: %s, %s", async (row, arrival, requests, status, shown, open) => {
   const at = await reach(row);
 
