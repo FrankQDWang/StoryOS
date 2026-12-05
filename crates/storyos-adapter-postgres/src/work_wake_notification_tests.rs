@@ -1,7 +1,7 @@
 //! The Wake Notification on `storyos_work` (ADR 0112 section 2): the trigger of each table from
 //! which the Worker claims, one test for each write that makes a row claimable at once, the
-//! writes that make work due later, a rollback, and the idle turn of the Worker. Test prefix lead
-//! `42`, and `411` and `412`.
+//! writes that make work due later, a rollback, and the idle turn of the Worker, also on
+//! `storyos_run`. Test prefix lead `42`, and `411` and `412`.
 
 use storyos_application::{
     DestinationRequest, MemoryCaptureSource, MemoryWorkOutcome, MemoryWorkScheduleStore as _,
@@ -14,7 +14,7 @@ use storyos_worker::ModelDestination;
 use std::time::Duration;
 
 use crate::PostgresProjectReader;
-use crate::listener_connection::{WORK_CHANNEL, start_work_listener};
+use crate::listener_connection::{RUN_CHANNEL, WORK_CHANNEL, start_work_listener};
 use crate::passage_index_work::{MarkedChapters, mark_passage_index_work};
 use crate::shared_tests::agent_run_steering::{
     AuthorAction, AuthorAt, Moment, cancellation, queued, settle,
@@ -237,12 +237,13 @@ async fn a_background_run_that_gives_way_sends_a_wake_notification() {
     };
     let claim = claim_run(&admin, scope.clone(), capture.run_id).await;
     let mut probe = WakeProbe::listen().await;
+    let mut run_probe = WakeProbe::listen_to(RUN_CHANNEL).await;
 
     store.give_back(&claim).await.unwrap();
 
-    let arrived = probe.arrived().await;
+    let arrived = [probe.arrived().await, run_probe.arrived().await];
     park_work_of(&admin, &[&scope]).await;
-    assert_eq!(arrived, [WORK_CHANNEL]);
+    assert_eq!(arrived, [[WORK_CHANNEL], [RUN_CHANNEL]]);
 }
 
 /// The delete of a character entry of the Project makes the intent pass of the Project due now
@@ -588,4 +589,29 @@ async fn an_idle_worker_wakes_at_an_export_request_and_reaches_its_wait_again() 
         (running, probe.arrived().await),
         (true, vec![WORK_CHANNEL.to_owned(); 2])
     );
+}
+
+/// ADR 0112 section 2: a turn of the Worker that finds no work changes no row, so it sends no Wake
+/// Notification on `storyos_run`.
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn a_worker_turn_that_finds_no_work_sends_no_run_wake_notification() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, admin) = stores().await;
+    remove_export_work_rows(&admin).await;
+    let not_due = "UPDATE storyos.memory_work_schedules SET due_at = NULL WHERE due_at IS NOT NULL";
+    admin.execute(not_due, &[]).await.unwrap();
+    let destination = ModelDestination {
+        adapter: NoModelKinds,
+        observer: NoContractFaults,
+        tools: NoToolDestination,
+        embeddings: NoEmbeddings,
+    };
+    let mut probe = WakeProbe::listen_to(RUN_CHANNEL).await;
+
+    storyos_worker::run_once(&store, &destination)
+        .await
+        .unwrap();
+
+    assert_eq!(probe.arrived().await, Vec::<String>::new());
 }

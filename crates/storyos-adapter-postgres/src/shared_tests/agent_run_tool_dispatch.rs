@@ -6,11 +6,13 @@ use crate::shared_tests::agent_run_tool_exposure::finish_stream;
 use crate::shared_tests::json_row::json_of;
 use crate::statement_cache::Client;
 use serde_json::{Value, json};
+use std::sync::{Arc, Mutex};
 use storyos_adapter_mcp_client::{McpClient, McpExchange};
 use storyos_application::{
     PreDispatchRefusal, PreparedRequest, ToolCallRequest, ToolDestinationAdapter,
 };
 use storyos_core::{EXA_TOOL_REGISTRATION, ToolObservation};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 pub(crate) const SEARCH: &str = r#"{"query":"tide tables of 1890","result_count":null}"#;
 
@@ -65,6 +67,83 @@ pub(crate) fn reply(id: u64, result: Value) -> String {
         "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
         body.len()
     )
+}
+
+/// Each JSON-RPC request of one `web_search` call of `SEARCH` at the MCP server, in full.
+pub(crate) fn web_search_requests() -> Vec<Value> {
+    let objective = "Rank first the pages that answer this search: tide tables of 1890";
+    let client = json!({"name": "storyos", "version": "0.1.0"});
+    let initialize = json!({"protocolVersion": storyos_adapter_mcp_client::PROTOCOL_REVISION,
+        "capabilities": {}, "clientInfo": client});
+    let arguments = json!({"query": "tide tables of 1890", "objective": objective});
+    vec![
+        json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": initialize}),
+        json!({"jsonrpc": "2.0", "method": "notifications/initialized"}),
+        json!({"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}}),
+        json!({"jsonrpc": "2.0", "id": 0, "method": "tools/call",
+            "params": {"name": "web_search_exa", "arguments": arguments}}),
+    ]
+}
+
+/// The requests that a checked destination received, and its server task.
+pub(crate) type Checked = (Arc<Mutex<Vec<Value>>>, tokio::task::JoinHandle<()>);
+
+/// Serves one connection for each reply, in order, as `destination` does. It sends the reply only
+/// when the parsed JSON-RPC request is the request of `expected` at that place, and else the
+/// answer 400. It records each request. The test stops the task at its end.
+pub(crate) async fn checked_destination(
+    expected: Vec<Value>,
+    replies: Vec<String>,
+) -> (String, Checked) {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}/mcp", listener.local_addr().unwrap());
+    let received = Arc::new(Mutex::new(Vec::new()));
+    let record = Arc::clone(&received);
+    let served = tokio::spawn(async move {
+        for (expected, reply) in expected.into_iter().zip(replies) {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            let request: Value =
+                serde_json::from_slice(&request_body(&mut stream).await).unwrap_or_default();
+            let answer = if request == expected {
+                reply
+            } else {
+                "HTTP/1.1 400 Bad Request\r\ncontent-length: 0\r\nconnection: close\r\n\r\n"
+                    .to_owned()
+            };
+            record.lock().unwrap().push(request);
+            stream.write_all(answer.as_bytes()).await.unwrap();
+        }
+    });
+    (base, (received, served))
+}
+
+/// The body of one HTTP request, by its `content-length`.
+async fn request_body(stream: &mut tokio::net::TcpStream) -> Vec<u8> {
+    let mut request = Vec::new();
+    let mut chunk = [0_u8; 4096];
+    let mut read = async |request: &mut Vec<u8>| {
+        let count = stream.read(&mut chunk).await.unwrap();
+        assert_ne!(count, 0, "the request ends early");
+        request.extend_from_slice(&chunk[..count]);
+    };
+    let end = loop {
+        if let Some(at) = request
+            .windows(/*size*/ 4)
+            .position(|window| window == b"\r\n\r\n")
+        {
+            break at + 4;
+        }
+        read(&mut request).await;
+    };
+    let head = String::from_utf8_lossy(&request[..end]).to_ascii_lowercase();
+    let length: usize = head
+        .lines()
+        .find_map(|line| line.strip_prefix("content-length:"))
+        .map_or(0, |length| length.trim().parse().unwrap());
+    while request.len() < end + length {
+        read(&mut request).await;
+    }
+    request[end..end + length].to_vec()
 }
 
 /// The `tools/list` result of the Discovery Record appendix, after `edit`.
