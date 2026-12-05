@@ -8,7 +8,7 @@ The author decided the direction on 2026-12-05 in conversation, after the probe 
 
 ## Context
 
-The probe of section 7 of ADR 0112 ran on the personal instance on 2026-12-05, with the package of `main` at `a72af6e8a9ee` ([EW-05](https://github.com/FrankQDWang/StoryOS/issues/2080) has the full record). It kept the Run Watch of 5 Runs in Google Chrome, through the reverse proxy and the proxy of the author.
+The probe of section 7 of ADR 0112 ran on the personal instance on 2026-12-05, with the package of `main` at `a72af6e8a9ee` ([Install the Run Watch on the Personal Instance and Run the Probe of the Path](https://github.com/FrankQDWang/StoryOS/issues/2080) has the full record). It kept the Run Watch of 5 Runs in Google Chrome, through the reverse proxy and the proxy of the author.
 
 | Run | Kind | Events | Largest delay of an event | Events more than 1 s late | Bytes of the response |
 | --- | --- | --- | --- | --- | --- |
