@@ -6,6 +6,7 @@ use crate::shared_tests::agent_run_tool_exposure::finish_stream;
 use crate::shared_tests::json_row::json_of;
 use crate::statement_cache::Client;
 use serde_json::{Value, json};
+use std::sync::{Arc, Mutex};
 use storyos_adapter_mcp_client::{McpClient, McpExchange};
 use storyos_application::{
     PreDispatchRefusal, PreparedRequest, ToolCallRequest, ToolDestinationAdapter,
@@ -68,49 +69,61 @@ pub(crate) fn reply(id: u64, result: Value) -> String {
     )
 }
 
-/// The JSON-RPC method of each MCP request of one `web_search` call, with the tool name of
-/// `tools/call`.
-pub(crate) const WEB_SEARCH_REQUESTS: [&str; 4] = [
-    "initialize",
-    "notifications/initialized",
-    "tools/list",
-    "tools/call web_search_exa",
-];
+/// Each MCP request of one `web_search` call of `SEARCH`: its JSON-RPC method, and for
+/// `tools/call` the tool name and the arguments.
+pub(crate) fn web_search_requests() -> Vec<String> {
+    let arguments = json!({"query": "tide tables of 1890",
+        "objective": "Rank first the pages that answer this search: tide tables of 1890"});
+    let call = format!("tools/call web_search_exa {arguments}");
+    [
+        "initialize",
+        "notifications/initialized",
+        "tools/list",
+        &call,
+    ]
+    .map(str::to_owned)
+    .into()
+}
+
+/// The requests that a checked destination received, and its server task.
+pub(crate) type Checked = (Arc<Mutex<Vec<String>>>, tokio::task::JoinHandle<()>);
 
 /// Serves one connection for each reply, in order, as `destination` does. It sends the reply only
-/// when the JSON-RPC method of the request, with the tool name of a `tools/call`, is the method of
-/// `expected` at that place, and else the answer 400. Returns the method of each request.
+/// when the request, as `web_search_requests` gives it, is the request of `expected` at that
+/// place, and else the answer 400. It records each request. The test stops the task at its end.
 pub(crate) async fn checked_destination(
-    expected: &'static [&'static str],
+    expected: Vec<String>,
     replies: Vec<String>,
-) -> (String, tokio::task::JoinHandle<Vec<String>>) {
+) -> (String, Checked) {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let base = format!("http://{}/mcp", listener.local_addr().unwrap());
+    let received = Arc::new(Mutex::new(Vec::new()));
+    let record = Arc::clone(&received);
     let served = tokio::spawn(async move {
-        let mut methods = Vec::new();
-        for (expected, reply) in expected.iter().zip(replies) {
+        for (expected, reply) in expected.into_iter().zip(replies) {
             let (mut stream, _) = listener.accept().await.unwrap();
             let request: Value =
                 serde_json::from_slice(&request_body(&mut stream).await).unwrap_or_default();
             let mut method = request["method"].as_str().unwrap_or_default().to_owned();
             if method == "tools/call" {
+                let params = &request["params"];
                 method = format!(
-                    "{method} {}",
-                    request["params"]["name"].as_str().unwrap_or_default()
+                    "{method} {} {}",
+                    params["name"].as_str().unwrap_or_default(),
+                    params["arguments"]
                 );
             }
-            let answer = if method == *expected {
+            let answer = if method == expected {
                 reply
             } else {
                 "HTTP/1.1 400 Bad Request\r\ncontent-length: 0\r\nconnection: close\r\n\r\n"
                     .to_owned()
             };
-            methods.push(method);
+            record.lock().unwrap().push(method);
             stream.write_all(answer.as_bytes()).await.unwrap();
         }
-        methods
     });
-    (base, served)
+    (base, (received, served))
 }
 
 /// The body of one HTTP request, by its `content-length`.

@@ -52,6 +52,7 @@ export function runRequest(chapterId: string, correlationId: string, text = "Rev
 export function runWorker(args: readonly string[], options: {
   extraEnv?: Readonly<Record<string, string>>;
   databaseUrl?: string;
+  timeoutMs?: number;
 } = {}): Promise<string> {
   return runStoryOSWorkerStderr({ ...options, repositoryRoot, workerBinary: bin("storyos-worker"), args });
 }
@@ -196,12 +197,14 @@ export async function inspectRun(baseUrl: string, prepared: { projectId: string;
 
 const SETTLED_RUN = ["completed", "refused", "cancelled", "paused"];
 
-/** Runs Worker passes, at most eight, until `done` holds for the AgentRun. By default `done` is a settled status. */
+/** Runs Worker passes (`pass`), at most eight, until `done` holds for the AgentRun. By default `done` is a settled
+ * status. */
 export async function settleRun(baseUrl: string, prepared: { projectId: string; fetchImpl: typeof fetch },
-  runId: string, done = (run: GetAgentRunResponse) => SETTLED_RUN.includes(run.status)): Promise<GetAgentRunResponse> {
+  runId: string, done = (run: GetAgentRunResponse) => SETTLED_RUN.includes(run.status),
+  pass: () => Promise<unknown> = settleOnce): Promise<GetAgentRunResponse> {
   let run = await inspectRun(baseUrl, prepared, runId);
-  for (let pass = 0; pass < 8 && !done(run); pass += 1) {
-    await settleOnce();
+  for (let passes = 0; passes < 8 && !done(run); passes += 1) {
+    await pass();
     run = await inspectRun(baseUrl, prepared, runId);
   }
   return run;

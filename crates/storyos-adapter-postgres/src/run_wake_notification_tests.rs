@@ -1,7 +1,7 @@
 //! The Wake Notification on `storyos_run` (ADR 0112 section 2): the trigger of each table of the
 //! Run read and of the Subrun read, one test for each transaction site that changes them while a
 //! Run works, and a rollback. Test prefix leads `24` and `25`: the prefixes `241` to `24f` and
-//! `25a` to `25d`, and the bases `0x2500` to `0x2586`.
+//! `25a` to `25d`, and the bases `0x2500` to `0x259a` and `0x25e0` to `0x25ea`.
 
 use std::sync::Mutex;
 use std::time::Duration;
@@ -28,8 +28,8 @@ use crate::listener_connection::RUN_CHANNEL;
 use crate::shared_tests::agent_run_retrieval::adapter;
 use crate::shared_tests::agent_run_steering::{cancellation, queued, steering};
 use crate::shared_tests::agent_run_tool_dispatch::{
-    Hooked, RESULT, WEB_SEARCH_REQUESTS, checked_destination, exa_tools, mcp_replies, reply,
-    tool_run,
+    Hooked, RESULT, checked_destination, exa_tools, mcp_replies, reply, tool_run,
+    web_search_requests,
 };
 use crate::shared_tests::author_edit::AUTHOR_EDIT_TEST_LOCK;
 use crate::shared_tests::chapter_capture_schedule::fixture;
@@ -39,6 +39,10 @@ use crate::shared_tests::command_sequence_agent_run::pause_agent_run_call;
 use crate::shared_tests::command_sequence_background_run::claim_in_project;
 use crate::shared_tests::command_sequence_proposal_decision::{
     reject_proposal_operations_call, withdraw_proposal_call,
+};
+use crate::shared_tests::command_sequence_proposal_undo_chain::undo_latest;
+use crate::shared_tests::command_sequence_secondary_operation::{
+    edit_secondary_candidate, two_operation_proposal,
 };
 use crate::shared_tests::command_sequence_support::{
     CommandCall, SequenceError, applied, seed_project, stores, undo_named,
@@ -483,7 +487,7 @@ async fn each_write_of_a_destination_tool_call_sends_a_run_wake_notification() {
     let (store, admin) = stores().await;
     let text = json!({"content": [{"type": "text", "text": RESULT}], "isError": false});
     let replies = mcp_replies(exa_tools(|_| {}), Some(reply(0, text)));
-    let (mcp_base, mcp) = checked_destination(&WEB_SEARCH_REQUESTS, replies).await;
+    let (mcp_base, (received, mcp)) = checked_destination(web_search_requests(), replies).await;
     let (scope, run_id) = tool_run(&store, &admin, "24d", &mcp_base).await;
     let claim = claim_run(&admin, scope.clone(), run_id.clone()).await;
     let probed = Probed::new(&store).await;
@@ -505,7 +509,8 @@ async fn each_write_of_a_destination_tool_call_sends_a_run_wake_notification() {
 
     park_work_of(&admin, &[&scope]).await;
     assert!(completed.is_ok(), "{completed:?}");
-    assert_eq!(mcp.await.unwrap(), WEB_SEARCH_REQUESTS);
+    mcp.abort();
+    assert_eq!(*received.lock().unwrap(), web_search_requests());
     let calls = probed.calls.into_inner().unwrap();
     for write in ["commit_tool_dispatch_claim", "record_tool_call"] {
         assert_eq!(
@@ -706,6 +711,36 @@ async fn the_undo_of_a_withdrawal_sends_a_run_wake_notification() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
     let call = undo_call(&store, &admin, Case::WithdrawProposal, /*base*/ 0x2580).await;
+
+    assert_eq!(command_arrivals(&store, &admin, &call).await, [RUN_CHANNEL]);
+}
+
+/// An Author Edit of a Proposal candidate moves the head of the Proposal, and its Author Undo
+/// moves it back.
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn a_candidate_edit_and_its_undo_send_a_run_wake_notification() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, admin) = stores().await;
+    let proposal = two_operation_proposal(&store, &admin, /*base*/ 0x2590).await;
+    let mut probe = WakeProbe::listen_to(RUN_CHANNEL).await;
+
+    edit_secondary_candidate(&store, &admin, &proposal, /*suffix*/ 0x2599).await;
+    let at_edit = probe.arrived().await;
+    undo_latest(&store, &admin, &proposal, /*suffix*/ 0x259a).await;
+    let at_undo = probe.arrived().await;
+
+    park_work_of(&admin, &[&proposal.scope]).await;
+    assert_eq!([at_edit, at_undo], [[RUN_CHANNEL], [RUN_CHANNEL]]);
+}
+
+/// The Author Undo of an Acceptance opens the accepted Operation again.
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn the_undo_of_an_acceptance_sends_a_run_wake_notification() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, admin) = stores().await;
+    let call = undo_call(&store, &admin, Case::AcceptProposal, /*base*/ 0x25e0).await;
 
     assert_eq!(command_arrivals(&store, &admin, &call).await, [RUN_CHANNEL]);
 }

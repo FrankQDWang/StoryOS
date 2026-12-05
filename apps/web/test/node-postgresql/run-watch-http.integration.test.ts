@@ -7,7 +7,7 @@ import { test } from "vitest";
 
 import * as client from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import type { GetAgentRunResponse } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
-import { TestServer, createStory, drainLeftoverWork, postRun, runRequest, settleOnce, settleRun, startServer,
+import { TestServer, createStory, drainLeftoverWork, postRun, runRequest, runWorker, settleOnce, settleRun, startServer,
 } from "../support/http-harness.ts";
 import type { TestStory } from "../support/http-harness.ts";
 import { queryStoryOSPostgres, stopStoryOSServer } from "../support/node-integration.ts";
@@ -68,12 +68,17 @@ function watchEnds(started: StoryOSServer, runId: string): Record<string, unknow
   return diagnostics(started).filter((fields) => fields.message === "run watch ended" && fields.run_id === runId);
 }
 
-/** The first value of `found` that is not `undefined`, when the Server writes the line that gives it. */
+/** The first value of `found` that is not `undefined`, when the Server writes the line that gives it in 10 seconds. */
 function written<T>(started: StoryOSServer, found: () => T | undefined): Promise<T> {
-  return new Promise((resolve) => {
+  return new Promise((resolve, reject) => {
+    const limit = setTimeout(() => {
+      started.server.stderr?.off("data", check);
+      reject(new Error(`the Server did not write the line in 10 seconds: ${started.stderr()}`));
+    }, 10_000);
     const check = () => {
       const value = found();
       if (value === undefined) return;
+      clearTimeout(limit);
       started.server.stderr?.off("data", check);
       resolve(value);
     };
@@ -128,7 +133,9 @@ test("the Run Watch of a real Run gives the Run read, and after the settlement i
     assert.deepEqual(withoutCorrelation(watch.events[0]?.answer ?? read), withoutCorrelation(read));
     assert.equal(read.status, "queued");
 
-    const settling = settleRun(story.baseUrl, story, runId);
+    // Each Worker pass of the settlement has 100 seconds. Only the second event has the 15-second limit.
+    const settling = settleRun(story.baseUrl, story, runId, undefined,
+      () => runWorker(["--once"], { timeoutMs: 100_000 }));
     assert.equal(await watch.read(2), undefined, "the response ended before the second event");
     const secondAfter = performance.now() - firstAt;
     assert.ok(secondAfter < 15_000, `the client got the second event ${secondAfter} ms after the first`);
@@ -172,7 +179,7 @@ test("the Server with its in-process Worker listens on both channels in one data
     const sessions = await queryStoryOSPostgres(`SELECT count(*) FROM pg_stat_activity
       WHERE backend_start > '${since}'::timestamptz
         AND query IN ('LISTEN storyos_run', 'LISTEN storyos_work', 'SELECT pg_notification_queue_usage()')`);
-    assert.deepEqual([channels, sessions], [["storyos_run", "storyos_work"], "1"]);
+    assert.deepEqual([[...channels].sort(), sessions], [["storyos_run", "storyos_work"], "1"]);
   } finally {
     await stopStoryOSServer(started.server);
   }
