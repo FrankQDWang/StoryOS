@@ -278,8 +278,10 @@ async fn session<F: Future<Output = Opened>>(
         // A Wake Notification that arrived before the answer of `LISTEN` gives its signal first,
         // so that the signals keep the order of their times.
         arrived.give_all();
-        if !matches!(listened, Ok(Ok(()))) {
-            return Loss::ListenFailed;
+        match listened {
+            Ok(Ok(())) => {}
+            Ok(Err(error)) => return statement_loss(&error, Loss::ListenFailed),
+            Err(_) => return Loss::ListenFailed,
         }
         event(ListenerEvent::Listens(channel.channel));
         channel.give(WakeSignal::ListenCompleted {
@@ -371,11 +373,23 @@ fn queue_use_event(usage: f64) -> Option<ListenerEvent> {
 }
 
 /// The answer of a liveness statement in `TIME_LIMIT`. A failure or no answer is a loss.
-async fn answer_in_time<T, E>(statement: impl Future<Output = Result<T, E>>) -> Result<T, Loss> {
+async fn answer_in_time<T>(
+    statement: impl Future<Output = Result<T, tokio_postgres::Error>>,
+) -> Result<T, Loss> {
     match tokio::time::timeout(TIME_LIMIT, statement).await {
         Ok(Ok(answer)) => Ok(answer),
-        Ok(Err(_)) => Err(Loss::LivenessFailed),
+        Ok(Err(error)) => Err(statement_loss(&error, Loss::LivenessFailed)),
         Err(_) => Err(Loss::LivenessTimeout),
+    }
+}
+
+/// The loss of a statement that failed: `connection_closed` when the connection closed before
+/// the answer, also at a panic of the driver task, and `refused` for each other failure.
+fn statement_loss(error: &tokio_postgres::Error, refused: Loss) -> Loss {
+    if error.is_closed() {
+        Loss::ConnectionClosed
+    } else {
+        refused
     }
 }
 
