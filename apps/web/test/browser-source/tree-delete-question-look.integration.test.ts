@@ -44,7 +44,8 @@ async function showContents(unexpected: string[]) {
     unexpected.push(request);
     throw new Error(`unexpected request: ${request}`);
   };
-  const tree = { ...treeFixture, volumes: [{ volume_id: VOLUME, title: "第一卷", order: "1",
+  const tree = { ...treeFixture, snapshot: { ...treeFixture.snapshot, snapshot_kind: "canonical" as const },
+    volumes: [{ volume_id: VOLUME, title: "第一卷", order: "1",
     chapters: [{ chapter_id: CHAPTER, title: "雨夜来客", order: "1" }] }] };
   await withActEnvironment(async () => {
     await act(async () => {
