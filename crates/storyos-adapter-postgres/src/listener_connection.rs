@@ -178,25 +178,32 @@ pub fn start_listener_connection(
 
 /// Starts the listener connection of the Worker on `storyos_work`, with the liveness statement.
 /// The Worker binary and the in-process Worker of the Server give the returned signals to
-/// `storyos_worker::run`. The task of the connection lives as long as the process.
+/// `storyos_worker::run`. When the Worker ends and drops the signals, the listener ends.
 pub fn start_work_listener(database_url: &str) -> mpsc::Receiver<WakeSignal> {
-    let (_process_lifetime, wake) = work_listener(database_open(database_url.to_owned()));
+    let (_stops_with_the_worker, wake) = work_listener(database_open(database_url.to_owned()));
     wake
 }
 
 /// The listener of the Worker through `open`: one coalesced channel `storyos_work`, with the
-/// liveness statement.
+/// liveness statement. A second task aborts the listener when the user drops the receiver.
 fn work_listener<F>(
     open: impl Fn(mpsc::UnboundedSender<Arrival>) -> F + Send + Sync + 'static,
 ) -> (JoinHandle<()>, mpsc::Receiver<WakeSignal>)
 where
     F: Future<Output = Opened> + Send + 'static,
 {
-    let (channel, wake) = ListenerChannel::coalesced(WakeChannel::Work);
-    (
-        spawn_listener(open, vec![channel], Liveness::Statements),
-        wake,
-    )
+    let (signals, wake) = mpsc::channel(/*buffer*/ 1);
+    let user = signals.clone();
+    let channel = ListenerChannel {
+        channel: WakeChannel::Work,
+        signals: Signals::Coalesced(signals),
+    };
+    let listener = spawn_listener(open, vec![channel], Liveness::Statements).abort_handle();
+    let stop = tokio::spawn(async move {
+        user.closed().await;
+        listener.abort();
+    });
+    (stop, wake)
 }
 
 /// The connect of a listener connection to `database_url`.

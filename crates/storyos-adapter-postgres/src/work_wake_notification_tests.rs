@@ -1,13 +1,14 @@
 //! The Wake Notification on `storyos_work` (ADR 0112 section 2): the trigger of each table from
 //! which the Worker claims, one test for each write that makes a row claimable at once, the
 //! writes that make work due later, a rollback, and the idle turn of the Worker. Test prefix lead
-//! `42`.
+//! `42`, and `411` and `412`.
 
 use storyos_application::{
     DestinationRequest, MemoryCaptureSource, MemoryWorkOutcome, MemoryWorkScheduleStore as _,
     ModelProviderAdapter, ModelStreamSink, NoContractFaults, NoToolDestination, Observation,
     PassageIndexWorkStore as _, PreDispatchRefusal, PreparedRequest, ProjectScope,
 };
+use storyos_core::HOST_FAKE_EMBEDDING_REGISTRATION;
 use storyos_worker::ModelDestination;
 
 use std::time::Duration;
@@ -343,42 +344,66 @@ async fn a_passage_index_mark_with_a_quiet_time_sends_no_wake_notification() {
     assert_eq!(probe.arrived().await, Vec::<String>::new());
 }
 
+/// The Projects in which the Live mark of the rebuild makes a row claimable: a Project with a
+/// Run, the binding of the deployed Embedding Registration `$1`, and a Chapter that is not removed
+/// and has no work row with a running lease.
+const REBUILD_CLAIMABLE: &str = "
+    SELECT count(*) FROM (SELECT DISTINCT owner_user_id, project_id FROM storyos.agent_runs) AS p
+     WHERE (SELECT b.embedding_registration_revision::text
+              FROM storyos.project_external_use_binding_revisions AS b
+             WHERE (b.owner_user_id, b.project_id) = (p.owner_user_id, p.project_id)
+               AND b.embedding_registration_revision IS NOT NULL
+             ORDER BY b.project_model_use_binding_revision DESC LIMIT 1) = $1
+       AND EXISTS (
+         SELECT 1 FROM storyos.manuscript_objects AS c
+          WHERE (c.owner_user_id, c.project_id) = (p.owner_user_id, p.project_id)
+            AND c.object_kind = 'chapter'
+            AND NOT EXISTS (SELECT 1 FROM storyos.chapter_removal_decisions AS r
+                             WHERE (r.owner_user_id, r.project_id, r.chapter_id)
+                                 = (c.owner_user_id, c.project_id, c.manuscript_object_id))
+            AND NOT EXISTS (SELECT 1 FROM storyos.passage_index_work AS w
+                             WHERE (w.owner_user_id, w.project_id, w.chapter_id)
+                                 = (c.owner_user_id, c.project_id, c.manuscript_object_id)
+                               AND w.lease_expires_at > clock_timestamp()))";
+
+/// The rebuild commits one transaction for each Project. Each Project in which it makes a row
+/// claimable sends one Wake Notification. The count comes before the rebuild, and the two
+/// Projects of the test are in it.
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
 async fn the_rebuild_of_the_passage_index_sends_a_wake_notification() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = configured().await;
-    embedding_project(&store, &admin, ["421", "422"], FAKE).await;
-    let before = "CREATE TEMPORARY TABLE marks_before AS
-                    SELECT owner_user_id, project_id, chapter_id, mark_generation
-                      FROM storyos.passage_index_work";
-    admin.batch_execute(before).await.unwrap();
+    let first = embedding_project(&store, &admin, ["421", "422"], FAKE)
+        .await
+        .0;
+    let second = embedding_project(&store, &admin, ["411", "412"], FAKE)
+        .await
+        .0;
+    let admin = &admin;
+    let revision = HOST_FAKE_EMBEDDING_REGISTRATION.revision;
+    let claimable = admin
+        .query_one(REBUILD_CLAIMABLE, &[&revision])
+        .await
+        .unwrap();
+    let claimable = usize::try_from(claimable.get::<_, i64>(/*idx*/ 0)).unwrap();
+    let generation = "SELECT sum(mark_generation)::bigint FROM storyos.passage_index_work
+                       WHERE project_id = $1::text::uuid";
+    let marks = |scope: &ProjectScope| {
+        let project_id = scope.project_id.as_ref().to_owned();
+        async move {
+            let row = admin.query_one(generation, &[&project_id]).await.unwrap();
+            row.get::<_, i64>(/*idx*/ 0)
+        }
+    };
+    let before = [marks(&first).await, marks(&second).await];
     let mut probe = WakeProbe::listen().await;
 
     store.mark_each_passage_index_work().await.unwrap();
 
-    // The rebuild commits one transaction for each Project. Each Project with a row that the
-    // rebuild made claimable sends one Wake Notification.
-    let claimable: i64 = admin
-        .query_one(
-            "SELECT count(DISTINCT (work.owner_user_id, work.project_id))
-               FROM storyos.passage_index_work AS work
-               LEFT JOIN marks_before AS before USING (owner_user_id, project_id, chapter_id)
-              WHERE before.mark_generation IS DISTINCT FROM work.mark_generation
-                AND work.mark_generation > work.completed_generation
-                AND work.not_before <= clock_timestamp()
-                AND (work.lease_expires_at IS NULL OR work.lease_expires_at <= clock_timestamp())",
-            &[],
-        )
-        .await
-        .unwrap()
-        .get(/*idx*/ 0);
-    let arrived = probe.arrived().await;
-    assert!(claimable >= 1);
-    assert_eq!(
-        arrived,
-        vec![WORK_CHANNEL; usize::try_from(claimable).unwrap()]
-    );
+    let after = [marks(&first).await, marks(&second).await];
+    assert!(claimable >= 2 && after[0] > before[0] && after[1] > before[1]);
+    assert_eq!(probe.arrived().await, vec![WORK_CHANNEL; claimable]);
 }
 
 /// The model destination of a Worker that serves no Model Registration, so that its turns claim
@@ -414,28 +439,33 @@ fn worker_url() -> String {
     format!("{runtime_url}{separator}application_name=storyos_worker_test")
 }
 
-/// Waits until each session of the Worker in the test sent no statement for 1 second: the Worker
-/// waits. A Worker that does not wait stops the test after 10 seconds.
-async fn worker_waits(admin: &Client) {
-    let quiet = async {
-        loop {
-            let busy: i64 = admin
-                .query_one(
-                    "SELECT count(*) FROM pg_stat_activity
-                      WHERE application_name = 'storyos_worker_test'
-                        AND (state <> 'idle' OR state_change > clock_timestamp() - interval '1 second')",
-                    &[],
-                )
-                .await
-                .unwrap()
-                .get(/*idx*/ 0);
-            if busy == 0 {
-                return;
-            }
+/// Whether the Worker in the test waits: its listener connection completed `LISTEN`, the Worker
+/// started a statement after the connect of the listener and after `$1`, and no session of the
+/// Worker sent a statement for 1 second.
+const WORKER_WAITS: &str = "
+    SELECT coalesce(count(*) FILTER (WHERE listener) = 1
+             AND bool_and(state = 'idle' AND state_change < clock_timestamp() - interval '1 second')
+             AND max(query_start) FILTER (WHERE NOT listener)
+                 > greatest(max(backend_start) FILTER (WHERE listener), $1::text::timestamptz),
+           false)
+      FROM (SELECT state, state_change, query_start, backend_start,
+                   query IN ('LISTEN storyos_work', 'SELECT pg_notification_queue_usage()') AS listener
+              FROM pg_stat_activity WHERE application_name = 'storyos_worker_test') AS session";
+
+/// Waits until the Worker in the test waits after a turn that started after `after`. A Worker
+/// that never turns, or that does not wait, stops the test after 10 seconds.
+async fn worker_waits(admin: &Client, after: &str) {
+    let waits = async {
+        while !admin
+            .query_one(WORKER_WAITS, &[&after])
+            .await
+            .unwrap()
+            .get::<_, bool>(/*idx*/ 0)
+        {
             tokio::time::sleep(Duration::from_millis(100)).await;
         }
     };
-    tokio::time::timeout(Duration::from_secs(10), quiet)
+    tokio::time::timeout(Duration::from_secs(10), waits)
         .await
         .expect("the Worker reaches its wait");
 }
@@ -443,7 +473,7 @@ async fn worker_waits(admin: &Client) {
 /// ADR 0112 section 4 and parent D1: the Worker of the binary and of the Server
 /// (`start_work_listener` and `storyos_worker::run`) waits while idle. The Wake Notification of an
 /// export request wakes it at once, much before its turn after 30 seconds. Its turns send no Wake
-/// Notification, so it reaches its wait again.
+/// Notification, so it reaches its wait again, and it still runs.
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
 async fn an_idle_worker_wakes_at_an_export_request_and_reaches_its_wait_again() {
@@ -466,9 +496,11 @@ async fn an_idle_worker_wakes_at_an_export_request_and_reaches_its_wait_again() 
         destination,
         wake,
     ));
-    worker_waits(&admin).await;
+    worker_waits(&admin, "-infinity").await;
     let mut probe = WakeProbe::listen().await;
 
+    let now = admin.query_one("SELECT clock_timestamp()::text", &[]).await;
+    let requested_at: String = now.unwrap().get(/*idx*/ 0);
     let requested = tokio::time::Instant::now();
     let export_id = admit_readable_export(&store, &scope).await;
     let settled = "SELECT settled_result IS NOT NULL
@@ -486,8 +518,12 @@ async fn an_idle_worker_wakes_at_an_export_request_and_reaches_its_wait_again() 
         );
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
-    worker_waits(&admin).await;
+    worker_waits(&admin, &requested_at).await;
+    let running = !worker.is_finished();
     worker.abort();
 
-    assert_eq!(probe.arrived().await, [WORK_CHANNEL]);
+    assert_eq!(
+        (running, probe.arrived().await),
+        (true, vec![WORK_CHANNEL.to_owned()])
+    );
 }

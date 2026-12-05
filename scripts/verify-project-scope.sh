@@ -212,9 +212,11 @@ assert_packaged_worker_listens() {
 }
 
 # The packaged Worker and the in-process Worker of the Server start the listener connection, and a Wake Notification
-# starts an idle turn at once (ADR 0112 section 4). Without the Wake Notification, the next idle turn comes 30 seconds
-# after the last one. The check waits until no Worker statement started for 1 second, sends NOTIFY, and requires a new
-# statement of the process in 5 seconds. $1 names the process, $2 is the container, and the other arguments start it.
+# starts an idle turn at once (ADR 0112 section 4). Without it, the next idle turn comes 30 seconds after the last one.
+# The check waits until the process ran a Worker statement after its LISTEN and then no Worker statement for 3 seconds.
+# Then it sends NOTIFY and requires a Worker statement that starts less than 2 seconds later. A Worker that turns each
+# second is never quiet for 3 seconds, and a Worker with no wake turns 27 seconds later. $1 names the process, $2 is the
+# container, and the other arguments start it. If a step fails, the cleanup of the script stops the process.
 assert_packaged_process_wakes() {
   wake_name=$1 && wake_container=$2 && shift 2
   wake_log=$(mktemp "${TMPDIR:-/tmp}/storyos-wake.XXXXXX")
@@ -222,26 +224,28 @@ assert_packaged_process_wakes() {
   started=$(wake_sql "SELECT clock_timestamp()")
   "$@" >"$wake_log" 2>&1 &
   wake_pid=$!
-  of_process="FROM pg_stat_activity WHERE usename = 'storyos_runtime' AND backend_start > '$started'"
-  listener="" && attempt=0
-  while [ -z "$listener" ] && [ "$attempt" -lt 100 ]; do
+  sessions="FROM (SELECT *, query IN ('LISTEN storyos_work', 'SELECT pg_notification_queue_usage()') AS listener
+    FROM pg_stat_activity WHERE usename = 'storyos_runtime' AND backend_start > '$started') AS session"
+  worker="max(query_start) FILTER (WHERE NOT listener)"
+  quiet="" && attempt=0
+  while [ -z "$quiet" ] && [ "$attempt" -lt 150 ]; do
     attempt=$((attempt + 1)) && sleep 0.1
-    listener=$(wake_sql "SELECT pid $of_process AND query = 'LISTEN storyos_work'")
+    quiet=$(wake_sql "SELECT $worker $sessions HAVING count(*) FILTER (WHERE listener) = 1
+      AND $worker > max(query_start) FILTER (WHERE listener) AND bool_and(state = 'idle')
+      AND $worker < clock_timestamp() - interval '3 seconds'")
   done
-  last="" && quiet=$(wake_sql "SELECT max(query_start) $of_process AND pid <> ${listener:-0}") && attempt=0
-  while [ -n "$listener" ] && [ "$quiet" != "$last" ] && [ "$attempt" -lt 10 ]; do
-    last=$quiet && attempt=$((attempt + 1)) && sleep 1
-    quiet=$(wake_sql "SELECT max(query_start) $of_process AND pid <> $listener")
-  done
-  woke=f && wake_sql "NOTIFY storyos_work" >/dev/null && attempt=0
-  while [ -n "$listener" ] && [ "$woke" = f ] && [ "$attempt" -lt 50 ]; do
+  woke=f && attempt=0
+  [ -z "$quiet" ] || { notified=$(wake_sql "SELECT clock_timestamp()") && wake_sql "NOTIFY storyos_work" >/dev/null; }
+  while [ -n "$quiet" ] && [ "$woke" = f ] && [ "$attempt" -lt 30 ]; do
     attempt=$((attempt + 1)) && sleep 0.1
-    woke=$(wake_sql "SELECT max(query_start) > '$quiet' $of_process AND pid <> $listener")
+    woke=$(wake_sql "SELECT coalesce($worker > '$quiet' AND $worker < '$notified'::timestamptz + interval '2 seconds',
+      false) $sessions")
   done
   kill "$wake_pid" 2>/dev/null || true
   wait "$wake_pid" 2>/dev/null || true
+  wake_pid=""
   if [ "$woke" != t ]; then
-    echo "The idle packaged $wake_name did not wake at a Wake Notification (listener: ${listener:-none})" >&2
+    echo "The idle packaged $wake_name did not wake at a Wake Notification (quiet after LISTEN: ${quiet:-never})" >&2
     cat "$wake_log" >&2
     rm -f "$wake_log"
     exit 1
@@ -557,7 +561,7 @@ run_activation_checks() {
   assert_packaged_process_wakes Worker "$activation_container" env STORYOS_DATABASE_URL="$activation_runtime" "$worker_bin"
   assert_packaged_process_wakes Server "$activation_container" env STORYOS_DATABASE_URL="$activation_runtime" \
     STORYOS_STORAGE_ADMIN_URL="$canary_admin_url" STORYOS_BOOTSTRAP_SESSIONS="$gate_sessions" \
-    STORYOS_CHALLENGE_SECRET="$gate_secret" STORYOS_MODEL_DESTINATION=host_fake \
+    STORYOS_CHALLENGE_SECRET="$gate_secret" STORYOS_MODEL_DESTINATION=host_fake STORYOS_WORKER=1 \
     "$server_bin" --bind 127.0.0.1:0 --web-root "$web_root"
 
   prepare_server_database "$container"
@@ -982,6 +986,8 @@ provider_upgrade_container="storyos-storage-provider-upgrade-$$"
 export CARGO_NET_OFFLINE=true
 cleanup() {
   stop_exact_dist_server
+  [ -z "${wake_pid:-}" ] || kill "$wake_pid" 2>/dev/null || true
+  rm -f "${wake_log:-}"
   docker rm -fv "$container" "$oracle_container" "$activation_container" \
     "$legacy_activation_container" "$provider_container" "$provider_upgrade_container" >/dev/null 2>&1 || true
 }

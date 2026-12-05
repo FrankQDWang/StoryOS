@@ -513,31 +513,37 @@ fn a_coalesced_channel_gives_one_signal_to_a_user_that_was_not_waiting() {
 
 /// The listener of the Worker (`start_work_listener`) listens on `storyos_work`, gives one signal
 /// for two Wake Notifications to a Worker that was not waiting, and sends the liveness statement
-/// 30 seconds after `LISTEN`.
+/// 30 seconds after `LISTEN`. When the Worker drops its signals, the listener ends its connection.
 #[tokio::test(start_paused = true)]
-async fn the_listener_of_the_worker_coalesces_its_signals_and_sends_the_liveness_statement() {
+async fn the_listener_of_the_worker_coalesces_its_signals_and_ends_with_the_worker() {
     let _test_guard = EVENT_TEST_LOCK.lock().await;
     let mut server = FakeServer::new(Startup::Answered);
-    let (_listener, mut wake) = work_listener(server.open());
+    let (stop, mut wake) = work_listener(server.open());
     let requests = [server.request().await.0, server.request().await.0];
     server.act(Action::AnswerListen);
-    let listened = kind(wake.recv().await);
+    let listened = tokio::time::timeout(SIGNAL_LIMIT, wake.recv()).await;
     server.act(Action::Notify);
     server.act(Action::Notify);
     let liveness = server.request().await;
+    let signals = [kind(wake.try_recv().ok()), kind(wake.try_recv().ok())];
+    drop(wake);
+    let stopped = tokio::time::timeout(SIGNAL_LIMIT, stop).await.is_ok();
+    let end = server.request_in(Duration::from_secs(1)).await;
 
-    let signals = [
-        listened,
-        kind(wake.try_recv().ok()),
-        kind(wake.try_recv().ok()),
-    ];
-    let expected_liveness = (Request::Liveness, Duration::from_secs(30));
     assert_eq!(
-        (requests, liveness, signals),
+        (
+            requests,
+            kind(listened.ok().flatten()),
+            liveness,
+            signals,
+            (stopped, end)
+        ),
         (
             [Request::Connect, Request::Listen],
-            expected_liveness,
-            ["listen_completed", "storyos_work", "none"]
+            "listen_completed",
+            (Request::Liveness, Duration::from_secs(30)),
+            ["storyos_work", "none"],
+            (true, Some((Request::End, Duration::from_secs(30))))
         )
     );
 }
