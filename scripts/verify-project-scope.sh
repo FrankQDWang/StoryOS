@@ -213,39 +213,59 @@ assert_packaged_worker_listens() {
 
 # The packaged Worker and the in-process Worker of the Server start the listener connection, and a Wake Notification
 # starts an idle turn at once (ADR 0112 section 4). Without it, the next idle turn comes 30 seconds after the last one.
-# The check waits until the process ran a Worker statement after its LISTEN and then no Worker statement for 3 seconds.
-# Then it sends NOTIFY and requires a Worker statement that starts less than 2 seconds later. A Worker that turns each
-# second is never quiet for 3 seconds, and a Worker with no wake turns 27 seconds later. $1 names the process, $2 is the
-# container, and the other arguments start it. If a step fails, the cleanup of the script stops the process.
+# The request is the consolidation row of Project A of the controlled fixture. The commit of its due time sends a Wake
+# Notification, and the claim of the Worker makes the due time empty. In each round, the check waits until the process
+# ran a Worker statement after its LISTEN and then no Worker statement for the quiet time. Then it commits the request
+# and requires the claim less than 2 seconds later. The quiet time is 3 seconds in the first round and 6 seconds in the
+# second round. A Worker with no wake claims more than 20 seconds later. A Worker that turns each P seconds claims in
+# time in the first round only when P is 3 to 5 seconds, but then it is never quiet for 6 seconds. $1 names the
+# process, $2 is the container, and the other arguments start it. If a step fails, the cleanup of the script stops the
+# process.
 assert_packaged_process_wakes() {
   wake_name=$1 && wake_container=$2 && shift 2
   wake_log=$(mktemp "${TMPDIR:-/tmp}/storyos-wake.XXXXXX")
   wake_sql() { docker exec "$wake_container" psql -X -v ON_ERROR_STOP=1 -U postgres -Atc "$1"; }
+  wake_row="FROM storyos.memory_work_schedules WHERE owner_user_id = '018f0000-0000-7001-8000-000000000001'
+    AND project_id = '018f0000-0000-7001-8000-000000000002' AND work_kind = 'consolidation'"
+  wake_sql "INSERT INTO storyos.memory_work_schedules (owner_user_id, project_id, work_kind, source_id)
+    VALUES ('018f0000-0000-7001-8000-000000000001', '018f0000-0000-7001-8000-000000000002', 'consolidation',
+      '018f0000-0000-7001-8000-000000000002') ON CONFLICT DO NOTHING" >/dev/null
   started=$(wake_sql "SELECT clock_timestamp()")
   "$@" >"$wake_log" 2>&1 &
   wake_pid=$!
   sessions="FROM (SELECT *, query IN ('LISTEN storyos_work', 'SELECT pg_notification_queue_usage()') AS listener
     FROM pg_stat_activity WHERE usename = 'storyos_runtime' AND backend_start > '$started') AS session"
   worker="max(query_start) FILTER (WHERE NOT listener)"
-  quiet="" && attempt=0
-  while [ -z "$quiet" ] && [ "$attempt" -lt 150 ]; do
-    attempt=$((attempt + 1)) && sleep 0.1
-    quiet=$(wake_sql "SELECT $worker $sessions HAVING count(*) FILTER (WHERE listener) = 1
-      AND $worker > max(query_start) FILTER (WHERE listener) AND bool_and(state = 'idle')
-      AND $worker < clock_timestamp() - interval '3 seconds'")
-  done
-  woke=f && attempt=0
-  [ -z "$quiet" ] || { notified=$(wake_sql "SELECT clock_timestamp()") && wake_sql "NOTIFY storyos_work" >/dev/null; }
-  while [ -n "$quiet" ] && [ "$woke" = f ] && [ "$attempt" -lt 30 ]; do
-    attempt=$((attempt + 1)) && sleep 0.1
-    woke=$(wake_sql "SELECT coalesce($worker > '$quiet' AND $worker < '$notified'::timestamptz + interval '2 seconds',
-      false) $sessions")
+  wake_failure=""
+  for quiet_seconds in 3 6; do
+    quiet="" && attempt=0
+    while [ -z "$quiet" ] && [ "$attempt" -lt 200 ]; do
+      attempt=$((attempt + 1)) && sleep 0.1
+      quiet=$(wake_sql "SELECT $worker $sessions HAVING count(*) FILTER (WHERE listener) = 1
+        AND $worker > max(query_start) FILTER (WHERE listener) AND bool_and(state = 'idle')
+        AND $worker < clock_timestamp() - interval '$quiet_seconds seconds'")
+    done
+    if [ -z "$quiet" ]; then
+      wake_failure="was never quiet for $quiet_seconds seconds after its LISTEN" && break
+    fi
+    requested=$(wake_sql "WITH request AS (UPDATE storyos.memory_work_schedules SET due_at = clock_timestamp()
+      WHERE due_at IS NULL AND (owner_user_id, project_id, work_kind) = (SELECT owner_user_id, project_id, work_kind
+      $wake_row) RETURNING due_at) SELECT due_at FROM request")
+    claim=waits
+    while [ "$claim" = waits ]; do
+      sleep 0.05
+      claim=$(wake_sql "SELECT CASE WHEN clock_timestamp() > '$requested'::timestamptz + interval '2 seconds'
+        THEN 'late' WHEN due_at IS NULL THEN 'claimed' ELSE 'waits' END $wake_row")
+    done
+    if [ "$claim" != claimed ]; then
+      wake_failure="did not claim the request less than 2 seconds after $quiet_seconds quiet seconds" && break
+    fi
   done
   kill "$wake_pid" 2>/dev/null || true
   wait "$wake_pid" 2>/dev/null || true
   wake_pid=""
-  if [ "$woke" != t ]; then
-    echo "The idle packaged $wake_name did not wake at a Wake Notification (quiet after LISTEN: ${quiet:-never})" >&2
+  if [ -n "$wake_failure" ]; then
+    echo "The idle packaged $wake_name $wake_failure" >&2
     cat "$wake_log" >&2
     exit 1
   fi
@@ -558,6 +578,7 @@ run_activation_checks() {
   echo "Running the listen command of the packaged Worker for 1 second"
   assert_packaged_worker_listens "$activation_runtime"
   echo "Waking the idle packaged Worker and the in-process Worker of the Server with a Wake Notification"
+  load_controlled_fixture "$activation_container"
   assert_packaged_process_wakes Worker "$activation_container" env STORYOS_DATABASE_URL="$activation_runtime" "$worker_bin"
   assert_packaged_process_wakes Server "$activation_container" env STORYOS_DATABASE_URL="$activation_runtime" \
     STORYOS_STORAGE_ADMIN_URL="$canary_admin_url" STORYOS_BOOTSTRAP_SESSIONS="$gate_sessions" \
