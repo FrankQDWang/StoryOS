@@ -180,10 +180,23 @@ pub fn start_listener_connection(
 /// The Worker binary and the in-process Worker of the Server give the returned signals to
 /// `storyos_worker::run`. The task of the connection lives as long as the process.
 pub fn start_work_listener(database_url: &str) -> mpsc::Receiver<WakeSignal> {
-    let (channel, wake) = ListenerChannel::coalesced(WakeChannel::Work);
-    let url = database_url.to_owned();
-    let _process_lifetime = start_listener_connection(url, vec![channel], Liveness::Statements);
+    let (_process_lifetime, wake) = work_listener(database_open(database_url.to_owned()));
     wake
+}
+
+/// The listener of the Worker through `open`: one coalesced channel `storyos_work`, with the
+/// liveness statement.
+fn work_listener<F>(
+    open: impl Fn(mpsc::UnboundedSender<Arrival>) -> F + Send + Sync + 'static,
+) -> (JoinHandle<()>, mpsc::Receiver<WakeSignal>)
+where
+    F: Future<Output = Opened> + Send + 'static,
+{
+    let (channel, wake) = ListenerChannel::coalesced(WakeChannel::Work);
+    (
+        spawn_listener(open, vec![channel], Liveness::Statements),
+        wake,
+    )
 }
 
 /// The connect of a listener connection to `database_url`.
