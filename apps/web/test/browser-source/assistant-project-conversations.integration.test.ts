@@ -66,9 +66,6 @@ async function openPanel(setup: Setup) {
   const creates: CreateAgentRunRequest[] = [];
   const watch = runWatchFake();
   const unexpected: string[] = [];
-  // The next Run read waits for `releaseRun`, and then answers with the Run as it is at that time.
-  let heldRun: Promise<void> | undefined;
-  let releaseHeld = () => {};
   const runRead = (run: StoredRun) => ({ ...agentRunFixture, project_scope: scope,
     run_id: run.runId, conversation_id: run.conversationId, status: run.status, results: [],
     decision: ["completed", "refused", "cancelled"].includes(run.status)
@@ -82,7 +79,8 @@ async function openPanel(setup: Setup) {
   // The fake matches the method and the whole path. It records and throws on each other request.
   const fetchImpl: typeof fetch = async (input, init) => {
     const path = new URL(input instanceof Request ? input.url : input).pathname;
-    const name = `${init?.method ?? "GET"} ${path.startsWith(`${P}/`) ? path.slice(P.length) : path}`;
+    // A path outside the Project keeps its prefix, so it matches no route.
+    const name = `${init?.method ?? "GET"} ${path.startsWith(`${P}/`) ? path.slice(P.length) : `outside ${path}`}`;
     if (name === "GET /assistance") return jsonResponse({ ...assistanceFixture, project_scope: scope });
     if (name === "GET /skills") return jsonResponse({ ...skillsFixture, project_scope: scope, skills: [] });
     if (name === "GET /manuscript/tree") return jsonResponse({ ...treeFixture, project_scope: scope,
@@ -111,12 +109,7 @@ async function openPanel(setup: Setup) {
     }
     if (runs.some((run) => name === `GET /agent-runs/${run.runId}/watch`)) return watch.answer(init);
     const read = runs.find((run) => name === `GET /agent-runs/${run.runId}`);
-    if (read !== undefined) {
-      const gate = heldRun;
-      heldRun = undefined;
-      await gate;
-      return jsonResponse(runRead(read));
-    }
+    if (read !== undefined) return jsonResponse(runRead(read));
     if (name === "POST /anti-forgery-challenges") return jsonResponse(challengeFixture);
     if (name !== "POST /agent-runs") {
       unexpected.push(name);
@@ -177,12 +170,6 @@ async function openPanel(setup: Setup) {
       await mount();
     },
     text: () => host.querySelector("textarea")!.value,
-    /** Holds the next Run read until `releaseRun`. */
-    holdRunRead: () => { heldRun = new Promise((resolve) => { releaseHeld = resolve; }); },
-    releaseRun: async () => {
-      await act(async () => { releaseHeld(); });
-      await settle();
-    },
     /** Sends the newest Run of the open Run Watch, as it is now, as one event. */
     refresh: async () => {
       const runId = host.querySelector("[data-writing-assistant]")!.getAttribute("data-assistant-run-id");
@@ -380,25 +367,4 @@ it.each([
     expect({ waiting, opened, saved, conversation: panel.creates[0]!.create_agent_run_input.conversation.kind }).toEqual({
       waiting: 0, opened: status, saved: { creates: 0, text: "Help." },
       conversation: status === null ? "existing" : "new" });
-  });
-
-it("sends a message that waited for the save one time when a later Run read gives the same Run and Conversation",
-  async () => {
-    const stored = run(id("f16"), B, "B first", { status: "claimed" });
-    const panel = await openPanel({ stored, saving: true });
-    // A check of the author whose Run read answers after the event that settles the Run.
-    panel.holdRunRead();
-    await panel.click("[data-assistant-inspect]");
-    stored.status = "completed";
-    await panel.refresh();
-    await panel.send("Help.");
-    const waiting = panel.creates.length;
-    // The read makes a new reference of the same Run and Conversation.
-    await panel.releaseRun();
-    await panel.saved();
-    await expect.poll(() => panel.creates.length).toBe(1);
-
-    expect({ waiting, creates: panel.creates.map((create) => [create.create_agent_run_input.author_message.text,
-      create.create_agent_run_input.conversation]) }).toEqual({
-      waiting: 0, creates: [["Help.", { kind: "existing", conversation_id: B }]] });
   });

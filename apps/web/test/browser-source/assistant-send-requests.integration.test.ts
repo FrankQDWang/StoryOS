@@ -23,6 +23,7 @@ const TREE = `GET ${P}/manuscript/tree`;
 const CHALLENGE = `POST ${P}/anti-forgery-challenges`;
 const CREATE = `POST ${P}/agent-runs`;
 const RUN = `GET ${P}/agent-runs/${createFixture.effect.run_id}`;
+const ACTIVITY = `GET ${P}/activity`;
 const MESSAGE = "Help with this passage.";
 const UNAVAILABLE = "写作助手当前不可用。你仍可以直接写作。";
 
@@ -51,7 +52,8 @@ const drained = () => act(() => new Promise<void>((resolve) => {
  * Opens the panel with one selection reference on a fake Server, and forgets the requests of the open. `answers`
  * replaces the answer of a later request, and the fake holds the answer of each later request of `held` until `release`.
  */
-async function openPanel({ answers = {}, held = [] }: { answers?: Record<string, () => Response>;
+async function openPanel({ answers = {}, held = [] }: {
+  answers?: Record<string, (init: RequestInit | undefined) => Response>;
   held?: string[] } = {}) {
   const requests: string[] = [];
   const unexpected: string[] = [];
@@ -132,6 +134,7 @@ async function openPanel({ answers = {}, held = [] }: { answers?: Record<string,
       await userEvent.click(host.querySelector("button.send-button")!);
     },
     isHeld: (route: string) => releases.has(route),
+    refresh: () => act(async () => { host.querySelector<HTMLButtonElement>("[data-assistant-inspect]")!.click(); }),
     release: async (route: string) => { await act(async () => { releases.get(route)!(); }); },
     /** Waits until the panel read the answer of `route` and took each step that follows it. */
     handled: async (route: string) => {
@@ -189,6 +192,36 @@ it.each([
 
   expect({ shown: shown.slice(2), early: early.slice(2), later: panel.requests.slice(2), status: panel.view().status })
     .toEqual({ shown: [CREATE, RUN], early: [CREATE, RUN], later: requests, status });
+});
+
+// ADR 0112 section 6: the follow of the request exists from the send, and after a lost acknowledgement it sends no
+// request until `刷新`. `刷新` then searches the Activity for the Run, reads it, and opens its Run Watch.
+it("sends no request after a lost acknowledgement until `刷新`, also after 60 s and a hidden page", async () => {
+  let correlation = "";
+  const panel = await openPanel({ answers: {
+    [CREATE]: (init) => {
+      correlation = (JSON.parse(String(init?.body)) as CreateAgentRunRequest).create_agent_run_input.correlation_id;
+      throw new TypeError("Failed to fetch");
+    },
+    [ACTIVITY]: () => new Response(`data: ${JSON.stringify({ event_kind: "agent_run_created", project_scope: scope,
+      correlation_id: correlation, payload: { run_id: createFixture.effect.run_id } })}\n\n`,
+    { headers: { "content-type": "text/event-stream" } }) } });
+  await panel.send();
+  await expect.poll(() => panel.view().status).toBe("无法确认请求结果，请稍后检查。");
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  await act(async () => {
+    vi.advanceTimersByTime(60_000);
+    globalThis.dispatchEvent(new PageTransitionEvent("pagehide", { persisted: true }));
+    globalThis.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }));
+  });
+  await drained();
+  const waiting = panel.requests.slice(2);
+  vi.useRealTimers();
+
+  await panel.refresh();
+  await expect.poll(() => panel.requests.slice(2)).toEqual([CREATE, ACTIVITY, RUN, `${RUN}/watch`]);
+
+  expect({ waiting, status: panel.view().status }).toEqual({ waiting: [CREATE], status: null });
 });
 
 it("opens the tree read and the Challenge request at the same time", async () => {

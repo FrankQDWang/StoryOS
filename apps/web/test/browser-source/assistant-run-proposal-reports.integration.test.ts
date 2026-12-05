@@ -27,6 +27,7 @@ const LIST = `GET ${P}/chapters/${CHAPTER}/open-proposals`;
 const LIST_B = `GET ${P}/chapters/${CHAPTER_B}/open-proposals`;
 const RUN_READ = `GET ${P}/agent-runs/${RUN}`;
 const WATCH = `${RUN_READ}/watch`;
+const SOURCES = `${RUN_READ}/research-sources`;
 const SESSION_CREATE = `POST ${P}/editor-sessions`;
 const SESSION_READ = `GET ${P}/editor-sessions/${SESSION}`;
 const SWITCH = `PUT ${P}/current-chapter`;
@@ -239,7 +240,7 @@ function fakeServer() {
     if (name === `GET ${P}/assistance`) return jsonResponse({ ...assistanceFixture, project_scope: scope });
     if (name === `GET ${P}/skills`) return jsonResponse({ ...skillsFixture, project_scope: scope, skills: [] });
     // The tests are not about these reads.
-    if (name === `GET ${P}/manuscript/statistics` || name === `${RUN_READ}/research-sources`) {
+    if (name === `GET ${P}/manuscript/statistics` || name === SOURCES) {
       return problem(404, "resource_unavailable");
     }
     const listed = Object.keys(TEXTS).find((chapter) => name === `GET ${P}/chapters/${chapter}/open-proposals`);
@@ -330,10 +331,6 @@ async function openWorkspace(server: Server) {
       const editor = root.querySelector(MANUSCRIPT_EDITOR_SELECTOR);
       return editor !== null && manuscriptIsEditable(editor);
     },
-    /** Waits two frames, so that the effects of the last answer started their requests. */
-    rendered: async () => {
-      for (let frame = 0; frame < 2; frame += 1) await new Promise((resolve) => requestAnimationFrame(resolve));
-    },
     /** The candidate text of the suggestion card of `proposal`, or undefined when the editor shows no card. */
     card: (proposal: Proposal) => loaded.root.querySelector(`.block-proposal[data-proposal-id="${proposal.proposalId}"]`)
       ?.textContent?.includes(proposal.text) === true ? proposal.text : undefined,
@@ -370,16 +367,19 @@ it("sends no read of the open suggestions for five events and the settling event
   const workspace = await openOnRun(server);
   const before = server.requests.length;
 
-  for (let event = 0; event < 5; event += 1) await answerRun(server);
-  const working = server.suggestionReads(before);
+  // The same body five times. The page takes each event before the next one.
+  for (let event = 0; event < 5; event += 1) {
+    server.send();
+    await expect.poll(() => server.watch.last.read).toBe(true);
+  }
   server.run = runRead("completed", [opened(OWN)]);
   server.send();
-  await expect.poll(() => workspace.settled() && server.inFlight === 0).toBe(true);
-  await workspace.rendered();
+  // The read of the research sources of the settled Run comes from the same render as the reads of its Proposals.
+  await expect.poll(() => workspace.settled() && server.requests.includes(SOURCES) && server.inFlight === 0).toBe(true);
 
-  expect({ working, settling: server.suggestionReads(before), shown: workspace.card(OWN), runReads: server.runReads(),
-    events: server.events, unexpected: server.unexpected }).toEqual({ working: [], settling: [], shown: OWN.text,
-    runReads: 1, events: 6, unexpected: [] });
+  expect({ reads: server.suggestionReads(before), shown: workspace.card(OWN), runReads: server.runReads(),
+    events: server.events, unexpected: server.unexpected }).toEqual({ reads: [], shown: OWN.text, runReads: 1,
+    events: 6, unexpected: [] });
 });
 
 it("shows a second Proposal of a settled call of the Run after the event that has it, also during a Tool request",
@@ -507,12 +507,12 @@ it("reads the revision of a Proposal again at the next event after the read of t
   server.answerNext(proposalRead(EARLIER_REVISED.proposalId), OTHER);
 
   await answerRun(server);
-  await workspace.rendered();
-  const mismatched = workspace.card(EARLIER[0]!);
+  // The read of the panel gave another Proposal, so the editor keeps the card of the earlier revision.
+  await expect.poll(() => workspace.card(EARLIER[0]!)).toBe(EARLIER[0]!.text);
   await answerRun(server);
 
   await expect.poll(() => workspace.card(EARLIER_REVISED)).toBe(EARLIER_REVISED.text);
-  expect({ mismatched, unexpected: server.unexpected }).toEqual({ mismatched: EARLIER[0]!.text, unexpected: [] });
+  expect(server.unexpected).toEqual([]);
 });
 
 it("reads the open suggestions again at the next event after a Proposal read of the editor failed", async () => {

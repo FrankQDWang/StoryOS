@@ -2,6 +2,8 @@ import { act, createElement } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import agentRunFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-agent-run.json";
 import assistanceFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-project-assistance.json";
+import cancelFixture from "../../../../generated/golden-wire/storyos-public-release-1/cancel-agent-run.json";
+import challengeFixture from "../../../../generated/golden-wire/storyos-public-release-1/create-project-command-challenge.json";
 import proposalFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-proposal.json";
 import skillsFixture from "../../../../generated/golden-wire/storyos-public-release-1/list-skills.json";
 import type { GetAgentRunResponse } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
@@ -10,18 +12,30 @@ import { openPanelHost, seedProseRequest } from "./assistant-panel-harness.ts";
 import { runWatchFake } from "./run-watch-fake.ts";
 import { CHAPTER, OWNER, PROJECT, jsonResponse } from "./scenario.ts";
 
-// ADR 0112 section 6: the panel keeps one Run Watch for a Run that works, and reads the Run only in the recovery.
+// ADR 0112 section 6: one follow of the request record sends each Run read and opens each Run Watch, one step at a
+// time. The panel sends no Run read on a timer.
 const id = (suffix: string) => `018f0000-0000-7001-8000-000000208${suffix}`;
 const RUN = id("101");
+const CORRELATION = id("131");
 const scope = { owner_user_id: OWNER, project_id: PROJECT };
 const P = `/api/v1/projects/${PROJECT}`;
 const RUN_READ = `GET ${P}/agent-runs/${RUN}`;
 const WATCH = `${RUN_READ}/watch`;
+const ACTIVITY = `GET ${P}/activity`;
+const CHALLENGE = `POST ${P}/anti-forgery-challenges`;
+const CANCEL = `POST ${P}/agent-runs/${RUN}/cancel`;
 const PROPOSAL = id("121");
 const PROPOSAL_READ = `GET ${P}/proposals/${PROPOSAL}`;
+// One letter for each request in a request list.
+const LETTERS: Record<string, string> = { [ACTIVITY]: "A", [RUN_READ]: "R", [WATCH]: "W", [CHALLENGE]: "C",
+  [CANCEL]: "X", [PROPOSAL_READ]: "Q" };
 const P1 = "无法确认请求结果，请稍后检查。";
 const P2 = "登录状态已过期，请刷新页面。";
 const P3 = "请求结果暂不可读取，请稍后检查。";
+// The sentence of a run control while it waits for its Run read.
+const CHECKING = "正在确认任务操作…";
+/** The search found no Run of the request. */
+const STILL = "请求结果仍待确认。请稍后检查。";
 
 const runRead = (status: GetAgentRunResponse["status"], fields: Partial<GetAgentRunResponse> = {}) =>
   ({ ...agentRunFixture, project_scope: scope, run_id: RUN, status, decision: { kind: "absent" }, ...fields });
@@ -29,6 +43,8 @@ const ANSWER = "Keep the second sentence.";
 const WORKING = runRead("claimed");
 const DONE = runRead("completed", { decision: { kind: "advisory", decision_id: id("111"), selected: true, text: ANSWER,
   continuation: { kind: "absent" } } } as Partial<GetAgentRunResponse>);
+// A settled answer of another Run. Had the panel applied it, the panel would show the Run settled.
+const FOREIGN = { ...DONE, run_id: id("102") };
 const plan = (status: string) => [{ text: "读第一章", status: "completed" }, { text: "改写第三章", status }];
 // A Run that works, with a search line, a plan, and the text that the model writes.
 const PREVIEW = runRead("claimed", { decision: { kind: "tool_request", decision_id: id("112"),
@@ -46,6 +62,8 @@ const REVISED = runRead("claimed", { decision: { kind: "prose_change", decision_
     base_authoritative_revision_id: id("115"), candidate_text: "Revised.", explanation: "Keep the voice.", current: null,
     outcome: { kind: "revised", proposal_id: PROPOSAL, operation_id: id("116"), revision_id: id("117"),
       validation_receipt_id: id("118"), prior_revision_id: id("119") } }] } } as Partial<GetAgentRunResponse>);
+const SOURCE = { ...proposalFixture, project_scope: scope, proposal: { ...proposalFixture.proposal, proposal_id: PROPOSAL,
+  source: { kind: "agent_run_decision", run_id: RUN, decision_id: id("113") } } };
 
 // The problems of the Server (crates/storyos-server/src/lib.rs): `authentication_required` (401),
 // `resource_unavailable` (404), and `project_store_unavailable` (503).
@@ -62,6 +80,14 @@ type Answer = (init: RequestInit | undefined) => Response | Promise<Response>;
 const ok = (body: object): Answer => () => jsonResponse(body);
 /** An answer that never comes. */
 const NEVER: Answer = () => new Promise<Response>(() => {});
+/** An answer that comes when the test gives it. `used` is true when the page read the body of the response. */
+function gate() {
+  let give: (answer: Answer) => void = () => {};
+  const given = new Promise<Answer>((resolve) => { give = resolve; });
+  let response: Response | undefined;
+  const answer: Answer = async (init) => (response = await (await given)(init));
+  return { answer, give: (next: Answer) => give(next), used: () => response?.bodyUsed === true };
+}
 
 /** Runs the next task. A message is a task also when the test fakes `setTimeout`. */
 const nextTask = () => new Promise((resolve) => {
@@ -69,50 +95,61 @@ const nextTask = () => new Promise((resolve) => {
   channel.port1.onmessage = resolve;
   channel.port2.postMessage(undefined);
 });
+const task = () => act(async () => { await nextTask(); });
 /** Runs tasks until `done` gives true. Fails after 100 tasks. */
 const until = async (done: () => boolean) => {
   for (let turn = 0; !done(); turn += 1) {
     if (turn === 100) throw new Error("The state did not come");
-    await nextTask();
+    await task();
   }
 };
+/**
+ * Runs tasks until `done` gives true, and then one task more. The steps of the page after the read of a body are
+ * microtasks, and they end before the next task.
+ */
+const after = async (done: () => boolean) => {
+  await until(done);
+  await task();
+};
+/** True when the follow waits: its timer of the wait is the only timer. */
+const inWait = () => vi.getTimerCount() === 1;
 /** Makes the browser storage refuse each record, as a full storage does (#1696). */
 const refuseStorage = () => vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
   throw new DOMException("full", "QuotaExceededError");
 });
-const settle = async () => {
-  for (let turn = 0; turn < 20; turn += 1) await act(async () => { await nextTask(); });
-};
-const advance = async (ms: number) => {
-  await act(async () => { vi.advanceTimersByTime(ms); });
-  await settle();
-};
+const advance = (ms: number) => act(async () => { vi.advanceTimersByTime(ms); });
 
 interface Server {
   fetchImpl: typeof fetch;
   watch: ReturnType<typeof runWatchFake>;
   requests: string[];
   unexpected: string[];
+  /** The served requests, one letter for each. */
+  letters(): string;
   /** The number of the served requests `name`. */
   count(name: string): number;
 }
 
 /**
- * A fake Server of the Run `RUN`. It serves the assistance, the Skills, and the research sources, and it answers each
- * Run read, each open of the Run Watch, and each Proposal read with the next answer of its queue. It records and throws
- * on each other request.
+ * A fake Server of the Run `RUN`. It serves the assistance, the Skills, the research sources, the Command Challenge,
+ * and the cancel of the Run. It answers each Activity read, Run read, open of the Run Watch, and Proposal read with the
+ * next answer of its queue. After its queue, an Activity read and a Run read get no answer, and an open gets a Run
+ * Watch that the test holds. It records each served request, and it records and throws on each other request.
  */
 function fakeServer(queues: Partial<Record<string, Answer[]>>): Server {
   const watch = runWatchFake();
   const requests: string[] = [];
   const unexpected: string[] = [];
+  const after: Record<string, Answer> = { [ACTIVITY]: NEVER, [RUN_READ]: NEVER, [WATCH]: (init) => watch.answer(init),
+    [CHALLENGE]: ok(challengeFixture), [CANCEL]: ok({ ...cancelFixture, project_scope: scope,
+      receipt: { ...cancelFixture.receipt, project_scope: scope }, effect: { ...cancelFixture.effect, run_id: RUN } }) };
   const fetchImpl: typeof fetch = async (input, init) => {
     const name = `${init?.method ?? "GET"} ${new URL(input instanceof Request ? input.url : input).pathname}`;
     if (name === `GET ${P}/assistance`) return jsonResponse({ ...assistanceFixture, project_scope: scope });
     if (name === `GET ${P}/skills`) return jsonResponse({ ...skillsFixture, project_scope: scope, skills: [] });
     // The panel reads the research sources of a settled Run. These tests are not about them.
     if (name === `${RUN_READ}/research-sources`) return problem(404, "resource_unavailable")();
-    const answer = queues[name]?.shift();
+    const answer = queues[name]?.shift() ?? after[name];
     if (answer === undefined) {
       unexpected.push(name);
       throw new Error(`unexpected request: ${name}`);
@@ -121,18 +158,13 @@ function fakeServer(queues: Partial<Record<string, Answer[]>>): Server {
     return await answer(init);
   };
   const server: Server = { fetchImpl, watch, requests, unexpected,
+    letters: () => requests.map((request) => LETTERS[request]).join(""),
     count: (name) => requests.filter((request) => request === name).length };
   servers.push(server);
   return server;
 }
 /** The answer of an open that the fake Run Watch holds. */
 const held = (server: () => Server): Answer => (init) => server().watch.answer(init);
-/** An answer that waits for `release`. */
-function waiting(answer: Answer) {
-  let release = () => {};
-  const gate = new Promise<void>((resolve) => { release = resolve; });
-  return { answer: (async (init) => { await gate; return answer(init); }) as Answer, release: () => release() };
-}
 
 const servers: Server[] = [];
 const panels: ReturnType<typeof openPanelHost>[] = [];
@@ -147,12 +179,14 @@ afterEach(async () => {
 });
 
 /**
- * Mounts the panel on a stored request of `RUN`, and gives the state of the panel. `requested` is the Conversation of
- * the address.
+ * Mounts the panel on a stored request of `RUN`, or of a request with no Run ID (`search`), and gives the state of the
+ * panel. `requested` is the Conversation of the address. A request with no `snapshot` has no Snapshot ID.
  */
-async function mount(server: Server, requested?: string) {
-  seedProseRequest({ scope, message: "Help.", chapterId: CHAPTER, correlationId: id("131"), idempotencyKey: id("132"),
-    snapshotId: id("133"), runId: RUN, conversationId: agentRunFixture.conversation_id });
+async function mount(server: Server, { requested, search = false, snapshot = true }: { requested?: string;
+  search?: boolean; snapshot?: boolean } = {}) {
+  seedProseRequest({ scope, message: "Help.", chapterId: CHAPTER, correlationId: CORRELATION, idempotencyKey: id("132"),
+    ...snapshot ? { snapshotId: id("133") } : {},
+    ...search ? {} : { runId: RUN, conversationId: agentRunFixture.conversation_id } });
   const panel = openPanelHost();
   panels.push(panel);
   await act(async () => {
@@ -160,140 +194,157 @@ async function mount(server: Server, requested?: string) {
       canSubmit: true, baseUrl: location.origin, fetchImpl: server.fetchImpl, cryptoImpl: crypto },
     requestedConversationId: requested }));
   });
-  await settle();
+  const state = () => ({
+    working: panel.host.querySelector("[data-assistant-run-status]") !== null,
+    result: panel.host.querySelector("[data-assistant-current-run] .assistant-result")?.textContent ?? null,
+    status: [...panel.host.querySelectorAll("[role=status]")].map((line) => line.textContent),
+  });
+  const click = (selector: string) => act(async () => { panel.host.querySelector<HTMLButtonElement>(selector)!.click(); });
   return {
     panel,
+    state,
+    /** The shown Run: its first result line, `working` for a request with no result, or `none`. */
+    shown: () => state().result ?? (state().working ? "working" : "none"),
     close: async () => {
       panels.splice(panels.indexOf(panel), 1);
       await panel.close();
     },
-    state: () => ({
-      working: panel.host.querySelector("[data-assistant-run-status]") !== null,
-      result: panel.host.querySelector("[data-assistant-current-run] .assistant-result")?.textContent ?? null,
-      status: [...panel.host.querySelectorAll("[role=status]")].map((line) => line.textContent),
-    }),
-    check: async () => {
-      await act(async () => { panel.host.querySelector<HTMLButtonElement>("[data-assistant-inspect]")!.click(); });
-      await settle();
-    },
+    check: () => click("[data-assistant-inspect]"),
+    cancel: () => click("[data-cancel-agent-run]"),
   };
 }
+/** Sends `run` on the newest Run Watch, and waits until the page took it. */
 const send = async (server: Server, run: object) => {
   await act(async () => { server.watch.last.send(run); });
-  await settle();
+  await after(() => server.watch.last.read);
 };
-const end = async (server: Server) => {
-  await act(async () => { server.watch.last.end(); });
-  await settle();
-};
+const end = (server: Server) => act(async () => { server.watch.last.end(); });
+const page = (event: "pagehide" | "pageshow") =>
+  act(async () => { globalThis.dispatchEvent(new PageTransitionEvent(event, { persisted: true })); });
 
 it("keeps one Run Watch that sends no event, and sends no Run read while 30 seconds pass", async () => {
-  const server: Server = fakeServer({ [RUN_READ]: [ok(WORKING)], [WATCH]: [held(() => server)] });
+  const server = fakeServer({ [RUN_READ]: [ok(WORKING)] });
   const { close } = await mount(server);
+  await until(() => server.watch.open === 1);
 
   await advance(30_000);
-  const during = { requests: [...server.requests], open: server.watch.open };
+  const during = { requests: server.letters(), open: server.watch.open };
   await close();
 
   expect({ during, closed: server.watch.watches.map((watch) => watch.closed), unexpected: server.unexpected }).toEqual({
-    during: { requests: [RUN_READ, WATCH], open: 1 }, closed: [true], unexpected: [] });
+    during: { requests: "RW", open: 1 }, closed: [true], unexpected: [] });
 });
 
 it.each([
-  ["a Run that works", PREVIEW, "I revise the passage"],
+  ["a Run that works", PREVIEW, SEARCHED],
   ["a Run that works no more", SETTLED, RESULT],
 ])("shows the same panel for an event and for the answer of a Run read with the body of %s", async (_, body, text) => {
-  const byEvent: Server = fakeServer({ [RUN_READ]: [ok(WORKING)], [WATCH]: [held(() => byEvent)] });
+  const byEvent = fakeServer({ [RUN_READ]: [ok(WORKING)] });
   const first = await mount(byEvent);
+  await until(() => byEvent.watch.open === 1);
   await send(byEvent, body);
+  await until(() => first.panel.host.textContent?.includes(text) === true);
   const fromEvent = first.panel.host.innerHTML;
-  const shows = first.panel.host.textContent?.includes(text);
   await first.close();
-  const byRead: Server = fakeServer({ [RUN_READ]: [ok(WORKING), ok(body)], [WATCH]: [held(() => byRead)] });
+  const byRead = fakeServer({ [RUN_READ]: [ok(WORKING), ok(body)] });
   const second = await mount(byRead);
+  await until(() => byRead.watch.open === 1);
 
   await second.check();
+  await until(() => second.panel.host.textContent?.includes(text) === true);
 
-  expect({ fromRead: second.panel.host.innerHTML, shows,
-    unexpected: [...byEvent.unexpected, ...byRead.unexpected] }).toEqual({ fromRead: fromEvent, shows: true,
-    unexpected: [] });
+  expect({ fromRead: second.panel.host.innerHTML, unexpected: [...byEvent.unexpected, ...byRead.unexpected] })
+    .toEqual({ fromRead: fromEvent, unexpected: [] });
 });
 
 // The recovery after a Run Watch that gave an event starts at once.
 it.each([
-  ["works, reads the Run one time and opens the Run Watch again", WORKING, [RUN_READ, WATCH, RUN_READ, WATCH],
+  ["works, reads the Run one time and opens the Run Watch again", WORKING, "RWRW",
     { working: true, result: null, status: [] }],
-  ["works no more, reads the Run one time and opens no Run Watch", DONE, [RUN_READ, WATCH, RUN_READ],
+  ["works no more, reads the Run one time and opens no Run Watch", DONE, "RWR",
     { working: false, result: ANSWER, status: [] }],
 ] as const)("when the Run Watch ends and the Run %s", async (_, answer, requests, shown) => {
-  const server: Server = fakeServer({ [RUN_READ]: [ok(WORKING), ok(answer)],
-    [WATCH]: [held(() => server), held(() => server)] });
+  const server = fakeServer({ [RUN_READ]: [ok(WORKING), ok(answer)] });
   const { state } = await mount(server);
+  await until(() => server.watch.open === 1);
   await send(server, WORKING);
 
   await end(server);
-  const recovered = [...server.requests];
+  await until(() => server.letters() === requests && state().working === shown.working);
   // A settled Run gets no request in the next 60 s.
   if (!shown.working) await advance(60_000);
 
-  expect({ recovered, requests: server.requests, state: state(), unexpected: server.unexpected }).toEqual({
-    recovered: requests, requests, state: shown, unexpected: [] });
+  expect({ requests: server.letters(), state: state(), unexpected: server.unexpected }).toEqual({
+    requests, state: shown, unexpected: [] });
 });
 
 it.each([
   ["after an event", false],
   ["after a part of the response with no event, which starts the 40 seconds again", true],
 ] as const)("closes a Run Watch that gives no byte for 40 seconds %s, and starts the recovery", async (_, part) => {
-  const server: Server = fakeServer({ [RUN_READ]: [ok(WORKING), ok(WORKING)],
-    [WATCH]: [held(() => server), held(() => server)] });
+  const server = fakeServer({ [RUN_READ]: [ok(WORKING), ok(WORKING)] });
   await mount(server);
+  await until(() => server.watch.open === 1);
   await send(server, WORKING);
   if (part) {
     await advance(39_999);
     await act(async () => { server.watch.last.comment(); });
-    await settle();
+    await after(() => server.watch.last.read);
   }
 
   await advance(39_999);
-  const before = { requests: server.requests.length, closed: server.watch.last.closed };
+  const before = { requests: server.letters(), closed: server.watch.last.closed };
   await advance(1);
+  await until(() => server.letters() === "RWRW");
 
-  expect({ before, closed: server.watch.watches.map((watch) => watch.closed), requests: server.requests,
-    unexpected: server.unexpected }).toEqual({ before: { requests: 2, closed: false }, closed: [true, false],
-    requests: [RUN_READ, WATCH, RUN_READ, WATCH], unexpected: [] });
+  expect({ before, closed: server.watch.watches.map((watch) => watch.closed), unexpected: server.unexpected })
+    .toEqual({ before: { requests: "RW", closed: false }, closed: [true, false], unexpected: [] });
 });
 
 // The Server sends the first event at once after the open (ADR 0112 section 5).
-it.each([
-  ["ends before its first event", (server: Server) => end(server)],
-  ["gives no byte for 40 seconds after the open", () => advance(40_000)],
-] as const)("treats a Run Watch that %s as an open with no answer: P1, and the recovery after 1 s", async (_, lose) => {
-  const server: Server = fakeServer({ [RUN_READ]: [ok(WORKING), ok(WORKING)],
-    [WATCH]: [held(() => server), held(() => server)] });
+it("treats a Run Watch that gives no byte for 40 seconds after the open as an open with no answer: P1, and the "
+  + "recovery after 1 s", async () => {
+  const server = fakeServer({ [RUN_READ]: [ok(WORKING), ok(WORKING)] });
   const { state } = await mount(server);
+  await until(() => server.watch.open === 1);
 
-  await lose(server);
-  const lost = { requests: server.requests.length, status: state().status };
+  await advance(40_000);
+  await until(() => state().status.includes(P1) && inWait());
+  const lost = server.letters();
   await advance(999);
-  const early = server.requests.length;
+  const early = server.letters();
   await advance(1);
+  await until(() => server.letters() === "RWRW");
 
-  expect({ lost, early, requests: server.requests, unexpected: server.unexpected }).toEqual({
-    lost: { requests: 2, status: [P1] }, early: 2, requests: [RUN_READ, WATCH, RUN_READ, WATCH], unexpected: [] });
+  expect({ lost, early, closed: server.watch.watches[0]!.closed, unexpected: server.unexpected }).toEqual({
+    lost: "RW", early: "RW", closed: true, unexpected: [] });
 });
 
 // The panel closes the Run Watch only when the Run works no more, at its unmount, and at `pagehide`: a select of
 // another Conversation cannot occur while the Run works.
 it("refuses another Conversation from the controls and from the address while the Run works, and keeps the Run Watch",
   async () => {
-    const server: Server = fakeServer({ [RUN_READ]: [ok(WORKING)], [WATCH]: [held(() => server)] });
-    const { panel, state } = await mount(server, id("141"));
+    const server = fakeServer({ [RUN_READ]: [ok(WORKING)] });
+    const { panel, state } = await mount(server, { requested: id("141") });
+    await until(() => server.watch.open === 1 && state().status.length > 0);
     const control = (name: string) => panel.host.querySelector<HTMLButtonElement>(`[${name}]`)!.disabled;
 
     expect({ controls: [control("data-assistant-new-conversation"), control("data-assistant-conversation-history")],
-      status: state().status, requests: server.requests, open: server.watch.open, unexpected: server.unexpected })
-      .toEqual({ controls: [true, true], status: ["找不到这段对话。"], requests: [RUN_READ, WATCH], open: 1,
-        unexpected: [] });
+      status: state().status, requests: server.letters(), open: server.watch.open, unexpected: server.unexpected })
+      .toEqual({ controls: [true, true], status: ["找不到这段对话。"], requests: "RW", open: 1, unexpected: [] });
+  });
+
+it.each([
+  ["the status 503 gives P1", problem(503, "project_store_unavailable"), P1],
+  ["the status 401 gives P2", problem(401, "authentication_required"), P2],
+] as const)("for the Run read at the mount, %s, also after the refusal of the Conversation of the address",
+  async (_, failure, sentence) => {
+    const server = fakeServer({ [RUN_READ]: [failure] });
+    const { state } = await mount(server, { requested: id("141") });
+
+    await until(() => state().status.join() === sentence);
+
+    expect({ requests: server.letters(), unexpected: server.unexpected }).toEqual({ requests: "R", unexpected: [] });
   });
 
 describe.each(FAILURES)("after %s", (_, failure) => {
@@ -302,17 +353,18 @@ describe.each(FAILURES)("after %s", (_, failure) => {
     async (place) => {
       const name = place === "the Run read" ? RUN_READ : WATCH;
       const server: Server = fakeServer(place === "the Run read"
-        ? { [RUN_READ]: [ok(WORKING), ...Array(5).fill(failure), ok(WORKING), failure, ok(WORKING)],
-          [WATCH]: [held(() => server), held(() => server), held(() => server)] }
+        ? { [RUN_READ]: [ok(WORKING), ...Array(5).fill(failure), ok(WORKING), failure, ok(WORKING)] }
         : { [RUN_READ]: Array(9).fill(ok(WORKING)),
           [WATCH]: [held(() => server), ...Array(5).fill(failure), held(() => server), failure, held(() => server)] });
       const { state } = await mount(server);
+      await until(() => server.watch.open === 1);
       await send(server, WORKING);
       await end(server);
       /** For each wait: the requests of `name` 1 ms before its end and at its end, and the sentences during it. */
       const measure = async (waits: number[]) => {
         const steps = [];
         for (const ms of waits) {
+          await until(inWait);
           const before = server.count(name);
           await advance(ms - 1);
           const early = { requests: server.count(name) - before, status: state().status };
@@ -323,312 +375,260 @@ describe.each(FAILURES)("after %s", (_, failure) => {
       };
 
       const waits = await measure([1_000, 2_000, 4_000, 8_000, 8_000]);
+      await until(() => server.watch.open === 1 && state().status.length === 0);
       const recovered = state();
       await send(server, WORKING);
       await end(server);
       const reset = await measure([1_000]);
+      await until(() => server.watch.open === 1);
 
       const step = { early: { requests: 0, status: [P1] }, at: 1 };
-      expect({ waits, recovered, reset, open: server.watch.open, unexpected: server.unexpected }).toEqual({
-        waits: Array(5).fill(step), recovered: { working: true, result: null, status: [] }, reset: [step], open: 1,
+      expect({ waits, recovered, reset, unexpected: server.unexpected }).toEqual({
+        waits: Array(5).fill(step), recovered: { working: true, result: null, status: [] }, reset: [step],
         unexpected: [] });
     });
 });
 
-const STOPS = [
-  // ADR 0112 section 6: the page gets a new Client Session Binding only with a document request.
-  ["the status 401 gives the sentence of ADR 0112 section 6", problem(401, "authentication_required"), P2],
-  ["the status 404 gives the sentence of a failed check", problem(404, "resource_unavailable"), P3],
-  // The Server gives no status 300. A proxy can give it, and the panel tries again only after no answer, 429, and 5xx.
-  ["the status 300 gives the sentence of a failed check", () => new Response(null, { status: 300 }), P3],
-] as const;
-describe.each(STOPS)("%s", (_, failure, sentence) => {
-  it.each(["the Run read", "the open"] as const)(
-    "for %s, and the panel sends no more request for the Run, also for `刷新`", async (place) => {
-      const server: Server = fakeServer(place === "the Run read"
-        ? { [RUN_READ]: [ok(WORKING), failure], [WATCH]: [held(() => server)] }
-        : { [RUN_READ]: [ok(WORKING), ok(WORKING)], [WATCH]: [held(() => server), failure] });
-      const { state, check } = await mount(server);
-      await send(server, WORKING);
-
-      await end(server);
-      await advance(60_000);
-      await check();
-
-      expect({ requests: server.requests, state: state(), unexpected: server.unexpected }).toEqual({
-        requests: place === "the Run read" ? [RUN_READ, WATCH, RUN_READ] : [RUN_READ, WATCH, RUN_READ, WATCH],
-        state: { working: true, result: null, status: [sentence] }, unexpected: [] });
-    });
-});
-
-it("closes the Run Watch at once when the answer of `刷新` shows the Run settled, before the panel shows it",
-  async () => {
-    const check = waiting(ok(DONE));
-    const server: Server = fakeServer({ [RUN_READ]: [ok(WORKING), check.answer], [WATCH]: [held(() => server)] });
-    const { state, check: press } = await mount(server);
-    await press();
-
-    // The panel shows a change only after `act`, so the close comes from the answer and not from the shown Run.
-    await act(async () => {
-      check.release();
-      await until(() => server.watch.last.closed);
-    });
-    await settle();
-
-    expect({ requests: server.requests, state: state(), unexpected: server.unexpected }).toEqual({
-      requests: [RUN_READ, WATCH, RUN_READ], state: { working: false, result: ANSWER, status: [] }, unexpected: [] });
-  });
-
-it("opens the Run Watch of the recovery after its read and the Proposal read of its answer, and then keeps the Run "
-  + "settled", async () => {
-  const source = waiting(ok({ ...proposalFixture, project_scope: scope, proposal: { ...proposalFixture.proposal,
-    proposal_id: PROPOSAL, source: { kind: "agent_run_decision", run_id: RUN, decision_id: id("113") } } }));
-  const server: Server = fakeServer({ [RUN_READ]: [ok(WORKING), ok(REVISED)],
-    [WATCH]: [held(() => server), held(() => server)], [PROPOSAL_READ]: [source.answer] });
-  const { state } = await mount(server);
-  await send(server, WORKING);
-  await end(server);
-  const reading = [RUN_READ, WATCH, PROPOSAL_READ].map(server.count);
-
-  await act(async () => { source.release(); });
-  await settle();
-  await send(server, DONE);
-
-  expect({ reading, requests: [RUN_READ, WATCH, PROPOSAL_READ].map(server.count), state: state(),
-    unexpected: server.unexpected }).toEqual({ reading: [2, 1, 1], requests: [2, 2, 1],
-    state: { working: false, result: ANSWER, status: [] }, unexpected: [] });
-});
-
-// The answer of a read of `刷新` that started before an event shows an older state of the Run.
+// A Proposal read is not a Run answer: no step of the follow waits for it.
 it.each([
-  ["the end of the Run", ok(WORKING), DONE, { working: false, result: ANSWER, status: [] }],
-  ["a newer Run Preview", ok(runRead("claimed", { run_preview: { answer_text: "Older text" } } as
-    Partial<GetAgentRunResponse>)), runRead("claimed", { run_preview: { answer_text: "Newer, longer text" } } as
-    Partial<GetAgentRunResponse>), { working: true, result: "Newer, longer text", status: [] }],
-] as const)("keeps %s of an event when the answer of `刷新` that started before the event comes later",
-  async (_, answer, event, shown) => {
-    const check = waiting(answer);
-    const server: Server = fakeServer({ [RUN_READ]: [ok(WORKING), check.answer], [WATCH]: [held(() => server)] });
-    const { state, check: press } = await mount(server);
-    await press();
-
-    await send(server, event);
-    await act(async () => { check.release(); });
-    await settle();
-
-    expect({ requests: server.requests, state: state(), open: server.watch.open, unexpected: server.unexpected })
-      .toEqual({ requests: [RUN_READ, WATCH, RUN_READ], state: shown, open: shown.working ? 1 : 0, unexpected: [] });
-  });
-
-it.each([
-  ["after a Run Watch that gave an event, and opens no Run Watch when it finds the Run settled", ok(DONE),
-    async (server: Server) => { await send(server, WORKING); await end(server); }, [],
-    { working: false, result: ANSWER, status: [] }],
-  ["after P1, and its answer clears P1", ok(PREVIEW), async (server: Server) => { await end(server); await advance(1_000); },
-    [P1], { working: true, result: SEARCHED, status: [] }],
-] as const)("sends one Run read for `刷新` during the read of the recovery %s, also when the browser storage refuses "
-  + "the record", async (_, answer, lose, before, shown) => {
-  const recovery = waiting(answer);
-  const server: Server = fakeServer({ [RUN_READ]: [ok(WORKING), recovery.answer],
-    [WATCH]: [held(() => server), held(() => server)] });
-  const { state, check } = await mount(server);
-  await lose(server);
-  const refusal = refuseStorage();
-  await check();
-  const reading = { requests: [...server.requests], status: state().status };
-
-  await act(async () => { recovery.release(); });
-  await settle();
-
-  expect({ reading, refused: refusal.mock.calls.length > 0, requests: server.requests, state: state(),
-    open: server.watch.open, unexpected: server.unexpected }).toEqual({
-    reading: { requests: [RUN_READ, WATCH, RUN_READ], status: before }, refused: true,
-    requests: shown.working ? [RUN_READ, WATCH, RUN_READ, WATCH] : [RUN_READ, WATCH, RUN_READ], state: shown,
-    open: shown.working ? 1 : 0, unexpected: [] });
-});
-
-it("stops the follow when the read of `刷新` gets the status 401, and shows only the sentence of the stop",
-  async () => {
-    const server: Server = fakeServer({ [RUN_READ]: [ok(WORKING), problem(401, "authentication_required")],
-      [WATCH]: [held(() => server)] });
-    const { state, check } = await mount(server);
-
-    await check();
-    const closed = server.watch.last.closed;
-    await advance(60_000);
-    await check();
-
-    expect({ requests: server.requests, state: state(), closed, unexpected: server.unexpected }).toEqual({
-      requests: [RUN_READ, WATCH, RUN_READ], state: { working: true, result: null, status: [P2] }, closed: true,
-      unexpected: [] });
-  });
-
-it("takes the answer of the open read of `刷新` for the recovery when the Run Watch ends during that read", async () => {
-  const check = waiting(ok(WORKING));
-  const server: Server = fakeServer({ [RUN_READ]: [ok(WORKING), check.answer],
-    [WATCH]: [held(() => server), held(() => server)] });
-  const { check: press } = await mount(server);
-  await send(server, WORKING);
-  await press();
-
-  await end(server);
-  await act(async () => { check.release(); });
-  await settle();
-
-  expect({ requests: server.requests, open: server.watch.open, unexpected: server.unexpected }).toEqual({
-    requests: [RUN_READ, WATCH, RUN_READ, WATCH], open: 1, unexpected: [] });
-});
-
-it("treats a read of the recovery that gives another Run as a read with no answer: P1, and the read again after 1 s",
-  async () => {
-    const server: Server = fakeServer({ [RUN_READ]: [ok(WORKING), ok({ ...DONE, run_id: id("102") }), ok(WORKING)],
-      [WATCH]: [held(() => server), held(() => server)] });
+  ["passes", ok(SOURCE), []],
+  ["fails", problem(503, "project_store_unavailable"), [P1]],
+] as const)("opens the Run Watch after a read with no wait for the Proposal read of its answer, which %s in the open",
+  async (_, answer, status) => {
+    const source = gate();
+    const server = fakeServer({ [RUN_READ]: [ok(WORKING), ok(REVISED)], [PROPOSAL_READ]: [source.answer] });
     const { state } = await mount(server);
+    await until(() => server.watch.open === 1);
     await send(server, WORKING);
-
     await end(server);
-    const lost = { requests: [...server.requests], state: state() };
-    await advance(1_000);
+    await until(() => server.watch.open === 1);
+    const reading = server.letters();
 
-    expect({ lost, requests: server.requests, state: state(), unexpected: server.unexpected }).toEqual({
-      lost: { requests: [RUN_READ, WATCH, RUN_READ], state: { working: true, result: null, status: [P1] } },
-      requests: [RUN_READ, WATCH, RUN_READ, RUN_READ, WATCH], state: { working: true, result: null, status: [] },
-      unexpected: [] });
+    source.give(answer);
+    await after(source.used);
+
+    expect({ reading, status: state().status, open: server.watch.open, unexpected: server.unexpected }).toEqual({
+      reading: "RWRQW", status, open: 1, unexpected: [] });
   });
 
-// A Proposal read clears no failure sentence: only a later answer of the Run that the panel applies clears it.
-// A Proposal read clears no failure sentence: only a later answer of the Run that the panel applies clears it.
-it.each([
-  ["P2 after the stop", [problem(401, "authentication_required")], (server: Server) => end(server), [P2]],
-  ["P1 in the wait of the recovery", [problem(503, "project_store_unavailable")], (server: Server) => end(server), [P1]],
-  ["P1 while the read of the recovery is open", [problem(503, "project_store_unavailable"), NEVER],
-    async (server: Server) => { await end(server); await advance(1_000); }, [P1]],
-  ["no sentence while the Run Watch is open", [], (server: Server) => send(server, WORKING), []],
-  ["no sentence after the Run settled", [], (server: Server) => send(server, DONE), []],
-] as const)("keeps %s when the Proposal read of an earlier event ends after it", async (_, reads, step, sentence) => {
-  const source = waiting(ok({ ...proposalFixture, project_scope: scope, proposal: { ...proposalFixture.proposal,
-    proposal_id: PROPOSAL, source: { kind: "agent_run_decision", run_id: RUN, decision_id: id("113") } } }));
-  const server: Server = fakeServer({ [RUN_READ]: [ok(WORKING), ...reads], [WATCH]: [held(() => server)],
-    [PROPOSAL_READ]: [source.answer] });
-  const { state } = await mount(server);
-  await send(server, REVISED);
-  await step(server);
-  const before = state();
+// The Proposal read of an earlier answer changes the panel only while that answer is the last applied answer, and it
+// changes no failure sentence.
+describe.each([["passes", ok(SOURCE)], ["fails", problem(503, "project_store_unavailable")]] as const)(
+  "when the Proposal read of an earlier event %s after it", (_, answer) => {
+    it.each([
+      ["P2 after the stop", [problem(401, "authentication_required")], P2],
+      ["P1 in the wait", [problem(503, "project_store_unavailable")], P1],
+      ["P1 while the read after the wait is open", [problem(503, "project_store_unavailable")], P1],
+      ["no sentence while the Run Watch is open", [], WORKING],
+      ["no sentence after the Run settled", [], DONE],
+    ] as const)("keeps %s", async (name, reads, step) => {
+      const source = gate();
+      const server = fakeServer({ [RUN_READ]: [ok(WORKING), ...reads], [PROPOSAL_READ]: [source.answer] });
+      const { state } = await mount(server);
+      await until(() => server.watch.open === 1);
+      await send(server, REVISED);
+      if (typeof step === "object") await send(server, step);
+      else {
+        await end(server);
+        await until(() => state().status.includes(step) && (step === P2 || inWait()));
+        if (name.includes("open")) await advance(1_000);
+      }
+      const before = { state: state(), requests: server.letters() };
 
-  await act(async () => { source.release(); });
-  await settle();
+      source.give(answer);
+      await after(source.used);
 
-  expect({ before: before.status, state: state(), requests: server.requests, unexpected: server.unexpected }).toEqual({
-    before: sentence, state: { ...before, status: sentence },
-    requests: [RUN_READ, WATCH, PROPOSAL_READ, ...reads.map(() => RUN_READ)], unexpected: [] });
+      expect({ before, state: state(), requests: server.letters(), unexpected: server.unexpected }).toEqual({
+        before, state: before.state, requests: before.requests, unexpected: [] });
+    });
+  });
+
+it("shows only the sentence of no Run when the search after the wait of P1 finds no Run, and then sends no request",
+  async () => {
+    const server = fakeServer({ [ACTIVITY]: [problem(503, "project_store_unavailable"), activity("")] });
+    const { state } = await mount(server, { search: true });
+    await until(() => state().status.includes(P1) && inWait());
+
+    await advance(1_000);
+    await until(() => !state().status.includes(P1));
+    await advance(60_000);
+
+    expect({ status: state().status, requests: server.letters(), unexpected: server.unexpected })
+      .toEqual({ status: [STILL], requests: "AA", unexpected: [] });
+  });
+
+// The panel refuses a stored request with no Run ID and no Snapshot ID, and each request of the page has one of them.
+it("shows no request and sends no request for a stored request with no Run ID and no Snapshot ID", async () => {
+  const server = fakeServer({});
+  const { panel, state } = await mount(server, { search: true, snapshot: false });
+  await after(() => true);
+
+  expect({ section: panel.host.querySelector("[data-assistant-current-run]"), status: state().status,
+    requests: server.letters(), unexpected: server.unexpected })
+    .toEqual({ section: null, status: [], requests: "", unexpected: [] });
 });
 
-it("shows P1 when the read of `刷新` gets no answer while the Run Watch is open, keeps the Run Watch, and the next "
-  + "event clears P1", async () => {
-  const server: Server = fakeServer({ [RUN_READ]: [ok(WORKING), problem(503, "project_store_unavailable")],
-    [WATCH]: [held(() => server)] });
-  const { state, check } = await mount(server);
-  await check();
-  const failed = { status: state().status, open: server.watch.open };
-
-  await send(server, PREVIEW);
-
-  expect({ failed, state: state(), requests: server.requests, unexpected: server.unexpected }).toEqual({
-    failed: { status: [P1], open: 1 }, state: { working: true, result: SEARCHED, status: [] },
-    requests: [RUN_READ, WATCH, RUN_READ], unexpected: [] });
-});
-
-it("takes the answer of `刷新` in the wait of the recovery, also when the browser storage refuses the record, and "
-  + "reads the Run again after the wait", async () => {
-  const server: Server = fakeServer({ [RUN_READ]: [ok(WORKING), ok(PREVIEW), ok(WORKING)],
-    [WATCH]: [held(() => server), held(() => server)] });
-  const { state, check } = await mount(server);
-  await end(server);
-  const refusal = refuseStorage();
-
-  await check();
-  const checked = { state: state(), requests: [...server.requests] };
-  await advance(1_000);
-
-  expect({ checked, refused: refusal.mock.calls.length > 0, requests: server.requests, open: server.watch.open,
-    unexpected: server.unexpected }).toEqual({
-    checked: { state: { working: true, result: SEARCHED, status: [] }, requests: [RUN_READ, WATCH, RUN_READ] },
-    refused: true, requests: [RUN_READ, WATCH, RUN_READ, RUN_READ, WATCH], open: 1, unexpected: [] });
-});
-
-// A read of `刷新` can start while an open waits for its answer. When the open fails with the status 401, the answer of
-// that read comes after the stop.
-it.each([
-  ["a Run that works changes nothing", ok(WORKING), false, { working: true, result: null, status: [P2] }],
-  ["the settled Run shows it", ok(DONE), true, { working: false, result: ANSWER, status: [] }],
-  ["no answer keeps the sentence of the stop", problem(503, "project_store_unavailable"), false,
-    { working: true, result: null, status: [P2] }],
-] as const)("after a stop, the answer of a read of `刷新` that started before it with %s, also when the browser storage "
-  + "refuses the record", async (_, answer, saves, shown) => {
-  const check = waiting(answer);
-  const open = waiting(problem(401, "authentication_required"));
-  const server: Server = fakeServer({ [RUN_READ]: [ok(WORKING), ok(WORKING), check.answer],
-    [WATCH]: [held(() => server), open.answer] });
-  const { state, check: press } = await mount(server);
+it("sends no Run read for `刷新` during the read of the recovery, and shows its answer also when the browser storage "
+  + "refuses the record", async () => {
+  const read = gate();
+  const server = fakeServer({ [RUN_READ]: [ok(WORKING), read.answer] });
+  const { check, shown } = await mount(server);
+  await until(() => server.watch.open === 1);
   await send(server, WORKING);
   await end(server);
-  await press();
-  await act(async () => { open.release(); });
-  await settle();
-  const stopped = state();
+  await until(() => server.letters() === "RWR");
   const refusal = refuseStorage();
 
-  await act(async () => { check.release(); });
-  await settle();
-  await advance(60_000);
+  await check();
+  read.give(ok(PREVIEW));
+  await until(() => shown() === SEARCHED && server.watch.open === 1);
 
-  expect({ stopped, state: state(), refused: refusal.mock.calls.length > 0 || !saves,
-    requests: server.requests, unexpected: server.unexpected }).toEqual({
-    stopped: { working: true, result: null, status: [P2] }, state: shown, refused: true,
-    requests: [RUN_READ, WATCH, RUN_READ, WATCH, RUN_READ], unexpected: [] });
+  expect({ refused: refusal.mock.calls.length > 0, requests: server.letters(), unexpected: server.unexpected })
+    .toEqual({ refused: true, requests: "RWRW", unexpected: [] });
 });
 
-// After a stop, the panel sends no request in the next 60 s. After P1, it waits 1 s for the recovery.
-it.each([
-  ...STOPS.map(([name, failure, sentence]) => [name, failure, sentence, 60_000] as const),
-  ["the status 503 gives P1", problem(503, "project_store_unavailable"), P1, 999],
-] as const)("for the Run read at the mount, %s, also after the refusal of the Conversation of the address, and the "
-  + "panel opens no Run Watch", async (_, failure, sentence, wait) => {
-  const server: Server = fakeServer({ [RUN_READ]: [failure] });
-  const { state } = await mount(server, id("141"));
+type Row = "idle" | "search" | "read" | "open" | "watch" | "wait" | "stop" | "settled";
+type Arrival = "works" | "settled" | "foreign" | "no answer" | "401" | "404" | "300" | "end" | "refresh" | "control"
+  | "page" | "late";
+const ANSWERS: Partial<Record<Arrival, Answer>> = { works: ok(PREVIEW), settled: ok(DONE), foreign: ok(FOREIGN),
+  "no answer": problem(503, "project_store_unavailable"), 401: problem(401, "authentication_required"),
+  404: problem(404, "resource_unavailable"), 300: () => new Response(null, { status: 300 }) };
+const EVENTS: Partial<Record<Arrival, object>> = { works: PREVIEW, settled: DONE, foreign: FOREIGN };
+const ACTIVITY_BODY = `data: ${JSON.stringify({ event_kind: "agent_run_created", correlation_id: CORRELATION,
+  project_scope: scope, payload: { run_id: RUN } })}\n\n`;
+const activity = (body: string): Answer => () => new Response(body, { headers: { "content-type": "text/event-stream" } });
 
-  await advance(wait);
-
-  expect({ requests: server.requests, status: state().status, unexpected: server.unexpected }).toEqual({
-    requests: [RUN_READ], status: [sentence], unexpected: [] });
-});
-
-it.each([
-  ["of another Run changes nothing", { ...DONE, run_id: id("102") }, { working: true, result: null, status: [] }],
-  ["that shows the Run settled closes the Run Watch", DONE, { working: false, result: ANSWER, status: [] }],
-] as const)("an event %s", async (_, event, shown) => {
-  const server: Server = fakeServer({ [RUN_READ]: [ok(WORKING)], [WATCH]: [held(() => server)] });
-  const { state } = await mount(server);
-
-  await send(server, event);
-
-  expect({ state: state(), closed: server.watch.last.closed, unexpected: server.unexpected }).toEqual({
-    state: shown, closed: !shown.working, unexpected: [] });
-});
-
-it("closes the Run Watch at `pagehide`, sends nothing while the page is hidden, and does the recovery at `pageshow`",
-  async () => {
-    const server: Server = fakeServer({ [RUN_READ]: [ok(WORKING), ok(WORKING)],
-      [WATCH]: [held(() => server), held(() => server)] });
-    await mount(server);
-    await send(server, WORKING);
-
-    await act(async () => { globalThis.dispatchEvent(new PageTransitionEvent("pagehide", { persisted: true })); });
-    await advance(60_000);
-    const hidden = { requests: server.requests.length, closed: server.watch.last.closed };
-    await act(async () => { globalThis.dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true })); });
-    await settle();
-
-    expect({ hidden, requests: server.requests, open: server.watch.open, unexpected: server.unexpected }).toEqual({
-      hidden: { requests: 2, closed: true }, requests: [RUN_READ, WATCH, RUN_READ, WATCH], open: 1, unexpected: [] });
+/**
+ * Brings a panel to the step `row` of its follow. `held` holds the Run read of the rows `search` and `read`, and the
+ * open of the row `open`, until the test gives the answer.
+ */
+async function reach(row: Row) {
+  const held = gate();
+  const server = fakeServer({
+    // The search of the row `idle` finds no Run, and the next search finds it.
+    [ACTIVITY]: row === "idle" ? [activity(""), activity(ACTIVITY_BODY)] : [activity(ACTIVITY_BODY)],
+    [RUN_READ]: row === "idle" ? [ok(PREVIEW)] : row === "search" ? [held.answer] : row === "read" ? [ok(WORKING), held.answer]
+      : [ok(row === "settled" ? DONE : WORKING)],
+    [WATCH]: row === "open" ? [held.answer] : row === "stop" ? [problem(404, "resource_unavailable")] : [],
   });
+  const panel = await mount(server, { search: row === "search" || row === "idle" });
+  const { state, shown } = panel;
+  await until(() => server.letters() === ({ idle: "A", search: "AR", settled: "R" }[row as string] ?? "RW"));
+  if (row === "read" || row === "watch") await send(server, WORKING);
+  if (row === "read" || row === "wait") await end(server);
+  await until({ idle: () => state().status.includes(STILL), search: () => true, read: () => server.letters() === "RWR", open: () => true, watch: () => true,
+    wait: () => state().status.includes(P1) && inWait(), stop: () => state().status.includes(P3),
+    settled: () => shown() === ANSWER }[row]);
+  return { server, panel, held };
+}
+
+/** Gives the arrival `arrival` to the step `row`. */
+async function arrive(row: Row, arrival: Arrival, { server, panel, held }: Awaited<ReturnType<typeof reach>>) {
+  if (arrival === "refresh") {
+    await panel.check();
+    // `刷新` gets the outcome of the open read, so its answer goes as for `works`.
+    if (row === "search" || row === "read") held.give(ok(PREVIEW));
+  } else if (arrival === "control") {
+    await panel.cancel();
+    // The run control ended the open read, and the answer of that read changes nothing.
+    if (row === "read") {
+      await until(() => server.count(RUN_READ) === 3);
+      held.give(ok(DONE));
+      await after(held.used);
+    }
+  }
+  else if (arrival === "page") {
+    await page("pagehide");
+    await advance(60_000);
+    await page("pageshow");
+  } else if (arrival === "late") {
+    // A step ends, and then the answer of its request comes.
+    if (row === "open") await panel.check();
+    else {
+      await page("pagehide");
+      await page("pageshow");
+    }
+    held.give(row === "open" ? ANSWERS[401]! : ok(DONE));
+    await after(held.used);
+  } else if (row === "search" || row === "read" || (row === "open" && EVENTS[arrival] === undefined
+    && arrival !== "end")) held.give(ANSWERS[arrival]!);
+  else {
+    if (row === "open") {
+      held.give((init) => server.watch.answer(init));
+      await until(() => server.watch.open === 1);
+    }
+    if (arrival === "end") await end(server);
+    else if (arrival === "no answer") await act(async () => { server.watch.last.fail(); });
+    else {
+      await send(server, EVENTS[arrival]!);
+      // An event of another Run is no event: the open row then ends with no event, and the watch row gets an event.
+      if (arrival === "foreign" && row === "open") await end(server);
+      if (arrival === "foreign" && row === "watch") await send(server, PREVIEW);
+    }
+  }
+}
+
+// Each step of the follow and each arrival that can come in it: the requests, the status line, the shown Run, and the
+// open Run Watches. The pull request body gives the reason for each other step and arrival. A `foreign` answer is of
+// another Run. `control` is the cancel of the Run, and a run control waits for its Run read with `CHECKING`.
+it.each([
+  ["idle", "refresh", "AARW", "", SEARCHED, 1],
+  ["idle", "page", "A", STILL, "working", 0],
+  ["search", "works", "ARW", "", SEARCHED, 1],
+  ["search", "settled", "AR", "", ANSWER, 0],
+  ["search", "foreign", "AR", P1, "working", 0],
+  ["search", "no answer", "AR", P1, "working", 0],
+  ["search", "401", "AR", P2, "working", 0],
+  ["search", "404", "AR", P3, "working", 0],
+  ["search", "300", "AR", P3, "working", 0],
+  ["search", "refresh", "ARW", "", SEARCHED, 1],
+  ["search", "page", "ARR", "", "working", 0],
+  ["search", "late", "ARR", "", "working", 0],
+  ["read", "works", "RWRW", "", SEARCHED, 1],
+  ["read", "settled", "RWR", "", ANSWER, 0],
+  ["read", "foreign", "RWR", P1, "working", 0],
+  ["read", "no answer", "RWR", P1, "working", 0],
+  ["read", "401", "RWR", P2, "working", 0],
+  ["read", "404", "RWR", P3, "working", 0],
+  ["read", "300", "RWR", P3, "working", 0],
+  ["read", "refresh", "RWRW", "", SEARCHED, 1],
+  ["read", "control", "RWRCXR", CHECKING, "working", 0],
+  ["read", "page", "RWRR", "", "working", 0],
+  ["read", "late", "RWRR", "", "working", 0],
+  ["open", "works", "RW", "", SEARCHED, 1],
+  ["open", "settled", "RW", "", ANSWER, 0],
+  ["open", "foreign", "RW", P1, "working", 0],
+  ["open", "no answer", "RW", P1, "working", 0],
+  ["open", "401", "RW", P2, "working", 0],
+  ["open", "404", "RW", P3, "working", 0],
+  ["open", "300", "RW", P3, "working", 0],
+  ["open", "end", "RW", P1, "working", 0],
+  ["open", "refresh", "RWR", "", "working", 0],
+  ["open", "control", "RWCXR", CHECKING, "working", 0],
+  ["open", "page", "RWR", "", "working", 0],
+  ["open", "late", "RWR", "", "working", 0],
+  ["watch", "works", "RW", "", SEARCHED, 1],
+  ["watch", "settled", "RW", "", ANSWER, 0],
+  ["watch", "foreign", "RW", "", SEARCHED, 1],
+  ["watch", "no answer", "RWR", "", "working", 0],
+  ["watch", "end", "RWR", "", "working", 0],
+  ["watch", "refresh", "RWR", "", "working", 0],
+  ["watch", "control", "RWCXR", CHECKING, "working", 0],
+  ["watch", "page", "RWR", "", "working", 0],
+  ["wait", "refresh", "RWR", P1, "working", 0],
+  ["wait", "control", "RWCXR", P1, "working", 0],
+  ["wait", "page", "RWR", P1, "working", 0],
+  ["stop", "refresh", "RW", P3, "working", 0],
+  ["stop", "control", "RWCX", P3, "working", 0],
+  ["stop", "page", "RW", P3, "working", 0],
+  ["settled", "page", "R", "", ANSWER, 0],
+] as const)("step × arrival: %s, %s", async (row, arrival, requests, status, shown, open) => {
+  const at = await reach(row);
+
+  await arrive(row, arrival, at);
+  const observe = () => [at.server.letters(), at.panel.state().status.join(" "), at.panel.shown(), at.server.watch.open];
+  const expected = [requests, status, shown, open];
+  for (let turn = 0; turn < 100 && JSON.stringify(observe()) !== JSON.stringify(expected); turn += 1) await task();
+
+  expect({ state: observe(), unexpected: at.server.unexpected }).toEqual({ state: expected, unexpected: [] });
+});

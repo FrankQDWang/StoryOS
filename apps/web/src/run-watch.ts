@@ -1,5 +1,6 @@
 import { StoryOSProtocolError } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import type { GetAgentRunResponse } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
+import { settledRun } from "./assistant-run-outcome.ts";
 
 /** P1 of #2075: the panel tries again by itself. */
 export const RESULT_UNCONFIRMED_SENTENCE = "无法确认请求结果，请稍后检查。";
@@ -13,18 +14,9 @@ const SILENCE_MS = 40_000;
 const FIRST_WAIT_MS = 1_000;
 const LAST_WAIT_MS = 8_000;
 
-/** A failure of the Run read itself, and not of a step after its answer. */
-export class RunReadFailure extends Error {
-  readonly failure: unknown;
-  constructor(failure: unknown) {
-    super("The Run read failed.");
-    this.failure = failure;
-  }
-}
-
 /**
- * The sentence of a failed Run read or open, and whether the panel tries again, by the HTTP status. The panel tries
- * again only after no answer, the status 429, and a status 5xx. Each other status stops the follow.
+ * The sentence of a failed step, and whether the follow tries again, by the HTTP status. The follow tries again only
+ * after no answer, the status 429, and a status 5xx. Each other status stops the follow.
  */
 function failureOf(error: unknown): { sentence: string; again: boolean } {
   const status = error instanceof StoryOSProtocolError ? error.status : undefined;
@@ -52,109 +44,140 @@ export function hearing(fetchImpl: typeof fetch, heard: () => void): typeof fetc
   };
 }
 
-/** True when a read that failed with `error` is sent again: no answer, the status 429, or a status 5xx. */
-export function triesAgain(error: unknown): boolean {
-  return failureOf(error).again;
+/** The sentence of a failed step of a follow, by its HTTP status. */
+export function failureSentence(error: unknown): string {
+  return failureOf(error).sentence;
 }
 
-/** The sentence of a failed read of a Run: by its HTTP status for a failure of the Run read, else P1. */
-export function readFailureSentence(error: unknown): string {
-  return error instanceof RunReadFailure ? failureOf(error.failure).sentence : RESULT_UNCONFIRMED_SENTENCE;
-}
+/** The outcome of a Run read for `刷新` and a run control: an answer, a failure, or no read of a Run. */
+export type ReadOutcome = "answer" | "failure" | "none";
+
+/** The follow of one request record: the one owner of its Run reads and of its Run Watch (ADR 0112 section 6). */
+export type Follow = {
+  /**
+   * Asks for a Run read. The follow ends an open Run Watch or a wait, reads the Run, and opens a new Run Watch for a
+   * Run that works. During an open read, the request gets the outcome of that read, and with `fresh` (a run control)
+   * the follow ends that read and reads again. After the end, the follow sends no request.
+   */
+  read: (fresh: boolean) => Promise<ReadOutcome>;
+  close: () => void;
+};
 
 /**
- * Keeps one Run Watch for a Run that works, and does the recovery after its loss or after 40 seconds with no byte
- * (ADR 0112 section 6). The first recovery after a Run Watch that gave an event starts at once. A failure of the Run
- * read or of the open, or a Run Watch that gave no event, waits 1 s, doubled to 8 s, and an event sets the wait back to
- * 1 s. Each status other than 429 and 5xx stops the follow. The panel closes the follow when an answer shows the Run
- * settled, before the follow takes that answer. Returns the close.
+ * Starts the follow of a request record. The follow is in one step at a time: a Run read, an open Run Watch, a wait,
+ * no request (`idle`), or the end (the Run settled, or a stop). When a step ends, the follow aborts its request, and
+ * an outcome of a step that is not the step in progress changes nothing (ADR 0112 section 6).
+ * A Run read that found a Run that works opens the Run Watch. A Run Watch that gave an event and then ended or gave no
+ * byte for 40 seconds starts a read at once. A failed read or open, an answer that `check` refused, and a Run Watch
+ * that gave no event wait 1 s, doubled to 8 s, and then read the Run. An event sets the wait back to 1 s. Each status
+ * other than 429 and 5xx stops the follow. `pagehide` ends the step, and `pageshow` reads the Run.
  */
-export function followRun({ start, read, watch, onEvent, onFailure }: {
-  /** `watch` when the panel shows an answer of the Run that works, else `read`. */
-  start: "watch" | "read";
-  /** The Run read of a recovery. It gives the Run answer, or `undefined` when the panel shows the Run no more. */
-  read: () => Promise<GetAgentRunResponse | undefined>;
-  /**
-   * Opens the Run Watch, calls `onBytes` for each part of the response that the page reads, gives each event to
-   * `onAnswer`, and ends with the response.
-   */
+export function followRequest({ start, read, check, apply, watch, fail }: {
+  /** `watch` after an applied answer of a Run that works, `read` for a first read, `end` after a settled Run. */
+  start: "watch" | "read" | "idle" | "end";
+  /** The Run read, with the search of the Run ID when the record has none. `undefined` when no Run was found. */
+  read: (signal: AbortSignal) => Promise<GetAgentRunResponse | undefined>;
+  /** True when the answer is of the Project, the Run, and the Conversation of the record that the panel shows now. */
+  check: (run: GetAgentRunResponse) => boolean;
+  /** Shows a checked answer, and gives the end of its Proposal reads, which change no step. */
+  apply: (run: GetAgentRunResponse) => Promise<void>;
+  /** Opens the Run Watch, calls `onBytes` for each part of the response, and gives each event to `onAnswer`. */
   watch: (signal: AbortSignal, onAnswer: (run: GetAgentRunResponse) => void, onBytes: () => void) => Promise<void>;
-  onEvent: (run: GetAgentRunResponse) => void;
-  /** Gets the failure of a Run read or of an open. */
-  onFailure: (failure: unknown) => void;
-}): () => void {
-  let closed = false;
-  let hidden = false;
+  /** Shows the failure of a step: P1, P2, or P3 by its status. */
+  fail: (failure: unknown) => void;
+}): Follow {
+  let state: "read" | "watch" | "wait" | "idle" | "hidden" | "end" = start;
   let turn = 0;
   let wait = FIRST_WAIT_MS;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let quiet: ReturnType<typeof setTimeout> | undefined;
-  let controller: AbortController | undefined;
-  // Each step gets a new turn, so that an answer of an earlier step changes nothing.
-  const step = () => {
+  let controller = new AbortController();
+  // The outcome of the read in progress, and of the last read, which an ended read gives to its requests.
+  let reading: Promise<ReadOutcome> | undefined;
+  let latest: Promise<ReadOutcome> | undefined;
+  const step = (next: typeof state) => {
     const mine = ++turn;
     clearTimeout(timer);
     clearTimeout(quiet);
-    controller?.abort();
-    controller = undefined;
-    return () => !closed && !hidden && mine === turn;
+    controller.abort();
+    controller = new AbortController();
+    state = next;
+    reading = undefined;
+    return { live: () => mine === turn, signal: controller.signal };
   };
   const failed = (error: unknown) => {
-    step();
-    onFailure(error);
-    if (!failureOf(error).again) {
-      close();
-      return;
-    }
-    const ms = wait;
-    wait = Math.min(wait * 2, LAST_WAIT_MS);
-    timer = setTimeout(recover, ms);
+    if (failureOf(error).again) {
+      const ms = wait;
+      wait = Math.min(wait * 2, LAST_WAIT_MS);
+      step("wait");
+      timer = setTimeout(() => void readStep(), ms);
+    } else step("end");
+    fail(error);
+  };
+  const readStep = (): Promise<ReadOutcome> => {
+    const { live, signal } = step("read");
+    const ended = (): Promise<ReadOutcome> | ReadOutcome => latest !== outcome && latest !== undefined ? latest : "none";
+    const outcome: Promise<ReadOutcome> = read(signal).then(async (run) => {
+      if (!live()) return ended();
+      if (run === undefined) {
+        step("idle");
+        return "none";
+      }
+      if (!check(run)) {
+        failed(undefined);
+        return "failure";
+      }
+      const shown = apply(run);
+      if (settledRun(run)) step("end");
+      else open();
+      await shown;
+      return "answer";
+    }, (error: unknown) => {
+      if (!live()) return ended();
+      failed(error);
+      return "failure";
+    });
+    reading = latest = outcome;
+    return outcome;
   };
   const open = () => {
-    const live = step();
-    const signal = (controller = new AbortController()).signal;
+    const { live, signal } = step("watch");
     let evented = false;
     const silent = () => {
       clearTimeout(quiet);
       quiet = setTimeout(() => { if (live()) ended(undefined); }, SILENCE_MS);
     };
-    // A Run Watch that gave an event was lost, so the recovery starts at once. One with no event is a failed open.
+    // A Run Watch that gave an event was lost, so the read starts at once. One with no event is a failed open.
     const ended = (error: unknown) => {
-      if (evented) recover();
+      if (evented) void readStep();
       else failed(error);
     };
     silent();
     watch(signal, (run) => {
-      if (!live()) return;
+      // An answer that the check refused is not an event.
+      if (!live() || !check(run)) return;
       evented = true;
       wait = FIRST_WAIT_MS;
-      onEvent(run);
-    }, () => { if (live()) silent(); }).then(() => { if (live()) ended(undefined); }, (error: unknown) => { if (live()) ended(error); });
-  };
-  const recover = () => {
-    const live = step();
-    read().then((run) => { if (live() && run !== undefined) open(); }, (error: unknown) => {
-      if (live()) failed(error instanceof RunReadFailure ? error.failure : error);
+      void apply(run);
+      if (settledRun(run)) step("end");
+    }, () => { if (live()) silent(); }).then(() => { if (live()) ended(undefined); }, (error: unknown) => {
+      if (live()) ended(error);
     });
   };
-  const hide = () => {
-    step();
-    hidden = true;
-  };
-  const show = () => {
-    if (!hidden) return;
-    hidden = false;
-    if (!closed) recover();
-  };
+  const hide = () => { if (state !== "end" && state !== "idle") step("hidden"); };
+  const show = () => { if (state === "hidden") void readStep(); };
   const close = () => {
-    closed = true;
-    step();
+    step("end");
     globalThis.removeEventListener("pagehide", hide);
     globalThis.removeEventListener("pageshow", show);
   };
   globalThis.addEventListener("pagehide", hide);
   globalThis.addEventListener("pageshow", show);
   if (start === "watch") open();
-  else recover();
-  return close;
+  else if (start === "read") void readStep();
+  return {
+    read: (fresh) => state === "end" ? Promise.resolve("none")
+      : state === "read" && !fresh && reading !== undefined ? reading : readStep(),
+    close,
+  };
 }

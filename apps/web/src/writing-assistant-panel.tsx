@@ -26,8 +26,7 @@ import {
   stoppedWithoutResult,
 } from "./assistant-run-outcome.ts";
 import { ProposalLocationLinks } from "./proposal-location-links.tsx";
-import { RESULT_UNCONFIRMED_SENTENCE, RunReadFailure, followRun, hearing, readFailureSentence, triesAgain }
-  from "./run-watch.ts";
+import { RESULT_UNCONFIRMED_SENTENCE, type Follow, failureSentence, followRequest, hearing } from "./run-watch.ts";
 import { ProjectConversationList } from "./project-conversation-list.tsx";
 import {
   readConversationRows, readConversationRuns, type ConversationRows, type OpenedConversation,
@@ -54,6 +53,8 @@ import type { ProjectReads } from "./project-reads.ts";
 const CONVERSATION_NOT_FOUND_SENTENCE = "找不到这段对话。";
 const CONVERSATION_OPEN_FAILED_SENTENCE = "无法打开这段对话，请稍后再试。";
 const RESULT_LOADING_SENTENCE = "正在读取结果…";
+/** The follow found no Run of the request, and waits for `刷新` with no request. */
+const RESULT_PENDING_SENTENCE = "请求结果仍待确认。请稍后检查。";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 type TranscriptExchange = {
@@ -127,13 +128,6 @@ const refreshAfter = (ms: number): RefreshSchedule => (refresh) => {
   const timer = setTimeout(refresh, ms);
   return () => clearTimeout(timer);
 };
-
-/** A Run answer that is not of the Project, the Run, and the Conversation of the shown request. It changes nothing. */
-class ForeignAnswer extends Error {
-  constructor() {
-    super("Run Scope mismatch");
-  }
-}
 
 /** A working Subrun of the drawer is read 2000 ms after its previous read answered. */
 const scheduleSubrunRefresh = refreshAfter(2000);
@@ -353,7 +347,14 @@ export function WritingAssistantPanel({
   // The request record that the panel shows. A full browser storage can keep an earlier record, so the checks of an
   // answer use this record and not the stored one (#1696).
   const record = useRef(reference);
+  // The follow of the request record that the panel shows: the one owner of its Run reads and of its Run Watch (ADR
+  // 0112 section 6). A change of the record closes it.
+  const follow = useRef<{ correlationId: string; follow: Follow }>(undefined);
   const setReference = (next: RequestReference | undefined) => {
+    if (next?.correlationId !== follow.current?.correlationId) {
+      follow.current?.follow.close();
+      follow.current = undefined;
+    }
     record.current = next;
     setShownReference(next);
   };
@@ -361,33 +362,15 @@ export function WritingAssistantPanel({
   const [status, setStatus] = useState("");
   const [sending, setSending] = useState(false);
   const [refused, setRefused] = useState(false);
-  const [resultUnavailable, setResultUnavailable] = useState(false);
-  const inspectSequence = useRef(0);
   // The read of the source of each Proposal revision that a Run revised, as `{project}:{proposal}@{revision}`. A
   // revision and its source do not change, so a later Run read of the same revision reads no Proposal (#2072). A
   // failed read goes, so the next Run read reads again.
   const revisedSources = useRef(new Map<string, Promise<RevisedSource>>());
-  // The one Run read that is open, with its outcome. Each source of a Run read shares it (ADR 0112 section 6).
-  const openRead = useRef<{ key: string; outcome: Promise<GetAgentRunResponse | undefined> }>(undefined);
-  // The count of the Run answers that the panel applied and of the failed Run reads and opens. The answer of a Run
-  // read that started before a later count shows an older state of a Run that works, so it changes nothing.
-  const applied = useRef(0);
-  // The Run Watch of the panel. An answer that shows its Run settled closes it at once.
-  const follow = useRef<{ runId: string; close: () => void }>(undefined);
-  // The Run whose read or open failed with a status that is not 429 or 5xx, and that failure. The follow stops, and
-  // the panel sends no more Run read for that Run (ADR 0112 section 6).
-  const stopped = useRef<{ runId: string; error: unknown }>(undefined);
-  // The failure sentence of a Run (P1, P2, or P3). It stays until an answer of the Run that the panel applies.
-  const [failure, setFailure] = useState<{ runId: string; sentence: string }>();
-  const noteFailure = (runId: string, error: unknown) => {
-    if (stopped.current?.runId === runId) return;
-    applied.current += 1;
-    if (!triesAgain(error)) {
-      stopped.current = { runId, error };
-      if (follow.current?.runId === runId) follow.current.close();
-    }
-    setFailure({ runId, sentence: readFailureSentence(new RunReadFailure(error)) });
-  };
+  // The last Run answer that the panel applied. Its Proposal reads change the panel only while it is the last one.
+  const lastAnswer = useRef<object>(undefined);
+  // The failure sentence of the follow of a request record (P1, P2, or P3). It stays until the next outcome of the
+  // follow. The sentence of a run control shows in its place (`yielded`) until then.
+  const [failure, setFailure] = useState<{ correlationId: string; sentence: string; yielded?: true }>();
   const [skills, setSkills] = useState<SkillCatalogEntry[]>();
   // The model of the assistance read and the last effort that the author selected in the Project (ADR 0110 section 4).
   const [model, setModel] = useState<ProjectAssistanceModel>();
@@ -494,90 +477,50 @@ export function WritingAssistantPanel({
   }, [context?.baseUrl, context?.fetchImpl, context?.scope.owner_user_id, context?.scope.project_id, skillReads]);
 
   /**
-   * The Run read of `current` for the recovery, `刷新`, the read after an admission, and the read at the mount. One
-   * Run read is open at a time. A source that comes while the read of the same request and Run is open gets the outcome
-   * of that read, also a failure, and sends no request (ADR 0112 section 6).
-   * A run control changed the Run after an open read started, so the read after a run control (`control`) waits for
-   * the open read and then reads the Run again, unless the open read found the Run settled. Its failure goes only to
-   * the run control, which tells the author about its message.
+   * The Run read of a step of the follow of the request record `correlationId` in the Conversation selection
+   * `selection`. When the record has no Run ID, the read first searches the Activity for it. A found Run ID goes into
+   * the record, and the same step reads the Run. Gives `undefined` when no Run was found, also for a record with no
+   * Snapshot ID, which has nothing to search with.
    */
-  const inspect = (current: RequestReference, control = false): Promise<GetAgentRunResponse | undefined> => {
-    const key = `${current.correlationId}:${current.runId ?? ""}`;
-    const open = openRead.current;
-    if (!control && open?.key === key) return open.outcome;
-    const outcome = (open?.outcome.catch(() => undefined) ?? Promise.resolve(undefined)).then((found) =>
-      control && open?.key === key && found !== undefined && settledRun(found) ? found : inspectRun(current, control));
-    const entry = { key: control ? `${key}:control` : key, outcome };
-    openRead.current = entry;
-    const end = () => { if (openRead.current === entry) openRead.current = undefined; };
-    outcome.then(end, end);
-    return outcome;
-  };
-
-  const inspectRun = async (current: RequestReference, control: boolean): Promise<GetAgentRunResponse | undefined> => {
-    if (context === undefined) return;
-    const selection = openSequence.current;
+  const readRun = async (correlationId: string, selection: number, signal: AbortSignal) => {
+    let current = record.current;
+    if (context === undefined || current?.correlationId !== correlationId || selection !== openSequence.current) return;
     let runId = current.runId;
     if (runId === undefined) {
-      if (current.snapshotId === undefined) return;
+      // The outcome of the follow is no Run, so its sentence replaces a failure sentence.
+      const none = (): undefined => {
+        setFailure(undefined);
+        setStatus(RESULT_PENDING_SENTENCE);
+      };
+      if (current.snapshotId === undefined) return none();
       const body = await activityStream({
-        baseUrl: context.baseUrl, fetchImpl: context.fetchImpl,
+        baseUrl: context.baseUrl, fetchImpl: context.fetchImpl, signal,
         projectId: current.scope.project_id, snapshotId: current.snapshotId,
         protocolRelease: "storyos.public.release.1",
       });
-      // A later selection ends the read before the record check, because a full browser storage keeps the earlier
-      // record (#1696).
-      if (selection !== openSequence.current || record.current?.correlationId !== current.correlationId) return;
+      current = record.current;
+      if (signal.aborted || current?.correlationId !== correlationId) return;
       runId = runFromActivity(body, current);
-      if (runId === undefined) {
-        setStatus("请求结果仍待确认。请稍后检查。");
-        return;
-      }
-      current = { ...(record.current ?? current), runId };
+      if (runId === undefined) return none();
+      current = { ...current, runId };
       saveReference(current);
       setReference(current);
     }
-    // After a stop, the panel sends no more Run read for the Run, and each source gets the failure of the stop.
-    const stop = stopped.current;
-    if (stop?.runId === runId) throw new RunReadFailure(stop.error);
-    const since = applied.current;
-    let result: GetAgentRunResponse;
-    try {
-      result = await getAgentRun({ baseUrl: context.baseUrl, fetchImpl: context.fetchImpl,
-        projectId: current.scope.project_id, runId });
-    } catch (error) {
-      if (!control) noteFailure(runId, error);
-      throw new RunReadFailure(error);
-    }
-    return await applyAnswer(current, result, selection, since);
+    return await getAgentRun({ baseUrl: context.baseUrl, fetchImpl: context.fetchImpl, signal,
+      projectId: current.scope.project_id, runId });
   };
 
   /**
-   * The one path of each Run answer: an event of the Run Watch, and the answer of each Run read (ADR 0112 section 6).
-   * 1. The answer must be of the Project, the Run, and the Conversation of the request that the panel shows, in the
-   *    Conversation selection `selection`. Else it changes nothing, and the panel throws `ForeignAnswer`: for the
-   *    recovery, it is an answer with no confirmation.
-   * 2. The answer of a Run that works changes nothing when its read started before a later applied answer or failure
-   *    (`since`). An answer that shows the Run settled is final, so it always applies.
-   * 3. Else the panel shows the answer, and the failure sentence of the Run goes. An answer that shows the Run settled
-   *    closes the Run Watch at once. The Proposal reads of the answer come after this, and they clear no failure
-   *    sentence.
-   * Gives the answer when it passed the checks, and `undefined` when a later selection overtook its Proposals.
+   * The one path of each Run answer that passed the check of the follow: an event of the Run Watch, and the answer of
+   * a Run read (ADR 0112 section 6). The panel shows the answer, and the failure sentence goes. The Proposal reads of
+   * the answer start after this. They change the panel only while it is the last applied answer, and no step of the
+   * follow waits for them. Gives the end of the Proposal reads.
    */
-  const applyAnswer = async (current: RequestReference, result: GetAgentRunResponse, selection: number,
-    since = applied.current): Promise<GetAgentRunResponse | undefined> => {
-    if (selection !== openSequence.current || record.current?.correlationId !== current.correlationId
-      || result.project_scope.owner_user_id !== current.scope.owner_user_id
-      || result.project_scope.project_id !== current.scope.project_id
-      || result.run_id !== current.runId
-      || (current.conversationId !== undefined && result.conversation_id !== current.conversationId)) {
-      throw new ForeignAnswer();
-    }
-    if (!settledRun(result) && since !== applied.current) return result;
-    applied.current += 1;
-    if (settledRun(result) && follow.current?.runId === result.run_id) follow.current.close();
-    setFailure((shown) => shown?.runId === result.run_id ? undefined : shown);
-    current = { ...(record.current ?? current), conversationId: result.conversation_id };
+  const applyAnswer = (result: GetAgentRunResponse, selection: number): Promise<void> => {
+    const mine = {};
+    lastAnswer.current = mine;
+    const current = { ...record.current!, conversationId: result.conversation_id };
+    setFailure(undefined);
     try {
       saveReference(current);
     } catch {
@@ -589,27 +532,57 @@ export function WritingAssistantPanel({
     setRun((shown) => keptRun(shown, result));
     // The Run exists, so its references go from the composer also after a lost acknowledgement.
     clearDraftReferences(current.scope, current.referenceKeys ?? []);
-    if (!await showProposals(current, result, selection)) return undefined;
-    setStatus("");
-    return result;
-  };
-
-  /** A failed step after a Run answer, for example a Proposal read, shows P1. A failed Run read has its own sentence. */
-  const unconfirmed = (error: unknown) => {
-    if (!(error instanceof RunReadFailure) && !(error instanceof ForeignAnswer)) setStatus(RESULT_UNCONFIRMED_SENTENCE);
+    const last = () => lastAnswer.current === mine && record.current?.correlationId === current.correlationId;
+    return showProposals(current, result, selection, last).then((shown) => { if (shown && last()) setStatus(""); },
+      () => { if (last()) setStatus(RESULT_UNCONFIRMED_SENTENCE); });
   };
 
   /**
-   * Gives each Proposal of the Run to the editor. Gives false and no locator when the request record changed, or when
-   * the author selected a Conversation after `selection`. The open of a Conversation does not check the request record
-   * (`checkRecord` false), because a full browser storage keeps the earlier record (#1696). The Proposal reads go
-   * together, and the locators go in their order in one step, so the editor refreshes one time.
+   * Starts the follow of the request record `current` (ADR 0112 section 6). Each answer must be of the Project, the
+   * Run, and the Conversation of the request record that the panel shows at that moment, in the Conversation selection
+   * of the start. Else it changes nothing.
+   */
+  const startFollow = (current: RequestReference, start: "watch" | "read" | "idle" | "end"): Follow => {
+    follow.current?.follow.close();
+    const selection = openSequence.current;
+    const { correlationId } = current;
+    const shown = () => selection === openSequence.current && record.current?.correlationId === correlationId
+      ? record.current : undefined;
+    const started = followRequest({
+      start,
+      read: (signal) => readRun(correlationId, selection, signal),
+      check: (result) => {
+        const request = shown();
+        return request !== undefined && result.run_id === request.runId
+          && result.project_scope.owner_user_id === request.scope.owner_user_id
+          && result.project_scope.project_id === request.scope.project_id
+          && (request.conversationId === undefined || result.conversation_id === request.conversationId);
+      },
+      apply: (result) => applyAnswer(result, selection),
+      watch: async (signal, onAnswer, onBytes) => {
+        const request = shown();
+        if (context === undefined || request?.runId === undefined) return;
+        await watchAgentRun({ baseUrl: context.baseUrl, fetchImpl: hearing(context.fetchImpl, onBytes),
+          projectId: request.scope.project_id, runId: request.runId, signal, onAnswer });
+      },
+      fail: (error) => setFailure({ correlationId, sentence: failureSentence(error) }),
+    });
+    follow.current = { correlationId, follow: started };
+    return started;
+  };
+  /** The follow of the request record that the panel shows. A record with no follow gets one with no request. */
+  const followOf = (current: RequestReference) => follow.current?.correlationId === current.correlationId
+    ? follow.current.follow : startFollow(current, "idle");
+
+  /**
+   * Gives each Proposal of the Run to the editor. Gives false and no locator when `still` became false, or when the
+   * author selected a Conversation after `selection`. The Proposal reads go together, and the locators go in their
+   * order in one step, so the editor refreshes one time.
    */
   const showProposals = async (current: RequestReference, result: GetAgentRunResponse,
-    selection = openSequence.current, checkRecord = true): Promise<boolean> => {
+    selection: number, still: () => boolean): Promise<boolean> => {
     if (context === undefined) return false;
-    const stillCurrent = () => selection === openSequence.current
-      && (!checkRecord || record.current?.correlationId === current.correlationId);
+    const stillCurrent = () => selection === openSequence.current && still();
     const shown = shownProposals(result);
     const { owner_user_id: ownerId, project_id: projectId } = current.scope;
     const reads = shown.map((proposal) => proposal.locations.map((location) => {
@@ -665,52 +638,19 @@ export function WritingAssistantPanel({
       give();
       throw failure.error;
     }
-    // A Proposal that needs no read goes to the editor only while its Conversation is the selected one. A full
-    // browser storage keeps the earlier record, so this check does not read the record (#1696).
-    if (selection !== openSequence.current) return false;
+    if (!stillCurrent()) return false;
     give();
     return true;
   };
 
-  /** Reads the Run of `current` for the Conversation selection `selection`. The failure of a read that a later
-   * Conversation selection overtook is not a part of that Conversation, so the read then gives no failure. */
-  const inspectInSelection = async (current: RequestReference,
-    selection = openSequence.current, control = false): Promise<GetAgentRunResponse | undefined> => {
-    if (selection !== openSequence.current) return undefined;
-    try {
-      return await inspect(current, control);
-    } catch (error) {
-      if (selection === openSequence.current) throw error;
-      return undefined;
-    }
-  };
-
-  const inspectResult = async (): Promise<void> => {
-    if (context === undefined) return;
-    const current = record.current;
-    if (current === undefined) return;
-    const sequence = ++inspectSequence.current;
-    const stillCurrent = () => sequence === inspectSequence.current
-      && record.current?.correlationId === current.correlationId;
-    setResultUnavailable(false);
-    try {
-      if (await inspectInSelection(current) === undefined && stillCurrent()) setResultUnavailable(true);
-    } catch (error) {
-      // A failed Run read shows its sentence in the status line (ADR 0112 section 6).
-      if (stillCurrent() && !(error instanceof RunReadFailure)) setResultUnavailable(true);
-    }
-  };
-
   useEffect(() => {
     if (reference === undefined || context === undefined) return;
-    void inspectInSelection(reference).catch(unconfirmed)
-      .finally(() => setStoredReadDone(true));
-    return () => { inspectSequence.current += 1; };
+    void startFollow(reference, "read").read(false).finally(() => setStoredReadDone(true));
   }, [context?.scope.owner_user_id, context?.scope.project_id]);
 
   const terminal = run !== undefined && settledRun(run);
-  // The failure sentence of the shown Run stays until an answer of the Run that the panel applies.
-  const shownStatus = failure !== undefined && failure.runId === reference?.runId ? failure.sentence : status;
+  const shownStatus = failure !== undefined && failure.yielded === undefined
+    && failure.correlationId === reference?.correlationId ? failure.sentence : status;
 
   // The add control counts the references of the active AgentRun toward its limit.
   useEffect(() => {
@@ -720,27 +660,6 @@ export function WritingAssistantPanel({
         reference.references ?? []));
   }, [reference, terminal]);
 
-  // While the Run works, the panel keeps one Run Watch for it and sends no Run read on a timer (ADR 0112 section 6).
-  // When the panel shows no answer of the Run, the follow starts with a Run read, which shares an open read.
-  useEffect(() => {
-    if (reference?.runId === undefined || terminal || context === undefined) return;
-    const following = { ...reference, runId: reference.runId };
-    const selection = openSequence.current;
-    const close = followRun({
-      start: run?.run_id === following.runId ? "watch" : "read",
-      read: () => inspect(following),
-      watch: (signal, onAnswer, onBytes) => watchAgentRun({ baseUrl: context.baseUrl,
-        fetchImpl: hearing(context.fetchImpl, onBytes), projectId: following.scope.project_id, runId: following.runId,
-        signal, onAnswer }),
-      onEvent: (answer) => { void applyAnswer(following, answer, selection).catch(unconfirmed); },
-      onFailure: (error) => noteFailure(following.runId, error),
-    });
-    follow.current = { runId: following.runId, close };
-    return () => {
-      close();
-      if (follow.current?.close === close) follow.current = undefined;
-    };
-  }, [reference?.runId, terminal, context?.scope.owner_user_id, context?.scope.project_id]);
   const unresolved = reference !== undefined && (!terminal || reference.conversationId === undefined);
 
   // When the page starts to go away, the browser fires `pagehide`, and a failure of an open after it changes nothing
@@ -755,6 +674,7 @@ export function WritingAssistantPanel({
       globalThis.removeEventListener("pagehide", hide);
       globalThis.removeEventListener("pageshow", show);
       openSequence.current += 1;
+      follow.current?.follow.close();
     };
   }, []);
 
@@ -779,9 +699,6 @@ export function WritingAssistantPanel({
     followNewest.current = true;
     setStatus("");
     setOpenFailed(false);
-    // A Run check of the earlier Conversation shows no result on this selection.
-    inspectSequence.current += 1;
-    setResultUnavailable(false);
     setOpening({ sequence, conversationId, runs: {} });
     try {
       const options = { scope: context.scope, baseUrl: context.baseUrl, fetchImpl: context.fetchImpl, conversationId };
@@ -803,7 +720,6 @@ export function WritingAssistantPanel({
         history: rows.slice(0, -1).map((row, index) => openedExchange(row, conversationId, runs[index])), opened,
         ...selectedSkillNames(newest.run),
       };
-      inspectSequence.current += 1;
       try {
         saveReference(next);
       } catch {
@@ -812,7 +728,9 @@ export function WritingAssistantPanel({
       setOpening(undefined);
       setReference(next);
       setRun(newest.run);
-      void showProposals(next, newest.run, openSequence.current, false).catch(() => {});
+      // The panel applied the answer of the newest Run, so the follow of a Run that works starts with its Run Watch.
+      startFollow(next, settledRun(newest.run) ? "end" : "watch");
+      void showProposals(next, newest.run, openSequence.current, () => true).catch(() => {});
     } catch {
       if (!latest()) return;
       if (pageHidden.current) {
@@ -820,7 +738,6 @@ export function WritingAssistantPanel({
         return;
       }
       // The record of the earlier Conversation goes, so that no message goes into a Conversation off the screen.
-      inspectSequence.current += 1;
       globalThis.sessionStorage?.removeItem(storageKey(context.scope));
       setOpening(undefined);
       setReference(undefined);
@@ -967,6 +884,8 @@ export function WritingAssistantPanel({
       followNewest.current = true;
       setReference(current);
       setRun(undefined);
+      // The follow of the record has no step until the admission or `刷新`, also after a lost acknowledgement.
+      startFollow(current, "idle");
       commandSent = true;
       let admitted: CreateAgentRunResponse;
       try {
@@ -1012,13 +931,13 @@ export function WritingAssistantPanel({
       setReference(acknowledged);
       clearDraftReferences(context.scope, current.referenceKeys ?? []);
       onAdmitted();
-      await inspect(acknowledged);
+      await followOf(acknowledged).read(false);
     })().catch((error: unknown) => {
       if (!commandSent) {
         if (storedNew) restorePrevious();
         setStatus("无法提交请求，请稍后再试。");
       } else {
-        unconfirmed(error);
+        setStatus(RESULT_UNCONFIRMED_SENTENCE);
       }
     })
       .finally(() => setSending(false));
@@ -1155,8 +1074,7 @@ export function WritingAssistantPanel({
                     : <ProposalLocationLinks locations={currentRun.decision.locations ?? []} tree={context?.tree}
                       sourceChapterId={current.chapterId} onNavigate={onNavigateProposal} />}</>}
               {currentTerminal || opening !== undefined ? null : <button type="button" data-assistant-inspect=""
-                onClick={() => { void inspectResult(); }}>刷新</button>}
-              {resultUnavailable && opening === undefined ? <p role="status">请求结果暂不可读取，请稍后检查。</p> : null}
+                onClick={() => { if (record.current !== undefined) void followOf(record.current).read(false); }}>刷新</button>}
             </section>
           )}
           {/* After a failed open, the panel has no Conversation, and the next message starts a new one. */}
@@ -1177,7 +1095,14 @@ export function WritingAssistantPanel({
             const current = reference;
             return {
               selected: () => selection === openSequence.current,
-              refresh: async () => { if (current !== undefined) await inspectInSelection(current, selection, true); },
+              // A run control gets a Run read that started after its command. After a failed read, its sentence
+              // about the message shows in place of the failure sentence until the next outcome of the follow.
+              refresh: async () => {
+                if (selection !== openSequence.current || record.current?.correlationId !== current?.correlationId
+                  || await followOf(record.current!).read(true) !== "failure") return;
+                setFailure((shown) => shown && { ...shown, yielded: true });
+                throw new Error("The Run read after the run control failed.");
+              },
             };
           }}
           onGuidanceRetained={(steeringInputId, labels, references) => {

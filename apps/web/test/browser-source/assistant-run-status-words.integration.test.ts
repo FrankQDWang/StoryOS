@@ -111,12 +111,12 @@ async function openPanel(reads: readonly Read[], { held = [] as readonly number[
     },
     requested: () => requested,
     answered: () => answered,
-    /** Sends the next item of `reads` as an event, when the Run Watch is open, and lets the panel handle it. */
+    /** Sends the next item of `reads` as an event, when the Run Watch is open, and waits until the page took it. */
     event: async () => {
       await expect.poll(() => watch.open).toBe(1);
       await act(async () => {
         watch.last.send({ ...agentRunFixture, project_scope: scope, run_id: RUN, ...reads[requested++] });
-        for (let turn = 0; turn < 5; turn += 1) await nextTask();
+        while (!watch.last.read) await nextTask();
       });
     },
     /** Presses `刷新`. */
@@ -190,8 +190,8 @@ it("sends no Run read for a check of `刷新` that waited for a check that found
     .toEqual({ requested: 2, unavailable: false });
 });
 
-// A check of `刷新` that comes while a check of the same Run is open gets the outcome of that check, also a failure
-// (ADR 0112 section 6). A Run of another Project changes nothing, so both checks show that the result is unreadable.
+// A check of `刷新` that comes while a check of the same Run is open gets the outcome of that check (ADR 0112 section 6).
+// A Run of another Project changes nothing: it is a read with no answer, which shows P1 and starts the wait.
 it("gives the outcome of an open check that found a Run of another Project to a later check of `刷新`", async () => {
   const other = { ...settled, project_scope: { ...scope, project_id: id("fae") } };
   const panel = await openPanel([{ status: "claimed", decision: advisory(DECISION, "先看第二句。") }, other],
@@ -201,9 +201,10 @@ it("gives the outcome of an open check that found a Run of another Project to a 
   await panel.press();
   await panel.answer(1);
 
-  await expect.poll(() => panel.text().includes("请求结果暂不可读取")).toBe(true);
-  expect({ requested: panel.requested(), answered: panel.answered(), results: panel.shown().results })
-    .toEqual({ requested: 2, answered: 2, results: ["先看第二句。"] });
+  await expect.poll(() => panel.text().includes("无法确认请求结果，请稍后检查。")).toBe(true);
+  expect({ requested: panel.requested(), answered: panel.answered(), results: panel.shown().results,
+    unreadable: panel.text().includes("请求结果暂不可读取") })
+    .toEqual({ requested: 2, answered: 2, results: ["先看第二句。"], unreadable: false });
 });
 
 it.each(["queued", "claimed", "paused"] as const)(

@@ -4,12 +4,16 @@ export interface HeldWatch {
   readonly closed: boolean;
   /** True after `end`. */
   readonly ended: boolean;
+  /** True when the page took from the response each part that the test sent, or closed the response. */
+  readonly read: boolean;
   /** Sends `run` as one event, after a comment line with a send time, as the Server does (ADR 0112 section 5). */
   send(run: object): void;
   /** Sends a comment line only: a part of the response with no event. */
   comment(): void;
   /** Ends the response, as the Server does after the event of a Run that works no more. */
   end(): void;
+  /** Ends the response with a failure, as a lost connection does. */
+  fail(): void;
 }
 
 /**
@@ -38,6 +42,7 @@ export function runWatchFake() {
       const watch: HeldWatch = {
         get closed() { return state.closed; },
         get ended() { return state.ended; },
+        get read() { return state.closed || stream.desiredSize === 1; },
         send(run) {
           stream.enqueue(encoder.encode(`: ${new Date().toISOString()}\ndata: ${JSON.stringify(run)}\n\n`));
         },
@@ -47,6 +52,10 @@ export function runWatchFake() {
         end() {
           state.ended = true;
           stream.close();
+        },
+        fail() {
+          state.ended = true;
+          stream.error(new TypeError("network error"));
         },
       };
       const body = new ReadableStream<Uint8Array>({

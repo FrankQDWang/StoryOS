@@ -148,8 +148,8 @@ async function openPanel({ conversations, answers = {}, stored: storedRun = STOR
     const path = new URL(input instanceof Request ? input.url : input).pathname;
     const request = `${init?.method ?? "GET"} ${path.startsWith(`${PREFIX}/`) ? path.slice(PREFIX.length) : path}`;
     // The Run Watch of a Run that the fake serves, in the Project, stays open. Its response is answered at the open.
-    const watched = Object.keys(routes).some((route) => route.startsWith("GET /agent-runs/")
-      && request === `${route}/watch`);
+    const watched = [...ALL_RUNS, STORED_PROSE, RUNNING].map(runRoute)
+      .some((route) => route in routes && request === `${route}/watch`);
     if (path.startsWith(`${PREFIX}/`) && watched) {
       requests.push({ request, held: false, answered: true });
       return watch.answer(init);
@@ -516,34 +516,6 @@ const CANCELLED = runningRead("cancelled", { kind: "absent" });
 const CHECK = "button[data-assistant-inspect]";
 const CONTROL = "button[data-cancel-agent-run]";
 
-// One Run read is open at a time. The check of the author and the read after a run control each start no Run read
-// while the other is open: they wait for the open read and then read the Run again.
-describe.each([
-  ["the Run read after a run control", "the check of the author", CANCELLED, {},
-    async (panel: Panel) => { await panel.click(CONTROL); await panel.click(CHECK); }],
-  ["the check of the author", "the Run read after a run control", CANCELLED, {},
-    async (panel: Panel) => { await panel.click(CHECK); await panel.click(CONTROL); }],
-] as const)("while %s is open, %s", (_, __, settled, unusedRoutes, start) => {
-  it.each([["fails", SERVICE_UNAVAILABLE], ["answers", runningRead("claimed", { kind: "absent" })]] as const)(
-    "starts no Run read, and reads the Run after the open read %s", async (___, late) => {
-      let reads = 0;
-      const panel = await openPanel({ conversations: [], stored: RUNNING, answers: { ...unusedRoutes,
-        "GET /conversations": null, [PROPOSAL_READ_1]: null,
-        // In the order of the reads: the first read finds the Run running, the held read answers `late`, and the
-        // next read finds it settled.
-        [runRoute(RUNNING)]: () => [runningRead("claimed", { kind: "absent" }), late, settled][reads++]!() } });
-      const heldRead = `${runRoute(RUNNING)}#2`;
-      panel.hold(heldRead);
-      await start(panel);
-      const whileOpen = { reads, inFlight: panel.inFlight() };
-      await panel.release(heldRead);
-
-      expect({ whileOpen, reads, dispatch: panel.dispatch(), unexpected: panel.unexpected, unused: panel.unused() })
-        .toEqual({ whileOpen: { reads: 1, inFlight: [runRoute(RUNNING)] }, reads: 3,
-          dispatch: settled === CANCELLED ? "cancelled" : "completed", unexpected: [], unused: [] });
-    });
-});
-
 it.each([
   ["the first Proposal read", PROPOSAL_READ_1, PROPOSAL_READ_2],
   ["the second Proposal read", PROPOSAL_READ_2, PROPOSAL_READ_1],
@@ -674,6 +646,40 @@ it("takes the events of the Run Watch of an opened Conversation when the browser
       working: { dispatch: "claimed", watching: 1 }, dispatch: "completed", shown: A_SHOWN, watching: 0, stored: false,
       unexpected: [], unused: [] });
   });
+
+// The follow of an opened Conversation starts only after each Run read of the open ended, so no Run read is open
+// together with its Run Watch. A Run read of an earlier selection that answers after a later selection starts nothing.
+const WORKING_A3 = () => jsonResponse({ ...agentRunFixture, project_scope: scope, run_id: RUNS[2]!.runId,
+  conversation_id: A, results: [], status: "claimed", decision: { kind: "absent" } });
+
+it("opens the Run Watch of the working newest Run of an opened Conversation only after each of its Run reads ended, and "
+  + "reads that Run one time", async () => {
+  let reads = 0;
+  const panel = await openPanel({ conversations: [A], rows: { [RUNS[2]!.runId]: "claimed" }, answers: {
+    [A3]: () => { reads += 1; return WORKING_A3(); }, [A3_SOURCES]: null } });
+  panel.hold(A1);
+  await panel.select(A);
+  const reading = { inFlight: panel.inFlight(), watching: panel.watching(), reads };
+  await panel.release(A1);
+
+  expect({ reading, watching: panel.watching(), reads, dispatch: panel.dispatch(), unexpected: panel.unexpected,
+    unused: panel.unused() }).toEqual({ reading: { inFlight: [A1], watching: 0, reads: 1 }, watching: 1, reads: 1,
+    dispatch: "claimed", unexpected: [], unused: [] });
+});
+
+it("opens no Run Watch for the working newest Run of an earlier selection whose Run read answers after a later "
+  + "selection", async () => {
+  const panel = await openPanel({ conversations: [A, C], rows: { [RUNS[2]!.runId]: "claimed" }, answers: {
+    [A3]: WORKING_A3, [A3_SOURCES]: null } });
+  panel.hold(A1);
+  await panel.select(A);
+  await panel.select(C);
+  await panel.release(A1);
+
+  expect({ watching: panel.watching(), shown: panel.exchanges(), runId: panel.shownRunId(),
+    unexpected: panel.unexpected, unused: panel.unused() }).toEqual({ watching: 0, shown: C_SHOWN,
+    runId: RUNS[3]!.runId, unexpected: [], unused: [] });
+});
 
 /** Makes the browser storage refuse each record that names `conversationId`, as a full storage refuses a large one. */
 function refuseRecordsOf(conversationId: string) {
