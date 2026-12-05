@@ -92,10 +92,10 @@ export function BlockProposalDisplay({
   /**
    * The text that the editor part shows during the switch to an Arriving Chapter (ADR 0105). Its input goes to `input`
    * while `editable` is true. The editor and the Proposal states of this Chapter end. The reads and the state of this
-   * display stay for a switch that fails.
+   * display stay for a switch that fails. The editor moves the Block of the search match `place` into view.
    */
   arriving?: { key: string; blocks: ManuscriptEditorProps["blocks"]; editable?: boolean; input?: ArrivalSink;
-    initialSelection?: ManuscriptEditorProps["initialSelection"] }
+    initialSelection?: ManuscriptEditorProps["initialSelection"]; place?: ManuscriptEditorProps["focusPlace"] }
     | undefined;
   /**
    * Each answer of the read of the open suggestions of this Chapter: the Proposal heads of a complete list, or
@@ -853,7 +853,7 @@ export function BlockProposalDisplay({
 
   if (arriving !== undefined) {
     return <ManuscriptEditor key={arriving.key} blocks={arriving.blocks} editable={arriving.editable === true}
-      arrival={arriving.input} initialSelection={arriving.initialSelection} />;
+      arrival={arriving.input} initialSelection={arriving.initialSelection} focusPlace={arriving.place} />;
   }
   return (
     <>

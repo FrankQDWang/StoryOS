@@ -15,6 +15,20 @@
     "ManuscriptSearchMatch": {
       "additionalProperties": false,
       "properties": {
+        "after_text": {
+          "maxLength": 20,
+          "type": "string"
+        },
+        "after_truncated": {
+          "type": "boolean"
+        },
+        "before_text": {
+          "maxLength": 20,
+          "type": "string"
+        },
+        "before_truncated": {
+          "type": "boolean"
+        },
         "chapter_id": {
           "format": "uuid",
           "type": "string"
@@ -36,7 +50,11 @@
         "chapter_id",
         "manuscript_block_id",
         "start",
-        "end"
+        "end",
+        "before_text",
+        "before_truncated",
+        "after_text",
+        "after_truncated"
       ],
       "type": "object"
     },
