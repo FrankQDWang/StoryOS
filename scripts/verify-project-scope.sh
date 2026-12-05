@@ -247,10 +247,10 @@ assert_packaged_process_wakes() {
   if [ "$woke" != t ]; then
     echo "The idle packaged $wake_name did not wake at a Wake Notification (quiet after LISTEN: ${quiet:-never})" >&2
     cat "$wake_log" >&2
-    rm -f "$wake_log"
     exit 1
   fi
   rm -f "$wake_log"
+  wake_log=""
 }
 
 prove_bound_request_path_activation() {
@@ -983,11 +983,12 @@ activation_container="storyos-storage-activation-$$"
 legacy_activation_container="storyos-storage-activation-legacy-$$"
 provider_container="storyos-storage-provider-$$"
 provider_upgrade_container="storyos-storage-provider-upgrade-$$"
+wake_pid="" && wake_log=""
 export CARGO_NET_OFFLINE=true
 cleanup() {
   stop_exact_dist_server
-  [ -z "${wake_pid:-}" ] || kill "$wake_pid" 2>/dev/null || true
-  rm -f "${wake_log:-}"
+  [ -z "$wake_pid" ] || kill "$wake_pid" 2>/dev/null || true
+  [ -z "$wake_log" ] || rm -f "$wake_log"
   docker rm -fv "$container" "$oracle_container" "$activation_container" \
     "$legacy_activation_container" "$provider_container" "$provider_upgrade_container" >/dev/null 2>&1 || true
 }

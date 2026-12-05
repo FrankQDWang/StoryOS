@@ -368,7 +368,9 @@ const REBUILD_CLAIMABLE: &str = "
 
 /// The rebuild commits one transaction for each Project. Each Project in which it makes a row
 /// claimable sends one Wake Notification. The count comes before the rebuild, and the two
-/// Projects of the test are in it.
+/// Projects of the test are in it. Each running lease stays running through the rebuild, so the
+/// count does not change. The lease of the third Project would end before the rebuild. The
+/// rebuild marks each of the three Projects.
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
 async fn the_rebuild_of_the_passage_index_sends_a_wake_notification() {
@@ -380,6 +382,19 @@ async fn the_rebuild_of_the_passage_index_sends_a_wake_notification() {
     let second = embedding_project(&store, &admin, ["411", "412"], FAKE)
         .await
         .0;
+    let (leased, chapter_id, _) = embedding_project(&store, &admin, ["413", "414"], FAKE).await;
+    index_marks(&admin, &leased, MarkedChapters::Changed(&[&chapter_id])).await;
+    let ends_soon = "UPDATE storyos.passage_index_work
+                        SET claim_generation = claim_generation + 1,
+                            fence_token = claim_generation + 1,
+                            lease_expires_at = clock_timestamp() + interval '1 second'
+                      WHERE project_id = $1::text::uuid";
+    let project_id = leased.project_id.as_ref();
+    admin.execute(ends_soon, &[&project_id]).await.unwrap();
+    let running = "UPDATE storyos.passage_index_work
+                      SET lease_expires_at = clock_timestamp() + interval '1 hour'
+                    WHERE lease_expires_at > clock_timestamp()";
+    admin.execute(running, &[]).await.unwrap();
     let admin = &admin;
     let revision = HOST_FAKE_EMBEDDING_REGISTRATION.revision;
     let claimable = admin
@@ -396,13 +411,21 @@ async fn the_rebuild_of_the_passage_index_sends_a_wake_notification() {
             row.get::<_, i64>(/*idx*/ 0)
         }
     };
-    let before = [marks(&first).await, marks(&second).await];
+    let projects = [&first, &second, &leased];
+    let mut before = Vec::new();
+    for project in projects {
+        before.push(marks(project).await);
+    }
     let mut probe = WakeProbe::listen().await;
+    tokio::time::sleep(Duration::from_millis(1100)).await;
 
     store.mark_each_passage_index_work().await.unwrap();
 
-    let after = [marks(&first).await, marks(&second).await];
-    assert!(claimable >= 2 && after[0] > before[0] && after[1] > before[1]);
+    let mut rose = Vec::new();
+    for (project, before) in projects.into_iter().zip(before) {
+        rose.push(marks(project).await > before);
+    }
+    assert_eq!((claimable >= 2, rose), (true, vec![true; 3]));
     assert_eq!(probe.arrived().await, vec![WORK_CHANNEL; claimable]);
 }
 
@@ -473,7 +496,7 @@ async fn worker_waits(admin: &Client, after: &str) {
 /// ADR 0112 section 4 and parent D1: the Worker of the binary and of the Server
 /// (`start_work_listener` and `storyos_worker::run`) waits while idle. The Wake Notification of an
 /// export request wakes it at once, much before its turn after 30 seconds. Its turns send no Wake
-/// Notification, so it reaches its wait again, and it still runs.
+/// Notification, so it reaches its wait again, and the next request wakes it again.
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
 async fn an_idle_worker_wakes_at_an_export_request_and_reaches_its_wait_again() {
@@ -499,31 +522,35 @@ async fn an_idle_worker_wakes_at_an_export_request_and_reaches_its_wait_again() 
     worker_waits(&admin, "-infinity").await;
     let mut probe = WakeProbe::listen().await;
 
-    let now = admin.query_one("SELECT clock_timestamp()::text", &[]).await;
-    let requested_at: String = now.unwrap().get(/*idx*/ 0);
-    let requested = tokio::time::Instant::now();
-    let export_id = admit_readable_export(&store, &scope).await;
-    let settled = "SELECT settled_result IS NOT NULL
-                     FROM storyos.human_readable_manuscript_export_operations
-                    WHERE export_id = $1::text::uuid";
-    while !admin
-        .query_one(settled, &[&export_id])
-        .await
-        .unwrap()
-        .get::<_, bool>(/*idx*/ 0)
-    {
-        assert!(
-            requested.elapsed() < Duration::from_secs(5),
-            "the Worker woke"
-        );
-        tokio::time::sleep(Duration::from_millis(20)).await;
+    // The second request settles only when the Worker took its next turn after the first
+    // settlement and then waited again.
+    for _ in 0..2 {
+        let now = admin.query_one("SELECT clock_timestamp()::text", &[]).await;
+        let requested_at: String = now.unwrap().get(/*idx*/ 0);
+        let requested = tokio::time::Instant::now();
+        let export_id = admit_readable_export(&store, &scope).await;
+        let settled = "SELECT settled_result IS NOT NULL
+                         FROM storyos.human_readable_manuscript_export_operations
+                        WHERE export_id = $1::text::uuid";
+        while !admin
+            .query_one(settled, &[&export_id])
+            .await
+            .unwrap()
+            .get::<_, bool>(/*idx*/ 0)
+        {
+            assert!(
+                requested.elapsed() < Duration::from_secs(5),
+                "the Worker woke"
+            );
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        worker_waits(&admin, &requested_at).await;
     }
-    worker_waits(&admin, &requested_at).await;
     let running = !worker.is_finished();
     worker.abort();
 
     assert_eq!(
         (running, probe.arrived().await),
-        (true, vec![WORK_CHANNEL.to_owned()])
+        (true, vec![WORK_CHANNEL.to_owned(); 2])
     );
 }
