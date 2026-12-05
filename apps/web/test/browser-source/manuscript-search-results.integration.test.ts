@@ -303,8 +303,9 @@ it.each([
   { action: "a click", typed: false },
 ])("keeps the caret of $action in the Arriving Chapter after a click on a result of that Chapter", async ({ typed }) => {
   const workspace = await openWorkspace((server) => {
-    server.texts[CHAPTER_B] = { ...server.texts[CHAPTER_B]!, body: "Beta星辰" };
-    server.search = [searchMatch(CHAPTER_B, BLOCK, 4, 6)];
+    // The match is at the end of a Block higher than the screen, so a move to it changes the position of the text.
+    server.texts[CHAPTER_B] = { ...server.texts[CHAPTER_B]!, body: `${FILLER}Beta星辰` };
+    server.search = [searchMatch(CHAPTER_B, BLOCK, FILLER.length + 4, FILLER.length + 6)];
   });
   const [inB] = await searchFor(workspace, "星辰");
   await workspace.copy(CHAPTER_B);
@@ -317,14 +318,18 @@ it.each([
   if (typed) await workspace.typeAtEnd("?");
   else await userEvent.click(workspace.editor().querySelector("p")!);
   const caret = getSelection()!.anchorOffset;
+  const textTop = () => workspace.editor().querySelector("p")!.getBoundingClientRect().top;
+  const top = textTop();
   workspace.server.acceptEdits = true;
   workspace.server.release(READ_B);
 
   await expect.poll(() => ({ title: workspace.ready().title, body: workspace.ready().body, editable:
-    workspace.ready().editable })).toEqual({ title: "Chapter B", body: typed ? "Beta星辰?" : "Beta星辰", editable: true });
+    workspace.ready().editable })).toEqual({ title: "Chapter B", body: `${FILLER}Beta星辰${typed ? "?" : ""}`,
+    editable: true });
   // The editor goes to a place in an effect after the frame that shows it.
   for (let frame = 0; frame < 5; frame += 1) await new Promise(requestAnimationFrame);
-  expect(selected(workspace.editor())).toEqual({ block: 0, from: caret, to: caret, text: "" });
+  expect({ selected: selected(workspace.editor()), top: textTop() })
+    .toEqual({ selected: { block: 0, from: caret, to: caret, text: "" }, top });
   if (typed) {
     await expect.poll(workspace.runIdle).toBe(true);
     await expect.poll(workspace.saveState).toBe("saved");
@@ -346,10 +351,11 @@ async function shownMatch(workspace: Awaited<ReturnType<typeof openWorkspace>>, 
   await expect.poll(() => ({ title: workspace.ready().title, editable: workspace.ready().editable,
     selected: selected(workspace.editor()) })).toEqual({ title, editable: true,
     selected: { block: 0, from: MATCH[title], to: MATCH[title] + 2, text: "星辰" } });
-  // A navigation that the click ended changes nothing in the next frames.
+  // A navigation that the click ended changes nothing in the next frames. An editor that accepted no input before moved
+  // the Block of the match into view, and the selection stays in view.
   for (let frame = 0; frame < 5; frame += 1) await new Promise(requestAnimationFrame);
-  expect({ title: workspace.shown().title, selected: selected(workspace.editor()).text })
-    .toEqual({ title, selected: "星辰" });
+  expect({ title: workspace.shown().title, selected: selected(workspace.editor()).text,
+    inView: inView(getSelection()!.getRangeAt(0)) }).toEqual({ title, selected: "星辰", inView: true });
   return workspace.server.switches;
 }
 
@@ -454,4 +460,25 @@ it("keeps the caret of a key typed in the shown Chapter after a click on its res
     for (let frame = 0; frame < 5; frame += 1) await new Promise(requestAnimationFrame);
     expect(selected(workspace.editor())).toEqual({ block: 0, from: caret, to: caret, text: "" });
     await expect.poll(() => (workspace.runIdle(), workspace.server.texts[CHAPTER]!.body)).toBe("Base星辰?");
+  });
+
+it.each([
+  { result: "the shown Chapter", chapterId: CHAPTER, title: "Chapter A" },
+  { result: "another Chapter", chapterId: CHAPTER_B, title: "Chapter B" },
+])("moves the Block of a result in $result into view and selects nothing in a read-only workspace",
+  async ({ chapterId, title }) => {
+    // The Journal does not open, so the tab opens in read-only local recovery.
+    journalFaults.opens = 1;
+    const workspace = await openWorkspace((server) => {
+      server.texts[chapterId] = twoBlocks(server.texts[chapterId]!.revision, title, "开头星辰结尾");
+      server.search = [searchMatch(chapterId, BLOCK_2, 2, 4)];
+    }, { editable: false });
+    const [row] = await searchFor(workspace, "星辰");
+
+    row!.click();
+
+    await expect.poll(() => workspace.shown().title).toBe(title);
+    await expect.poll(() => inView(workspace.editor().querySelectorAll(":scope > p")[1]!)).toBe(true);
+    expect({ text: selected(workspace.editor()).text, editable: workspace.shown().editable })
+      .toEqual({ text: "", editable: false });
   });

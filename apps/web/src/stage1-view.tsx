@@ -669,6 +669,8 @@ function ProjectEditorView({
       });
       selectedChapterIdRef.current = opened.chapter.chapter.chapter_id;
       setSelectedChapter(opened.chapter);
+      // The editor of the Chapter of the latest search result moves the Block of its match into view.
+      if (placeRef.current?.chapterId === opened.chapter.chapter.chapter_id) setPlace(placeRef.current);
       setPending(surface.pending);
       setSaveState(surface.save_state);
       setReadOnly(!surface.editable);

@@ -131,6 +131,7 @@ export function ManuscriptEditor({
   const composingRef = useRef(false);
   const focusedProposalRef = useRef<string | undefined>(undefined);
   const placedRef = useRef<ManuscriptPlace | undefined>(undefined);
+  const revealedRef = useRef<ManuscriptPlace | undefined>(undefined);
   // The Proposal focus when the editor went to the last place. The place is the later choice of the author.
   const placedFocusRef = useRef<ProposalFocus | undefined>(undefined);
   // The first owner part of a composition over a crossing selection, and the document at its start.
@@ -362,14 +363,19 @@ export function ManuscriptEditor({
   }, [editor, proposals, focusProposal, editable]);
 
   useEffect(() => {
-    if (editor === null || focusPlace === undefined || placedRef.current === focusPlace || !editable) return;
-    placedRef.current = focusPlace;
+    if (editor === null || focusPlace === undefined || placedRef.current === focusPlace) return;
+    // An editor that accepts no input moves the Block of the place into view one time, and it selects the place when
+    // it accepts input.
+    if (!editable && revealedRef.current === focusPlace) return;
+    if (editable) placedRef.current = focusPlace;
+    else revealedRef.current = focusPlace;
     placedFocusRef.current = focusProposal;
     editor.state.doc.forEach((node, offset) => {
       if (node.type.name === "blockProposal" || node.attrs.id !== focusPlace.blockId) return;
-      if (node.textContent.slice(focusPlace.start, focusPlace.end) !== focusPlace.text) {
+      if (!editable || node.textContent.slice(focusPlace.start, focusPlace.end) !== focusPlace.text) {
         // An earlier selection does not stay, so the editor selects nothing.
-        editor.view.dispatch(editor.state.tr.setSelection(TextSelection.create(editor.state.doc, offset + 1)));
+        const { state } = editor;
+        if (editable) editor.view.dispatch(state.tr.setSelection(TextSelection.create(state.doc, offset + 1)));
         const block = editor.view.nodeDOM(offset);
         if (block instanceof HTMLElement) block.scrollIntoView({ block: "nearest" });
         return;
@@ -380,7 +386,7 @@ export function ManuscriptEditor({
       editor.view.dispatch(state.tr.setSelection(TextSelection.create(state.doc, offset + 1 + focusPlace.start,
         offset + 1 + focusPlace.end)).scrollIntoView());
     });
-    onPlaceShown?.(focusPlace);
+    if (editable) onPlaceShown?.(focusPlace);
   }, [editor, focusPlace, editable]);
 
   useEffect(() => {
