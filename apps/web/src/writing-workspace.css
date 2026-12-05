@@ -600,8 +600,10 @@ li[data-chapter-id] { position: relative; }
 .tree-panel :is([data-rename], [data-rename-volume], [data-rename-chapter], [data-create-volume]) input { width: 100%; min-width: 0; padding: 3px 4px; border: 1px solid #aaa295; border-radius: 2px; background: #fbfaf8; font: 13px "Noto Serif SC", "Songti SC", serif; }
 .inline-volume-creation { padding: 6px 20px 6px 42px; }
 .tree-panel :is([data-rename-volume-error], [data-rename-chapter-error], [data-create-volume-error]) { flex-basis: 100%; margin: 5px 0; font-size: 12px; }
+/* The delete question has a line of its own below the title, so the title keeps its line and its width (#2095). */
+.tree-panel :is(li[data-chapter-id], .volume-row-actions):has(> [data-confirm-delete-chapter], > [data-confirm-delete-volume])::after { content: ""; flex-basis: 100%; order: 1; }
 .tree-panel :is([data-confirm-delete-volume], [data-confirm-delete-chapter]) { margin-left: auto; }
-.tree-panel :is([data-confirm-delete-volume], [data-confirm-delete-chapter], [data-cancel-delete-volume], [data-cancel-delete-chapter]) { border: 0; background: transparent; padding: 5px; font-size: 12px; }
+.tree-panel :is([data-confirm-delete-volume], [data-confirm-delete-chapter], [data-cancel-delete-volume], [data-cancel-delete-chapter]) { order: 2; border: 0; background: transparent; padding: 5px; font-size: 12px; }
 
 .tree-panel nav > ul { overflow: auto; min-height: 0; padding: 18px 0 8px; scrollbar-width: thin; }
 .tree-panel nav > ul > li { margin-bottom: 10px; }
