@@ -6,13 +6,17 @@ import agentRunFixture from "../../../../generated/golden-wire/storyos-public-re
 import assistanceFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-project-assistance.json";
 import cancelFixture from "../../../../generated/golden-wire/storyos-public-release-1/cancel-agent-run.json";
 import challengeFixture from "../../../../generated/golden-wire/storyos-public-release-1/create-project-command-challenge.json";
+import sourcesFixture from "../../../../generated/golden-wire/storyos-public-release-1/list-research-sources.json";
+import skillsFixture from "../../../../generated/golden-wire/storyos-public-release-1/list-skills.json";
 import { WritingAssistantPanel } from "../../src/writing-assistant-panel.tsx";
 import { openPanelHost, seedProseRequest } from "./assistant-panel-harness.ts";
+import { runWatchFake } from "./run-watch-fake.ts";
 import { CHAPTER, OWNER, PROJECT, jsonResponse } from "./scenario.ts";
 
 const RUN = "018f0000-0000-7001-8000-000000000c71";
 const CONVERSATION = agentRunFixture.conversation_id;
-const CANCEL_ROUTE = `/api/v1/projects/${PROJECT}/agent-runs/${RUN}/cancel`;
+const PREFIX = `/api/v1/projects/${PROJECT}`;
+const CANCEL_ROUTE = `${PREFIX}/agent-runs/${RUN}/cancel`;
 const PENDING = "操作结果待确认。重新打开后将检查同一条操作，不会创建新任务。";
 const scope = { owner_user_id: OWNER, project_id: PROJECT };
 
@@ -34,20 +38,28 @@ async function cancelFrom(state: RunState, acknowledgement: "received" | "lost" 
   let lost = acknowledgement === "lost";
   const challenges: Array<Record<string, unknown>> = [];
   const commands: Array<{ path: string; key: string | null; body: CancelAgentRunRequest }> = [];
+  const watch = runWatchFake();
+  const unexpected: string[] = [];
   const fetchImpl: typeof fetch = async (input, init) => {
     const path = new URL(input instanceof Request ? input.url : input).pathname;
-    if (path.endsWith("/assistance")) return jsonResponse({ ...assistanceFixture, project_scope: scope });
-    if (path.endsWith("/anti-forgery-challenges")) {
+    const request = `${init?.method ?? "GET"} ${path}`;
+    if (request === `GET ${PREFIX}/assistance`) return jsonResponse({ ...assistanceFixture, project_scope: scope });
+    if (request === `GET ${PREFIX}/skills`) return jsonResponse({ ...skillsFixture, project_scope: scope, skills: [] });
+    if (request === `GET ${PREFIX}/agent-runs/${RUN}/research-sources`) return jsonResponse({ ...sourcesFixture,
+      project_scope: scope, run_id: RUN, snapshots: [], gaps: [], unknown_calls: [] });
+    if (request === `POST ${PREFIX}/anti-forgery-challenges`) {
       challenges.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
       return jsonResponse(challengeFixture);
     }
-    if (path.endsWith(`/agent-runs/${RUN}`)) {
+    // The Run Watch sends no event, so only the cancel control makes the panel read the Run again.
+    if (request === `GET ${PREFIX}/agent-runs/${RUN}/watch`) return watch.answer(init);
+    if (request === `GET ${PREFIX}/agent-runs/${RUN}`) {
       if (state === "unread") return new Promise<Response>(() => {});
       return jsonResponse({ ...agentRunFixture, project_scope: scope, run_id: RUN,
         status: cancelled ? "cancelled" : state, decision: { kind: "absent" },
         original_result_retrieval: { kind: "absent" }, unknown_create_successor: { kind: "absent" } });
     }
-    if (path === CANCEL_ROUTE) {
+    if (request === `POST ${CANCEL_ROUTE}`) {
       commands.push({ path, key: new Headers(init?.headers).get("idempotency-key"),
         body: JSON.parse(String(init?.body)) as CancelAgentRunRequest });
       cancelled = true;
@@ -58,7 +70,8 @@ async function cancelFrom(state: RunState, acknowledgement: "received" | "lost" 
       return jsonResponse({ ...cancelFixture, project_scope: scope, receipt: { ...cancelFixture.receipt, project_scope: scope },
         effect: { ...cancelFixture.effect, run_id: RUN } });
     }
-    throw new Error(`Unexpected request ${path}`);
+    unexpected.push(request);
+    throw new Error(`Unexpected request ${request}`);
   };
   const panel = openPanelHost();
   const { host } = panel;
@@ -70,8 +83,6 @@ async function cancelFrom(state: RunState, acknowledgement: "received" | "lost" 
       panel.root.render(createElement(WritingAssistantPanel, {
         collapsed: false,
         context: { scope, chapterId: CHAPTER, canSubmit: true, baseUrl: location.origin, fetchImpl, cryptoImpl: crypto },
-        // No scheduled read runs, so only the cancel control makes the panel read the Run again.
-        scheduleRefresh: () => () => {},
       }));
     });
     await settle();
@@ -101,6 +112,7 @@ async function cancelFrom(state: RunState, acknowledgement: "received" | "lost" 
     return { before, unacknowledged, after: view(), commands, challenges };
   } finally {
     await panel.close();
+    expect({ unexpected, open: watch.open }).toEqual({ unexpected: [], open: 0 });
   }
 }
 

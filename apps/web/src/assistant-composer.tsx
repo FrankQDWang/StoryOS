@@ -145,6 +145,7 @@ export function AssistantComposer({ context, available, sending, current, run, s
       if (!alive.current || !control.selected()) return;
       if (response.effect.kind === "conflicted" && intent.kind === "guidance" && !edited.current) {
         setResend(intent);
+        say("");
         return;
       }
       onStatus(response.effect.kind === "conflicted" ? "任务已结束，这次操作未执行。"

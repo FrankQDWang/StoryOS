@@ -11,6 +11,7 @@ import skillsFixture from "../../../../generated/golden-wire/storyos-public-rele
 import { USE_RESEARCH_MESSAGE } from "../../src/assistant-run-outcome.ts";
 import { WritingAssistantPanel } from "../../src/writing-assistant-panel.tsx";
 import { openPanelHost, seedProseRequest } from "./assistant-panel-harness.ts";
+import { runWatchFake } from "./run-watch-fake.ts";
 import { CHAPTER, OWNER, PROJECT, jsonResponse } from "./scenario.ts";
 
 const RUN = artifactFixture.artifact.lineage.run_id;
@@ -58,6 +59,7 @@ async function openSynthesis(recovery: object) {
     snapshotId: "018f0000-0000-7001-8000-000000000e94", runId: RUN, conversationId: CONVERSATION,
   });
   const created: Array<Record<string, unknown>> = [];
+  const watch = runWatchFake();
   const project = `/api/v1/projects/${PROJECT}`;
   const fetchImpl: typeof fetch = async (input, init) => {
     const path = new URL(input instanceof Request ? input.url : input).pathname;
@@ -83,6 +85,7 @@ async function openSynthesis(recovery: object) {
     }
     if (route === `GET ${project}/agent-runs/${NEXT_RUN}`) return jsonResponse({ ...agentRunFixture, project_scope: scope,
       run_id: NEXT_RUN, status: "queued", decision: { kind: "absent" } });
+    if (route === `GET ${project}/agent-runs/${NEXT_RUN}/watch`) return watch.answer(init);
     if (route === `POST ${project}/agent-runs`) {
       created.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
       return jsonResponse({ ...createFixture, project_scope: scope,
@@ -95,7 +98,10 @@ async function openSynthesis(recovery: object) {
     throw new Error(`Unexpected request ${route}`);
   };
   const panel = openPanelHost();
-  cleanup.push(() => panel.close());
+  cleanup.push(async () => {
+    await panel.close();
+    expect(watch.open).toBe(0);
+  });
   const { host, root } = panel;
   const settle = async () => {
     for (let turn = 0; turn < 40; turn += 1) await act(async () => { await Promise.resolve(); });
@@ -104,7 +110,6 @@ async function openSynthesis(recovery: object) {
     root.render(createElement(WritingAssistantPanel, {
       collapsed: false,
       context: { scope, chapterId: CHAPTER, canSubmit: true, baseUrl: location.origin, fetchImpl, cryptoImpl: crypto },
-      scheduleRefresh: () => () => {},
     }));
   });
   await settle();

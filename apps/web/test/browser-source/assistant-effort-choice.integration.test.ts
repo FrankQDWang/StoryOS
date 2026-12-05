@@ -11,6 +11,7 @@ import type { CreateAgentRunRequest, ProjectAssistanceModel, SkillCatalogEntry }
   from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { WritingAssistantPanel } from "../../src/writing-assistant-panel.tsx";
 import { openPanelHost } from "./assistant-panel-harness.ts";
+import { runWatchFake } from "./run-watch-fake.ts";
 import { CHAPTER, OWNER, PROJECT, jsonResponse } from "./scenario.ts";
 
 // ADR 0110 section 4: the choice button of the model and the Reasoning Effort, its menu, and the kept choice.
@@ -44,6 +45,7 @@ async function openPanel(first: Assistance = { model: MODEL }, setup: { saving?:
   let saving = setup.saving === true;
   const creates: CreateAgentRunRequest[] = [];
   const unexpected: string[] = [];
+  const watch = runWatchFake();
   const project = `/api/v1/projects/${PROJECT}`;
   const fetchImpl: typeof fetch = async (input, init) => {
     const path = new URL(input instanceof Request ? input.url : input).pathname;
@@ -63,6 +65,7 @@ async function openPanel(first: Assistance = { model: MODEL }, setup: { saving?:
     if (route === `GET ${project}/agent-runs/${createFixture.effect.run_id}`) {
       return jsonResponse({ ...agentRunFixture, project_scope: scope, run_id: createFixture.effect.run_id });
     }
+    if (route === `GET ${project}/agent-runs/${createFixture.effect.run_id}/watch`) return watch.answer(init);
     if (route === `POST ${project}/agent-runs`) {
       const create = JSON.parse(String(init?.body)) as CreateAgentRunRequest;
       creates.push(create);
@@ -81,11 +84,11 @@ async function openPanel(first: Assistance = { model: MODEL }, setup: { saving?:
   panelHost.host.style.cssText = "width: 390px; padding-top: 320px;";
   cleanup.push(async () => {
     await panelHost.close();
-    expect(unexpected).toEqual([]);
+    expect({ unexpected, open: watch.open }).toEqual({ unexpected: [], open: 0 });
   });
   const render = () => act(async () => {
     panelHost.root.render(createElement(WritingAssistantPanel, {
-      collapsed: false, scheduleRefresh: () => () => {},
+      collapsed: false,
       context: { scope, chapterId: CHAPTER, canSubmit: !saving, waitsForSave: saving, baseUrl: location.origin,
         fetchImpl, cryptoImpl: crypto },
     }));
