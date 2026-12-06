@@ -4,7 +4,7 @@
 use secrecy::ExposeSecret as _;
 use secrecy::SecretString;
 use serde::Deserialize;
-use storyos_settings::{EnvFile, Loaded, SettingsError, optional_number};
+use storyos_settings::{EnvFile, Loaded, SettingsError, optional_number, optional_positive_number};
 
 const KEYS: &[&str] = &[
     "log",
@@ -17,6 +17,7 @@ const KEYS: &[&str] = &[
     "embedding_destination",
     "worker",
     "export_lease_ttl_secs",
+    "database_max_connections",
     "test_allow_multiple_bootstrap_sessions",
     "skills_dir",
 ];
@@ -38,6 +39,8 @@ pub struct ServerSettings {
     pub worker: Option<String>,
     #[serde(default, deserialize_with = "optional_number")]
     pub export_lease_ttl_secs: Option<u64>,
+    #[serde(default, deserialize_with = "optional_positive_number")]
+    pub database_max_connections: Option<std::num::NonZeroU16>,
     pub test_allow_multiple_bootstrap_sessions: Option<String>,
     /// The Skill directory of the deployment (ADR 0089). An absent value gives no Skill.
     pub skills_dir: Option<std::path::PathBuf>,
@@ -112,6 +115,25 @@ impl ServerSettings {
                 /*env_file*/ None,
             )),
         }
+    }
+
+    /// The maximum of each connection pool of the process (ADR 0114).
+    pub fn database_max_connections(&self) -> storyos_adapter_postgres::MaxConnections {
+        self.database_max_connections
+            .map(storyos_adapter_postgres::MaxConnections::new)
+            .unwrap_or_default()
+    }
+
+    /// The store of the in-process Worker: its own pool with the maximum (ADR 0114).
+    pub fn worker_store(
+        &self,
+        database_url: &str,
+    ) -> storyos_adapter_postgres::PostgresProjectReader {
+        storyos_adapter_postgres::PostgresProjectReader::new(database_url)
+            .with_max_connections(self.database_max_connections())
+            .with_readable_export_lease_ttl(storyos_worker::readable_export_lease_ttl(
+                self.export_lease_ttl_secs,
+            ))
     }
 
     pub fn in_process_worker(&self) -> bool {

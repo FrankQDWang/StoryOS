@@ -151,6 +151,8 @@ pub struct ClientSessionBinding {
 #[derive(Clone, Default)]
 pub struct ServerConfig {
     pub database_url: Option<SecretString>,
+    /// The maximum of the connection pool of the Server state (ADR 0114).
+    pub database_max_connections: storyos_adapter_postgres::MaxConnections,
     pub session_bindings: HashMap<String, ClientSessionBinding>,
     pub current_session_generation: u64,
     pub accepted_client_contract_revision: Option<String>,
@@ -215,6 +217,7 @@ impl ServerState {
         // configuration of the deployment (ADR 0095 section 4).
         let project_store = config.database_url.as_ref().map(|url| {
             PostgresProjectReader::new(url.expose_secret())
+                .with_max_connections(config.database_max_connections)
                 .with_embedding_registration(config.embedding)
         });
         let session_allowed_origins = config

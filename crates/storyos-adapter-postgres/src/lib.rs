@@ -247,6 +247,7 @@ mod withdraw_proposal;
 use std::sync::Arc;
 use std::time::Duration;
 
+pub use connection_pool::MaxConnections;
 use connection_pool::{ConnectionPool, PooledClient};
 use storyos_application::{
     ChallengeRateClass, Chapter, ChapterId, Project, ProjectCommandChallengeBinding,
@@ -532,6 +533,12 @@ impl PostgresProjectReader {
             .await
             .map(|_| ())
             .map_err(challenge_error)
+    }
+
+    /// Gives the pool of the store `maximum` connections in place of the default (ADR 0114).
+    pub fn with_max_connections(mut self, maximum: MaxConnections) -> Self {
+        self.pool = Arc::new(self.pool.with_maximum(maximum));
+        self
     }
 
     pub fn with_readable_export_lease_ttl(mut self, ttl: Duration) -> Self {

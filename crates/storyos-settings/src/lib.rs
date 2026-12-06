@@ -206,6 +206,18 @@ pub fn optional_number<'de, D: serde::Deserializer<'de>>(
         .transpose()
 }
 
+/// Reads an optional decimal number from 1 to 65,535 from its string setting.
+pub fn optional_positive_number<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<std::num::NonZeroU16>, D::Error> {
+    Option::<String>::deserialize(deserializer)?
+        .map(|text| {
+            text.parse()
+                .map_err(|_| serde::de::Error::custom("not a decimal number from 1 to 65535"))
+        })
+        .transpose()
+}
+
 #[cfg(test)]
 #[path = "settings_tests.rs"]
 mod tests;
