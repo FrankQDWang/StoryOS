@@ -465,6 +465,47 @@ pub(crate) fn agent_run_database_error(error: tokio_postgres::Error) -> CreateAg
     CreateAgentRunError::Unavailable(Box::new(error))
 }
 
+/// Whether the database refused the statement of `error` only because an earlier statement of
+/// the transaction failed (`25P02`).
+fn after_earlier_failure(error: &CreateAgentRunError) -> bool {
+    match error {
+        CreateAgentRunError::Unavailable(source) => {
+            source
+                .downcast_ref::<tokio_postgres::Error>()
+                .and_then(tokio_postgres::Error::code)
+                == Some(&tokio_postgres::error::SqlState::IN_FAILED_SQL_TRANSACTION)
+        }
+        CreateAgentRunError::BindingConflict => false,
+    }
+}
+
+/// Gives the error of `result` when the step of `result` failed by itself, and keeps `result`
+/// when it is a value or the error `25P02` that an earlier failure caused.
+///
+/// The reads of a group go together, so a read that sends a second statement can send it after
+/// the failed statement of a later read, and that second statement gets `25P02`. A group takes
+/// each result through this function in statement order before it takes each result with `?`,
+/// so it gives the error of the step that failed (#2117).
+pub(crate) fn own_failure<T>(
+    result: Result<T, CreateAgentRunError>,
+) -> Result<Result<T, CreateAgentRunError>, CreateAgentRunError> {
+    match result {
+        Err(error) if !after_earlier_failure(&error) => Err(error),
+        Ok(_) | Err(_) => Ok(result),
+    }
+}
+
+/// The values of `results`, or the error of the first step that failed by itself.
+pub(crate) fn in_statement_order<T>(
+    results: Vec<Result<T, CreateAgentRunError>>,
+) -> Result<Vec<T>, CreateAgentRunError> {
+    let results = results
+        .into_iter()
+        .map(own_failure)
+        .collect::<Result<Vec<_>, _>>()?;
+    results.into_iter().collect()
+}
+
 pub(crate) fn agent_run_parse_error(
     error: impl std::error::Error + Send + Sync + 'static,
 ) -> CreateAgentRunError {

@@ -102,10 +102,8 @@ pub(crate) async fn hydrate(
         | AgentRunResultInspect::MemoryWrite { .. }
         | AgentRunResultInspect::Answer { .. } => None,
     });
-    crate::statement_cache::together(proposals)
-        .await
-        .into_iter()
-        .collect()
+    crate::create_agent_run::in_statement_order(crate::statement_cache::together(proposals).await)
+        .map(|_| ())
 }
 
 /// The final answer result of a Run with the status `status`. `closing` is the Decision of its

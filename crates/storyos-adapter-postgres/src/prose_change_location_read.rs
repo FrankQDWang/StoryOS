@@ -78,8 +78,6 @@ pub(crate) async fn hydrate(
         Ok(())
         })
     });
-    crate::statement_cache::together(reads)
-        .await
-        .into_iter()
-        .collect()
+    crate::create_agent_run::in_statement_order(crate::statement_cache::together(reads).await)
+        .map(|_| ())
 }

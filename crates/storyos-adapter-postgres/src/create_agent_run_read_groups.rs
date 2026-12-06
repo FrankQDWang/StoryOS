@@ -1,8 +1,9 @@
 //! The two groups of reads of one Run read after the Run row (#2117). The reads of a group go
 //! together, so the group waits one time. The first group has each read that needs only the Run
 //! ID or the Run row. The second group has each read that needs an answer of the first group.
-//! Each group takes the result of each read in the order of its statements, so the read gives the
-//! error of the first failed statement and not `25P02` of a later statement.
+//! Each group takes the result of each read in the order of its statements through
+//! `own_failure`, so the read gives the error of the step that failed and not `25P02` of a
+//! statement after it.
 
 use storyos_application::{
     ActiveCompactionInspect, AgentRunContext, AgentRunDecisionInspect, AgentRunReadSelection,
@@ -14,6 +15,7 @@ use storyos_core::{AgentRunStatus, ManuscriptUse, PlanStep, RunPreview, SkillUse
 
 use crate::agent_run_results::CallResult;
 use crate::agent_run_successor::SuccessorSelection;
+use crate::create_agent_run::own_failure;
 use crate::statement_cache::Client;
 
 /// The answers of the first group.
@@ -86,6 +88,14 @@ pub(super) async fn run_reads(
         ),
         current,
     );
+    let steering_inputs = own_failure(steering_inputs)?;
+    let context = own_failure(context)?;
+    let compactions = own_failure(compactions)?;
+    let reference_recovery = own_failure(reference_recovery)?;
+    let original_result_retrieval = own_failure(original_result_retrieval)?;
+    let unknown_create_successor = own_failure(unknown_create_successor)?;
+    let successor = own_failure(successor)?;
+    let current = own_failure(current)?;
     Ok(RunReads {
         steering_inputs: steering_inputs?,
         context: context?,
@@ -132,6 +142,15 @@ async fn current_reads(
         crate::agent_run_propose_edit::last_proposed_edit(client, scope, run_id),
         crate::research_artifact_decision::research_artifacts(client, scope, run_id),
     );
+    let counted_answer = own_failure(counted_answer)?;
+    let call_results = own_failure(call_results)?;
+    let skill_uses = own_failure(skill_uses)?;
+    let manuscript_uses = own_failure(manuscript_uses)?;
+    let plan = own_failure(plan)?;
+    let subruns = own_failure(subruns)?;
+    let run_preview = own_failure(run_preview)?;
+    let last_proposed_edit = own_failure(last_proposed_edit)?;
+    let research_artifacts = own_failure(research_artifacts)?;
     Ok(CurrentReads {
         counted_answer: counted_answer?,
         call_results: call_results?,
@@ -165,6 +184,9 @@ pub(super) async fn answer_reads(
             crate::agent_run_tool_call::hydrate_calls(client, scope, decision).await
         },
     );
+    let availability = own_failure(availability)?;
+    let call_results = own_failure(call_results)?;
+    let decision = own_failure(decision)?;
     availability?;
     call_results?;
     decision

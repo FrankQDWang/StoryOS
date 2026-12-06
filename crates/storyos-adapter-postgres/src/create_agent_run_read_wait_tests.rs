@@ -6,7 +6,9 @@ use storyos_application::{
     ProjectScope, WorkingTargetAvailability,
 };
 use storyos_contracts::AgentRunResultInspect;
-use storyos_core::{AgentRunStatus, DeploymentDestination};
+use storyos_core::{
+    AdmittedSelection, AgentRunStatus, DeploymentDestination, SelectionReference, TextPoint,
+};
 use tokio_postgres::error::SqlState;
 
 use crate::PostgresProjectReader;
@@ -222,7 +224,8 @@ async fn availability(
 
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
-async fn a_chapter_text_reference_is_unavailable_when_the_members_of_its_head_do_not_match() {
+async fn a_chapter_text_reference_is_unavailable_when_the_members_of_its_head_do_not_match_or_are_absent()
+ {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
     let tool_loop = DeploymentDestination::HostFakeToolLoop;
@@ -255,14 +258,110 @@ async fn a_chapter_text_reference_is_unavailable_when_the_members_of_its_head_do
         .await
         .unwrap();
     let damaged = availability(&store, &fixture.scope, &run_id).await;
+    // The head loses each member, and its payload keeps each Block.
+    admin
+        .execute(
+            "DELETE FROM storyos.manuscript_revision_members AS member
+              USING storyos.authoritative_heads AS head
+              WHERE (head.owner_user_id, head.project_id, head.manuscript_object_id,
+                     head.current_revision_id) =
+                    (member.owner_user_id, member.project_id, member.manuscript_object_id,
+                     member.revision_id)
+                AND member.manuscript_object_id = $1::text::uuid",
+            &[&fixture.chapter_id],
+        )
+        .await
+        .unwrap();
+    let no_member = availability(&store, &fixture.scope, &run_id).await;
 
     let current = WorkingTargetAvailability::Current;
     let unavailable = WorkingTargetAvailability::Unavailable;
+    let damaged_reference = (current.clone(), vec![unavailable, current.clone()]);
     assert_eq!(
-        (matched, damaged),
+        (matched, damaged, no_member),
         (
-            (current.clone(), vec![current.clone(); 2]),
-            (current.clone(), vec![unavailable, current]),
+            (current.clone(), vec![current; 2]),
+            damaged_reference.clone(),
+            damaged_reference,
+        )
+    );
+}
+
+/// The SQLSTATE of the error of the availability read of `references` of the Run read of
+/// `scope`, in one transaction.
+async fn availability_sqlstate(
+    store: &PostgresProjectReader,
+    scope: &ProjectScope,
+    references: &[AdmittedSelection],
+) -> Option<SqlState> {
+    let client = store.connect_challenge().await.unwrap();
+    client.batch_execute("BEGIN").await.unwrap();
+    crate::set_challenge_scope_on_client(&client, scope)
+        .await
+        .unwrap();
+    let read = crate::selection_references::availability(&client, scope, references).await;
+    client.batch_execute("ROLLBACK").await.unwrap();
+    match read {
+        Err(CreateAgentRunError::Unavailable(source)) => source
+            .downcast_ref::<tokio_postgres::Error>()
+            .and_then(tokio_postgres::Error::code)
+            .cloned(),
+        other => panic!("the read must fail, got {other:?}"),
+    }
+}
+
+/// An admitted reference to the text of `chapter_id`.
+fn chapter_reference(chapter_id: &str) -> AdmittedSelection {
+    let point = TextPoint {
+        manuscript_block_id: "block".to_owned(),
+        offset: 0,
+    };
+    AdmittedSelection {
+        reference: SelectionReference::ChapterText {
+            chapter_id: chapter_id.to_owned(),
+            base_authoritative_revision_id: "revision".to_owned(),
+            start: point.clone(),
+            end: point,
+        },
+        selected_text: Some("Text.".to_owned()),
+        manuscript_block_ids: Vec::new(),
+        candidate_text: None,
+    }
+}
+
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn a_failed_read_of_a_later_reference_gives_its_own_sqlstate() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, _admin) = stores().await;
+    let (scope, chapter_id) = assisted_chapter(&store, "a0e").await;
+    let candidate = AdmittedSelection {
+        reference: SelectionReference::ProposalCandidateText {
+            chapter_id: chapter_id.clone(),
+            proposal_id: "not-a-proposal-id".to_owned(),
+            operation_id: uuid::Uuid::now_v7().to_string(),
+            revision_id: uuid::Uuid::now_v7().to_string(),
+            start_offset: 0,
+            end_offset: 1,
+        },
+        ..chapter_reference(&chapter_id)
+    };
+    // The members read of the first reference goes after its head read, so it goes after the
+    // failed read of the second reference and gets 25P02.
+    let with_candidate = [chapter_reference(&chapter_id), candidate];
+    let with_chapter = [
+        chapter_reference(&chapter_id),
+        chapter_reference("not-a-chapter-id"),
+    ];
+
+    assert_eq!(
+        (
+            availability_sqlstate(&store, &scope, &with_candidate).await,
+            availability_sqlstate(&store, &scope, &with_chapter).await,
+        ),
+        (
+            Some(SqlState::INVALID_TEXT_REPRESENTATION),
+            Some(SqlState::INVALID_TEXT_REPRESENTATION),
         )
     );
 }

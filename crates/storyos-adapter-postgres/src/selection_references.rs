@@ -182,10 +182,7 @@ pub(crate) async fn availability(
             },
         })
     });
-    crate::statement_cache::together(reads)
-        .await
-        .into_iter()
-        .collect()
+    crate::create_agent_run::in_statement_order(crate::statement_cache::together(reads).await)
 }
 
 /// The referenced available candidates with their Chapter and all of their text, once each.
@@ -245,7 +242,11 @@ async fn head_blocks(
         .map_err(database_error)?;
     let ids: Vec<String> = rows.iter().map(|row| row.get(/*idx*/ 0)).collect();
     let blocks = crate::manuscript_block::blocks_from_stored_payload(&stored, &ids);
-    if blocks.len() != ids.len() {
+    // The list is also empty when the IDs do not match, so a head with no member matches only a
+    // payload with no Block.
+    if blocks.len() != ids.len()
+        || (ids.is_empty() && !crate::manuscript_block::stored_payload_has_no_block(&stored))
+    {
         return Ok(None);
     }
     Ok(Some((

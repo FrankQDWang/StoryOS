@@ -3,7 +3,10 @@
 //! does not use a read keeps its value for each content of the rows, and the read decodes or
 //! counts no row of it.
 
-use storyos_application::{AgentRunDecisionInspect, AgentRunReadSelection, AgentRunReadStore};
+use storyos_application::{
+    AgentRunDecisionInspect, AgentRunReadSelection, AgentRunReadStore, CreateAgentRunError,
+    ProjectId, ProjectScope, UserId,
+};
 
 use crate::shared_tests::agent_run_submit_research::research_project;
 use crate::shared_tests::author_edit::AUTHOR_EDIT_TEST_LOCK;
@@ -64,6 +67,12 @@ fn advisory() -> AgentRunDecisionInspect {
 async fn a_decision_that_does_not_use_a_read_keeps_its_value_for_each_content_of_the_rows() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (_store, admin) = stores().await;
+    // The decisions of this test do not use the Research Artifact rows, so `derive` sends no
+    // statement for this scope.
+    let scope = ProjectScope::new(
+        UserId::new(uuid::Uuid::now_v7().to_string()),
+        ProjectId::new(uuid::Uuid::now_v7().to_string()),
+    );
     // The columns `(decision_id, answer, blank)`. The read has `LIMIT 1`, so it gives no second
     // row. A damaged `arguments` value gives a NULL answer, as a missing answer does.
     let finish = [
@@ -145,44 +154,27 @@ async fn a_decision_that_does_not_use_a_read_keeps_its_value_for_each_content_of
         ];
         for before in unused {
             let mut after = before.clone();
-            let result = crate::research_artifact_decision::derive(rows, &mut after);
+            let result =
+                crate::research_artifact_decision::derive(&admin, &scope, "run", rows, &mut after)
+                    .await;
             if result.is_err() || after != before {
                 changed.push(("research_artifact", *content, before));
             }
         }
     }
-    // A decision that uses the read refuses the damaged rows, as the read did before (#2117).
+    // A decision that uses the read refuses the damaged row, as the read did before (#2117).
     let mut used = advisory();
     let damaged_edit =
         crate::agent_run_propose_edit::public_decision(proposed_edit[3].1.first(), &mut used);
-    let two_artifacts = crate::research_artifact_decision::derive(&research[2].1, &mut advisory());
 
-    assert_eq!(
-        (changed, damaged_edit.is_err(), two_artifacts.is_err()),
-        (Vec::new(), true, true)
-    );
+    assert_eq!((changed, damaged_edit.is_err()), (Vec::new(), true));
 }
 
-#[tokio::test]
-#[ignore = "run through scripts/verify-project-scope.sh"]
-async fn a_second_research_artifact_of_a_run_whose_decision_does_not_use_it_keeps_the_record() {
-    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
-    let project = research_project("a1e").await;
-    let synthesis = serde_json::json!({"summary": "The tides of 1890.",
-        "claims": [{"text": "High water came at 10.42.", "citations": ["$SOURCE"]}]});
-    let script = format!("SCRIPT:submit_research propose web_search {synthesis}");
-    let run_id = project.settle("a0d", &script, SEARCH_TEXT).await;
-    let current = AgentRunReadSelection::Current;
-    let read = || {
-        project
-            .store
-            .read_agent_run(&project.scope, &run_id, &current)
-    };
-    let first = read().await.unwrap().unwrap();
-    // A second Artifact on an Attempt with no `submit_research` call, so that no call result
-    // takes it. The key of the table is the Decision, not the Run.
-    let inserted = project
-        .admin
+/// Adds a second Research Artifact to the Run `run_id`, on an Attempt with no `submit_research`
+/// call, so that no call result takes it. The key of the table is the Decision, not the Run
+/// (`research_artifacts_decision_key`). Gives the count of the added rows.
+async fn second_artifact(admin: &Client, run_id: &str) -> u64 {
+    admin
         .execute(
             "INSERT INTO storyos.research_artifacts
              SELECT (jsonb_populate_record(NULL::storyos.research_artifacts,
@@ -203,7 +195,26 @@ async fn a_second_research_artifact_of_a_run_whose_decision_does_not_use_it_keep
             &[&run_id],
         )
         .await
-        .unwrap();
+        .unwrap()
+}
+
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn a_second_research_artifact_of_a_run_whose_decision_does_not_use_it_keeps_the_record() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let project = research_project("a1e").await;
+    let synthesis = serde_json::json!({"summary": "The tides of 1890.",
+        "claims": [{"text": "High water came at 10.42.", "citations": ["$SOURCE"]}]});
+    let script = format!("SCRIPT:submit_research propose web_search {synthesis}");
+    let run_id = project.settle("a0d", &script, SEARCH_TEXT).await;
+    let current = AgentRunReadSelection::Current;
+    let read = || {
+        project
+            .store
+            .read_agent_run(&project.scope, &run_id, &current)
+    };
+    let first = read().await.unwrap().unwrap();
+    let inserted = second_artifact(&project.admin, &run_id).await;
     let second = read().await.unwrap().unwrap();
 
     // The prose change of the `propose_edit` call comes before the research synthesis.
@@ -212,4 +223,47 @@ async fn a_second_research_artifact_of_a_run_whose_decision_does_not_use_it_keep
         AgentRunDecisionInspect::ProseChange { .. }
     ));
     assert_eq!((inserted, second), (1, first));
+}
+
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn two_research_artifacts_of_a_run_whose_decision_uses_them_give_the_error_of_the_driver() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let project = research_project("a1c").await;
+    let synthesis = serde_json::json!({"summary": "The tides of 1890.",
+        "claims": [{"text": "High water came at 10.42.", "citations": ["$SOURCE"]}]});
+    let script = format!("SCRIPT:submit_research once web_search {synthesis}");
+    let run_id = project.settle("a1d", &script, SEARCH_TEXT).await;
+    let current = AgentRunReadSelection::Current;
+    let read = || {
+        project
+            .store
+            .read_agent_run(&project.scope, &run_id, &current)
+    };
+    let first = read().await.unwrap().unwrap();
+    let inserted = second_artifact(&project.admin, &run_id).await;
+    let second = read().await;
+
+    // The one-row read of the driver refuses the second row, as each Run read did before the
+    // reads went together (#2117).
+    let refusal = match second {
+        Err(CreateAgentRunError::Unavailable(source)) => source
+            .downcast_ref::<tokio_postgres::Error>()
+            .map(|error| (error.code().cloned(), error.to_string())),
+        other => panic!("the read must fail, got {other:?}"),
+    };
+    assert!(matches!(
+        first.decision,
+        AgentRunDecisionInspect::ResearchSynthesis { .. }
+    ));
+    assert_eq!(
+        (inserted, refusal),
+        (
+            1,
+            Some((
+                None,
+                "query returned an unexpected number of rows".to_owned()
+            ))
+        )
+    );
 }

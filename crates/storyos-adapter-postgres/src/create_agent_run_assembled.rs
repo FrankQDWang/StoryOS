@@ -86,6 +86,8 @@ pub(super) async fn current_availability(
             requirement.selection_references.as_deref().unwrap_or_default(),
         ),
     );
+    let current_revision = crate::create_agent_run::own_failure(current_revision)?;
+    let reference_availability = crate::create_agent_run::own_failure(reference_availability)?;
     let current_revision = current_revision?;
     context.working_target_availability = match (
         requirement.chapter_revision_id.as_deref(),

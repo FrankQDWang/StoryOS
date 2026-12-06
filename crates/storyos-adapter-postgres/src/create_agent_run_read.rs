@@ -241,9 +241,13 @@ pub(super) async fn load_agent_run(
             &mut record.decision,
         )?;
         crate::research_artifact_decision::derive(
+            client,
+            scope,
+            run_id,
             &current.research_artifacts,
             &mut record.decision,
-        )?;
+        )
+        .await?;
     }
     Box::pin(super::read_groups::answer_reads(
         client,
