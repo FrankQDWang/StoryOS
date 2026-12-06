@@ -555,3 +555,32 @@ await expect.poll(() => ({ text: retry()?.textContent, disabled: retry()?.disabl
     }
   });
 });
+
+// A decision of this page load keeps its status when the list does not have its Proposal and it has no read (#2105).
+it("keeps the message of an applied Acceptance of this page whose reopen failed when the next list does not have the "
+  + "Proposal", async () => {
+  const test = await openJournalAppendTestWorkspace();
+  const workspace = test.workspace;
+  const proposal = candidateFor(workspace);
+  const server = decisionServer(workspace, proposal, appliedProposal(proposal) as Proposal, "acceptances",
+    answerAcceptance(workspace, proposal, [APPLIED]), NO_PROPOSAL);
+  await withActEnvironment(async () => {
+    const tab = await renderTab(workspace, [], server.fetchImpl, async (settled) => {
+      if (settled) throw new Error("The reopen failed.");
+    });
+    const card = () => tab.host.querySelector<HTMLElement>(`.block-proposal[data-proposal-id="${proposal.proposal_id}"]`);
+    const status = () => tab.host.querySelector(`[data-proposal-decision="${proposal.proposal_id}"]`)?.textContent;
+    try {
+      await clickControl("accept")(card);
+      await expect.poll(server.held).toBe(2);
+      server.release(server.read);
+      server.release(server.list);
+      await expect.poll(() => server.answered(server.list)).toBe(true);
+      await act(async () => { await new Promise((resolve) => { setTimeout(resolve, 0); }); });
+      expect({ card: card() !== null, status: status(), failures: tab.failures, unexpected: server.unexpected })
+        .toEqual({ card: false, status: "接受结果已记录。请刷新查看当前正文。", failures: [], unexpected: [] });
+    } finally {
+      await tab.unmount(); await test.close();
+    }
+  });
+});

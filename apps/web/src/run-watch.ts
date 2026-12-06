@@ -27,6 +27,22 @@ export function failureOf(error: unknown): { sentence: string; again: boolean } 
 }
 
 /**
+ * The waits before each read again after failures in sequence: 1 s, doubled for each failure to a limit of 8 s
+ * (ADR 0112 section 6). `reset` starts the sequence again after an answer.
+ */
+export function retryWaits(): { next: () => number; reset: () => void } {
+  let wait = FIRST_WAIT_MS;
+  return {
+    next: () => {
+      const ms = wait;
+      wait = Math.min(wait * 2, LAST_WAIT_MS);
+      return ms;
+    },
+    reset: () => { wait = FIRST_WAIT_MS; },
+  };
+}
+
+/**
  * Gives a fetch that calls `heard` for each part of a response body that the page reads, so that each part starts the
  * 40 seconds again (ADR 0112 section 6).
  */
@@ -99,7 +115,7 @@ export function followRequest({ start, hidden: startHidden, read, check, apply, 
   let hidden = startHidden;
   let state: "read" | "watch" | "wait" | "idle" | "hidden" | "end" = hidden && start === "watch" ? "hidden" : start;
   let turn = 0;
-  let wait = FIRST_WAIT_MS;
+  const waits = retryWaits();
   // True after the follow applied an answer of the Run.
   let answered = start === "watch" || start === "end";
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -122,8 +138,7 @@ export function followRequest({ start, hidden: startHidden, read, check, apply, 
   };
   const failed = (error: unknown) => {
     if (failureOf(error).again) {
-      const ms = wait;
-      wait = Math.min(wait * 2, LAST_WAIT_MS);
+      const ms = waits.next();
       step("wait");
       timer = setTimeout(() => void readStep(), ms);
     } else step("end");
@@ -175,7 +190,7 @@ export function followRequest({ start, hidden: startHidden, read, check, apply, 
       // An answer that the check refused is not an event.
       if (!live() || !check(run)) return;
       evented = true;
-      wait = FIRST_WAIT_MS;
+      waits.reset();
       applied(run);
       if (settledRun(run)) step("end");
     }, () => { if (live()) silent(); }).then(() => { if (live()) ended(undefined); }, (error: unknown) => {

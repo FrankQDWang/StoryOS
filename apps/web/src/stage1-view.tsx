@@ -485,6 +485,8 @@ function ProjectEditorView({
     setProposalLocators(next);
   };
   const [proposalRefresh, setProposalRefresh] = useState(0);
+  // The refresh of the last report of each Proposal: a refresh reads again only the Proposals that its reports name.
+  const [proposalReports, setProposalReports] = useState<ReadonlyMap<string, number>>(() => new Map());
   const onEditorFailureRef = useRef<(error: unknown) => void>(() => {});
   const onEarlierBaseRef = useRef<() => void>(() => {});
   const editorState = state.editor;
@@ -1135,7 +1137,9 @@ function ProjectEditorView({
     copies.proposalsChanged();
     rememberLocator(locator);
     reportedRef.current += 1;
-    setProposalRefresh(reportedRef.current);
+    const refresh = reportedRef.current;
+    setProposalReports((current) => new Map(current).set(locator.proposalId, refresh));
+    setProposalRefresh(refresh);
   };
   // Each Run read of the assistant panel reports the Proposals of the Run again. Only a report that this editor part
   // did not take, or a report after a failed read of the last refresh, starts a new read of the suggestions (#2072).
@@ -1266,6 +1270,7 @@ function ProjectEditorView({
         onPlaceShown={(shown) => { setPlace((current) => current === shown ? undefined : current); }}
         locators={proposalLocators}
         refreshKey={proposalRefresh}
+        reportedAt={proposalReports}
         onSuggestionReads={(part, failed) => {
           if (failed) failedReadsRef.current.add(part);
           else failedReadsRef.current.delete(part);

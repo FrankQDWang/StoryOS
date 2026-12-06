@@ -117,7 +117,7 @@ async function sha256(body: string): Promise<string> {
 }
 
 /**
- * A fake Server of one Project with Chapters A (current) and B, the open suggestions `EARLIER` in Chapter A, and the
+ * A fake Server of one Project with Chapters A (current) and B, the open suggestions `earlier` in Chapter A, and the
  * Run `RUN` of a request of this tab. It serves only the requests of these tests, and it records and throws on each
  * other request. As on the Server, the list of the open suggestions of a Chapter has each open Proposal of the Chapter
  * at its current revision, and a Proposal read gives the current revision. A Chapter switch settles a new Snapshot,
@@ -128,9 +128,9 @@ async function sha256(body: string): Promise<string> {
  * `failNext(name)` answers the next request of that name with a 503 problem. `answerNext(name, proposal)` answers the
  * next Proposal read of that name with `proposal`.
  */
-function fakeServer() {
+function fakeServer(earlier: readonly Proposal[] = EARLIER) {
   const scenario = createBrowserScenario();
-  const proposals = new Map(EARLIER.map((proposal) => [proposal.proposalId, proposal]));
+  const proposals = new Map(earlier.map((proposal) => [proposal.proposalId, proposal]));
   const failing = new Set<string>();
   const holding = new Set<string>();
   const substitutes = new Map<string, Proposal>();
@@ -408,6 +408,44 @@ it("shows a new revision of the Proposal of the Run after the event that has it,
   await answerRun(server);
 
   expect({ reads: server.suggestionReads(before), unexpected: server.unexpected }).toEqual({ reads: [],
+    unexpected: [] });
+});
+
+it("reads the list and only the reported Proposal at an event that revised one of three open Proposals", async () => {
+  const earlier = EARLIER.slice(0, 2);
+  const server = fakeServer(earlier);
+  const workspace = await openOnRun(server);
+  await expect.poll(() => earlier.map((proposal) => workspace.card(proposal)))
+    .toEqual(earlier.map((proposal) => proposal.text));
+  server.store(REVISED);
+  server.run = runRead("claimed", [opened(OWN), revisedBy(id("015"), REVISED, OWN)]);
+  const before = server.requests.length;
+
+  await answerRun(server);
+
+  await expect.poll(() => workspace.card(REVISED) !== undefined && server.inFlight === server.held()).toBe(true);
+  // One read of the Proposal is of the panel, which reads the source of a revised Proposal (#2072), and one is of the
+  // editor. The editor does not read the other open Proposals (#2105).
+  expect({ reads: server.suggestionReads(before).sort(), unexpected: server.unexpected }).toEqual({
+    reads: [LIST, proposalRead(OWN.proposalId), proposalRead(OWN.proposalId)].sort(), unexpected: [] });
+});
+
+it("reads the Proposal of an event before the list of the event answers, and reads it one time", async () => {
+  const server = fakeServer();
+  const workspace = await openOnRun(server);
+  server.store(SECOND);
+  server.run = runRead("claimed", [opened(OWN), opened(SECOND)]);
+  server.holdNext(LIST);
+  const before = server.requests.length;
+
+  await answerRun(server);
+
+  // The list of the event waits, and the editor read the reported Proposal (#2105).
+  const early = server.suggestionReads(before).sort();
+  server.release(LIST);
+  await expect.poll(() => workspace.card(SECOND) !== undefined && server.inFlight === server.held()).toBe(true);
+  expect({ early, reads: server.suggestionReads(before).sort(), unexpected: server.unexpected }).toEqual({
+    early: [LIST, proposalRead(SECOND.proposalId)].sort(), reads: [LIST, proposalRead(SECOND.proposalId)].sort(),
     unexpected: [] });
 });
 
