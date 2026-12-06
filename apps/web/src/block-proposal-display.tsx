@@ -321,7 +321,7 @@ export function BlockProposalDisplay({
 
   useEffect(() => {
     let active = true;
-    if (!recoveryChecked || reads.length !== effectiveLocators.length) {
+    if (!recoveryChecked || proposalIdsKey(reads.map(({ locator }) => locator)) !== proposalIdsKey(effectiveLocators)) {
       return () => { active = false; };
     }
     const workspace = editorProps.persistWorkspace;
@@ -392,7 +392,7 @@ export function BlockProposalDisplay({
       if (active) setAcceptanceCheck(checked);
     });
     return () => { active = false; };
-  }, [reads, editorProps.persistWorkspace, recoveryChecked, decisionGeneration,
+  }, [reads, editorProps.persistWorkspace, recoveryChecked, decisionGeneration, proposalIdsKey(effectiveLocators),
     journalPendingIds.join("|"), pendingRejections.join("|")]);
 
   const blockCounts = new Map<string, number>();
