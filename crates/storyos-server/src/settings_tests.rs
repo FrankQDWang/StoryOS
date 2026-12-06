@@ -89,8 +89,9 @@ async fn pending<F: Future + Unpin>(checkout: &mut F) -> bool {
 }
 
 /// True when the store of `store_of` opens `maximum` connections for `maximum` + 2 reads at one
-/// time, and no more. A fake database accepts each connection and never answers, so each open
-/// keeps its place, and each read above the maximum waits for a place.
+/// time, and opens one more only when an open fails and frees its place. A fake database accepts
+/// each connection and never answers, so each open keeps its place, and each read above the
+/// maximum waits for a place.
 async fn opens_only(maximum: usize, store_of: impl FnOnce(&str) -> PostgresProjectReader) -> bool {
     let database = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = database.local_addr().unwrap().port();
@@ -113,9 +114,15 @@ async fn opens_only(maximum: usize, store_of: impl FnOnce(&str) -> PostgresProje
         );
     }
     tokio::task::yield_now().await;
-    let no_more = pending(&mut Box::pin(database.accept())).await;
+    let waits = pending(&mut Box::pin(database.accept())).await;
+    // The close of one accepted connection fails its open, and a waiting read takes the place.
+    drop(opened.pop());
+    let next = tokio::time::timeout(Duration::from_secs(10), database.accept()).await;
+    opened.push(next.expect("no waiting read took the free place").unwrap());
+    tokio::task::yield_now().await;
+    let one_more = pending(&mut Box::pin(database.accept())).await;
     reads.iter().for_each(tokio::task::JoinHandle::abort);
-    no_more
+    waits && one_more
 }
 
 #[tokio::test(flavor = "current_thread")]
