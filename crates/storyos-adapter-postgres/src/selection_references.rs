@@ -128,7 +128,7 @@ pub(crate) async fn availability(
                 ..
             } => (
                 base_authoritative_revision_id,
-                crate::create_agent_run::context::current_chapter_payload(client, scope, chapter_id)
+                head_blocks(client, scope, chapter_id)
                     .await?
                     .map(|(revision_id, _)| revision_id),
             ),

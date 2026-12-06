@@ -98,7 +98,9 @@ pub(crate) async fn hydrate(
             decision_id,
             locations,
         )),
-        _ => None,
+        AgentRunResultInspect::ResearchArtifact { .. }
+        | AgentRunResultInspect::MemoryWrite { .. }
+        | AgentRunResultInspect::Answer { .. } => None,
     });
     crate::statement_cache::together(proposals)
         .await

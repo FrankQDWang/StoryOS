@@ -38,8 +38,8 @@ pub(super) struct CurrentReads {
     pub(super) plan: Option<Vec<PlanStep>>,
     pub(super) subruns: Option<Vec<SubrunEntry>>,
     pub(super) run_preview: Option<RunPreviewInspect>,
-    pub(super) last_proposed_edit: Option<String>,
-    pub(super) research_artifact: Option<tokio_postgres::Row>,
+    pub(super) last_proposed_edit: Option<tokio_postgres::Row>,
+    pub(super) research_artifacts: Vec<tokio_postgres::Row>,
 }
 
 /// The first group: each read of the Run `run_id` that needs only the Run ID or the
@@ -120,7 +120,7 @@ async fn current_reads(
         subruns,
         run_preview,
         last_proposed_edit,
-        research_artifact,
+        research_artifacts,
     ) = tokio::join!(biased;
         crate::agent_run_final_answer::counted_answer(client, scope, run_id),
         crate::agent_run_results::call_results(client, scope, run_id),
@@ -130,7 +130,7 @@ async fn current_reads(
         crate::subrun_read::load_entries(client, scope, run_id),
         run_preview,
         crate::agent_run_propose_edit::last_proposed_edit(client, scope, run_id),
-        crate::research_artifact_decision::research_artifact(client, scope, run_id),
+        crate::research_artifact_decision::research_artifacts(client, scope, run_id),
     );
     Ok(CurrentReads {
         counted_answer: counted_answer?,
@@ -141,7 +141,7 @@ async fn current_reads(
         subruns: subruns?,
         run_preview: run_preview?,
         last_proposed_edit: last_proposed_edit?,
-        research_artifact: research_artifact?,
+        research_artifacts: research_artifacts?,
     })
 }
 

@@ -1,8 +1,6 @@
 //! The waits of one Run read on a connection that has each statement prepared, the error of a
 //! group of reads that go together, and the record of a read that a group adds or drops (#2117).
 
-use std::sync::{Arc, Mutex};
-
 use storyos_application::{
     AgentRunDecisionInspect, AgentRunReadSelection, AgentRunReadStore, CreateAgentRunError,
     ProjectScope, WorkingTargetAvailability,
@@ -17,24 +15,15 @@ use crate::shared_tests::agent_run_propose_edit_revise::Fixture;
 use crate::shared_tests::agent_run_submit_research::research_project;
 use crate::shared_tests::author_edit::AUTHOR_EDIT_TEST_LOCK;
 use crate::shared_tests::command_sequence_support::stores;
-use crate::shared_tests::message_counting_proxy::{SentMessages, message_counting_proxy};
+use crate::shared_tests::message_counting_proxy::SentMessages;
 use crate::shared_tests::model_gateway::{Admission, assisted_chapter, queued_run_offering};
 use crate::shared_tests::research_source::SEARCH_TEXT;
 use crate::statement_cache::waits::counted;
 
-/// A store whose connections go through a new counting proxy.
-fn counted_store() -> (PostgresProjectReader, Arc<Mutex<SentMessages>>) {
-    let (proxy_url, messages) = message_counting_proxy(
-        &std::env::var("STORYOS_TEST_DATABASE_URL")
-            .expect("run through scripts/verify-project-scope.sh"),
-    );
-    (PostgresProjectReader::new(proxy_url), messages)
-}
-
 /// Reads the Run `run_id` one time to prepare each statement on the connection of a new counting
 /// store, then reads it again. Gives the client messages and the waits of the second read.
 async fn counted_read(scope: &ProjectScope, run_id: &str) -> (SentMessages, usize) {
-    let (store, messages) = counted_store();
+    let (store, messages) = super::wait_tests::counted_store();
     let current = AgentRunReadSelection::Current;
     let first = store.read_agent_run(scope, run_id, &current).await.unwrap();
     *messages.lock().unwrap() = SentMessages::default();
@@ -45,12 +34,21 @@ async fn counted_read(scope: &ProjectScope, run_id: &str) -> (SentMessages, usiz
 
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
-async fn the_read_of_a_completed_run_with_an_answer_waits_6_times() {
+async fn the_read_of_a_completed_run_with_an_answer_and_no_tool_call_waits_6_times() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
-    let tool_loop = DeploymentDestination::HostFakeToolLoop;
-    let (scope, _chapter_id, run_id) = queued_run_offering(&store, "a05", tool_loop, None).await;
+    let (scope, chapter_id) = assisted_chapter(&store, "a05").await;
+    // The model calls no function, so the Run ends at the limit of its RunSteps and its answer is
+    // the text of the last RunStep.
+    let run_id = Admission {
+        message: "SCRIPT:always_text",
+        ..Default::default()
+    }
+    .admit(&store, &scope, &chapter_id, "a05")
+    .await;
     crate::shared_tests::agent_run_finish_rule::complete(&store, &admin, &scope, &run_id).await;
+    let kinds = read_kinds(&store, &scope, &run_id).await;
+    assert_eq!(kinds, (vec!["answer"], "advisory"));
 
     let sent = counted_read(&scope, &run_id).await;
 
@@ -206,9 +204,25 @@ async fn the_first_group_reads_a_research_artifact_and_a_proposal_that_the_decis
     );
 }
 
+/// The availability of the working text and of each selection reference of the current read of
+/// the Run `run_id`.
+async fn availability(
+    store: &PostgresProjectReader,
+    scope: &ProjectScope,
+    run_id: &str,
+) -> (WorkingTargetAvailability, Vec<WorkingTargetAvailability>) {
+    let current = AgentRunReadSelection::Current;
+    let record = store.read_agent_run(scope, run_id, &current).await;
+    let context = record.unwrap().unwrap().context;
+    (
+        context.working_target_availability,
+        context.reference_availability,
+    )
+}
+
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
-async fn a_chapter_text_reference_and_a_candidate_reference_of_a_queued_run_are_current() {
+async fn a_chapter_text_reference_is_unavailable_when_the_members_of_its_head_do_not_match() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
     let tool_loop = DeploymentDestination::HostFakeToolLoop;
@@ -218,21 +232,37 @@ async fn a_chapter_text_reference_and_a_candidate_reference_of_a_queued_run_are_
     // The first RunStep holds the references, so the read of the queued Run gives them.
     let message = "Help with this passage.";
     let run_id = fixture.admit(&store, 2, message, references).await;
+    let matched = availability(&store, &fixture.scope, &run_id).await;
+    // The payload of the Chapter head keeps each Block, but the head loses its last member, so
+    // the members do not match the payload.
+    admin
+        .execute(
+            "DELETE FROM storyos.manuscript_revision_members AS member
+              USING storyos.authoritative_heads AS head
+              WHERE (head.owner_user_id, head.project_id, head.manuscript_object_id,
+                     head.current_revision_id) =
+                    (member.owner_user_id, member.project_id, member.manuscript_object_id,
+                     member.revision_id)
+                AND member.manuscript_object_id = $1::text::uuid
+                AND member.block_order = (
+                    SELECT max(last.block_order) FROM storyos.manuscript_revision_members AS last
+                     WHERE (last.owner_user_id, last.project_id, last.manuscript_object_id,
+                            last.revision_id) =
+                           (member.owner_user_id, member.project_id, member.manuscript_object_id,
+                            member.revision_id))",
+            &[&fixture.chapter_id],
+        )
+        .await
+        .unwrap();
+    let damaged = availability(&store, &fixture.scope, &run_id).await;
 
-    let current = AgentRunReadSelection::Current;
-    let record = store
-        .read_agent_run(&fixture.scope, &run_id, &current)
-        .await;
-    let context = record.unwrap().unwrap().context;
-
+    let current = WorkingTargetAvailability::Current;
+    let unavailable = WorkingTargetAvailability::Unavailable;
     assert_eq!(
+        (matched, damaged),
         (
-            context.working_target_availability,
-            context.reference_availability
-        ),
-        (
-            WorkingTargetAvailability::Current,
-            vec![WorkingTargetAvailability::Current; 2]
+            (current.clone(), vec![current.clone(); 2]),
+            (current.clone(), vec![unavailable, current]),
         )
     );
 }

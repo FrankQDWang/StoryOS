@@ -237,13 +237,13 @@ pub(super) async fn load_agent_run(
         record.subruns = current.subruns;
         record.run_preview = current.run_preview;
         crate::agent_run_propose_edit::public_decision(
-            current.last_proposed_edit.as_deref(),
+            current.last_proposed_edit.as_ref(),
             &mut record.decision,
         )?;
         crate::research_artifact_decision::derive(
-            current.research_artifact.as_ref(),
+            &current.research_artifacts,
             &mut record.decision,
-        );
+        )?;
     }
     Box::pin(super::read_groups::answer_reads(
         client,
