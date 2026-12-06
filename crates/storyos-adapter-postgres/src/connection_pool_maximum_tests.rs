@@ -327,58 +327,47 @@ async fn a_connection_that_does_not_come_back_frees_its_place_at_once() {
 async fn a_discarded_connection_closes_before_its_place_is_free() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, connections) = counted_store(1);
-    let holder = within(PostgresProjectReader::new(runtime_url()).connect())
-        .await
-        .unwrap();
-    holder
-        .batch_execute("SELECT pg_advisory_lock(210406)")
-        .await
-        .unwrap();
-    let discarded = within(store.connect()).await.unwrap();
-    discarded.batch_execute("BEGIN").await.unwrap();
-    {
-        let mut blocked = pin!(discarded.batch_execute("SELECT pg_advisory_xact_lock(210406)"));
-        let blocks = pending(&mut blocked).await;
-        // The statement waits on the lock of `holder`, so its answer does not come.
-        within(async {
-            loop {
-                let waiting: i64 = holder
-                    .query_one(
-                        "SELECT count(*) FROM pg_locks
-                          WHERE locktype = 'advisory' AND objid = 210406 AND NOT granted",
-                        &[],
-                    )
-                    .await
-                    .unwrap()
-                    .get(0);
-                if waiting == 1 {
-                    break;
-                }
-                tokio::task::yield_now().await;
-            }
-        })
-        .await;
-        assert!(blocks);
-    }
+    // The task of the discarded connection runs on the runtime of another thread. That runtime
+    // runs only when the test lets it, so the task cannot drop the connection before then.
+    let (opened, discarded) = tokio::sync::oneshot::channel();
+    let (run, may_run) = std::sync::mpsc::channel::<tokio::sync::oneshot::Receiver<()>>();
+    let side_store = store.clone();
+    let side = std::thread::spawn(move || {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        runtime.block_on(async {
+            let client = within(side_store.connect()).await.unwrap();
+            client.batch_execute("BEGIN").await.unwrap();
+            opened.send(client).ok().unwrap();
+        });
+        let end = may_run.recv().unwrap();
+        runtime.block_on(end).unwrap();
+    });
+    let discarded = within(discarded).await.unwrap();
+
+    // The client is in a transaction, so it does not come back. Its drop is on a thread with no
+    // Tokio runtime.
+    std::thread::spawn(move || drop(discarded)).join().unwrap();
+    let free_before_the_close = store.pool.permits.available_permits();
     let mut next = pin!(store.connect());
     let waits = pending(&mut next).await;
-
-    // The connection is in a transaction with a statement in flight, so it does not come back.
-    drop(discarded);
+    let (end, ended) = tokio::sync::oneshot::channel();
+    run.send(ended).unwrap();
     let next = within(next).await.unwrap();
     let answered = next.query_one("SELECT 1", &[]).await.is_ok();
-    holder
-        .batch_execute("SELECT pg_advisory_unlock(210406)")
-        .await
-        .unwrap();
+    end.send(()).unwrap();
+    side.join().unwrap();
 
     assert_eq!(
         (
+            free_before_the_close,
             waits,
             answered,
             connections.most_open(),
             connections.accepted()
         ),
-        (true, true, 1, 2)
+        (0, true, true, 1, 2)
     );
 }

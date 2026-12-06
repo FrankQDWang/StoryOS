@@ -896,8 +896,9 @@ async fn listen_lines(admin: &Client, liveness: Liveness, count: usize) -> Vec<S
 }
 
 /// The listen command reads the queue use through the store that it takes, so that `--listen`
-/// keeps the maximum of the store of the Worker (ADR 0114). The listener connection does not go
-/// through the proxy in front of the store.
+/// keeps the maximum of the store of the Worker (ADR 0114). The store has one place, and its one
+/// connection is idle before the command. The listener connection does not go through the proxy
+/// in front of the store.
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
 async fn the_listen_command_reads_the_queue_use_through_the_store_that_it_takes() {
@@ -905,8 +906,16 @@ async fn the_listen_command_reads_the_queue_use_through_the_store_that_it_takes(
     let _event_guard = EVENT_TEST_LOCK.lock().await;
     let (_store, admin) = stores().await;
     let url = listener_url();
-    let proxy = ConnectionCountingProxy::new(&url);
-    let store = PostgresProjectReader::new(proxy.url());
+    let store_name = format!("storyos-listen-store-{}", std::process::id());
+    let proxy = ConnectionCountingProxy::new(&url.replace(LISTENER_NAME, &store_name));
+    let store = PostgresProjectReader::new(proxy.url())
+        .with_max_connections(crate::MaxConnections::new(std::num::NonZeroUsize::MIN));
+    drop(
+        tokio::time::timeout(SIGNAL_LIMIT, store.connect())
+            .await
+            .unwrap()
+            .unwrap(),
+    );
     let (printed, mut lines) = mpsc::unbounded_channel();
     let line = move |line: String| printed.send(line).unwrap();
     let command = listen_command(
@@ -930,15 +939,24 @@ async fn the_listen_command_reads_the_queue_use_through_the_store_that_it_takes(
         .map(|line| parts(line))
         .map(|(kind, _, checked)| (kind.to_owned(), checked))
         .collect();
+    let last_query: String = admin
+        .query_one(
+            "SELECT query FROM pg_stat_activity WHERE application_name = $1",
+            &[&store_name],
+        )
+        .await
+        .unwrap()
+        .get(0);
 
     assert_eq!(
-        (kinds, proxy.accepted()),
+        (kinds, proxy.accepted(), last_query.as_str()),
         (
             vec![
                 ("listen_completed".to_owned(), true),
                 ("wake_notification".to_owned(), true)
             ],
-            1
+            1,
+            "SELECT pg_notification_queue_usage()::text"
         )
     );
 }
