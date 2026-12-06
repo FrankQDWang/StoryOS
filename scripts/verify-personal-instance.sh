@@ -20,7 +20,8 @@ if [ "${1:-}" != --inside ]; then
   trap 'exit 130' INT
   mkdir "$work/deploy"
   cp "$repository_root"/deploy/personal-instance/* "$archive" "$archive.sha256" "$work/deploy/"
-  cp "$repository_root/scripts/verify-personal-instance.sh" "$repository_root/scripts/lib/fake-systemctl.sh" "$work/"
+  cp "$repository_root/scripts/verify-personal-instance.sh" "$repository_root/scripts/lib/fake-systemctl.sh" \
+    "$repository_root/scripts/lib/full-pool.sh" "$work/"
   # The deployment scripts of the commit of main that this commit starts from, from Git (ADR 0114). The scripts write
   # the environment files, and the programs do not, so the scripts of main use the package of this commit.
   mkdir "$work/base"
@@ -81,6 +82,11 @@ run() {
   cat /tmp/last >> /tmp/output
   [ "$status" = "$expected" ] || fail "$* exited with $status, not $expected"
 }
+admin_sql() {
+  PGPASSWORD=$(cat /etc/storyos/secrets/database-admin-password) psql -X -At -v ON_ERROR_STOP=1 -h 127.0.0.1 \
+    -U postgres -c "$1"
+}
+. /check/full-pool.sh
 files_state() {
   find /etc/storyos /etc/systemd/system /etc/caddy /opt/storyos/deploy /usr/local/share/ca-certificates -type f \
     -exec stat -c '%n %U %a %Y' {} + | sort
@@ -123,9 +129,11 @@ run 0 sh "$deploy/install.sh" "$archive" /tmp/ca.crt
 step "activate.sh and a second run"
 run 0 sh "$deploy/activate.sh"
 run 0 sh "$deploy/activate.sh"
-users=$(PGPASSWORD=$(cat /etc/storyos/secrets/database-admin-password) psql -X -At -h 127.0.0.1 -U postgres \
-  -c 'SELECT count(*) FROM storyos.users')
-[ "$users" = 1 ] || fail "activate.sh did not make one User row"
+[ "$(admin_sql 'SELECT count(*) FROM storyos.users')" = 1 ] || fail "activate.sh did not make one User row"
+
+step "The database refuses connection $((connection_limit + 1)) of the runtime role"
+# The first activation makes the role, so the limit comes after it. It applies to each later connection.
+limit_runtime_role
 
 step "secrets.sh for one secret, and install.sh restarts the Worker"
 worker=$(cat /run/fake-systemd/storyos-worker.pid)
@@ -346,6 +354,12 @@ second_wire=$((wire - first_wire))
 stream_case zstd zstd
 stream_case '' ''
 stop_stub
+
+step "At a full pool of the Server, the sessions of the runtime role stay in the limit $connection_limit (ADR 0114)"
+full_pool_step
+
+step "With a maximum of the Server above the limit, the database refuses a connection of the full pool"
+over_limit_step
 
 step "backup.sh removes the dumps older than 14 days, and a failed dump keeps the older dumps"
 install -m 600 /dev/null /var/backups/storyos/storyos-old.dump
