@@ -48,6 +48,10 @@ mod wait_tests;
 #[path = "create_agent_run_read_wait_tests.rs"]
 mod read_wait_tests;
 
+#[cfg(test)]
+#[path = "create_agent_run_read_unused_rows_tests.rs"]
+mod read_unused_rows_tests;
+
 impl PostgresProjectReader {
     /// Settles one createAgentRun. A refusal of its facts and a transaction race are refusals
     /// before Admission.
