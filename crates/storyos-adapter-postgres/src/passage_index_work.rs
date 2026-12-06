@@ -392,6 +392,8 @@ impl PassageIndexWorkStore for PostgresProjectReader {
             .await
             .map_err(read_error)?;
         transaction.commit().await.map_err(read_error)?;
+        // Each Project takes its own connection (ADR 0114).
+        drop(client);
         for project in &projects {
             let scope = ProjectScope::new(
                 UserId::new(project.get::<_, String>(/*idx*/ 0)),

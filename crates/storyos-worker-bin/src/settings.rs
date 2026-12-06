@@ -1,11 +1,12 @@
 use secrecy::{ExposeSecret as _, SecretString};
 use serde::Deserialize;
-use storyos_settings::{EnvFile, Loaded, SettingsError, optional_number};
+use storyos_settings::{EnvFile, Loaded, SettingsError, optional_number, optional_positive_number};
 
 const KEYS: &[&str] = &[
     "log",
     "database_url",
     "export_lease_ttl_secs",
+    "database_max_connections",
     "agent_plan_api_key",
     "exa_api_key",
     "model_destination",
@@ -19,6 +20,8 @@ pub(crate) struct WorkerSettings {
     pub(crate) database_url: Option<SecretString>,
     #[serde(default, deserialize_with = "optional_number")]
     pub(crate) export_lease_ttl_secs: Option<u64>,
+    #[serde(default, deserialize_with = "optional_positive_number")]
+    pub(crate) database_max_connections: Option<std::num::NonZeroUsize>,
     /// The operator-quota key of the Agent Plan route. Only the Worker takes it.
     pub(crate) agent_plan_api_key: Option<SecretString>,
     /// The operator key of the Exa MCP server (ADR 0083). Only the Worker takes it.
@@ -77,6 +80,13 @@ impl WorkerSettings {
         }
         Ok(loaded)
     }
+    /// The maximum of the connection pool (ADR 0114).
+    pub(crate) fn database_max_connections(&self) -> storyos_adapter_postgres::MaxConnections {
+        self.database_max_connections
+            .map(storyos_adapter_postgres::MaxConnections::new)
+            .unwrap_or_default()
+    }
+
     /// The Embedding Registration of the deployment, or `None` when the deployment has no
     /// embedding configuration. `load` refused each other value.
     pub(crate) fn embedding_registration(
@@ -87,3 +97,7 @@ impl WorkerSettings {
         Some(storyos_core::EmbeddingRegistration::of(destination))
     }
 }
+
+#[cfg(test)]
+#[path = "settings_tests.rs"]
+mod tests;

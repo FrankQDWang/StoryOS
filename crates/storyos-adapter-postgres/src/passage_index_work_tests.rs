@@ -755,3 +755,24 @@ async fn a_deployment_with_no_embedding_configuration_claims_no_work_and_the_mar
 
 #[path = "passage_index_rebuild_tests.rs"]
 mod rebuild;
+
+/// ADR 0114: the rebuild mark of `storyos-worker --rebuild-passage-index` takes one connection
+/// of the pool at a time. A mark that held two connections stops at the time limit.
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn the_rebuild_mark_works_with_a_pool_of_one_connection() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, admin) = configured().await;
+    chapter(&store, &admin, ["597", "598"], "c6c", &texts()).await;
+    let one_connection =
+        store.with_max_connections(crate::MaxConnections::new(std::num::NonZeroUsize::MIN));
+
+    let marked = tokio::time::timeout(
+        Duration::from_secs(10),
+        one_connection.mark_each_passage_index_work(),
+    )
+    .await
+    .expect("the mark works with one connection");
+
+    assert!(marked.unwrap() >= 1);
+}

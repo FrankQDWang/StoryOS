@@ -1,0 +1,215 @@
+//! The maximum of the pool and the wait of a checkout (ADR 0114). The proxy counts the
+//! connections outside the pool.
+
+use std::future::Future;
+use std::num::NonZeroUsize;
+use std::pin::pin;
+use std::sync::Arc;
+use std::time::Duration;
+
+use super::tests::backend_identity;
+use crate::shared_tests::author_edit::AUTHOR_EDIT_TEST_LOCK;
+use crate::shared_tests::connection_counting_proxy::{Connections, connection_counting_proxy};
+use crate::{MaxConnections, PostgresProjectReader};
+
+fn runtime_url() -> String {
+    std::env::var("STORYOS_TEST_DATABASE_URL").expect("run through scripts/verify-project-scope.sh")
+}
+
+/// A store with `maximum` connections behind a proxy that counts them.
+fn counted_store(maximum: usize) -> (PostgresProjectReader, Arc<Connections>) {
+    let (proxy_url, connections) = connection_counting_proxy(&runtime_url());
+    let maximum = MaxConnections::new(NonZeroUsize::new(maximum).unwrap());
+    let store = PostgresProjectReader::new(proxy_url).with_max_connections(maximum);
+    (store, connections)
+}
+
+/// Polls `checkout` one time. True when it did not complete.
+async fn pending<F: Future + Unpin>(checkout: &mut F) -> bool {
+    tokio::select! {
+        biased;
+        _ = checkout => false,
+        () = std::future::ready(()) => true,
+    }
+}
+
+/// The output of `future`. A checkout that waits for a lost place stops here.
+async fn within<T>(future: impl Future<Output = T>) -> T {
+    tokio::time::timeout(Duration::from_secs(10), future)
+        .await
+        .expect("the checkout waited past its time limit")
+}
+
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn below_the_maximum_a_checkout_opens_a_connection_and_then_takes_an_idle_one() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, connections) = counted_store(2);
+    let first = store.connect().await.unwrap();
+    let second = store.connect().await.unwrap();
+    let mut opened = [
+        backend_identity(&first).await,
+        backend_identity(&second).await,
+    ];
+    let accepted_by_opens = connections.accepted();
+    drop((first, second));
+
+    let third = store.connect().await.unwrap();
+    let fourth = store.connect().await.unwrap();
+    let mut reused = [
+        backend_identity(&third).await,
+        backend_identity(&fourth).await,
+    ];
+
+    assert_ne!(opened[0], opened[1]);
+    opened.sort();
+    reused.sort();
+    assert_eq!(
+        (accepted_by_opens, reused, connections.accepted()),
+        (2, opened, 2)
+    );
+}
+
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn at_the_maximum_checkouts_wait_and_get_the_returned_connections_in_their_order() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, connections) = counted_store(2);
+    let first = store.connect().await.unwrap();
+    let second = store.connect().await.unwrap();
+    let first_backend = backend_identity(&first).await;
+    let second_backend = backend_identity(&second).await;
+    let mut earlier = pin!(store.connect());
+    let mut later = pin!(store.connect());
+    let both_wait = (pending(&mut earlier).await, pending(&mut later).await);
+
+    drop(first);
+    let earlier = within(earlier).await.unwrap();
+    let later_still_waits = pending(&mut later).await;
+    drop(second);
+    let later = within(later).await.unwrap();
+
+    assert_eq!(
+        (
+            both_wait,
+            backend_identity(&earlier).await,
+            later_still_waits,
+            backend_identity(&later).await,
+            connections.accepted(),
+        ),
+        ((true, true), first_backend, true, second_backend, 2)
+    );
+}
+
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn a_failed_open_frees_its_place_at_once() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, connections) = counted_store(1);
+    connections.refuse_new(true);
+    let refused = within(store.connect()).await.is_err();
+    connections.refuse_new(false);
+    let held = within(store.connect()).await.unwrap();
+    held.batch_execute("BEGIN").await.unwrap();
+    let mut waiting = pin!(store.connect());
+    let waits = pending(&mut waiting).await;
+    // The connection in its transaction does not come back, so the waiting checkout gets its
+    // place and opens a connection, and that open fails.
+    connections.refuse_new(true);
+    drop(held);
+    let refused_after_wait = within(waiting).await.is_err();
+    connections.refuse_new(false);
+    let opened = within(store.connect()).await.is_ok();
+
+    assert_eq!(
+        (
+            refused,
+            waits,
+            refused_after_wait,
+            opened,
+            connections.accepted()
+        ),
+        (true, true, true, true, 2)
+    );
+}
+
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn a_dropped_waiting_checkout_takes_no_connection_and_loses_no_place() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, connections) = counted_store(1);
+    let held = store.connect().await.unwrap();
+    let held_backend = backend_identity(&held).await;
+    let dropped_before_its_turn = {
+        let mut dropped = pin!(store.connect());
+        pending(&mut dropped).await
+    };
+    // The returned connection goes to this checkout, and its drop comes before it runs again.
+    let mut dropped_after_its_turn = Box::pin(store.connect());
+    let waits = pending(&mut dropped_after_its_turn).await;
+    drop(held);
+    drop(dropped_after_its_turn);
+
+    let next = within(store.connect()).await.unwrap();
+
+    assert_eq!(
+        (
+            dropped_before_its_turn,
+            waits,
+            backend_identity(&next).await,
+            connections.accepted()
+        ),
+        (true, true, held_backend, 1)
+    );
+}
+
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn a_connection_that_does_not_come_back_frees_its_place_at_once() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, connections) = counted_store(1);
+    let in_transaction = store.connect().await.unwrap();
+    in_transaction.batch_execute("BEGIN").await.unwrap();
+    let in_transaction_backend = backend_identity(&in_transaction).await;
+    let mut after_transaction = pin!(store.connect());
+    let waits_for_transaction = pending(&mut after_transaction).await;
+    drop(in_transaction);
+    let after_transaction = within(after_transaction).await.unwrap();
+    let after_transaction_backend = backend_identity(&after_transaction).await;
+
+    let terminator = PostgresProjectReader::new(runtime_url())
+        .connect()
+        .await
+        .unwrap();
+    terminator
+        .query_one(
+            "SELECT pg_terminate_backend($1)",
+            &[&after_transaction_backend.0],
+        )
+        .await
+        .unwrap();
+    let refused = after_transaction.query_one("SELECT 1", &[]).await.is_err();
+    within(async {
+        while !after_transaction.is_closed() {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await;
+    let mut after_close = pin!(store.connect());
+    let waits_for_close = pending(&mut after_close).await;
+    drop(after_transaction);
+    let after_close = within(after_close).await.unwrap();
+    let after_close_backend = backend_identity(&after_close).await;
+
+    assert_ne!(after_transaction_backend, in_transaction_backend);
+    assert_ne!(after_close_backend, after_transaction_backend);
+    assert_eq!(
+        (
+            waits_for_transaction,
+            refused,
+            waits_for_close,
+            connections.accepted()
+        ),
+        (true, true, true, 3)
+    );
+}

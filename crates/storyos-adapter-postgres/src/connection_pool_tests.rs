@@ -15,7 +15,7 @@ const BACKEND_IDENTITY: &str =
     "SELECT pid, backend_start FROM pg_stat_activity WHERE pid = pg_backend_pid()";
 
 // A PID can be reused; the pair with `backend_start` is unique.
-async fn backend_identity(client: &crate::statement_cache::Client) -> (i32, SystemTime) {
+pub(super) async fn backend_identity(client: &crate::statement_cache::Client) -> (i32, SystemTime) {
     let row = client.query_one(BACKEND_IDENTITY, &[]).await.unwrap();
     (row.get(0), row.get(1))
 }

@@ -1,21 +1,28 @@
-//! Idle `storyos_runtime` connections reused inside one process (ADR 0031).
+//! The `storyos_runtime` connections of one process (ADR 0031): at most the maximum of the pool
+//! (ADR 0114), each in use or idle.
 
 #[cfg(test)]
 #[path = "connection_pool_tests.rs"]
 mod tests;
 
 #[cfg(test)]
+#[path = "connection_pool_maximum_tests.rs"]
+mod maximum_tests;
+
+#[cfg(test)]
 #[path = "connection_pool_listener_tests.rs"]
 pub(crate) mod listener_support;
 
+use std::collections::VecDeque;
 use std::fmt;
+use std::num::NonZeroUsize;
 use std::ops::{Deref, DerefMut};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::SystemTime;
 
 use tokio::io::{AsyncRead, AsyncWrite};
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, oneshot};
 use tokio::task::JoinHandle;
 use tokio_postgres::config::{Config, SslMode};
 use tokio_postgres::{AsyncMessage, Connection, NoTls};
@@ -23,44 +30,169 @@ use tokio_postgres::{AsyncMessage, Connection, NoTls};
 use crate::postgres_tls::VerifiedTls;
 use crate::statement_cache::Client;
 
-const IDLE_CAPACITY: usize = 8;
+/// The most connections of one pool, in use and idle (ADR 0114). The default is the value when
+/// the deployment sets no `STORYOS_DATABASE_MAX_CONNECTIONS`.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct MaxConnections(NonZeroUsize);
+
+impl MaxConnections {
+    pub const fn new(maximum: NonZeroUsize) -> Self {
+        Self(maximum)
+    }
+}
+
+impl Default for MaxConnections {
+    fn default() -> Self {
+        const { Self(NonZeroUsize::new(8).unwrap()) }
+    }
+}
 
 pub(crate) struct ConnectionPool {
     database_url: String,
-    idle: Mutex<Vec<Client>>,
+    maximum: MaxConnections,
+    state: Mutex<PoolState>,
+}
+
+#[derive(Default)]
+struct PoolState {
+    idle: Vec<Client>,
+    /// Each connection of the pool: in use, idle, or in its open.
+    places: usize,
+    /// The waiting checkouts, the oldest first.
+    waiting: VecDeque<oneshot::Sender<Handed>>,
+}
+
+/// What a checkout gets: an idle connection, or a place to open one.
+enum Handed {
+    Connection(Box<Client>),
+    Place,
 }
 
 impl ConnectionPool {
     pub(crate) fn new(database_url: String) -> Self {
         Self {
             database_url,
-            idle: Mutex::new(Vec::new()),
+            maximum: MaxConnections::default(),
+            state: Mutex::default(),
         }
     }
 
+    /// A new pool of the same database with `maximum`.
+    pub(crate) fn with_maximum(&self, maximum: MaxConnections) -> Self {
+        Self {
+            maximum,
+            ..Self::new(self.database_url.clone())
+        }
+    }
+
+    fn state(&self) -> MutexGuard<'_, PoolState> {
+        self.state.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Takes an idle connection, or opens one below the maximum. At the maximum it waits, after
+    /// the earlier waiting checkouts, until a connection or a place comes free.
     pub(crate) async fn checkout(self: &Arc<Self>) -> Result<PooledClient, tokio_postgres::Error> {
-        let client = loop {
-            let idle = self.idle.lock().ok().and_then(|mut idle| idle.pop());
-            match idle {
-                Some(client) if client.is_closed() => continue,
-                Some(client) => break client,
-                None => break open(&self.database_url).await?,
+        let handed = loop {
+            match self.take_or_wait() {
+                Ok(handed) => break handed,
+                Err(receiver) => {
+                    if let Some(handed) = (Waiting {
+                        pool: self,
+                        receiver,
+                    })
+                    .handed()
+                    .await
+                    {
+                        break handed;
+                    }
+                }
             }
         };
-        Ok(PooledClient {
-            client: Some(client),
+        // The checkout owns one place from here, and the drop of `pooled` gives it back.
+        let mut pooled = PooledClient {
+            client: None,
             pool: Arc::clone(self),
             in_transaction: AtomicBool::new(false),
-        })
+        };
+        pooled.client = Some(match handed {
+            Handed::Connection(client) if !client.is_closed() => *client,
+            Handed::Connection(_) | Handed::Place => open(&self.database_url).await?,
+        });
+        Ok(pooled)
+    }
+
+    fn take_or_wait(&self) -> Result<Handed, oneshot::Receiver<Handed>> {
+        let mut state = self.state();
+        while let Some(client) = state.idle.pop() {
+            if !client.is_closed() {
+                return Ok(Handed::Connection(Box::new(client)));
+            }
+            state.places -= 1;
+        }
+        if state.places < self.maximum.0.get() {
+            state.places += 1;
+            return Ok(Handed::Place);
+        }
+        let (sender, receiver) = oneshot::channel();
+        state.waiting.retain(|waiting| !waiting.is_closed());
+        state.waiting.push_back(sender);
+        Err(receiver)
+    }
+
+    /// Gives a connection that can serve again, or else its place, to the oldest waiting
+    /// checkout. With none, the connection becomes idle and the place is free.
+    fn release(&self, client: Option<Client>) {
+        let mut handed = match client {
+            Some(client) if !client.is_closed() => Handed::Connection(Box::new(client)),
+            Some(_) | None => Handed::Place,
+        };
+        let mut state = self.state();
+        while let Some(waiting) = state.waiting.pop_front() {
+            match waiting.send(handed) {
+                Ok(()) => return,
+                Err(refused) => handed = refused,
+            }
+        }
+        match handed {
+            Handed::Connection(client) => state.idle.push(*client),
+            Handed::Place => state.places -= 1,
+        }
+    }
+}
+
+/// A waiting checkout. Its drop before the handoff gives back what came too late.
+struct Waiting<'pool> {
+    pool: &'pool ConnectionPool,
+    receiver: oneshot::Receiver<Handed>,
+}
+
+impl Waiting<'_> {
+    async fn handed(mut self) -> Option<Handed> {
+        (&mut self.receiver).await.ok()
+    }
+}
+
+impl Drop for Waiting<'_> {
+    fn drop(&mut self) {
+        self.receiver.close();
+        if let Ok(handed) = self.receiver.try_recv() {
+            self.pool.release(match handed {
+                Handed::Connection(client) => Some(*client),
+                Handed::Place => None,
+            });
+        }
     }
 }
 
 impl fmt::Debug for ConnectionPool {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let idle = self.idle.lock().map(|idle| idle.len()).unwrap_or_default();
+        let state = self.state();
         formatter
             .debug_struct("ConnectionPool")
-            .field("idle", &idle)
+            .field("maximum", &self.maximum.0)
+            .field("places", &state.places)
+            .field("idle", &state.idle.len())
+            .field("waiting", &state.waiting.len())
             .finish_non_exhaustive()
     }
 }
@@ -184,7 +316,7 @@ fn config(database_url: &str) -> Result<Config, tokio_postgres::Error> {
 }
 
 /// One checked-out connection; drop returns it and its prepared statements to the pool only
-/// outside a transaction.
+/// outside a transaction, and else frees its place.
 pub(crate) struct PooledClient {
     client: Option<Client>,
     pool: Arc<ConnectionPool>,
@@ -249,16 +381,10 @@ impl DerefMut for PooledClient {
 
 impl Drop for PooledClient {
     fn drop(&mut self) {
-        let Some(client) = self.client.take() else {
-            return;
-        };
-        if self.in_transaction.load(Ordering::Relaxed) || client.is_closed() {
-            return;
-        }
-        if let Ok(mut idle) = self.pool.idle.lock()
-            && idle.len() < IDLE_CAPACITY
-        {
-            idle.push(client);
-        }
+        let returned = self
+            .client
+            .take()
+            .filter(|_| !self.in_transaction.load(Ordering::Relaxed));
+        self.pool.release(returned);
     }
 }

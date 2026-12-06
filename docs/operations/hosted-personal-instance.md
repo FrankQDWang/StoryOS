@@ -111,9 +111,24 @@ The dump is a backup of the whole instance, and not Project Restore. The dumps s
 
 `make check-full` runs the same scripts in the drill `scripts/verify-personal-instance-restore.sh`: it writes one Chapter through the packaged Server, runs `backup.sh`, runs `restore.sh` into a second new database, and reads the Chapter there. `make verify-personal-instance` runs the other scripts in an Ubuntu 24.04 container with the Linux package of the commit. It needs the network, and a fake `systemctl` starts the commands of the units, because a container has no systemd.
 
+## The connection budget
+
+The session pooler of the database project allows 15 connections of the runtime role ([ADR 0114](../adr/0114-give-the-connection-pool-a-maximum-and-let-a-store-operation-wait-for-a-connection.md)). `install.sh` writes the maximum of each connection pool, `STORYOS_DATABASE_MAX_CONNECTIONS`, and the budget is:
+
+| Process | Connection pool | Listener connection | Sum |
+| --- | --- | --- | --- |
+| The Server (`server.env`, `STORYOS_WORKER=0`) | 8 | 1 | 9 |
+| The Worker (`worker.env`) | 4 | 1 | 5 |
+| Both | 12 | 2 | 14 |
+
+- A request that finds no free connection in its pool waits for one. It does not open a connection above the maximum, and it does not get `503`.
+- The pool of a Server with the in-process Worker counts one time more. The instance does not run it.
+- The start gate of each process opens one short connection before its pool and its listener connection exist.
+- A one-time command of the Worker binary is a third process. `--rebuild-passage-index` opens a pool with the maximum of `worker.env`, and `--listen` opens a listener connection. Each one also opens the short connection of its start gate. Before a one-time command, **(author)** stop the Worker: `sudo systemctl stop storyos-worker`. After the command, start it again: `sudo systemctl start storyos-worker`.
+
 ## The notification queue
 
-A listener connection of the Worker binary uses the runtime URL ([ADR 0112](../adr/0112-wake-the-worker-and-the-server-with-a-database-notification-and-push-the-run-read-to-the-page.md) section 3). The Server of the instance runs with `STORYOS_WORKER=0`, so it keeps none. A listener connection must keep one database session, so the runtime URL must use the session pooler, and not a pooler in transaction mode. The listener connection opens no transaction. A listener connection writes each loss (`listener connection lost` with its `reason`), each completed `LISTEN` (`listener connection listens` with its `channel`), and a use of the notification queue above 0.1 (`notification queue use is high` with `queue_usage_permille`) to stderr of its process. In this release, only the listen command below starts a listener connection, so read these events in stderr of that command.
+The Worker and the Server each keep one listener connection with the runtime URL ([ADR 0112](../adr/0112-wake-the-worker-and-the-server-with-a-database-notification-and-push-the-run-read-to-the-page.md) section 3): the Worker for `storyos_work`, and the Server for the Run Watches on `storyos_run`. The Server of the instance runs with `STORYOS_WORKER=0`, so it listens on `storyos_run` only. A listener connection must keep one database session, so the runtime URL must use the session pooler, and not a pooler in transaction mode. The listener connection opens no transaction. A listener connection writes each loss (`listener connection lost` with its `reason`), each completed `LISTEN` (`listener connection listens` with its `channel`), and a use of the notification queue above 0.1 (`notification queue use is high` with `queue_usage_permille`) to stderr of its process. Read these events in the journal of the service: `journalctl -u storyos-worker` or `journalctl -u storyos-server`.
 
 A session of another client that listens and stays in one transaction holds back the cleanup of the notification queue. When the queue is full, PostgreSQL refuses each commit that sends a Wake Notification, and the Run start, the export request, and other writes fail. Do these steps when the log shows a high queue use or such failures:
 

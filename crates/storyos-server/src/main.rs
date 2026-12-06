@@ -113,6 +113,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .collect::<Result<HashMap<_, _>, uuid::Error>>()?;
     let config = storyos_server::ServerConfig {
         database_url: Some(database_url),
+        database_max_connections: settings.database_max_connections(),
         session_bindings,
         current_session_generation,
         accepted_client_contract_revision: Some(client_contract_revision),
@@ -148,6 +149,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         && let Some(database_url) = config.database_url.clone()
     {
         let store = PostgresProjectReader::new(database_url.expose_secret())
+            .with_max_connections(settings.database_max_connections())
             .with_readable_export_lease_ttl(storyos_worker::readable_export_lease_ttl(
                 settings.export_lease_ttl_secs,
             ))

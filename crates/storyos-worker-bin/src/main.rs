@@ -71,6 +71,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         std::process::exit(0);
     }
     let store = PostgresProjectReader::new(database_url)
+        .with_max_connections(settings.database_max_connections())
         .with_readable_export_lease_ttl(storyos_worker::readable_export_lease_ttl(
             settings.export_lease_ttl_secs,
         ))

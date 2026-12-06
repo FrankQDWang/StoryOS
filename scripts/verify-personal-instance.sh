@@ -131,6 +131,10 @@ run 0 sh "$deploy/install.sh" "$archive"
 sed -n 5p /check/secrets > /tmp/model-key
 grep -qFf /tmp/model-key /etc/storyos/worker.env || fail "worker.env has not the new model key"
 
+step "install.sh gives the pool of the Server 8 connections and the pool of the Worker 4 (ADR 0114)"
+grep -qx "STORYOS_DATABASE_MAX_CONNECTIONS='8'" /etc/storyos/server.env || fail "server.env has not the maximum 8"
+grep -qx "STORYOS_DATABASE_MAX_CONNECTIONS='4'" /etc/storyos/worker.env || fail "worker.env has not the maximum 4"
+
 step "Each file of /etc/storyos has mode 600"
 [ -z "$(find /etc/storyos -type f ! -perm 600)" ] || fail "a file of /etc/storyos does not have mode 600"
 [ "$(stat -c %U /etc/storyos/worker.env /etc/storyos/proxy-auth.caddy | tr '\n' ' ')" = "storyos-worker caddy " ] \
@@ -283,7 +287,11 @@ find "$deploy" -maxdepth 1 -type f ! -name '*.tar.gz*' -exec cp {} /tmp/main/ \;
 sed -i '/text\/event-stream/d' /tmp/main/Caddyfile.template
 grep -q encode /tmp/main/Caddyfile.template && ! grep -q event-stream /tmp/main/Caddyfile.template \
   || fail "the Caddyfile of main is not the template with no match of text/event-stream"
+# The install.sh of main writes no maximum of the connection pools.
+sed -i '/MAX_CONNECTIONS/d' /tmp/main/install.sh
 run 0 sh /tmp/main/install.sh "$archive"
+! grep -q MAX_CONNECTIONS /etc/storyos/server.env /etc/storyos/worker.env \
+  || fail "the install.sh of main wrote a maximum of the connection pools"
 await_server
 start_stub
 stream_case gzip ''
@@ -292,6 +300,9 @@ stop_stub
 step "install.sh, the step of the upgrade, gives the instance the compression of the template"
 run 0 sh "$deploy/install.sh" "$archive"
 await_server
+grep -qx "STORYOS_DATABASE_MAX_CONNECTIONS='8'" /etc/storyos/server.env \
+  && grep -qx "STORYOS_DATABASE_MAX_CONNECTIONS='4'" /etc/storyos/worker.env \
+  || fail "the upgrade did not give the instance the maximum of each connection pool"
 # Decompresses /tmp/body with gzip and compares the result with the file $1. A damaged body makes gzip fail.
 decompressed_body_is() { gzip -dc /tmp/body > /tmp/plain && cmp -s /tmp/plain "$1"; }
 read_through_proxy "$script" -H 'Accept-Encoding: gzip'

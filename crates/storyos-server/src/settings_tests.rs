@@ -1,7 +1,11 @@
+use std::num::NonZeroUsize;
+
 use serde_json::json;
+use storyos_adapter_postgres::MaxConnections;
 use storyos_core::{
     AGENT_PLAN_EMBEDDING_REGISTRATION, DeploymentDestination, HOST_FAKE_EMBEDDING_REGISTRATION,
 };
+use storyos_settings::EnvFile;
 
 use super::ServerSettings;
 
@@ -39,5 +43,34 @@ fn the_embedding_destination_is_a_known_value_with_its_model_destination() {
         let message = refused(embedding, model);
         assert!(message.contains("STORYOS_EMBEDDING_DESTINATION"));
         assert!(!message.contains("openai"));
+    }
+}
+
+/// The maximum of each pool from `STORYOS_DATABASE_MAX_CONNECTIONS`, or the refusal text.
+fn max_connections(value: Option<&str>) -> Result<MaxConnections, String> {
+    let environment = value.map(|value| {
+        (
+            "STORYOS_DATABASE_MAX_CONNECTIONS".to_owned(),
+            value.to_owned(),
+        )
+    });
+    storyos_settings::load_from::<ServerSettings>(environment, super::KEYS, EnvFile::Never, || None)
+        .map(|loaded| loaded.settings.database_max_connections())
+        .map_err(|refusal| refusal.to_string())
+}
+
+#[test]
+fn the_database_max_connections_is_8_or_a_set_number_above_zero() {
+    let maximum = |value| MaxConnections::new(NonZeroUsize::new(value).unwrap());
+
+    assert_eq!(max_connections(None), Ok(maximum(8)));
+    assert_eq!(max_connections(Some("3")), Ok(maximum(3)));
+    for refused in ["0", "eight"] {
+        let message = max_connections(Some(refused)).unwrap_err();
+        assert!(
+            message.contains("STORYOS_DATABASE_MAX_CONNECTIONS"),
+            "{message}"
+        );
+        assert!(!message.contains(refused), "{message}");
     }
 }
