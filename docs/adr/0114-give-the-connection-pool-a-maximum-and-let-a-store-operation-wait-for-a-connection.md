@@ -29,16 +29,16 @@ The editor sent 22 Proposal reads in 0.6 s at each page load of a Chapter with 1
 
 ### 1. One number
 
-The maximum of a pool counts each connection of the pool: in use, idle, and in its open. The pool keeps a returned connection idle, as before. The separate limit of 8 idle connections goes away, because the maximum is that limit also.
+The maximum of a pool counts each connection of the pool: in use, idle, and in its open. The pool keeps a returned connection idle, as before, and the idle connection keeps its place. The separate limit of 8 idle connections goes away, because the maximum is that limit also.
 
 | Case of a checkout | Result |
 | --- | --- |
 | An idle connection is in the pool | The checkout takes it. |
 | No idle connection, and fewer connections than the maximum | The checkout opens a connection. |
 | No idle connection, and the pool has its maximum | The checkout waits. It opens no connection, and it does not fail. It gets a connection, or the place of a connection, when one comes free. The waiting checkouts get them in their order. |
-| The open of a connection fails | The error of before (`503` for a request). The place of that connection is free again at once. |
+| The open of a connection fails | The checkout returns the existing database error (`503` for a request). The place of that connection is free again at once. |
 | The caller of a waiting checkout goes away (the request future is dropped) | The checkout takes no connection, and no place is lost. |
-| A connection does not come back to the pool (it is in a transaction at its drop, or it is closed) | Its place is free again at once. A waiting checkout then opens a new connection. |
+| A connection does not come back to the pool (it is in a transaction at its drop, or it is closed) | Its place is free again when its socket is closed. A closed connection has no socket, so its place is free at once. The drop of a connection in a transaction stops the task that drives it, and that closes the socket also while a statement waits for its answer. A waiting checkout then opens a new connection. |
 
 ### 2. The setting
 
@@ -50,7 +50,7 @@ The maximum applies to each pool. A Server with the in-process Worker (`STORYOS_
 
 ### 4. The personal instance
 
-`install.sh` writes the value 8 into `server.env` and the value 4 into `worker.env`. The Server of the instance runs with `STORYOS_WORKER=0`, so it has one pool. With one listener connection for each process, the sum is 14 of the 15 connections that the session pooler allows for the runtime role. The two values are constants of the deployment scripts, and `instance.env` gets no new input. The start gate of each process opens one more connection for a short time before the pool and the listener connection exist.
+`install.sh` writes the value 8 into `server.env` and the value 4 into `worker.env`. The Server of the instance runs with `STORYOS_WORKER=0`, so it has one pool. With one listener connection for each process, the sum is 14 of the 15 connections that the session pooler allows for the runtime role. The two values are constants of the deployment scripts, and `instance.env` gets no new input. The one-time commands of the Worker binary (`--rebuild-passage-index` and `--listen`) use a pool with the maximum of `worker.env`. The start gate of each process opens one more connection for a short time before the pool and the listener connection exist.
 
 ### 5. No time limit for the wait
 

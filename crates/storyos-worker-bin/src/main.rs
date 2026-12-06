@@ -60,18 +60,20 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         require_release1_storage_activation_proof(database_url).await,
         "storage_activation",
     );
+    let store = settings
+        .project_store(database_url)
+        .with_embedding_registration(settings.embedding_registration());
     if let Some(listen) = listen_options(&arguments) {
         let Ok((seconds, liveness)) = listen else {
             return Err("--listen needs a number of seconds".into());
         };
         let duration = std::time::Duration::from_secs(seconds);
-        let listened = listen_command(database_url, duration, liveness, |line| println!("{line}"));
+        let listened = listen_command(&store, database_url, duration, liveness, |line| {
+            println!("{line}");
+        });
         or_exit(listened.await, "listen");
         std::process::exit(0);
     }
-    let store = settings
-        .project_store(database_url)
-        .with_embedding_registration(settings.embedding_registration());
     if let Some((result, stage)) = one_shot(&arguments, &store).await {
         or_exit(result, stage);
         std::process::exit(0);

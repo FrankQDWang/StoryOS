@@ -124,7 +124,7 @@ The session pooler of the database project allows 15 connections of the runtime 
 - A request that finds no free connection in its pool waits for one. It does not open a connection above the maximum, and it does not get `503`.
 - The pool of a Server with the in-process Worker counts one time more. The instance does not run it.
 - The start gate of each process opens one short connection before its pool and its listener connection exist.
-- A one-time command of the Worker binary is a third process. `--rebuild-passage-index` opens a pool with the maximum of `worker.env`, and `--listen` opens a listener connection. Each one also opens the short connection of its start gate. Before a one-time command, **(author)** stop the Worker: `sudo systemctl stop storyos-worker`. After the command, start it again: `sudo systemctl start storyos-worker`.
+- A one-time command of the Worker binary is a third process. `--rebuild-passage-index` opens a pool with the maximum of `worker.env`. `--listen` opens a listener connection and a pool with the maximum of `worker.env`, and it uses one pooled connection for each read of the queue use. Each one also opens the short connection of its start gate. Before a one-time command, **(author)** stop the Worker: `sudo systemctl stop storyos-worker`. After the command, start it again: `sudo systemctl start storyos-worker`.
 
 ## The notification queue
 
