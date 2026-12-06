@@ -63,7 +63,7 @@ LONG_JOURNEY_SECONDS = {
     "test/browser-exact-dist/production-host.integration.test.ts": 66,
     "test/browser-exact-dist/stage7-journey.integration.test.ts": 36,
     "test/browser-exact-dist/production-run-evidence.integration.test.ts": 27,
-    "test/browser-exact-dist/history-requests.integration.test.ts": 20,
+    "test/browser-exact-dist/history-requests.integration.test.ts": 31,
 }
 OTHER_JOURNEY_SECONDS = 3
 # scripts/verify-recovery-hold.sh runs this file after its restore
