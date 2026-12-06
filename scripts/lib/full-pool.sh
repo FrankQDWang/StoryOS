@@ -1,6 +1,6 @@
 # The steps of the install check at a full pool of the Server (issue 2111). scripts/verify-personal-instance.sh
 # sources this file in the Ubuntu container. The caller gives host, deploy, archive, fail, run, admin_sql, and
-# await_server. Each command of these steps that can fail stops the check with a message of its own.
+# await_server.
 
 # The session pooler of the instance allows 15 connections of the runtime role, so the database of the check refuses
 # connection 16 of that role (ADR 0114).
@@ -24,9 +24,10 @@ runtime_sessions() {
     END { printf "%d %d %d\n", s, w, o }' /proc/net/tcp /tmp/session-ports || fail "the read of /proc/net/tcp failed"
 }
 
-# Prints the maximum of the environment file $1, or nothing when the file has no maximum or cannot be read.
-max_connections() {
-  sed -n "s/^STORYOS_DATABASE_MAX_CONNECTIONS='\([0-9][0-9]*\)'$/\1/p" "/etc/storyos/$1.env" 2>/dev/null || true
+# Sets max to the maximum of the environment file $1, or to nothing when the file has no line of the maximum.
+read_maximum() {
+  max=$(sed -n "s/^STORYOS_DATABASE_MAX_CONNECTIONS='\([0-9][0-9]*\)'$/\1/p" "/etc/storyos/$1.env") \
+    || fail "sed could not read /etc/storyos/$1.env"
 }
 
 # Prints the HTTP status of one read of the Project list, and the exit status of curl when curl fails.
@@ -35,6 +36,14 @@ read_projects() {
   curl -sk --resolve "$host:443:127.0.0.1" --netrc-file /tmp/netrc -b /tmp/cookies -H "Origin: https://$host" \
     -o /dev/null -w '%{http_code}' "https://$host/api/v1/projects" || curl_status=$?
   if [ "$curl_status" = 0 ]; then echo; else echo " (curl exit status $curl_status)"; fi
+}
+
+# Sets count to the number of the lines of /tmp/statuses that are exactly $1. grep gives the exit status 1 when no line
+# matches, and a higher exit status when it fails.
+count_lines() {
+  grep_status=0
+  count=$(grep -cx "$1" /tmp/statuses) || grep_status=$?
+  [ "$grep_status" -le 1 ] || fail "grep could not count the statuses '$1' of the reads: exit status $grep_status"
 }
 
 # The lock makes each read hold its pooled connection while it waits, so the pool of the Server becomes full.
@@ -54,7 +63,8 @@ full_pool_reads() {
     -U postgres < /tmp/lock-input > /tmp/lock-output 2>&1 &
   locker=$!
   exec 3> /tmp/lock-input
-  echo 'BEGIN; LOCK TABLE storyos.projects IN ACCESS EXCLUSIVE MODE;' >&3
+  (trap '' PIPE; echo 'BEGIN; LOCK TABLE storyos.projects IN ACCESS EXCLUSIVE MODE;' >&3) \
+    || fail "the admin session of the lock ended before it took the lock: $(cat /tmp/lock-output)"
   attempt=0
   until locks=$(admin_sql "SELECT count(*) FROM pg_locks WHERE relation = 'storyos.projects'::regclass
     AND mode = 'AccessExclusiveLock' AND granted") || locks='a failed query'; [ "$locks" = 1 ]; do
@@ -71,7 +81,8 @@ full_pool_reads() {
   # An answer while the lock holds is a refused connection, or a failure that the counts then show.
   attempt=0
   until runtime_sessions "wait_event_type = 'Lock'" > /tmp/waiting; read -r waiting rest < /tmp/waiting
-    [ "$waiting" -ge "$1" ] || [ -n "$(find /tmp/reads -type f ! -empty)" ]; do
+    answers=$(find /tmp/reads -type f ! -empty) || fail "find could not read the statuses of the reads in /tmp/reads"
+    [ "$waiting" -ge "$1" ] || [ -n "$answers" ]; do
     attempt=$((attempt + 1))
     [ "$attempt" -lt 600 ] || fail "after 600 reads of pg_stat_activity, $waiting sessions of the Server wait, not $1"
     sleep 0.1
@@ -91,11 +102,13 @@ full_pool_reads() {
     || fail "the admin session of the lock ended before the release: $(cat /tmp/lock-output)"
   exec 3>&-
   wait "$locker" || fail "the admin session of the lock failed: $(cat /tmp/lock-output)"
-  wait $readers || true
+  for reader in $readers; do
+    wait "$reader" || fail "a read of the Project list ended with the exit status $?"
+  done
   cat /tmp/reads/* > /tmp/statuses || fail "the statuses of the reads could not be read"
   echo "Statuses of the 40 reads: $(sort /tmp/statuses | uniq -c | tr -s ' \n' ' ')"
-  statuses=$(grep -cx '[1-5][0-9][0-9]' /tmp/statuses || true)
-  [ "$statuses" = 40 ] || fail "$statuses of the 40 reads have an HTTP status, not 40"
+  count_lines '[1-5][0-9][0-9]'
+  [ "$count" = 40 ] || fail "$count of the 40 reads have an HTTP status, not 40"
 }
 
 # Items 2 to 4 of issue 2111 at the maximum of server.env.
@@ -105,8 +118,10 @@ full_pool_step() {
   curl -sk --resolve "$host:443:127.0.0.1" --netrc-file /tmp/netrc -c /tmp/cookies -o /dev/null "https://$host/" \
     || fail "the document GET for the session cookie failed with curl exit status $?"
   grep -q storyos_session /tmp/cookies || fail "the document GET gave no storyos_session cookie"
-  server_max=$(max_connections server)
-  worker_max=$(max_connections worker)
+  read_maximum server
+  server_max=$max
+  read_maximum worker
+  worker_max=$max
   [ -n "$server_max" ] && [ -n "$worker_max" ] \
     || fail "the maximums of server.env and worker.env are '$server_max' and '$worker_max', not two numbers"
   full_pool_reads "$server_max"
@@ -123,8 +138,8 @@ full_pool_step() {
   echo "Sessions of the Server, plus the maximum of the Worker and its listener: $budget"
   [ "$budget" -le "$connection_limit" ] || fail "the sessions of the Server, plus the maximum $worker_max of the" \
     "Worker and its listener, are $budget, more than the limit $connection_limit"
-  answered=$(grep -cx 200 /tmp/statuses || true)
-  [ "$answered" = 40 ] || fail "$answered of the 40 reads have the status 200, not 40"
+  count_lines 200
+  [ "$count" = 40 ] || fail "$count of the 40 reads have the status 200, not 40"
 }
 
 # Item 5 of issue 2111: a maximum of the Server above the limit, and then the line of install.sh again.
@@ -132,17 +147,19 @@ over_limit_step() {
   above=$((connection_limit + 1))
   sed -i "s/^STORYOS_DATABASE_MAX_CONNECTIONS=.*/STORYOS_DATABASE_MAX_CONNECTIONS='$above'/" /etc/storyos/server.env \
     || fail "sed could not write server.env"
-  written=$(max_connections server)
+  read_maximum server
+  written=$max
   [ "$written" = "$above" ] || fail "server.env has the maximum '$written', not $above"
   systemctl restart storyos-server.service || fail "systemctl restart storyos-server.service failed"
   await_server
   full_pool_reads "$above"
-  answered=$(grep -cx 200 /tmp/statuses || true)
-  [ "$answered" -lt 40 ] || fail "the limit $connection_limit of the runtime role does not apply: with the maximum" \
+  count_lines 200
+  [ "$count" -lt 40 ] || fail "the limit $connection_limit of the runtime role does not apply: with the maximum" \
     "$above of the Server, 40 of the 40 reads have the status 200"
   run 0 sh "$deploy/install.sh" "$archive"
   await_server
-  restored=$(max_connections server)
+  read_maximum server
+  restored=$max
   [ "$restored" = "$server_max" ] || fail "after install.sh, the maximum of server.env is '$restored', not $server_max"
   status=$(read_projects)
   [ "$status" = 200 ] || fail "after install.sh, a read of the Project list has the status $status, not 200"
