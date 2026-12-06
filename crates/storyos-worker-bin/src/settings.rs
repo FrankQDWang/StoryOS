@@ -82,14 +82,17 @@ impl WorkerSettings {
         Ok(loaded)
     }
 
+    /// The maximum of the connection pool (ADR 0114).
+    pub(crate) fn database_max_connections(&self) -> MaxConnections {
+        self.database_max_connections
+            .map(MaxConnections::new)
+            .unwrap_or_default()
+    }
+
     /// The store of the Worker: its pool has the maximum of the settings (ADR 0114).
     pub(crate) fn project_store(&self, database_url: &str) -> PostgresProjectReader {
-        let maximum = self
-            .database_max_connections
-            .map(MaxConnections::new)
-            .unwrap_or_default();
         PostgresProjectReader::new(database_url)
-            .with_max_connections(maximum)
+            .with_max_connections(self.database_max_connections())
             .with_readable_export_lease_ttl(storyos_worker::readable_export_lease_ttl(
                 self.export_lease_ttl_secs,
             ))

@@ -21,22 +21,11 @@ if [ "${1:-}" != --inside ]; then
   mkdir "$work/deploy"
   cp "$repository_root"/deploy/personal-instance/* "$archive" "$archive.sha256" "$work/deploy/"
   cp "$repository_root/scripts/verify-personal-instance.sh" "$repository_root/scripts/lib/fake-systemctl.sh" "$work/"
-  # The package and the scripts of the commit of main that this commit starts from (ADR 0114). The package is in
-  # target/ of this checkout or of the main checkout.
-  base=$(git -C "$repository_root" merge-base origin/main HEAD)
-  base_archive=storyos-linux-x86_64-$(git -C "$repository_root" rev-parse --short=12 "$base").tar.gz
-  main_root=$(dirname "$(git -C "$repository_root" rev-parse --path-format=absolute --git-common-dir)")
-  for found in "$repository_root/target/$base_archive" "$main_root/target/$base_archive" ""; do
-    [ -z "$found" ] || [ ! -f "$found" ] || break
-  done
-  [ -n "$found" ] || { echo "$base_archive of the base commit $base is absent. Run make release-package-linux" \
-    "in a checkout of that commit" >&2; exit 1; }
+  # The deployment scripts of the commit of main that this commit starts from, from Git (ADR 0114). The scripts write
+  # the environment files, and the programs do not, so the scripts of main use the package of this commit.
   mkdir "$work/base"
-  git -C "$repository_root" archive "$base" deploy/personal-instance | tar -x -C "$work/base" --strip-components=2
-  cp "$found" "$found.sha256" "$work/base/"
-  # The package of main cannot use a database that a new migration of this commit changed.
-  git -C "$repository_root" diff --quiet "$base" HEAD -- crates/storyos-adapter-postgres/migrations \
-    || touch "$work/base/new-migration"
+  git -C "$repository_root" archive "$(git -C "$repository_root" merge-base origin/main HEAD)" deploy/personal-instance \
+    | tar -x -C "$work/base" --strip-components=2
   # The stream checks of the inner part send two events of a Run Watch: the golden event of the public release, then
   # the same event with a small change, as while the model writes. The file watch-path has the path of the watch.
   python3 - "$repository_root/generated/golden-wire/storyos-public-release-1/watch-agent-run.json" "$work" <<'PYTHON'
@@ -296,20 +285,11 @@ stream_case() {
   wire=$(wc -c < /tmp/raw)
 }
 
-step "An upgrade from the package and the scripts of main gives the maximum of each connection pool (ADR 0114)"
-# The instance uses the package of main with the scripts of main, and then the steps of "The upgrade" in the operations
-# document run with the package and the scripts of this commit.
-base_archive=$(ls /check/base/storyos-linux-x86_64-*.tar.gz)
-if [ -e /check/base/new-migration ]; then
-  echo "This commit adds a migration, so the package of main cannot use the database. Only install.sh of main runs."
-  run 0 sh /check/base/install.sh "$base_archive"
-else
-  run 0 sh /check/base/upgrade.sh "$base_archive"
-  run 0 sh /check/base/install.sh "$base_archive"
-  await_server
-  [ "$(readlink -f /opt/storyos/current)" = "/opt/storyos/releases/$(basename "$base_archive" .tar.gz | cut -d - -f 4)" ] \
-    || fail "the instance does not use the package of main"
-fi
+step "An upgrade from an instance of the scripts of main gives the maximum of each connection pool (ADR 0114)"
+# The scripts of main install the instance with the package of this commit, and then the steps of "The upgrade" in the
+# operations document run with the package and the scripts of this commit.
+run 0 sh /check/base/install.sh "$archive"
+await_server
 if ! grep -q MAX_CONNECTIONS /check/base/install.sh; then
   ! grep -q MAX_CONNECTIONS /etc/storyos/server.env /etc/storyos/worker.env \
     || fail "the install.sh of main wrote a maximum of the connection pools"
@@ -319,7 +299,7 @@ run 0 sh "$deploy/install.sh" "$archive"
 await_server
 grep -qx "STORYOS_DATABASE_MAX_CONNECTIONS='8'" /etc/storyos/server.env \
   && grep -qx "STORYOS_DATABASE_MAX_CONNECTIONS='4'" /etc/storyos/worker.env \
-  || fail "the upgrade from the package of main did not give the instance the maximum of each connection pool"
+  || fail "the upgrade from an instance of main did not give the instance the maximum of each connection pool"
 
 step "An instance with the Caddyfile of main does not compress an event stream"
 # The Caddyfile of main is the template with no match of text/event-stream.
