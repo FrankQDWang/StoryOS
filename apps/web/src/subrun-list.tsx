@@ -6,6 +6,7 @@ import {
   type SubrunStepInspect,
 } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { AnswerText } from "./answer-text.tsx";
+import { FIRST_WAIT_MS, LAST_WAIT_MS, failureOf } from "./run-watch.ts";
 import type { AssistantContext } from "./writing-assistant-panel.tsx";
 
 /** The limit of RunSteps of a Subrun: `SUBRUN_MAX_RUN_STEPS` of `storyos-core`. */
@@ -55,26 +56,41 @@ function stepLines(steps: readonly SubrunStepInspect[]): { text: string; paragra
 }
 
 /**
- * The record of one Subrun in a drawer from the right side of the window. The drawer reads `getSubrun` when it opens,
- * and again at each refresh of the panel (`RUN_REFRESH_MS`) while the state is `working`. After a failed read, the
- * last record stays, and the drawer reads again at the next refresh only while the card says `working`. It closes with
- * its close button, with a click on the dim layer, and with the Escape key.
+ * The Run answers that the panel applies. The open drawer gets each Run answer when the panel applies it, so that it
+ * decides with its state at that time (ADR 0112 section 6).
  */
-function SubrunDrawer({ context, subrunId, cardWorking, scheduleRefresh, onClose }: {
+export type RunAnswers = { listen: (listener: () => void) => () => void };
+
+/** Makes the Run answers of a panel: `give` gives one Run answer to the listener, the one open drawer. */
+export function runAnswers(): RunAnswers & { give: () => void } {
+  let listener: (() => void) | undefined;
+  return {
+    listen(next) {
+      listener = next;
+      return () => { listener = undefined; };
+    },
+    give: () => listener?.(),
+  };
+}
+
+/**
+ * The record of one Subrun in a drawer from the right side of the window. It reads `getSubrun` when it opens and at the
+ * Run answers of the panel (ADR 0112 section 6). In the current exchange, a read with no answer, the status 429, or a
+ * status 5xx is sent again, because the last read of a Subrun can come after the end of the Run Watch, and no Run
+ * answer comes after that.
+ */
+function SubrunDrawer({ context, subrunId, answers, onClose }: {
   context: AssistantContext;
   subrunId: string;
-  /** The card of the Subrun says `working`. */
-  cardWorking: boolean;
-  scheduleRefresh: (refresh: () => void) => () => void;
+  /** The Run answers of the panel, or `undefined` for an exchange of the history. */
+  answers: RunAnswers | undefined;
   onClose: () => void;
 }) {
   const [record, setRecord] = useState<GetSubrunResponse>();
   // A read failed. The drawer shows the sentence only while it has no record.
   const [unreadable, setUnreadable] = useState(false);
   const close = useRef<HTMLButtonElement>(null);
-  // The newest state of the card. A change of the card does not start a new read.
-  const working = useRef(cardWorking);
-  working.current = cardWorking;
+  const follows = answers !== undefined;
   useEffect(() => { close.current?.focus(); }, []);
   useEffect(() => {
     // The close button is the only control, so Tab and Shift+Tab keep the focus on it, also after a click on the text
@@ -89,27 +105,58 @@ function SubrunDrawer({ context, subrunId, cardWorking, scheduleRefresh, onClose
     return () => document.removeEventListener("keydown", onKey);
   }, [onClose]);
   useEffect(() => {
-    let active = true;
-    let cancel = () => {};
+    // The close aborts the open read, and its outcome changes nothing.
+    const controller = new AbortController();
+    // The state of the reads (ADR 0112 section 6). `end`: a record shows the Subrun as one that works no more, a status
+    // stopped the reads, or the drawer is of an exchange of the history.
+    let state: "quiet" | "open" | "wait" | "end" = "quiet";
+    // A Run answer during the open read asks for one more read after it.
+    let more = false;
+    let wait = FIRST_WAIT_MS;
+    let timer: ReturnType<typeof setTimeout> | undefined;
     const read = () => {
-      void getSubrun({ baseUrl: context.baseUrl, fetchImpl: context.fetchImpl,
-        projectId: context.scope.project_id, subrunId }).then((response) => {
-        if (!active) return;
-        setRecord(response);
-        if (response.state === "working") cancel = scheduleRefresh(read);
-      }, () => {
-        if (!active) return;
-        setUnreadable(true);
-        // The card can change before the refresh, so the refresh checks it again.
-        if (working.current) cancel = scheduleRefresh(() => { if (working.current) read(); });
-      });
+      state = "open";
+      more = false;
+      void getSubrun({ baseUrl: context.baseUrl, fetchImpl: context.fetchImpl, projectId: context.scope.project_id,
+        subrunId, signal: controller.signal }).then((response) => arrive({ kind: "record", response }),
+      (error: unknown) => arrive({ kind: "failure", again: failureOf(error).again }));
     };
+    // The one place that decides what each arrival does in each state.
+    const arrive = (arrival: { kind: "run" } | { kind: "record"; response: GetSubrunResponse }
+      | { kind: "failure"; again: boolean }) => {
+      if (controller.signal.aborted) return;
+      if (arrival.kind === "run") {
+        // A read again that waits gives the newest record, so it takes this Run answer.
+        if (state === "quiet") read();
+        else if (state === "open") more = true;
+        return;
+      }
+      if (arrival.kind === "record") {
+        setRecord(arrival.response);
+        wait = FIRST_WAIT_MS;
+        if (!follows || arrival.response.state !== "working") state = "end";
+        else if (more) read();
+        else state = "quiet";
+        return;
+      }
+      setUnreadable(true);
+      if (!follows || !arrival.again) {
+        state = "end";
+        return;
+      }
+      // The read again gives the newest record, so a kept request for one more read goes away.
+      state = "wait";
+      timer = setTimeout(read, wait);
+      wait = Math.min(wait * 2, LAST_WAIT_MS);
+    };
+    const stopListening = answers?.listen(() => arrive({ kind: "run" }));
     read();
     return () => {
-      active = false;
-      cancel();
+      controller.abort();
+      clearTimeout(timer);
+      stopListening?.();
     };
-  }, [context.baseUrl, context.fetchImpl, context.scope.project_id, subrunId, scheduleRefresh]);
+  }, [context.baseUrl, context.fetchImpl, context.scope.project_id, subrunId, follows, answers]);
 
   // The drawer is outside the live region of the conversation, so a new step is not announced as a message.
   return createPortal(<>
@@ -149,10 +196,11 @@ function SubrunDrawer({ context, subrunId, cardWorking, scheduleRefresh, onClose
  * One card for each Subrun of the Run, in the order of the read (ADR 0103 section 3A). A click on a card opens the
  * drawer with its record. The focus goes back to the card when the drawer closes. A Run with no Subrun shows nothing.
  */
-export function SubrunList({ run, context, scheduleRefresh }: {
+export function SubrunList({ run, context, answers }: {
   run: GetAgentRunResponse;
   context: AssistantContext | undefined;
-  scheduleRefresh: (refresh: () => void) => () => void;
+  /** The Run answers of the panel for the current exchange. An exchange of the history has none. */
+  answers?: RunAnswers | undefined;
 }) {
   const [opened, setOpened] = useState<{ subrunId: string; card: HTMLButtonElement }>();
   const subruns = run.subruns ?? [];
@@ -175,8 +223,6 @@ export function SubrunList({ run, context, scheduleRefresh }: {
       <span className="assistant-subrun-title">{subrun.title}</span>
     </button>)}
     {opened === undefined || openedEntry === undefined || context === undefined ? null
-      : <SubrunDrawer context={context} subrunId={opened.subrunId} cardWorking={openedEntry.state === "working"}
-        scheduleRefresh={scheduleRefresh}
-        onClose={closeDrawer} />}
+      : <SubrunDrawer context={context} subrunId={opened.subrunId} answers={answers} onClose={closeDrawer} />}
   </div>;
 }

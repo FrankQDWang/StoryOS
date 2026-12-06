@@ -117,7 +117,7 @@ async function openPanel({ stored, earlier = [], runs = [], held = [] }: { store
   const render = async (collapsed: boolean) => {
     await act(async () => {
       panelHost.root.render(createElement(WritingAssistantPanel, {
-        collapsed, scheduleRefresh: () => () => {},
+        collapsed,
         context: { scope, chapterId: CHAPTER, canSubmit: true, baseUrl: location.origin, fetchImpl, cryptoImpl: crypto },
       }));
     });

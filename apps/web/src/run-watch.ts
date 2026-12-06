@@ -11,8 +11,9 @@ export const RESULT_UNREADABLE_SENTENCE = "请求结果暂不可读取，请稍�
 
 /** The time with no byte after which the panel closes a Run Watch and does the recovery (ADR 0112 section 6). */
 const SILENCE_MS = 40_000;
-const FIRST_WAIT_MS = 1_000;
-const LAST_WAIT_MS = 8_000;
+/** The first wait before a read again after a failure. It doubles to `LAST_WAIT_MS`. */
+export const FIRST_WAIT_MS = 1_000;
+export const LAST_WAIT_MS = 8_000;
 
 /**
  * The sentence of a failed step, and whether the follow tries again, by the HTTP status. The follow tries again only

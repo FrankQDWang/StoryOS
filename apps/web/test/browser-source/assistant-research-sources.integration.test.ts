@@ -42,7 +42,6 @@ it("lists the sources of the current turn by title or URL with the capture time,
       root.render(createElement(WritingAssistantPanel, {
         collapsed: false,
         context: { scope, chapterId: CHAPTER, canSubmit: true, baseUrl: location.origin, fetchImpl, cryptoImpl: crypto },
-        scheduleRefresh: () => () => {},
       }));
     });
     for (let turn = 0; turn < 8; turn += 1) await act(async () => { await Promise.resolve(); });
