@@ -78,6 +78,11 @@ const OTHER = { ...PROPOSAL, proposal_id: "018f0000-0000-7001-8000-000000000894"
   revision_id: "018f0000-0000-7001-8000-000000000895", operations: PROPOSAL.operations
     .map((operation) => ({ ...operation, operation_id: "018f0000-0000-7001-8000-000000000896" })) };
 const OTHER_READ = `GET ${P}/proposals/${OTHER.proposal_id}`;
+// A third open Proposal of Chapter A, with `another`.
+const ANOTHER = { ...PROPOSAL, proposal_id: "018f0000-0000-7001-8000-0000000008a4",
+  revision_id: "018f0000-0000-7001-8000-0000000008a5", operations: PROPOSAL.operations
+    .map((operation) => ({ ...operation, operation_id: "018f0000-0000-7001-8000-0000000008a6" })) };
+const ANOTHER_READ = `GET ${P}/proposals/${ANOTHER.proposal_id}`;
 // An open Proposal of Chapter B, which is a second location of the Run result with `locationB`.
 const PROPOSAL_B = { ...PROPOSAL, proposal_id: "018f0000-0000-7001-8000-0000000008f3", chapter_id: CHAPTER_B,
   revision_id: "018f0000-0000-7001-8000-0000000008f4", base_authoritative_revision_id: REVISION_B,
@@ -159,7 +164,7 @@ const CHALLENGE_ROUTES: Record<string, string> = {
  */
 function fakeServer({ reads, commands = [], proposals = false, acceptance = "refused", switchAfterAcceptance = false,
   assistant, unavailable = [], lost = [], rejection = "resolved", other = false, proposalResult = false, locationB = false,
-  third = false, sessions = [SESSION], statistics = false, responseState = false }: {
+  third = false, sessions = [SESSION], statistics = false, responseState = false, another = false }: {
   reads: string[]; commands?: string[]; proposals?: boolean;
   /** An applied Acceptance has the Editor Session state of this page in its response (ADR 0106 section 3). */
   responseState?: boolean | "other_session" | "earlier_base" | "earlier_snapshot" | "other_chapter" | "other_project";
@@ -170,7 +175,7 @@ function fakeServer({ reads, commands = [], proposals = false, acceptance = "ref
   statistics?: boolean;
   assistant?: "available" | "unavailable"; unavailable?: string[]; lost?: string[];
   rejection?: "resolved" | "conflicted" | "refused"; other?: boolean; proposalResult?: boolean; locationB?: boolean;
-  third?: boolean;
+  third?: boolean; another?: boolean;
 }) {
   const scenario = createBrowserScenario();
   const scope = scenario.project.project_scope;
@@ -346,7 +351,7 @@ function fakeServer({ reads, commands = [], proposals = false, acceptance = "ref
       return jsonResponse({ schema_id: "storyos.query.chapter-open-proposals.response.v1",
         correlation_id: "018f0000-0000-7001-8000-000000000c71", project_scope: scope, chapter_id: state.current,
         completeness: "complete", proposals: [...(proposals && !state.accepted && !state.rejected ? [current()] : []),
-          ...(other ? [OTHER] : [])].map(({ proposal_id, revision_id, kind,
+          ...(other ? [OTHER] : []), ...(another ? [ANOTHER] : [])].map(({ proposal_id, revision_id, kind,
           source }) => ({ proposal_id, revision_id, kind, source })) });
     }
     // Chapters B and C have no open suggestion.
@@ -362,6 +367,7 @@ function fakeServer({ reads, commands = [], proposals = false, acceptance = "ref
       settle(ACCEPTANCE_SNAPSHOT);
     }
     if (name === OTHER_READ) return jsonResponse({ ...proposalFixture, project_scope: scope, proposal: OTHER });
+    if (name === ANOTHER_READ) return jsonResponse({ ...proposalFixture, project_scope: scope, proposal: ANOTHER });
     if (name === RENAME) {
       state.title = (JSON.parse(String(init?.body)) as { update_chapter_input: { title: string } })
         .update_chapter_input.title;
@@ -1268,14 +1274,17 @@ it("keeps the tree of a rename that the author makes while a Proposal link opens
 
 // A navigation to a Proposal reports it, as the assistant panel does: the editor reads the list and that Proposal only
 // (#2105). The Chapter read of the navigation waits, so the editor part of the click stays.
-it("reads the list and only the Proposal of a location click, and no other open Proposal", async () => {
-  const server = fakeServer({ reads: [...OPEN_READS, SESSION_READ, PROPOSAL_READ, OTHER_READ, CONVERSATION_READ,
-    RUN_READ, SOURCES_READ], commands: [SESSION_CREATE, SWITCH], assistant: "available", proposalResult: true,
-  other: true });
+it("reads the list and only the Proposal of a location click, and no other of the three open Proposals", async () => {
+  const server = fakeServer({ reads: [...OPEN_READS, SESSION_READ, PROPOSAL_READ, OTHER_READ, ANOTHER_READ,
+    CONVERSATION_READ, RUN_READ, SOURCES_READ], commands: [SESSION_CREATE, SWITCH], assistant: "available",
+  proposalResult: true, proposals: true, other: true, another: true });
   const workspace = await openWorkspace(server, `?conversation=${CONVERSATION}`);
   const link = () => workspace.root.querySelector<HTMLButtonElement>(
     `button[data-proposal-location="${PROPOSAL.operations[0]!.operation_id}"]`);
-  await expect.poll(() => link()?.disabled).toBe(false);
+  const card = (proposal: { proposal_id: string }) =>
+    workspace.root.querySelector(`.block-proposal[data-proposal-id="${proposal.proposal_id}"]`);
+  await expect.poll(() => [link()?.disabled, ...[PROPOSAL, OTHER, ANOTHER].map((item) => card(item) !== null)])
+    .toEqual([false, true, true, true]);
   await expect.poll(server.inFlight).toEqual([]);
   const before = server.log.started.length;
   server.hold([chapterRead(CHAPTER)]);

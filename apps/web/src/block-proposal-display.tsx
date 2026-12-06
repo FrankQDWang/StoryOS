@@ -23,7 +23,8 @@ import { ProposalDecisionStatus, type AcceptanceRefusalStatus } from "./proposal
 import {
   HISTORICAL_ACKNOWLEDGEMENT_MESSAGE, historicalAcknowledgementUnavailable,
 } from "./historical-acknowledgement.ts";
-import { ProposalReadCache, readProposal, type ProposalLocator, type ProposalRead } from "./proposal-read-cache.ts";
+import { currentRead, ProposalReadCache, readProposal, type ProposalLocator, type ProposalRead }
+  from "./proposal-read-cache.ts";
 
 export type { ProposalLocator } from "./proposal-read-cache.ts";
 
@@ -117,6 +118,9 @@ export function BlockProposalDisplay({
   };
   const [settlementRefresh, setSettlementRefresh] = useState(0);
   const [decisionMessages, setDecisionMessages] = useState<Record<string, string>>({});
+  // The message of a settled decision. While it is the message of its Proposal, it shows only for a Proposal that the
+  // complete list has, as each status of a settled decision (#2105).
+  const [settledMessages, setSettledMessages] = useState<Record<string, string>>({});
   // null: a later decision replaced the refusal, so the journal read does not bring it back.
   const [acceptanceRefusals, setAcceptanceRefusals] = useState<Record<string, AcceptanceRefusalStatus | null>>({});
   const [knownProblems, setKnownProblems] = useState<Record<string, {
@@ -148,8 +152,6 @@ export function BlockProposalDisplay({
   // last read starts at the settlement.
   const proposalReadStarts = useRef(0);
   const listReadStarts = useRef(0);
-  // The time of the request of the last list that answered (#2105).
-  const listRequestedAt = useRef(0);
   const [shownReadStart, setShownReadStart] = useState(0);
   const [shownListStart, setShownListStart] = useState(0);
   type SettledOperations = { proposalId: string; revisionId: string | undefined; operationIds: readonly string[] | "*";
@@ -200,7 +202,6 @@ export function BlockProposalDisplay({
   const [reloadIds, setReloadIds] = useState<readonly string[]>([]);
   const acceptedNotShown = (proposalId: string) => {
     setReloadIds((current) => current.includes(proposalId) ? current : [...current, proposalId]);
-    setDecisionMessages((current) => ({ ...current, [proposalId]: RELOAD_MESSAGE }));
   };
   const startDecision = (proposalId: string) => {
     acceptingRef.current = true;
@@ -259,11 +260,9 @@ export function BlockProposalDisplay({
     listReadStarts.current += 1;
     const listStart = listReadStarts.current;
     const listKey = refreshKey;
-    const requestedAt = performance.now();
     void readOpenProposalList(scope, chapterId, editorProps.baseUrl, editorProps.fetchImpl).then((next) => {
       if (!active) return;
       onSuggestionReadsRef.current?.("list", next.kind === "failed");
-      listRequestedAt.current = requestedAt;
       setOpenList((current) => canonical(current) === canonical(next) ? current : next);
       if (next.kind === "listed") record?.(next.complete ? next.heads : undefined);
       setSuggestionList({ heads: next.kind === "listed" && next.complete ? next.heads : undefined, refreshKey });
@@ -286,9 +285,10 @@ export function BlockProposalDisplay({
     onSuggestionListRef.current?.(journalAccepts ? suggestionList.heads : undefined, suggestionList.refreshKey);
   }, [suggestionList, inputChecked]);
 
-  // The Proposal reads of this display (#2105). A settled Author Edit or a decision reads each needed Proposal again. A
-  // new `refreshKey` reads again the Proposals that its reports name. Each refresh also reads again a Proposal with no
-  // answer, and a list answer reads again a Proposal whose head in the list is not the revision of its read.
+  // The Proposal reads of this display (#2105). A settled Author Edit or a decision reads again each needed Proposal
+  // whose read has an outcome. A new `refreshKey` reads again the Proposals that its reports name. Each refresh also
+  // reads again a Proposal with no answer. A list answer and an outcome of a read read again each Proposal whose read
+  // is not current (`currentRead`).
   const proposalReads = useRef<ProposalReadCache>(undefined);
   const readRefresh = useRef<{ full: readonly unknown[]; refreshKey: number }>(undefined);
   const [readAgainCount, setReadAgainCount] = useState(0);
@@ -311,10 +311,8 @@ export function BlockProposalDisplay({
     }
     readRefresh.current = { full, refreshKey };
     const reading = cache;
-    const compare = () => openList.kind === "listed"
-      && reading.compareHeads(openList, openList.heads, listRequestedAt.current);
     reading.retain(new Set(effectiveLocators.map((locator) => locator.proposalId)));
-    compare();
+    if (openList.kind === "listed") reading.compareHeads(openList.heads);
     proposalReadStarts.current += 1;
     const readStart = proposalReadStarts.current;
     void Promise.all(effectiveLocators.map((locator) => reading.read(locator))).then((result) => {
@@ -325,8 +323,6 @@ export function BlockProposalDisplay({
       onSuggestionReadsRef.current?.("proposals", result.some((read) => read.proposal === undefined));
       setReads((current) => unordered(current) === unordered(result) ? current : result);
       setShownReadStart(readStart);
-      // A read that started before the list answered can have an earlier revision than the head in the list.
-      if (compare()) setReadAgainCount((value) => value + 1);
     });
     return () => { active = false; };
   }, [scope.owner_user_id, scope.project_id, chapterId, locatorKey, refreshKey,
@@ -372,6 +368,7 @@ export function BlockProposalDisplay({
             refused: "上次接受已被拒绝，候选文字仍保留。",
           }[settled.response.effect.kind];
         setDecisionMessages((current) => ({ [locator.proposalId]: message, ...current }));
+        setSettledMessages((current) => ({ [locator.proposalId]: message, ...current }));
         if (settled.kind === "settled" && settled.response.effect.kind === "refused"
           && await latestDisplayedDecisionIsAcceptance(workspace, locator.proposalId) && active) {
           const refusal = { revisionId: settled.response.receipt.proposal_revision_id,
@@ -418,13 +415,23 @@ export function BlockProposalDisplay({
   // A Proposal whose target Block is not in the Chapter Head has no candidate projection. The author can only reject it (ADR 0064).
   const absentTargets: { proposalId: string; operationId: string; blockId: string; text: string;
     rejectEligible: boolean; retryRejection: boolean }[] = [];
-  const allRead = recoveryChecked && openList.kind === "listed" && openList.complete
-    && reads.length === effectiveLocators.length
-    && reads.every((item) => item.proposal !== undefined);
-  // A decision waits for a read at the head of each listed Proposal (#2105). Input in a candidate does not wait: the
-  // controller journals it against the Revision that its own settlement made.
-  const allHeadsKnown = allRead && openList.kind === "listed" && openList.heads.every((head) =>
-    reads.some(({ proposal }) => `${proposal?.proposal_id}@${proposal?.revision_id}` === head));
+  // The complete Server list decides which Proposals the editor shows. A locator only causes an earlier read (ADR 0063).
+  const listedIds = openList.kind === "listed" && openList.complete
+    ? new Set(openList.locators.map((item) => item.proposalId)) : undefined;
+  // The controls depend only on the listed Proposals: an early read of an unlisted Proposal does not stop them (#2105).
+  const allRead = recoveryChecked && listedIds !== undefined
+    && [...listedIds].every((id) => reads.some(({ proposal }) => proposal?.proposal_id === id));
+  // A decision waits for a current read of each listed Proposal (`currentRead`). Input in a candidate does not wait:
+  // the controller journals it against the Revision that its own settlement made.
+  const allHeadsKnown = allRead && openList.kind === "listed" && openList.heads.every((head) => {
+    const [proposalId = "", revisionId = ""] = head.split("@");
+    return reads.some((read) => read.proposal?.proposal_id === proposalId && currentRead(read, revisionId));
+  });
+  // The Journal check of a Proposal, and of each Proposal of a decision that is not settled.
+  const checkedIds = acceptanceCheck !== undefined && acceptanceCheck.workspace === editorProps.persistWorkspace
+    && acceptanceCheck.generation === decisionGeneration ? acceptanceCheck.proposalIds.split("|") : [];
+  const journalChecked = (proposalId: string) => checkedIds.includes(proposalId)
+    && recoveredProposalIds.every((id) => checkedIds.includes(id));
   const expectedHeads = reads.flatMap(({ proposal }) => proposal?.chapter_id === chapterId && proposal.closure === "open"
       && proposal.operations.some((item) => item.resolution === "pending" && item.reservation_state === "unresolved")
     ? [proposal.revision_id] : []).sort();
@@ -434,9 +441,6 @@ export function BlockProposalDisplay({
     ? [{ locator, proposal, operation: undefined }]
     : proposal.operations.filter((item) => item.resolution === "pending"
       && !settledEarlier(proposal, item.operation_id)).map((operation) => ({ locator, proposal, operation })));
-  // The complete Server list decides which Proposals the editor shows. A locator only causes an earlier list read (ADR 0063).
-  const listedIds = openList.kind === "listed" && openList.complete
-    ? new Set(openList.locators.map((item) => item.proposalId)) : undefined;
   for (const { locator, proposal, operation } of pendingOperations) {
     if (proposal !== undefined && proposal.chapter_id !== chapterId) continue;
     if (listedIds !== undefined && !listedIds.has(locator.proposalId)) continue;
@@ -450,7 +454,7 @@ export function BlockProposalDisplay({
     const acceptableValidation = (result: string) => result === "valid" || result === "conflicted";
     const sessionOpen = editorProps.persistWorkspace !== undefined;
     const sessionBlocked = proposal !== undefined && sessionBlockedIds.includes(proposal.proposal_id);
-    const editReady = proposal !== undefined && allRead && acceptanceChecked && !recoveryUnavailable
+    const editReady = proposal !== undefined && allRead && journalChecked(proposal.proposal_id) && !recoveryUnavailable
       && journalPendingIds.length === 0 && sessionOpen && !sessionBlocked
       && editorProps.editable && accepting !== proposal.proposal_id;
     const controlsReady = editReady && allHeadsKnown;
@@ -589,6 +593,7 @@ export function BlockProposalDisplay({
             response.receipt), response.effect.authoritative_revision.revision_id);
         }
         setDecisionMessages((current) => ({ ...current, [target.proposalId]: message }));
+        setSettledMessages((current) => ({ ...current, [target.proposalId]: message }));
         if (response.effect.kind === "refused") {
           const refusal = { revisionId: target.revisionId, reason: response.effect.reason, earlier: false };
           setAcceptanceRefusals((current) => ({ ...current, [target.proposalId]: refusal }));
@@ -606,7 +611,7 @@ export function BlockProposalDisplay({
           setSettlementRefresh((value) => value + 1);
         };
         if (!reopens) readAgain();
-        try { if (refresh) await onAccepted(true, response); } catch { acceptedNotShown(target.proposalId); }
+        try { if (refresh) await onAccepted(true, response); } catch { if (applied) acceptedNotShown(target.proposalId); }
         if (reopens) readAgain();
       } catch (error) {
         setDecisionMessages((current) => ({ ...current,
@@ -667,7 +672,9 @@ export function BlockProposalDisplay({
           setAcceptanceRefusals((current) => ({ ...current, [proposalId]: refusal }));
         }
         // Also when the reopen fails, the accepted Operations do not show from the reads before the Acceptance.
-        try { if (refresh) await onAccepted(true, response); } catch { acceptedNotShown(proposalId); } finally {
+        try { if (refresh) await onAccepted(true, response); } catch {
+          if (response.effect.kind === "applied") acceptedNotShown(proposalId);
+        } finally {
           if (response.effect.kind === "applied") {
             settleOperations(proposalId, response.receipt.proposal_revision_id, response.receipt.selected_operation_ids);
           }
@@ -749,6 +756,7 @@ export function BlockProposalDisplay({
           conflicted: "正文已变化，拒绝结果请检查。",
           refused: "此次拒绝未生效，请检查当前候选文字。" }[response.effect.kind];
         setDecisionMessages((current) => ({ ...current, [target.proposalId]: message }));
+        setSettledMessages((current) => ({ ...current, [target.proposalId]: message }));
         await showRejection(response);
       } catch (error) {
         setDecisionMessages((current) => ({ ...current,
@@ -868,9 +876,11 @@ export function BlockProposalDisplay({
         onCopyProposal={copyDisplayed} />
       {recoveryUnavailable ? <p role="alert">接受记录暂不可读取，请检查本地数据。</p> : null}
       {shownReads.map(({ locator, proposal }) => (
-        // The status of a settled decision shows only for a Proposal that the complete list has (#2105).
+        // The status of a settled decision shows only for a Proposal that the complete list has (#2105). The problem of
+        // an Acceptance that is not settled shows always.
         <ProposalDecisionStatus key={locator.proposalId} proposalId={locator.proposalId}
-          proposal={proposal} problem={listedIds?.has(locator.proposalId) === true
+          proposal={proposal} reload={reloadIds.includes(locator.proposalId) ? RELOAD_MESSAGE : undefined}
+          problem={listedIds?.has(locator.proposalId) === true || knownProblems[locator.proposalId]?.terminal === false
             ? knownProblems[locator.proposalId] : undefined}
           rejectionResult={listedIds?.has(locator.proposalId) === true ? settledRejections[locator.proposalId]
             : undefined}
@@ -879,14 +889,16 @@ export function BlockProposalDisplay({
           pendingRejection={pendingRejections.includes(locator.proposalId)}
           pendingWithdraw={pendingWithdrawals.includes(locator.proposalId)}
           pendingAcceptance={pendingAcceptances.includes(locator.proposalId)}
-          decisionMessage={decisionMessages[locator.proposalId]}
+          decisionMessage={listedIds?.has(locator.proposalId) !== true
+            && decisionMessages[locator.proposalId] === settledMessages[locator.proposalId]
+            ? undefined : decisionMessages[locator.proposalId]}
           acceptanceRefusal={currentRefusal(locator.proposalId, proposal)}
           acceptanceChecked={acceptanceChecked} retryDisabled={accepting !== undefined}
           onRetryPending={() => retryPending(locator.proposalId)}
           onRetryRejection={() => retryRejection(locator.proposalId)}
           onRetryWithdraw={() => retryWithdraw(locator.proposalId)} />
       ))}
-      {reloadIds.filter((proposalId) => !reads.some(({ locator }) => locator.proposalId === proposalId))
+      {reloadIds.filter((proposalId) => !shownReads.some(({ locator }) => locator.proposalId === proposalId))
         .map((proposalId) => (
           <p key={proposalId} data-proposal-decision={proposalId} role="status">{RELOAD_MESSAGE}</p>))}
       {unavailable.filter(({ locator, proposal }) => proposal?.operation_resolution !== "applied"

@@ -1,6 +1,6 @@
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import proposalFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-proposal.json";
 import { BlockProposalDisplay, type ProposalLocator } from "../../src/block-proposal-display.tsx";
 import { createEditorSessionWritingController } from "../../src/editor-session-writing.ts";
@@ -77,19 +77,24 @@ it("reads a Proposal no more when its read failed, its locator lost its Run, and
         decisionId: proposalFixture.proposal.source.decision_id })) as [ProposalLocator, ProposalLocator];
     const reads: string[] = [];
     const unexpected: string[] = [];
+    let lists = 0;
     let answered = 0;
     let releaseFailure!: () => void;
     const failure = new Promise<void>((resolve) => { releaseFailure = resolve; });
     // The fake serves the Proposal reads and the list of the Chapter. The first read of `first` fails after the test
-    // releases it.
+    // releases it. An answer counts when the client has read its body.
+    const answer = (response: Response) => Object.assign(response, { text: async () => {
+      try { return await Response.prototype.text.call(response); } finally { answered += 1; }
+    } });
     const fetchImpl: typeof fetch = async (input, init) => {
       const request = `${init?.method ?? "GET"} ${new URL(input instanceof Request ? input.url : input).pathname}`;
       const proposalId = request.split("/").at(-1)!;
       const project = `/api/v1/projects/${scope.project_id}`;
       if (request === `GET ${project}/chapters/${chapterId}/open-proposals`) {
-        return jsonResponse({ schema_id: "storyos.query.chapter-open-proposals.response.v1",
+        lists += 1;
+        return answer(jsonResponse({ schema_id: "storyos.query.chapter-open-proposals.response.v1",
           correlation_id: "018f0000-0000-7001-8000-000000000c71", project_scope: scope, chapter_id: chapterId,
-          completeness: "complete", proposals: [] });
+          completeness: "complete", proposals: [] }));
       }
       if (![first, second].some((locator) => request === `GET ${project}/proposals/${locator.proposalId}`)) {
         unexpected.push(request);
@@ -98,13 +103,11 @@ it("reads a Proposal no more when its read failed, its locator lost its Run, and
       reads.push(proposalId);
       if (proposalId === first.proposalId && reads.length === 1) {
         await failure;
-        answered += 1;
-        return jsonResponse({ schema_id: "storyos.problem.v1", code: "service_unavailable", message: "Unavailable." },
-          503);
+        return answer(jsonResponse({ schema_id: "storyos.problem.v1", code: "project_store_unavailable",
+          message: "The Project store is unavailable." }, 503));
       }
-      answered += 1;
-      return jsonResponse({ ...proposalFixture, project_scope: scope,
-        proposal: { ...proposalFixture.proposal, proposal_id: proposalId } });
+      return answer(jsonResponse({ ...proposalFixture, project_scope: scope,
+        proposal: { ...proposalFixture.proposal, proposal_id: proposalId } }));
     };
     const writing = createEditorSessionWritingController({ workspace, baseUrl: location.origin, fetchImpl,
       onFailure: (error) => { throw error; } });
@@ -119,21 +122,24 @@ it("reads a Proposal no more when its read failed, its locator lost its Run, and
     Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
     try {
       await show([first, second]);
-      // The Journal then gives `first` with no Run, and a navigation gives a new order, while the first read waits.
+      // The Journal then gives `first` with no Run, and a navigation gives a new order, while the first read waits. The
+      // new order reads the list again, as on `main`.
       const noRun = { proposalId: first.proposalId, runId: "", decisionId: "" };
       await show([noRun, second]);
       await show([second, noRun]);
-      const started = [...reads];
+      const started = { lists, reads: [...reads] };
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
 
       releaseFailure();
 
       // A locator with no Run uses the earlier read. The complete list does not have the Proposal, and no decision of
-      // it is not settled, so the editor does not read it again (#2105).
-      await expect.poll(() => answered).toBe(2);
-      await act(async () => { await new Promise((resolve) => { setTimeout(resolve, 0); }); });
-      expect({ started, reads, unexpected }).toEqual({ started: [first.proposalId, second.proposalId],
-        reads: [first.proposalId, second.proposalId], unexpected: [] });
+      // it is not settled, so the editor does not read it again, also after the wait of a failure (#2105).
+      await expect.poll(() => answered, { interval: 0 }).toBe(4);
+      await act(async () => { vi.advanceTimersByTime(30_000); });
+      const requests = { lists: 2, reads: [first.proposalId, second.proposalId] };
+      expect({ started, requests: { lists, reads }, unexpected }).toEqual({ started: requests, requests, unexpected: [] });
     } finally {
+      vi.useRealTimers();
       await act(async () => { root.unmount(); });
       writing.close(); host.remove(); await test.close();
       Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: previousAct });

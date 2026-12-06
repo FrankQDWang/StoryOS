@@ -15,10 +15,11 @@ export const historyId = (kind: number, index: number) =>
  * Writes one decision of the author in the Local Edit Journal of `workspace`, as the decision commands write it. An
  * Acceptance `settled` has a conflicted response, `refused` a refusal, and `problem` a pre-admission problem. A Rejection
  * `settled` has a resolved response, `refused` a response that refuses it because the Operation is not pending, and
- * `problem` a pre-admission problem. `unsettled` keeps the flight of the decision.
+ * `problem` a pre-admission problem. `unsettled` keeps the flight of the decision, and `known problem` keeps it with the
+ * HTTP 401 problem of a later attempt, so the Acceptance stays unsettled.
  */
 export async function decide(workspace: EditorReadyState, index: number, proposalId: string,
-  outcome: "settled" | "refused" | "problem" | "unsettled", rejection = false) {
+  outcome: "settled" | "refused" | "problem" | "unsettled" | "known problem", rejection = false) {
   const partition = workspace.partition;
   const revisionId = historyId(1, index);
   const operationId = historyId(2, index);
@@ -37,8 +38,9 @@ export async function decide(workspace: EditorReadyState, index: number, proposa
     proposalId,
     idempotencyKey: historyId(6, index),
   };
-  const problemBody = JSON.stringify({ schema_id: "storyos.problem.v1",
-    code: "challenge_invalid", message: "The Acceptance challenge is invalid." });
+  // The Server names the command in the sentence of the problem.
+  const problemBody = JSON.stringify({ schema_id: "storyos.problem.v1", code: "challenge_invalid",
+    message: rejection ? "The Rejection challenge is invalid." : "The Acceptance challenge is invalid." });
   const problem = { kind: "pre_admission_problem" as const,
     problem: parsePreAdmissionAcceptanceProblem(422, problemBody)! };
   if (rejection) {
@@ -88,7 +90,7 @@ export async function decide(workspace: EditorReadyState, index: number, proposa
     key: `acceptance:${partition.journal_partition_id}:${proposalId}:${revisionId}:${operationId}`,
     command_kind: "acceptProposal", frozen_request_digest: digest });
   const head = workspace.session.base_snapshot.authoritative_head_revision_id;
-  const settlement: AcceptanceSettlement | undefined = outcome === "unsettled" ? undefined
+  const settlement: AcceptanceSettlement | undefined = outcome === "unsettled" || outcome === "known problem" ? undefined
     : outcome === "problem" ? problem
       : outcome === "refused" ? { kind: "refused", refusal: { kind: "present",
         refusal_id: historyId(8, index), correlation_id: correlationId,
@@ -117,4 +119,9 @@ export async function decide(workspace: EditorReadyState, index: number, proposa
           effect: { kind: "conflicted", reason: "changed_head" },
         } };
   if (settlement !== undefined) await writeFlight(workspace.database, flight, settlement);
+  if (outcome === "known problem") {
+    await writeFlight(workspace.database, { ...flight, settlement: "known_problem", problem: { status: 401,
+      code: "command_http_error", responseBody: JSON.stringify({ schema_id: "storyos.problem.v1",
+        code: "authentication_required", message: "Authentication is required." }) } });
+  }
 }

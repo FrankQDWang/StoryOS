@@ -64,8 +64,10 @@ function fakeServer(workspace: EditorReadyState) {
     count: (name: string) => server.requests.filter((request) => request === name).length,
     after: (from: number) => server.requests.slice(from).sort(),
   };
-  const problem = (status: number) => jsonResponse({ schema_id: "storyos.problem.v1",
-    code: status === 404 ? "resource_unavailable" : "project_store_unavailable", message: "Not available." }, status);
+  // The sentences of the Server for the status 404 and the status 503.
+  const problem = (status: number) => jsonResponse({ schema_id: "storyos.problem.v1", ...status === 404
+    ? { code: "resource_unavailable", message: "The requested resource is unavailable." }
+    : { code: "project_store_unavailable", message: "The Project store is unavailable." } }, status);
   const respond = (name: string, answer: Answer | undefined): Response => {
     if (answer !== undefined && "status" in answer) return problem(answer.status);
     if (name === list) {
@@ -165,19 +167,20 @@ async function openDisplay(prepare: (workspace: EditorReadyState, server: Server
       props = { ...props, refreshKey: props.refreshKey + 1 };
       await render();
     }),
-    /** The suggestion of `proposal`: its candidate text, its eligibility, and its Accept and Reject controls. */
+    /** The suggestion of `proposal`: its candidate text, its eligibility, and its Accept, Reject, and Withdraw controls. */
     suggestion: (proposal: Proposal) => ({ text: card(proposal)?.textContent?.includes(proposal.candidate_text) ?? false,
       eligibility: card(proposal)?.getAttribute("data-proposal-eligibility") ?? null,
       accept: card(proposal)?.querySelector("button[data-proposal-accept]") != null,
-      reject: card(proposal)?.querySelector("button[data-proposal-reject]") != null }),
+      reject: card(proposal)?.querySelector("button[data-proposal-reject]") != null,
+      withdraw: card(proposal)?.querySelector("button[data-proposal-withdraw]") != null }),
     /** The sentence for an unavailable suggestion of `proposal`. */
     unavailable: (proposal: Proposal) =>
       host.querySelector(`[data-proposal-unavailable="${proposal.proposal_id}"]`)?.textContent ?? null,
   };
 }
 
-const READY = { text: true, eligibility: "eligible", accept: true, reject: true };
-const SHOWN_WITH_NO_CONTROLS = { text: true, eligibility: "ineligible", accept: false, reject: false };
+const READY = { text: true, eligibility: "eligible", accept: true, reject: true, withdraw: false };
+const SHOWN_WITH_NO_CONTROLS = { text: true, eligibility: "ineligible", accept: false, reject: false, withdraw: false };
 const UNAVAILABLE = "候选文字暂不可用，请检查当前章节和正文。";
 
 /** Runs the next task. A message is a task also when the test fakes `setTimeout`. */
@@ -320,35 +323,45 @@ it.each(["truncated", "failed"] as const)("reads the listed Proposals, the locat
 });
 
 it.each(["a complete list has them", "a complete list does not have them", "the list failed and locators name them"])(
-  "shows the status of a settled Acceptance problem and of a settled refused Rejection only when %s",
-  async (moment) => {
+  "shows the status of a settled Acceptance problem and of a settled refused Rejection only when %s, and the status "
+  + "of each Acceptance that is not settled", async (moment) => {
   let open: Proposal | undefined;
   let problem: Proposal | undefined;
   let refused: Proposal | undefined;
+  let unsettled: Proposal | undefined;
+  let known: Proposal | undefined;
   const display = await openDisplay(async (workspace, server) => {
     open = proposalAt(workspace, 1);
     problem = proposalAt(workspace, 2);
     refused = proposalAt(workspace, 3);
+    unsettled = proposalAt(workspace, 4);
+    known = proposalAt(workspace, 5);
     server.store([open]);
     server.store([problem, refused], moment === "a complete list has them");
+    server.store([unsettled, known], false);
     if (moment === "the list failed and locators name them") server.completeness = "failed";
     await decide(workspace, 0, problem.proposal_id, "problem");
     await decide(workspace, 1, refused.proposal_id, "refused", true);
+    await decide(workspace, 2, unsettled.proposal_id, "unsettled");
+    await decide(workspace, 3, known.proposal_id, "known problem");
     return moment === "the list failed and locators name them" ? [locatorOf(problem), locatorOf(refused)] : [];
   });
   const { server } = display;
   const statuses = () => [...display.host().querySelectorAll("[data-proposal-decision]")].map((item) =>
     [item.getAttribute("data-proposal-decision"), item.textContent]);
 
-  const shownProposal = moment === "the list failed and locators name them" ? problem! : open!;
-  await expect.poll(() => display.suggestion(shownProposal).text).toBe(true);
+  // The status of an Acceptance that is not settled shows after the end of the Journal check of each read.
+  const unsettledShown = [[unsettled!.proposal_id, "接受结果尚未确认。请重试同一操作。重试接受"],
+    [known!.proposal_id, "Acceptance command_http_error (HTTP 401): Authentication is required."]];
+  const shown = [...moment === "a complete list has them" ? [[problem!.proposal_id, "Acceptance challenge_invalid (HTTP "
+    + "422): The Acceptance challenge is invalid."], [refused!.proposal_id, "此次拒绝未生效，请检查当前候选文字。"]] : [],
+  ...unsettledShown].sort();
+  await expect.poll(() => statuses().sort()).toEqual(shown);
   await expect.poll(() => server.inFlight).toBe(0);
-  const shown = moment === "a complete list has them" ? [[problem!.proposal_id, "Acceptance challenge_invalid (HTTP "
-    + "422): The Acceptance challenge is invalid."], [refused!.proposal_id, "此次拒绝未生效，请检查当前候选文字。"]] : [];
-  await expect.poll(statuses).toEqual(shown);
-  const reads = { "a complete list has them": [open!, problem!, refused!], "a complete list does not have them": [open!],
-    "the list failed and locators name them": [problem!, refused!] }[moment]!;
-  expect({ requests: server.after(0), statuses: statuses(), unexpected: server.unexpected }).toEqual({
+  const reads = [unsettled!, known!, ...{ "a complete list has them": [open!, problem!, refused!],
+    "a complete list does not have them": [open!],
+    "the list failed and locators name them": [problem!, refused!] }[moment]!];
+  expect({ requests: server.after(0), statuses: statuses().sort(), unexpected: server.unexpected }).toEqual({
     requests: [server.list, ...reads.map(server.read)].sort(), statuses: shown, unexpected: [] });
 });
 
@@ -414,11 +427,22 @@ it("reads again a reported Proposal whose read answers after the list with an ea
     reads: [server.list, server.read(second!), server.read(second!)].sort(), second: READY, unexpected: [] });
 });
 
-it("keeps the controls unavailable while the list gives a newer head than the read of a Proposal", async () => {
-  const display = await openThree();
+/** `proposal` with a Proposal Recovery Conflict condition: it has the Reject and the Withdraw control, and no Accept. */
+const recoveryConflict = (proposal: Proposal) => {
+  const ref: string = "proposal_recovery_conflict_ref";
+  return { ...proposal, base_authoritative_revision_id: id(9, 5), condition_refs: [id(9, 6)],
+    source_condition: { kind: "proposal_recovery_conflict", [ref]: id(9, 6) } } as Proposal;
+};
+const WITHDRAW_READY = { ...READY, eligibility: "ineligible", accept: false, withdraw: true };
+
+it("keeps the Accept, Reject, and Withdraw controls unavailable while the list gives a newer head than the read of a "
+  + "Proposal", async () => {
+  const display = await openThree((server, [first]) => { server.store([recoveryConflict(first!)]); });
   const { server, proposals: [first, second, third] } = display;
-  await expect.poll(() => [first, second, third].map((item) => display.suggestion(item!))).toEqual([READY, READY, READY]);
-  await expect.poll(() => server.inFlight).toBe(0);
+  await expect.poll(() => [first, second, third].map((item) => display.suggestion(item!)))
+    .toEqual([WITHDRAW_READY, READY, READY]);
+  await settled(server);
+  const from = server.requests.length;
   // Another step revised the third Proposal. Its new read waits.
   const revised = proposalAt(display.workspace, 3, 1);
   server.store([revised]);
@@ -430,17 +454,20 @@ it("keeps the controls unavailable while the list gives a newer head than the re
   await act(async () => { await nextTask(); });
   const waiting = [first, second].map((item) => display.suggestion(item!));
   server.release(server.read(third!));
-  await expect.poll(() => [first!, second!, revised].map((item) => display.suggestion(item))).toEqual([READY, READY,
-    READY]);
-  expect({ waiting, unexpected: server.unexpected }).toEqual({ waiting: [SHOWN_WITH_NO_CONTROLS,
-    SHOWN_WITH_NO_CONTROLS], unexpected: [] });
+  await expect.poll(() => [first!, second!, revised].map((item) => display.suggestion(item))).toEqual([WITHDRAW_READY,
+    READY, READY]);
+  await settled(server);
+  expect({ waiting, requests: server.after(from), unexpected: server.unexpected }).toEqual({
+    waiting: [SHOWN_WITH_NO_CONTROLS, SHOWN_WITH_NO_CONTROLS], requests: [server.list, server.read(third!)].sort(),
+    unexpected: [] });
 });
 
-it.each(["a report names it", "the list gives a new head for it"])("starts a new read of a Proposal whose read is open "
-  + "when %s, and the answer of the earlier read changes nothing", async (moment) => {
+it("starts a new read of a Proposal whose read is open when a report names it, and the answer of the earlier read "
+  + "changes nothing", async () => {
   const display = await openThree();
   const { server, proposals: [, , third] } = display;
   await expect.poll(() => server.count(server.list) === 1 && server.inFlight === 0).toBe(true);
+  const from = server.requests.length;
   const read = server.read(third!);
   // A report of the third Proposal starts a read that does not end.
   server.next(read, { hold: true });
@@ -449,46 +476,155 @@ it.each(["a report names it", "the list gives a new head for it"])("starts a new
   const revised = proposalAt(display.workspace, 3, 1);
   server.store([revised]);
 
-  if (moment === "a report names it") await display.report(third!);
-  else await display.refresh();
+  await display.report(third!);
 
   await until(() => server.count(read) === 3 && server.inFlight === 1);
   await expect.poll(() => display.host().querySelector(`.block-proposal[data-proposal-id="${revised.proposal_id}"]`)
     ?.getAttribute("data-proposal-revision-id")).toBe(revised.revision_id);
   // The earlier read now gives the earlier revision.
   server.release(read, { revision: third! });
-  await until(() => server.inFlight === 0);
+  await settled(server);
   await expect.poll(() => display.suggestion(revised)).toEqual(READY);
-  expect({ reads: server.count(read), shown: display.host().querySelector(
+  expect({ requests: server.after(from), shown: display.host().querySelector(
     `.block-proposal[data-proposal-id="${revised.proposal_id}"]`)?.getAttribute("data-proposal-revision-id"),
-  third: display.suggestion(revised), unexpected: server.unexpected }).toEqual({ reads: 3,
-    shown: revised.revision_id, third: READY, unexpected: [] });
+  third: display.suggestion(revised), unexpected: server.unexpected }).toEqual({
+    requests: [server.list, read, server.list, read].sort(), shown: revised.revision_id, third: READY, unexpected: [] });
 });
 
-it("reads a Proposal again when it comes back into the read set after the list dropped it", async () => {
+it.each([["no head", "an earlier revision"], ["no head", "the status 404"], ["the head", "an earlier revision"],
+  ["the head", "the status 404"]])("keeps a read that started with %s while it is open and the list gives a new head, "
+  + "and reads again when it ends with %s", async (start, outcome) => {
+  let open: Proposal | undefined;
+  const display = await openDisplay((workspace, server) => {
+    open = proposalAt(workspace, 1);
+    server.store([open]);
+    server.next(server.read(open), { hold: true });
+    // A locator names the Proposal before the first list answers, so its read starts with no head.
+    if (start === "no head") {
+      server.next(server.list, { hold: true });
+      return [locatorOf(open)];
+    }
+    return [];
+  });
+  const { server } = display;
+  const read = server.read(open!);
+  await until(() => server.isHeld(read));
+  // The first list gives the head A.
+  if (start === "no head") server.release(server.list);
+  await until(() => server.count(server.list) === 1 && server.inFlight === 1);
+  // A step of a Run revises the Proposal while its read is open. A refresh reads the list with the new head B.
+  const revised = proposalAt(display.workspace, 1, 1);
+  server.store([revised]);
+  await display.refresh();
+  await until(() => server.count(server.list) === 2 && server.inFlight === 1);
+  await act(async () => { await nextTask(); });
+  const whileOpen = { reads: server.count(read), controls: display.suggestion(open!).accept };
+
+  server.release(read, outcome === "the status 404" ? { status: 404 } : { revision: open! });
+
+  await expect.poll(() => display.suggestion(revised)).toEqual(READY);
+  await settled(server);
+  expect({ open: whileOpen, requests: server.requests, unexpected: server.unexpected }).toEqual({
+    open: { reads: 1, controls: false },
+    requests: [server.list, read, server.list, read], unexpected: [] });
+});
+
+it("shows the controls of a Proposal whose read started with the head of the list and answers a later revision, and "
+  + "sends no other request", async () => {
+  const display = await openDisplay((workspace, server) => {
+    server.store([proposalAt(workspace, 1)]);
+    server.next(server.read(proposalAt(workspace, 1)), { hold: true });
+  });
+  const { server } = display;
+  const open = server.stored.values().next().value!;
+  const read = server.read(open);
+  await until(() => server.isHeld(read) && server.inFlight === 1);
+  // A step of a Run revises the Proposal after the list answered and before the read answers.
+  const revised = proposalAt(display.workspace, 1, 1);
+  server.store([revised]);
+  fakeTimers();
+
+  server.release(read);
+
+  await until(() => display.suggestion(revised).eligibility === "eligible");
+  await settled(server);
+  await advance(30_000);
+  expect({ requests: server.requests, revised: display.suggestion(revised), unexpected: server.unexpected }).toEqual({
+    requests: [server.list, read], revised: READY, unexpected: [] });
+});
+
+it("shows the answers of the two reads of one refresh together, after the second read has its outcome", async () => {
+  const display = await openThree();
+  const { server, proposals: [first, second, third] } = display;
+  await expect.poll(() => [first, second, third].map((item) => display.suggestion(item!))).toEqual([READY, READY, READY]);
+  await settled(server);
+  const from = server.requests.length;
+  // A step of a Run revises the first and the second Proposal. The second read does not end yet.
+  const revised = [proposalAt(display.workspace, 1, 1), proposalAt(display.workspace, 2, 1)];
+  server.store(revised);
+  server.next(server.read(second!), { hold: true });
+  const shownRevision = (proposal: Proposal) => display.host().querySelector(
+    `.block-proposal[data-proposal-id="${proposal.proposal_id}"]`)?.getAttribute("data-proposal-revision-id");
+
+  await display.refresh();
+
+  // The first read has its answer, and the client read it.
+  await until(() => server.count(server.read(first!)) === 2 && server.isHeld(server.read(second!))
+    && server.inFlight === 1);
+  await act(async () => { await nextTask(); });
+  const before = [shownRevision(first!), shownRevision(second!)];
+  server.release(server.read(second!));
+  await expect.poll(() => [shownRevision(first!), shownRevision(second!)])
+    .toEqual(revised.map((item) => item.revision_id));
+  await settled(server);
+  expect({ before, requests: server.after(from), unexpected: server.unexpected }).toEqual({
+    before: [first!.revision_id, second!.revision_id],
+    requests: [server.list, server.read(first!), server.read(second!)].sort(), unexpected: [] });
+});
+
+it("reads a Proposal again when it comes back into the read set after the list dropped it, and its first failure "
+  + "then waits 1 s", async () => {
   let located: Proposal | undefined;
   const display = await openDisplay((workspace, server) => {
     located = proposalAt(workspace, 4);
     server.store([located]);
+    server.next(server.read(located), { hold: true }, { status: 503 }, { status: 503 });
     return [locatorOf(located)];
   });
   const { server } = display;
   const read = server.read(located!);
-  await expect.poll(() => display.suggestion(located!)).toEqual(READY);
-  await expect.poll(() => server.inFlight).toBe(0);
-  // Another tab withdrew the Proposal: the next complete list does not have it.
+  await until(() => server.isHeld(read));
+  fakeTimers();
+  // Two failures: the next wait is 2 s.
+  server.release(read, { status: 503 });
+  await settled(server);
+  await advance(1_000);
+  await settled(server);
+  // Another tab withdrew the Proposal: the next complete list does not have it. The refresh reads the failed read
+  // again, and that read fails too.
   server.listed = [];
   await display.refresh();
-  await until(() => display.suggestion(located!).text === false && server.inFlight === 0);
+  await until(() => display.suggestion(located!).text === false && display.unavailable(located!) === null);
+  await settled(server);
   const dropped = server.count(read);
-  // A failed list makes the locator a needed read again.
+  // A failed list makes the locator a needed read again, and that read fails.
   server.completeness = "failed";
+  server.next(read, { status: 503 });
 
   await display.refresh();
 
-  await until(() => server.count(read) === dropped + 1 && server.inFlight === 0);
-  expect({ dropped, reads: server.count(read), unexpected: server.unexpected })
-    .toEqual({ dropped: 1, reads: 2, unexpected: [] });
+  await settled(server);
+  const back = server.count(read);
+  await advance(999);
+  const early = server.count(read);
+  await advance(1);
+  // The failed list gives no head, so the suggestion shows with no controls.
+  await until(() => display.suggestion(located!).text);
+  await settled(server);
+  await advance(30_000);
+  expect({ dropped, back, early, requests: server.requests, unexpected: server.unexpected }).toEqual({
+    dropped: 3, back: 4, early: 4, requests: [server.list, read, read, server.list, read, server.list, read, read],
+    unexpected: [] });
 });
 
 it("reads again at a report of another Proposal the Proposal whose read had no answer", async () => {
@@ -543,9 +679,11 @@ it("reads a Proposal again after a read with the status 503 at 1, 2, 4, 8, and 8
   const reset = await measure([1_000]);
   await until(() => display.suggestion(open).eligibility === "eligible");
 
+  await settled(server);
   const step = { shown: { sentence: UNAVAILABLE, eligibility: null }, early: 0, at: 1 };
-  expect({ waits, answered, reset, unexpected: server.unexpected }).toEqual({ waits: Array(5).fill(step),
-    answered: READY, reset: [step], unexpected: [] });
+  expect({ waits, answered, reset, requests: server.after(0), unexpected: server.unexpected }).toEqual({
+    waits: Array(5).fill(step), answered: READY, reset: [step],
+    requests: [server.list, server.list, ...Array<string>(8).fill(read)].sort(), unexpected: [] });
 });
 
 it("shows the other open Proposal while the read of one waits after the status 503, and both controls after the answer",
@@ -566,9 +704,11 @@ it("shows the other open Proposal while the read of one waits after the status 5
   await advance(1_000);
 
   await until(() => display.suggestion(first!).eligibility === "eligible");
+  await settled(server);
   expect({ waiting, first: display.suggestion(first!), second: display.suggestion(second!),
-    unexpected: server.unexpected }).toEqual({ waiting: { first: UNAVAILABLE, second: SHOWN_WITH_NO_CONTROLS },
-    first: READY, second: READY, unexpected: [] });
+    requests: server.after(0), unexpected: server.unexpected }).toEqual({
+    waiting: { first: UNAVAILABLE, second: SHOWN_WITH_NO_CONTROLS }, first: READY, second: READY,
+    requests: [server.list, server.read(first!), server.read(first!), server.read(second!)].sort(), unexpected: [] });
 });
 
 it("reads a Proposal one time at the end of a wait when a report read it again during the wait", async () => {
@@ -588,12 +728,13 @@ it("reads a Proposal one time at the end of a wait when a report read it again d
   await display.report(open);
   await until(() => display.suggestion(open).eligibility === "eligible");
   await settled(server);
-  const reads = server.count(read);
+  const requests = server.after(0);
   await advance(1_000);
   await settled(server);
 
-  expect({ reads, later: server.count(read) - reads, open: display.suggestion(open), unexpected: server.unexpected })
-    .toEqual({ reads: 2, later: 0, open: READY, unexpected: [] });
+  expect({ requests, later: server.requests.slice(requests.length), open: display.suggestion(open),
+    unexpected: server.unexpected }).toEqual({ requests: [server.list, server.list, read, read].sort(), later: [],
+    open: READY, unexpected: [] });
 });
 
 it.each<[string, Answer]>([["the status 404", { status: 404 }], ["a Proposal of another source", { source: "other" }],
@@ -618,8 +759,10 @@ it.each<[string, Answer]>([["the status 404", { status: 404 }], ["a Proposal of 
     await display.refresh();
 
     await until(() => display.suggestion(open).eligibility === "eligible");
-    expect({ failed, later, reads: server.count(read), unexpected: server.unexpected }).toEqual({
-      failed: { sentence: UNAVAILABLE, reads: 1 }, later: 1, reads: 2, unexpected: [] });
+    await settled(server);
+    expect({ failed, later, requests: server.after(0), unexpected: server.unexpected }).toEqual({
+      failed: { sentence: UNAVAILABLE, reads: 1 }, later: 1,
+      requests: [server.list, server.list, read, read].sort(), unexpected: [] });
   });
 
 it("sends no request after the editor part goes away when a locator with no Run uses an open read that then fails",
@@ -646,7 +789,8 @@ it("sends no request after the editor part goes away when a locator with no Run 
   await settled(server);
   await advance(30_000);
 
-  expect({ reads: server.count(read), unexpected: server.unexpected }).toEqual({ reads: 1, unexpected: [] });
+  expect({ requests: server.requests, unexpected: server.unexpected }).toEqual({
+    requests: [server.list, read, server.list], unexpected: [] });
 });
 
 it.each(["the next list does not have it while a wait runs", "the next list does not have it while its read is open",
@@ -690,8 +834,8 @@ it.each(["the next list does not have it while a wait runs", "the next list does
     if (server.isHeld(read)) server.release(read, { status: 503 });
   }
   await settled(server);
-  const reads = server.count(read);
+  const from = server.requests.length;
   await advance(30_000);
 
-  expect({ later: server.count(read) - reads, unexpected: server.unexpected }).toEqual({ later: 0, unexpected: [] });
+  expect({ later: server.requests.slice(from), unexpected: server.unexpected }).toEqual({ later: [], unexpected: [] });
 });
