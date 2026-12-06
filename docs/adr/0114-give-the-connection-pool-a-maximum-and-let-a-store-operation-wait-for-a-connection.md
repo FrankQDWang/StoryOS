@@ -38,7 +38,7 @@ The maximum of a pool counts each connection of the pool: in use, idle, and in i
 | No idle connection, and the pool has its maximum | The checkout waits. It opens no connection, and it does not fail. It gets a connection, or the place of a connection, when one comes free. The waiting checkouts get them in their order. |
 | The open of a connection fails | The checkout returns the existing database error (`503` for a request). The place of that connection is free again at once. |
 | The caller of a waiting checkout goes away (the request future is dropped) | The checkout takes no connection, and no place is lost. |
-| A connection does not come back to the pool (it is in a transaction at its drop, or it is closed) | Its place is free again when its socket is closed. A closed connection has no socket, so its place is free at once. The drop of a connection in a transaction stops the task that drives it, and that closes the socket also while a statement waits for its answer. A waiting checkout then opens a new connection. |
+| A connection does not come back to the pool (it is in a transaction at its drop, or it is closed) | Its place is free again when its socket is closed. A closed connection has no socket, so its place is free at once. The drop of a connection in a transaction stops the task that drives it, and that closes the socket also while a statement waits for its answer. A waiting checkout then opens a new connection. The maximum counts the open sockets of the pool. What the database does with the session after the socket closes is not a part of the pool. |
 
 ### 2. The setting
 
