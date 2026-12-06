@@ -25,7 +25,8 @@ const accepted: Array<{ listens: boolean }> = [];
 const open = new Set<number>();
 const openAtEachAccept: number[][] = [];
 const proxy = createServer((client: Socket) => {
-  const index = accepted.push({ listens: false }) - 1;
+  const connection = { listens: false };
+  const index = accepted.push(connection) - 1;
   open.add(index);
   openAtEachAccept.push([...open]);
   const server = connect(Number(database.port || "5432"), database.hostname);
@@ -39,7 +40,7 @@ const proxy = createServer((client: Socket) => {
     socket.on("error", close);
   }
   client.on("data", (bytes: Buffer) => {
-    if (bytes.includes("LISTEN")) accepted[index].listens = true;
+    if (bytes.includes("LISTEN")) connection.listens = true;
   });
   client.pipe(server);
   server.pipe(client);
@@ -47,7 +48,7 @@ const proxy = createServer((client: Socket) => {
 
 /** The most connections of the pool that were open at one time from the accept `from`: listener connections not. */
 function mostPooledOpen(from: number): number {
-  return Math.max(...openAtEachAccept.slice(from).map((each) => each.filter((index) => !accepted[index].listens).length));
+  return Math.max(...openAtEachAccept.slice(from).map((each) => each.filter((index) => accepted[index]?.listens !== true).length));
 }
 
 /** Starts a psql session outside the Server that holds `LOCK TABLE storyos.proposals` until its input ends. */
