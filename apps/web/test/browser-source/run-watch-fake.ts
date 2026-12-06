@@ -6,8 +6,11 @@ export interface HeldWatch {
   readonly ended: boolean;
   /** True when the page took from the response each part that the test sent, or closed the response. */
   readonly read: boolean;
-  /** Sends `run` as one event, after a comment line with a send time, as the Server does (ADR 0112 section 5). */
-  send(run: object): void;
+  /**
+   * Sends each run as one event, after a comment line with a send time, as the Server does (ADR 0112 section 5). The
+   * events go in one part of the response.
+   */
+  send(...runs: object[]): void;
   /** Sends a comment line only: a part of the response with no event. */
   comment(): void;
   /** Ends the response, as the Server does after the event of a Run that works no more. */
@@ -43,8 +46,9 @@ export function runWatchFake() {
         get closed() { return state.closed; },
         get ended() { return state.ended; },
         get read() { return state.closed || stream.desiredSize === 1; },
-        send(run) {
-          stream.enqueue(encoder.encode(`: ${new Date().toISOString()}\ndata: ${JSON.stringify(run)}\n\n`));
+        send(...runs) {
+          const time = `: ${new Date().toISOString()}\n`;
+          stream.enqueue(encoder.encode(runs.map((run) => `${time}data: ${JSON.stringify(run)}\n\n`).join("")));
         },
         comment() {
           stream.enqueue(encoder.encode(`: ${new Date().toISOString()}\n`));

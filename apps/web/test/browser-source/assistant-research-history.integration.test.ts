@@ -40,7 +40,6 @@ async function renderPanel(fetchImpl: typeof fetch) {
   const panel = () => createElement(WritingAssistantPanel, {
     collapsed: false,
     context: { scope, chapterId: CHAPTER, canSubmit: true, baseUrl: location.origin, fetchImpl, cryptoImpl: crypto },
-    scheduleRefresh: () => () => {},
   });
   const settle = async () => {
     for (let turn = 0; turn < 40; turn += 1) await act(async () => { await Promise.resolve(); });

@@ -46,7 +46,6 @@ it("shows one line for each research call of a function request, an earlier call
       root.render(createElement(WritingAssistantPanel, {
         collapsed: false,
         context: { scope, chapterId: CHAPTER, canSubmit: true, baseUrl: location.origin, fetchImpl, cryptoImpl: crypto },
-        scheduleRefresh: () => () => {},
       }));
     });
     for (let turn = 0; turn < 8; turn += 1) await act(async () => { await Promise.resolve(); });
