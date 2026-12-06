@@ -412,8 +412,13 @@ full_pool_reads() {
     [ "$attempt" -lt 600 ] || fail "after 600 reads of pg_stat_activity, $waiting sessions of the Server wait, not $1"
     sleep 0.1
   done
-  runtime_sessions true > /tmp/sessions
-  read -r server_sessions worker_sessions other_sessions < /tmp/sessions
+  # A session that ends between the read of pg_stat_activity and the read of /proc/net/tcp has no known process.
+  attempt=0
+  while runtime_sessions true > /tmp/sessions; read -r server_sessions worker_sessions other_sessions < /tmp/sessions
+    [ "$other_sessions" != 0 ] && [ "$attempt" -lt 10 ]; do
+    attempt=$((attempt + 1))
+    sleep 0.1
+  done
   echo "Sessions of the runtime role at the full pool: Server $server_sessions, Worker $worker_sessions," \
     "no known process $other_sessions. Sessions of the Server that wait for the lock: $waiting"
   systemctl is-active storyos-worker.service || fail "the Worker does not run at the full pool"
