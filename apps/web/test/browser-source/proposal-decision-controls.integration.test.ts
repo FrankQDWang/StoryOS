@@ -403,7 +403,7 @@ function answerWithdrawal(workspace: EditorReadyState, proposal: Proposal): type
  * the read. `answered(name)` is true when the page read the body of that read after the decision.
  */
 function decisionServer(workspace: EditorReadyState, proposal: Proposal, decided: Proposal,
-  decision: "acceptances" | "withdrawals", answer: typeof fetch, listAfter: OpenProposalListAnswer) {
+  decision: "acceptances" | "rejections" | "withdrawals", answer: typeof fetch, listAfter: OpenProposalListAnswer) {
   const project = `/api/v1/projects/${workspace.partition.project_scope.project_id}`;
   const list = `GET ${project}/chapters/${workspace.session.base_snapshot.chapter_id}/open-proposals`;
   const read = `GET ${project}/proposals/${proposal.proposal_id}`;
@@ -621,5 +621,34 @@ it.each([
     } finally {
       await tab.unmount(); await test.close();
     }
+  });
+});
+
+it("shows the sentence of a resolved Rejection retry only while a complete list has the Proposal", async () => {
+  const [test, requests] = [await openJournalAppendTestWorkspace(), [] as string[]];
+  const proposal = candidateFor(test.workspace);
+  // #2105: the first send and its resend get no response. After the retry, the list fails and the read gets 404.
+  const server = decisionServer(test.workspace, proposal, proposal, "rejections", async (input, init) =>
+    requests.at(-1)!.endsWith("/rejections") && requests.filter((name) => name.endsWith("/rejections")).length < 3
+      ? Promise.reject(new TypeError("Failed to fetch")) : answerRejection(test.workspace, proposal)(input, init), "failed");
+  const fetchImpl: typeof fetch = async (input, init) => {
+    requests.push(`${init?.method ?? "GET"} ${new URL(input instanceof Request ? input.url : input).pathname}`);
+    return server.decided() && requests.at(-1) === server.read ? jsonResponse({ schema_id: "storyos.problem.v1",
+      code: "resource_unavailable", message: "The requested resource is unavailable." }, 404) : server.fetchImpl(input, init);
+  };
+  await withActEnvironment(async () => {
+    const tab = await renderTab(test.workspace, [{ proposalId: proposal.proposal_id, runId: "", decisionId: "" }], fetchImpl);
+    const card = () => tab.host.querySelector<HTMLElement>(`.block-proposal[data-proposal-id="${proposal.proposal_id}"]`);
+    const status = () => tab.host.querySelector(`[data-proposal-decision="${proposal.proposal_id}"]`)?.textContent;
+    try {
+      await clickControl("reject")(card);
+      await expect.poll(() => card()?.querySelector("button[data-proposal-reject]")?.textContent).toBe("重试拒绝");
+      const from = requests.length;
+      await clickControl("reject")(card);
+      await expect.poll(() => [server.held(), status()]).toEqual([1, "已拒绝，正文保持不变。"]);
+      server.release(server.list);
+      await expect.poll(status).toBe(undefined);
+      expect(requests.slice(from)).toEqual([`POST ${server.read.slice(4)}/rejections`, server.list, server.read]);
+    } finally { await tab.unmount(); await test.close(); }
   });
 });
