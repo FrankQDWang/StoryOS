@@ -167,7 +167,7 @@ export async function prepare(baseUrl: string, createKey: string, title: string,
   };
   const createdChapter = await challenged(baseUrl, fetchImpl, projectId, "POST", "/api/v1/projects/{project_id}/volumes/{volume_id}/chapters", chapter.command_schema, await digestCreateChapter(chapter), id(`${ns}6`), (antiForgery) => createChapter({ baseUrl, projectId, volumeId, fetchImpl, idempotencyKey: id(`${ns}6`), antiForgery, request: chapter }));
   if (createdChapter.effect.kind !== "authoritative_applied") throw new Error("Create Chapter must apply");
-  return { fetchImpl, projectId, chapterId: createdChapter.effect.chapter_id };
+  return { fetchImpl, projectId, volumeId, chapterId: createdChapter.effect.chapter_id };
 }
 
 /** Sends one createAgentRun command through its Command Challenge. */
