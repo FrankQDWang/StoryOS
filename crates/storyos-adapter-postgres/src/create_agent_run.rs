@@ -31,6 +31,8 @@ pub(crate) mod context;
 pub(crate) mod earlier_turns;
 #[path = "create_agent_run_read.rs"]
 mod read;
+#[path = "create_agent_run_read_groups.rs"]
+mod read_groups;
 #[path = "create_agent_run_write.rs"]
 mod write;
 
@@ -41,6 +43,14 @@ mod read_tests;
 #[cfg(test)]
 #[path = "create_agent_run_wait_tests.rs"]
 mod wait_tests;
+
+#[cfg(test)]
+#[path = "create_agent_run_read_wait_tests.rs"]
+mod read_wait_tests;
+
+#[cfg(test)]
+#[path = "create_agent_run_read_unused_rows_tests.rs"]
+mod read_unused_rows_tests;
 
 impl PostgresProjectReader {
     /// Settles one createAgentRun. A refusal of its facts and a transaction race are refusals
@@ -453,6 +463,47 @@ fn agent_run_challenge_error(error: ProjectCommandChallengeError) -> CreateAgent
 
 pub(crate) fn agent_run_database_error(error: tokio_postgres::Error) -> CreateAgentRunError {
     CreateAgentRunError::Unavailable(Box::new(error))
+}
+
+/// Whether the database refused the statement of `error` only because an earlier statement of
+/// the transaction failed (`25P02`).
+fn after_earlier_failure(error: &CreateAgentRunError) -> bool {
+    match error {
+        CreateAgentRunError::Unavailable(source) => {
+            source
+                .downcast_ref::<tokio_postgres::Error>()
+                .and_then(tokio_postgres::Error::code)
+                == Some(&tokio_postgres::error::SqlState::IN_FAILED_SQL_TRANSACTION)
+        }
+        CreateAgentRunError::BindingConflict => false,
+    }
+}
+
+/// Gives the error of `result` when the step of `result` failed by itself, and keeps `result`
+/// when it is a value or the error `25P02` that an earlier failure caused.
+///
+/// The reads of a group go together, so a read that sends a second statement can send it after
+/// the failed statement of a later read, and that second statement gets `25P02`. A group takes
+/// each result through this function in statement order before it takes each result with `?`,
+/// so it gives the error of the step that failed (#2117).
+pub(crate) fn own_failure<T>(
+    result: Result<T, CreateAgentRunError>,
+) -> Result<Result<T, CreateAgentRunError>, CreateAgentRunError> {
+    match result {
+        Err(error) if !after_earlier_failure(&error) => Err(error),
+        Ok(_) | Err(_) => Ok(result),
+    }
+}
+
+/// The values of `results`, or the error of the first step that failed by itself.
+pub(crate) fn in_statement_order<T>(
+    results: Vec<Result<T, CreateAgentRunError>>,
+) -> Result<Vec<T>, CreateAgentRunError> {
+    let results = results
+        .into_iter()
+        .map(own_failure)
+        .collect::<Result<Vec<_>, _>>()?;
+    results.into_iter().collect()
 }
 
 pub(crate) fn agent_run_parse_error(

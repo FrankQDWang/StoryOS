@@ -14,30 +14,30 @@ pub(crate) async fn load(
     run_id: &str,
 ) -> Result<Vec<SkillUse>, CreateAgentRunError> {
     let (owner_user_id, project_id) = (scope.owner_user_id.as_ref(), scope.project_id.as_ref());
-    // Each later RunStep keeps the Skill selection of the first RunStep.
-    let selection = client
-        .query_opt(
+    let revisions = [storyos_core::LOAD_SKILL_TOOL_SPEC.revision];
+    let params: [&(dyn tokio_postgres::types::ToSql + Sync); 3] =
+        [&owner_user_id, &project_id, &run_id];
+    let (selection, stored) = tokio::join!(biased;
+        // Each later RunStep keeps the Skill selection of the first RunStep.
+        client.query_opt(
             "SELECT (payload #> '{operation_requirement,skill_requirements}')::text
                FROM storyos.context_assembly_manifests
               WHERE owner_user_id = $1::text::uuid AND project_id = $2::text::uuid
                 AND run_id = $3::text::uuid AND manifest_role = 'decision'
               ORDER BY decision_position LIMIT 1",
-            &[&owner_user_id, &project_id, &run_id],
-        )
-        .await
-        .map_err(agent_run_database_error)?
-        .and_then(|row| row.get::<_, Option<String>>(/*idx*/ 0));
+            &params,
+        ),
+        crate::agent_run_manuscript_uses::stored_calls(client, scope, run_id, &revisions),
+    );
+    let selection =
+        crate::create_agent_run::own_failure(selection.map_err(agent_run_database_error))?;
+    let stored = crate::create_agent_run::own_failure(stored)?;
+    let selection = selection?.and_then(|row| row.get::<_, Option<String>>(/*idx*/ 0));
     let selected: Vec<SkillRequirement> = match selection {
         Some(text) => serde_json::from_str(&text).map_err(agent_run_parse_error)?,
         None => Vec::new(),
     };
-    let stored = crate::agent_run_manuscript_uses::stored_calls(
-        client,
-        scope,
-        run_id,
-        &[storyos_core::LOAD_SKILL_TOOL_SPEC.revision],
-    )
-    .await?;
+    let stored = stored?;
     let loads: Vec<StoredSkillLoad<'_>> = stored
         .iter()
         .map(|call| StoredSkillLoad {
