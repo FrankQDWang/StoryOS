@@ -571,25 +571,29 @@ it("starts one Subrun read for the Run answer of the recovery after the Run Watc
   }
 });
 
-it("sends one Subrun read for the drawer of an exchange of the history", () => withClock(async () => {
-  const subrun = id(0x3c);
-  const earlier = { ...read("completed", { subruns: [entry(0x3c, "completed")] }), run_id: EARLIER };
-  const shown = await renderPanel(id(0x66), [read("claimed")], { earlier,
-    // A record that says `working`, so that only the rule of the history drawer stops a second read.
-    records: { [subrun]: [record(subrun, "working", 0, FIRST)] } });
-  try {
-    const turn = shown.panel.host.querySelector(`[data-assistant-history-run="${EARLIER}"]`);
-    await shown.click(shown.cards(turn)[0]);
-    await shown.tick();
-    await shown.tick();
-    await advance(30_000);
+// A record that says `working`, or a read that fails with the status 503, so that only the rule of the history drawer
+// stops a second read.
+it.each([
+  ["a record", "进行中 · 第 1 步"],
+  ["a failure", UNREADABLE],
+] as const)("sends one Subrun read for the drawer of an exchange of the history, which gets %s", (kind, line) =>
+  withClock(async () => {
+    const subrun = id(0x3c);
+    const earlier = { ...read("completed", { subruns: [entry(0x3c, "completed")] }), run_id: EARLIER };
+    const shown = await renderPanel(id(0x66), [read("claimed")], { earlier,
+      records: { [subrun]: [kind === "a record" ? record(subrun, "working", 0, FIRST) : UNAVAILABLE] } });
+    try {
+      const turn = shown.panel.host.querySelector(`[data-assistant-history-run="${EARLIER}"]`);
+      await shown.click(shown.cards(turn)[0]);
+      await shown.tick();
+      await shown.tick();
+      await advance(30_000);
 
-    expect([shown.subrunReads(subrun), shownDrawer(shown.drawer())[1], shown.unexpected])
-      .toEqual([1, "进行中 · 第 1 步", []]);
-  } finally {
-    await shown.panel.close();
-  }
-}));
+      expect([shown.subrunReads(subrun), shownDrawer(shown.drawer())[1], shown.unexpected]).toEqual([1, line, []]);
+    } finally {
+      await shown.panel.close();
+    }
+  }));
 
 // A failed read with no record shows the sentence of the panel in the place of the state text, and no section. The
 // read again that gives a record removes the sentence.
