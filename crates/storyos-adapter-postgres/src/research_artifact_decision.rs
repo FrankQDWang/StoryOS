@@ -8,8 +8,16 @@ use storyos_application::{AgentRunDecisionInspect, CreateAgentRunError, ProjectS
 use crate::create_agent_run::agent_run_database_error;
 
 /// The rows `(research_artifact_id, decision_id, continuation_binding_id)` of the Research
-/// Artifacts of the completed Run with the parameters `(owner_user_id, project_id, run_id)`.
-const RESEARCH_ARTIFACTS: &str = "SELECT artifact.research_artifact_id::text, artifact.decision_id::text, last.continuation_binding_id::text
+/// Artifacts of the completed Run `run_id`. `derive` checks their count only when the decision
+/// uses them.
+pub(crate) async fn research_artifacts(
+    client: &crate::statement_cache::Client,
+    scope: &ProjectScope,
+    run_id: &str,
+) -> Result<Vec<tokio_postgres::Row>, CreateAgentRunError> {
+    client
+        .query(
+            "SELECT artifact.research_artifact_id::text, artifact.decision_id::text, last.continuation_binding_id::text
                FROM storyos.agent_runs AS run
                JOIN storyos.research_artifacts AS artifact
                  ON (artifact.owner_user_id, artifact.project_id, artifact.run_id) =
@@ -26,28 +34,20 @@ const RESEARCH_ARTIFACTS: &str = "SELECT artifact.research_artifact_id::text, ar
                     AND attempt.continuation_binding_id IS NOT NULL
                   ORDER BY attempt.attempt_role = 'successor' DESC LIMIT 1) AS last ON true
               WHERE run.owner_user_id = $1::text::uuid AND run.project_id = $2::text::uuid
-                AND run.run_id = $3::text::uuid AND run.status = 'completed'";
-
-/// The rows of the Research Artifacts of the completed Run `run_id`. `derive` checks their count
-/// only when the decision uses them.
-pub(crate) async fn research_artifacts(
-    client: &crate::statement_cache::Client,
-    scope: &ProjectScope,
-    run_id: &str,
-) -> Result<Vec<tokio_postgres::Row>, CreateAgentRunError> {
-    let (owner_user_id, project_id) = (scope.owner_user_id.as_ref(), scope.project_id.as_ref());
-    client
-        .query(RESEARCH_ARTIFACTS, &[&owner_user_id, &project_id, &run_id])
+                AND run.run_id = $3::text::uuid AND run.status = 'completed'",
+            &[
+                &scope.owner_user_id.as_ref(),
+                &scope.project_id.as_ref(),
+                &run_id,
+            ],
+        )
         .await
         .map_err(agent_run_database_error)
 }
 
 /// Replaces the final answer `decision`, or the absent decision, of a completed Run with the
 /// research synthesis of its one `research_artifacts` row, when the Run has one.
-pub(crate) async fn derive(
-    client: &crate::statement_cache::Client,
-    scope: &ProjectScope,
-    run_id: &str,
+pub(crate) fn derive(
     research_artifacts: &[tokio_postgres::Row],
     decision: &mut AgentRunDecisionInspect,
 ) -> Result<(), CreateAgentRunError> {
@@ -65,21 +65,11 @@ pub(crate) async fn derive(
     let row = match research_artifacts {
         [] => return Ok(()),
         [row] => row,
-        // Before the reads went together, the read took one row, and the driver refused more
-        // rows. Only in this case the read sends that read again, so that it gives the same
-        // error of the driver (#2117). The transaction reads one snapshot, so the read fails.
+        // The read of one row refused more than one row before the reads went together (#2117).
         [_, _, ..] => {
-            let (owner_user_id, project_id) =
-                (scope.owner_user_id.as_ref(), scope.project_id.as_ref());
-            let one_row = client
-                .query_opt(RESEARCH_ARTIFACTS, &[&owner_user_id, &project_id, &run_id])
-                .await;
-            return Err(match one_row {
-                Err(error) => agent_run_database_error(error),
-                Ok(_) => CreateAgentRunError::Unavailable(Box::new(std::io::Error::other(
-                    "The completed Run has more than one Research Artifact",
-                ))),
-            });
+            return Err(CreateAgentRunError::Unavailable(Box::new(
+                std::io::Error::other("The completed Run has more than one Research Artifact"),
+            )));
         }
     };
     *decision = AgentRunDecisionInspect::ResearchSynthesis {

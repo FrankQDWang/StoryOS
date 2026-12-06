@@ -5,7 +5,6 @@
 
 use storyos_application::{
     AgentRunDecisionInspect, AgentRunReadSelection, AgentRunReadStore, CreateAgentRunError,
-    ProjectId, ProjectScope, UserId,
 };
 
 use crate::shared_tests::agent_run_submit_research::research_project;
@@ -67,12 +66,6 @@ fn advisory() -> AgentRunDecisionInspect {
 async fn a_decision_that_does_not_use_a_read_keeps_its_value_for_each_content_of_the_rows() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (_store, admin) = stores().await;
-    // The decisions of this test do not use the Research Artifact rows, so `derive` sends no
-    // statement for this scope.
-    let scope = ProjectScope::new(
-        UserId::new(uuid::Uuid::now_v7().to_string()),
-        ProjectId::new(uuid::Uuid::now_v7().to_string()),
-    );
     // The columns `(decision_id, answer, blank)`. The read has `LIMIT 1`, so it gives no second
     // row. A damaged `arguments` value gives a NULL answer, as a missing answer does.
     let finish = [
@@ -154,9 +147,7 @@ async fn a_decision_that_does_not_use_a_read_keeps_its_value_for_each_content_of
         ];
         for before in unused {
             let mut after = before.clone();
-            let result =
-                crate::research_artifact_decision::derive(&admin, &scope, "run", rows, &mut after)
-                    .await;
+            let result = crate::research_artifact_decision::derive(rows, &mut after);
             if result.is_err() || after != before {
                 changed.push(("research_artifact", *content, before));
             }
@@ -227,7 +218,7 @@ async fn a_second_research_artifact_of_a_run_whose_decision_does_not_use_it_keep
 
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
-async fn two_research_artifacts_of_a_run_whose_decision_uses_them_give_the_error_of_the_driver() {
+async fn two_research_artifacts_of_a_run_whose_decision_uses_them_give_unavailable() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let project = research_project("a1c").await;
     let synthesis = serde_json::json!({"summary": "The tides of 1890.",
@@ -244,26 +235,16 @@ async fn two_research_artifacts_of_a_run_whose_decision_uses_them_give_the_error
     let inserted = second_artifact(&project.admin, &run_id).await;
     let second = read().await;
 
-    // The one-row read of the driver refuses the second row, as each Run read did before the
-    // reads went together (#2117).
-    let refusal = match second {
-        Err(CreateAgentRunError::Unavailable(source)) => source
-            .downcast_ref::<tokio_postgres::Error>()
-            .map(|error| (error.code().cloned(), error.to_string())),
-        other => panic!("the read must fail, got {other:?}"),
-    };
+    // Before the reads went together, the one-row read of the driver refused the second row
+    // with `Unavailable`. The read keeps the variant. The driver gives no public constructor for
+    // its row-count error, so the source is an error of the read (#2117 item 4).
     assert!(matches!(
         first.decision,
         AgentRunDecisionInspect::ResearchSynthesis { .. }
     ));
-    assert_eq!(
-        (inserted, refusal),
-        (
-            1,
-            Some((
-                None,
-                "query returned an unexpected number of rows".to_owned()
-            ))
-        )
+    assert_eq!(inserted, 1);
+    assert!(
+        matches!(second, Err(CreateAgentRunError::Unavailable(_))),
+        "{second:?}"
     );
 }

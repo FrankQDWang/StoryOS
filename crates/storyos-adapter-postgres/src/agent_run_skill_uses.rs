@@ -29,9 +29,10 @@ pub(crate) async fn load(
         ),
         crate::agent_run_manuscript_uses::stored_calls(client, scope, run_id, &revisions),
     );
-    let selection = selection
-        .map_err(agent_run_database_error)?
-        .and_then(|row| row.get::<_, Option<String>>(/*idx*/ 0));
+    let selection =
+        crate::create_agent_run::own_failure(selection.map_err(agent_run_database_error))?;
+    let stored = crate::create_agent_run::own_failure(stored)?;
+    let selection = selection?.and_then(|row| row.get::<_, Option<String>>(/*idx*/ 0));
     let selected: Vec<SkillRequirement> = match selection {
         Some(text) => serde_json::from_str(&text).map_err(agent_run_parse_error)?,
         None => Vec::new(),

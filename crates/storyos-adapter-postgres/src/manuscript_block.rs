@@ -138,12 +138,6 @@ pub(crate) async fn load_revision_blocks(
     Ok(blocks_from_stored_payload(body, &ids))
 }
 
-/// Whether the stored payload `body` is a versioned payload with no Block. A legacy payload is
-/// one Block.
-pub(crate) fn stored_payload_has_no_block(body: &str) -> bool {
-    parse_versioned_payload(body).is_some_and(|blocks| blocks.is_empty())
-}
-
 pub(crate) fn blocks_from_stored_payload(body: &str, ids: &[String]) -> Vec<ManuscriptBlock> {
     if let Some(parsed) = parse_versioned_payload(body) {
         if parsed

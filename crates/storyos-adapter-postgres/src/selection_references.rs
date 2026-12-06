@@ -242,11 +242,7 @@ async fn head_blocks(
         .map_err(database_error)?;
     let ids: Vec<String> = rows.iter().map(|row| row.get(/*idx*/ 0)).collect();
     let blocks = crate::manuscript_block::blocks_from_stored_payload(&stored, &ids);
-    // The list is also empty when the IDs do not match, so a head with no member matches only a
-    // payload with no Block.
-    if blocks.len() != ids.len()
-        || (ids.is_empty() && !crate::manuscript_block::stored_payload_has_no_block(&stored))
-    {
+    if blocks.len() != ids.len() {
         return Ok(None);
     }
     Ok(Some((

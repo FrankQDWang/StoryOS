@@ -45,7 +45,9 @@ pub(crate) async fn call_results(
         ),
         memory_writes(client, scope, run_id),
     );
-    let rows = rows.map_err(agent_run_database_error)?;
+    let rows = crate::create_agent_run::own_failure(rows.map_err(agent_run_database_error))?;
+    let memory_writes = crate::create_agent_run::own_failure(memory_writes)?;
+    let rows = rows?;
     let mut results = memory_writes?;
     for row in rows {
         let position = RunCallPosition {

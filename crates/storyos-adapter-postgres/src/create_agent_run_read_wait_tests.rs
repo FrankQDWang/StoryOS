@@ -224,8 +224,7 @@ async fn availability(
 
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
-async fn a_chapter_text_reference_is_unavailable_when_the_members_of_its_head_do_not_match_or_are_absent()
- {
+async fn a_chapter_text_reference_is_unavailable_when_the_members_of_its_head_do_not_match() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
     let tool_loop = DeploymentDestination::HostFakeToolLoop;
@@ -258,7 +257,10 @@ async fn a_chapter_text_reference_is_unavailable_when_the_members_of_its_head_do
         .await
         .unwrap();
     let damaged = availability(&store, &fixture.scope, &run_id).await;
-    // The head loses each member, and its payload keeps each Block.
+    // The head loses each member, and its payload keeps each Block. The comparison of `main`
+    // gives zero Blocks for zero members, so the reference stays current. The ticket keeps that
+    // result: its Out of scope list names "A more strict check of a Chapter head that has no
+    // block member rows and a payload with blocks" (#2117).
     admin
         .execute(
             "DELETE FROM storyos.manuscript_revision_members AS member
@@ -276,13 +278,12 @@ async fn a_chapter_text_reference_is_unavailable_when_the_members_of_its_head_do
 
     let current = WorkingTargetAvailability::Current;
     let unavailable = WorkingTargetAvailability::Unavailable;
-    let damaged_reference = (current.clone(), vec![unavailable, current.clone()]);
     assert_eq!(
         (matched, damaged, no_member),
         (
+            (current.clone(), vec![current.clone(); 2]),
+            (current.clone(), vec![unavailable, current.clone()]),
             (current.clone(), vec![current; 2]),
-            damaged_reference.clone(),
-            damaged_reference,
         )
     );
 }
