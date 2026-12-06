@@ -1,5 +1,5 @@
 use std::future::Future;
-use std::num::NonZeroUsize;
+use std::num::NonZeroU16;
 use std::time::Duration;
 
 use storyos_adapter_postgres::{MaxConnections, PostgresProjectReader};
@@ -22,12 +22,12 @@ fn settings(value: Option<&str>) -> Result<WorkerSettings, String> {
 
 #[test]
 fn the_database_max_connections_is_8_or_a_set_number_above_zero() {
-    let maximum = |value| MaxConnections::new(NonZeroUsize::new(value).unwrap());
+    let maximum = |value| MaxConnections::new(NonZeroU16::new(value).unwrap());
     let max_connections = |value| settings(value).map(|loaded| loaded.database_max_connections());
 
     assert_eq!(max_connections(None), Ok(maximum(8)));
     assert_eq!(max_connections(Some("3")), Ok(maximum(3)));
-    for refused in ["0", "eight"] {
+    for refused in ["0", "eight", "65536"] {
         let message = max_connections(Some(refused)).unwrap_err();
         assert!(
             message.contains("STORYOS_DATABASE_MAX_CONNECTIONS"),
@@ -46,11 +46,33 @@ async fn pending<F: Future + Unpin>(checkout: &mut F) -> bool {
     }
 }
 
-/// True when the store of `store_of` opens `maximum` connections for `maximum` + 2 reads at one
-/// time, and opens one more only when an open fails and frees its place. A fake database accepts
-/// each connection and never answers, so each open keeps its place, and each read above the
-/// maximum waits for a place.
-async fn opens_only(maximum: usize, store_of: impl FnOnce(&str) -> PostgresProjectReader) -> bool {
+/// The connections that `database` accepts before a connection of the test itself. The test
+/// assumes that a first poll with a permit sends its connect, and that the loopback listener gives
+/// the connections in the order of their connects, so each earlier connect of the store comes
+/// before the connection of the test.
+async fn accepted_before_a_mark(database: &tokio::net::TcpListener) -> Vec<tokio::net::TcpStream> {
+    let address = database.local_addr().unwrap();
+    let mark = tokio::net::TcpStream::connect(address).await.unwrap();
+    let mark = mark.local_addr().unwrap();
+    let mut accepted = Vec::new();
+    loop {
+        let next = tokio::time::timeout(Duration::from_secs(10), database.accept()).await;
+        let (connection, from) = next.expect("the mark connection comes").unwrap();
+        if from == mark {
+            return accepted;
+        }
+        accepted.push(connection);
+    }
+}
+
+/// The connections that the store of `store_of` opens for `maximum` + 2 reads at one time, and
+/// then the connections that it opens after one open fails and frees its place, in addition to
+/// the one that takes that place. A fake database accepts each connection and never answers, so
+/// each open keeps its place, and each read above the maximum waits for a place.
+async fn opens(
+    maximum: usize,
+    store_of: impl FnOnce(&str) -> PostgresProjectReader,
+) -> (usize, usize) {
     let database = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = database.local_addr().unwrap().port();
     let store = store_of(&format!("postgres://storyos@127.0.0.1:{port}/storyos"));
@@ -63,25 +85,19 @@ async fn opens_only(maximum: usize, store_of: impl FnOnce(&str) -> PostgresProje
         assert!(pending(&mut read).await);
         reads.push(tokio::spawn(read));
     }
-    let mut opened = Vec::new();
-    for _ in 0..maximum {
-        let accepted = tokio::time::timeout(Duration::from_secs(10), database.accept()).await;
-        opened.push(
-            accepted
-                .expect("the store opened fewer connections")
-                .unwrap(),
-        );
-    }
-    tokio::task::yield_now().await;
-    let waits = pending(&mut Box::pin(database.accept())).await;
+    let mut opened = accepted_before_a_mark(&database).await;
+    let first = opened.len();
     // The close of one accepted connection fails its open, and a waiting read takes the place.
     drop(opened.pop());
     let next = tokio::time::timeout(Duration::from_secs(10), database.accept()).await;
-    opened.push(next.expect("no waiting read took the free place").unwrap());
-    tokio::task::yield_now().await;
-    let one_more = pending(&mut Box::pin(database.accept())).await;
+    opened.push(
+        next.expect("no waiting read took the free place")
+            .unwrap()
+            .0,
+    );
+    let more = accepted_before_a_mark(&database).await.len();
     reads.iter().for_each(tokio::task::JoinHandle::abort);
-    waits && one_more
+    (first, more)
 }
 
 #[tokio::test(flavor = "current_thread")]
@@ -89,6 +105,6 @@ async fn the_store_of_the_worker_opens_only_the_maximum_of_its_settings() {
     let set = settings(Some("3")).unwrap();
     let default = settings(None).unwrap();
 
-    assert!(opens_only(3, |url| set.project_store(url)).await);
-    assert!(opens_only(8, |url| default.project_store(url)).await);
+    assert_eq!(opens(3, |url| set.project_store(url)).await, (3, 0));
+    assert_eq!(opens(8, |url| default.project_store(url)).await, (8, 0));
 }

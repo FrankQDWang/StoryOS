@@ -431,8 +431,19 @@ pub async fn listen_command(
     liveness: Liveness,
     line: impl FnMut(String),
 ) -> Result<(), ListenFailure> {
-    let open = database_open(database_url.to_owned());
     let end = tokio::time::sleep(duration);
+    listen_until(store, database_url, end, liveness, line).await
+}
+
+/// The listen command until `end`.
+pub(crate) async fn listen_until(
+    store: &PostgresProjectReader,
+    database_url: &str,
+    end: impl Future<Output = ()> + Send + 'static,
+    liveness: Liveness,
+    line: impl FnMut(String),
+) -> Result<(), ListenFailure> {
+    let open = database_open(database_url.to_owned());
     listen(open, liveness, end, || queue_usage(store), line).await
 }
 

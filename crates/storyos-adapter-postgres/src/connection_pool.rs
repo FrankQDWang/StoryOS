@@ -15,7 +15,7 @@ pub(crate) mod listener_support;
 
 use std::fmt;
 use std::future::Future;
-use std::num::NonZeroUsize;
+use std::num::NonZeroU16;
 use std::ops::{Deref, DerefMut};
 use std::pin::Pin;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -35,17 +35,17 @@ use crate::statement_cache::Client;
 /// The most connections of one pool, in use and idle (ADR 0114). The default is the value when
 /// the deployment sets no `STORYOS_DATABASE_MAX_CONNECTIONS`.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct MaxConnections(NonZeroUsize);
+pub struct MaxConnections(NonZeroU16);
 
 impl MaxConnections {
-    pub const fn new(maximum: NonZeroUsize) -> Self {
+    pub const fn new(maximum: NonZeroU16) -> Self {
         Self(maximum)
     }
 }
 
 impl Default for MaxConnections {
     fn default() -> Self {
-        const { Self(NonZeroUsize::new(8).unwrap()) }
+        const { Self(NonZeroU16::new(8).unwrap()) }
     }
 }
 
@@ -82,6 +82,43 @@ impl Driven {
     }
 }
 
+/// A closed connection and the permit of the checkout that found it. A drop before the end of
+/// [`Closing::closed`] discards the connection with the permit.
+struct Closing {
+    driven: Option<Driven>,
+    permit: Option<OwnedSemaphorePermit>,
+}
+
+impl Closing {
+    fn new(driven: Driven, permit: OwnedSemaphorePermit) -> Self {
+        Self {
+            driven: Some(driven),
+            permit: Some(permit),
+        }
+    }
+
+    /// Stops the task of the connection, and gives back the permit after the task dropped the
+    /// connection and its socket.
+    async fn closed(mut self) -> OwnedSemaphorePermit {
+        if let Some(driven) = self.driven.as_mut() {
+            driven.driver.abort();
+            let _ended = (&mut driven.driver).await;
+        }
+        self.driven = None;
+        self.permit
+            .take()
+            .expect("a closing connection has its permit")
+    }
+}
+
+impl Drop for Closing {
+    fn drop(&mut self) {
+        if let (Some(driven), Some(permit)) = (self.driven.take(), self.permit.take()) {
+            driven.discard(permit);
+        }
+    }
+}
+
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
@@ -100,7 +137,7 @@ impl ConnectionPool {
         Self {
             database_url,
             maximum,
-            permits: Arc::new(Semaphore::new(maximum.0.get())),
+            permits: Arc::new(Semaphore::new(usize::from(maximum.0.get()))),
             idle: Mutex::default(),
         }
     }
@@ -108,30 +145,29 @@ impl ConnectionPool {
     /// Takes a permit, and then an idle connection, or opens one when no connection is idle. At
     /// the maximum it waits, after the earlier waiting checkouts, until a permit comes free.
     pub(crate) async fn checkout(self: &Arc<Self>) -> Result<PooledClient, tokio_postgres::Error> {
-        loop {
-            let permit = Arc::clone(&self.permits)
-                .acquire_owned()
-                .await
-                .expect("the pool does not close its semaphore");
-            let idle = lock(&self.idle).pop();
-            let driven = match idle {
-                // A connection that closed while it was idle keeps its socket until its task ends.
-                Some(driven) if driven.client.is_closed() => {
-                    driven.discard(permit);
-                    continue;
-                }
-                Some(driven) => driven,
-                // The open future owns the socket and drops it before `permit`: a failed open,
-                // and a caller that goes away during the open, free the permit after the close.
-                None => open_pooled(&self.database_url).await?,
-            };
-            return Ok(PooledClient {
-                client: Some(driven),
-                permit: Some(permit),
-                pool: Arc::clone(self),
-                in_transaction: AtomicBool::new(false),
-            });
-        }
+        let permit = Arc::clone(&self.permits)
+            .acquire_owned()
+            .await
+            .expect("the pool does not close its semaphore");
+        let idle = lock(&self.idle).pop();
+        let (driven, permit) = match idle {
+            // A connection that closed while it was idle keeps its socket until its task ends.
+            // The checkout keeps its permit, so it keeps its turn.
+            Some(driven) if driven.client.is_closed() => {
+                let permit = Closing::new(driven, permit).closed().await;
+                (open_pooled(&self.database_url).await?, permit)
+            }
+            Some(driven) => (driven, permit),
+            // The open future owns the socket and drops it before `permit`: a failed open, and a
+            // caller that goes away during the open, free the permit after the close.
+            None => (open_pooled(&self.database_url).await?, permit),
+        };
+        Ok(PooledClient {
+            client: Some(driven),
+            permit: Some(permit),
+            pool: Arc::clone(self),
+            in_transaction: AtomicBool::new(false),
+        })
     }
 }
 

@@ -909,7 +909,7 @@ async fn the_listen_command_reads_the_queue_use_through_the_store_that_it_takes(
     let store_name = format!("storyos-listen-store-{}", std::process::id());
     let proxy = ConnectionCountingProxy::new(&url.replace(LISTENER_NAME, &store_name));
     let store = PostgresProjectReader::new(proxy.url())
-        .with_max_connections(crate::MaxConnections::new(std::num::NonZeroUsize::MIN));
+        .with_max_connections(crate::MaxConnections::new(std::num::NonZeroU16::MIN));
     drop(
         tokio::time::timeout(SIGNAL_LIMIT, store.connect())
             .await
@@ -918,22 +918,26 @@ async fn the_listen_command_reads_the_queue_use_through_the_store_that_it_takes(
     );
     let (printed, mut lines) = mpsc::unbounded_channel();
     let line = move |line: String| printed.send(line).unwrap();
-    let command = listen_command(
-        &store,
-        &url,
-        Duration::from_secs(3),
-        Liveness::NoStatement,
-        line,
-    );
-    let notified = async {
-        let first = tokio::time::timeout(SIGNAL_LIMIT, lines.recv()).await;
-        admin.batch_execute("NOTIFY storyos_work").await.unwrap();
-        first.expect("the first line in 10 seconds")
+    let (end, ended) = tokio::sync::oneshot::channel::<()>();
+    let end_of_command = async move {
+        let _ended = ended.await;
     };
-    let (result, first) = tokio::join!(command, notified);
+    let command = listen_until(&store, &url, end_of_command, Liveness::NoStatement, line);
+    // The command ends after the test saw the line of the Wake Notification.
+    let notified = async {
+        let mut received = Vec::new();
+        for _ in 0..2 {
+            let next = tokio::time::timeout(SIGNAL_LIMIT, lines.recv()).await;
+            received.push(next.expect("a line in 10 seconds").unwrap_or_default());
+            if received.len() == 1 {
+                admin.batch_execute("NOTIFY storyos_work").await.unwrap();
+            }
+        }
+        end.send(()).unwrap();
+        received
+    };
+    let (result, received) = tokio::join!(command, notified);
     result.unwrap();
-    let mut received = vec![first.unwrap_or_default()];
-    received.extend(std::iter::from_fn(|| lines.try_recv().ok()));
     let kinds: Vec<_> = received
         .iter()
         .map(|line| parts(line))

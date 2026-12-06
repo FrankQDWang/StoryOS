@@ -2,11 +2,17 @@
 //! connections outside the pool.
 
 use std::future::Future;
-use std::num::NonZeroUsize;
+use std::num::NonZeroU16;
 use std::pin::pin;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::task::{Context, Wake, Waker};
 use std::time::Duration;
 
+use tokio::sync::Semaphore;
+
 use super::tests::backend_identity;
+use super::{ConnectionPool, DriverTask, Place};
 use crate::shared_tests::author_edit::AUTHOR_EDIT_TEST_LOCK;
 use crate::shared_tests::connection_counting_proxy::ConnectionCountingProxy;
 use crate::{MaxConnections, PostgresProjectReader};
@@ -16,9 +22,9 @@ fn runtime_url() -> String {
 }
 
 /// A store with `maximum` connections behind a proxy that counts them.
-fn counted_store(maximum: usize) -> (PostgresProjectReader, ConnectionCountingProxy) {
+fn counted_store(maximum: u16) -> (PostgresProjectReader, ConnectionCountingProxy) {
     let proxy = ConnectionCountingProxy::new(&runtime_url());
-    let maximum = MaxConnections::new(NonZeroUsize::new(maximum).unwrap());
+    let maximum = MaxConnections::new(NonZeroU16::new(maximum).unwrap());
     let store = PostgresProjectReader::new(proxy.url()).with_max_connections(maximum);
     (store, proxy)
 }
@@ -121,6 +127,50 @@ async fn at_the_maximum_checkouts_wait_and_get_the_returned_connections_in_their
 
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
+async fn a_waiting_checkout_that_finds_its_connection_closed_keeps_its_turn() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, connections) = counted_store(1);
+    let terminator = within(PostgresProjectReader::new(runtime_url()).connect())
+        .await
+        .unwrap();
+    let held = within(store.connect()).await.unwrap();
+    let held_backend = backend_identity(&held).await;
+    let mut earlier = pin!(store.connect());
+    let mut later = pin!(store.connect());
+    let both_wait = (pending(&mut earlier).await, pending(&mut later).await);
+
+    // The connection comes back, and it closes before the earlier checkout runs again.
+    drop(held);
+    terminator
+        .query_one("SELECT pg_terminate_backend($1)", &[&held_backend.0])
+        .await
+        .unwrap();
+    within(async {
+        while !super::lock(&store.pool.idle)
+            .iter()
+            .all(|driven| driven.client.is_closed())
+        {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await;
+    let first = within(async {
+        tokio::select! {
+            biased;
+            _ = &mut earlier => "earlier",
+            _ = &mut later => "later",
+        }
+    })
+    .await;
+
+    assert_eq!(
+        (both_wait, first, connections.accepted()),
+        ((true, true), "earlier", 2)
+    );
+}
+
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
 async fn a_failed_open_frees_its_place_at_once() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, connections) = counted_store(1);
@@ -157,7 +207,7 @@ async fn a_failed_open_frees_its_place_at_once() {
         &format!(":{port}/"),
         1,
     ))
-    .with_max_connections(MaxConnections::new(NonZeroUsize::MIN));
+    .with_max_connections(MaxConnections::new(NonZeroU16::MIN));
     let no_socket = (
         within(nowhere.connect()).await.is_err(),
         within(nowhere.connect()).await.is_err(),
@@ -172,7 +222,7 @@ async fn a_failed_open_frees_its_place_at_once() {
             no_socket,
             connections.accepted()
         ),
-        (true, true, true, true, (true, true), 2)
+        (true, true, true, true, (true, true), 4)
     );
 }
 
@@ -369,5 +419,91 @@ async fn a_discarded_connection_closes_before_its_place_is_free() {
             connections.accepted()
         ),
         (0, true, true, 1, 2)
+    );
+}
+
+/// A connection that keeps the free permits at its drop.
+struct Connection {
+    permits: Arc<Semaphore>,
+    free_at_drop: Arc<AtomicUsize>,
+}
+
+impl Drop for Connection {
+    fn drop(&mut self) {
+        let free = self.permits.available_permits();
+        self.free_at_drop.store(free, Ordering::SeqCst);
+    }
+}
+
+#[test]
+fn the_task_of_a_connection_drops_the_connection_while_its_permit_is_held() {
+    let permits = Arc::new(Semaphore::new(1));
+    let place = Place::default();
+    *super::lock(&place) = Some(Arc::clone(&permits).try_acquire_owned().unwrap());
+    let free_at_drop = Arc::new(AtomicUsize::new(usize::MAX));
+    let connection = Connection {
+        permits: Arc::clone(&permits),
+        free_at_drop: Arc::clone(&free_at_drop),
+    };
+    let task = DriverTask {
+        drive: Some(Box::pin(async move {
+            let _connection = connection;
+            std::future::pending::<()>().await;
+        })),
+        place: Some(place),
+    };
+
+    drop(task);
+
+    assert_eq!(
+        (
+            free_at_drop.load(Ordering::SeqCst),
+            permits.available_permits()
+        ),
+        (0, 1)
+    );
+}
+
+/// A waker that keeps the number of idle connections of a pool at the wake.
+struct IdleAtWake {
+    pool: Arc<ConnectionPool>,
+    idle: AtomicUsize,
+}
+
+impl Wake for IdleAtWake {
+    fn wake(self: Arc<Self>) {
+        self.wake_by_ref();
+    }
+
+    fn wake_by_ref(self: &Arc<Self>) {
+        let idle = super::lock(&self.pool.idle).len();
+        self.idle.store(idle, Ordering::SeqCst);
+    }
+}
+
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn a_returned_connection_is_idle_before_its_permit_is_free() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, _connections) = counted_store(1);
+    let held = within(store.connect()).await.unwrap();
+    let mut waiting = Box::pin(store.connect());
+    let at_wake = Arc::new(IdleAtWake {
+        pool: Arc::clone(&store.pool),
+        idle: AtomicUsize::new(usize::MAX),
+    });
+    let waker = Waker::from(Arc::clone(&at_wake));
+    let waits = waiting
+        .as_mut()
+        .poll(&mut Context::from_waker(&waker))
+        .is_pending();
+
+    // The free permit wakes the waiting checkout in the drop.
+    drop(held);
+    let next = within(waiting).await.is_ok();
+
+    assert_eq!(
+        (waits, at_wake.idle.load(Ordering::SeqCst), next),
+        (true, 1, true)
     );
 }

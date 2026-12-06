@@ -22,7 +22,7 @@ pub(crate) struct WorkerSettings {
     #[serde(default, deserialize_with = "optional_number")]
     pub(crate) export_lease_ttl_secs: Option<u64>,
     #[serde(default, deserialize_with = "optional_positive_number")]
-    pub(crate) database_max_connections: Option<std::num::NonZeroUsize>,
+    pub(crate) database_max_connections: Option<std::num::NonZeroU16>,
     /// The operator-quota key of the Agent Plan route. Only the Worker takes it.
     pub(crate) agent_plan_api_key: Option<SecretString>,
     /// The operator key of the Exa MCP server (ADR 0083). Only the Worker takes it.

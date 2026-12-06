@@ -765,7 +765,7 @@ async fn the_rebuild_mark_works_with_a_pool_of_one_connection() {
     let (store, admin) = configured().await;
     chapter(&store, &admin, ["597", "598"], "c6c", &texts()).await;
     let one_connection =
-        store.with_max_connections(crate::MaxConnections::new(std::num::NonZeroUsize::MIN));
+        store.with_max_connections(crate::MaxConnections::new(std::num::NonZeroU16::MIN));
 
     let marked = tokio::time::timeout(
         Duration::from_secs(10),

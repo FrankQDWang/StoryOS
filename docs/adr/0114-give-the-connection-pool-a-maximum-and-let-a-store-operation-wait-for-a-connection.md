@@ -42,7 +42,7 @@ The maximum of a pool counts each connection of the pool: in use, idle, and in i
 
 ### 2. The setting
 
-`STORYOS_DATABASE_MAX_CONNECTIONS` is an optional number of the Server and of the Worker binary, in the typed settings of [ADR 0050](0050-load-server-and-worker-settings-through-one-typed-settings-layer.md). The default is 8, and `MaxConnections` of `storyos-adapter-postgres` is its one place in the code. The value `0`, and a value that is not a number, refuse the start, and the error names the variable.
+`STORYOS_DATABASE_MAX_CONNECTIONS` is an optional number of the Server and of the Worker binary, in the typed settings of [ADR 0050](0050-load-server-and-worker-settings-through-one-typed-settings-layer.md). The value is a number from 1 to 65,535, and the default is 8. `MaxConnections` of `storyos-adapter-postgres` is its one place in the code, and its type holds only a value of that range. The value `0`, a value above 65,535, and a value that is not a number refuse the start, and the error names the variable.
 
 ### 3. One pool, one maximum
 

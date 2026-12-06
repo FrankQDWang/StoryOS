@@ -39,8 +39,12 @@ const proxy = createServer((client: Socket) => {
     socket.on("close", close);
     socket.on("error", close);
   }
+  // The end of the chunk before stays, so a LISTEN in two chunks is found too.
+  let before = "";
   client.on("data", (bytes: Buffer) => {
-    if (bytes.includes("LISTEN")) connection.listens = true;
+    const text = before + bytes.toString("latin1");
+    if (text.includes("LISTEN")) connection.listens = true;
+    before = text.slice(-5);
   });
   client.pipe(server);
   server.pipe(client);
@@ -59,7 +63,10 @@ async function lockProposals() {
   const release = async () => {
     lock.stdin.end("COMMIT;\n");
     await Promise.race([exited, sleep(10_000)]);
-    if (lock.exitCode === null) lock.kill();
+    if (lock.exitCode === null) {
+      lock.kill();
+      await exited;
+    }
   };
   const locked = new Promise<void>((resolve, reject) => {
     let output = "";
@@ -72,7 +79,8 @@ async function lockProposals() {
   });
   // An end of psql after the lock, or after the time limit, is not an error.
   locked.catch(() => undefined);
-  lock.stdin.write("BEGIN; LOCK TABLE storyos.proposals IN ACCESS EXCLUSIVE MODE; SELECT 'locked';\n");
+  // The lock timeout ends a LOCK that waits, so psql in the container ends also when the test stops it.
+  lock.stdin.write("SET lock_timeout = '10s'; BEGIN; LOCK TABLE storyos.proposals IN ACCESS EXCLUSIVE MODE; SELECT 'locked';\n");
   try {
     await Promise.race([locked, sleep(10_000).then(() => Promise.reject(new Error("no lock in 10 seconds")))]);
   } catch (error) {

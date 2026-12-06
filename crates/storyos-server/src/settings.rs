@@ -40,7 +40,7 @@ pub struct ServerSettings {
     #[serde(default, deserialize_with = "optional_number")]
     pub export_lease_ttl_secs: Option<u64>,
     #[serde(default, deserialize_with = "optional_positive_number")]
-    pub database_max_connections: Option<std::num::NonZeroUsize>,
+    pub database_max_connections: Option<std::num::NonZeroU16>,
     pub test_allow_multiple_bootstrap_sessions: Option<String>,
     /// The Skill directory of the deployment (ADR 0089). An absent value gives no Skill.
     pub skills_dir: Option<std::path::PathBuf>,

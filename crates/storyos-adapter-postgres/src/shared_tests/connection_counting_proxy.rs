@@ -24,7 +24,7 @@ pub(crate) struct Connections {
 }
 
 impl Connections {
-    /// The connections that the proxy accepted and sent on to the database.
+    /// The connections that the proxy accepted, also each connection that it refused.
     pub(crate) fn accepted(&self) -> usize {
         self.accepted.load(Ordering::SeqCst)
     }
@@ -149,6 +149,7 @@ impl Accepted {
 async fn accept_each(listener: TcpListener, port: u16, counted: Arc<Connections>) {
     let mut accepted: Vec<Accepted> = Vec::new();
     while let Ok((client, _)) = listener.accept().await {
+        counted.accepted.fetch_add(1, Ordering::SeqCst);
         if counted.refused.load(Ordering::SeqCst) {
             drop(client);
             continue;
@@ -160,7 +161,6 @@ async fn accept_each(listener: TcpListener, port: u16, counted: Arc<Connections>
             client: client.try_clone().unwrap(),
             ended: Arc::clone(&ended),
         });
-        counted.accepted.fetch_add(1, Ordering::SeqCst);
         counted
             .most_open
             .fetch_max(accepted.len(), Ordering::SeqCst);

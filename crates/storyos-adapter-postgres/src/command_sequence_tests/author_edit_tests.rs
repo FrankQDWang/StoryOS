@@ -1076,7 +1076,7 @@ async fn the_outcome_query_settles_and_replays_with_a_pool_of_one_connection() {
         .await
         .expect_err("the cut must stop after the admit step");
     let one_connection =
-        store.with_max_connections(crate::MaxConnections::new(std::num::NonZeroUsize::MIN));
+        store.with_max_connections(crate::MaxConnections::new(std::num::NonZeroU16::MIN));
     let limit = std::time::Duration::from_secs(10);
 
     let settled = tokio::time::timeout(limit, outcome(&one_connection, &command))
