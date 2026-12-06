@@ -1281,9 +1281,8 @@ it("reads the list and only the Proposal of a location click, and no other of th
   const workspace = await openWorkspace(server, `?conversation=${CONVERSATION}`);
   const link = () => workspace.root.querySelector<HTMLButtonElement>(
     `button[data-proposal-location="${PROPOSAL.operations[0]!.operation_id}"]`);
-  const card = (proposal: { proposal_id: string }) =>
-    workspace.root.querySelector(`.block-proposal[data-proposal-id="${proposal.proposal_id}"]`);
-  await expect.poll(() => [link()?.disabled, ...[PROPOSAL, OTHER, ANOTHER].map((item) => card(item) !== null)])
+  const read = (name: string) => server.log.started.includes(name);
+  await expect.poll(() => [link()?.disabled, ...[PROPOSAL_READ, OTHER_READ, ANOTHER_READ].map(read)])
     .toEqual([false, true, true, true]);
   await expect.poll(server.inFlight).toEqual([]);
   const before = server.log.started.length;

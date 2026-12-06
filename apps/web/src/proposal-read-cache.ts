@@ -102,21 +102,16 @@ export class ProposalReadCache {
     }
   }
 
-  /** Takes the heads of a list answer. Gives true when a read is not current, so its Proposal must be read again. */
-  compareHeads(heads: readonly string[]): boolean {
+  /** Takes the heads of a list answer, and removes each read that is not current, so the display reads it again. */
+  compareHeads(heads: readonly string[]) {
     this.heads = new Map(heads.map((head) => {
       const [proposalId = "", revisionId = ""] = head.split("@");
       return [proposalId, revisionId];
     }));
-    let changed = false;
     for (const [proposalId, entry] of [...this.entries]) {
       entry.firstHead ??= this.heads.get(proposalId);
-      if (!this.current(proposalId, entry)) {
-        this.entries.delete(proposalId);
-        changed = true;
-      }
+      if (!this.current(proposalId, entry)) this.entries.delete(proposalId);
     }
-    return changed;
   }
 
   /**

@@ -256,7 +256,8 @@ it("reads a Proposal that the list does not have for each Acceptance and Rejecti
     open: SHOWN_WITH_NO_CONTROLS, unexpected: [] });
 });
 
-it("reads a Proposal that only a locator names before the list of its report answers, and not after it", async () => {
+it("reads a Proposal that only a locator names before the list of its report answers, and not after it, and its failed "
+  + "read stops no control of a listed Proposal", async () => {
   let open: Proposal | undefined;
   let other: Proposal | undefined;
   const display = await openDisplay((workspace, server) => {
@@ -278,17 +279,24 @@ it("reads a Proposal that only a locator names before the list of its report ans
   await display.refresh();
   await expect.poll(() => server.inFlight === 0 && server.after(from).length === 1).toBe(true);
   const refreshed = server.after(from);
-  // A report of the Proposal reads it with the list of the report. After that list, a refresh does not read it.
+  // A report of the Proposal reads it with the list of the report. That read fails while the list waits: only the
+  // Proposals of the list decide the controls (#2105). After that list, a refresh does not read it.
   from = server.requests.length;
+  server.next(server.list, { hold: true });
+  server.next(server.read(other!), { status: 404 });
   await display.report(other!);
+  await until(() => server.isHeld(server.list) && server.inFlight === 1);
+  await act(async () => { await nextTask(); });
+  const failed = display.suggestion(open!);
+  server.release(server.list);
   await expect.poll(() => server.inFlight === 0 && server.after(from).length === 2).toBe(true);
   const reported = server.after(from);
   from = server.requests.length;
   await display.refresh();
   await expect.poll(() => server.inFlight === 0 && server.after(from).length === 1).toBe(true);
 
-  expect({ refreshed, reported, later: server.after(from), other: display.suggestion(other!).text,
-    open: display.suggestion(open!), unexpected: server.unexpected }).toEqual({ refreshed: [server.list],
+  expect({ failed, refreshed, reported, later: server.after(from), other: display.suggestion(other!).text,
+    open: display.suggestion(open!), unexpected: server.unexpected }).toEqual({ failed: READY, refreshed: [server.list],
     reported: [server.list, server.read(other!)].sort(), later: [server.list], other: false, open: READY,
     unexpected: [] });
 });
@@ -323,9 +331,10 @@ it.each(["truncated", "failed"] as const)("reads the listed Proposals, the locat
 });
 
 it.each(["a complete list has them", "a complete list does not have them", "the list failed and locators name them"])(
-  "shows the status of a settled Acceptance problem and of a settled refused Rejection only when %s, and the status "
-  + "of each Acceptance that is not settled", async (moment) => {
+  "shows the status of a settled Acceptance problem, of a settled conflicted Acceptance, and of a settled refused "
+  + "Rejection only when %s, and the status of each Acceptance that is not settled", async (moment) => {
   let open: Proposal | undefined;
+  let conflicted: Proposal | undefined;
   let problem: Proposal | undefined;
   let refused: Proposal | undefined;
   let unsettled: Proposal | undefined;
@@ -336,15 +345,20 @@ it.each(["a complete list has them", "a complete list does not have them", "the 
     refused = proposalAt(workspace, 3);
     unsettled = proposalAt(workspace, 4);
     known = proposalAt(workspace, 5);
+    conflicted = proposalAt(workspace, 6);
     server.store([open]);
-    server.store([problem, refused], moment === "a complete list has them");
+    server.store([problem, refused, conflicted], moment === "a complete list has them");
     server.store([unsettled, known], false);
     if (moment === "the list failed and locators name them") server.completeness = "failed";
     await decide(workspace, 0, problem.proposal_id, "problem");
     await decide(workspace, 1, refused.proposal_id, "refused", true);
     await decide(workspace, 2, unsettled.proposal_id, "unsettled");
     await decide(workspace, 3, known.proposal_id, "known problem");
-    return moment === "the list failed and locators name them" ? [locatorOf(problem), locatorOf(refused)] : [];
+    await decide(workspace, 4, conflicted.proposal_id, "settled");
+    // The display shows the kept sentence of a settled decision only for a read with no Proposal.
+    server.next(server.read(conflicted), { status: 404 });
+    return moment === "the list failed and locators name them"
+      ? [locatorOf(problem), locatorOf(refused), locatorOf(conflicted)] : [];
   });
   const { server } = display;
   const statuses = () => [...display.host().querySelectorAll("[data-proposal-decision]")].map((item) =>
@@ -354,13 +368,14 @@ it.each(["a complete list has them", "a complete list does not have them", "the 
   const unsettledShown = [[unsettled!.proposal_id, "接受结果尚未确认。请重试同一操作。重试接受"],
     [known!.proposal_id, "Acceptance command_http_error (HTTP 401): Authentication is required."]];
   const shown = [...moment === "a complete list has them" ? [[problem!.proposal_id, "Acceptance challenge_invalid (HTTP "
-    + "422): The Acceptance challenge is invalid."], [refused!.proposal_id, "此次拒绝未生效，请检查当前候选文字。"]] : [],
+    + "422): The Acceptance challenge is invalid."], [refused!.proposal_id, "此次拒绝未生效，请检查当前候选文字。"],
+  [conflicted!.proposal_id, "正文已变化，候选文字尚未接受。"]] : [],
   ...unsettledShown].sort();
   await expect.poll(() => statuses().sort()).toEqual(shown);
   await expect.poll(() => server.inFlight).toBe(0);
-  const reads = [unsettled!, known!, ...{ "a complete list has them": [open!, problem!, refused!],
+  const reads = [unsettled!, known!, ...{ "a complete list has them": [open!, problem!, refused!, conflicted!],
     "a complete list does not have them": [open!],
-    "the list failed and locators name them": [problem!, refused!] }[moment]!];
+    "the list failed and locators name them": [problem!, refused!, conflicted!] }[moment]!];
   expect({ requests: server.after(0), statuses: statuses().sort(), unexpected: server.unexpected }).toEqual({
     requests: [server.list, ...reads.map(server.read)].sort(), statuses: shown, unexpected: [] });
 });
