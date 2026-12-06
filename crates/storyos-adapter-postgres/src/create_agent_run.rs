@@ -31,6 +31,8 @@ pub(crate) mod context;
 pub(crate) mod earlier_turns;
 #[path = "create_agent_run_read.rs"]
 mod read;
+#[path = "create_agent_run_read_groups.rs"]
+mod read_groups;
 #[path = "create_agent_run_write.rs"]
 mod write;
 
@@ -41,6 +43,10 @@ mod read_tests;
 #[cfg(test)]
 #[path = "create_agent_run_wait_tests.rs"]
 mod wait_tests;
+
+#[cfg(test)]
+#[path = "create_agent_run_read_wait_tests.rs"]
+mod read_wait_tests;
 
 impl PostgresProjectReader {
     /// Settles one createAgentRun. A refusal of its facts and a transaction race are refusals

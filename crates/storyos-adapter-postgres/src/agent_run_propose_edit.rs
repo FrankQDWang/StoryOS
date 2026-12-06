@@ -207,26 +207,13 @@ async fn open(
     Ok(None)
 }
 
-/// Gives a Run that made a Proposal with `propose_edit` the public `prose_change` of its last
-/// such call in place of its final answer or of a later refusal. A Run with ToolCalls in
-/// progress keeps its `decision`.
-pub(crate) async fn public_decision(
+/// The record of the last `propose_edit` call of the Run `run_id` that made a Proposal.
+pub(crate) async fn last_proposed_edit(
     client: &crate::statement_cache::Client,
     scope: &ProjectScope,
     run_id: &str,
-    decision: &mut AgentRunDecisionInspect,
-) -> Result<(), CreateAgentRunError> {
-    let continuation_binding_id = match decision {
-        AgentRunDecisionInspect::Absent | AgentRunDecisionInspect::ExecutionRefused { .. } => None,
-        AgentRunDecisionInspect::Advisory {
-            continuation_binding_id,
-            ..
-        } => continuation_binding_id.clone(),
-        AgentRunDecisionInspect::ProseChange { .. }
-        | AgentRunDecisionInspect::ToolRequest { .. }
-        | AgentRunDecisionInspect::ResearchSynthesis { .. } => return Ok(()),
-    };
-    let Some(row) = client
+) -> Result<Option<String>, CreateAgentRunError> {
+    let row = client
         .query_opt(
             "SELECT (payload -> 'proposed_edit')::text FROM storyos.model_attempts
               WHERE owner_user_id = $1::text::uuid AND project_id = $2::text::uuid
@@ -239,12 +226,31 @@ pub(crate) async fn public_decision(
             ],
         )
         .await
-        .map_err(agent_run_database_error)?
-    else {
+        .map_err(agent_run_database_error)?;
+    Ok(row.map(|row| row.get(/*idx*/ 0)))
+}
+
+/// Gives a Run that made a Proposal with `propose_edit` the public `prose_change` of its last
+/// such call, the `last_proposed_edit` record, in place of its final answer or of a later
+/// refusal. A Run with ToolCalls in progress keeps its `decision`.
+pub(crate) fn public_decision(
+    last_proposed_edit: Option<&str>,
+    decision: &mut AgentRunDecisionInspect,
+) -> Result<(), CreateAgentRunError> {
+    let continuation_binding_id = match decision {
+        AgentRunDecisionInspect::Absent | AgentRunDecisionInspect::ExecutionRefused { .. } => None,
+        AgentRunDecisionInspect::Advisory {
+            continuation_binding_id,
+            ..
+        } => continuation_binding_id.clone(),
+        AgentRunDecisionInspect::ProseChange { .. }
+        | AgentRunDecisionInspect::ToolRequest { .. }
+        | AgentRunDecisionInspect::ResearchSynthesis { .. } => return Ok(()),
+    };
+    let Some(text) = last_proposed_edit else {
         return Ok(());
     };
-    let record: serde_json::Value =
-        serde_json::from_str(row.get(/*idx*/ 0)).map_err(agent_run_parse_error)?;
+    let record: serde_json::Value = serde_json::from_str(text).map_err(agent_run_parse_error)?;
     let text = |field: &str| record[field].as_str().unwrap_or_default().to_owned();
     *decision = AgentRunDecisionInspect::ProseChange {
         decision_id: text("decision_id"),

@@ -51,14 +51,44 @@ pub(super) async fn load_assembled_context(
             "The Context Assembly Manifest is damaged",
         )))
     })?;
-    let current_revision = match record.operation_requirement.chapter_id.as_deref() {
-        Some(chapter_id) => super::context::current_chapter_payload(client, scope, chapter_id)
-            .await?
-            .map(|(revision_id, _)| revision_id),
-        None => None,
-    };
-    let working_target_availability = match (
-        record.operation_requirement.chapter_revision_id.as_deref(),
+    Ok(AgentRunContext {
+        record,
+        // `current_availability` gives the two availabilities.
+        reference_availability: Vec::new(),
+        joinable_block_ids: Vec::new(),
+        assembly_manifest_id: row.get(1),
+        destination_context_manifest_id: row.get(2),
+        outbound_disclosure_manifest_id: row.get(3),
+        working_target_availability: WorkingTargetAvailability::Unavailable,
+    })
+}
+
+/// Gives `context` the current availability of its working text and of its selection
+/// references. The reads go together.
+pub(super) async fn current_availability(
+    client: &crate::statement_cache::Client,
+    scope: &ProjectScope,
+    context: &mut AgentRunContext,
+) -> Result<(), CreateAgentRunError> {
+    let requirement = &context.record.operation_requirement;
+    let (current_revision, reference_availability) = tokio::join!(biased;
+        async {
+            match requirement.chapter_id.as_deref() {
+                Some(chapter_id) => super::context::current_chapter_payload(client, scope, chapter_id)
+                    .await
+                    .map(|payload| payload.map(|(revision_id, _)| revision_id)),
+                None => Ok(None),
+            }
+        },
+        crate::selection_references::availability(
+            client,
+            scope,
+            requirement.selection_references.as_deref().unwrap_or_default(),
+        ),
+    );
+    let current_revision = current_revision?;
+    context.working_target_availability = match (
+        requirement.chapter_revision_id.as_deref(),
         current_revision.as_deref(),
     ) {
         (None, _) | (_, None) => WorkingTargetAvailability::Unavailable,
@@ -69,23 +99,6 @@ pub(super) async fn load_assembled_context(
             current_revision_id: current.to_owned(),
         },
     };
-    let reference_availability = crate::selection_references::availability(
-        client,
-        scope,
-        record
-            .operation_requirement
-            .selection_references
-            .as_deref()
-            .unwrap_or_default(),
-    )
-    .await?;
-    Ok(AgentRunContext {
-        record,
-        reference_availability,
-        joinable_block_ids: Vec::new(),
-        assembly_manifest_id: row.get(1),
-        destination_context_manifest_id: row.get(2),
-        outbound_disclosure_manifest_id: row.get(3),
-        working_target_availability,
-    })
+    context.reference_availability = reference_availability?;
+    Ok(())
 }

@@ -113,14 +113,14 @@ pub(crate) async fn assemble(
     ))
 }
 
-/// The current availability of each reference: its Chapter head or its candidate revision.
+/// The current availability of each reference: its Chapter head or its candidate revision. The
+/// reads of all references go together.
 pub(crate) async fn availability(
     client: &crate::statement_cache::Client,
     scope: &ProjectScope,
     references: &[AdmittedSelection],
 ) -> Result<Vec<WorkingTargetAvailability>, CreateAgentRunError> {
-    let mut current = Vec::with_capacity(references.len());
-    for admitted in references {
+    let reads = references.iter().map(|admitted| async move {
         let (expected, head) = match &admitted.reference {
             SelectionReference::ChapterText {
                 chapter_id,
@@ -128,7 +128,7 @@ pub(crate) async fn availability(
                 ..
             } => (
                 base_authoritative_revision_id,
-                head_blocks(client, scope, chapter_id)
+                crate::create_agent_run::context::current_chapter_payload(client, scope, chapter_id)
                     .await?
                     .map(|(revision_id, _)| revision_id),
             ),
@@ -173,16 +173,19 @@ pub(crate) async fn availability(
                     .map(|row| row.get(/*idx*/ 0)),
             ),
         };
-        current.push(match head {
+        Ok(match head {
             _ if admitted.selected_text.is_none() => WorkingTargetAvailability::Unavailable,
             None => WorkingTargetAvailability::Unavailable,
             Some(head) if head == *expected => WorkingTargetAvailability::Current,
             Some(head) => WorkingTargetAvailability::Superseded {
                 current_revision_id: head,
             },
-        });
-    }
-    Ok(current)
+        })
+    });
+    crate::statement_cache::together(reads)
+        .await
+        .into_iter()
+        .collect()
 }
 
 /// The referenced available candidates with their Chapter and all of their text, once each.

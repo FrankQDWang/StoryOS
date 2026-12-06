@@ -132,21 +132,14 @@ pub(crate) async fn finish_counted(
     Ok(storyos_core::finish_counts(&calls))
 }
 
-/// Gives the completed Run `run_id` whose active RunStep has a `finish` call that counted the
-/// public Decision of its final answer: the `advisory` Decision with the answer of that call, or
-/// no Decision when the answer is blank (ADR 0111). Each later read of the Decision, the results
-/// of the Run, and the panel then read the answer as they read the text of a last RunStep.
-pub(crate) async fn public_decision(
+/// The row `(decision_id, answer, blank)` of the `finish` call that counted in the active RunStep
+/// of the completed Run `run_id`.
+pub(crate) async fn counted_answer(
     client: &crate::statement_cache::Client,
     scope: &ProjectScope,
     run_id: &str,
-    continuation_binding_id: Option<String>,
-    decision: &mut AgentRunDecisionInspect,
-) -> Result<(), CreateAgentRunError> {
-    if !matches!(decision, AgentRunDecisionInspect::ToolRequest { .. }) {
-        return Ok(());
-    }
-    let Some(row) = client
+) -> Result<Option<tokio_postgres::Row>, CreateAgentRunError> {
+    client
         .query_opt(
             concat!(
                 "SELECT counted.decision_id::text, counted.answer,
@@ -169,9 +162,23 @@ pub(crate) async fn public_decision(
             ],
         )
         .await
-        .map_err(agent_run_database_error)?
-    else {
-        return Ok(());
+        .map_err(agent_run_database_error)
+}
+
+/// Gives a tool request `decision` of a Run with the `counted_answer` row the public Decision of
+/// its final answer: the `advisory` Decision with the answer of that call, or no Decision when the
+/// answer is blank (ADR 0111). Each later read of the Decision, the results of the Run, and the
+/// panel then read the answer as they read the text of a last RunStep.
+pub(crate) fn public_decision(
+    counted_answer: Option<&tokio_postgres::Row>,
+    continuation_binding_id: Option<String>,
+    decision: &mut AgentRunDecisionInspect,
+) {
+    if !matches!(decision, AgentRunDecisionInspect::ToolRequest { .. }) {
+        return;
+    }
+    let Some(row) = counted_answer else {
+        return;
     };
     *decision = match row.get::<_, Option<bool>>(/*idx*/ 2) {
         Some(false) => AgentRunDecisionInspect::Advisory {
@@ -183,7 +190,6 @@ pub(crate) async fn public_decision(
         // A blank answer.
         Some(true) | None => AgentRunDecisionInspect::Absent,
     };
-    Ok(())
 }
 
 #[cfg(test)]
