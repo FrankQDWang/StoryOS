@@ -138,6 +138,30 @@ async fn a_failed_open_frees_its_place_at_once() {
     let refused_after_wait = within(waiting).await.is_err();
     connections.refuse_new(false);
     let opened = within(store.connect()).await.is_ok();
+    // An open that fails before a socket exists also frees its place: no listener is on the port.
+    let port = std::net::TcpListener::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port();
+    let proxy_port = connections
+        .url()
+        .rsplit_once(':')
+        .unwrap()
+        .1
+        .split_once('/')
+        .unwrap()
+        .0;
+    let nowhere = PostgresProjectReader::new(connections.url().replacen(
+        &format!(":{proxy_port}/"),
+        &format!(":{port}/"),
+        1,
+    ))
+    .with_max_connections(MaxConnections::new(NonZeroUsize::MIN));
+    let no_socket = (
+        within(nowhere.connect()).await.is_err(),
+        within(nowhere.connect()).await.is_err(),
+    );
 
     assert_eq!(
         (
@@ -145,9 +169,10 @@ async fn a_failed_open_frees_its_place_at_once() {
             waits,
             refused_after_wait,
             opened,
+            no_socket,
             connections.accepted()
         ),
-        (true, true, true, true, 2)
+        (true, true, true, true, (true, true), 2)
     );
 }
 
@@ -156,7 +181,7 @@ async fn a_failed_open_frees_its_place_at_once() {
 async fn a_dropped_waiting_checkout_takes_no_connection_and_loses_no_place() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, connections) = counted_store(1);
-    let held = store.connect().await.unwrap();
+    let held = within(store.connect()).await.unwrap();
     let held_backend = backend_identity(&held).await;
     let dropped_before_its_turn = {
         let mut dropped = pin!(store.connect());
@@ -183,10 +208,57 @@ async fn a_dropped_waiting_checkout_takes_no_connection_and_loses_no_place() {
 
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
+async fn a_checkout_dropped_during_its_open_closes_its_socket_and_frees_its_place() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, connections) = counted_store(1);
+    connections.hold_new(true);
+    let opening = tokio::spawn({
+        let store = store.clone();
+        async move { store.connect().await.map(drop) }
+    });
+    // The proxy sent the first message of the open on, and it holds the answer.
+    within(async {
+        while connections.answers_held() < 1 {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await;
+    let mut next = pin!(store.connect());
+    let waits = pending(&mut next).await;
+
+    // The open waits for the answer of the database, which the proxy holds.
+    opening.abort();
+    let cancelled = opening.await.unwrap_err().is_cancelled();
+    // The drop of the open closes its socket and then frees the place, so the waiting checkout
+    // opens the second connection.
+    within(async {
+        while connections.accepted() < 2 && pending(&mut next).await {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await;
+    connections.hold_new(false);
+    let next = within(next).await.unwrap();
+    let answered = next.query_one("SELECT 1", &[]).await.is_ok();
+
+    assert_eq!(
+        (
+            waits,
+            cancelled,
+            answered,
+            connections.most_open(),
+            connections.accepted()
+        ),
+        (true, true, true, 1, 2)
+    );
+}
+
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
 async fn a_connection_that_does_not_come_back_frees_its_place_at_once() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, connections) = counted_store(1);
-    let in_transaction = store.connect().await.unwrap();
+    let in_transaction = within(store.connect()).await.unwrap();
     in_transaction.batch_execute("BEGIN").await.unwrap();
     let in_transaction_backend = backend_identity(&in_transaction).await;
     let mut after_transaction = pin!(store.connect());
@@ -195,8 +267,7 @@ async fn a_connection_that_does_not_come_back_frees_its_place_at_once() {
     let after_transaction = within(after_transaction).await.unwrap();
     let after_transaction_backend = backend_identity(&after_transaction).await;
 
-    let terminator = PostgresProjectReader::new(runtime_url())
-        .connect()
+    let terminator = within(PostgresProjectReader::new(runtime_url()).connect())
         .await
         .unwrap();
     terminator
@@ -226,10 +297,7 @@ async fn a_connection_that_does_not_come_back_frees_its_place_at_once() {
         .await
         .unwrap();
     within(async {
-        while !store
-            .pool
-            .state()
-            .idle
+        while !super::lock(&store.pool.idle)
             .iter()
             .all(|driven| driven.client.is_closed())
         {
@@ -259,8 +327,7 @@ async fn a_connection_that_does_not_come_back_frees_its_place_at_once() {
 async fn a_discarded_connection_closes_before_its_place_is_free() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, connections) = counted_store(1);
-    let holder = PostgresProjectReader::new(runtime_url())
-        .connect()
+    let holder = within(PostgresProjectReader::new(runtime_url()).connect())
         .await
         .unwrap();
     holder

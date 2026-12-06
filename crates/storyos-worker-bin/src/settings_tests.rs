@@ -54,14 +54,15 @@ async fn opens_only(maximum: usize, store_of: impl FnOnce(&str) -> PostgresProje
     let database = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let port = database.local_addr().unwrap().port();
     let store = store_of(&format!("postgres://storyos@127.0.0.1:{port}/storyos"));
-    let reads: Vec<_> = (0..maximum + 2)
-        .map(|_| {
-            let store = store.clone();
-            tokio::spawn(async move { store.require_release1_storage_activation_proof().await })
-        })
-        .collect();
-    // Each read takes a place or starts to wait at its first poll.
-    tokio::task::yield_now().await;
+    let mut reads = Vec::new();
+    for _ in 0..maximum + 2 {
+        let store = store.clone();
+        let mut read =
+            Box::pin(async move { store.require_release1_storage_activation_proof().await });
+        // The first poll takes a place and starts the open, or it starts to wait.
+        assert!(pending(&mut read).await);
+        reads.push(tokio::spawn(read));
+    }
     let mut opened = Vec::new();
     for _ in 0..maximum {
         let accepted = tokio::time::timeout(Duration::from_secs(10), database.accept()).await;

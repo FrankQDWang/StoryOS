@@ -2,6 +2,7 @@
 //! most connections that were open at one time, so that a test counts the connections of a pool
 //! outside the pool.
 
+use std::io::ErrorKind;
 use std::ops::Deref;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -10,15 +11,16 @@ use std::thread::JoinHandle;
 use tokio::io::AsyncWriteExt as _;
 use tokio::net::tcp::{OwnedReadHalf, OwnedWriteHalf};
 use tokio::net::{TcpListener, TcpStream};
-use tokio::sync::oneshot;
+use tokio::sync::{oneshot, watch};
 
 /// The connections of a [`ConnectionCountingProxy`].
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub(crate) struct Connections {
     accepted: AtomicUsize,
-    open: AtomicUsize,
     most_open: AtomicUsize,
+    answers_held: AtomicUsize,
     refused: AtomicBool,
+    held: watch::Sender<bool>,
 }
 
 impl Connections {
@@ -27,15 +29,26 @@ impl Connections {
         self.accepted.load(Ordering::SeqCst)
     }
 
-    /// The most connections that were open at one time. A connection is open from its accept
-    /// until its client closes it.
+    /// The most connections that were open at one time. The proxy counts at each accept, before
+    /// it waits for a thing: a connection is open until its client closed it. A connection with
+    /// bytes from its client that the proxy did not send on yet counts as open.
     pub(crate) fn most_open(&self) -> usize {
         self.most_open.load(Ordering::SeqCst)
+    }
+
+    /// The connections whose first answer of the database the proxy holds.
+    pub(crate) fn answers_held(&self) -> usize {
+        self.answers_held.load(Ordering::SeqCst)
     }
 
     /// While `refused` is true, the proxy closes each new connection at once, so its open fails.
     pub(crate) fn refuse_new(&self, refused: bool) {
         self.refused.store(refused, Ordering::SeqCst);
+    }
+
+    /// While `held` is true, the proxy holds the answers of the database, so an open waits.
+    pub(crate) fn hold_new(&self, held: bool) {
+        self.held.send_replace(held);
     }
 }
 
@@ -56,7 +69,13 @@ impl ConnectionCountingProxy {
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         listener.set_nonblocking(true).unwrap();
         let proxy_port = listener.local_addr().unwrap().port();
-        let connections = Arc::new(Connections::default());
+        let connections = Arc::new(Connections {
+            accepted: AtomicUsize::new(0),
+            most_open: AtomicUsize::new(0),
+            answers_held: AtomicUsize::new(0),
+            refused: AtomicBool::new(false),
+            held: watch::Sender::new(false),
+        });
         let counted = Arc::clone(&connections);
         let (stop, stopped) = oneshot::channel::<()>();
         let thread = std::thread::spawn(move || {
@@ -106,42 +125,72 @@ impl Drop for ConnectionCountingProxy {
     }
 }
 
+/// An accepted connection: a second handle of its client socket, and the mark of its end.
+struct Accepted {
+    client: std::net::TcpStream,
+    ended: Arc<AtomicBool>,
+}
+
+impl Accepted {
+    /// False when the client closed its socket before now. The check does not wait: the end of
+    /// stream of a closed socket is in its receive queue after the bytes that came before it.
+    fn is_open(&self) -> bool {
+        if self.ended.load(Ordering::SeqCst) {
+            return false;
+        }
+        match self.client.peek(&mut [0; 1]) {
+            Ok(0) => false,
+            Ok(_) => true,
+            Err(error) => error.kind() == ErrorKind::WouldBlock,
+        }
+    }
+}
+
 async fn accept_each(listener: TcpListener, port: u16, counted: Arc<Connections>) {
+    let mut accepted: Vec<Accepted> = Vec::new();
     while let Ok((client, _)) = listener.accept().await {
         if counted.refused.load(Ordering::SeqCst) {
             drop(client);
             continue;
         }
-        let Ok(server) = TcpStream::connect(("127.0.0.1", port)).await else {
-            return;
-        };
-        // A client that closed its connection before this one came closed it before this
-        // accept, so the task of that connection runs before this count.
-        tokio::task::yield_now().await;
+        let client = client.into_std().unwrap();
+        let ended = Arc::new(AtomicBool::new(false));
+        accepted.retain(Accepted::is_open);
+        accepted.push(Accepted {
+            client: client.try_clone().unwrap(),
+            ended: Arc::clone(&ended),
+        });
         counted.accepted.fetch_add(1, Ordering::SeqCst);
-        let open = counted.open.fetch_add(1, Ordering::SeqCst) + 1;
-        counted.most_open.fetch_max(open, Ordering::SeqCst);
-        let (client_read, client_write) = client.into_split();
-        let (server_read, server_write) = server.into_split();
-        tokio::spawn(forward(
-            client_read,
-            server_write,
-            Some(Arc::clone(&counted)),
-        ));
-        tokio::spawn(forward(server_read, client_write, None));
+        counted
+            .most_open
+            .fetch_max(accepted.len(), Ordering::SeqCst);
+        let client = TcpStream::from_std(client).unwrap();
+        tokio::spawn(connect(client, port, ended, Arc::clone(&counted)));
     }
 }
 
-/// Copies one direction. When one side ends, the other side sees the end too. The end of the
-/// client side closes the connection for the count.
-async fn forward(
-    mut from: OwnedReadHalf,
-    mut to: OwnedWriteHalf,
-    counted: Option<Arc<Connections>>,
-) {
-    let _copied = tokio::io::copy(&mut from, &mut to).await;
-    if let Some(counted) = counted {
-        counted.open.fetch_sub(1, Ordering::SeqCst);
+async fn connect(client: TcpStream, port: u16, ended: Arc<AtomicBool>, counted: Arc<Connections>) {
+    let Ok(server) = TcpStream::connect(("127.0.0.1", port)).await else {
+        ended.store(true, Ordering::SeqCst);
+        return;
+    };
+    let (client_read, client_write) = client.into_split();
+    let (server_read, server_write) = server.into_split();
+    tokio::spawn(async move {
+        forward(client_read, server_write).await;
+        ended.store(true, Ordering::SeqCst);
+    });
+    let mut held = counted.held.subscribe();
+    let _readable = server_read.readable().await;
+    if *held.borrow_and_update() {
+        counted.answers_held.fetch_add(1, Ordering::SeqCst);
+        let _released = held.wait_for(|held| !held).await;
     }
+    forward(server_read, client_write).await;
+}
+
+/// Copies one direction. When one side ends, the other side sees the end too.
+async fn forward(mut from: OwnedReadHalf, mut to: OwnedWriteHalf) {
+    let _copied = tokio::io::copy(&mut from, &mut to).await;
     let _shut = to.shutdown().await;
 }

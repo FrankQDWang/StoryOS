@@ -13,16 +13,18 @@ mod maximum_tests;
 #[path = "connection_pool_listener_tests.rs"]
 pub(crate) mod listener_support;
 
-use std::collections::VecDeque;
 use std::fmt;
+use std::future::Future;
 use std::num::NonZeroUsize;
 use std::ops::{Deref, DerefMut};
+use std::pin::Pin;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::task::{Context, Poll};
 use std::time::SystemTime;
 
 use tokio::io::{AsyncRead, AsyncWrite};
-use tokio::sync::{mpsc, oneshot};
+use tokio::sync::{OwnedSemaphorePermit, Semaphore, mpsc};
 use tokio::task::JoinHandle;
 use tokio_postgres::config::{Config, SslMode};
 use tokio_postgres::{AsyncMessage, Connection, NoTls};
@@ -50,146 +52,84 @@ impl Default for MaxConnections {
 pub(crate) struct ConnectionPool {
     database_url: String,
     maximum: MaxConnections,
-    state: Mutex<PoolState>,
+    /// One permit for each connection that a checkout holds. A checkout waits for its permit in
+    /// the order of arrival, and a checkout whose caller goes away leaves the queue.
+    permits: Arc<Semaphore>,
+    /// The connections that came back. An idle connection holds no permit, and a checkout opens a
+    /// connection only when no connection is idle, so the open sockets stay at the maximum or
+    /// below.
+    idle: Mutex<Vec<Driven>>,
 }
 
-/// A connection of the pool and the task that drives it.
+/// The slot of the permit of a connection that does not come back. The task of the connection
+/// holds one handle of the slot until it dropped the connection.
+type Place = Arc<Mutex<Option<OwnedSemaphorePermit>>>;
+
+/// A connection of the pool, the task that drives it, and the slot of its permit.
 struct Driven {
     client: Client,
     driver: JoinHandle<()>,
+    place: Place,
 }
 
-#[derive(Default)]
-struct PoolState {
-    idle: Vec<Driven>,
-    /// Each connection of the pool: in use, idle, or in its open.
-    places: usize,
-    /// The waiting checkouts, the oldest first.
-    waiting: VecDeque<oneshot::Sender<Handed>>,
+impl Driven {
+    /// Closes the connection. `permit` is free only after the task of the connection dropped the
+    /// connection and its socket (ADR 0114): the task holds the other handle of the slot until
+    /// then. A task that ended already holds none, so the drop of `self` frees `permit` at once.
+    fn discard(self, permit: OwnedSemaphorePermit) {
+        *lock(&self.place) = Some(permit);
+        self.driver.abort();
+    }
 }
 
-/// What a checkout gets: an idle connection, or a place to open one.
-enum Handed {
-    Connection(Box<Driven>),
-    Place,
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 impl ConnectionPool {
     pub(crate) fn new(database_url: String) -> Self {
-        Self {
-            database_url,
-            maximum: MaxConnections::default(),
-            state: Mutex::default(),
-        }
+        Self::with(database_url, MaxConnections::default())
     }
 
     /// A new pool of the same database with `maximum`.
     pub(crate) fn with_maximum(&self, maximum: MaxConnections) -> Self {
+        Self::with(self.database_url.clone(), maximum)
+    }
+
+    fn with(database_url: String, maximum: MaxConnections) -> Self {
         Self {
+            database_url,
             maximum,
-            ..Self::new(self.database_url.clone())
+            permits: Arc::new(Semaphore::new(maximum.0.get())),
+            idle: Mutex::default(),
         }
     }
 
-    fn state(&self) -> MutexGuard<'_, PoolState> {
-        self.state.lock().unwrap_or_else(PoisonError::into_inner)
-    }
-
-    /// Takes an idle connection, or opens one below the maximum. At the maximum it waits, after
-    /// the earlier waiting checkouts, until a connection or a place comes free.
+    /// Takes a permit, and then an idle connection, or opens one when no connection is idle. At
+    /// the maximum it waits, after the earlier waiting checkouts, until a permit comes free.
     pub(crate) async fn checkout(self: &Arc<Self>) -> Result<PooledClient, tokio_postgres::Error> {
-        let handed = loop {
-            match self.take_or_wait() {
-                Ok(handed) => break handed,
-                Err(receiver) => {
-                    if let Some(handed) = (Waiting {
-                        pool: self,
-                        receiver,
-                    })
-                    .handed()
-                    .await
-                    {
-                        break handed;
-                    }
+        loop {
+            let permit = Arc::clone(&self.permits)
+                .acquire_owned()
+                .await
+                .expect("the pool does not close its semaphore");
+            let idle = lock(&self.idle).pop();
+            let driven = match idle {
+                // A connection that closed while it was idle keeps its socket until its task ends.
+                Some(driven) if driven.client.is_closed() => {
+                    driven.discard(permit);
+                    continue;
                 }
-            }
-        };
-        // The checkout owns one place from here, and the drop of `pooled` gives it back.
-        let mut pooled = PooledClient {
-            client: None,
-            pool: Arc::clone(self),
-            in_transaction: AtomicBool::new(false),
-        };
-        pooled.client = Some(match handed {
-            Handed::Connection(driven) if !driven.client.is_closed() => *driven,
-            Handed::Connection(_) | Handed::Place => {
-                let (client, driver) =
-                    open_with(&self.database_url, Notifications::Dropped).await?;
-                Driven { client, driver }
-            }
-        });
-        Ok(pooled)
-    }
-
-    fn take_or_wait(&self) -> Result<Handed, oneshot::Receiver<Handed>> {
-        let mut state = self.state();
-        while let Some(driven) = state.idle.pop() {
-            if !driven.client.is_closed() {
-                return Ok(Handed::Connection(Box::new(driven)));
-            }
-            // A closed connection has no socket, so its place is free.
-            state.places -= 1;
-        }
-        if state.places < self.maximum.0.get() {
-            state.places += 1;
-            return Ok(Handed::Place);
-        }
-        let (sender, receiver) = oneshot::channel();
-        // `release` skips the sender of a checkout that went away.
-        state.waiting.push_back(sender);
-        Err(receiver)
-    }
-
-    /// Gives a connection that can serve again, or else its place, to the oldest waiting
-    /// checkout. With none, the connection becomes idle and keeps its place, or the place is free.
-    fn release(&self, driven: Option<Driven>) {
-        let mut handed = match driven {
-            Some(driven) if !driven.client.is_closed() => Handed::Connection(Box::new(driven)),
-            Some(_) | None => Handed::Place,
-        };
-        let mut state = self.state();
-        while let Some(waiting) = state.waiting.pop_front() {
-            match waiting.send(handed) {
-                Ok(()) => return,
-                Err(refused) => handed = refused,
-            }
-        }
-        match handed {
-            Handed::Connection(driven) => state.idle.push(*driven),
-            Handed::Place => state.places -= 1,
-        }
-    }
-}
-
-/// A waiting checkout. Its drop before the handoff gives back what came too late.
-struct Waiting<'pool> {
-    pool: &'pool ConnectionPool,
-    receiver: oneshot::Receiver<Handed>,
-}
-
-impl Waiting<'_> {
-    async fn handed(mut self) -> Option<Handed> {
-        (&mut self.receiver).await.ok()
-    }
-}
-
-impl Drop for Waiting<'_> {
-    fn drop(&mut self) {
-        self.receiver.close();
-        if let Ok(handed) = self.receiver.try_recv() {
-            self.pool.release(match handed {
-                Handed::Connection(driven) => Some(*driven),
-                Handed::Place => None,
+                Some(driven) => driven,
+                // The open future owns the socket and drops it before `permit`: a failed open,
+                // and a caller that goes away during the open, free the permit after the close.
+                None => open_pooled(&self.database_url).await?,
+            };
+            return Ok(PooledClient {
+                client: Some(driven),
+                permit: Some(permit),
+                pool: Arc::clone(self),
+                in_transaction: AtomicBool::new(false),
             });
         }
     }
@@ -197,13 +137,11 @@ impl Drop for Waiting<'_> {
 
 impl fmt::Debug for ConnectionPool {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let state = self.state();
         formatter
             .debug_struct("ConnectionPool")
             .field("maximum", &self.maximum.0)
-            .field("places", &state.places)
-            .field("idle", &state.idle.len())
-            .field("waiting", &state.waiting.len())
+            .field("free_permits", &self.permits.available_permits())
+            .field("idle", &lock(&self.idle).len())
             .finish_non_exhaustive()
     }
 }
@@ -213,8 +151,24 @@ impl fmt::Debug for ConnectionPool {
 /// the same rule.
 pub(crate) async fn open(database_url: &str) -> Result<Client, tokio_postgres::Error> {
     // The task of the connection stays after its handle drops, until the connection ends.
-    let (client, _detached) = open_with(database_url, Notifications::Dropped).await?;
+    let (client, _detached) = open_with(database_url, Notifications::Dropped, None).await?;
     Ok(client)
+}
+
+/// Opens a connection of the pool. Its task holds a handle of the slot of its permit.
+async fn open_pooled(database_url: &str) -> Result<Driven, tokio_postgres::Error> {
+    let place = Place::default();
+    let (client, driver) = open_with(
+        database_url,
+        Notifications::Dropped,
+        Some(Arc::clone(&place)),
+    )
+    .await?;
+    Ok(Driven {
+        client,
+        driver,
+        place,
+    })
 }
 
 /// A notification that arrived on a listener connection: its channel and its arrival time.
@@ -244,7 +198,7 @@ pub(crate) async fn listener(
 ) -> Result<(Client, ListenerDriver), tokio_postgres::Error> {
     let arrivals = Arc::new(Mutex::new(Some(arrivals)));
     let notifications = Notifications::Forwarded(Arc::clone(&arrivals));
-    let (client, task) = open_with(database_url, notifications).await?;
+    let (client, task) = open_with(database_url, notifications, None).await?;
     Ok((client, ListenerDriver(task, arrivals)))
 }
 
@@ -270,21 +224,49 @@ impl Drop for Notifications {
 async fn open_with(
     database_url: &str,
     notifications: Notifications,
+    place: Option<Place>,
 ) -> Result<(Client, JoinHandle<()>), tokio_postgres::Error> {
     let config = config(database_url)?;
     if config.get_ssl_mode() == SslMode::Require {
         // A boxed connect future keeps each future that opens a connection small on the stack.
         let (client, connection) = Box::pin(config.connect(VerifiedTls::shared())).await?;
-        return Ok((
-            Client::new(client),
-            tokio::spawn(drive(connection, notifications)),
-        ));
+        let task = DriverTask {
+            drive: Some(Box::pin(drive(connection, notifications))),
+            place,
+        };
+        return Ok((Client::new(client), tokio::spawn(task)));
     }
     let (client, connection) = Box::pin(config.connect(NoTls)).await?;
-    Ok((
-        Client::new(client),
-        tokio::spawn(drive(connection, notifications)),
-    ))
+    let task = DriverTask {
+        drive: Some(Box::pin(drive(connection, notifications))),
+        place,
+    };
+    Ok((Client::new(client), tokio::spawn(task)))
+}
+
+/// The task of a connection. Its drop, at its end or at its abort, drops the connection first, so
+/// that the socket closes, and then its handle of the slot of a permit (ADR 0114).
+struct DriverTask<F> {
+    drive: Option<Pin<Box<F>>>,
+    place: Option<Place>,
+}
+
+impl<F: Future<Output = ()>> Future for DriverTask<F> {
+    type Output = ();
+
+    fn poll(self: Pin<&mut Self>, context: &mut Context<'_>) -> Poll<()> {
+        match self.get_mut().drive.as_mut() {
+            Some(drive) => drive.as_mut().poll(context),
+            None => Poll::Ready(()),
+        }
+    }
+}
+
+impl<F> Drop for DriverTask<F> {
+    fn drop(&mut self) {
+        self.drive = None;
+        self.place = None;
+    }
 }
 
 /// Drives `connection` until it ends, and gives each notification to `arrivals`. Each end of the
@@ -326,10 +308,12 @@ fn config(database_url: &str) -> Result<Config, tokio_postgres::Error> {
     Ok(config)
 }
 
-/// One checked-out connection; drop returns it and its prepared statements to the pool only
-/// outside a transaction. Else the drop closes the connection and then frees its place.
+/// One checked-out connection and its permit; drop returns the connection and its prepared
+/// statements to the pool only outside a transaction. Else the drop closes the connection, and
+/// the permit is free after the close.
 pub(crate) struct PooledClient {
     client: Option<Driven>,
+    permit: Option<OwnedSemaphorePermit>,
     pool: Arc<ConnectionPool>,
     // Atomic only so a future that holds `&PooledClient` stays `Send`.
     in_transaction: AtomicBool,
@@ -396,27 +380,16 @@ impl DerefMut for PooledClient {
 
 impl Drop for PooledClient {
     fn drop(&mut self) {
-        let in_transaction = self.in_transaction.load(Ordering::Relaxed);
-        match self.client.take() {
-            Some(Driven { client, driver }) if in_transaction && !client.is_closed() => {
-                // The driver keeps the socket open until the statement in flight ends, so the
-                // place is free only after the abort of the driver closed it (ADR 0114).
-                drop(client);
-                driver.abort();
-                let pool = Arc::clone(&self.pool);
-                match tokio::runtime::Handle::try_current() {
-                    Ok(runtime) => {
-                        runtime.spawn(async move {
-                            let _ended = driver.await;
-                            pool.release(None);
-                        });
-                    }
-                    // With no runtime, no task drives the connection.
-                    Err(_) => pool.release(None),
-                }
-            }
-            Some(_) if in_transaction => self.pool.release(None),
-            returned => self.pool.release(returned),
+        let (Some(driven), Some(permit)) = (self.client.take(), self.permit.take()) else {
+            return;
+        };
+        // The driver keeps the socket open until a statement in flight ends.
+        if self.in_transaction.load(Ordering::Relaxed) || driven.client.is_closed() {
+            driven.discard(permit);
+            return;
         }
+        // The connection is idle before its permit is free, so the next checkout takes it.
+        lock(&self.pool.idle).push(driven);
+        drop(permit);
     }
 }

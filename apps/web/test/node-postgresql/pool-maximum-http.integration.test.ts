@@ -4,6 +4,7 @@ import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { once } from "node:events";
 import { connect, createServer } from "node:net";
+import { setTimeout as sleep } from "node:timers/promises";
 import type { AddressInfo, Socket } from "node:net";
 import { afterAll, test } from "vitest";
 
@@ -18,17 +19,18 @@ const runtimeUrl = process.env.STORYOS_TEST_DATABASE_URL;
 assert.ok(runtimeUrl, "run through scripts/verify-project-scope.sh");
 const database = new URL(runtimeUrl);
 
-// A TCP proxy between the Server and PostgreSQL counts the most connections that were open at one time, also a
-// connection that opens and closes between two reads of pg_stat_activity.
-const connections = { open: 0, mostOpen: 0 };
+// A TCP proxy between the Server and PostgreSQL keeps the open connections at each accept, also a connection that
+// opens and closes between two reads of pg_stat_activity. A connection that sends LISTEN is a listener connection.
+const accepted: Array<{ listens: boolean }> = [];
+const open = new Set<number>();
+const openAtEachAccept: number[][] = [];
 const proxy = createServer((client: Socket) => {
-  connections.open += 1;
-  connections.mostOpen = Math.max(connections.mostOpen, connections.open);
+  const index = accepted.push({ listens: false }) - 1;
+  open.add(index);
+  openAtEachAccept.push([...open]);
   const server = connect(Number(database.port || "5432"), database.hostname);
-  let closed = false;
   const close = () => {
-    if (!closed) connections.open -= 1;
-    closed = true;
+    open.delete(index);
     client.destroy();
     server.destroy();
   };
@@ -36,9 +38,48 @@ const proxy = createServer((client: Socket) => {
     socket.on("close", close);
     socket.on("error", close);
   }
+  client.on("data", (bytes: Buffer) => {
+    if (bytes.includes("LISTEN")) accepted[index].listens = true;
+  });
   client.pipe(server);
   server.pipe(client);
 });
+
+/** The most connections of the pool that were open at one time from the accept `from`: listener connections not. */
+function mostPooledOpen(from: number): number {
+  return Math.max(...openAtEachAccept.slice(from).map((each) => each.filter((index) => !accepted[index].listens).length));
+}
+
+/** Starts a psql session outside the Server that holds `LOCK TABLE storyos.proposals` until its input ends. */
+async function lockProposals() {
+  const lock = spawn("docker", ["exec", "-i", process.env.STORYOS_TEST_POSTGRES_CONTAINER ?? "storyos-dev-postgres",
+    "psql", "-X", "-qAt", "-U", "postgres", "-v", "ON_ERROR_STOP=1"], { stdio: ["pipe", "pipe", "pipe"] });
+  const exited = once(lock, "exit");
+  const release = async () => {
+    lock.stdin.end("COMMIT;\n");
+    await Promise.race([exited, sleep(10_000)]);
+    if (lock.exitCode === null) lock.kill();
+  };
+  const locked = new Promise<void>((resolve, reject) => {
+    let output = "";
+    lock.stdout.on("data", (chunk: Buffer) => {
+      output += chunk.toString();
+      if (output.includes("locked")) resolve();
+    });
+    lock.on("exit", (code) => reject(new Error(`psql ended with ${code} before the lock`)));
+    lock.on("error", reject);
+  });
+  // An end of psql after the lock, or after the time limit, is not an error.
+  locked.catch(() => undefined);
+  lock.stdin.write("BEGIN; LOCK TABLE storyos.proposals IN ACCESS EXCLUSIVE MODE; SELECT 'locked';\n");
+  try {
+    await Promise.race([locked, sleep(10_000).then(() => Promise.reject(new Error("no lock in 10 seconds")))]);
+  } catch (error) {
+    await release();
+    throw error;
+  }
+  return release;
+}
 let started: StoryOSServer | undefined;
 afterAll(async () => {
   if (started !== undefined) await stopStoryOSServer(started.server);
@@ -78,26 +119,23 @@ test("ADR 0114: a Server with a pool of 2 answers 12 reads of one Proposal at th
 
   // A session outside the Server locks the Proposal table, so each read that has a connection waits on the lock while
   // the other reads come.
-  const lock = spawn("docker", ["exec", "-i", process.env.STORYOS_TEST_POSTGRES_CONTAINER ?? "storyos-dev-postgres",
-    "psql", "-X", "-qAt", "-U", "postgres", "-v", "ON_ERROR_STOP=1"], { stdio: ["pipe", "pipe", "pipe"] });
-  lock.stdin.write("BEGIN; LOCK TABLE storyos.proposals IN ACCESS EXCLUSIVE MODE; SELECT 'locked';\n");
-  let output = "";
-  while (!output.includes("locked")) output += (await once(lock.stdout, "data"))[0].toString();
-  connections.mostOpen = connections.open;
+  const release = await lockProposals();
+  openAtEachAccept.push([...open]);
+  const from = openAtEachAccept.length - 1;
   const reads = Promise.allSettled(Array.from({ length: 12 }, () =>
     getProposal({ baseUrl, projectId: prepared.projectId, proposalId, fetchImpl: counted })));
   let waiting: string;
   try {
     waiting = await waitFor(waitingSessions, (count) => count === "2", { attempts: 100, intervalMs: 50 });
   } finally {
-    lock.stdin.end("COMMIT;\n");
-    await once(lock, "exit");
+    await release();
   }
   const settled = await reads;
 
   assert.equal(waiting, "2");
   assert.deepEqual(settled.map((read) => read.status), Array(12).fill("fulfilled"));
   assert.deepEqual(statuses, Array(12).fill(200));
-  // The listener connection and the 2 connections of the pool.
-  assert.ok(connections.mostOpen <= 3, `the Server had ${connections.mostOpen} connections open at one time`);
+  const pooled = mostPooledOpen(from);
+  assert.ok(accepted.some((connection) => connection.listens), "the proxy saw no listener connection");
+  assert.ok(pooled <= 2, `the pool of the Server had ${pooled} connections open at one time`);
 });

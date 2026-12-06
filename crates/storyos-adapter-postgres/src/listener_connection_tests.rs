@@ -11,6 +11,7 @@ use tracing_subscriber::fmt::format::FmtSpan;
 use super::*;
 use crate::shared_tests::author_edit::AUTHOR_EDIT_TEST_LOCK;
 use crate::shared_tests::command_sequence_support::stores;
+use crate::shared_tests::connection_counting_proxy::ConnectionCountingProxy;
 use crate::shared_tests::listener_fake::{Action, FakeServer, Open, Request, Startup};
 use crate::statement_cache::Client;
 
@@ -892,6 +893,54 @@ async fn listen_lines(admin: &Client, liveness: Liveness, count: usize) -> Vec<S
     let mut received = vec![first];
     received.extend(std::iter::from_fn(|| lines.try_recv().ok()));
     received
+}
+
+/// The listen command reads the queue use through the store that it takes, so that `--listen`
+/// keeps the maximum of the store of the Worker (ADR 0114). The listener connection does not go
+/// through the proxy in front of the store.
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn the_listen_command_reads_the_queue_use_through_the_store_that_it_takes() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let _event_guard = EVENT_TEST_LOCK.lock().await;
+    let (_store, admin) = stores().await;
+    let url = listener_url();
+    let proxy = ConnectionCountingProxy::new(&url);
+    let store = PostgresProjectReader::new(proxy.url());
+    let (printed, mut lines) = mpsc::unbounded_channel();
+    let line = move |line: String| printed.send(line).unwrap();
+    let command = listen_command(
+        &store,
+        &url,
+        Duration::from_secs(3),
+        Liveness::NoStatement,
+        line,
+    );
+    let notified = async {
+        let first = tokio::time::timeout(SIGNAL_LIMIT, lines.recv()).await;
+        admin.batch_execute("NOTIFY storyos_work").await.unwrap();
+        first.expect("the first line in 10 seconds")
+    };
+    let (result, first) = tokio::join!(command, notified);
+    result.unwrap();
+    let mut received = vec![first.unwrap_or_default()];
+    received.extend(std::iter::from_fn(|| lines.try_recv().ok()));
+    let kinds: Vec<_> = received
+        .iter()
+        .map(|line| parts(line))
+        .map(|(kind, _, checked)| (kind.to_owned(), checked))
+        .collect();
+
+    assert_eq!(
+        (kinds, proxy.accepted()),
+        (
+            vec![
+                ("listen_completed".to_owned(), true),
+                ("wake_notification".to_owned(), true)
+            ],
+            1
+        )
+    );
 }
 
 /// The kind of a line, its arrival time, and whether it has a queue use in `[0, 1)` exactly when
