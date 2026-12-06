@@ -28,6 +28,8 @@ import { ProposalReadCache, readProposal, type ProposalLocator, type ProposalRea
 export type { ProposalLocator } from "./proposal-read-cache.ts";
 
 const ignoreChanges = () => () => {};
+/** U9 of #2105: an applied Acceptance whose reopen failed. */
+const RELOAD_MESSAGE = "接受结果已记录。请刷新查看当前正文。";
 
 // The Server list is the source of the open Proposals of a Chapter. A failed or truncated list leaves Proposal heads unknown.
 type OpenProposalList = { kind: "reading" } | { kind: "failed" }
@@ -146,6 +148,8 @@ export function BlockProposalDisplay({
   // last read starts at the settlement.
   const proposalReadStarts = useRef(0);
   const listReadStarts = useRef(0);
+  // The time of the request of the last list that answered (#2105).
+  const listRequestedAt = useRef(0);
   const [shownReadStart, setShownReadStart] = useState(0);
   const [shownListStart, setShownListStart] = useState(0);
   type SettledOperations = { proposalId: string; revisionId: string | undefined; operationIds: readonly string[] | "*";
@@ -191,11 +195,14 @@ export function BlockProposalDisplay({
     && acceptanceCheck.workspace === editorProps.persistWorkspace
     && acceptanceCheck.generation === decisionGeneration
     && recoveredProposalIds.every((id) => acceptanceCheck.proposalIds.split("|").includes(id));
-  // The Proposals of an Acceptance or a Rejection of this page load. Its status stays when the Proposal has no read
-  // (#2105).
-  const [pageDecisionIds, setPageDecisionIds] = useState<readonly string[]>([]);
+  // The Proposals of an applied Acceptance whose reopen failed. The message to reload stays also when the list does
+  // not have the Proposal, until the page gets the new text (#2105).
+  const [reloadIds, setReloadIds] = useState<readonly string[]>([]);
+  const acceptedNotShown = (proposalId: string) => {
+    setReloadIds((current) => current.includes(proposalId) ? current : [...current, proposalId]);
+    setDecisionMessages((current) => ({ ...current, [proposalId]: RELOAD_MESSAGE }));
+  };
   const startDecision = (proposalId: string) => {
-    setPageDecisionIds((current) => current.includes(proposalId) ? current : [...current, proposalId]);
     acceptingRef.current = true;
     setAccepting(proposalId);
     setAcceptanceRefusals((current) => ({ ...current, [proposalId]: null }));
@@ -252,9 +259,11 @@ export function BlockProposalDisplay({
     listReadStarts.current += 1;
     const listStart = listReadStarts.current;
     const listKey = refreshKey;
+    const requestedAt = performance.now();
     void readOpenProposalList(scope, chapterId, editorProps.baseUrl, editorProps.fetchImpl).then((next) => {
       if (!active) return;
       onSuggestionReadsRef.current?.("list", next.kind === "failed");
+      listRequestedAt.current = requestedAt;
       setOpenList((current) => canonical(current) === canonical(next) ? current : next);
       if (next.kind === "listed") record?.(next.complete ? next.heads : undefined);
       setSuggestionList({ heads: next.kind === "listed" && next.complete ? next.heads : undefined, refreshKey });
@@ -302,7 +311,9 @@ export function BlockProposalDisplay({
     }
     readRefresh.current = { full, refreshKey };
     const reading = cache;
-    const compare = () => openList.kind === "listed" && reading.compareHeads(openList, openList.heads);
+    const compare = () => openList.kind === "listed"
+      && reading.compareHeads(openList, openList.heads, listRequestedAt.current);
+    reading.retain(new Set(effectiveLocators.map((locator) => locator.proposalId)));
     compare();
     proposalReadStarts.current += 1;
     const readStart = proposalReadStarts.current;
@@ -321,22 +332,6 @@ export function BlockProposalDisplay({
   }, [scope.owner_user_id, scope.project_id, chapterId, locatorKey, refreshKey,
     settlementRefresh, settlements, listHeads, readAgainCount,
     editorProps.baseUrl, editorProps.fetchImpl]);
-
-  // A decision of this page load keeps its status when its Proposal has no read, also a settled Acceptance problem that
-  // came after the read (#2105).
-  const unreadDecisionIds = pageDecisionIds.filter((proposalId) =>
-    !reads.some(({ locator }) => locator.proposalId === proposalId));
-  useEffect(() => {
-    const workspace = editorProps.persistWorkspace;
-    if (workspace === undefined) return;
-    let active = true;
-    for (const proposalId of unreadDecisionIds) {
-      void knownProblemDisplayedAcceptance(workspace, proposalId).then((problem) => {
-        if (active && problem !== undefined) setKnownProblems((current) => ({ ...current, [proposalId]: problem }));
-      });
-    }
-    return () => { active = false; };
-  }, [unreadDecisionIds.join("|"), editorProps.persistWorkspace, decisionGeneration]);
 
   useEffect(() => {
     let active = true;
@@ -423,9 +418,13 @@ export function BlockProposalDisplay({
   // A Proposal whose target Block is not in the Chapter Head has no candidate projection. The author can only reject it (ADR 0064).
   const absentTargets: { proposalId: string; operationId: string; blockId: string; text: string;
     rejectEligible: boolean; retryRejection: boolean }[] = [];
-  const allHeadsKnown = recoveryChecked && openList.kind === "listed" && openList.complete
+  const allRead = recoveryChecked && openList.kind === "listed" && openList.complete
     && reads.length === effectiveLocators.length
     && reads.every((item) => item.proposal !== undefined);
+  // A decision waits for a read at the head of each listed Proposal (#2105). Input in a candidate does not wait: the
+  // controller journals it against the Revision that its own settlement made.
+  const allHeadsKnown = allRead && openList.kind === "listed" && openList.heads.every((head) =>
+    reads.some(({ proposal }) => `${proposal?.proposal_id}@${proposal?.revision_id}` === head));
   const expectedHeads = reads.flatMap(({ proposal }) => proposal?.chapter_id === chapterId && proposal.closure === "open"
       && proposal.operations.some((item) => item.resolution === "pending" && item.reservation_state === "unresolved")
     ? [proposal.revision_id] : []).sort();
@@ -451,9 +450,10 @@ export function BlockProposalDisplay({
     const acceptableValidation = (result: string) => result === "valid" || result === "conflicted";
     const sessionOpen = editorProps.persistWorkspace !== undefined;
     const sessionBlocked = proposal !== undefined && sessionBlockedIds.includes(proposal.proposal_id);
-    const controlsReady = proposal !== undefined && allHeadsKnown && acceptanceChecked && !recoveryUnavailable
+    const editReady = proposal !== undefined && allRead && acceptanceChecked && !recoveryUnavailable
       && journalPendingIds.length === 0 && sessionOpen && !sessionBlocked
       && editorProps.editable && accepting !== proposal.proposal_id;
+    const controlsReady = editReady && allHeadsKnown;
     if (!anchored || proposal === undefined || operation === undefined) {
       unavailable.push({ locator, proposal });
       if (proposal !== undefined && operation !== undefined && safeToProject
@@ -497,7 +497,8 @@ export function BlockProposalDisplay({
       sourceDecisionId: proposal.source.kind === "agent_run_decision" ? proposal.source.decision_id : "",
       text: localText ?? operation.candidate_text,
       eligible,
-      candidateEditable: rejectEligible && condition !== "proposal_recovery_conflict"
+      candidateEditable: editReady && proposal.closure === "open" && operation.resolution === "pending"
+        && condition !== "proposal_recovery_conflict"
         && proposal.generation === "ready" && proposal.validation !== "invalid"
         && !pendingAcceptance,
       retryPending: pendingAcceptance && knownProblems[proposal.proposal_id] === undefined
@@ -605,10 +606,7 @@ export function BlockProposalDisplay({
           setSettlementRefresh((value) => value + 1);
         };
         if (!reopens) readAgain();
-        try { if (refresh) await onAccepted(true, response); } catch {
-          setDecisionMessages((current) => ({ ...current,
-            [target.proposalId]: "接受结果已记录。请刷新查看当前正文。" }));
-        }
+        try { if (refresh) await onAccepted(true, response); } catch { acceptedNotShown(target.proposalId); }
         if (reopens) readAgain();
       } catch (error) {
         setDecisionMessages((current) => ({ ...current,
@@ -669,7 +667,7 @@ export function BlockProposalDisplay({
           setAcceptanceRefusals((current) => ({ ...current, [proposalId]: refusal }));
         }
         // Also when the reopen fails, the accepted Operations do not show from the reads before the Acceptance.
-        try { if (refresh) await onAccepted(true, response); } finally {
+        try { if (refresh) await onAccepted(true, response); } catch { acceptedNotShown(proposalId); } finally {
           if (response.effect.kind === "applied") {
             settleOperations(proposalId, response.receipt.proposal_revision_id, response.receipt.selected_operation_ids);
           }
@@ -870,9 +868,12 @@ export function BlockProposalDisplay({
         onCopyProposal={copyDisplayed} />
       {recoveryUnavailable ? <p role="alert">接受记录暂不可读取，请检查本地数据。</p> : null}
       {shownReads.map(({ locator, proposal }) => (
+        // The status of a settled decision shows only for a Proposal that the complete list has (#2105).
         <ProposalDecisionStatus key={locator.proposalId} proposalId={locator.proposalId}
-          proposal={proposal} problem={knownProblems[locator.proposalId]}
-          rejectionResult={settledRejections[locator.proposalId]}
+          proposal={proposal} problem={listedIds?.has(locator.proposalId) === true
+            ? knownProblems[locator.proposalId] : undefined}
+          rejectionResult={listedIds?.has(locator.proposalId) === true ? settledRejections[locator.proposalId]
+            : undefined}
           sessionOpen={editorProps.persistWorkspace !== undefined}
           sessionBlocked={sessionBlockedIds.includes(locator.proposalId)}
           pendingRejection={pendingRejections.includes(locator.proposalId)}
@@ -885,17 +886,9 @@ export function BlockProposalDisplay({
           onRetryRejection={() => retryRejection(locator.proposalId)}
           onRetryWithdraw={() => retryWithdraw(locator.proposalId)} />
       ))}
-      {/* A decision of this page load can close its Proposal, which then has no read. Its status stays as for a
-        closed Proposal with a read: the settled problem or result, or a message that asks for a reload (#2105). */}
-      {unreadDecisionIds.map((proposalId) => (
-        <ProposalDecisionStatus key={proposalId} proposalId={proposalId} proposal={undefined}
-          problem={knownProblems[proposalId]} rejectionResult={settledRejections[proposalId]}
-          sessionOpen={editorProps.persistWorkspace !== undefined} sessionBlocked={false} pendingRejection={false}
-          pendingWithdraw={false} pendingAcceptance={false}
-          decisionMessage={decisionMessages[proposalId]?.includes("请刷新") === true ? decisionMessages[proposalId]
-            : undefined}
-          acceptanceRefusal={undefined} acceptanceChecked={acceptanceChecked} retryDisabled onRetryPending={() => {}}
-          onRetryRejection={() => {}} onRetryWithdraw={() => {}} />))}
+      {reloadIds.filter((proposalId) => !reads.some(({ locator }) => locator.proposalId === proposalId))
+        .map((proposalId) => (
+          <p key={proposalId} data-proposal-decision={proposalId} role="status">{RELOAD_MESSAGE}</p>))}
       {unavailable.filter(({ locator, proposal }) => proposal?.operation_resolution !== "applied"
         || !acceptanceChecked || pendingAcceptances.includes(locator.proposalId)).map(({ locator, proposal }) => (
         <p className="block-proposal-unavailable" data-proposal-unavailable={locator.proposalId}

@@ -38,7 +38,7 @@ export async function decide(workspace: EditorReadyState, index: number, proposa
     idempotencyKey: historyId(6, index),
   };
   const problemBody = JSON.stringify({ schema_id: "storyos.problem.v1",
-    code: "challenge_invalid", message: "The decision challenge is invalid." });
+    code: "challenge_invalid", message: "The Acceptance challenge is invalid." });
   const problem = { kind: "pre_admission_problem" as const,
     problem: parsePreAdmissionAcceptanceProblem(422, problemBody)! };
   if (rejection) {

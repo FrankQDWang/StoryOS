@@ -64,8 +64,8 @@ it("keeps the editor editable when a Proposal navigation only reorders the known
   }
 });
 
-it("reads a Proposal again one time when its read failed and its locator loses its Run, also after a new order",
-  async () => {
+it("reads a Proposal no more when its read failed, its locator lost its Run, and the complete list does not have it, "
+  + "also after a new order", async () => {
     const test = await openJournalAppendTestWorkspace();
     const host = document.createElement("div"); document.body.append(host);
     const root = createRoot(host);
@@ -77,6 +77,7 @@ it("reads a Proposal again one time when its read failed and its locator loses i
         decisionId: proposalFixture.proposal.source.decision_id })) as [ProposalLocator, ProposalLocator];
     const reads: string[] = [];
     const unexpected: string[] = [];
+    let answered = 0;
     let releaseFailure!: () => void;
     const failure = new Promise<void>((resolve) => { releaseFailure = resolve; });
     // The fake serves the Proposal reads and the list of the Chapter. The first read of `first` fails after the test
@@ -97,9 +98,11 @@ it("reads a Proposal again one time when its read failed and its locator loses i
       reads.push(proposalId);
       if (proposalId === first.proposalId && reads.length === 1) {
         await failure;
+        answered += 1;
         return jsonResponse({ schema_id: "storyos.problem.v1", code: "service_unavailable", message: "Unavailable." },
           503);
       }
+      answered += 1;
       return jsonResponse({ ...proposalFixture, project_scope: scope,
         proposal: { ...proposalFixture.proposal, proposal_id: proposalId } });
     };
@@ -124,11 +127,12 @@ it("reads a Proposal again one time when its read failed and its locator loses i
 
       releaseFailure();
 
-      // Each locator with no Run uses the same retry of the failed read.
-      await expect.poll(() => reads.length).toBe(3);
-      await act(async () => { await failure; });
+      // A locator with no Run uses the earlier read. The complete list does not have the Proposal, and no decision of
+      // it is not settled, so the editor does not read it again (#2105).
+      await expect.poll(() => answered).toBe(2);
+      await act(async () => { await new Promise((resolve) => { setTimeout(resolve, 0); }); });
       expect({ started, reads, unexpected }).toEqual({ started: [first.proposalId, second.proposalId],
-        reads: [first.proposalId, second.proposalId, first.proposalId], unexpected: [] });
+        reads: [first.proposalId, second.proposalId], unexpected: [] });
     } finally {
       await act(async () => { root.unmount(); });
       writing.close(); host.remove(); await test.close();

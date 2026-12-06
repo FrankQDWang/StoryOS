@@ -41,7 +41,9 @@ export async function readProposal(scope: ProjectScope, locator: ProposalLocator
   }
 }
 
-type Entry = { locator: ProposalLocator; read: Promise<ProposalRead>; done?: ProposalRead; list: unknown };
+/** One read: `head` is the head of the Proposal in the list that the cache had when the read started. */
+type Entry = { locator: ProposalLocator; read: Promise<ProposalRead>; done?: ProposalRead; list: unknown;
+  startedAt: number; head: string | undefined };
 
 /**
  * The Proposal reads of one display for one scope, Chapter, and Server (#2105). A refresh removes only the reads that
@@ -53,6 +55,7 @@ export class ProposalReadCache {
   private readonly entries = new Map<string, Entry>();
   private readonly waits = new Map<string, ReturnType<typeof retryWaits>>();
   private list: unknown;
+  private heads = new Map<string, string>();
 
   private readonly identity: readonly unknown[];
   private readonly request: (locator: ProposalLocator) => Promise<ProposalRead>;
@@ -86,20 +89,27 @@ export class ProposalReadCache {
 
   /**
    * Reads again each Proposal whose answer started before the list `list` and has another revision than its head in
-   * that list. Gives true when a Proposal must be read again.
+   * that list. An open read that started before the request of the list, `requestedAt`, ends when the list gives a new
+   * head for its Proposal. Gives true when a Proposal must be read again.
    */
-  compareHeads(list: unknown, heads: readonly string[]): boolean {
+  compareHeads(list: unknown, heads: readonly string[], requestedAt: number): boolean {
     this.list = list;
     const revisions = new Map(heads.map((head) => {
       const [proposalId = "", revisionId = ""] = head.split("@");
       return [proposalId, revisionId];
     }));
+    this.heads = revisions;
     let changed = false;
     for (const [proposalId, entry] of [...this.entries]) {
+      const head = revisions.get(proposalId);
+      if (entry.done === undefined && entry.startedAt < requestedAt && entry.head !== undefined
+        && head !== undefined && head !== entry.head) {
+        this.entries.delete(proposalId);
+        changed = true;
+      }
       const proposal = entry.done?.proposal;
       if (proposal === undefined || entry.list === list) continue;
       entry.list = list;
-      const head = revisions.get(proposalId);
       if (head !== undefined && head !== proposal.revision_id) {
         this.entries.delete(proposalId);
         changed = true;
@@ -108,16 +118,23 @@ export class ProposalReadCache {
     return changed;
   }
 
+  /** Removes the read of each Proposal that `proposalIds` does not have. Its answer then changes nothing. */
+  retain(proposalIds: ReadonlySet<string>) {
+    for (const proposalId of [...this.entries.keys()]) {
+      if (!proposalIds.has(proposalId)) this.entries.delete(proposalId);
+    }
+  }
+
   read(locator: ProposalLocator): Promise<ProposalRead> {
     const earlier = this.entries.get(locator.proposalId);
     if (earlier !== undefined && earlier.locator.runId === locator.runId
       && earlier.locator.decisionId === locator.decisionId) return earlier.read;
-    // A locator with no Run is less strict, so a read of the Proposal with a Run also gives its Proposal. When that
-    // read failed, the locator reads again one time.
-    const read = earlier !== undefined && locator.runId === "" && locator.decisionId === ""
-      ? earlier.read.then((result) => result.proposal !== undefined ? result : this.request(locator))
-      : this.request(locator);
-    const entry: Entry = { locator, read, list: this.list };
+    // A locator with no Run is less strict, so a read of the Proposal with a Run also gives its Proposal. A failure of
+    // that read goes to the wait or to the next refresh, as each failure does.
+    if (earlier !== undefined && locator.runId === "" && locator.decisionId === "") return earlier.read;
+    const read = this.request(locator);
+    const entry: Entry = { locator, read, list: this.list, startedAt: performance.now(),
+      head: this.heads.get(locator.proposalId) };
     this.entries.set(locator.proposalId, entry);
     void read.then((result) => {
       entry.done = result;
