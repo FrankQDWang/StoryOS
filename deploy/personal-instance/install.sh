@@ -101,8 +101,13 @@ runtime_url=$(database_url "$STORYOS_DATABASE_RUNTIME_USER" "$runtime_password")
 session_token=$(read_secret session-token)
 user_id=$(cat "$etc/user-id")
 challenge_secret=$(read_secret challenge-secret)
+# The session pooler allows 15 connections of the runtime role. The two pools have 8 + 4, and each process has
+# one listener connection more: 14 (ADR 0114).
+server_max_connections=8
+worker_max_connections=4
 write_file "$etc/server.env" root 600 "$(printf "%s='%s'\n" \
   STORYOS_DATABASE_URL "$runtime_url" \
+  STORYOS_DATABASE_MAX_CONNECTIONS "$server_max_connections" \
   STORYOS_BOOTSTRAP_SESSIONS "{\"$session_token\":\"$user_id\"}" \
   STORYOS_CHALLENGE_SECRET "$challenge_secret")"
 restart=$((restart + changed))
@@ -111,6 +116,7 @@ web_search_key=$(read_secret web-search-key)
 # Only the Worker reads this file (ADR 0050), so it belongs to the user of the Worker.
 write_file "$etc/worker.env" "$worker_user" 600 "$(printf "%s='%s'\n" \
   STORYOS_DATABASE_URL "$runtime_url" \
+  STORYOS_DATABASE_MAX_CONNECTIONS "$worker_max_connections" \
   STORYOS_AGENT_PLAN_API_KEY "$model_key" \
   STORYOS_EXA_API_KEY "$web_search_key")"
 restart=$((restart + changed))

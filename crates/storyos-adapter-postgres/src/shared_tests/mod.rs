@@ -37,6 +37,7 @@ pub(crate) mod command_sequence_steer_agent_run;
 pub(crate) mod command_sequence_structure;
 pub(crate) mod command_sequence_support;
 pub(crate) mod command_sequence_undo;
+pub(crate) mod connection_counting_proxy;
 pub(crate) mod create_agent_run;
 pub(crate) mod create_agent_run_skill;
 pub(crate) mod create_structure;

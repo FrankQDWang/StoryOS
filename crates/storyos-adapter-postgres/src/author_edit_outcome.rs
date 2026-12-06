@@ -148,6 +148,8 @@ impl ApplyAuthorEditOutcomeResolver for PostgresProjectReader {
                 .batch_execute("COMMIT")
                 .await
                 .map_err(outcome_database_error)?;
+            // The replay takes its own connection (ADR 0114).
+            drop(client);
             return self
                 .replay_committed_apply_author_edit(query, &admission, &receipt_id)
                 .await;
@@ -225,6 +227,7 @@ impl ApplyAuthorEditOutcomeResolver for PostgresProjectReader {
                 .batch_execute("COMMIT")
                 .await
                 .map_err(outcome_database_error)?;
+            drop(client);
             return self
                 .reconcile_open_apply_author_edit(query, admission)
                 .await;

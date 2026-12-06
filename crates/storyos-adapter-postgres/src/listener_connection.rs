@@ -422,17 +422,29 @@ impl std::error::Error for ListenFailure {
 
 /// The listen command of the Worker binary: it listens on `storyos_work` for `duration` and gives
 /// one line for each completed `LISTEN` and one for each Wake Notification, with the arrival time
-/// in UTC and the use of the notification queue. It claims no work.
+/// in UTC and the use of the notification queue. It claims no work. It reads the queue use on a
+/// connection of the pool of `store`, so the command keeps the maximum of the Worker (ADR 0114).
 pub async fn listen_command(
+    store: &PostgresProjectReader,
     database_url: &str,
     duration: Duration,
     liveness: Liveness,
     line: impl FnMut(String),
 ) -> Result<(), ListenFailure> {
-    let store = PostgresProjectReader::new(database_url);
-    let open = database_open(database_url.to_owned());
     let end = tokio::time::sleep(duration);
-    listen(open, liveness, end, || queue_usage(&store), line).await
+    listen_until(store, database_url, end, liveness, line).await
+}
+
+/// The listen command until `end`.
+pub(crate) async fn listen_until(
+    store: &PostgresProjectReader,
+    database_url: &str,
+    end: impl Future<Output = ()> + Send + 'static,
+    liveness: Liveness,
+    line: impl FnMut(String),
+) -> Result<(), ListenFailure> {
+    let open = database_open(database_url.to_owned());
+    listen(open, liveness, end, || queue_usage(store), line).await
 }
 
 /// The listen command with the connect of its listener and the read of the queue use. At `end`,

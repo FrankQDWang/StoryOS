@@ -18,8 +18,7 @@ use secrecy::ExposeSecret as _;
 use storyos_adapter_diagnostics::or_exit;
 use storyos_adapter_fake_destination::FakeDestination;
 use storyos_adapter_postgres::{
-    Liveness, PostgresProjectReader, listen_command, require_release1_storage_activation_proof,
-    start_work_listener,
+    Liveness, listen_command, require_release1_storage_activation_proof, start_work_listener,
 };
 use storyos_adapter_volcengine_responses::{AgentPlanEmbeddings, AgentPlanResponses};
 use storyos_worker::{ModelDestination, WorkerStore};
@@ -61,20 +60,20 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         require_release1_storage_activation_proof(database_url).await,
         "storage_activation",
     );
+    let store = settings
+        .project_store(database_url)
+        .with_embedding_registration(settings.embedding_registration());
     if let Some(listen) = listen_options(&arguments) {
         let Ok((seconds, liveness)) = listen else {
             return Err("--listen needs a number of seconds".into());
         };
         let duration = std::time::Duration::from_secs(seconds);
-        let listened = listen_command(database_url, duration, liveness, |line| println!("{line}"));
+        let listened = listen_command(&store, database_url, duration, liveness, |line| {
+            println!("{line}");
+        });
         or_exit(listened.await, "listen");
         std::process::exit(0);
     }
-    let store = PostgresProjectReader::new(database_url)
-        .with_readable_export_lease_ttl(storyos_worker::readable_export_lease_ttl(
-            settings.export_lease_ttl_secs,
-        ))
-        .with_embedding_registration(settings.embedding_registration());
     if let Some((result, stage)) = one_shot(&arguments, &store).await {
         or_exit(result, stage);
         std::process::exit(0);

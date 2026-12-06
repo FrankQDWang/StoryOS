@@ -11,6 +11,7 @@ use tracing_subscriber::fmt::format::FmtSpan;
 use super::*;
 use crate::shared_tests::author_edit::AUTHOR_EDIT_TEST_LOCK;
 use crate::shared_tests::command_sequence_support::stores;
+use crate::shared_tests::connection_counting_proxy::ConnectionCountingProxy;
 use crate::shared_tests::listener_fake::{Action, FakeServer, Open, Request, Startup};
 use crate::statement_cache::Client;
 
@@ -892,6 +893,76 @@ async fn listen_lines(admin: &Client, liveness: Liveness, count: usize) -> Vec<S
     let mut received = vec![first];
     received.extend(std::iter::from_fn(|| lines.try_recv().ok()));
     received
+}
+
+/// The listen command reads the queue use through the store that it takes, so that `--listen`
+/// keeps the maximum of the store of the Worker (ADR 0114). The store has one place, and its one
+/// connection is idle before the command. The listener connection does not go through the proxy
+/// in front of the store.
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn the_listen_command_reads_the_queue_use_through_the_store_that_it_takes() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let _event_guard = EVENT_TEST_LOCK.lock().await;
+    let (_store, admin) = stores().await;
+    let url = listener_url();
+    let store_name = format!("storyos-listen-store-{}", std::process::id());
+    let proxy = ConnectionCountingProxy::new(&url.replace(LISTENER_NAME, &store_name));
+    let store = PostgresProjectReader::new(proxy.url())
+        .with_max_connections(crate::MaxConnections::new(std::num::NonZeroU16::MIN));
+    drop(
+        tokio::time::timeout(SIGNAL_LIMIT, store.connect())
+            .await
+            .unwrap()
+            .unwrap(),
+    );
+    let (printed, mut lines) = mpsc::unbounded_channel();
+    let line = move |line: String| printed.send(line).unwrap();
+    let (end, ended) = tokio::sync::oneshot::channel::<()>();
+    let end_of_command = async move {
+        let _ended = ended.await;
+    };
+    let command = listen_until(&store, &url, end_of_command, Liveness::NoStatement, line);
+    // The command ends after the test saw the line of the Wake Notification.
+    let notified = async {
+        let mut received = Vec::new();
+        for _ in 0..2 {
+            let next = tokio::time::timeout(SIGNAL_LIMIT, lines.recv()).await;
+            received.push(next.expect("a line in 10 seconds").unwrap_or_default());
+            if received.len() == 1 {
+                admin.batch_execute("NOTIFY storyos_work").await.unwrap();
+            }
+        }
+        end.send(()).unwrap();
+        received
+    };
+    let (result, received) = tokio::join!(command, notified);
+    result.unwrap();
+    let kinds: Vec<_> = received
+        .iter()
+        .map(|line| parts(line))
+        .map(|(kind, _, checked)| (kind.to_owned(), checked))
+        .collect();
+    let last_query: String = admin
+        .query_one(
+            "SELECT query FROM pg_stat_activity WHERE application_name = $1",
+            &[&store_name],
+        )
+        .await
+        .unwrap()
+        .get(0);
+
+    assert_eq!(
+        (kinds, proxy.accepted(), last_query.as_str()),
+        (
+            vec![
+                ("listen_completed".to_owned(), true),
+                ("wake_notification".to_owned(), true)
+            ],
+            1,
+            "SELECT pg_notification_queue_usage()::text"
+        )
+    );
 }
 
 /// The kind of a line, its arrival time, and whether it has a queue use in `[0, 1)` exactly when

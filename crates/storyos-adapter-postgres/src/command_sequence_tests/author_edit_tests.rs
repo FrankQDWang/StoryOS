@@ -1062,3 +1062,40 @@ async fn an_admission_payload_cannot_carry_a_draft_retry_source() {
         )
     );
 }
+
+/// ADR 0114: the outcome query of a cut Admission settles it and then replays it with one
+/// connection of the pool at a time. A path that held two connections stops at the time limit.
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn the_outcome_query_settles_and_replays_with_a_pool_of_one_connection() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, admin) = stores().await;
+    let command = edit_command(&store, &admin, Edit::Prose, /*base*/ 0xc6b0).await;
+    store
+        .apply_author_edit_with_fault(&command, AuthorEditFault::AfterAdmissionBeforeCore)
+        .await
+        .expect_err("the cut must stop after the admit step");
+    let one_connection =
+        store.with_max_connections(crate::MaxConnections::new(std::num::NonZeroU16::MIN));
+    let limit = std::time::Duration::from_secs(10);
+
+    let settled = tokio::time::timeout(limit, outcome(&one_connection, &command))
+        .await
+        .expect("the open Admission settles with one connection");
+    let replayed = tokio::time::timeout(limit, outcome(&one_connection, &command))
+        .await
+        .expect("the settled Admission replays with one connection");
+
+    let storyos_application::ApplyAuthorEditOutcome::Committed(committed) = settled else {
+        panic!("the outcome query must settle the open Admission: {settled:?}");
+    };
+    assert_eq!(
+        replayed,
+        storyos_application::ApplyAuthorEditOutcome::Committed(Box::new(
+            storyos_application::CommittedApplyAuthorEdit {
+                settlement: replayed_form(&committed.settlement),
+                ..(*committed).clone()
+            }
+        ))
+    );
+}
