@@ -5,9 +5,12 @@ use storyos_application::{
     AgentRunDecisionInspect, AgentRunReadSelection, AgentRunReadStore, CreateAgentRunError,
     ProjectScope, WorkingTargetAvailability,
 };
-use storyos_contracts::AgentRunResultInspect;
+use storyos_contracts::{
+    AgentRunResultInspect, ProseChangeLocationInspect, ProseChangeLocationOutcome,
+};
 use storyos_core::{
-    AdmittedSelection, AgentRunStatus, DeploymentDestination, SelectionReference, TextPoint,
+    AdmittedSelection, AgentRunStatus, DeploymentDestination, RunCallPosition, SelectionReference,
+    TextPoint,
 };
 use tokio_postgres::error::SqlState;
 
@@ -302,6 +305,11 @@ async fn availability_sqlstate(
         .unwrap();
     let read = crate::selection_references::availability(&client, scope, references).await;
     client.batch_execute("ROLLBACK").await.unwrap();
+    sqlstate(read)
+}
+
+/// The SQLSTATE of the database error of the failed `read`.
+fn sqlstate<T: std::fmt::Debug>(read: Result<T, CreateAgentRunError>) -> Option<SqlState> {
     match read {
         Err(CreateAgentRunError::Unavailable(source)) => source
             .downcast_ref::<tokio_postgres::Error>()
@@ -364,5 +372,93 @@ async fn a_failed_read_of_a_later_reference_gives_its_own_sqlstate() {
             Some(SqlState::INVALID_TEXT_REPRESENTATION),
             Some(SqlState::INVALID_TEXT_REPRESENTATION),
         )
+    );
+}
+
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn a_failed_read_of_the_second_group_beside_a_chapter_reference_gives_its_own_sqlstate() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, admin) = stores().await;
+    let tool_loop = DeploymentDestination::HostFakeToolLoop;
+    let fixture = Fixture::new(&store, &admin, 0xa62, tool_loop).await;
+    let message = "Help with this passage.";
+    let run_id = (fixture.admit(&store, 2, message, vec![fixture.chapter_text(1, 2)])).await;
+    let run = admin
+        .query_one(
+            "SELECT active_decision_position::text, status FROM storyos.agent_runs
+              WHERE run_id = $1::text::uuid",
+            &[&run_id],
+        )
+        .await
+        .unwrap();
+    let status = AgentRunStatus::parse(run.get(/*idx*/ 1)).unwrap();
+    let new_id = || uuid::Uuid::now_v7().to_string();
+    let location = ProseChangeLocationInspect {
+        chapter_id: fixture.chapter_id.clone(),
+        manuscript_block_id: new_id(),
+        base_authoritative_revision_id: new_id(),
+        candidate_text: String::new(),
+        explanation: String::new(),
+        outcome: ProseChangeLocationOutcome::Opened {
+            proposal_id: "not-a-proposal-id".to_owned(),
+            operation_id: new_id(),
+            revision_id: new_id(),
+            validation_receipt_id: new_id(),
+        },
+        current: None,
+    };
+    let mut call_results = vec![(
+        RunCallPosition {
+            decision_position: 1,
+            call_position: 0,
+        },
+        AgentRunResultInspect::Proposal {
+            decision_id: new_id(),
+            proposal_id: new_id(),
+            locations: vec![location],
+        },
+    )];
+    let client = store.connect_challenge().await.unwrap();
+    client.batch_execute("BEGIN").await.unwrap();
+    crate::set_challenge_scope_on_client(&client, &fixture.scope)
+        .await
+        .unwrap();
+    let current = AgentRunReadSelection::Current;
+    let first = super::read_groups::run_reads(
+        &client,
+        &fixture.scope,
+        &run_id,
+        run.get(/*idx*/ 0),
+        status,
+        &current,
+    )
+    .await
+    .unwrap();
+    let mut context = first.context;
+    let references = context
+        .record
+        .operation_requirement
+        .selection_references
+        .clone();
+    // The second group sends the head read of the Chapter reference, then the location read of
+    // the Proposal result, which fails on the cast of its Proposal ID. The members read of the
+    // Chapter reference goes after it and gets 25P02.
+    let read = super::read_groups::answer_reads(
+        &client,
+        &fixture.scope,
+        &mut context,
+        &mut call_results,
+        &mut AgentRunDecisionInspect::Absent,
+    )
+    .await;
+    client.batch_execute("ROLLBACK").await.unwrap();
+
+    assert_eq!(
+        (
+            references.map(|references| references.len()),
+            sqlstate(read)
+        ),
+        (Some(1), Some(SqlState::INVALID_TEXT_REPRESENTATION))
     );
 }
