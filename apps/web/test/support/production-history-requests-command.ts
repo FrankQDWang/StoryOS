@@ -54,18 +54,22 @@ const STEPS = ["load the page", "go to a second Chapter and come back", "type on
  */
 type Seen = { method: string; route: string; status?: number; failure?: string; chapter?: string; run?: string };
 
-/** The record of one step: each request in start order, and each selection in the contents at its place. */
-type StepRecord = { requests: Seen[]; selections: { at: number; chapter: string }[]; failure?: string };
+/**
+ * The record of one step: each request in start order, and each selection in the contents at its place. `loadedRun` is
+ * the last Run of the tab at a load: each request of the load for a Run must be for it.
+ */
+type StepRecord = { requests: Seen[]; selections: { at: number; chapter: string }[]; failure?: string;
+  loadedRun?: string };
+
+function isRunWatch(entry: Seen) {
+  return entry.method === "GET" && RUN_WATCH.test(entry.route);
+}
 
 /**
  * Records each request of the page from the start of step 1 until the page closes. A request belongs to the step that
  * is current at its start. A step stays current until the next step starts, so no request of the page falls between
  * two steps.
  */
-function isRunWatch(entry: Seen) {
-  return entry.method === "GET" && RUN_WATCH.test(entry.route);
-}
-
 function recorder(page: Page, origin: string) {
   const steps: StepRecord[] = [];
   const open = new Map<Request, Seen>();
@@ -348,22 +352,20 @@ async function measureSteps(baseUrl: string, made: Awaited<ReturnType<typeof mak
     await expect.poll(() => record.watched(run), { timeout: 20_000 }).toBe(true);
     return await settleRun(baseUrl, setup, run);
   };
-  // The Chapter shows, and the panel shows the Conversation of the tab: its last Run is complete, and each earlier
-  // exchange shows, in order. The load reads the last Run, and each request of the load for a Run is for the last Run.
+  // The Chapter shows, and the panel shows the Conversation of the tab: its last Run is complete in one visible current
+  // exchange, and each earlier exchange shows, in order. The comparison checks the Run requests of the complete record.
   const loaded = async () => {
+    record.current().loadedRun = runs.at(-1)!;
     await chapterShown(page, "Chapter A");
     await page.locator(`[data-assistant-run-id="${runs.at(-1)}"][data-assistant-dispatch="completed"]`).waitFor();
-    await expect.poll(() => page.locator("[data-assistant-history-run], [data-assistant-current-run]").evaluateAll(
-      (sections) => sections.map((section) => [section.getAttribute("data-assistant-history-run")
-        ?? section.closest("[data-assistant-run-id]")?.getAttribute("data-assistant-run-id"),
-      section.checkVisibility({ opacityProperty: true, visibilityProperty: true } as CheckVisibilityOptions)])))
-      .toEqual(runs.map((run) => [run, true]));
-    await record.quiet();
-    const forRuns = record.current().requests.filter((entry) => entry.run !== undefined);
-    assert.deepEqual([...new Set(forRuns.map((entry) => entry.run))], [runs.at(-1)],
-      "Each request of a load for a Run is for the last Run of the tab");
-    assert.ok(forRuns.some((entry) => entry.method === "GET" && RUN_READ.test(entry.route)),
-      "The load reads the last Run of the tab");
+    const visible = { opacityProperty: true, visibilityProperty: true } as CheckVisibilityOptions;
+    await expect.poll(() => page.locator("[data-assistant-history-run]").evaluateAll((sections, options) => sections
+      .map((section) => [section.getAttribute("data-assistant-history-run"), section.checkVisibility(options)]), visible))
+      .toEqual(runs.slice(0, -1).map((run) => [run, true]));
+    await expect.poll(() => page.locator("[data-assistant-current-run]").evaluateAll((sections, options) => sections
+      .map((section) => [section.closest("[data-assistant-run-id]")?.getAttribute("data-assistant-run-id"),
+        section.checkVisibility(options)]), visible))
+      .toEqual([[runs.at(-1), true]]);
   };
   const suggestion = async (block: string) => {
     const asked = await message(page, suggest(block));
@@ -474,6 +476,19 @@ function failedEnds(record: StepRecord): string[] {
     + (entry.failure === undefined ? "" : ` and ${entry.failure}`));
 }
 
+/**
+ * Steps 1 and 8, on the complete record of the step: the load reads the last Run of the tab with a GET of the Run read
+ * route, and each request of the load for a Run is for that Run.
+ */
+function loadedRunReads(record: StepRecord): string[] {
+  if (record.loadedRun === undefined) return [];
+  const problems = record.requests.filter((entry) => entry.run !== undefined && entry.run !== record.loadedRun)
+    .map((entry) => `${entry.method} ${entry.route} is for another Run than the last Run of the tab`);
+  if (!record.requests.some((entry) => entry.method === "GET" && RUN_READ.test(entry.route)
+    && entry.run === record.loadedRun)) problems.push("the load does not read the last Run of the tab");
+  return problems;
+}
+
 function counts(requests: Iterable<Seen>) {
   const counted = new Map<string, number>();
   for (const entry of requests) {
@@ -501,6 +516,7 @@ function compareStep(index: number, fresh: StepRecord | undefined, used: StepRec
       problems.push(`${project}: the measurement of this step is incomplete: ${record.failure}`);
     }
     problems.push(...failedEnds(record).map((end) => `${project}: ${end}`));
+    problems.push(...loadedRunReads(record).map((problem) => `${project}: ${problem}`));
     const arrival = index === 1 ? arrivalReads(record) : { reads: new Set<Seen>(), failures: [] };
     problems.push(...arrival.failures.map((failure) => `${project}: ${failure}`));
     observed.push(counts(record.requests));
