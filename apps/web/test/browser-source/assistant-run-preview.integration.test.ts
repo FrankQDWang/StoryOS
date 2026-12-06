@@ -1,5 +1,5 @@
 import { act, createElement } from "react";
-import { afterEach, expect, it, vi } from "vitest";
+import { expect, it } from "vitest";
 import agentRunFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-agent-run.json";
 import assistanceFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-project-assistance.json";
 import skillsFixture from "../../../../generated/golden-wire/storyos-public-release-1/list-skills.json";
@@ -7,12 +7,14 @@ import type { GetAgentRunResponse } from "../../../../generated/typescript/story
 import { NO_RESULT_SENTENCE } from "../../src/assistant-run-outcome.ts";
 import { WritingAssistantPanel } from "../../src/writing-assistant-panel.tsx";
 import { openPanelHost, seedProseRequest } from "./assistant-panel-harness.ts";
+import { runWatchFake } from "./run-watch-fake.ts";
 import { CHAPTER, OWNER, PROJECT, jsonResponse } from "./scenario.ts";
 
 const RUN = "018f0000-0000-7001-8000-000000010901";
 const scope = { owner_user_id: OWNER, project_id: PROJECT };
 const PREFIX = `/api/v1/projects/${PROJECT}`;
 const RUN_READ = `GET ${PREFIX}/agent-runs/${RUN}`;
+const WATCH = `${RUN_READ}/watch`;
 
 /** The read of the Run with `status` and the fields of `fields`. */
 function runRead(status: GetAgentRunResponse["status"], fields: Partial<GetAgentRunResponse> = {}) {
@@ -30,16 +32,17 @@ const nextTask = () => new Promise((resolve) => {
 });
 
 /**
- * A fake Server that serves only the reads of the panel: the assistance, the Skills, the research sources, and the Run
- * from `run`. It records each other request in `unexpected` and throws. When `holdRuns` is true, a Run read is held
- * until `run` answers.
+ * A fake Server that serves only the reads of the panel: the assistance, the Skills, the research sources, the Run
+ * from `run`, and the Run Watch that `watch` holds open. It records each other request in `unexpected` and throws.
  */
-function fakeServer(run: () => Promise<Response>, holdRuns = false) {
-  const routes: Record<string, () => Promise<Response>> = {
+function fakeServer(run: () => Promise<Response>) {
+  const watch = runWatchFake();
+  const routes: Record<string, (init: RequestInit | undefined) => Promise<Response>> = {
     [`GET ${PREFIX}/assistance`]: async () => jsonResponse({ ...assistanceFixture, project_scope: scope }),
     [`GET ${PREFIX}/skills`]: async () => jsonResponse({ ...skillsFixture, project_scope: scope, skills: [] }),
     [`${RUN_READ}/research-sources`]: async () => jsonResponse({ code: "not_found" }, 404),
     [RUN_READ]: run,
+    [WATCH]: async (init) => watch.answer(init),
   };
   const unexpected: string[] = [];
   const requests: Request[] = [];
@@ -50,10 +53,10 @@ function fakeServer(run: () => Promise<Response>, holdRuns = false) {
       unexpected.push(request);
       throw new Error(`Unexpected request ${request}`);
     }
-    const entry: Request = { request, held: holdRuns && request === RUN_READ, answered: false };
+    // The response of the Run Watch stays open.
+    const entry: Request = { request, held: request === WATCH, answered: false };
     requests.push(entry);
-    const response = await route();
-    entry.held = false;
+    const response = await route(init);
     const text = response.text.bind(response);
     response.text = async () => {
       try {
@@ -65,7 +68,7 @@ function fakeServer(run: () => Promise<Response>, holdRuns = false) {
     return response;
   };
   return {
-    fetchImpl, unexpected,
+    fetchImpl, unexpected, watch,
     /**
      * Waits until each request that is not held is answered, and the panel handled each answer: the work after an
      * answer runs in microtasks, and they all run before the next task.
@@ -85,8 +88,6 @@ function seedRun() {
     snapshotId: "018f0000-0000-7001-8000-000000010904", runId: RUN, conversationId: agentRunFixture.conversation_id,
   });
 }
-
-afterEach(() => { vi.useRealTimers(); });
 
 const ADVISORY = { kind: "advisory", decision_id: "018f0000-0000-7001-8000-000000010905", selected: true,
   text: "Keep the second sentence.", continuation: { kind: "absent" } } as GetAgentRunResponse["decision"];
@@ -113,10 +114,9 @@ it.each([
   ];
   let served = 0;
   const server = fakeServer(async () => {
-    if (served === reads.length) throw new Error("Unexpected Run read");
+    if (served === 1) throw new Error("Unexpected Run read");
     return jsonResponse(reads[served++]);
   });
-  const scheduled: Array<() => void> = [];
   const panel = openPanelHost();
   const { host, root } = panel;
   const panelState = () => ({
@@ -132,28 +132,20 @@ it.each([
         collapsed: false,
         context: { scope, chapterId: CHAPTER, canSubmit: true, baseUrl: location.origin, fetchImpl: server.fetchImpl,
           cryptoImpl: crypto },
-        scheduleRefresh: (refresh) => {
-          scheduled.push(refresh);
-          return () => {
-            const index = scheduled.indexOf(refresh);
-            if (index >= 0) scheduled.splice(index, 1);
-          };
-        },
       }));
     });
     await server.settle();
     const states = [panelState()];
-    while (served < reads.length) {
-      const refresh = scheduled.shift();
-      expect(refresh).toBeDefined();
-      await act(async () => { refresh!(); });
+    // The read at the mount gives the first answer, and each event of the Run Watch the next one.
+    for (const event of reads.slice(1)) {
+      await act(async () => { server.watch.last.send(event); });
       await server.settle();
       states.push(panelState());
     }
 
     const working = { status: "正在处理…", results: ["已联网搜索：tide tables"], answer: null, bold: null, changes: [] };
     const first = { ...working, answer: "I revise the passage", bold: "the", changes: ["Guard the narr"] };
-    expect({ states, pending: scheduled.length, unexpected: server.unexpected }).toEqual({
+    expect({ states, open: server.watch.open, unexpected: server.unexpected }).toEqual({
       states: [
         working,
         first,
@@ -163,49 +155,9 @@ it.each([
           changes: ["Keep the quiet pace.", "Wi"] },
         { status: null, results, answer: null, bold: null, changes: [] },
       ],
-      pending: 0,
+      open: 0,
       unexpected: [],
     });
-  } finally {
-    await panel.close();
-  }
-});
-
-it("reads a working Run 500 ms after the previous read answered, and starts no read while a read is open", async () => {
-  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
-  seedRun();
-  const answers: Array<(response: Response) => void> = [];
-  const server = fakeServer(() => new Promise((resolve) => { answers.push(resolve); }), true);
-  const panel = openPanelHost();
-  const { root } = panel;
-  const advance = async (ms: number) => {
-    await act(async () => { vi.advanceTimersByTime(ms); });
-    await server.settle();
-    return answers.length;
-  };
-  const answer = async (read: object) => {
-    await act(async () => { answers.at(-1)!(jsonResponse(read)); });
-    await server.settle();
-  };
-  try {
-    await act(async () => {
-      root.render(createElement(WritingAssistantPanel, {
-        collapsed: false,
-        context: { scope, chapterId: CHAPTER, canSubmit: true, baseUrl: location.origin, fetchImpl: server.fetchImpl,
-          cryptoImpl: crypto },
-      }));
-    });
-    // The read of the stored request is open.
-    const openFirst = await advance(5000);
-    await answer(runRead("claimed"));
-    const before = await advance(499);
-    const at = await advance(1);
-    const openSecond = await advance(5000);
-    await answer(runRead("completed", { decision: ADVISORY }));
-    const settled = await advance(5000);
-
-    expect({ openFirst, before, at, openSecond, settled, unexpected: server.unexpected })
-      .toEqual({ openFirst: 1, before: 1, at: 2, openSecond: 2, settled: 2, unexpected: [] });
   } finally {
     await panel.close();
   }

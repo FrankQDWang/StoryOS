@@ -5,11 +5,14 @@ import assistanceFixture from "../../../../generated/golden-wire/storyos-public-
 import challengeFixture from "../../../../generated/golden-wire/storyos-public-release-1/create-project-command-challenge.json";
 import createFixture from "../../../../generated/golden-wire/storyos-public-release-1/create-agent-run.json";
 import treeFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-manuscript-tree.json";
+import sourcesFixture from "../../../../generated/golden-wire/storyos-public-release-1/list-research-sources.json";
+import skillsFixture from "../../../../generated/golden-wire/storyos-public-release-1/list-skills.json";
 import steerFixture from "../../../../generated/golden-wire/storyos-public-release-1/steer-agent-run.json";
 import type { ChapterTextReference } from "../../src/selection-reference.ts";
 import { addDraftReferences } from "../../src/selection-reference-draft.ts";
 import { WritingAssistantPanel } from "../../src/writing-assistant-panel.tsx";
 import { openPanelHost, seedProseRequest } from "./assistant-panel-harness.ts";
+import { runWatchFake } from "./run-watch-fake.ts";
 import { BLOCK, CHAPTER, OWNER, PROJECT, REVISION, jsonResponse } from "./scenario.ts";
 
 const RUN = "018f0000-0000-7001-8000-000000000c51";
@@ -18,6 +21,7 @@ const CONVERSATION = agentRunFixture.conversation_id;
 const MESSAGE = "Now make it shorter.";
 const EDITED = `${MESSAGE} Keep the names.`;
 const scope = { owner_user_id: OWNER, project_id: PROJECT };
+const PREFIX = `/api/v1/projects/${PROJECT}`;
 const reference: ChapterTextReference = { kind: "chapter_text", chapter_id: CHAPTER,
   base_authoritative_revision_id: REVISION, coordinate_profile: "storyos.editor.utf16-code-unit.v1",
   start: { manuscript_block_id: BLOCK, offset: 0 }, end: { manuscript_block_id: BLOCK, offset: 4 } };
@@ -25,7 +29,7 @@ const reference: ChapterTextReference = { kind: "chapter_text", chapter_id: CHAP
 type SteeringReply = "conflicted" | "refused" | "unknown";
 /**
  * What happens after the steering reply: a failed refresh read, a reload at one point, or a Run that is still
- * active at the reply and completes before a later scheduled read.
+ * active at the reply and completes before a later event of the Run Watch.
  */
 type Interruption = "failed-refresh" | "reload-before-resend" | "reload-after-record" | "edit-before-reply"
   | "active-at-reply";
@@ -52,29 +56,43 @@ async function sendAfterCompletion(steering: SteeringReply, interruption?: Inter
   // The steering reply waits until the author edits the composer.
   let reply = () => {};
   const edited = new Promise<void>((resolve) => { reply = resolve; });
-  let scheduled: Array<() => void> = [];
+  const watch = runWatchFake();
+  const unexpected: string[] = [];
   const advisory = { kind: "advisory", decision_id: "018f0000-0000-7001-8000-000000000c55", selected: true,
     text: "Keep the second sentence.", continuation: { kind: "absent" } };
+  const runRead = () => ({ ...agentRunFixture, project_scope: scope, run_id: RUN,
+    status: completed ? "completed" : "claimed", decision: completed ? advisory : { kind: "absent" } });
   const fetchImpl: typeof fetch = async (input, init) => {
     const path = new URL(input instanceof Request ? input.url : input).pathname;
-    if (path.endsWith("/assistance")) return jsonResponse({ ...assistanceFixture, project_scope: scope });
-    if (path.endsWith("/anti-forgery-challenges")) return jsonResponse(challengeFixture);
-    if (path.endsWith("/manuscript/tree")) return jsonResponse({ ...treeFixture, project_scope: scope,
+    const request = `${init?.method ?? "GET"} ${path}`;
+    if (request === `GET ${PREFIX}/assistance`) return jsonResponse({ ...assistanceFixture, project_scope: scope });
+    if (request === `GET ${PREFIX}/skills`) return jsonResponse({ ...skillsFixture, project_scope: scope, skills: [] });
+    if (request === `GET ${PREFIX}/agent-runs/${RUN}/research-sources`) return jsonResponse({ ...sourcesFixture,
+      project_scope: scope, run_id: RUN, snapshots: [], gaps: [], unknown_calls: [] });
+    if (request === `POST ${PREFIX}/anti-forgery-challenges`) return jsonResponse(challengeFixture);
+    if (request === `GET ${PREFIX}/manuscript/tree`) return jsonResponse({ ...treeFixture, project_scope: scope,
       snapshot: { ...treeFixture.snapshot, project_scope: scope } });
-    if (path.endsWith(`/agent-runs/${RUN}`)) {
+    if (request === `GET ${PREFIX}/agent-runs/${RUN}`) {
       if (steered() && held === "read") return new Promise<Response>(() => {});
       if (steered() && interruption === "failed-refresh") return jsonResponse({ code: "internal_error" }, 500);
-      return jsonResponse({ ...agentRunFixture, project_scope: scope, run_id: RUN,
-        status: completed ? "completed" : "claimed", decision: completed ? advisory : { kind: "absent" } });
+      return jsonResponse(runRead());
     }
-    if (path.endsWith(`/agent-runs/${NEXT_RUN}`)) return jsonResponse({ ...agentRunFixture, project_scope: scope,
-      run_id: NEXT_RUN, status: "queued", decision: { kind: "absent" } });
-    if (path.endsWith("/activity")) {
+    if (request === `GET ${PREFIX}/agent-runs/${RUN}/watch` || request === `GET ${PREFIX}/agent-runs/${NEXT_RUN}/watch`) {
+      return watch.answer(init);
+    }
+    if (request === `GET ${PREFIX}/agent-runs/${NEXT_RUN}`) return jsonResponse({ ...agentRunFixture,
+      project_scope: scope, run_id: NEXT_RUN, status: "queued", decision: { kind: "absent" } });
+    if (request === `GET ${PREFIX}/activity`) {
       const created = commands.find((command) => command.route === "agent-runs")!.body
         .create_agent_run_input as { correlation_id: string };
       return new Response(`data: ${JSON.stringify({ event_kind: "agent_run_created", project_scope: scope,
         correlation_id: created.correlation_id, payload: { run_id: NEXT_RUN } })}\n\n`,
       { status: 200, headers: { "content-type": "text/event-stream" } });
+    }
+    const command = [`POST ${PREFIX}/agent-runs/${RUN}/steering-inputs`, `POST ${PREFIX}/agent-runs`].includes(request);
+    if (!command) {
+      unexpected.push(request);
+      throw new Error(`Unexpected request ${request}`);
     }
     commands.push({ route: path.split("/").at(-1)!, body: JSON.parse(String(init?.body)) as Record<string, unknown> });
     if (path.endsWith("/steering-inputs")) {
@@ -84,12 +102,9 @@ async function sendAfterCompletion(steering: SteeringReply, interruption?: Inter
       return jsonResponse({ ...steerFixture, project_scope: scope, receipt: { ...steerFixture.receipt, project_scope: scope },
         effect: { kind: "conflicted", reason: "terminal_run" } });
     }
-    if (path.endsWith("/agent-runs")) {
-      if (held === "create") return new Promise<Response>(() => {});
-      return jsonResponse({ ...createFixture, project_scope: scope,
-        conversation_id: CONVERSATION, effect: { ...createFixture.effect, conversation_id: CONVERSATION } }, 202);
-    }
-    throw new Error(`Unexpected request ${path}`);
+    if (held === "create") return new Promise<Response>(() => {});
+    return jsonResponse({ ...createFixture, project_scope: scope,
+      conversation_id: CONVERSATION, effect: { ...createFixture.effect, conversation_id: CONVERSATION } }, 202);
   };
   const panel = openPanelHost();
   const { host } = panel;
@@ -101,11 +116,6 @@ async function sendAfterCompletion(steering: SteeringReply, interruption?: Inter
       panel.root.render(createElement(WritingAssistantPanel, {
         collapsed: false,
         context: { scope, chapterId: CHAPTER, canSubmit: true, baseUrl: location.origin, fetchImpl, cryptoImpl: crypto },
-        // A scheduled read runs only when the test runs it, so the panel keeps the claimed Run until the steering reply.
-        scheduleRefresh: (refresh) => {
-          scheduled.push(refresh);
-          return () => { scheduled = scheduled.filter((item) => item !== refresh); };
-        },
       }));
     });
     await settle();
@@ -133,7 +143,7 @@ async function sendAfterCompletion(steering: SteeringReply, interruption?: Inter
       status: host.querySelector("[role=status]")?.textContent ?? null };
     if (interruption === "active-at-reply") {
       completed = true;
-      await act(async () => { for (const refresh of scheduled) refresh(); });
+      await act(async () => { watch.last.send(runRead()); });
       await settle();
     }
     if (held !== undefined) {
@@ -160,6 +170,7 @@ async function sendAfterCompletion(steering: SteeringReply, interruption?: Inter
     };
   } finally {
     await panel.close();
+    expect({ unexpected, open: watch.open }).toEqual({ unexpected: [], open: 0 });
   }
 }
 

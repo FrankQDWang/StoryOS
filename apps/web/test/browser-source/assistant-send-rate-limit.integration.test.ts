@@ -5,24 +5,31 @@ import assistanceFixture from "../../../../generated/golden-wire/storyos-public-
 import challengeFixture from "../../../../generated/golden-wire/storyos-public-release-1/create-project-command-challenge.json";
 import createFixture from "../../../../generated/golden-wire/storyos-public-release-1/create-agent-run.json";
 import treeFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-manuscript-tree.json";
+import skillsFixture from "../../../../generated/golden-wire/storyos-public-release-1/list-skills.json";
 import { WritingAssistantPanel } from "../../src/writing-assistant-panel.tsx";
 import { openPanelHost } from "./assistant-panel-harness.ts";
+import { runWatchFake } from "./run-watch-fake.ts";
 import { CHAPTER, OWNER, PROJECT, jsonResponse } from "./scenario.ts";
 
 const RUN = createFixture.effect.run_id;
 const MESSAGE = "Help with this passage.";
 const scope = { owner_user_id: OWNER, project_id: PROJECT };
+const PREFIX = `/api/v1/projects/${PROJECT}`;
 
 /** Sends `MESSAGE` from the panel. The Server refuses the first Command Challenge with a rate limit (#1679). */
 async function sendThroughRateLimit() {
   const challengeKeys: string[] = [];
   const routes: string[] = [];
+  const unexpected: string[] = [];
+  const watch = runWatchFake();
   const fetchImpl: typeof fetch = async (input, init) => {
     const path = new URL(input instanceof Request ? input.url : input).pathname;
-    if (path.endsWith("/assistance")) return jsonResponse({ ...assistanceFixture, project_scope: scope });
-    if (path.endsWith("/manuscript/tree")) return jsonResponse({ ...treeFixture, project_scope: scope,
+    const request = `${init?.method ?? "GET"} ${path}`;
+    if (request === `GET ${PREFIX}/assistance`) return jsonResponse({ ...assistanceFixture, project_scope: scope });
+    if (request === `GET ${PREFIX}/skills`) return jsonResponse({ ...skillsFixture, project_scope: scope, skills: [] });
+    if (request === `GET ${PREFIX}/manuscript/tree`) return jsonResponse({ ...treeFixture, project_scope: scope,
       snapshot: { ...treeFixture.snapshot, project_scope: scope } });
-    if (path.endsWith("/anti-forgery-challenges")) {
+    if (request === `POST ${PREFIX}/anti-forgery-challenges`) {
       challengeKeys.push(String((JSON.parse(String(init?.body)) as { idempotency_key: string }).idempotency_key));
       if (challengeKeys.length === 1) {
         return new Response(JSON.stringify({ schema_id: "storyos.problem.v1", code: "challenge_rate_limited",
@@ -31,16 +38,20 @@ async function sendThroughRateLimit() {
       }
       return jsonResponse(challengeFixture);
     }
-    if (path.endsWith("/agent-runs")) {
+    if (request === `POST ${PREFIX}/agent-runs`) {
       routes.push("agent-runs");
       return jsonResponse({ ...createFixture, project_scope: scope }, 202);
     }
-    if (path.endsWith(`/agent-runs/${RUN}`)) {
+    if (request === `GET ${PREFIX}/agent-runs/${RUN}`) {
       return jsonResponse({ ...agentRunFixture, project_scope: scope, run_id: RUN, status: "queued",
         decision: { kind: "absent" } });
     }
-    if (path.endsWith("/activity")) return new Response("", { status: 200, headers: { "content-type": "text/event-stream" } });
-    throw new Error(`Unexpected request ${path}`);
+    if (request === `GET ${PREFIX}/agent-runs/${RUN}/watch`) return watch.answer(init);
+    if (request === `GET ${PREFIX}/activity`) {
+      return new Response("", { status: 200, headers: { "content-type": "text/event-stream" } });
+    }
+    unexpected.push(request);
+    throw new Error(`Unexpected request ${request}`);
   };
   const timers: Array<{ callback: () => void; timeout: number; cleared: boolean }> = [];
   const panel = openPanelHost();
@@ -52,7 +63,6 @@ async function sendThroughRateLimit() {
     root.render(createElement(WritingAssistantPanel, {
       collapsed: false,
       context: { scope, chapterId: CHAPTER, canSubmit: true, baseUrl: location.origin, fetchImpl, cryptoImpl: crypto },
-      scheduleRefresh: () => () => {},
       challengeTimers: {
         setTimeoutImpl: (callback, timeout) => timers.push({ callback, timeout, cleared: false }) - 1,
         clearTimeoutImpl: (timer) => { if (typeof timer === "number" && timers[timer]) timers[timer].cleared = true; },
@@ -77,6 +87,7 @@ async function sendThroughRateLimit() {
     }),
     async close() {
       await panel.close();
+      expect({ unexpected, open: watch.open }).toEqual({ unexpected: [], open: 0 });
     },
   };
 }
