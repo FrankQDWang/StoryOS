@@ -624,13 +624,19 @@ it.each([
   });
 });
 
-it("shows the sentence of a resolved Rejection retry only while a complete list has the Proposal", async () => {
+it.each([{ decision: "a resolved Rejection retry", command: "rejections", lost: 2, sentence: "已拒绝，正文保持不变。" },
+  { decision: "a resolved first Rejection", command: "rejections", lost: 0, sentence: "已拒绝，正文保持不变。" },
+  { decision: "a refused first Acceptance", command: "acceptances", lost: 0, sentence: "此次接受已被拒绝，候选文字仍保留。" },
+] as const)("shows the sentence of $decision only while a complete list has the Proposal", async ({ command, lost,
+  sentence }) => {
   const [test, requests] = [await openJournalAppendTestWorkspace(), [] as string[]];
   const proposal = candidateFor(test.workspace);
-  // #2105: the first send and its resend get no response. After the retry, the list fails and the read gets 404.
-  const server = decisionServer(test.workspace, proposal, proposal, "rejections", async (input, init) =>
-    requests.at(-1)!.endsWith("/rejections") && requests.filter((name) => name.endsWith("/rejections")).length < 3
-      ? Promise.reject(new TypeError("Failed to fetch")) : answerRejection(test.workspace, proposal)(input, init), "failed");
+  const answer = command === "rejections" ? answerRejection(test.workspace, proposal)
+    : answerAcceptance(test.workspace, proposal, [{ kind: "refused", reason: "not_eligible" }]);
+  // #2105: the first `lost` sends get no response. After the decision, the list fails and the read gets 404.
+  const server = decisionServer(test.workspace, proposal, proposal, command, async (input, init) =>
+    requests.at(-1)!.endsWith(command) && requests.filter((name) => name.endsWith(command)).length <= lost
+      ? Promise.reject(new TypeError("Failed to fetch")) : answer(input, init), "failed");
   const fetchImpl: typeof fetch = async (input, init) => {
     requests.push(`${init?.method ?? "GET"} ${new URL(input instanceof Request ? input.url : input).pathname}`);
     return server.decided() && requests.at(-1) === server.read ? jsonResponse({ schema_id: "storyos.problem.v1",
@@ -641,14 +647,18 @@ it("shows the sentence of a resolved Rejection retry only while a complete list 
     const card = () => tab.host.querySelector<HTMLElement>(`.block-proposal[data-proposal-id="${proposal.proposal_id}"]`);
     const status = () => tab.host.querySelector(`[data-proposal-decision="${proposal.proposal_id}"]`)?.textContent;
     try {
-      await clickControl("reject")(card);
-      await expect.poll(() => card()?.querySelector("button[data-proposal-reject]")?.textContent).toBe("重试拒绝");
+      if (lost > 0) {
+        await clickControl("reject")(card);
+        await expect.poll(() => card()?.querySelector("button[data-proposal-reject]")?.textContent).toBe("重试拒绝");
+      }
       const from = requests.length;
-      await clickControl("reject")(card);
-      await expect.poll(() => [server.held(), status()]).toEqual([1, "已拒绝，正文保持不变。"]);
+      await clickControl(command === "rejections" ? "reject" : "accept")(card);
+      await expect.poll(() => [server.held(), status()]).toEqual([1, sentence]);
       server.release(server.list);
       await expect.poll(status).toBe(undefined);
-      expect(requests.slice(from)).toEqual([`POST ${server.read.slice(4)}/rejections`, server.list, server.read]);
+      const project = server.read.slice(4, server.read.indexOf("/proposals"));
+      expect(requests.slice(from)).toEqual([...lost > 0 ? [] : [`POST ${project}/anti-forgery-challenges`],
+        `POST ${server.read.slice(4)}/${command}`, server.list, server.read]);
     } finally { await tab.unmount(); await test.close(); }
   });
 });
