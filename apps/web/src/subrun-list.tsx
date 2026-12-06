@@ -56,12 +56,9 @@ function stepLines(steps: readonly SubrunStepInspect[]): { text: string; paragra
 }
 
 /**
- * The record of one Subrun in a drawer from the right side of the window (ADR 0112 section 6). The drawer reads
- * `getSubrun` when it opens. While no record shows the Subrun as one that works no more, each new Run answer of the
- * panel starts one read, and answers during a read give one more read after it. A read with no answer, the status 429,
- * or a status 5xx is sent again after 1 s, doubled to 8 s. Each other status stops the reads. The drawer of an exchange
- * of the history gets no Run answer and reads one time. It closes with its close button, with a click on the dim
- * layer, and with the Escape key.
+ * The record of one Subrun in a drawer from the right side of the window. It reads `getSubrun` when it opens and at the
+ * Run answers of the panel (ADR 0112 section 6). A failed read is sent again, because the last read of a Subrun can
+ * come after the end of the Run Watch, and no Run answer comes after that.
  */
 function SubrunDrawer({ context, subrunId, answers, onClose }: {
   context: AssistantContext;
@@ -74,7 +71,7 @@ function SubrunDrawer({ context, subrunId, answers, onClose }: {
   // A read failed. The drawer shows the sentence only while it has no record.
   const [unreadable, setUnreadable] = useState(false);
   const close = useRef<HTMLButtonElement>(null);
-  // Starts one read for a new Run answer, or one more read after the open read.
+  // Starts one read for a new Run answer, or one more read after the read in progress.
   const answered = useRef<() => void>(undefined);
   const follows = answers !== undefined;
   useEffect(() => { close.current?.focus(); }, []);
@@ -91,27 +88,29 @@ function SubrunDrawer({ context, subrunId, answers, onClose }: {
     return () => document.removeEventListener("keydown", onKey);
   }, [onClose]);
   useEffect(() => {
-    let active = true;
+    // The close aborts the read in progress.
+    const controller = new AbortController();
     let reading = false;
     let again = false;
     // A record showed the Subrun as one that works no more, or a status stopped the reads.
     let ended = !follows;
     let wait = FIRST_WAIT_MS;
+    // The read again after a failure. It also takes the Run answers of its wait.
     let timer: ReturnType<typeof setTimeout> | undefined;
     const read = () => {
-      clearTimeout(timer);
+      timer = undefined;
       reading = true;
       again = false;
       void getSubrun({ baseUrl: context.baseUrl, fetchImpl: context.fetchImpl, projectId: context.scope.project_id,
-        subrunId }).then((response) => {
-        if (!active) return;
+        subrunId, signal: controller.signal }).then((response) => {
+        if (controller.signal.aborted) return;
         reading = false;
         wait = FIRST_WAIT_MS;
         setRecord(response);
         if (response.state !== "working") ended = true;
         else if (again) read();
       }, (error: unknown) => {
-        if (!active) return;
+        if (controller.signal.aborted) return;
         reading = false;
         setUnreadable(true);
         if (ended || !failureOf(error).again) {
@@ -123,22 +122,23 @@ function SubrunDrawer({ context, subrunId, answers, onClose }: {
       });
     };
     answered.current = () => {
-      if (ended) return;
+      if (ended || timer !== undefined) return;
       if (reading) again = true;
       else read();
     };
     read();
     return () => {
-      active = false;
+      controller.abort();
       clearTimeout(timer);
       answered.current = undefined;
     };
   }, [context.baseUrl, context.fetchImpl, context.scope.project_id, subrunId, follows]);
   const seen = useRef(answers);
   useEffect(() => {
-    if (answers === seen.current) return;
+    // Two Run answers can come in one render. Each one counts.
+    const count = (answers ?? 0) - (seen.current ?? 0);
     seen.current = answers;
-    answered.current?.();
+    for (let answer = 0; answer < count; answer += 1) answered.current?.();
   }, [answers]);
 
   // The drawer is outside the live region of the conversation, so a new step is not announced as a message.

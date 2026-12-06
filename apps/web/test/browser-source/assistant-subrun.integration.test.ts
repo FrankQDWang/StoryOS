@@ -53,11 +53,15 @@ type Failure = { status: 503 | 404 };
 const UNAVAILABLE: Failure = { status: 503 };
 const NOT_FOUND: Failure = { status: 404 };
 /** A Subrun read whose answer waits until `release`. */
-type Held = { held: object; release: () => void; answer: Promise<void> };
+type Held = { held: object; released: boolean; release: () => void; answer: Promise<void> };
 function held(body: object): Held {
   let release = () => {};
   const answer = new Promise<void>((resolve) => { release = resolve; });
-  return { held: body, release: () => release(), answer };
+  const item: Held = { held: body, released: false, release: () => {
+    item.released = true;
+    release();
+  }, answer };
+  return item;
 }
 /** The answer of one Subrun read: a record, a failure, or a held record. */
 async function subrunAnswer(item: object | Failure | Held) {
@@ -78,10 +82,55 @@ const nextTask = () => new Promise((resolve) => {
   channel.port1.onmessage = resolve;
   channel.port2.postMessage(undefined);
 });
-/** Moves the fake clock by `ms`, and lets the page handle each answer. */
-async function advance(ms: number) {
-  await act(async () => { vi.advanceTimersByTime(ms); });
-  for (let turn = 0; turn < 10; turn += 1) await act(async () => { await nextTask(); });
+/** Runs the next task until `done` gives true. A state that does not come fails the test. */
+async function until(done: () => boolean) {
+  for (let turn = 0; !done(); turn += 1) {
+    if (turn === 100) throw new Error("The page did not come to the expected state");
+    await act(async () => { await nextTask(); });
+  }
+}
+
+/**
+ * The responses of a fake Server. `serve` gives the response of one request, and counts it as read when the page read
+ * its text. `quiet` is true when the page read each response that is not held, and each event of each Run Watch.
+ */
+function responses(requests: string[], watch?: ReturnType<typeof runWatchFake>) {
+  let read = 0;
+  const holds: Held[] = [];
+  const quiet = () => read + holds.filter((item) => !item.released).length
+    === requests.filter((request) => !request.endsWith("/watch")).length
+    && (watch?.watches ?? []).every((each) => each.read);
+  return {
+    quiet,
+    /** Lets the page handle each answer until it is quiet. */
+    settle: () => until(quiet),
+    /** Moves the fake clock by `ms`, and lets the page handle each answer. */
+    async advance(ms: number) {
+      await act(async () => { vi.advanceTimersByTime(ms); });
+      await until(quiet);
+    },
+    hold(item: object | Failure | Held) {
+      if ("held" in item) holds.push(item);
+      return item;
+    },
+    async serve(answer: () => Response | Promise<Response>): Promise<Response> {
+      let response: Response;
+      try {
+        response = await answer();
+      } catch (error) {
+        read += 1;
+        throw error;
+      }
+      const text = response.text.bind(response);
+      return Object.assign(response, { text: async () => {
+        try {
+          return await text();
+        } finally {
+          read += 1;
+        }
+      } });
+    },
+  };
 }
 /** Runs `test` with a fake `setTimeout` and `clearTimeout`. */
 async function withClock(test: () => Promise<void>) {
@@ -123,6 +172,9 @@ async function renderPanel(run: string, reads: readonly object[], { earlier, rec
   };
   const watch = runWatchFake();
   watches.push(watch);
+  const served = responses(requests, watch);
+  // The abort signal of each Subrun read.
+  const signals: (AbortSignal | null | undefined)[] = [];
   const routes = new Map<string, (init: RequestInit | undefined) => Response | Promise<Response>>([
     [`GET ${project}/assistance`, () => jsonResponse({ ...assistanceFixture, project_scope: scope })],
     [`GET ${project}/skills`, () => jsonResponse({ ...skillsFixture, project_scope: scope, skills: [] })],
@@ -132,7 +184,7 @@ async function renderPanel(run: string, reads: readonly object[], { earlier, rec
     [`GET ${project}/agent-runs/${run}`, () => jsonResponse({ ...next(run, reads), run_id: run })],
     [`GET ${project}/agent-runs/${run}/watch`, (init) => watch.answer(init)],
     ...Object.entries(records).map(([subrun, list]) =>
-      [`GET ${project}/subruns/${subrun}`, () => subrunAnswer(next(subrun, list)!)] as const),
+      [`GET ${project}/subruns/${subrun}`, () => subrunAnswer(served.hold(next(subrun, list)!))] as const),
   ]);
   const fetchImpl: typeof fetch = async (input, init) => {
     const request = `${init?.method ?? "GET"} ${new URL(input instanceof Request ? input.url : input).pathname}`;
@@ -140,14 +192,14 @@ async function renderPanel(run: string, reads: readonly object[], { earlier, rec
     const route = routes.get(request);
     if (route === undefined) {
       unexpected.push(request);
-      throw new Error(`unexpected request: ${request}`);
+      return served.serve(() => { throw new Error(`unexpected request: ${request}`); });
     }
-    return route(init);
+    if (request.endsWith("/watch")) return route(init);
+    if (request.includes("/subruns/")) signals.push(init?.signal);
+    return served.serve(() => route(init));
   };
   const panel = openPanelHost();
-  const settle = async () => {
-    for (let turn = 0; turn < 5; turn += 1) await act(async () => { await nextTask(); });
-  };
+  const { settle, advance } = served;
   await act(async () => {
     panel.root.render(createElement(WritingAssistantPanel, {
       collapsed: false,
@@ -157,7 +209,7 @@ async function renderPanel(run: string, reads: readonly object[], { earlier, rec
   await settle();
   const current = () => panel.host.querySelector("[data-assistant-current-run]");
   return {
-    panel, requests, unexpected, current, watch, settle,
+    panel, requests, unexpected, current, watch, settle, advance, signals,
     /** The number of the reads of `subrun`. */
     subrunReads: (subrun: string) => requests.filter((request) => request === `GET ${project}/subruns/${subrun}`).length,
     cards: (turn: Element | null = current()) => [...turn?.querySelectorAll("[data-assistant-subrun]") ?? []],
@@ -170,8 +222,12 @@ async function renderPanel(run: string, reads: readonly object[], { earlier, rec
       await act(async () => { document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true })); });
       await settle();
     },
-    async tick() {
-      await act(async () => { if (watch.open > 0) watch.last.send({ ...next(run, reads), run_id: run }); });
+    /** Sends the next `count` events of the open Run Watch in one part of the response, after the Run Watch opened. */
+    async tick(count = 1) {
+      await until(() => watch.open > 0);
+      await act(async () => {
+        watch.last.send(...Array.from({ length: count }, () => ({ ...next(run, reads), run_id: run })));
+      });
       await settle();
     },
   };
@@ -394,9 +450,10 @@ it("keeps the focus in the drawer after a click on its text", async () => {
   }
 });
 
-// After a failed read, the last record stays, and the drawer reads again after 1 s.
-it("keeps the last record after a read that fails with the status 503, and reads again after 1 s", () => withClock(
-  async () => {
+// After a failed read, the last record stays, and the drawer reads again after 1 s. A Run answer during the wait starts
+// no read: the read again takes it.
+it("keeps the last record after a read that fails with the status 503, and reads again after 1 s after a Run answer",
+  () => withClock(async () => {
     const working = id(0x29);
     const first = [{ kind: "text", text: "先读第一章。" }];
     const second = [...first, { kind: "chapter_read", chapter_id: id(0x34), title: "渡口" }];
@@ -408,9 +465,11 @@ it("keeps the last record after a read that fails with the status 503, and reads
       await shown.tick();
       // The second read fails. The drawer has a record, so it keeps the state text and shows no sentence.
       states.push(shownDrawer(shown.drawer()).slice(1));
-      await advance(999);
+      await shown.advance(100);
+      await shown.tick();
+      await shown.advance(899);
       const early = shown.subrunReads(working);
-      await advance(1);
+      await shown.advance(1);
       states.push(shownDrawer(shown.drawer()).slice(1));
 
       expect([states, early, shown.subrunReads(working), shown.unexpected])
@@ -432,7 +491,7 @@ it("sends no Subrun read while 30 seconds pass with no Run answer", () => withCl
     { records: { [subrun]: [record(subrun, "working", 0, FIRST)] } });
   try {
     await shown.click(shown.cards()[0]);
-    await advance(30_000);
+    await shown.advance(30_000);
 
     expect([shown.subrunReads(subrun), shown.watch.open, shown.unexpected]).toEqual([1, 1, []]);
   } finally {
@@ -475,6 +534,43 @@ it("gives exactly one more Subrun read after a held read for three Run answers d
   }
 });
 
+// The page applies the two events of one part of the Run Watch response in one render.
+it("starts one Subrun read and one more read after it for two Run answers in one part of the response", async () => {
+  const subrun = id(0x3e);
+  const shown = await renderPanel(id(0x68), [read("claimed", { subruns: [entry(0x3e, "working")] })],
+    { records: { [subrun]: [record(subrun, "working", 0, FIRST), record(subrun, "working", 1, SECOND),
+      record(subrun, "working", 2, THIRD)] } });
+  try {
+    await shown.click(shown.cards()[0]);
+    await shown.tick(2);
+
+    expect([shown.subrunReads(subrun), shownDrawer(shown.drawer())[3], shown.unexpected])
+      .toEqual([3, ["过程", "先读第一章。", "读取 渡口", "查看记忆 林舟"], []]);
+  } finally {
+    await shown.panel.close();
+  }
+});
+
+it("aborts the Subrun read in progress when the drawer closes", async () => {
+  const subrun = id(0x3f);
+  const first = held(record(subrun, "working", 0, FIRST));
+  const shown = await renderPanel(id(0x69), [read("claimed", { subruns: [entry(0x3f, "working")] })],
+    { records: { [subrun]: [first, record(subrun, "working", 1, SECOND)] } });
+  try {
+    await shown.click(shown.cards()[0]);
+    await shown.click(shown.drawer()?.querySelector("button"));
+    const closed = shown.signals.map((signal) => signal?.aborted);
+    await shown.click(shown.cards()[0]);
+    await act(async () => { first.release(); });
+    await shown.settle();
+
+    expect([closed, shown.signals.map((signal) => signal?.aborted), shownDrawer(shown.drawer())[3], shown.unexpected])
+      .toEqual([[true], [true, false], ["过程", "先读第一章。", "读取 渡口"], []]);
+  } finally {
+    await shown.panel.close();
+  }
+});
+
 it.each([
   ["", [], 2],
   // The Run Watch ended at the event of the settled Run, so only the read again brings the answer.
@@ -490,12 +586,14 @@ it.each([
       await shown.click(shown.cards()[0]);
       await shown.tick();
       const ended = { open: shown.watch.open, reads: shown.subrunReads(subrun) };
-      await advance(1_000);
-      await advance(60_000);
+      await shown.advance(999);
+      const early = shown.subrunReads(subrun);
+      await shown.advance(1);
+      const due = [shown.subrunReads(subrun), shownDrawer(shown.drawer()).slice(1)];
+      await shown.advance(60_000);
 
-      expect([ended, shown.subrunReads(subrun), shownDrawer(shown.drawer()).slice(1), shown.unexpected]).toEqual([
-        { open: 0, reads: 2 }, reads,
-        ["已完成 · 1 步", ["指令", BRIEF], ["过程", "先读第一章。"], ["结论", "灯在渡口。"]], []]);
+      expect([ended, early, due, shown.subrunReads(subrun), shown.unexpected]).toEqual([{ open: 0, reads: 2 }, 2,
+        [reads, ["已完成 · 1 步", ["指令", BRIEF], ["过程", "先读第一章。"], ["结论", "灯在渡口。"]]], reads, []]);
     } finally {
       await shown.panel.close();
     }
@@ -512,9 +610,9 @@ it("waits 1, 2, 4, 8, and 8 s before each read again, and an answer sets the wai
       const steps = [];
       for (const ms of waits) {
         const before = shown.subrunReads(subrun);
-        await advance(ms - 1);
+        await shown.advance(ms - 1);
         const early = shown.subrunReads(subrun) - before;
-        await advance(1);
+        await shown.advance(1);
         steps.push([early, shown.subrunReads(subrun) - before]);
       }
       return steps;
@@ -540,7 +638,7 @@ it("stops the reads of the drawer at the status 404 and keeps the last record", 
   try {
     await shown.click(shown.cards()[0]);
     await shown.tick();
-    await advance(60_000);
+    await shown.advance(60_000);
     await shown.tick();
 
     expect([shown.subrunReads(subrun), shownDrawer(shown.drawer())[1], shown.unexpected])
@@ -587,7 +685,7 @@ it.each([
       await shown.click(shown.cards(turn)[0]);
       await shown.tick();
       await shown.tick();
-      await advance(30_000);
+      await shown.advance(30_000);
 
       expect([shown.subrunReads(subrun), shownDrawer(shown.drawer())[1], shown.unexpected]).toEqual([1, line, []]);
     } finally {
@@ -604,7 +702,7 @@ it("shows the sentence for a failed read with no record until a read gives the r
     await shown.show([entry(0x2e, "working")]);
     await shown.open();
     const failed = [shownDrawer(shown.drawer()), shown.drawer()?.querySelectorAll("button").length];
-    await advance(1_000);
+    await shown.advance(1_000);
 
     expect([failed, shownDrawer(shown.drawer()), shown.requests, shown.unexpected]).toEqual([
       [["子任务：通读前文", UNREADABLE], 1],
@@ -628,16 +726,15 @@ async function renderList(subrunId: string, records: readonly (object | Failure)
     requests.push(request);
     if (request !== `GET ${project}/subruns/${subrunId}`) {
       unexpected.push(request);
-      throw new Error(`unexpected request: ${request}`);
+      return served.serve(() => { throw new Error(`unexpected request: ${request}`); });
     }
     reads += 1;
-    return await subrunAnswer(records[Math.min(reads, records.length) - 1]!);
+    return served.serve(() => subrunAnswer(records[Math.min(reads, records.length) - 1]!));
   };
+  const served = responses(requests);
+  const { settle, advance } = served;
   const context = { scope, canSubmit: true, baseUrl: location.origin, fetchImpl, cryptoImpl: crypto };
   const panel = openPanelHost();
-  const settle = async () => {
-    for (let turn = 0; turn < 5; turn += 1) await act(async () => { await nextTask(); });
-  };
   // Each `show` is one Run answer of the panel.
   let answers = 0;
   const show = async (subruns: object[]) => {
@@ -648,7 +745,7 @@ async function renderList(subrunId: string, records: readonly (object | Failure)
     await settle();
   };
   return {
-    panel, requests, unexpected, show,
+    panel, requests, unexpected, show, advance,
     drawer: () => document.querySelector("[data-subrun-drawer]"),
     async open() {
       await act(async () => { panel.host.querySelector<HTMLElement>("[data-assistant-subrun]")!.click(); });
@@ -665,7 +762,7 @@ it("closes the drawer when the Run no longer has the opened Subrun", () => withC
     await shown.show([entry(0x2c, "working")]);
     await shown.open();
     await shown.show([entry(0x2d, "working")]);
-    await advance(30_000);
+    await shown.advance(30_000);
     await shown.show([entry(0x2d, "working")]);
 
     expect([shown.drawer(), document.querySelector("[data-subrun-drawer-layer]"), shown.requests, shown.unexpected])
