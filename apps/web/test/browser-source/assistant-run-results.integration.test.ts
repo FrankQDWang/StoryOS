@@ -81,7 +81,6 @@ async function renderPanel(runs: readonly { run_id: string }[], stored: object) 
       collapsed: false,
       context: { scope, chapterId: CHAPTER, canSubmit: true, baseUrl: location.origin, fetchImpl, cryptoImpl: crypto },
       onOpenedProposal: (locator) => { opened.push(locator.proposalId); },
-      scheduleRefresh: () => () => {},
     }));
   });
   // Each test waits for the results that it reads.
