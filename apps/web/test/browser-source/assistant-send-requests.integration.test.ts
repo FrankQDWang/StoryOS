@@ -1,5 +1,5 @@
 import { act, createElement } from "react";
-import { afterEach, expect, it } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 import { userEvent } from "vitest/browser";
 import agentRunFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-agent-run.json";
 import assistanceFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-project-assistance.json";
@@ -23,6 +23,7 @@ const TREE = `GET ${P}/manuscript/tree`;
 const CHALLENGE = `POST ${P}/anti-forgery-challenges`;
 const CREATE = `POST ${P}/agent-runs`;
 const RUN = `GET ${P}/agent-runs/${createFixture.effect.run_id}`;
+const ACTIVITY = `GET ${P}/activity`;
 const MESSAGE = "Help with this passage.";
 const UNAVAILABLE = "写作助手当前不可用。你仍可以直接写作。";
 
@@ -51,7 +52,8 @@ const drained = () => act(() => new Promise<void>((resolve) => {
  * Opens the panel with one selection reference on a fake Server, and forgets the requests of the open. `answers`
  * replaces the answer of a later request, and the fake holds the answer of each later request of `held` until `release`.
  */
-async function openPanel({ answers = {}, held = [] }: { answers?: Record<string, () => Response>;
+async function openPanel({ answers = {}, held = [] }: {
+  answers?: Record<string, (init: RequestInit | undefined) => Response>;
   held?: string[] } = {}) {
   const requests: string[] = [];
   const unexpected: string[] = [];
@@ -126,12 +128,17 @@ async function openPanel({ answers = {}, held = [] }: { answers?: Record<string,
   read.clear();
   opened = true;
   return {
-    requests, timers,
+    requests, timers, watch,
     send: async () => {
       await userEvent.type(host.querySelector("textarea")!, MESSAGE);
       await userEvent.click(host.querySelector("button.send-button")!);
     },
     isHeld: (route: string) => releases.has(route),
+    /** Presses `刷新` when the panel shows it. */
+    refresh: async () => {
+      await expect.poll(() => host.querySelector("[data-assistant-inspect]")).not.toBeNull();
+      await act(async () => { host.querySelector<HTMLButtonElement>("[data-assistant-inspect]")!.click(); });
+    },
     release: async (route: string) => { await act(async () => { releases.get(route)!(); }); },
     /** Waits until the panel read the answer of `route` and took each step that follows it. */
     handled: async (route: string) => {
@@ -164,18 +171,130 @@ it("sends the tree read and the Challenge request, then the command, then the Ru
       .toEqual({ pair: [TREE, CHALLENGE].sort(), rest: [CREATE, RUN, `${RUN}/watch`] });
   });
 
-// ADR 0112 section 6: a failed Run read after the send gives the sentence of its HTTP status, and the panel stops.
+// ADR 0112 section 6: a Run read after the send that gets no answer gives P1, and the panel reads again after 1 s. The
+// status 401 gives P2, and the panel sends no more request for the Run.
 it.each([
-  ["401", () => problem("authentication_required", 401), "登录状态已过期，请刷新页面。"],
-  ["404", () => problem("resource_unavailable", 404), "请求结果暂不可读取，请稍后检查。"],
-] as const)("shows the sentence of the status %s of the Run read after the send, and opens no Run Watch",
-  async (_, failure, sentence) => {
-    const panel = await openPanel({ answers: { [RUN]: failure } });
-    await panel.send();
-    await expect.poll(() => panel.view().status).toBe(sentence);
-    await drained();
+  ["no answer, waits 1 s, and then reads the Run again", () => { throw new TypeError("Failed to fetch"); }, 1_000,
+    [CREATE, RUN, RUN], "无法确认请求结果，请稍后检查。"],
+  ["the status 401, shows P2 and sends no more request for the Run", () => problem("authentication_required", 401),
+    60_000, [CREATE, RUN], "登录状态已过期，请刷新页面。"],
+] as const)("after a Run read after the send that gets %s", async (_, answer, later, requests, status) => {
+  const panel = await openPanel({ answers: { [RUN]: answer }, held: [CREATE] });
+  await panel.send();
+  await expect.poll(() => panel.isHeld(CREATE)).toBe(true);
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  cleanup.push(async () => { vi.useRealTimers(); });
 
-    expect(panel.requests.slice(2)).toEqual([CREATE, RUN]);
+  await panel.release(CREATE);
+  await drained();
+  const shown = [...panel.requests];
+  await act(async () => { vi.advanceTimersByTime(999); });
+  await drained();
+  const early = [...panel.requests];
+  await act(async () => { vi.advanceTimersByTime(later - 999); });
+  await drained();
+
+  expect({ shown: shown.slice(2), early: early.slice(2), later: panel.requests.slice(2), status: panel.view().status })
+    .toEqual({ shown: [CREATE, RUN], early: [CREATE, RUN], later: requests, status });
+});
+
+const WATCH = `${RUN}/watch`;
+const SOURCES = `${RUN}/research-sources`;
+const P1 = "无法确认请求结果，请稍后检查。";
+const P2 = "登录状态已过期，请刷新页面。";
+const stream = (body: string) => () => new Response(body, { headers: { "content-type": "text/event-stream" } });
+/** The Activity of the admitted Run of the stored request. */
+const found = () => stream(`data: ${JSON.stringify({ event_kind: "agent_run_created", project_scope: scope,
+  correlation_id: (JSON.parse(sessionStorage.getItem(`prose_request:${OWNER}:${PROJECT}`)!) as { correlationId: string })
+    .correlationId, payload: { run_id: createFixture.effect.run_id } })}\n\n`)();
+const page = (name: "pagehide" | "pageshow") =>
+  act(async () => { globalThis.dispatchEvent(new PageTransitionEvent(name, { persisted: true })); });
+type Panel = Awaited<ReturnType<typeof openPanel>>;
+/** Presses `刷新`, and waits until `value` of the panel is `expected`. */
+const refreshed = (value: (panel: Panel) => unknown, expected: unknown) => async (panel: Panel) => {
+  await panel.refresh();
+  await expect.poll(() => value(panel)).toBe(expected);
+};
+/** The answers and holds of each step, the steps before the admission, and the steps after it. */
+const STEPS: Record<string, { answers?: Record<string, () => Response>; held?: string[];
+  before?: (panel: Panel) => Promise<void>; after?: (panel: Panel) => Promise<unknown> }> = {
+  idle: {},
+  search: { answers: { [ACTIVITY]: stream("") }, held: [ACTIVITY],
+    before: refreshed((panel) => panel.isHeld(ACTIVITY), true), after: (panel) => panel.release(ACTIVITY) },
+  read: { answers: { [ACTIVITY]: found }, held: [RUN], before: refreshed((panel) => panel.isHeld(RUN), true),
+    after: (panel) => panel.release(RUN) },
+  open: { answers: { [ACTIVITY]: found }, before: refreshed((panel) => panel.watch.open, 1) },
+  watch: { answers: { [ACTIVITY]: found }, before: async (panel) => {
+    await refreshed(() => panel.watch.open, 1)(panel);
+    await act(async () => { panel.watch.last.send({ ...agentRunFixture, project_scope: scope,
+      run_id: createFixture.effect.run_id }); });
+    await expect.poll(() => panel.watch.last.read).toBe(true);
+  } },
+  settled: { answers: { [ACTIVITY]: found, [RUN]: () => jsonResponse({ ...agentRunFixture, project_scope: scope,
+    run_id: createFixture.effect.run_id, status: "completed" }), [SOURCES]: () => problem("resource_unavailable", 404) },
+  before: refreshed((panel) => panel.requests.includes(SOURCES), true) },
+  wait: { answers: { [ACTIVITY]: () => problem("project_store_unavailable", 503) },
+    before: refreshed((panel) => panel.view().status, P1) },
+  stop: { answers: { [ACTIVITY]: () => problem("authentication_required", 401) },
+    before: refreshed((panel) => panel.view().status, P2) },
+  hidden: { before: () => page("pagehide"), after: async (panel) => {
+    const hidden = panel.requests.slice(2);
+    await page("pageshow");
+    return hidden;
+  } },
+  close: { before: (panel) => panel.leave() },
+};
+
+// The decision after review round 3: the send starts the follow, and its admission is a request for a read in the step
+// of the follow. An admission starts no second read and no second Run Watch for a Run that the follow has. A send with
+// no answer shows P1 only while the panel has no answer of its Run.
+it.each([
+  ["idle", false, [CREATE, RUN, WATCH], null, 1],
+  ["search", false, [CREATE, ACTIVITY, RUN, WATCH], null, 1],
+  ["read", false, [CREATE, ACTIVITY, RUN, WATCH], null, 1],
+  ["open", false, [CREATE, ACTIVITY, RUN, WATCH], null, 1],
+  ["watch", false, [CREATE, ACTIVITY, RUN, WATCH], null, 1],
+  ["settled", false, [CREATE, ACTIVITY, RUN, SOURCES], null, 0],
+  ["settled", true, [CREATE, ACTIVITY, RUN, SOURCES], null, 0],
+  ["wait", false, [CREATE, ACTIVITY, RUN, WATCH], null, 1],
+  ["stop", false, [CREATE, ACTIVITY], P2, 0],
+  ["hidden", false, [CREATE, RUN, WATCH], null, 1],
+  ["close", false, [CREATE], undefined, 0],
+] as const)("step × admission: %s, the acknowledgement lost: %s", async (step, lost, requests, status, open) => {
+  const { answers = {}, held = [], before, after } = STEPS[step]!;
+  const panel = await openPanel({ held: [CREATE, ...held], answers: { ...answers,
+    ...lost ? { [CREATE]: () => { throw new TypeError("Failed to fetch"); } } : {} } });
+  await panel.send();
+  await expect.poll(() => panel.isHeld(CREATE)).toBe(true);
+  await before?.(panel);
+
+  await panel.release(CREATE);
+  await drained();
+  const hidden = await after?.(panel);
+  await expect.poll(() => panel.requests.slice(2)).toEqual(requests);
+  await drained();
+
+  expect({ requests: panel.requests.slice(2), hidden: step === "hidden" ? hidden : undefined, open: panel.watch.open,
+    status: step === "close" ? undefined : panel.view().status }).toEqual({ requests,
+    hidden: step === "hidden" ? [CREATE] : undefined, open, status });
+});
+
+// The decision in the review of the fix of round 3: the follow of a send that starts after `pagehide` keeps the read of
+// its admission until `pageshow`.
+it("sends no Run read and opens no Run Watch until `pageshow` for a send whose Challenge answers after `pagehide`",
+  async () => {
+    const panel = await openPanel({ held: [CHALLENGE] });
+    await panel.send();
+    await expect.poll(() => panel.isHeld(CHALLENGE)).toBe(true);
+    await page("pagehide");
+    await panel.release(CHALLENGE);
+    await panel.handled(CREATE);
+    const hidden = { requests: panel.requests.slice(2), open: panel.watch.open };
+    await page("pageshow");
+    await expect.poll(() => panel.watch.open).toBe(1);
+
+    expect({ hidden, requests: panel.requests.slice(2) })
+      .toEqual({ hidden: { requests: [CREATE], open: 0 }, requests: [CREATE, RUN, WATCH] });
   });
 
 it("opens the tree read and the Challenge request at the same time", async () => {

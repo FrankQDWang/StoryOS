@@ -6,6 +6,8 @@ pub const MANUSCRIPT_SEARCH_LIMIT_PROFILE_REVISION: &str = "storyos.foundation.a
 pub(super) const MANUSCRIPT_SEARCH_PROJECTION_KIND: &str = "manuscript_search";
 pub(super) const MANUSCRIPT_SEARCH_PAGE_ITEM_LIMIT: usize =
     storyos_core::MANUSCRIPT_SEARCH_MATCH_LIMIT;
+/// The count of characters of the Block text that a match shows on each side of the match.
+const MANUSCRIPT_SEARCH_SIDE_CHARS: usize = 20;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum ManuscriptSearchSelection {
@@ -78,12 +80,22 @@ pub trait ManuscriptSearchReader: Sync {
     ) -> impl Future<Output = Result<ManuscriptSearchRead, ProjectReadError>> + Send;
 }
 
+/// The text of the Block on one side of a match: whole characters up to the side limit, and
+/// `truncated` when the Block has more text on that side.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ManuscriptSearchSide {
+    pub text: String,
+    pub truncated: bool,
+}
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ManuscriptSearchMatch {
     pub chapter_id: ChapterId,
     pub manuscript_block_id: String,
     pub start: u64,
     pub end: u64,
+    pub before: ManuscriptSearchSide,
+    pub after: ManuscriptSearchSide,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -187,13 +199,33 @@ fn evaluate_search(
                         break;
                     }
                     utf16 += utf16_len(&block.text[byte..start_byte]);
+                    byte = start_byte + request.query_text.len();
+                    let head = &block.text[..start_byte];
+                    let tail = &block.text[byte..];
+                    // Each side has whole characters, so a cut divides no UTF-8 or UTF-16 sequence.
+                    let first = head
+                        .char_indices()
+                        .rev()
+                        .nth(MANUSCRIPT_SEARCH_SIDE_CHARS - 1)
+                        .map_or(0, |(index, _)| index);
+                    let last = tail
+                        .char_indices()
+                        .nth(MANUSCRIPT_SEARCH_SIDE_CHARS)
+                        .map_or(tail.len(), |(index, _)| index);
                     items.push(ManuscriptSearchMatch {
                         chapter_id: chapter.chapter_id.clone(),
                         manuscript_block_id: block.manuscript_block_id.clone(),
                         start: utf16,
                         end: utf16 + query_utf16,
+                        before: ManuscriptSearchSide {
+                            text: head[first..].to_owned(),
+                            truncated: first > 0,
+                        },
+                        after: ManuscriptSearchSide {
+                            text: tail[..last].to_owned(),
+                            truncated: last < tail.len(),
+                        },
                     });
-                    byte = start_byte + request.query_text.len();
                     utf16 += query_utf16;
                 }
                 if truncated {

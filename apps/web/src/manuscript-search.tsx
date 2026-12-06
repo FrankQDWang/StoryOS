@@ -7,6 +7,13 @@ import {
   type SearchManuscriptResponse,
 } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 
+import type { ManuscriptPlace } from "./manuscript-editor.tsx";
+
+/** The place of a search match in the manuscript. */
+export interface SearchPlace extends ManuscriptPlace {
+  chapterId: string;
+}
+
 type SearchOutcome =
   | {
     kind: "ready";
@@ -40,13 +47,13 @@ export function ManuscriptSearchPanel({
   baseUrl,
   fetchImpl,
   chapterTitles,
-  onSelectChapter,
+  onSelectMatch,
 }: {
   projectId: string;
   baseUrl: string;
   fetchImpl: typeof fetch;
   chapterTitles: ReadonlyMap<string, string>;
-  onSelectChapter?: (chapterId: string) => void;
+  onSelectMatch?: (place: SearchPlace) => void;
 }) {
   const [query, setQuery] = useState("");
   const [selection, setSelection] = useState<ManuscriptSearchSelection>("current_chapter");
@@ -191,9 +198,17 @@ export function ManuscriptSearchPanel({
                     >
                       <button
                         type="button"
-                        onClick={() => { setSelectedMatch(match); onSelectChapter?.(item.chapter_id); }}
+                        onClick={() => {
+                          setSelectedMatch(match);
+                          onSelectMatch?.({ chapterId: match.chapterId, blockId: match.manuscriptBlockId,
+                            start: match.start, end: match.end, text: outcome.query });
+                        }}
                       >
-                        {chapterTitles.get(item.chapter_id) ?? "章节暂不可读"} · 第 {item.start}–{item.end} 字
+                        <span data-search-chapter="">{chapterTitles.get(item.chapter_id) ?? "章节暂不可读"}</span>
+                        <span data-search-text="">
+                          {item.before_truncated ? "…" : ""}{item.before_text}<mark>{outcome.query}</mark>
+                          {item.after_text}{item.after_truncated ? "…" : ""}
+                        </span>
                       </button>
                     </li>
                   );

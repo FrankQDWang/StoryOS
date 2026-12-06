@@ -62,6 +62,7 @@
     "ensure_authority_history_floor()",
     "keep_undo_acceptance_receipt_immutable()",
     "normalize_acceptance_receipt_selection()",
+    "notify_storyos_run()",
     "notify_storyos_work()",
     "pass_recovery_visibility_proof(p_recovery_copy_id uuid, p_restore_proof_id uuid, p_visibility_proof_id uuid, p_isolated_target_identity text, p_chain_sha256 text, p_required_wal_member text, p_recovery_target_lsn text, p_method text, p_catalog_identity text)",
     "prepare_author_command_outcome_unknown_observation()",
@@ -477,7 +478,9 @@
         "enabled": true,
         "forced": true
       },
-      "triggers": {}
+      "triggers": {
+        "active_context_compactions_storyos_run": "CREATE TRIGGER active_context_compactions_storyos_run AFTER INSERT OR DELETE OR UPDATE ON storyos.active_context_compactions FOR EACH ROW EXECUTE FUNCTION storyos.notify_storyos_run()"
+      }
     },
     "agent_run_events": {
       "columns": {
@@ -797,6 +800,7 @@
         "forced": true
       },
       "triggers": {
+        "agent_runs_storyos_run": "CREATE TRIGGER agent_runs_storyos_run AFTER INSERT OR DELETE OR UPDATE ON storyos.agent_runs FOR EACH ROW EXECUTE FUNCTION storyos.notify_storyos_run()",
         "agent_runs_storyos_work": "CREATE TRIGGER agent_runs_storyos_work AFTER INSERT OR UPDATE ON storyos.agent_runs FOR EACH ROW WHEN (((((new.status)::text = 'queued'::text) AND (new.run_kind = ANY (ARRAY['author'::text, 'memory_capture'::text, 'memory_consolidation'::text, 'intent_pass'::text]))) OR (((new.status)::text = 'cancelled'::text) AND new.wakeup_pending AND (new.lease_expires_at IS NULL)))) EXECUTE FUNCTION storyos.notify_storyos_work()"
       }
     },
@@ -1508,7 +1512,9 @@
         "enabled": true,
         "forced": true
       },
-      "triggers": {}
+      "triggers": {
+        "authoritative_heads_storyos_run": "CREATE TRIGGER authoritative_heads_storyos_run AFTER INSERT OR DELETE OR UPDATE ON storyos.authoritative_heads FOR EACH ROW EXECUTE FUNCTION storyos.notify_storyos_run()"
+      }
     },
     "authoritative_payloads": {
       "columns": {
@@ -1906,7 +1912,9 @@
         "enabled": true,
         "forced": true
       },
-      "triggers": {}
+      "triggers": {
+        "chapter_removal_decisions_storyos_run": "CREATE TRIGGER chapter_removal_decisions_storyos_run AFTER INSERT OR DELETE OR UPDATE ON storyos.chapter_removal_decisions FOR EACH ROW EXECUTE FUNCTION storyos.notify_storyos_run()"
+      }
     },
     "command_idempotency": {
       "columns": {
@@ -2116,7 +2124,9 @@
         "enabled": true,
         "forced": true
       },
-      "triggers": {}
+      "triggers": {
+        "context_assembly_manifests_storyos_run": "CREATE TRIGGER context_assembly_manifests_storyos_run AFTER INSERT OR DELETE OR UPDATE ON storyos.context_assembly_manifests FOR EACH ROW EXECUTE FUNCTION storyos.notify_storyos_run()"
+      }
     },
     "context_reference_recoveries": {
       "columns": {
@@ -2253,7 +2263,9 @@
         "enabled": true,
         "forced": true
       },
-      "triggers": {}
+      "triggers": {
+        "context_reference_recoveries_storyos_run": "CREATE TRIGGER context_reference_recoveries_storyos_run AFTER INSERT OR DELETE OR UPDATE ON storyos.context_reference_recoveries FOR EACH ROW EXECUTE FUNCTION storyos.notify_storyos_run()"
+      }
     },
     "conversation_memory_settings": {
       "columns": {
@@ -3454,7 +3466,8 @@
         "forced": true
       },
       "triggers": {
-        "manuscript_objects_parent_volume": "CREATE TRIGGER manuscript_objects_parent_volume BEFORE INSERT OR UPDATE ON storyos.manuscript_objects FOR EACH ROW EXECUTE FUNCTION storyos.require_chapter_parent_volume()"
+        "manuscript_objects_parent_volume": "CREATE TRIGGER manuscript_objects_parent_volume BEFORE INSERT OR UPDATE ON storyos.manuscript_objects FOR EACH ROW EXECUTE FUNCTION storyos.require_chapter_parent_volume()",
+        "manuscript_objects_storyos_run": "CREATE TRIGGER manuscript_objects_storyos_run AFTER INSERT OR DELETE OR UPDATE ON storyos.manuscript_objects FOR EACH ROW EXECUTE FUNCTION storyos.notify_storyos_run()"
       }
     },
     "manuscript_revision_members": {
@@ -3951,7 +3964,9 @@
         "enabled": true,
         "forced": true
       },
-      "triggers": {}
+      "triggers": {
+        "memory_entry_versions_storyos_run": "CREATE TRIGGER memory_entry_versions_storyos_run AFTER INSERT OR DELETE OR UPDATE ON storyos.memory_entry_versions FOR EACH ROW EXECUTE FUNCTION storyos.notify_storyos_run()"
+      }
     },
     "memory_observations": {
       "columns": {
@@ -4345,7 +4360,9 @@
         "enabled": true,
         "forced": true
       },
-      "triggers": {}
+      "triggers": {
+        "model_attempts_storyos_run": "CREATE TRIGGER model_attempts_storyos_run AFTER INSERT OR DELETE OR UPDATE ON storyos.model_attempts FOR EACH ROW EXECUTE FUNCTION storyos.notify_storyos_run()"
+      }
     },
     "model_capability_profiles": {
       "columns": {
@@ -5052,7 +5069,8 @@
       },
       "triggers": {
         "project_activity_event_payloads_position_exclusive": "CREATE CONSTRAINT TRIGGER project_activity_event_payloads_position_exclusive AFTER INSERT OR DELETE OR UPDATE ON storyos.project_activity_event_payloads DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION storyos.require_activity_position_exclusive()",
-        "project_activity_event_payloads_receipt_relation_complete": "CREATE CONSTRAINT TRIGGER project_activity_event_payloads_receipt_relation_complete AFTER INSERT OR DELETE OR UPDATE ON storyos.project_activity_event_payloads DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION storyos.require_author_edit_receipt_relation()"
+        "project_activity_event_payloads_receipt_relation_complete": "CREATE CONSTRAINT TRIGGER project_activity_event_payloads_receipt_relation_complete AFTER INSERT OR DELETE OR UPDATE ON storyos.project_activity_event_payloads DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION storyos.require_author_edit_receipt_relation()",
+        "project_activity_event_payloads_storyos_run": "CREATE TRIGGER project_activity_event_payloads_storyos_run AFTER INSERT OR DELETE OR UPDATE ON storyos.project_activity_event_payloads FOR EACH ROW EXECUTE FUNCTION storyos.notify_storyos_run()"
       }
     },
     "project_activity_events": {
@@ -6486,7 +6504,9 @@
         "enabled": true,
         "forced": true
       },
-      "triggers": {}
+      "triggers": {
+        "proposal_generations_storyos_run": "CREATE TRIGGER proposal_generations_storyos_run AFTER INSERT OR DELETE OR UPDATE ON storyos.proposal_generations FOR EACH ROW EXECUTE FUNCTION storyos.notify_storyos_run()"
+      }
     },
     "proposal_heads": {
       "columns": {
@@ -6538,7 +6558,9 @@
         "enabled": true,
         "forced": true
       },
-      "triggers": {}
+      "triggers": {
+        "proposal_heads_storyos_run": "CREATE TRIGGER proposal_heads_storyos_run AFTER INSERT OR DELETE OR UPDATE ON storyos.proposal_heads FOR EACH ROW EXECUTE FUNCTION storyos.notify_storyos_run()"
+      }
     },
     "proposal_operation_reopenings": {
       "columns": {
@@ -6826,7 +6848,9 @@
         "enabled": true,
         "forced": true
       },
-      "triggers": {}
+      "triggers": {
+        "proposal_operations_storyos_run": "CREATE TRIGGER proposal_operations_storyos_run AFTER INSERT OR DELETE OR UPDATE ON storyos.proposal_operations FOR EACH ROW EXECUTE FUNCTION storyos.notify_storyos_run()"
+      }
     },
     "proposal_rejection_receipts": {
       "columns": {
@@ -7128,7 +7152,9 @@
         "enabled": true,
         "forced": true
       },
-      "triggers": {}
+      "triggers": {
+        "proposal_revisions_storyos_run": "CREATE TRIGGER proposal_revisions_storyos_run AFTER INSERT OR DELETE OR UPDATE ON storyos.proposal_revisions FOR EACH ROW EXECUTE FUNCTION storyos.notify_storyos_run()"
+      }
     },
     "proposal_stream_events": {
       "columns": {
@@ -7202,7 +7228,9 @@
         "enabled": true,
         "forced": true
       },
-      "triggers": {}
+      "triggers": {
+        "proposal_stream_events_storyos_run": "CREATE TRIGGER proposal_stream_events_storyos_run AFTER INSERT OR DELETE OR UPDATE ON storyos.proposal_stream_events FOR EACH ROW EXECUTE FUNCTION storyos.notify_storyos_run()"
+      }
     },
     "proposal_validation_conditions": {
       "columns": {
@@ -7560,7 +7588,9 @@
         "enabled": true,
         "forced": true
       },
-      "triggers": {}
+      "triggers": {
+        "proposals_storyos_run": "CREATE TRIGGER proposals_storyos_run AFTER INSERT OR DELETE OR UPDATE ON storyos.proposals FOR EACH ROW EXECUTE FUNCTION storyos.notify_storyos_run()"
+      }
     },
     "recovery_copies": {
       "columns": {
@@ -7902,7 +7932,9 @@
         "enabled": true,
         "forced": true
       },
-      "triggers": {}
+      "triggers": {
+        "research_artifacts_storyos_run": "CREATE TRIGGER research_artifacts_storyos_run AFTER INSERT OR DELETE OR UPDATE ON storyos.research_artifacts FOR EACH ROW EXECUTE FUNCTION storyos.notify_storyos_run()"
+      }
     },
     "restore_proofs": {
       "columns": {
@@ -8606,7 +8638,9 @@
         "enabled": true,
         "forced": true
       },
-      "triggers": {}
+      "triggers": {
+        "subrun_requests_storyos_run": "CREATE TRIGGER subrun_requests_storyos_run AFTER INSERT OR DELETE OR UPDATE ON storyos.subrun_requests FOR EACH ROW EXECUTE FUNCTION storyos.notify_storyos_run()"
+      }
     },
     "tool_calls": {
       "columns": {
@@ -8776,7 +8810,9 @@
         "enabled": true,
         "forced": true
       },
-      "triggers": {}
+      "triggers": {
+        "tool_calls_storyos_run": "CREATE TRIGGER tool_calls_storyos_run AFTER INSERT OR DELETE OR UPDATE ON storyos.tool_calls FOR EACH ROW EXECUTE FUNCTION storyos.notify_storyos_run()"
+      }
     },
     "tool_registration_revisions": {
       "columns": {

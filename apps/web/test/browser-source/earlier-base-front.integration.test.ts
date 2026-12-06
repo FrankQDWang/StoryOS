@@ -1,5 +1,6 @@
 // ADR 0107, section 2: a tab that comes to the front shows the later Revision of another tab, with its own input on it.
 import { afterEach, expect, it, vi } from "vitest";
+import { userEvent } from "vitest/browser";
 
 import assistanceFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-project-assistance.json";
 import setCurrentChapterFixture from "../../../../generated/golden-wire/storyos-public-release-1/set-current-chapter.json";
@@ -284,6 +285,14 @@ function fakeServer(applies?: Revision | Revision[]) {
       return jsonResponse({ schema_id: "storyos.query.apply-author-edit-outcome.response.v2",
         correlation_id: "018f0000-0000-7001-8000-000000000a73", project_scope: scenario.project.project_scope,
         outcome: answers[hooks.outcome] });
+    }
+    if (route === `POST ${project}/queries/manuscript-search`) {
+      // The match `渡口` of the second Block.
+      return jsonResponse({ schema_id: "storyos.query.manuscript-search.response.v1", completeness: "complete",
+        lag: "0", items: [{ chapter_id: CHAPTER, manuscript_block_id: SECOND, start: "0", end: "2", before_text: "",
+          before_truncated: false, after_text: "。", after_truncated: false }], projection_watermark: "1",
+        source_snapshot: { snapshot_id: "018f0000-0000-7001-8000-000000000a74",
+          project_scope: scenario.project.project_scope } });
     }
     unexpected.push(route);
     throw new Error(`unexpected request: ${route}`);
@@ -1269,4 +1278,38 @@ it("shows the text of a group with no Admission on its Chapter at each load, wit
   // Only the first load asks the outcome: the answer settles the group.
   expect({ requests: server.requests.slice(before).sort(), switches: server.switches, unexpected: server.unexpected })
     .toEqual({ requests: [...load, ...load, `${OUTCOME}${server.keys[0]}`].sort(), switches: [], unexpected: [] });
+});
+
+it.each([
+  { action: "no action", press: false },
+  { action: "a pointer press", press: true },
+])("gives the place of a search result clicked while the tab catches up to the editor of the later Revision, with "
+  + "$action in the editor after the click", async ({ press }) => {
+  const server = fakeServer();
+  await withView(server, async (root) => {
+    server.writeInOtherTab();
+    const creation = gate();
+    server.gates.creation = creation.opened;
+    document.dispatchEvent(new Event("visibilitychange"));
+    // The catch-up makes the editor read-only, and the new Editor Session of the later Revision waits.
+    await expect.poll(() => server.requests.includes(CREATION)
+      && !manuscriptIsEditable(manuscriptEditor(root, window))).toBe(true);
+    root.querySelector<HTMLInputElement>('input[name="manuscript-search-selection"][value="manuscript"]')!.click();
+    const input = root.querySelector<HTMLInputElement>('input[name="manuscript-search-query"]')!;
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, "渡口");
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    input.form!.requestSubmit();
+    await expect.poll(() => root.querySelector<HTMLButtonElement>("[data-search-match] button")).not.toBeNull();
+
+    root.querySelector<HTMLButtonElement>("[data-search-match] button")!.click();
+    // The read-only editor holds the place in its state until the new editor takes it.
+    if (press) await userEvent.click(manuscriptEditor(root, window).querySelector("p")!);
+    creation.open();
+
+    await expect.poll(() => shown(root), { timeout: 10_000 }).toEqual({ text: "雨夜，风起。\n渡口。", editable: true,
+      save: "saved", failure: "", stored: NEW_SESSION });
+    for (let frame = 0; frame < 5; frame += 1) await new Promise(requestAnimationFrame);
+    await expect.poll(() => getSelection()!.toString()).toBe(press ? "" : "渡口");
+    expect(server.unexpected).toEqual([]);
+  });
 });

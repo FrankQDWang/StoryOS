@@ -600,10 +600,12 @@ li[data-chapter-id] { position: relative; }
 .tree-panel :is([data-rename], [data-rename-volume], [data-rename-chapter], [data-create-volume]) input { width: 100%; min-width: 0; padding: 3px 4px; border: 1px solid #aaa295; border-radius: 2px; background: #fbfaf8; font: 13px "Noto Serif SC", "Songti SC", serif; }
 .inline-volume-creation { padding: 6px 20px 6px 42px; }
 .tree-panel :is([data-rename-volume-error], [data-rename-chapter-error], [data-create-volume-error]) { flex-basis: 100%; margin: 5px 0; font-size: 12px; }
+/* The delete question has a line of its own below the title, so the title keeps its line and its width (#2095). */
+.tree-panel :is(li[data-chapter-id], .volume-row-actions):has(> [data-confirm-delete-chapter], > [data-confirm-delete-volume])::after { content: ""; flex-basis: 100%; order: 1; }
 .tree-panel :is([data-confirm-delete-volume], [data-confirm-delete-chapter]) { margin-left: auto; }
-.tree-panel :is([data-confirm-delete-volume], [data-confirm-delete-chapter], [data-cancel-delete-volume], [data-cancel-delete-chapter]) { border: 0; background: transparent; padding: 5px; font-size: 12px; }
+.tree-panel :is([data-confirm-delete-volume], [data-confirm-delete-chapter], [data-cancel-delete-volume], [data-cancel-delete-chapter]) { order: 2; border: 0; background: transparent; padding: 5px; font-size: 12px; }
 
-.tree-panel nav > ul { overflow: auto; min-height: 0; padding: 18px 0 8px; scrollbar-width: thin; }
+.tree-panel nav > ul { overflow: auto; min-height: 0; padding: 18px 0 8px; scrollbar-width: thin; scrollbar-gutter: stable; }
 .tree-panel nav > ul > li { margin-bottom: 10px; }
 
 .tree-panel [data-manuscript-search] { flex: none; padding: 0 22px 8px; }
@@ -616,7 +618,11 @@ li[data-chapter-id] { position: relative; }
 [data-manuscript-search] button, [data-readable-export] button { border: 0; background: transparent; padding: 5px 0; cursor: pointer; }
 [data-search-outcome] { max-height: 300px; overflow: auto; }
 [data-search-outcome] ol { list-style: none; padding: 0; }
-[data-search-match] button { font-size: 12px; text-align: left; word-break: break-all; }
+[data-search-match] button { width: 100%; font-size: 12px; text-align: left; word-break: break-all; }
+[data-search-match] button > span { display: block; }
+[data-search-chapter] { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+[data-search-text] { color: #6f6c66; white-space: pre-wrap; }
+[data-search-text] mark { background: #f1e6c8; color: inherit; }
 [data-search-match-selected] { background: var(--hover); }
 .tree-footer [data-readable-export] pre { position: absolute; bottom: 75px; left: 12px; width: 236px; max-height: 300px; overflow: auto; white-space: pre-wrap; background: var(--tree-panel); border: 1px solid var(--line); padding: 12px; font: 13px/1.8 "Noto Serif SC", "Songti SC", serif; z-index: 5; }
 

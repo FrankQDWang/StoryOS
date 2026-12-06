@@ -15,6 +15,9 @@ mod create_project_challenge_tests;
 #[path = "postgres_test_lock_tests.rs"]
 mod postgres_test_lock_tests;
 #[cfg(test)]
+#[path = "run_wake_notification_tests.rs"]
+mod run_wake_notification_tests;
+#[cfg(test)]
 #[path = "work_wake_notification_tests.rs"]
 mod work_wake_notification_tests;
 #[cfg(test)]
@@ -253,7 +256,7 @@ use storyos_application::{
 
 pub use database_url::{DatabaseUrlRefusal, check_database_url};
 pub use listener_connection::{
-    ListenFailure, ListenerChannel, Liveness, WORK_CHANNEL, WakeChannel, WakeSignal,
+    ListenFailure, ListenerChannel, Liveness, RUN_CHANNEL, WORK_CHANNEL, WakeChannel, WakeSignal,
     listen_command, start_listener_connection, start_work_listener,
 };
 pub use storage_activation::{

@@ -16,18 +16,23 @@ use crate::statement_cache::Client;
 
 /// The channel of the Wake Notifications for the Worker.
 pub const WORK_CHANNEL: &str = "storyos_work";
+/// The channel of the Wake Notifications for the Run Watch of the Server.
+pub const RUN_CHANNEL: &str = "storyos_run";
 
 /// A channel of the Wake Notifications (ADR 0112 section 2).
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum WakeChannel {
     /// `storyos_work`: work for the Worker can be there.
     Work,
+    /// `storyos_run`: the Run read of a Run that works can give a new answer.
+    Run,
 }
 
 impl WakeChannel {
     fn name(self) -> &'static str {
         match self {
             Self::Work => WORK_CHANNEL,
+            Self::Run => RUN_CHANNEL,
         }
     }
 }
@@ -267,13 +272,16 @@ async fn session<F: Future<Output = Opened>>(
     for channel in channels {
         let listen = match channel.channel {
             WakeChannel::Work => client.batch_execute("LISTEN storyos_work"),
+            WakeChannel::Run => client.batch_execute("LISTEN storyos_run"),
         };
         let listened = tokio::time::timeout(TIME_LIMIT, listen).await;
         // A Wake Notification that arrived before the answer of `LISTEN` gives its signal first,
         // so that the signals keep the order of their times.
         arrived.give_all();
-        if !matches!(listened, Ok(Ok(()))) {
-            return Loss::ListenFailed;
+        match listened {
+            Ok(Ok(())) => {}
+            Ok(Err(error)) => return statement_loss(&error, Loss::ListenFailed),
+            Err(_) => return Loss::ListenFailed,
         }
         event(ListenerEvent::Listens(channel.channel));
         channel.give(WakeSignal::ListenCompleted {
@@ -365,11 +373,23 @@ fn queue_use_event(usage: f64) -> Option<ListenerEvent> {
 }
 
 /// The answer of a liveness statement in `TIME_LIMIT`. A failure or no answer is a loss.
-async fn answer_in_time<T, E>(statement: impl Future<Output = Result<T, E>>) -> Result<T, Loss> {
+async fn answer_in_time<T>(
+    statement: impl Future<Output = Result<T, tokio_postgres::Error>>,
+) -> Result<T, Loss> {
     match tokio::time::timeout(TIME_LIMIT, statement).await {
         Ok(Ok(answer)) => Ok(answer),
-        Ok(Err(_)) => Err(Loss::LivenessFailed),
+        Ok(Err(error)) => Err(statement_loss(&error, Loss::LivenessFailed)),
         Err(_) => Err(Loss::LivenessTimeout),
+    }
+}
+
+/// The loss of a statement that failed: `connection_closed` when the connection closed before
+/// the answer, also at a panic of the driver task, and `refused` for each other failure.
+fn statement_loss(error: &tokio_postgres::Error, refused: Loss) -> Loss {
+    if error.is_closed() {
+        Loss::ConnectionClosed
+    } else {
+        refused
     }
 }
 

@@ -75,6 +75,10 @@ pub(super) async fn search_manuscript_query(
                     manuscript_block_id: item.manuscript_block_id,
                     start: item.start.to_string(),
                     end: item.end.to_string(),
+                    before_text: item.before.text,
+                    before_truncated: item.before.truncated,
+                    after_text: item.after.text,
+                    after_truncated: item.after.truncated,
                 })
                 .collect();
             let page_bytes = serde_json::to_vec(&items)

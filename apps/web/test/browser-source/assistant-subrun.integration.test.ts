@@ -1,5 +1,5 @@
 import { act, createElement } from "react";
-import { beforeAll, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, expect, it, vi } from "vitest";
 import { userEvent } from "vitest/browser";
 import agentRunFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-agent-run.json";
 import assistanceFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-project-assistance.json";
@@ -122,6 +122,7 @@ async function renderPanel(run: string, reads: readonly object[], { earlier, rec
     return list[Math.min(count, list.length) - 1];
   };
   const watch = runWatchFake();
+  watches.push(watch);
   const routes = new Map<string, (init: RequestInit | undefined) => Response | Promise<Response>>([
     [`GET ${project}/assistance`, () => jsonResponse({ ...assistanceFixture, project_scope: scope })],
     [`GET ${project}/skills`, () => jsonResponse({ ...skillsFixture, project_scope: scope, skills: [] })],
@@ -175,6 +176,13 @@ async function renderPanel(run: string, reads: readonly object[], { earlier, rec
     },
   };
 }
+
+// Each test closes each Run Watch that it opened.
+const watches: ReturnType<typeof runWatchFake>[] = [];
+afterEach(() => {
+  const used = watches.splice(0);
+  expect(used.map((watch) => watch.open)).toEqual(used.map(() => 0));
+});
 
 /** Line 1, line 2, and the state attribute of each card. */
 function shownCards(cards: Element[]) {
@@ -348,7 +356,6 @@ it("reads the record again at each Run answer while the Subrun works, and stops 
     perStep.push(await sent(shown.tick));
     records.push(shownRecord());
     perStep.push(await sent(shown.tick));
-    const readRun = `GET ${project}/agent-runs/${run}`;
     const readSubrun = `GET ${project}/subruns/${subrun}`;
 
     expect([perStep, records, shown.unexpected]).toEqual([

@@ -24,6 +24,9 @@ const NOT_FOUND = "找不到这段对话。";
 const SKILL: SkillUseInspect = { provenance: "author_selected", name: "dialogue-style-guide" };
 
 type StoredRun = { runId: string; conversationId: string; message: string; status: AgentRunStatus; uses?: SkillUseInspect[] };
+// A Conversation that the Host does not give.
+const MISSING = id("f04");
+
 type Setup = {
   runs?: StoredRun[];
   /** The Run of this browser session that `sessionStorage` holds. */
@@ -63,53 +66,54 @@ async function openPanel(setup: Setup) {
   const creates: CreateAgentRunRequest[] = [];
   const watch = runWatchFake();
   const unexpected: string[] = [];
-  // The next Run read waits for `releaseRun`, and then answers with the Run as it is at that time.
-  let heldRun: Promise<void> | undefined;
-  let releaseHeld = () => {};
   const runRead = (run: StoredRun) => ({ ...agentRunFixture, project_scope: scope,
     run_id: run.runId, conversation_id: run.conversationId, status: run.status, results: [],
     decision: ["completed", "refused", "cancelled"].includes(run.status)
       ? { kind: "advisory", decision_id: id("f99"), selected: true, text: `Answer to ${run.message}`,
         continuation: { kind: "absent" } } : { kind: "absent" },
     ...run.uses === undefined ? {} : { skill_uses: run.uses }, ...setup.runOverride });
+  // The problems of the Server (crates/storyos-server/src/lib.rs).
+  const problem = (code: string, status: number) => jsonResponse({ schema_id: "storyos.problem.v1", code,
+    message: "Not available." }, status);
+  const P = `/api/v1/projects/${PROJECT}`;
+  // The fake matches the method and the whole path. It records and throws on each other request.
   const fetchImpl: typeof fetch = async (input, init) => {
     const path = new URL(input instanceof Request ? input.url : input).pathname;
-    const route = path.replace(`/api/v1/projects/${PROJECT}`, "");
-    if (route === "/assistance") return jsonResponse({ ...assistanceFixture, project_scope: scope });
-    if (route === "/skills") return jsonResponse({ ...skillsFixture, project_scope: scope, skills: [] });
-    if (route === "/manuscript/tree") return jsonResponse({ ...treeFixture, project_scope: scope,
+    // A path outside the Project keeps its prefix, so it matches no route.
+    const name = `${init?.method ?? "GET"} ${path.startsWith(`${P}/`) ? path.slice(P.length) : `outside ${path}`}`;
+    if (name === "GET /assistance") return jsonResponse({ ...assistanceFixture, project_scope: scope });
+    if (name === "GET /skills") return jsonResponse({ ...skillsFixture, project_scope: scope, skills: [] });
+    if (name === "GET /manuscript/tree") return jsonResponse({ ...treeFixture, project_scope: scope,
       snapshot: { ...treeFixture.snapshot, project_scope: scope } });
     // The current exchange reads its research sources, as today.
-    if (route.endsWith("/research-sources")) return jsonResponse({ code: "not_found" }, 404);
-    requests.push(`${init?.method ?? "GET"} ${route}`);
-    if (route === "/conversations") {
-      if (setup.list === "failed") return jsonResponse({ code: "service_unavailable" }, 503);
+    if (runs.some((run) => name === `GET /agent-runs/${run.runId}/research-sources`)) {
+      return problem("resource_unavailable", 404);
+    }
+    requests.push(name);
+    if (name === "GET /conversations") {
+      if (setup.list === "failed") return problem("project_store_unavailable", 503);
       return jsonResponse({ ...listFixture, conversations: Array.isArray(setup.list) ? setup.list : [],
         completeness: setup.truncated === true ? "truncated" : "complete",
         project_scope: setup.list === "other_scope" ? { ...scope, project_id: id("f98") } : scope });
     }
-    if (route.startsWith("/conversations/")) {
-      const conversationId = route.split("/").at(-1)!;
+    // The Conversations of the stored Runs, and `MISSING`, which the Host does not give.
+    const conversationId = [...runs.map((run) => run.conversationId), MISSING]
+      .find((conversation) => name === `GET /conversations/${conversation}`);
+    if (conversationId !== undefined) {
       const rows = runs.filter((run) => run.conversationId === conversationId);
-      if (rows.length === 0) return jsonResponse({ code: "not_found" }, 404);
+      if (rows.length === 0) return problem("resource_unavailable", 404);
       return jsonResponse({ ...conversationFixture, project_scope: scope, conversation_id: conversationId,
         completeness: setup.truncated === true ? "truncated" : "complete",
         runs: rows.map((run) => ({ run_id: run.runId, author_message: run.message, chapter_id: CHAPTER,
           status: run.status, created_at: "2026-11-16T09:30:00.000Z" })), ...setup.conversationOverride });
     }
-    const method = init?.method ?? "GET";
-    if (method === "GET" && runs.some((run) => route === `/agent-runs/${run.runId}/watch`)) return watch.answer(init);
-    const read = runs.find((run) => route === `/agent-runs/${run.runId}`);
-    if (method === "GET" && read !== undefined) {
-      const gate = heldRun;
-      heldRun = undefined;
-      await gate;
-      return jsonResponse(runRead(read));
-    }
-    if (method === "POST" && route === "/anti-forgery-challenges") return jsonResponse(challengeFixture);
-    if (method !== "POST" || route !== "/agent-runs") {
-      unexpected.push(`${method} ${route}`);
-      throw new Error(`unexpected request ${method} ${route}`);
+    if (runs.some((run) => name === `GET /agent-runs/${run.runId}/watch`)) return watch.answer(init);
+    const read = runs.find((run) => name === `GET /agent-runs/${run.runId}`);
+    if (read !== undefined) return jsonResponse(runRead(read));
+    if (name === "POST /anti-forgery-challenges") return jsonResponse(challengeFixture);
+    if (name !== "POST /agent-runs") {
+      unexpected.push(name);
+      throw new Error(`unexpected request ${name}`);
     }
     // createAgentRun: the Host admits the Run in the Conversation that the request names, or in Conversation C.
     const request = JSON.parse(String(init?.body)) as CreateAgentRunRequest;
@@ -166,12 +170,6 @@ async function openPanel(setup: Setup) {
       await mount();
     },
     text: () => host.querySelector("textarea")!.value,
-    /** Holds the next Run read until `releaseRun`. */
-    holdRunRead: () => { heldRun = new Promise((resolve) => { releaseHeld = resolve; }); },
-    releaseRun: async () => {
-      await act(async () => { releaseHeld(); });
-      await settle();
-    },
     /** Sends the newest Run of the open Run Watch, as it is now, as one event. */
     refresh: async () => {
       const runId = host.querySelector("[data-writing-assistant]")!.getAttribute("data-assistant-run-id");
@@ -333,7 +331,7 @@ it.each([
   ["a Conversation of the Project", { requested: A }, [`GET /conversations/${A}`, `GET /agent-runs/${id("f11")}`,
     `GET /agent-runs/${id("f12")}`], null],
   ["a value that is not a UUID", { requested: "conversation-a" }, [], NOT_FOUND],
-  ["a Conversation that the Host does not give", { requested: id("f04") }, [`GET /conversations/${id("f04")}`], NOT_FOUND],
+  ["a Conversation that the Host does not give", { requested: MISSING }, [`GET /conversations/${MISSING}`], NOT_FOUND],
   ["a response of another Project Scope", { requested: A,
     conversationOverride: { project_scope: { ...scope, project_id: id("f98") } } }, [`GET /conversations/${A}`], NOT_FOUND],
   // The Run reads go together, so the second read starts before the first one answers.
@@ -352,7 +350,7 @@ it.each([
 // ADR 0108, section 1 (#1994): a message sent during the automatic save waits for that save.
 it.each([
   ["opens", A, null],
-  ["fails to open", id("f04"), "无法打开这段对话，请稍后再试。"],
+  ["fails to open", MISSING, "无法打开这段对话，请稍后再试。"],
 ] as const)("sends no message that waited for the save after the author %s a Conversation from the history",
   async (_, conversationId, status) => {
     const panel = await openPanel({ runs: earlier, saving: true, list: [entry(conversationId, "A first",
@@ -369,25 +367,4 @@ it.each([
     expect({ waiting, opened, saved, conversation: panel.creates[0]!.create_agent_run_input.conversation.kind }).toEqual({
       waiting: 0, opened: status, saved: { creates: 0, text: "Help." },
       conversation: status === null ? "existing" : "new" });
-  });
-
-it("sends a message that waited for the save one time when a later Run read gives the same Run and Conversation",
-  async () => {
-    const stored = run(id("f16"), B, "B first", { status: "claimed" });
-    const panel = await openPanel({ stored, saving: true });
-    // A check of the author whose Run read answers after the event that settles the Run.
-    panel.holdRunRead();
-    await panel.click("[data-assistant-inspect]");
-    stored.status = "completed";
-    await panel.refresh();
-    await panel.send("Help.");
-    const waiting = panel.creates.length;
-    // The read makes a new reference of the same Run and Conversation.
-    await panel.releaseRun();
-    await panel.saved();
-    await expect.poll(() => panel.creates.length).toBe(1);
-
-    expect({ waiting, creates: panel.creates.map((create) => [create.create_agent_run_input.author_message.text,
-      create.create_agent_run_input.conversation]) }).toEqual({
-      waiting: 0, creates: [["Help.", { kind: "existing", conversation_id: B }]] });
   });

@@ -2,6 +2,7 @@ import { act, createElement } from "react";
 import { expect, it } from "vitest";
 import agentRunFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-agent-run.json";
 import assistanceFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-project-assistance.json";
+import skillsFixture from "../../../../generated/golden-wire/storyos-public-release-1/list-skills.json";
 import { WritingAssistantPanel } from "../../src/writing-assistant-panel.tsx";
 import { openPanelHost, seedProseRequest } from "./assistant-panel-harness.ts";
 import { CHAPTER, OWNER, PROJECT, jsonResponse } from "./scenario.ts";
@@ -55,20 +56,26 @@ it.each([
     correlationId: "018f0000-0000-7001-8000-000000000c66", idempotencyKey: "018f0000-0000-7001-8000-000000000c67",
     snapshotId: "018f0000-0000-7001-8000-000000000c68", runId: RUN, conversationId: agentRunFixture.conversation_id,
   });
-  // A stopped request opens no Run Watch.
-  const watches: string[] = [];
-  const fetchImpl: typeof fetch = async (input) => {
-    const path = new URL(input instanceof Request ? input.url : input).pathname;
-    if (path.endsWith("/assistance")) {
-      return jsonResponse({ ...assistanceFixture, project_scope: scope });
-    }
-    if (path.endsWith(`/agent-runs/${RUN}`)) {
+  // The fake serves only these requests. It records each other request, for example a Run Watch, which a stopped
+  // request does not open.
+  const P = `/api/v1/projects/${PROJECT}`;
+  const unexpected: string[] = [];
+  const fetchImpl: typeof fetch = async (input, init) => {
+    const name = `${init?.method ?? "GET"} ${new URL(input instanceof Request ? input.url : input).pathname}`;
+    if (name === `GET ${P}/assistance`) return jsonResponse({ ...assistanceFixture, project_scope: scope });
+    if (name === `GET ${P}/skills`) return jsonResponse({ ...skillsFixture, project_scope: scope, skills: [] });
+    if (name === `GET ${P}/agent-runs/${RUN}`) {
       return jsonResponse({ ...agentRunFixture, project_scope: scope, run_id: RUN,
         decision: { kind: "absent" }, original_result_retrieval: { kind: "absent" },
         unknown_create_successor: { kind: "absent" }, ...run });
     }
-    if (path.endsWith("/watch")) watches.push(path);
-    throw new Error(`Unexpected request ${path}`);
+    // The panel reads the research sources of a settled Run. These tests are not about them.
+    if (name === `GET ${P}/agent-runs/${RUN}/research-sources`) {
+      return jsonResponse({ schema_id: "storyos.problem.v1", code: "resource_unavailable", message: "Not available." },
+        404);
+    }
+    unexpected.push(name);
+    throw new Error(`Unexpected request ${name}`);
   };
   const panel = openPanelHost();
   const { host, root } = panel;
@@ -93,7 +100,7 @@ it.each([
       runStatus: host.querySelector("[data-assistant-run-status]")?.textContent ?? null,
       newConversationEnabled: newConversation?.disabled === false,
       sendLabel: host.querySelector(".send-button")?.getAttribute("aria-label") ?? null,
-      watches,
+      unexpected,
     }).toEqual({
       result: sentence,
       researchControl: false,
@@ -101,7 +108,7 @@ it.each([
       runStatus: null,
       newConversationEnabled: true,
       sendLabel: "发送",
-      watches: [],
+      unexpected: [],
     });
   } finally {
     await panel.close();

@@ -6,7 +6,7 @@ import {
   type SubrunStepInspect,
 } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { AnswerText } from "./answer-text.tsx";
-import { FIRST_WAIT_MS, LAST_WAIT_MS, triesAgain } from "./run-watch.ts";
+import { FIRST_WAIT_MS, LAST_WAIT_MS, failureOf } from "./run-watch.ts";
 import type { AssistantContext } from "./writing-assistant-panel.tsx";
 
 /** The limit of RunSteps of a Subrun: `SUBRUN_MAX_RUN_STEPS` of `storyos-core`. */
@@ -114,7 +114,7 @@ function SubrunDrawer({ context, subrunId, answers, onClose }: {
         if (!active) return;
         reading = false;
         setUnreadable(true);
-        if (ended || !triesAgain(error)) {
+        if (ended || !failureOf(error).again) {
           ended = true;
           return;
         }

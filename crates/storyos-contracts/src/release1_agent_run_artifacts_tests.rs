@@ -16,6 +16,13 @@ fn agent_run_query_rejects_malformed_captured_settings_revision() {
     )
     .expect("positive AgentRun response must be JSON");
     assert!(validator.is_valid(&response));
+    // ADR 0113 section 1: the Run read has no `evidence`, and the read of one Model Attempt has an
+    // array. A null is neither form.
+    let mut attempt_read = response.clone();
+    attempt_read["evidence"] = serde_json::json!([]);
+    assert!(validator.is_valid(&attempt_read));
+    attempt_read["evidence"] = serde_json::Value::Null;
+    assert!(!validator.is_valid(&attempt_read));
     response["captured_memory_settings"] = serde_json::json!({
         "kind": "available",
         "memory_settings_revision": response["memory_settings_revision"],
