@@ -93,17 +93,19 @@ function fakeServer(workspace: EditorReadyState) {
     }
     server.requests.push(name);
     server.inFlight += 1;
-    try {
-      let answer = answers.get(name)?.shift();
-      if (answer !== undefined && "hold" in answer) {
-        answer = await new Promise<Answer | undefined>((resolve) => {
-          held.set(name, [...held.get(name) ?? [], resolve]);
-        });
-      }
-      return respond(name, answer);
-    } finally {
-      server.inFlight -= 1;
+    let answer = answers.get(name)?.shift();
+    if (answer !== undefined && "hold" in answer) {
+      answer = await new Promise<Answer | undefined>((resolve) => {
+        held.set(name, [...held.get(name) ?? [], resolve]);
+      });
     }
+    // A request ends when the client has read the body of its answer, not when the fake gives the answer. The client
+    // reads the body in a later task, and then acts on the answer in microtasks (#2105).
+    const response = respond(name, answer);
+    const text = response.text.bind(response);
+    return Object.assign(response, { text: async () => {
+      try { return await text(); } finally { server.inFlight -= 1; }
+    } });
   };
   return Object.assign(server, { fetchImpl });
 }
@@ -184,10 +186,14 @@ const nextTask = () => new Promise((resolve) => {
   channel.port1.onmessage = resolve;
   channel.port2.postMessage(undefined);
 });
-/** Runs tasks until `done` gives true. Fails after 100 tasks. */
+/**
+ * Waits one task at a time until `done`, for up to 5 s of real time. A task does not move the fake time. A step such as
+ * the Journal check reads IndexedDB, so it can take more than a fixed number of tasks.
+ */
 const until = async (done: () => boolean) => {
-  for (let turn = 0; !done(); turn += 1) {
-    if (turn === 100) throw new Error("The state did not come");
+  const end = performance.now() + 5_000;
+  while (!done()) {
+    if (performance.now() > end) throw new Error("The state did not come");
     await act(async () => { await nextTask(); });
   }
 };
