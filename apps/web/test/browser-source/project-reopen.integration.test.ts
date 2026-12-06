@@ -78,7 +78,7 @@ const OTHER = { ...PROPOSAL, proposal_id: "018f0000-0000-7001-8000-000000000894"
   revision_id: "018f0000-0000-7001-8000-000000000895", operations: PROPOSAL.operations
     .map((operation) => ({ ...operation, operation_id: "018f0000-0000-7001-8000-000000000896" })) };
 const OTHER_READ = `GET ${P}/proposals/${OTHER.proposal_id}`;
-// A third open Proposal of Chapter A, with `another`.
+// A third open Proposal of Chapter A, with `another`. With `runSource`, `PROPOSAL` comes from the Conversation Run.
 const ANOTHER = { ...PROPOSAL, proposal_id: "018f0000-0000-7001-8000-0000000008a4",
   revision_id: "018f0000-0000-7001-8000-0000000008a5", operations: PROPOSAL.operations
     .map((operation) => ({ ...operation, operation_id: "018f0000-0000-7001-8000-0000000008a6" })) };
@@ -164,7 +164,7 @@ const CHALLENGE_ROUTES: Record<string, string> = {
  */
 function fakeServer({ reads, commands = [], proposals = false, acceptance = "refused", switchAfterAcceptance = false,
   assistant, unavailable = [], lost = [], rejection = "resolved", other = false, proposalResult = false, locationB = false,
-  third = false, sessions = [SESSION], statistics = false, responseState = false, another = false }: {
+  third = false, sessions = [SESSION], statistics = false, responseState = false, another = false, runSource = false }: {
   reads: string[]; commands?: string[]; proposals?: boolean;
   /** An applied Acceptance has the Editor Session state of this page in its response (ADR 0106 section 3). */
   responseState?: boolean | "other_session" | "earlier_base" | "earlier_snapshot" | "other_chapter" | "other_project";
@@ -175,7 +175,7 @@ function fakeServer({ reads, commands = [], proposals = false, acceptance = "ref
   statistics?: boolean;
   assistant?: "available" | "unavailable"; unavailable?: string[]; lost?: string[];
   rejection?: "resolved" | "conflicted" | "refused"; other?: boolean; proposalResult?: boolean; locationB?: boolean;
-  third?: boolean; another?: boolean;
+  third?: boolean; another?: boolean; runSource?: boolean;
 }) {
   const scenario = createBrowserScenario();
   const scope = scenario.project.project_scope;
@@ -200,7 +200,8 @@ function fakeServer({ reads, commands = [], proposals = false, acceptance = "ref
   const authorEditKeys: string[] = [];
   let creations = 0;
   const open = () => ({ kind: "current_chapter" as const, current_chapter_id: state.current });
-  const current = () => state.revised ? REVISED_PROPOSAL : PROPOSAL;
+  const current = () => ({ ...state.revised ? REVISED_PROPOSAL : PROPOSAL,
+    ...runSource ? { source: { ...PROPOSAL.source, run_id: RUN } } : {} });
   const session = (): GetEditorSessionResponse => {
     const base = state.current === CHAPTER ? { ...scenario.session.base_snapshot,
       authoritative_head_revision_id: revisionA().revision_id, materialized_revision: revisionA(),
@@ -1277,13 +1278,14 @@ it("keeps the tree of a rename that the author makes while a Proposal link opens
 it("reads the list and only the Proposal of a location click, and no other of the three open Proposals", async () => {
   const server = fakeServer({ reads: [...OPEN_READS, SESSION_READ, PROPOSAL_READ, OTHER_READ, ANOTHER_READ,
     CONVERSATION_READ, RUN_READ, SOURCES_READ], commands: [SESSION_CREATE, SWITCH], assistant: "available",
-  proposalResult: true, proposals: true, other: true, another: true });
+  proposalResult: true, proposals: true, other: true, another: true, runSource: true });
   const workspace = await openWorkspace(server, `?conversation=${CONVERSATION}`);
   const link = () => workspace.root.querySelector<HTMLButtonElement>(
     `button[data-proposal-location="${PROPOSAL.operations[0]!.operation_id}"]`);
-  const read = (name: string) => server.log.started.includes(name);
-  await expect.poll(() => [link()?.disabled, ...[PROPOSAL_READ, OTHER_READ, ANOTHER_READ].map(read)])
-    .toEqual([false, true, true, true]);
+  const ready = (proposal: { proposal_id: string }) => workspace.root.querySelector(
+    `.block-proposal[data-proposal-id="${proposal.proposal_id}"]`)?.getAttribute("data-proposal-eligibility");
+  await expect.poll(() => [link()?.disabled, ...[PROPOSAL, OTHER, ANOTHER].map(ready)])
+    .toEqual([false, "eligible", "eligible", "eligible"]);
   await expect.poll(server.inFlight).toEqual([]);
   const before = server.log.started.length;
   server.hold([chapterRead(CHAPTER)]);

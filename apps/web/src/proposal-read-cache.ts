@@ -36,11 +36,7 @@ export async function readProposal(scope: ProjectScope, locator: ProposalLocator
     const { proposal } = response;
     if (response.project_scope.owner_user_id !== scope.owner_user_id
       || response.project_scope.project_id !== scope.project_id
-      || proposal.proposal_id !== locator.proposalId
-      || (locator.runId !== "" && (proposal.source.kind !== "agent_run_decision"
-        || proposal.source.run_id !== locator.runId))
-      || (locator.decisionId !== "" && (proposal.source.kind !== "agent_run_decision"
-        || proposal.source.decision_id !== locator.decisionId))) {
+      || proposal.proposal_id !== locator.proposalId || !sourceFits(proposal, locator)) {
       return { locator, failure: "stop" };
     }
     return { locator: locator.runId === "" && proposal.source.kind === "agent_run_decision" ? {
@@ -51,6 +47,11 @@ export async function readProposal(scope: ProjectScope, locator: ProposalLocator
   }
 }
 
+/** True when `proposal` comes from the Run and the decision that `locator` names, when it names them. */
+const sourceFits = ({ source }: BlockProposalInspect, { runId, decisionId }: ProposalLocator) => (runId === ""
+  && decisionId === "") || (source.kind === "agent_run_decision" && (runId === "" || source.run_id === runId)
+  && (decisionId === "" || source.decision_id === decisionId));
+
 /**
  * One read and its outcome. `firstHead` is the head of the first list answer after the start of the read that has its
  * Proposal. Only a failure with no start head uses it.
@@ -58,17 +59,16 @@ export async function readProposal(scope: ProjectScope, locator: ProposalLocator
 type Entry = { read: Promise<ProposalRead>; locator: ProposalLocator; done?: ProposalRead; firstHead?: string | undefined };
 
 /**
- * The Proposal reads of one display for one scope, Chapter, and Server (#2105). A refresh removes only the reads that
- * it names, so the next `read` of such a Proposal goes to the Server, and each other `read` gives the earlier read.
- * At each list answer and at each outcome of a read, the cache removes each read of a listed Proposal that has an
- * outcome and is not current (`currentRead`). An open read stays until its outcome. A read that fails with `again`
- * reads again after a wait: 1 s, doubled to 8 s, and an answer starts the waits again (ADR 0112 section 6). At the end
- * of a wait, the display reads only the Proposals that it needs.
+ * The Proposal reads of one display for one scope, Chapter, and Server (#2105). At each list answer and at each outcome
+ * of a read, the cache removes each read of a listed Proposal that has an outcome and is not current (`currentRead`).
+ * An open read stays until its outcome. A read that fails with `again` reads again after a wait: 1 s, doubled to 8 s,
+ * and an answer starts the waits again (ADR 0112 section 6).
  */
 export class ProposalReadCache {
   private readonly entries = new Map<string, Entry>();
   private readonly waits = new Map<string, ReturnType<typeof retryWaits>>();
   private heads = new Map<string, string>();
+  private refreshed: { full: readonly unknown[]; refreshKey: number } | undefined;
 
   private readonly identity: readonly unknown[];
   private readonly request: (locator: ProposalLocator) => Promise<ProposalRead>;
@@ -87,18 +87,21 @@ export class ProposalReadCache {
       && identity.every((value, index) => Object.is(value, this.identity[index]));
   }
 
-  /** Reads again each Proposal whose read has an outcome. An open read stays. */
-  refreshAll() {
+  /**
+   * Applies the two causes of a refresh. A change of `full` (a settled Author Edit, a decision, an Author Undo) reads
+   * again each read with an outcome. A new `refreshKey` reads again each Proposal that its reports name, also after an
+   * open read, and each failed read.
+   */
+  refreshFor(full: readonly unknown[], refreshKey: number, reportedAt: ReadonlyMap<string, number>) {
+    const earlier = this.refreshed;
+    this.refreshed = { full, refreshKey };
+    if (earlier === undefined) return;
+    const all = full.some((value, index) => !Object.is(value, earlier.full[index]));
+    const named = earlier.refreshKey === refreshKey ? new Set<string>() : new Set([...reportedAt].flatMap(
+      ([proposalId, key]) => key > earlier.refreshKey && key <= refreshKey ? [proposalId] : []));
     for (const [proposalId, entry] of [...this.entries]) {
-      if (entry.done !== undefined) this.entries.delete(proposalId);
-    }
-  }
-
-  /** Reads again each of `proposalIds`, also after an open read, and each Proposal whose read failed. */
-  refresh(proposalIds: Iterable<string>) {
-    for (const proposalId of proposalIds) this.entries.delete(proposalId);
-    for (const [proposalId, entry] of [...this.entries]) {
-      if (entry.done !== undefined && entry.done.proposal === undefined) this.entries.delete(proposalId);
+      if (named.has(proposalId) || (entry.done !== undefined && (all
+        || (earlier.refreshKey !== refreshKey && entry.done.proposal === undefined)))) this.entries.delete(proposalId);
     }
   }
 
@@ -128,12 +131,13 @@ export class ProposalReadCache {
   }
 
   read(locator: ProposalLocator): Promise<ProposalRead> {
+    // One read of a Proposal serves each locator of that Proposal. Its answer is checked against the locator that asks:
+    // an answer of another source is a failure that stops. A failure goes to the wait or to the next refresh.
     const earlier = this.entries.get(locator.proposalId);
-    if (earlier !== undefined && earlier.locator.runId === locator.runId
-      && earlier.locator.decisionId === locator.decisionId) return earlier.read;
-    // A locator with no Run is less strict, so a read of the Proposal with a Run also gives its Proposal. A failure of
-    // that read goes to the wait or to the next refresh, as each failure does.
-    if (earlier !== undefined && locator.runId === "" && locator.decisionId === "") return earlier.read;
+    if (earlier !== undefined) {
+      return earlier.read.then((result) => result.proposal === undefined || sourceFits(result.proposal, locator)
+        ? result : { locator, failure: "stop", startHead: result.startHead });
+    }
     const startHead = this.heads.get(locator.proposalId);
     const read = this.request(locator).then((result) => ({ ...result, startHead }));
     const entry: Entry = { locator, read };
@@ -141,11 +145,12 @@ export class ProposalReadCache {
     void read.then((result) => {
       entry.done = result;
       if (this.entries.get(locator.proposalId) !== entry) return;
+      // Each answer sets the wait back to 1 s, also an answer that is not current.
+      if (result.proposal !== undefined) this.waits.delete(locator.proposalId);
       if (!this.current(locator.proposalId, entry)) {
         this.entries.delete(locator.proposalId);
         this.readAgain();
-      } else if (result.proposal !== undefined) this.waits.delete(locator.proposalId);
-      else if (result.failure === "again") this.wait(locator.proposalId, entry);
+      } else if (result.failure === "again") this.wait(locator.proposalId, entry);
     });
     return read;
   }

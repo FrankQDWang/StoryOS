@@ -579,8 +579,11 @@ it.each([
   { acceptance: "a refused Acceptance", effect: { kind: "refused", reason: "not_eligible" } as AcceptProposalEffect,
     retry: false, open: same, decided: same, listed: true,
     shown: { card: true, status: "此次接受已被拒绝，候选文字仍保留。" } },
+  // A failed reopen after a retry that is not applied goes to the handler of `main`: it opens the Project again.
+  { acceptance: "a refused retry", effect: { kind: "refused", reason: "not_eligible" } as AcceptProposalEffect,
+    retry: true, open: same, decided: same, listed: true, shown: { card: true, status: "此次接受已被拒绝，候选文字仍保留。" } },
 ])("shows the message to reload only for an applied Acceptance after $acceptance and a failed reopen", async ({
-  effect, retry, open, decided, listed, shown }) => {
+  acceptance, effect, retry, open, decided, listed, shown }) => {
   const test = await openJournalAppendTestWorkspace();
   const workspace = test.workspace;
   const proposal = open(candidateFor(workspace));
@@ -592,7 +595,9 @@ it.each([
     return answer(input, init);
   }, listed ? { proposals: [decided(proposal)], completeness: "complete" } : NO_PROPOSAL);
   await withActEnvironment(async () => {
+    const reopens: boolean[] = [];
     const tab = await renderTab(workspace, [], server.fetchImpl, async (settled) => {
+      reopens.push(settled);
       if (settled) throw new Error("The reopen failed.");
     });
     const card = () => tab.host.querySelector<HTMLElement>(`.block-proposal[data-proposal-id="${proposal.proposal_id}"]`);
@@ -610,7 +615,9 @@ it.each([
       server.release(server.list);
       await expect.poll(() => server.answered(server.list)).toBe(true);
       await expect.poll(() => ({ card: card() !== null, status: status() })).toEqual(shown);
-      expect({ failures: tab.failures, unexpected: server.unexpected }).toEqual({ failures: [], unexpected: [] });
+      expect({ reopens, failures: tab.failures, unexpected: server.unexpected }).toEqual({
+        reopens: retry ? [false, true, ...acceptance === "a refused retry" ? [false] : []] : [true], failures: [],
+        unexpected: [] });
     } finally {
       await tab.unmount(); await test.close();
     }

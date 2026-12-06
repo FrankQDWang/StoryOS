@@ -285,34 +285,24 @@ export function BlockProposalDisplay({
     onSuggestionListRef.current?.(journalAccepts ? suggestionList.heads : undefined, suggestionList.refreshKey);
   }, [suggestionList, inputChecked]);
 
-  // The Proposal reads of this display (#2105). A settled Author Edit or a decision reads again each needed Proposal
-  // whose read has an outcome. A new `refreshKey` reads again the Proposals that its reports name. Each refresh also
-  // reads again a Proposal with no answer. A list answer and an outcome of a read read again each Proposal whose read
-  // is not current (`currentRead`).
+  // The Proposal reads of this display (#2105): `ProposalReadCache` gives the rules of a refresh and of a current read.
   const proposalReads = useRef<ProposalReadCache>(undefined);
-  const readRefresh = useRef<{ full: readonly unknown[]; refreshKey: number }>(undefined);
   const [readAgainCount, setReadAgainCount] = useState(0);
   const listHeads = openList.kind === "listed" ? openList.heads.join("|") : "";
   useEffect(() => {
     let active = true;
     const identity = [scope.owner_user_id, scope.project_id, chapterId, editorProps.baseUrl, editorProps.fetchImpl];
-    const full = [settlementRefresh, settlements];
     let cache = proposalReads.current;
-    const earlier = readRefresh.current;
     if (cache === undefined || !cache.matches(identity)) {
       cache = new ProposalReadCache(identity, (locator) => readProposal(scope, locator, editorProps.baseUrl,
         editorProps.fetchImpl), () => setReadAgainCount((value) => value + 1));
       proposalReads.current = cache;
-    } else if (earlier !== undefined && full.some((value, index) => !Object.is(value, earlier.full[index]))) {
-      cache.refreshAll();
-    } else if (earlier !== undefined && earlier.refreshKey !== refreshKey) {
-      cache.refresh([...(reportedAt ?? new Map<string, number>())].flatMap(([proposalId, key]) =>
-        key > earlier.refreshKey && key <= refreshKey ? [proposalId] : []));
     }
-    readRefresh.current = { full, refreshKey };
     const reading = cache;
+    reading.refreshFor([settlementRefresh, settlements], refreshKey, reportedAt ?? new Map<string, number>());
     reading.retain(new Set(effectiveLocators.map((locator) => locator.proposalId)));
-    if (openList.kind === "listed") reading.compareHeads(openList.heads);
+    // A failed list gives no heads. A truncated list gives the heads that it has.
+    if (openList.kind !== "reading") reading.compareHeads(openList.kind === "listed" ? openList.heads : []);
     proposalReadStarts.current += 1;
     const readStart = proposalReadStarts.current;
     void Promise.all(effectiveLocators.map((locator) => reading.read(locator))).then((result) => {
@@ -672,8 +662,10 @@ export function BlockProposalDisplay({
           setAcceptanceRefusals((current) => ({ ...current, [proposalId]: refusal }));
         }
         // Also when the reopen fails, the accepted Operations do not show from the reads before the Acceptance.
-        try { if (refresh) await onAccepted(true, response); } catch {
-          if (response.effect.kind === "applied") acceptedNotShown(proposalId);
+        // A failed reopen of a result that is not applied goes to the handler below, as on `main`.
+        try { if (refresh) await onAccepted(true, response); } catch (error) {
+          if (response.effect.kind !== "applied") throw error;
+          acceptedNotShown(proposalId);
         } finally {
           if (response.effect.kind === "applied") {
             settleOperations(proposalId, response.receipt.proposal_revision_id, response.receipt.selected_operation_ids);
@@ -787,11 +779,10 @@ export function BlockProposalDisplay({
           || response.receipt.proposal_id !== proposalId) {
           throw new Error("Rejection result identity changed");
         }
-        setDecisionMessages((current) => ({ ...current, [proposalId]: {
-          resolved: "已拒绝，正文保持不变。",
-          conflicted: "正文已变化，拒绝结果请检查。",
-          refused: "此次拒绝未生效，请检查当前候选文字。",
-        }[response.effect.kind] }));
+        const message = { resolved: "已拒绝，正文保持不变。", conflicted: "正文已变化，拒绝结果请检查。",
+          refused: "此次拒绝未生效，请检查当前候选文字。" }[response.effect.kind];
+        setDecisionMessages((current) => ({ ...current, [proposalId]: message }));
+        setSettledMessages((current) => ({ ...current, [proposalId]: message }));
         await showRejection(response);
       } catch {
         setDecisionMessages((current) => ({ ...current,
