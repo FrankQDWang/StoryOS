@@ -821,12 +821,13 @@ it.each([
   await expect.poll(() => ({ ...workspace.ready(), save: workspace.saveState(), notice: workspace.notice()?.text }))
     .toEqual(end);
   // The read of the Proposal fails, and the tests are not about it. The typed key and the composition are two Author
-  // Edits, and the reads after the first save come with no order to the second save.
+  // Edits, and the reads after the first save come with no order to the second save. After the list of the report,
+  // the editor does not read a Proposal that only a locator names (#2105).
   const proposal = `GET ${P}/proposals/${PROPOSAL}`;
   await expectRequests(workspace.server, before, [...SWITCH_STEPS, ...REOPEN_STEPS], [...PANEL_READS, ACTIVITY],
     { anyOrder: [openProposals(CHAPTER_B), proposal, `${run}/research-sources`] },
-    ...(saved ? [[CHALLENGE, AUTHOR_EDITS, SESSION_READ], { anyOrder: [openProposals(CHAPTER_B), proposal, ACTIVITY,
-      CHALLENGE, AUTHOR_EDITS, SESSION_READ, openProposals(CHAPTER_B), proposal, ACTIVITY,
+    ...(saved ? [[CHALLENGE, AUTHOR_EDITS, SESSION_READ], { anyOrder: [openProposals(CHAPTER_B), ACTIVITY,
+      CHALLENGE, AUTHOR_EDITS, SESSION_READ, openProposals(CHAPTER_B), ACTIVITY,
       `GET ${P}/manuscript/statistics`] }] : []));
   // The report of a Proposal ends the fact "no open suggestion" of each copy.
   expect(waiting).toEqual({ ...READY, body: "Beta?中", arriving: "false", save: "saving", notice: undefined });
@@ -888,10 +889,11 @@ it("opens no Chapter for a Proposal navigation that started before a selection, 
 
   await expect.poll(() => ({ ...workspace.ready(), save: workspace.saveState(), notice: workspace.notice() }))
     .toEqual({ ...READY, body: "Beta?!", save: "saved", notice: undefined });
-  // Each read of the list also reads the Proposal of the Run, and that read fails. The tests are not about it.
+  // The first read of the list also reads the Proposal of the Run, and that read fails. The tests are not about it.
+  // After a complete list, the editor does not read a Proposal that only a locator names (#2105).
   const proposal = `GET ${P}/proposals/${PROPOSAL}`;
   const save: (string[] | AnyOrder)[] = [[CHALLENGE, AUTHOR_EDITS, SESSION_READ],
-    { anyOrder: [openProposals(CHAPTER_B), proposal, `GET ${P}/manuscript/statistics`, ACTIVITY] }];
+    { anyOrder: [openProposals(CHAPTER_B), `GET ${P}/manuscript/statistics`, ACTIVITY] }];
   await expectRequests(workspace.server, before, [READ_C, ...SWITCH_STEPS, ...REOPEN_STEPS],
     [...PANEL_READS, ACTIVITY, proposal], ...save, ...save);
 });
@@ -931,11 +933,12 @@ it.each([
 
   await expect.poll(() => ({ ...workspace.ready(), save: workspace.saveState(), notice: workspace.notice() }))
     .toEqual({ title: "Chapter A", body: "Base", editable: true, alert: undefined, save: "saved", notice: undefined });
-  // Each read of the list also reads the Proposal of the Run, and that read fails. The tests are not about it.
+  // The first read of the list of each editor part also reads the Proposal of the Run, and that read fails. The tests
+  // are not about it. After a complete list, the editor does not read a Proposal that only a locator names (#2105).
   const proposal = `GET ${P}/proposals/${PROPOSAL}`;
   await expectRequests(workspace.server, before, [READ_B, READ_C, CHALLENGE, SWITCH, ...REOPEN_STEPS],
     [...PANEL_READS, ACTIVITY, proposal], [CHALLENGE, AUTHOR_EDITS, SESSION_READ],
-    { anyOrder: [openProposals(CHAPTER_B), proposal, `GET ${P}/manuscript/statistics`, ACTIVITY] },
+    { anyOrder: [openProposals(CHAPTER_B), `GET ${P}/manuscript/statistics`, ACTIVITY] },
     [`GET ${P}/chapters/${CHAPTER}`, CHALLENGE, SWITCH, ...reopenSteps(CHAPTER)],
     { anyOrder: [...panelReads(CHAPTER), proposal] });
   expect({ stored: workspace.server.texts[CHAPTER_B]!.body, switches: workspace.server.switches }).toEqual({
@@ -969,12 +972,13 @@ it("sends no command of a Proposal navigation whose Command Challenge answers af
   await expect.poll(() => ({ ...workspace.ready(), save: workspace.saveState(), notice: workspace.notice() }))
     .toEqual({ title: "Chapter A", body: "Base", editable: true, alert: undefined, save: "saved", notice: undefined });
   // The navigation reads Chapter C and opens the Project, and its Command Challenge answers with no command after it.
-  // Each read of the list also reads the Proposal of the Run, and that read fails. The tests are not about it.
+  // The first read of the list of each editor part also reads the Proposal of the Run, and that read fails. The tests
+  // are not about it. After a complete list, the editor does not read a Proposal that only a locator names (#2105).
   const proposal = `GET ${P}/proposals/${PROPOSAL}`;
   await expectRequests(workspace.server, before, [READ_B, READ_C, "GET /api/v1/protocol", `GET ${P}`,
     "GET /api/v1/projects", `GET ${P}/chapters/${CHAPTER}`, SESSION_READ, CHALLENGE, CHALLENGE, SWITCH,
     ...REOPEN_STEPS], [...PANEL_READS, ACTIVITY, proposal], [CHALLENGE, AUTHOR_EDITS, SESSION_READ],
-    { anyOrder: [openProposals(CHAPTER_B), proposal, `GET ${P}/manuscript/statistics`, ACTIVITY] },
+    { anyOrder: [openProposals(CHAPTER_B), `GET ${P}/manuscript/statistics`, ACTIVITY] },
     [`GET ${P}/chapters/${CHAPTER}`, CHALLENGE, SWITCH, ...reopenSteps(CHAPTER)],
     { anyOrder: [...panelReads(CHAPTER), proposal] });
   expect({ stored: workspace.server.texts[CHAPTER_B]!.body, switches: workspace.server.switches }).toEqual({
@@ -1041,8 +1045,8 @@ it.each([
     } },
 ])("refuses $command while the hand-over has an open IME composition, as the quiet step does", async ({ alert, start,
   run }) => {
-  // The Run of a stored assistant request came from Chapter C, and its result has a return to Chapter C. Each read of
-  // the list then also reads its Proposal.
+  // The Run of a stored assistant request came from Chapter C, and its result has a return to Chapter C. The first read
+  // of the list then also reads its Proposal. After a complete list, the editor does not read it (#2105).
   const workspace = await openWorkspace((server) => { if (run === true) seedRun(server, CHAPTER_C, [RETURN_C]); });
   const proposal = run === true ? [`GET ${P}/proposals/${PROPOSAL}`] : [];
   if (run === true) {
@@ -1075,8 +1079,8 @@ it.each([
     .toEqual({ ...READY, body: "Beta?中", alert, save: "saved", notice: undefined });
   await expectRequests(workspace.server, before, [...SWITCH_STEPS, ...REOPEN_STEPS],
     [...PANEL_READS, ACTIVITY, ...proposal], [CHALLENGE, AUTHOR_EDITS, SESSION_READ],
-    { anyOrder: [openProposals(CHAPTER_B), ...proposal, ACTIVITY, CHALLENGE, AUTHOR_EDITS, SESSION_READ,
-      openProposals(CHAPTER_B), ...proposal, ACTIVITY, `GET ${P}/manuscript/statistics`] });
+    { anyOrder: [openProposals(CHAPTER_B), ACTIVITY, CHALLENGE, AUTHOR_EDITS, SESSION_READ,
+      openProposals(CHAPTER_B), ACTIVITY, `GET ${P}/manuscript/statistics`] });
   expect(refused).toEqual({ ...READY, body: "Beta?zhong", arriving: "true", alert, save: "saving", notice: undefined });
 });
 

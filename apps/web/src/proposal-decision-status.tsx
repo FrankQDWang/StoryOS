@@ -11,12 +11,14 @@ function refusalText(refusal: AcceptanceRefusalStatus): string {
 }
 
 export function ProposalDecisionStatus({
-  proposalId, proposal, problem, rejectionResult, sessionOpen, sessionBlocked,
+  proposalId, proposal, reload, problem, rejectionResult, sessionOpen, sessionBlocked,
   pendingRejection, pendingWithdraw, pendingAcceptance, decisionMessage, acceptanceRefusal,
   acceptanceChecked, retryDisabled, onRetryPending, onRetryRejection, onRetryWithdraw,
 }: {
   proposalId: string;
   proposal: BlockProposalInspect | undefined;
+  /** The message to reload after an applied Acceptance whose reopen failed. It shows before each other status. */
+  reload: string | undefined;
   problem: { status: number; code: string; message: string } | undefined;
   rejectionResult: "resolved" | "conflicted" | "refused" | undefined;
   sessionOpen: boolean;
@@ -34,7 +36,7 @@ export function ProposalDecisionStatus({
   onRetryWithdraw: () => void;
 }) {
   const posture: SessionPosture = !sessionOpen ? "closed" : sessionBlocked ? "blocked" : "current";
-  const message = pendingRejection
+  const message = reload ?? (pendingRejection
     ? "拒绝结果尚未确认。请重试同一操作。"
     : rejectionResult === "conflicted" ? "正文已变化，拒绝结果请检查。"
       : rejectionResult === "refused" ? "此次拒绝未生效，请检查当前候选文字。"
@@ -51,7 +53,7 @@ export function ProposalDecisionStatus({
                   : decisionMessage?.includes("请刷新") ? decisionMessage : undefined
                 : proposal === undefined ? decisionMessage
                   : recoveryStatus(proposal, posture)
-                    ?? (acceptanceRefusal === undefined ? undefined : refusalText(acceptanceRefusal));
+                    ?? (acceptanceRefusal === undefined ? undefined : refusalText(acceptanceRefusal)));
   if (message === undefined) return null;
   return (
     <p data-proposal-decision={proposalId} role="status">

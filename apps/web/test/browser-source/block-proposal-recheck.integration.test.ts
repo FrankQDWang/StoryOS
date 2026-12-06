@@ -13,7 +13,7 @@ import { storyosManuscriptExtensions } from "../../src/manuscript-tiptap-adapter
 import { applyImeComposition, applyTrustedInput } from "../support/browser-command-client.ts";
 import { openJournalAppendTestWorkspace } from "./local-edit-journal-append-fixture.ts";
 import { BLOCK, PROJECT, SESSION, createAppliedAuthorEditResponse, createBrowserScenario, jsonResponse,
-  withOpenProposalList } from "./scenario.ts";
+  withOpenProposalList, type OpenProposalListAnswer } from "./scenario.ts";
 
 type Proposal = typeof proposalFixture.proposal;
 
@@ -24,8 +24,9 @@ function candidateFor(workspace: EditorReadyState): Proposal {
     operations: proposalFixture.proposal.operations.map((operation) => ({ ...operation, manuscript_block_id: blockId })) };
 }
 
-async function renderCandidate(workspace: EditorReadyState, proposal: Proposal, transport: typeof fetch) {
-  const fetchImpl = withOpenProposalList(transport, workspace, { proposals: [proposal], completeness: "complete" });
+async function renderCandidate(workspace: EditorReadyState, proposal: Proposal, transport: typeof fetch,
+  list: OpenProposalListAnswer = { proposals: [proposal], completeness: "complete" }) {
+  const fetchImpl = withOpenProposalList(transport, workspace, list);
   const host = document.createElement("div"); document.body.append(host);
   const root = createRoot(host);
   const locator: ProposalLocator = { proposalId: proposal.proposal_id, runId: proposal.source.run_id,
@@ -161,19 +162,23 @@ it("accepts input in a candidate during and after its own settlement and keeps t
   const test = await openJournalAppendTestWorkspace();
   const scenario = createBrowserScenario();
   const proposal = candidateFor(test.workspace);
-  const revisions = ["018f0000-0000-7001-8000-000000000c03", "018f0000-0000-7001-8000-000000000c04"];
+  const revisions = ["018f0000-0000-7001-8000-000000000c03", "018f0000-0000-7001-8000-000000000c04",
+    "018f0000-0000-7001-8000-000000000c05"];
+  const typed = ["!", "+", "?"];
   const targets: string[] = [];
+  // The Server state: the list and each read give the Proposal Revision that the last settled Author Edit made.
+  let current = proposal;
+  const list = { proposals: [proposal], completeness: "complete" as const };
   let reads = 0;
-  let rereadStarted!: () => void, releaseReread!: (value: Proposal) => void;
+  let rereadStarted!: () => void, releaseReread!: () => void;
   const reread = new Promise<void>((resolve) => { rereadStarted = resolve; });
-  const rereadResult = new Promise<Proposal>((resolve) => { releaseReread = resolve; });
+  const rereadGate = new Promise<void>((resolve) => { releaseReread = resolve; });
   const fetchImpl: typeof fetch = async (input, init) => {
     const path = new URL(input instanceof Request ? input.url : input).pathname;
     if (path.endsWith(`/proposals/${proposal.proposal_id}`)) {
       reads += 1;
-      if (reads > 1) rereadStarted();
-      return jsonResponse({ ...proposalFixture, project_scope: scenario.project.project_scope,
-        proposal: reads === 1 ? proposal : await rereadResult });
+      if (reads > 1) { rereadStarted(); await rereadGate; }
+      return jsonResponse({ ...proposalFixture, project_scope: scenario.project.project_scope, proposal: current });
     }
     if (path.endsWith("/anti-forgery-challenges")) return jsonResponse({ nonce: "a".repeat(64),
       expires_at: new Date(Date.now() + 60_000).toISOString(), limit_profile_revision: "storyos.foundation.absolute.v1" });
@@ -182,6 +187,10 @@ it("accepts input in a candidate during and after its own settlement and keeps t
     const request = JSON.parse(String(init?.body));
     targets.push(request.proposal_target.revision_id);
     const revised = revisions[targets.length - 1]!;
+    const candidateText = `${proposal.candidate_text}${typed.slice(0, targets.length).join("")}`;
+    current = { ...proposal, revision_id: revised, candidate_text: candidateText,
+      operations: proposal.operations.map((operation) => ({ ...operation, candidate_text: candidateText })) };
+    list.proposals = [current];
     const applied = createAppliedAuthorEditResponse({ request, receiptId: revised,
       commandDigest: await digestApplyAuthorEdit(request), idempotencyKey: new Headers(init?.headers).get("idempotency-key")! });
     const head = request.expected_authoritative_revision_id as string;
@@ -192,7 +201,7 @@ it("accepts input in a candidate during and after its own settlement and keeps t
       author_action_sequence: String(targets.length) } });
   };
   await withActEnvironment(async () => {
-    const view = await renderCandidate(test.workspace, proposal, fetchImpl);
+    const view = await renderCandidate(test.workspace, proposal, fetchImpl, list);
     try {
       const candidate = () => view.surface.querySelector<HTMLElement>(`.block-proposal[data-proposal-id="${proposal.proposal_id}"]`)!;
       const text = () => candidate().querySelector(".block-proposal-text")!;
@@ -208,15 +217,13 @@ it("accepts input in a candidate during and after its own settlement and keeps t
       expect({ candidate: candidate().getAttribute("contenteditable"), text: text().textContent, targets })
         .toEqual({ candidate: null, text: `${proposal.candidate_text}!+`, targets: [proposal.revision_id, revisions[0]] });
 
-      const edited = `${proposal.candidate_text}!`;
-      await act(async () => { releaseReread({ ...proposal, revision_id: revisions[0]!, candidate_text: edited,
-        operations: proposal.operations.map((operation) => ({ ...operation, candidate_text: edited })) }); });
-      await expect.poll(() => candidate().getAttribute("data-proposal-revision-id")).toBe(revisions[0]);
+      await act(async () => { releaseReread(); });
+      await expect.poll(() => candidate().getAttribute("data-proposal-revision-id")).toBe(revisions[1]);
       await applyTrustedInput({ operation: "insert_text", text: "?" });
       expect({ text: text().textContent, transitions: view.transitions(), failures: view.failures })
-        .toEqual({ text: `${edited}+?`, transitions: [], failures: [] });
+        .toEqual({ text: `${proposal.candidate_text}!+?`, transitions: [], failures: [] });
     } finally {
-      releaseReread(proposal);
+      releaseReread();
       await view.unmount(); await test.close();
     }
   });
