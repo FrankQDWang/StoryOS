@@ -20,10 +20,10 @@ const EDITOR = '[data-manuscript-editor][contenteditable="true"]';
 const SAVED = '[data-save-state="saved"][data-unsettled-intent-count="0"]';
 const UUIDS = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gu;
 const QUESTION = "这一段的节奏怎么样？";
-const ADVICE = "This passage is inspectable Host-fake advice. It is not Authoritative State.";
 const SENTENCE = "雨停了，林舟把船推下了水。";
 const RUN_WATCH = /^\/api\/v1\/projects\/\{id\}\/agent-runs\/\{id\}\/watch$/u;
 const OPEN_LIST = /^\/api\/v1\/projects\/\{id\}\/chapters\/\{id\}\/open-proposals$/u;
+const SET_CURRENT = /^\/api\/v1\/projects\/\{id\}\/current-chapter$/u;
 
 /** The history of one Project before the measurement (issue 2112). */
 type History = {
@@ -47,60 +47,71 @@ const STEPS = ["load the page", "go to a second Chapter and come back", "type on
   "load the page again"] as const;
 
 /**
- * One request of the page: its method, its route with a placeholder for each identity, and its end. `chapter` is the
- * Chapter of an open Proposal list read, or the target Chapter of a Set Current Chapter command.
+ * One request of the page: its method, its route with a placeholder for each identity, its HTTP status when the headers
+ * came, and its browser error when it failed. `chapter` is the Chapter of an open Proposal list read, or the target
+ * Chapter of a Set Current Chapter command. `run` is the Run of a Run read or a Run Watch.
  */
-type Seen = { method: string; route: string; end: number | string; chapter?: string };
+type Seen = { method: string; route: string; status?: number; failure?: string; chapter?: string; run?: string };
 
-/** Records each request of the page to the Server in `steps`, under the step that is current at its start. */
+/** The record of one step: each request in start order, and each selection in the contents at its place. */
+type StepRecord = { requests: Seen[]; selections: { at: number; chapter: string }[]; failure?: string };
+
+/**
+ * Records each request of the page from the start of step 1 until the page closes. A request belongs to the step that
+ * is current at its start. A step stays current until the next step starts, so no request of the page falls between
+ * two steps.
+ */
 function recorder(page: Page, origin: string) {
-  const steps: Seen[][] = [];
-  let current: Seen[] | undefined;
+  const steps: StepRecord[] = [];
   const open = new Map<Request, Seen>();
+  const current = () => steps.at(-1)!;
   page.on("request", (request) => {
+    if (steps.length === 0) return;
     const url = new URL(request.url());
-    if (url.origin !== origin || current === undefined) return;
-    const route = (url.pathname + url.search).replace(UUIDS, "{id}");
-    const entry: Seen = { method: request.method(), route, end: "open" };
-    if (OPEN_LIST.test(route)) entry.chapter = url.pathname.split("/")[6]!;
-    if (entry.method === "PUT" && route.endsWith("/current-chapter")) {
+    const same = url.origin === origin;
+    const entry: Seen = { method: request.method(), route: (same ? url.pathname + url.search : url.href)
+      .replace(UUIDS, "{id}") };
+    const parts = url.pathname.split("/");
+    if (same && OPEN_LIST.test(entry.route)) entry.chapter = parts[6]!;
+    if (same && parts[5] === "agent-runs" && parts[6] !== undefined) entry.run = parts[6];
+    if (same && entry.method === "PUT" && SET_CURRENT.test(entry.route)) {
       entry.chapter = (request.postDataJSON() as { set_current_chapter_input: { chapter_id: string } })
         .set_current_chapter_input.chapter_id;
     }
-    current.push(entry);
+    current().requests.push(entry);
     open.set(request, entry);
   });
-  page.on("requestfinished", (request) => {
-    const entry = open.get(request);
-    if (entry === undefined) return;
-    void request.response().then((response) => {
-      entry.end = response?.status() ?? "no response";
-      open.delete(request);
-    });
+  page.on("response", (response) => {
+    const entry = open.get(response.request());
+    if (entry !== undefined) entry.status = response.status();
   });
+  page.on("requestfinished", (request) => { open.delete(request); });
   page.on("requestfailed", (request) => {
     const entry = open.get(request);
     if (entry === undefined) return;
+    entry.failure = request.failure()?.errorText ?? "failed";
     open.delete(request);
-    entry.end = request.failure()?.errorText ?? "failed";
   });
   return {
     steps,
-    start: () => { current = []; steps.push(current); },
-    /** Ends the step when no request of the page is open. */
-    end: async () => {
+    current,
+    start: () => { steps.push({ requests: [], selections: [] }); },
+    /** Waits until no request of the page is open. */
+    quiet: async () => {
       await expect.poll(() => [...open.values()].map((entry) => `${entry.method} ${entry.route}`),
         { timeout: 20_000 }).toEqual([]);
-      current = undefined;
     },
+    /** Marks the selection of a Chapter in the contents at this place of the current step. */
+    select: (chapter: string) => { current().selections.push({ at: current().requests.length, chapter }); },
+    /** True when the page opened the Run Watch of `run` in the current step. */
+    watched: (run: string) => current().requests.some((entry) => entry.run === run && RUN_WATCH.test(entry.route)),
+    fail: (failure: string) => { current().failure = failure; },
   };
 }
 
 type Prepared = Awaited<ReturnType<typeof prepare>>;
 
 async function addChapters(baseUrl: string, setup: Prepared, count: number, ns: string) {
-  const volumeId = await queryStoryOSPostgres(`SELECT parent_volume_id::text FROM storyos.manuscript_objects
-    WHERE manuscript_object_id = '${setup.chapterId}'::uuid`);
   const chapters: string[] = [];
   for (let index = 0; index < count; index += 1) {
     const key = id(`${ns}c${index.toString(16).padStart(3, "0")}`);
@@ -110,7 +121,7 @@ async function addChapters(baseUrl: string, setup: Prepared, count: number, ns: 
     const created = await challenged(baseUrl, setup.fetchImpl, setup.projectId, "POST",
       "/api/v1/projects/{project_id}/volumes/{volume_id}/chapters", request.command_schema,
       await digestCreateChapter(request), key, (antiForgery) => createChapter({ baseUrl, projectId: setup.projectId,
-        volumeId, fetchImpl: setup.fetchImpl, idempotencyKey: key, antiForgery, request }));
+        volumeId: setup.volumeId, fetchImpl: setup.fetchImpl, idempotencyKey: key, antiForgery, request }));
     assert.equal(created.effect.kind, "authoritative_applied");
     if (created.effect.kind === "authoritative_applied") chapters.push(created.effect.chapter_id);
   }
@@ -269,11 +280,11 @@ async function makeHistory(context: BrowserContext, baseUrl: string, history: Hi
   await page.goto(workspace);
   await chapterShown(page, "Chapter A");
   const tabProposals: string[] = [];
-  let lastRun = "";
+  const runs: string[] = [];
   for (let index = earlierCount; index < decided; index += 1) {
     await resetChallenges(project);
     const asked = await message(page, suggest(blocks[index]!));
-    lastRun = asked.runId;
+    runs.push(asked.runId);
     const proposal = openedProposal(await settleRun(baseUrl, setup, asked.runId));
     await page.locator(`[data-proposal-id="${proposal}"][data-proposal-eligibility="eligible"]`).waitFor();
     tabProposals.push(proposal);
@@ -281,8 +292,7 @@ async function makeHistory(context: BrowserContext, baseUrl: string, history: Hi
   assert.equal(await queryStoryOSPostgres(`SELECT count(DISTINCT conversation_id)::text FROM storyos.agent_runs
     WHERE project_id = '${project}'::uuid`), String(history.conversations));
   await decide(page, project, tabProposals, history.tab[1]);
-  return { setup, page, workspace, lastRun, second: chapters[0]!, decided, fresh: blocks.slice(decided),
-    exchanges: decided - earlierCount - 1 };
+  return { setup, page, workspace, runs, second: chapters[0]!, decided, fresh: blocks.slice(decided) };
 }
 
 /** Sends one message from the composer of the page when the composer accepts it. */
@@ -292,129 +302,197 @@ async function message(page: Page, text: string) {
   return await send(page, text);
 }
 
-/** Does the 8 core steps of issue 2112 in the tab of the measurement, and gives the requests of each step. */
+/**
+ * Does the 8 core steps of issue 2112 in the tab of the measurement, and gives the record of each step. When a step
+ * fails, its record has the failure, and the record ends with that step.
+ */
 async function measureSteps(baseUrl: string, made: Awaited<ReturnType<typeof makeHistory>>) {
   const { setup, page, workspace, second, fresh } = made;
-  let { lastRun, exchanges } = made;
+  const runs = [...made.runs];
   const record = recorder(page, new URL(baseUrl).origin);
   const step = async (action: () => Promise<void>) => {
-    await resetChallenges(setup.projectId);
     record.start();
-    await action();
-    await record.end();
+    try {
+      await resetChallenges(setup.projectId);
+      await action();
+      await record.quiet();
+    } catch (error) {
+      record.fail(error instanceof Error ? error.message.split("\n").slice(0, 3).join(" ") : String(error));
+      throw error;
+    }
+  };
+  // The Worker settles a Run only after the page opened its Run Watch, so that the end of the Run comes as an event of
+  // the watch in each Project (ADR 0112).
+  const settle = async (run: string) => {
+    await expect.poll(() => record.watched(run), { timeout: 20_000 }).toBe(true);
+    return await settleRun(baseUrl, setup, run);
   };
   // The Chapter shows, and the panel shows the Conversation of the tab: its last Run is complete, and each earlier
-  // exchange shows.
+  // exchange shows, in order. Each Run read of the load is a read of the last Run.
   const loaded = async () => {
     await chapterShown(page, "Chapter A");
-    await page.locator(`[data-assistant-run-id="${lastRun}"][data-assistant-dispatch="completed"]`).waitFor();
-    await expect(page.locator("[data-assistant-history-run]")).toHaveCount(exchanges);
+    await page.locator(`[data-assistant-run-id="${runs.at(-1)}"][data-assistant-dispatch="completed"]`).waitFor();
+    await expect.poll(() => page.locator("[data-assistant-history-run]").evaluateAll((sections) => sections.map(
+      (section) => [section.getAttribute("data-assistant-history-run"), section.checkVisibility()])))
+      .toEqual(runs.slice(0, -1).map((run) => [run, true]));
+    await record.quiet();
+    const read = record.current().requests.filter((entry) => entry.run !== undefined).map((entry) => entry.run);
+    assert.deepEqual([...new Set(read)], [runs.at(-1)], "Each Run read of a load reads the last Run of the tab");
   };
   const suggestion = async (block: string) => {
     const asked = await message(page, suggest(block));
-    const proposal = openedProposal(await settleRun(baseUrl, setup, asked.runId));
-    lastRun = asked.runId;
-    exchanges += 1;
+    runs.push(asked.runId);
+    const proposal = openedProposal(await settle(asked.runId));
     const candidate = page.locator(`[data-proposal-id="${proposal}"][data-proposal-eligibility="eligible"]`);
     await candidate.locator("button[data-proposal-accept]").waitFor();
     await candidate.locator("button[data-proposal-reject]").waitFor();
     return candidate;
   };
-  await step(async () => {
-    await page.goto(workspace);
-    await loaded();
-  });
-  await step(async () => {
-    await selectChapter(page, second);
-    await chapterShown(page, "Chapter 2");
-    await selectChapter(page, setup.chapterId);
-    await chapterShown(page, "Chapter A");
-  });
-  await step(async () => {
-    const saved = page.waitForResponse((response) => response.url().endsWith("/manuscript/author-edits")
-      && response.request().method() === "POST");
-    const editor = page.locator(EDITOR);
-    await editor.focus();
-    await editor.evaluate((element) => {
-      const range = document.createRange();
-      range.selectNodeContents(element);
-      range.collapse(false);
-      window.getSelection()?.removeAllRanges();
-      window.getSelection()?.addRange(range);
+  try {
+    await step(async () => {
+      await page.goto(workspace);
+      await loaded();
     });
-    await page.keyboard.insertText(SENTENCE);
-    assert.equal((await saved).status(), 200);
-    await page.locator(SAVED).waitFor();
-  });
-  await step(async () => {
-    const asked = await message(page, QUESTION);
-    assert.equal((await settleRun(baseUrl, setup, asked.runId)).status, "completed");
-    lastRun = asked.runId;
-    exchanges += 1;
-    await page.locator(`[data-assistant-run-id="${asked.runId}"][data-assistant-dispatch="completed"]`).waitFor();
-    await expect(page.locator("[data-assistant-current-run] .assistant-result")).toHaveText([ADVICE]);
-  });
-  let rejected = page.locator("[data-proposal-id]");
-  await step(async () => {
-    rejected = await suggestion(fresh[0]!);
-  });
-  await step(async () => {
-    await rejected.locator("button[data-proposal-reject]").click();
-    await expect(page.locator("[data-manuscript-editor] [data-proposal-id]")).toHaveCount(0);
-    await page.locator(EDITOR).waitFor();
-  });
-  await step(async () => {
-    const accepted = await suggestion(fresh[1]!);
-    await accepted.locator("button[data-proposal-accept]").click();
-    await expect(page.locator("[data-manuscript-editor] [data-proposal-id]")).toHaveCount(0);
-    await expect(page.locator("[data-manuscript-editor] > p").nth(made.decided + 1)).toHaveText(PROSE);
-    await page.locator(EDITOR).waitFor();
-  });
-  await step(async () => {
-    await page.reload();
-    await loaded();
-  });
+    await step(async () => {
+      record.select(second);
+      await selectChapter(page, second);
+      await chapterShown(page, "Chapter 2");
+      record.select(setup.chapterId);
+      await selectChapter(page, setup.chapterId);
+      await chapterShown(page, "Chapter A");
+    });
+    await step(async () => {
+      const saved = page.waitForResponse((response) => response.url().endsWith("/manuscript/author-edits")
+        && response.request().method() === "POST");
+      const editor = page.locator(EDITOR);
+      await editor.focus();
+      await editor.evaluate((element) => {
+        const range = document.createRange();
+        range.selectNodeContents(element);
+        range.collapse(false);
+        window.getSelection()?.removeAllRanges();
+        window.getSelection()?.addRange(range);
+      });
+      await page.keyboard.insertText(SENTENCE);
+      assert.equal((await saved).status(), 200);
+      await page.locator(SAVED).waitFor();
+    });
+    await step(async () => {
+      const asked = await message(page, QUESTION);
+      runs.push(asked.runId);
+      const run = await settle(asked.runId);
+      assert.equal(run.status, "completed");
+      const answer = run.results?.[0];
+      assert.ok(answer?.kind === "answer", JSON.stringify(run.results));
+      await page.locator(`[data-assistant-run-id="${asked.runId}"][data-assistant-dispatch="completed"]`).waitFor();
+      await expect(page.locator("[data-assistant-current-run] .assistant-result")).toHaveText([answer.text]);
+    });
+    let rejected = page.locator("[data-proposal-id]");
+    await step(async () => {
+      rejected = await suggestion(fresh[0]!);
+    });
+    await step(async () => {
+      await rejected.locator("button[data-proposal-reject]").click();
+      await expect(page.locator("[data-manuscript-editor] [data-proposal-id]")).toHaveCount(0);
+      await page.locator(EDITOR).waitFor();
+    });
+    await step(async () => {
+      const accepted = await suggestion(fresh[1]!);
+      await accepted.locator("button[data-proposal-accept]").click();
+      await expect(page.locator("[data-manuscript-editor] [data-proposal-id]")).toHaveCount(0);
+      await expect(page.locator("[data-manuscript-editor] > p").nth(made.decided + 1)).toHaveText(PROSE);
+      await page.locator(EDITOR).waitFor();
+    });
+    await step(async () => {
+      await page.reload();
+      await loaded();
+    });
+  } catch {
+    // The record of the failed step has the failure. The comparison reports it with the counts of the two Projects.
+  }
   await page.close();
   return record.steps;
 }
 
+
 /**
- * The permitted difference of step 2 (decision of the coordinator on issue 2112, product issue 2115): at a selection in
- * the contents, the page can read the open Proposal list of the target Chapter before the Set Current Chapter command of
- * that switch (the arrival read of ADR 0105 section 3). No state of the page shows before the click if the read comes,
- * so the comparison leaves out 0 or 1 of these reads for each switch, and 2 or more fail the step.
+ * The permitted difference of step 2 (decision of the coordinator on issue 2112, product issue 2115): after a selection
+ * in the contents, the page can read the open Proposal list of the target Chapter before the Set Current Chapter
+ * command of that switch (the arrival read of ADR 0105 section 3). No state of the page shows before the click if the
+ * read comes, so the comparison leaves out 0 or 1 of these reads for each switch, and 2 or more fail the step.
  */
-function withoutArrivalReads(seen: readonly Seen[]): { kept: Seen[]; failures: string[] } {
-  const arrival = new Set<Seen>();
+function arrivalReads(record: StepRecord): { reads: Set<Seen>; failures: string[] } {
+  const reads = new Set<Seen>();
   const failures: string[] = [];
-  let from = 0;
-  for (const [index, entry] of seen.entries()) {
-    if (entry.method !== "PUT" || entry.chapter === undefined) continue;
-    const reads = seen.slice(from, index).filter((read) => read.method === "GET" && read.chapter === entry.chapter);
-    if (reads.length > 1) failures.push(`${reads.length} arrival reads of the open Proposal list before one switch`);
-    for (const read of reads) arrival.add(read);
-    from = index + 1;
+  for (const [index, entry] of record.requests.entries()) {
+    if (entry.method !== "PUT" || !SET_CURRENT.test(entry.route)) continue;
+    const selection = record.selections.filter((mark) => mark.chapter === entry.chapter && mark.at <= index).at(-1);
+    if (selection === undefined) continue;
+    const found = record.requests.slice(selection.at, index)
+      .filter((read) => read.method === "GET" && read.chapter === entry.chapter);
+    if (found.length > 1) failures.push(`${found.length} arrival reads of the open Proposal list before one switch`);
+    for (const read of found) reads.add(read);
   }
-  return { kept: seen.filter((entry) => !arrival.has(entry)), failures };
+  return { reads, failures };
 }
 
 /**
- * Each end is a status below 400. The page can also abort the Run Watch of a Run that ended, with no status (ADR 0112,
- * decision of the coordinator on issue 2112). The comparison counts the Run Watch requests as each other request.
+ * Each status is below 400. The page can also abort the Run Watch of a Run that ended before the headers of the watch
+ * came (ADR 0112, decision of the coordinator on issue 2112). No other request can end with no status or with a
+ * failure.
  */
-function failedEnds(seen: readonly Seen[]): string[] {
-  return seen.filter((entry) => !(typeof entry.end === "number" && entry.end < 400)
-    && !(entry.end === "net::ERR_ABORTED" && RUN_WATCH.test(entry.route)))
-    .map((entry) => `${entry.method} ${entry.route} ended with ${entry.end}`);
+function failedEnds(record: StepRecord): string[] {
+  return record.requests.filter((entry) => {
+    if (RUN_WATCH.test(entry.route) && entry.status === undefined) return entry.failure !== "net::ERR_ABORTED";
+    if (entry.status === undefined || entry.status >= 400) return true;
+    return entry.failure !== undefined && !RUN_WATCH.test(entry.route);
+  }).map((entry) => `${entry.method} ${entry.route} ended with status ${entry.status ?? "none"}`
+    + (entry.failure === undefined ? "" : ` and ${entry.failure}`));
 }
 
-function counts(seen: readonly Seen[]) {
+function counts(requests: Iterable<Seen>) {
   const counted = new Map<string, number>();
-  for (const entry of seen) {
+  for (const entry of requests) {
     const key = `${entry.method} ${entry.route}`;
     counted.set(key, (counted.get(key) ?? 0) + 1);
   }
   return counted;
+}
+
+/** The comparison of one step in the two Projects (item 3 of issue 2112), with a message for a failure. */
+function compareStep(index: number, fresh: StepRecord | undefined, used: StepRecord | undefined): string | undefined {
+  const problems: string[] = [];
+  const observed: Map<string, number>[] = [];
+  const compared: Map<string, number>[] = [];
+  const leftOut: number[] = [];
+  for (const [project, record] of [["new", fresh], ["used", used]] as const) {
+    if (record === undefined) {
+      problems.push(`${project}: the measurement ended before this step`);
+      observed.push(new Map());
+      compared.push(new Map());
+      leftOut.push(0);
+      continue;
+    }
+    if (record.failure !== undefined) {
+      problems.push(`${project}: the measurement of this step is incomplete: ${record.failure}`);
+    }
+    problems.push(...failedEnds(record).map((end) => `${project}: ${end}`));
+    const arrival = index === 1 ? arrivalReads(record) : { reads: new Set<Seen>(), failures: [] };
+    problems.push(...arrival.failures.map((failure) => `${project}: ${failure}`));
+    observed.push(counts(record.requests));
+    compared.push(counts(record.requests.filter((entry) => !arrival.reads.has(entry))));
+    leftOut.push(arrival.reads.size);
+  }
+  const [a, b] = compared as [Map<string, number>, Map<string, number>];
+  const keys = [...new Set([...observed[0]!.keys(), ...observed[1]!.keys()])].sort();
+  if (problems.length === 0 && keys.every((key) => a.get(key) === b.get(key))) return undefined;
+  return [
+    `Step ${index + 1} (${STEPS[index]}) has other requests in the two Projects, or a request that failed:`,
+    ...keys.map((key) => `${a.get(key) === b.get(key) ? " " : "*"} ${key}: new ${observed[0]!.get(key) ?? 0}, `
+      + `used ${observed[1]!.get(key) ?? 0}`),
+    ...(index === 1 ? [`  Left out as arrival reads (issue 2115): new ${leftOut[0]}, used ${leftOut[1]}`] : []),
+    ...problems,
+  ].join("\n");
 }
 
 /**
@@ -428,26 +506,11 @@ export async function verifyProductionHistoryRequests(context: BrowserContext): 
     started.push(() => stopStoryOSServer(server.server));
     await drainLeftoverWork();
     const errors: string[] = [];
-    const [fresh, used] = [[] as Seen[][], [] as Seen[][]];
-    for (const [history, steps] of [[NEW, fresh], [USED, used]] as const) {
-      steps.push(...await measureSteps(server.baseUrl, await makeHistory(context, server.baseUrl, history, errors)));
-    }
-    for (const [index, name] of STEPS.entries()) {
-      const ends: string[] = [];
-      const [a, b] = ([["new", fresh[index]!], ["used", used[index]!]] as const).map(([project, seen]) => {
-        ends.push(...failedEnds(seen).map((end) => `${project}: ${end}`));
-        if (index !== 1) return counts(seen);
-        const { kept, failures } = withoutArrivalReads(seen);
-        ends.push(...failures.map((failure) => `${project}: ${failure}`));
-        return counts(kept);
-      }) as [Map<string, number>, Map<string, number>];
-      const keys = [...new Set([...a.keys(), ...b.keys()])].sort();
-      assert.ok(keys.every((key) => a.get(key) === b.get(key)) && ends.length === 0, [
-        `Step ${index + 1} (${name}) has other requests in the two Projects, or a request that failed:`,
-        ...keys.map((key) => `${a.get(key) === b.get(key) ? " " : "*"} ${key}: new ${a.get(key) ?? 0}, `
-          + `used ${b.get(key) ?? 0}`),
-        ...ends,
-      ].join("\n"));
+    const fresh = await measureSteps(server.baseUrl, await makeHistory(context, server.baseUrl, NEW, errors));
+    const used = await measureSteps(server.baseUrl, await makeHistory(context, server.baseUrl, USED, errors));
+    for (const index of STEPS.keys()) {
+      const failure = compareStep(index, fresh[index], used[index]);
+      assert.equal(failure, undefined, failure);
     }
     assert.deepEqual(errors, []);
   } finally {
