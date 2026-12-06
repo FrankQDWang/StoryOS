@@ -5,7 +5,8 @@ use storyos_settings::EnvFile;
 
 use super::{KEYS, WorkerSettings};
 
-/// The maximum of the pool from `STORYOS_DATABASE_MAX_CONNECTIONS`, or the refusal text.
+/// The maximum of the pool of the Worker store from `STORYOS_DATABASE_MAX_CONNECTIONS`, or the
+/// refusal text.
 fn max_connections(value: Option<&str>) -> Result<MaxConnections, String> {
     let environment = value.map(|value| {
         (
@@ -14,7 +15,12 @@ fn max_connections(value: Option<&str>) -> Result<MaxConnections, String> {
         )
     });
     storyos_settings::load_from::<WorkerSettings>(environment, KEYS, EnvFile::Never, || None)
-        .map(|loaded| loaded.settings.database_max_connections())
+        .map(|loaded| {
+            loaded
+                .settings
+                .project_store("postgres://localhost/storyos")
+                .max_connections()
+        })
         .map_err(|refusal| refusal.to_string())
 }
 

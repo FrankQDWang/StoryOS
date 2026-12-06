@@ -541,6 +541,11 @@ impl PostgresProjectReader {
         self
     }
 
+    /// The maximum of the pool of the store (ADR 0114).
+    pub fn max_connections(&self) -> MaxConnections {
+        self.pool.maximum()
+    }
+
     pub fn with_readable_export_lease_ttl(mut self, ttl: Duration) -> Self {
         self.readable_export_lease_ttl = ttl;
         self

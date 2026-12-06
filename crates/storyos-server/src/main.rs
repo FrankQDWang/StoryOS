@@ -7,8 +7,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use secrecy::ExposeSecret as _;
 use storyos_adapter_diagnostics::or_exit;
 use storyos_adapter_postgres::{
-    ListenerChannel, Liveness, PostgresProjectReader, WakeChannel,
-    require_release1_storage_activation_proof,
+    ListenerChannel, Liveness, WakeChannel, require_release1_storage_activation_proof,
 };
 use storyos_application::{DiagnosticField as _, UserId};
 use tokio::net::TcpListener;
@@ -148,11 +147,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     if settings.in_process_worker()
         && let Some(database_url) = config.database_url.clone()
     {
-        let store = PostgresProjectReader::new(database_url.expose_secret())
-            .with_max_connections(settings.database_max_connections())
-            .with_readable_export_lease_ttl(storyos_worker::readable_export_lease_ttl(
-                settings.export_lease_ttl_secs,
-            ))
+        let store = settings
+            .worker_store(database_url.expose_secret())
             .with_embedding_registration(embedding);
         let destination = storyos_worker::ModelDestination {
             adapter: storyos_adapter_fake_destination::FakeDestination,

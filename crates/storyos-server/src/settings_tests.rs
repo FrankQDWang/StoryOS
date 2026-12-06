@@ -55,7 +55,15 @@ fn max_connections(value: Option<&str>) -> Result<MaxConnections, String> {
         )
     });
     storyos_settings::load_from::<ServerSettings>(environment, super::KEYS, EnvFile::Never, || None)
-        .map(|loaded| loaded.settings.database_max_connections())
+        .map(|loaded| {
+            // The in-process Worker has its own pool with the same maximum.
+            let worker = loaded.settings.worker_store("postgres://localhost/storyos");
+            assert_eq!(
+                worker.max_connections(),
+                loaded.settings.database_max_connections()
+            );
+            loaded.settings.database_max_connections()
+        })
         .map_err(|refusal| refusal.to_string())
 }
 

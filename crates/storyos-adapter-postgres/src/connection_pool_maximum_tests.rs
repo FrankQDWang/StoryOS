@@ -201,8 +201,30 @@ async fn a_connection_that_does_not_come_back_frees_its_place_at_once() {
     let after_close = within(after_close).await.unwrap();
     let after_close_backend = backend_identity(&after_close).await;
 
+    // A connection that closes while it is idle also frees its place.
+    drop(after_close);
+    terminator
+        .query_one("SELECT pg_terminate_backend($1)", &[&after_close_backend.0])
+        .await
+        .unwrap();
+    within(async {
+        while !store
+            .pool
+            .state()
+            .idle
+            .iter()
+            .all(crate::statement_cache::Client::is_closed)
+        {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await;
+    let after_idle_close = within(store.connect()).await.unwrap();
+    let after_idle_close_backend = backend_identity(&after_idle_close).await;
+
     assert_ne!(after_transaction_backend, in_transaction_backend);
     assert_ne!(after_close_backend, after_transaction_backend);
+    assert_ne!(after_idle_close_backend, after_close_backend);
     assert_eq!(
         (
             waits_for_transaction,
@@ -210,6 +232,6 @@ async fn a_connection_that_does_not_come_back_frees_its_place_at_once() {
             waits_for_close,
             connections.accepted()
         ),
-        (true, true, true, 3)
+        (true, true, true, 4)
     );
 }

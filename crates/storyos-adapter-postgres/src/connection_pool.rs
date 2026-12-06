@@ -85,6 +85,10 @@ impl ConnectionPool {
         }
     }
 
+    pub(crate) fn maximum(&self) -> MaxConnections {
+        self.maximum
+    }
+
     fn state(&self) -> MutexGuard<'_, PoolState> {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
     }

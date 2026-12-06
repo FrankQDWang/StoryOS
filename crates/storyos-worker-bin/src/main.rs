@@ -18,8 +18,7 @@ use secrecy::ExposeSecret as _;
 use storyos_adapter_diagnostics::or_exit;
 use storyos_adapter_fake_destination::FakeDestination;
 use storyos_adapter_postgres::{
-    Liveness, PostgresProjectReader, listen_command, require_release1_storage_activation_proof,
-    start_work_listener,
+    Liveness, listen_command, require_release1_storage_activation_proof, start_work_listener,
 };
 use storyos_adapter_volcengine_responses::{AgentPlanEmbeddings, AgentPlanResponses};
 use storyos_worker::{ModelDestination, WorkerStore};
@@ -70,11 +69,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         or_exit(listened.await, "listen");
         std::process::exit(0);
     }
-    let store = PostgresProjectReader::new(database_url)
-        .with_max_connections(settings.database_max_connections())
-        .with_readable_export_lease_ttl(storyos_worker::readable_export_lease_ttl(
-            settings.export_lease_ttl_secs,
-        ))
+    let store = settings
+        .project_store(database_url)
         .with_embedding_registration(settings.embedding_registration());
     if let Some((result, stage)) = one_shot(&arguments, &store).await {
         or_exit(result, stage);

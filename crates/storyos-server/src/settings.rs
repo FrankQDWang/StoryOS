@@ -124,6 +124,18 @@ impl ServerSettings {
             .unwrap_or_default()
     }
 
+    /// The store of the in-process Worker: its own pool with the maximum (ADR 0114).
+    pub fn worker_store(
+        &self,
+        database_url: &str,
+    ) -> storyos_adapter_postgres::PostgresProjectReader {
+        storyos_adapter_postgres::PostgresProjectReader::new(database_url)
+            .with_max_connections(self.database_max_connections())
+            .with_readable_export_lease_ttl(storyos_worker::readable_export_lease_ttl(
+                self.export_lease_ttl_secs,
+            ))
+    }
+
     pub fn in_process_worker(&self) -> bool {
         self.worker.as_deref() != Some("0")
     }
