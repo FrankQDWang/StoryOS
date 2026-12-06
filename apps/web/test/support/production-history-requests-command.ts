@@ -22,6 +22,7 @@ const UUIDS = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gu;
 const QUESTION = "这一段的节奏怎么样？";
 const SENTENCE = "雨停了，林舟把船推下了水。";
 const RUN_WATCH = /^\/api\/v1\/projects\/\{id\}\/agent-runs\/\{id\}\/watch$/u;
+const RUN_READ = /^\/api\/v1\/projects\/\{id\}\/agent-runs\/\{id\}$/u;
 const OPEN_LIST = /^\/api\/v1\/projects\/\{id\}\/chapters\/\{id\}\/open-proposals$/u;
 const SET_CURRENT = /^\/api\/v1\/projects\/\{id\}\/current-chapter$/u;
 
@@ -61,6 +62,10 @@ type StepRecord = { requests: Seen[]; selections: { at: number; chapter: string 
  * is current at its start. A step stays current until the next step starts, so no request of the page falls between
  * two steps.
  */
+function isRunWatch(entry: Seen) {
+  return entry.method === "GET" && RUN_WATCH.test(entry.route);
+}
+
 function recorder(page: Page, origin: string) {
   const steps: StepRecord[] = [];
   const open = new Map<Request, Seen>();
@@ -101,10 +106,25 @@ function recorder(page: Page, origin: string) {
       await expect.poll(() => [...open.values()].map((entry) => `${entry.method} ${entry.route}`),
         { timeout: 20_000 }).toEqual([]);
     },
-    /** Marks the selection of a Chapter in the contents at this place of the current step. */
-    select: (chapter: string) => { current().selections.push({ at: current().requests.length, chapter }); },
+    /**
+     * Marks each click on a Chapter of the contents at its place in the record. A listener of the page sees the click
+     * before the click handler of the page starts a request, and its call comes before the events of that request.
+     */
+    install: async () => {
+      await page.exposeFunction("storyosHistorySelect", (chapter: string) => {
+        if (steps.length > 0) current().selections.push({ at: current().requests.length, chapter });
+      });
+      await page.addInitScript(() => {
+        document.addEventListener("click", (event) => {
+          const button = (event.target as Element | null)?.closest("button[data-chapter-id]");
+          const chapter = button?.getAttribute("data-chapter-id");
+          const page = window as Window & { storyosHistorySelect?: (chapter: string) => void };
+          if (chapter) page.storyosHistorySelect?.(chapter);
+        }, true);
+      });
+    },
     /** True when the page opened the Run Watch of `run` in the current step. */
-    watched: (run: string) => current().requests.some((entry) => entry.run === run && RUN_WATCH.test(entry.route)),
+    watched: (run: string) => current().requests.some((entry) => entry.run === run && isRunWatch(entry)),
     fail: (failure: string) => { current().failure = failure; },
   };
 }
@@ -310,6 +330,7 @@ async function measureSteps(baseUrl: string, made: Awaited<ReturnType<typeof mak
   const { setup, page, workspace, second, fresh } = made;
   const runs = [...made.runs];
   const record = recorder(page, new URL(baseUrl).origin);
+  await record.install();
   const step = async (action: () => Promise<void>) => {
     record.start();
     try {
@@ -328,16 +349,21 @@ async function measureSteps(baseUrl: string, made: Awaited<ReturnType<typeof mak
     return await settleRun(baseUrl, setup, run);
   };
   // The Chapter shows, and the panel shows the Conversation of the tab: its last Run is complete, and each earlier
-  // exchange shows, in order. Each Run read of the load is a read of the last Run.
+  // exchange shows, in order. The load reads the last Run, and each request of the load for a Run is for the last Run.
   const loaded = async () => {
     await chapterShown(page, "Chapter A");
     await page.locator(`[data-assistant-run-id="${runs.at(-1)}"][data-assistant-dispatch="completed"]`).waitFor();
-    await expect.poll(() => page.locator("[data-assistant-history-run]").evaluateAll((sections) => sections.map(
-      (section) => [section.getAttribute("data-assistant-history-run"), section.checkVisibility()])))
-      .toEqual(runs.slice(0, -1).map((run) => [run, true]));
+    await expect.poll(() => page.locator("[data-assistant-history-run], [data-assistant-current-run]").evaluateAll(
+      (sections) => sections.map((section) => [section.getAttribute("data-assistant-history-run")
+        ?? section.closest("[data-assistant-run-id]")?.getAttribute("data-assistant-run-id"),
+      section.checkVisibility({ opacityProperty: true, visibilityProperty: true } as CheckVisibilityOptions)])))
+      .toEqual(runs.map((run) => [run, true]));
     await record.quiet();
-    const read = record.current().requests.filter((entry) => entry.run !== undefined).map((entry) => entry.run);
-    assert.deepEqual([...new Set(read)], [runs.at(-1)], "Each Run read of a load reads the last Run of the tab");
+    const forRuns = record.current().requests.filter((entry) => entry.run !== undefined);
+    assert.deepEqual([...new Set(forRuns.map((entry) => entry.run))], [runs.at(-1)],
+      "Each request of a load for a Run is for the last Run of the tab");
+    assert.ok(forRuns.some((entry) => entry.method === "GET" && RUN_READ.test(entry.route)),
+      "The load reads the last Run of the tab");
   };
   const suggestion = async (block: string) => {
     const asked = await message(page, suggest(block));
@@ -354,10 +380,8 @@ async function measureSteps(baseUrl: string, made: Awaited<ReturnType<typeof mak
       await loaded();
     });
     await step(async () => {
-      record.select(second);
       await selectChapter(page, second);
       await chapterShown(page, "Chapter 2");
-      record.select(setup.chapterId);
       await selectChapter(page, setup.chapterId);
       await chapterShown(page, "Chapter A");
     });
@@ -437,15 +461,15 @@ function arrivalReads(record: StepRecord): { reads: Set<Seen>; failures: string[
 }
 
 /**
- * Each status is below 400. The page can also abort the Run Watch of a Run that ended before the headers of the watch
- * came (ADR 0112, decision of the coordinator on issue 2112). No other request can end with no status or with a
- * failure.
+ * Each status is below 400. The page can also abort the Run Watch (a GET) of a Run that ended, with no status or after
+ * a status below 400 (ADR 0112, decision of the coordinator on issue 2112). No other request can end with no status,
+ * and no other browser error is permitted.
  */
 function failedEnds(record: StepRecord): string[] {
   return record.requests.filter((entry) => {
-    if (RUN_WATCH.test(entry.route) && entry.status === undefined) return entry.failure !== "net::ERR_ABORTED";
-    if (entry.status === undefined || entry.status >= 400) return true;
-    return entry.failure !== undefined && !RUN_WATCH.test(entry.route);
+    if (entry.status !== undefined && entry.status >= 400) return true;
+    if (isRunWatch(entry) && entry.failure === "net::ERR_ABORTED") return false;
+    return entry.status === undefined || entry.failure !== undefined;
   }).map((entry) => `${entry.method} ${entry.route} ended with status ${entry.status ?? "none"}`
     + (entry.failure === undefined ? "" : ` and ${entry.failure}`));
 }
