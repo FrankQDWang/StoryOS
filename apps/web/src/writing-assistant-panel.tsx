@@ -36,7 +36,7 @@ import { ResearchTurn, researchDecision } from "./research-turn.tsx";
 import { ManuscriptUseList } from "./manuscript-use-list.tsx";
 import { RunPlanList } from "./run-plan-list.tsx";
 import { RunResultList } from "./run-result-list.tsx";
-import { SubrunList } from "./subrun-list.tsx";
+import { runAnswers, SubrunList } from "./subrun-list.tsx";
 import { SkillUseList } from "./skill-use-list.tsx";
 import type { ProposalDestination } from "./proposal-navigation.ts";
 import type { ProposalLocator } from "./block-proposal-display.tsx";
@@ -366,8 +366,8 @@ export function WritingAssistantPanel({
   // The failure sentence of the follow of a request record (P1, P2, or P3). It stays until the next outcome of the
   // follow. The sentence of a run control shows in its place (`yielded`) until then.
   const [failure, setFailure] = useState<{ correlationId: string; sentence: string; yielded?: true }>();
-  // The count of the Run answers that the panel applied.
-  const [answers, setAnswers] = useState(0);
+  // The Run answers that the panel applied, for the drawer of the current exchange.
+  const [answers] = useState(runAnswers);
   const [skills, setSkills] = useState<SkillCatalogEntry[]>();
   // The model of the assistance read and the last effort that the author selected in the Project (ADR 0110 section 4).
   const [model, setModel] = useState<ProjectAssistanceModel>();
@@ -524,8 +524,8 @@ export function WritingAssistantPanel({
     const current = { ...record.current!, conversationId: result.conversation_id };
     const last = newOutcome(current.correlationId);
     answeredRecord.current = current.correlationId;
-    // Each Run answer starts one read of the Subrun that the drawer shows (ADR 0112 section 6).
-    setAnswers((count) => count + 1);
+    // The drawer of a Subrun gets each Run answer now, before the outcome of its read (ADR 0112 section 6).
+    answers.give();
     setFailure(undefined);
     try {
       saveReference(current);

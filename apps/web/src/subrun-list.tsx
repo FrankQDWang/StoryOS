@@ -56,23 +56,40 @@ function stepLines(steps: readonly SubrunStepInspect[]): { text: string; paragra
 }
 
 /**
+ * The Run answers that the panel applies. The open drawer gets each Run answer when the panel applies it, so that it
+ * decides with its state at that time (ADR 0112 section 6).
+ */
+export type RunAnswers = { listen: (listener: () => void) => () => void };
+
+/** Makes the Run answers of a panel: `give` gives one Run answer to the listener, the one open drawer. */
+export function runAnswers(): RunAnswers & { give: () => void } {
+  let listener: (() => void) | undefined;
+  return {
+    listen(next) {
+      listener = next;
+      return () => { listener = undefined; };
+    },
+    give: () => listener?.(),
+  };
+}
+
+/**
  * The record of one Subrun in a drawer from the right side of the window. It reads `getSubrun` when it opens and at the
- * Run answers of the panel (ADR 0112 section 6). A failed read is sent again, because the last read of a Subrun can
- * come after the end of the Run Watch, and no Run answer comes after that.
+ * Run answers of the panel (ADR 0112 section 6). In the current exchange, a read with no answer, the status 429, or a
+ * status 5xx is sent again, because the last read of a Subrun can come after the end of the Run Watch, and no Run
+ * answer comes after that.
  */
 function SubrunDrawer({ context, subrunId, answers, onClose }: {
   context: AssistantContext;
   subrunId: string;
-  /** The count of the Run answers of the panel, or `undefined` for an exchange of the history. */
-  answers: number | undefined;
+  /** The Run answers of the panel, or `undefined` for an exchange of the history. */
+  answers: RunAnswers | undefined;
   onClose: () => void;
 }) {
   const [record, setRecord] = useState<GetSubrunResponse>();
   // A read failed. The drawer shows the sentence only while it has no record.
   const [unreadable, setUnreadable] = useState(false);
   const close = useRef<HTMLButtonElement>(null);
-  // Gives one Run answer of the panel to the reads of the drawer.
-  const answered = useRef<() => void>(undefined);
   const follows = answers !== undefined;
   useEffect(() => { close.current?.focus(); }, []);
   useEffect(() => {
@@ -132,21 +149,14 @@ function SubrunDrawer({ context, subrunId, answers, onClose }: {
       timer = setTimeout(read, wait);
       wait = Math.min(wait * 2, LAST_WAIT_MS);
     };
-    answered.current = () => arrive({ kind: "run" });
+    const stopListening = answers?.listen(() => arrive({ kind: "run" }));
     read();
     return () => {
       controller.abort();
       clearTimeout(timer);
-      answered.current = undefined;
+      stopListening?.();
     };
-  }, [context.baseUrl, context.fetchImpl, context.scope.project_id, subrunId, follows]);
-  const seen = useRef(answers);
-  useEffect(() => {
-    // Two Run answers can come in one render. Each one counts.
-    const count = (answers ?? 0) - (seen.current ?? 0);
-    seen.current = answers;
-    for (let answer = 0; answer < count; answer += 1) answered.current?.();
-  }, [answers]);
+  }, [context.baseUrl, context.fetchImpl, context.scope.project_id, subrunId, follows, answers]);
 
   // The drawer is outside the live region of the conversation, so a new step is not announced as a message.
   return createPortal(<>
@@ -189,8 +199,8 @@ function SubrunDrawer({ context, subrunId, answers, onClose }: {
 export function SubrunList({ run, context, answers }: {
   run: GetAgentRunResponse;
   context: AssistantContext | undefined;
-  /** The count of the Run answers of the panel for the current exchange. An exchange of the history has none. */
-  answers?: number | undefined;
+  /** The Run answers of the panel for the current exchange. An exchange of the history has none. */
+  answers?: RunAnswers | undefined;
 }) {
   const [opened, setOpened] = useState<{ subrunId: string; card: HTMLButtonElement }>();
   const subruns = run.subruns ?? [];

@@ -6,7 +6,7 @@ import assistanceFixture from "../../../../generated/golden-wire/storyos-public-
 import sourcesFixture from "../../../../generated/golden-wire/storyos-public-release-1/list-research-sources.json";
 import skillsFixture from "../../../../generated/golden-wire/storyos-public-release-1/list-skills.json";
 import subrunFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-subrun.json";
-import { SubrunList } from "../../src/subrun-list.tsx";
+import { runAnswers, SubrunList } from "../../src/subrun-list.tsx";
 import { WritingAssistantPanel } from "../../src/writing-assistant-panel.tsx";
 import { openPanelHost, seedProseRequest } from "./assistant-panel-harness.ts";
 import { runWatchFake } from "./run-watch-fake.ts";
@@ -92,11 +92,15 @@ function abortable(signal: AbortSignal | null | undefined, answer: Promise<Respo
   });
 }
 
-/** Runs the next task until `done` gives true. A state that does not come fails the test. */
-async function until(done: () => boolean) {
+/**
+ * Runs the next task until `done` gives true. A state that does not come fails the test. `within` runs the tasks in the
+ * act of the caller, so that React renders nothing until that act ends.
+ */
+async function until(done: () => boolean, within = false) {
   for (let turn = 0; !done(); turn += 1) {
     if (turn === 100) throw new Error("The page did not come to the expected state");
-    await act(async () => { await nextTask(); });
+    if (within) await nextTask();
+    else await act(async () => { await nextTask(); });
   }
 }
 
@@ -218,8 +222,10 @@ async function renderPanel(run: string, reads: readonly object[], { earlier, rec
   });
   await settle();
   const current = () => panel.host.querySelector("[data-assistant-current-run]");
+  /** The next `count` events of the Run Watch. */
+  const events = (count: number) => Array.from({ length: count }, () => ({ ...next(run, reads), run_id: run }));
   return {
-    panel, requests, unexpected, current, watch, settle, advance, signals,
+    panel, requests, unexpected, current, watch, settle, advance, signals, quiet: served.quiet,
     /** The number of the reads of `subrun`. */
     subrunReads: (subrun: string) => requests.filter((request) => request === `GET ${project}/subruns/${subrun}`).length,
     cards: (turn: Element | null = current()) => [...turn?.querySelectorAll("[data-assistant-subrun]") ?? []],
@@ -232,12 +238,11 @@ async function renderPanel(run: string, reads: readonly object[], { earlier, rec
       await act(async () => { document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true })); });
       await settle();
     },
+    events,
     /** Sends the next `count` events of the open Run Watch in one part of the response, after the Run Watch opened. */
     async tick(count = 1) {
       await until(() => watch.open > 0);
-      await act(async () => {
-        watch.last.send(...Array.from({ length: count }, () => ({ ...next(run, reads), run_id: run })));
-      });
+      await act(async () => { watch.last.send(...events(count)); });
       await settle();
     },
   };
@@ -544,6 +549,32 @@ it("gives exactly one more Subrun read after a held read for three Run answers d
   }
 });
 
+// The panel gives each Run answer to the drawer when it applies it. So the Run answers that came before the end of a
+// read ask for one more read, also when that read ends before React renders the Run answers.
+it("gives one more Subrun read for the Run answers before the end of a read that ends before the next render",
+  async () => {
+    const subrun = id(0x43);
+    const second = held(record(subrun, "working", 1, SECOND));
+    const shown = await renderPanel(id(0x6c), [read("claimed", { subruns: [entry(0x43, "working")] })],
+      { records: { [subrun]: [record(subrun, "working", 0, FIRST), second, record(subrun, "working", 2, THIRD)] } });
+    try {
+      await shown.click(shown.cards()[0]);
+      await shown.tick();
+      await act(async () => {
+        shown.watch.last.send(...shown.events(3));
+        await until(() => shown.watch.last.read, true);
+        second.release();
+        await until(shown.quiet, true);
+      });
+      await shown.settle();
+
+      expect([shown.subrunReads(subrun), shownDrawer(shown.drawer())[3], shown.unexpected])
+        .toEqual([3, ["过程", "先读第一章。", "读取 渡口", "查看记忆 林舟"], []]);
+    } finally {
+      await shown.panel.close();
+    }
+  });
+
 // The page applies the two events of one part of the Run Watch response in one render.
 it("starts one Subrun read and one more read after it for two Run answers in one part of the response", async () => {
   const subrun = id(0x3e);
@@ -774,6 +805,7 @@ it("shows the sentence for a failed read with no record until a read gives the r
 async function renderList(subrunId: string, records: readonly (object | Failure)[]) {
   const requests: string[] = [];
   const unexpected: string[] = [];
+  const signals: (AbortSignal | null | undefined)[] = [];
   let reads = 0;
   const fetchImpl: typeof fetch = async (input, init) => {
     const request = `${init?.method ?? "GET"} ${new URL(input instanceof Request ? input.url : input).pathname}`;
@@ -783,23 +815,24 @@ async function renderList(subrunId: string, records: readonly (object | Failure)
       return served.serve(() => { throw new Error(`unexpected request: ${request}`); });
     }
     reads += 1;
-    return served.serve(() => subrunAnswer(records[Math.min(reads, records.length) - 1]!));
+    signals.push(init?.signal);
+    return served.serve(() => abortable(init?.signal, subrunAnswer(records[Math.min(reads, records.length) - 1]!)));
   };
   const served = responses();
   const { settle, advance } = served;
   const context = { scope, canSubmit: true, baseUrl: location.origin, fetchImpl, cryptoImpl: crypto };
   const panel = openPanelHost();
   // Each `show` is one Run answer of the panel.
-  let answers = 0;
+  const answers = runAnswers();
   const show = async (subruns: object[]) => {
-    answers += 1;
     await act(async () => {
       panel.root.render(createElement(SubrunList, { run: { ...read("claimed"), subruns } as never, context, answers }));
+      answers.give();
     });
     await settle();
   };
   return {
-    panel, requests, unexpected, show, advance,
+    panel, requests, unexpected, show, advance, signals,
     drawer: () => document.querySelector("[data-subrun-drawer]"),
     async open() {
       await act(async () => { panel.host.querySelector<HTMLElement>("[data-assistant-subrun]")!.click(); });
@@ -808,7 +841,8 @@ async function renderList(subrunId: string, records: readonly (object | Failure)
   };
 }
 
-// A Run that no longer has the opened Subrun closes the drawer, and the closed drawer reads nothing.
+// A Run that no longer has the opened Subrun closes the drawer, and the closed drawer reads nothing. The drawer gets
+// the Run answer before the render that closes it, so it starts one read, and the close aborts that read.
 it("closes the drawer when the Run no longer has the opened Subrun", () => withClock(async () => {
   const subrun = id(0x2c);
   const shown = await renderList(subrun, [record(subrun, "working", 0, [])]);
@@ -819,8 +853,9 @@ it("closes the drawer when the Run no longer has the opened Subrun", () => withC
     await shown.advance(30_000);
     await shown.show([entry(0x2d, "working")]);
 
-    expect([shown.drawer(), document.querySelector("[data-subrun-drawer-layer]"), shown.requests, shown.unexpected])
-      .toEqual([null, null, [`GET ${project}/subruns/${subrun}`], []]);
+    expect([shown.drawer(), document.querySelector("[data-subrun-drawer-layer]"), shown.requests,
+      shown.signals[1]?.aborted, shown.unexpected]).toEqual([null, null, Array(2).fill(`GET ${project}/subruns/${subrun}`),
+      true, []]);
   } finally {
     await shown.panel.close();
   }
