@@ -360,7 +360,7 @@ stop_stub
 # the Worker, and of no known process. The user of the client socket of a session in /proc/net/tcp gives its process.
 runtime_sessions() {
   admin_sql "SELECT upper(lpad(to_hex(client_port), 4, '0')) FROM pg_stat_activity
-    WHERE usename = 'storyos_runtime' AND $1" > /tmp/session-ports
+    WHERE usename = 'storyos_runtime' AND $1" > /tmp/session-ports || fail "the read of pg_stat_activity failed"
   awk -v server="$(id -u storyos)" -v worker="$(id -u storyos-worker)" '
     FNR == NR { if ($3 == "0100007F:1538" && $4 == "01") owner[substr($2, 10)] = $8; next }
     owner[$1] == server { s++; next }
@@ -369,16 +369,19 @@ runtime_sessions() {
     END { printf "%d %d %d\n", s, w, o }' /proc/net/tcp /tmp/session-ports
 }
 max_connections() { sed -n "s/^STORYOS_DATABASE_MAX_CONNECTIONS='\([0-9]*\)'$/\1/p" "/etc/storyos/$1.env"; }
+# Prints the HTTP status of one read of the Project list, and the exit status of curl when curl fails.
 read_projects() {
+  curl_status=0
   curl -sk --resolve "$host:443:127.0.0.1" --netrc-file /tmp/netrc -b /tmp/cookies -H "Origin: https://$host" \
-    -o /dev/null -w '%{http_code}\n' "https://$host/api/v1/projects"
+    -o /dev/null -w '%{http_code}' "https://$host/api/v1/projects" || curl_status=$?
+  if [ "$curl_status" = 0 ]; then echo; else echo " (curl exit status $curl_status)"; fi
 }
-# Sends 40 reads of the Project list through Caddy at the same time. The lock makes each read hold its pooled
-# connection while it waits, so the pool of the Server becomes full with no dependency on the speed of the machine.
+# The lock makes each read hold its pooled connection while it waits, so the pool of the Server becomes full.
 full_pool_reads() {
   attempt=0
-  until listeners=$(runtime_sessions "query IN ('LISTEN storyos_run', 'LISTEN storyos_work',
-    'SELECT pg_notification_queue_usage()')"); [ "$listeners" = '1 1 0' ]; do
+  until runtime_sessions "query IN ('LISTEN storyos_run', 'LISTEN storyos_work',
+    'SELECT pg_notification_queue_usage()')" > /tmp/listeners; listeners=$(cat /tmp/listeners)
+    [ "$listeners" = '1 1 0' ]; do
     attempt=$((attempt + 1))
     [ "$attempt" -lt 600 ] || fail "the listener connections of the Server, of the Worker, and of no known process" \
       "are $listeners, not 1 1 0"
@@ -406,8 +409,8 @@ full_pool_reads() {
   done
   # An answer while the lock holds is a refused connection, or a failure that the counts then show.
   attempt=0
-  until waiting=$(runtime_sessions "wait_event_type = 'Lock'" | cut -d ' ' -f 1); [ "$waiting" -ge "$1" ] \
-    || [ -n "$(find /tmp/reads -type f ! -empty)" ]; do
+  until runtime_sessions "wait_event_type = 'Lock'" > /tmp/waiting; read -r waiting rest < /tmp/waiting
+    [ "$waiting" -ge "$1" ] || [ -n "$(find /tmp/reads -type f ! -empty)" ]; do
     attempt=$((attempt + 1))
     [ "$attempt" -lt 600 ] || fail "after 600 reads of pg_stat_activity, $waiting sessions of the Server wait, not $1"
     sleep 0.1
@@ -436,6 +439,8 @@ step "At a full pool of the Server, the sessions of the runtime role stay in the
 curl -sk --resolve "$host:443:127.0.0.1" --netrc-file /tmp/netrc -c /tmp/cookies -o /dev/null "https://$host/"
 server_max=$(max_connections server)
 worker_max=$(max_connections worker)
+[ -n "$server_max" ] && [ -n "$worker_max" ] \
+  || fail "the maximums of server.env and worker.env are '$server_max' and '$worker_max', not two numbers"
 full_pool_reads "$server_max"
 [ "$waiting" = "$server_max" ] \
   || fail "at the count, $waiting sessions of the Server wait for the lock, not its maximum $server_max"
