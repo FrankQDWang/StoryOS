@@ -142,8 +142,16 @@ pub(super) async fn load_agent_run(
     })?;
     let decision_position = row.get::<_, String>(/*idx*/ 16);
     let reads =
-        super::read_groups::run_reads(client, scope, run_id, &decision_position, status, selection)
-            .await?;
+        // The group futures are large, so they live on the heap (#2117).
+        Box::pin(super::read_groups::run_reads(
+            client,
+            scope,
+            run_id,
+            &decision_position,
+            status,
+            selection,
+        ))
+        .await?;
     let mut record = AgentRunRecord {
         adapter,
         project_agent_id: row.get(0),
@@ -237,13 +245,13 @@ pub(super) async fn load_agent_run(
             &mut record.decision,
         );
     }
-    super::read_groups::answer_reads(
+    Box::pin(super::read_groups::answer_reads(
         client,
         scope,
         &mut record.context,
         &mut call_results,
         &mut record.decision,
-    )
+    ))
     .await?;
     if requested_attempt.is_none() {
         record.results = Some(storyos_core::run_results(call_results, answer));
