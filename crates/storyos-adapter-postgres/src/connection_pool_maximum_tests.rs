@@ -507,3 +507,32 @@ async fn a_returned_connection_is_idle_before_its_permit_is_free() {
         (true, 1, true)
     );
 }
+
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn a_checkout_that_goes_away_during_the_close_keeps_its_permit_until_the_task_ends() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, connections) = counted_store(1);
+    let mut held = within(store.connect()).await.unwrap();
+    let driven = held.client.take().unwrap();
+    let permit = held.permit.take().unwrap();
+    drop(held);
+    let mut closing = Box::pin(super::Closing::new(driven, permit).closed());
+    // The runtime of the test has one thread, so the task that `closed` stops cannot end before
+    // the test polls again.
+    let waits = pending(&mut closing).await;
+    drop(closing);
+    let free_at_drop = store.pool.permits.available_permits();
+    let next = within(store.connect()).await.is_ok();
+
+    assert_eq!(
+        (
+            waits,
+            free_at_drop,
+            next,
+            connections.accepted(),
+            connections.most_open()
+        ),
+        (true, 0, true, 2, 1)
+    );
+}
