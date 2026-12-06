@@ -52,9 +52,9 @@ function record(subrunId: string, state: State, stepCount: number, steps: object
 type Failure = { status: 503 | 404 };
 const UNAVAILABLE: Failure = { status: 503 };
 const NOT_FOUND: Failure = { status: 404 };
-/** A Subrun read whose answer waits until `release`. */
-type Held = { held: object; released: boolean; release: () => void; answer: Promise<void> };
-function held(body: object): Held {
+/** A Subrun read whose answer, a record or a failure, waits until `release`. */
+type Held = { held: object | Failure; released: boolean; release: () => void; answer: Promise<void> };
+function held(body: object | Failure): Held {
   let release = () => {};
   const answer = new Promise<void>((resolve) => { release = resolve; });
   const item: Held = { held: body, released: false, release: () => {
@@ -64,10 +64,10 @@ function held(body: object): Held {
   return item;
 }
 /** The answer of one Subrun read: a record, a failure, or a held record. */
-async function subrunAnswer(item: object | Failure | Held) {
+async function subrunAnswer(item: object | Failure | Held): Promise<Response> {
   if ("held" in item) {
     await item.answer;
-    return jsonResponse(item.held);
+    return subrunAnswer(item.held);
   }
   if ("status" in item && (item.status === 503 || item.status === 404)) {
     const code = item.status === 503 ? "project_store_unavailable" : "resource_unavailable";
@@ -82,6 +82,16 @@ const nextTask = () => new Promise((resolve) => {
   channel.port1.onmessage = resolve;
   channel.port2.postMessage(undefined);
 });
+/** The answer of a Subrun read, or the failure of `fetch` when the page aborts the request before the answer. */
+function abortable(signal: AbortSignal | null | undefined, answer: Promise<Response>) {
+  return new Promise<Response>((resolve, reject) => {
+    const abort = () => reject(new DOMException("The page aborted the request.", "AbortError"));
+    if (signal?.aborted) abort();
+    signal?.addEventListener("abort", abort);
+    answer.then(resolve, reject);
+  });
+}
+
 /** Runs the next task until `done` gives true. A state that does not come fails the test. */
 async function until(done: () => boolean) {
   for (let turn = 0; !done(); turn += 1) {
@@ -91,14 +101,13 @@ async function until(done: () => boolean) {
 }
 
 /**
- * The responses of a fake Server. `serve` gives the response of one request, and counts it as read when the page read
- * its text. `quiet` is true when the page read each response that is not held, and each event of each Run Watch.
+ * The responses of a fake Server. `serve` gives the response of one request. The request is done when the page read
+ * its text or the response failed. `quiet` is true when each request is done or held, and the page read each event of
+ * each Run Watch.
  */
-function responses(requests: string[], watch?: ReturnType<typeof runWatchFake>) {
-  let read = 0;
-  const holds: Held[] = [];
-  const quiet = () => read + holds.filter((item) => !item.released).length
-    === requests.filter((request) => !request.endsWith("/watch")).length
+function responses(watch?: ReturnType<typeof runWatchFake>) {
+  const served: { done: boolean; held: Held | undefined }[] = [];
+  const quiet = () => served.every((each) => each.done || (each.held !== undefined && !each.held.released))
     && (watch?.watches ?? []).every((each) => each.read);
   return {
     quiet,
@@ -109,16 +118,14 @@ function responses(requests: string[], watch?: ReturnType<typeof runWatchFake>) 
       await act(async () => { vi.advanceTimersByTime(ms); });
       await until(quiet);
     },
-    hold(item: object | Failure | Held) {
-      if ("held" in item) holds.push(item);
-      return item;
-    },
-    async serve(answer: () => Response | Promise<Response>): Promise<Response> {
+    async serve(answer: () => Response | Promise<Response>, held?: Held): Promise<Response> {
+      const entry = { done: false, held };
+      served.push(entry);
       let response: Response;
       try {
         response = await answer();
       } catch (error) {
-        read += 1;
+        entry.done = true;
         throw error;
       }
       const text = response.text.bind(response);
@@ -126,7 +133,7 @@ function responses(requests: string[], watch?: ReturnType<typeof runWatchFake>) 
         try {
           return await text();
         } finally {
-          read += 1;
+          entry.done = true;
         }
       } });
     },
@@ -172,7 +179,7 @@ async function renderPanel(run: string, reads: readonly object[], { earlier, rec
   };
   const watch = runWatchFake();
   watches.push(watch);
-  const served = responses(requests, watch);
+  const served = responses(watch);
   // The abort signal of each Subrun read.
   const signals: (AbortSignal | null | undefined)[] = [];
   const routes = new Map<string, (init: RequestInit | undefined) => Response | Promise<Response>>([
@@ -183,19 +190,22 @@ async function renderPanel(run: string, reads: readonly object[], { earlier, rec
       project_scope: scope, run_id: run, snapshots: [], gaps: [], unknown_calls: [] })],
     [`GET ${project}/agent-runs/${run}`, () => jsonResponse({ ...next(run, reads), run_id: run })],
     [`GET ${project}/agent-runs/${run}/watch`, (init) => watch.answer(init)],
-    ...Object.entries(records).map(([subrun, list]) =>
-      [`GET ${project}/subruns/${subrun}`, () => subrunAnswer(served.hold(next(subrun, list)!))] as const),
   ]);
   const fetchImpl: typeof fetch = async (input, init) => {
     const request = `${init?.method ?? "GET"} ${new URL(input instanceof Request ? input.url : input).pathname}`;
     requests.push(request);
+    const subrun = Object.keys(records).find((key) => request === `GET ${project}/subruns/${key}`);
+    if (subrun !== undefined) {
+      signals.push(init?.signal);
+      const item = next(subrun, records[subrun]!)!;
+      return served.serve(() => abortable(init?.signal, subrunAnswer(item)), "held" in item ? item : undefined);
+    }
     const route = routes.get(request);
     if (route === undefined) {
       unexpected.push(request);
       return served.serve(() => { throw new Error(`unexpected request: ${request}`); });
     }
     if (request.endsWith("/watch")) return route(init);
-    if (request.includes("/subruns/")) signals.push(init?.signal);
     return served.serve(() => route(init));
   };
   const panel = openPanelHost();
@@ -551,7 +561,8 @@ it("starts one Subrun read and one more read after it for two Run answers in one
   }
 });
 
-it("aborts the Subrun read in progress when the drawer closes", async () => {
+// The aborted read fails as `fetch` fails after an abort. That failure starts no read again.
+it("aborts the open Subrun read when the drawer closes, and its outcome changes nothing", () => withClock(async () => {
   const subrun = id(0x3f);
   const first = held(record(subrun, "working", 0, FIRST));
   const shown = await renderPanel(id(0x69), [read("claimed", { subruns: [entry(0x3f, "working")] })],
@@ -562,14 +573,55 @@ it("aborts the Subrun read in progress when the drawer closes", async () => {
     const closed = shown.signals.map((signal) => signal?.aborted);
     await shown.click(shown.cards()[0]);
     await act(async () => { first.release(); });
-    await shown.settle();
+    await shown.advance(30_000);
 
     expect([closed, shown.signals.map((signal) => signal?.aborted), shownDrawer(shown.drawer())[3], shown.unexpected])
       .toEqual([[true], [true, false], ["过程", "先读第一章。", "读取 渡口"], []]);
   } finally {
     await shown.panel.close();
   }
-});
+}));
+
+it("removes the wait of the read again when the drawer closes, and no read starts later", () => withClock(async () => {
+  const subrun = id(0x41);
+  const shown = await renderPanel(id(0x6a), [read("claimed", { subruns: [entry(0x41, "working")] })],
+    { records: { [subrun]: [record(subrun, "working", 0, FIRST), UNAVAILABLE, record(subrun, "working", 1, SECOND)] } });
+  try {
+    await shown.click(shown.cards()[0]);
+    await shown.tick();
+    const failed = shown.subrunReads(subrun);
+    await shown.click(shown.drawer()?.querySelector("button"));
+    await shown.advance(30_000);
+
+    expect([failed, shown.subrunReads(subrun), shown.drawer(), shown.unexpected]).toEqual([2, 2, null, []]);
+  } finally {
+    await shown.panel.close();
+  }
+}));
+
+// The read again after the failure gives the newest record, so the Run answer during the failed read asks for no read.
+it("starts no read before the read again after a failed read that had a Run answer during it", () => withClock(
+  async () => {
+    const subrun = id(0x42);
+    const failed = held(UNAVAILABLE);
+    const shown = await renderPanel(id(0x6b), [read("claimed", { subruns: [entry(0x42, "working")] })],
+      { records: { [subrun]: [record(subrun, "working", 0, FIRST), failed, record(subrun, "working", 1, SECOND)] } });
+    try {
+      await shown.click(shown.cards()[0]);
+      await shown.tick();
+      await shown.tick();
+      await act(async () => { failed.release(); });
+      await shown.settle();
+      await shown.advance(999);
+      const early = shown.subrunReads(subrun);
+      await shown.advance(1);
+
+      expect([early, shown.subrunReads(subrun), shownDrawer(shown.drawer())[3], shown.unexpected])
+        .toEqual([2, 3, ["过程", "先读第一章。", "读取 渡口"], []]);
+    } finally {
+      await shown.panel.close();
+    }
+  }));
 
 it.each([
   ["", [], 2],
@@ -702,10 +754,12 @@ it("shows the sentence for a failed read with no record until a read gives the r
     await shown.show([entry(0x2e, "working")]);
     await shown.open();
     const failed = [shownDrawer(shown.drawer()), shown.drawer()?.querySelectorAll("button").length];
-    await shown.advance(1_000);
+    await shown.advance(999);
+    failed.push(shown.requests.length);
+    await shown.advance(1);
 
     expect([failed, shownDrawer(shown.drawer()), shown.requests, shown.unexpected]).toEqual([
-      [["子任务：通读前文", UNREADABLE], 1],
+      [["子任务：通读前文", UNREADABLE], 1, 1],
       ["子任务：通读前文", "进行中 · 第 1 步", ["指令", BRIEF], ["过程", "先读第一章。"]],
       Array(2).fill(`GET ${project}/subruns/${subrun}`), []]);
   } finally {
@@ -731,7 +785,7 @@ async function renderList(subrunId: string, records: readonly (object | Failure)
     reads += 1;
     return served.serve(() => subrunAnswer(records[Math.min(reads, records.length) - 1]!));
   };
-  const served = responses(requests);
+  const served = responses();
   const { settle, advance } = served;
   const context = { scope, canSubmit: true, baseUrl: location.origin, fetchImpl, cryptoImpl: crypto };
   const panel = openPanelHost();

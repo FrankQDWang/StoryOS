@@ -71,7 +71,7 @@ function SubrunDrawer({ context, subrunId, answers, onClose }: {
   // A read failed. The drawer shows the sentence only while it has no record.
   const [unreadable, setUnreadable] = useState(false);
   const close = useRef<HTMLButtonElement>(null);
-  // Starts one read for a new Run answer, or one more read after the read in progress.
+  // Gives one Run answer of the panel to the reads of the drawer.
   const answered = useRef<() => void>(undefined);
   const follows = answers !== undefined;
   useEffect(() => { close.current?.focus(); }, []);
@@ -88,44 +88,51 @@ function SubrunDrawer({ context, subrunId, answers, onClose }: {
     return () => document.removeEventListener("keydown", onKey);
   }, [onClose]);
   useEffect(() => {
-    // The close aborts the read in progress.
+    // The close aborts the open read, and its outcome changes nothing.
     const controller = new AbortController();
-    let reading = false;
-    let again = false;
-    // A record showed the Subrun as one that works no more, or a status stopped the reads.
-    let ended = !follows;
+    // The state of the reads (ADR 0112 section 6). `end`: a record shows the Subrun as one that works no more, a status
+    // stopped the reads, or the drawer is of an exchange of the history.
+    let state: "quiet" | "open" | "wait" | "end" = "quiet";
+    // A Run answer during the open read asks for one more read after it.
+    let more = false;
     let wait = FIRST_WAIT_MS;
-    // The read again after a failure. It also takes the Run answers of its wait.
     let timer: ReturnType<typeof setTimeout> | undefined;
     const read = () => {
-      timer = undefined;
-      reading = true;
-      again = false;
+      state = "open";
+      more = false;
       void getSubrun({ baseUrl: context.baseUrl, fetchImpl: context.fetchImpl, projectId: context.scope.project_id,
-        subrunId, signal: controller.signal }).then((response) => {
-        if (controller.signal.aborted) return;
-        reading = false;
+        subrunId, signal: controller.signal }).then((response) => arrive({ kind: "record", response }),
+      (error: unknown) => arrive({ kind: "failure", again: failureOf(error).again }));
+    };
+    // The one place that decides what each arrival does in each state.
+    const arrive = (arrival: { kind: "run" } | { kind: "record"; response: GetSubrunResponse }
+      | { kind: "failure"; again: boolean }) => {
+      if (controller.signal.aborted) return;
+      if (arrival.kind === "run") {
+        // A read again that waits gives the newest record, so it takes this Run answer.
+        if (state === "quiet") read();
+        else if (state === "open") more = true;
+        return;
+      }
+      if (arrival.kind === "record") {
+        setRecord(arrival.response);
         wait = FIRST_WAIT_MS;
-        setRecord(response);
-        if (response.state !== "working") ended = true;
-        else if (again) read();
-      }, (error: unknown) => {
-        if (controller.signal.aborted) return;
-        reading = false;
-        setUnreadable(true);
-        if (ended || !failureOf(error).again) {
-          ended = true;
-          return;
-        }
-        timer = setTimeout(read, wait);
-        wait = Math.min(wait * 2, LAST_WAIT_MS);
-      });
+        if (!follows || arrival.response.state !== "working") state = "end";
+        else if (more) read();
+        else state = "quiet";
+        return;
+      }
+      setUnreadable(true);
+      if (!follows || !arrival.again) {
+        state = "end";
+        return;
+      }
+      // The read again gives the newest record, so a kept request for one more read goes away.
+      state = "wait";
+      timer = setTimeout(read, wait);
+      wait = Math.min(wait * 2, LAST_WAIT_MS);
     };
-    answered.current = () => {
-      if (ended || timer !== undefined) return;
-      if (reading) again = true;
-      else read();
-    };
+    answered.current = () => arrive({ kind: "run" });
     read();
     return () => {
       controller.abort();
