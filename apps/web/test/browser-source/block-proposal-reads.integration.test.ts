@@ -322,6 +322,8 @@ it.each(["truncated", "failed"] as const)("reads the listed Proposals, the locat
   const { server } = display;
 
   await expect.poll(() => display.suggestion(located!).text).toBe(true);
+  // The Journal check starts the read of the Proposal of the Acceptance that is not settled.
+  await expect.poll(() => server.count(server.read(accepted!))).toBe(1);
   await expect.poll(() => server.inFlight).toBe(0);
   expect({ requests: server.after(0), located: display.suggestion(located!),
     open: completeness === "truncated" ? display.suggestion(open!) : null, unexpected: server.unexpected }).toEqual({
@@ -816,12 +818,20 @@ it("sends no request after the editor part goes away when a locator with no Run 
   const { server } = display;
   const read = server.read(accepted!);
   await until(() => server.isHeld(read) && server.inFlight === 1);
+  fakeTimers();
+  // The read fails with the status 503. The status of the Acceptance that is not settled shows after the end of the
+  // Journal check. The read after the wait is held.
+  server.release(read, { status: 503 });
+  server.next(read, { hold: true });
+  const status = () => display.host().querySelector("[data-proposal-decision]")?.textContent;
+  await until(() => status() === "接受结果尚未确认。请重试同一操作。重试接受" && server.inFlight === 0);
+  await advance(1_000);
+  await until(() => server.isHeld(read) && server.inFlight === 1);
   // Another tab applied the Acceptance: the list does not have the Proposal, and its locator has no Run now.
   server.listed = [];
   await display.refresh();
   await until(() => server.count(server.list) === 2 && server.inFlight === 1);
   await act(async () => { await nextTask(); });
-  fakeTimers();
   await display.unmount();
 
   server.release(read, { status: 503 });
@@ -829,7 +839,7 @@ it("sends no request after the editor part goes away when a locator with no Run 
   await advance(30_000);
 
   expect({ requests: server.requests, unexpected: server.unexpected }).toEqual({
-    requests: [server.list, read, server.list], unexpected: [] });
+    requests: [server.list, read, read, server.list], unexpected: [] });
 });
 
 it.each(["the next list does not have it while a wait runs", "the next list does not have it while its read is open",
