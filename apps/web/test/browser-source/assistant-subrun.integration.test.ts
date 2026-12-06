@@ -93,13 +93,13 @@ function abortable(signal: AbortSignal | null | undefined, answer: Promise<Respo
 }
 
 /**
- * Runs the next task until `done` gives true. A state that does not come fails the test. `within` runs the tasks in the
+ * Runs the next task until `done` gives true. A state that does not come fails the test. `inAct` runs the tasks in the
  * act of the caller, so that React renders nothing until that act ends.
  */
-async function until(done: () => boolean, within = false) {
+async function until(done: () => boolean, { inAct = false }: { inAct?: boolean } = {}) {
   for (let turn = 0; !done(); turn += 1) {
     if (turn === 100) throw new Error("The page did not come to the expected state");
-    if (within) await nextTask();
+    if (inAct) await nextTask();
     else await act(async () => { await nextTask(); });
   }
 }
@@ -550,21 +550,24 @@ it("gives exactly one more Subrun read after a held read for three Run answers d
 });
 
 // The panel gives each Run answer to the drawer when it applies it. So the Run answers that came before the end of a
-// read ask for one more read, also when that read ends before React renders the Run answers.
+// read ask for one more read, also when that read ends before React renders the Run answers. The third Run answer
+// settles the Run, so the closed Run Watch shows that the panel applied each of the three before the read ends.
 it("gives one more Subrun read for the Run answers before the end of a read that ends before the next render",
   async () => {
     const subrun = id(0x43);
     const second = held(record(subrun, "working", 1, SECOND));
-    const shown = await renderPanel(id(0x6c), [read("claimed", { subruns: [entry(0x43, "working")] })],
-      { records: { [subrun]: [record(subrun, "working", 0, FIRST), second, record(subrun, "working", 2, THIRD)] } });
+    const working = read("claimed", { subruns: [entry(0x43, "working")] });
+    const shown = await renderPanel(id(0x6c), [working, working, working, working,
+      read("completed", { subruns: [entry(0x43, "completed")] })],
+    { records: { [subrun]: [record(subrun, "working", 0, FIRST), second, record(subrun, "working", 2, THIRD)] } });
     try {
       await shown.click(shown.cards()[0]);
       await shown.tick();
       await act(async () => {
         shown.watch.last.send(...shown.events(3));
-        await until(() => shown.watch.last.read, true);
+        await until(() => shown.watch.open === 0, { inAct: true });
         second.release();
-        await until(shown.quiet, true);
+        await until(shown.quiet, { inAct: true });
       });
       await shown.settle();
 
