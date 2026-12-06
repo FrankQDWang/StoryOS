@@ -4,12 +4,11 @@
 use std::future::Future;
 use std::num::NonZeroUsize;
 use std::pin::pin;
-use std::sync::Arc;
 use std::time::Duration;
 
 use super::tests::backend_identity;
 use crate::shared_tests::author_edit::AUTHOR_EDIT_TEST_LOCK;
-use crate::shared_tests::connection_counting_proxy::{Connections, connection_counting_proxy};
+use crate::shared_tests::connection_counting_proxy::ConnectionCountingProxy;
 use crate::{MaxConnections, PostgresProjectReader};
 
 fn runtime_url() -> String {
@@ -17,11 +16,11 @@ fn runtime_url() -> String {
 }
 
 /// A store with `maximum` connections behind a proxy that counts them.
-fn counted_store(maximum: usize) -> (PostgresProjectReader, Arc<Connections>) {
-    let (proxy_url, connections) = connection_counting_proxy(&runtime_url());
+fn counted_store(maximum: usize) -> (PostgresProjectReader, ConnectionCountingProxy) {
+    let proxy = ConnectionCountingProxy::new(&runtime_url());
     let maximum = MaxConnections::new(NonZeroUsize::new(maximum).unwrap());
-    let store = PostgresProjectReader::new(proxy_url).with_max_connections(maximum);
-    (store, connections)
+    let store = PostgresProjectReader::new(proxy.url()).with_max_connections(maximum);
+    (store, proxy)
 }
 
 /// Polls `checkout` one time. True when it did not complete.
@@ -45,8 +44,8 @@ async fn within<T>(future: impl Future<Output = T>) -> T {
 async fn below_the_maximum_a_checkout_opens_a_connection_and_then_takes_an_idle_one() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, connections) = counted_store(2);
-    let first = store.connect().await.unwrap();
-    let second = store.connect().await.unwrap();
+    let first = within(store.connect()).await.unwrap();
+    let second = within(store.connect()).await.unwrap();
     let mut opened = [
         backend_identity(&first).await,
         backend_identity(&second).await,
@@ -54,8 +53,8 @@ async fn below_the_maximum_a_checkout_opens_a_connection_and_then_takes_an_idle_
     let accepted_by_opens = connections.accepted();
     drop((first, second));
 
-    let third = store.connect().await.unwrap();
-    let fourth = store.connect().await.unwrap();
+    let third = within(store.connect()).await.unwrap();
+    let fourth = within(store.connect()).await.unwrap();
     let mut reused = [
         backend_identity(&third).await,
         backend_identity(&fourth).await,
@@ -72,11 +71,30 @@ async fn below_the_maximum_a_checkout_opens_a_connection_and_then_takes_an_idle_
 
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
+async fn a_pool_keeps_each_returned_connection_up_to_its_maximum() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, connections) = counted_store(9);
+    let mut opened = Vec::new();
+    for _ in 0..9 {
+        opened.push(within(store.connect()).await.unwrap());
+    }
+    drop(opened);
+
+    let mut reused = Vec::new();
+    for _ in 0..9 {
+        reused.push(within(store.connect()).await.unwrap());
+    }
+
+    assert_eq!(connections.accepted(), 9);
+}
+
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
 async fn at_the_maximum_checkouts_wait_and_get_the_returned_connections_in_their_order() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, connections) = counted_store(2);
-    let first = store.connect().await.unwrap();
-    let second = store.connect().await.unwrap();
+    let first = within(store.connect()).await.unwrap();
+    let second = within(store.connect()).await.unwrap();
     let first_backend = backend_identity(&first).await;
     let second_backend = backend_identity(&second).await;
     let mut earlier = pin!(store.connect());
@@ -213,7 +231,7 @@ async fn a_connection_that_does_not_come_back_frees_its_place_at_once() {
             .state()
             .idle
             .iter()
-            .all(crate::statement_cache::Client::is_closed)
+            .all(|driven| driven.client.is_closed())
         {
             tokio::task::yield_now().await;
         }
@@ -233,5 +251,67 @@ async fn a_connection_that_does_not_come_back_frees_its_place_at_once() {
             connections.accepted()
         ),
         (true, true, true, 4)
+    );
+}
+
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn a_discarded_connection_closes_before_its_place_is_free() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, connections) = counted_store(1);
+    let holder = PostgresProjectReader::new(runtime_url())
+        .connect()
+        .await
+        .unwrap();
+    holder
+        .batch_execute("SELECT pg_advisory_lock(210406)")
+        .await
+        .unwrap();
+    let discarded = within(store.connect()).await.unwrap();
+    discarded.batch_execute("BEGIN").await.unwrap();
+    {
+        let mut blocked = pin!(discarded.batch_execute("SELECT pg_advisory_xact_lock(210406)"));
+        let blocks = pending(&mut blocked).await;
+        // The statement waits on the lock of `holder`, so its answer does not come.
+        within(async {
+            loop {
+                let waiting: i64 = holder
+                    .query_one(
+                        "SELECT count(*) FROM pg_locks
+                          WHERE locktype = 'advisory' AND objid = 210406 AND NOT granted",
+                        &[],
+                    )
+                    .await
+                    .unwrap()
+                    .get(0);
+                if waiting == 1 {
+                    break;
+                }
+                tokio::task::yield_now().await;
+            }
+        })
+        .await;
+        assert!(blocks);
+    }
+    let mut next = pin!(store.connect());
+    let waits = pending(&mut next).await;
+
+    // The connection is in a transaction with a statement in flight, so it does not come back.
+    drop(discarded);
+    let next = within(next).await.unwrap();
+    let answered = next.query_one("SELECT 1", &[]).await.is_ok();
+    holder
+        .batch_execute("SELECT pg_advisory_unlock(210406)")
+        .await
+        .unwrap();
+
+    assert_eq!(
+        (
+            waits,
+            answered,
+            connections.most_open(),
+            connections.accepted()
+        ),
+        (true, true, 1, 2)
     );
 }

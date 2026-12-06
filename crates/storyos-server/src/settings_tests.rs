@@ -46,8 +46,9 @@ fn the_embedding_destination_is_a_known_value_with_its_model_destination() {
     }
 }
 
-/// The maximum of each pool from `STORYOS_DATABASE_MAX_CONNECTIONS`, or the refusal text.
-fn max_connections(value: Option<&str>) -> Result<MaxConnections, String> {
+/// The maximum of the Server pool from `STORYOS_DATABASE_MAX_CONNECTIONS`, and the maximum of the
+/// in-process Worker store as its Debug text shows it, or the refusal text.
+fn max_connections(value: Option<&str>) -> Result<(MaxConnections, String), String> {
     let environment = value.map(|value| {
         (
             "STORYOS_DATABASE_MAX_CONNECTIONS".to_owned(),
@@ -56,13 +57,14 @@ fn max_connections(value: Option<&str>) -> Result<MaxConnections, String> {
     });
     storyos_settings::load_from::<ServerSettings>(environment, super::KEYS, EnvFile::Never, || None)
         .map(|loaded| {
-            // The in-process Worker has its own pool with the same maximum.
             let worker = loaded.settings.worker_store("postgres://localhost/storyos");
-            assert_eq!(
-                worker.max_connections(),
-                loaded.settings.database_max_connections()
-            );
-            loaded.settings.database_max_connections()
+            let debug = format!("{worker:?}");
+            let (_, worker_maximum) = debug.split_once("maximum: ").unwrap();
+            let worker_maximum = worker_maximum.split([',', ' ']).next().unwrap();
+            (
+                loaded.settings.database_max_connections(),
+                worker_maximum.to_owned(),
+            )
         })
         .map_err(|refusal| refusal.to_string())
 }
@@ -71,8 +73,8 @@ fn max_connections(value: Option<&str>) -> Result<MaxConnections, String> {
 fn the_database_max_connections_is_8_or_a_set_number_above_zero() {
     let maximum = |value| MaxConnections::new(NonZeroUsize::new(value).unwrap());
 
-    assert_eq!(max_connections(None), Ok(maximum(8)));
-    assert_eq!(max_connections(Some("3")), Ok(maximum(3)));
+    assert_eq!(max_connections(None), Ok((maximum(8), "8".to_owned())));
+    assert_eq!(max_connections(Some("3")), Ok((maximum(3), "3".to_owned())));
     for refused in ["0", "eight"] {
         let message = max_connections(Some(refused)).unwrap_err();
         assert!(
