@@ -20,7 +20,8 @@ if [ "${1:-}" != --inside ]; then
   trap 'exit 130' INT
   mkdir "$work/deploy"
   cp "$repository_root"/deploy/personal-instance/* "$archive" "$archive.sha256" "$work/deploy/"
-  cp "$repository_root/scripts/verify-personal-instance.sh" "$repository_root/scripts/lib/fake-systemctl.sh" "$work/"
+  cp "$repository_root/scripts/verify-personal-instance.sh" "$repository_root/scripts/lib/fake-systemctl.sh" \
+    "$repository_root/scripts/lib/full-pool.sh" "$work/"
   # The deployment scripts of the commit of main that this commit starts from, from Git (ADR 0114). The scripts write
   # the environment files, and the programs do not, so the scripts of main use the package of this commit.
   mkdir "$work/base"
@@ -69,9 +70,6 @@ fi
 deploy=/check/deploy
 archive=$(ls "$deploy"/storyos-linux-x86_64-*.tar.gz)
 host=storyos.localhost
-# The session pooler of the instance allows 15 connections of the runtime role, so the database of the check refuses
-# connection 16 of that role (ADR 0114).
-connection_limit=15
 step() { printf '\n== %s\n' "$*"; }
 fail() { printf 'FAIL: %s\n' "$*" >&2; exit 1; }
 # Runs one script, keeps its output in /tmp/output, and fails when the exit status is not $1.
@@ -88,6 +86,7 @@ admin_sql() {
   PGPASSWORD=$(cat /etc/storyos/secrets/database-admin-password) psql -X -At -v ON_ERROR_STOP=1 -h 127.0.0.1 \
     -U postgres -c "$1"
 }
+. /check/full-pool.sh
 files_state() {
   find /etc/storyos /etc/systemd/system /etc/caddy /opt/storyos/deploy /usr/local/share/ca-certificates -type f \
     -exec stat -c '%n %U %a %Y' {} + | sort
@@ -134,7 +133,7 @@ run 0 sh "$deploy/activate.sh"
 
 step "The database refuses connection $((connection_limit + 1)) of the runtime role"
 # The first activation makes the role, so the limit comes after it. It applies to each later connection.
-admin_sql "ALTER ROLE storyos_runtime CONNECTION LIMIT $connection_limit" > /dev/null
+limit_runtime_role
 
 step "secrets.sh for one secret, and install.sh restarts the Worker"
 worker=$(cat /run/fake-systemd/storyos-worker.pid)
@@ -356,122 +355,11 @@ stream_case zstd zstd
 stream_case '' ''
 stop_stub
 
-# Prints the numbers of the sessions of the runtime role with the condition $1 in pg_stat_activity: of the Server, of
-# the Worker, and of no known process. The user of the client socket of a session in /proc/net/tcp gives its process.
-runtime_sessions() {
-  admin_sql "SELECT upper(lpad(to_hex(client_port), 4, '0')) FROM pg_stat_activity
-    WHERE usename = 'storyos_runtime' AND $1" > /tmp/session-ports || fail "the read of pg_stat_activity failed"
-  awk -v server="$(id -u storyos)" -v worker="$(id -u storyos-worker)" '
-    FNR == NR { if ($3 == "0100007F:1538" && $4 == "01") owner[substr($2, 10)] = $8; next }
-    owner[$1] == server { s++; next }
-    owner[$1] == worker { w++; next }
-    { o++ }
-    END { printf "%d %d %d\n", s, w, o }' /proc/net/tcp /tmp/session-ports
-}
-max_connections() { sed -n "s/^STORYOS_DATABASE_MAX_CONNECTIONS='\([0-9]*\)'$/\1/p" "/etc/storyos/$1.env"; }
-# Prints the HTTP status of one read of the Project list, and the exit status of curl when curl fails.
-read_projects() {
-  curl_status=0
-  curl -sk --resolve "$host:443:127.0.0.1" --netrc-file /tmp/netrc -b /tmp/cookies -H "Origin: https://$host" \
-    -o /dev/null -w '%{http_code}' "https://$host/api/v1/projects" || curl_status=$?
-  if [ "$curl_status" = 0 ]; then echo; else echo " (curl exit status $curl_status)"; fi
-}
-# The lock makes each read hold its pooled connection while it waits, so the pool of the Server becomes full.
-full_pool_reads() {
-  attempt=0
-  until runtime_sessions "query IN ('LISTEN storyos_run', 'LISTEN storyos_work',
-    'SELECT pg_notification_queue_usage()')" > /tmp/listeners; listeners=$(cat /tmp/listeners)
-    [ "$listeners" = '1 1 0' ]; do
-    attempt=$((attempt + 1))
-    [ "$attempt" -lt 600 ] || fail "the listener connections of the Server, of the Worker, and of no known process" \
-      "are $listeners, not 1 1 0"
-    sleep 0.1
-  done
-  rm -rf /tmp/reads /tmp/lock-input
-  mkdir /tmp/reads
-  mkfifo /tmp/lock-input
-  PGPASSWORD=$(cat /etc/storyos/secrets/database-admin-password) psql -X -q -v ON_ERROR_STOP=1 -h 127.0.0.1 \
-    -U postgres < /tmp/lock-input > /tmp/lock-output 2>&1 &
-  locker=$!
-  exec 3> /tmp/lock-input
-  echo 'BEGIN; LOCK TABLE storyos.projects IN ACCESS EXCLUSIVE MODE;' >&3
-  attempt=0
-  until locks=$(admin_sql "SELECT count(*) FROM pg_locks WHERE relation = 'storyos.projects'::regclass
-    AND mode = 'AccessExclusiveLock' AND granted"); [ "$locks" = 1 ]; do
-    attempt=$((attempt + 1))
-    [ "$attempt" -lt 100 ] || fail "the admin session has $locks locks of the Projects, not 1: $(cat /tmp/lock-output)"
-    sleep 0.1
-  done
-  readers=
-  for read in $(seq 40); do
-    read_projects > "/tmp/reads/$read" &
-    readers="$readers $!"
-  done
-  # An answer while the lock holds is a refused connection, or a failure that the counts then show.
-  attempt=0
-  until runtime_sessions "wait_event_type = 'Lock'" > /tmp/waiting; read -r waiting rest < /tmp/waiting
-    [ "$waiting" -ge "$1" ] || [ -n "$(find /tmp/reads -type f ! -empty)" ]; do
-    attempt=$((attempt + 1))
-    [ "$attempt" -lt 600 ] || fail "after 600 reads of pg_stat_activity, $waiting sessions of the Server wait, not $1"
-    sleep 0.1
-  done
-  # A session that ends between the read of pg_stat_activity and the read of /proc/net/tcp has no known process.
-  attempt=0
-  while runtime_sessions true > /tmp/sessions; read -r server_sessions worker_sessions other_sessions < /tmp/sessions
-    [ "$other_sessions" != 0 ] && [ "$attempt" -lt 10 ]; do
-    attempt=$((attempt + 1))
-    sleep 0.1
-  done
-  echo "Sessions of the runtime role at the full pool: Server $server_sessions, Worker $worker_sessions," \
-    "no known process $other_sessions. Sessions of the Server that wait for the lock: $waiting"
-  systemctl is-active storyos-worker.service || fail "the Worker does not run at the full pool"
-  echo 'COMMIT;' >&3
-  exec 3>&-
-  wait "$locker" || fail "the admin session of the lock failed: $(cat /tmp/lock-output)"
-  wait $readers || true
-  cat /tmp/reads/* > /tmp/statuses
-  echo "Statuses of the 40 reads: $(sort /tmp/statuses | uniq -c | tr -s ' \n' ' ')"
-  statuses=$(grep -cx '[1-5][0-9][0-9]' /tmp/statuses || true)
-  [ "$statuses" = 40 ] || fail "$statuses of the 40 reads have an HTTP status, not 40"
-}
-
 step "At a full pool of the Server, the sessions of the runtime role stay in the limit $connection_limit (ADR 0114)"
-curl -sk --resolve "$host:443:127.0.0.1" --netrc-file /tmp/netrc -c /tmp/cookies -o /dev/null "https://$host/"
-server_max=$(max_connections server)
-worker_max=$(max_connections worker)
-[ -n "$server_max" ] && [ -n "$worker_max" ] \
-  || fail "the maximums of server.env and worker.env are '$server_max' and '$worker_max', not two numbers"
-full_pool_reads "$server_max"
-[ "$waiting" = "$server_max" ] \
-  || fail "at the count, $waiting sessions of the Server wait for the lock, not its maximum $server_max"
-[ "$other_sessions" = 0 ] || fail "$other_sessions sessions of the runtime role are of no known process, not 0"
-[ "$server_sessions" = $((server_max + 1)) ] \
-  || fail "the Server has $server_sessions sessions, not $((server_max + 1)): its maximum $server_max and its listener"
-[ "$worker_sessions" -le $((worker_max + 1)) ] \
-  || fail "the Worker has $worker_sessions sessions, more than $((worker_max + 1)): its maximum $worker_max and" \
-    "its listener"
-budget=$((server_sessions + worker_max + 1))
-echo "Sessions of the Server, plus the maximum of the Worker and its listener: $budget"
-[ "$budget" -le "$connection_limit" ] || fail "the sessions of the Server, plus the maximum $worker_max of the Worker \
-and its listener, are $budget, more than the limit $connection_limit"
-answered=$(grep -cx 200 /tmp/statuses || true)
-[ "$answered" = 40 ] || fail "$answered of the 40 reads have the status 200, not 40"
+full_pool_step
 
 step "With a maximum of the Server above the limit, the database refuses a connection of the full pool"
-sed -i "s/^STORYOS_DATABASE_MAX_CONNECTIONS=.*/STORYOS_DATABASE_MAX_CONNECTIONS='$((connection_limit + 1))'/" \
-  /etc/storyos/server.env
-systemctl restart storyos-server.service
-await_server
-full_pool_reads $((connection_limit + 1))
-answered=$(grep -cx 200 /tmp/statuses || true)
-[ "$answered" -lt 40 ] || fail "the limit $connection_limit of the runtime role does not apply: with the maximum \
-$((connection_limit + 1)) of the Server, 40 of the 40 reads have the status 200"
-run 0 sh "$deploy/install.sh" "$archive"
-await_server
-restored=$(max_connections server)
-[ "$restored" = "$server_max" ] || fail "after install.sh, the maximum of server.env is $restored, not $server_max"
-status=$(read_projects)
-[ "$status" = 200 ] || fail "after install.sh, a read of the Project list has the status $status, not 200"
+over_limit_step
 
 step "backup.sh removes the dumps older than 14 days, and a failed dump keeps the older dumps"
 install -m 600 /dev/null /var/backups/storyos/storyos-old.dump
