@@ -42,7 +42,7 @@ The dispatch claim records a worst-case reservation of one request on the attemp
 
 ### 5. No automatic retry of a ToolCall
 
-An unknown or partial ToolCall has no automatic retry, because nothing can reconcile it. When the model asks again, a new ToolCall with fresh admission and its own dispatch claim runs. The old ToolCall stays as history. An unknown Model Attempt gets one Retrieve first. A complete retrieved response settles that Attempt. Only when the outcome stays unknown can the Host admit at most one successor at that Decision position, under the conditions of [ADR 0088](0088-recover-an-unknown-continuation-attempt-by-retrieval-and-one-bounded-successor.md). An unknown ToolCall of the Run is an unresolved effect, and it pauses that successor.
+An unknown or partial ToolCall has no automatic retry, because nothing can reconcile it. When the model asks again, a new ToolCall with fresh admission and its own dispatch claim runs. The old ToolCall stays as history. For an unknown Model Attempt, the Host examines retrieval first. It sends at most one Retrieve, and only when the retrieval admission permits it, for example with a retained response reference and a current destination. A complete retrieved response settles that Attempt. After a successor fenced the Run, a complete late response is evidence only: it does not change the Run, its Decision, or its Artifact. Only when the outcome stays unknown can the Host admit at most one successor at that Decision position, under the conditions of [ADR 0088](0088-recover-an-unknown-continuation-attempt-by-retrieval-and-one-bounded-successor.md). An unknown ToolCall of the Run is an unresolved effect, and it pauses that successor.
 
 ### 6. Visible state
 

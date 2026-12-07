@@ -34,7 +34,7 @@ A Host Tool gives the Agent no new authority. A Proposal still changes the manus
 
 ### 3. Each result returns to the model
 
-No Tool other than a `finish` call that counts stops a Run ([ADR 0111](0111-end-a-run-at-the-response-with-the-finish-call-and-take-the-final-answer-from-its-argument.md)). Each ToolCall gets a result, and the result enters the next RunStep through the re-entry of ADR 0085. Thus each response with a function call has its outputs in the Provider conversation, and the next Run can continue from it.
+No Tool other than a `finish` call that counts stops a Run ([ADR 0111](0111-end-a-run-at-the-response-with-the-finish-call-and-take-the-final-answer-from-its-argument.md)). Each ToolCall gets a result. In a Run that continues, the result enters the next RunStep through the re-entry of ADR 0085. Thus each response with a function call has its outputs in the Provider conversation, and the next Run can continue from it.
 
 A refusal is a result. A call that fails its validation becomes a refused ToolCall, and its result gives the reason in one sentence. The other calls of the same response continue. This replaces the rule that one invalid member rejects the whole batch, and the Run no longer ends with the refusal `tool_request_invalid`. The model can correct the call in the next RunStep.
 
