@@ -7,7 +7,7 @@ function isCandidate(node: ProseMirrorNode): boolean {
 }
 
 /**
- * The part of a selection in its first owner (ADR 0072). The first owner is the Chapter text or the
+ * The part of a selection in its first owner. The first owner is the Chapter text or the
  * candidate of the first selected character in document order. The part stops at the next text of another
  * owner, so a selection that crosses no owner boundary is the complete range.
  */

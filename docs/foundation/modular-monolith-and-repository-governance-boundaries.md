@@ -4,7 +4,7 @@
 - Wayfinder resolution: [Define the Modular-Monolith and Repository Governance Boundaries](https://github.com/FrankQDWang/StoryOS/issues/59)
 - Canonical glossary: [`GLOSSARY.md`](../../GLOSSARY.md)
 - Repository-wide rules: [`AGENTS.md`](../../AGENTS.md)
-- Related decisions: [ADR 0004](../adr/0004-adopt-postgresql-service-and-project-isolation-boundary.md), [ADR 0005](../adr/0005-require-ordered-context-assembly-before-destination-disclosure.md), [ADR 0006](../adr/0006-adopt-foundation-monorepo-governance.md), [ADR 0007](../adr/0007-preserve-process-separable-server-worker-boundary.md), and [ADR 0040](../adr/0040-show-assistance-results-not-run-internals-to-the-author.md)
+- Related decisions: [ADR 0004](../adr/0004-adopt-postgresql-service-and-project-isolation-boundary.md), [ADR 0005](../adr/0005-require-ordered-context-assembly-before-destination-disclosure.md), [ADR 0007](../adr/0007-preserve-process-separable-server-worker-boundary.md), and [ADR 0040](../adr/0040-show-assistance-results-not-run-internals-to-the-author.md)
 
 ## 1. Purpose and authority
 

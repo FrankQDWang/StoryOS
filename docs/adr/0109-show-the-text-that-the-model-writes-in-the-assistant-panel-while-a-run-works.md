@@ -5,7 +5,7 @@ The author decided this on 2026-12-01 in conversation. The author selected "show
 ## Context
 
 - An Assistant Run on the personal instance takes 60 to 80 seconds. Until the Run settles, the panel shows only `正在处理…`.
-- The Worker already streams each model request. It commits the provisional items of a Model Attempt to `storyos.model_attempts.payload->'items'` at 64 events or 500 ms ([ADR 0054](0054-stream-the-agent-plan-response-and-commit-events-at-64-or-500-ms.md)). The text of an answer and the arguments of a Tool call are in these items. The Run read gives the raw items of the decision attempt in its field `items`, with reasoning summaries and Tool arguments, but the Web client does not read that field. While a successor attempt runs, no read gives its items, and no read decodes a partial `candidate_text`.
+- The Worker already streams each model request. It commits the provisional items of a Model Attempt to `storyos.model_attempts.payload->'items'` at 64 events or 500 ms. The text of an answer and the arguments of a Tool call are in these items. The Run read gives the raw items of the decision attempt in its field `items`, with reasoning summaries and Tool arguments, but the Web client does not read that field. While a successor attempt runs, no read gives its items, and no read decodes a partial `candidate_text`.
 - The Web client reads the Run (`GET .../agent-runs/{run_id}`) each 2 seconds until the Run settles. The Server has no push channel to a client.
 - The answer text of a Run comes from the closing request of the finish rule ([ADR 0091](0091-replace-the-typed-reply-form-with-host-tools-and-end-each-run-with-an-explicit-finish-call.md)). A `propose_edit` call has the arguments `summary` and `changes`. Each item of `changes` has `block_id`, `candidate_text`, and `explanation`, in this order.
 
@@ -41,7 +41,7 @@ The read gives no Run Preview after the Run settles. The Run Preview has no reas
 
 ### 4. Authority
 
-The Run Preview is a display only. It is not a result, not a Proposal, and not evidence. No command uses it. The settled Agent Decision and the Proposal stay the only authority ([ADR 0054](0054-stream-the-agent-plan-response-and-commit-events-at-64-or-500-ms.md)).
+The Run Preview is a display only. It is not a result, not a Proposal, and not evidence. No command uses it. The settled Agent Decision and the Proposal stay the only authority.
 
 ## Consequences
 

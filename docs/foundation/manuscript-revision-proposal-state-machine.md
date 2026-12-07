@@ -678,8 +678,7 @@ in this order:
    no Author Action.
 2. With all preconditions proven, recompute ownership from those current facts.
    The Web editor sends no mixed edit: an author edit on a selection that
-   crosses owners replaces only its First Owner Part
-   ([ADR 0072](../adr/0072-replace-only-the-first-owner-part-of-a-crossing-author-edit.md)).
+   crosses owners replaces only its First Owner Part.
    Release 1 has no Refused Edit Draft, so no request creates a Draft
    ([ADR 0073](../adr/0073-remove-the-refused-edit-draft-and-the-inline-proposal.md)).
 3. Validate the admitted edit payload before committing any unit.

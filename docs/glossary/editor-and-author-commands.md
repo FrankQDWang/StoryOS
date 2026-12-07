@@ -28,7 +28,7 @@ One completed semantic editor intent, or a bounded idle-coalesced sequence of in
 _Avoid_: Client-selected write path, ProseMirror transaction as authority, fixed-window batching, partial mixed edit
 
 **First Owner Part**:
-The contiguous part of an editor selection from its start to the first text of another owner. An owner is the Chapter text or one Proposal candidate, and the first owner owns the first selected character in document order. An author edit on a crossing selection replaces only this part. The other part does not change and leaves the selection, so the Web editor sends one ordinary single-owner Author Edit (ADR 0072).
+The contiguous part of an editor selection from its start to the first text of another owner. An owner is the Chapter text or one Proposal candidate, and the first owner owns the first selected character in document order. An author edit on a crossing selection replaces only this part. The other part does not change and leaves the selection, so the Web editor sends one ordinary single-owner Author Edit.
 _Avoid_: Anchor owner, mixed edit, split edit
 
 **Editor Verification Split**:

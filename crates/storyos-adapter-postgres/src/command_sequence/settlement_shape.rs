@@ -1,4 +1,4 @@
-//! The settlement type that the application crate declares for one command (ADR 0080).
+//! The settlement type that the application crate declares for one command.
 
 use storyos_application::{
     ActionApplied, ActivityApplied, ChapterSelectionApplied, ProjectCommandSettlement,

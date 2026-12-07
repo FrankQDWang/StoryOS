@@ -15,7 +15,7 @@ use crate::command_response_project::COMMAND_RESPONSE_PROJECT_FORMAT;
 use crate::update_project_assistance::read_assistance_record;
 
 /// The acknowledgement record that the Command Idempotency Fence keeps for an exact retry of one
-/// command kind (ADR 0076, ADR 0080).
+/// command kind (ADR 0076).
 ///
 /// The sequence settles the record after every write of a first use, and reads it on an exact
 /// retry.

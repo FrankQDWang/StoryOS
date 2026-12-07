@@ -97,7 +97,7 @@ it("freezes one Tiptap IME intent over a crossing selection as one Chapter edit 
     await expect.poll(async () => (await readJournalSnapshot(test.workspace)).records.length).toBe(1);
     const [record] = (await readJournalSnapshot(test.workspace)).records;
     expect(record!.input_origin).toBe("composition_confirmation");
-    // The composition replaces only the Chapter part, the part of the first owner (ADR 0072).
+    // The composition replaces only the Chapter part, the part of the first owner.
     expect({ unit: record!.author_edit_unit?.normalized_primitives, target: record!.proposal_target }).toEqual({
       unit: [{ kind: "replace_block_selection", text: "Complete 中文", from: 1, to: 4,
         manuscript_block_id: test.workspace.openedProjection.blocks[0]!.manuscript_block_id }], target: undefined });

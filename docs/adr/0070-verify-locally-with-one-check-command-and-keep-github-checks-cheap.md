@@ -41,5 +41,5 @@ Two constraints stay. The GitHub plan is free, and its runner is slow. The autho
 
 - Approximately 29,000 lines of agent-supervision tooling go away. Approximately 2,000 lines of product check commands stay.
 - The GitHub check cannot catch a product test failure. The Check Evidence Line and the review are the only evidence of a local run. This is the same trust as before, with less machinery.
-- [ADR 0012](0012-adopt-deterministic-contract-verification.md) does not change. The Deterministic Verification Oracle, the Contract-Faithful Fake Destination, the Deterministic Test Scheduler, and the Verification Evidence Bundle are product concepts. The removed tooling did not implement them.
+- The [Deterministic Verification gates](../foundation/deterministic-verification-and-failure-recovery-gates.md) do not change. The Deterministic Verification Oracle, the Contract-Faithful Fake Destination, the Deterministic Test Scheduler, and the Verification Evidence Bundle are product concepts. The removed tooling did not implement them.
 - The first ticket of the cleanup adds this ADR, the three check tiers, the evidence script, and the new workflow. The removal tickets start after it merges into the integration branch.

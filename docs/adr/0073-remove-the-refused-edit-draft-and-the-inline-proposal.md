@@ -4,7 +4,7 @@ On 2026-10-26, the author accepted the plan of [Remove the Refused Edit Draft, i
 
 ## Context
 
-Before [ADR 0072](0072-replace-only-the-first-owner-part-of-a-crossing-author-edit.md), an author edit over a selection that crossed the Chapter text and a Proposal candidate was one `mixed` Author Edit. The Server refused it and created a Refused Edit Draft. The author can retry, discard, or expand that Draft into a Proposal, and Author Undo can reverse each of these Draft commands. After ADR 0072, the Web editor sends no such edit, so no Web input creates a Draft.
+Before the author decision of 2026-10-22 (glossary, First Owner Part), an author edit over a selection that crossed the Chapter text and a Proposal candidate was one `mixed` Author Edit. The Server refused it and created a Refused Edit Draft. The author can retry, discard, or expand that Draft into a Proposal, and Author Undo can reverse each of these Draft commands. After that decision, the Web editor sends no such edit, so no Web input creates a Draft.
 
 An Inline Proposal (`inline_edit`) holds a Proposal Anchor in one Chapter block. It adds anchor proofs to Acceptance, Replan, Author Edit, and Author Undo. A Block Proposal does the same work for the author with no anchor.
 
@@ -20,8 +20,8 @@ No production deployment exists ([ADR 0022](0022-prefer-widely-validated-hosted-
 
 ## Considered options
 
-- Keep the Inline Proposal. [ADR 0063](0063-list-the-open-proposals-of-a-chapter-from-the-server.md) bound each Proposal Anchor set to a Proposal Revision and gave the Replan proof of an Inline Proposal, and [ADR 0064](0064-accept-a-proposal-on-an-earlier-base-by-replacing-its-target-text.md) gave the target resolutions `proven_range` and `base_block_replacement`. Rejected: the anchor proofs add work to Acceptance, Replan, Author Edit, and Author Undo, and a Block Proposal does the same work for the author with no anchor.
-- Keep the Draft and show a reason for its refusal. Rejected: after ADR 0072 no Web input creates a Draft, so the path only adds proofs, commands, and Undo kinds.
+- Keep the Inline Proposal. An earlier decision bound each Proposal Anchor set to a Proposal Revision and gave the Replan proof of an Inline Proposal, and [ADR 0064](0064-accept-a-proposal-on-an-earlier-base-by-replacing-its-target-text.md) gave the target resolutions `proven_range` and `base_block_replacement`. Rejected: the anchor proofs add work to Acceptance, Replan, Author Edit, and Author Undo, and a Block Proposal does the same work for the author with no anchor.
+- Keep the Draft and show a reason for its refusal. Rejected: after the First Owner Part decision no Web input creates a Draft, so the path only adds proofs, commands, and Undo kinds.
 - Drop the dormant tables in the migrations. Rejected: the Draft families have triggers on shared tables, so a drop must emit those trigger functions again. That is a large risk for no product effect.
 - Show the dropped Journal text in the local unsent text panel. Rejected: the Server never applied that text, and no stored record of it exists outside a disposable test run.
 - Change the editor contract revision. Rejected: each stored Journal record then becomes unreadable.

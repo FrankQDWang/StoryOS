@@ -7,7 +7,6 @@
 - Exact source tree consumed: `7b3de15d9c4d9c8943204bbbc1d4cd35aa08710b`
 - Predecessor release-contract revision: `release-responses-memory-2026-09-14-v1`
 - Release baseline owner: [AI-Independent Editor-First Release Baseline and Handoff Criteria](ai-independent-editor-first-release-baseline-and-handoff-criteria.md)
-- Deterministic-method ADR: [ADR 0012](../adr/0012-adopt-deterministic-contract-verification.md)
 - Glossary: [GLOSSARY.md](../../GLOSSARY.md)
 
 This document closes the deterministic proof-selection contract after the
@@ -230,7 +229,7 @@ that source.
 | `OWN-ARTIFACT` | [Artifact Domain Model](artifact-domain-model.md), including typed Artifacts and the separate authority and operational-record boundaries. |
 | `OWN-STAGE` | Release-stage and handoff owner `OWN-REL`; this key is used when a row checks stage evidence sequencing rather than a domain transition. |
 | `OWN-MEASURE` | A named owner-adopted measurement contract, including [Measure the Representative Writing-Path Performance and Storage-Growth Envelope](https://github.com/FrankQDWang/StoryOS/issues/76) where applicable. No measurement row may invent a target value. |
-| `OWN-DVG` | This document, [Product Delivery Proof Selection](product-delivery-proof-selection.md), and [ADR 0012](../adr/0012-adopt-deterministic-contract-verification.md), limited to proof selection, oracle, fault-point, schedule, bundle, disposition, and handoff semantics. |
+| `OWN-DVG` | This document and [Product Delivery Proof Selection](product-delivery-proof-selection.md), limited to proof selection, oracle, fault-point, schedule, bundle, disposition, and handoff semantics. |
 
 The tracked Release 1 catalog and verifier inputs are:
 
@@ -320,7 +319,9 @@ A Contract Fault Point is a semantic boundary named by an owner contract. It
 specifies the durable facts that must exist before and after the cut and the
 permitted recovery classification. It is not a source-line, SQL statement,
 queue implementation, or framework hook. Every mandatory proof selects at
-least one point from this registry.
+least one point from this registry. Every new durable or externally irreversible
+semantic boundary requires a named fault point, an oracle classification, and a
+fail-closed evidence bundle.
 
 | Fault point | Semantic cut and required expectation |
 | --- | --- |
@@ -1178,7 +1179,6 @@ This contract consumes the exact-baseline versions of:
 
 - [GLOSSARY.md](../../GLOSSARY.md), the live [Map the StoryOS Editor-First Product and Production Delivery Contract](https://github.com/FrankQDWang/StoryOS/issues/1), [Define Deterministic Verification and Failure-Recovery Gates](https://github.com/FrankQDWang/StoryOS/issues/60), [Define the AI-Independent Editor-First Release Baseline and Handoff Criteria](https://github.com/FrankQDWang/StoryOS/issues/62), [Create and Lock the First Editor-First Implementation Issue](https://github.com/FrankQDWang/StoryOS/issues/77), and [issue-tracker instructions](../agents/issue-tracker.md);
 - [AI-Independent Editor-First Release Baseline and Handoff Criteria](ai-independent-editor-first-release-baseline-and-handoff-criteria.md);
-- [ADR 0012](../adr/0012-adopt-deterministic-contract-verification.md);
 - the owner contracts listed in section 4;
 - the SQL files of `crates/storyos-adapter-postgres/migrations/` with the migration chain
   digest that the `storyos-adapter-postgres` build script derives from them ([ADR 0079](../adr/0079-squash-the-migrations-into-one-baseline-and-derive-the-storage-identity.md)); and

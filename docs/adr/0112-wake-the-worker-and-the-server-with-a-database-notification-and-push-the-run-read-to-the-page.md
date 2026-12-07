@@ -19,7 +19,7 @@ Measured on the personal instance on 2026-12-04 (package `0db3aed48a09`):
 - **Progress of a Run.** A Run of 19 s got 15 Run reads of approximately 0.55 s each. The answer shows in one step, and the composer opens again approximately 1.1 s after the answer.
 - **Proposal reads.** [Start No Read of the Open Suggestions When a Run Read Has Nothing New for the Editor](https://github.com/FrankQDWang/StoryOS/issues/2072) owns the third row of the table. That fix is necessary with and without this ADR.
 
-The Worker already commits the progress of a Model Attempt at 64 events or 500 ms ([ADR 0054](0054-stream-the-agent-plan-response-and-commit-events-at-64-or-500-ms.md), [ADR 0058](0058-commit-model-stream-events-in-a-read-committed-transaction.md)). The facts are in the database in time. The other processes learn of them late.
+The Worker already commits the progress of a Model Attempt at 64 events or 500 ms ([ADR 0058](0058-commit-model-stream-events-in-a-read-committed-transaction.md)). The facts are in the database in time. The other processes learn of them late.
 
 A probe on 2026-12-04 (the rehearsal machine, the trial database project, PostgreSQL 17.12, the session pooler, the admin role): a `pg_notify` on one pooler connection arrives at a `LISTEN` on another pooler connection, also after 300 s with no statement on the listening connection. The pooler gives one backend connection to a later client, so a listening client must keep its own connection. The probe did not prove a `LISTEN` with the runtime role, a listener connection that lives for hours, and a delivery time below 0.25 s. Section 7 gives these to the first ticket.
 

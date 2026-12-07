@@ -170,7 +170,7 @@ export function BlockProposalDisplay({
       && (item.revisionId === undefined || item.revisionId === proposal.revision_id)
       && (item.operationIds === "*" || item.operationIds.includes(operationId)));
   // The editor reads a Proposal of the complete list and a Proposal of a decision that is not settled. A locator
-  // starts an earlier read only before the list of its report answers (#2105, ADR 0063).
+  // starts an earlier read only before the list of its report answers (#2105).
   const [listAnsweredKey, setListAnsweredKey] = useState<number>();
   const listComplete = openList.kind === "listed" && openList.complete;
   const earlyLocators = listComplete ? locators.filter((locator) =>
@@ -405,7 +405,7 @@ export function BlockProposalDisplay({
   // A Proposal whose target Block is not in the Chapter Head has no candidate projection. The author can only reject it (ADR 0064).
   const absentTargets: { proposalId: string; operationId: string; blockId: string; text: string;
     rejectEligible: boolean; retryRejection: boolean }[] = [];
-  // The complete Server list decides which Proposals the editor shows. A locator only causes an earlier read (ADR 0063).
+  // The complete Server list decides which Proposals the editor shows. A locator only causes an earlier read.
   const listedIds = openList.kind === "listed" && openList.complete
     ? new Set(openList.locators.map((item) => item.proposalId)) : undefined;
   // The controls depend only on the listed Proposals: an early read of an unlisted Proposal does not stop them (#2105).

@@ -21,7 +21,7 @@ struct StreamState {
     pending: Vec<NativeStreamItem>,
 }
 
-/// When the pending provisional events commit (ADR 0054).
+/// When the pending provisional events commit.
 #[derive(Clone, Copy)]
 pub(crate) struct CommitPolicy {
     pub bound: usize,

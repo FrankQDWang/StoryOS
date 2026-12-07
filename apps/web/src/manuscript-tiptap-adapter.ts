@@ -461,7 +461,7 @@ export function storyosEditorProps(blockId: string) {
   };
 }
 
-/** Deletes a select-all and keeps the first block with its identity and kind (#2015, ADR 0072). */
+/** Deletes a select-all and keeps the first block with its identity and kind (#2015). */
 function deleteSelectAll(view: EditorView): boolean {
   const { doc } = view.state;
   let candidateFirst = false;
@@ -552,7 +552,7 @@ function dispatchPlainTextReplacement(
   if (next === undefined) return;
   const content = manuscriptContentWithCandidates(view.state.doc, next);
   const transaction = view.state.tr.replaceWith(0, view.state.doc.content.size, content);
-  // The caret stays at the end of the replacement, in the first owner (ADR 0072).
+  // The caret stays at the end of the replacement, in the first owner.
   const endOffset = lines.length === 1 ? $from.parentOffset + text.length : lines.at(-1)!.length;
   transaction.setSelection(TextSelection.create(transaction.doc,
     manuscriptPosition(transaction.doc, startIndex + lines.length - 1, endOffset)));

@@ -478,7 +478,7 @@ export function ManuscriptEditor({
       crossingCompositionStartRef.current = null;
       if (crossing !== undefined && crossingStart !== null) {
         // The confirmed text replaces only the first owner part, as one ordinary edit, and the caret stays
-        // at its end (ADR 0072). A cancelled composition restores the start selection.
+        // at its end. A cancelled composition restores the start selection.
         const restored = editor.state.tr.replaceWith(0, editor.state.doc.content.size, crossingStart.content);
         editor.view.dispatch(restored.setSelection(TextSelection.create(restored.doc, crossing.anchor, crossing.head))
           .setMeta("storyos.hydrate", true));

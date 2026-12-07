@@ -22,7 +22,7 @@ use crate::shared_tests::command_sequence_support::{
     CommandCall, issued, replayed_outcome, stores,
 };
 
-/// An Update Project on the declared surface of ADR 0080. It classifies, writes, and decodes as
+/// An Update Project on the declared surface. It classifies, writes, and decodes as
 /// Update Project, and adds the surface parts that Update Project does not use: a constant Receipt
 /// payload, a check after the profile records, and a zero-authority effect of a no-effect outcome.
 #[derive(Clone)]

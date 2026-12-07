@@ -27,7 +27,7 @@ Before this change, Acceptance needed the base of the Proposal Revision to be th
   getProposal, the Acceptance facts, the Project archive export, and the pinned export sources use this reader. The Project archive exports the two facts with each Acceptance Receipt row. Earlier Proposal Revisions, Validation Receipts, and Receipts do not change.
 - **Damaged history.** When the validation history of the current Proposal Revision is not valid, Acceptance gives `503 project_store_unavailable`, as getProposal does.
 - **Candidate edits.** A candidate edit validates the new Revision against its own base. A base behind the Chapter Head does not make the Revision `conflicted`. No new writer writes `conflicted` for a changed Chapter Head. Existing `conflicted` Revisions and Proposal Conflict conditions stay readable and acceptable.
-- **Editor.** The editor does not show Replan. A Proposal on an earlier base shows Accept, Reject, candidate editing, and a short note: Acceptance replaces the current text of its target. When the open Proposal list is truncated or its read failed, the decision controls stay unavailable (ADR 0063). At load, the editor removes each Replan entry of an earlier page from the Local Edit Journal, with no request. A Proposal Recovery Conflict shows Reject and Withdraw.
+- **Editor.** The editor does not show Replan. A Proposal on an earlier base shows Accept, Reject, candidate editing, and a short note: Acceptance replaces the current text of its target. When the open Proposal list is truncated or its read failed, the decision controls stay unavailable. At load, the editor removes each Replan entry of an earlier page from the Local Edit Journal, with no request. A Proposal Recovery Conflict shows Reject and Withdraw.
 - **Server.** The `replanProposal` command, its route, its contracts, and the Author Undo of a Replan stay. No editor path calls the command. The Author Undo Disposition of Acceptance does not change ([ADR 0076](0076-settle-every-project-command-through-one-sequence-skeleton.md)).
 
 ## Delivery boundary
@@ -43,7 +43,7 @@ The tickets of the specification deliver this decision in parts:
 This decision replaces these earlier rules:
 
 - ADR 0003 said that Acceptance stays unavailable until a new current Proposal Revision validates, and that target drift needs an explicit Replan. Acceptance now replaces the target text on the current Chapter Head. It does not map or revalidate the old Revision.
-- ADR 0063 said that a changed head stays a conflict. This stays true for a Replan. A changed head does not make Acceptance a conflict.
+- A changed head does not make Acceptance a conflict.
 - The settlement decision of 2026-10-05 said that the `conflicted` outcome of Acceptance writes its validation condition row. Acceptance now has no `conflicted` outcome, so no Acceptance writes that row.
 
 ## Considered options
