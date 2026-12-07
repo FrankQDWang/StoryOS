@@ -346,23 +346,19 @@ it("shows the selected Conversation before its newest Run answers, and no part o
   });
 
 // ADR 0108 section 1: a Run that works shows `正在处理…`, also before its Run read answers. The test above shows the
-// result of a Run whose row is completed.
+// result of a Run whose row is completed, and the table test below shows the plan of a Run that works.
 it.each(["queued", "claimed", "paused"] as const)(
   "shows `正在处理…` for the newest Run of a selected Conversation whose row is %s", async (status) => {
-    const plan = [{ text: "Read the chapter.", status: "in_progress" }];
-    const panel = await openPanel({ conversations: [A], rows: { [RUNS[2]!.runId]: status },
-      shown: { [RUNS[2]!.runId]: { plan } } });
+    const panel = await openPanel({ conversations: [A], rows: { [RUNS[2]!.runId]: status } });
     panel.hold(A3);
     await panel.select(A);
     await expect.poll(panel.exchanges)
       .toEqual([["A first", "Answer to A first"], ["A second", "Answer to A second"], ["A third"]]);
-    // The plan of the row shows below the status line before the Run read answers (ADR 0103 section 2).
-    const held = [...panel.currentSection()!.querySelectorAll("[data-assistant-run-status], [data-assistant-plan] li")]
-      .map((line) => line.textContent);
+    const held = panel.currentSection()?.querySelector("[data-assistant-run-status]")?.textContent ?? null;
     await panel.release(A3);
 
     expect({ held, opened: panel.exchanges(), unexpected: panel.unexpected, unused: panel.unused() }).toEqual({
-      held: ["正在处理…", "Read the chapter."],
+      held: "正在处理…",
       opened: A_SHOWN,
       unexpected: [],
       unused: [],
