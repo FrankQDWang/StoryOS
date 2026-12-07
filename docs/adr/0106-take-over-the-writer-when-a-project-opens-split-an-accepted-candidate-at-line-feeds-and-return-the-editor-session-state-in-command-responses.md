@@ -14,17 +14,6 @@ Measured on the personal instance at `main` `54525595` from the browser of the a
 
 ## Decision
 
-### 1. Take over the writer when a Project opens
-
-[ADR 0107](0107-let-each-tab-of-a-project-write-and-remove-the-project-writer-lock.md) replaces this section: no tab takes over the writer, because the Project writer lock goes. Section 3 stays without the writer and without the command Take Over Project Writer.
-
-- When the tab opens a Project and the Server gives the new Editor Session `writer: read_only` with the reason `secondary_session`, the tab sends `TakeOverProjectWriter` one time, with no action of the author. It is the same command, with the same journal, idempotency, and Challenge rules, as the takeover of the button.
-- The tab sends this command only at the open of a Project, which includes a new load of the page. It never sends it for the reason `superseded_by_takeover` or `binding_invalid`, after a failed or uncertain takeover, or at a later event of the same open. Thus two open tabs do not take the writer from each other in a loop.
-- The tab that lost the writer shows the sentence `已在另一个标签页继续写作。` and the button `接管写作`. Its input that the Server did not get stays in that tab, as today. No hidden channel sends it.
-- When the takeover does not apply, the tab shows the read-only screen with a sentence that tells the author that another tab writes, and the button.
-- The button `接管写作` of a tab that lost the writer opens the Chapter that was on the screen, not only the Current Chapter of the Server.
-- This changes the trigger of the command only. The section "Writer takeover" of the [Web editor session semantics](../foundation/web-editor-session-synchronization-and-recovery-semantics.md) stays: an uncertain takeover is never sent again by recovery.
-
 ### 2. Split an accepted candidate at line feeds
 
 - When the Server applies an Acceptance, each line feed of the candidate text starts a new block. The first part keeps the identity and the type of the target block. Each next part is a new paragraph block with a new Block identity, in order, after it. A line feed of the block text outside the candidate stays a line feed.
@@ -44,14 +33,11 @@ Measured on the personal instance at `main` `54525595` from the browser of the a
 
 ## Consequences
 
-- A new tab of a Project accepts input after its open, about one second later than a tab that holds the writer. An earlier tab that is still open becomes read-only. Its input that the Server did not get stays in that tab only.
 - A soft line break in a candidate of the model becomes a new paragraph at the Acceptance.
-- A save, an Acceptance, and a takeover each need one step in series less. The wire forms of three commands change. The OpenAPI contract and the generated client change with them.
+- A save and an Acceptance each need one step in series less. The wire forms of two commands change. The OpenAPI contract and the generated client change with them.
 
 ## Considered options
 
-- **Keep the new tab read-only and only explain it.** Not selected: the author must click each time, also when the earlier tab is closed.
-- **Take over at the first input or click.** Not selected: the typed input has no base and is lost, and two tabs take the writer from each other.
 - **A new model tool form with several paragraphs or an insert change.** Not selected: it needs a new Operation kind, and changes of reservation, validation, acceptance, Author Undo, and display.
 - **A split by the client after the Acceptance.** Not selected: it is a second Author Action, so the first Author Undo removes only the split, and a failure between the two leaves one block.
 - **Remove the Command Challenge before a command.** Not selected: it is a security check.

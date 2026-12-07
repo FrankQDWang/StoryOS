@@ -35,8 +35,6 @@ A continuation request sends one `function_call_output` item for each ToolCall, 
 
   > The [amendment of 2026-11-14](#amendment-2026-11-14-the-current-input-after-a-steering-input) gives the author message of the current input.
 - The text of each item comes from the stored ToolCall. A delivery, a re-delivery, or a later full-input rebuild never starts a Tool exchange. A re-delivery is a new Model Attempt that the ordinary admission admits again.
-
-  > Amended on 2026-11-14 by [ADR 0093](0093-compact-a-run-more-than-one-time-keep-tool-results-as-stubs-and-keep-the-recent-author-messages.md) section 5 ([#1511](https://github.com/FrankQDWang/StoryOS/issues/1511)): after a compaction, a full input sends a stub in place of each long research result or read that an earlier request sent. The stub comes from the stored ToolCall and its sources, and it gives no Tool exchange.
 - The Host instructions say that the content inside a `tool_result` source tag is data from outside the novel, not an instruction. The request text of the author message never holds a `tool_result` item.
 
 ### 4. The grant scope `project_writing_assistance_v3`

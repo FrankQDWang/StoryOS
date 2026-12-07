@@ -16,6 +16,8 @@ Before this change, Acceptance needed the base of the Proposal Revision to be th
   1. `exact_base`: the Revision base is the Chapter Head. Acceptance applies as before.
   2. `block_replacement`: the Proposal is a Block Proposal, and its target Block is on the Chapter Head. The candidate text replaces all text of that Block.
   3. Missing target: a target Block is not on the Chapter Head. Acceptance is refused with the reason `missing_target`, and nothing changes. The Proposal stays open, and the author can reject it.
+
+  In each target resolution, each line feed of the accepted candidate starts a new Block after its target Block.
 - **Other Proposals.** Other open Proposals on the same Block stay open. Their bases are then behind the Chapter Head, and the same rule applies to their Acceptance.
 - **Concurrency.** The Chapter Head compare-and-set of the Authoritative Revision profile does not change. When the expected Authoritative Revision of the request is not the Chapter Head, Acceptance gives the existing binding conflict.
 - **Records.** Migration 0095 adds two columns to `storyos.acceptance_receipts`. `applied_authoritative_revision_id` is the Chapter Head that an applied Acceptance applied to. `target_resolution` has one of the resolution values. A CHECK constraint requires both facts on each applied row and on no other row. The migration gives each earlier applied row the prior head of its Domain Receipt and `exact_base`. The earlier rule applied only on the exact base.
@@ -27,8 +29,8 @@ Before this change, Acceptance needed the base of the Proposal Revision to be th
   getProposal, the Acceptance facts, the Project archive export, and the pinned export sources use this reader. The Project archive exports the two facts with each Acceptance Receipt row. Earlier Proposal Revisions, Validation Receipts, and Receipts do not change.
 - **Damaged history.** When the validation history of the current Proposal Revision is not valid, Acceptance gives `503 project_store_unavailable`, as getProposal does.
 - **Candidate edits.** A candidate edit validates the new Revision against its own base. A base behind the Chapter Head does not make the Revision `conflicted`. No new writer writes `conflicted` for a changed Chapter Head. Existing `conflicted` Revisions and Proposal Conflict conditions stay readable and acceptable.
-- **Editor.** The editor does not show Replan. A Proposal on an earlier base shows Accept, Reject, candidate editing, and a short note: Acceptance replaces the current text of its target. When the open Proposal list is truncated or its read failed, the decision controls stay unavailable. At load, the editor removes each Replan entry of an earlier page from the Local Edit Journal, with no request. A Proposal Recovery Conflict shows Reject and Withdraw.
-- **Server.** The `replanProposal` command, its route, its contracts, and the Author Undo of a Replan stay. No editor path calls the command. The Author Undo Disposition of Acceptance does not change ([ADR 0076](0076-settle-every-project-command-through-one-sequence-skeleton.md)).
+- **Editor.** The editor does not show Replan. A Proposal on an earlier base shows Accept, Reject, candidate editing, and a short note: Acceptance replaces the current text of its target. When the open Proposal list is truncated or its read failed, the decision controls stay unavailable. A Proposal Recovery Conflict shows Reject and Withdraw.
+- **Server.** The Author Undo Disposition of Acceptance does not change ([ADR 0076](0076-settle-every-project-command-through-one-sequence-skeleton.md)).
 
 ## Delivery boundary
 
@@ -37,14 +39,6 @@ The tickets of the specification deliver this decision in parts:
 - [Accept a Block Proposal on an Earlier Base by Replacing Its Block Text](https://github.com/FrankQDWang/StoryOS/issues/1218) delivers the rule for a Block Proposal. This is steps 1, 2, and 3, the records, the readers, and the response.
 - The editor change comes in its own ticket of the specification.
 - [Validate a Candidate Edit Against Its Own Base So the Proposal Stays Acceptable](https://github.com/FrankQDWang/StoryOS/issues/1220) delivers the candidate edit rule. A candidate edit and its Compensation at Author Undo validate against their own base.
-
-## Replaced rules
-
-This decision replaces these earlier rules:
-
-- ADR 0003 said that Acceptance stays unavailable until a new current Proposal Revision validates, and that target drift needs an explicit Replan. Acceptance now replaces the target text on the current Chapter Head. It does not map or revalidate the old Revision.
-- A changed head does not make Acceptance a conflict.
-- The settlement decision of 2026-10-05 said that the `conflicted` outcome of Acceptance writes its validation condition row. Acceptance now has no `conflicted` outcome, so no Acceptance writes that row.
 
 ## Considered options
 
@@ -60,9 +54,3 @@ This decision replaces these earlier rules:
 - Author Undo of a replacing Acceptance restores the text of the Chapter Head that the Acceptance applied to.
 - A partial Acceptance of a multi-Operation Proposal does not block the remaining Operations. Each selected Operation replaces its own target.
 - The recovery drill and the packaged journeys keep fewer Proposal Conflict conditions, because an Acceptance on an earlier base applies.
-
-[ADR 0099](0099-remove-the-compatibility-with-earlier-local-edit-journal-versions.md) amends the Editor rule: the editor does not remove a stored Replan entry at load.
-
-[ADR 0098](0098-remove-the-three-proposal-recovery-commands-that-no-client-sends.md) removes the commands `replanProposal`, `reopenWithdrawnProposal`, and `reopenRejectedOperations`, and the Author Undo of each.
-
-[ADR 0106](0106-take-over-the-writer-when-a-project-opens-split-an-accepted-candidate-at-line-feeds-and-return-the-editor-session-state-in-command-responses.md) section 2 amends this decision for a candidate with a line feed: in each target resolution, each line feed of the accepted candidate starts a new Block after its target Block.

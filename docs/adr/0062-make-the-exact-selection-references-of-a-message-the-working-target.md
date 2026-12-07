@@ -42,7 +42,6 @@ Before this change, a request worked on the Current Chapter. When the author cli
 
 - A reference mode, "modify" or "reference". Rejected by the author: the instruction tells the intent.
 - Paragraph references with no character offsets. Rejected by the author: the model must get the exact selected text and range.
-- One Decision that changes Chapter blocks and a candidate together. Rejected for Stage 4: it needs an Agent tool loop, which is outside the scope of Stage 4.
 - The client sends the selected text. Rejected: the Host reads exact text only from a versioned source.
 
 ## Consequences
@@ -51,7 +50,6 @@ Before this change, a request worked on the Current Chapter. When the author cli
 - The Operation Requirement payload records the admitted references with their exact text. The Context Inspect response has the new optional field `selection_references`.
 - Six pull requests deliver the change. The first adds the Chapter text references. The second adds the candidate references and removes the public `proposal_candidate` kind. The third adds the references of a steering input. The fourth, the fifth, and the sixth change the web client.
 - The activity payload of a retained steering input can have the key `selection_references` (migration 0093).
-- [ADR 0071](0071-let-the-agent-grow-a-block-proposal-over-adjacent-chapter-blocks.md) amends the One Decision rule and its rejected option. One reply can revise a referenced candidate and grow its Proposal over Joinable Blocks.
 
 ## Amendment 2026-11-13: the Host Tool `propose_edit`
 

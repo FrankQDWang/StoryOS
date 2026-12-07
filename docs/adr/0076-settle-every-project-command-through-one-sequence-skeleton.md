@@ -42,9 +42,8 @@ A refusal before Admission and a failure of a step roll back the transaction. No
 ### Admission forms
 
 - **Project.** No Editor Session. The action class is `explicit_project_command`, `agent_run_start`, or `agent_run_control`. The three classes write the same columns.
-- **Explicit editor command.** The insert requires the current writer generation of the Editor Session. It records the Chapter, the expected Authoritative Revision, and the target references.
-- **Writer takeover.** The insert requires the observed writer generation of another Editor Session.
-- **Direct editor action.** Author Edit. The insert requires the client writer generation, the expected Revision and head of the Chapter, and an active Project.
+- **Explicit editor command.** The insert records the Chapter, the expected Authoritative Revision, and the target references.
+- **Direct editor action.** Author Edit. The insert requires the expected Revision and head of the Chapter, and an active Project.
 
 ### Settlement profiles
 
@@ -54,14 +53,14 @@ A profile fixes the scope sequences and the authority records of an applied outc
 | --- | --- | --- |
 | `Structural` | The guarded Project update, the Activity record with `tree_revision`, the Authoritative Commit, the Forward Author Action, the canonical Snapshot, and the rebind of the current writer base when the command asks for it | The six structure commands |
 | `ChapterSelection` | The guarded Project update, the Activity record with `base_snapshot_id`, a Forward Author Action without an Authoritative Commit, the canonical Snapshot, and the required rebind of the writer base of the Editor Session | `setCurrentChapter` |
-| `ActivityOnly` | One Activity record | `updateProject`, `updateProjectAssistance`, `updateProjectInstruction`, `deleteMemoryEntry`, `takeOverProjectWriter`, and the four AgentRun commands |
-| `ActionOnly` | One Forward Author Action | The seven Proposal decisions |
+| `ActivityOnly` | One Activity record | `updateProject`, `updateProjectAssistance`, `updateProjectInstruction`, `deleteMemoryEntry`, and the four AgentRun commands |
+| `ActionOnly` | One Forward Author Action | `rejectProposalOperations` and `withdrawProposal` |
 | `AuthoritativeRevision` | The Revision with its payload, members, and Envelope, the guarded Head update, the Authoritative Commit, the Author Action, the `project_activity_events` row, the writer-base update, and the canonical Snapshot | `acceptProposal`, the applied Author Edit, and the prose and Acceptance compensations |
 
 - `Structural` and `ChapterSelection` write their records through one shared step, in the order of the table. `Structural` and `AuthoritativeRevision` share one allocation of the Author Action, Authoritative Commit, and Activity counters. The compensation adapters use the same Author Action insert and writer-base update.
 - `persist` takes the envelope and only the other settlement facts that the profile reads: the applied variant (`ActionOnly`), the Activity kind (`ActivityOnly`), or the locked Project facts and the Activity kind (`Structural`, `ChapterSelection`).
 - A profile of one record set allocates its sequences for every plan. Only `AuthorEditProfile` and `UndoCompensation` have more than one record set, and their plan selects the set. Each profile keeps its own replay evidence check.
-- A zero-authority outcome never allocates an Authoritative Commit or an Author Action. It can write effect rows, and an Activity record where its schema requires one (`steerAgentRun`, `takeOverProjectWriter`).
+- A zero-authority outcome never allocates an Authoritative Commit or an Author Action. It can write effect rows, and an Activity record where its schema requires one (`steerAgentRun`).
 - The response record is the Command-response Project, the Command-response Project with the Project assistance record, or none. A command without a response record decodes its acknowledgement from the Receipt and its effect rows.
 
 ### Trait shape
@@ -79,13 +78,13 @@ A profile fixes the scope sequences and the authority records of an applied outc
 ### Author Edit admitted-command step
 
 - The admit step reads the Project row without a lock, inserts the Admission, and commits. The fence stays `in_progress`.
-- The settle step runs in a new Serializable transaction. It reads the Project row without a lock and requires an Admission that has no settlement, is not expired, and has the current writer. Otherwise it gives `admission_expired`, `stale_writer`, or a binding conflict. A settled Admission replays its Receipt. When a concurrent settle step settles the same Admission first, the step replays that Receipt.
+- The settle step runs in a new Serializable transaction. It reads the Project row without a lock and requires an Admission that has no settlement and is not expired. Otherwise it gives `admission_expired` or a binding conflict. A settled Admission replays its Receipt. When a concurrent settle step settles the same Admission first, the step replays that Receipt.
 - `applyAuthorEdit` runs both steps in one request. The outcome query runs the settle step for an Admission without settlement, or settles it as `RequiresReconfirmation`. An exact retry of a `RequiresReconfirmation` fence is a binding conflict.
 - An Admission without a terminal settlement is `pending`. When the outcome query cannot settle it yet, it reports `outcome_unknown`. No row records this report, and the table `author_command_admission_outcome_unknown_observations` has no writer.
 
 ### Acceptance refusal before Admission
 
-The diagnosis of `acceptProposal` gives `stale_writer`, `session_changed`, or `invalid_challenge`. A retained refusal for the same idempotency key is a refusal before Admission. After the rollback, the `acceptProposal` method retains the Pre-Admission Refusal Record in its own Serializable transaction ([ADR 0013](0013-trust-the-storyos-web-client-for-author-command-admission.md)).
+The diagnosis of `acceptProposal` gives `session_changed` or `invalid_challenge`. A retained refusal for the same idempotency key is a refusal before Admission. After the rollback, the `acceptProposal` method retains the Pre-Admission Refusal Record in its own Serializable transaction ([ADR 0013](0013-trust-the-storyos-web-client-for-author-command-admission.md)).
 
 ### Compensation adapters
 

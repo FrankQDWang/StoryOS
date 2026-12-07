@@ -28,7 +28,7 @@ A Host Tool is a Tool that StoryOS executes in its own process. It has no extern
 
 - **`propose_edit`.** Its arguments are the block changes of one prose change. It runs the validation of the prose change reply (ADR 0061, ADR 0062, ADR 0071) and opens, revises, or grows the Proposal as that reply did. One call is one change set. Its result says that the Proposal waits for the decision of the author. One response accepts one `propose_edit` call, and the Host refuses a second call of the same response.
 - **`submit_research`.** Its arguments are the summary and the cited claims of one research synthesis. It runs the validation of ADR 0087 and records the Research Artifact. One Agent Decision has at most one Research Artifact, as ADR 0087 section 4 says, so the Host refuses a second call of the same response. One Run records at most one Research Artifact: after a call that recorded an Artifact, the Host refuses each later `submit_research` call of that Run.
-- **`finish`.** It has no arguments, and its result is empty. Section 4 gives its rule.
+- **`finish`.** Its one argument `answer` is the final answer of the Run, and its result is empty. Section 4 gives its rule.
 
 A Host Tool gives the Agent no new authority. A Proposal still changes the manuscript only when the author accepts it.
 
@@ -40,15 +40,10 @@ A refusal is a result. A call that fails its validation becomes a refused ToolCa
 
 ### 4. A Run ends only after a finish call
 
-The author decided this rule. The model ends its work with a call to `finish`. After the result of that call, the model writes the final answer, and the Run completes. A text with no earlier `finish` call does not end the Run.
+The author decided this rule. The model ends its work with a call to `finish`, and the argument `answer` of that call is the final answer. After a `finish` call that counted, the Run completes. A text with no `finish` call does not end the Run.
 
 - A `finish` call can be in one response with other calls. It counts only when no other call of that response was refused. Otherwise its result says that the Run continues.
-- The probe of 2026-11-12 qualified `tool_choice: "required"` and did not qualify `tool_choice: "none"` ([probe record](../research/agent-plan-tool-choice-probe-2026-11-12.md)). The author approved the rule of the next three bullets on 2026-11-12.
-- Each request before a `finish` call that counted has `tool_choice: "required"`. Thus a text with no `finish` call cannot end a Run.
-- The request after a `finish` call that counted is the closing request, and it has `tool_choice: "none"`. The route does not enforce this value.
-- If the closing response holds no function call, its text is the final answer, and the Run completes. If the closing response holds a function call, the `finish` call no longer counts, each call of that response gets its result as section 3 says, and the Run continues.
-
-> Amended by [ADR 0111](0111-end-a-run-at-the-response-with-the-finish-call-and-take-the-final-answer-from-its-argument.md) section 2 on 2026-12-04: the `finish` call carries the final answer in its argument `answer`. After a `finish` call that counted, the Run completes, and the Host sends no closing request. Each request before the last RunStep has `tool_choice: "required"`, also after a `finish` call that does not count. The request of the last RunStep is the only request with `tool_choice: "none"`.
+- Each request before the last RunStep has `tool_choice: "required"`, also after a `finish` call that does not count. The request of the last RunStep is the only request with `tool_choice: "none"`.
 
 ### 5. Limits
 
@@ -84,14 +79,11 @@ This change lands before the Skill tickets of Stage 6. Its first ticket is a rec
 - **Keep the typed reply form until Stage 6 is released.** Rejected. Stage 6 adds Tools and tests on the two ways, and the change then moves them a second time.
 - **A Tool that stops the Run, for example a `propose_edit` call that ends the turn.** Rejected. Its call has no output, so the next Run cannot continue from that response, and the model does not read its own Proposal.
 - **A response with no function call ends the Run.** The coordinator recommended this for the first version, because it needs no extra request. The author rejected it: a sentence that the model writes between two calls must not end the Run by accident. The author accepted the cost of one more model request in each Run.
-- **A finish call that carries the final answer as its argument.** Rejected. It is again a call with no output, and the answer would stream as function arguments.
-  > Amended by [ADR 0111](0111-end-a-run-at-the-response-with-the-finish-call-and-take-the-final-answer-from-its-argument.md) on 2026-12-04: this option is now the decision. The next request that names the response gives the `finish` call its empty result, and the Run Preview decodes the argument while it grows. The probe of 2026-12-04 showed a complete answer in the argument in each of 12 Runs.
 - **A Tool that asks the author a question.** Rejected. The panel shows the question as text, and a Tool adds a request with no gain.
 - **A fallback for a route that does not enforce `tool_choice`: the Host continues the Run one time with one Host sentence that tells the rule, and a second text with no `finish` call is the final answer.** Rejected after the probe of 2026-11-12. The route enforces `tool_choice: "required"`, and that value gives the rule that the author asked for.
 
 ## Consequences
 
-- Each Run has two or more model requests. A Run that only answers a question had one.
 - The parser of the reply form, the answer that an unparsed text becomes, the malformed reply sentence of the panel, and the refusal `tool_request_invalid` go. They went in #1463.
 - The validation rules of ADR 0062, ADR 0071, ADR 0085, and ADR 0087 stay, and they apply to one call.
 - Steering, compaction, and the recovery of an unknown Attempt work today only at the first RunStep position or have a bounded rule for a continuation ([ADR 0088](0088-recover-an-unknown-continuation-attempt-by-retrieval-and-one-bounded-successor.md)). Each Run now has more than one RunStep, so the tickets must make these paths correct at each position.
@@ -114,7 +106,3 @@ This change lands before the Skill tickets of Stage 6. Its first ticket is a rec
 ## Amendment 2026-11-14: a fourth Host Tool
 
 [ADR 0093](0093-compact-a-run-more-than-one-time-keep-tool-results-as-stubs-and-keep-the-recent-author-messages.md) ([#1509](https://github.com/FrankQDWang/StoryOS/issues/1509)) adds the Host Tool `read_tool_result` to section 2 on the mapping `v6`. It reads a stored research result of the Run again. An AgentRun on a mapping before `v6` keeps the three Host Tools of section 2.
-
-## Amendment 2026-11-23: the model knows the limit of RunSteps
-
-[ADR 0103](0103-deliver-a-smaller-stage-9-with-a-plan-list-of-a-run-and-a-subrun-of-one-level-that-the-parent-waits-for.md) section 5 amends section 5 of this ADR. For each kind with more than 2 RunSteps, the instruction text of a Run gives its limit of RunSteps, and the decision request of each of the last 4 RunSteps has one sentence with the number of RunSteps that are left. The limits of the table do not change.
