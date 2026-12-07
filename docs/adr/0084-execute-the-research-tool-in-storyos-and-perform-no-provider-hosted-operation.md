@@ -40,6 +40,6 @@ S5-10 qualifies function calling only. S5-11 ([#697](https://github.com/FrankQDW
 
 ## Consequences
 
-- ADR 0034 stays accepted for the Tool Gateway, the Tool Approval with its StoryOS ToolCall target, and pre-submission configuration. Its Provider-hosted Operation sections and the Provider-hosted Operation target of the Tool Approval are withdrawn by this ADR, and its head says so.
+- ADR 0034 stays accepted for the Tool Gateway, the Tool Approval with its StoryOS ToolCall target, and pre-submission configuration. Its Provider-hosted Operation sections and the Provider-hosted Operation target of the Tool Approval are withdrawn by this ADR.
 - The Stage 5 ticket set loses two tickets and one probe; no ticket gains scope except the dead-code removal in S5-10.
 - The glossary entries Provider-hosted Tool Destination and Provider-hosted Operation say that they are withdrawn and point here. The Tool Approval entry keeps one target.

@@ -17,7 +17,7 @@ Before this change, Acceptance needed the base of the Proposal Revision to be th
   2. `block_replacement`: the Proposal is a Block Proposal, and its target Block is on the Chapter Head. The candidate text replaces all text of that Block.
   3. Missing target: a target Block is not on the Chapter Head. Acceptance is refused with the reason `missing_target`, and nothing changes. The Proposal stays open, and the author can reject it.
 
-  In each target resolution, each line feed of the accepted candidate starts a new Block after its target Block.
+  In each target resolution, each line feed of the accepted candidate starts a new Block after its target Block. An empty part makes no Block ([ADR 0106](0106-take-over-the-writer-when-a-project-opens-split-an-accepted-candidate-at-line-feeds-and-return-the-editor-session-state-in-command-responses.md) section 2).
 - **Other Proposals.** Other open Proposals on the same Block stay open. Their bases are then behind the Chapter Head, and the same rule applies to their Acceptance.
 - **Concurrency.** The Chapter Head compare-and-set of the Authoritative Revision profile does not change. When the expected Authoritative Revision of the request is not the Chapter Head, Acceptance gives the existing binding conflict.
 - **Records.** Migration 0095 adds two columns to `storyos.acceptance_receipts`. `applied_authoritative_revision_id` is the Chapter Head that an applied Acceptance applied to. `target_resolution` has one of the resolution values. A CHECK constraint requires both facts on each applied row and on no other row. The migration gives each earlier applied row the prior head of its Domain Receipt and `exact_base`. The earlier rule applied only on the exact base.

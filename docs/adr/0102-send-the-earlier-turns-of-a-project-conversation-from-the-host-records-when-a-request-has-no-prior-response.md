@@ -45,7 +45,7 @@ The earlier turns of one request have at most 100,000 counted tokens (the count 
 
 ### 5. The request form
 
-The implementing ticket records the exact texts, the mapping revision, the Model Registration, and the grant scope revision here and in ADR 0053 and [ADR 0051](0051-record-the-standing-grant-scope-and-refuse-a-disclosure-outside-it.md).
+The implementing ticket records the exact texts, the mapping revision, the Model Registration, and the grant scope revision here and in ADR 0053 and [ADR 0051](0051-make-the-project-destination-grant-a-standing-grant.md).
 
 - **The source class.** A final answer has the source class `earlier_answer`.
 - **The Operation Requirement.** The field `earlier_turns` of the Operation Requirement of a RunStep records the earlier turns that its record selected. It has `sources`, in the order of the items, and `older_turns_left_out`. Each source has `run_id`, `message_id`, and `message_kind` (`author` or `answer`). The `message_id` is the identity of the Run for its author message, the identity of the steering input, or the identity of the Model Attempt of the final answer. It is also the Context Source Version of the item.

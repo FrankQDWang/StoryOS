@@ -26,5 +26,5 @@ Current issue bodies and tracked contracts express this boundary directly: Postg
 - Authoritative State, Artifacts, Operational Records, AgentRuns, Subruns, Messages, Proposals, Receipts, ToolCalls, Memory, indexes, embeddings, caches, manifests, Outbound Disclosure Events, idempotency records, and replay cursors cannot be read, joined, reused, or delivered across Project Scope.
 - Globally reusable definitions such as schema versions, ToolSpecs, provider-neutral adapters, and public capability metadata may remain unscoped only when they contain no project-derived data or project authority.
 - Model and embedding submissions always cross the StoryOS Controlled Processing Boundary and follow the full Context Assembly and destination-specific Outbound Disclosure contract.
-- Credential values never enter project records, ordinary logs, backups, or exports.
+- Local development and tests may use environment-backed inputs, and a later controlled-cloud deployment uses a managed secret service through the same backend-neutral resolver contract. Credential values never enter project records, ordinary logs, backups, or exports.
 - Research assets remain attributable evidence. Current issue bodies and tracked contracts state the executable contract.

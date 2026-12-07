@@ -69,7 +69,7 @@ An Abort request needs an abort ticket. Only the store can issue an abort ticket
 
 ### Credential resolution
 
-The adapter resolves the Credential Reference at step 2, before the dispatch claim. Thus a missing credential is a pre-dispatch refusal. The resolved value stays only in the prepared value. That value cannot be copied, printed, serialized, or used two times. No durable record, log, or digest contains the value.
+The adapter resolves the Credential Reference at step 2, before the dispatch claim. Thus a missing credential is a pre-dispatch refusal. The resolved value stays only in the prepared value. That value cannot be copied, printed, serialized, or used two times. No durable record, log, or digest contains the value. The Worker takes the key from its typed settings ([ADR 0050](0050-load-server-and-worker-settings-through-one-typed-settings-layer.md)).
 
 ### Crate placement
 
@@ -85,12 +85,6 @@ The adapter resolves the Credential Reference at step 2, before the dispatch cla
 ### The Server process does not hold Provider credentials
 
 ADR 0007 permits a co-located Worker. The Worker loop inside the Server process uses only the fake adapter. It does not claim an AgentRun whose Model Registration binds another adapter. It never uses the fake adapter in place of another adapter. The real route needs the separate Worker binary. `storyos-server` depends on the `storyos-worker` library and the fake adapter only. It must not depend on `storyos-adapter-volcengine-responses`, directly or through another package. Thus the dependency graph enforces this rule.
-
-### The first real route runs on the author's Mac
-
-[ADR 0022](0022-prefer-widely-validated-hosted-infrastructure.md) puts the production Worker on a Linux VPS. No contract selects the secret source of that deployment.
-
-Therefore Stage 4 qualification and the real-author journey run on the author's Mac local deployment. The Worker takes the key from its typed settings ([ADR 0050](0050-load-server-and-worker-settings-through-one-typed-settings-layer.md)). The real route on the Linux VPS stays unavailable. A later ADR must select the secret source for that deployment before that route can be enabled.
 
 ### Contract Fault Points
 
@@ -120,4 +114,4 @@ The remaining phase logic stays in `storyos-adapter-postgres` for now. These rul
 - Recovery tests get retrieval results, late results, and reference expiry as fake adapter observations. They do not patch the Model Attempt payload with SQL.
 - S4-01 and S4-02 connect the Volcengine adapter through these ports. They do not add another dispatch path.
 - For a local real-route session, the Server starts with its in-process Worker disabled, and the separate Worker binary starts.
-- The Linux VPS resolver and the production real route remain open. This decision does not authorize an external account, spend, or deployment change.
+- This decision does not authorize an external account, spend, or deployment change.

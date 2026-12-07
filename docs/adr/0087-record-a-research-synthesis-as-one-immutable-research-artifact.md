@@ -20,7 +20,7 @@ The function output of each resolved ToolCall has one data-only `tool_sources` t
 
 ### 3. Core validation
 
-`storyos_core::validate_research_synthesis` is the one validation. It reads the citable sources that the store loaded for the claimed Run. It refuses the whole Decision with one reason:
+`storyos_core::validate_research_synthesis` is the one validation. It reads the citable sources that the store loaded for the claimed Run. It refuses the whole synthesis with one reason:
 
 | Reason | Rule |
 |---|---|
@@ -35,9 +35,9 @@ In the tool loop profile, the Tool Gateway runs this validation when it executes
 
 ### 4. The Research Artifact
 
-A valid and selected synthesis writes one row of `storyos.research_artifacts` in the transaction of its Decision. The row has the content (the summary and the claims with typed citations), its `sha256` digest, and the lineage: the Run, the RunStep position, the Operation Requirement, the Model Attempt, the Decision, and the ToolCall identities of the RunStep. Foreign keys bind the Run, the Model Attempt, and the Operation Requirement. One Decision has at most one Artifact.
+The transaction that settles a valid `submit_research` call writes one row of `storyos.research_artifacts`. The row has the content (the summary and the claims with typed citations), its `sha256` digest, and the lineage: the Run, the RunStep position, the Operation Requirement, the Model Attempt, the Decision, and the ToolCall identities of the RunStep. Foreign keys bind the Run, the Model Attempt, and the Operation Requirement. One Decision has at most one Artifact.
 
-In the tool loop profile, the transaction that settles a valid `submit_research` call writes the row. The Decision of the lineage is the Agent Decision that holds the call, and the Model Attempt is the Attempt that observed its response. One Run records at most one Artifact (ADR 0091 section 2). The Run read gives the Artifact as one entry of `results`, at the position of its call among the results of the Run (ADR 0091 section 6). When the Run made no Proposal, the derived public `decision` of the completed Run is `research_synthesis` with that Artifact, also when the closing response has no text, and its continuation binding is the one of the closing response.
+The Decision of the lineage is the Agent Decision that holds the call, and the Model Attempt is the Attempt that observed its response. One Run records at most one Artifact (ADR 0091 section 2). The Run read gives the Artifact as one entry of `results`, at the position of its call among the results of the Run (ADR 0091 section 6). When the Run made no Proposal, the derived public `decision` of the completed Run is `research_synthesis` with that Artifact, also when the Run has no final answer, and its continuation binding is the one of the response that ended the Run ([ADR 0111](0111-end-a-run-at-the-response-with-the-finish-call-and-take-the-final-answer-from-its-argument.md) section 4).
 
 - The row is immutable. The store has no update path and no delete path. The runtime role has only `SELECT` and `INSERT`. Row Level Security keeps each row in its exact Project Scope.
 - The table is in `PROJECT_EXPORT_TABLES` and in the archive builder (`canonical/research_artifacts.json`).
@@ -57,13 +57,13 @@ The panel shows the summary, each claim with its citation numbers, and the numbe
 
 ### 8. "Use this in the story"
 
-The button sends the ordinary `createAgentRun` request of S5-05 in the same Project Conversation, with a fixed author message and no selection reference. The model reads the synthesis through the prior response of the continuation binding. When the next Decision opens a prose Proposal, `proposals.source_lineage` has the kind `research_artifact`. It names the RunStep of that Proposal, the Model Attempt that produced it (the successor of an unknown create, or else the decision attempt), and the Artifact whose response the request continued. In the tool loop profile, the closing response of the Run continues the response that recorded the Artifact, so the closing response also gives that Artifact. A request with a full input reads no earlier response, so its Proposal names no Artifact. A rejection of the Proposal changes no Artifact and no source.
+The button sends the ordinary `createAgentRun` request of S5-05 in the same Project Conversation, with a fixed author message and no selection reference. The model reads the synthesis through the prior response of the continuation binding. When the next Decision opens a prose Proposal, `proposals.source_lineage` has the kind `research_artifact`. It names the RunStep of that Proposal, the Model Attempt that produced it (the successor of an unknown create, or else the decision attempt), and the Artifact whose response the request continued. In the tool loop profile, the response that ended the Run is the response that recorded the Artifact or a later one ([ADR 0111](0111-end-a-run-at-the-response-with-the-finish-call-and-take-the-final-answer-from-its-argument.md)), so it also gives that Artifact. A request with a full input reads no earlier response, so its Proposal names no Artifact. A rejection of the Proposal changes no Artifact and no source.
 
 ## Considered options
 
 - **Give the model the identities in the Host instructions.** Rejected. The instructions are not data of one result, and a long list would cross the instruction bound.
 - **Cite by locator.** Rejected. Two revisions of one URL have one locator, so a locator does not name one revision.
-- **Keep a valid claim and drop an invalid claim.** Rejected. The ticket makes the whole Decision invalid, so that no partial edit of the model output looks like its reply.
+- **Keep a valid claim and drop an invalid claim.** Rejected. The ticket makes the whole synthesis invalid, so that no partial edit of the model output looks like its reply.
 - **Classify the support of each citation in the Host.** Rejected. It is out of scope, and the Host has no reliable method for it.
 
 ## Consequences

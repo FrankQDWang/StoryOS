@@ -35,7 +35,7 @@ ADR 0064 removed Replan from the editor and kept the command on the Server. The 
 
 ## Consequences
 
-- ADR 0064, ADR 0068, and ADR 0069 name the three commands, the Author Undo of each, and their tests. Those rules are historical. Each of these ADRs links to this ADR.
+- Before this ADR, ADR 0064, ADR 0068, and ADR 0069 named the three commands, the Author Undo of each, and their tests. This ADR removes those rules from them.
 - These parts of ADR 0069 have no path now: the sentence "The author can reopen the Proposal with the explicit reopen command", the rule for the Undo of an author Withdrawal, the explicit reopen, and the reopen after the Undo of a reopen.
 - A later reopen command must build again: the command, the walk from the head to the Withdrawals that keep it withdrawn, the kept closure in the Undo of an author Withdrawal, and a test of the chain author Withdrawal, reopen, producer Withdrawal, Undo of the reopen, and Undo of the author Withdrawal.
 - No command opens a Proposal that its producer withdrew. Only the HTTP route sends a producer Withdrawal today (ADR 0069).

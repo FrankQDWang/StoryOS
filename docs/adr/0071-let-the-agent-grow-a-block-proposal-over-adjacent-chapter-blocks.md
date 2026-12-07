@@ -9,7 +9,7 @@ The author can select text that starts in a pending Proposal candidate and conti
 ## Decision
 
 - **Proposal Growth.** One `propose_edit` call ([ADR 0091](0091-replace-the-typed-reply-form-with-host-tools-and-end-each-run-with-an-explicit-finish-call.md)) can revise the referenced candidate and also change Joinable Blocks. Then StoryOS adds those blocks to the same Proposal.
-- **Scope.** Only a `block_edit` Proposal grows. The real model makes only `block_edit` Proposals. An `inline_edit` Proposal does not grow, and its Proposal Anchors do not change.
+- **Scope.** Only a `block_edit` Proposal grows. The real model makes only `block_edit` Proposals.
 - **Joinable Block.** A Chapter block is joinable when all these conditions are true:
   - The Run references one or more pending candidates, and all of them are candidates of one Proposal.
   - A `chapter_text` reference of the Run covers the block, fully or in part.
@@ -22,7 +22,7 @@ The author can select text that starts in a pending Proposal candidate and conti
   - A change of two candidates.
 
   The other rules of ADR 0061 and ADR 0062 stay. A call with no candidate change opens a new Proposal, also for joinable blocks. A call that changes only the candidate revises it as before.
-- **Persistence.** A growth appends one Proposal Revision to the same Proposal. The Revision revises the candidate of the referenced Operation. StoryOS adds one pending Operation for each joined block, with its reservation, and the bundle policy of the Proposal becomes `atomic`. A growth writes no Proposal Anchor and no Author Action.
+- **Persistence.** A growth appends one Proposal Revision to the same Proposal. The Revision revises the candidate of the referenced Operation. StoryOS adds one pending Operation for each joined block, with its reservation, and the bundle policy of the Proposal becomes `atomic`. A growth writes no Author Action.
 - **Recheck.** Under the lock of the Proposal head, StoryOS checks each joined block again. It must be in the current head at the base of the candidate, with no reservation. When a check fails, StoryOS refuses all of the growth with `stale_candidate`, and it writes nothing.
 - **Result.** Each change of a growth has the location outcome `revised`. A joined block names its new Operation. All changes name the same new Revision. The location contract does not change.
 - **Exact retry.** An exact retry of the request returns the same Run, and the Run writes no second Revision.

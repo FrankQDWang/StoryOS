@@ -18,7 +18,7 @@ The registry took its order from the position of each operation in the hand-kept
 - **Served operations only.** The catalog lists only the operations in the registry. Section 7.1.2 of the protocol document keeps the planned operations of later Stages. A Stage that serves one of them adds it to the registry, and the catalog gets it from there.
 - **Events with a producer only.** The catalog Events are the Event schemas of each `ProjectActivityKind`, the kinds that the code can persist and replay. The Project Activity mapping of an operation names `ProjectActivityKind` values, so it cannot name an Event without a producer.
 - **Catalog sections.** The owners, the error profiles, the error source, the release identity, the capability coverage, the non-public operations and Events, and the coverage contract are Rust constants.
-- **Registry order.** The registry order is the declared order of `RELEASE1_OPERATIONS` and of the operations in each entry. It no longer comes from the hand-kept catalog. The current order stays, so no existing generated artifact changes its order. The generated catalog follows the registry order. The test that compared the registry order with the hand-kept catalog went away with that catalog.
+- **Registry order.** The registry order is the declared order of the rows of `OPERATION_TABLE` ([ADR 0081](0081-generate-the-contract-artifacts-from-one-operation-table.md)). It no longer comes from the hand-kept catalog. The current order stays, so no existing generated artifact changes its order. The generated catalog follows the registry order. The test that compared the registry order with the hand-kept catalog went away with that catalog.
 - **Cause profiles in the types.** `OperationCatalog::conditional_by_cause` is the only way to make a command conditional by cause. It takes one author cause and one current-producer cause. Each cause type holds its own binding and its own recovery rule, so an entry cannot mix them.
 - **Rules that the types do not hold.** Rust tests check these rules on the generated catalog. They take the place of the rules of the old Python verifier.
   - A unique operation ID, and a unique method and path.
@@ -30,7 +30,7 @@ The registry took its order from the position of each operation in the hand-kept
   - An owner source that resolves to a heading of a tracked document.
   - Known owners, complete schema sources, and non-empty preconditions for each operation.
   - An Activity mapping for each Event, and an Event for each Activity reference.
-  - The exact author and current-producer cause rules of `withdrawProposal` and `replanProposal`.
+  - The exact author and current-producer cause rules of `withdrawProposal`.
   - The exact operations of the export capabilities, and the rename and reorder actions of the Volume and Chapter updates.
   - The one Author Edit ingress with its independent outcome query and its query proof.
 - **Only one catalog.** Ticket #1300 removed the hand-kept catalog, its Python verifier and the `make check-fast` step of that verifier, and the pinned catalog digest of the generator. The contract graph no longer holds a catalog digest, so the generator pins only the contract graph digest. Each reader of the catalog reads the generated file: the persistence catalog verifier, the Author Edit batch policy verifier, and the reference-model prototype. The Stage 1 crosswalk reads the catalog of its baseline commit from Git history, so it keeps the historical path.

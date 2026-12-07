@@ -1,6 +1,6 @@
 # Agent Plan streaming qualification, 2026-10-12
 
-Evidence record of [S4-06b: Stream the Agent Plan Response as Typed Model Stream Events](https://github.com/FrankQDWang/StoryOS/issues/1107). It records the live requests that qualified the streaming mapping of the Volcengine Agent Plan Responses route and measured the event rate for the commit bound (ADR 0054). The profile revision `storyos.volcengine-agent-plan.doubao-seed-2.1-pro.capability.v6` cites it. It is not a claim about model quality, Provider attention, retention, training, or cache savings.
+Evidence record of [S4-06b: Stream the Agent Plan Response as Typed Model Stream Events](https://github.com/FrankQDWang/StoryOS/issues/1107). It records the live requests that qualified the streaming mapping of the Volcengine Agent Plan Responses route and measured the event rate for the commit bound. The profile revision `storyos.volcengine-agent-plan.doubao-seed-2.1-pro.capability.v6` cites it. It is not a claim about model quality, Provider attention, retention, training, or cache savings.
 
 ## Authorization and plan
 
@@ -23,7 +23,7 @@ Evidence record of [S4-06b: Stream the Agent Plan Response as Typed Model Stream
 | Step | Build | Registration | Decision | Commit rule |
 | --- | --- | --- | --- | --- |
 | 1 | Release package from commit `bb86379a`, tree `2c69b4a9` | `018f0000-0000-7001-8000-00000000fa06`, pending profile v5, mapping `responses.create.v3` | `qualification_authorized` | Each event (bound 1), for the measurement |
-| 2 | Release package from commit `5128fa8c`, tree `28340869` | `018f0000-0000-7001-8000-00000000fa07`, qualified profile v6 | `qualified` | 64 events or 500 ms (ADR 0054) |
+| 2 | Release package from commit `5128fa8c`, tree `28340869` | `018f0000-0000-7001-8000-00000000fa07`, qualified profile v6 | `qualified` | 64 events or 500 ms |
 
 ## Requests
 

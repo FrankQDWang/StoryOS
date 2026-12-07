@@ -31,7 +31,7 @@ A continuation request sends one `function_call_output` item for each ToolCall, 
 - A full input sends the author message, then each stored call with its function name and canonical arguments, then each output, in item order.
 - A prior reference that a destination confirmed unusable or expired never continues again. The next request is a full input.
 - The prior response read the input of the function request Attempt. That input is all that the model reads other than the Tool results and the Host instructions: the selected Context text, the declared targets, the selection references, and the passage input. Each Attempt records a digest of it. A changed current input keeps the Provider conversation (a decision of the coordinator of 2026-11-14 for [#1497](https://github.com/FrankQDWang/StoryOS/issues/1497)). When the current input of the continuation has a different digest and the prior reference is usable, the request is incremental. For example, the author edited the Chapter, or another Proposal reserved a target block, during the Tool exchange. The request names the prior response of the Run and sends the current input again as new input items: the selected Context text, the declared targets, the selection references, and the passage input. Then it sends the outputs of the calls of that response. The first paragraph of that input tells the model that this input replaces the earlier input of the author request. A full input stays for a prior reference that a destination confirmed unusable or expired, and for the request after a compaction.
-- Core `map_continuation_input` decides the full input only from `prior_reference_unusable` (ADR 0039). The store records on the Attempt whether the prior response read the current input.
+- Core `map_continuation_input` decides the full input when the mapping cannot represent the request or when `prior_reference_unusable` is true (ADR 0039). A changed Tool Exposure starts a new transport. The store records on the Attempt whether the prior response read the current input.
 
   > The [amendment of 2026-11-14](#amendment-2026-11-14-the-current-input-after-a-steering-input) gives the author message of the current input.
 - The text of each item comes from the stored ToolCall. A delivery, a re-delivery, or a later full-input rebuild never starts a Tool exchange. A re-delivery is a new Model Attempt that the ordinary admission admits again.
@@ -39,7 +39,7 @@ A continuation request sends one `function_call_output` item for each ToolCall, 
 
 ### 4. The grant scope `project_writing_assistance_v3`
 
-A new Project Destination Grant records the current scope `project_writing_assistance_v3`. It names all items of the second scope and the source class `tool_result`. The first and the second scope do not name `tool_result`. A continuation under a grant with one of them refuses before the dispatch claim with `disclosure_outside_grant`. The next `createAgentRun` makes new binding records with the current scope, as ADR 0051 and ADR 0048 say.
+The third scope `project_writing_assistance_v3` names all items of the second scope and the source class `tool_result`. The first and the second scope do not name `tool_result`. A continuation under a grant with one of them refuses before the dispatch claim with `disclosure_outside_grant`. The next `createAgentRun` makes new binding records with the current scope, as ADR 0051 and ADR 0048 say.
 
 ### 5. The lineage of a Proposal
 
@@ -65,7 +65,7 @@ In the tool loop profile of [ADR 0091](0091-replace-the-typed-reply-form-with-ho
 
 The author decided this rule on 2026-11-13 ([#1483](https://github.com/FrankQDWang/StoryOS/issues/1483)). It applies to each RunStep after the first RunStep of a Run in the tool loop profile of [ADR 0091](0091-replace-the-typed-reply-form-with-host-tools-and-end-each-run-with-an-explicit-finish-call.md).
 
-- Before a RunStep assembles its context again, the candidate target and each candidate reference of the Run move to the current revision of their candidate when that candidate is still pending. The candidate references of the steering input that the RunStep reads move in the same way. For example, the author edited the candidate during the Run. The RunStep is not blocked for this cause, also when it is the closing RunStep.
+- Before a RunStep assembles its context again, the candidate target and each candidate reference of the Run move to the current revision of their candidate when that candidate is still pending. The candidate references of the steering input that the RunStep reads move in the same way. For example, the author edited the candidate during the Run. The RunStep is not blocked for this cause.
 - The RunStep sends the current candidate text. Its Context Assembly records and its Outbound Disclosure Event have the new revision, as they have each sent item.
 - A reference whose candidate text changed covers all of the current text. A reference to an unchanged candidate of the same Proposal keeps its range.
 - When the author removed all of the text of a pending candidate, its reference covers the empty text and is available. This is the one exception to the rule of ADR 0062 that an empty range is unavailable.
@@ -81,7 +81,7 @@ The author decided this rule on 2026-11-13 ([#1483](https://github.com/FrankQDWa
 
 The author decided this rule on 2026-11-14 ([#1492](https://github.com/FrankQDWang/StoryOS/issues/1492)). It applies to each RunStep after the first RunStep of a Run in the tool loop profile of [ADR 0091](0091-replace-the-typed-reply-form-with-host-tools-and-end-each-run-with-an-explicit-finish-call.md). It is the rule of the amendment above for a Chapter text reference.
 
-- Before a RunStep assembles its context again, each Chapter text reference of the Run moves to the head of its Chapter when the head is not the base of the reference. The Chapter text references of the steering input that the RunStep reads move in the same way. The cause of the head move does not change the rule: an Author Edit, an accepted Proposal, or an Author Undo. The RunStep is not blocked for this cause, also when it is the closing RunStep.
+- Before a RunStep assembles its context again, each Chapter text reference of the Run moves to the head of its Chapter when the head is not the base of the reference. The Chapter text references of the steering input that the RunStep reads move in the same way. The cause of the head move does not change the rule: an Author Edit, an accepted Proposal, or an Author Undo. The RunStep is not blocked for this cause.
 - The RunStep compares the blocks that the reference covers at its base with the blocks of the head:
   - The base of the reference becomes the head.
   - The start stays when its block is in the head with the same text. If not, the start is offset 0 of the first covered block in the head.

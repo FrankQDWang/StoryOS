@@ -10,7 +10,7 @@ The Stage 3 rule required one change for each declared target block, and no othe
 
 - A valid prose change reply changes a subset of the declared target blocks. It has at least one change.
 - Each change is for a declared target block, with the declared base revision of that block. Two changes for the same block are not valid.
-- A change for an undeclared block makes the reply not valid. A duplicate change, a change that is not valid for another reason, or no change also makes the reply not valid. StoryOS refuses all of such a reply, and no Proposal opens.
+- A change for an undeclared block makes the reply not valid. A duplicate change, a change that is not valid for another reason, or no change also makes the reply not valid. StoryOS refuses that `propose_edit` call, and no Proposal opens for it ([ADR 0091](0091-replace-the-typed-reply-form-with-host-tools-and-end-each-run-with-an-explicit-finish-call.md) section 3).
 - A declared target block that the reply does not change keeps its text. It has no Proposal Operation and no location in the Agent Decision.
 - A Chapter of the Working Target that has no changed block gets no Proposal.
 - The first Create, the Retrieve of a stored response, and the successor Create use the same rule.

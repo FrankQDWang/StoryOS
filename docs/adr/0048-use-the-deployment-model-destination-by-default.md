@@ -6,7 +6,7 @@ On 2026-10-10, at the refresh gate of [S4-01: Bind the Selected Real Model to a 
 
 At `main` `7b131cee`, migration 0045 permits only the Contract-Faithful Fake Destination. Each Project has at most one Processing Destination Identity, one Project Destination Grant, one `ProjectExternalUseBindingRevision`, and one External Contract Compatibility Decision. Only the `updateProjectAssistance` command makes these records, and the Protected Web Client does not send that command. Thus no production Project can get assistance, and no Project can move to another destination.
 
-[ADR 0033](0033-use-volcengine-responses-for-the-first-real-model-path.md) selects the Volcengine Agent Plan Responses route for the first real path. [ADR 0039](0039-open-the-model-gateway-seam-between-committed-dispatch-boundaries.md) puts the real route only on the author's Mac local deployment. The Agent Plan terms permit only personal, non-commercial use.
+[ADR 0033](0033-use-volcengine-responses-for-the-first-real-model-path.md) selects the Volcengine Agent Plan Responses route for the first real path. The Agent Plan terms permit only personal, non-commercial use.
 
 ## Decision
 
@@ -27,7 +27,7 @@ The `ProjectExternalUseBindingRevision` records the source of its Credential Ref
 
 ### Stage 4 scope
 
-- Stage 4 implements only the operator quota. The author is also the operator of the author's Mac local deployment.
+- Stage 4 implements only the operator quota. The author is also the operator of the deployment.
 - The Agent Plan route is a personal, non-commercial test route that keeps costs low. Before a public release, the operator quota moves to the pay-per-token Ark `/api/v3` route or to a commercial agreement. That move needs its own ADR.
 - BYOK, its key entry view, and the quota of more than one user are deferred. A later ADR selects the BYOK credential store.
 
@@ -41,5 +41,4 @@ The `ProjectExternalUseBindingRevision` records the source of its Credential Ref
 
 - S4-01 changes the per-Project uniqueness of the binding records so that a Project can move to a new destination.
 - The in-process Server Worker claims only AgentRuns whose Model Registration binds the fake adapter. AgentRuns of the real route go only to the Worker binary that resolves the credential from its settings ([ADR 0050](0050-load-server-and-worker-settings-through-one-typed-settings-layer.md)).
-- The Linux VPS real route stays unavailable until a later ADR selects its resolver (ADR 0039).
 - This decision authorizes no external account, spend, or deployment change.

@@ -11,7 +11,7 @@ The two earlier decisions of 2026-10-05 about the sequence have approximately 10
 ### Scope
 
 - A project command consumes one Project Command Challenge and settles one Author Command Admission. Every project command settles through `command_sequence` in `storyos-adapter-postgres`. The author decided to keep the `ProjectCommand` trait and one settlement order, and not to rewrite the commands into plain functions.
-- These operations are not project commands, and they stay outside the sequence: `createEditorSession`, the current-producer form of `withdrawProposal`, and the Worker settlement of an admitted export. `createEditorSession` is a Challenge-fenced creation of an Editor Session without an Admission or a Receipt. Its first use keeps the facts of its acknowledgement in the Command Idempotency Fence, and an exact retry returns the first acknowledgement from these facts ([issue 1029](https://github.com/FrankQDWang/StoryOS/issues/1029)).
+- These operations are not project commands, and they stay outside the sequence: `createEditorSession`, the current-producer form of `withdrawProposal`, and the Worker settlement of an admitted export. `createEditorSession` is a Challenge-fenced creation of an Editor Session without an Admission or a Receipt. Its first use keeps the facts of its acknowledgement in the Command Idempotency Fence. An exact retry returns the first acknowledgement from these facts and from the Revision payload ([issue 1029](https://github.com/FrankQDWang/StoryOS/issues/1029)). A fence without these facts predates their capture and gives `409 historical_acknowledgement_unavailable` (ADR 0032).
 
 ### The sequence skeleton
 
@@ -99,7 +99,7 @@ Each Forward command family has one compensation adapter in the module of its fo
 | `acceptProposal` | Compensation when the Head is a Safe Compensation Head. Otherwise reversal required or unavailable. |
 | The six structure commands | Compensation ([ADR 0030](0030-restore-prior-identities-for-structure-compensation.md)). |
 | `setCurrentChapter` | Compensation when the prior Chapter is a lawful target. Otherwise Barrier. |
-| `withdrawProposal`, author form | Compensation: reopen the Proposal (ADR 0068). |
+| `withdrawProposal`, author form | Compensation: reopen the Proposal (ADR 0068). An exact retry of this Compensation returns the Project Activity position of the first acknowledgement, which the Receipt payload records ([issue 1031](https://github.com/FrankQDWang/StoryOS/issues/1031)). |
 | `rejectProposalOperations` | Barrier. |
 | `undoLatestAuthorAction`, `reversal_required` | Barrier. |
 
@@ -118,7 +118,7 @@ Inside `storyos-adapter-postgres`, `command_sequence_tests/` owns the generic gu
 
 - Rewrite the commands into plain functions without the trait. The author rejected it: one trait keeps one settlement order.
 - A skeleton that also answers the replay branches through a trait of each entry point. Rejected: the replay of each entry point is different, and the trait implementations were longer than the branches.
-- Keep the two earlier decisions of 2026-10-05 (ADR 0043 and ADR 0044), and amend them again. ADR 0043 moved every project command except Author Edit, `acceptProposal`, and Author Undo into the sequence. Each command adapter declared an Admission profile, a settlement profile, its Receipt shape, its Activity record, and its response record, and each moved command had a record of its observable changes. ADR 0044 added the `AuthoritativeRevision` profile, the admit and settle steps of Author Edit, the Acceptance refusal before Admission, the compensation adapters, and the Author Undo Disposition of each Forward command kind. Rejected: the two decisions have approximately 10,000 words of current rules and migration records, three entry points copied the transaction steps, and the trait had parts with one value or no user. A reader must read all of it to find the current rule.
+- Keep the two earlier decisions of 2026-10-05 (ADR 0043 and ADR 0044), and amend them again. ADR 0043 moved every project command except Author Edit, `acceptProposal`, and Author Undo into the sequence. Each command adapter declared an Admission profile, a settlement profile, its Receipt shape, its Activity record, and its response record, and each moved command had a record of its observable changes. ADR 0044 added the `AuthoritativeRevision` profile, the admit and settle steps of Author Edit, the Acceptance refusal before Admission, the compensation adapters, and the Author Undo Disposition of each Forward command kind. Rejected. The two decisions have approximately 10,000 words of current rules and migration records. Three entry points copied the transaction steps. The trait had parts with one value or no user. A reader must read all of it to find the current rule.
 - A Barrier for `updateProject`. Rejected: one rename then stops Author Undo of all earlier prose edits.
 - A Compensation that restores the prior Project title. Rejected: Author Undo in the editor then changes the Project title.
 

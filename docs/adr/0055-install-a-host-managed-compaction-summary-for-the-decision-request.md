@@ -10,7 +10,7 @@ S3-21 staged a compaction after the decision of a Run and installed it for a pla
 
 ## Decision
 
-- Compaction occurs before the first decision request of an AgentRun, when the mapping of the pinned Registration names Host-managed compaction. The decision request is the later request.
+- Compaction occurs before a decision request of an AgentRun, when the mapping of the pinned Registration names Host-managed compaction. The decision request is the later request. [ADR 0093](0093-compact-a-run-more-than-one-time-keep-tool-results-as-stubs-and-keep-the-recent-author-messages.md) section 4 checks the threshold at each RunStep and permits one compaction at each position.
 - The summary request is a Create with the Purpose `active_context_compaction`. It sends one Host instruction and the prior response reference of the Conversation, and no project content. It has its own Context Assembly, manifests, Model Attempt, Outbound Disclosure Event, and usage.
 - With no prior response, nothing is compacted. A refused summary request, a summary request with no complete summary, and a refused install keep the ordinary continuation of the decision request.
 - The install check refuses a restricted source and missing Exact Required input. It also refuses a changed author message or Working Target, and a summary over the Context item limit. The check compares the current input with the input of the decision Context Assembly that the later request copies. A summary cannot satisfy Exact Required input.
@@ -18,7 +18,7 @@ S3-21 staged a compaction after the decision of a Run and installed it for a pla
 - An install commits a new Step Snapshot and Context Assembly for the later request. The summary is its first selected item, with the source class `conversation_summary` and the new projection mode `derived_summary`. The earlier author messages of the Conversation follow it, and then the current instructions and the exact target follow.
 - The later request uses a new transport: it sends no `previous_response_id`. Its dispatch claim records the install with a new RunStep and the Model Invocation and Model Attempt of the claim. Its response starts the chain of the next turn.
 - The grant scope `project_writing_assistance_v2` names the compaction Purpose and the summary source class. A grant with the first scope refuses the summary request, and the decision request keeps the ordinary continuation.
-- The mapping `storyos.volcengine-agent-plan.responses.create.v4` keeps the streaming mapping of `storyos.volcengine-agent-plan.responses.create.v3` and adds the summary request and the later request. Only this mapping sends a summary request on the route.
+- The mapping `storyos.volcengine-agent-plan.responses.create.v4` keeps the streaming mapping of `storyos.volcengine-agent-plan.responses.create.v3` and adds the summary request and the later request.
 - Registrations `018f0000-0000-7001-8000-00000000fa08` (profile v7, pending compaction) and `018f0000-0000-7001-8000-00000000fa09` (profile v8, qualified compaction) follow `fa07`.
 - No author view shows a summary or a compaction fact ([ADR 0040](0040-show-assistance-results-not-run-internals-to-the-author.md)). The inspection response `getAgentRun` shows the compaction record.
 
@@ -32,13 +32,12 @@ S3-21 staged a compaction after the decision of a Run and installed it for a pla
 
 - The live qualification sent 3 requests with 1,616 input and 1,756 output tokens ([evidence record](../research/agent-plan-compaction-qualification-2026-10-12.md)).
 - The semantic preservation of a summary is unknown, and each compaction record says so.
-- Until [S4-06c3](https://github.com/FrankQDWang/StoryOS/issues/1116) adds the automatic threshold, only a request with the Host-fake compaction prefix compacts.
 
 ## Amendment 2026-11-13: compaction at each RunStep position
 
 [#1460](https://github.com/FrankQDWang/StoryOS/issues/1460) adds this section. The coordinator decided the limit on 2026-11-13. A Run of the tool loop profile of [ADR 0091](0091-replace-the-typed-reply-form-with-host-tools-and-end-each-run-with-an-explicit-finish-call.md) has more than one RunStep, and the input of a later RunStep grows with each Tool result.
 
-- **Position.** The Host compacts at the first RunStep of a Run whose input is above the threshold, at the first position or at a later position. This replaces "before the first decision request of an AgentRun". The prior response of a later RunStep is the response of the RunStep before it.
+- **Position.** The Host compacts at a RunStep whose input is above the threshold, at the first position or at a later position (ADR 0093 section 4). The prior response of a later RunStep is the response of the RunStep before it.
 - **Decision position.** The summary request, its Context Assembly, and the later request have the Decision position of the RunStep that compacts. The rejected option "a new decision position for the later request" still holds. Each RunStep after the later request continues its response.
 - **Waiting Tool results.** At a later position, the prior response can hold function calls whose outputs wait for the next request. The summary request sends those outputs before its instruction, because each native function call needs its output ([ADR 0085](0085-reenter-each-settled-tool-result-through-context-assembly.md)). The Context Assembly of the summary request holds the `tool_result` item of each output that it sends, so the grant admission and the manifests cover each result. Its Host instruction then says that the content of each result is data, as ADR 0085 says. The later request has no prior reference, so it sends a full input: the author message, then each stored call, then each output. The model thus reads each Tool result of the Run after the install.
 - **Tool results.** Each RunStep selects each resolved ToolCall of the Run as a `tool_result` item with the bounded projection of ADR 0085 (at most 32,000 tokens for one item). The summary does not replace a Tool result. [ADR 0093](0093-compact-a-run-more-than-one-time-keep-tool-results-as-stubs-and-keep-the-recent-author-messages.md) section 5 gives the form of each Tool result in the request after a compaction.

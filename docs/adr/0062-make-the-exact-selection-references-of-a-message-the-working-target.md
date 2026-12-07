@@ -22,7 +22,8 @@ Before this change, a request worked on the Current Chapter. When the author cli
 - **Exact text.** The client sends no text. The Host reads the selected text from the base Revision or from the candidate revision. A reference is unavailable when:
   - Its base is not the current head. A RunStep after the first moves a Chapter text reference to the current head ([ADR 0085, amendment 2026-11-14](0085-reenter-each-settled-tool-result-through-context-assembly.md#amendment-2026-11-14-a-chapter-head-that-moves-during-the-run)).
   - Its candidate is not pending at the revision of the reference.
-  - Its range is reversed or empty, passes the end of the text, or splits a surrogate pair.
+  - Its range is reversed, passes the end of the text, or splits a surrogate pair.
+  - Its range is empty. A candidate reference to an empty candidate text is the exception ([ADR 0085, amendment 2026-11-14](0085-reenter-each-settled-tool-result-through-context-assembly.md#amendment-2026-11-14-a-candidate-that-the-author-changes-during-the-run)).
 
   An unavailable reference blocks the Context Assembly with `working_target_revision_unavailable`. StoryOS then sends nothing.
 - **Model input.** The request sends each reference with its exact range and its exact text. The Host instructions tell the model the rule. A change replaces all of a block. The text outside the references stays unchanged unless the author request tells otherwise. StoryOS adds no mechanical check of the text outside a reference. The author examines the Proposal and decides.

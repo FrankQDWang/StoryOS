@@ -16,6 +16,6 @@
 - Transaction control runs only through `batch_execute` on a `PooledClient`. A helper that runs transaction control takes `&PooledClient`. `scripts/verify-transaction-control-receivers.py` guards the rule in `make verify-local`, and `crates/storyos-adapter-postgres/AGENTS.md` states it for the subtree.
 - `Client::transaction()` stays valid: its guard rolls back on drop before the pooled client returns.
 - ADR 0020 is unchanged. The Server reads the Storage Activation proof on the pooled connection on every protected request; the Worker reads it on every claim.
-- The idle set holds at most eight connections per pool and has no idle lifetime and no liveness probe. A connection that the database closed is dropped at checkout.
+- A pool holds at most its maximum of connections, in use and idle ([ADR 0114](0114-give-the-connection-pool-a-maximum-and-let-a-store-operation-wait-for-a-connection.md)), and it has no idle lifetime and no liveness probe. A connection that the database closed is dropped at checkout.
 - A transaction-mode external pooler is not part of the current topology (ADR 0022). If one arrives, session state that survives a settled transaction must be reviewed again.
 - `storage_activation.rs` keeps its own admin connection outside the pool. The maintenance owner never shares runtime connections.

@@ -100,9 +100,13 @@ Preserve native item and call correlation without inventing internal ToolCall
 identities. Returned content is data, not instructions or authorization.
 Only the selected complete Model Attempt whose whole Agent Decision validates
 and becomes durable may supply ordinary continuation or subsequent business
-ToolCalls. Each StoryOS ToolCall still receives its own admission. One invalid
-member rejects the complete business-tool batch; partial arguments execute
-nothing. A function-call output comes from the settled matching ToolCall and
+ToolCalls. Each StoryOS ToolCall still receives its own admission. A member
+whose name is not exposed, or whose arguments do not fit the intake of its
+pinned ToolSpec, becomes a refused ToolCall, and the other members continue
+([ADR 0091](0091-replace-the-typed-reply-form-with-host-tools-and-end-each-run-with-an-explicit-finish-call.md)
+section 3). A structural fault of one member rejects the complete batch: incomplete
+arguments, a call identifier that is not valid or that an earlier member has, or a name
+with no current ToolSpec. Partial arguments execute nothing. A function-call output comes from the settled matching ToolCall and
 uses its original native call correlation under the pinned Adapter mapping.
 Delivering that output creates no second execution of the Tool.
 

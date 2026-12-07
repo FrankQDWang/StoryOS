@@ -34,7 +34,7 @@ The migration must preserve all existing runtime named exports and all observabl
 
 External and persisted values enter Web Client code as `unknown`. The existing validation seams must narrow those values before use. These seams include protocol-profile, Project, Chapter, Editor Session, Local Edit Journal snapshot and payload-chain, Activity Event and Snapshot, outcome, and settlement validation. A generated declaration that describes the expected DTO does not replace runtime validation.
 
-This adoption retained IndexedDB version 3. [ADR 0036](0036-bound-active-journal-reads-with-retained-history.md) now owns version 4 and its atomic version 3 upgrade. Its stores remain `metadata`, `partitions`, `payload_chains`, `intents`, `submission_groups`, `transport_capsules`, `transport_attempts`, `protocol_observations`, `outcome_query_attempts`, and `outcome_query_observations`. Database names, session keys, strict durability, and all recovery meaning remain unchanged. PostgreSQL schemas, queries, and transaction meaning remain unchanged.
+This adoption retained IndexedDB version 3. Its stores remain `metadata`, `partitions`, `payload_chains`, `intents`, `submission_groups`, `transport_capsules`, `transport_attempts`, `protocol_observations`, `outcome_query_attempts`, and `outcome_query_observations`. Database names, session keys, strict durability, and all recovery meaning remain unchanged. PostgreSQL schemas, queries, and transaction meaning remain unchanged.
 
 ## Generated Release 1 artifacts
 
@@ -58,9 +58,9 @@ Vitest 5 is a prerelease at this decision point and is not selected.
 All Web tests must run in exactly five Vitest projects:
 
 1. `node-contract` owns production-build, protocol boot, Project-open, and pure protocol HTTP checks that do not need PostgreSQL or a browser.
-2. `node-postgresql` owns PostgreSQL-backed HTTP, Activity, Snapshot, Takeover, and project-scope checks.
+2. `node-postgresql` owns PostgreSQL-backed HTTP, Activity, Snapshot, and project-scope checks.
 3. `node-process-cut` owns process-termination and acknowledgement-cut checks.
-4. `browser-source` owns browser behavior against source modules, including acknowledgement loss, Activity reorder and resync, outcome reconciliation, Editor Session, Journal collection, manual input, reload recovery, and stale-writer behavior.
+4. `browser-source` owns browser behavior against source modules, including acknowledgement loss, Activity reorder and resync, outcome reconciliation, Editor Session, Journal collection, manual input, and reload recovery.
 5. `browser-exact-dist` owns the production-page and complete Stage 1 exact-dist journeys.
 
 Pure HTTP, PostgreSQL, and process-cut tests remain Node projects. Browser-observable behavior must not stay in a Node test with a hand-written browser process. Shared PostgreSQL fixtures, process-cut fixtures, and exact-dist fixtures must stay in deterministic serial orchestration even when Vitest project configuration also disables file parallelism.

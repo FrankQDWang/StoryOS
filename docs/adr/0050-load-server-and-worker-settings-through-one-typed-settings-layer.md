@@ -33,7 +33,6 @@ Development runs in git worktrees. A worktree has no copy of the git-ignored `.e
 - The Credential Reference of the operator-quota key is `settings:STORYOS_AGENT_PLAN_API_KEY`. The binding records keep only this reference (ADR 0048).
 - Only the Worker takes the key. The Worker resolves the reference from its settings into the single-use prepared value (ADR 0039). An absent key refuses each request before the dispatch claim with `destination_credential_unavailable`. A real-route Worker without the key does not start.
 - The `STORYOS_MODEL_CREDENTIAL_REFERENCE` variable, the Keychain resolver, the `security-framework` dependency, the environment resolver, and the launcher script are removed.
-- The local real route stays on the author's Mac deployment. The Linux VPS real route stays unavailable until a later ADR selects its secret source ([ADR 0039](0039-open-the-model-gateway-seam-between-committed-dispatch-boundaries.md)).
 
 ## Considered options
 
