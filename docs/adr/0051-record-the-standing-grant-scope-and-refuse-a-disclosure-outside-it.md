@@ -37,7 +37,6 @@ The author made this decision from the view of an author. The author writes all 
 ## Consequences
 
 - Migration 0090 adds the nullable `grant_scope` column to `project_destination_grants`. The Project archive export holds the new column.
-- [Approve One Exact Destination Disclosure Outside the Standing Grant](https://github.com/FrankQDWang/StoryOS/issues/1102) owns the one-shot Destination Disclosure Approval, its Wait, its `decideApproval` target, and its author decision. The first stage that adds a disclosure outside the grant delivers it. ADR 0040 keeps that author decision type for it. Stage 4 has no such decision.
 - A new Purpose, source class, or destination needs a new scope revision or that approval.
 
 ## Amendment 2026-11-15: the scope project_writing_assistance_v4

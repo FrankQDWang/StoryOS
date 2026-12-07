@@ -1,4 +1,4 @@
-# Use Exa as the First MCP Research Destination and Admit It Through Project Tool Enablement
+# Use Exa as the First MCP Research Destination
 
 The author decided this on 2026-11-03 in conversation, at the start of Stage 5 ([#363](https://github.com/FrankQDWang/StoryOS/issues/363)). This ADR records the vendor decision and the admission shape that follows from it. It does not change the Tool contract of [ADR 0034](0034-bound-provider-hosted-tool-operations.md); it binds that contract to one service and one grant.
 

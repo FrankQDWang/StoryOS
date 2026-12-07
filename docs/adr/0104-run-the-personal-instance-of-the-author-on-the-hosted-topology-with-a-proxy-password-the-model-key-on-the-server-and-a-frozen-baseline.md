@@ -29,7 +29,7 @@ A public origin with no such gate is not permitted for an instance that holds da
 
 ### 3. The model key on the server
 
-The real model route runs on the VPS of the personal instance. The resolver of the credential is the env file of [ADR 0050](0050-load-server-and-worker-settings-through-one-typed-settings-layer.md): only the Worker reads it, its path is `STORYOS_ENV_FILE`, the file has mode 600 and belongs to the service user of the Worker, and records keep only the Credential Reference. Only the author puts a key into that file. This section is the later ADR that ADR 0039 asks for. The route stays for the personal use of the author ([ADR 0033](0033-use-volcengine-responses-for-the-first-real-model-path.md)); a commercial use needs another route and a new ADR.
+The real model route runs on the VPS of the personal instance. The resolver of the credential is the env file of [ADR 0050](0050-load-server-and-worker-settings-through-one-typed-settings-layer.md): only the Worker reads it, its path is `STORYOS_ENV_FILE`, the file has mode 600 and belongs to the service user of the Worker, and records keep only the Credential Reference. Only the author puts a key into that file. The route stays for the personal use of the author ([ADR 0033](0033-use-volcengine-responses-for-the-first-real-model-path.md)); a commercial use needs another route and a new ADR.
 
 ### 4. The baseline is frozen, and the storage has an upgrade edge
 

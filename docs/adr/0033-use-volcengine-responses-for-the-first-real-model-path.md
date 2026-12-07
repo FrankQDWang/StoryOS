@@ -201,8 +201,8 @@ cannot create ToolCalls, and incomplete output cannot silently enter normal
 model history. Each requested business-tool call must pass current
 validation. A call whose name is not exposed, or whose arguments do not fit the
 intake of its pinned ToolSpec, becomes a refused ToolCall, and the other calls
-continue (ADR 0091 section 3). A structural fault of one call rejects the
-complete batch (ADR 0034). Only a valid call becomes an
+continue (ADR 0091 section 3). The other faults of a call reject the complete
+batch (ADR 0034). Only a valid call becomes an
 independently authorized StoryOS ToolCall. The Tool owner owns its scope and
 authorization; the Context owner owns result intake.
 
