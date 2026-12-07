@@ -11,4 +11,4 @@ Each AgentRun sent the full current input with no prior reference, so the model 
 ## Consequences
 
 - Before the aggregate pull request of a specification merges into `main`, its tickets can change its new mapping in place, because no release and no database of `main` holds a record that pinned it.
-- The route answers a prior reference that it does not have with `InvalidParameter.PreviousResponseNotFound`, which does not tell an expired reference from another missing reference. For an ordinary continuation, the binding then becomes unusable, and the same Run sends the full current input.
+- The route answers a prior reference that it does not have with `InvalidParameter.PreviousResponseNotFound`, which does not tell an expired reference from another missing reference. For an ordinary continuation, the binding then becomes unusable, and the same Run can send the full current input when that input passes the input check.

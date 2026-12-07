@@ -10,5 +10,5 @@ The Server and the Worker kept no record of a failure, and many domain types hol
 ## Consequences
 
 - The stdout of the Server holds only the `STORYOS_SERVER_URL=` startup line that tests and scripts read. Only the one-off Worker commands write their result to stdout.
-- No span records `owner_user_id`, a digest, an idempotency key, a nonce, a Credential Reference, or a credential value. The MCP event field `session_tag` is the first 8 hex digits of the SHA-256 of the `Mcp-Session-Id`, and never the identifier.
+- No span records `owner_user_id`, a digest, an idempotency key, a nonce, a Credential Reference, or a credential value. The MCP event field `session_tag` never holds the `Mcp-Session-Id`.
 - Rust tests install no subscriber, with two exceptions. A credential canary test of an adapter crate or of the Worker binary installs a subscriber that writes to memory. A test of an event outside a span installs a subscriber that writes to memory as the default of that test only.
