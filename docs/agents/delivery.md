@@ -1,6 +1,6 @@
 # Delivery
 
-This document gives the rules to deliver a specification and its tickets. [ADR 0070](../adr/0070-verify-locally-with-one-check-command-and-keep-github-checks-cheap.md) gives the check tiers and the merge gate. The [Issue tracker](issue-tracker.md) gives the `gh` conventions, ticket publication, the Wayfinder map, and the command that starts a workflow skill in each client.
+This document gives the rules to deliver a specification and its tickets, and the [merge gate](#merge-gate). The `Makefile` gives the check tiers ([ADR 0070](../adr/0070-verify-locally-with-one-check-command-and-keep-github-checks-cheap.md)). The [Issue tracker](issue-tracker.md) gives the `gh` conventions, ticket publication, the Wayfinder map, and the command that starts a workflow skill in each client.
 
 ## Roles
 
@@ -119,7 +119,7 @@ A closed ticket and a historical record keep the workflow of their own commit.
 
 ## Check Evidence Line
 
-The three tiers of ADR 0070:
+The three tiers of the `Makefile`:
 
 | Command | When |
 |---|---|
@@ -246,7 +246,7 @@ FILE=test/browser-exact-dist/production-host.integration.test.ts sh -ec '
 
 ## Live model requests
 
-[ADR 0049](../adr/0049-admit-an-author-authorized-runtime-qualification.md) gives the contract of a qualification request.
+`admit_qualified` in `crates/storyos-core/src/create_admission.rs` admits a request on a pending profile only when the compatibility Decision is `qualification_authorized` ([ADR 0049](../adr/0049-admit-an-author-authorized-runtime-qualification.md)).
 
 1. Before the run, write the plan: the purpose and the planned number of requests. Automatic requests, for example a recovery `Retrieve`, count. When the ticket names a token limit, the plan also gives the expected reported input of each request and the total. A request with a prior reference has the full conversation as its input. When the total is above the limit, send the plan to the coordinator and wait for the answer.
 2. Send the requests.
