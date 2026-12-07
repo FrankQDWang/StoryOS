@@ -41,13 +41,13 @@ When one read of the data of one Run fails, the Conversation read fails with tha
 
 ### 4. The panel
 
-The open sends the Conversation read, and then one Run read for the newest Run only. Each exchange shows from its row of the Conversation read when that read answers, also the result of a settled newest Run. The newest Run keeps its Run read for these reasons:
+The open sends the Conversation read, and then one Run read for the newest Run only. Each earlier exchange shows from its row of the Conversation read when that read answers. The newest Run keeps its Run read for these reasons:
 
 - The page takes each Run answer of the Run that it follows through one path ([ADR 0112](0112-wake-the-worker-and-the-server-with-a-database-notification-and-push-the-run-read-to-the-page.md) section 6).
 - The controls, the Run Preview, and the Proposals of the current exchange use fields that the Conversation read does not give.
 - The load of the page also reads the current Run.
 
-The newest exchange has one render path. Before the Run read of the newest Run answers, the data of the exchange come from its row. After it, they come from the Run read. The panel keeps the same components for the exchange across the two answers, so a state of the author in them stays: for example, an open Subrun drawer stays open. Each shown part that the row has shows when the Conversation read answers, for a settled Run and for a Run that works: the result, the plan, the Subrun list, the Skill uses, the manuscript uses, the Research turn, the Proposal links, and the steering messages. A Run shows its Skill uses and its manuscript uses only after it settles, as before. Only the parts that need the Run read come with it: the Run Preview, the Proposal controls, the button "用到故事里", and the follow of the Run.
+Until the Run read of the newest Run answers, the newest exchange shows only the author message and the status line, as before this ADR. It shows no other part from its row: no result, plan, Subrun list, Skill use, manuscript use, Research turn, Proposal link, or steering message. Each of these parts comes with the Run read, by the one path of each Run answer (ADR 0112 section 6), as after a page load. Thus each part of the newest exchange has one source, and no part changes its source at the Run read.
 
 The record of the tab keeps the shown data of each earlier exchange, and not a full Run read.
 

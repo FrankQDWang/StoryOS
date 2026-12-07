@@ -315,8 +315,8 @@ it("shows the newest result when the collapsed panel opens again after the resul
   expect({ bottom: panel.atBottom(), result: panel.visible(RESULT) }).toEqual({ bottom: true, result: true });
 });
 
-// The Conversation read gives the result of each Run, and only the newest Run gets a Run read (ADR 0115).
-it("shows the newest result at the selection of a Conversation, before the newest Run read answers",
+// The Conversation read gives the result of each earlier Run, and only the newest Run gets a Run read (ADR 0115).
+it("shows the newest exchange after the selection of a Conversation, and its result at the bottom after its Run read",
   async () => {
     const panel = await openPanel({ stored: IN_B, runs: [...EARLIER, CURRENT], held: [CURRENT_READ] });
     await expect.poll(panel.exchanges).toEqual(shownExchanges([IN_B]));
@@ -325,19 +325,15 @@ it("shows the newest result at the selection of a Conversation, before the newes
       .toBe(true);
     const listed = panel.requests.length;
     await panel.click(`[data-assistant-conversation-entry="${A}"]`);
-    await expect.poll(panel.exchanges).toEqual(shownExchanges([...EARLIER, CURRENT]));
+    await expect.poll(panel.exchanges).toEqual(shownExchanges([...EARLIER, CURRENT], [CURRENT.runId]));
     await expect.poll(panel.atBottom).toBe(true);
-    const opened = { result: panel.visible(RESULT) };
+    const height = panel.view().scrollHeight;
     panel.release(CURRENT_READ);
-    // The open ends when the panel applied the Run read of the newest Run.
-    await expect.poll(() => document.querySelector("#writing-assistant-panel")?.getAttribute("data-assistant-dispatch"))
-      .toBe("completed");
+    await expect.poll(panel.exchanges).toEqual(shownExchanges([...EARLIER, CURRENT]));
 
-    expect({ opened, shown: panel.exchanges(), bottom: panel.atBottom(), result: panel.visible(RESULT),
-      requests: panel.requests.slice(listed) }).toEqual({
-      opened: { result: true }, shown: shownExchanges([...EARLIER, CURRENT]), bottom: true, result: true,
-      requests: [`GET /conversations/${A}`, CURRENT_READ,
-        `${CURRENT_READ}/research-sources`] });
+    expect({ grew: panel.view().scrollHeight > height, bottom: panel.atBottom(), result: panel.visible(RESULT),
+      requests: panel.requests.slice(listed) }).toEqual({ grew: true, bottom: true, result: true,
+      requests: [`GET /conversations/${A}`, CURRENT_READ, `${CURRENT_READ}/research-sources`] });
   });
 
 it("opens the list of `历史对话` where the author sees it, also when its read arrives later", async () => {

@@ -31,6 +31,7 @@ beforeEach(() => {
 const id = (suffix: string) => `018f0000-0000-7001-8000-000000000${suffix}`;
 const [A, B, C, P] = [id("e61"), id("e62"), id("e63"), id("e64")];
 const [PROPOSAL_1, PROPOSAL_2] = [id("e71"), id("e72")];
+const LOADING = "正在读取结果…";
 const OPEN_FAILED = "无法打开这段对话，请稍后再试。";
 const NEXT_IS_NEW = "下一条消息将开始新对话。";
 
@@ -102,8 +103,8 @@ async function openPanel({ conversations, answers = {}, stored: storedRun = STOR
     snapshotId: id("e6e"), runId: storedRun.runId, conversationId: B }));
   const decision = (stored: StoredRun) => stored.decision ?? { kind: "advisory", decision_id: id("e6f"), selected: true,
     text: `Answer to ${stored.message}`, continuation: { kind: "absent" } };
-  // The results of a completed Run, as the Server gives them: a Proposal for each revised location of a prose change
-  // decision, else the final answer.
+  // The results of a completed Run, as the Server gives them: the Proposal of a prose change decision, else the final
+  // answer.
   const results = (stored: StoredRun) => {
     const shown = decision(stored) as { kind: string; decision_id: string; text: string;
       locations?: ReturnType<typeof revised>[] };
@@ -121,9 +122,8 @@ async function openPanel({ conversations, answers = {}, stored: storedRun = STOR
     conversation_id: conversationId, completeness: "complete", runs: runsOf(conversationId).map((stored) => ({
       run_id: stored.runId, author_message: stored.message, chapter_id: CHAPTER,
       status: rows[stored.runId] ?? "completed", created_at: "2026-11-27T09:30:00.000Z",
-      decision: decision(stored), results: results(stored), ...more[stored.runId],
-      // The row of a Run that works has no result.
-      ...rows[stored.runId] === undefined ? {} : { decision: { kind: "absent" }, results: [] },
+      ...rows[stored.runId] === undefined ? { decision: decision(stored), results: results(stored) }
+        : { decision: { kind: "absent" }, results: [] }, ...more[stored.runId],
       // A row has only the identity and the message of a steering input.
       steering_inputs: ((more[stored.runId] as { steering_inputs?: { steering_input_id: string;
         author_message: string }[] } | undefined)?.steering_inputs ?? [])
@@ -271,6 +271,8 @@ async function openPanel({ conversations, answers = {}, stored: storedRun = STOR
     /** Each route that the fake serves and the panel did not request. */
     unused: () => Object.keys(routes).filter((route) => !requests.some((entry) => entry.request === route)),
     /** Each request that has no answer yet, also a second request of the same route. */
+    /** Each request that the page sent. */
+    requested: () => requests.map((entry) => entry.request),
     inFlight: () => requests.filter((entry) => !entry.answered).map((entry) => entry.request).sort(),
     release: async (...held: string[]) => {
       for (const request of held) {
@@ -332,9 +334,10 @@ it("shows the selected Conversation before its newest Run answers, and no part o
       unused: panel.unused() }).toEqual({
       before: B_SHOWN,
       selected: { exchanges: [], runId: null },
-      // The Conversation read gives the result of each Run, also of the newest one (ADR 0115). The composer and
-      // `新对话` wait for the Run read of the newest Run, and the list stays usable for another selection.
-      messages: { exchanges: A_SHOWN, controls: { send: false, newConversation: false, history: true } },
+      // The Conversation read gives the result of each earlier Run (ADR 0115). The newest Run waits for its Run read,
+      // and so do the composer and `新对话`. The list stays usable for another selection.
+      messages: { exchanges: [...A_SHOWN.slice(0, 2), ["A third", LOADING]],
+        controls: { send: false, newConversation: false, history: true } },
       opened: A_SHOWN,
       runId: RUNS[2]!.runId,
       // The end of the open keeps the current exchange and its controls.
@@ -365,70 +368,45 @@ it.each(["queued", "claimed", "paused"] as const)(
     });
   });
 
-// A Subrun drawer that the author opens from the row of the newest Run stays open when its Run read answers.
-it("keeps the Subrun drawer of the newest Run open when its Run read answers", async () => {
-  const subrun = id("eb2");
-  const subruns = [{ subrun_id: subrun, title: "通读前五章", state: "completed" }];
-  const panel = await openPanel({ conversations: [A], shown: { [RUNS[2]!.runId]: { subruns } }, answers: {
-    [`GET /subruns/${subrun}`]: () => jsonResponse({ ...subrunFixture, project_scope: scope, subrun_id: subrun }) } });
-  panel.hold(A3);
-  await panel.select(A);
-  await panel.click("[data-assistant-current-run] [data-assistant-subrun]");
-  const opened = document.querySelector("[data-subrun-drawer]") !== null;
-  await panel.release(A3);
-
-  expect({ opened, open: document.querySelector("[data-subrun-drawer]") !== null, shown: panel.exchanges(),
-    unexpected: panel.unexpected, unused: panel.unused() })
-    .toEqual({ opened: true, open: true, shown: A_SHOWN, unexpected: [], unused: [] });
-});
-
-// ADR 0115: the Conversation read has the shown data of each Run, so the open reads only the newest Run.
-// Each shown part of the newest exchange shows from its row when the Conversation read answers, for a settled Run and
-// for a Run that works. The same element stays when the Run read answers: the exchange has one render path (ADR 0115).
-// The row of a Run that works has no result, and a Run shows its Skill uses and its manuscript uses only after it
-// settles, so the Run read of a settled Run shows them. The Run read adds the button "用到故事里" to a Research turn.
+// Until the Run read of the newest Run answers, the newest exchange shows only the author message and the status
+// line, also when its row has each shown part. Each part comes with the Run read (ADR 0115, ADR 0112 section 6).
 const A3_ID = RUNS[2]!.runId;
 const ARTIFACT = id("eb4");
-const PART_DATA = {
-  "steering message": [{ steering_inputs: [{ steering_input_id: id("eb3"), input_position: "1",
-    author_message: "Shorter, please.", input_snapshot_id: null, model_attempt_id: null }] }, "[data-steering-input]"],
-  plan: [{ plan: [{ text: "Read the chapter.", status: "completed" }] }, "[data-assistant-plan] li"],
-  "Subrun list": [{ subruns: [{ subrun_id: id("eb2"), title: "通读前五章", state: "completed" }] },
-    "[data-assistant-subrun]"],
-  "Skill use": [{ skill_uses: [{ provenance: "agent_selected", name: "pacing", reason: "A slow scene." }] },
-    "[data-assistant-skill-uses]"],
-  "manuscript use": [{ manuscript_uses: [{ kind: "keyword_search", query: "Lin" }] },
-    "[data-assistant-manuscript-uses] li"],
-} as const;
-it.each([
-  ...Object.entries(PART_DATA).flatMap(([part, [shown, selector]]) => (["completed", "claimed"] as const)
-    .map((status) => [part, status, A, { [A3_ID]: shown }, selector,
-      status === "claimed" && ["Skill use", "manuscript use"].includes(part) ? 0 : 1, 1] as const)),
-  ...(["completed", "claimed"] as const).flatMap((status) => [["Research turn", status, A, { [A3_ID]: { decision: {
-    kind: "research_synthesis", decision_id: id("eb5"), selected: true, research_artifact_id: ARTIFACT,
-    continuation: { kind: "absent" } },
-  results: [{ kind: "research_artifact", decision_id: id("eb5"), research_artifact_id: ARTIFACT }] } },
-  "[data-assistant-research-artifact]", status === "claimed" ? 0 : 1, 1],
-  // The one result of the `propose_edit` call keeps its two locations together.
-  ["Proposal link", status, P, {}, ".assistant-result, [data-proposal-location]", status === "claimed" ? 0 : 3, 3],
-  ] as const),
-] as const)("shows the %s of the newest Run from a %s row, and keeps it at the Run read",
-  async (part, status, conversation, shown, selector, rowCount, readCount) => {
-    const newest = conversation === A ? A3_ID : PROSE.runId;
-    const panel = await openPanel({ conversations: [conversation], shown,
-      rows: status === "completed" ? {} : { [newest]: status }, answers: {
-        [`GET /research-artifacts/${ARTIFACT}`]: part !== "Research turn" ? null : () => jsonResponse({
-          ...artifactFixture, project_scope: scope, artifact: { ...artifactFixture.artifact,
-            research_artifact_id: ARTIFACT, lineage: { ...artifactFixture.artifact.lineage, run_id: A3_ID } } }) } });
-    panel.hold(`GET /agent-runs/${newest}`);
-    await panel.select(conversation);
-    const before = [...panel.currentSection()!.querySelectorAll(selector)];
-    await panel.release(`GET /agent-runs/${newest}`);
-    const after = [...panel.currentSection()!.querySelectorAll(selector)];
+const PARTS = { result: ".assistant-result", plan: "[data-assistant-plan] li", subruns: "[data-assistant-subrun]",
+  skills: "[data-assistant-skill-uses]", manuscript: "[data-assistant-manuscript-uses] li",
+  research: "[data-assistant-research-artifact]", proposal: "[data-proposal-location]",
+  steering: "[data-steering-input]" };
+it.each([["completed", LOADING], ["claimed", "正在处理…"]] as const)(
+  "shows only the message and the status line of the newest Run from a %s row with each part until its Run read",
+  async (status, line) => {
+    const decision = { ...PROSE.decision, locations: [revised(PROPOSAL_1, "3")] };
+    const shown = { decision, results: [
+      { kind: "research_artifact", decision_id: decision.decision_id, research_artifact_id: ARTIFACT },
+      { kind: "proposal", decision_id: decision.decision_id, proposal_id: PROPOSAL_1, locations: decision.locations }],
+    steering_inputs: [{ steering_input_id: id("eb3"), input_position: "1", author_message: "Shorter, please.",
+      input_snapshot_id: null, model_attempt_id: null }], plan: [{ text: "Read the chapter.", status: "completed" }],
+    subruns: [{ subrun_id: id("eb2"), title: "通读前五章", state: "completed" }],
+    skill_uses: [{ provenance: "agent_selected", name: "pacing", reason: "A slow scene." }],
+    manuscript_uses: [{ kind: "keyword_search", query: "Lin" }] };
+    const panel = await openPanel({ conversations: [A], shown: { [A3_ID]: shown },
+      rows: status === "completed" ? {} : { [A3_ID]: status }, answers: {
+        [PROPOSAL_READ_1]: () => proposalRead(PROPOSAL_1),
+        [`GET /research-artifacts/${ARTIFACT}`]: () => jsonResponse({ ...artifactFixture, project_scope: scope,
+          artifact: { ...artifactFixture.artifact, research_artifact_id: ARTIFACT,
+            lineage: { ...artifactFixture.artifact.lineage, run_id: A3_ID } } }) } });
+    const parts = () => Object.fromEntries(Object.entries(PARTS).map(([part, selector]) =>
+      [part, panel.currentSection()!.querySelectorAll(selector).length]));
+    panel.hold(A3);
+    await panel.select(A);
+    const held = { lines: [...panel.currentSection()!.children].map((element) => element.textContent), parts: parts(),
+      requests: panel.requested().filter((request) => request.includes(A3_ID)) };
+    await panel.release(A3);
 
-    expect({ before: before.length, after: after.length, kept: before.every((element) => after.includes(element)),
-      unexpected: panel.unexpected, unused: panel.unused() })
-      .toEqual({ before: rowCount, after: readCount, kept: true, unexpected: [], unused: [] });
+    expect({ held, parts: parts(), unexpected: panel.unexpected, unused: panel.unused() }).toEqual({
+      held: { lines: ["A third", line], parts: Object.fromEntries(Object.keys(PARTS).map((part) => [part, 0])),
+        requests: [A3] },
+      parts: { result: 2, plan: 1, subruns: 1, skills: 1, manuscript: 1, research: 1, proposal: 1, steering: 1 },
+      unexpected: [], unused: [] });
   });
 
 it("reads only the newest Run of a Conversation of three Runs after its Conversation read", async () => {
@@ -462,7 +440,8 @@ it.each([
     else await panel.release(...earlier);
 
     expect({ selected, afterFirst, shown: panel.exchanges(), runId: panel.shownRunId(), unexpected: panel.unexpected,
-      unused: panel.unused() }).toEqual({ selected: C_SHOWN, afterFirst: C_SHOWN,
+      unused: panel.unused() }).toEqual({ selected: [["C first", LOADING]],
+      afterFirst: first === "the earlier selection" ? [["C first", LOADING]] : C_SHOWN,
       shown: C_SHOWN, runId: RUNS[3]!.runId, unexpected: [], unused: [] });
   });
 
