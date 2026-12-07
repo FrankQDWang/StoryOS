@@ -73,15 +73,13 @@ type TranscriptExchange = {
 };
 
 /**
- * A Conversation that the panel opens: its rows after the Conversation read, and the Run read of its newest Run when
- * it answered (ADR 0115). The panel shows it in place of the earlier Conversation, and only the newest selection
- * changes it.
+ * A Conversation that the panel opens: its rows after the Conversation read (ADR 0115). The panel shows it in place
+ * of the earlier Conversation, and only the newest selection changes it.
  */
 type OpeningConversation = {
   sequence: number;
   conversationId: string;
   read?: ConversationRows;
-  newest?: GetAgentRunResponse;
 };
 
 /** The exchange that the panel shows as the current one, with its Run when the panel read it. */
@@ -702,9 +700,10 @@ export function WritingAssistantPanel({
 
   /**
    * Opens a Conversation of the Project from the Host (ADR 0094 section 10). From the selection, the panel shows the
-   * exchanges of no other Conversation: the author messages come with the Conversation read, and the result of each
-   * Run with its Run read. The Run reads go together. The newest Run is the current exchange. When all Run reads
-   * answered, the panel records the Conversation as the current request.
+   * exchanges of no other Conversation. The Conversation read gives the author message and the shown data of each
+   * Run, so each settled Run shows its results at once (ADR 0115). The newest Run is the current exchange. Only it
+   * gets a Run read, for its follow, its controls, and its Proposals. When that read answered, the panel records the
+   * Conversation as the current request.
    * A failure shows no Conversation, and the next message starts a new one (#1966). The answers of an earlier
    * selection change nothing. A failure after the page started to go away changes nothing: the panel and the stored
    * record stay on the earlier Conversation, so no message goes into a Conversation off the screen (#2046).
@@ -979,17 +978,47 @@ export function WritingAssistantPanel({
       : (reference.history ?? []).filter((exchange) => exchange.conversationId === reference.conversationId)
         .map((exchange) => ({ ...exchange, chapterId: exchange.chapterId ?? reference.chapterId }));
   const newestRow = opening?.read?.rows.at(-1);
-  const newestRun = opening?.newest;
+  // While its Run read did not answer, the newest Run of an opening Conversation shows from its row. A settled Run
+  // shows its results at once, with no control (ADR 0115).
+  const newestShown = opening === undefined || newestRow === undefined ? undefined
+    : openedExchange(newestRow, opening.conversationId);
+  const newestSettled = newestShown?.run !== undefined && settledRun(newestShown.run) ? newestShown : undefined;
   const current: CurrentExchange | undefined = opening !== undefined
     ? newestRow === undefined ? undefined : { message: newestRow.author_message, chapterId: newestRow.chapter_id,
       runId: newestRow.run_id, conversationId: opening.conversationId,
-      ...(newestRun === undefined ? {} : { run: newestRun, ...selectedSkillNames(newestRun) }) }
+      ...(newestShown?.skillNames === undefined ? {} : { skillNames: newestShown.skillNames }) }
     : reference === undefined || fresh ? undefined : { ...reference, ...(run === undefined ? {} : { run }) };
   const currentRun = current?.run;
   const currentTerminal = currentRun !== undefined && settledRun(currentRun);
   // The text that the model writes while the Run works (ADR 0109 section 2).
   const preview = currentRun === undefined ? undefined : shownPreview(currentRun);
   const busy = sending || opening !== undefined;
+
+  /**
+   * The plan, the Subruns, and the results of an earlier exchange. They have no control: the button "用到故事里" stays
+   * with the current Run, because it sends in the current Conversation.
+   */
+  const exchangeResults = (exchange: Pick<TranscriptExchange, "run" | "result"> & { chapterId: string }) => <>
+    {exchange.run === undefined ? null : <RunPlanList run={exchange.run} />}
+    {exchange.run === undefined ? null
+      : <SubrunList run={exchange.run} context={context} />}
+    {exchange.run !== undefined && runResults(exchange.run) !== undefined
+      ? <RunResultList run={exchange.run} results={runResults(exchange.run)!} context={context} history
+        tree={context?.tree} sourceChapterId={exchange.chapterId} onNavigate={onNavigateProposal} />
+      : <>
+        {exchange.result === undefined ? null
+          : exchange.run !== undefined && answerText(exchange.run) !== undefined
+            ? <AnswerText text={exchange.result} className="assistant-result" />
+            : <p className="assistant-result">{exchange.result}</p>}
+        {exchange.run === undefined ? null
+          : <><SkillUseList run={exchange.run} /><ManuscriptUseList run={exchange.run} /></>}
+        {exchange.run === undefined || context === undefined || !researchDecision(exchange.run) ? null
+          : <ResearchTurn context={context} run={exchange.run} history />}
+        {exchange.run?.decision.kind !== "prose_change" ? null
+          : <ProposalLocationLinks locations={exchange.run.decision.locations ?? []} tree={context?.tree}
+            sourceChapterId={exchange.chapterId} onNavigate={onNavigateProposal} />}
+      </>}
+  </>;
 
   const useResearch = <button type="button" data-assistant-use-research="" disabled={busy || unresolved}
     onClick={() => submit(USE_RESEARCH_MESSAGE, () => {}, { references: [], labels: [], keys: [] })}>用到故事里</button>;
@@ -1033,36 +1062,18 @@ export function WritingAssistantPanel({
               {earlierHidden(exchange.runId)}
               <AuthorMessages message={exchange.message} labels={exchange.referenceLabels}
                 skills={exchange.skillNames} run={exchange.run} guidance={exchange.guidance} />
-              {exchange.run === undefined ? null : <RunPlanList run={exchange.run} />}
-              {exchange.run === undefined ? null
-                : <SubrunList run={exchange.run} context={context} />}
-              {/* The button "用到故事里" stays with the current Run, because it sends in the current Conversation. */}
-              {exchange.run !== undefined && runResults(exchange.run) !== undefined
-                ? <RunResultList run={exchange.run} results={runResults(exchange.run)!} context={context} history
-                  tree={context?.tree} sourceChapterId={exchange.chapterId} onNavigate={onNavigateProposal} />
-                : <>
-                  {exchange.result === undefined ? null
-                    : exchange.run !== undefined && answerText(exchange.run) !== undefined
-                      ? <AnswerText text={exchange.result} className="assistant-result" />
-                      : <p className="assistant-result">{exchange.result}</p>}
-                  {exchange.run === undefined ? null
-                    : <><SkillUseList run={exchange.run} /><ManuscriptUseList run={exchange.run} /></>}
-                  {exchange.run === undefined || context === undefined || !researchDecision(exchange.run) ? null
-                    : <ResearchTurn context={context} run={exchange.run} history />}
-                  {exchange.run?.decision.kind !== "prose_change" ? null
-                    : <ProposalLocationLinks locations={exchange.run.decision.locations ?? []} tree={context?.tree}
-                      sourceChapterId={exchange.chapterId} onNavigate={onNavigateProposal} />}
-                </>}
+              {exchangeResults(exchange)}
             </section>
           ))}
           {current === undefined ? null : (
             <section className="assistant-exchange" data-assistant-current-run="">
               {earlierHidden(current.runId)}
               <AuthorMessages message={current.message} labels={current.referenceLabels}
-                skills={current.skillNames} run={currentRun} guidance={current.guidance} />
+                skills={current.skillNames} run={currentRun ?? newestShown?.run} guidance={current.guidance} />
+              {newestSettled === undefined ? null : exchangeResults(newestSettled)}
               {/* Before the Run read answers, the row of a Conversation tells if its newest Run is not settled. A
                 waiting Run can be settled with no result, which the row does not tell. */}
-              {currentTerminal ? null : opening !== undefined && currentRun === undefined
+              {currentTerminal || newestSettled !== undefined ? null : opening !== undefined && currentRun === undefined
                 && !["queued", "claimed", "paused"].includes(newestRow?.status ?? "")
                 ? <p className="assistant-status" data-assistant-result-loading="">{RESULT_LOADING_SENTENCE}</p>
                 : <p data-assistant-run-status="">{PROCESSING_WORDS}</p>}

@@ -7,6 +7,7 @@ import challengeFixture from "../../../../generated/golden-wire/storyos-public-r
 import conversationFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-project-conversation.json";
 import listFixture from "../../../../generated/golden-wire/storyos-public-release-1/list-project-conversations.json";
 import proposalFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-proposal.json";
+import sourcesFixture from "../../../../generated/golden-wire/storyos-public-release-1/list-research-sources.json";
 import skillsFixture from "../../../../generated/golden-wire/storyos-public-release-1/list-skills.json";
 import steerFixture from "../../../../generated/golden-wire/storyos-public-release-1/steer-agent-run.json";
 import treeFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-manuscript-tree.json";
@@ -22,7 +23,6 @@ const PREFIX = `/api/v1/projects/${PROJECT}`;
 const id = (suffix: string) => `018f0000-0000-7001-8000-000000000${suffix}`;
 const [A, B, C, P] = [id("e61"), id("e62"), id("e63"), id("e64")];
 const [PROPOSAL_1, PROPOSAL_2] = [id("e71"), id("e72")];
-const LOADING = "正在读取结果…";
 const OPEN_FAILED = "无法打开这段对话，请稍后再试。";
 const NEXT_IS_NEW = "下一条消息将开始新对话。";
 
@@ -55,6 +55,9 @@ const [PROPOSAL_READ_1, PROPOSAL_READ_2] = [PROPOSAL_1, PROPOSAL_2]
 // The problems of the Server (crates/storyos-server/src/lib.rs).
 const problem = (code: string, status: number) => jsonResponse({ schema_id: "storyos.problem.v1", code,
   message: "Not available." }, status);
+
+// Each source read that a fake of this file answered with success.
+const sourcesRead = new Set<string>();
 
 let cleanup: Array<() => Promise<void>> = [];
 afterEach(async () => {
@@ -91,18 +94,32 @@ async function openPanel({ conversations, answers = {}, stored: storedRun = STOR
     idempotencyKey: id("e6d"), snapshotId: id("e6e"), runId: storedRun.runId, conversationId: B });
   const decision = (stored: StoredRun) => stored.decision ?? { kind: "advisory", decision_id: id("e6f"), selected: true,
     text: `Answer to ${stored.message}`, continuation: { kind: "absent" } };
+  // The results of a completed Run, as the Server gives them: a Proposal for each revised location of a prose change
+  // decision, else the final answer.
+  const results = (stored: StoredRun) => {
+    const shown = decision(stored) as { kind: string; decision_id: string; text: string;
+      locations?: ReturnType<typeof revised>[] };
+    return shown.kind === "prose_change" ? (shown.locations ?? []).map((location) => ({ kind: "proposal",
+      decision_id: shown.decision_id, proposal_id: location.outcome.proposal_id, locations: [location] }))
+      : [{ kind: "answer", decision_id: shown.decision_id, text: shown.text }];
+  };
   const runRead = (stored: StoredRun) => jsonResponse({ ...agentRunFixture, project_scope: scope, run_id: stored.runId,
-    conversation_id: stored.conversationId, status: "completed", results: [], decision: decision(stored) });
+    conversation_id: stored.conversationId, status: "completed", results: results(stored), decision: decision(stored) });
   const runsOf = (conversationId: string) => ALL_RUNS.filter((stored) => stored.conversationId === conversationId);
   // Each row has the shown data of the Run read of its Run (ADR 0115).
   const conversationRead = (conversationId: string) => jsonResponse({ ...conversationFixture, project_scope: scope,
     conversation_id: conversationId, completeness: "complete", runs: runsOf(conversationId).map((stored) => ({
       run_id: stored.runId, author_message: stored.message, chapter_id: CHAPTER,
       status: rows[stored.runId] ?? "completed", created_at: "2026-11-27T09:30:00.000Z", steering_inputs: [],
-      decision: decision(stored), results: [], unknown_create_successor: { kind: "absent" } })) });
-  // The current exchange reads its research sources, as today.
+      decision: decision(stored), results: rows[stored.runId] === undefined ? results(stored) : [],
+      unknown_create_successor: { kind: "absent" } })) });
+  // The current exchange reads its research sources, as today. A Run with no research has empty lists.
   const current = (stored: StoredRun): [string, () => Response][] => [[runRoute(stored), () => runRead(stored)],
-    [`${runRoute(stored)}/research-sources`, () => problem("resource_unavailable", 404)]];
+    [`${runRoute(stored)}/research-sources`, () => {
+      sourcesRead.add(`${runRoute(stored)}/research-sources`);
+      return jsonResponse({ ...sourcesFixture, project_scope: scope, run_id: stored.runId, snapshots: [], gaps: [],
+        unknown_calls: [] });
+    }]];
   let runningReads = 0;
   const served: Record<string, (() => Response) | null> = {
     "GET /assistance": () => jsonResponse({ ...assistanceFixture, project_scope: scope }),
@@ -236,8 +253,12 @@ async function openPanel({ conversations, answers = {}, stored: storedRun = STOR
     },
     /** The number of the open Run Watches. */
     watching: () => watch.open,
-    /** Each route that the fake serves and the panel did not request. */
-    unused: () => Object.keys(routes).filter((route) => !requests.some((entry) => entry.request === route)),
+    /**
+     * Each route that the fake serves and the panel did not request. The page reads the sources of a settled Run one
+     * time (research-turn.tsx), so a source read that an earlier test of this file answered is not sent again.
+     */
+    unused: () => Object.keys(routes).filter((route) => !requests.some((entry) => entry.request === route)
+      && !(route.endsWith("/research-sources") && sourcesRead.has(route))),
     /** Each request that has no answer yet, also a second request of the same route. */
     inFlight: () => requests.filter((entry) => !entry.answered).map((entry) => entry.request).sort(),
     release: async (...held: string[]) => {
@@ -300,10 +321,9 @@ it("shows the selected Conversation before its newest Run answers, and no part o
       unused: panel.unused() }).toEqual({
       before: B_SHOWN,
       selected: { exchanges: [], runId: null },
-      // The Conversation read gives the result of each earlier Run (ADR 0115). The composer and `新对话` wait for the
-      // newest Run, and the list stays usable for another selection.
-      messages: { exchanges: [["A first", "Answer to A first"], ["A second", "Answer to A second"], ["A third", LOADING]],
-        controls: { send: false, newConversation: false, history: true } },
+      // The Conversation read gives the result of each Run, also of the newest one (ADR 0115). The composer and
+      // `新对话` wait for the Run read of the newest Run, and the list stays usable for another selection.
+      messages: { exchanges: A_SHOWN, controls: { send: false, newConversation: false, history: true } },
       opened: A_SHOWN,
       runId: RUNS[2]!.runId,
       // The end of the open keeps the current exchange and its controls.
@@ -315,7 +335,7 @@ it("shows the selected Conversation before its newest Run answers, and no part o
   });
 
 // ADR 0108 section 1: a Run that works shows `正在处理…`, also before its Run read answers. The test above shows the
-// line of a result that loads for a Run whose row is completed.
+// result of a Run whose row is completed.
 it.each(["queued", "claimed", "paused"] as const)(
   "shows `正在处理…` for the newest Run of a selected Conversation whose row is %s", async (status) => {
     const panel = await openPanel({ conversations: [A], rows: { [RUNS[2]!.runId]: status } });
@@ -366,8 +386,7 @@ it.each([
     else await panel.release(...earlier);
 
     expect({ selected, afterFirst, shown: panel.exchanges(), runId: panel.shownRunId(), unexpected: panel.unexpected,
-      unused: panel.unused() }).toEqual({ selected: [["C first", LOADING]],
-      afterFirst: first === "the earlier selection" ? [["C first", LOADING]] : C_SHOWN,
+      unused: panel.unused() }).toEqual({ selected: C_SHOWN, afterFirst: C_SHOWN,
       shown: C_SHOWN, runId: RUNS[3]!.runId, unexpected: [], unused: [] });
   });
 

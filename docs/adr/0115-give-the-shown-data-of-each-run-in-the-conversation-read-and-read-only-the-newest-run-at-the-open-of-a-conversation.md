@@ -41,7 +41,7 @@ When one read of the data of one Run fails, the Conversation read fails with tha
 
 ### 4. The panel
 
-The open sends the Conversation read, and then one Run read for the newest Run only. Each earlier exchange shows from its row of the Conversation read. The newest Run keeps its Run read for these reasons:
+The open sends the Conversation read, and then one Run read for the newest Run only. Each exchange shows from its row of the Conversation read when that read answers, also the result of a settled newest Run. The newest Run keeps its Run read for these reasons:
 
 - The page takes each Run answer of the Run that it follows through one path ([ADR 0112](0112-wake-the-worker-and-the-server-with-a-database-notification-and-push-the-run-read-to-the-page.md) section 6).
 - The controls, the Run Preview, and the Proposals of the current exchange use fields that the Conversation read does not give.
@@ -61,6 +61,6 @@ The text of the panel, the limit of 64 Runs and the line of a truncated Conversa
 
 ## Consequences
 
-- The open of a Conversation sends 2 requests, also for a long Conversation.
+- The open of a Conversation reads the Runs with 2 requests, also for a long Conversation: the Conversation read and the Run read of the newest Run. The read of the research sources of the current exchange stays as before.
 - The Conversation read is larger than before for each Run, and smaller than the Run reads that it replaces, because it has no context.
 - A change of what the panel shows for an earlier exchange changes the Conversation read too.

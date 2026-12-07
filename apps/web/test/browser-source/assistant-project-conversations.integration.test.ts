@@ -6,10 +6,11 @@ import challengeFixture from "../../../../generated/golden-wire/storyos-public-r
 import conversationFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-project-conversation.json";
 import createFixture from "../../../../generated/golden-wire/storyos-public-release-1/create-agent-run.json";
 import listFixture from "../../../../generated/golden-wire/storyos-public-release-1/list-project-conversations.json";
+import sourcesFixture from "../../../../generated/golden-wire/storyos-public-release-1/list-research-sources.json";
 import skillsFixture from "../../../../generated/golden-wire/storyos-public-release-1/list-skills.json";
 import treeFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-manuscript-tree.json";
-import type { AgentRunStatus, CreateAgentRunRequest, ProjectConversationEntry, SkillUseInspect }
-  from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
+import type { AgentRunResultInspect, AgentRunStatus, CreateAgentRunRequest, ProjectConversationEntry,
+  SkillUseInspect } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { WritingAssistantPanel } from "../../src/writing-assistant-panel.tsx";
 import { applyTrustedInput } from "../support/browser-command-client.ts";
 import { openPanelHost, seedProseRequest } from "./assistant-panel-harness.ts";
@@ -23,7 +24,9 @@ const [A, B, C] = [id("f01"), id("f02"), id("f03")];
 const NOT_FOUND = "找不到这段对话。";
 const SKILL: SkillUseInspect = { provenance: "author_selected", name: "dialogue-style-guide" };
 
-type StoredRun = { runId: string; conversationId: string; message: string; status: AgentRunStatus; uses?: SkillUseInspect[] };
+type StoredRun = { runId: string; conversationId: string; message: string; status: AgentRunStatus; uses?: SkillUseInspect[];
+  /** The results of a settled Run before its final answer. */
+  before?: AgentRunResultInspect[] };
 // A Conversation that the Host does not give.
 const MISSING = id("f04");
 
@@ -66,12 +69,19 @@ async function openPanel(setup: Setup) {
   const creates: CreateAgentRunRequest[] = [];
   const watch = runWatchFake();
   const unexpected: string[] = [];
+  // A settled Run has an advisory decision, and its results end with the final answer, as the Server gives them.
+  const settled = (run: StoredRun) => ["completed", "refused", "cancelled"].includes(run.status);
   const runRead = (run: StoredRun) => ({ ...agentRunFixture, project_scope: scope,
-    run_id: run.runId, conversation_id: run.conversationId, status: run.status, results: [],
-    decision: ["completed", "refused", "cancelled"].includes(run.status)
+    run_id: run.runId, conversation_id: run.conversationId, status: run.status,
+    results: settled(run) ? [...run.before ?? [],
+      { kind: "answer", decision_id: id("f99"), text: `Answer to ${run.message}` }] : [],
+    decision: settled(run)
       ? { kind: "advisory", decision_id: id("f99"), selected: true, text: `Answer to ${run.message}`,
         continuation: { kind: "absent" } } : { kind: "absent" },
     ...run.uses === undefined ? {} : { skill_uses: run.uses }, ...setup.runOverride });
+  // Only the newest Run of a Conversation gets a Run read and a read of its research sources (ADR 0115).
+  const newest = (name: string, suffix: string) => runs.find((run) => name === `GET /agent-runs/${run.runId}${suffix}`
+    && runs.findLast((other) => other.conversationId === run.conversationId) === run);
   // The problems of the Server (crates/storyos-server/src/lib.rs).
   const problem = (code: string, status: number) => jsonResponse({ schema_id: "storyos.problem.v1", code,
     message: "Not available." }, status);
@@ -85,11 +95,11 @@ async function openPanel(setup: Setup) {
     if (name === "GET /skills") return jsonResponse({ ...skillsFixture, project_scope: scope, skills: [] });
     if (name === "GET /manuscript/tree") return jsonResponse({ ...treeFixture, project_scope: scope,
       snapshot: { ...treeFixture.snapshot, project_scope: scope } });
-    // The current exchange reads its research sources, as today.
-    if (runs.some((run) => name === `GET /agent-runs/${run.runId}/research-sources`)) {
-      return problem("resource_unavailable", 404);
-    }
     requests.push(name);
+    // The current exchange reads its research sources, as today. A Run with no research has empty lists.
+    const sources = newest(name, "/research-sources");
+    if (sources !== undefined) return jsonResponse({ ...sourcesFixture, project_scope: scope, run_id: sources.runId,
+      snapshots: [], gaps: [], unknown_calls: [] });
     if (name === "GET /conversations") {
       if (setup.list === "failed") return problem("project_store_unavailable", 503);
       return jsonResponse({ ...listFixture, conversations: Array.isArray(setup.list) ? setup.list : [],
@@ -114,7 +124,7 @@ async function openPanel(setup: Setup) {
         }), ...setup.conversationOverride });
     }
     if (runs.some((run) => name === `GET /agent-runs/${run.runId}/watch`)) return watch.answer(init);
-    const read = runs.find((run) => name === `GET /agent-runs/${run.runId}`);
+    const read = newest(name, "");
     if (read !== undefined) return jsonResponse(runRead(read));
     if (name === "POST /anti-forgery-challenges") return jsonResponse(challengeFixture);
     if (name !== "POST /agent-runs") {
@@ -262,7 +272,8 @@ it("opens an earlier Conversation with only its exchanges, the oldest first",
       .toEqual({
         opened: [["更早的消息没有显示。", "A first", "$dialogue-style-guide", "Answer to A first"],
           ["A second", "Answer to A second"]],
-        requests: ["GET /conversations", `GET /conversations/${A}`, `GET /agent-runs/${id("f12")}`],
+        requests: ["GET /conversations", `GET /conversations/${A}`, `GET /agent-runs/${id("f12")}`,
+          `GET /agent-runs/${id("f12")}/research-sources`],
         reloaded: [["更早的消息没有显示。", "A first", "$dialogue-style-guide", "Answer to A first"],
           ["A second", "Answer to A second"]],
         // A reload reads the newest Run of the recorded Conversation, and not the Conversation again.
@@ -270,17 +281,22 @@ it("opens an earlier Conversation with only its exchanges, the oldest first",
       });
   });
 
-// ADR 0115: the Conversation read has the shown data of each Run, so only the newest Run gets a Run read.
+// ADR 0115: the Conversation read has the shown data of each Run, so only the newest Run gets a Run read. The
+// Memory write of the second Run shows only from its results.
 it("opens a Conversation of 3 Runs with one Conversation read and one Run read, and shows each result", async () => {
-  const three = [...earlier, run(id("f16"), A, "A third")];
+  const remembered: AgentRunResultInspect = { kind: "memory_write", decision_id: id("f99"), action: "create",
+    title: "Harbor" };
+  const three = [earlier[0]!, run(id("f12"), A, "A second", { before: [remembered] }), run(id("f16"), A, "A third")];
   const panel = await openPanel({ runs: three, stored: current, list: [entry(A, "A first", "2026-11-16T09:45:00.000Z")] });
   panel.requests.length = 0;
   await panel.open(A);
 
   expect({ opened: panel.exchanges(), requests: panel.requests }).toEqual({
-    opened: [["A first", "$dialogue-style-guide", "Answer to A first"], ["A second", "Answer to A second"],
-      ["A third", "Answer to A third"]],
-    requests: ["GET /conversations", `GET /conversations/${A}`, `GET /agent-runs/${id("f16")}`],
+    opened: [["A first", "$dialogue-style-guide", "Answer to A first"],
+      ["A second", "已记住：Harbor", "Answer to A second"], ["A third", "Answer to A third"]],
+    // The current exchange reads its research sources, as today.
+    requests: ["GET /conversations", `GET /conversations/${A}`, `GET /agent-runs/${id("f16")}`,
+      `GET /agent-runs/${id("f16")}/research-sources`],
   });
 });
 

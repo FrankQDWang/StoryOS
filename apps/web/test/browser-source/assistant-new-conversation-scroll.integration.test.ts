@@ -30,8 +30,10 @@ const IN_B: StoredRun = { runId: id("f8f"), conversationId: B, message: "B first
 // An answer of six lines, so that its arrival makes the panel higher.
 const answerTo = (message: string) => [`Answer to ${message}`, "第二行", "第三行", "第四行", "第五行", "第六行"].join("\n");
 const answer = (run: StoredRun) => answerTo(run.message);
+// A completed advisory Run has its final answer as its one result, as the Server gives it.
 const runRead = (run: StoredRun) => ({ ...agentRunFixture, project_scope: scope, run_id: run.runId,
-  conversation_id: run.conversationId, status: "completed", results: [], decision: { kind: "advisory",
+  conversation_id: run.conversationId, status: "completed",
+  results: [{ kind: "answer", decision_id: id("f8e"), text: answer(run) }], decision: { kind: "advisory",
     decision_id: id("f8e"), selected: true, text: answer(run), continuation: { kind: "absent" } } });
 
 // The test page has no style sheet of the workspace. This gives the panel a height, so that it scrolls.
@@ -95,7 +97,8 @@ async function openPanel({ stored, earlier = [], runs = [], held = [] }: { store
       conversation_id: A, completeness: "complete", runs: known.filter((run) => run.conversationId === A)
         // Each row has the shown data of the Run read of its Run (ADR 0115).
         .map((run) => ({ run_id: run.runId, author_message: run.message, chapter_id: CHAPTER, status: "completed",
-          created_at: "2026-11-29T09:30:00.000Z", steering_inputs: [], decision: runRead(run).decision, results: [],
+          created_at: "2026-11-29T09:30:00.000Z", steering_inputs: [], decision: runRead(run).decision,
+          results: runRead(run).results,
           unknown_create_successor: { kind: "absent" } })) });
     for (const run of known) {
       if (route === `GET /agent-runs/${run.runId}`) return jsonResponse(runRead(run));
@@ -302,8 +305,8 @@ it("shows the newest result when the collapsed panel opens again after the resul
   expect({ bottom: panel.atBottom(), result: panel.visible(RESULT) }).toEqual({ bottom: true, result: true });
 });
 
-// The Conversation read gives the result of each earlier Run, and only the newest Run gets a Run read (ADR 0115).
-it("shows the newest exchange after the selection of a Conversation, when the newest Run read answers later",
+// The Conversation read gives the result of each Run, and only the newest Run gets a Run read (ADR 0115).
+it("shows the newest result at the selection of a Conversation, before the newest Run read answers",
   async () => {
     const panel = await openPanel({ stored: IN_B, runs: [...EARLIER, CURRENT], held: [CURRENT_READ] });
     await expect.poll(panel.exchanges).toEqual(shownExchanges([IN_B]));
@@ -311,14 +314,16 @@ it("shows the newest exchange after the selection of a Conversation, when the ne
     await expect.poll(() => panel.view().querySelector(`[data-assistant-conversation-entry="${A}"]`) !== null)
       .toBe(true);
     await panel.click(`[data-assistant-conversation-entry="${A}"]`);
-    await expect.poll(panel.exchanges).toEqual(shownExchanges([...EARLIER, CURRENT], [CURRENT.runId]));
-    const opened = panel.atBottom();
-    const height = panel.view().scrollHeight;
-    panel.release(CURRENT_READ);
     await expect.poll(panel.exchanges).toEqual(shownExchanges([...EARLIER, CURRENT]));
+    await expect.poll(panel.atBottom).toBe(true);
+    const opened = { result: panel.visible(RESULT) };
+    panel.release(CURRENT_READ);
+    // The open ends when the panel applied the Run read of the newest Run.
+    await expect.poll(() => document.querySelector("#writing-assistant-panel")?.getAttribute("data-assistant-dispatch"))
+      .toBe("completed");
 
-    expect({ opened, grew: panel.view().scrollHeight > height, bottom: panel.atBottom(),
-      result: panel.visible(RESULT) }).toEqual({ opened: true, grew: true, bottom: true, result: true });
+    expect({ opened, shown: panel.exchanges(), bottom: panel.atBottom(), result: panel.visible(RESULT) }).toEqual({
+      opened: { result: true }, shown: shownExchanges([...EARLIER, CURRENT]), bottom: true, result: true });
   });
 
 it("opens the list of `历史对话` where the author sees it, also when its read arrives later", async () => {
