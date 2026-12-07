@@ -1,6 +1,6 @@
 # Adopt TypeScript and Vitest Browser Mode for the Protected Web Client
 
-The hand-written Protected Web Client in `apps/web` is strict TypeScript, and its browser tests run in Vitest Browser Mode on the installed Google Chrome Stable, with no Chromium fallback and no skip when Chrome is missing, because acceptance requires the real Google Chrome Stable channel. A test reaches a privileged browser operation only through a fixed, typed Browser Command, and not through a hand-written Chrome launcher or DevTools harness, because a broad command would move the old unsafe harness behind a new name.
+The hand-written Protected Web Client in `apps/web` is strict TypeScript. Its browser tests run in Vitest Browser Mode on the installed Google Chrome Stable, with no Chromium fallback and no skip when Chrome is missing, because acceptance requires the real Google Chrome Stable channel. A test reaches a privileged browser operation only through a fixed, typed Browser Command, and not through a hand-written Chrome launcher or DevTools harness, because a broad command would move the old unsafe harness behind a new name.
 
 ## Considered options
 

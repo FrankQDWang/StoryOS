@@ -4,5 +4,5 @@ Release 1 trusts only the exact controlled StoryOS Web Client build, with its ac
 
 ## Consequences
 
-- An Acceptance that is refused before Admission keeps one bounded, sanitized Pre-Admission Refusal Record for its Challenge, so that the author can inspect the refusal after a reload. A new explicit attempt needs a new Challenge.
+- An Acceptance refusal before Admission that the store can bind to its Challenge and Proposal keeps one bounded, sanitized Pre-Admission Refusal Record, so that the author can inspect the refusal after a reload. A new explicit attempt needs a new Challenge.
 - The Challenge rate profile of the `shared` class bounds the number of new refusal records in each window.

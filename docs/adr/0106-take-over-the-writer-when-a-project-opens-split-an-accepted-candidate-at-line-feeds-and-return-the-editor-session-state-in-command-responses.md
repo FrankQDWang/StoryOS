@@ -10,7 +10,7 @@ Measured on the personal instance at `main` `54525595` from the browser of the a
 - **An accepted suggestion of more than one paragraph is one block.** The model tool `propose_edit` gives the complete new text of one block. To continue a Chapter, the model puts the old text and the new paragraphs into one candidate with a line feed between the paragraphs. The Acceptance writes the candidate as the text of that one block (`accept_proposal_facts.rs`, `RevisionMembers::CopyFrom`). A later Proposal of one sentence shows the whole block again, a selection reference names the whole block, and search positions are hard to read.
 - **Steps in series after a command.** After an Author Edit, an Acceptance, and a takeover, the client reads the Editor Session or opens the Project again before the editor is ready on the new base. A save needs 2.3 s to 3.5 s, an Acceptance 3.0 s, and a takeover 3.0 s.
 
-[ADR 0017](0017-adopt-tiptap-for-production-block-replacement.md) permits a line feed in a block: Shift-Enter adds one. [ADR 0064](0064-accept-a-proposal-on-an-earlier-base-by-replacing-its-target-text.md) says that the candidate text replaces the text of its target block.
+A block can hold a line feed: Shift-Enter adds one. [ADR 0064](0064-accept-a-proposal-on-an-earlier-base-by-replacing-its-target-text.md) says that the candidate text replaces the text of its target block.
 
 ## Decision
 

@@ -12,7 +12,7 @@
 - Security verification: [Deterministic Verification and Failure-Recovery Gates](deterministic-verification-and-failure-recovery-gates.md)
 - Storage contract: [PostgreSQL Project Storage, Isolation, and Migration Contract](postgresql-project-storage-isolation-and-migration-contract.md)
 - Context and egress contract: [Context Assembly, Retrieval, and Outbound Disclosure Semantics](context-assembly-retrieval-and-outbound-disclosure-semantics.md)
-- MCP App lifecycle: [Specify Transcript and MCP App Lifecycle Semantics](https://github.com/FrankQDWang/StoryOS/issues/53)
+- MCP App lifecycle: [ADR 0002](../adr/0002-specify-transcript-and-mcp-app-lifecycle-semantics.md)
 - Deployment and isolation boundary: [ADR 0004](../adr/0004-adopt-postgresql-service-and-project-isolation-boundary.md) and [ADR 0022](../adr/0022-prefer-widely-validated-hosted-infrastructure.md)
 - Model continuation: [ADR 0033](../adr/0033-use-volcengine-responses-for-the-first-real-model-path.md)
 - Hosted operations: [ADR 0034](../adr/0034-bound-provider-hosted-tool-operations.md), withdrawn by [ADR 0084](../adr/0084-execute-the-research-tool-in-storyos-and-perform-no-provider-hosted-operation.md)
@@ -1527,7 +1527,7 @@ external capability evidence remains distinct from exact account acceptance.
 
 - **[S1]** [StoryOS repository instructions](../../AGENTS.md): product,
   authority, Project Scope, disclosure, durability, and App/editor invariants.
-- **[S2]** [Specify Transcript and MCP App Lifecycle Semantics](https://github.com/FrankQDWang/StoryOS/issues/53):
+- **[S2]** [ADR 0002](../adr/0002-specify-transcript-and-mcp-app-lifecycle-semantics.md):
   sandboxed MCP App lifecycle and Proposal/Acceptance boundary.
 - **[S4]** [PostgreSQL Project Storage, Isolation, and Migration Contract](postgresql-project-storage-isolation-and-migration-contract.md):
   authoritative PostgreSQL, roles, forced RLS, immutable payloads, export,

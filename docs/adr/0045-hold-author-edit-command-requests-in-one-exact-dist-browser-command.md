@@ -19,7 +19,7 @@ The journey cannot hold the submission without a Browser Command:
 - The HTTP policy blocks unused Workers.
 - The product has no test seam that holds a submission.
 
-ADR 0015 allows four Browser Command families. A command must not accept a network destination, and it must not operate on the Vitest orchestrator page. A Playwright route is a page-level primitive.
+ADR 0015 allows only fixed, typed Browser Commands. A command must not accept a network destination, and it must not operate on the Vitest orchestrator page. A Playwright route is a page-level primitive.
 
 ## Decision
 

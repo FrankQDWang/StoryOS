@@ -4,7 +4,7 @@ On 2026-10-12, [S4-06c2b2: Qualify Host-Managed Compaction on the Agent Plan Rou
 
 ## Context
 
-[ADR 0053](0053-continue-the-agent-plan-conversation-with-the-prior-response.md) continues a Conversation with the prior response reference. The stored chain of the destination grows with each turn, and the destination window limits it. [ADR 0005](0005-require-ordered-context-assembly-before-destination-disclosure.md) lets general compaction prepare a later request within one active Run and turn. [ADR 0033](0033-use-volcengine-responses-for-the-first-real-model-path.md) says that a compaction result installs only for a later request, and that a compaction keeps the submitted history.
+[ADR 0053](0053-continue-the-agent-plan-conversation-with-the-prior-response.md) continues a Conversation with the prior response reference. The stored chain of the destination grows with each turn, and the destination window limits it. General compaction can prepare a later request within one active Run and turn. A compaction result installs only for a later request, and a compaction keeps the submitted history.
 
 S3-21 staged a compaction after the decision of a Run and installed it for a placeholder Model Attempt that sent nothing. The Agent Plan route has no native compaction that the profile can qualify, so StoryOS makes the summary.
 

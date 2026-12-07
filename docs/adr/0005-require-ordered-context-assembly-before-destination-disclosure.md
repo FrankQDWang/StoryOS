@@ -9,5 +9,6 @@ Each model or Tool request that the Host sends to a destination goes through ord
 
 ## Consequences
 
-- An author correction is a new Message that the Agent interprets. A source edit or deletion does not rewrite the recorded conversation and does not reset the Provider continuation chain.
+- An ordinary author correction is a new Message or a Steering Input that the Agent interprets. An ordinary source edit or deletion does not rewrite the recorded conversation and does not reset the Provider continuation chain.
+- When a restriction also covers retained copies and the Host cannot enforce it for an opaque Provider reference, the Host stops the reuse of that reference and admits a permitted reconstruction or records a Hold.
 - Context and disclosure records never claim that the model attended to or used the supplied content.

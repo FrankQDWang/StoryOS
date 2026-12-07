@@ -4,5 +4,5 @@ A maintenance owner, the `storyos-storage` binary of the release package, activa
 
 ## Considered options
 
-- Adoption of a non-empty database that has a schema or roles but no accepted ledger. Rejected: activation requires a new installation.
+- First activation of a database that holds the StoryOS schema, or a relation that is not of the hosting provider, with no accepted ledger. Rejected, because StoryOS adopts no state that its maintenance owner did not install.
 - The SQL files as a loose directory beside the Server. Rejected, because a transferred package has no Git tree, and a second SQL list can drift from the checksums.
