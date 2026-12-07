@@ -1,6 +1,6 @@
 # Adopt Tiptap and ProseMirror for One Production Block Replacement
 
-The production manuscript surface replaces the textarea write path with Tiptap and the ProseMirror packages of `@tiptap/pm`, behind an adapter that StoryOS owns, and Tiptap is never Authoritative State: each author edit that the writing controller records in the Local Edit Journal is one complete Block intent that settles through Admission, Core, and PostgreSQL. The adapter allocates each new Block identity and stops UniqueID from minting or repairing an identity at hydration, because Core owns the Manuscript Block identity, and StarterKit was rejected, because the supported write shape is paragraph and heading Blocks, not lists, marks, or editor History.
+The production manuscript surface replaces the textarea write path with Tiptap and the ProseMirror packages of `@tiptap/pm`, behind an adapter that StoryOS owns. Tiptap is never Authoritative State: the adapter captures only a complete supported edit as a Block intent, and only Core settles an edit that Admission admitted. The adapter allocates a candidate identity for each new Block and does not let UniqueID mint or repair an identity at hydration, because Core validates and owns the Manuscript Block identity; StarterKit was rejected, because the supported write shape is paragraph and heading Blocks, not lists, marks, or editor History.
 
 ## Consequences
 

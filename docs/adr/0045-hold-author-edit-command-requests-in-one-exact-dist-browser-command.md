@@ -1,6 +1,6 @@
 # Hold Author Edit Command Requests in One Exact-Dist Browser Command
 
-The author accepted this decision on 2026-10-06. It records one narrow exception to the Browser Command families of [ADR 0015](0015-adopt-typescript-and-vitest-browser-mode-for-the-protected-web-client.md). It is the result of [Wait for the Saved State Instead of the Transient Saving State in Three Exact-Dist Journeys](https://github.com/FrankQDWang/StoryOS/issues/985).
+The author accepted this decision on 2026-10-06. It records one narrow exception to the fixed, typed Browser Commands of [ADR 0015](0015-adopt-typescript-and-vitest-browser-mode-for-the-protected-web-client.md). It is the result of [Wait for the Saved State Instead of the Transient Saving State in Three Exact-Dist Journeys](https://github.com/FrankQDWang/StoryOS/issues/985).
 
 ## Context
 
