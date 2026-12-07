@@ -86,19 +86,11 @@ fn a_run_with_each_kind_of_shown_data_gives_each_field_and_no_context() {
     assert_eq!(
         serde_json::to_value(super::conversation_run(run)).unwrap(),
         json!({
-            "run_id": RUN,
-            "author_message": "Revise this passage.",
-            "chapter_id": CHAPTER,
-            "status": "completed",
-            "created_at": "2026-12-07T09:30:00.000Z",
+            "run_id": RUN, "author_message": "Revise this passage.", "chapter_id": CHAPTER,
+            "status": "completed", "created_at": "2026-12-07T09:30:00.000Z",
             "steering_inputs": [{"steering_input_id": STEERING, "author_message": "Keep the voice."}],
-            "decision": {
-                "kind": "advisory",
-                "decision_id": DECISION,
-                "selected": true,
-                "text": "Kept the voice.",
-                "continuation": {"kind": "absent"}
-            },
+            "decision": {"kind": "advisory", "decision_id": DECISION, "selected": true,
+                         "text": "Kept the voice.", "continuation": {"kind": "absent"}},
             "results": [
                 {"kind": "proposal", "decision_id": DECISION, "proposal_id": PROPOSAL, "locations": []},
                 {"kind": "answer", "decision_id": DECISION, "text": "Kept the voice."}
