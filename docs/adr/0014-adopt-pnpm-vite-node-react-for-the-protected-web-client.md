@@ -1,7 +1,3 @@
----
-status: accepted
----
-
 # Adopt pnpm, Vite, Node, and React for the Protected Web Client
 
 The production Protected Web Client in `apps/web` is built with pnpm, Vite 6.4.3, `@vitejs/plugin-react` 5.2.0, Node, and React 19.2.7. The first delivery is a toolchain and host change only: it keeps the Stage 1 author surface (textarea journey) and does not change Editor Session, Local Edit Journal, or Author Command Admission meaning.

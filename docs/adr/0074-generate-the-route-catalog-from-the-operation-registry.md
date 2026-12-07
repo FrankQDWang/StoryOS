@@ -1,7 +1,3 @@
----
-status: accepted
----
-
 # Generate the Route Catalog From the Operation Registry
 
 The repository cleanup specification of phase 2 ([#1298](https://github.com/FrankQDWang/StoryOS/issues/1298)) owns this ADR. The author approved its ticket graph on 2026-10-28. Ticket [#1299](https://github.com/FrankQDWang/StoryOS/issues/1299) adds the generated Route Catalog beside the hand-kept catalog. Ticket [#1300](https://github.com/FrankQDWang/StoryOS/issues/1300) moves the readers and removes the hand-kept catalog and its Python verifier. Ticket [#1301](https://github.com/FrankQDWang/StoryOS/issues/1301) generates the TypeScript client from the registry and removes the outputs that nothing reads. This ADR partly supersedes [ADR 0042](0042-derive-release-1-contract-artifacts-from-one-operation-registry.md).
@@ -49,7 +45,7 @@ ADR 0042 took the registry order from the position of each operation in the hand
 - Keep the hand-kept catalog as a reviewed input and check it against the registry. Rejected: each route change still edits two files, and the catalog keeps the planned operations as if they were served.
 - Keep the planned operations in the generated catalog with a planned marker. Rejected: the protocol document already holds the plan, and a client must not expect an operation that the Server does not serve.
 - Keep the hand-kept values where they differed from the registry. Rejected: the registry produces the served OpenAPI document and the client, so it is the served contract.
-- Let the generator write the route catalog digest into the persistence catalog. Rejected: the persistence catalog is a hand-kept file, so the digest would stay a copy that a person or a tool must keep current. The storage build reads the generated catalog that it embeds, so no copy exists. [ADR 0079](0079-squash-the-migrations-into-one-baseline-and-derive-the-storage-identity.md) later removed the hand-kept persistence catalog, and the activation identity takes the route catalog identifier from the generated route catalog.
+- Let the generator write the route catalog digest into the persistence catalog. Rejected: the storage build reads the generated catalog that it embeds, so no copy exists. [ADR 0079](0079-squash-the-migrations-into-one-baseline-and-derive-the-storage-identity.md) removed the hand-kept persistence catalog, and the activation identity takes the route catalog identifier from the generated route catalog.
 
 ## Consequences
 

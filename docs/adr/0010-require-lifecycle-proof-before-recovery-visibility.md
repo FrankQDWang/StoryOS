@@ -1,7 +1,3 @@
----
-status: accepted
----
-
 # Require Lifecycle Proof Before Recovery Visibility
 
 StoryOS treats a PostgreSQL base backup and WAL chain as bounded Recovery Copies,

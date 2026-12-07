@@ -1,7 +1,3 @@
----
-status: accepted
----
-
 # Adopt Tiptap and ProseMirror for One Production Block Replacement
 
 This decision records the production Protected Web Client editor adoption required by `S2-REQ-009`. It supersedes the TipTap exclusion in ADR 0014. ADR 0014 remains the historical record of the first pnpm, Vite, Node, and React toolchain slice. ADR 0016 remains the production host and Trusted Types record.

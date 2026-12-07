@@ -1,7 +1,3 @@
----
-status: accepted
----
-
 # Adopt TypeScript and Vitest Browser Mode for the Protected Web Client
 
 StoryOS will migrate the complete hand-written Protected Web Client in `apps/web` to TypeScript and will replace its hand-written Chrome harnesses with Vitest Browser Mode. This decision supersedes the current-language and current-test-runner choices in ADR 0014. ADR 0014 remains unchanged as the historical record of the first pnpm, Vite, Node, and React toolchain slice.

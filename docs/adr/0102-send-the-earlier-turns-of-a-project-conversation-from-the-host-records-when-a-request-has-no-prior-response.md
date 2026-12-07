@@ -1,7 +1,3 @@
----
-status: accepted
----
-
 # Send the Earlier Turns of a Project Conversation From the Host Records When a Request Has No Prior Response
 
 The author decided this on 2026-11-23 in conversation. It is the first part of the answer to [the decision ticket of the Host-held conversation record](https://github.com/FrankQDWang/StoryOS/issues/1406). [The ticket of the earlier turns](https://github.com/FrankQDWang/StoryOS/issues/1826) delivers it. The second part of that ticket stays open (section 7).

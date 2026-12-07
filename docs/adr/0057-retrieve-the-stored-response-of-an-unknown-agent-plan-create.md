@@ -1,7 +1,3 @@
----
-status: accepted
----
-
 # Retrieve the Stored Response of an Unknown Agent Plan Create
 
 On 2026-10-13, [S4-04a: Read the Stored Response of an Unknown Real Create](https://github.com/FrankQDWang/StoryOS/issues/1129) qualified the retrieval of a stored response on the Volcengine Agent Plan route. This ADR records the Retrieve mapping, the Host admission of retrieval, and the evidence. It applies the Stage 3 recovery decisions of S3-23 to the real route and keeps their state machine.

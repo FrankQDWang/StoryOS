@@ -1,7 +1,3 @@
----
-status: accepted
----
-
 # Record the Standing Grant Scope and Refuse a Disclosure Outside It
 
 On 2026-10-12, at the refresh gate of [S4-03: Record the Standing Grant Scope and Refuse a Disclosure Outside It](https://github.com/FrankQDWang/StoryOS/issues/394), the author accepted this decision. The standing Project Destination Grant covers all current content of its Project for the writing-assistance Purpose on the deployment destination. A length limit is not a disclosure bound. Thus Stage 4 has no request outside the grant, and Stage 4 asks the author for no disclosure approval.

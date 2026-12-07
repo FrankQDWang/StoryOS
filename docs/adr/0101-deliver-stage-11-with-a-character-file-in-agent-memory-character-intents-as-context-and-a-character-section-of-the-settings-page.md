@@ -1,7 +1,3 @@
----
-status: accepted
----
-
 # Deliver Stage 11 with a Character File in Agent Memory, Character Intents as Context, and a Character Section of the Settings Page
 
 The author decided this on 2026-11-21 and 2026-11-22 in conversation, after the release of Stage 10. [ADR 0096](0096-record-the-product-position-and-put-the-author-voice-before-stage-8-and-stage-9.md) says that the author decides again about Stage 8 and Stage 9 after that release. This ADR records the order of the work after Stage 10. It adds one stage identity, Stage 11, and it sets the scope of that stage. It changes no requirement of Stage 8 or Stage 9.

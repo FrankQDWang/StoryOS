@@ -1,7 +1,3 @@
----
-status: accepted
----
-
 # Recover an Unknown Continuation Attempt by Retrieval and One Bounded Successor
 
 [#1429](https://github.com/FrankQDWang/StoryOS/issues/1429) makes this decision. The author chose option B on 2026-11-11 ([decision comment](https://github.com/FrankQDWang/StoryOS/issues/1429#issuecomment-6797083734)). It applies the recovery of [ADR 0033](0033-use-volcengine-responses-for-the-first-real-model-path.md) section 5 and [ADR 0057](0057-retrieve-the-stored-response-of-an-unknown-agent-plan-create.md) to the continuation RunStep of [ADR 0085](0085-reenter-each-settled-tool-result-through-context-assembly.md). [#1435](https://github.com/FrankQDWang/StoryOS/issues/1435) delivers the retrieval and this ADR. [#1436](https://github.com/FrankQDWang/StoryOS/issues/1436) delivers the successor, and it writes no second ADR.

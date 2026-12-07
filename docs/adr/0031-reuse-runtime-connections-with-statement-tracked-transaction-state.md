@@ -1,7 +1,3 @@
----
-status: accepted
----
-
 # Reuse Runtime Connections With Statement-Tracked Transaction State
 
 `PostgresProjectReader` owns one process-local connection pool. A protected request or Worker claim checks out one idle connection to read the Storage Activation proof and returns it. It then checks out one connection for its work and returns that connection on drop. `PooledClient::batch_execute` records `BEGIN`, `COMMIT`, and `ROLLBACK` statements and their synonyms. A connection inside an open transaction, or a closed connection, does not return to the pool. Before this decision every protected request opened two fresh connections, and the Worker opened two more on each 50 ms poll. Under the verify load the Server intermittently answered `project_store_unavailable`.

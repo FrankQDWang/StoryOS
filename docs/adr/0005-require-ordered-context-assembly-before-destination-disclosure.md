@@ -1,7 +1,3 @@
----
-status: accepted
----
-
 # Require Ordered Context Assembly Before Destination Disclosure
 
 StoryOS requires every Host-controlled destination submission to advance through

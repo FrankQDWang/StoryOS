@@ -1,7 +1,3 @@
----
-status: accepted
----
-
 # Record a Research Synthesis as One Immutable Research Artifact
 
 S5-07 ([#403](https://github.com/FrankQDWang/StoryOS/issues/403)) of Stage 5 ([#363](https://github.com/FrankQDWang/StoryOS/issues/363)) makes this decision. It uses the typed-output mapping of [ADR 0033](0033-use-volcengine-responses-for-the-first-real-model-path.md), the visible research state of [ADR 0040](0040-show-assistance-results-not-run-internals-to-the-author.md), the continuation of [ADR 0085](0085-reenter-each-settled-tool-result-through-context-assembly.md), and the baseline of [ADR 0079](0079-squash-the-migrations-into-one-baseline-and-derive-the-storage-identity.md).
@@ -14,19 +10,13 @@ At `main` `7b3d5eea`, a research Run captures Source Snapshots and Source Gaps (
 
 ### 1. The variant
 
-The Agent Decision has the variant `research_synthesis`. It has a summary and an ordered list of claims. Each claim has a text and a list of citations. A citation is the identity of one Source Snapshot revision or of one Source Gap of this AgentRun. The model replies with one JSON object in the message text:
+The Agent Decision has the variant `research_synthesis`. It has a summary and an ordered list of claims. Each claim has a text and a list of citations. A citation is the identity of one Source Snapshot revision or of one Source Gap of this AgentRun.
 
-```json
-{"kind":"research_synthesis","summary":"…","claims":[{"text":"…","citations":["<id>"]}]}
-```
-
-> Superseded on 2026-11-14 by [ADR 0091](0091-replace-the-typed-reply-form-with-host-tools-and-end-each-run-with-an-explicit-finish-call.md) ([#1463](https://github.com/FrankQDWang/StoryOS/issues/1463)): the model gives a synthesis only as the arguments of `submit_research`. A text with this shape is the final answer text.
-
-In the tool loop profile of [ADR 0091](0091-replace-the-typed-reply-form-with-host-tools-and-end-each-run-with-an-explicit-finish-call.md), the model gives the same summary and claims as the arguments of the Host Tool `submit_research`, and the description of that Tool holds the cite rules of section 2. The reply form went in #1463.
+The model gives the summary and the claims as the arguments of the Host Tool `submit_research` ([ADR 0091](0091-replace-the-typed-reply-form-with-host-tools-and-end-each-run-with-an-explicit-finish-call.md)), and the description of that Tool holds the cite rules of section 2.
 
 ### 2. How the model learns the citable identities
 
-The function output of each resolved ToolCall has one data-only `tool_sources` tag after its `tool_result` boundary. The tag lists each Snapshot of the result in result order, then each Gap in request order. Each entry has its identity and locator, and a Gap entry has its reason. The Host escapes each value, so no locator closes the tag. The token bound of a ToolResult ([ADR 0052](0052-set-the-context-item-limit-from-the-measured-model-input.md)) cuts only the result text, never the tag, so each identity stays whole. When the complete tag and the minimum boundary are above the item limit, the Context Assembly rejects the item as `over_item_token_limit` and blocks the continuation with `exact_required_over_limit`, because a cut identity cannot be cited. The Host instructions of a continuation request add the reply form above and the cite rules (superseded by [ADR 0091](0091-replace-the-typed-reply-form-with-host-tools-and-end-each-run-with-an-explicit-finish-call.md): the description of `submit_research` holds the cite rules). A first RunStep has no ToolResult. A synthesis there cites nothing that the Run captured, so the validation refuses it.
+The function output of each resolved ToolCall has one data-only `tool_sources` tag after its `tool_result` boundary. The tag lists each Snapshot of the result in result order, then each Gap in request order. Each entry has its identity and locator, and a Gap entry has its reason. The Host escapes each value, so no locator closes the tag. The token bound of a ToolResult ([ADR 0052](0052-set-the-context-item-limit-from-the-measured-model-input.md)) cuts only the result text, never the tag, so each identity stays whole. When the complete tag and the minimum boundary are above the item limit, the Context Assembly rejects the item as `over_item_token_limit` and blocks the continuation with `exact_required_over_limit`, because a cut identity cannot be cited. The description of `submit_research` holds the cite rules. A first RunStep has no ToolResult. A synthesis there cites nothing that the Run captured, so the validation refuses it.
 
 ### 3. Core validation
 
@@ -40,10 +30,6 @@ The function output of each resolved ToolCall has one data-only `tool_sources` t
 | `uncited_claim` | A claim has no citation. |
 | `uncaptured_citation` | A citation names no Snapshot and no Gap that this AgentRun captured. |
 | `other_scope_citation` | A citation names a source of another Project Scope or another AgentRun. |
-
-An invalid synthesis gets the existing repair rule of the typed-output mapping: the RunStep has no Decision, and the Run completes with no result. The Model Attempt that observed the response keeps the reason as `synthesis_refusal`: the decision attempt of a create or a successor, or the retrieval attempt of a Retrieve. A synthesis that reaches a successor or a Retrieve is on the first RunStep, which has no captured source, so its reason is `uncaptured_citation`. A reply that is not valid JSON, or that has a citation that is not a string, stays an Advisory, and the panel shows the malformed reply sentence (#1145).
-
-> Superseded on 2026-11-14 by [ADR 0091](0091-replace-the-typed-reply-form-with-host-tools-and-end-each-run-with-an-explicit-finish-call.md) ([#1463](https://github.com/FrankQDWang/StoryOS/issues/1463)): no repair rule and no malformed reply sentence exist, and a new Model Attempt records no `synthesis_refusal`. A refused `submit_research` call is a refused ToolCall, as the next paragraph says.
 
 In the tool loop profile, the Tool Gateway runs this validation when it executes a `submit_research` call, against the sources that the Run captured before the response of the call. A refusal makes the call a refused ToolCall, and its result gives the reason, so the model can correct the call (ADR 0091 section 3). A summary, a claim text, or a citation with U+0000 does not fit the typed intake of the Tool, so the Host refuses that call before this validation, with the reason `unstorable_text`.
 

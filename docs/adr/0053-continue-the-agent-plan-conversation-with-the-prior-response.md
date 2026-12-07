@@ -1,7 +1,3 @@
----
-status: accepted
----
-
 # Continue the Agent Plan Conversation With the Prior Response
 
 On 2026-10-12, the author approved the split of [S4-06: Continue the Qualified Responses Conversation](https://github.com/FrankQDWang/StoryOS/issues/695). This decision records the continuation mapping and the cache evidence of [S4-06a: Continue the Agent Plan Conversation With the Prior Response and Record Cache Evidence](https://github.com/FrankQDWang/StoryOS/issues/1106). On the Volcengine Agent Plan route, a later AgentRun of a Project Conversation sends the response reference of the earlier decision. Thus the model gets the earlier turns of the Conversation from the destination, and StoryOS sends only the current turn.

@@ -1,7 +1,3 @@
----
-status: accepted
----
-
 # Compact a Run More Than One Time, Keep Tool Results as Stubs, and Keep the Recent Author Messages
 
 The author approved the specification [#1507](https://github.com/FrankQDWang/StoryOS/issues/1507) on 2026-11-14. This ADR records its decisions. Each ticket of the specification adds its section. This version has the sections of [#1509](https://github.com/FrankQDWang/StoryOS/issues/1509): the Host Tool `read_tool_result`, the mapping `v6`, and the new Registrations. It amends [ADR 0091](0091-replace-the-typed-reply-form-with-host-tools-and-end-each-run-with-an-explicit-finish-call.md) section 2 with a fourth Host Tool. It also has the section of [#1510](https://github.com/FrankQDWang/StoryOS/issues/1510): a compaction at each RunStep. That section amends [ADR 0055](0055-install-a-host-managed-compaction-summary-for-the-decision-request.md) (the amendment of 2026-11-13: one compaction for each Run, and the input limit after a compaction). It also has the section of [#1511](https://github.com/FrankQDWang/StoryOS/issues/1511): the stub of each Tool result that the model read before a compaction. That section amends [ADR 0085](0085-reenter-each-settled-tool-result-through-context-assembly.md) section 3 and the rule "Tool results keep their form" of the amendment of 2026-11-13 to ADR 0055. It also has the section of [#1512](https://github.com/FrankQDWang/StoryOS/issues/1512): the earlier author messages in the later request, and the summary instruction. That section amends the ADR 0055 rule that the current instructions and the exact target follow the summary.
@@ -61,9 +57,6 @@ The later tickets of #1507 change the request forms of `v6` again: the stub outp
 - **The install check.** The check of ADR 0055 applies to each compaction: a restricted source, missing Exact Required input, a changed input, and a summary over the item limit refuse the install.
 - **Records and the public read.** The table `active_context_compactions` has the column `decision_position`. Its unique rule goes from one record for each Run to one record for each Run and position, in the release baseline. `getAgentRun` has the optional field `compactions`: each record of the Run in RunStep order, in the form of `active_compaction`. The field is absent when the Run has no record. The field `active_compaction` stays and holds the last record. No field goes. No author view shows a summary or a compaction fact (ADR 0040).
 - **The Host fake.** The author message prefix `Compact active context between calls.` alone asks for one compaction, at the first RunStep that compacts, as before. The prefix with `At RunSteps <position> ...`, for example `At RunSteps 0 1.`, asks for a compaction at each named position. It is a test request (ADR 0056).
-- **Tool results.** The request after a compaction still sends each Tool result of the Run in its exact form. A later ticket of the specification changes that.
-
-  > Superseded by section 5 ([#1511](https://github.com/FrankQDWang/StoryOS/issues/1511)).
 
 ### 5. Tool result stubs
 

@@ -1,7 +1,3 @@
----
-status: accepted
----
-
 # Deliver a Smaller Stage 9 With a Plan List of a Run and a Subrun of One Level That the Parent Waits For
 
 The author decided this on 2026-11-23 in conversation. [ADR 0101](0101-deliver-stage-11-with-a-character-file-in-agent-memory-character-intents-as-context-and-a-character-section-of-the-settings-page.md) section 1 gives the order of the work after Stage 11, and its item 3 is a smaller Stage 9: the list of the plan first, then the Subruns, and the triggers last or not at all. Item 2 of that order has its first part on `main` ([ADR 0102](0102-send-the-earlier-turns-of-a-project-conversation-from-the-host-records-when-a-request-has-no-prior-response.md)), and its second part waits for the decision of the author on the first new Model Provider. The author started item 3 on 2026-11-23. This ADR decides that item. It releases the plan list of Stage 9 from the EXECUTION HOLD. The Subrun of Stage 9 stays on that hold until the amendment of section 3. That amendment is section 3A, of 2026-11-23.

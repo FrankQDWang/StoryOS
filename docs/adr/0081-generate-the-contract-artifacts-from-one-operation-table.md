@@ -1,10 +1,6 @@
----
-status: accepted
----
-
 # Generate the Contract Artifacts From One Operation Table
 
-The repository cleanup specification of phase 8 ([#1385](https://github.com/FrankQDWang/StoryOS/issues/1385)) owns this ADR. The author decided it on 2026-11-02. Ticket [#1386](https://github.com/FrankQDWang/StoryOS/issues/1386) adds the table and the new writer beside the old modules. Ticket [#1387](https://github.com/FrankQDWang/StoryOS/issues/1387) makes the table the only source and deletes the old modules. Ticket [#1388](https://github.com/FrankQDWang/StoryOS/issues/1388) removes the schema files that no reader opens. This ADR replaces the paragraphs of [ADR 0042](0042-derive-release-1-contract-artifacts-from-one-operation-registry.md) that it names below. The rule paragraphs of ADR 0042 and [ADR 0074](0074-generate-the-route-catalog-from-the-operation-registry.md) stay in force.
+The repository cleanup specification of phase 8 ([#1385](https://github.com/FrankQDWang/StoryOS/issues/1385)) owns this ADR. The author decided it on 2026-11-02. Ticket [#1386](https://github.com/FrankQDWang/StoryOS/issues/1386) adds the table and the new writer beside the old modules. Ticket [#1387](https://github.com/FrankQDWang/StoryOS/issues/1387) makes the table the only source and deletes the old modules. Ticket [#1388](https://github.com/FrankQDWang/StoryOS/issues/1388) removes the schema files that no reader opens. The rule paragraphs of [ADR 0042](0042-derive-release-1-contract-artifacts-from-one-operation-registry.md) and [ADR 0074](0074-generate-the-route-catalog-from-the-operation-registry.md) stay in force.
 
 ## Context
 
@@ -60,14 +56,9 @@ The generator wrote 94 JSON Schema files. The OpenAPI document referenced 78. Th
 - The TypeScript client writer and the persistence catalog generator do not change. The Route Catalog writer keeps its output and reads `OPERATION_TABLE` where it read `RELEASE1_OPERATIONS`. The 34 per-operation type modules keep their types; the shared `release1.rs` and four of the modules changed only an import path or lost a declaration that nothing read after the re-export trim (`AUTHOR_EDIT_BATCH_POLICY_REVISION`, `AUTHOR_EDIT_BATCH_IDLE_MS`, `LIST_PROJECTS_PATH`, `GetProposalRequest`).
 - The three Python readers of the schema directory under `prototypes/reference-model/` and the one citation under `docs/research/` are research evidence and do not change.
 
-## Superseded parts
-
-- ADR 0042, the first paragraph: "Each Release 1 artifacts module in `storyos-contracts` declares one `OperationArtifacts` value: its operations with their contract-graph kind and preconditions, and the functions that produce its JSON Schemas, OpenAPI method blocks, TypeScript fragments, and golden-wire fixtures." The table row replaces the module, and the hand fields replace the functions.
-- ADR 0042, Considered options, the third point: "A trait with one type for each module was rejected. A plain struct with `fn` values is a constant and needs no new trait." The row holds data, not `fn` values.
-- ADR 0042, Consequences, the first point: "A new operation changes its own artifacts module and adds one registry line at its position in the declared registry order (ADR 0074)." A new operation adds one row at its position.
-
 ## Considered options
 
+- Keep one artifacts module for each operation family, as ADR 0042 decided on 2026-10-04. Each module declared one `OperationArtifacts` value, a plain struct with `fn` values that produced its JSON Schemas, OpenAPI method blocks, TypeScript fragments, and golden-wire fixtures, and a new operation changed its own module and added one registry line. Rejected: the 39 modules had 8,615 lines, most were near copies of one template, and each wrote by hand the OpenAPI YAML that the registry entry already held. A table row holds data, not `fn` values, and a new operation adds one row at its position.
 - An MCP tool manifest generated from the table was rejected for this phase. No ADR records StoryOS as an MCP server for an external host, and the repository plans no such surface. A generated artifact without a reader is the fault that the cleanup removes. A new artifact kind is one writer function over the table when a Stage and an ADR add that surface.
 - Schema patches as `schemars` attributes on the Rust types were rejected for this phase. The attribute output of schemars is not proved byte-identical to the patched output of today, and the rewrite must be.
 - Fixtures as authored JSON files outside the crate were rejected. About one hundred Web Client test files read the fixtures from `generated/`, and a move gives no reader a benefit.

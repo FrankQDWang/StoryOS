@@ -1,7 +1,3 @@
----
-status: accepted
----
-
 # Remove the Compatibility With Earlier Local Edit Journal Versions
 
 The author decided this on 2026-11-20, during the cleanup of the Stage 5 to Stage 7 code ([#1715](https://github.com/FrankQDWang/StoryOS/issues/1715)). Ticket [#1724](https://github.com/FrankQDWang/StoryOS/issues/1724) delivers it. This ADR amends [ADR 0036](0036-bound-active-journal-reads-with-retained-history.md), [ADR 0064](0064-accept-a-proposal-on-an-earlier-base-by-replacing-its-target-text.md), and [ADR 0073](0073-remove-the-refused-edit-draft-and-the-inline-proposal.md).

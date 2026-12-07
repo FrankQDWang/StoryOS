@@ -1,7 +1,3 @@
----
-status: accepted
----
-
 # Replace the Typed Reply Form With Host Tools and End Each Run With an Explicit Finish Call
 
 The author decided this on 2026-11-12 in conversation, before the Skill tickets of Stage 6 ([#364](https://github.com/FrankQDWang/StoryOS/issues/364)). This ADR changes how the model gives its result to StoryOS. It changes no rule about what a Proposal or a Research Artifact can hold, and it changes nothing that the author sees in a Run that succeeds. Section 6, as the author amended it on 2026-11-13, adds one change for the author: the panel shows each result of a Run.
@@ -97,7 +93,7 @@ This change lands before the Skill tickets of Stage 6. Its first ticket is a rec
 
 - Each Run has two or more model requests. A Run that only answers a question had one.
 - The parser of the reply form, the answer that an unparsed text becomes, the malformed reply sentence of the panel, and the refusal `tool_request_invalid` go. They went in #1463.
-- These sentences are superseded when the tickets land: the bullet "One Decision" of ADR 0062, the sentences of ADR 0071 that one reply is one Agent Decision and that the reply contract keeps its shape, the reply form of ADR 0087 section 1 and the repair sentence of its section 3, the last sentence of ADR 0085 section 5, and the batch rule of the glossary entry Model Tool Request. The validation rules of these ADRs stay, and they apply to one call.
+- The validation rules of ADR 0062, ADR 0071, ADR 0085, and ADR 0087 stay, and they apply to one call.
 - Steering, compaction, and the recovery of an unknown Attempt work today only at the first RunStep position or have a bounded rule for a continuation ([ADR 0088](0088-recover-an-unknown-continuation-attempt-by-retrieval-and-one-bounded-successor.md)). Each Run now has more than one RunStep, so the tickets must make these paths correct at each position.
 - The fake model adapter emits function calls, and each test that it drives goes through the ToolCall path.
 - The output of a Host Tool call is a `tool_result` source, so each Run on the tool loop needs a grant with scope `project_writing_assistance_v3` ([ADR 0051](0051-record-the-standing-grant-scope-and-refuse-a-disclosure-outside-it.md)). A binding with an earlier scope gets new binding records at the next `createAgentRun`, and each new grant records the third scope. A Run that pins a grant with the first or second scope refuses at its closing request with `disclosure_outside_grant`.

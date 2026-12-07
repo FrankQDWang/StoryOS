@@ -1,7 +1,3 @@
----
-status: accepted
----
-
 # Use Background-Generated Project Memory
 
 StoryOS uses Codex CLI as the primary design reference for Agent Memory:

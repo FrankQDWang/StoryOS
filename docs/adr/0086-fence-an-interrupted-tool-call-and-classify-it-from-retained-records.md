@@ -1,7 +1,3 @@
----
-status: accepted
----
-
 # Fence an Interrupted ToolCall and Classify It from Retained Records
 
 S5-08 ([#404](https://github.com/FrankQDWang/StoryOS/issues/404)) of Stage 5 ([#363](https://github.com/FrankQDWang/StoryOS/issues/363)) makes this decision. It applies AP-14 of the threat model and the Run Lease rules of [ADR 0039](0039-open-the-model-gateway-seam-between-committed-dispatch-boundaries.md) to the StoryOS ToolCall of [ADR 0084](0084-execute-the-research-tool-in-storyos-and-perform-no-provider-hosted-operation.md).

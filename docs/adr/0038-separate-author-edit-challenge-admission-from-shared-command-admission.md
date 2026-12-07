@@ -1,7 +1,3 @@
----
-status: accepted
----
-
 # Separate Author Edit Challenge Admission From Shared Command Admission
 
 The Server derives one Challenge Rate Class from the exact project command kind. The author cannot select it, and the Protected Web Client cannot select it. `applyAuthorEdit` and `undoLatestAuthorAction` are in the `author_edit` class. All other project commands are in the `shared` class. Each class has its own immutable rate policy and its own counter. Thus, sustained writing and frequent Author Undo cannot use the budget for Editor Session creation, Proposal actions, chapter and volume actions, AgentRun control, or export and import. Those commands also cannot stop normal saves or Undo.
@@ -48,10 +44,10 @@ A migration changes the rate-window capacity check from one fixed value of 10 to
 Issue 888 examined every other project command kind. Each one stays in the `shared` class:
 
 - Navigation and writer control: `setCurrentChapter`, `createEditorSession`, and `takeOverProjectWriter`. One Chapter switch uses at most two units. A switch or a writer takeover is a deliberate action and does not repeat for each key press.
-- Proposal creation and review: `createReplacementProposal`, `acceptProposal`, `rejectProposalOperations`, `withdrawProposal`, `replanProposal`, `reopenWithdrawnProposal`, `reopenRejectedOperations`, `supersedeProposal`, `completeReadyPartialProposal`, and `continueProposalGeneration`. Each one is one decision for each click. Note: [ADR 0092](0092-remove-streamed-proposal-generation.md) removes `completeReadyPartialProposal` and `continueProposalGeneration`. Acceptance already records a `429` problem with its `Retry-After` value.
+- Proposal creation and review: `createReplacementProposal`, `acceptProposal`, `rejectProposalOperations`, `withdrawProposal`, `replanProposal`, `reopenWithdrawnProposal`, `reopenRejectedOperations`, and `supersedeProposal`. Each one is one decision for each click. Acceptance already records a `429` problem with its `Retry-After` value.
 - Refused Edit Draft handling: `closeEditorFlowDraft` and `expandRefusedEditDraftToProposal`. These occur only after a refused Author Edit.
 - Manuscript structure: `createVolume`, `updateVolume`, `deleteVolume`, `createChapter`, `updateChapter`, and `deleteChapter`. These are infrequent. `deleteChapter` and `deleteVolume` already wait for `Retry-After`.
-- Project settings and lifecycle: `updateProject`, `updateProjectAssistance`, `archiveProject`, and `deleteProject`. These are infrequent.
+- Project settings and lifecycle: `updateProject`, `updateProjectAssistance`, and `deleteProject`. These are infrequent.
 - AgentRun control: `createAgentRun`, `steerAgentRun`, `pauseAgentRun`, `resumeAgentRun`, `cancelAgentRun`, `resolveWait`, `decideApproval`, and `updateConversationMemorySettings`. These are infrequent, and some of them start costly work.
 - Export and import: `exportHumanReadableManuscript`, `exportProjectArchive`, and `importProjectArchive`. These are infrequent and costly.
 

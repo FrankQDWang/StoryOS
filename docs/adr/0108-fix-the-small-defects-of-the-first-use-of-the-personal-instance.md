@@ -1,7 +1,3 @@
----
-status: accepted
----
-
 # Fix the Small Defects of the First Use of the Personal Instance
 
 The author decided this on 2026-11-29 in conversation, after a review of the issue list of the first use of the personal instance (2026-11-24 and 2026-11-27, issues #1871, #1872, #1873, and #1869). The author selected "fix the small defects first", before the streamed output of the assistant. The author selected three items that change the look or add an entry: the paragraph look, the `/` entry of the Skill picker, and the first Chapter of a new Project (option A of three drawn options). The coordinator decided each other item by the usual behaviour of writing and chat products.

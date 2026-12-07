@@ -1,7 +1,3 @@
----
-status: accepted
----
-
 # Commit Model Stream Events in a Read Committed Transaction
 
 On 2026-10-13, the author selected a lower isolation level for each stream commit. The selection was made at [Retry a stream commit after a serialization failure instead of stopping the stream](https://github.com/FrankQDWang/StoryOS/issues/1137). This ADR amends [ADR 0054](0054-stream-the-agent-plan-response-and-commit-events-at-64-or-500-ms.md). Each stream commit is no longer a serializable Project transaction.

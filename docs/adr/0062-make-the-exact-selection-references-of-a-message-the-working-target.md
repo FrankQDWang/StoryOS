@@ -1,7 +1,3 @@
----
-status: accepted
----
-
 # Make the Exact Selection References of a Message the Working Target
 
 On 2026-10-14 and 2026-10-15, the author decided how the author points the assistant at text. The decisions are on [S4-08: Add a Selection to the Assistant Conversation](https://github.com/FrankQDWang/StoryOS/issues/1165). This ADR replaces the caret-based candidate target of the web client.
@@ -30,9 +26,7 @@ Before this change, a request worked on the Current Chapter. When the author cli
 
   An unavailable reference blocks the Context Assembly with `working_target_revision_unavailable`. StoryOS then sends nothing.
 - **Model input.** The request sends each reference with its exact range and its exact text. The Host instructions tell the model the rule. A change replaces all of a block. The text outside the references stays unchanged unless the author request tells otherwise. StoryOS adds no mechanical check of the text outside a reference. The author examines the Proposal and decides.
-- **One Decision.** The reply contract does not change. One reply gives one Agent Decision. The Decision is prose changes of Chapter blocks, or a revision of exactly one referenced candidate, or an answer. A reply that changes a candidate and also another target is not valid, and the current validation refuses it. StoryOS adds no interim behavior and no sentence for a request that asks to change both kinds.
-
-  > Superseded on 2026-11-14 by [ADR 0091](0091-replace-the-typed-reply-form-with-host-tools-and-end-each-run-with-an-explicit-finish-call.md) ([#1463](https://github.com/FrankQDWang/StoryOS/issues/1463)): the reply form is gone. One `propose_edit` call is one change set, and the validation of this bullet applies to one call. A Run can make more than one call.
+- **One change set.** One `propose_edit` call is one change set ([ADR 0091](0091-replace-the-typed-reply-form-with-host-tools-and-end-each-run-with-an-explicit-finish-call.md)), and a Run can make more than one call. The change set is prose changes of Chapter blocks or a revision of exactly one referenced candidate. A call that changes a candidate and also another target is not valid, and the validation refuses it, except for the Proposal Growth of [ADR 0071](0071-let-the-agent-grow-a-block-proposal-over-adjacent-chapter-blocks.md).
 - **Candidate revision.** A change of a referenced candidate goes through the current candidate revision path, and its location outcome is `revised`. When steering continues the same Run, the reference moves to the new revision and covers all of the new candidate text.
 - **Steering.** A steering input can also add 1 to 8 references, in the optional field `selection_references` of `steer-agent-run.request.v1`. The field is additive, so a request with no references keeps its schema and its digest.
   - The new references join the references of the Run in their order. A reference that the Run already has does not join again.

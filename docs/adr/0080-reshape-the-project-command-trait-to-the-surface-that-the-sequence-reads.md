@@ -1,10 +1,6 @@
----
-status: accepted
----
-
 # Reshape the ProjectCommand Trait to the Surface That the Sequence Reads
 
-The repository cleanup specification of phase 7 ([#1364](https://github.com/FrankQDWang/StoryOS/issues/1364)) owns this ADR. The author decided it on 2026-11-01. Tickets [#1365](https://github.com/FrankQDWang/StoryOS/issues/1365) and [#1366](https://github.com/FrankQDWang/StoryOS/issues/1366) remove the repeated steps inside two command families. Ticket [#1367](https://github.com/FrankQDWang/StoryOS/issues/1367) declares the command kind once. Ticket [#1368](https://github.com/FrankQDWang/StoryOS/issues/1368) adds the new surface beside the old one. Tickets [#1369](https://github.com/FrankQDWang/StoryOS/issues/1369) to [#1372](https://github.com/FrankQDWang/StoryOS/issues/1372) migrate the commands in four batches. Ticket [#1373](https://github.com/FrankQDWang/StoryOS/issues/1373) deletes the old surface. This ADR replaces the mechanism paragraphs of [ADR 0043](0043-settle-every-project-command-through-declared-profiles-of-one-sequence.md) and [ADR 0076](0076-settle-every-project-command-through-one-sequence-skeleton.md) that it names below. The rule paragraphs of ADR 0076 stay in force.
+The repository cleanup specification of phase 7 ([#1364](https://github.com/FrankQDWang/StoryOS/issues/1364)) owns this ADR. The author decided it on 2026-11-01. Tickets [#1365](https://github.com/FrankQDWang/StoryOS/issues/1365) and [#1366](https://github.com/FrankQDWang/StoryOS/issues/1366) remove the repeated steps inside two command families. Ticket [#1367](https://github.com/FrankQDWang/StoryOS/issues/1367) declares the command kind once. Ticket [#1368](https://github.com/FrankQDWang/StoryOS/issues/1368) adds the new surface beside the old one. Tickets [#1369](https://github.com/FrankQDWang/StoryOS/issues/1369) to [#1372](https://github.com/FrankQDWang/StoryOS/issues/1372) migrate the commands in four batches. Ticket [#1373](https://github.com/FrankQDWang/StoryOS/issues/1373) deletes the old surface. This ADR replaces the trait surface of [ADR 0076](0076-settle-every-project-command-through-one-sequence-skeleton.md). The rule paragraphs of ADR 0076 stay in force.
 
 ## Context
 
@@ -51,14 +47,9 @@ The command kind string of a command was written in six places, and no test comp
 - The contract ticket deletes the old surface and the `ResponseRecord` trait. The export admit step reads the response record from its `AdmitSpec`.
 - Each ticket leaves `generated/`, `apps/web/`, and the migrations directory unchanged, and each existing adapter test passes with its assertions unchanged.
 
-## Superseded parts
-
-- ADR 0043, "What a command adapter declares": the paragraphs "Receipt shape", "Activity record", and "Response record" describe the hooks and the response type of the old surface. The declared surface is now section 1 of this ADR. The paragraphs "Admission profile", "Settlement profile of an applied outcome", "Effects of a zero-authority outcome", "Admit-only first use", and "Refusal before Admission" state rules and stay in force.
-- ADR 0076, "Trait shape": the sentence "The contention refusal is a declared value of the command" and the example `apply_after_authority` describe the old surface. The rule of that section stays: the trait keeps only the parts that more than one command needs, and a hook stays when its step runs between two sequence steps that the command does not own.
-- ADR 0076, "Consequences": "one `ProjectCommand` implementation that declares its profile" now reads: one `ProjectCommand` implementation that declares its five types and its `CommandSpec`.
-
 ## Considered options
 
+- Keep the old trait surface. A command declared its Receipt shape, its Activity record, and its response record through hooks and a response type, its contention refusal was a declared value, and optional hooks such as `apply_after_authority` ran between sequence steps. Rejected: most of its types repeated the settlement parameters, most of its hooks had no override, and twenty-one commands used the same response record, as the Context tells.
 - Three associated types and five methods. Rejected: no associated type has the same value in all commands, and the next fold puts `Error` or `Plan` into the settlement type of the application crate, which changes a boundary type for no reading gain.
 - A data-driven command description with closures instead of the trait. Rejected by the author: one trait keeps one settlement order, as ADR 0076 decided.
 - A Rust enumeration for each SQL domain of ADR 0079. Rejected: only the command kind and the AgentRun status have repeated definitions in Rust. An enumeration for the other five domains is a new mechanism.

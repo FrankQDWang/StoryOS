@@ -1,7 +1,3 @@
----
-status: accepted
----
-
 # Adopt a PostgreSQL Service and Project Isolation Boundary
 
 StoryOS uses one deployment-independent service architecture backed by PostgreSQL. The Foundation Validation Deployment runs the StoryOS Server and PostgreSQL locally for one bootstrapped User writing a real novel, while every model and embedding inference uses a configured external API. The same logical service may later run in the cloud for many Users whose Projects remain isolated. Physical location never determines authority: StoryOS-controlled records and enforcement do.
@@ -30,6 +26,5 @@ Current issue bodies and tracked contracts express this boundary directly: Postg
 - Authoritative State, Artifacts, Operational Records, AgentRuns, Subruns, Messages, Proposals, Receipts, ToolCalls, Memory, indexes, embeddings, caches, manifests, Outbound Disclosure Events, idempotency records, and replay cursors cannot be read, joined, reused, or delivered across Project Scope.
 - Globally reusable definitions such as schema versions, ToolSpecs, provider-neutral adapters, and public capability metadata may remain unscoped only when they contain no project-derived data or project authority.
 - Model and embedding submissions always cross the StoryOS Controlled Processing Boundary and follow the full Context Assembly and destination-specific Outbound Disclosure contract.
-- Local development and tests may use environment-backed inputs, while the Foundation-local deployment resolves Credential References through macOS Keychain and a later controlled-cloud deployment uses a managed secret service through the same backend-neutral resolver contract; credential values never enter project records, ordinary logs, backups, or exports.
-  > Superseded on 2026-10-11 by [ADR 0050](0050-load-server-and-worker-settings-through-one-typed-settings-layer.md): the Keychain resolver is removed. The local real route takes its key from the typed Worker settings and the git-ignored `.env` file.
+- Credential values never enter project records, ordinary logs, backups, or exports.
 - Research assets remain attributable evidence. Current issue bodies and tracked contracts state the executable contract.

@@ -1,10 +1,6 @@
----
-status: accepted
----
-
 # Squash the Migrations Into One Baseline and Derive the Storage Identity
 
-The repository cleanup specification of phase 6 ([#1352](https://github.com/FrankQDWang/StoryOS/issues/1352)) owns this ADR. The author decided its four parts on 2026-11-01. Ticket [#1353](https://github.com/FrankQDWang/StoryOS/issues/1353) derives the storage identity from the migrations directory. Ticket [#1354](https://github.com/FrankQDWang/StoryOS/issues/1354) generates the persistence catalog. Ticket [#1355](https://github.com/FrankQDWang/StoryOS/issues/1355) writes the baseline with the domains. Ticket [#1356](https://github.com/FrankQDWang/StoryOS/issues/1356) removes the dead table families. This ADR partly supersedes [ADR 0020](0020-own-release-1-storage-activation-outside-the-runtime.md), and it changes the sentences of [ADR 0070](0070-verify-locally-with-one-check-command-and-keep-github-checks-cheap.md) and [ADR 0074](0074-generate-the-route-catalog-from-the-operation-registry.md) that name the hand-kept persistence catalog.
+The repository cleanup specification of phase 6 ([#1352](https://github.com/FrankQDWang/StoryOS/issues/1352)) owns this ADR. The author decided its four parts on 2026-11-01. Ticket [#1353](https://github.com/FrankQDWang/StoryOS/issues/1353) derives the storage identity from the migrations directory. Ticket [#1354](https://github.com/FrankQDWang/StoryOS/issues/1354) generates the persistence catalog. Ticket [#1355](https://github.com/FrankQDWang/StoryOS/issues/1355) writes the baseline with the domains. Ticket [#1356](https://github.com/FrankQDWang/StoryOS/issues/1356) removes the dead table families.
 
 ## Context
 
@@ -59,17 +55,9 @@ No database holds data. [ADR 0022](0022-prefer-widely-validated-hosted-infrastru
 - The Project Export Archive carries no table of a removed feature. The required export table list holds 58 tables, the archive build writes 68 canonical entries, and the Draft withholding code of the archive build goes. The root of a new archive records no known purged gap. The recovery drills named no removed table, so their expectations do not change.
 - The historical Event `storyos.event.project-archival-changed.v1` of ADR 0078 goes from the operation registry, with the catalog rule exception that accepted it. The event kind domain does not hold `project_archival_changed`.
 
-## Superseded parts
-
-- [ADR 0020](0020-own-release-1-storage-activation-outside-the-runtime.md): "embeds the exact catalogued SQL set and checksums". The source set now comes from the migrations directory.
-- [ADR 0070](0070-verify-locally-with-one-check-command-and-keep-github-checks-cheap.md): "The migration digest check of the PostgreSQL adapter build script is the proof of the persistence catalog." The generated catalog drift test is now that proof.
-- [ADR 0074](0074-generate-the-route-catalog-from-the-operation-registry.md): "the persistence catalog is a hand-kept file".
-- [ADR 0073](0073-remove-the-refused-edit-draft-and-the-inline-proposal.md): the dormant Draft and Anchor tables, with their functions and triggers, stay in the storage and in the Project archive format. No database holds their rows, so they go.
-- [ADR 0078](0078-remove-the-archive-project-command-and-the-archived-project-state.md): the stored archival decisions and the historical Event stay as history. No database holds that history, so they go.
-- [PostgreSQL Project Storage Isolation and Migration Contract](../foundation/postgresql-project-storage-isolation-and-migration-contract.md): "The Release 1 persistence catalog is the sole exhaustive authority for the membership and order of that set", and the clause on an unlisted SQL file.
-
 ## Considered options
 
+- Keep the hand-kept persistence catalog as the source of the SQL set, its checksums, and the persistence proof, as [ADR 0020](0020-own-release-1-storage-activation-outside-the-runtime.md), [ADR 0070](0070-verify-locally-with-one-check-command-and-keep-github-checks-cheap.md), and [ADR 0074](0074-generate-the-route-catalog-from-the-operation-registry.md) said. Rejected: the build script did not list the migrations directory, and after phase 5 no tool checked the hand-refreshed digests.
 - Keep the 103 files and add migration 0104 for the domains. Rejected: it adds one more rewrite of each constraint, and the reading cost stays.
 - Lookup tables with foreign keys. Rejected: a foreign key trigger is off under `session_replication_role = replica`, which 11 test sites use to write damaged rows, and a foreign key to a table under row-level security failed validation once during activation.
 - PostgreSQL enum types. Rejected by the storage contract: a value cannot be removed without a type rebuild, and three command kinds were removed in the last month.
@@ -82,4 +70,5 @@ No database holds data. [ADR 0022](0022-prefer-widely-validated-hosted-infrastru
 - A fresh installation runs two files. A reader finds the current shape of a table in one file and in the generated catalog.
 - A new command kind is one `ALTER DOMAIN` and one registry entry, and the cross-check test fails when one is missing.
 - Each existing development database refuses to start after the baseline, as after any migration. `scripts/dev-postgres.sh up` provisions a new one.
+- The sentence of the [PostgreSQL Project Storage Isolation and Migration Contract](../foundation/postgresql-project-storage-isolation-and-migration-contract.md) "The Release 1 persistence catalog is the sole exhaustive authority for the membership and order of that set", and its clause on an unlisted SQL file, do not apply.
 - The tag `evidence/pre-cleanup-round-2` keeps the 103 files and the hand-kept catalog in history.

@@ -1,7 +1,3 @@
----
-status: accepted
----
-
 # Own Foundation Validation Public HTTPS Transport Without Advancing PASS-CLOUD
 
 Foundation Validation needs one public `https` Host on the paired VPS so the author can open the printed origin. That transport is not the later controlled-cloud handoff (`EV-CCD`, `HND-005`, `PASS-CLOUD`). This review owns only the public transport profile: one Host, TLS in front of the Server, and cookie `Secure` on that profile. Local loopback HTTP remains the `make verify` oracle.

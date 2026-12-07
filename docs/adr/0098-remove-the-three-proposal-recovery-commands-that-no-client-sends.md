@@ -1,7 +1,3 @@
----
-status: accepted
----
-
 # Remove the Three Proposal Recovery Commands That No Client Sends
 
 The author decided on 2026-11-20 to remove the three commands, in the cleanup of Stage 5 to Stage 7 ([#1715](https://github.com/FrankQDWang/StoryOS/issues/1715)). The coordinator decided item 4 of the Decision on the same day. Ticket [#1723](https://github.com/FrankQDWang/StoryOS/issues/1723) delivers the two decisions. This ADR amends [ADR 0064](0064-accept-a-proposal-on-an-earlier-base-by-replacing-its-target-text.md), [ADR 0068](0068-prove-the-target-of-a-proposal-author-undo-through-the-compensation-lineage-of-the-proposal-head.md), and [ADR 0069](0069-keep-a-producer-withdrawal-through-author-undo.md).

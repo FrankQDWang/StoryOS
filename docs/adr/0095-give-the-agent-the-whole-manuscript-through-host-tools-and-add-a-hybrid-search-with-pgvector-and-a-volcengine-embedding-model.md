@@ -1,7 +1,3 @@
----
-status: accepted
----
-
 # Give the Agent the Whole Manuscript through Host Tools, and Add a Hybrid Search with pgvector and a Volcengine Embedding Model
 
 The author decided this on 2026-11-16 in conversation, at the start of Stage 7 ([#365](https://github.com/FrankQDWang/StoryOS/issues/365)). This ADR records how the Agent reads and searches the whole manuscript, the vector store, and the embedding vendor. [ADR 0094](0094-deliver-stage-7-with-one-project-instruction-and-agent-memory-as-typed-entries.md) records the scope of Stage 7 and Agent Memory.

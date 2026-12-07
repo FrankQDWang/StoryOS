@@ -1,7 +1,3 @@
----
-status: accepted
----
-
 # Prove Each Behavior at One Behavior Owner
 
 The repository cleanup specification of phase 3 ([#1307](https://github.com/FrankQDWang/StoryOS/issues/1307)) owns this ADR. Ticket [#1308](https://github.com/FrankQDWang/StoryOS/issues/1308) adds this ADR, the shared HTTP test harness, and the Profile Probes. Ticket [#1309](https://github.com/FrankQDWang/StoryOS/issues/1309) adds the Smoke Check table and removes the smoke-only HTTP files. Ticket [#1310](https://github.com/FrankQDWang/StoryOS/issues/1310) moves the kept HTTP files to the harness. Ticket [#1311](https://github.com/FrankQDWang/StoryOS/issues/1311) removes the invalid and boundary golden-wire fixtures. This ADR partly supersedes [ADR 0042](0042-derive-release-1-contract-artifacts-from-one-operation-registry.md) for the fixture triple. [ADR 0076](0076-settle-every-project-command-through-one-sequence-skeleton.md) amends the Behavior Owner table with the owner inside the adapter tests.

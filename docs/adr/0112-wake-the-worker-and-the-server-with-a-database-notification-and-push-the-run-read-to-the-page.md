@@ -1,7 +1,3 @@
----
-status: accepted
----
-
 # Wake the Worker and the Server With a Database Notification, and Push the Run Read to the Page
 
 The author decided the direction on 2026-12-04 in conversation, after a measurement on the personal instance and a review of the options. The author refused a shorter poll interval: the product has no users yet, so the cause must go, and no tuned number stays in its place. The coordinator decided the numbers of this ADR, and the author approves them with this ADR. This ADR replaces section 3 of [ADR 0109](0109-show-the-text-that-the-model-writes-in-the-assistant-panel-while-a-run-works.md) and the idle wait of the Worker of [Make the Idle Worker Wait Longer Between Its Questions to the Database, to a Limit of 1 Second](https://github.com/FrankQDWang/StoryOS/issues/2063). It adds one form to the writer of [ADR 0081](0081-generate-the-contract-artifacts-from-one-operation-table.md) (section 5). It does not change [ADR 0022](0022-prefer-widely-validated-hosted-infrastructure.md).

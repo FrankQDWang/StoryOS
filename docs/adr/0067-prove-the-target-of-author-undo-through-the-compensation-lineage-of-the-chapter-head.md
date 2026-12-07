@@ -1,7 +1,3 @@
----
-status: accepted
----
-
 # Prove the Target of Author Undo Through the Compensation Lineage of the Chapter Head
 
 The ticket [Let Prose Undo Go Back Many Steps](https://github.com/FrankQDWang/StoryOS/issues/1237) owns this ADR.

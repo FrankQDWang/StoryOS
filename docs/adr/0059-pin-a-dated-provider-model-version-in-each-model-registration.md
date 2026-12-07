@@ -1,7 +1,3 @@
----
-status: accepted
----
-
 # Pin a Dated Provider Model Version in Each Model Registration
 
 On 2026-10-14, the author selected the identifier rule of a Model Registration. The decision was made on [Pin the Served Doubao Model Version and Record Its Context Window](https://github.com/FrankQDWang/StoryOS/issues/1143).

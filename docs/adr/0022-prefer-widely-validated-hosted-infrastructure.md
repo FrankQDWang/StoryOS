@@ -1,7 +1,3 @@
----
-status: accepted
----
-
 # Prefer Widely Validated Hosted Infrastructure
 
 Production uses widely validated hosted PostgreSQL instead of rebuilding an equivalent physical database host. Local development uses a Mac with OrbStack PostgreSQL. Production PostgreSQL is hosted Supabase. StoryOS Server, Worker, and Web stay paired on a Linux VPS. A TLS reverse proxy such as Caddy terminates HTTPS in front of that Server. A vendor does not become a StoryOS domain authority.

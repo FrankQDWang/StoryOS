@@ -1,7 +1,3 @@
----
-status: accepted
----
-
 # Deliver Stage 7 with One Project Instruction and Agent Memory as Typed Entries
 
 The author decided this on 2026-11-16 in conversation, at the start of Stage 7 ([#365](https://github.com/FrankQDWang/StoryOS/issues/365)). This ADR records the scope of Stage 7 and the form of Agent Memory. It amends the mechanism of [ADR 0035](0035-use-background-generated-project-memory.md) and the sections of the [Memory contract](../foundation/fiction-memory-and-research-provenance-semantics.md) that give that mechanism. The direction of ADR 0035 stays. [ADR 0095](0095-give-the-agent-the-whole-manuscript-through-host-tools-and-add-a-hybrid-search-with-pgvector-and-a-volcengine-embedding-model.md) records the manuscript tools of the same Stage.

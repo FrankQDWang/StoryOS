@@ -1,7 +1,3 @@
----
-status: accepted
----
-
 # Use One Snapshot Identity for the Editor Session Base and Its Canonical Query Snapshot
 
 On 2026-10-14, the author selected the identity rule of an Editor Session base snapshot. The decision was made on [Use one snapshot id for the base snapshot and the persisted snapshot at writer takeover](https://github.com/FrankQDWang/StoryOS/issues/1151).

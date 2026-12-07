@@ -1,7 +1,3 @@
----
-status: accepted
----
-
 # Take Over the Writer When a Project Opens, Split an Accepted Candidate at Line Feeds, and Return the Editor Session State in Command Responses
 
 The author decided this on 2026-11-27 in conversation. The coordinator used the personal instance as an author does and listed the problems. The author said "先修 1–3 组" (fix groups 1 to 3 first: the editor that does not accept input, the paragraphs of an accepted suggestion, and the steps in series). Then the author selected the recommended option of each of three questions. [Edit at Once and Wait Less: Takeover at Open, Paragraphs of an Accepted Suggestion, Fewer Steps](https://github.com/FrankQDWang/StoryOS/issues/1932) is the parent of the work.

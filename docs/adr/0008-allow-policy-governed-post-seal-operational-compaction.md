@@ -1,7 +1,3 @@
----
-status: accepted
----
-
 # Allow Policy-Governed Post-Seal Operational Compaction
 
 StoryOS automatically compacts eligible high-volume, non-authoritative Run and

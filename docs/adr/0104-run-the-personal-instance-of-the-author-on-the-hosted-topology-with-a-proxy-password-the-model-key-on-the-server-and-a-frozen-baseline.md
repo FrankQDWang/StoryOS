@@ -1,7 +1,3 @@
----
-status: accepted
----
-
 # Run the Personal Instance of the Author on the Hosted Topology With a Proxy Password, the Model Key on the Server, and a Frozen Baseline
 
 The author decided this on 2026-11-24 in conversation, after the release of Stage 9. The words of the author: "就做这个" (the next work is real use: the author writes the own novel in StoryOS), "直接上托管环境" (the instance is on the hosted topology and not on the Mac), and "批准，开工" (the plan and the two defaults of sections 2 and 3). [Deliver Stage 12: The Hosted Personal Instance of the Author](https://github.com/FrankQDWang/StoryOS/issues/1849) delivers it.

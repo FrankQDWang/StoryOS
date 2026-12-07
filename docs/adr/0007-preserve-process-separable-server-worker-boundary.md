@@ -1,7 +1,3 @@
----
-status: accepted
----
-
 # Preserve a Process-Separable Server and Worker Boundary
 
 StoryOS keeps the Server and Worker independently startable and deployable within one modular monolith. The Server owns public HTTP/SSE transport and trusted request admission; Core owns authoritative transitions; the Worker performs only durably claimed asynchronous or external work through Core-owned contracts. The Foundation default may co-locate them for zero-configuration local use, without treating that convenience as a recovery or authority shortcut.

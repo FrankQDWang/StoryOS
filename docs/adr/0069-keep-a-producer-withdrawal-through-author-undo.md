@@ -1,7 +1,3 @@
----
-status: accepted
----
-
 # Keep a Producer Withdrawal Through Author Undo
 
 The ticket [Keep a Producer Withdrawal When Author Undo Restores a Proposal](https://github.com/FrankQDWang/StoryOS/issues/1252) owns this ADR. It adds one rule to the Proposal Compensations of [ADR 0068](0068-prove-the-target-of-a-proposal-author-undo-through-the-compensation-lineage-of-the-proposal-head.md). The ticket [Close the Gaps in the Undo and Reopen of a Withdrawal](https://github.com/FrankQDWang/StoryOS/issues/1261) amended it on 2026-10-31.

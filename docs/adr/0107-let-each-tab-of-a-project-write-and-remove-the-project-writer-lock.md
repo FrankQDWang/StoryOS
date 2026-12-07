@@ -1,7 +1,3 @@
----
-status: accepted
----
-
 # Let Each Tab of a Project Write, and Remove the Project Writer Lock
 
 The author decided this on 2026-11-27 in conversation, during the work of [Edit at Once and Wait Less](https://github.com/FrankQDWang/StoryOS/issues/1932). The coordinator explained the writer takeover. The author did not ask for it and rejected it: no read-only tab, no button, no takeover. The author also rejected real-time merge of the edits of two tabs as not necessary. The author selected option A: each tab writes, and a tab with an earlier base catches up. This decision replaces section 1 of [ADR 0106](0106-take-over-the-writer-when-a-project-opens-split-an-accepted-candidate-at-line-feeds-and-return-the-editor-session-state-in-command-responses.md).

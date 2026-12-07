@@ -1,7 +1,3 @@
----
-status: accepted
----
-
 # Use Exa as the First MCP Research Destination and Admit It Through Project Tool Enablement
 
 The author decided this on 2026-11-03 in conversation, at the start of Stage 5 ([#363](https://github.com/FrankQDWang/StoryOS/issues/363)). This ADR records the vendor decision and the admission shape that follows from it. It does not change the Tool contract of [ADR 0034](0034-bound-provider-hosted-tool-operations.md); it binds that contract to one service and one grant.
@@ -30,21 +26,15 @@ The remote Exa MCP server is the first and, for Stage 5, the only MCP research d
 
 A new adapter crate, `storyos-adapter-mcp-client`, holds the MCP Streamable HTTP transport and the HTTP and TLS dependency. The Worker binary composes it; the Server does not depend on it. The Exa key is one typed Worker setting, `STORYOS_EXA_API_KEY`, read through the settings path of ADR 0050. Records hold the Credential Reference `settings:STORYOS_EXA_API_KEY`, in the form of the Agent Plan reference, and never a value. The key belongs to the operator of the deployment; Stage 5 adds no per-author key.
 
-### 3. Enablement records the grant
+### 3. The records of the grant
 
-Project Tool Enablement of the Exa Registration is the admission boundary of the destination. In one settlement it records the Processing Destination Identity of the server, the Project External Use Binding with the Credential Reference, the External Contract Compatibility Decision against the pinned digests, and one Project Destination Grant with the scope `research_tool_v1`: Purpose `research`, source classes `agent_query` and `agent_url_selection`, no Ambient Context, no author-private content. Disablement writes a new enablement revision and keeps the grant as history.
-
-> Superseded on 2026-11-12 by [ADR 0090](0090-make-web-research-available-in-each-project-without-an-enablement-switch.md): Project Tool Enablement is removed. `createAgentRun` writes these records when they are absent or not current, and no author action enables or disables research. The records and the grant scope of this section stay.
+`createAgentRun` writes these records when they are absent or not current ([ADR 0090](0090-make-web-research-available-in-each-project-without-an-enablement-switch.md)): the Processing Destination Identity of the server, the Project External Use Binding with the Credential Reference, the External Contract Compatibility Decision against the pinned digests, and one Project Destination Grant with the scope `research_tool_v1`: Purpose `research`, source classes `agent_query` and `agent_url_selection`, no Ambient Context, no author-private content. No author action enables or disables research.
 
 Thus each Stage 5 submission is inside a grant: the model destination under the standing grant, which gains the source class `tool_result` as `project_writing_assistance_v3`, and the Exa destination under `research_tool_v1`. No reachable path needs a one-shot Destination Disclosure Approval. Issue #1102 closes as not planned. The Run Wait, the `decideApproval` command, and the Worker resume move to S5-04 under the Tool Approval target, with a declared but unreachable disclosure target in the union.
 
 ### 4. No approval prompt
 
-The model decides itself when it searches the web and when it reads a page. Both operations are inside `research_tool_v1` and dispatch with no prompt; the author gave the consent one time, at enablement, where the panel names the service. (Superseded on 2026-11-12 by [ADR 0090](0090-make-web-research-available-in-each-project-without-an-enablement-switch.md): the research configuration of the operator is the consent, and the panel has no switch.) The panel shows each search and each page read after the fact. A Tool Approval ([ADR 0034](0034-bound-provider-hosted-tool-operations.md)) stays the contract for an effect outside the grant, such as an external write; Stage 5 has no such operation, so the Run Wait and the `decideApproval` command of S5-04 are built only when a Stage 5 operation needs them.
-
-### 5. No hosted track
-
-Superseded on 2026-11-03 by [ADR 0084](0084-execute-the-research-tool-in-storyos-and-perform-no-provider-hosted-operation.md): StoryOS performs no Provider-hosted operation. The one qualification of the model route that Stage 5 needs is function calling (S5-10).
+The model decides itself when it searches the web and when it reads a page. Both operations are inside `research_tool_v1` and dispatch with no prompt; the research configuration of the operator is the consent ([ADR 0090](0090-make-web-research-available-in-each-project-without-an-enablement-switch.md)), and the panel has no switch. The panel shows each search and each page read after the fact. A Tool Approval ([ADR 0034](0034-bound-provider-hosted-tool-operations.md)) stays the contract for an effect outside the grant, such as an external write; Stage 5 has no such operation, so the Run Wait and the `decideApproval` command of S5-04 are built only when a Stage 5 operation needs them.
 
 ## Considered options
 

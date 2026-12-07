@@ -1,7 +1,3 @@
----
-status: accepted
----
-
 # Bound Active Journal Reads With Retained History
 
 IndexedDB version 4 adds an active-partition index to the existing intent, payload-chain, and submission-group stores. Version 3 data upgrades in one version-change transaction. The Project Scope, Editor Session, writer generation, primary keys, payloads, and command identities stay the same. Unsupported older formats still enter local recovery. This replaces the version 3 storage choice in ADRs 0015 and 0017; their editor, language, and recovery decisions remain in effect.

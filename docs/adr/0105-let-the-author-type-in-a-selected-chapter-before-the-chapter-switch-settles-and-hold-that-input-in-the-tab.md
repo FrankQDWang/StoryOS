@@ -1,7 +1,3 @@
----
-status: accepted
----
-
 # Let the Author Type in a Selected Chapter Before the Chapter Switch Settles, and Hold That Input in the Tab
 
 The author decided this on 2026-11-26 in conversation, after the measurement of Speed Batch 2. The words of the author: "切换章节，我理解是说马上就要可以编辑的" (after a Chapter switch the author can edit at once), "如果是网络问题，那就不是我们的关系" (the network time of a user is not a matter of the product), and "按方案一做" (the first of two plans, with its loss bound). [Type at Once After a Chapter Selection: Arrival Input in the Tab](https://github.com/FrankQDWang/StoryOS/issues/1915) is the parent of the work. This decision applies to the Protected Web Client only. The Server, the public protocol, the schema, and the Local Edit Journal format do not change.

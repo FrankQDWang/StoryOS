@@ -1,7 +1,3 @@
----
-status: accepted
----
-
 # Adopt Foundation Monorepo Governance
 
 StoryOS keeps its Rust workspace, production Web Client, external contracts crate, and checked-in generated contract artifacts in one repository. The contracts crate remains the sole editable source for external contract shapes; generated artifacts are reviewed and reproducibly checked, never independently maintained. This prevents a Server, Worker, Adapter, and Web Client from silently advancing on incompatible contract releases while preserving a zero-configuration author experience.

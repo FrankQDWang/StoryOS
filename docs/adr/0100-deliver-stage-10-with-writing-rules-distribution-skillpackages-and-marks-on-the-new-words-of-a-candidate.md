@@ -1,7 +1,3 @@
----
-status: accepted
----
-
 # Deliver Stage 10 with Writing Rules, SkillPackages of the Distribution, and Marks on the New Words of a Candidate
 
 The author decided this on 2026-11-21 in conversation, at the kickoff of Stage 10 that [ADR 0096](0096-record-the-product-position-and-put-the-author-voice-before-stage-8-and-stage-9.md) requires. This ADR sets the scope of Stage 10. It changes no requirement of another stage.

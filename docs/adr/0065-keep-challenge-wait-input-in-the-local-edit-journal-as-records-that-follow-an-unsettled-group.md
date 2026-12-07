@@ -1,7 +1,3 @@
----
-status: accepted
----
-
 # Keep Challenge Wait Input in the Local Edit Journal as Records That Follow an Unsettled Group
 
 The specification [Keep Author Edit Input Durable During a Challenge Wait and Across a Rate Policy Revision](https://github.com/FrankQDWang/StoryOS/issues/1222) owns this ADR. The ticket [Save the Input of a Challenge Wait in the Local Edit Journal at Once](https://github.com/FrankQDWang/StoryOS/issues/1231) delivers it for authoritative input. The ticket [Save Candidate Input of a Challenge Wait in the Local Edit Journal at Once](https://github.com/FrankQDWang/StoryOS/issues/1232) delivers it for candidate input.

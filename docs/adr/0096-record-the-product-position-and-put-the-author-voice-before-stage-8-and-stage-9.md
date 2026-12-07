@@ -1,7 +1,3 @@
----
-status: accepted
----
-
 # Record the Product Position and Put the Author Voice Before Stage 8 and Stage 9
 
 The author decided this on 2026-11-16 in conversation, during the delivery of Stage 7 ([#365](https://github.com/FrankQDWang/StoryOS/issues/365)). This ADR records for whom StoryOS is, which problems come first, and the release order after Stage 7. It adds one stage identity, Stage 10, and it sets no scope for that stage. It changes no requirement of Stage 7, Stage 8, or Stage 9.

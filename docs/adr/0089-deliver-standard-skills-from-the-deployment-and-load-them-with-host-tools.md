@@ -1,7 +1,3 @@
----
-status: accepted
----
-
 # Deliver Standard Skills from the Deployment and Load Them with Host Tools
 
 The author decided this on 2026-11-12 in conversation, at the start of Stage 6 ([#364](https://github.com/FrankQDWang/StoryOS/issues/364)). This ADR records the scope of Stage 6, one reversal of the Skill glossary, and the disclosure rule for Skill text. It is the first ADR on Skills. Until now, [the Skill glossary](../glossary/skill.md) was the only Skill contract.

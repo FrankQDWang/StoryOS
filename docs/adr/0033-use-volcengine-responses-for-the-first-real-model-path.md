@@ -1,7 +1,3 @@
----
-status: accepted
----
-
 # Use Volcengine Responses for the First Real Model Path
 
 On 2026-09-13, the author selected Volcengine Agent Plan Responses as the

@@ -1,7 +1,3 @@
----
-status: accepted
----
-
 # Accept a Prose Reply That Changes a Subset of the Declared Target Blocks
 
 On 2026-10-14, the author selected the coverage rule of a prose change reply. The decision was made on [Decide how to treat a prose reply that changes only some declared target blocks](https://github.com/FrankQDWang/StoryOS/issues/1161). This ADR amends the exact-coverage rule of the Stage 3 multi-location Proposal work (commit `bfd5dc68`, [PR #878](https://github.com/FrankQDWang/StoryOS/pull/878)).

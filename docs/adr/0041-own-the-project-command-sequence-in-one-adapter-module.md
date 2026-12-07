@@ -1,7 +1,3 @@
----
-status: accepted
----
-
 # Own the Project Command Sequence in One Adapter Module
 
 On 2026-10-03 the author accepted this decision. One module in `storyos-adapter-postgres` owns the fixed sequence of Author Command Admission, Core Transition, and Command Acknowledgement for each project command that it serves. StoryOS Core owns the Core Transition Outcome of each command: the outcome kind, the Domain Receipt result kind of each outcome, and the reason codes. The adapter sequence allocates Structural Authority Settlement records for an `Applied` outcome only, as the outcome contract states. Each command supplies only a small command adapter: its kind and isolation level, its fact load, its effect rows, and its replay decoder. The first scope is the six Manuscript Structure Transition commands: `createVolume`, `updateVolume`, `deleteVolume`, `createChapter`, `updateChapter`, and `deleteChapter`.

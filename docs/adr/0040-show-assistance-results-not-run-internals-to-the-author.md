@@ -1,7 +1,3 @@
----
-status: accepted
----
-
 # Show Assistance Results, Not Run Internals, to the Author
 
 On 2026-10-03, before Stage 4 execution, the author accepted this decision. It applies to every author-facing view of the Protected Web Client.

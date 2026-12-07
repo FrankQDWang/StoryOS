@@ -1,7 +1,3 @@
----
-status: accepted
----
-
 # Bound Provider-hosted Tool Operations
 
 This contract belongs to

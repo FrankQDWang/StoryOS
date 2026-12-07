@@ -1,7 +1,3 @@
----
-status: accepted
----
-
 # End a Run at the Response With the Finish Call and Take the Final Answer From Its Argument
 
 The coordinator decided this on 2026-12-04 for [#2067](https://github.com/FrankQDWang/StoryOS/issues/2067), after a live probe of two forms. The author decided the answer after a suggestion (section 6) on 2026-12-04. This ADR amends [ADR 0091](0091-replace-the-typed-reply-form-with-host-tools-and-end-each-run-with-an-explicit-finish-call.md) section 4 and its Considered options, [ADR 0109](0109-show-the-text-that-the-model-writes-in-the-assistant-panel-while-a-run-works.md), and [ADR 0110](0110-let-the-author-choose-the-reasoning-effort-of-the-model-in-the-composer-and-give-the-composer-a-new-layout.md) sections 5 and 7.

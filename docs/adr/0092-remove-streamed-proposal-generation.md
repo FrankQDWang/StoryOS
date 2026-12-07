@@ -1,7 +1,3 @@
----
-status: accepted
----
-
 # Remove Streamed Proposal Generation
 
 On 2026-11-13, the author decided to remove streamed Proposal generation from the product ([record](https://github.com/FrankQDWang/StoryOS/issues/1463#issuecomment-6853155178)). Ticket [#1479](https://github.com/FrankQDWang/StoryOS/issues/1479) of the specification [#1451](https://github.com/FrankQDWang/StoryOS/issues/1451) does the removal. After this ADR, a Proposal opens complete, and each Proposal Revision is `ready`.
@@ -27,18 +23,6 @@ A later design that shows an edit while the model writes it starts from the argu
 - **What stays.** The revision of a candidate ([ADR 0062](0062-make-the-exact-selection-references-of-a-message-the-working-target.md)) and the Proposal Growth ([ADR 0071](0071-let-the-agent-grow-a-block-proposal-over-adjacent-chapter-blocks.md)) write one complete generation batch. Thus the tables `proposal_generations`, `proposal_generation_heads`, and `proposal_stream_events`, the classification of a generation batch, and the read of a revised location through its stream event stay. The column `generation` of a Proposal Revision and the public field `generation` of a Proposal read stay. They hold `ready` only. A removal of this axis is a separate decision.
 - **Author.** The author sees no change.
 
-## Superseded parts
-
-This record supersedes these parts of earlier records:
-
-- [ADR 0001](0001-separate-authoritative-state-artifacts-and-operational-records.md): Editor Input Fences in the list of Operational Records.
-- [ADR 0038](0038-separate-author-edit-challenge-admission-from-shared-command-admission.md): `completeReadyPartialProposal` and `continueProposalGeneration` in the Proposal creation and review commands.
-- [ADR 0043](0043-settle-every-project-command-through-declared-profiles-of-one-sequence.md): the replay rules and the Proposal Operation rule of `completeReadyPartialProposal` and `continueProposalGeneration`, and the Proposal Generation transition record.
-- [ADR 0044](0044-settle-author-edit-acceptance-and-author-undo-through-the-command-sequence.md): the transaction that pauses Proposal generation before an Author Edit, and the Barrier disposition of the two commands.
-- [ADR 0068](0068-prove-the-target-of-a-proposal-author-undo-through-the-compensation-lineage-of-the-proposal-head.md): the two commands as examples of a Barrier Frontier.
-- [ADR 0076](0076-settle-every-project-command-through-one-sequence-skeleton.md): the transaction that pauses Proposal generation before the admit step, and the Barrier disposition of the two commands.
-- The foundation documents that state a rule of the streamed path as current. Each has a note with a link to this ADR. The research records do not change.
-
 ## Considered options
 
 - Keep the two commands and the streamed path for a later stream design. Rejected by the author: no product path starts it, and a later design starts from the argument stream of `propose_edit`.
@@ -50,4 +34,5 @@ This record supersedes these parts of earlier records:
 - The Smoke Check, the route catalog, the operation table, and the persistence catalog no longer name the two commands or the three tables.
 - A request to a removed route gets the Server answer for an unknown route.
 - The replay of the Proposal decisions no longer has a decision whose records came after the capture of the preserved Proposal State Axes. Each Proposal decision that reads a pre-capture record gives a historical acknowledgement.
+- Each foundation document that states a rule of the streamed path as current has a note with a link to this ADR. The research records do not change.
 - The reply form fake has no stream script. Its other scripts stay until [#1463](https://github.com/FrankQDWang/StoryOS/issues/1463) removes the reply form.

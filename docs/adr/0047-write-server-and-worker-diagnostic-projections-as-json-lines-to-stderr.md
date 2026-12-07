@@ -1,7 +1,3 @@
----
-status: accepted
----
-
 # Write Server and Worker Diagnostic Projections as JSON Lines to Stderr
 
 On 2026-10-09 the author accepted this decision for [Decide the Observability of the Server and the Worker Before the Tracing Rule Applies](https://github.com/FrankQDWang/StoryOS/issues/1053). The Server and the Worker use `tracing`. Each binary installs one `tracing-subscriber` formatter that writes JSON lines to stderr, and no exporter. Spans go only on the boundary functions in this record. Each span field and each event field is a safe identifier, a static category, or a counter. The Observability rule of `CODING_STANDARDS.md` stays, and this record gives its scope.
@@ -97,7 +93,6 @@ Each layer records only the fields in this table:
   Exception: a test of a diagnostic event that is outside a span installs a subscriber that writes to memory as the default of that test only, and asserts the fields of the event lines. It writes nothing to the test output.
 - Node and shell tests start the packaged binaries without `STORYOS_LOG`. Thus they run at `info`. The existing `STORYOS_SERVER_URL=` matches do not change.
 - Only the canary corpus test uses `debug`. It is in the existing `node-postgresql` suite. No new verification stage is necessary.
-- Verification observation under [ADR 0037](0037-keep-verification-execution-local-and-observe-cost-separately.md) does not read product logs.
 
 ## Considered options
 

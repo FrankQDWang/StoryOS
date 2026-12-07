@@ -1,7 +1,3 @@
----
-status: accepted
----
-
 # Stream the Agent Plan Response and Commit Events at 64 or 500 ms
 
 On 2026-10-12, the author selected the commit bound of provisional Model Stream Events from a live measurement. The selection was made at [S4-06b: Stream the Agent Plan Response as Typed Model Stream Events](https://github.com/FrankQDWang/StoryOS/issues/1107). [ADR 0039](0039-open-the-model-gateway-seam-between-committed-dispatch-boundaries.md) gave this selection to S4-06. The Volcengine Agent Plan route now streams each response as typed server-sent events.

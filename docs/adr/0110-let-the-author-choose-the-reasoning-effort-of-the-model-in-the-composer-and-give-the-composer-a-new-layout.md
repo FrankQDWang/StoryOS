@@ -1,7 +1,3 @@
----
-status: accepted
----
-
 # Let the Author Choose the Reasoning Effort of the Model in the Composer, and Give the Composer a New Layout
 
 The author decided this on 2026-12-01 in conversation, after the display of the text while a Run works ([ADR 0109](0109-show-the-text-that-the-model-writes-in-the-assistant-panel-while-a-run-works.md)). The author selected "find why the assistant takes so long" as the next work, approved one live trial, and then decided the items of sections 1 and 4 that this ADR marks as decisions of the author. The coordinator decided the other items.

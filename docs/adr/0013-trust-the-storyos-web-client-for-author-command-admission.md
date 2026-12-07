@@ -1,7 +1,3 @@
----
-status: accepted
----
-
 # Trust the StoryOS Web Client for Author Command Admission
 
 Release 1 includes only the exact controlled StoryOS Web Client build named by its immutable asset set, accepted client-contract and security-policy identities, and current protected Client Session Binding generation in the trusted computing boundary for author-owned commands. Rendered or imported content, model, Tool, MCP, or App output, browser extensions, third-party scripts, browser-local caches, journals, and projections are not part of that trusted claim.

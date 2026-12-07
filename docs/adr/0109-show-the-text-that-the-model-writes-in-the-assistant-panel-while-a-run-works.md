@@ -1,7 +1,3 @@
----
-status: accepted
----
-
 # Show the Text That the Model Writes in the Assistant Panel While a Run Works
 
 The author decided this on 2026-12-01 in conversation. The author selected "show the output while it is generated" as the next work after the small defects ([ADR 0108](0108-fix-the-small-defects-of-the-first-use-of-the-personal-instance.md)). Of two drawn options, the author selected option A: the text of a change grows in the assistant panel, and the manuscript does not change until the Run settles. The coordinator decided the transport and the other items.

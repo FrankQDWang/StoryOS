@@ -1,7 +1,3 @@
----
-status: accepted
----
-
 # Give the Pending Edit Projection One Owner in the Editor Session Writing Controller
 
 On 2026-10-09 the author accepted this decision for [Give the Pending Edit Projection One Owner in an Editor Session Writing Controller](https://github.com/FrankQDWang/StoryOS/issues/1042). It also decides [Keep continuous input in one Proposal candidate across its own edit settlements](https://github.com/FrankQDWang/StoryOS/issues/946). It applies to the Protected Web Client only. The Server, the public protocol, and the Local Edit Journal format do not change.

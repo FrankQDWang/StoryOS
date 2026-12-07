@@ -1,21 +1,17 @@
----
-status: accepted
----
-
 # Settle Every Project Command Through One Sequence Skeleton
 
-On 2026-10-30 the author accepted this decision for phase 4 of the repository cleanup ([#1317](https://github.com/FrankQDWang/StoryOS/issues/1317)). Ticket [#1318](https://github.com/FrankQDWang/StoryOS/issues/1318) adds it. It supersedes [ADR 0043](0043-settle-every-project-command-through-declared-profiles-of-one-sequence.md) and [ADR 0044](0044-settle-author-edit-acceptance-and-author-undo-through-the-command-sequence.md). Their text stays as history: the behavior-equivalence records of the finished migration and the changes of each moved command. It amends [ADR 0075](0075-prove-each-behavior-at-one-behavior-owner.md). [ADR 0041](0041-own-the-project-command-sequence-in-one-adapter-module.md) stays in force.
+On 2026-10-30 the author accepted this decision for phase 4 of the repository cleanup ([#1317](https://github.com/FrankQDWang/StoryOS/issues/1317)). Ticket [#1318](https://github.com/FrankQDWang/StoryOS/issues/1318) adds it. It amends [ADR 0075](0075-prove-each-behavior-at-one-behavior-owner.md). [ADR 0041](0041-own-the-project-command-sequence-in-one-adapter-module.md) stays in force.
 
 ## Context
 
-ADR 0043 and ADR 0044 have approximately 10,000 words, and they mix the current rules with the records of a finished migration. Three entry points copied the transaction start, the Command Challenge use, the exact-retry branch, the commit, and the span records. The `ProjectCommand` trait had parts with one value or no user, and hooks with one user.
+The two earlier decisions of 2026-10-05 about the sequence have approximately 10,000 words, and they mix the current rules with the records of a finished migration. Three entry points copied the transaction start, the Command Challenge use, the exact-retry branch, the commit, and the span records. The `ProjectCommand` trait had parts with one value or no user, and hooks with one user.
 
 ## Decision
 
 ### Scope
 
 - A project command consumes one Project Command Challenge and settles one Author Command Admission. Every project command settles through `command_sequence` in `storyos-adapter-postgres`. The author decided to keep the `ProjectCommand` trait and one settlement order, and not to rewrite the commands into plain functions.
-- These operations are not project commands, and they stay outside the sequence: `createEditorSession`, the current-producer form of `withdrawProposal`, and the Worker settlement of an admitted export.
+- These operations are not project commands, and they stay outside the sequence: `createEditorSession`, the current-producer form of `withdrawProposal`, and the Worker settlement of an admitted export. `createEditorSession` is a Challenge-fenced creation of an Editor Session without an Admission or a Receipt. Its first use keeps the facts of its acknowledgement in the Command Idempotency Fence, and an exact retry returns the first acknowledgement from these facts ([issue 1029](https://github.com/FrankQDWang/StoryOS/issues/1029)).
 
 ### The sequence skeleton
 
@@ -58,7 +54,7 @@ A profile fixes the scope sequences and the authority records of an applied outc
 | --- | --- | --- |
 | `Structural` | The guarded Project update, the Activity record with `tree_revision`, the Authoritative Commit, the Forward Author Action, the canonical Snapshot, and the rebind of the current writer base when the command asks for it | The six structure commands |
 | `ChapterSelection` | The guarded Project update, the Activity record with `base_snapshot_id`, a Forward Author Action without an Authoritative Commit, the canonical Snapshot, and the required rebind of the writer base of the Editor Session | `setCurrentChapter` |
-| `ActivityOnly` | One Activity record | `updateProject`, `archiveProject`, `updateProjectAssistance`, `updateProjectInstruction`, `deleteMemoryEntry`, `takeOverProjectWriter`, and the four AgentRun commands |
+| `ActivityOnly` | One Activity record | `updateProject`, `updateProjectAssistance`, `updateProjectInstruction`, `deleteMemoryEntry`, `takeOverProjectWriter`, and the four AgentRun commands |
 | `ActionOnly` | One Forward Author Action | The seven Proposal decisions |
 | `AuthoritativeRevision` | The Revision with its payload, members, and Envelope, the guarded Head update, the Authoritative Commit, the Author Action, the `project_activity_events` row, the writer-base update, and the canonical Snapshot | `acceptProposal`, the applied Author Edit, and the prose and Acceptance compensations |
 
@@ -71,7 +67,7 @@ A profile fixes the scope sequences and the authority records of an applied outc
 ### Trait shape
 
 - The trait keeps only the parts that more than one command needs. A step of one command is in the code of that command when the step order stays the same, for example the zero-authority Acceptance Receipt of `acceptProposal`.
-- A hook stays when its step runs between two sequence steps that the command does not own, for example `apply_after_authority` after the profile records. The contention refusal is a declared value of the command.
+- A hook stays when its step runs between two sequence steps that the command does not own.
 
 ### Export admit step
 
@@ -82,7 +78,7 @@ A profile fixes the scope sequences and the authority records of an applied outc
 
 ### Author Edit admitted-command step
 
-- The admit step reads the Project row without a lock, inserts the Admission, and commits. The fence stays `in_progress`. The transaction that pauses Proposal generation runs before it. Note: [ADR 0092](0092-remove-streamed-proposal-generation.md) removes the pause transaction.
+- The admit step reads the Project row without a lock, inserts the Admission, and commits. The fence stays `in_progress`.
 - The settle step runs in a new Serializable transaction. It reads the Project row without a lock and requires an Admission that has no settlement, is not expired, and has the current writer. Otherwise it gives `admission_expired`, `stale_writer`, or a binding conflict. A settled Admission replays its Receipt. When a concurrent settle step settles the same Admission first, the step replays that Receipt.
 - `applyAuthorEdit` runs both steps in one request. The outcome query runs the settle step for an Admission without settlement, or settles it as `RequiresReconfirmation`. An exact retry of a `RequiresReconfirmation` fence is a binding conflict.
 - An Admission without a terminal settlement is `pending`. When the outcome query cannot settle it yet, it reports `outcome_unknown`. No row records this report, and the table `author_command_admission_outcome_unknown_observations` has no writer.
@@ -105,15 +101,15 @@ Each Forward command family has one compensation adapter in the module of its fo
 | The six structure commands | Compensation ([ADR 0030](0030-restore-prior-identities-for-structure-compensation.md)). |
 | `setCurrentChapter` | Compensation when the prior Chapter is a lawful target. Otherwise Barrier. |
 | `withdrawProposal`, author form | Compensation: reopen the Proposal (ADR 0068). |
-| `replanProposal`, `reopenRejectedOperations`, `reopenWithdrawnProposal` | Compensation: append the Revision before the decision again, and reject the reopened operations or withdraw the Proposal again (ADR 0068). Note: [ADR 0098](0098-remove-the-three-proposal-recovery-commands-that-no-client-sends.md) removes these three commands and their Compensation. |
-| `rejectProposalOperations`, `completeReadyPartialProposal`, `continueProposalGeneration` | Barrier. Note: [ADR 0092](0092-remove-streamed-proposal-generation.md) removes `completeReadyPartialProposal` and `continueProposalGeneration`. |
+| `rejectProposalOperations` | Barrier. |
 | `undoLatestAuthorAction`, `reversal_required` | Barrier. |
 
-A Barrier stops Author Undo, and Author Undo never skips it. These product decisions of ADR 0044 stay in force:
+A Barrier stops Author Undo, and Author Undo never skips it. Thus a Barrier frontier also stops Author Undo of all earlier Forward actions. These product decisions also stay in force:
 
-- A Proposal edit records its edited Operation and that candidate before the edit (migration 0085). The Compensation restores that candidate to that Operation.
-- `createProject`, `updateProject`, `archiveProject`, `updateProjectAssistance`, `updateProjectInstruction`, and `deleteMemoryEntry` write no Author Action and are outside Author Undo Order.
-- The `compensated` effect omits `authoritative_revision` and `authoritative_commit_id` when the Compensation writes no such record.
+- A Proposal edit binds its exact Operation ([issue 886](https://github.com/FrankQDWang/StoryOS/issues/886), [issue 971](https://github.com/FrankQDWang/StoryOS/issues/971)). An Author Edit can change the candidate of a secondary Operation, which is on a Block that is not the Block of the Proposal. When an Author Edit appends a Proposal Revision, the Revision records the edited Operation and its candidate before the edit in the columns `edited_operation_id` and `prior_operation_candidate_text` of `proposal_revisions` (migration 0085). The two columns are both empty or both set. The candidate text of the Revision stays the candidate of the primary Operation. The Project archive export contains the two columns.
+- The Proposal edit Compensation restores the recorded candidate to the recorded Operation in a new Proposal Revision with a new Validation Receipt. The other Operations do not change. A Revision from before migration 0085 has empty columns. If its Validation Receipt identifies the Block of the Proposal, the Compensation restores the parent candidate text to the primary Operation. Otherwise the candidate before the edit is not known: the Forward action is a Barrier, Author Undo is unavailable, and the source action stays uncompensated.
+- `createProject`, `updateProject`, `updateProjectAssistance`, `updateProjectInstruction`, and `deleteMemoryEntry` write no Author Action and are outside Author Undo Order. They are not Forward command kinds, so they declare no Author Undo Disposition. Thus Author Undo after a Project rename compensates the latest earlier Forward action, for example a prose edit, and the Project title does not change. Author Undo reverses the manuscript and Proposal work of the editor, and a Project setting is not part of that work ([issue 1027](https://github.com/FrankQDWang/StoryOS/issues/1027)).
+- The `compensated` effect omits `authoritative_revision` and `authoritative_commit_id` when the Compensation writes no such record ([issue 1030](https://github.com/FrankQDWang/StoryOS/issues/1030)). A replay of an earlier Receipt also gives this shape.
 
 ### Amendment of ADR 0075
 
@@ -123,10 +119,12 @@ Inside `storyos-adapter-postgres`, `command_sequence_tests/` owns the generic gu
 
 - Rewrite the commands into plain functions without the trait. The author rejected it: one trait keeps one settlement order.
 - A skeleton that also answers the replay branches through a trait of each entry point. Rejected: the replay of each entry point is different, and the trait implementations were longer than the branches.
-- Amend ADR 0043 and ADR 0044 again. Rejected: a reader must still read 10,000 words.
+- Keep the two earlier decisions of 2026-10-05 (ADR 0043 and ADR 0044), and amend them again. ADR 0043 moved every project command except Author Edit, `acceptProposal`, and Author Undo into the sequence. Each command adapter declared an Admission profile, a settlement profile, its Receipt shape, its Activity record, and its response record, and each moved command had a record of its observable changes. ADR 0044 added the `AuthoritativeRevision` profile, the admit and settle steps of Author Edit, the Acceptance refusal before Admission, the compensation adapters, and the Author Undo Disposition of each Forward command kind. Rejected: the two decisions have approximately 10,000 words of current rules and migration records, three entry points copied the transaction steps, and the trait had parts with one value or no user. A reader must read all of it to find the current rule.
+- A Barrier for `updateProject`. Rejected: one rename then stops Author Undo of all earlier prose edits.
+- A Compensation that restores the prior Project title. Rejected: Author Undo in the editor then changes the Project title.
 
 ## Consequences
 
 - A fix to the transaction start, the Challenge use, the commit, the contention mapping, or the span records is in one place.
-- A new project command needs a Core classifier, one `ProjectCommand` implementation that declares its profile, one Server route, and one contracts operation. A record set that no profile fits needs a decision.
+- A new project command needs a Core classifier, one `ProjectCommand` implementation that declares its five types and its `CommandSpec`, one Server route, and one contracts operation. A record set that no profile fits needs a decision.
 - A new Forward command kind declares its Author Undo Disposition in `ForwardCommand::disposition` and in the table of this ADR.

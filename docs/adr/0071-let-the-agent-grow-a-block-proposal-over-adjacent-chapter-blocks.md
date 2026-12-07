@@ -1,7 +1,3 @@
----
-status: accepted
----
-
 # Let the Agent Grow a Block Proposal over Adjacent Chapter Blocks
 
 On 2026-10-22, the author selected option B on [Decide how the Agent treats a crossing selection of a Proposal and Chapter text](https://github.com/FrankQDWang/StoryOS/issues/1264). The contract is on [Let the Agent grow a block Proposal over the adjacent Chapter blocks of a crossing selection](https://github.com/FrankQDWang/StoryOS/issues/1265). This ADR amends [ADR 0061](0061-accept-a-prose-reply-that-changes-a-subset-of-the-declared-target-blocks.md) and the "One Decision" rule of [ADR 0062](0062-make-the-exact-selection-references-of-a-message-the-working-target.md).
@@ -12,9 +8,7 @@ The author can select text that starts in a pending Proposal candidate and conti
 
 ## Decision
 
-- **Proposal Growth.** One reply can revise the referenced candidate and also change Joinable Blocks. Then StoryOS adds those blocks to the same Proposal. This is one Agent Decision on one Proposal, so it needs no Agent tool loop.
-
-  > Superseded on 2026-11-14 by [ADR 0091](0091-replace-the-typed-reply-form-with-host-tools-and-end-each-run-with-an-explicit-finish-call.md) ([#1463](https://github.com/FrankQDWang/StoryOS/issues/1463)): one `propose_edit` call is the growth, not one reply or one Agent Decision.
+- **Proposal Growth.** One `propose_edit` call ([ADR 0091](0091-replace-the-typed-reply-form-with-host-tools-and-end-each-run-with-an-explicit-finish-call.md)) can revise the referenced candidate and also change Joinable Blocks. Then StoryOS adds those blocks to the same Proposal.
 - **Scope.** Only a `block_edit` Proposal grows. The real model makes only `block_edit` Proposals. An `inline_edit` Proposal does not grow, and its Proposal Anchors do not change.
 - **Joinable Block.** A Chapter block is joinable when all these conditions are true:
   - The Run references one or more pending candidates, and all of them are candidates of one Proposal.
@@ -22,12 +16,12 @@ The author can select text that starts in a pending Proposal candidate and conti
   - No pending Proposal reserves the block.
   - The pending Operations of the Proposal of the candidate make one adjacent run of blocks. The joinable blocks continue that run up or down with no gap.
 - **Working Target.** The request marks each joinable target block. The Host instructions tell the model that it can change the candidate together with joinable blocks. The model changes the joinable blocks next to the candidate first, with no gap.
-- **Reply validation.** The reply contract keeps its shape. (Superseded by [ADR 0091](0091-replace-the-typed-reply-form-with-host-tools-and-end-each-run-with-an-explicit-finish-call.md): the reply form is gone, and these rules apply to the arguments of one `propose_edit` call.) A reply is a growth when it changes the referenced candidate and one or more joinable blocks, and no other block. The changed joinable blocks above the Proposal, and the changed joinable blocks below it, each start next to the Proposal and have no gap. These replies are not valid, and no Proposal changes:
+- **Call validation.** These rules apply to the arguments of one `propose_edit` call. A call is a growth when it changes the referenced candidate and one or more joinable blocks, and no other block. The changed joinable blocks above the Proposal, and the changed joinable blocks below it, each start next to the Proposal and have no gap. These calls are not valid, and no Proposal changes:
   - A change of the candidate and of a block that is not joinable.
   - A change of the candidate and of a joinable block that leaves a gap.
   - A change of two candidates.
 
-  The other rules of ADR 0061 and ADR 0062 stay. A reply with no candidate change opens a new Proposal, also for joinable blocks. A reply that changes only the candidate revises it as before.
+  The other rules of ADR 0061 and ADR 0062 stay. A call with no candidate change opens a new Proposal, also for joinable blocks. A call that changes only the candidate revises it as before.
 - **Persistence.** A growth appends one Proposal Revision to the same Proposal. The Revision revises the candidate of the referenced Operation. StoryOS adds one pending Operation for each joined block, with its reservation, and the bundle policy of the Proposal becomes `atomic`. A growth writes no Proposal Anchor and no Author Action.
 - **Recheck.** Under the lock of the Proposal head, StoryOS checks each joined block again. It must be in the current head at the base of the candidate, with no reservation. When a check fails, StoryOS refuses all of the growth with `stale_candidate`, and it writes nothing.
 - **Result.** Each change of a growth has the location outcome `revised`. A joined block names its new Operation. All changes name the same new Revision. The location contract does not change.

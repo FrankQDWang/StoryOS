@@ -1,7 +1,3 @@
----
-status: accepted
----
-
 # Keep Only the Current Model Registrations and Request Mapping in the Code
 
 The coordinator decided this on 2026-11-20 in the cleanup of Stage 5 to Stage 7 ([#1715](https://github.com/FrankQDWang/StoryOS/issues/1715)), for the ticket [#1722](https://github.com/FrankQDWang/StoryOS/issues/1722).

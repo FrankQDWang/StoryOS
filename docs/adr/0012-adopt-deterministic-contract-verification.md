@@ -1,7 +1,3 @@
----
-status: accepted
----
-
 # Adopt Deterministic Contract Verification
 
 StoryOS verifies implementation through an independently maintained contract

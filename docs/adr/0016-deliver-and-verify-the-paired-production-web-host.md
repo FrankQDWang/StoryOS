@@ -1,7 +1,3 @@
----
-status: accepted
----
-
 # Deliver and Verify the Paired Production Web Host
 
 [Own the Production Protected Web Client Host](https://github.com/FrankQDWang/StoryOS/issues/243) delivers the Server binary and its fixed Web resources as one release package. This implements the asset boundary in ADR 0013. It adds the narrow production verification exception below to ADR 0015. Historical ADRs remain unchanged.
