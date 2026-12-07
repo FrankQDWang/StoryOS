@@ -1,6 +1,6 @@
 # Compact at 80 Percent of the Model Window After the Output Bound
 
-Different models have different windows, and the route documents no query for the window. A Model Capability Profile can record the documented window of its model, and the compaction threshold is a rule and not a stored number: 80 percent of the window after the output bound of the use binding, so a new Registration with another window changes the threshold with no change of the rule. When the expected input reaches the window after the output bound and no compaction installed, or when the destination rejects an input as too long, the AgentRun refuses with `conversation_too_long`, and the author sees one sentence that asks for a new conversation.
+Different models have different windows, and the route documents no query for the window. A Model Capability Profile can record the documented window of its model, and the compaction threshold is a rule and not a stored number: 80 percent of the window after the output bound of the use binding, so a new Registration with another window changes the threshold with no change of the rule. When a requested compaction does not install and the expected input reaches the window after the output bound, or when the destination rejects an input as too long, the AgentRun refuses with `conversation_too_long`, and the author sees one sentence that asks for a new conversation.
 
 ## Considered options
 

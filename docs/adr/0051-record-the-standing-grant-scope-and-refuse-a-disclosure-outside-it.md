@@ -9,5 +9,5 @@ A Project Destination Grant named only its kind, so no request was outside a gra
 
 ## Consequences
 
-- A new Purpose or source class needs a new scope revision, and a Project whose current grant has an earlier scope gets new binding records at its next `createAgentRun`.
+- A change in what the standing grant covers needs a new scope revision, and a Project whose current grant has an earlier scope gets new binding records at its next `createAgentRun`.
 - A grant scope authorizes only a disclosure. It gives no creative authority, and it is not a Tool Approval or an Acceptance.

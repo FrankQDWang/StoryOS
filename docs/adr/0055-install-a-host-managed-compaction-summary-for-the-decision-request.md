@@ -10,4 +10,3 @@ The stored chain of a continued Conversation grows with each turn up to the wind
 ## Consequences
 
 - The semantic preservation of a summary is unknown, and each compaction record says so.
-- The grant scope `project_writing_assistance_v2` names the compaction Purpose and the summary source class.

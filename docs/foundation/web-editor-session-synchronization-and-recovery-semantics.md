@@ -1438,7 +1438,7 @@ as `proposal_revised`, the controller journals the held input against the new
 Proposal Revision. After any other result, the save state is `needs_attention`
 and the Journal refuses appends. The controller then keeps the held input in
 memory and does not submit it. A crash or a reload can lose held input of at
-most one candidate round trip. ADR 0046 gives the complete rule.
+most one candidate round trip.
 
 During a Challenge wait or an unknown outcome, input enters the Journal at once
 as records that follow the frozen group (section 3.2). The wait does not hold the
