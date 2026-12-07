@@ -41,16 +41,13 @@ export async function readConversationRows(options: ReadOptions): Promise<Conver
 }
 
 /**
- * Starts the read of each Run of `rows` at the same time. A response of another Project Scope, Run, or Conversation
- * gives an error.
+ * Reads the newest Run of an opened Conversation (ADR 0115). The rows of the Conversation read have the shown data of
+ * each other Run. A response of another Project Scope, Run, or Conversation gives an error.
  */
-export function readConversationRuns(options: ReadOptions & { rows: readonly ProjectConversationRun[] }):
-  Promise<GetAgentRunResponse>[] {
-  const { scope, baseUrl, fetchImpl, conversationId, rows } = options;
-  return rows.map(async (row) => {
-    const run = await getAgentRun({ baseUrl, fetchImpl, projectId: scope.project_id, runId: row.run_id });
-    if (!sameScope(run.project_scope, scope) || run.run_id !== row.run_id
-      || run.conversation_id !== conversationId) throw new Error("Run Scope mismatch");
-    return run;
-  });
+export async function readNewestRun(options: ReadOptions & { row: ProjectConversationRun }): Promise<GetAgentRunResponse> {
+  const { scope, baseUrl, fetchImpl, conversationId, row } = options;
+  const run = await getAgentRun({ baseUrl, fetchImpl, projectId: scope.project_id, runId: row.run_id });
+  if (!sameScope(run.project_scope, scope) || run.run_id !== row.run_id
+    || run.conversation_id !== conversationId) throw new Error("Run Scope mismatch");
+  return run;
 }

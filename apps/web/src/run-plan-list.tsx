@@ -1,6 +1,5 @@
-import type {
-  GetAgentRunResponse, PlanStepStatusInspect,
-} from "../../../generated/typescript/storyos-public-release-1/client.mjs";
+import type { PlanStepStatusInspect } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
+import type { ShownRun } from "./assistant-run-outcome.ts";
 
 /** The accessible name of the mark of each state of a step. */
 const MARK_NAMES: Record<PlanStepStatusInspect, string> = {
@@ -15,7 +14,7 @@ const MARK_NAMES: Record<PlanStepStatusInspect, string> = {
  * without colour alone, and the panel shows no other new text. The list has no control. A Run with no plan shows no
  * list.
  */
-export function RunPlanList({ run }: { run: GetAgentRunResponse }) {
+export function RunPlanList({ run }: { run: ShownRun }) {
   const steps = run.plan ?? [];
   // The style sheet removes the list markers, so Safari needs the list role to keep the list for VoiceOver.
   return steps.length === 0 ? null

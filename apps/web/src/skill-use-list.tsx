@@ -1,5 +1,4 @@
-import type { GetAgentRunResponse } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
-import { settledRun } from "./assistant-run-outcome.ts";
+import { settledRun, type ShownRun } from "./assistant-run-outcome.ts";
 
 /**
  * The Skills that a settled Run used, in one line with each name one time, in the order of the Run read (ADR 0108
@@ -8,7 +7,7 @@ import { settledRun } from "./assistant-run-outcome.ts";
  * for each history turn, from the Run read that it holds for the turn. A Run with no Skill shows no line. The line
  * has no control and shows no `SKILL.md` (ADR 0040).
  */
-export function SkillUseList({ run }: { run: GetAgentRunResponse }) {
+export function SkillUseList({ run }: { run: ShownRun }) {
   const names = [...new Set((settledRun(run) ? run.skill_uses ?? [] : []).map((use) => use.name))];
   return names.length === 0 ? null
     : <p className="assistant-skill-uses" data-assistant-skill-uses="">用了技能：{names.join("、")}</p>;

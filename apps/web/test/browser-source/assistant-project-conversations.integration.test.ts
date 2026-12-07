@@ -104,8 +104,14 @@ async function openPanel(setup: Setup) {
       if (rows.length === 0) return problem("resource_unavailable", 404);
       return jsonResponse({ ...conversationFixture, project_scope: scope, conversation_id: conversationId,
         completeness: setup.truncated === true ? "truncated" : "complete",
-        runs: rows.map((run) => ({ run_id: run.runId, author_message: run.message, chapter_id: CHAPTER,
-          status: run.status, created_at: "2026-11-16T09:30:00.000Z" })), ...setup.conversationOverride });
+        // Each row has the shown data of the Run read of its Run (ADR 0115).
+        runs: rows.map((run) => {
+          const read = runRead(run);
+          return { run_id: run.runId, author_message: run.message, chapter_id: CHAPTER, status: run.status,
+            created_at: "2026-11-16T09:30:00.000Z", steering_inputs: [], decision: read.decision, results: read.results,
+            unknown_create_successor: read.unknown_create_successor,
+            ...run.uses === undefined ? {} : { skill_uses: run.uses } };
+        }), ...setup.conversationOverride });
     }
     if (runs.some((run) => name === `GET /agent-runs/${run.runId}/watch`)) return watch.answer(init);
     const read = runs.find((run) => name === `GET /agent-runs/${run.runId}`);
@@ -256,14 +262,27 @@ it("opens an earlier Conversation with only its exchanges, the oldest first",
       .toEqual({
         opened: [["更早的消息没有显示。", "A first", "$dialogue-style-guide", "Answer to A first"],
           ["A second", "Answer to A second"]],
-        requests: ["GET /conversations", `GET /conversations/${A}`, `GET /agent-runs/${id("f11")}`,
-          `GET /agent-runs/${id("f12")}`],
+        requests: ["GET /conversations", `GET /conversations/${A}`, `GET /agent-runs/${id("f12")}`],
         reloaded: [["更早的消息没有显示。", "A first", "$dialogue-style-guide", "Answer to A first"],
           ["A second", "Answer to A second"]],
         // A reload reads the newest Run of the recorded Conversation, and not the Conversation again.
         reloadRequests: [`GET /agent-runs/${id("f12")}`],
       });
   });
+
+// ADR 0115: the Conversation read has the shown data of each Run, so only the newest Run gets a Run read.
+it("opens a Conversation of 3 Runs with one Conversation read and one Run read, and shows each result", async () => {
+  const three = [...earlier, run(id("f16"), A, "A third")];
+  const panel = await openPanel({ runs: three, stored: current, list: [entry(A, "A first", "2026-11-16T09:45:00.000Z")] });
+  panel.requests.length = 0;
+  await panel.open(A);
+
+  expect({ opened: panel.exchanges(), requests: panel.requests }).toEqual({
+    opened: [["A first", "$dialogue-style-guide", "Answer to A first"], ["A second", "Answer to A second"],
+      ["A third", "Answer to A third"]],
+    requests: ["GET /conversations", `GET /conversations/${A}`, `GET /agent-runs/${id("f16")}`],
+  });
+});
 
 it("opens an earlier Conversation when the browser storage is full, and only the reload record is lost", async () => {
   const panel = await openPanel({ runs: earlier, stored: current, list: [entry(A, "A first", "2026-11-16T09:45:00.000Z")],
@@ -328,15 +347,14 @@ it("shows an empty panel in a new browser session and reads no Conversation", as
 });
 
 it.each([
-  ["a Conversation of the Project", { requested: A }, [`GET /conversations/${A}`, `GET /agent-runs/${id("f11")}`,
-    `GET /agent-runs/${id("f12")}`], null],
+  ["a Conversation of the Project", { requested: A }, [`GET /conversations/${A}`, `GET /agent-runs/${id("f12")}`],
+    null],
   ["a value that is not a UUID", { requested: "conversation-a" }, [], NOT_FOUND],
   ["a Conversation that the Host does not give", { requested: MISSING }, [`GET /conversations/${MISSING}`], NOT_FOUND],
   ["a response of another Project Scope", { requested: A,
     conversationOverride: { project_scope: { ...scope, project_id: id("f98") } } }, [`GET /conversations/${A}`], NOT_FOUND],
-  // The Run reads go together, so the second read starts before the first one answers.
   ["a Run read of another Conversation", { requested: A, runOverride: { conversation_id: B } },
-    [`GET /conversations/${A}`, `GET /agent-runs/${id("f11")}`, `GET /agent-runs/${id("f12")}`], NOT_FOUND],
+    [`GET /conversations/${A}`, `GET /agent-runs/${id("f12")}`], NOT_FOUND],
   ["a panel with a request that is not settled", { requested: A, stored: run(id("f15"), B, "B waits", { status: "queued" }) },
     [`GET /agent-runs/${id("f15")}`, `GET /agent-runs/${id("f15")}/watch`], NOT_FOUND],
 ] as const)("opens the Conversation of the address for %s, or gives one sentence", async (_, setup, requests, status) => {

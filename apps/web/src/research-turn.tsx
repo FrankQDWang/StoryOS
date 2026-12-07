@@ -5,9 +5,11 @@ import {
   getResearchArtifact, listResearchSources,
 } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import type {
-  GetAgentRunResponse, ListResearchSourcesResponse, ResearchArtifactInspect,
+  ListResearchSourcesResponse, ResearchArtifactInspect,
 } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
-import { researchArtifactLines, researchSourceLines, settledRun } from "./assistant-run-outcome.ts";
+import {
+  researchArtifactLines, researchSourceLines, settledRun, type ShownRun,
+} from "./assistant-run-outcome.ts";
 import type { AssistantContext } from "./writing-assistant-panel.tsx";
 
 type ReadContext = Pick<AssistantContext, "scope" | "baseUrl" | "fetchImpl">;
@@ -50,12 +52,12 @@ function readArtifact(context: ReadContext, runId: string, researchArtifactId: s
   });
 }
 
-function researchArtifactId(run: GetAgentRunResponse): string | undefined {
+function researchArtifactId(run: ShownRun): string | undefined {
   return run.decision.kind === "research_synthesis" ? run.decision.research_artifact_id : undefined;
 }
 
 /** A Run whose decision is a function request or a research synthesis, so that it can have research sources. */
-export function researchDecision(run: GetAgentRunResponse): boolean {
+export function researchDecision(run: ShownRun): boolean {
   return run.decision.kind === "tool_request" || run.decision.kind === "research_synthesis";
 }
 
@@ -66,7 +68,7 @@ export function researchDecision(run: GetAgentRunResponse): boolean {
  */
 export function ResearchTurn({ context, run, artifactId = researchArtifactId(run), history = false, children }: {
   context: ReadContext;
-  run: GetAgentRunResponse;
+  run: ShownRun;
   /** The Research Artifact of the Run that the turn shows. */
   artifactId?: string | undefined;
   /** A history turn of a synthesis shows its sources only with its Artifact, so a failed Artifact read shows only
