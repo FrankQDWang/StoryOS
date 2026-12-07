@@ -35,11 +35,14 @@ fn a_run_with_each_kind_of_shown_data_gives_each_field_and_no_context() {
                 input_snapshot_id: None,
                 model_attempt_id: None,
             }],
-            decision: AgentRunDecisionInspect::Advisory {
+            decision: AgentRunDecisionInspect::ProseChange {
                 decision_id: DECISION.to_owned(),
                 selected: true,
                 text: "Kept the voice.".to_owned(),
+                producer_input: "[]".to_owned(),
+                locations: Some(Vec::new()),
                 continuation_binding_id: None,
+                opened_proposal_id: Some(PROPOSAL.to_owned()),
             },
             results: vec![
                 AgentRunResultInspect::Proposal {
@@ -89,8 +92,10 @@ fn a_run_with_each_kind_of_shown_data_gives_each_field_and_no_context() {
             "run_id": RUN, "author_message": "Revise this passage.", "chapter_id": CHAPTER,
             "status": "completed", "created_at": "2026-12-07T09:30:00.000Z",
             "steering_inputs": [{"steering_input_id": STEERING, "author_message": "Keep the voice."}],
-            "decision": {"kind": "advisory", "decision_id": DECISION, "selected": true,
-                         "text": "Kept the voice.", "continuation": {"kind": "absent"}},
+            "decision": {"kind": "prose_change", "decision_id": DECISION, "selected": true,
+                         "text": "Kept the voice.", "producer_input": "[]", "locations": [],
+                         "continuation": {"kind": "absent"}, "authoritative": false,
+                         "opened_proposal": {"kind": "present", "proposal_id": PROPOSAL}},
             "results": [
                 {"kind": "proposal", "decision_id": DECISION, "proposal_id": PROPOSAL, "locations": []},
                 {"kind": "answer", "decision_id": DECISION, "text": "Kept the voice."}

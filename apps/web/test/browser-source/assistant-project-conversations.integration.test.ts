@@ -22,6 +22,8 @@ const scope = { owner_user_id: OWNER, project_id: PROJECT };
 const id = (suffix: string) => `018f0000-0000-7001-8000-000000000${suffix}`;
 const [A, B, C] = [id("f01"), id("f02"), id("f03")];
 const NOT_FOUND = "找不到这段对话。";
+// The reads of each mount of the panel.
+const MOUNTED = ["GET /assistance", "GET /skills"];
 const SKILL: SkillUseInspect = { provenance: "author_selected", name: "dialogue-style-guide" };
 
 type StoredRun = { runId: string; conversationId: string; message: string; status: AgentRunStatus; uses?: SkillUseInspect[];
@@ -31,7 +33,7 @@ type StoredRun = { runId: string; conversationId: string; message: string; statu
 const MISSING = id("f04");
 
 type Setup = {
-  runs?: StoredRun[];
+  runs?: readonly StoredRun[];
   /** The Run of this browser session that `sessionStorage` holds. */
   stored?: StoredRun;
   list?: ProjectConversationEntry[] | "failed" | "other_scope";
@@ -91,11 +93,11 @@ async function openPanel(setup: Setup) {
     const path = new URL(input instanceof Request ? input.url : input).pathname;
     // A path outside the Project keeps its prefix, so it matches no route.
     const name = `${init?.method ?? "GET"} ${path.startsWith(`${P}/`) ? path.slice(P.length) : `outside ${path}`}`;
+    requests.push(name);
     if (name === "GET /assistance") return jsonResponse({ ...assistanceFixture, project_scope: scope });
     if (name === "GET /skills") return jsonResponse({ ...skillsFixture, project_scope: scope, skills: [] });
     if (name === "GET /manuscript/tree") return jsonResponse({ ...treeFixture, project_scope: scope,
       snapshot: { ...treeFixture.snapshot, project_scope: scope } });
-    requests.push(name);
     // The current exchange reads its research sources, as today. A Run with no research has empty lists.
     const sources = newest(name, "/research-sources");
     if (sources !== undefined) return jsonResponse({ ...sourcesFixture, project_scope: scope, run_id: sources.runId,
@@ -277,7 +279,7 @@ it("opens an earlier Conversation with only its exchanges, the oldest first",
         reloaded: [["更早的消息没有显示。", "A first", "$dialogue-style-guide", "Answer to A first"],
           ["A second", "Answer to A second"]],
         // A reload reads the newest Run of the recorded Conversation, and not the Conversation again.
-        reloadRequests: [`GET /agent-runs/${id("f12")}`],
+        reloadRequests: [...MOUNTED, `GET /agent-runs/${id("f12")}`],
       });
   });
 
@@ -359,12 +361,13 @@ it("follows the newest Run of an opened Conversation until it settles, with the 
 it("shows an empty panel in a new browser session and reads no Conversation", async () => {
   const panel = await openPanel({ runs: earlier });
 
-  expect({ exchanges: panel.exchanges(), requests: panel.requests }).toEqual({ exchanges: [], requests: [] });
+  expect({ exchanges: panel.exchanges(), requests: panel.requests }).toEqual({ exchanges: [], requests: MOUNTED });
 });
 
 it.each([
-  ["a Conversation of the Project", { requested: A }, [`GET /conversations/${A}`, `GET /agent-runs/${id("f12")}`],
-    null],
+  // A Run of its own, so that no earlier test read its sources.
+  ["a Conversation of the Project", { requested: A, runs: [earlier[0]!, run(id("f17"), A, "A second")] },
+    [`GET /conversations/${A}`, `GET /agent-runs/${id("f17")}`, `GET /agent-runs/${id("f17")}/research-sources`], null],
   ["a value that is not a UUID", { requested: "conversation-a" }, [], NOT_FOUND],
   ["a Conversation that the Host does not give", { requested: MISSING }, [`GET /conversations/${MISSING}`], NOT_FOUND],
   ["a response of another Project Scope", { requested: A,
@@ -378,7 +381,7 @@ it.each([
   const shown = panel.exchanges().filter((exchange) => exchange.some((line) => line?.startsWith("A")));
 
   expect({ requests: panel.requests, status: panel.status(), shown: shown.length }).toEqual({
-    requests, status, shown: status === null ? 2 : 0 });
+    requests: [...MOUNTED, ...requests], status, shown: status === null ? 2 : 0 });
 });
 
 // ADR 0108, section 1 (#1994): a message sent during the automatic save waits for that save.

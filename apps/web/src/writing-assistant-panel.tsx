@@ -989,20 +989,18 @@ export function WritingAssistantPanel({
       ...(newestShown?.skillNames === undefined ? {} : { skillNames: newestShown.skillNames }) }
     : reference === undefined || fresh ? undefined : { ...reference, ...(run === undefined ? {} : { run }) };
   const currentRun = current?.run;
+  const shownRun = currentRun ?? newestShown?.run;
   const currentTerminal = currentRun !== undefined && settledRun(currentRun);
   // The text that the model writes while the Run works (ADR 0109 section 2).
   const preview = currentRun === undefined ? undefined : shownPreview(currentRun);
   const busy = sending || opening !== undefined;
 
   /**
-   * The plan, the Subruns, and the results of an earlier exchange, and of the settled newest Run of an opening
-   * Conversation before its Run read answers. They have no control: the button "用到故事里" stays with the current Run
-   * after its Run read, because it sends in the current Conversation.
+   * The results of an earlier exchange, and of the settled newest Run of an opening Conversation before its Run read
+   * answers. They have no control: the button "用到故事里" stays with the current Run after its Run read, because it
+   * sends in the current Conversation.
    */
   const exchangeResults = (exchange: Pick<TranscriptExchange, "run" | "result"> & { chapterId: string }) => <>
-    {exchange.run === undefined ? null : <RunPlanList run={exchange.run} />}
-    {exchange.run === undefined ? null
-      : <SubrunList run={exchange.run} context={context} />}
     {exchange.run !== undefined && runResults(exchange.run) !== undefined
       ? <RunResultList run={exchange.run} results={runResults(exchange.run)!} context={context} history
         tree={context?.tree} sourceChapterId={exchange.chapterId} onNavigate={onNavigateProposal} />
@@ -1063,6 +1061,8 @@ export function WritingAssistantPanel({
               {earlierHidden(exchange.runId)}
               <AuthorMessages message={exchange.message} labels={exchange.referenceLabels}
                 skills={exchange.skillNames} run={exchange.run} guidance={exchange.guidance} />
+              {exchange.run === undefined ? null : <RunPlanList run={exchange.run} />}
+              {exchange.run === undefined ? null : <SubrunList run={exchange.run} context={context} />}
               {exchangeResults(exchange)}
             </section>
           ))}
@@ -1070,8 +1070,7 @@ export function WritingAssistantPanel({
             <section className="assistant-exchange" data-assistant-current-run="">
               {earlierHidden(current.runId)}
               <AuthorMessages message={current.message} labels={current.referenceLabels}
-                skills={current.skillNames} run={currentRun ?? newestShown?.run} guidance={current.guidance} />
-              {newestSettled === undefined ? null : exchangeResults(newestSettled)}
+                skills={current.skillNames} run={shownRun} guidance={current.guidance} />
               {/* Before the Run read answers, the row of a Conversation tells if its newest Run is not settled. A
                 waiting Run can be settled with no result, which the row does not tell. */}
               {currentTerminal || newestSettled !== undefined ? null : opening !== undefined && currentRun === undefined
@@ -1079,10 +1078,12 @@ export function WritingAssistantPanel({
                 ? <p className="assistant-status" data-assistant-result-loading="">{RESULT_LOADING_SENTENCE}</p>
                 : <p data-assistant-run-status="">{PROCESSING_WORDS}</p>}
               {/* The plan and the Subruns are below the status line while the Run works, and above the first result
-                after it ends (ADR 0103). */}
-              {currentRun === undefined ? null : <RunPlanList run={currentRun} />}
-              {currentRun === undefined ? null
-                : <SubrunList run={currentRun} context={context} answers={answers} />}
+                after it ends (ADR 0103). They show from the row of an opening Conversation, and one list stays when
+                the Run read of the newest Run answers. */}
+              {shownRun === undefined ? null : <RunPlanList run={shownRun} />}
+              {shownRun === undefined ? null
+                : <SubrunList run={shownRun} context={context} answers={currentRun === undefined ? undefined : answers} />}
+              {newestSettled === undefined ? null : exchangeResults(newestSettled)}
               {currentRun === undefined ? null : runResults(currentRun) !== undefined
                 ? <RunResultList run={currentRun} results={runResults(currentRun)!} context={context} history={false}
                   tree={context?.tree} sourceChapterId={current.chapterId} onNavigate={onNavigateProposal}>

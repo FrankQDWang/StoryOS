@@ -9,6 +9,7 @@ import listFixture from "../../../../generated/golden-wire/storyos-public-releas
 import proposalFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-proposal.json";
 import sourcesFixture from "../../../../generated/golden-wire/storyos-public-release-1/list-research-sources.json";
 import skillsFixture from "../../../../generated/golden-wire/storyos-public-release-1/list-skills.json";
+import subrunFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-subrun.json";
 import steerFixture from "../../../../generated/golden-wire/storyos-public-release-1/steer-agent-run.json";
 import treeFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-manuscript-tree.json";
 import { WritingAssistantPanel } from "../../src/writing-assistant-panel.tsx";
@@ -78,6 +79,8 @@ type Setup = {
   held?: readonly string[];
   /** The status of a row in the read of a Conversation, by Run. Each other row is completed. */
   rows?: Readonly<Record<string, "queued" | "claimed" | "paused">>;
+  /** More shown data of a Run in its row and in its Run read, by Run. */
+  shown?: Readonly<Record<string, object>>;
 };
 
 const proposalRead = (proposalId: string) => jsonResponse({ ...proposalFixture, project_scope: scope,
@@ -89,7 +92,7 @@ const proposalRead = (proposalId: string) => jsonResponse({ ...proposalFixture, 
  * `conversations`, with the Project in the path. A held request answers only after `release`.
  */
 async function openPanel({ conversations, answers = {}, stored: storedRun = STORED, held: heldAtStart = [],
-  rows = {} }: Setup) {
+  rows = {}, shown: more = {} }: Setup) {
   seedProseRequest({ scope, message: storedRun.message, chapterId: CHAPTER, correlationId: id("e6c"),
     idempotencyKey: id("e6d"), snapshotId: id("e6e"), runId: storedRun.runId, conversationId: B });
   const decision = (stored: StoredRun) => stored.decision ?? { kind: "advisory", decision_id: id("e6f"), selected: true,
@@ -99,19 +102,21 @@ async function openPanel({ conversations, answers = {}, stored: storedRun = STOR
   const results = (stored: StoredRun) => {
     const shown = decision(stored) as { kind: string; decision_id: string; text: string;
       locations?: ReturnType<typeof revised>[] };
-    return shown.kind === "prose_change" ? (shown.locations ?? []).map((location) => ({ kind: "proposal",
-      decision_id: shown.decision_id, proposal_id: location.outcome.proposal_id, locations: [location] }))
+    // One result for the one `propose_edit` call, with each of its locations.
+    return shown.kind === "prose_change" ? [{ kind: "proposal", decision_id: shown.decision_id,
+      proposal_id: shown.locations![0]!.outcome.proposal_id, locations: shown.locations }]
       : [{ kind: "answer", decision_id: shown.decision_id, text: shown.text }];
   };
   const runRead = (stored: StoredRun) => jsonResponse({ ...agentRunFixture, project_scope: scope, run_id: stored.runId,
-    conversation_id: stored.conversationId, status: "completed", results: results(stored), decision: decision(stored) });
+    conversation_id: stored.conversationId, status: "completed", results: results(stored), decision: decision(stored),
+    ...more[stored.runId] });
   const runsOf = (conversationId: string) => ALL_RUNS.filter((stored) => stored.conversationId === conversationId);
   // Each row has the shown data of the Run read of its Run (ADR 0115).
   const conversationRead = (conversationId: string) => jsonResponse({ ...conversationFixture, project_scope: scope,
     conversation_id: conversationId, completeness: "complete", runs: runsOf(conversationId).map((stored) => ({
       run_id: stored.runId, author_message: stored.message, chapter_id: CHAPTER,
       status: rows[stored.runId] ?? "completed", created_at: "2026-11-27T09:30:00.000Z", steering_inputs: [],
-      decision: decision(stored), results: rows[stored.runId] === undefined ? results(stored) : [],
+      decision: decision(stored), results: rows[stored.runId] === undefined ? results(stored) : [], ...more[stored.runId],
       unknown_create_successor: { kind: "absent" } })) });
   // The current exchange reads its research sources, as today. A Run with no research has empty lists.
   const current = (stored: StoredRun): [string, () => Response][] => [[runRoute(stored), () => runRead(stored)],
@@ -338,21 +343,42 @@ it("shows the selected Conversation before its newest Run answers, and no part o
 // result of a Run whose row is completed.
 it.each(["queued", "claimed", "paused"] as const)(
   "shows `正在处理…` for the newest Run of a selected Conversation whose row is %s", async (status) => {
-    const panel = await openPanel({ conversations: [A], rows: { [RUNS[2]!.runId]: status } });
+    const plan = [{ text: "Read the chapter.", status: "in_progress" }];
+    const panel = await openPanel({ conversations: [A], rows: { [RUNS[2]!.runId]: status },
+      shown: { [RUNS[2]!.runId]: { plan } } });
     panel.hold(A3);
     await panel.select(A);
     await expect.poll(panel.exchanges)
       .toEqual([["A first", "Answer to A first"], ["A second", "Answer to A second"], ["A third"]]);
-    const held = panel.currentSection()?.querySelector("[data-assistant-run-status]")?.textContent ?? null;
+    // The plan of the row shows below the status line before the Run read answers (ADR 0103 section 2).
+    const held = [...panel.currentSection()!.querySelectorAll("[data-assistant-run-status], [data-assistant-plan] li")]
+      .map((line) => line.textContent);
     await panel.release(A3);
 
     expect({ held, opened: panel.exchanges(), unexpected: panel.unexpected, unused: panel.unused() }).toEqual({
-      held: "正在处理…",
+      held: ["正在处理…", "Read the chapter."],
       opened: A_SHOWN,
       unexpected: [],
       unused: [],
     });
   });
+
+// A Subrun drawer that the author opens from the row of the newest Run stays open when its Run read answers.
+it("keeps the Subrun drawer of the newest Run open when its Run read answers", async () => {
+  const subrun = id("eb2");
+  const subruns = [{ subrun_id: subrun, title: "通读前五章", state: "completed" }];
+  const panel = await openPanel({ conversations: [A], shown: { [RUNS[2]!.runId]: { subruns } }, answers: {
+    [`GET /subruns/${subrun}`]: () => jsonResponse({ ...subrunFixture, project_scope: scope, subrun_id: subrun }) } });
+  panel.hold(A3);
+  await panel.select(A);
+  await panel.click("[data-assistant-current-run] [data-assistant-subrun]");
+  const opened = document.querySelector("[data-subrun-drawer]") !== null;
+  await panel.release(A3);
+
+  expect({ opened, open: document.querySelector("[data-subrun-drawer]") !== null, shown: panel.exchanges(),
+    unexpected: panel.unexpected, unused: panel.unused() })
+    .toEqual({ opened: true, open: true, shown: A_SHOWN, unexpected: [], unused: [] });
+});
 
 // ADR 0115: the Conversation read has the shown data of each Run, so the open reads only the newest Run.
 it("reads only the newest Run of a Conversation of three Runs after its Conversation read", async () => {
