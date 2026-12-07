@@ -106,11 +106,11 @@ pub enum BudgetBounds {
     /// The Contract-Faithful Fake Destination sends nothing.
     NotRequired,
     Unqualified,
-    /// The bounds that the author adopted for the qualification on 2026-10-10 (ADR 0049).
+    /// The bounds that the author adopted for the qualification on 2026-10-10.
     AgentPlanRequestV1,
     /// The bounds that the author adopted for a long Chapter on 2026-10-12 (ADR 0052).
     AgentPlanRequestV2,
-    /// The bounds of V2 with the Tool projection of the request (ADR 0052, ADR 0084).
+    /// The bounds of V2 with the Tool projection of the request (ADR 0084).
     AgentPlanRequestV3,
     /// The bounds of V2 with the Host Tools and the `tool_choice` of the finish rule (ADR 0091).
     AgentPlanRequestV4,

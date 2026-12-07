@@ -170,7 +170,7 @@ async function readJourneyJournal(childWindow: Window): Promise<JourneyJournal> 
     const intentsResult = rows(intentValues, "Journal intents").sort((left, right) =>
       Number(valueAt(left, "local_intent_sequence"))
       - Number(valueAt(right, "local_intent_sequence")));
-    // A fence of a group that left the working set is a retained fence (ADR 0036).
+    // A fence of a group that left the working set is a retained fence.
     const metadataRows = rows(metadataValues, "Journal metadata");
     const fences = [
       ...metadataRows.filter((entry) => stringAt(entry, "key").startsWith("collection_fences:"))

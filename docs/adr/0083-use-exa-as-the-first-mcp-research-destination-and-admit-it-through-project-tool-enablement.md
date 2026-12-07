@@ -6,9 +6,9 @@ The author decided this on 2026-11-03 in conversation, at the start of Stage 5 (
 
 Stage 5 needs one approved MCP research tool before the first Tool Registration, the first ToolCall, and the first captured Source Snapshot can exist. The planning of Stage 5 named no service. Since then the repository changed in ways that a vendor decision must respect:
 
-- A third-party MCP server is an External Processing Destination. The standing grant of [ADR 0051](0051-record-the-standing-grant-scope-and-refuse-a-disclosure-outside-it.md) covers only the model destination. A submission to any other destination needs a Project Destination Grant or a Destination Disclosure Approval, or it refuses.
+- A third-party MCP server is an External Processing Destination. The standing grant of [ADR 0051](0051-record-the-standing-grant-scope-and-refuse-a-disclosure-outside-it.md) covers the model destination. A submission to any other destination needs a Project Destination Grant or a Destination Disclosure Approval, or it refuses.
 - Credentials live in typed settings of the process that uses them, and never in Authoritative State ([ADR 0050](0050-load-server-and-worker-settings-through-one-typed-settings-layer.md)).
-- Adapter crates hold the HTTP and TLS dependency; the Server never depends on a real adapter ([ADR 0039](0039-open-the-model-gateway-seam-between-committed-dispatch-boundaries.md)).
+- Only `storyos-adapter-volcengine-responses` and `storyos-adapter-mcp-client` use an HTTP client, `scripts/verify-workspace-boundaries.py` keeps the real adapters out of the Server, and the Server holds no Provider credential ([ADR 0039](0039-open-the-model-gateway-seam-between-committed-dispatch-boundaries.md)).
 - Issue [#1102](https://github.com/FrankQDWang/StoryOS/issues/1102) planned a one-shot Destination Disclosure Approval outside the standing grant as the Stage 5 path for a new destination.
 - The author read the public Exa documentation and the Volcengine MCP documentation on 2026-11-03. The facts below come from that reading; S5-01a verifies them against the live server and records the Discovery Record under `docs/research/`.
 
@@ -48,7 +48,7 @@ The model decides itself when it searches the web and when it reads a page. Both
 
 - Stage 5 has one live external dependency beyond the model Provider. Its availability, its schema drift, and its cost are the operator's. The Registration quarantine of S5-01b makes drift visible, not silent.
 - 2026-11-10 (S5-03): the quarantine event is a Run Event (`tool_registration_quarantined` in `agent_run_events`) of the Run whose drift check found the drift. The quarantine itself stays on the global Registration revision row.
-- The operator spends from the Exa account for each search and each page. Each live request of an executor needs the author's planned count on the ticket, as ADR 0049 requires for the model route.
+- The operator spends from the Exa account for each search and each page. Each live request of an executor needs a planned count on the ticket before the run, as "Live model requests" in `docs/agents/delivery.md` requires for the model route.
 - The source classes of the Context contract grow by `tool_result`, `agent_query`, and `agent_url_selection`. The Context contract document records them when S5-03 and S5-05 land.
 - [GLOSSARY.md](../../GLOSSARY.md) and the tool glossary get the terms Project Destination Grant scope `research_tool_v1` and Research Artifact when their tickets land.
 - The External MCP Surface of [ADR 0082](0082-keep-room-for-an-external-mcp-surface.md) is not affected: the Exa Registration is a Tool Registration of a client, and the four constraints of ADR 0082 stay in force.

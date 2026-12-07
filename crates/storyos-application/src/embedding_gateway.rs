@@ -134,7 +134,7 @@ pub trait EmbeddingProviderAdapter: Sync {
     ) -> impl Future<Output = EmbeddingObservation> + Send;
 }
 
-/// Sends one embedding request of the Project of `scope` in the order of ADR 0039. `registration`
+/// Sends one embedding request of the Project of `scope` in the order of the Model Gateway. `registration`
 /// is the embedding configuration of the deployment; `None` refuses with
 /// `embedding_not_configured`.
 #[tracing::instrument(skip_all, fields(

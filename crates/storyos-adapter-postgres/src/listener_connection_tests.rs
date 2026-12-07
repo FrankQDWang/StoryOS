@@ -426,7 +426,7 @@ fn lines_of(projection: &Projection, target: &str) -> Vec<(String, bool)> {
         .collect()
 }
 
-/// ADR 0047: the three events of the listener connection, as the JSON formatter of the binaries
+/// The three events of the listener connection, as the JSON formatter of the binaries
 /// writes them, have their fields and no span, also when the caller starts the listener inside a
 /// span. The line of the span of the caller shows that the formatter writes spans.
 #[tokio::test(start_paused = true)]

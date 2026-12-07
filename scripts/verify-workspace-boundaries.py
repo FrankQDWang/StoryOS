@@ -26,7 +26,7 @@ forbidden = [path for path in manifests if "/.reference/" in str(path)]
 if manifests != expected or forbidden:
     raise SystemExit(f"unexpected workspace manifests: {manifests}; forbidden: {forbidden}")
 
-# ADR 0039: a Model Provider Adapter for a real Provider stays out of the Server, the Worker
+# A Model Provider Adapter for a real Provider stays out of the Server (ADR 0039), the Worker
 # library, and persistence. The Server may use the Contract-Faithful Fake Destination adapter.
 dependencies = {
     package["name"]: {

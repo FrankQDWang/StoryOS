@@ -24,7 +24,7 @@ The Host sends the earlier turns of a Project Conversation from the records that
 
 ### 2. The earlier turns
 
-- An earlier turn is one earlier completed Run of the author in the same Project Conversation. A Run that is refused, cancelled, or in progress gives no turn. These are the Runs that the Provider conversation of ADR 0053 holds.
+- An earlier turn is one earlier completed Run of the author in the same Project Conversation. A Run that is refused, cancelled, or in progress gives no turn. These are the Runs that the Provider conversation holds.
 - A turn has these messages, in this order: the author message of the Run, each steering input that a RunStep of the Run read, and the final answer text of the Run. A Run with no final answer text gives only the messages of the author.
 - Each message has its exact text. The Tool calls and the Tool results of an earlier turn are not a part of it. The model reads the manuscript and Agent Memory with its Tools, and the current input has the current Working Target.
 - A message of the author has the source class `author_instruction`, as in ADR 0093 section 6. A final answer has a new source class for an earlier answer of the assistant. It is Data-only Context: it is model output, and it has no Instruction Authority.
@@ -45,7 +45,7 @@ The earlier turns of one request have at most 100,000 counted tokens (the count 
 
 ### 5. The request form
 
-The implementing ticket records the exact texts, the mapping revision, the Model Registration, and the grant scope revision here and in ADR 0053 and [ADR 0051](0051-make-the-project-destination-grant-a-standing-grant.md).
+The implementing ticket records the exact texts, the mapping revision, the Model Registration, and the grant scope revision in the code.
 
 - **The source class.** A final answer has the source class `earlier_answer`.
 - **The Operation Requirement.** The field `earlier_turns` of the Operation Requirement of a RunStep records the earlier turns that its record selected. It has `sources`, in the order of the items, and `older_turns_left_out`. Each source has `run_id`, `message_id`, and `message_kind` (`author` or `answer`). The `message_id` is the identity of the Run for its author message, the identity of the steering input, or the identity of the Model Attempt of the final answer. It is also the Context Source Version of the item.
@@ -56,8 +56,8 @@ The implementing ticket records the exact texts, the mapping revision, the Model
   ```
 
   When the limit left out one or more turns, the next line is `Older turns are left out.`, and one empty line follows it. Then each turn follows, with one empty line between two turns and between two messages. The first line of a turn is `[turn <n>]`, where the oldest turn that the request sends has the number 1. Each message of the author has the line `Author:` before its text, and the final answer has the line `Assistant:` before its text. A request with no earlier-turn item has the bytes of the mapping `storyos.volcengine-agent-plan.responses.create.v11`.
-- **The mapping and the Model Registration.** The mapping is `storyos.volcengine-agent-plan.responses.create.v12`, and the head Model Registration is `018f0000-0000-7001-8000-00000000fa26` (ADR 0053, amendment of 2026-11-23). The fake tool loop Registration `fa18` keeps its revision, and the wire of the fake destination has the earlier turns.
-- **The grant scope.** The scope revision `project_writing_assistance_v7` names the source class `earlier_answer` (ADR 0051, amendment of 2026-11-23).
+- **The mapping and the Model Registration.** The mapping is `storyos.volcengine-agent-plan.responses.create.v12`, and the head Model Registration is `018f0000-0000-7001-8000-00000000fa26` (ADR 0053). The fake tool loop Registration `fa18` keeps its revision, and the wire of the fake destination has the earlier turns.
+- **The grant scope.** The scope revision `project_writing_assistance_v7` names the source class `earlier_answer` (ADR 0051).
 
 ### 6. The notice of the panel goes
 

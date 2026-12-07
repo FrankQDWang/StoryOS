@@ -1,6 +1,6 @@
 //! The schedule of background Memory work (ADR 0094 sections 5 and 6, writer 2). For a Project
 //! Conversation: the due time after the completion of a Run of the author, the decision for a
-//! claimed row from the facts that the store loads (ADR 0039), and the bounded input text of a
+//! claimed row from the facts that the store loads, and the bounded input text of a
 //! Conversation capture. For a Project: the due time of a consolidation pass and the decision for
 //! its claimed row. Each time rule gets its times as values.
 

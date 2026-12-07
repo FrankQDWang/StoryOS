@@ -192,7 +192,7 @@ fn a_range_gives_its_blocks_and_the_header_names_them() {
     );
 }
 
-/// ADR 0039: the first refusal is `chapter_not_found`, for a number that no live Chapter has.
+/// The first refusal is `chapter_not_found`, for a number that no live Chapter has.
 /// The store gives only the live Chapters, so after the author removes the last Chapter, its
 /// number is above the count, as in the third case.
 #[test]
@@ -232,7 +232,7 @@ fn a_number_of_no_live_chapter_is_refused() {
     );
 }
 
-/// ADR 0039 and ADR 0095 section 1: the second refusal is `block_range_invalid`: `first_block`
+/// ADR 0095 section 1: the second refusal is `block_range_invalid`: `first_block`
 /// is below 1 or above the count of the Blocks, or `last_block` is below `first_block`. The
 /// result gives the count of the Blocks.
 #[test]

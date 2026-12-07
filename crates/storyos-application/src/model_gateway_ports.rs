@@ -13,8 +13,8 @@ pub use storyos_core::{PriorInput, PriorResponseCalls, RequestBounds};
 
 use crate::{ClaimedAgentRun, CompleteAgentRun, CompleteAgentRunError};
 
-/// The most provisional Model Stream Events that an adapter sends to the sink in one commit
-/// (ADR 0039). Each terminal item event commits at once.
+/// The most provisional Model Stream Events that an adapter sends to the sink in one commit.
+/// Each terminal item event commits at once.
 pub const PROVISIONAL_STREAM_EVENT_BOUND: usize = 64;
 
 /// The longest time between two commits of one streamed exchange, also when no event arrives.

@@ -1,5 +1,5 @@
 //! The input and the outcome of a consolidation pass (ADR 0094 sections 6 and 8): the Context
-//! Assembly of its one RunStep from the facts that the store loads (ADR 0039), the outcomes, and
+//! Assembly of its one RunStep from the facts that the store loads, the outcomes, and
 //! the outcome of a pass whose Run ends with no settled output call.
 
 use crate::assemble_context::{
@@ -323,7 +323,7 @@ impl ConsolidationOutcome {
     }
 }
 
-/// The failure reason of a running pass from the facts of its Run (ADR 0039). `None`: the pass
+/// The failure reason of a running pass from the facts of its Run. `None`: the pass
 /// continues. A pass that ends with no settled `apply_memory_operations` call fails, and it
 /// applies nothing.
 pub fn consolidation_failure(end: CaptureRunEnd<'_>) -> Option<&str> {

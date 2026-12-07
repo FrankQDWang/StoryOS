@@ -6,7 +6,7 @@ The author decided this on 2026-11-20, during the cleanup of the Stage 5 to Stag
 
 The Local Edit Journal is IndexedDB version 5. Before this decision, the Web had these paths for data that an earlier client wrote:
 
-- The upgrade of a version 3 or version 4 Journal to version 5 (ADR 0036, ADR 0065).
+- The upgrade of a version 3 or version 4 Journal to version 5 (ADR 0065).
 - A read-only reader of a version 4 Journal that did not upgrade. It gave the local unsent text of each Chapter in a panel and in a file.
 - The read rule of ADR 0073 for a stored record or Submission Group of the removed Refused Edit Draft path.
 - The removal at load of a stored Replan entry of an earlier page (ADR 0064).

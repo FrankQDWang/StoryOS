@@ -11,10 +11,10 @@ export type ShownRun = Pick<ProjectConversationRun, "run_id" | "status" | "steer
   | "skill_uses" | "manuscript_uses" | "plan" | "subruns" | "unknown_create_successor">
   & { results?: AgentRunResultInspect[] | undefined };
 
-/** The sentence for a request whose result did not arrive. The author approved it (ADR 0057). */
+/** The sentence for a request whose result did not arrive. The author approved it (#1132). */
 export const NO_RESULT_SENTENCE = "没有收到这次的结果，正文没有改动。请开始新对话重试。";
 
-/** The sentence for a request after one without a result. The author approved it (ADR 0057). */
+/** The sentence for a request after one without a result. The author approved it (#1132). */
 export const PREVIOUS_REQUEST_UNRESOLVED_SENTENCE = "上一条请求还没有结果，请开始新对话。";
 
 /** The sentence for a request that the model destination refused. The author approved it (#1110). */

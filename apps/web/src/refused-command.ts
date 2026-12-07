@@ -17,7 +17,7 @@ export function refusedWith(error: unknown,
   }
 }
 
-/** Whether the Server refused a Command Challenge. The same idempotency key gets the refused nonce again (ADR 0038). */
+/** Whether the Server refused a Command Challenge. The same idempotency key gets the refused nonce again. */
 export const challengeRefused = (error: unknown): boolean => refusedWith(error, "challenge_invalid");
 
 /** Removes `flight` from `flights`. A newer flight of the same intent stays. */

@@ -1,5 +1,5 @@
-//! The validation of the operations of one `apply_memory_operations` call in list order (ADR 0039,
-//! ADR 0094 sections 6 and 8). It checks the shape of each action and the list. It applies the
+//! The validation of the operations of one `apply_memory_operations` call in list order (ADR
+//! 0094 sections 6 and 8). It checks the shape of each action and the list. It applies the
 //! write rule of S7-D1a2 and the delete marks, and it gives the versions of a merge. A conflict
 //! flag has its own module.
 
@@ -94,7 +94,7 @@ fn named_entries(candidate: &MemoryOperationCandidate) -> Vec<u64> {
         .collect()
 }
 
-/// Validates each operation of one call in list order (ADR 0039, ADR 0094 sections 6 and 8).
+/// Validates each operation of one call in list order (ADR 0094 sections 6 and 8).
 /// `entries` are the current entries at the pinned Memory revision, `observations` are the
 /// observations of the input, from number 1, and `marks` are the delete marks of the author. Each
 /// admitted operation counts for the operations after it, and a refused operation does not stop

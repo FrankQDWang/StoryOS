@@ -49,7 +49,7 @@ export type QuietRefusal = "incomplete_semantic_intent" | "unsettled_input" | "j
 export interface EditorSessionWritingController {
   /** Accepts one captured edit. `blocks` is the manuscript that the editor shows after the edit. */
   capture(edit: CapturedEdit, origin: InputOrigin, blocks?: readonly ManuscriptParagraph[]): void;
-  /** Abandons an Author Undo in progress. The editor calls it at new input and when it closes (ADR 0038). */
+  /** Abandons an Author Undo in progress. The editor calls it at new input and when it closes. */
   abandonUndo(): void;
   /** Shows input that is not captured yet, for example an IME composition, as `saving`. */
   showSaving(blocks?: readonly ManuscriptParagraph[]): void;
@@ -60,7 +60,7 @@ export interface EditorSessionWritingController {
   flush(): Promise<void>;
   whenIdle(): Promise<void>;
   /**
-   * Starts one Author Undo with the rules of ADR 0038. Does nothing while an Undo is in progress.
+   * Starts one Author Undo (ADR 0038). Does nothing while an Undo is in progress.
    * Resolves with the Proposal that the Undo changed, or `undefined` when it has no result to show.
    * A compensation also gives the Current Chapter after the Undo, because an Undo can change it (ADR 0026).
    */
@@ -73,7 +73,7 @@ export interface EditorSessionWritingController {
     : Promise<{ kind: "ran"; result: Result } | { kind: "refused"; reason: QuietRefusal }>;
   /** True during an IME composition, and while captured input waits outside the Journal. */
   hasIncompleteInput(): boolean;
-  /** True from the start of an Author Undo to its end. A closed editor abandons it (ADR 0038). */
+  /** True from the start of an Author Undo to its end. A closed editor abandons it. */
   undoInProgress(): boolean;
   canAcceptInput(hardBoundary: boolean, candidate?: { proposalId: string; operationId: string }): boolean;
   /** An IME composition holds submission until it ends. */
@@ -255,7 +255,7 @@ export function createEditorSessionWritingController({
   const stopInput = (): void => {
     if (inputStopped || failed) return;
     inputStopped = true;
-    // Otherwise the wait saves the frozen group after input stopped (ADR 0036).
+    // Otherwise the wait saves the frozen group after input stopped.
     clearIdle();
     cancelWait();
     onFailure(new InputBoundStopError());

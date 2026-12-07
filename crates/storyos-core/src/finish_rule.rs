@@ -284,7 +284,7 @@ pub fn apply_finish_rule(
 
 /// The final answer of a response of the last RunStep: the text of its messages. A
 /// response that is not complete, or that has an incomplete item, a refusal, or a Tool item,
-/// makes no Agent Decision (ADR 0052).
+/// makes no Agent Decision.
 fn closing_answer(
     response_state: StreamItemState,
     items: &[NativeStreamItem],
