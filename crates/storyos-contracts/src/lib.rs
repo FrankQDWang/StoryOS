@@ -220,7 +220,7 @@ pub use release1_project_conversation::{
     LIST_PROJECT_CONVERSATIONS_RESPONSE_SCHEMA_ID, ListProjectConversationsResponse,
     PROJECT_CONVERSATION_LABEL_MAX_CHARACTERS, PROJECT_CONVERSATION_LIST_MAX_ENTRIES,
     PROJECT_CONVERSATION_RUNS_MAX_ENTRIES, ProjectConversationCompleteness,
-    ProjectConversationEntry, ProjectConversationRun,
+    ProjectConversationEntry, ProjectConversationRun, ProjectConversationSteeringInput,
 };
 pub use release1_project_export::{
     EXPORT_PROJECT_ARCHIVE_DIGEST_PROFILE, EXPORT_PROJECT_ARCHIVE_METHOD,

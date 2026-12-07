@@ -20,6 +20,7 @@ use uuid::Uuid;
 
 mod accept_proposal;
 mod acknowledgement_hold;
+mod agent_run_shown;
 mod author_edit;
 mod author_edit_outcome;
 mod cancel_agent_run;

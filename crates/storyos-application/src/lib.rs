@@ -214,9 +214,9 @@ pub use project_command::{
     StructureApplied, StructureAuthority, StructureAuthorityEvidence, StructureSettlement,
 };
 pub use project_conversations::{
-    ProjectConversationList, ProjectConversationListItem, ProjectConversationRead,
-    ProjectConversationReader, ProjectConversationRunItem, list_project_conversations,
-    read_project_conversation,
+    AgentRunShown, ProjectConversationList, ProjectConversationListItem, ProjectConversationRead,
+    ProjectConversationReader, ProjectConversationRunItem, StoredConversationRuns,
+    list_project_conversations, read_project_conversation,
 };
 pub use project_export::{
     ArchiveExportOperation, ArchiveExportRefusal, ExportOperationPage, ExportOperationProgress,

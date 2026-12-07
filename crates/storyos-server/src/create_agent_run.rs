@@ -250,67 +250,10 @@ pub(super) async fn read_agent_run(
         context: inspect_context(&record.context, record.adapter),
         decision: inspect_decision(&record.decision),
         results: record.results,
-        skill_uses: record
-            .skill_uses
-            .filter(|uses| !uses.is_empty())
-            .map(|uses| {
-                uses.into_iter()
-                    .map(|skill_use| match skill_use {
-                        storyos_core::SkillUse::AuthorSelected { name } => {
-                            contracts::SkillUseInspect::AuthorSelected { name }
-                        }
-                        storyos_core::SkillUse::AgentSelected { name, reason } => {
-                            contracts::SkillUseInspect::AgentSelected { name, reason }
-                        }
-                    })
-                    .collect()
-            }),
-        manuscript_uses: record
-            .manuscript_uses
-            .filter(|uses| !uses.is_empty())
-            .map(|uses| {
-                uses.into_iter()
-                    .map(|manuscript_use| match manuscript_use {
-                        storyos_core::ManuscriptUse::ChapterRead { chapter_id, title } => {
-                            contracts::ManuscriptUseInspect::ChapterRead { chapter_id, title }
-                        }
-                        storyos_core::ManuscriptUse::KeywordSearch { query } => {
-                            contracts::ManuscriptUseInspect::KeywordSearch { query }
-                        }
-                        storyos_core::ManuscriptUse::HybridSearch { question } => {
-                            contracts::ManuscriptUseInspect::HybridSearch { question }
-                        }
-                    })
-                    .collect()
-            }),
-        plan: record.plan.map(|steps| {
-            steps
-                .into_iter()
-                .map(|step| contracts::PlanStepInspect {
-                    text: step.text,
-                    status: match step.status {
-                        storyos_core::PlanStepStatus::Pending => {
-                            contracts::PlanStepStatusInspect::Pending
-                        }
-                        storyos_core::PlanStepStatus::InProgress => {
-                            contracts::PlanStepStatusInspect::InProgress
-                        }
-                        storyos_core::PlanStepStatus::Completed => {
-                            contracts::PlanStepStatusInspect::Completed
-                        }
-                    },
-                })
-                .collect()
-        }),
-        subruns: record.subruns.map(|entries| {
-            (entries.into_iter())
-                .map(|entry| contracts::SubrunEntryInspect {
-                    subrun_id: entry.subrun_id,
-                    title: entry.title,
-                    state: super::subrun::subrun_state(entry.state),
-                })
-                .collect()
-        }),
+        skill_uses: super::agent_run_shown::skill_uses(record.skill_uses),
+        manuscript_uses: super::agent_run_shown::manuscript_uses(record.manuscript_uses),
+        plan: super::agent_run_shown::plan(record.plan),
+        subruns: super::agent_run_shown::subruns(record.subruns),
         run_preview: record.run_preview,
         model_attempt: inspect_model(record.model.as_ref()),
         active_compaction: inspect_active_compaction(record.compactions.last()),
@@ -446,7 +389,7 @@ fn inspect_original_result_retrieval(
     }
 }
 
-fn inspect_unknown_create_successor(
+pub(super) fn inspect_unknown_create_successor(
     successor: Option<&storyos_application::UnknownCreateSuccessorInspect>,
 ) -> contracts::OptionalUnknownCreateSuccessorInspect {
     match successor {
@@ -484,7 +427,7 @@ fn inspect_unknown_create_successor(
     }
 }
 
-fn inspect_decision(
+pub(super) fn inspect_decision(
     decision: &storyos_application::AgentRunDecisionInspect,
 ) -> contracts::OptionalDecisionInspect {
     match decision {

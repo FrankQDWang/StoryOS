@@ -11,9 +11,26 @@
       "author_message": "Help with this passage.",
       "chapter_id": "018f0000-0000-7001-8000-000000000301",
       "created_at": "2026-11-16T09:30:00.000Z",
+      "decision": {
+        "decision_id": "018f0000-0000-7001-8000-000000000d13",
+        "kind": "advisory",
+        "selected": true,
+        "text": "The passage keeps its voice."
+      },
+      "results": [
+        {
+          "decision_id": "018f0000-0000-7001-8000-000000000d13",
+          "kind": "answer",
+          "text": "The passage keeps its voice."
+        }
+      ],
       "run_id": "018f0000-0000-7001-8000-000000000d12",
-      "status": "completed"
+      "status": "completed",
+      "steering_inputs": [],
+      "unknown_create_successor": {
+        "kind": "absent"
+      }
     }
   ],
-  "schema_id": "storyos.query.project-conversation.response.v1"
+  "schema_id": "storyos.query.project-conversation.response.v2"
 }
