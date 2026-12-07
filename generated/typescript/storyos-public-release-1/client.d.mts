@@ -499,7 +499,9 @@ export type ProjectConversationEntry = { conversation_id: string, label: string,
 
 export type ListProjectConversationsResponse = { schema_id: string, correlation_id: string, project_scope: ProjectScope, completeness: ProjectConversationCompleteness, conversations: Array<ProjectConversationEntry>, };
 
-export type ProjectConversationRun = { run_id: string, author_message: string, chapter_id: string, status: AgentRunStatus, created_at: string, };
+export type ProjectConversationSteeringInput = { steering_input_id: string, author_message: string, };
+
+export type ProjectConversationRun = { run_id: string, author_message: string, chapter_id: string, status: AgentRunStatus, created_at: string, steering_inputs: Array<ProjectConversationSteeringInput>, decision: OptionalDecisionInspect, results: Array<AgentRunResultInspect>, skill_uses?: Array<SkillUseInspect>, manuscript_uses?: Array<ManuscriptUseInspect>, plan?: Array<PlanStepInspect>, subruns?: Array<SubrunEntryInspect>, unknown_create_successor: OptionalUnknownCreateSuccessorInspect, };
 
 export type GetProjectConversationResponse = { schema_id: string, correlation_id: string, project_scope: ProjectScope, conversation_id: string, completeness: ProjectConversationCompleteness, runs: Array<ProjectConversationRun>, };
 

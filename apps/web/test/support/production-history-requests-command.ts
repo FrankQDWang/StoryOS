@@ -37,15 +37,18 @@ type History = {
   readonly tab: readonly [number, number];
   /** The Rejections and the Acceptances that an earlier tab makes. */
   readonly earlier: readonly [number, number];
+  /** The question Runs of the Conversation that step 9 opens (issue 2113). The step makes it after step 8. */
+  readonly opened: number;
 };
 
-const NEW: History = { name: "new", ns: "2112a", chapters: 2, blocks: 3, conversations: 1, tab: [1, 0], earlier: [0, 0] };
+const NEW: History = { name: "new", ns: "2112a", chapters: 2, blocks: 3, conversations: 1, tab: [1, 0], earlier: [0, 0],
+  opened: 1 };
 const USED: History = { name: "used", ns: "2112b", chapters: 30, blocks: 200, conversations: 12, tab: [8, 4],
-  earlier: [8, 4] };
+  earlier: [8, 4], opened: 3 };
 
 const STEPS = ["load the page", "go to a second Chapter and come back", "type one sentence", "send a question",
   "send a request that gives a suggestion", "reject the suggestion", "get a second suggestion and accept it",
-  "load the page again"] as const;
+  "load the page again", "open an earlier Conversation from the list"] as const;
 
 /**
  * One request of the page: its method, its route with a placeholder for each identity, its HTTP status when the headers
@@ -316,7 +319,26 @@ async function makeHistory(context: BrowserContext, baseUrl: string, history: Hi
   assert.equal(await queryStoryOSPostgres(`SELECT count(DISTINCT conversation_id)::text FROM storyos.agent_runs
     WHERE project_id = '${project}'::uuid`), String(history.conversations));
   await decide(page, project, tabProposals, history.tab[1]);
-  return { setup, page, workspace, runs, second: chapters[0]!, decided, fresh: blocks.slice(decided) };
+  return { setup, page, workspace, runs, second: chapters[0]!, decided, fresh: blocks.slice(decided), history };
+}
+
+/**
+ * Makes the Conversation that step 9 opens, outside the page: `history.opened` question Runs in a new Conversation. It
+ * gives the Conversation and its Runs, the oldest first.
+ */
+async function openedConversation(baseUrl: string, setup: Awaited<ReturnType<typeof makeHistory>>["setup"],
+  history: History) {
+  const opened = { conversation: "", runs: [] as string[] };
+  for (let index = 0; index < history.opened; index += 1) {
+    await resetChallenges(setup.projectId);
+    const admitted = await admitRun(baseUrl, setup, id(`${history.ns}8${index.toString(16).padStart(3, "0")}`),
+      QUESTION, index === 0 ? { kind: "new" } : { kind: "existing", conversation_id: opened.conversation });
+    assert.ok(admitted.effect.kind === "admitted");
+    opened.conversation = admitted.conversation_id;
+    opened.runs.push(admitted.effect.run_id);
+    assert.equal((await settleRun(baseUrl, setup, admitted.effect.run_id)).status, "completed");
+  }
+  return opened;
 }
 
 /** Sends one message from the composer of the page when the composer accepts it. */
@@ -327,11 +349,12 @@ async function message(page: Page, text: string) {
 }
 
 /**
- * Does the 8 core steps of issue 2112 in the tab of the measurement, and gives the record of each step. When a step
- * fails, its record has the failure, and the record ends with that step.
+ * Does the 8 core steps of issue 2112 and the open of an earlier Conversation (issue 2113) in the tab of the
+ * measurement, and gives the record of each step. When a step fails, its record has the failure, and the record ends
+ * with that step.
  */
 async function measureSteps(baseUrl: string, made: Awaited<ReturnType<typeof makeHistory>>) {
-  const { setup, page, workspace, second, fresh } = made;
+  const { setup, page, workspace, second, fresh, history } = made;
   const runs = [...made.runs];
   const record = recorder(page, new URL(baseUrl).origin);
   await record.install();
@@ -352,20 +375,25 @@ async function measureSteps(baseUrl: string, made: Awaited<ReturnType<typeof mak
     await expect.poll(() => record.watched(run), { timeout: 20_000 }).toBe(true);
     return await settleRun(baseUrl, setup, run);
   };
-  // The Chapter shows, and the panel shows the Conversation of the tab: its last Run is complete in one visible current
-  // exchange, and each earlier exchange shows, in order. The comparison checks the Run requests of the complete record.
-  const loaded = async () => {
-    record.current().loadedRun = runs.at(-1)!;
-    await chapterShown(page, "Chapter A");
-    await page.locator(`[data-assistant-run-id="${runs.at(-1)}"][data-assistant-dispatch="completed"]`).waitFor();
+  // The panel shows the Conversation of `shown`: its last Run is complete in one visible current exchange, and each
+  // earlier exchange shows, in order.
+  const conversationShown = async (shown: readonly string[]) => {
+    await page.locator(`[data-assistant-run-id="${shown.at(-1)}"][data-assistant-dispatch="completed"]`).waitFor();
     const visible = { opacityProperty: true, visibilityProperty: true } as CheckVisibilityOptions;
     await expect.poll(() => page.locator("[data-assistant-history-run]").evaluateAll((sections, options) => sections
       .map((section) => [section.getAttribute("data-assistant-history-run"), section.checkVisibility(options)]), visible))
-      .toEqual(runs.slice(0, -1).map((run) => [run, true]));
+      .toEqual(shown.slice(0, -1).map((run) => [run, true]));
     await expect.poll(() => page.locator("[data-assistant-current-run]").evaluateAll((sections, options) => sections
       .map((section) => [section.closest("[data-assistant-run-id]")?.getAttribute("data-assistant-run-id"),
         section.checkVisibility(options)]), visible))
-      .toEqual([[runs.at(-1), true]]);
+      .toEqual([[shown.at(-1), true]]);
+  };
+  // The Chapter shows, and the panel shows the Conversation of the tab. The comparison checks the Run requests of the
+  // complete record.
+  const loaded = async () => {
+    record.current().loadedRun = runs.at(-1)!;
+    await chapterShown(page, "Chapter A");
+    await conversationShown(runs);
   };
   const suggestion = async (block: string) => {
     const asked = await message(page, suggest(block));
@@ -432,6 +460,13 @@ async function measureSteps(baseUrl: string, made: Awaited<ReturnType<typeof mak
     await step(async () => {
       await page.reload();
       await loaded();
+    });
+    // Steps 1 to 8 have the history of issue 2112. The Conversation of step 9 has more Runs in the used Project.
+    const earlier = await openedConversation(baseUrl, setup, history);
+    await step(async () => {
+      await page.locator("[data-assistant-conversation-history]").click();
+      await page.locator(`[data-assistant-conversation-entry="${earlier.conversation}"]`).click();
+      await conversationShown(earlier.runs);
     });
   } catch {
     // The record of the failed step has the failure. The comparison reports it with the counts of the two Projects.

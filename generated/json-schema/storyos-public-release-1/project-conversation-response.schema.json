@@ -1,5 +1,111 @@
 {
   "$defs": {
+    "AgentRunResultInspect": {
+      "description": "One result of a Run (ADR 0091 section 6).",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "The Proposal that one `propose_edit` call opened, revised, or grew, with its locations.",
+          "properties": {
+            "decision_id": {
+              "type": "string"
+            },
+            "kind": {
+              "const": "proposal",
+              "type": "string"
+            },
+            "locations": {
+              "items": {
+                "$ref": "#/$defs/ProseChangeLocationInspect"
+              },
+              "type": "array"
+            },
+            "proposal_id": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "decision_id",
+            "proposal_id",
+            "locations"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "The Research Artifact that a `submit_research` call recorded. `getResearchArtifact` reads\nit.",
+          "properties": {
+            "decision_id": {
+              "type": "string"
+            },
+            "kind": {
+              "const": "research_artifact",
+              "type": "string"
+            },
+            "research_artifact_id": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "decision_id",
+            "research_artifact_id"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "The Memory Entry change that one settled `write_memory` call wrote, with the title of the\nversion that it wrote (ADR 0094 section 5). It has no entry identity and no entry text\n(ADR 0040).",
+          "properties": {
+            "action": {
+              "$ref": "#/$defs/MemoryWriteActionInspect"
+            },
+            "decision_id": {
+              "type": "string"
+            },
+            "kind": {
+              "const": "memory_write",
+              "type": "string"
+            },
+            "title": {
+              "maxLength": 30,
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "decision_id",
+            "action",
+            "title"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "The final answer text of a completed Run. A final answer with no text is no result.",
+          "properties": {
+            "decision_id": {
+              "type": "string"
+            },
+            "kind": {
+              "const": "answer",
+              "type": "string"
+            },
+            "text": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "decision_id",
+            "text"
+          ],
+          "type": "object"
+        }
+      ]
+    },
     "AgentRunStatus": {
       "enum": [
         "queued",
@@ -9,6 +115,454 @@
         "completed",
         "refused",
         "cancelled"
+      ],
+      "type": "string"
+    },
+    "ManuscriptUseInspect": {
+      "description": "One manuscript Tool use of a Run (ADR 0095 section 1). No entry has a result text or a\nToolCall identity.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "The Agent read the Chapter with a settled `read_chapter` call. The title is the title at\nthe time of the read.",
+          "properties": {
+            "chapter_id": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "kind": {
+              "const": "chapter_read",
+              "type": "string"
+            },
+            "title": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "chapter_id",
+            "title"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "The Agent searched the manuscript for the exact text `query` with a settled\n`search_manuscript` call.",
+          "properties": {
+            "kind": {
+              "const": "keyword_search",
+              "type": "string"
+            },
+            "query": {
+              "maxLength": 512,
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "query"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "The Agent searched the manuscript by meaning for the question `question` with a settled\n`hybrid_search_manuscript` call. The entry has no passage text, no vector, and no score.",
+          "properties": {
+            "kind": {
+              "const": "hybrid_search",
+              "type": "string"
+            },
+            "question": {
+              "maxLength": 512,
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "question"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "MemoryWriteActionInspect": {
+      "description": "The action of one `write_memory` call.",
+      "enum": [
+        "create",
+        "change",
+        "delete"
+      ],
+      "type": "string"
+    },
+    "OptionalContinuationInspect": {
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "absent",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "continuation_binding_id": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "kind": {
+              "const": "present",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "continuation_binding_id"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "OptionalDecisionInspect": {
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "absent",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "capability": {
+              "type": "string"
+            },
+            "kind": {
+              "const": "execution_refused",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "capability"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "continuation": {
+              "$ref": "#/$defs/OptionalContinuationInspect"
+            },
+            "decision_id": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "kind": {
+              "const": "advisory",
+              "type": "string"
+            },
+            "selected": {
+              "type": "boolean"
+            },
+            "text": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "decision_id",
+            "selected",
+            "text",
+            "continuation"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "authoritative": {
+              "type": "boolean"
+            },
+            "continuation": {
+              "$ref": "#/$defs/OptionalContinuationInspect"
+            },
+            "decision_id": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "kind": {
+              "const": "prose_change",
+              "type": "string"
+            },
+            "locations": {
+              "items": {
+                "$ref": "#/$defs/ProseChangeLocationInspect"
+              },
+              "type": [
+                "array",
+                "null"
+              ]
+            },
+            "opened_proposal": {
+              "$ref": "#/$defs/OptionalOpenedProposalInspect"
+            },
+            "producer_input": {
+              "type": "string"
+            },
+            "selected": {
+              "type": "boolean"
+            },
+            "text": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "decision_id",
+            "selected",
+            "text",
+            "producer_input",
+            "continuation",
+            "authoritative",
+            "opened_proposal"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A function request Decision: one entry for each ToolCall in item order (ADR 0040).",
+          "properties": {
+            "calls": {
+              "items": {
+                "$ref": "#/$defs/ToolCallInspect"
+              },
+              "type": "array"
+            },
+            "decision_id": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "kind": {
+              "const": "tool_request",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "decision_id",
+            "calls"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A research synthesis Decision. `getResearchArtifact` reads its Research Artifact.",
+          "properties": {
+            "continuation": {
+              "$ref": "#/$defs/OptionalContinuationInspect"
+            },
+            "decision_id": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "kind": {
+              "const": "research_synthesis",
+              "type": "string"
+            },
+            "research_artifact_id": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "selected": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "kind",
+            "decision_id",
+            "selected",
+            "research_artifact_id",
+            "continuation"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "OptionalOpenedProposalInspect": {
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "absent",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "present",
+              "type": "string"
+            },
+            "proposal_id": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "proposal_id"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "OptionalUnknownCreateSuccessorInspect": {
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "absent",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "advances_predecessor_continuation": {
+              "type": "boolean"
+            },
+            "allowance_consumed": {
+              "type": "boolean"
+            },
+            "disposition": {
+              "$ref": "#/$defs/UnknownCreateSuccessorDisposition"
+            },
+            "kind": {
+              "const": "present",
+              "type": "string"
+            },
+            "lookup_unavailable_reason": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "model_invocation_id": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "pause_reason": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "predecessor_fenced": {
+              "type": "boolean"
+            },
+            "predecessor_model_attempt_id": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "predecessor_reservation_released": {
+              "type": "boolean"
+            },
+            "predecessor_usage_kind": {
+              "type": "string"
+            },
+            "recovery_id": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "reuses_changed_context": {
+              "type": "boolean"
+            },
+            "successor_model_attempt_id": {
+              "format": "uuid",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "successor_settles_predecessor": {
+              "type": "boolean"
+            },
+            "supplies_tool_call": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "kind",
+            "recovery_id",
+            "disposition",
+            "predecessor_model_attempt_id",
+            "model_invocation_id",
+            "predecessor_fenced",
+            "allowance_consumed",
+            "predecessor_usage_kind",
+            "predecessor_reservation_released",
+            "successor_settles_predecessor",
+            "supplies_tool_call",
+            "advances_predecessor_continuation",
+            "reuses_changed_context"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "PlanStepInspect": {
+      "additionalProperties": false,
+      "description": "One step of the plan of a Run (ADR 0103 section 2), in the order of the list.",
+      "properties": {
+        "status": {
+          "$ref": "#/$defs/PlanStepStatusInspect"
+        },
+        "text": {
+          "maxLength": 100,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "text",
+        "status"
+      ],
+      "type": "object"
+    },
+    "PlanStepStatusInspect": {
+      "description": "The state of one step of a plan.",
+      "enum": [
+        "pending",
+        "in_progress",
+        "completed"
       ],
       "type": "string"
     },
@@ -22,7 +576,7 @@
     },
     "ProjectConversationRun": {
       "additionalProperties": false,
-      "description": "One Run of a Project Conversation. `created_at` is the Receipt time of its `createAgentRun`.",
+      "description": "One Run of a Project Conversation. `created_at` is the Receipt time of its `createAgentRun`.\nThe other fields are the fields of the Run read that the panel shows for an exchange, with\ntheir values in the Run read (ADR 0115).",
       "properties": {
         "author_message": {
           "maxLength": 8000,
@@ -37,12 +591,70 @@
           "format": "date-time",
           "type": "string"
         },
+        "decision": {
+          "$ref": "#/$defs/OptionalDecisionInspect"
+        },
+        "manuscript_uses": {
+          "items": {
+            "$ref": "#/$defs/ManuscriptUseInspect"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "plan": {
+          "items": {
+            "$ref": "#/$defs/PlanStepInspect"
+          },
+          "maxItems": 12,
+          "minItems": 1,
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "results": {
+          "items": {
+            "$ref": "#/$defs/AgentRunResultInspect"
+          },
+          "type": "array"
+        },
         "run_id": {
           "format": "uuid",
           "type": "string"
         },
+        "skill_uses": {
+          "items": {
+            "$ref": "#/$defs/SkillUseInspect"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
         "status": {
           "$ref": "#/$defs/AgentRunStatus"
+        },
+        "steering_inputs": {
+          "items": {
+            "$ref": "#/$defs/ProjectConversationSteeringInput"
+          },
+          "type": "array"
+        },
+        "subruns": {
+          "items": {
+            "$ref": "#/$defs/SubrunEntryInspect"
+          },
+          "maxItems": 4,
+          "minItems": 1,
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "unknown_create_successor": {
+          "$ref": "#/$defs/OptionalUnknownCreateSuccessorInspect"
         }
       },
       "required": [
@@ -50,7 +662,30 @@
         "author_message",
         "chapter_id",
         "status",
-        "created_at"
+        "created_at",
+        "steering_inputs",
+        "decision",
+        "results",
+        "unknown_create_successor"
+      ],
+      "type": "object"
+    },
+    "ProjectConversationSteeringInput": {
+      "additionalProperties": false,
+      "description": "One steering input of a Run of a Project Conversation.",
+      "properties": {
+        "author_message": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "steering_input_id": {
+          "format": "uuid",
+          "type": "string"
+        }
+      },
+      "required": [
+        "steering_input_id",
+        "author_message"
       ],
       "type": "object"
     },
@@ -71,9 +706,347 @@
         "project_id"
       ],
       "type": "object"
+    },
+    "ProseChangeLocationCurrent": {
+      "additionalProperties": false,
+      "properties": {
+        "closure": {
+          "type": "string"
+        },
+        "generation": {
+          "type": "string"
+        },
+        "reservation_state": {
+          "type": "string"
+        },
+        "resolution": {
+          "type": "string"
+        },
+        "revision_id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "validation": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "revision_id",
+        "generation",
+        "validation",
+        "closure",
+        "resolution",
+        "reservation_state"
+      ],
+      "type": "object"
+    },
+    "ProseChangeLocationInspect": {
+      "additionalProperties": false,
+      "properties": {
+        "base_authoritative_revision_id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "candidate_text": {
+          "type": "string"
+        },
+        "chapter_id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "current": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ProseChangeLocationCurrent"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "explanation": {
+          "type": "string"
+        },
+        "manuscript_block_id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "outcome": {
+          "$ref": "#/$defs/ProseChangeLocationOutcome"
+        }
+      },
+      "required": [
+        "chapter_id",
+        "manuscript_block_id",
+        "base_authoritative_revision_id",
+        "candidate_text",
+        "explanation",
+        "outcome"
+      ],
+      "type": "object"
+    },
+    "ProseChangeLocationOutcome": {
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "revised",
+              "type": "string"
+            },
+            "operation_id": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "prior_revision_id": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "proposal_id": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "revision_id": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "validation_receipt_id": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "proposal_id",
+            "operation_id",
+            "revision_id",
+            "prior_revision_id",
+            "validation_receipt_id"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "opened",
+              "type": "string"
+            },
+            "operation_id": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "proposal_id": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "revision_id": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "validation_receipt_id": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "proposal_id",
+            "operation_id",
+            "revision_id",
+            "validation_receipt_id"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "refused",
+              "type": "string"
+            },
+            "reason": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "reason"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "SkillUseInspect": {
+      "description": "One Skill that a Run used (ADR 0089 section 8). No entry has a digest or a ToolCall identity.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "The author selected the Skill in the message of the Run.",
+          "properties": {
+            "name": {
+              "maxLength": 64,
+              "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+              "type": "string"
+            },
+            "provenance": {
+              "const": "author_selected",
+              "type": "string"
+            }
+          },
+          "required": [
+            "provenance",
+            "name"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "The Agent loaded the Skill with a settled `load_skill` call that gave `reason`.",
+          "properties": {
+            "name": {
+              "maxLength": 64,
+              "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+              "type": "string"
+            },
+            "provenance": {
+              "const": "agent_selected",
+              "type": "string"
+            },
+            "reason": {
+              "maxLength": 512,
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          "required": [
+            "provenance",
+            "name",
+            "reason"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "SubrunEntryInspect": {
+      "additionalProperties": false,
+      "description": "One Subrun Request of a Run, in the order of the `start_subrun` calls of the Run.",
+      "properties": {
+        "state": {
+          "$ref": "#/$defs/SubrunStateInspect"
+        },
+        "subrun_id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "title": {
+          "maxLength": 40,
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "subrun_id",
+        "title",
+        "state"
+      ],
+      "type": "object"
+    },
+    "SubrunStateInspect": {
+      "description": "The state of a Subrun. `working`: the Subrun did not end, also while its parent Run is\npaused. `completed`: the Subrun ended `completed` with a final answer. `no_result`: each other\nend that is not a cancellation. `stopped`: the Subrun is `cancelled`.",
+      "enum": [
+        "working",
+        "completed",
+        "no_result",
+        "stopped"
+      ],
+      "type": "string"
+    },
+    "ToolCallInspect": {
+      "description": "What one ToolCall asked for, from its validated arguments, and how it settled.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "search",
+              "type": "string"
+            },
+            "outcome": {
+              "$ref": "#/$defs/ToolCallOutcomeInspect"
+            },
+            "query": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "query",
+            "outcome"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "page_read",
+              "type": "string"
+            },
+            "outcome": {
+              "$ref": "#/$defs/ToolCallOutcomeInspect"
+            },
+            "urls": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "kind",
+            "urls",
+            "outcome"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "ToolCallOutcomeInspect": {
+      "oneOf": [
+        {
+          "const": "pending",
+          "description": "The ToolCall is not resolved.",
+          "type": "string"
+        },
+        {
+          "const": "settled",
+          "description": "The server answered with a terminal result.",
+          "type": "string"
+        },
+        {
+          "const": "failed",
+          "description": "The call failed, or the Host refused it.",
+          "type": "string"
+        },
+        {
+          "const": "unknown",
+          "description": "The dispatch claim committed and no result reached the Run: the call may have run\n(ADR 0086).",
+          "type": "string"
+        }
+      ]
+    },
+    "UnknownCreateSuccessorDisposition": {
+      "enum": [
+        "fenced",
+        "dispatched",
+        "paused",
+        "prohibited"
+      ],
+      "type": "string"
     }
   },
-  "$id": "storyos.query.project-conversation.response.v1",
+  "$id": "storyos.query.project-conversation.response.v2",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "The Runs of one Project Conversation.",
@@ -100,7 +1073,7 @@
       "type": "array"
     },
     "schema_id": {
-      "const": "storyos.query.project-conversation.response.v1",
+      "const": "storyos.query.project-conversation.response.v2",
       "type": "string"
     }
   },

@@ -1,7 +1,15 @@
 import type {
-  AgentRunResultInspect, GetAgentRunResponse, ListResearchSourcesResponse, MemoryWriteActionInspect,
+  AgentRunResultInspect, ListResearchSourcesResponse, MemoryWriteActionInspect, ProjectConversationRun,
   ProseChangeLocationInspect, ResearchArtifactInspect, SourceGapInspect, SourceGapReason, ToolCallInspect,
 } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
+
+/**
+ * The data of a Run that the panel shows. A Run read has it, and each Run of a Conversation read has it, so the panel
+ * shows an earlier Run of an opened Conversation with no Run read (ADR 0115).
+ */
+export type ShownRun = Pick<ProjectConversationRun, "run_id" | "status" | "steering_inputs" | "decision"
+  | "skill_uses" | "manuscript_uses" | "plan" | "subruns" | "unknown_create_successor">
+  & { results?: AgentRunResultInspect[] | undefined };
 
 /** The sentence for a request whose result did not arrive. The author approved it (ADR 0057). */
 export const NO_RESULT_SENTENCE = "没有收到这次的结果，正文没有改动。请开始新对话重试。";
@@ -94,7 +102,7 @@ export function proposalSentence(locations: readonly ProseChangeLocationInspect[
  * Each result of a settled Run in the order in which the model made them (ADR 0091 section 6). `undefined` for a
  * Run in progress, a Run that the Host refused, and a Run with no result: the panel shows their decision.
  */
-export function runResults(run: GetAgentRunResponse): readonly AgentRunResultInspect[] | undefined {
+export function runResults(run: ShownRun): readonly AgentRunResultInspect[] | undefined {
   const results = run.results ?? [];
   return settledRun(run) && run.decision.kind !== "execution_refused" && results.length > 0 ? results : undefined;
 }
@@ -120,7 +128,7 @@ export function researchArtifactLines(artifact: ResearchArtifactInspect): { clai
  * a completed Run with no result, for example a `finish` call with an empty answer (ADR 0111).
  * Nothing changes it later.
  */
-export function stoppedWithoutResult(run: GetAgentRunResponse): boolean {
+export function stoppedWithoutResult(run: ShownRun): boolean {
   if (run.decision.kind !== "absent") return false;
   switch (run.status) {
     case "waiting":
@@ -138,7 +146,7 @@ export function stoppedWithoutResult(run: GetAgentRunResponse): boolean {
 }
 
 /** A Run that changes no more by itself. */
-export function settledRun(run: GetAgentRunResponse): boolean {
+export function settledRun(run: ShownRun): boolean {
   return run.status === "completed" || run.status === "refused" || run.status === "cancelled"
     || stoppedWithoutResult(run);
 }

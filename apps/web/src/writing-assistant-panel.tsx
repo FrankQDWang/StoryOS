@@ -23,14 +23,14 @@ import {
   CONVERSATION_TOO_LONG_SENTENCE, DESTINATION_REFUSED_SENTENCE, NO_RESULT_SENTENCE,
   PREVIOUS_REQUEST_UNRESOLVED_SENTENCE, RESEARCH_SYNTHESIS_SENTENCE, RESEARCH_TOOL_UNAVAILABLE_SENTENCE,
   USE_RESEARCH_MESSAGE, proposalSentence, runResults, settledRun, toolCallLines,
-  stoppedWithoutResult,
+  stoppedWithoutResult, type ShownRun,
 } from "./assistant-run-outcome.ts";
 import { ProposalLocationLinks } from "./proposal-location-links.tsx";
 import { ENDED_FOLLOW, RESULT_UNCONFIRMED_SENTENCE, type Follow, failureOf, followRequest, hearing }
   from "./run-watch.ts";
 import { ProjectConversationList } from "./project-conversation-list.tsx";
 import {
-  readConversationRows, readConversationRuns, type ConversationRows, type OpenedConversation,
+  readConversationRows, readNewestRun, type ConversationRows, type OpenedConversation,
 } from "./project-conversation-read.ts";
 import { ResearchTurn, researchDecision } from "./research-turn.tsx";
 import { ManuscriptUseList } from "./manuscript-use-list.tsx";
@@ -66,21 +66,20 @@ type TranscriptExchange = {
   message: string;
   status: GetAgentRunResponse["status"];
   result?: string;
-  run?: GetAgentRunResponse;
+  run?: ShownRun;
   referenceLabels?: string[];
   skillNames?: string[];
   guidance?: GuidanceReferences[];
 };
 
 /**
- * A Conversation that the panel opens: its rows after the Conversation read, and each Run read that answered. The
- * panel shows it in place of the earlier Conversation, and only the newest selection changes it.
+ * A Conversation that the panel opens: its rows after the Conversation read (ADR 0115). The panel shows it in place
+ * of the earlier Conversation, and only the newest selection changes it.
  */
 type OpeningConversation = {
   sequence: number;
   conversationId: string;
   read?: ConversationRows;
-  runs: Record<string, GetAgentRunResponse>;
 };
 
 /** The exchange that the panel shows as the current one, with its Run when the panel read it. */
@@ -201,11 +200,11 @@ function runFromActivity(body: string, ref: RequestReference): string | undefine
 }
 
 /** The text of the answer of the model, which the panel shows with Markdown (ADR 0108 section 1), or `undefined`. */
-function answerText(run: GetAgentRunResponse): string | undefined {
+function answerText(run: ShownRun): string | undefined {
   return run.decision.kind === "advisory" ? run.decision.text : undefined;
 }
 
-function resultText(run: GetAgentRunResponse): string | undefined {
+function resultText(run: ShownRun): string | undefined {
   if (stoppedWithoutResult(run)) return NO_RESULT_SENTENCE;
   switch (run.decision.kind) {
     case "advisory":
@@ -239,22 +238,28 @@ function resultText(run: GetAgentRunResponse): string | undefined {
 }
 
 /** The names of the Skills that the author selected for a Run that the panel read from the Host (ADR 0089 section 8). */
-function selectedSkillNames(run: GetAgentRunResponse): { skillNames?: string[] } {
+function selectedSkillNames(run: ShownRun): { skillNames?: string[] } {
   const names = (run.skill_uses ?? []).flatMap((use) => use.provenance === "author_selected" ? [use.name] : []);
   return names.length === 0 ? {} : { skillNames: names };
 }
 
 /**
- * One exchange of a Conversation that the panel opened from the Host. It has no reference label (ADR 0062). Before
- * its Run read answers, it has only the facts of the Conversation read.
+ * One earlier exchange of a Conversation that the panel opened from the Host, from the shown data of its row of the
+ * Conversation read (ADR 0115). It has no reference label (ADR 0062).
  */
-function openedExchange(row: ProjectConversationRun, conversationId: string, run: GetAgentRunResponse | undefined):
-  TranscriptExchange & { chapterId: string } {
-  const exchange = { requestId: row.run_id, chapterId: row.chapter_id, runId: row.run_id, conversationId,
-    message: row.author_message, status: row.status };
-  if (run === undefined) return exchange;
+function openedExchange(row: ProjectConversationRun, conversationId: string): TranscriptExchange & { chapterId: string } {
+  const run: ShownRun = {
+    run_id: row.run_id, status: row.status, steering_inputs: row.steering_inputs, decision: row.decision,
+    results: row.results, unknown_create_successor: row.unknown_create_successor,
+    ...(row.skill_uses === undefined ? {} : { skill_uses: row.skill_uses }),
+    ...(row.manuscript_uses === undefined ? {} : { manuscript_uses: row.manuscript_uses }),
+    ...(row.plan === undefined ? {} : { plan: row.plan }),
+    ...(row.subruns === undefined ? {} : { subruns: row.subruns }),
+  };
   const result = resultText(run);
-  return { ...exchange, run, status: run.status, ...selectedSkillNames(run), ...(result === undefined ? {} : { result }) };
+  return { requestId: row.run_id, chapterId: row.chapter_id, runId: row.run_id, conversationId,
+    message: row.author_message, status: row.status, run, ...selectedSkillNames(run),
+    ...(result === undefined ? {} : { result }) };
 }
 
 /**
@@ -288,7 +293,7 @@ function AuthorMessages({ message, labels, skills, run, guidance }: {
   message: string;
   labels: readonly string[] | undefined;
   skills: readonly string[] | undefined;
-  run: GetAgentRunResponse | undefined;
+  run: ShownRun | undefined;
   guidance: readonly GuidanceReferences[] | undefined;
 }) {
   return <>
@@ -695,9 +700,10 @@ export function WritingAssistantPanel({
 
   /**
    * Opens a Conversation of the Project from the Host (ADR 0094 section 10). From the selection, the panel shows the
-   * exchanges of no other Conversation: the author messages come with the Conversation read, and the result of each
-   * Run with its Run read. The Run reads go together. The newest Run is the current exchange. When all Run reads
-   * answered, the panel records the Conversation as the current request.
+   * exchanges of no other Conversation. The Conversation read gives the author message and the shown data of each
+   * Run, so each earlier exchange shows its results at once (ADR 0115). The newest Run is the current exchange. Only
+   * it gets a Run read, which gives each part of its exchange after the author message and the status line. When that
+   * read answered, the panel records the Conversation as the current request.
    * A failure shows no Conversation, and the next message starts a new one (#1966). The answers of an earlier
    * selection change nothing. A failure after the page started to go away changes nothing: the panel and the stored
    * record stay on the earlier Conversation, so no message goes into a Conversation off the screen (#2046).
@@ -714,25 +720,20 @@ export function WritingAssistantPanel({
     followNewest.current = true;
     setStatus("");
     setOpenFailed(false);
-    setOpening({ sequence, conversationId, runs: {} });
+    setOpening({ sequence, conversationId });
     try {
       const options = { scope: context.scope, baseUrl: context.baseUrl, fetchImpl: context.fetchImpl, conversationId };
       const read = await readConversationRows(options);
       if (!latest()) return;
-      setOpening({ sequence, conversationId, read, runs: {} });
-      const runs = await Promise.all(readConversationRuns({ ...options, rows: read.rows }).map(async (pending) => {
-        const answered = await pending;
-        if (latest()) setOpening((value) => value?.sequence !== sequence ? value
-          : { ...value, runs: { ...value.runs, [answered.run_id]: answered } });
-        return answered;
-      }));
-      if (!latest()) return;
+      setOpening({ sequence, conversationId, read });
       const { rows, opened } = read;
-      const newest = { row: rows.at(-1)!, run: runs.at(-1)! };
+      // Only the newest Run gets a Run read: the panel follows it, and its controls and Proposals need it (ADR 0115).
+      const newest = { row: rows.at(-1)!, run: await readNewestRun({ ...options, row: rows.at(-1)! }) };
+      if (!latest()) return;
       const next: RequestReference = {
         scope: context.scope, message: newest.row.author_message, chapterId: newest.row.chapter_id,
         correlationId: uuidV7(context.cryptoImpl), runId: newest.row.run_id, conversationId,
-        history: rows.slice(0, -1).map((row, index) => openedExchange(row, conversationId, runs[index])), opened,
+        history: rows.slice(0, -1).map((row) => openedExchange(row, conversationId)), opened,
         ...selectedSkillNames(newest.run),
       };
       try {
@@ -971,18 +972,17 @@ export function WritingAssistantPanel({
   // After `新对话`, the panel shows an empty new Conversation until the next send (ADR 0108 section 1).
   const fresh = opening === undefined && reference?.conversationChoice === "new";
   const shownHistory = opening !== undefined
-    ? (opening.read?.rows ?? []).slice(0, -1).map((row) => openedExchange(row, opening.conversationId,
-      opening.runs[row.run_id]))
+    ? (opening.read?.rows ?? []).slice(0, -1).map((row) => openedExchange(row, opening.conversationId))
     : reference === undefined || fresh ? []
       // A browser session of an earlier version can hold exchanges of an earlier Conversation. They do not show.
       : (reference.history ?? []).filter((exchange) => exchange.conversationId === reference.conversationId)
         .map((exchange) => ({ ...exchange, chapterId: exchange.chapterId ?? reference.chapterId }));
   const newestRow = opening?.read?.rows.at(-1);
-  const newestRun = newestRow === undefined ? undefined : opening?.runs[newestRow.run_id];
+  // Until the Run read of the newest Run answers, its exchange shows only the author message and the status line. Each
+  // other part comes with that Run read (ADR 0115).
   const current: CurrentExchange | undefined = opening !== undefined
     ? newestRow === undefined ? undefined : { message: newestRow.author_message, chapterId: newestRow.chapter_id,
-      runId: newestRow.run_id, conversationId: opening.conversationId,
-      ...(newestRun === undefined ? {} : { run: newestRun, ...selectedSkillNames(newestRun) }) }
+      runId: newestRow.run_id, conversationId: opening.conversationId }
     : reference === undefined || fresh ? undefined : { ...reference, ...(run === undefined ? {} : { run }) };
   const currentRun = current?.run;
   const currentTerminal = currentRun !== undefined && settledRun(currentRun);
@@ -1032,8 +1032,6 @@ export function WritingAssistantPanel({
               {earlierHidden(exchange.runId)}
               <AuthorMessages message={exchange.message} labels={exchange.referenceLabels}
                 skills={exchange.skillNames} run={exchange.run} guidance={exchange.guidance} />
-              {opening !== undefined && exchange.run === undefined
-                ? <p className="assistant-status" data-assistant-result-loading="">{RESULT_LOADING_SENTENCE}</p> : null}
               {exchange.run === undefined ? null : <RunPlanList run={exchange.run} />}
               {exchange.run === undefined ? null
                 : <SubrunList run={exchange.run} context={context} />}

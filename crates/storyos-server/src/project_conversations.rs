@@ -67,16 +67,40 @@ pub(super) async fn get_project_conversation(
         project_scope: contract_scope(&scope),
         conversation_id,
         completeness: read.completeness,
-        runs: read
-            .runs
-            .into_iter()
-            .map(|run| contracts::ProjectConversationRun {
-                run_id: run.run_id,
-                author_message: run.author_message,
-                chapter_id: run.chapter_id,
-                status: wire_agent_run_status(run.status),
-                created_at: run.created_at,
-            })
-            .collect(),
+        runs: read.runs.into_iter().map(conversation_run).collect(),
     }))
 }
+
+/// The wire form of one Run of the Conversation read: the shown data of the Run as the Run read
+/// gives it, and no context (ADR 0115).
+fn conversation_run(
+    run: storyos_application::ProjectConversationRunItem,
+) -> contracts::ProjectConversationRun {
+    let shown = run.shown;
+    contracts::ProjectConversationRun {
+        run_id: run.run_id,
+        author_message: run.author_message,
+        chapter_id: run.chapter_id,
+        status: wire_agent_run_status(run.status),
+        created_at: run.created_at,
+        steering_inputs: (shown.steering_inputs.into_iter())
+            .map(|input| contracts::ProjectConversationSteeringInput {
+                steering_input_id: input.steering_input_id,
+                author_message: input.author_message,
+            })
+            .collect(),
+        decision: super::create_agent_run::inspect_decision(&shown.decision),
+        results: shown.results,
+        skill_uses: super::agent_run_shown::skill_uses(Some(shown.skill_uses)),
+        manuscript_uses: super::agent_run_shown::manuscript_uses(Some(shown.manuscript_uses)),
+        plan: super::agent_run_shown::plan(shown.plan),
+        subruns: super::agent_run_shown::subruns(shown.subruns),
+        unknown_create_successor: super::create_agent_run::inspect_unknown_create_successor(
+            shown.unknown_create_successor.as_ref(),
+        ),
+    }
+}
+
+#[cfg(test)]
+#[path = "project_conversations_tests.rs"]
+mod tests;

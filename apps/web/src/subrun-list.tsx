@@ -2,10 +2,11 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import {
   getSubrun,
-  type GetAgentRunResponse, type GetSubrunResponse, type SubrunStateInspect,
+  type GetSubrunResponse, type SubrunStateInspect,
   type SubrunStepInspect,
 } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { AnswerText } from "./answer-text.tsx";
+import type { ShownRun } from "./assistant-run-outcome.ts";
 import { FIRST_WAIT_MS, LAST_WAIT_MS, failureOf } from "./run-watch.ts";
 import type { AssistantContext } from "./writing-assistant-panel.tsx";
 
@@ -197,7 +198,7 @@ function SubrunDrawer({ context, subrunId, answers, onClose }: {
  * drawer with its record. The focus goes back to the card when the drawer closes. A Run with no Subrun shows nothing.
  */
 export function SubrunList({ run, context, answers }: {
-  run: GetAgentRunResponse;
+  run: ShownRun;
   context: AssistantContext | undefined;
   /** The Run answers of the panel for the current exchange. An exchange of the history has none. */
   answers?: RunAnswers | undefined;

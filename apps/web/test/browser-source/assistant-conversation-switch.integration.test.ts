@@ -1,24 +1,33 @@
 import { act, createElement } from "react";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import agentRunFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-agent-run.json";
 import assistanceFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-project-assistance.json";
 import cancelFixture from "../../../../generated/golden-wire/storyos-public-release-1/cancel-agent-run.json";
 import challengeFixture from "../../../../generated/golden-wire/storyos-public-release-1/create-project-command-challenge.json";
 import conversationFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-project-conversation.json";
 import listFixture from "../../../../generated/golden-wire/storyos-public-release-1/list-project-conversations.json";
+import artifactFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-research-artifact.json";
 import proposalFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-proposal.json";
+import sourcesFixture from "../../../../generated/golden-wire/storyos-public-release-1/list-research-sources.json";
 import skillsFixture from "../../../../generated/golden-wire/storyos-public-release-1/list-skills.json";
+import subrunFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-subrun.json";
 import steerFixture from "../../../../generated/golden-wire/storyos-public-release-1/steer-agent-run.json";
 import treeFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-manuscript-tree.json";
 import { WritingAssistantPanel } from "../../src/writing-assistant-panel.tsx";
 import { applyTrustedInput } from "../support/browser-command-client.ts";
-import { openPanelHost, seedProseRequest } from "./assistant-panel-harness.ts";
+import { openPanelHost } from "./assistant-panel-harness.ts";
 import { runWatchFake } from "./run-watch-fake.ts";
-import { BLOCK, CHAPTER, OWNER, PROJECT, REVISION, jsonResponse } from "./scenario.ts";
+import { BLOCK, CHAPTER, OWNER, REVISION, jsonResponse } from "./scenario.ts";
 
 // #1936: a Conversation switch shows the author messages at once and reads the Runs and the Proposals together.
-const scope = { owner_user_id: OWNER, project_id: PROJECT };
-const PREFIX = `/api/v1/projects/${PROJECT}`;
+// Each test has its own Project: the page keeps the research reads of a Project (research-turn.tsx), and a test must
+// not use the reads of another test.
+let scope = { owner_user_id: OWNER, project_id: "" };
+let PREFIX = "";
+beforeEach(() => {
+  scope = { owner_user_id: OWNER, project_id: crypto.randomUUID() };
+  PREFIX = `/api/v1/projects/${scope.project_id}`;
+});
 const id = (suffix: string) => `018f0000-0000-7001-8000-000000000${suffix}`;
 const [A, B, C, P] = [id("e61"), id("e62"), id("e63"), id("e64")];
 const [PROPOSAL_1, PROPOSAL_2] = [id("e71"), id("e72")];
@@ -46,7 +55,7 @@ const STORED_PROSE = { ...run("e60", B, "B first"), decision: { ...PROSE.decisio
 const RUNNING = run("eb1", B, "B first");
 const ALL_RUNS = [STORED, ...RUNS, PROSE];
 const runRoute = (stored: StoredRun) => `GET /agent-runs/${stored.runId}`;
-const [A1, A2, A3, C1] = RUNS.map(runRoute) as [string, string, string, string];
+const [, , A3, C1] = RUNS.map(runRoute) as [string, string, string, string];
 const A3_SOURCES = `${A3}/research-sources`;
 const A_READ = `GET /conversations/${A}`;
 const [PROPOSAL_READ_1, PROPOSAL_READ_2] = [PROPOSAL_1, PROPOSAL_2]
@@ -75,6 +84,8 @@ type Setup = {
   held?: readonly string[];
   /** The status of a row in the read of a Conversation, by Run. Each other row is completed. */
   rows?: Readonly<Record<string, "queued" | "claimed" | "paused">>;
+  /** More shown data of a Run in its row and in its Run read, by Run. */
+  shown?: Readonly<Record<string, object>>;
 };
 
 const proposalRead = (proposalId: string) => jsonResponse({ ...proposalFixture, project_scope: scope,
@@ -86,21 +97,42 @@ const proposalRead = (proposalId: string) => jsonResponse({ ...proposalFixture, 
  * `conversations`, with the Project in the path. A held request answers only after `release`.
  */
 async function openPanel({ conversations, answers = {}, stored: storedRun = STORED, held: heldAtStart = [],
-  rows = {} }: Setup) {
-  seedProseRequest({ scope, message: storedRun.message, chapterId: CHAPTER, correlationId: id("e6c"),
-    idempotencyKey: id("e6d"), snapshotId: id("e6e"), runId: storedRun.runId, conversationId: B });
+  rows = {}, shown: more = {} }: Setup) {
+  sessionStorage.setItem(`prose_request:${OWNER}:${scope.project_id}`, JSON.stringify({ scope,
+    message: storedRun.message, chapterId: CHAPTER, correlationId: id("e6c"), idempotencyKey: id("e6d"),
+    snapshotId: id("e6e"), runId: storedRun.runId, conversationId: B }));
+  const decision = (stored: StoredRun) => stored.decision ?? { kind: "advisory", decision_id: id("e6f"), selected: true,
+    text: `Answer to ${stored.message}`, continuation: { kind: "absent" } };
+  // The results of a completed Run, as the Server gives them: the Proposal of a prose change decision, else the final
+  // answer.
+  const results = (stored: StoredRun) => {
+    const shown = decision(stored) as { kind: string; decision_id: string; text: string;
+      locations?: ReturnType<typeof revised>[] };
+    // One result for the one `propose_edit` call, with each of its locations.
+    return shown.kind === "prose_change" ? [{ kind: "proposal", decision_id: shown.decision_id,
+      proposal_id: shown.locations![0]!.outcome.proposal_id, locations: shown.locations }]
+      : [{ kind: "answer", decision_id: shown.decision_id, text: shown.text }];
+  };
   const runRead = (stored: StoredRun) => jsonResponse({ ...agentRunFixture, project_scope: scope, run_id: stored.runId,
-    conversation_id: stored.conversationId, status: "completed", results: [],
-    decision: stored.decision ?? { kind: "advisory", decision_id: id("e6f"), selected: true,
-      text: `Answer to ${stored.message}`, continuation: { kind: "absent" } } });
+    conversation_id: stored.conversationId, status: "completed", results: results(stored), decision: decision(stored),
+    ...more[stored.runId] });
   const runsOf = (conversationId: string) => ALL_RUNS.filter((stored) => stored.conversationId === conversationId);
+  // Each row has the shown data of the Run read of its Run (ADR 0115).
   const conversationRead = (conversationId: string) => jsonResponse({ ...conversationFixture, project_scope: scope,
     conversation_id: conversationId, completeness: "complete", runs: runsOf(conversationId).map((stored) => ({
       run_id: stored.runId, author_message: stored.message, chapter_id: CHAPTER,
-      status: rows[stored.runId] ?? "completed", created_at: "2026-11-27T09:30:00.000Z" })) });
-  // The current exchange reads its research sources, as today.
+      status: rows[stored.runId] ?? "completed", created_at: "2026-11-27T09:30:00.000Z",
+      ...rows[stored.runId] === undefined ? { decision: decision(stored), results: results(stored) }
+        : { decision: { kind: "absent" }, results: [] }, ...more[stored.runId],
+      // A row has only the identity and the message of a steering input.
+      steering_inputs: ((more[stored.runId] as { steering_inputs?: { steering_input_id: string;
+        author_message: string }[] } | undefined)?.steering_inputs ?? [])
+        .map(({ steering_input_id, author_message }) => ({ steering_input_id, author_message })),
+      unknown_create_successor: { kind: "absent" } })) });
+  // The current exchange reads its research sources, as today. A Run with no research has empty lists.
   const current = (stored: StoredRun): [string, () => Response][] => [[runRoute(stored), () => runRead(stored)],
-    [`${runRoute(stored)}/research-sources`, () => problem("resource_unavailable", 404)]];
+    [`${runRoute(stored)}/research-sources`, () => jsonResponse({ ...sourcesFixture, project_scope: scope,
+      run_id: stored.runId, snapshots: [], gaps: [], unknown_calls: [] })]];
   let runningReads = 0;
   const served: Record<string, (() => Response) | null> = {
     "GET /assistance": () => jsonResponse({ ...assistanceFixture, project_scope: scope }),
@@ -110,11 +142,10 @@ async function openPanel({ conversations, answers = {}, stored: storedRun = STOR
       conversations: conversations.map((conversationId) => ({ conversation_id: conversationId, label: conversationId,
         first_run_created_at: "2026-11-27T09:00:00.000Z", newest_run_created_at: "2026-11-27T09:00:00.000Z",
         newest_run_status: "completed" })) }),
-    ...Object.fromEntries(conversations.flatMap((conversationId) => {
-      const runs = runsOf(conversationId);
-      return [[`GET /conversations/${conversationId}`, () => conversationRead(conversationId)],
-        ...runs.slice(0, -1).map((stored) => [runRoute(stored), () => runRead(stored)]), ...current(runs.at(-1)!)];
-    })),
+    // Only the newest Run of an opened Conversation gets a Run read (ADR 0115).
+    ...Object.fromEntries(conversations.flatMap((conversationId) => [
+      [`GET /conversations/${conversationId}`, () => conversationRead(conversationId)],
+      ...current(runsOf(conversationId).at(-1)!)])),
     ...Object.fromEntries(conversations.includes(P) ? [PROPOSAL_1, PROPOSAL_2].map((proposalId) =>
       [`GET /proposals/${proposalId}`, () => proposalRead(proposalId)]) : []),
     ...storedRun === STORED_PROSE ? { [PROPOSAL_READ_1]: () => proposalRead(PROPOSAL_1) } : {},
@@ -148,26 +179,28 @@ async function openPanel({ conversations, answers = {}, stored: storedRun = STOR
   const fetchImpl: typeof fetch = async (input, init) => {
     const path = new URL(input instanceof Request ? input.url : input).pathname;
     const request = `${init?.method ?? "GET"} ${path.startsWith(`${PREFIX}/`) ? path.slice(PREFIX.length) : path}`;
+    // The fake records each request before it checks the route. A hold of `<route>#<n>` holds only the request
+    // number n of the route.
+    const count = `${request}#${requests.filter((entry) => entry.request === request).length + 1}`;
+    const entry: Request = { request, held: false, answered: false };
+    requests.push(entry);
     // The Run Watch of a Run that the fake serves, in the Project, stays open. Its response is answered at the open.
     const watched = [...ALL_RUNS, STORED_PROSE, RUNNING].map(runRoute)
       .some((route) => route in routes && request === `${route}/watch`);
     if (path.startsWith(`${PREFIX}/`) && watched) {
-      requests.push({ request, held: false, answered: true });
+      entry.answered = true;
       return watch.answer(init);
     }
     const answer = path.startsWith(`${PREFIX}/`) ? routes[request] : undefined;
     if (answer === undefined) {
+      entry.answered = true;
       unexpected.push(request);
       throw new Error(`Unexpected request ${request}`);
     }
-    // A hold of `<route>#<n>` holds only the request number n of the route.
-    const count = `${request}#${requests.filter((entry) => entry.request === request).length + 1}`;
     const key = holds.has(request) ? request : holds.has(count) ? count : undefined;
     const holding = key === undefined ? undefined : holds.get(key);
     if (typeof init?.body === "string") bodies[request] = JSON.parse(init.body);
-    const entry: Request = { request, ...key === undefined ? {} : { hold: key }, held: holding !== undefined,
-      answered: false };
-    requests.push(entry);
+    if (key !== undefined) Object.assign(entry, { hold: key, held: true });
     await holding?.promise;
     let response: Response;
     try {
@@ -221,7 +254,7 @@ async function openPanel({ conversations, answers = {}, stored: storedRun = STOR
       await settle();
     },
     /** The request that the session storage holds. */
-    stored: () => sessionStorage.getItem(`prose_request:${OWNER}:${PROJECT}`),
+    stored: () => sessionStorage.getItem(`prose_request:${OWNER}:${scope.project_id}`),
     /** Sends the next answer of the route of the Run `RUNNING` as an event of its Run Watch. */
     poll: async () => {
       const body: unknown = await routes[runRoute(RUNNING)]!().json();
@@ -238,6 +271,8 @@ async function openPanel({ conversations, answers = {}, stored: storedRun = STOR
     /** Each route that the fake serves and the panel did not request. */
     unused: () => Object.keys(routes).filter((route) => !requests.some((entry) => entry.request === route)),
     /** Each request that has no answer yet, also a second request of the same route. */
+    /** Each request that the page sent. */
+    requested: () => requests.map((entry) => entry.request),
     inFlight: () => requests.filter((entry) => !entry.answered).map((entry) => entry.request).sort(),
     release: async (...held: string[]) => {
       for (const request of held) {
@@ -281,32 +316,28 @@ const A_SHOWN = [["A first", "Answer to A first"], ["A second", "Answer to A sec
 const C_SHOWN = [["C first", "Answer to C first"]];
 const SERVICE_UNAVAILABLE = () => problem("project_store_unavailable", 503);
 
-it("shows the author messages of the selected Conversation before its Runs answer, and no part of the earlier one",
+it("shows the selected Conversation before its newest Run answers, and no part of the earlier one",
   async () => {
     const panel = await openPanel({ conversations: [A] });
     const before = panel.exchanges();
     await panel.type("Next request");
-    panel.hold(A_READ, A1, A2, A3);
+    panel.hold(A_READ, A3);
     await panel.select(A);
     const selected = { exchanges: panel.exchanges(), runId: panel.shownRunId() };
     await panel.release(A_READ);
     const messages = { exchanges: panel.exchanges(), controls: panel.controls() };
-    await panel.release(A2);
-    const second = panel.exchanges();
+    const section = panel.currentSection();
     await panel.release(A3);
-    const newest = { exchanges: panel.exchanges(), section: panel.currentSection() };
-    await panel.release(A1);
 
-    expect({ before, selected, messages, second, newest: newest.exchanges, opened: panel.exchanges(),
-      runId: panel.shownRunId(), sameSection: panel.currentSection() === newest.section, controls: panel.controls(),
-      unexpected: panel.unexpected, unused: panel.unused() }).toEqual({
+    expect({ before, selected, messages, opened: panel.exchanges(), runId: panel.shownRunId(),
+      sameSection: panel.currentSection() === section, controls: panel.controls(), unexpected: panel.unexpected,
+      unused: panel.unused() }).toEqual({
       before: B_SHOWN,
       selected: { exchanges: [], runId: null },
-      // The composer and `新对话` wait for the Runs, and the list stays usable for another selection.
-      messages: { exchanges: [["A first", LOADING], ["A second", LOADING], ["A third", LOADING]],
+      // The Conversation read gives the result of each earlier Run (ADR 0115). The newest Run waits for its Run read,
+      // and so do the composer and `新对话`. The list stays usable for another selection.
+      messages: { exchanges: [...A_SHOWN.slice(0, 2), ["A third", LOADING]],
         controls: { send: false, newConversation: false, history: true } },
-      second: [["A first", LOADING], ["A second", "Answer to A second"], ["A third", LOADING]],
-      newest: [["A first", LOADING], ["A second", "Answer to A second"], ["A third", "Answer to A third"]],
       opened: A_SHOWN,
       runId: RUNS[2]!.runId,
       // The end of the open keeps the current exchange and its controls.
@@ -318,7 +349,7 @@ it("shows the author messages of the selected Conversation before its Runs answe
   });
 
 // ADR 0108 section 1: a Run that works shows `正在处理…`, also before its Run read answers. The test above shows the
-// line of a result that loads for a Run whose row is completed.
+// result of a Run whose row is completed, and the table test below shows the plan of a Run that works.
 it.each(["queued", "claimed", "paused"] as const)(
   "shows `正在处理…` for the newest Run of a selected Conversation whose row is %s", async (status) => {
     const panel = await openPanel({ conversations: [A], rows: { [RUNS[2]!.runId]: status } });
@@ -337,22 +368,63 @@ it.each(["queued", "claimed", "paused"] as const)(
     });
   });
 
-it("starts the reads of the three Runs of a Conversation at the same time", async () => {
+// Until the Run read of the newest Run answers, the newest exchange shows only the author message and the status
+// line, also when its row has each shown part. Each part comes with the Run read (ADR 0115, ADR 0112 section 6).
+const A3_ID = RUNS[2]!.runId;
+const ARTIFACT = id("eb4");
+const PARTS = { result: ".assistant-result", plan: "[data-assistant-plan] li", subruns: "[data-assistant-subrun]",
+  skills: "[data-assistant-skill-uses]", manuscript: "[data-assistant-manuscript-uses] li",
+  research: "[data-assistant-research-artifact]", proposal: "[data-proposal-location]",
+  steering: "[data-steering-input]" };
+it.each([["completed", LOADING], ["claimed", "正在处理…"]] as const)(
+  "shows only the message and the status line of the newest Run from a %s row with each part until its Run read",
+  async (status, line) => {
+    const decision = { ...PROSE.decision, locations: [revised(PROPOSAL_1, "3")] };
+    const shown = { decision, results: [
+      { kind: "research_artifact", decision_id: decision.decision_id, research_artifact_id: ARTIFACT },
+      { kind: "proposal", decision_id: decision.decision_id, proposal_id: PROPOSAL_1, locations: decision.locations }],
+    steering_inputs: [{ steering_input_id: id("eb3"), input_position: "1", author_message: "Shorter, please.",
+      input_snapshot_id: null, model_attempt_id: null }], plan: [{ text: "Read the chapter.", status: "completed" }],
+    subruns: [{ subrun_id: id("eb2"), title: "通读前五章", state: "completed" }],
+    skill_uses: [{ provenance: "agent_selected", name: "pacing", reason: "A slow scene." }],
+    manuscript_uses: [{ kind: "keyword_search", query: "Lin" }] };
+    const panel = await openPanel({ conversations: [A], shown: { [A3_ID]: shown },
+      rows: status === "completed" ? {} : { [A3_ID]: status }, answers: {
+        [PROPOSAL_READ_1]: () => proposalRead(PROPOSAL_1),
+        [`GET /research-artifacts/${ARTIFACT}`]: () => jsonResponse({ ...artifactFixture, project_scope: scope,
+          artifact: { ...artifactFixture.artifact, research_artifact_id: ARTIFACT,
+            lineage: { ...artifactFixture.artifact.lineage, run_id: A3_ID } } }) } });
+    const parts = () => Object.fromEntries(Object.entries(PARTS).map(([part, selector]) =>
+      [part, panel.currentSection()!.querySelectorAll(selector).length]));
+    panel.hold(A3);
+    await panel.select(A);
+    const held = { lines: [...panel.currentSection()!.children].map((element) => element.textContent), parts: parts(),
+      requests: panel.requested().filter((request) => request.includes(A3_ID)) };
+    await panel.release(A3);
+
+    expect({ held, parts: parts(), unexpected: panel.unexpected, unused: panel.unused() }).toEqual({
+      held: { lines: ["A third", line], parts: Object.fromEntries(Object.keys(PARTS).map((part) => [part, 0])),
+        requests: [A3] },
+      parts: { result: 2, plan: 1, subruns: 1, skills: 1, manuscript: 1, research: 1, proposal: 1, steering: 1 },
+      unexpected: [], unused: [] });
+  });
+
+it("reads only the newest Run of a Conversation of three Runs after its Conversation read", async () => {
   const panel = await openPanel({ conversations: [A] });
-  panel.hold(A1, A2, A3);
+  panel.hold(A3);
   await panel.select(A);
   const inFlight = panel.inFlight();
-  await panel.release(A1, A2, A3);
+  await panel.release(A3);
 
   expect({ inFlight, opened: panel.exchanges(), unexpected: panel.unexpected, unused: panel.unused() })
-    .toEqual({ inFlight: [A1, A2, A3].sort(), opened: A_SHOWN, unexpected: [], unused: [] });
+    .toEqual({ inFlight: [A3], opened: A_SHOWN, unexpected: [], unused: [] });
 });
 
 it.each([
-  ["its Conversation read", "the earlier selection", [A_READ], [A1, A2, A3, A3_SOURCES]],
-  ["its Conversation read", "the later selection", [A_READ], [A1, A2, A3, A3_SOURCES]],
-  ["its Run reads", "the earlier selection", [A1, A2, A3], [A3_SOURCES]],
-  ["its Run reads", "the later selection", [A1, A2, A3], [A3_SOURCES]],
+  ["its Conversation read", "the earlier selection", [A_READ], [A3, A3_SOURCES]],
+  ["its Conversation read", "the later selection", [A_READ], [A3, A3_SOURCES]],
+  ["the Run read of its newest Run", "the earlier selection", [A3], [A3_SOURCES]],
+  ["the Run read of its newest Run", "the later selection", [A3], [A3_SOURCES]],
 ] as const)("keeps a later selection when the earlier one answers late at %s, and %s answers first",
   async (_, first, earlier, notSent) => {
     const panel = await openPanel({ conversations: [A, C],
@@ -397,7 +469,7 @@ it.each([
       unused: panel.unused() }).toEqual({ afterFirst: [], opened: [], shown: A_SHOWN, unexpected: [], unused: [] });
   });
 
-const OTHER_CONVERSATION = () => jsonResponse({ ...agentRunFixture, project_scope: scope, run_id: RUNS[1]!.runId,
+const OTHER_CONVERSATION = () => jsonResponse({ ...agentRunFixture, project_scope: scope, run_id: RUNS[2]!.runId,
   conversation_id: B, status: "completed", results: [] });
 
 // A send after the failure: the fake answers the steps of a send up to the AgentRun command, which it holds.
@@ -407,16 +479,12 @@ const SEND = { "GET /manuscript/tree": () => jsonResponse({ ...treeFixture, proj
 "POST /agent-runs": () => jsonResponse({ code: "not_reached" }, 500) };
 
 it.each([
-  ["a failed Conversation read", "", { [A_READ]: SERVICE_UNAVAILABLE, [A1]: null, [A2]: null, [A3]: null,
-    [A3_SOURCES]: null }, []],
-  // The newest Run answers after the failure, so the panel never shows it.
-  ["a failed Run read", " before the newest Run", { [A2]: SERVICE_UNAVAILABLE, [A3_SOURCES]: null }, [A3]],
-  // The panel shows the newest Run and reads its research sources, then the failure comes.
-  ["a failed Run read", " after the newest Run", { [A2]: SERVICE_UNAVAILABLE }, [A2]],
-  ["a Run read of another Conversation", " before the newest Run", { [A2]: OTHER_CONVERSATION, [A3_SOURCES]: null }, [A3]],
-  ["a Run read of another Conversation", " after the newest Run", { [A2]: OTHER_CONVERSATION }, [A2]],
-] as const)("gives the sentence of today for %s%s, shows no Conversation, and the next message starts a new one",
-  async (_, __, answers, late) => {
+  ["a failed Conversation read", { [A_READ]: SERVICE_UNAVAILABLE, [A3]: null, [A3_SOURCES]: null }, []],
+  // The open reads only the newest Run (ADR 0115), so a failed Run read is the read of the newest Run.
+  ["a failed Run read", { [A3]: SERVICE_UNAVAILABLE, [A3_SOURCES]: null }, [A3]],
+  ["a Run read of another Conversation", { [A3]: OTHER_CONVERSATION, [A3_SOURCES]: null }, [A3]],
+] as const)("gives the sentence of today for %s, shows no Conversation, and the next message starts a new one",
+  async (_, answers, late) => {
     // The coordinator decided on #1966 that a failed open sets the new Conversation choice.
     const panel = await openPanel({ conversations: [A], answers: { ...answers, ...SEND } });
     await panel.type("Next request");
@@ -448,12 +516,12 @@ const pageEvent = (event: string) => act(async () => { globalThis.dispatchEvent(
 it.each([["a read that the page stopped", NO_ANSWER], ["an answer with a failure status", SERVICE_UNAVAILABLE]] as const)(
   "keeps and shows the stored request and gives no sentence for %s after the page starts to go away",
   async (_, answer) => {
-    const panel = await openPanel({ conversations: [A], answers: { [A2]: answer } });
+    const panel = await openPanel({ conversations: [A], answers: { [A3]: answer, [A3_SOURCES]: null } });
     const stored = panel.stored();
-    panel.hold(A2);
+    panel.hold(A3);
     await panel.select(A);
     await pageEvent("pagehide");
-    await panel.release(A2);
+    await panel.release(A3);
     await pageEvent("pageshow");
     const failed = { stored: panel.stored(), status: panel.status(), shown: panel.exchanges(),
       controls: panel.controls() };
@@ -468,8 +536,7 @@ it.each([["a read that the page stopped", NO_ANSWER], ["an answer with a failure
 // After `pagehide` and then `pageshow`, the page is there again, and #1966 applies to a failure of a new open.
 it("removes the stored request and gives the sentence of today when an open fails after the page came back",
   async () => {
-    // The newest Run answers after the failure, so the panel never shows it.
-    const panel = await openPanel({ conversations: [A], answers: { [A2]: SERVICE_UNAVAILABLE, [A3_SOURCES]: null } });
+    const panel = await openPanel({ conversations: [A], answers: { [A3]: SERVICE_UNAVAILABLE, [A3_SOURCES]: null } });
     await pageEvent("pagehide");
     await pageEvent("pageshow");
     panel.hold(A3);
@@ -482,20 +549,20 @@ it("removes the stored request and gives the sentence of today when an open fail
 
 // When the panel goes away during an open, the answers of the open change nothing.
 it("keeps the stored request when an open read fails after the panel goes away", async () => {
-  const panel = await openPanel({ conversations: [A], answers: { [A2]: NO_ANSWER } });
+  const panel = await openPanel({ conversations: [A], answers: { [A3]: NO_ANSWER, [A3_SOURCES]: null } });
   const stored = panel.stored();
-  panel.hold(A2);
+  panel.hold(A3);
   await panel.select(A);
   await panel.reload();
-  await panel.release(A2);
+  await panel.release(A3);
 
   expect({ stored: panel.stored(), status: panel.status(), shown: panel.exchanges(), unexpected: panel.unexpected,
     unused: panel.unused() }).toEqual({ stored, status: null, shown: B_SHOWN, unexpected: [], unused: [] });
 });
 
 it("changes nothing when the read of a selection fails after a later selection", async () => {
-  const panel = await openPanel({ conversations: [A, C], answers: { [A_READ]: SERVICE_UNAVAILABLE, [A1]: null,
-    [A2]: null, [A3]: null, [A3_SOURCES]: null }, held: [A_READ] });
+  const panel = await openPanel({ conversations: [A, C], answers: { [A_READ]: SERVICE_UNAVAILABLE, [A3]: null,
+    [A3_SOURCES]: null }, held: [A_READ] });
   await panel.select(A);
   await panel.select(C);
   const selected = { shown: panel.exchanges(), runId: panel.shownRunId() };
@@ -650,23 +717,23 @@ it("takes the events of the Run Watch of an opened Conversation when the browser
       unexpected: [], unused: [] });
   });
 
-// The follow of an opened Conversation starts only after each Run read of the open ended, so no Run read is open
+// The follow of an opened Conversation starts only after the Run read of the open ended, so no Run read is open
 // together with its Run Watch. A Run read of an earlier selection that answers after a later selection starts nothing.
 const WORKING_A3 = () => jsonResponse({ ...agentRunFixture, project_scope: scope, run_id: RUNS[2]!.runId,
   conversation_id: A, results: [], status: "claimed", decision: { kind: "absent" } });
 
-it("opens the Run Watch of the working newest Run of an opened Conversation only after each of its Run reads ended, and "
+it("opens the Run Watch of the working newest Run of an opened Conversation only after its Run read ended, and "
   + "reads that Run one time", async () => {
   let reads = 0;
   const panel = await openPanel({ conversations: [A], rows: { [RUNS[2]!.runId]: "claimed" }, answers: {
     [A3]: () => { reads += 1; return WORKING_A3(); }, [A3_SOURCES]: null } });
-  panel.hold(A1);
+  panel.hold(A3);
   await panel.select(A);
   const reading = { inFlight: panel.inFlight(), watching: panel.watching(), reads };
-  await panel.release(A1);
+  await panel.release(A3);
 
   expect({ reading, watching: panel.watching(), reads, dispatch: panel.dispatch(), unexpected: panel.unexpected,
-    unused: panel.unused() }).toEqual({ reading: { inFlight: [A1], watching: 0, reads: 1 }, watching: 1, reads: 1,
+    unused: panel.unused() }).toEqual({ reading: { inFlight: [A3], watching: 0, reads: 0 }, watching: 1, reads: 1,
     dispatch: "claimed", unexpected: [], unused: [] });
 });
 
@@ -694,10 +761,10 @@ it("opens no Run Watch for the working newest Run of an earlier selection whose 
   + "selection", async () => {
   const panel = await openPanel({ conversations: [A, C], rows: { [RUNS[2]!.runId]: "claimed" }, answers: {
     [A3]: WORKING_A3, [A3_SOURCES]: null } });
-  panel.hold(A1);
+  panel.hold(A3);
   await panel.select(A);
   await panel.select(C);
-  await panel.release(A1);
+  await panel.release(A3);
 
   expect({ watching: panel.watching(), shown: panel.exchanges(), runId: panel.shownRunId(),
     unexpected: panel.unexpected, unused: panel.unused() }).toEqual({ watching: 0, shown: C_SHOWN,

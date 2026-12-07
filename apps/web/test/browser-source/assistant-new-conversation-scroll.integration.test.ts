@@ -1,5 +1,5 @@
 import { act, createElement } from "react";
-import { afterEach, expect, it } from "vitest";
+import { afterEach, beforeEach, expect, it } from "vitest";
 import agentRunFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-agent-run.json";
 import assistanceFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-project-assistance.json";
 import challengeFixture from "../../../../generated/golden-wire/storyos-public-release-1/create-project-command-challenge.json";
@@ -12,15 +12,21 @@ import treeFixture from "../../../../generated/golden-wire/storyos-public-releas
 import type { CreateAgentRunRequest } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { WritingAssistantPanel } from "../../src/writing-assistant-panel.tsx";
 import { applyTrustedInput } from "../support/browser-command-client.ts";
-import { openPanelHost, seedProseRequest } from "./assistant-panel-harness.ts";
-import { CHAPTER, OWNER, PROJECT, jsonResponse } from "./scenario.ts";
+import { openPanelHost } from "./assistant-panel-harness.ts";
+import { CHAPTER, OWNER, jsonResponse } from "./scenario.ts";
 
 // ADR 0108 section 1: `新对话` shows an empty new Conversation, and the panel shows the newest message.
-const scope = { owner_user_id: OWNER, project_id: PROJECT };
+// Each test has its own Project: the page keeps the research reads of a Project (research-turn.tsx), and a test must
+// not use the reads of another test.
+let scope = { owner_user_id: OWNER, project_id: "" };
+let project = "";
+beforeEach(() => {
+  scope = { owner_user_id: OWNER, project_id: crypto.randomUUID() };
+  project = `/api/v1/projects/${scope.project_id}`;
+});
 const id = (suffix: string) => `018f0000-0000-7001-8000-000000000${suffix}`;
 const [A, B, C] = [id("f8b"), id("f8c"), id("f8d")];
 const NEW_RUN = id("f8a");
-const project = `/api/v1/projects/${PROJECT}`;
 
 type StoredRun = { runId: string; conversationId: string; message: string };
 const EARLIER: StoredRun[] = [{ runId: id("f86"), conversationId: A, message: "A first" },
@@ -30,8 +36,10 @@ const IN_B: StoredRun = { runId: id("f8f"), conversationId: B, message: "B first
 // An answer of six lines, so that its arrival makes the panel higher.
 const answerTo = (message: string) => [`Answer to ${message}`, "第二行", "第三行", "第四行", "第五行", "第六行"].join("\n");
 const answer = (run: StoredRun) => answerTo(run.message);
+// A completed advisory Run has its final answer as its one result, as the Server gives it.
 const runRead = (run: StoredRun) => ({ ...agentRunFixture, project_scope: scope, run_id: run.runId,
-  conversation_id: run.conversationId, status: "completed", results: [], decision: { kind: "advisory",
+  conversation_id: run.conversationId, status: "completed",
+  results: [{ kind: "answer", decision_id: id("f8e"), text: answer(run) }], decision: { kind: "advisory",
     decision_id: id("f8e"), selected: true, text: answer(run), continuation: { kind: "absent" } } });
 
 // The test page has no style sheet of the workspace. This gives the panel a height, so that it scrolls.
@@ -54,11 +62,12 @@ afterEach(async () => {
 async function openPanel({ stored, earlier = [], runs = [], held = [] }: { stored?: StoredRun; earlier?: StoredRun[];
   runs?: StoredRun[]; held?: readonly string[] }) {
   if (stored !== undefined) {
-    seedProseRequest({ scope, message: stored.message, chapterId: CHAPTER, correlationId: id("f80"),
+    sessionStorage.setItem(`prose_request:${OWNER}:${scope.project_id}`, JSON.stringify({ scope,
+      message: stored.message, chapterId: CHAPTER, correlationId: id("f80"),
       idempotencyKey: id("f81"), snapshotId: id("f82"), runId: stored.runId, conversationId: stored.conversationId,
       history: earlier.map((run, at) => ({ requestId: id(`f8${at + 3}`), chapterId: CHAPTER,
         conversationId: run.conversationId, runId: run.runId, run: runRead(run), message: run.message,
-        status: "completed", result: answer(run) })) });
+        status: "completed", result: answer(run) })) }));
   }
   const known = [...earlier, ...runs, ...stored === undefined ? [] : [stored]];
   const holds = new Map(held.map((route) => {
@@ -69,9 +78,12 @@ async function openPanel({ stored, earlier = [], runs = [], held = [] }: { store
   const reached = new Set<string>();
   const creates: CreateAgentRunRequest[] = [];
   const unexpected: string[] = [];
+  const requests: string[] = [];
   let skillReads = 0;
   const fetchImpl: typeof fetch = async (input, init) => {
     const path = new URL(input instanceof Request ? input.url : input).pathname;
+    // The fake records each request before it checks the route.
+    requests.push(`${init?.method ?? "GET"} ${path.startsWith(`${project}/`) ? path.slice(project.length) : path}`);
     // Each route of the fake has the Project in its path. Another path is an unexpected request.
     if (!path.startsWith(`${project}/`)) {
       unexpected.push(`${init?.method ?? "GET"} ${path}`);
@@ -93,8 +105,11 @@ async function openPanel({ stored, earlier = [], runs = [], held = [] }: { store
         newest_run_created_at: "2026-11-29T09:30:00.000Z", newest_run_status: "completed" }] });
     if (route === `GET /conversations/${A}`) return jsonResponse({ ...conversationFixture, project_scope: scope,
       conversation_id: A, completeness: "complete", runs: known.filter((run) => run.conversationId === A)
+        // Each row has the shown data of the Run read of its Run (ADR 0115).
         .map((run) => ({ run_id: run.runId, author_message: run.message, chapter_id: CHAPTER, status: "completed",
-          created_at: "2026-11-29T09:30:00.000Z" })) });
+          created_at: "2026-11-29T09:30:00.000Z", steering_inputs: [], decision: runRead(run).decision,
+          results: runRead(run).results,
+          unknown_create_successor: { kind: "absent" } })) });
     for (const run of known) {
       if (route === `GET /agent-runs/${run.runId}`) return jsonResponse(runRead(run));
       if (route === `GET /agent-runs/${run.runId}/research-sources`) return jsonResponse({ ...sourcesFixture,
@@ -134,14 +149,14 @@ async function openPanel({ stored, earlier = [], runs = [], held = [] }: { store
   await mount();
   const view = () => host.querySelector<HTMLElement>(".assistant-conversation")!;
   const panel = {
-    creates, view,
+    creates, view, requests,
     release: (route: string) => holds.get(route)!.release(),
     /** True when the fake holds the answer to `route`. */
     reached: (route: string) => reached.has(route),
     collapse: () => render(true),
     expand: () => render(false),
     /** The history of the request record of the browser session. */
-    storedHistory: () => (JSON.parse(sessionStorage.getItem(`prose_request:${OWNER}:${PROJECT}`)!) as
+    storedHistory: () => (JSON.parse(sessionStorage.getItem(`prose_request:${OWNER}:${scope.project_id}`)!) as
       { history?: unknown[] }).history,
     reload: async () => {
       await panelHost.reload();
@@ -300,32 +315,26 @@ it("shows the newest result when the collapsed panel opens again after the resul
   expect({ bottom: panel.atBottom(), result: panel.visible(RESULT) }).toEqual({ bottom: true, result: true });
 });
 
-const EARLIER_READS = EARLIER.map((run) => `GET /agent-runs/${run.runId}`);
-const EARLIER_IDS = EARLIER.map((run) => run.runId);
+// The Conversation read gives the result of each earlier Run, and only the newest Run gets a Run read (ADR 0115).
+it("shows the newest exchange after the selection of a Conversation, and its result at the bottom after its Run read",
+  async () => {
+    const panel = await openPanel({ stored: IN_B, runs: [...EARLIER, CURRENT], held: [CURRENT_READ] });
+    await expect.poll(panel.exchanges).toEqual(shownExchanges([IN_B]));
+    await panel.click("[data-assistant-conversation-history]");
+    await expect.poll(() => panel.view().querySelector(`[data-assistant-conversation-entry="${A}"]`) !== null)
+      .toBe(true);
+    const listed = panel.requests.length;
+    await panel.click(`[data-assistant-conversation-entry="${A}"]`);
+    await expect.poll(panel.exchanges).toEqual(shownExchanges([...EARLIER, CURRENT], [CURRENT.runId]));
+    await expect.poll(panel.atBottom).toBe(true);
+    const height = panel.view().scrollHeight;
+    panel.release(CURRENT_READ);
+    await expect.poll(panel.exchanges).toEqual(shownExchanges([...EARLIER, CURRENT]));
 
-it.each([
-  ["the newest Run read answers last", EARLIER_READS, [CURRENT.runId], [CURRENT_READ]],
-  ["the newest Run read answers first", [CURRENT_READ], EARLIER_IDS, EARLIER_READS],
-])("shows the newest exchange after the selection of a Conversation, when %s", async (_, first, waiting, last) => {
-  const panel = await openPanel({ stored: IN_B, runs: [...EARLIER, CURRENT], held: [...EARLIER_READS, CURRENT_READ] });
-  await expect.poll(panel.exchanges).toEqual(shownExchanges([IN_B]));
-  await panel.click("[data-assistant-conversation-history]");
-  await expect.poll(() => panel.view().querySelector(`[data-assistant-conversation-entry="${A}"]`) !== null).toBe(true);
-  await panel.click(`[data-assistant-conversation-entry="${A}"]`);
-  await expect.poll(panel.exchanges).toEqual(shownExchanges([...EARLIER, CURRENT], [...EARLIER_IDS, CURRENT.runId]));
-  const opened = panel.atBottom();
-  const height = panel.view().scrollHeight;
-  first.forEach(panel.release);
-  await expect.poll(panel.exchanges).toEqual(shownExchanges([...EARLIER, CURRENT], waiting));
-  const between = { grew: panel.view().scrollHeight > height, bottom: panel.atBottom() };
-  const later = panel.view().scrollHeight;
-  last.forEach(panel.release);
-  await expect.poll(panel.exchanges).toEqual(shownExchanges([...EARLIER, CURRENT]));
-
-  expect({ opened, between, grew: panel.view().scrollHeight > later, bottom: panel.atBottom(),
-    result: panel.visible(RESULT) }).toEqual({ opened: true, between: { grew: true, bottom: true }, grew: true,
-    bottom: true, result: true });
-});
+    expect({ grew: panel.view().scrollHeight > height, bottom: panel.atBottom(), result: panel.visible(RESULT),
+      requests: panel.requests.slice(listed) }).toEqual({ grew: true, bottom: true, result: true,
+      requests: [`GET /conversations/${A}`, CURRENT_READ, `${CURRENT_READ}/research-sources`] });
+  });
 
 it("opens the list of `历史对话` where the author sees it, also when its read arrives later", async () => {
   const panel = await openPanel({ stored: CURRENT, earlier: EARLIER, held: ["GET /conversations"] });

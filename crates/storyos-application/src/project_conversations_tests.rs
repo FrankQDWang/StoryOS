@@ -5,10 +5,11 @@ use storyos_contracts::{
 use storyos_core::AgentRunStatus;
 
 use super::{
-    ProjectConversationListItem, ProjectConversationReader, ProjectConversationRunItem,
-    list_project_conversations, project_conversation_label, read_project_conversation,
+    AgentRunShown, ProjectConversationListItem, ProjectConversationReader,
+    ProjectConversationRunItem, StoredConversationRuns, list_project_conversations,
+    project_conversation_label, read_project_conversation,
 };
-use crate::{ProjectId, ProjectReadError, ProjectScope, UserId};
+use crate::{AgentRunDecisionInspect, ProjectId, ProjectReadError, ProjectScope, UserId};
 
 /// Gives the first `limit` of `count` stored items, as the store does.
 struct FixtureReader {
@@ -41,16 +42,29 @@ impl ProjectConversationReader for FixtureReader {
         _scope: &ProjectScope,
         _conversation_id: &str,
         limit: usize,
-    ) -> Result<Option<Vec<ProjectConversationRunItem>>, ProjectReadError> {
-        assert_eq!(limit, PROJECT_CONVERSATION_RUNS_MAX_ENTRIES + 1);
+    ) -> Result<Option<StoredConversationRuns>, ProjectReadError> {
+        assert_eq!(limit, PROJECT_CONVERSATION_RUNS_MAX_ENTRIES);
         let run = |index| ProjectConversationRunItem {
             run_id: format!("run-{}", self.count - index),
             author_message: format!("message {index}"),
             chapter_id: "chapter-a".to_owned(),
             status: AgentRunStatus::Completed,
             created_at: "2026-11-16T10:15:00.000Z".to_owned(),
+            shown: AgentRunShown {
+                steering_inputs: Vec::new(),
+                decision: AgentRunDecisionInspect::Absent,
+                results: Vec::new(),
+                skill_uses: Vec::new(),
+                manuscript_uses: Vec::new(),
+                plan: None,
+                subruns: None,
+                unknown_create_successor: None,
+            },
         };
-        Ok(Some((0..self.count.min(limit)).map(run).collect()))
+        Ok(Some(StoredConversationRuns {
+            newest_first: (0..self.count.min(limit)).map(run).collect(),
+            older: self.count > limit,
+        }))
     }
 }
 

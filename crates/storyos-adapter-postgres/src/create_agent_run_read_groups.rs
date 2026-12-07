@@ -1,5 +1,6 @@
-//! The two groups of reads of one Run read after the Run row (#2117). The reads of a group go
-//! together, so the group waits one time. The first group has each read that needs only the Run
+//! The two groups of reads of one Run read after the Run row (#2117). The Conversation read uses
+//! the reads of the shown data of each Run (ADR 0115). The reads of a group go together, so the
+//! group waits one time. The first group has each read that needs only the Run
 //! ID or the Run row. The second group has each read that needs an answer of the first group.
 //! Each group takes the result of each read in the order of its statements through
 //! `own_failure`, so the read gives the error of the step that failed and not `25P02` of a
@@ -10,7 +11,7 @@ use storyos_application::{
     AgentRunSteeringInspect, CreateAgentRunError, OriginalResultRetrievalInspect, ProjectScope,
     ReferenceRecoveryInspect, SubrunEntry, UnknownCreateSuccessorInspect,
 };
-use storyos_contracts::RunPreviewInspect;
+use storyos_contracts::{AgentRunResultInspect, RunPreviewInspect};
 use storyos_core::{AgentRunStatus, ManuscriptUse, PlanStep, RunPreview, SkillUse};
 
 use crate::agent_run_results::CallResult;
@@ -33,15 +34,34 @@ pub(super) struct RunReads {
 
 /// The answers of the first group that only the read of the current Run takes.
 pub(super) struct CurrentReads {
+    pub(super) shown: ShownReads,
+    pub(super) run_preview: Option<RunPreviewInspect>,
+}
+
+/// The answers of the reads of a Run that give the data that the panel shows for an exchange,
+/// with the steering inputs and the unknown-create successor (ADR 0115). The Run read and the
+/// Conversation read take them.
+pub(super) struct ShownReads {
     pub(super) counted_answer: Option<tokio_postgres::Row>,
     pub(super) call_results: Vec<CallResult>,
     pub(super) skill_uses: Vec<SkillUse>,
     pub(super) manuscript_uses: Vec<ManuscriptUse>,
     pub(super) plan: Option<Vec<PlanStep>>,
     pub(super) subruns: Option<Vec<SubrunEntry>>,
-    pub(super) run_preview: Option<RunPreviewInspect>,
     pub(super) last_proposed_edit: Option<tokio_postgres::Row>,
     pub(super) research_artifacts: Vec<tokio_postgres::Row>,
+}
+
+/// The shown data of a Run before the second group: the public decision, the final answer, and
+/// the call results.
+pub(super) struct Shown {
+    pub(super) decision: AgentRunDecisionInspect,
+    pub(super) answer: Option<AgentRunResultInspect>,
+    pub(super) call_results: Vec<CallResult>,
+    pub(super) skill_uses: Vec<SkillUse>,
+    pub(super) manuscript_uses: Vec<ManuscriptUse>,
+    pub(super) plan: Option<Vec<PlanStep>>,
+    pub(super) subruns: Option<Vec<SubrunEntry>>,
 }
 
 /// The first group: each read of the Run `run_id` that needs only the Run ID or the
@@ -121,6 +141,24 @@ async fn current_reads(
             false => Ok(None),
         }
     };
+    let (shown, run_preview) = tokio::join!(biased;
+        shown_reads(client, scope, run_id),
+        run_preview,
+    );
+    let shown = own_failure(shown)?;
+    let run_preview = own_failure(run_preview)?;
+    Ok(CurrentReads {
+        shown: shown?,
+        run_preview: run_preview?,
+    })
+}
+
+/// The reads of the shown data of the Run `run_id`. They go together.
+pub(super) async fn shown_reads(
+    client: &Client,
+    scope: &ProjectScope,
+    run_id: &str,
+) -> Result<ShownReads, CreateAgentRunError> {
     let (
         counted_answer,
         call_results,
@@ -128,7 +166,6 @@ async fn current_reads(
         manuscript_uses,
         plan,
         subruns,
-        run_preview,
         last_proposed_edit,
         research_artifacts,
     ) = tokio::join!(biased;
@@ -138,7 +175,6 @@ async fn current_reads(
         crate::agent_run_manuscript_uses::load(client, scope, run_id),
         crate::agent_run_manuscript_uses::load_plan(client, scope, run_id),
         crate::subrun_read::load_entries(client, scope, run_id),
-        run_preview,
         crate::agent_run_propose_edit::last_proposed_edit(client, scope, run_id),
         crate::research_artifact_decision::research_artifacts(client, scope, run_id),
     );
@@ -148,19 +184,47 @@ async fn current_reads(
     let manuscript_uses = own_failure(manuscript_uses)?;
     let plan = own_failure(plan)?;
     let subruns = own_failure(subruns)?;
-    let run_preview = own_failure(run_preview)?;
     let last_proposed_edit = own_failure(last_proposed_edit)?;
     let research_artifacts = own_failure(research_artifacts)?;
-    Ok(CurrentReads {
+    Ok(ShownReads {
         counted_answer: counted_answer?,
         call_results: call_results?,
         skill_uses: skill_uses?,
         manuscript_uses: manuscript_uses?,
         plan: plan?,
         subruns: subruns?,
-        run_preview: run_preview?,
         last_proposed_edit: last_proposed_edit?,
         research_artifacts: research_artifacts?,
+    })
+}
+
+/// The shown data of a Run of `status` from `reads`. `decision` is the decision of the head
+/// read or of the successor selection, and `answer_binding` is its continuation binding.
+pub(super) fn shown(
+    reads: ShownReads,
+    status: AgentRunStatus,
+    mut decision: AgentRunDecisionInspect,
+    answer_binding: Option<String>,
+) -> Result<Shown, CreateAgentRunError> {
+    crate::agent_run_final_answer::public_decision(
+        reads.counted_answer.as_ref(),
+        answer_binding,
+        &mut decision,
+    );
+    let answer = crate::agent_run_results::answer(status, &decision);
+    crate::agent_run_propose_edit::public_decision(
+        reads.last_proposed_edit.as_ref(),
+        &mut decision,
+    )?;
+    crate::research_artifact_decision::derive(&reads.research_artifacts, &mut decision)?;
+    Ok(Shown {
+        decision,
+        answer,
+        call_results: reads.call_results,
+        skill_uses: reads.skill_uses,
+        manuscript_uses: reads.manuscript_uses,
+        plan: reads.plan,
+        subruns: reads.subruns,
     })
 }
 
@@ -174,8 +238,25 @@ pub(super) async fn answer_reads(
     call_results: &mut [CallResult],
     decision: &mut AgentRunDecisionInspect,
 ) -> Result<(), CreateAgentRunError> {
-    let (availability, call_results, decision) = tokio::join!(biased;
+    let (availability, shown) = tokio::join!(biased;
         super::assembled::current_availability(client, scope, context),
+        shown_answer_reads(client, scope, call_results, decision),
+    );
+    let availability = own_failure(availability)?;
+    let shown = own_failure(shown)?;
+    availability?;
+    shown
+}
+
+/// The reads of the second group for the shown data: the current state of each Proposal location
+/// of `call_results` and of `decision`, and the calls of a tool request `decision`.
+pub(super) async fn shown_answer_reads(
+    client: &Client,
+    scope: &ProjectScope,
+    call_results: &mut [CallResult],
+    decision: &mut AgentRunDecisionInspect,
+) -> Result<(), CreateAgentRunError> {
+    let (call_results, decision) = tokio::join!(biased;
         crate::agent_run_results::hydrate(client, scope, call_results),
         // A prose change decision has locations and a tool request decision has calls, so only
         // one of the two sends a read.
@@ -184,10 +265,8 @@ pub(super) async fn answer_reads(
             crate::agent_run_tool_call::hydrate_calls(client, scope, decision).await
         },
     );
-    let availability = own_failure(availability)?;
     let call_results = own_failure(call_results)?;
     let decision = own_failure(decision)?;
-    availability?;
     call_results?;
     decision
 }

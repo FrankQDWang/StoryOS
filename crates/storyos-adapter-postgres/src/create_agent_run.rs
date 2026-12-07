@@ -27,6 +27,8 @@ use super::*;
 mod assembled;
 #[path = "create_agent_run_context.rs"]
 pub(crate) mod context;
+#[path = "create_agent_run_conversation_read.rs"]
+mod conversation_read;
 #[path = "agent_run_earlier_turns.rs"]
 pub(crate) mod earlier_turns;
 #[path = "create_agent_run_read.rs"]
@@ -88,6 +90,18 @@ impl AgentRunReadStore for PostgresProjectReader {
 }
 
 impl PostgresProjectReader {
+    /// The Conversation read of ADR 0115 on one connection in one read-only transaction.
+    pub(crate) async fn read_conversation_runs(
+        &self,
+        scope: &ProjectScope,
+        conversation_id: &str,
+        limit: usize,
+    ) -> Result<Option<storyos_application::StoredConversationRuns>, CreateAgentRunError> {
+        let client = self.begin_agent_run_read(scope).await?;
+        let result = conversation_read::read(&client, scope, conversation_id, limit).await;
+        end_agent_run_read(&client, result).await
+    }
+
     /// A connection in a read-only transaction in the scope of the Project.
     async fn begin_agent_run_read(
         &self,

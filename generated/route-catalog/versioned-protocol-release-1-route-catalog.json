@@ -2582,7 +2582,7 @@
       "schemas": {
         "request": "storyos.query.project-conversation.request.v1",
         "request_source": "protocol",
-        "response": "storyos.query.project-conversation.response.v1",
+        "response": "storyos.query.project-conversation.response.v2",
         "response_source": "protocol",
         "semantic_source": "core"
       },

@@ -81,7 +81,7 @@ async fn run_ids(
     limit: usize,
 ) -> Option<Vec<String>> {
     let read = store.read_project_conversation(scope, conversation_id, limit);
-    let runs = read.await.unwrap()?.into_iter();
+    let runs = read.await.unwrap()?.newest_first.into_iter();
     Some(runs.map(|run| run.run_id).collect())
 }
 

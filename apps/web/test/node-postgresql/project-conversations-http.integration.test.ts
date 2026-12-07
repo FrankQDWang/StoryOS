@@ -4,6 +4,7 @@ import { randomBytes } from "node:crypto";
 import { test } from "vitest";
 
 import {
+  getAgentRun,
   getProjectConversation,
   listProjectConversations,
 } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
@@ -19,7 +20,8 @@ const started = serverForFile();
 // The first message is longer than the label bound of 80 characters, and each character of the start is CJK.
 const FIRST = `${"雨".repeat(79)}落在窗沿。`;
 const OTHER = "Write about the storm.";
-const SECOND = "Keep the voice of the narrator.";
+// The fake model proposes a change of the passage for this message, with a `finish` call beside it.
+const SECOND = "Revise this passage: keep the voice of the narrator.";
 const DATE_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
 
 /** The rows of the Project in the tables that a Run and a read could change. */
@@ -76,19 +78,36 @@ test("listProjectConversations and getProjectConversation give the Conversations
         newest_run_status: "completed" },
     ],
   });
+  // ADR 0115: each Run has the data that the panel shows, as the Run read gives it, and no context of the Run. As in
+  // the Run read, an optional list with no item is not in the answer.
+  const shown = async (runId: string) => {
+    const run = await getAgentRun({ ...project, runId });
+    const optional = { skill_uses: run.skill_uses, manuscript_uses: run.manuscript_uses, plan: run.plan,
+      subruns: run.subruns };
+    return { steering_inputs: run.steering_inputs.map(({ steering_input_id, author_message }) =>
+      ({ steering_input_id, author_message })), decision: run.decision, results: run.results,
+    unknown_create_successor: run.unknown_create_successor,
+    ...Object.fromEntries(Object.entries(optional).filter(([, value]) => value !== undefined)) };
+  };
   assert.deepEqual({ ...conversation, correlation_id: "" }, {
-    schema_id: "storyos.query.project-conversation.response.v1",
+    schema_id: "storyos.query.project-conversation.response.v2",
     correlation_id: "",
     project_scope: { owner_user_id: USER_A, project_id: prepared.projectId },
     conversation_id: first.conversation_id,
     completeness: "complete",
     runs: [
       { run_id: first.effect.run_id, author_message: FIRST, chapter_id: prepared.chapterId, status: "completed",
-        created_at: firstRun.created_at },
+        created_at: firstRun.created_at, ...await shown(first.effect.run_id) },
       { run_id: second.effect.run_id, author_message: SECOND, chapter_id: prepared.chapterId, status: "completed",
-        created_at: secondRun.created_at },
+        created_at: secondRun.created_at, ...await shown(second.effect.run_id) },
     ],
   });
+  // The Run with a suggestion: its Proposal and its final answer, from its two tool calls.
+  assert.deepEqual(secondRun.results.map((result) => result.kind), ["proposal", "answer"]);
+  assert.equal(secondRun.decision.kind, "prose_change");
+  // The Run has no Skill use, no manuscript use, no plan, and no Subrun, so those optional fields are not there.
+  assert.deepEqual(Object.keys(secondRun).sort(), ["author_message", "chapter_id", "created_at", "decision",
+    "results", "run_id", "status", "steering_inputs", "unknown_create_successor"]);
   assert.deepEqual(otherRuns.map((run) => run.run_id), [other.effect.run_id]);
 
   // The reads write no row.

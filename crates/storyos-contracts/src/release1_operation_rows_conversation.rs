@@ -10,7 +10,7 @@ use crate::release1_operation_registry::RegisteredOperation;
 use crate::release1_project_conversation::{
     GET_PROJECT_CONVERSATION, GetProjectConversationResponse, LIST_PROJECT_CONVERSATIONS,
     ListProjectConversationsResponse, ProjectConversationCompleteness, ProjectConversationEntry,
-    ProjectConversationRun,
+    ProjectConversationRun, ProjectConversationSteeringInput,
 };
 use crate::release1_route_catalog::{Binding, OperationCatalog, Owner};
 
@@ -77,6 +77,7 @@ pub(super) const GET_PROJECT_CONVERSATION_ROW: OperationRow = OperationRow {
         GET_PROJECT_CONVERSATION_RESPONSE,
     )),
     typescript: &[
+        ProjectConversationSteeringInput::decl,
         ProjectConversationRun::decl,
         GetProjectConversationResponse::decl,
     ],
@@ -94,11 +95,27 @@ pub(super) const GET_PROJECT_CONVERSATION_ROW: OperationRow = OperationRow {
           "author_message": "Help with this passage.",
           "chapter_id": "018f0000-0000-7001-8000-000000000301",
           "created_at": "2026-11-16T09:30:00.000Z",
+          "decision": {
+            "decision_id": "018f0000-0000-7001-8000-000000000d13",
+            "kind": "advisory",
+            "continuation": {"kind": "absent"},
+            "selected": true,
+            "text": "The passage keeps its voice."
+          },
+          "results": [
+            {
+              "decision_id": "018f0000-0000-7001-8000-000000000d13",
+              "kind": "answer",
+              "text": "The passage keeps its voice."
+            }
+          ],
           "run_id": "018f0000-0000-7001-8000-000000000d12",
-          "status": "completed"
+          "status": "completed",
+          "steering_inputs": [],
+          "unknown_create_successor": {"kind": "absent"}
         }
       ],
-      "schema_id": "storyos.query.project-conversation.response.v1"
+      "schema_id": "storyos.query.project-conversation.response.v2"
     }"#,
     ),
 };
@@ -138,6 +155,33 @@ const GET_PROJECT_CONVERSATION_RESPONSE: &[Patch] = &[
         &[
             "/$defs/ProjectConversationRun/properties/chapter_id",
             "/$defs/ProjectConversationRun/properties/run_id",
+            "/$defs/ProjectConversationSteeringInput/properties/steering_input_id",
+            "/$defs/OptionalDecisionInspect/oneOf/2/properties/decision_id",
+            "/$defs/OptionalDecisionInspect/oneOf/3/properties/decision_id",
+            "/$defs/OptionalDecisionInspect/oneOf/4/properties/decision_id",
+            "/$defs/OptionalDecisionInspect/oneOf/5/properties/decision_id",
+            "/$defs/OptionalDecisionInspect/oneOf/5/properties/research_artifact_id",
+            "/$defs/OptionalOpenedProposalInspect/oneOf/1/properties/proposal_id",
+            "/$defs/OptionalUnknownCreateSuccessorInspect/oneOf/1/properties/model_invocation_id",
+            "/$defs/OptionalUnknownCreateSuccessorInspect/oneOf/1/properties/predecessor_model_attempt_id",
+            "/$defs/OptionalUnknownCreateSuccessorInspect/oneOf/1/properties/recovery_id",
+            "/$defs/OptionalUnknownCreateSuccessorInspect/oneOf/1/properties/successor_model_attempt_id",
+            "/$defs/ProseChangeLocationCurrent/properties/revision_id",
+            "/$defs/ProseChangeLocationInspect/properties/base_authoritative_revision_id",
+            "/$defs/ProseChangeLocationInspect/properties/chapter_id",
+            "/$defs/ProseChangeLocationInspect/properties/manuscript_block_id",
+            "/$defs/ProseChangeLocationOutcome/oneOf/0/properties/operation_id",
+            "/$defs/ProseChangeLocationOutcome/oneOf/0/properties/prior_revision_id",
+            "/$defs/ProseChangeLocationOutcome/oneOf/0/properties/proposal_id",
+            "/$defs/ProseChangeLocationOutcome/oneOf/0/properties/revision_id",
+            "/$defs/ProseChangeLocationOutcome/oneOf/0/properties/validation_receipt_id",
+            "/$defs/ProseChangeLocationOutcome/oneOf/1/properties/operation_id",
+            "/$defs/ProseChangeLocationOutcome/oneOf/1/properties/proposal_id",
+            "/$defs/ProseChangeLocationOutcome/oneOf/1/properties/revision_id",
+            "/$defs/ProseChangeLocationOutcome/oneOf/1/properties/validation_receipt_id",
+            "/$defs/ManuscriptUseInspect/oneOf/0/properties/chapter_id",
+            "/$defs/SubrunEntryInspect/properties/subrun_id",
+            "/$defs/OptionalContinuationInspect/oneOf/1/properties/continuation_binding_id",
             "/$defs/ProjectScope/properties/owner_user_id",
             "/$defs/ProjectScope/properties/project_id",
             "/properties/conversation_id",
@@ -155,6 +199,72 @@ const GET_PROJECT_CONVERSATION_RESPONSE: &[Patch] = &[
     Patch(
         Edit::MaxLength(8000),
         &["/$defs/ProjectConversationRun/properties/author_message"],
+    ),
+    Patch(
+        Edit::MinLength(1),
+        &["/$defs/ProjectConversationSteeringInput/properties/author_message"],
+    ),
+    Patch(
+        Edit::Pattern("^[a-z0-9]+(-[a-z0-9]+)*$"),
+        &[
+            "/$defs/SkillUseInspect/oneOf/0/properties/name",
+            "/$defs/SkillUseInspect/oneOf/1/properties/name",
+        ],
+    ),
+    Patch(
+        Edit::MaxLength(64),
+        &[
+            "/$defs/SkillUseInspect/oneOf/0/properties/name",
+            "/$defs/SkillUseInspect/oneOf/1/properties/name",
+        ],
+    ),
+    // The limits of the fields that the Run read has too.
+    Patch(
+        Edit::MinLength(1),
+        &[
+            "/$defs/AgentRunResultInspect/oneOf/2/properties/title",
+            "/$defs/ManuscriptUseInspect/oneOf/1/properties/query",
+            "/$defs/ManuscriptUseInspect/oneOf/2/properties/question",
+            "/$defs/PlanStepInspect/properties/text",
+            "/$defs/SkillUseInspect/oneOf/1/properties/reason",
+            "/$defs/SubrunEntryInspect/properties/title",
+        ],
+    ),
+    Patch(
+        Edit::MaxLength(30),
+        &["/$defs/AgentRunResultInspect/oneOf/2/properties/title"],
+    ),
+    Patch(
+        Edit::MaxLength(512),
+        &[
+            "/$defs/ManuscriptUseInspect/oneOf/1/properties/query",
+            "/$defs/ManuscriptUseInspect/oneOf/2/properties/question",
+            "/$defs/SkillUseInspect/oneOf/1/properties/reason",
+        ],
+    ),
+    Patch(
+        Edit::MaxLength(100),
+        &["/$defs/PlanStepInspect/properties/text"],
+    ),
+    Patch(
+        Edit::MaxLength(40),
+        &["/$defs/SubrunEntryInspect/properties/title"],
+    ),
+    Patch(
+        Edit::MinItems(1),
+        &["/$defs/ProjectConversationRun/properties/plan"],
+    ),
+    Patch(
+        Edit::MaxItems(12),
+        &["/$defs/ProjectConversationRun/properties/plan"],
+    ),
+    Patch(
+        Edit::MinItems(1),
+        &["/$defs/ProjectConversationRun/properties/subruns"],
+    ),
+    Patch(
+        Edit::MaxItems(4),
+        &["/$defs/ProjectConversationRun/properties/subruns"],
     ),
     Patch(Edit::MaxItems(64), &["/properties/runs"]),
     Patch(SCHEMA_ID, &["/properties/schema_id"]),

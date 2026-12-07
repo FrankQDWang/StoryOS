@@ -1,34 +1,44 @@
 import { act, createElement } from "react";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import agentRunFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-agent-run.json";
 import assistanceFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-project-assistance.json";
 import challengeFixture from "../../../../generated/golden-wire/storyos-public-release-1/create-project-command-challenge.json";
 import conversationFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-project-conversation.json";
 import createFixture from "../../../../generated/golden-wire/storyos-public-release-1/create-agent-run.json";
 import listFixture from "../../../../generated/golden-wire/storyos-public-release-1/list-project-conversations.json";
+import sourcesFixture from "../../../../generated/golden-wire/storyos-public-release-1/list-research-sources.json";
 import skillsFixture from "../../../../generated/golden-wire/storyos-public-release-1/list-skills.json";
 import treeFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-manuscript-tree.json";
-import type { AgentRunStatus, CreateAgentRunRequest, ProjectConversationEntry, SkillUseInspect }
-  from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
+import type { AgentRunResultInspect, AgentRunStatus, CreateAgentRunRequest, ProjectConversationEntry,
+  SkillUseInspect } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { WritingAssistantPanel } from "../../src/writing-assistant-panel.tsx";
 import { applyTrustedInput } from "../support/browser-command-client.ts";
-import { openPanelHost, seedProseRequest } from "./assistant-panel-harness.ts";
+import { openPanelHost } from "./assistant-panel-harness.ts";
 import { runWatchFake } from "./run-watch-fake.ts";
-import { CHAPTER, OWNER, PROJECT, jsonResponse } from "./scenario.ts";
+import { CHAPTER, OWNER, jsonResponse } from "./scenario.ts";
 
 // ADR 0094 section 10: the author opens an earlier Project Conversation in the panel and continues it.
-const scope = { owner_user_id: OWNER, project_id: PROJECT };
+// Each test has its own Project: the page keeps the research reads of a Project (research-turn.tsx), and a test must
+// not use the reads of another test.
+let scope = { owner_user_id: OWNER, project_id: "" };
+beforeEach(() => {
+  scope = { owner_user_id: OWNER, project_id: crypto.randomUUID() };
+});
 const id = (suffix: string) => `018f0000-0000-7001-8000-000000000${suffix}`;
 const [A, B, C] = [id("f01"), id("f02"), id("f03")];
 const NOT_FOUND = "找不到这段对话。";
+// The reads of each mount of the panel.
+const MOUNTED = ["GET /assistance", "GET /skills"];
 const SKILL: SkillUseInspect = { provenance: "author_selected", name: "dialogue-style-guide" };
 
-type StoredRun = { runId: string; conversationId: string; message: string; status: AgentRunStatus; uses?: SkillUseInspect[] };
+type StoredRun = { runId: string; conversationId: string; message: string; status: AgentRunStatus; uses?: SkillUseInspect[];
+  /** The results of a settled Run before its final answer. */
+  before?: AgentRunResultInspect[] };
 // A Conversation that the Host does not give.
 const MISSING = id("f04");
 
 type Setup = {
-  runs?: StoredRun[];
+  runs?: readonly StoredRun[];
   /** The Run of this browser session that `sessionStorage` holds. */
   stored?: StoredRun;
   list?: ProjectConversationEntry[] | "failed" | "other_scope";
@@ -58,38 +68,45 @@ async function openPanel(setup: Setup) {
   let saving = setup.saving === true;
   if (setup.stored !== undefined) {
     runs.push(setup.stored);
-    seedProseRequest({
+    sessionStorage.setItem(`prose_request:${OWNER}:${scope.project_id}`, JSON.stringify({
       scope, message: setup.stored.message, chapterId: CHAPTER, correlationId: id("f91"), idempotencyKey: id("f92"),
-      snapshotId: id("f93"), runId: setup.stored.runId, conversationId: setup.stored.conversationId });
+      snapshotId: id("f93"), runId: setup.stored.runId, conversationId: setup.stored.conversationId }));
   }
   const requests: string[] = [];
   const creates: CreateAgentRunRequest[] = [];
   const watch = runWatchFake();
   const unexpected: string[] = [];
+  // A settled Run has an advisory decision, and its results end with the final answer, as the Server gives them.
+  const settled = (run: StoredRun) => ["completed", "refused", "cancelled"].includes(run.status);
   const runRead = (run: StoredRun) => ({ ...agentRunFixture, project_scope: scope,
-    run_id: run.runId, conversation_id: run.conversationId, status: run.status, results: [],
-    decision: ["completed", "refused", "cancelled"].includes(run.status)
+    run_id: run.runId, conversation_id: run.conversationId, status: run.status,
+    results: settled(run) ? [...run.before ?? [],
+      { kind: "answer", decision_id: id("f99"), text: `Answer to ${run.message}` }] : [],
+    decision: settled(run)
       ? { kind: "advisory", decision_id: id("f99"), selected: true, text: `Answer to ${run.message}`,
         continuation: { kind: "absent" } } : { kind: "absent" },
     ...run.uses === undefined ? {} : { skill_uses: run.uses }, ...setup.runOverride });
+  // Only the newest Run of a Conversation gets a Run read and a read of its research sources (ADR 0115).
+  const newest = (name: string, suffix: string) => runs.find((run) => name === `GET /agent-runs/${run.runId}${suffix}`
+    && runs.filter((other) => other.conversationId === run.conversationId).at(-1) === run);
   // The problems of the Server (crates/storyos-server/src/lib.rs).
   const problem = (code: string, status: number) => jsonResponse({ schema_id: "storyos.problem.v1", code,
     message: "Not available." }, status);
-  const P = `/api/v1/projects/${PROJECT}`;
+  const P = `/api/v1/projects/${scope.project_id}`;
   // The fake matches the method and the whole path. It records and throws on each other request.
   const fetchImpl: typeof fetch = async (input, init) => {
     const path = new URL(input instanceof Request ? input.url : input).pathname;
     // A path outside the Project keeps its prefix, so it matches no route.
     const name = `${init?.method ?? "GET"} ${path.startsWith(`${P}/`) ? path.slice(P.length) : `outside ${path}`}`;
+    requests.push(name);
     if (name === "GET /assistance") return jsonResponse({ ...assistanceFixture, project_scope: scope });
     if (name === "GET /skills") return jsonResponse({ ...skillsFixture, project_scope: scope, skills: [] });
     if (name === "GET /manuscript/tree") return jsonResponse({ ...treeFixture, project_scope: scope,
       snapshot: { ...treeFixture.snapshot, project_scope: scope } });
-    // The current exchange reads its research sources, as today.
-    if (runs.some((run) => name === `GET /agent-runs/${run.runId}/research-sources`)) {
-      return problem("resource_unavailable", 404);
-    }
-    requests.push(name);
+    // The current exchange reads its research sources, as today. A Run with no research has empty lists.
+    const sources = newest(name, "/research-sources");
+    if (sources !== undefined) return jsonResponse({ ...sourcesFixture, project_scope: scope, run_id: sources.runId,
+      snapshots: [], gaps: [], unknown_calls: [] });
     if (name === "GET /conversations") {
       if (setup.list === "failed") return problem("project_store_unavailable", 503);
       return jsonResponse({ ...listFixture, conversations: Array.isArray(setup.list) ? setup.list : [],
@@ -104,11 +121,17 @@ async function openPanel(setup: Setup) {
       if (rows.length === 0) return problem("resource_unavailable", 404);
       return jsonResponse({ ...conversationFixture, project_scope: scope, conversation_id: conversationId,
         completeness: setup.truncated === true ? "truncated" : "complete",
-        runs: rows.map((run) => ({ run_id: run.runId, author_message: run.message, chapter_id: CHAPTER,
-          status: run.status, created_at: "2026-11-16T09:30:00.000Z" })), ...setup.conversationOverride });
+        // Each row has the shown data of the Run read of its Run (ADR 0115).
+        runs: rows.map((run) => {
+          const read = runRead(run);
+          return { run_id: run.runId, author_message: run.message, chapter_id: CHAPTER, status: run.status,
+            created_at: "2026-11-16T09:30:00.000Z", steering_inputs: [], decision: read.decision, results: read.results,
+            unknown_create_successor: read.unknown_create_successor,
+            ...run.uses === undefined ? {} : { skill_uses: run.uses } };
+        }), ...setup.conversationOverride });
     }
     if (runs.some((run) => name === `GET /agent-runs/${run.runId}/watch`)) return watch.answer(init);
-    const read = runs.find((run) => name === `GET /agent-runs/${run.runId}`);
+    const read = newest(name, "");
     if (read !== undefined) return jsonResponse(runRead(read));
     if (name === "POST /anti-forgery-challenges") return jsonResponse(challengeFixture);
     if (name !== "POST /agent-runs") {
@@ -252,18 +275,41 @@ it("opens an earlier Conversation with only its exchanges, the oldest first",
     const requests = [...panel.requests];
     await panel.reload();
 
-    expect({ opened, requests, reloaded: panel.exchanges(), reloadRequests: panel.requests.slice(requests.length) })
+    // The page keeps the research reads of a Run after a reload of the panel, and a new page reads them again. The
+    // reload does not count them, so that the test does not depend on that cache.
+    const reloadRequests = panel.requests.slice(requests.length).filter((name) => !name.endsWith("/research-sources"));
+
+    expect({ opened, requests, reloaded: panel.exchanges(), reloadRequests })
       .toEqual({
         opened: [["更早的消息没有显示。", "A first", "$dialogue-style-guide", "Answer to A first"],
           ["A second", "Answer to A second"]],
-        requests: ["GET /conversations", `GET /conversations/${A}`, `GET /agent-runs/${id("f11")}`,
-          `GET /agent-runs/${id("f12")}`],
+        requests: ["GET /conversations", `GET /conversations/${A}`, `GET /agent-runs/${id("f12")}`,
+          `GET /agent-runs/${id("f12")}/research-sources`],
         reloaded: [["更早的消息没有显示。", "A first", "$dialogue-style-guide", "Answer to A first"],
           ["A second", "Answer to A second"]],
         // A reload reads the newest Run of the recorded Conversation, and not the Conversation again.
-        reloadRequests: [`GET /agent-runs/${id("f12")}`],
+        reloadRequests: [...MOUNTED, `GET /agent-runs/${id("f12")}`],
       });
   });
+
+// ADR 0115: the Conversation read has the shown data of each Run, so only the newest Run gets a Run read. The
+// Memory write of the second Run shows only from its results.
+it("opens a Conversation of 3 Runs with one Conversation read and one Run read, and shows each result", async () => {
+  const remembered: AgentRunResultInspect = { kind: "memory_write", decision_id: id("f99"), action: "create",
+    title: "Harbor" };
+  const three = [earlier[0]!, run(id("f12"), A, "A second", { before: [remembered] }), run(id("f16"), A, "A third")];
+  const panel = await openPanel({ runs: three, stored: current, list: [entry(A, "A first", "2026-11-16T09:45:00.000Z")] });
+  panel.requests.length = 0;
+  await panel.open(A);
+
+  expect({ opened: panel.exchanges(), requests: panel.requests }).toEqual({
+    opened: [["A first", "$dialogue-style-guide", "Answer to A first"],
+      ["A second", "已记住：Harbor", "Answer to A second"], ["A third", "Answer to A third"]],
+    // The current exchange reads its research sources, as today.
+    requests: ["GET /conversations", `GET /conversations/${A}`, `GET /agent-runs/${id("f16")}`,
+      `GET /agent-runs/${id("f16")}/research-sources`],
+  });
+});
 
 it("opens an earlier Conversation when the browser storage is full, and only the reload record is lost", async () => {
   const panel = await openPanel({ runs: earlier, stored: current, list: [entry(A, "A first", "2026-11-16T09:45:00.000Z")],
@@ -324,19 +370,19 @@ it("follows the newest Run of an opened Conversation until it settles, with the 
 it("shows an empty panel in a new browser session and reads no Conversation", async () => {
   const panel = await openPanel({ runs: earlier });
 
-  expect({ exchanges: panel.exchanges(), requests: panel.requests }).toEqual({ exchanges: [], requests: [] });
+  expect({ exchanges: panel.exchanges(), requests: panel.requests }).toEqual({ exchanges: [], requests: MOUNTED });
 });
 
 it.each([
-  ["a Conversation of the Project", { requested: A }, [`GET /conversations/${A}`, `GET /agent-runs/${id("f11")}`,
-    `GET /agent-runs/${id("f12")}`], null],
+  // A Run of its own, so that no earlier test read its sources.
+  ["a Conversation of the Project", { requested: A, runs: [earlier[0]!, run(id("f17"), A, "A second")] },
+    [`GET /conversations/${A}`, `GET /agent-runs/${id("f17")}`, `GET /agent-runs/${id("f17")}/research-sources`], null],
   ["a value that is not a UUID", { requested: "conversation-a" }, [], NOT_FOUND],
   ["a Conversation that the Host does not give", { requested: MISSING }, [`GET /conversations/${MISSING}`], NOT_FOUND],
   ["a response of another Project Scope", { requested: A,
     conversationOverride: { project_scope: { ...scope, project_id: id("f98") } } }, [`GET /conversations/${A}`], NOT_FOUND],
-  // The Run reads go together, so the second read starts before the first one answers.
   ["a Run read of another Conversation", { requested: A, runOverride: { conversation_id: B } },
-    [`GET /conversations/${A}`, `GET /agent-runs/${id("f11")}`, `GET /agent-runs/${id("f12")}`], NOT_FOUND],
+    [`GET /conversations/${A}`, `GET /agent-runs/${id("f12")}`], NOT_FOUND],
   ["a panel with a request that is not settled", { requested: A, stored: run(id("f15"), B, "B waits", { status: "queued" }) },
     [`GET /agent-runs/${id("f15")}`, `GET /agent-runs/${id("f15")}/watch`], NOT_FOUND],
 ] as const)("opens the Conversation of the address for %s, or gives one sentence", async (_, setup, requests, status) => {
@@ -344,7 +390,7 @@ it.each([
   const shown = panel.exchanges().filter((exchange) => exchange.some((line) => line?.startsWith("A")));
 
   expect({ requests: panel.requests, status: panel.status(), shown: shown.length }).toEqual({
-    requests, status, shown: status === null ? 2 : 0 });
+    requests: [...MOUNTED, ...requests], status, shown: status === null ? 2 : 0 });
 });
 
 // ADR 0108, section 1 (#1994): a message sent during the automatic save waits for that save.

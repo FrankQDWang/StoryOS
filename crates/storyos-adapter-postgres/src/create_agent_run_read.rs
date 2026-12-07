@@ -182,7 +182,7 @@ pub(super) async fn load_agent_run(
                 .is_none()
                 .then_some(settlement.as_ref())
                 .flatten(),
-            payload.as_ref(),
+            payload.as_ref().and_then(|value| value.get("decision")),
             row.get::<_, Option<String>>(12),
         ),
         results: None,
@@ -204,7 +204,7 @@ pub(super) async fn load_agent_run(
         answer_binding.clone_from(&selection.continuation_binding_id);
         record.decision = inspect_decision(
             /*settlement*/ None,
-            Some(&selection.payload),
+            selection.payload.get("decision"),
             selection.continuation_binding_id,
         );
         model.items = selection
@@ -224,26 +224,20 @@ pub(super) async fn load_agent_run(
     let mut call_results = Vec::new();
     let mut answer = None;
     if let Some(current) = reads.current {
-        crate::agent_run_final_answer::public_decision(
-            current.counted_answer.as_ref(),
+        let shown = super::read_groups::shown(
+            current.shown,
+            status,
+            std::mem::replace(&mut record.decision, AgentRunDecisionInspect::Absent),
             answer_binding,
-            &mut record.decision,
-        );
-        answer = crate::agent_run_results::answer(status, &record.decision);
-        call_results = current.call_results;
-        record.skill_uses = Some(current.skill_uses);
-        record.manuscript_uses = Some(current.manuscript_uses);
-        record.plan = current.plan;
-        record.subruns = current.subruns;
+        )?;
+        record.decision = shown.decision;
+        answer = shown.answer;
+        call_results = shown.call_results;
+        record.skill_uses = Some(shown.skill_uses);
+        record.manuscript_uses = Some(shown.manuscript_uses);
+        record.plan = shown.plan;
+        record.subruns = shown.subruns;
         record.run_preview = current.run_preview;
-        crate::agent_run_propose_edit::public_decision(
-            current.last_proposed_edit.as_ref(),
-            &mut record.decision,
-        )?;
-        crate::research_artifact_decision::derive(
-            &current.research_artifacts,
-            &mut record.decision,
-        )?;
     }
     Box::pin(super::read_groups::answer_reads(
         client,
@@ -267,9 +261,10 @@ fn parse_run_status(status: &str) -> Result<AgentRunStatus, CreateAgentRunError>
     })
 }
 
-fn inspect_decision(
+/// The decision of a Run from its settlement, or from the `decision` of a Model Attempt payload.
+pub(super) fn inspect_decision(
     settlement: Option<&serde_json::Value>,
-    payload: Option<&serde_json::Value>,
+    decision: Option<&serde_json::Value>,
     continuation_binding_id: Option<String>,
 ) -> AgentRunDecisionInspect {
     if let Some(capability) = settlement
@@ -280,7 +275,7 @@ fn inspect_decision(
             capability: capability.to_owned(),
         };
     }
-    let Some(decision) = payload.and_then(|value| value.get("decision")) else {
+    let Some(decision) = decision else {
         return AgentRunDecisionInspect::Absent;
     };
     if decision.is_null() {

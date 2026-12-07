@@ -2,9 +2,11 @@ import { Fragment } from "react";
 import type { ReactNode } from "react";
 
 import type {
-  AgentRunResultInspect, GetAgentRunResponse, GetManuscriptTreeResponse,
+  AgentRunResultInspect, GetManuscriptTreeResponse,
 } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
-import { RESEARCH_SYNTHESIS_SENTENCE, memoryWriteSentence, proposalSentence } from "./assistant-run-outcome.ts";
+import {
+  RESEARCH_SYNTHESIS_SENTENCE, memoryWriteSentence, proposalSentence, type ShownRun,
+} from "./assistant-run-outcome.ts";
 import { AnswerText } from "./answer-text.tsx";
 import { ManuscriptUseList } from "./manuscript-use-list.tsx";
 import { ProposalLocationLinks } from "./proposal-location-links.tsx";
@@ -35,7 +37,7 @@ function resultLine(result: AgentRunResultInspect): string {
  * with the Research Artifact.
  */
 export function RunResultList({ run, results, context, history, tree, sourceChapterId, onNavigate, children }: {
-  run: GetAgentRunResponse;
+  run: ShownRun;
   results: readonly AgentRunResultInspect[];
   context: AssistantContext | undefined;
   history: boolean;
