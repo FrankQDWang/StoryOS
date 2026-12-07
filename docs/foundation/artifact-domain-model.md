@@ -628,8 +628,7 @@ Tool Artifacts contain only durable outputs that lack a more specific Core Artif
 ### 10.3 App View Artifacts
 
 An App View Artifact is a reproducible View Descriptor whose immutable Revisions use
-the `Prepared | Terminal` stages defined by
-[ADR 0002](../adr/0002-specify-transcript-and-mcp-app-lifecycle-semantics.md).
+the `Prepared | Terminal` stages.
 Each Revision contains or references:
 
 ```text

@@ -361,7 +361,7 @@ pub(crate) async fn commit_claim(
 }
 
 /// Commits the operation requirement and the manifest of the summary request, with no project
-/// content. This occurs before the store returns the request (ADR 0005 gate six, ADR 0039). The
+/// content. This occurs before the store returns the request (ADR 0005, ADR 0039). The
 /// dispatch claim adds the destination and disclosure manifests later.
 pub(crate) async fn commit_assembly(
     client: &crate::statement_cache::Client,

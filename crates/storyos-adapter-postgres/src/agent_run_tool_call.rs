@@ -173,7 +173,7 @@ pub(crate) async fn pending_tool_call_exists(
 }
 
 /// Whether a ToolCall of the Run has an effect that no evidence settled: a ToolCall with no
-/// observation, or one whose outcome Core classifies as unknown (ADR 0033 section 5, ADR 0086).
+/// observation, or one whose outcome Core classifies as unknown (ADR 0033, ADR 0086).
 /// A ToolCall of an earlier Decision can keep an unknown effect when a continuation starts.
 pub(crate) async fn unresolved_tool_effect(
     client: &crate::statement_cache::Client,

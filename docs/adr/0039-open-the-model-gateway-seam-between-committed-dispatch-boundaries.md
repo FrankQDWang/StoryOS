@@ -22,7 +22,7 @@ These are design terms of this decision, not GLOSSARY terms:
 
 The Model Gateway module in `storyos-application` does these steps for each destination request, in this order:
 
-1. It gets the next work for one claimed AgentRun from the store. The store settles the phases that need no destination I/O. It returns a destination request only after gate six of ADR 0005 committed the Context Assembly Manifest.
+1. It gets the next work for one claimed AgentRun from the store. The store settles the phases that need no destination I/O. It returns a destination request only after the Context Assembly Manifest committed (ADR 0005).
 2. It tells the Model Provider Adapter to prepare the request, as the seam section below describes.
 3. It commits the dispatch claim through the store. One transaction records the Destination Attempt Admission Decision, the Wire Payload Projection, the Destination Attempt, and the Outbound Disclosure Event. For a Create request, the Destination Attempt is a Model Attempt. The Event starts as OutcomeUnknown. The Wire Payload Projection and the Event commit together, before any I/O.
 4. It tells the adapter to do the exchange. No transaction is open. The adapter sends ordered Model Stream Events to the sink.
@@ -63,7 +63,7 @@ These rules apply:
 
 ### Retrieve and Abort are destination requests
 
-Original-result retrieval and Provider abort each send a reference and a credential to the destination. Each gets its own Destination Attempt, dispatch claim, and Outbound Disclosure Event through the same sequence. This applies the rule in [ADR 0034](0034-bound-provider-hosted-tool-operations.md) that retrieval for reconciliation has its own admitted Destination Attempt. Retrieval never sends the original request again.
+Original-result retrieval and Provider abort each send a reference and a credential to the destination. Each gets its own Destination Attempt, dispatch claim, and Outbound Disclosure Event through the same sequence. Retrieval never sends the original request again.
 
 An Abort request needs an abort ticket. Only the store can issue an abort ticket, and only after the Model Attempt Cancellation commits. The Append Model Stream Events operation returns the ticket during an exchange. The sink gives the ticket to the module when it tells the adapter to stop. The types permit no other way to make an Abort request.
 

@@ -1,6 +1,6 @@
 # Recover an Unknown Continuation Attempt by Retrieval and One Bounded Successor
 
-[#1429](https://github.com/FrankQDWang/StoryOS/issues/1429) makes this decision. The author chose option B on 2026-11-11 ([decision comment](https://github.com/FrankQDWang/StoryOS/issues/1429#issuecomment-6797083734)). It applies the recovery of [ADR 0033](0033-use-volcengine-responses-for-the-first-real-model-path.md) section 5 and [ADR 0057](0057-retrieve-the-stored-response-of-an-unknown-agent-plan-create.md) to the continuation RunStep of [ADR 0085](0085-reenter-each-settled-tool-result-through-context-assembly.md). [#1435](https://github.com/FrankQDWang/StoryOS/issues/1435) delivers the retrieval and this ADR. [#1436](https://github.com/FrankQDWang/StoryOS/issues/1436) delivers the successor, and it writes no second ADR.
+[#1429](https://github.com/FrankQDWang/StoryOS/issues/1429) makes this decision. The author chose option B on 2026-11-11 ([decision comment](https://github.com/FrankQDWang/StoryOS/issues/1429#issuecomment-6797083734)). It applies the recovery of [ADR 0033](0033-use-volcengine-responses-for-the-first-real-model-path.md) and [ADR 0057](0057-retrieve-the-stored-response-of-an-unknown-agent-plan-create.md) to the continuation RunStep of [ADR 0085](0085-reenter-each-settled-tool-result-through-context-assembly.md). [#1435](https://github.com/FrankQDWang/StoryOS/issues/1435) delivers the retrieval and this ADR. [#1436](https://github.com/FrankQDWang/StoryOS/issues/1436) delivers the successor, and it writes no second ADR.
 
 ## Context
 
@@ -17,19 +17,19 @@ When a continuation Attempt has an unknown outcome, the Host records its retriev
 - The Retrieve has its own Destination Attempt, Wire Payload Projection, and Outbound Disclosure Event (ADR 0057). Its retrieval Attempt (`attempt_role` `retrieval`), its Context Assembly manifest (`manifest_role` `retrieval`), and its Operation Requirement (`requirement_role` `retrieval`) have the Decision position of the interrupted Attempt. The manifest and the requirement are copies of the active Context Assembly of that position.
 - The admission checks of ADR 0057 do not change. Assistance must be available, and the binding, the Registration, and the qualification must be current. A changed binding or destination keeps the subject unknown with `destination_mismatch`, and no Retrieve leaves the Host.
 - The Host admits one Retrieve for one Attempt. A restart does not add a second one: a claimed Retrieve sends nothing again (ADR 0057).
-- A complete retrieved response settles the continuation Attempt as the direct continuation does. Core gives its disposition (`response_disposition`). A further function request goes through the batch validation of [ADR 0034](0034-bound-provider-hosted-tool-operations.md): a batch fault rejects the complete batch, and a call that fails only its own exposure or intake is a refused ToolCall (ADR 0091 section 3). A `submit_research` call that settles records its Research Artifact ([ADR 0087](0087-record-a-research-synthesis-as-one-immutable-research-artifact.md)). The response usage belongs to the original Attempt as evidence. The Retrieve has no usage of its own, so nothing is charged twice.
+- A complete retrieved response settles the continuation Attempt as the direct continuation does. Core gives its disposition (`response_disposition`). A further function request goes through the batch validation: a batch fault rejects the complete batch, and a call that fails only its own exposure or intake is a refused ToolCall (ADR 0091 section 3). A `submit_research` call that settles records its Research Artifact ([ADR 0087](0087-record-a-research-synthesis-as-one-immutable-research-artifact.md)). The response usage belongs to the original Attempt as evidence. The Retrieve has no usage of its own, so nothing is charged twice.
 - A `404`, another rejection, and an incomplete result keep the unknown outcome and the worst-case reservation of the original Attempt.
 
 ### 2. Then one bounded successor
 
-When the outcome stays unknown after the retrieval, the Host permits at most one automatic successor Attempt for the interrupted continuation Invocation. The conditions of ADR 0033 section 5 apply:
+When the outcome stays unknown after the retrieval, the Host permits at most one automatic successor Attempt for the interrupted continuation Invocation. These conditions apply:
 
 - the same route and the same request;
 - the current authorization;
 - a budget that covers both Attempts;
 - a persisted fence on the predecessor before the successor starts;
 - a Recovery Decision and fresh disclosure evidence;
-- no unresolved Tool effect. A later Decision position does not prove this: a ToolCall of an earlier Decision can keep an unknown effect when the continuation starts. The Host checks each ToolCall of the Run, as ADR 0033 section 5 requires, before it admits the successor.
+- no unresolved Tool effect. A later Decision position does not prove this: a ToolCall of an earlier Decision can keep an unknown effect when the continuation starts. The Host checks each ToolCall of the Run before it admits the successor.
 
 A Run Cancellation prohibits the successor. The successor sends the same stored `function_call_output` items, from the stored ToolCall results (ADR 0085), after the original `function_call` items, with the same `previous_response_id`. One physical submission is not charged or disclosed twice. The predecessor keeps its unknown usage and its worst-case reservation until evidence settles them.
 
@@ -46,7 +46,7 @@ When the conditions fail or the allowance is spent, the Run stops with an inspec
 ## Considered options
 
 - **A. Retrieval only.** Rejected. A stream that broke before its terminal event returns `404`, so retrieval alone does not recover it.
-- **C. A resume in the same Conversation.** Rejected. It loses the synthesis of the turn, and it changes the chain rules of ADR 0033 section 6.
+- **C. A resume in the same Conversation.** Rejected. It loses the synthesis of the turn, and it changes the chain rule of ADR 0033.
 - **D. The status quo with a clearer sentence.** Rejected. Each lost turn repeats the Exa exchanges and the long synthesis stream.
 
 ## Consequences
