@@ -1,7 +1,3 @@
----
-status: accepted
----
-
 # Keep Only the Current Model Registrations and Request Mapping in the Code
 
 The coordinator decided this on 2026-11-20 in the cleanup of Stage 5 to Stage 7 ([#1715](https://github.com/FrankQDWang/StoryOS/issues/1715)), for the ticket [#1722](https://github.com/FrankQDWang/StoryOS/issues/1722).
@@ -31,10 +27,6 @@ The reason to keep an earlier Registration is a stored Run that names it: the Ru
 
 A superseded Registration, and its mapping branch, stays in the code while a stored Run can name it. When a database holds data, a new Registration does not remove the earlier one. A later ticket removes it after a check shows that no stored Run that can continue names it, and the ticket records that check.
 
-> Amended by [ADR 0110](0110-let-the-author-choose-the-reasoning-effort-of-the-model-in-the-composer-and-give-the-composer-a-new-layout.md) section 2 on 2026-12-01: the Registration `fa31` replaces `fa30` and the mapping `v16` in the code, and the installation checks before the upgrade that no Run that can continue exists (section 6).
-
-> Amended by [ADR 0111](0111-end-a-run-at-the-response-with-the-finish-call-and-take-the-final-answer-from-its-argument.md) section 9 on 2026-12-04: the Registration `fa33` replaces `fa31` and the mapping `v17` in the code, with the same check before the upgrade.
-
 ## Considered options
 
 - **Keep each earlier Registration and mapping branch.** Refused: no stored Run needs them, and each later change of the adapter must keep about eight request forms the same.
@@ -43,6 +35,6 @@ A superseded Registration, and its mapping branch, stays in the code while a sto
 
 ## Consequences
 
-- [ADR 0053](0053-continue-the-agent-plan-conversation-with-the-prior-response.md), [ADR 0059](0059-pin-a-dated-provider-model-version-in-each-model-registration.md), and [ADR 0093](0093-compact-a-run-more-than-one-time-keep-tool-results-as-stubs-and-keep-the-recent-author-messages.md) name Registrations and mappings that the code no longer has. Their decisions stay, and each links to this ADR.
+- [ADR 0053](0053-continue-the-agent-plan-conversation-with-the-prior-response.md), [ADR 0059](0059-pin-a-dated-provider-model-version-in-each-model-registration.md), and [ADR 0093](0093-compact-a-run-more-than-one-time-keep-tool-results-as-stubs-and-keep-the-recent-author-messages.md) name Registrations and mappings that the code no longer has. Their decisions stay.
 - The research records under `docs/research/` keep the earlier revisions as evidence.
 - The current requests do not change: the request bytes of the mapping `v9` for 912 request forms have the same digests at the base `c22b066c` and at the heads of [PR #1743](https://github.com/FrankQDWang/StoryOS/pull/1743).

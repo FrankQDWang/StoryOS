@@ -1,7 +1,3 @@
----
-status: accepted
----
-
 # Load Server and Worker Settings Through One Typed Settings Layer
 
 On 2026-10-11 the author accepted this decision for [Load Server and Worker Settings Through One Typed Settings Layer and Remove the Keychain Path](https://github.com/FrankQDWang/StoryOS/issues/1099). The Server and the Worker load their settings through `figment` into typed structs. Each secret value is a `secrecy::SecretString`. For a real-route run, `dotenvy` reads the git-ignored `.env` file. The macOS Keychain credential path is removed.
@@ -38,12 +34,9 @@ Development runs in git worktrees. A worktree has no copy of the git-ignored `.e
 - Only the Worker takes the key. The Worker resolves the reference from its settings into the single-use prepared value (ADR 0039). An absent key refuses each request before the dispatch claim with `destination_credential_unavailable`. A real-route Worker without the key does not start.
 - The `STORYOS_MODEL_CREDENTIAL_REFERENCE` variable, the Keychain resolver, the `security-framework` dependency, the environment resolver, and the launcher script are removed.
 
-### Superseded statements
-
-This record supersedes the Keychain statements of [ADR 0004](0004-adopt-postgresql-service-and-project-isolation-boundary.md), [ADR 0039](0039-open-the-model-gateway-seam-between-committed-dispatch-boundaries.md), and ADR 0048. The local real route stays on the author's Mac deployment. The Linux VPS real route stays unavailable until a later ADR selects its secret source (ADR 0039).
-
 ## Considered options
 
+- Keep the Keychain resolver of [ADR 0004](0004-adopt-postgresql-service-and-project-isolation-boundary.md), ADR 0039, and ADR 0048: the Foundation-local deployment resolved each Credential Reference through a macOS Keychain generic password in the login keychain, and environment variables were inputs for development and tests only. Rejected: each rebuild asked for the login password, as the Context tells.
 - Keep the Keychain item, with access for each application. Rejected: any process of the user can then read the key without a prompt, and the author must still change the item.
 - Sign the Worker with a fixed local code signing identity. Rejected: it needs a certificate and a signing step, and the author rejected that friction.
 - Export the key in the shell profile. Rejected: each agent shell, each test process, and each environment dump then holds the key.

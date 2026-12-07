@@ -1,7 +1,3 @@
----
-status: accepted
----
-
 # Remove the Three Proposal Recovery Commands That No Client Sends
 
 The author decided on 2026-11-20 to remove the three commands, in the cleanup of Stage 5 to Stage 7 ([#1715](https://github.com/FrankQDWang/StoryOS/issues/1715)). The coordinator decided item 4 of the Decision on the same day. Ticket [#1723](https://github.com/FrankQDWang/StoryOS/issues/1723) delivers the two decisions. This ADR amends [ADR 0064](0064-accept-a-proposal-on-an-earlier-base-by-replacing-its-target-text.md), [ADR 0068](0068-prove-the-target-of-a-proposal-author-undo-through-the-compensation-lineage-of-the-proposal-head.md), and [ADR 0069](0069-keep-a-producer-withdrawal-through-author-undo.md).
@@ -39,7 +35,6 @@ ADR 0064 removed Replan from the editor and kept the command on the Server. The 
 
 ## Consequences
 
-- ADR 0064, ADR 0068, and ADR 0069 name the three commands, the Author Undo of each, and their tests. Those rules are historical. Each of these ADRs links to this ADR.
 - These parts of ADR 0069 have no path now: the sentence "The author can reopen the Proposal with the explicit reopen command", the rule for the Undo of an author Withdrawal, the explicit reopen, and the reopen after the Undo of a reopen.
 - A later reopen command must build again: the command, the walk from the head to the Withdrawals that keep it withdrawn, the kept closure in the Undo of an author Withdrawal, and a test of the chain author Withdrawal, reopen, producer Withdrawal, Undo of the reopen, and Undo of the author Withdrawal.
 - No command opens a Proposal that its producer withdrew. Only the HTTP route sends a producer Withdrawal today (ADR 0069).

@@ -1,7 +1,3 @@
----
-status: accepted
----
-
 # Admit an Author-Authorized Runtime Qualification
 
 On 2026-10-10, at the refresh gate of [S4-02: Complete One Admitted Real-Model Request](https://github.com/FrankQDWang/StoryOS/issues/393), the author accepted this decision. While the Model Capability Profile of a real route is pending, a separate author authorization can admit its runtime qualification requests. The deployment configuration gives the link to that authorization. The External Contract Compatibility Decision of the Project records it. The requests go through the normal AgentRun and Model Gateway path.
@@ -20,7 +16,7 @@ The author authorized live requests for S4-02 on 2026-10-10 ([authorization](htt
 - The profile of the offered Registration can be pending while the deployment gives the link. Then the Host writes the compatibility Decision with `runtime_qualification = qualification_authorized` and the link in `qualification_authorization`. Without the link, the Decision is `pending`. A qualified profile writes `qualified` and no link.
 - A change of the link, the Credential Reference, the request bounds, the Registration, or the destination makes new binding records at the next `createAgentRun`. Earlier records stay unchanged, and an AgentRun that pinned an earlier binding refuses with `model_use_binding_stale`.
 - Create admission dispatches a pending profile only when the current Decision is `qualification_authorized`. Each such Model Attempt records `runtime_qualification = qualification_authorized`. The pending profile is never reported as qualified.
-- Each Agent Plan binding records the request bounds `agent_plan_request_v1`: at most 8192 output tokens, reasoning tokens included, and a request timeout of 180 seconds. The author adopted these bounds on 2026-10-10 for the qualification. Create admission refuses a binding without known bounds with `model_request_bounds_unknown`.
+- The request bounds `agent_plan_request_v1` are at most 8192 output tokens, reasoning tokens included, and a request timeout of 180 seconds. The author adopted these bounds on 2026-10-10 for the qualification. [ADR 0052](0052-set-the-context-item-limit-from-the-measured-model-input.md) gives the bounds that a new Agent Plan binding records. Create admission refuses a binding without known bounds with `model_request_bounds_unknown`.
 - An unqualified continuation sends the full current input and no prior response reference.
 - The executor writes the planned number of live requests before each run and logs each request. The tracked evidence record of the qualification cites the Model Attempts of these requests.
 

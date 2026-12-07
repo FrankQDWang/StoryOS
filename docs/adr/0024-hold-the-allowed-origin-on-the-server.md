@@ -1,7 +1,3 @@
----
-status: accepted
----
-
 # Hold the Allowed Origin on the Server
 
 The packaged Server holds the allowed site as one configured Foundation Validation Public Origin. Forwarded headers do not define that Origin, because a mis-set proxy must not change admission. A reverse proxy may terminate TLS and must present the public Host; it is not the admission authority.

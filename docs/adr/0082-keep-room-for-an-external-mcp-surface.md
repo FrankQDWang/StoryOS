@@ -1,7 +1,3 @@
----
-status: accepted
----
-
 # Keep Room for an External MCP Surface
 
 The author decided this on 2026-10-31 in conversation and asked on 2026-11-03 to record it. This ADR records an intent and the constraints that keep the intent possible. It does not start implementation, open a Stage, or change a contract. A later ADR owns the design.

@@ -1,7 +1,3 @@
----
-status: accepted
----
-
 # Give the Connection Pool a Maximum, and Let a Store Operation Wait for a Connection
 
 The author approved the fix of [A Suggestion Shows With No Accept and No Reject Control When the Server Opens More Database Connections Than the Pooler Allows](https://github.com/FrankQDWang/StoryOS/issues/2102) on 2026-12-06 in conversation. [Give the Connection Pool a Maximum, and Let a Store Operation Wait for a Connection](https://github.com/FrankQDWang/StoryOS/issues/2104) implements it. This ADR changes one sentence of [ADR 0031](0031-reuse-runtime-connections-with-statement-tracked-transaction-state.md), in its section "Consequences":

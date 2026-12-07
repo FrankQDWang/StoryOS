@@ -1,7 +1,3 @@
----
-status: accepted
----
-
 # Fence an Interrupted ToolCall and Classify It from Retained Records
 
 S5-08 ([#404](https://github.com/FrankQDWang/StoryOS/issues/404)) of Stage 5 ([#363](https://github.com/FrankQDWang/StoryOS/issues/363)) makes this decision. It applies AP-14 of the threat model and the Run Lease rules of [ADR 0039](0039-open-the-model-gateway-seam-between-committed-dispatch-boundaries.md) to the StoryOS ToolCall of [ADR 0084](0084-execute-the-research-tool-in-storyos-and-perform-no-provider-hosted-operation.md).
@@ -44,9 +40,9 @@ The state stays `unknown` and `result_text` stays empty. Thus the late result ne
 
 The dispatch claim records a worst-case reservation of one request on the attempt. A `not_attempted` or `confirmed` class releases it. An `unknown` or `partial` ToolCall keeps it, also after a late result.
 
-### 5. No automatic successor and no retry
+### 5. No automatic retry of a ToolCall
 
-An unknown or partial ToolCall has no automatic retry, because nothing can reconcile it. The one automatic successor of [ADR 0033](0033-use-volcengine-responses-for-the-first-real-model-path.md) exists only for the first Decision position, before any ToolCall exists. A Model Attempt with an unknown outcome on a later position makes the Run wait with `outcome_unknown`. Recovery is the existing path of S4-04: the author sends the next message, a new Run starts, and a new ToolCall with fresh admission and its own dispatch claim runs when the model asks again. The old ToolCall stays as history. [ADR 0088](0088-recover-an-unknown-continuation-attempt-by-retrieval-and-one-bounded-successor.md) amends this rule for the Model Attempt: an unknown continuation Attempt gets the retrieval first and then one bounded successor. An unknown or partial ToolCall still has no retry: an unknown ToolCall of the Run is an unresolved effect, and it pauses that successor.
+An unknown or partial ToolCall has no automatic retry, because nothing can reconcile it. When the model asks again, a new ToolCall with fresh admission and its own dispatch claim runs. The old ToolCall stays as history. For an unknown Model Attempt, the Host examines retrieval first. It sends at most one Retrieve, and only when the retrieval admission permits it, for example with a retained response reference and a current destination. A complete retrieved response settles that Attempt. After a successor fenced the Run, a complete late response is evidence only: it does not change the Run, its Decision, or its Artifact. Only when the outcome stays unknown can the Host admit at most one successor at that Decision position, under the conditions of [ADR 0088](0088-recover-an-unknown-continuation-attempt-by-retrieval-and-one-bounded-successor.md). An unknown ToolCall of the Run is an unresolved effect, and it pauses that successor.
 
 ### 6. Visible state
 

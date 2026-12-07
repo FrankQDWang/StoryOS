@@ -1,4 +1,4 @@
-//! The zero-authority rows of a project command (ADR 0076, ADR 0080).
+//! The zero-authority rows of a project command (ADR 0076).
 
 use std::future::Future;
 

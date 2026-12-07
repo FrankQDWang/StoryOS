@@ -1,7 +1,3 @@
----
-status: accepted
----
-
 # Fix the Small Defects of the First Use of the Personal Instance
 
 The author decided this on 2026-11-29 in conversation, after a review of the issue list of the first use of the personal instance (2026-11-24 and 2026-11-27, issues #1871, #1872, #1873, and #1869). The author selected "fix the small defects first", before the streamed output of the assistant. The author selected three items that change the look or add an entry: the paragraph look, the `/` entry of the Skill picker, and the first Chapter of a new Project (option A of three drawn options). The coordinator decided each other item by the usual behaviour of writing and chat products.
@@ -29,7 +25,7 @@ The author decided this on 2026-11-29 in conversation, after a review of the iss
 
 - **Paragraph look.** Each paragraph has a first-line indent of two characters and a small gap after it.
 - **Empty Chapter.** A click in the empty area of the editor puts the caret in the Chapter.
-- **Drop on an empty area.** A drop on the editor outside text, in a gap between blocks or below the last block, goes to the end of the nearest block above the drop point. Below the last block, it goes to the end of the last block that takes a caret. The drop then inserts its text at that point and replaces no selected text. This is an exception to the rule of [ADR 0072](0072-replace-only-the-first-owner-part-of-a-crossing-author-edit.md) "Drop" for a drop point that is not in text: these areas are new in this decision and are not text, so a drop there must not replace a selection in another part of the Chapter. The coordinator decided this on 2026-11-29.
+- **Drop on an empty area.** A drop on the editor outside text, in a gap between blocks or below the last block, goes to the end of the nearest block above the drop point. Below the last block, it goes to the end of the last block that takes a caret. The drop then inserts its text at that point and replaces no selected text. This is an exception for a drop point that is not in text to the rule that a drop outside text replaces the selection: these areas are new in this decision and are not text, so a drop there must not replace a selection in another part of the Chapter. The coordinator decided this on 2026-11-29.
 - **Selection bubble.** The bubble `添加到对话` shows above the first selected line and does not cover the text of the next line. When the top of the panel has no room for it, it shows directly below the last selected line. There it can cover the top part of the next line.
 - **Word count.** The Web client counts the characters of the shown Chapter with the profile `storyos.statistics.unicode-16.0.0.v1` and shows the count at once after each change, also after an undo. The Server statistics stay the stored count for the other statistics.
 

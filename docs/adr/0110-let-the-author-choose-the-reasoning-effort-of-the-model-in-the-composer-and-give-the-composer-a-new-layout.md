@@ -1,7 +1,3 @@
----
-status: accepted
----
-
 # Let the Author Choose the Reasoning Effort of the Model in the Composer, and Give the Composer a New Layout
 
 The author decided this on 2026-12-01 in conversation, after the display of the text while a Run works ([ADR 0109](0109-show-the-text-that-the-model-writes-in-the-assistant-panel-while-a-run-works.md)). The author selected "find why the assistant takes so long" as the next work, approved one live trial, and then decided the items of sections 1 and 4 that this ADR marks as decisions of the author. The coordinator decided the other items.
@@ -23,7 +19,7 @@ The author decided this on 2026-12-01 in conversation, after the display of the 
 - **The values are the values of the model.** The author decided this: StoryOS shows the efforts that the model itself has, and StoryOS does not put its own levels over them. The Model Capability Profile of a Registration lists the Reasoning Effort values of its model and one default value.
 - **The default is `medium`.** The author decided this for the current model. The default is a value of the list.
 - **The choice goes with the message.** The create AgentRun request gets the optional field `reasoning_effort`. Without the field, the Run has the default value of its Registration. Admission refuses a value that the profile does not list.
-- **A Run has one effort.** StoryOS records the effort with the AgentRun at admission, and it does not change. Each model request of the Run, also the closing request, has `reasoning.effort` with that value. A guidance message to a Run that works does not change the effort.
+- **A Run has one effort.** StoryOS records the effort with the AgentRun at admission, and it does not change. Each model request of the Run has `reasoning.effort` with that value. A guidance message to a Run that works does not change the effort.
 - **A Subrun** has the effort of its parent Run.
 - **The background Runs.** The author decided this: the requests of the background Runs (Memory capture, Memory consolidation, and the intent pass) have the default value of their Registration. Thus they have `medium` and no longer the default `high` of the model.
 - **A compaction.** The summary request of a compaction has the effort of its Run.
@@ -62,12 +58,10 @@ This section amends [ADR 0085](0085-reenter-each-settled-tool-result-through-con
 
 - The rule of ADR 0091 stays: a text with no earlier `finish` call that counted does not end the Run.
 - The route does not enforce `tool_choice: "required"` for each response. Thus the Host handles a response with text and no function call before a `finish` call that counted.
-- The request after such a response is never empty. Its input is one Host sentence, after the current input when that input replaced the earlier input. The sentence says that the last response had no function call, that the author does not see its text, and that the model must call a Tool, or call `finish` and then write the final answer.
+- The request after such a response is never empty. Its input is one Host sentence, after the current input when that input replaced the earlier input. The sentence says that the last response had no function call, that the author does not see its text, and that the model must call a Tool, or call `finish` with the complete final answer.
 - In the last RunStep, the sentence has only the two facts, because the instructions of that request give the one action that is left (amended on 2026-12-02 by #2050).
 - The Host does not send the full author request again after such a response.
 - The limit of 24 RunSteps of a Run stays the stop of a model that does not follow the sentence.
-
-> Amended by [ADR 0111](0111-end-a-run-at-the-response-with-the-finish-call-and-take-the-final-answer-from-its-argument.md) section 8 on 2026-12-04: the sentence tells the model to call a Tool, or to call `finish` with the complete final answer, because no request comes after the result of `finish`.
 
 ### 6. Live check and installation
 
@@ -78,7 +72,6 @@ This section amends [ADR 0085](0085-reenter-each-settled-tool-result-through-con
 ### 7. Not in this ADR
 
 - **A choice between models.** The Model Route Override stays deferred ([ADR 0103](0103-deliver-a-smaller-stage-9-with-a-plan-list-of-a-run-and-a-subrun-of-one-level-that-the-parent-waits-for.md)). A second model needs the Host-held conversation record for a Provider without Server-side state ([ADR 0102](0102-send-the-earlier-turns-of-a-project-conversation-from-the-host-records-when-a-request-has-no-prior-response.md)) and a decision of the author on the Provider. The menu of section 4 has the place for it.
-- A shorter end of a Run (the `finish` call and the closing request are two model requests). Delivered on 2026-12-04 by [ADR 0111](0111-end-a-run-at-the-response-with-the-finish-call-and-take-the-final-answer-from-its-argument.md): the Run ends at the response with the `finish` call.
 - The display of the work of the model before it writes text.
 - A setting of the effort in the Project settings.
 
@@ -97,7 +90,6 @@ This section amends [ADR 0085](0085-reenter-each-settled-tool-result-through-con
 ## Consequences
 
 - A Run of the author with no choice and each background Run have the effort `medium` and no longer the default `high` of the model. The time and the text of such a Run can change, also the text of a Memory entry and of a character file. The live check measures the time.
-- With `minimal`, about one half of the time of a Run is the `finish` request and the closing request. Section 7 leaves this for a later decision.
 - The author can select `low` or `minimal`. The trial shows responses with text and no function call with `low`. Section 5 keeps such a Run from a refusal, but the Run can use more requests.
 - Each test that names the mapping `v16` or the Registration `fa30` changes.
 - The create AgentRun request, the read of the Project assistance, and the generated contracts change. The AgentRun record gets the effort, which needs a migration.

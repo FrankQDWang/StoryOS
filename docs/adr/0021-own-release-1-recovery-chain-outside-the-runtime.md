@@ -1,7 +1,3 @@
----
-status: accepted
----
-
 # Own Release 1 Recovery Chain Outside the Runtime
 
 The Foundation Recovery Service Profile requires host-loss recovery for the author database. A packaged maintenance owner, not the Server or Worker, owns that procedure. The owner is a new binary, `storyos-recovery`. This ADR follows [ADR 0022](0022-prefer-widely-validated-hosted-infrastructure.md).

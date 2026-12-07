@@ -1,7 +1,3 @@
----
-status: accepted
----
-
 # Require Ordered Context Assembly Before Destination Disclosure
 
 StoryOS requires every Host-controlled destination submission to advance through
@@ -19,10 +15,8 @@ Eligibility precedes ranking; selection grants no truth, authority, evidence
 status, or disclosure permission. Each submitted operation has a
 minimum-necessary projection. A lossy projection is a new source-bearing item,
 and each StoryOS-submitted generation request is a separate operation through
-the same gates. Received Tool, MCP, and hosted results cross the boundary before
-later StoryOS submission. ADR 0034 permits bounded Provider-hosted work after
-admission of its complete intake, enabled Tool set, outward processing, and
-effects. Invisible internal steps do not have invented Host gate records.
+the same gates. Received Tool and MCP results cross the boundary before
+later StoryOS submission.
 
 Context Assembly, destination, wire, disclosure, and Destination Attempt
 records establish different facts. They preserve exact Project Scope and historical evidence but
@@ -88,10 +82,8 @@ and operates under the ownership and deployment boundary in [ADR
   and recovery workers cannot own independent prompt or disclosure shortcuts.
 - Every physical resend, retry, fallback, and destination change creates new
   Destination Attempt and disclosure evidence.
-- A bounded hosted operation shares its owning physical Model/Destination
-  Attempt; internal Provider events are reports or unknown facts, not duplicate
-  local dispatches. A StoryOS-controlled processor's own nested external call
-  still requires separate admission and dispatch evidence.
+- A StoryOS-controlled processor's own nested external call requires separate
+  admission and dispatch evidence.
 - Exact non-secret provider-specific application payload material may be
   retained or referenced separately from provider-neutral logical context.
   Credential values, their digests, and credential-bearing transport envelopes
@@ -103,9 +95,10 @@ and operates under the ownership and deployment boundary in [ADR
   existing storage contract. Markdown is a readable content format, not a
   second persistent file store. Active process memory and external Provider
   state cannot replace StoryOS durability.
-- Authors receive a zero-configuration editor experience plus on-demand
-  inspection and simple controls, rather than mandatory context-management
-  ceremony.
+- Authors receive a zero-configuration editor experience plus simple controls,
+  rather than mandatory context-management ceremony. Inspection of context and
+  Run evidence is a read-only audit query, not an author view
+  ([ADR 0040](0040-show-assistance-results-not-run-internals-to-the-author.md)).
 - Physical schemas, API representations, redaction and retention, quantitative
   ranking and budget tuning, and verification mechanics remain with their
   downstream owner tickets.

@@ -1,7 +1,3 @@
----
-status: accepted
----
-
 # Keep Canonical Sibling Order Distinct from the Physical Tree Storage Key
 
 Create Volume and Create Chapter acknowledgements, new create Activity events, and exact replay must report Canonical Sibling Order: the 1-based rank of the new live node among live siblings in current Authoritative manuscript structure. The physical `tree_order` column remains a sparse unique storage key that includes tombstones and is never reused. This Issue is independent of structural Commit, Author Action, and Snapshot settlement.

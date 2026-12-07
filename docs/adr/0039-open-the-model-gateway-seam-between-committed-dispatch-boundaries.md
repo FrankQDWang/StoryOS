@@ -1,7 +1,3 @@
----
-status: accepted
----
-
 # Open the Model Gateway Seam Between Committed Dispatch Boundaries
 
 On 2026-10-03, before Stage 4 execution, the author accepted this decision. StoryOS adds one Model Gateway module in `storyos-application`. That module owns the complete dispatch sequence for each model destination request, and the Worker calls it. StoryOS reaches each destination through a Model Provider Adapter at one seam. The first two adapters serve the Contract-Faithful Fake Destination and the Volcengine Agent Plan Responses route of [ADR 0033](0033-use-volcengine-responses-for-the-first-real-model-path.md). No transaction is open during destination I/O. Thus Stage 4 gets one place for the real model path, and that path stays equal to the fake path that Stage 3 proved.
@@ -73,15 +69,14 @@ An Abort request needs an abort ticket. Only the store can issue an abort ticket
 
 ### Credential resolution
 
-The adapter resolves the Credential Reference at step 2, before the dispatch claim. Thus a missing credential is a pre-dispatch refusal. The resolved value stays only in the prepared value. That value cannot be copied, printed, serialized, or used two times. No durable record, log, or digest contains the value.
+The adapter resolves the Credential Reference at step 2, before the dispatch claim. Thus a missing credential is a pre-dispatch refusal. The resolved value stays only in the prepared value. That value cannot be copied, printed, serialized, or used two times. No durable record, log, or digest contains the value. The Worker takes the key from its typed settings ([ADR 0050](0050-load-server-and-worker-settings-through-one-typed-settings-layer.md)).
 
 ### Crate placement
 
 - `storyos-application` contains the Model Gateway module and its ports: the dispatch store, the Model Provider Adapter, the sink, and the credential resolver.
 - `storyos-adapter-fake-destination` contains the adapter for the Contract-Faithful Fake Destination. It takes the scripted fake planner from `storyos-core`. It also takes the recovery observations that the PostgreSQL adapter now writes in advance. It derives each result from the request and the reference. It keeps no process memory that a restart can lose.
 - `storyos-adapter-volcengine-responses` contains the Agent Plan Responses adapter. It is the only crate that depends on an HTTP client and TLS.
-- `storyos-adapter-postgres` keeps SQL and persistence. It gets no HTTP, TLS, or credential dependency.
-  [ADR 0104](0104-run-the-personal-instance-of-the-author-on-the-hosted-topology-with-a-proxy-password-the-model-key-on-the-server-and-a-frozen-baseline.md) section 5 amends this rule: the adapter gets the TLS dependency of the PostgreSQL connection, and still no HTTP and no credential dependency.
+- `storyos-adapter-postgres` keeps SQL and persistence. It gets the TLS dependency of the PostgreSQL connection, and no HTTP and no credential dependency.
 - The `storyos-worker` library contains the Worker loop. It does not depend on a Provider adapter.
 - One binary package composes the Worker loop with the PostgreSQL store, the fake and Volcengine adapters, and the credential resolver. No other package depends on that binary package.
 - The Worker binary moves into that package and keeps its name. For each request, it uses the adapter that the Model Registration binds. Thus process tests and the real route use the same Worker binary.
@@ -90,14 +85,6 @@ The adapter resolves the Credential Reference at step 2, before the dispatch cla
 ### The Server process does not hold Provider credentials
 
 ADR 0007 permits a co-located Worker. The Worker loop inside the Server process uses only the fake adapter. It does not claim an AgentRun whose Model Registration binds another adapter. It never uses the fake adapter in place of another adapter. The real route needs the separate Worker binary. `storyos-server` depends on the `storyos-worker` library and the fake adapter only. It must not depend on `storyos-adapter-volcengine-responses`, directly or through another package. Thus the dependency graph enforces this rule.
-
-### The first real route runs on the author's Mac
-
-[ADR 0004](0004-adopt-postgresql-service-and-project-isolation-boundary.md) names macOS Keychain as the Foundation-local Credential Reference resolver. It also names a managed secret service for a later controlled-cloud deployment under the same resolver contract. Environment variables are inputs for development and tests only. [ADR 0022](0022-prefer-widely-validated-hosted-infrastructure.md) puts the production Worker on a Linux VPS. That deployment is neither the Foundation-local Mac nor a controlled-cloud deployment. No contract selects its resolver.
-
-Therefore Stage 4 qualification and the real-author journey run on the author's Mac local deployment with Keychain. The real route on the Linux VPS stays unavailable. A later ADR must select the resolver for that deployment under the ADR 0004 contract before that route can be enabled.
-
-> Superseded on 2026-10-11 by [ADR 0050](0050-load-server-and-worker-settings-through-one-typed-settings-layer.md): the Keychain resolver is removed. The local real route takes its key from the typed Worker settings and the git-ignored `.env` file.
 
 ### Contract Fault Points
 
@@ -125,7 +112,6 @@ The remaining phase logic stays in `storyos-adapter-postgres` for now. These rul
 
 - A prerequisite specification delivers this seam before S4-02, S4-04, and S4-06. It changes no Stage 3 behavior. The existing Stage 3 tests prove it with the fake adapter, and it needs no Provider authorization.
 - Recovery tests get retrieval results, late results, and reference expiry as fake adapter observations. They do not patch the Model Attempt payload with SQL.
-- S4-01 and S4-02 connect the Volcengine adapter and the Keychain resolver through these ports. They do not add another dispatch path.
-  > Superseded on 2026-10-11 by [ADR 0050](0050-load-server-and-worker-settings-through-one-typed-settings-layer.md): the Keychain resolver is removed. The local real route takes its key from the typed Worker settings and the git-ignored `.env` file.
+- S4-01 and S4-02 connect the Volcengine adapter through these ports. They do not add another dispatch path.
 - For a local real-route session, the Server starts with its in-process Worker disabled, and the separate Worker binary starts.
-- The Linux VPS resolver and the production real route remain open. This decision does not authorize an external account, spend, or deployment change.
+- This decision does not authorize an external account, spend, or deployment change.

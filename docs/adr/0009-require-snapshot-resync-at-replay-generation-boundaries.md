@@ -1,7 +1,3 @@
----
-status: accepted
----
-
 # Require Snapshot Resync at Replay-Generation Boundaries
 
 StoryOS bounds every Project Activity cursor to one replay generation. When a

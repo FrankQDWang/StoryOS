@@ -1,7 +1,3 @@
----
-status: accepted
----
-
 # Keep Challenge Wait Input in the Local Edit Journal as Records That Follow an Unsettled Group
 
 The specification [Keep Author Edit Input Durable During a Challenge Wait and Across a Rate Policy Revision](https://github.com/FrankQDWang/StoryOS/issues/1222) owns this ADR. The ticket [Save the Input of a Challenge Wait in the Local Edit Journal at Once](https://github.com/FrankQDWang/StoryOS/issues/1231) delivers it for authoritative input. The ticket [Save Candidate Input of a Challenge Wait in the Local Edit Journal at Once](https://github.com/FrankQDWang/StoryOS/issues/1232) delivers it for candidate input.
@@ -27,15 +23,10 @@ Before this change, the Local Edit Journal had at most one unsettled submission 
 - **Follower state.** Each Journal projection tells the controller if follower records exist. This is also true after a reload and after an unknown outcome. A group with zero authority (`no_effect` or `proposal_revised`) of another Chapter whose first record follows a group stays in the working set. Its follower records stay active while another Chapter is current (ADR 0036, [#1775](https://github.com/FrankQDWang/StoryOS/issues/1775)).
 - **Bound.** This rule applies while a wait is active or while follower records exist. Then input stops when the unsettled Journal records and the input that is not in the Journal yet are more than 240. In other states, the queue bound of ADR 0038 stays. At the stop, the controller cancels the wait. Queued appends still enter the Journal, but the controller submits nothing. The alert tells the author that the input in the Journal continues to save after a reload and that the last inputs can be lost.
 - **Candidate input.** Candidate input during a wait and during an unknown outcome follows the group, as authoritative input does. Its run has its own candidate chain. The checkpoint is the candidate text before the run. Input on the next Revision of the same Proposal operation continues the run, and it keeps the stored Revision of the run. Records that follow a settled group keep their undo group, so later input can continue their run.
-- **Input that stays in memory.** A Draft retry and a structured edit with Proposal Heads still wait in memory for the earlier group. The editor refuses a structured edit while a submission is closed. Input during a request and input after `needs_attention` also stay in memory (ADR 0046).
+- **Input that stays in memory.** A structured edit with Proposal Heads still waits in memory for the earlier group. The editor refuses a structured edit while a submission is closed. Input during a request and input after `needs_attention` also stay in memory (ADR 0046).
 - **Proposal decisions.** Acceptance, rejection, and withdrawal need the save state `saved` with no unsettled input. Thus they refuse while follower records wait. When another actor closes the Proposal, the next follower group gets a zero-authority result, and each later run has no binding.
-- **Journal version.** IndexedDB version 5 carries the binding (ADR 0036). A reader fails closed on a binding that names a later group, or a missing group when no working boundary exists. [ADR 0099](0099-remove-the-compatibility-with-earlier-local-edit-journal-versions.md) removes the upgrade and the download of the unsent local text.
+- **Journal version.** IndexedDB version 5 carries the binding (ADR 0036). A reader fails closed on a binding that names a later group, or a missing group when no working boundary exists.
 - **Settlement.** When follower records exist, the applied settlement of a group compares two texts. These are the applied text and the local text at the last record of that group.
-
-## Replaced rules
-
-- ADR 0038 said that the Journal has at most one unsettled submission group and that input waits in the in-memory queue during a Challenge wait. Input now enters the Journal at once.
-- ADR 0036 said that the input bound stops input during a wait and that only the frozen group recovers after a reload. The input of the wait now also recovers.
 
 ## Considered options
 

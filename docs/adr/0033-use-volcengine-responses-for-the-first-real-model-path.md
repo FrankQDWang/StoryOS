@@ -1,7 +1,3 @@
----
-status: accepted
----
-
 # Use Volcengine Responses for the First Real Model Path
 
 On 2026-09-13, the author selected Volcengine Agent Plan Responses as the
@@ -22,10 +18,8 @@ does not complete the ADR 0005 revision or start Stage 3 implementation.
    StoryOS retains Authoritative State, Proposal review, and durable business
    recovery records. Use native Responses capabilities in the first real
    path after validation at the selected endpoint and model.
-2. Add Provider-hosted tools in Stage 5. StoryOS authorizes a bounded operation
-   before submission, including its permitted outbound content and tool scope,
-   and checks the returned result. StoryOS does not claim to inspect each
-   Provider-internal step before that step consumes a result.
+2. StoryOS executes each Tool itself and performs no Provider-hosted operation
+   ([ADR 0084](0084-execute-the-research-tool-in-storyos-and-perform-no-provider-hosted-operation.md)).
 3. Retain future support for OpenAI Responses and Anthropic-format APIs.
    Their implementations are deferred. On a Provider change, keep StoryOS
    conversation and Project records and build eligible model context for the
@@ -52,8 +46,7 @@ does not complete the ADR 0005 revision or start Stage 3 implementation.
    If the outcome remains unknown, permit at most one automatic additional
    Model Attempt for that interrupted Invocation. The same route, request,
    and current authorization must permit another submission, the budget must
-   cover both Attempts, and there must be no unresolved Tool or hosted-operation
-   effect. Record a Recovery Decision and fresh Attempt and disclosure evidence
+   cover both Attempts, and there must be no unresolved Tool effect. Record a Recovery Decision and fresh Attempt and disclosure evidence
    before submission. Run Cancellation prohibits this automatic successor.
 
    Persist a fence before the successor starts so the predecessor can no
@@ -77,8 +70,8 @@ does not complete the ADR 0005 revision or start Stage 3 implementation.
 ## Model Gateway contract
 
 This section applies the author-confirmed decisions to the existing Model
-owner. ADR 0034 owns hosted execution; the Context owner retains its pending
-source, manifest, and result-intake revisions.
+owner. The Context owner retains its pending source, manifest, and
+result-intake revisions.
 
 ### Conversation history and active context
 
@@ -184,7 +177,7 @@ policy, not a semantic exclusion policy.
 Preserve typed output items and their order, native item identifiers, roles
 and phases where present, text, declared reasoning summaries, function names
 and arguments, tool-call identifiers and their result correlation, refusals,
-Provider-hosted result items, and usage evidence. Do not flatten these into
+and usage evidence. Do not flatten these into
 one text string or confuse an item identifier with a tool-call identifier.
 Retain required opaque replay data only under its original destination and
 Adapter mapping. It is not inspectable reasoning, authorization, or portable
@@ -205,17 +198,18 @@ result; it is not automatic retry permission.
 
 Provisional text can appear as in-progress output. Partial function arguments
 cannot create ToolCalls, and incomplete output cannot silently enter normal
-model history. The complete requested business-tool batch must pass current
-validation; an invalid member rejects that batch. Only then may the Host
-derive independently authorized StoryOS ToolCalls. A Provider-hosted item is
-evidence of the separately authorized hosted operation, not proof that the
-Host admitted or inspected each invisible internal step. The Tool owner owns
-that operation's scope and authorization; the Context owner owns result intake.
+model history. Each requested business-tool call must pass current
+validation. A call whose name is not exposed, or whose arguments do not fit the
+intake of its pinned ToolSpec, becomes a refused ToolCall, and the other calls
+continue (ADR 0091 section 3). The other faults of a call reject the complete
+batch (ADR 0034). Only a valid call becomes an
+independently authorized StoryOS ToolCall. The Tool owner owns its scope and
+authorization; the Context owner owns result intake.
 
 ### Capability evidence and combinations
 
 Keep Responses transport, stored continuation, implicit cache, explicit cache,
-function calling, hosted tools, structured output, context editing, native
+function calling, structured output, context editing, native
 compaction, response retrieval, and cancellation as separate capabilities.
 Record their supported combinations,
 limits, native or Host-compiled mapping, and attributable evidence. Streaming,
@@ -231,8 +225,8 @@ compatibility records. Unknown required behavior blocks the affected route.
 
 The Agent Plan Responses route and the general Ark Responses reference are
 distinct evidence sources. In particular, do not assume a prior-response
-reference carries current instructions, a stored response yields a cache hit,
-or a Harness entitlement proves an in-Response hosted Tool capability.
+reference carries current instructions or that a stored response yields a
+cache hit.
 Enable explicit cache only for a validated combination that preserves the
 required instructions, Tool definitions, and output contract. A cache miss or
 incompatible optional cache must not silently change those requirements.
@@ -273,9 +267,7 @@ The Context owner must revise ADR 0005 and its normative source-closure,
 compaction, cache, inspection, and result-intake rules to describe the actual
 control boundary. It must distinguish new source reads from recorded history
 and remove requirements for a semantic influence closure or ordinary-correction
-chain reset. ADR 0034 already defines bounded hosted authorization and effect
-evidence beside StoryOS ToolCalls. A hosted operation receives no implicit
-Project context or manuscript authority.
+chain reset.
 
 The trust, protocol, storage, and retention owners then validate their affected
 boundaries, including real revocation, deletion, and retained-copy controls.
@@ -289,7 +281,7 @@ approved child graph before product implementation may resume.
 | Before Stage 3 | Revise the original Model Gateway, Context Assembly, and Tool/MCP owners. Record endpoint capability evidence and unresolved account/model checks. Align affected release, proof, specification, and child-ticket contracts. |
 | Stage 3 | Keep the real Host and fake destination. Exercise typed result mapping, ordinary steering, incremental and full-input continuation, target updates, compaction between calls, lost-response recovery, and cancellation fences. Fake proof makes no Provider capability or semantic-correctness claim. |
 | Stage 4 | Implement one Agent Plan Responses path with validated continuation, streaming, caching behavior, response retrieval, and truthful usage evidence. Keep general Tool/MCP execution in Stage 5. |
-| Stage 5 | Implement the accepted hosted-operation boundary beside StoryOS-executed tools. Validate function-call continuation, external content intake, research sources, approval, and uncertain effects. |
+| Stage 5 | Implement StoryOS-executed tools (ADR 0084). Validate function-call continuation, external content intake, research sources, and uncertain effects. |
 | Stage 7 | Use the background-generated Project Memory contract in ADR 0035. Project continuity and authoritative fiction facts remain separate from active context compaction and ordinary Provider continuation. |
 | Later Provider work | Add OpenAI Responses and Anthropic-format Adapters with their own capability and recovery contracts. Rebuild eligible context at a newly authorized destination. |
 
@@ -301,7 +293,7 @@ owns the model seam and continuation contract. The
 the source and disclosure changes, including
 [ADR 0005](0005-require-ordered-context-assembly-before-destination-disclosure.md).
 The [Tool/MCP owner](https://github.com/FrankQDWang/StoryOS/issues/48) owns the
-hosted execution boundary through ADR 0034. Complete pending revisions through
+Tool execution boundary through ADR 0034. Complete pending revisions through
 the approved dependency graph and parallel [Issue tracker](../agents/issue-tracker.md)
 process. This ADR is not a second specification for their domains.
 

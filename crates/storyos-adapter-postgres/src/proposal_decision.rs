@@ -1,4 +1,4 @@
-//! The steps that the ActionOnly Proposal decisions share (ADR 0080).
+//! The steps that the ActionOnly Proposal decisions share.
 
 use storyos_application::EditorSessionId;
 

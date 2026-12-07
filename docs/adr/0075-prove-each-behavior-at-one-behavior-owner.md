@@ -1,10 +1,6 @@
----
-status: accepted
----
-
 # Prove Each Behavior at One Behavior Owner
 
-The repository cleanup specification of phase 3 ([#1307](https://github.com/FrankQDWang/StoryOS/issues/1307)) owns this ADR. Ticket [#1308](https://github.com/FrankQDWang/StoryOS/issues/1308) adds this ADR, the shared HTTP test harness, and the Profile Probes. Ticket [#1309](https://github.com/FrankQDWang/StoryOS/issues/1309) adds the Smoke Check table and removes the smoke-only HTTP files. Ticket [#1310](https://github.com/FrankQDWang/StoryOS/issues/1310) moves the kept HTTP files to the harness. Ticket [#1311](https://github.com/FrankQDWang/StoryOS/issues/1311) removes the invalid and boundary golden-wire fixtures. This ADR partly supersedes [ADR 0042](0042-derive-release-1-contract-artifacts-from-one-operation-registry.md) for the fixture triple. [ADR 0076](0076-settle-every-project-command-through-one-sequence-skeleton.md) amends the Behavior Owner table with the owner inside the adapter tests.
+The repository cleanup specification of phase 3 ([#1307](https://github.com/FrankQDWang/StoryOS/issues/1307)) owns this ADR. Ticket [#1308](https://github.com/FrankQDWang/StoryOS/issues/1308) adds this ADR, the shared HTTP test harness, and the Profile Probes. Ticket [#1309](https://github.com/FrankQDWang/StoryOS/issues/1309) adds the Smoke Check table and removes the smoke-only HTTP files. Ticket [#1310](https://github.com/FrankQDWang/StoryOS/issues/1310) moves the kept HTTP files to the harness. Ticket [#1311](https://github.com/FrankQDWang/StoryOS/issues/1311) removes the invalid and boundary golden-wire fixtures. [ADR 0076](0076-settle-every-project-command-through-one-sequence-skeleton.md) amends the Behavior Owner table with the owner inside the adapter tests.
 
 ## Context
 
@@ -53,7 +49,7 @@ The generated golden-wire corpus had three fixtures for each of the 48 operation
 - **Exception: the altered candidate.** The `acceptProposal` test of `acceptance-refusal-http.integration.test.ts` changes a stored candidate with SQL and proves the `altered_candidate` outcome and its replay through HTTP. The recovery seed (`scripts/seed-recovery-acceptance.sh`) runs this test to retain one altered-candidate Acceptance condition, and no adapter test changes a stored candidate. This test stays until an adapter test owns the outcome and the seed makes the condition in another way.
 - **Acknowledgement hold.** The `updateProject` probe holds the one HTTP test of the acknowledgement hold: a held response returns the acknowledgement that the command captured at settlement.
 - **Shared HTTP test harness.** `apps/web/test/support/http-harness.ts` holds the helpers of the HTTP tests: Server start, Project, Volume, and Chapter creation, Command Challenge and send in one call, problem code reading, and Worker settlement. It builds on `node-integration.ts` and `acceptance.ts`. A test file starts one Server for the file when its tests allow it. A test file does not copy these helpers.
-- **Golden-wire.** The operation artifacts declare one positive golden-wire fixture for each operation. The fixture triple builder and the invalid and boundary builders go. A test that read an invalid or boundary fixture uses inline values, or goes when a Behavior Owner already proves its behavior. The fixture corpus digest covers the 48 positive fixtures. This replaces the fixture triple of ADR 0042. The protocol profile changes, so a database activated with the earlier release identity refuses the package with `identity_mismatch`.
+- **Golden-wire.** The operation artifacts declare one positive golden-wire fixture for each operation. The fixture triple builder and the invalid and boundary builders go. A test that read an invalid or boundary fixture uses inline values, or goes when a Behavior Owner already proves its behavior. The fixture corpus digest covers the 48 positive fixtures. The protocol profile changes, so a database activated with the earlier release identity refuses the package with `identity_mismatch`.
 
 ## Considered options
 

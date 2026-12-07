@@ -1,7 +1,3 @@
----
-status: accepted
----
-
 # Require Explicit Project Deletion Settlement
 
 StoryOS deletes an entire Project only through an explicit author-owned Project

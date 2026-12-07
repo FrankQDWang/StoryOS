@@ -23,7 +23,7 @@ StoryOS uses a single domain context.
 
 In a definition, write another glossary term with its capital letters and without bold type.
 
-`docs/adr/` contains only decisions that are hard to reverse, surprising without context, and the result of a real trade-off.
+`docs/adr/` contains only decisions that are hard to reverse, surprising without context, and the result of a real trade-off. Delete an ADR that does not meet these three conditions. Before the deletion, move each constraint of the ADR that no code, no test, and no other document gives into the document that owns its subject.
 
 Each ADR in `docs/adr/` is a current decision. A new ADR has no `status` field. When a decision changes, do these steps in one change:
 

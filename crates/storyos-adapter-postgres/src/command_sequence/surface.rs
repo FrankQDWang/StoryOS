@@ -1,5 +1,5 @@
 //! The declared surface of a project command: the facts and the steps that the sequence reads
-//! from each command (ADR 0080).
+//! from each command.
 
 use std::future::Future;
 use std::pin::Pin;
@@ -15,7 +15,7 @@ use super::{
 };
 use crate::command_replay::{CommandReplay, ReplayFault};
 
-/// The declared facts of one command that the sequence reads (ADR 0080). `E` is the settlement
+/// The declared facts of one command that the sequence reads. `E` is the settlement
 /// error of the command.
 pub(crate) struct CommandSpec<E = ProjectCommandError> {
     pub(crate) kind: storyos_contracts::CommandKind,
@@ -31,7 +31,7 @@ pub(crate) struct CommandSpec<E = ProjectCommandError> {
     pub(crate) receipt_payload: &'static str,
 }
 
-/// The parameters of the settlement type of one command (ADR 0080).
+/// The parameters of the settlement type of one command.
 pub(crate) type Effect<C> = <<C as ProjectCommand>::Settlement as SettlementShape>::Effect;
 pub(crate) type NoEffect<C> = <<C as ProjectCommand>::Settlement as SettlementShape>::NoEffect;
 pub(crate) type Conflict<C> = <<C as ProjectCommand>::Settlement as SettlementShape>::Conflict;
@@ -130,7 +130,7 @@ impl<'c, C: ProjectCommand + ?Sized> CommandWrite<'c, C> {
 }
 
 /// One project command: its declared profile, its settlement type, its locked facts, its own
-/// effect rows, and its applied effect decoder (ADR 0080).
+/// effect rows, and its applied effect decoder.
 ///
 /// Implementations never run transaction control (ADR 0031) and never write the Admission,
 /// Receipt, settlement link, authority, or idempotency rows. `settle_project_command` writes

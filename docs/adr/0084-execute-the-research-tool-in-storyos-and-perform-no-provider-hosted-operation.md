@@ -1,10 +1,6 @@
----
-status: accepted
----
-
 # Execute the Research Tool in StoryOS and Perform No Provider-hosted Operation
 
-The author decided this on 2026-11-03 in conversation, on the first day of Stage 5 execution ([#363](https://github.com/FrankQDWang/StoryOS/issues/363)). It withdraws the Provider-hosted Operation from the product and narrows [ADR 0034](0034-bound-provider-hosted-tool-operations.md) and section 5 of [ADR 0083](0083-use-exa-as-the-first-mcp-research-destination-and-admit-it-through-project-tool-enablement.md).
+The author decided this on 2026-11-03 in conversation, on the first day of Stage 5 execution ([#363](https://github.com/FrankQDWang/StoryOS/issues/363)). It withdraws the Provider-hosted Operation from the product and narrows [ADR 0034](0034-bound-provider-hosted-tool-operations.md) and [ADR 0083](0083-use-exa-as-the-first-mcp-research-destination-and-admit-it-through-project-tool-enablement.md).
 
 ## Context
 
@@ -44,7 +40,6 @@ S5-10 qualifies function calling only. S5-11 ([#697](https://github.com/FrankQDW
 
 ## Consequences
 
-- ADR 0034 stays accepted for the Tool Gateway, the Tool Approval with its StoryOS ToolCall target, and pre-submission configuration. Its Provider-hosted Operation sections and the Provider-hosted Operation target of the Tool Approval are withdrawn by this ADR, and its head says so.
-- Section 5 of ADR 0083 is superseded by this ADR.
+- ADR 0034 stays in force for the Tool Gateway, the Tool Approval with its StoryOS ToolCall target, and pre-submission configuration.
 - The Stage 5 ticket set loses two tickets and one probe; no ticket gains scope except the dead-code removal in S5-10.
 - The glossary entries Provider-hosted Tool Destination and Provider-hosted Operation say that they are withdrawn and point here. The Tool Approval entry keeps one target.

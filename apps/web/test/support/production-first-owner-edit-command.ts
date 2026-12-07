@@ -6,7 +6,7 @@ import type { ApplyAuthorEditRequest, ApplyAuthorEditResponse, BlockProposalInsp
 
 /**
  * A selection from a block candidate into the next Chapter block, then typing, changes only the candidate
- * (ADR 0072). A lost response, a Server restart, and a reload do not submit the edit again.
+ * A lost response, a Server restart, and a reload do not submit the edit again.
  */
 export async function verifyProductionFirstOwnerEdit({ page, projectId, chapter, proposal, restart }: {
   page: Page; projectId: string; chapter: GetChapterResponse; proposal: BlockProposalInspect;

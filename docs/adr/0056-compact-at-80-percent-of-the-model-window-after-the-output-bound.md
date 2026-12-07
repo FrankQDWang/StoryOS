@@ -1,7 +1,3 @@
----
-status: accepted
----
-
 # Compact at 80 Percent of the Model Window After the Output Bound
 
 On 2026-10-12 and 2026-10-13, the author selected the rule that starts Host-managed compaction automatically, and the behavior near the window when no compaction installs. The decisions were made on [S4-06c: Compact the Agent Plan Conversation With a Host-Managed Summary](https://github.com/FrankQDWang/StoryOS/issues/1108) and delivered by [S4-06c3](https://github.com/FrankQDWang/StoryOS/issues/1116).

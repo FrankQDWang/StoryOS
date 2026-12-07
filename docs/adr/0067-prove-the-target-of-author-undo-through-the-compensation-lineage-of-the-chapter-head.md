@@ -1,7 +1,3 @@
----
-status: accepted
----
-
 # Prove the Target of Author Undo Through the Compensation Lineage of the Chapter Head
 
 The ticket [Let Prose Undo Go Back Many Steps](https://github.com/FrankQDWang/StoryOS/issues/1237) owns this ADR.
@@ -24,11 +20,6 @@ E1 is now the Author Undo Frontier. Core accepted a prose Undo only when the cur
 - **Editor.** When the Server reports an unavailable Undo (`no_frontier`, `barrier`, or `source_unavailable`), nothing changed. The editor stays writable and shows the reason. A `conflicted` result and an unknown result still make the editor read-only.
 - **Storage.** No migration. The walk uses the existing index on the resulting Revision of an Authoritative Commit.
 - **Scope.** Redo stays out of scope. [ADR 0068](0068-prove-the-target-of-a-proposal-author-undo-through-the-compensation-lineage-of-the-proposal-head.md) gives the same rule for the Undo of a Proposal action, from [#1249](https://github.com/FrankQDWang/StoryOS/issues/1249) and [#1244](https://github.com/FrankQDWang/StoryOS/issues/1244).
-
-## Replaced rules
-
-- The state machine (section 10.2) and the glossary said that a Safe Compensation Head is exactly the resulting Revision of the Acceptance. The lineage Revision of the Head must now be that Revision.
-- The Core rule for a Direct Author Action compared the expected Head with the resulting Revision of the Frontier. It now compares the lineage Revision of the current Head.
 
 ## Considered options
 

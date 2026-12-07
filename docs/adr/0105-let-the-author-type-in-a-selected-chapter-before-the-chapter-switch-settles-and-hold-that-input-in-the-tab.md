@@ -1,7 +1,3 @@
----
-status: accepted
----
-
 # Let the Author Type in a Selected Chapter Before the Chapter Switch Settles, and Hold That Input in the Tab
 
 The author decided this on 2026-11-26 in conversation, after the measurement of Speed Batch 2. The words of the author: "切换章节，我理解是说马上就要可以编辑的" (after a Chapter switch the author can edit at once), "如果是网络问题，那就不是我们的关系" (the network time of a user is not a matter of the product), and "按方案一做" (the first of two plans, with its loss bound). [Type at Once After a Chapter Selection: Arrival Input in the Tab](https://github.com/FrankQDWang/StoryOS/issues/1915) is the parent of the work. This decision applies to the Protected Web Client only. The Server, the public protocol, the schema, and the Local Edit Journal format do not change.
@@ -20,7 +16,7 @@ The input cannot go to the Server or to the Local Edit Journal before the switch
 
 ### Terms
 
-- **Arriving Chapter:** the Chapter that the author selected in a tab that holds the writer, from the selection until the tab has the editor of that Chapter on its Editor Session base, or until the switch ends with another result.
+- **Arriving Chapter:** the Chapter that the author selected in a tab, from the selection until the tab has the editor of that Chapter on its Editor Session base, or until the switch ends with another result.
 - **Arrival Input:** the author input in an Arriving Chapter. It is only in the memory of the tab. It is not in the Local Edit Journal and not in the Pending Edit Projection.
 
 ### 1. Copies of Chapter text in the tab
@@ -32,7 +28,7 @@ The input cannot go to the Server or to the Local Edit Journal before the switch
 
 ### 2. The selection
 
-This section applies when the author selects another Chapter in the contents and the switch of today is permitted: the tab holds the writer and its editor is ready. It does not apply while an Author Undo of the tab is in flight or an IME composition is open in the editor: the selection then keeps the path of today.
+This section applies when the author selects another Chapter in the contents and the switch of today is permitted: the editor of the tab is ready. It does not apply while an Author Undo of the tab is in flight or an IME composition is open in the editor: the selection then keeps the path of today.
 
 - The tab shows the Arriving Chapter at once from its copy. With no copy, the tab shows it when the Chapter read answers.
 - The switch of today runs with no change: the quiet step of the earlier Chapter, the Chapter read, the Command Challenge, the Set Current Chapter command, and the reopen. The Server receives the same requests in the same order.
@@ -58,7 +54,7 @@ When the Chapter read of the switch answers with a Revision that is not the Revi
 
 ### 5. A switch that does not reach the editor
 
-When the quiet step refuses, or the switch ends with a refusal, a conflict, or a failed read, the tab shows what the switch of today shows: the earlier Chapter and the sentence of today. When the Set Current Chapter command ends with no answer of the Server, its result is not known. The tab then accepts no input, reads the Project again, and shows the Chapter and the editor that the Server has. Section 4 applies to Arrival Input with that editor. When that read fails, the tab shows the sentence of today, and the editor accepts no input until a later selection reads the Project again. When the reopen finds that the tab lost the writer, the tab shows what the switch of today shows: the selected Chapter, read-only. In the other cases of this section, Arrival Input goes to the notice of section 4.
+When the quiet step refuses, or the switch ends with a refusal, a conflict, or a failed read, the tab shows what the switch of today shows: the earlier Chapter and the sentence of today. When the Set Current Chapter command ends with no answer of the Server, its result is not known. The tab then accepts no input, reads the Project again, and shows the Chapter and the editor that the Server has. Section 4 applies to Arrival Input with that editor. When that read fails, the tab shows the sentence of today, and the editor accepts no input until a later selection reads the Project again. In the other cases of this section, Arrival Input goes to the notice of section 4.
 
 ### 6. A second selection
 
@@ -71,7 +67,7 @@ While the switch waits for the `Retry-After` of a Challenge rate limit, the Arri
 
 ### What does not change
 
-- A tab that does not hold the writer, the switch of a Proposal navigation, and the Author Undo of a switch keep the path of today. Two exceptions: when the command of a Proposal navigation ends with no answer of the Server, the editor accepts no input until a selection reads the Project again, as in section 5. A command of a selection waits for the end of a command of a Proposal navigation in flight, as in section 6.
+- The switch of a Proposal navigation and the Author Undo of a switch keep the path of today. Two exceptions: when the command of a Proposal navigation ends with no answer of the Server, the editor accepts no input until a selection reads the Project again, as in section 5. A command of a selection waits for the end of a command of a Proposal navigation in flight, as in section 6.
 - The Current Chapter of [ADR 0026](0026-keep-current-chapter-outside-authoritative-state.md) and each check of the Server stay.
 - The Editor Session Writing Controller stays the one owner of the Pending Edit Projection ([ADR 0046](0046-give-the-pending-edit-projection-one-owner-in-the-editor-session-writing-controller.md)). Arrival Input is outside the projection until the hand-over. A current-chapter change still needs no unsettled input of the earlier Chapter.
 - Input in a Chapter that has a base enters the Local Edit Journal at once ([ADR 0065](0065-keep-challenge-wait-input-in-the-local-edit-journal-as-records-that-follow-an-unsettled-group.md)). Arrival Input has no base, so it cannot be a Journal record.

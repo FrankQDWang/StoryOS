@@ -1,7 +1,3 @@
----
-status: accepted
----
-
 # Separate Author Edit Challenge Admission From Shared Command Admission
 
 The Server derives one Challenge Rate Class from the exact project command kind. The author cannot select it, and the Protected Web Client cannot select it. `applyAuthorEdit` and `undoLatestAuthorAction` are in the `author_edit` class. All other project commands are in the `shared` class. Each class has its own immutable rate policy and its own counter. Thus, sustained writing and frequent Author Undo cannot use the budget for Editor Session creation, Proposal actions, chapter and volume actions, AgentRun control, or export and import. Those commands also cannot stop normal saves or Undo.
@@ -27,7 +23,7 @@ The bound on resource use is 120 new Command Challenge and idempotency rows per 
 
 When the Server refuses an Author Edit Challenge with `429`, the save state stays `saving`. The editor does not close submission and does not show `needs_attention`. The client waits for `Retry-After` and then requests a Challenge again for the same frozen submission group and idempotency key. The refused request inserted no idempotency record and used no unit. Thus, the new request is a first issuance and not a conflict. The client continues to retry while the page is open. Each retry occurs at least one second after the prior refusal.
 
-The Local Edit Journal has at most one unsettled submission group. While the client waits, the editor shows new input, and the input waits in the bounded in-memory submission queue (240 operations). The input enters the Journal after the frozen group settles. A crash during the wait can lose the queued input, at most one `Retry-After` window. At the selected capacity, normal writing does not reach this path. ADR 0065 replaces this paragraph: authoritative input during the wait now enters the Journal at once.
+The in-memory submission queue holds at most 240 operations.
 
 The editor has at most one Author Undo in progress, from the key press until the Undo settles. Another Ctrl/Cmd+Z during that period does nothing. New editor input during that period abandons the Undo, because the new edit changes the Author Undo Frontier and the Undo can then only conflict. The editor keeps the new input and does not apply the Undo result to the editor. If the Undo request was not sent, the abandonment loses nothing: a refused Challenge request inserted no idempotency record. If the Undo request was sent, the Server can still apply the Undo, and the Author Edit of the new input then follows the ordinary conflict path. When the editor closes, the Undo is abandoned in the same way.
 
@@ -47,11 +43,10 @@ A migration changes the rate-window capacity check from one fixed value of 10 to
 
 Issue 888 examined every other project command kind. Each one stays in the `shared` class:
 
-- Navigation and writer control: `setCurrentChapter`, `createEditorSession`, and `takeOverProjectWriter`. One Chapter switch uses at most two units. A switch or a writer takeover is a deliberate action and does not repeat for each key press.
-- Proposal creation and review: `createReplacementProposal`, `acceptProposal`, `rejectProposalOperations`, `withdrawProposal`, `replanProposal`, `reopenWithdrawnProposal`, `reopenRejectedOperations`, `supersedeProposal`, `completeReadyPartialProposal`, and `continueProposalGeneration`. Each one is one decision for each click. Note: [ADR 0092](0092-remove-streamed-proposal-generation.md) removes `completeReadyPartialProposal` and `continueProposalGeneration`. Acceptance already records a `429` problem with its `Retry-After` value.
-- Refused Edit Draft handling: `closeEditorFlowDraft` and `expandRefusedEditDraftToProposal`. These occur only after a refused Author Edit.
+- Navigation: `setCurrentChapter` and `createEditorSession`. One Chapter switch uses at most two units. A switch is a deliberate action and does not repeat for each key press.
+- Proposal creation and review: `createReplacementProposal`, `acceptProposal`, `rejectProposalOperations`, `withdrawProposal`, and `supersedeProposal`. Each one is one decision for each click. Acceptance already records a `429` problem with its `Retry-After` value.
 - Manuscript structure: `createVolume`, `updateVolume`, `deleteVolume`, `createChapter`, `updateChapter`, and `deleteChapter`. These are infrequent. `deleteChapter` and `deleteVolume` already wait for `Retry-After`.
-- Project settings and lifecycle: `updateProject`, `updateProjectAssistance`, `archiveProject`, and `deleteProject`. These are infrequent.
+- Project settings and lifecycle: `updateProject`, `updateProjectAssistance`, and `deleteProject`. These are infrequent.
 - AgentRun control: `createAgentRun`, `steerAgentRun`, `pauseAgentRun`, `resumeAgentRun`, `cancelAgentRun`, `resolveWait`, `decideApproval`, and `updateConversationMemorySettings`. These are infrequent, and some of them start costly work.
 - Export and import: `exportHumanReadableManuscript`, `exportProjectArchive`, and `importProjectArchive`. These are infrequent and costly.
 

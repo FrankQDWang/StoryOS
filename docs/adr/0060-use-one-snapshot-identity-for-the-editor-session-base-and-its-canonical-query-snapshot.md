@@ -1,7 +1,3 @@
----
-status: accepted
----
-
 # Use One Snapshot Identity for the Editor Session Base and Its Canonical Query Snapshot
 
 On 2026-10-14, the author selected the identity rule of an Editor Session base snapshot. The decision was made on [Use one snapshot id for the base snapshot and the persisted snapshot at writer takeover](https://github.com/FrankQDWang/StoryOS/issues/1151).
@@ -17,8 +13,8 @@ On 2026-10-14, the author selected the identity rule of an Editor Session base s
 ## Decision
 
 - The base snapshot of an Editor Session is a persisted Canonical Query Snapshot. The base row and the Canonical Query Snapshot have the same snapshot id.
-- Each new base gets a new snapshot identity. These paths make a new base: Editor Session open, Current Chapter selection, and an Authoritative Revision settlement. A Structural Authority Settlement, the Current Chapter compensation, and writer takeover also make a new base. Each path writes the base row and the Canonical Query Snapshot with that identity in the same transaction.
-- This decision replaces the rule of #111 that the two snapshots "remain distinct identities" and that the implementation must "not collapse them". The other #111 rules stay: a takeover gives the winner a new base identity, and the earlier Snapshots stay unchanged.
+- Each new base gets a new snapshot identity. These paths make a new base: Editor Session open, Current Chapter selection, and an Authoritative Revision settlement. A Structural Authority Settlement and the Current Chapter compensation also make a new base. Each path writes the base row and the Canonical Query Snapshot with that identity in the same transaction.
+- This decision replaces the rule of #111 that the two snapshots "remain distinct identities" and that the implementation must "not collapse them". The other #111 rule stays: the earlier Snapshots stay unchanged.
 
 ## Considered options
 
@@ -27,6 +23,4 @@ On 2026-10-14, the author selected the identity rule of an Editor Session base s
 
 ## Consequences
 
-- After a takeover, the activity read with the base id of the winner succeeds. This is also true when the Local Edit Journal has no activity cursor, for example on a new Server origin.
-- The `resulting_snapshot_id` of a takeover Receipt is the same as the snapshot id of the base of the winner.
-- A takeover persists one Canonical Query Snapshot, as before.
+- The activity read with the base id succeeds, also when the Local Edit Journal has no activity cursor, for example on a new Server origin.

@@ -1,7 +1,3 @@
----
-status: accepted
----
-
 # Continue the Agent Plan Conversation With the Prior Response
 
 On 2026-10-12, the author approved the split of [S4-06: Continue the Qualified Responses Conversation](https://github.com/FrankQDWang/StoryOS/issues/695). This decision records the continuation mapping and the cache evidence of [S4-06a: Continue the Agent Plan Conversation With the Prior Response and Record Cache Evidence](https://github.com/FrankQDWang/StoryOS/issues/1106). On the Volcengine Agent Plan route, a later AgentRun of a Project Conversation sends the response reference of the earlier decision. Thus the model gets the earlier turns of the Conversation from the destination, and StoryOS sends only the current turn.
@@ -88,23 +84,19 @@ The live run records of 2026-11-14 for [#1464](../research/agent-tool-loop-live-
 
 ## Amendment 2026-11-14: the head Registration takes the mapping v6
 
-[ADR 0093](0093-compact-a-run-more-than-one-time-keep-tool-results-as-stubs-and-keep-the-recent-author-messages.md) ([#1509](https://github.com/FrankQDWang/StoryOS/issues/1509)) gives the mapping `storyos.volcengine-agent-plan.responses.create.v6` to the new head Registration `018f0000-0000-7001-8000-00000000fa20`. It is Registration `fa19` with the mapping `v6`. An AgentRun that pinned `fa19` keeps the mapping `v5` and refuses with Registration drift after the deployment offers `fa20`.
+[ADR 0093](0093-compact-a-run-more-than-one-time-keep-tool-results-as-stubs-and-keep-the-recent-author-messages.md) ([#1509](https://github.com/FrankQDWang/StoryOS/issues/1509)) gives the mapping `storyos.volcengine-agent-plan.responses.create.v6` to the new head Registration `018f0000-0000-7001-8000-00000000fa20`. It is Registration `fa19` with the mapping `v6`.
 
 ## Amendment 2026-11-15: the head Registration takes the mapping v7
 
-[ADR 0089](0089-deliver-standard-skills-from-the-deployment-and-load-them-with-host-tools.md) section 3 ([#1528](https://github.com/FrankQDWang/StoryOS/issues/1528)) gives the mapping `storyos.volcengine-agent-plan.responses.create.v7` to the new head Registration `018f0000-0000-7001-8000-00000000fa21`. It is Registration `fa20` with the mapping `v7`, and it keeps the profile, the requirement, and the request bounds of `fa20`. The mapping `v7` is the mapping `v6` with the Skill section of a request and the Skill paragraph of the Host instructions. A request of `v7` with no Skill item has the bytes of the `v6` request. An AgentRun that pinned `fa20` keeps the mapping `v6`. It refuses with Registration drift after the deployment offers `fa21`, and with `model_use_binding_stale` after its own Project binds `fa21`. The Stage 6 tickets change the mapping `v7` in place until the aggregate pull request of [#364](https://github.com/FrankQDWang/StoryOS/issues/364) merges into `main`, for the reasons of the amendment of 2026-11-14 above (ADR 0093 section 3).
+[ADR 0089](0089-deliver-standard-skills-from-the-deployment-and-load-them-with-host-tools.md) section 3 ([#1528](https://github.com/FrankQDWang/StoryOS/issues/1528)) gives the mapping `storyos.volcengine-agent-plan.responses.create.v7` to the new head Registration `018f0000-0000-7001-8000-00000000fa21`. It is Registration `fa20` with the mapping `v7`, and it keeps the profile, the requirement, and the request bounds of `fa20`. The mapping `v7` is the mapping `v6` with the Skill section of a request and the Skill paragraph of the Host instructions. A request of `v7` with no Skill item has the bytes of the `v6` request. The Stage 6 tickets change the mapping `v7` in place until the aggregate pull request of [#364](https://github.com/FrankQDWang/StoryOS/issues/364) merges into `main`, for the reasons of the amendment of 2026-11-14 above (ADR 0093 section 3).
 
 ## Amendment 2026-11-16: the head Registration takes the mapping v8
 
-[ADR 0095](0095-give-the-agent-the-whole-manuscript-through-host-tools-and-add-a-hybrid-search-with-pgvector-and-a-volcengine-embedding-model.md) section 6 ([S7-B0](https://github.com/FrankQDWang/StoryOS/issues/1567)) gives the mapping `storyos.volcengine-agent-plan.responses.create.v8` to the new head Registration `018f0000-0000-7001-8000-00000000fa22`. It is Registration `fa21` with the mapping `v8`, and it keeps the profile, the requirement, and the request bounds of `fa21`, so it needs no new qualification. The mapping `v8` keeps each section, each instruction paragraph, and the summary instruction of `v7`. The mapping `v8` and the fake tool loop mapping declare the Host Tool Registration `018f0000-0000-7001-8000-0000000e0104`, which has the six Host Tools of `…0e0103`; the mapping `v7` keeps `…0e0103`. An AgentRun that pinned `fa21` keeps the mapping `v7`. It refuses with Registration drift after the deployment offers `fa22`, and with `model_use_binding_stale` after its own Project binds `fa22`. The Stage 7 tickets change the mapping `v8` and the Host Tool Registration `…0e0104` in place until the aggregate pull request of [#365](https://github.com/FrankQDWang/StoryOS/issues/365) merges into `main`, for the reasons of the amendment of 2026-11-14 above (ADR 0093 section 3).
+[ADR 0095](0095-give-the-agent-the-whole-manuscript-through-host-tools-and-add-a-hybrid-search-with-pgvector-and-a-volcengine-embedding-model.md) section 6 ([S7-B0](https://github.com/FrankQDWang/StoryOS/issues/1567)) gives the mapping `storyos.volcengine-agent-plan.responses.create.v8` to the new head Registration `018f0000-0000-7001-8000-00000000fa22`. It is Registration `fa21` with the mapping `v8`, and it keeps the profile, the requirement, and the request bounds of `fa21`, so it needs no new qualification. The mapping `v8` keeps each section, each instruction paragraph, and the summary instruction of `v7`. The mapping `v8` and the fake tool loop mapping declare the Host Tool Registration `018f0000-0000-7001-8000-0000000e0104`, which has the six Host Tools of `…0e0103`. The Stage 7 tickets change the mapping `v8` and the Host Tool Registration `…0e0104` in place until the aggregate pull request of [#365](https://github.com/FrankQDWang/StoryOS/issues/365) merges into `main`, for the reasons of the amendment of 2026-11-14 above (ADR 0093 section 3).
 
 ## Amendment 2026-11-18: the head Registration takes the mapping v9
 
-[ADR 0094](0094-deliver-stage-7-with-one-project-instruction-and-agent-memory-as-typed-entries.md) sections 5 and 6 ([#1700](https://github.com/FrankQDWang/StoryOS/issues/1700)) give the mapping `storyos.volcengine-agent-plan.responses.create.v9` to the new head Registration `018f0000-0000-7001-8000-00000000fa23`. It is Registration `fa22` with the mapping `v9`, and it keeps the profile, the requirement, and the request bounds of `fa22`, so it needs no new qualification. The mapping `v9` is the mapping `v8` with three changes of the Host instructions: the paragraph of `write_memory`, the instructions of a capture, and the instructions of a pass. The declared schema of each function does not change, so the mapping `v9` declares the Host Tool Registration `018f0000-0000-7001-8000-0000000e0104` of the mapping `v8`. An AgentRun that pinned `fa22` keeps the mapping `v8`. It refuses with Registration drift after the deployment offers `fa23`, and with `model_use_binding_stale` after its own Project binds `fa23`.
-
-## Amendment 2026-11-20: the code keeps only the current Registration
-
-[ADR 0097](0097-keep-only-the-current-model-registrations-and-request-mapping-in-the-code.md) removes the earlier Registrations and mapping branches from the code, because no stored Run names them. The rule for later is in that ADR.
+[ADR 0094](0094-deliver-stage-7-with-one-project-instruction-and-agent-memory-as-typed-entries.md) sections 5 and 6 ([#1700](https://github.com/FrankQDWang/StoryOS/issues/1700)) give the mapping `storyos.volcengine-agent-plan.responses.create.v9` to the new head Registration `018f0000-0000-7001-8000-00000000fa23`. It is Registration `fa22` with the mapping `v9`, and it keeps the profile, the requirement, and the request bounds of `fa22`, so it needs no new qualification. The mapping `v9` is the mapping `v8` with three changes of the Host instructions: the paragraph of `write_memory`, the instructions of a capture, and the instructions of a pass. The declared schema of each function does not change, so the mapping `v9` declares the Host Tool Registration `018f0000-0000-7001-8000-0000000e0104` of the mapping `v8`.
 
 ## Amendment 2026-11-21: the head Model Registration takes the mapping v10
 
@@ -124,7 +116,6 @@ Other facts of the mapping `v10`:
 
 - The requests of a Conversation capture, of a consolidation pass, and of a summary do not change.
 - The declared schema of each function does not change. Thus the mapping `v10` declares the Host Tool Registration `018f0000-0000-7001-8000-0000000e0104` of the mapping `v9`.
-- The code keeps only `fa24` and the mapping `v10` (ADR 0097).
 - The Stage 10 tickets change the mapping `v10` in place until the aggregate pull request of [#1760](https://github.com/FrankQDWang/StoryOS/issues/1760) merges into `main`. The reasons are those of the amendment of 2026-11-14 above (ADR 0093 section 3).
 
 ## Amendment 2026-11-22: the head Model Registration takes the mapping v11
@@ -148,8 +139,7 @@ Other facts of the mapping `v11`:
 - The limit of a character text is 4,000 characters. The texts of a capture and of a pass and the schema descriptions of `write_memory`, `record_memory_observations`, and `apply_memory_operations` give this number.
 - The Memory Index line of a character entry of the author has the field `"author_part": true`, in a Run of the author and in a capture. The line of a deleted character entry of the author in the delete marks of a capture and of a pass has the same field.
 - Each declared schema keeps its keys and its types, and only the descriptions give the new limit.
-- [S11-03](https://github.com/FrankQDWang/StoryOS/issues/1789) adds the output Tool `record_character_intent` of an intent pass (ADR 0101 section 4). Thus the mapping `v11` declares the new Host Tool Registration `018f0000-0000-7001-8000-0000000e0105`: the Host Tools of `…0e0104` and `record_character_intent`. Only a Run of the kind `intent_pass` declares the new Tool. The code keeps only `…0e0105` (ADR 0097), and the Stage 11 tickets change it in place by the rule of the next item.
-- The code keeps only `fa25` and the mapping `v11` (ADR 0097).
+- [S11-03](https://github.com/FrankQDWang/StoryOS/issues/1789) adds the output Tool `record_character_intent` of an intent pass (ADR 0101 section 4). Thus the mapping `v11` declares the new Host Tool Registration `018f0000-0000-7001-8000-0000000e0105`: the Host Tools of `…0e0104` and `record_character_intent`. Only a Run of the kind `intent_pass` declares the new Tool. The Stage 11 tickets change it in place by the rule of the next item.
 - The Stage 11 tickets change the mapping `v11` in place until the aggregate pull request of [#1786](https://github.com/FrankQDWang/StoryOS/issues/1786) merges into `main`. The reasons are those of the amendment of 2026-11-14 above (ADR 0093 section 3).
 - [S11-12](https://github.com/FrankQDWang/StoryOS/issues/1818) changes the mapping `v11` in place by the rule of the previous item, after the live run of [#1792](https://github.com/FrankQDWang/StoryOS/issues/1792). The paragraph of `write_memory` says that a fact that the character knows goes into the entry of the author also when the author says that a later Chapter uses it, and that it is not foreshadowing. The sentences that end that paragraph say that an entry has no label, no explanation, and no title of another entry. The Host instructions of a capture and of a consolidation pass say that a detail of the narration is not what a character said. The Registration `fa25` and the Host Tool Registration keep their revisions.
 
@@ -161,7 +151,7 @@ Other facts of the mapping `v11`:
 - It also keeps the capability profile and the request bounds of `fa25`. Thus it needs no new qualification.
 - No capability of the requirement changes. The request form changes only in a decision request of a Run of the author with a full input and no prior response.
 
-The mapping `v12` is the mapping `v11` with one change of the request form. Such a request sends the earlier turns of the Project Conversation from the Host records, in one section of the user message directly before the section `Author request` (ADR 0102 section 5). A request with no earlier-turn item has the bytes of the mapping `v11`, so a request that continues a prior response does not change. The code keeps only `fa26` and the mapping `v12` (ADR 0097).
+The mapping `v12` is the mapping `v11` with one change of the request form. Such a request sends the earlier turns of the Project Conversation from the Host records, in one section of the user message directly before the section `Author request` (ADR 0102 section 5). A request with no earlier-turn item has the bytes of the mapping `v11`, so a request that continues a prior response does not change.
 
 ## Amendment 2026-11-23: the head Model Registration takes the mapping v13
 
@@ -171,7 +161,7 @@ The mapping `v12` is the mapping `v11` with one change of the request form. Such
 - It also keeps the capability profile and the request bounds of `fa26`. Thus it needs no new qualification.
 - No capability of the requirement changes. The request form changes only in a request of a Run of the author.
 
-The mapping `v13` is the mapping `v12` with one change of the request form. A request of a Run of the author declares the Host Tool `update_plan` (Host Tool Registration `018f0000-0000-7001-8000-0000000e0106`), and its instructions have the paragraph of the plan directly after the instructions of the tool loop (ADR 0103 section 2). The request of a capture, of a consolidation pass, and of an intent pass, and a summary request, do not declare the Tool and do not have the paragraph. The code keeps only `fa27` and the mapping `v13` (ADR 0097).
+The mapping `v13` is the mapping `v12` with one change of the request form. A request of a Run of the author declares the Host Tool `update_plan` (Host Tool Registration `018f0000-0000-7001-8000-0000000e0106`), and its instructions have the paragraph of the plan directly after the instructions of the tool loop (ADR 0103 section 2). The request of a capture, of a consolidation pass, and of an intent pass, and a summary request, do not declare the Tool and do not have the paragraph.
 
 ## Amendment 2026-11-23: the head Model Registration takes the mapping v14
 
@@ -181,7 +171,7 @@ The mapping `v13` is the mapping `v12` with one change of the request form. A re
 - It also keeps the capability profile and the request bounds of `fa27`. Thus it needs no new qualification.
 - No capability of the requirement changes. The request form changes only in the instructions of a decision request of a Run of the author and of a capture, and in the output of a call that the Host did not execute.
 
-The mapping `v14` is the mapping `v13` with three changes of the request form. Each decision request of a Run of the author has the paragraph of its limit of RunSteps directly after the paragraph of the steps. The decision request of each of the last 4 RunSteps of a Run of the author and of a capture has one sentence near the limit at the end of its instructions; a closing request before the last RunStep has none. The output of a call that the Host did not execute names the limit of the kind of the Run (ADR 0103 section 5). The code keeps only `fa28` and the mapping `v14` (ADR 0097).
+The mapping `v14` is the mapping `v13` with three changes of the request form. Each decision request of a Run of the author has the paragraph of its limit of RunSteps directly after the paragraph of the steps. The decision request of each of the last 4 RunSteps of a Run of the author and of a capture has one sentence near the limit at the end of its instructions; a closing request before the last RunStep has none. The output of a call that the Host did not execute names the limit of the kind of the Run (ADR 0103 section 5).
 
 ## Amendment 2026-11-23: the head Model Registration takes the mapping v15
 
@@ -201,7 +191,7 @@ ADR 0103 section 3A (#436) gives the mapping `storyos.volcengine-agent-plan.resp
 - It also keeps the capability profile and the request bounds of `fa29`. Thus it needs no new qualification.
 - No capability of the requirement changes. The request form changes only in a request of a Run of the author.
 
-The mapping `v16` is the mapping `v15` with one change of the request form. A request of a Run of the author declares the Host Tool `start_subrun` (Host Tool Registration `018f0000-0000-7001-8000-0000000e0107`), and its instructions have the paragraph of the Subrun directly after the paragraph of the plan. The request of a Subrun, of a capture, of a consolidation pass, and of an intent pass, and a summary request, do not change. The code keeps only `fa30` and the mapping `v16` (ADR 0097).
+The mapping `v16` is the mapping `v15` with one change of the request form. A request of a Run of the author declares the Host Tool `start_subrun` (Host Tool Registration `018f0000-0000-7001-8000-0000000e0107`), and its instructions have the paragraph of the Subrun directly after the paragraph of the plan. The request of a Subrun, of a capture, of a consolidation pass, and of an intent pass, and a summary request, do not change.
 
 ## Amendment 2026-12-01: the head Model Registration takes the mapping v17
 
@@ -209,7 +199,6 @@ The mapping `v16` is the mapping `v15` with one change of the request form. A re
 
 - `fa31` is Registration `fa30` with the mapping `v17`. It keeps the adapter, the API surface, the provider model, the requirement, the capability profile, and the request bounds of `fa30`. Thus it needs no new qualification.
 - The mapping `v17` is the mapping `v16` with one change of the request form: a request after a response of its Run with no function call sends the Host sentence of ADR 0110 section 5. The other tickets of [#2030](https://github.com/FrankQDWang/StoryOS/issues/2030) change `v17` in place until its aggregate pull request merges into `main` (ADR 0093 section 3).
-- The code removes `fa30` and the mapping `v16`. This is the exception of ADR 0110 section 2 to "The rule for later" of ADR 0097.
 
 ## Amendment 2026-12-04: the head Model Registration takes the mapping v18
 
@@ -217,4 +206,3 @@ The mapping `v16` is the mapping `v15` with one change of the request form. A re
 
 - `fa33` is Registration `fa31` with the mapping `v18`. It keeps the adapter, the API surface, the provider model, the requirement, the capability profile, and the request bounds of `fa31`. Thus it needs no new qualification.
 - The mapping `v18` is the mapping `v17` with these changes of the request form: the `finish` declaration has the required argument `answer`, the instructions give the final answer in that argument and the short answer after a suggestion, and the first request of a Run after a Run that ended at its `finish` call sends the new input and then one output for each call of that response.
-- The code removes `fa31` and the mapping `v17`, as ADR 0110 section 2 did for `fa30`.

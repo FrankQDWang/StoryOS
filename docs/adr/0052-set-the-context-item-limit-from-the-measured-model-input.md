@@ -1,7 +1,3 @@
----
-status: accepted
----
-
 # Set the Context Item Limit From the Measured Model Input
 
 On 2026-10-12 the author accepted this decision for [S4-07: Measure the Model Input Limit and Raise the Context Item Limit](https://github.com/FrankQDWang/StoryOS/issues/1104). One model-visible Context item can have 32,000 tokens under the admitted Token Counting Profile. The Agent Plan route uses the new request bounds `agent_plan_request_v2`: at most 32,768 output tokens and a request timeout of 600 seconds. The author confirmed both numbers after the measurement.
@@ -36,12 +32,9 @@ The [measurement record](../research/agent-plan-input-limit-measurement-2026-10-
 - New Agent Plan bindings record `agent_plan_request_v2`. A current binding with `agent_plan_request_v1` does not offer the deployment destination, so the next `createAgentRun` writes new binding records (ADR 0048). An AgentRun that pinned a binding keeps the bounds of that binding.
 - `agent_plan_request_v1` keeps its values, because the qualification records cite them. Migration 0091 adds `agent_plan_request_v2` to the binding bounds.
 
-### Superseded statements
-
-This record supersedes the 10,000-token per-item ceiling of the protocol, and the statement of ADR 0049 that each Agent Plan binding records `agent_plan_request_v1`.
-
 ## Considered options
 
+- Keep the 10,000-token per-item ceiling of the protocol, and keep `agent_plan_request_v1` as the bounds that each Agent Plan binding records ([ADR 0049](0049-admit-an-author-authorized-runtime-qualification.md)). Rejected: the Host then refuses a long Chapter before dispatch, and the qualification bounds of 8192 output tokens and 180 seconds cannot rewrite a long Chapter.
 - A per-item limit of 48,000. Rejected: it fits only two large items in the measured input, and three large items can occur in one request.
 - A per-item limit of 16,000. Rejected: it refuses a Chapter of approximately 20,000 scalars.
 - 49,152 output tokens with 600 seconds. Rejected: at the measured rate the timeout stops the wait before the token bound, and a timeout after dispatch gives `outcome_unknown`.

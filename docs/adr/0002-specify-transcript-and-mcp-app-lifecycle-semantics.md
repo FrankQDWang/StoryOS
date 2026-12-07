@@ -1,7 +1,3 @@
----
-status: accepted
----
-
 # Specify Transcript and MCP App Lifecycle Semantics
 
 StoryOS represents a transcript-embedded MCP App as an immutable, reproducible View Descriptor plus disposable sandbox Instances. The App, iframe, MCP server, browser storage, and live bridge are never transcript truth or creative authority. Durable Artifacts and Operational Records preserve exact inputs, results, resources, negotiation, authorization, delivery, recovery, and fallback evidence, while every new App operation re-enters StoryOS through its normal Host, AgentRun, Tool Gateway, Proposal, and Acceptance boundaries.

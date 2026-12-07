@@ -1,7 +1,3 @@
----
-status: accepted
----
-
 # Give the Attempt Evidence Only in a Read of One Model Attempt, and Compress the Event Streams at the Reverse Proxy
 
 The probe of section 7 of [ADR 0112](0112-wake-the-worker-and-the-server-with-a-database-notification-and-push-the-run-read-to-the-page.md) met two of its stop conditions on 2026-12-05. The author decided the direction on that day in conversation: the cause must go, and no tuned number stays in its place. The coordinator decided the details of this ADR, and the author approves them with this ADR. This ADR changes two items of section 5 of ADR 0112: the content of an event, and the order at the start. It changes the rule of [SP1-04: Compress the Responses at the Proxy of the Personal Instance](https://github.com/FrankQDWang/StoryOS/issues/1878) for the event streams. Each other part of ADR 0112 stays.
