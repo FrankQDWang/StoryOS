@@ -54,7 +54,7 @@ Do not change files. Write the answer in English that obeys ASD-STE100.
   not a finding.
 - A blocking finding is one of these:
   - A behavior defect.
-  - A broken contract, ADR, repository rule, or acceptance criterion.
+  - A broken contract, repository rule, or acceptance criterion.
   - A risk of data loss or a security risk.
   - A missing required test or missing required evidence.
   - A change that the contract does not ask for.
