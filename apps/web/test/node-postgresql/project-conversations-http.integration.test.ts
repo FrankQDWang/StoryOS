@@ -78,13 +78,16 @@ test("listProjectConversations and getProjectConversation give the Conversations
         newest_run_status: "completed" },
     ],
   });
-  // ADR 0115: each Run has the data that the panel shows, as the Run read gives it, and no context of the Run.
+  // ADR 0115: each Run has the data that the panel shows, as the Run read gives it, and no context of the Run. As in
+  // the Run read, an optional list with no item is not in the answer.
   const shown = async (runId: string) => {
     const run = await getAgentRun({ ...project, runId });
+    const optional = { skill_uses: run.skill_uses, manuscript_uses: run.manuscript_uses, plan: run.plan,
+      subruns: run.subruns };
     return { steering_inputs: run.steering_inputs.map(({ steering_input_id, author_message }) =>
       ({ steering_input_id, author_message })), decision: run.decision, results: run.results,
-    skill_uses: run.skill_uses, manuscript_uses: run.manuscript_uses,
-    unknown_create_successor: run.unknown_create_successor };
+    unknown_create_successor: run.unknown_create_successor,
+    ...Object.fromEntries(Object.entries(optional).filter(([, value]) => value !== undefined)) };
   };
   assert.deepEqual({ ...conversation, correlation_id: "" }, {
     schema_id: "storyos.query.project-conversation.response.v2",
@@ -102,8 +105,9 @@ test("listProjectConversations and getProjectConversation give the Conversations
   // The Run with a suggestion: its Proposal and its final answer, from its two tool calls.
   assert.deepEqual(secondRun.results.map((result) => result.kind), ["proposal", "answer"]);
   assert.equal(secondRun.decision.kind, "prose_change");
+  // The Run has no Skill use, no manuscript use, no plan, and no Subrun, so those optional fields are not there.
   assert.deepEqual(Object.keys(secondRun).sort(), ["author_message", "chapter_id", "created_at", "decision",
-    "manuscript_uses", "results", "run_id", "skill_uses", "status", "steering_inputs", "unknown_create_successor"]);
+    "results", "run_id", "status", "steering_inputs", "unknown_create_successor"]);
   assert.deepEqual(otherRuns.map((run) => run.run_id), [other.effect.run_id]);
 
   // The reads write no row.
