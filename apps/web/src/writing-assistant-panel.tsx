@@ -995,8 +995,9 @@ export function WritingAssistantPanel({
   const busy = sending || opening !== undefined;
 
   /**
-   * The plan, the Subruns, and the results of an earlier exchange. They have no control: the button "用到故事里" stays
-   * with the current Run, because it sends in the current Conversation.
+   * The plan, the Subruns, and the results of an earlier exchange, and of the settled newest Run of an opening
+   * Conversation before its Run read answers. They have no control: the button "用到故事里" stays with the current Run
+   * after its Run read, because it sends in the current Conversation.
    */
   const exchangeResults = (exchange: Pick<TranscriptExchange, "run" | "result"> & { chapterId: string }) => <>
     {exchange.run === undefined ? null : <RunPlanList run={exchange.run} />}
