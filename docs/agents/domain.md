@@ -21,7 +21,17 @@ StoryOS uses a single domain context.
 
 `GLOSSARY.md` is the index of the glossary. `docs/glossary/` holds one file for each design area. The glossary is not a specification or implementation notebook. It defines canonical domain terms and explicitly rejected synonyms without implementation details.
 
+In a definition, write another glossary term with its capital letters and without bold type.
+
 `docs/adr/` contains only decisions that are hard to reverse, surprising without context, and the result of a real trade-off.
+
+Each ADR in `docs/adr/` is a current decision. A new ADR has no `status` field. When a decision changes, do these steps in one change:
+
+- Write a new ADR for the new decision. In its Considered Options, give the earlier decision and the reason for the change.
+- Delete the earlier ADR. When the new ADR replaces only a part of the earlier ADR, delete only that part.
+- Correct each link to the deleted ADR or part.
+
+Git keeps the deleted text.
 
 ## Consumer rules
 
