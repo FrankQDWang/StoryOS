@@ -17,7 +17,7 @@ No author-facing view shows Run internals. Run internals include Context Assembl
 
 StoryOS continues to record and verify all of these facts. Disclosure evidence, credential references, Attempts, fences, and usage classification stay required by S4-REQ-003, [ADR 0005](0005-require-ordered-context-assembly-before-destination-disclosure.md), [ADR 0033](0033-use-volcengine-responses-for-the-first-real-model-path.md), and ADR 0034. Context Inspect stays a read-only audit query for diagnosis and verification. The Protected Web Client does not show it to the author.
 
-This ADR revises one consequence of ADR 0005. ADR 0005 gives the author "on-demand inspection and simple controls". After this ADR, the author keeps the zero-configuration experience and simple controls. On-demand inspection of context and Run evidence becomes a read-only audit query, not an author view.
+This ADR revises ADR 0005, which gave the author on-demand inspection and simple controls. After this ADR, the author keeps the zero-configuration experience and simple controls. On-demand inspection of context and Run evidence becomes a read-only audit query, not an author view.
 
 The author stated this product decision during Stage 3 review. The approved concise result presentation (commit `80869849`) applied it to the Stage 3 assistance panel.
 

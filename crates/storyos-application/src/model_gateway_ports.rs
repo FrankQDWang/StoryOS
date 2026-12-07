@@ -193,8 +193,8 @@ pub struct CreateRequest {
     pub unexecuted_call_ids: Vec<String>,
 }
 
-/// One native function call of the Run and its projected output (ADR 0033: the request keeps
-/// the native tool-call and result correlation).
+/// One native function call of the Run and its projected output. The request keeps the native
+/// tool-call and result correlation.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ToolOutput {
     pub call_id: String,

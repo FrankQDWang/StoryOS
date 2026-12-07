@@ -9,7 +9,7 @@
 - Tool and MCP boundary: [ToolSpec, Capability, Approval, and MCP Trust Semantics](https://github.com/FrankQDWang/StoryOS/issues/48)
 - Model routing boundary: [ModelGateway and Model-Routing Semantics](https://github.com/FrankQDWang/StoryOS/issues/50)
 - Ownership and deployment decision: [ADR 0004](../adr/0004-adopt-postgresql-service-and-project-isolation-boundary.md)
-- Ordered assembly decision: [ADR 0005](../adr/0005-require-ordered-context-assembly-before-destination-disclosure.md), with its inspection consequence revised by [ADR 0040](../adr/0040-show-assistance-results-not-run-internals-to-the-author.md)
+- Ordered assembly decision: [ADR 0005](../adr/0005-require-ordered-context-assembly-before-destination-disclosure.md) and [ADR 0040](../adr/0040-show-assistance-results-not-run-internals-to-the-author.md)
 - Accepted inputs: [Model continuation](../adr/0033-use-volcengine-responses-for-the-first-real-model-path.md), [hosted operations](../adr/0034-bound-provider-hosted-tool-operations.md) as narrowed by [ADR 0084](../adr/0084-execute-the-research-tool-in-storyos-and-perform-no-provider-hosted-operation.md), and [Project Memory](../adr/0035-use-background-generated-project-memory.md)
 - Research evidence: [Context Assembly, Retrieval, and Outbound Disclosure Source Audit](../research/context-assembly-retrieval-outbound-disclosure-source-audit.md)
 
@@ -1143,9 +1143,10 @@ Real permission, redaction, deletion, or retention restrictions apply to the
 exact sources and retained copies they govern as soon as effective. A Project
 Destination Grant change affects operations bound to that grant, not unrelated
 internal retrieval or another destination. Physical cleanup may follow logical
-ineligibility. When permitted continuation is unusable, apply ADR 0033's bounded
-recovery; missing responses do not prove expiry or authorize unknown effects
-to be repeated. Cancellation and predecessor fences remain in force.
+ineligibility. When the destination rejects a continuation reference as unusable, rebuild
+the eligible input under ADR 0053, or stop when a rebuild check fails. After an unknown
+outcome, apply the retrieval and the bounded successor of ADR 0057 and ADR 0088; missing
+responses do not prove expiry or authorize unknown effects to be repeated. Cancellation and predecessor fences remain in force.
 
 No recovery, compaction, or cache process rewrites historical Context Candidates,
 manifests, Projections, Disclosure Events, Destination Attempts, or the exact context

@@ -39,7 +39,7 @@ No database held data before this instance, so tickets could edit the baseline. 
 
 The ledger of the baseline permits one attempt today. The ticket of the edge changes the baseline so that the ledger records each attempt. This is the last edit of the baseline: the edit merges before the first activation of the personal instance.
 
-This section amends ADR 0020 and ADR 0079 section 1, which say that no upgrade edge exists.
+This section amends ADR 0079 section 1, which says that no upgrade edge exists.
 
 ### 5. Hosted PostgreSQL
 

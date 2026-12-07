@@ -42,7 +42,7 @@ The model decides itself when it searches the web and when it reads a page. Both
 - **Exa without a key.** Rejected. The keyless mode gives no account boundary, no spend boundary, and no stable identity for the Processing Destination Identity.
 - **A one-shot Destination Disclosure Approval for each search (#1102 as planned).** Rejected. The author would approve each query of each Run; the research grant expresses the same consent one time (ADR 0090 section 1).
 - **A Tool Approval for each page read, one per AgentRun.** Rejected. A prompt for each page interrupts the conversation, and the model, not the author, knows which page its answer needs. The after-the-fact line in the panel keeps the read visible.
-- **Exa through the Agent Plan route as a remote MCP tool.** Rejected; ADR 0084 withdraws the hosted track. The route takes the key and the server URL in the request body, which moves the Credential Reference to the model Provider and leaves the Host without the per-call disclosure evidence that ADR 0034 requires.
+- **Exa through the Agent Plan route as a remote MCP tool.** Rejected; ADR 0084 withdraws the hosted track. The route takes the key and the server URL in the request body, which moves the Credential Reference to the model Provider and leaves the Host without the per-call disclosure evidence that the Host requires (ADR 0005).
 
 ## Consequences
 

@@ -1,10 +1,6 @@
 # Give the Connection Pool a Maximum, and Let a Store Operation Wait for a Connection
 
-The author approved the fix of [A Suggestion Shows With No Accept and No Reject Control When the Server Opens More Database Connections Than the Pooler Allows](https://github.com/FrankQDWang/StoryOS/issues/2102) on 2026-12-06 in conversation. [Give the Connection Pool a Maximum, and Let a Store Operation Wait for a Connection](https://github.com/FrankQDWang/StoryOS/issues/2104) implements it. This ADR changes one sentence of [ADR 0031](0031-reuse-runtime-connections-with-statement-tracked-transaction-state.md), in its section "Consequences":
-
-> The idle set holds at most eight connections per pool and has no idle lifetime and no liveness probe.
-
-The new sentence: "A pool holds at most its maximum of connections, in use and idle (this ADR), and it has no idle lifetime and no liveness probe." Each other part of ADR 0031 stays.
+The author approved the fix of [A Suggestion Shows With No Accept and No Reject Control When the Server Opens More Database Connections Than the Pooler Allows](https://github.com/FrankQDWang/StoryOS/issues/2102) on 2026-12-06 in conversation. [Give the Connection Pool a Maximum, and Let a Store Operation Wait for a Connection](https://github.com/FrankQDWang/StoryOS/issues/2104) implements it. This ADR changes [ADR 0031](0031-reuse-runtime-connections-with-statement-tracked-transaction-state.md). Before it, the idle set of a pool held at most eight connections. Now a pool holds at most its maximum of connections, in use and idle, and it has no idle lifetime and no liveness probe. Each other part of ADR 0031 stays.
 
 ## Context
 

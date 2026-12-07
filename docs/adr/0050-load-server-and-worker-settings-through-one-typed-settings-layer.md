@@ -36,7 +36,7 @@ Development runs in git worktrees. A worktree has no copy of the git-ignored `.e
 
 ## Considered options
 
-- Keep the Keychain resolver of [ADR 0004](0004-adopt-postgresql-service-and-project-isolation-boundary.md), ADR 0039, and ADR 0048: the Foundation-local deployment resolved each Credential Reference through a macOS Keychain generic password in the login keychain, and environment variables were inputs for development and tests only. Rejected: each rebuild asked for the login password, as the Context tells.
+- Keep the Keychain resolver of ADR 0039 and ADR 0048: the Foundation-local deployment resolved each Credential Reference through a macOS Keychain generic password in the login keychain, and environment variables were inputs for development and tests only. Rejected: each rebuild asked for the login password, as the Context tells.
 - Keep the Keychain item, with access for each application. Rejected: any process of the user can then read the key without a prompt, and the author must still change the item.
 - Sign the Worker with a fixed local code signing identity. Rejected: it needs a certificate and a signing step, and the author rejected that friction.
 - Export the key in the shell profile. Rejected: each agent shell, each test process, and each environment dump then holds the key.

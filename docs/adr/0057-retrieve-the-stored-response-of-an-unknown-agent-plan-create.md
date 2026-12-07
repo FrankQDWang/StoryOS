@@ -6,7 +6,7 @@ On 2026-10-13, [S4-04a: Read the Stored Response of an Unknown Real Create](http
 
 Before this decision, the Agent Plan adapter refused Retrieve and Abort before the dispatch claim. A streamed Create learned its response reference at `response.created`, but kept it only in memory. A Worker crash lost it, and a re-observation after the restart reported no reference. The retrieval subject also compared the reported mapping with the Host-fake mapping, so a real reference did not pass the mapping gate.
 
-The general Ark reference documents `GET /responses/{id}`. It does not prove the behavior of the `/api/plan/v3` route, and documentation is not qualification ([ADR 0033](0033-use-volcengine-responses-for-the-first-real-model-path.md)).
+The general Ark reference documents `GET /responses/{id}`. It does not prove the behavior of the `/api/plan/v3` route, and documentation is not qualification.
 
 ## Decision
 

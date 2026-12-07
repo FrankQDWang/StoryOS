@@ -1,6 +1,6 @@
 # Hold Author Edit Command Requests in One Exact-Dist Browser Command
 
-The author accepted this decision on 2026-10-06. It records one narrow exception to the Browser Command families of [ADR 0015](0015-adopt-typescript-and-vitest-browser-mode-for-the-protected-web-client.md). It is the result of [Wait for the Saved State Instead of the Transient Saving State in Three Exact-Dist Journeys](https://github.com/FrankQDWang/StoryOS/issues/985).
+The author accepted this decision on 2026-10-06. It records one narrow exception to the fixed, typed Browser Commands of [ADR 0015](0015-adopt-typescript-and-vitest-browser-mode-for-the-protected-web-client.md). It is the result of [Wait for the Saved State Instead of the Transient Saving State in Three Exact-Dist Journeys](https://github.com/FrankQDWang/StoryOS/issues/985).
 
 ## Context
 
@@ -19,7 +19,7 @@ The journey cannot hold the submission without a Browser Command:
 - The HTTP policy blocks unused Workers.
 - The product has no test seam that holds a submission.
 
-ADR 0015 allows four Browser Command families. A command must not accept a network destination, and it must not operate on the Vitest orchestrator page. A Playwright route is a page-level primitive.
+ADR 0015 allows only fixed, typed Browser Commands. A command must not accept a network destination, and it must not operate on the Vitest orchestrator page. A Playwright route is a page-level primitive.
 
 ## Decision
 
