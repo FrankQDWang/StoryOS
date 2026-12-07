@@ -1,5 +1,5 @@
 //! The input, the start rule, and the outcome of an intent pass (ADR 0101 section 4): the Context
-//! Assembly of its RunSteps from the Character File that the store loads (ADR 0039), the decision
+//! Assembly of its RunSteps from the Character File that the store loads, the decision
 //! of a claimed schedule row, the outcome of a settled call, and the outcome of a pass whose Run
 //! ends with no settled call.
 

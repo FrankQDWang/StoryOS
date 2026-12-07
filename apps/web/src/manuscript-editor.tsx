@@ -528,7 +528,7 @@ export function ManuscriptEditor({
     return () => {
       dom.removeEventListener("compositionstart", onCompositionStart, true);
       dom.removeEventListener("compositionend", onCompositionEnd);
-      // A closed editor abandons its Author Undo (ADR 0038).
+      // A closed editor abandons its Author Undo.
       sink.abandonUndo();
     };
   }, [editor, writing, arrival]);

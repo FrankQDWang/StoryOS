@@ -34,7 +34,7 @@ import { withdrawDisplayedBlockProposal } from "../../src/withdraw-block-proposa
 import { openJournalAppendTestWorkspace } from "./local-edit-journal-append-fixture.ts";
 import { jsonResponse } from "./scenario.ts";
 
-// After `422 challenge_invalid`, the next try of each command is a new flight (#1697, ADR 0038).
+// After `422 challenge_invalid`, the next try of each command is a new flight (#1697).
 const VOLUME = "018f0000-0000-7001-8000-000000169701";
 const CHAPTER = "018f0000-0000-7001-8000-000000169702";
 const SESSION = "018f0000-0000-7001-8000-000000169703";

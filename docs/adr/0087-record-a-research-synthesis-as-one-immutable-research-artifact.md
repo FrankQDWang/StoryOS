@@ -1,6 +1,6 @@
 # Record a Research Synthesis as One Immutable Research Artifact
 
-S5-07 ([#403](https://github.com/FrankQDWang/StoryOS/issues/403)) of Stage 5 ([#363](https://github.com/FrankQDWang/StoryOS/issues/363)) makes this decision. It uses the visible research state of [ADR 0040](0040-show-assistance-results-not-run-internals-to-the-author.md), the continuation of [ADR 0085](0085-reenter-each-settled-tool-result-through-context-assembly.md), and the baseline of [ADR 0079](0079-squash-the-migrations-into-one-baseline-and-derive-the-storage-identity.md).
+S5-07 ([#403](https://github.com/FrankQDWang/StoryOS/issues/403)) of Stage 5 ([#363](https://github.com/FrankQDWang/StoryOS/issues/363)) makes this decision. It uses the author-facing results of [ADR 0040](0040-show-assistance-results-not-run-internals-to-the-author.md), the continuation of [ADR 0085](0085-reenter-each-settled-tool-result-through-context-assembly.md), and the baseline of [ADR 0079](0079-squash-the-migrations-into-one-baseline-and-derive-the-storage-identity.md).
 
 ## Context
 

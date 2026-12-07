@@ -14,9 +14,9 @@ The route facts of ADR 0057 apply. Retrieval works only for a response that fini
 
 When a continuation Attempt has an unknown outcome, the Host records its retrieval subject as at position 0. The subject uses the response reference that the stream committed. When the Attempt retained a reference and the pinned Registration qualifies retrieval, the Host retrieves the original result of the continuation response.
 
-- The Retrieve has its own Destination Attempt, Wire Payload Projection, and Outbound Disclosure Event (ADR 0057). Its retrieval Attempt (`attempt_role` `retrieval`), its Context Assembly manifest (`manifest_role` `retrieval`), and its Operation Requirement (`requirement_role` `retrieval`) have the Decision position of the interrupted Attempt. The manifest and the requirement are copies of the active Context Assembly of that position.
-- The admission checks of ADR 0057 do not change. Assistance must be available, and the binding, the Registration, and the qualification must be current. A changed binding or destination keeps the subject unknown with `destination_mismatch`, and no Retrieve leaves the Host.
-- The Host admits one Retrieve for one Attempt. A restart does not add a second one: a claimed Retrieve sends nothing again (ADR 0057).
+- The Retrieve has its own Destination Attempt, Wire Payload Projection, and Outbound Disclosure Event. Its retrieval Attempt (`attempt_role` `retrieval`), its Context Assembly manifest (`manifest_role` `retrieval`), and its Operation Requirement (`requirement_role` `retrieval`) have the Decision position of the interrupted Attempt. The manifest and the requirement are copies of the active Context Assembly of that position.
+- The admission checks of a Retrieve do not change. Assistance must be available, and the binding, the Registration, and the qualification must be current. A changed binding or destination keeps the subject unknown with `destination_mismatch`, and no Retrieve leaves the Host.
+- The Host admits one Retrieve for one Attempt. A restart does not add a second one: a claimed Retrieve sends nothing again.
 - A complete retrieved response settles the continuation Attempt as the direct continuation does. Core gives its disposition (`response_disposition`). A further function request goes through the batch validation: a batch fault rejects the complete batch, and a call that fails only its own exposure or intake is a refused ToolCall (ADR 0091 section 3). A `submit_research` call that settles records its Research Artifact ([ADR 0087](0087-record-a-research-synthesis-as-one-immutable-research-artifact.md)). The response usage belongs to the original Attempt as evidence. The Retrieve has no usage of its own, so nothing is charged twice.
 - A `404`, another rejection, and an incomplete result keep the unknown outcome and the worst-case reservation of the original Attempt.
 
@@ -35,7 +35,7 @@ A Run Cancellation prohibits the successor. The successor sends the same stored 
 
 ### 3. Paused with a reason otherwise
 
-When the conditions fail or the allowance is spent, the Run stops with an inspectable reason: it waits with `outcome_unknown` or pauses with the successor reason. The panel shows the stopped-request sentence of ADR 0057, and the author starts a new Conversation, as before.
+When the conditions fail or the allowance is spent, the Run stops with an inspectable reason: it waits with `outcome_unknown` or pauses with the successor reason. The panel shows the stopped-request sentence, and the author starts a new Conversation, as before.
 
 `没有收到这次的结果，正文没有改动。请开始新对话重试。`
 

@@ -1,4 +1,4 @@
-//! Ports and values of the Tool Gateway dispatch sequence: the store port pattern of ADR 0039 for
+//! Ports and values of the Tool Gateway dispatch sequence: the store port pattern of `model_gateway_ports.rs` for
 //! the Tool destination (ADR 0083, ADR 0084).
 
 use std::future::Future;

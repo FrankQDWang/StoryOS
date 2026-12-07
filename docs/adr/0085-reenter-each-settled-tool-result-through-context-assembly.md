@@ -31,7 +31,7 @@ A continuation request sends one `function_call_output` item for each ToolCall, 
 - A full input sends the author message, then each stored call with its function name and canonical arguments, then each output, in item order.
 - A prior reference that a destination confirmed unusable or expired never continues again. The next request is a full input.
 - The prior response read the input of the function request Attempt. That input is all that the model reads other than the Tool results and the Host instructions: the selected Context text, the declared targets, the selection references, and the passage input. Each Attempt records a digest of it. A changed current input keeps the Provider conversation (a decision of the coordinator of 2026-11-14 for [#1497](https://github.com/FrankQDWang/StoryOS/issues/1497)). When the current input of the continuation has a different digest, the request is incremental only when Core keeps the transport and the mapping can represent the request and the prior reference is usable. A changed Tool Exposure, a restricted covered copy, or another processing boundary starts a new transport with no prior reference. For example, the author edited the Chapter, or another Proposal reserved a target block, during the Tool exchange. The request names the prior response of the Run and sends the current input again as new input items: the selected Context text, the declared targets, the selection references, and the passage input. Then it sends the outputs of the calls of that response. The first paragraph of that input tells the model that this input replaces the earlier input of the author request. A full input stays for a prior reference that a destination confirmed unusable or expired, and for the request after a compaction.
-- Core `map_continuation_input` decides the full input when the mapping cannot represent the request or when `prior_reference_unusable` is true (ADR 0039). A changed Tool Exposure starts a new transport. The store records on the Attempt whether the prior response read the current input.
+- Core `map_continuation_input` decides the full input when the mapping cannot represent the request or when `prior_reference_unusable` is true. A changed Tool Exposure starts a new transport. The store records on the Attempt whether the prior response read the current input.
 
   > The [amendment of 2026-11-14](#amendment-2026-11-14-the-current-input-after-a-steering-input) gives the author message of the current input.
 - The text of each item comes from the stored ToolCall. A delivery, a re-delivery, or a later full-input rebuild never starts a Tool exchange. A re-delivery is a new Model Attempt that the ordinary admission admits again.
@@ -39,7 +39,7 @@ A continuation request sends one `function_call_output` item for each ToolCall, 
 
 ### 4. The grant scope `project_writing_assistance_v3`
 
-The third scope `project_writing_assistance_v3` names all items of the second scope and the source class `tool_result`. The first and the second scope do not name `tool_result`. A continuation under a grant with one of them refuses before the dispatch claim with `disclosure_outside_grant`. The next `createAgentRun` makes new binding records with the current scope, as ADR 0051 and ADR 0048 say.
+The third scope `project_writing_assistance_v3` names all items of the second scope and the source class `tool_result`. The first and the second scope do not name `tool_result`. A continuation under a grant with one of them refuses before the dispatch claim with `disclosure_outside_grant`. The next `createAgentRun` makes new binding records with the current scope, as ADR 0051 says.
 
 ### 5. The lineage of a Proposal
 
@@ -52,7 +52,7 @@ In the tool loop profile of [ADR 0091](0091-replace-the-typed-reply-form-with-ho
 - **Put the result text in the author message.** Rejected. The model must read the result as the output of its call, with the `call_id`, and the result must never look like an author request.
 - **Send each output again with each later request.** Rejected for a request with a prior reference. The prior response already holds the earlier items. A full input sends them all.
 - **Run the Tool again for a re-delivery.** Rejected. The ToolCall is the durable record of the one external read. A second exchange is a second read with a second disclosure.
-- **Keep the second scope and admit `tool_result` under it.** Rejected. A stored grant keeps the meaning that it had when the author accepted it (ADR 0051).
+- **Keep the second scope and admit `tool_result` under it.** Rejected. A stored grant keeps the meaning that it had when the author accepted it.
 
 ## Consequences
 

@@ -365,7 +365,7 @@ export async function verifyProductionProseRequest(context: BrowserContext, scen
       await route.abort("failed");
       noteCandidateResponseDone();
     });
-    // Before the reload, the outcome stays unknown, so the held input stays in memory and the reload removes it (ADR 0046).
+    // Before the reload, the outcome stays unknown, so the held input stays in memory and the reload removes it.
     const outcomeRoute = (url: URL) => url.pathname.includes("/manuscript/author-edit-outcomes/");
     await page.route(outcomeRoute, () => new Promise<void>(() => {}));
     const revisedText = `${firstProposal.candidate_text} Keep this line.`;

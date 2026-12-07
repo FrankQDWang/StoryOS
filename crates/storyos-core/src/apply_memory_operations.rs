@@ -300,7 +300,7 @@ pub struct PassSettlement {
     pub result: ToolResultText,
 }
 
-/// Settles the call of a pass (ADR 0039, ADR 0094 section 6). A pass whose pinned Memory revision
+/// Settles the call of a pass (ADR 0094 section 6). A pass whose pinned Memory revision
 /// is not the revision now is stale, and it applies nothing. Otherwise Core decides each
 /// operation, and then the Host flags of the conflicts. The outcome is `applied` when one or more
 /// operations or flags applied.

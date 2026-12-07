@@ -132,8 +132,9 @@ export async function verifyProductionStage11Journey(context: BrowserContext): P
        WHERE head.project_id = '${project}'::uuid AND head.manuscript_object_id = '${chapterId}'::uuid`);
     const outcomes = (table: string) => value(`SELECT coalesce(string_agg(outcome, ', ' ORDER BY started_at), '')
       FROM storyos.${table} WHERE project_id = '${project}'::uuid`);
-    // ADR 0038 permits 10 Challenges of the shared class in each minute for each Project, and the client does not wait
-    // when the limit refuses a send or a Chapter switch (#1679). So the journey resets the windows before steps 4 and 5.
+    // The `shared` Challenge Rate Class permits 10 Challenges a minute for one client session, and the client does
+    // not wait when the limit refuses a send or a Chapter switch (#1679). So the journey resets the windows before
+    // steps 4 and 5.
     const resetChallenges = () => value(`UPDATE storyos.project_command_challenge_rate_windows SET issued_count = 0
       WHERE project_id = '${project}'::uuid`);
     const openSection = async (item: "memory" | "characters") => {

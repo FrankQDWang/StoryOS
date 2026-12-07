@@ -81,7 +81,7 @@ export function createArrivalInput(chapterId: string, copy: ChapterText, focusAt
     chapterId,
     title: copy.title,
     revisionId: copy.revisionId,
-    // The bound of the in-memory queue of ADR 0038 applies to Arrival Input too.
+    // The bound of the in-memory submission queue applies to Arrival Input too.
     accepts: (origin) => !halted && held.length < AUTHOR_EDIT_MAX_UNITS && !REFUSED_ORIGINS.has(origin),
     capture(edit, origin, blocks) {
       if (!input.accepts(origin)) return;

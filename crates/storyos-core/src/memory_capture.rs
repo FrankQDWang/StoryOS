@@ -1,5 +1,5 @@
 //! The start of a capture (ADR 0094 sections 5 and 8): the admission from the facts that the store
-//! loads (ADR 0039), and the Context Assembly of the first RunStep. Background work uses the
+//! loads, and the Context Assembly of the first RunStep. Background work uses the
 //! current Model Use Binding and grant of the Project and writes neither of them.
 
 use crate::GrantScope;
@@ -43,7 +43,7 @@ pub struct CaptureEnd<'a> {
     pub failure_reason: Option<&'a str>,
 }
 
-/// The outcome of a running capture from the facts of its Run (ADR 0039, ADR 0094 section 5).
+/// The outcome of a running capture from the facts of its Run (ADR 0094 section 5).
 /// `None`: the capture continues. A Run that ends in another way fails the capture. The Host
 /// starts no second capture for the same input by itself.
 pub fn capture_end(end: CaptureRunEnd<'_>) -> Option<CaptureEnd<'_>> {

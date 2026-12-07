@@ -18,7 +18,7 @@ This file adds the subtree rules for the `storyos_runtime` store. The root `AGEN
 
 ## Decisions
 
-A rule that decides product behaviour is a function of `storyos-core` or `storyos-application`. Examples are the item that a request sends, the form of that item, and the next state of an AgentRun. This crate gives the stored facts to the function and stores its result. A ticket that changes an Agent Run phase first moves the decisions of that phase out of this crate ([ADR 0039](../../docs/adr/0039-open-the-model-gateway-seam-between-committed-dispatch-boundaries.md)).
+A rule that decides product behaviour is a function of `storyos-core` or `storyos-application`. Examples are the item that a request sends, the form of that item, and the next state of an AgentRun. This crate gives the stored facts to the function and stores its result. A ticket that changes an AgentRun phase first moves the decisions of that phase out of this crate.
 
 ## Run one PostgreSQL test locally
 

@@ -111,7 +111,7 @@ export function BlockProposalDisplay({
   const writing = useSyncExternalStore(editorProps.writing?.subscribe ?? ignoreChanges,
     () => editorProps.writing?.snapshot());
   const settlements = writing?.settlements ?? 0;
-  // The writing controller supplies the candidate text, also input that it holds (ADR 0046).
+  // The writing controller supplies the candidate text, also input that it holds.
   const candidateText = (proposal: BlockProposalInspect, operationId: string) => {
     const shown = writing?.candidates.get(`${proposal.proposal_id}:${operationId}`);
     return shown?.revisions.includes(proposal.revision_id) === true ? shown.text : undefined;

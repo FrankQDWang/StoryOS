@@ -1,4 +1,4 @@
-//! The Tool Gateway store (ADR 0039, ADR 0084). Each operation is one serializable transaction
+//! The Tool Gateway store (ADR 0084). Each operation is one serializable transaction
 //! that checks the Run Lease fence first. The dispatch claim checks the current authority again
 //! and commits the Admission Decision, the Wire Payload Projection, the Destination Attempt, the
 //! Outbound Disclosure Event in OutcomeUnknown, and the request reservation before I/O. A ToolCall

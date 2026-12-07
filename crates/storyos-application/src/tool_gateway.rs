@@ -41,7 +41,7 @@ impl QuestionEmbeddings for NoQuestionEmbeddings {
     }
 }
 
-/// The question embeddings through the embedding sequence of ADR 0039 with `store` and
+/// The question embeddings through the embedding sequence of `embedding_gateway.rs` with `store` and
 /// `adapter`.
 pub(crate) struct Embeddings<'a, S, E> {
     pub store: &'a S,

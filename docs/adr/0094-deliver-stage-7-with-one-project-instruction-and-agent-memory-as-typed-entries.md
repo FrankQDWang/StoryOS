@@ -146,7 +146,7 @@ A model records too many small details when only its instructions limit it. The 
 - The Conversation read (`storyos.query.project-conversation.response.v2`) gives each Run in Run identity order: the Run identity, the author message, the Chapter identity, the status, the Receipt time, and the data that the panel shows ([ADR 0115](0115-give-the-shown-data-of-each-run-in-the-conversation-read-and-read-only-the-newest-run-at-the-open-of-a-conversation.md) section 1). It has at most `PROJECT_CONVERSATION_RUNS_MAX_ENTRIES` (64) Runs, the newest ones. A longer list or a longer Conversation gives `completeness` `truncated`.
 - The Conversation read has no Provider time and no Provider reference.
 
-### 11. What changes in ADR 0035 and the Memory contract
+### 11. What changes in the Memory mechanism and the Memory contract
 
 These parts stay: background generation, readable text, a bounded summary in the context, a read on demand, fallible reference material with no authority, the PostgreSQL authority, and the Project Isolation.
 

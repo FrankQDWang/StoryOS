@@ -1,6 +1,6 @@
 # Fence an Interrupted ToolCall and Classify It from Retained Records
 
-S5-08 ([#404](https://github.com/FrankQDWang/StoryOS/issues/404)) of Stage 5 ([#363](https://github.com/FrankQDWang/StoryOS/issues/363)) makes this decision. It applies AP-14 of the threat model and the Run Lease rules of [ADR 0039](0039-open-the-model-gateway-seam-between-committed-dispatch-boundaries.md) to the StoryOS ToolCall of [ADR 0084](0084-execute-the-research-tool-in-storyos-and-perform-no-provider-hosted-operation.md).
+S5-08 ([#404](https://github.com/FrankQDWang/StoryOS/issues/404)) of Stage 5 ([#363](https://github.com/FrankQDWang/StoryOS/issues/363)) makes this decision. It applies AP-14 of the threat model and the Run Lease fence to the StoryOS ToolCall of [ADR 0084](0084-execute-the-research-tool-in-storyos-and-perform-no-provider-hosted-operation.md).
 
 ## Context
 
@@ -64,5 +64,5 @@ The Tool Gateway reports `ToolContextCommitted` after the store committed the Co
 
 ## Consequences
 
-- An uncertain Model Attempt on a continuation RunStep gets the retrieval and one bounded successor ([ADR 0088](0088-recover-an-unknown-continuation-attempt-by-retrieval-and-one-bounded-successor.md)). When the recovery stops without a result, the author starts a new conversation (ADR 0057).
+- An uncertain Model Attempt on a continuation RunStep gets the retrieval and one bounded successor ([ADR 0088](0088-recover-an-unknown-continuation-attempt-by-retrieval-and-one-bounded-successor.md)). When the recovery stops without a result, the author starts a new conversation.
 - S5-09 (#405) can read the class of a cancelled ToolCall from `listResearchSources` and from the Run Events.

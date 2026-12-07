@@ -530,7 +530,7 @@ it.each([["an unresolved outcome Query", sentFixture], ["a POST in flight", inFl
     cryptoImpl: crypto });
   await expect.poll(() => server.nonces.length).toBe(1);
 
-  // The outcome Query names the idempotency key and the nonce of the version 5 send (ADR 0046).
+  // The outcome Query names the idempotency key and the nonce of the version 5 send.
   expect({ requests: server.requests, nonces: server.nonces }).toEqual({
     requests: [SESSION_READ, `${OUTCOME}${String(sent!.idempotency_key)}`],
     nonces: [(capsule!.exact_client_controlled_headers as Record<string, string>)["X-StoryOS-Anti-Forgery"]] });

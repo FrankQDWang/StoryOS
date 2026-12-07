@@ -11,7 +11,7 @@ S4-01 ([#392](https://github.com/FrankQDWang/StoryOS/issues/392)) required one e
 - When the provider publishes dated versions of a model, the provider model identifier of a Registration is a dated version identifier. An undated name is an alias, as `latest` is ([glossary](../glossary/model-gateway.md)).
 - Registration `018f0000-0000-7001-8000-00000000fa14` pins `doubao-seed-2-1-pro-260915` with the pending profile v1 of that version. The head Registration `018f0000-0000-7001-8000-00000000fa15` pins the same identifier with the qualified profile v2.
 - The evidence of the undated identifier does not apply to the dated version. The qualified capabilities of the dated version have their own live evidence ([evidence record](../research/agent-plan-pinned-version-qualification-2026-10-14.md)).
-- The profile of a dated version records the documented window of that version. For `doubao-seed-2-1-pro-260915`, it is 1024K, 1,048,576 tokens ([ADR 0056](0056-compact-at-80-percent-of-the-model-window-after-the-output-bound.md)).
+- The profile of a dated version records the documented window of that version. For `doubao-seed-2-1-pro-260915`, it is 1024K, 1,048,576 tokens.
 - A later provider version is a new Registration that the author approves. Its profile gets new evidence before it qualifies.
 - An AgentRun that pinned an earlier Registration refuses with Registration drift, as before. Registration `fa13` keeps the undated identifier and the window of 262,144 tokens.
 
