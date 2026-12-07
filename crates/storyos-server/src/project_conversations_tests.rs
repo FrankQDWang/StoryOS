@@ -1,0 +1,120 @@
+//! The wire form of one Run of the Conversation read (ADR 0115).
+
+use serde_json::json;
+use storyos_application::{
+    AgentRunDecisionInspect, AgentRunShown, AgentRunSteeringInspect, ProjectConversationRunItem,
+    SubrunEntry,
+};
+use storyos_contracts::AgentRunResultInspect;
+use storyos_core::{
+    AgentRunStatus, ManuscriptUse, PlanStep, PlanStepStatus, SkillUse, SubrunState,
+};
+
+const RUN: &str = "018f0000-0000-7001-8000-000000000e01";
+const DECISION: &str = "018f0000-0000-7001-8000-000000000e02";
+const PROPOSAL: &str = "018f0000-0000-7001-8000-000000000e03";
+const STEERING: &str = "018f0000-0000-7001-8000-000000000e04";
+const CHAPTER: &str = "018f0000-0000-7001-8000-000000000e05";
+const SUBRUN: &str = "018f0000-0000-7001-8000-000000000e06";
+
+/// A Run with a suggestion from its ToolCalls and each other kind of shown data gives each field
+/// of the shown data with its value, and no context.
+#[test]
+fn a_run_with_each_kind_of_shown_data_gives_each_field_and_no_context() {
+    let run = ProjectConversationRunItem {
+        run_id: RUN.to_owned(),
+        author_message: "Revise this passage.".to_owned(),
+        chapter_id: CHAPTER.to_owned(),
+        status: AgentRunStatus::Completed,
+        created_at: "2026-12-07T09:30:00.000Z".to_owned(),
+        shown: AgentRunShown {
+            steering_inputs: vec![AgentRunSteeringInspect {
+                steering_input_id: STEERING.to_owned(),
+                input_position: "1".to_owned(),
+                author_message: "Keep the voice.".to_owned(),
+                input_snapshot_id: None,
+                model_attempt_id: None,
+            }],
+            decision: AgentRunDecisionInspect::Advisory {
+                decision_id: DECISION.to_owned(),
+                selected: true,
+                text: "Kept the voice.".to_owned(),
+                continuation_binding_id: None,
+            },
+            results: vec![
+                AgentRunResultInspect::Proposal {
+                    decision_id: DECISION.to_owned(),
+                    proposal_id: PROPOSAL.to_owned(),
+                    locations: Vec::new(),
+                },
+                AgentRunResultInspect::Answer {
+                    decision_id: DECISION.to_owned(),
+                    text: "Kept the voice.".to_owned(),
+                },
+            ],
+            skill_uses: vec![
+                SkillUse::AuthorSelected {
+                    name: "dialogue-style-guide".to_owned(),
+                },
+                SkillUse::AgentSelected {
+                    name: "plot-outline".to_owned(),
+                    reason: "The scene needs an outline.".to_owned(),
+                },
+            ],
+            manuscript_uses: vec![
+                ManuscriptUse::ChapterRead {
+                    chapter_id: CHAPTER.to_owned(),
+                    title: "Chapter A".to_owned(),
+                },
+                ManuscriptUse::KeywordSearch {
+                    query: "Lin".to_owned(),
+                },
+            ],
+            plan: Some(vec![PlanStep {
+                text: "Read the chapter.".to_owned(),
+                status: PlanStepStatus::Completed,
+            }]),
+            subruns: Some(vec![SubrunEntry {
+                subrun_id: SUBRUN.to_owned(),
+                title: "Read Chapter A".to_owned(),
+                state: SubrunState::Completed,
+            }]),
+            unknown_create_successor: None,
+        },
+    };
+
+    assert_eq!(
+        serde_json::to_value(super::conversation_run(run)).unwrap(),
+        json!({
+            "run_id": RUN,
+            "author_message": "Revise this passage.",
+            "chapter_id": CHAPTER,
+            "status": "completed",
+            "created_at": "2026-12-07T09:30:00.000Z",
+            "steering_inputs": [{"steering_input_id": STEERING, "author_message": "Keep the voice."}],
+            "decision": {
+                "kind": "advisory",
+                "decision_id": DECISION,
+                "selected": true,
+                "text": "Kept the voice.",
+                "continuation": {"kind": "absent"}
+            },
+            "results": [
+                {"kind": "proposal", "decision_id": DECISION, "proposal_id": PROPOSAL, "locations": []},
+                {"kind": "answer", "decision_id": DECISION, "text": "Kept the voice."}
+            ],
+            "skill_uses": [
+                {"provenance": "author_selected", "name": "dialogue-style-guide"},
+                {"provenance": "agent_selected", "name": "plot-outline",
+                 "reason": "The scene needs an outline."}
+            ],
+            "manuscript_uses": [
+                {"kind": "chapter_read", "chapter_id": CHAPTER, "title": "Chapter A"},
+                {"kind": "keyword_search", "query": "Lin"}
+            ],
+            "plan": [{"text": "Read the chapter.", "status": "completed"}],
+            "subruns": [{"subrun_id": SUBRUN, "title": "Read Chapter A", "state": "completed"}],
+            "unknown_create_successor": {"kind": "absent"}
+        })
+    );
+}

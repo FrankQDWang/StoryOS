@@ -1,6 +1,7 @@
 //! The waits of the Conversation read, its shown data, and the error of a failed read of the data
 //! of one Run (ADR 0115).
 
+use storyos_adapter_fake_destination::{START_SUBRUN_SCRIPT, UPDATE_PLAN_SCRIPT};
 use storyos_application::{
     AgentRunReadSelection, AgentRunReadStore, AgentRunShown, ConversationSelection,
     EditorSessionStore, ProjectConversationReader, ProjectScope, StoredConversationRuns,
@@ -10,13 +11,15 @@ use storyos_core::DeploymentDestination::HostFakeToolLoop;
 use tokio_postgres::error::SqlState;
 
 use crate::PostgresProjectReader;
+use crate::shared_tests::agent_run_finish_rule::complete as complete_run;
 use crate::shared_tests::agent_run_propose_edit::{REVISE, complete};
 use crate::shared_tests::agent_run_propose_edit_revise::blocks;
 use crate::shared_tests::agent_run_read_chapter::write_blocks;
 use crate::shared_tests::author_edit::AUTHOR_EDIT_TEST_LOCK;
 use crate::shared_tests::chapter_list_context::{admitted, head};
 use crate::shared_tests::command_sequence_support::stores;
-use crate::shared_tests::model_gateway::{conversation, queued_run_offering};
+use crate::shared_tests::create_agent_run_skill::{fixture, set};
+use crate::shared_tests::model_gateway::{Admission, conversation, queued_run_offering};
 use crate::shared_tests::set_current_chapter_authority::open_session_request;
 use crate::statement_cache::Client;
 use crate::statement_cache::waits::counted;
@@ -152,6 +155,89 @@ async fn the_read_of_a_conversation_with_2_runs_and_with_8_runs_waits_6_times() 
     // Each Run has the shown data of its Run read.
     assert_eq!(observed, expected);
     assert_eq!((ids, newest.older), (vec![runs[1].clone()], true));
+}
+
+/// A Conversation with a Run of each kind of shown data: a Proposal with its ToolCalls, a Skill
+/// that the author selected, a manuscript search, a plan, and a Subrun. Each Run of the
+/// Conversation read has the shown data of its Run read.
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn the_read_of_a_conversation_gives_each_kind_of_shown_data_as_the_run_read() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, admin) = stores().await;
+    let (scope, chapter_id, first) =
+        queued_run_offering(&store, "e40", HostFakeToolLoop, None).await;
+    complete_run(&store, &admin, &scope, &first).await;
+    let conversation_id = conversation(&admin, &first).await;
+    let (_, block) = head(&admin, &chapter_id).await;
+    let skill = fixture("dialogue-style-guide");
+    let selected = (set(vec![skill.clone()]), vec![skill.reference()]);
+    let proposal = format!("{REVISE} SCRIPT:propose_block {block}");
+    let admissions = [
+        ("e41", proposal.as_str(), Default::default()),
+        ("e42", "Help with this passage.", selected),
+        ("e43", "SCRIPT:search_manuscript Lin", Default::default()),
+        ("e44", UPDATE_PLAN_SCRIPT, Default::default()),
+        ("e45", START_SUBRUN_SCRIPT, Default::default()),
+    ];
+    let mut runs = vec![first];
+    for (prefix, message, skills) in admissions {
+        // The setup issues more Shared Challenges than one window of the Project permits.
+        let window = "UPDATE storyos.project_command_challenge_rate_windows SET issued_count = 0
+                       WHERE project_id = $1::text::uuid";
+        admin
+            .execute(window, &[&scope.project_id.as_ref()])
+            .await
+            .unwrap();
+        let run = Admission {
+            message,
+            conversation: ConversationSelection::Existing {
+                conversation_id: conversation_id.clone(),
+            },
+            skills,
+            ..Default::default()
+        }
+        .admit(&store, &scope, &chapter_id, prefix)
+        .await;
+        complete_run(&store, &admin, &scope, &run).await;
+        runs.push(run);
+    }
+
+    let read = store
+        .read_project_conversation(&scope, &conversation_id, 64)
+        .await
+        .unwrap()
+        .unwrap();
+    let shown = (read.newest_first.into_iter())
+        .map(|run| (run.run_id, run.shown))
+        .collect::<Vec<_>>();
+    // The Runs whose shown data has a Proposal, a Skill, a manuscript use, a plan, and a Subrun.
+    let with = |has: fn(&AgentRunShown) -> bool| {
+        (shown.iter())
+            .filter(|(_, run)| has(run))
+            .map(|(run_id, _)| run_id.clone())
+            .collect::<Vec<_>>()
+    };
+    let kinds = [
+        with(|run| {
+            matches!(
+                run.results.first(),
+                Some(AgentRunResultInspect::Proposal { .. })
+            )
+        }),
+        with(|run| !run.skill_uses.is_empty()),
+        with(|run| !run.manuscript_uses.is_empty()),
+        with(|run| run.plan.is_some()),
+        with(|run| run.subruns.is_some()),
+    ];
+
+    assert_eq!(
+        (shown, kinds),
+        (
+            run_reads(&store, &scope, &runs).await,
+            [1, 2, 3, 4, 5].map(|at| vec![runs[at].clone()]),
+        )
+    );
 }
 
 #[tokio::test]

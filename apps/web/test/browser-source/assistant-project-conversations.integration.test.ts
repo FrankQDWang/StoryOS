@@ -81,7 +81,7 @@ async function openPanel(setup: Setup) {
     ...run.uses === undefined ? {} : { skill_uses: run.uses }, ...setup.runOverride });
   // Only the newest Run of a Conversation gets a Run read and a read of its research sources (ADR 0115).
   const newest = (name: string, suffix: string) => runs.find((run) => name === `GET /agent-runs/${run.runId}${suffix}`
-    && runs.findLast((other) => other.conversationId === run.conversationId) === run);
+    && runs.filter((other) => other.conversationId === run.conversationId).at(-1) === run);
   // The problems of the Server (crates/storyos-server/src/lib.rs).
   const problem = (code: string, status: number) => jsonResponse({ schema_id: "storyos.problem.v1", code,
     message: "Not available." }, status);

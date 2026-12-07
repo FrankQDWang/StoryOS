@@ -37,13 +37,14 @@ type History = {
   readonly tab: readonly [number, number];
   /** The Rejections and the Acceptances that an earlier tab makes. */
   readonly earlier: readonly [number, number];
+  /** The question Runs of the Conversation that step 9 opens (issue 2113). The step makes it after step 8. */
+  readonly opened: number;
 };
 
-// The new Project has one earlier Conversation with one Run for step 9. The first earlier Conversation of the used
-// Project has two Runs.
-const NEW: History = { name: "new", ns: "2112a", chapters: 2, blocks: 4, conversations: 2, tab: [1, 0], earlier: [1, 0] };
+const NEW: History = { name: "new", ns: "2112a", chapters: 2, blocks: 3, conversations: 1, tab: [1, 0], earlier: [0, 0],
+  opened: 1 };
 const USED: History = { name: "used", ns: "2112b", chapters: 30, blocks: 200, conversations: 12, tab: [8, 4],
-  earlier: [8, 4] };
+  earlier: [8, 4], opened: 3 };
 
 const STEPS = ["load the page", "go to a second Chapter and come back", "type one sentence", "send a question",
   "send a request that gives a suggestion", "reject the suggestion", "get a second suggestion and accept it",
@@ -280,8 +281,6 @@ async function makeHistory(context: BrowserContext, baseUrl: string, history: Hi
   const decided = earlierCount + history.tab[0] + history.tab[1];
   // The Runs of the earlier tab go over the route of the composer into each Conversation but the last.
   const proposals: string[] = [];
-  // The first earlier Conversation and its Runs, the oldest first, for step 9.
-  const earlier = { conversation: "", runs: [] as string[] };
   let conversation: string | undefined;
   for (let index = 0; index < earlierCount; index += 1) {
     const group = (at: number) => Math.floor(at * (history.conversations - 1) / earlierCount);
@@ -292,8 +291,6 @@ async function makeHistory(context: BrowserContext, baseUrl: string, history: Hi
         : { kind: "existing", conversation_id: conversation });
     conversation = admitted.conversation_id;
     assert.ok(admitted.effect.kind === "admitted");
-    if (index === 0) earlier.conversation = conversation;
-    if (conversation === earlier.conversation) earlier.runs.push(admitted.effect.run_id);
     proposals.push(openedProposal(await settleRun(baseUrl, setup, admitted.effect.run_id)));
   }
   const workspace = `${baseUrl}/projects/${project}`;
@@ -322,7 +319,26 @@ async function makeHistory(context: BrowserContext, baseUrl: string, history: Hi
   assert.equal(await queryStoryOSPostgres(`SELECT count(DISTINCT conversation_id)::text FROM storyos.agent_runs
     WHERE project_id = '${project}'::uuid`), String(history.conversations));
   await decide(page, project, tabProposals, history.tab[1]);
-  return { setup, page, workspace, runs, second: chapters[0]!, decided, fresh: blocks.slice(decided), earlier };
+  return { setup, page, workspace, runs, second: chapters[0]!, decided, fresh: blocks.slice(decided), history };
+}
+
+/**
+ * Makes the Conversation that step 9 opens, outside the page: `history.opened` question Runs in a new Conversation. It
+ * gives the Conversation and its Runs, the oldest first.
+ */
+async function openedConversation(baseUrl: string, setup: Awaited<ReturnType<typeof makeHistory>>["setup"],
+  history: History) {
+  const opened = { conversation: "", runs: [] as string[] };
+  for (let index = 0; index < history.opened; index += 1) {
+    await resetChallenges(setup.projectId);
+    const admitted = await admitRun(baseUrl, setup, id(`${history.ns}8${index.toString(16).padStart(3, "0")}`),
+      QUESTION, index === 0 ? { kind: "new" } : { kind: "existing", conversation_id: opened.conversation });
+    assert.ok(admitted.effect.kind === "admitted");
+    opened.conversation = admitted.conversation_id;
+    opened.runs.push(admitted.effect.run_id);
+    assert.equal((await settleRun(baseUrl, setup, admitted.effect.run_id)).status, "completed");
+  }
+  return opened;
 }
 
 /** Sends one message from the composer of the page when the composer accepts it. */
@@ -338,7 +354,7 @@ async function message(page: Page, text: string) {
  * with that step.
  */
 async function measureSteps(baseUrl: string, made: Awaited<ReturnType<typeof makeHistory>>) {
-  const { setup, page, workspace, second, fresh, earlier } = made;
+  const { setup, page, workspace, second, fresh, history } = made;
   const runs = [...made.runs];
   const record = recorder(page, new URL(baseUrl).origin);
   await record.install();
@@ -445,6 +461,8 @@ async function measureSteps(baseUrl: string, made: Awaited<ReturnType<typeof mak
       await page.reload();
       await loaded();
     });
+    // Steps 1 to 8 have the history of issue 2112. The Conversation of step 9 has more Runs in the used Project.
+    const earlier = await openedConversation(baseUrl, setup, history);
     await step(async () => {
       await page.locator("[data-assistant-conversation-history]").click();
       await page.locator(`[data-assistant-conversation-entry="${earlier.conversation}"]`).click();
@@ -563,13 +581,8 @@ export async function verifyProductionHistoryRequests(context: BrowserContext): 
     started.push(() => stopStoryOSServer(server.server));
     await drainLeftoverWork();
     const errors: string[] = [];
-    const newHistory = await makeHistory(context, server.baseUrl, NEW, errors);
-    const fresh = await measureSteps(server.baseUrl, newHistory);
-    const usedHistory = await makeHistory(context, server.baseUrl, USED, errors);
-    const used = await measureSteps(server.baseUrl, usedHistory);
-    // Step 9 opens an earlier Conversation that has more Runs in the used Project (issue 2113).
-    assert.ok(usedHistory.earlier.runs.length > newHistory.earlier.runs.length,
-      `${usedHistory.earlier.runs.length} Runs in the used Project, ${newHistory.earlier.runs.length} in the new one`);
+    const fresh = await measureSteps(server.baseUrl, await makeHistory(context, server.baseUrl, NEW, errors));
+    const used = await measureSteps(server.baseUrl, await makeHistory(context, server.baseUrl, USED, errors));
     for (const index of STEPS.keys()) {
       const failure = compareStep(index, fresh[index], used[index]);
       assert.equal(failure, undefined, failure);
