@@ -121,8 +121,9 @@ async function openPanel({ conversations, answers = {}, stored: storedRun = STOR
     conversation_id: conversationId, completeness: "complete", runs: runsOf(conversationId).map((stored) => ({
       run_id: stored.runId, author_message: stored.message, chapter_id: CHAPTER,
       status: rows[stored.runId] ?? "completed", created_at: "2026-11-27T09:30:00.000Z",
-      ...rows[stored.runId] === undefined ? { decision: decision(stored), results: results(stored) }
-        : { decision: { kind: "absent" }, results: [] }, ...more[stored.runId],
+      decision: decision(stored), results: results(stored), ...more[stored.runId],
+      // The row of a Run that works has no result.
+      ...rows[stored.runId] === undefined ? {} : { decision: { kind: "absent" }, results: [] },
       // A row has only the identity and the message of a steering input.
       steering_inputs: ((more[stored.runId] as { steering_inputs?: { steering_input_id: string;
         author_message: string }[] } | undefined)?.steering_inputs ?? [])
@@ -407,12 +408,14 @@ it.each([
   ...Object.entries(PART_DATA).flatMap(([part, [shown, selector]]) => (["completed", "claimed"] as const)
     .map((status) => [part, status, A, { [A3_ID]: shown }, selector,
       status === "claimed" && ["Skill use", "manuscript use"].includes(part) ? 0 : 1, 1] as const)),
-  ["Research turn", "completed", A, { [A3_ID]: { decision: { kind: "research_synthesis", decision_id: id("eb5"),
-    selected: true, research_artifact_id: ARTIFACT, continuation: { kind: "absent" } },
+  ...(["completed", "claimed"] as const).flatMap((status) => [["Research turn", status, A, { [A3_ID]: { decision: {
+    kind: "research_synthesis", decision_id: id("eb5"), selected: true, research_artifact_id: ARTIFACT,
+    continuation: { kind: "absent" } },
   results: [{ kind: "research_artifact", decision_id: id("eb5"), research_artifact_id: ARTIFACT }] } },
-  "[data-assistant-research-artifact]", 1, 1],
+  "[data-assistant-research-artifact]", status === "claimed" ? 0 : 1, 1],
   // The one result of the `propose_edit` call keeps its two locations together.
-  ["Proposal link", "completed", P, {}, ".assistant-result, [data-proposal-location]", 3, 3],
+  ["Proposal link", status, P, {}, ".assistant-result, [data-proposal-location]", status === "claimed" ? 0 : 3, 3],
+  ] as const),
 ] as const)("shows the %s of the newest Run from a %s row, and keeps it at the Run read",
   async (part, status, conversation, shown, selector, rowCount, readCount) => {
     const newest = conversation === A ? A3_ID : PROSE.runId;
