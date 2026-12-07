@@ -1,5 +1,5 @@
 import { act, createElement } from "react";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import agentRunFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-agent-run.json";
 import assistanceFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-project-assistance.json";
 import challengeFixture from "../../../../generated/golden-wire/storyos-public-release-1/create-project-command-challenge.json";
@@ -13,12 +13,17 @@ import type { AgentRunResultInspect, AgentRunStatus, CreateAgentRunRequest, Proj
   SkillUseInspect } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { WritingAssistantPanel } from "../../src/writing-assistant-panel.tsx";
 import { applyTrustedInput } from "../support/browser-command-client.ts";
-import { openPanelHost, seedProseRequest } from "./assistant-panel-harness.ts";
+import { openPanelHost } from "./assistant-panel-harness.ts";
 import { runWatchFake } from "./run-watch-fake.ts";
-import { CHAPTER, OWNER, PROJECT, jsonResponse } from "./scenario.ts";
+import { CHAPTER, OWNER, jsonResponse } from "./scenario.ts";
 
 // ADR 0094 section 10: the author opens an earlier Project Conversation in the panel and continues it.
-const scope = { owner_user_id: OWNER, project_id: PROJECT };
+// Each test has its own Project: the page keeps the research reads of a Project (research-turn.tsx), and a test must
+// not use the reads of another test.
+let scope = { owner_user_id: OWNER, project_id: "" };
+beforeEach(() => {
+  scope = { owner_user_id: OWNER, project_id: crypto.randomUUID() };
+});
 const id = (suffix: string) => `018f0000-0000-7001-8000-000000000${suffix}`;
 const [A, B, C] = [id("f01"), id("f02"), id("f03")];
 const NOT_FOUND = "找不到这段对话。";
@@ -63,9 +68,9 @@ async function openPanel(setup: Setup) {
   let saving = setup.saving === true;
   if (setup.stored !== undefined) {
     runs.push(setup.stored);
-    seedProseRequest({
+    sessionStorage.setItem(`prose_request:${OWNER}:${scope.project_id}`, JSON.stringify({
       scope, message: setup.stored.message, chapterId: CHAPTER, correlationId: id("f91"), idempotencyKey: id("f92"),
-      snapshotId: id("f93"), runId: setup.stored.runId, conversationId: setup.stored.conversationId });
+      snapshotId: id("f93"), runId: setup.stored.runId, conversationId: setup.stored.conversationId }));
   }
   const requests: string[] = [];
   const creates: CreateAgentRunRequest[] = [];
@@ -87,7 +92,7 @@ async function openPanel(setup: Setup) {
   // The problems of the Server (crates/storyos-server/src/lib.rs).
   const problem = (code: string, status: number) => jsonResponse({ schema_id: "storyos.problem.v1", code,
     message: "Not available." }, status);
-  const P = `/api/v1/projects/${PROJECT}`;
+  const P = `/api/v1/projects/${scope.project_id}`;
   // The fake matches the method and the whole path. It records and throws on each other request.
   const fetchImpl: typeof fetch = async (input, init) => {
     const path = new URL(input instanceof Request ? input.url : input).pathname;
@@ -270,7 +275,11 @@ it("opens an earlier Conversation with only its exchanges, the oldest first",
     const requests = [...panel.requests];
     await panel.reload();
 
-    expect({ opened, requests, reloaded: panel.exchanges(), reloadRequests: panel.requests.slice(requests.length) })
+    // The page keeps the research reads of a Run after a reload of the panel, and a new page reads them again. The
+    // reload does not count them, so that the test does not depend on that cache.
+    const reloadRequests = panel.requests.slice(requests.length).filter((name) => !name.endsWith("/research-sources"));
+
+    expect({ opened, requests, reloaded: panel.exchanges(), reloadRequests })
       .toEqual({
         opened: [["更早的消息没有显示。", "A first", "$dialogue-style-guide", "Answer to A first"],
           ["A second", "Answer to A second"]],

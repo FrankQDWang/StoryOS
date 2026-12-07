@@ -1,11 +1,12 @@
 import { act, createElement } from "react";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import agentRunFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-agent-run.json";
 import assistanceFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-project-assistance.json";
 import cancelFixture from "../../../../generated/golden-wire/storyos-public-release-1/cancel-agent-run.json";
 import challengeFixture from "../../../../generated/golden-wire/storyos-public-release-1/create-project-command-challenge.json";
 import conversationFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-project-conversation.json";
 import listFixture from "../../../../generated/golden-wire/storyos-public-release-1/list-project-conversations.json";
+import artifactFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-research-artifact.json";
 import proposalFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-proposal.json";
 import sourcesFixture from "../../../../generated/golden-wire/storyos-public-release-1/list-research-sources.json";
 import skillsFixture from "../../../../generated/golden-wire/storyos-public-release-1/list-skills.json";
@@ -14,13 +15,19 @@ import steerFixture from "../../../../generated/golden-wire/storyos-public-relea
 import treeFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-manuscript-tree.json";
 import { WritingAssistantPanel } from "../../src/writing-assistant-panel.tsx";
 import { applyTrustedInput } from "../support/browser-command-client.ts";
-import { openPanelHost, seedProseRequest } from "./assistant-panel-harness.ts";
+import { openPanelHost } from "./assistant-panel-harness.ts";
 import { runWatchFake } from "./run-watch-fake.ts";
-import { BLOCK, CHAPTER, OWNER, PROJECT, REVISION, jsonResponse } from "./scenario.ts";
+import { BLOCK, CHAPTER, OWNER, REVISION, jsonResponse } from "./scenario.ts";
 
 // #1936: a Conversation switch shows the author messages at once and reads the Runs and the Proposals together.
-const scope = { owner_user_id: OWNER, project_id: PROJECT };
-const PREFIX = `/api/v1/projects/${PROJECT}`;
+// Each test has its own Project: the page keeps the research reads of a Project (research-turn.tsx), and a test must
+// not use the reads of another test.
+let scope = { owner_user_id: OWNER, project_id: "" };
+let PREFIX = "";
+beforeEach(() => {
+  scope = { owner_user_id: OWNER, project_id: crypto.randomUUID() };
+  PREFIX = `/api/v1/projects/${scope.project_id}`;
+});
 const id = (suffix: string) => `018f0000-0000-7001-8000-000000000${suffix}`;
 const [A, B, C, P] = [id("e61"), id("e62"), id("e63"), id("e64")];
 const [PROPOSAL_1, PROPOSAL_2] = [id("e71"), id("e72")];
@@ -57,9 +64,6 @@ const [PROPOSAL_READ_1, PROPOSAL_READ_2] = [PROPOSAL_1, PROPOSAL_2]
 const problem = (code: string, status: number) => jsonResponse({ schema_id: "storyos.problem.v1", code,
   message: "Not available." }, status);
 
-// Each source read that a fake of this file answered with success.
-const sourcesRead = new Set<string>();
-
 let cleanup: Array<() => Promise<void>> = [];
 afterEach(async () => {
   for (const step of cleanup) await step();
@@ -93,8 +97,9 @@ const proposalRead = (proposalId: string) => jsonResponse({ ...proposalFixture, 
  */
 async function openPanel({ conversations, answers = {}, stored: storedRun = STORED, held: heldAtStart = [],
   rows = {}, shown: more = {} }: Setup) {
-  seedProseRequest({ scope, message: storedRun.message, chapterId: CHAPTER, correlationId: id("e6c"),
-    idempotencyKey: id("e6d"), snapshotId: id("e6e"), runId: storedRun.runId, conversationId: B });
+  sessionStorage.setItem(`prose_request:${OWNER}:${scope.project_id}`, JSON.stringify({ scope,
+    message: storedRun.message, chapterId: CHAPTER, correlationId: id("e6c"), idempotencyKey: id("e6d"),
+    snapshotId: id("e6e"), runId: storedRun.runId, conversationId: B }));
   const decision = (stored: StoredRun) => stored.decision ?? { kind: "advisory", decision_id: id("e6f"), selected: true,
     text: `Answer to ${stored.message}`, continuation: { kind: "absent" } };
   // The results of a completed Run, as the Server gives them: a Proposal for each revised location of a prose change
@@ -115,16 +120,18 @@ async function openPanel({ conversations, answers = {}, stored: storedRun = STOR
   const conversationRead = (conversationId: string) => jsonResponse({ ...conversationFixture, project_scope: scope,
     conversation_id: conversationId, completeness: "complete", runs: runsOf(conversationId).map((stored) => ({
       run_id: stored.runId, author_message: stored.message, chapter_id: CHAPTER,
-      status: rows[stored.runId] ?? "completed", created_at: "2026-11-27T09:30:00.000Z", steering_inputs: [],
-      decision: decision(stored), results: rows[stored.runId] === undefined ? results(stored) : [], ...more[stored.runId],
+      status: rows[stored.runId] ?? "completed", created_at: "2026-11-27T09:30:00.000Z",
+      ...rows[stored.runId] === undefined ? { decision: decision(stored), results: results(stored) }
+        : { decision: { kind: "absent" }, results: [] }, ...more[stored.runId],
+      // A row has only the identity and the message of a steering input.
+      steering_inputs: ((more[stored.runId] as { steering_inputs?: { steering_input_id: string;
+        author_message: string }[] } | undefined)?.steering_inputs ?? [])
+        .map(({ steering_input_id, author_message }) => ({ steering_input_id, author_message })),
       unknown_create_successor: { kind: "absent" } })) });
   // The current exchange reads its research sources, as today. A Run with no research has empty lists.
   const current = (stored: StoredRun): [string, () => Response][] => [[runRoute(stored), () => runRead(stored)],
-    [`${runRoute(stored)}/research-sources`, () => {
-      sourcesRead.add(`${runRoute(stored)}/research-sources`);
-      return jsonResponse({ ...sourcesFixture, project_scope: scope, run_id: stored.runId, snapshots: [], gaps: [],
-        unknown_calls: [] });
-    }]];
+    [`${runRoute(stored)}/research-sources`, () => jsonResponse({ ...sourcesFixture, project_scope: scope,
+      run_id: stored.runId, snapshots: [], gaps: [], unknown_calls: [] })]];
   let runningReads = 0;
   const served: Record<string, (() => Response) | null> = {
     "GET /assistance": () => jsonResponse({ ...assistanceFixture, project_scope: scope }),
@@ -171,26 +178,28 @@ async function openPanel({ conversations, answers = {}, stored: storedRun = STOR
   const fetchImpl: typeof fetch = async (input, init) => {
     const path = new URL(input instanceof Request ? input.url : input).pathname;
     const request = `${init?.method ?? "GET"} ${path.startsWith(`${PREFIX}/`) ? path.slice(PREFIX.length) : path}`;
+    // The fake records each request before it checks the route. A hold of `<route>#<n>` holds only the request
+    // number n of the route.
+    const count = `${request}#${requests.filter((entry) => entry.request === request).length + 1}`;
+    const entry: Request = { request, held: false, answered: false };
+    requests.push(entry);
     // The Run Watch of a Run that the fake serves, in the Project, stays open. Its response is answered at the open.
     const watched = [...ALL_RUNS, STORED_PROSE, RUNNING].map(runRoute)
       .some((route) => route in routes && request === `${route}/watch`);
     if (path.startsWith(`${PREFIX}/`) && watched) {
-      requests.push({ request, held: false, answered: true });
+      entry.answered = true;
       return watch.answer(init);
     }
     const answer = path.startsWith(`${PREFIX}/`) ? routes[request] : undefined;
     if (answer === undefined) {
+      entry.answered = true;
       unexpected.push(request);
       throw new Error(`Unexpected request ${request}`);
     }
-    // A hold of `<route>#<n>` holds only the request number n of the route.
-    const count = `${request}#${requests.filter((entry) => entry.request === request).length + 1}`;
     const key = holds.has(request) ? request : holds.has(count) ? count : undefined;
     const holding = key === undefined ? undefined : holds.get(key);
     if (typeof init?.body === "string") bodies[request] = JSON.parse(init.body);
-    const entry: Request = { request, ...key === undefined ? {} : { hold: key }, held: holding !== undefined,
-      answered: false };
-    requests.push(entry);
+    if (key !== undefined) Object.assign(entry, { hold: key, held: true });
     await holding?.promise;
     let response: Response;
     try {
@@ -244,7 +253,7 @@ async function openPanel({ conversations, answers = {}, stored: storedRun = STOR
       await settle();
     },
     /** The request that the session storage holds. */
-    stored: () => sessionStorage.getItem(`prose_request:${OWNER}:${PROJECT}`),
+    stored: () => sessionStorage.getItem(`prose_request:${OWNER}:${scope.project_id}`),
     /** Sends the next answer of the route of the Run `RUNNING` as an event of its Run Watch. */
     poll: async () => {
       const body: unknown = await routes[runRoute(RUNNING)]!().json();
@@ -258,12 +267,8 @@ async function openPanel({ conversations, answers = {}, stored: storedRun = STOR
     },
     /** The number of the open Run Watches. */
     watching: () => watch.open,
-    /**
-     * Each route that the fake serves and the panel did not request. The page reads the sources of a settled Run one
-     * time (research-turn.tsx), so a source read that an earlier test of this file answered is not sent again.
-     */
-    unused: () => Object.keys(routes).filter((route) => !requests.some((entry) => entry.request === route)
-      && !(route.endsWith("/research-sources") && sourcesRead.has(route))),
+    /** Each route that the fake serves and the panel did not request. */
+    unused: () => Object.keys(routes).filter((route) => !requests.some((entry) => entry.request === route)),
     /** Each request that has no answer yet, also a second request of the same route. */
     inFlight: () => requests.filter((entry) => !entry.answered).map((entry) => entry.request).sort(),
     release: async (...held: string[]) => {
@@ -381,6 +386,52 @@ it("keeps the Subrun drawer of the newest Run open when its Run read answers", a
 });
 
 // ADR 0115: the Conversation read has the shown data of each Run, so the open reads only the newest Run.
+// Each shown part of the newest exchange shows from its row when the Conversation read answers, for a settled Run and
+// for a Run that works. The same element stays when the Run read answers: the exchange has one render path (ADR 0115).
+// The row of a Run that works has no result, and a Run shows its Skill uses and its manuscript uses only after it
+// settles, so the Run read of a settled Run shows them. The Run read adds the button "用到故事里" to a Research turn.
+const A3_ID = RUNS[2]!.runId;
+const ARTIFACT = id("eb4");
+const PART_DATA = {
+  "steering message": [{ steering_inputs: [{ steering_input_id: id("eb3"), input_position: "1",
+    author_message: "Shorter, please.", input_snapshot_id: null, model_attempt_id: null }] }, "[data-steering-input]"],
+  plan: [{ plan: [{ text: "Read the chapter.", status: "completed" }] }, "[data-assistant-plan] li"],
+  "Subrun list": [{ subruns: [{ subrun_id: id("eb2"), title: "通读前五章", state: "completed" }] },
+    "[data-assistant-subrun]"],
+  "Skill use": [{ skill_uses: [{ provenance: "agent_selected", name: "pacing", reason: "A slow scene." }] },
+    "[data-assistant-skill-uses]"],
+  "manuscript use": [{ manuscript_uses: [{ kind: "keyword_search", query: "Lin" }] },
+    "[data-assistant-manuscript-uses] li"],
+} as const;
+it.each([
+  ...Object.entries(PART_DATA).flatMap(([part, [shown, selector]]) => (["completed", "claimed"] as const)
+    .map((status) => [part, status, A, { [A3_ID]: shown }, selector,
+      status === "claimed" && ["Skill use", "manuscript use"].includes(part) ? 0 : 1, 1] as const)),
+  ["Research turn", "completed", A, { [A3_ID]: { decision: { kind: "research_synthesis", decision_id: id("eb5"),
+    selected: true, research_artifact_id: ARTIFACT, continuation: { kind: "absent" } },
+  results: [{ kind: "research_artifact", decision_id: id("eb5"), research_artifact_id: ARTIFACT }] } },
+  "[data-assistant-research-artifact]", 1, 1],
+  // The one result of the `propose_edit` call keeps its two locations together.
+  ["Proposal link", "completed", P, {}, ".assistant-result, [data-proposal-location]", 3, 3],
+] as const)("shows the %s of the newest Run from a %s row, and keeps it at the Run read",
+  async (part, status, conversation, shown, selector, rowCount, readCount) => {
+    const newest = conversation === A ? A3_ID : PROSE.runId;
+    const panel = await openPanel({ conversations: [conversation], shown,
+      rows: status === "completed" ? {} : { [newest]: status }, answers: {
+        [`GET /research-artifacts/${ARTIFACT}`]: part !== "Research turn" ? null : () => jsonResponse({
+          ...artifactFixture, project_scope: scope, artifact: { ...artifactFixture.artifact,
+            research_artifact_id: ARTIFACT, lineage: { ...artifactFixture.artifact.lineage, run_id: A3_ID } } }) } });
+    panel.hold(`GET /agent-runs/${newest}`);
+    await panel.select(conversation);
+    const before = [...panel.currentSection()!.querySelectorAll(selector)];
+    await panel.release(`GET /agent-runs/${newest}`);
+    const after = [...panel.currentSection()!.querySelectorAll(selector)];
+
+    expect({ before: before.length, after: after.length, kept: before.every((element) => after.includes(element)),
+      unexpected: panel.unexpected, unused: panel.unused() })
+      .toEqual({ before: rowCount, after: readCount, kept: true, unexpected: [], unused: [] });
+  });
+
 it("reads only the newest Run of a Conversation of three Runs after its Conversation read", async () => {
   const panel = await openPanel({ conversations: [A] });
   panel.hold(A3);

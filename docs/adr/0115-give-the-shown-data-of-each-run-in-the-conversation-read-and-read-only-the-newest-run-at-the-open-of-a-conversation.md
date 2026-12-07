@@ -47,6 +47,8 @@ The open sends the Conversation read, and then one Run read for the newest Run o
 - The controls, the Run Preview, and the Proposals of the current exchange use fields that the Conversation read does not give.
 - The load of the page also reads the current Run.
 
+The newest exchange has one render path. Before the Run read of the newest Run answers, the data of the exchange come from its row. After it, they come from the Run read. The panel keeps the same components for the exchange across the two answers, so a state of the author in them stays: for example, an open Subrun drawer stays open. Each shown part that the row has shows when the Conversation read answers, for a settled Run and for a Run that works: the result, the plan, the Subrun list, the Skill uses, the manuscript uses, the Research turn, the Proposal links, and the steering messages. A Run shows its Skill uses and its manuscript uses only after it settles, as before. Only the parts that need the Run read come with it: the Run Preview, the Proposal controls, the button "用到故事里", and the follow of the Run.
+
 The record of the tab keeps the shown data of each earlier exchange, and not a full Run read.
 
 ### 5. What stays
