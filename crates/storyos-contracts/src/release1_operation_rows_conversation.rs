@@ -98,6 +98,7 @@ pub(super) const GET_PROJECT_CONVERSATION_ROW: OperationRow = OperationRow {
           "decision": {
             "decision_id": "018f0000-0000-7001-8000-000000000d13",
             "kind": "advisory",
+            "continuation": {"kind": "absent"},
             "selected": true,
             "text": "The passage keeps its voice."
           },
@@ -180,6 +181,7 @@ const GET_PROJECT_CONVERSATION_RESPONSE: &[Patch] = &[
             "/$defs/ProseChangeLocationOutcome/oneOf/1/properties/validation_receipt_id",
             "/$defs/ManuscriptUseInspect/oneOf/0/properties/chapter_id",
             "/$defs/SubrunEntryInspect/properties/subrun_id",
+            "/$defs/OptionalContinuationInspect/oneOf/1/properties/continuation_binding_id",
             "/$defs/ProjectScope/properties/owner_user_id",
             "/$defs/ProjectScope/properties/project_id",
             "/properties/conversation_id",
@@ -215,6 +217,38 @@ const GET_PROJECT_CONVERSATION_RESPONSE: &[Patch] = &[
             "/$defs/SkillUseInspect/oneOf/0/properties/name",
             "/$defs/SkillUseInspect/oneOf/1/properties/name",
         ],
+    ),
+    // The limits of the fields that the Run read has too.
+    Patch(
+        Edit::MinLength(1),
+        &[
+            "/$defs/AgentRunResultInspect/oneOf/2/properties/title",
+            "/$defs/ManuscriptUseInspect/oneOf/1/properties/query",
+            "/$defs/ManuscriptUseInspect/oneOf/2/properties/question",
+            "/$defs/PlanStepInspect/properties/text",
+            "/$defs/SkillUseInspect/oneOf/1/properties/reason",
+            "/$defs/SubrunEntryInspect/properties/title",
+        ],
+    ),
+    Patch(
+        Edit::MaxLength(30),
+        &["/$defs/AgentRunResultInspect/oneOf/2/properties/title"],
+    ),
+    Patch(
+        Edit::MaxLength(512),
+        &[
+            "/$defs/ManuscriptUseInspect/oneOf/1/properties/query",
+            "/$defs/ManuscriptUseInspect/oneOf/2/properties/question",
+            "/$defs/SkillUseInspect/oneOf/1/properties/reason",
+        ],
+    ),
+    Patch(
+        Edit::MaxLength(100),
+        &["/$defs/PlanStepInspect/properties/text"],
+    ),
+    Patch(
+        Edit::MaxLength(40),
+        &["/$defs/SubrunEntryInspect/properties/title"],
     ),
     Patch(
         Edit::MinItems(1),

@@ -69,6 +69,8 @@
               "type": "string"
             },
             "title": {
+              "maxLength": 30,
+              "minLength": 1,
               "type": "string"
             }
           },
@@ -151,6 +153,8 @@
               "type": "string"
             },
             "query": {
+              "maxLength": 512,
+              "minLength": 1,
               "type": "string"
             }
           },
@@ -169,6 +173,8 @@
               "type": "string"
             },
             "question": {
+              "maxLength": 512,
+              "minLength": 1,
               "type": "string"
             }
           },
@@ -208,6 +214,7 @@
           "additionalProperties": false,
           "properties": {
             "continuation_binding_id": {
+              "format": "uuid",
               "type": "string"
             },
             "kind": {
@@ -539,6 +546,8 @@
           "$ref": "#/$defs/PlanStepStatusInspect"
         },
         "text": {
+          "maxLength": 100,
+          "minLength": 1,
           "type": "string"
         }
       },
@@ -905,6 +914,8 @@
               "type": "string"
             },
             "reason": {
+              "maxLength": 512,
+              "minLength": 1,
               "type": "string"
             }
           },
@@ -929,6 +940,8 @@
           "type": "string"
         },
         "title": {
+          "maxLength": 40,
+          "minLength": 1,
           "type": "string"
         }
       },

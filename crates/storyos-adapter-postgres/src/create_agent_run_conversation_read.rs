@@ -33,18 +33,24 @@ pub(super) async fn read(
     conversation_id: &str,
     limit: usize,
 ) -> Result<Option<StoredConversationRuns>, CreateAgentRunError> {
-    let rows_limit = i64::try_from(limit + 1).map_err(agent_run_parse_error)?;
+    let rows_limit = i64::try_from(limit).map_err(agent_run_parse_error)?;
     let (owner, project) = (scope.owner_user_id.as_ref(), scope.project_id.as_ref());
-    let conversation_parameters: [&(dyn tokio_postgres::types::ToSql + Sync); 3] =
-        [&owner, &project, &conversation_id];
     let rows_parameters: [&(dyn tokio_postgres::types::ToSql + Sync); 4] =
         [&owner, &project, &conversation_id, &rows_limit];
+    // The Conversation, the newest `limit` Runs, and whether the Conversation has an older Run. The
+    // read of an older Run gives only its existence (ADR 0115 section 2).
     let (conversation, rows) = tokio::join!(biased;
         client.query_opt(
-            "SELECT 1 FROM storyos.project_conversations
+            "SELECT EXISTS (
+                      SELECT 1 FROM storyos.agent_runs
+                       WHERE owner_user_id = $1::text::uuid AND project_id = $2::text::uuid
+                         AND conversation_id = $3::text::uuid
+                       ORDER BY run_id DESC
+                      OFFSET $4)
+               FROM storyos.project_conversations
               WHERE owner_user_id = $1::text::uuid AND project_id = $2::text::uuid
                 AND conversation_id = $3::text::uuid",
-            &conversation_parameters,
+            &rows_parameters,
         ),
         client.query(
             "SELECT run.run_id::text, run.author_message, run.chapter_id::text, run.status::text,
@@ -71,12 +77,11 @@ pub(super) async fn read(
     );
     let conversation = own_failure(conversation.map_err(agent_run_database_error))?;
     let rows = own_failure(rows.map_err(agent_run_database_error))?;
-    if conversation?.is_none() {
+    let Some(conversation) = conversation? else {
         return Ok(None);
-    }
-    let mut rows = rows?;
-    let older = rows.len() > limit;
-    rows.truncate(limit);
+    };
+    let older = conversation.get::<_, bool>(0);
+    let rows = rows?;
     if rows.is_empty() {
         return Err(CreateAgentRunError::Unavailable(Box::new(
             std::io::Error::other("the Project Conversation has no Run"),
