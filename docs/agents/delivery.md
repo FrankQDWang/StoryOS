@@ -246,7 +246,7 @@ FILE=test/browser-exact-dist/production-host.integration.test.ts sh -ec '
 
 ## Live model requests
 
-`admit_qualified` in `crates/storyos-core/src/create_admission.rs` admits a request on a pending profile only when the compatibility Decision is `qualification_authorized` ([ADR 0049](../adr/0049-admit-an-author-authorized-runtime-qualification.md)).
+`admit_qualified` in `crates/storyos-core/src/create_admission.rs` admits a request on a pending profile only when the `runtime_qualification` of the External Contract Compatibility Decision is `qualification_authorized` ([ADR 0049](../adr/0049-admit-an-author-authorized-runtime-qualification.md)).
 
 1. Before the run, write the plan: the purpose and the planned number of requests. Automatic requests, for example a recovery `Retrieve`, count. When the ticket names a token limit, the plan also gives the expected reported input of each request and the total. A request with a prior reference has the full conversation as its input. When the total is above the limit, send the plan to the coordinator and wait for the answer.
 2. Send the requests.

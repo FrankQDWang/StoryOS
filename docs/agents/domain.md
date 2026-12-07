@@ -25,7 +25,7 @@ In a definition, write another glossary term with its capital letters and withou
 
 `docs/adr/` contains only decisions that are hard to reverse, surprising without context, and the result of a real trade-off. Delete an ADR that does not meet these three conditions. Before the deletion, move each constraint of the ADR that no code, no test, and no other document gives into the document that owns its subject.
 
-The code says what StoryOS does, and an ADR gives why. An ADR is a title and one short paragraph of one to three sentences: the context, the decision, and the reason. Add a Considered Options section only when the rejected options are worth keeping, and a Consequences section only when it gives an effect that is not obvious.
+The code says what StoryOS does, and an ADR gives why. An ADR is a title and one short paragraph of one to three sentences: the context, the decision, and the reason. Add a Considered Options section only when the rejected options are worth keeping. The earlier decision of a changed decision is always worth keeping, as the steps below say. Add a Consequences section only when it gives an effect that is not obvious.
 
 Each ADR in `docs/adr/` is a current decision. A new ADR has no `status` field. When a decision changes, do these steps in one change:
 
