@@ -3,7 +3,7 @@ use storyos_application::{
     AgentRunStreamItem, CreateAgentRunError, EvidenceAvailability, ProjectCommandError,
     ProjectScope,
 };
-use storyos_core::{AgentRunKind, AgentRunStatus, ConversationAdmission, RunPreview};
+use storyos_core::{AgentRunKind, AgentRunStatus, ConversationAdmission};
 
 use crate::command_sequence::unavailable;
 use crate::statement_cache::Client;
@@ -135,12 +135,25 @@ pub(super) async fn load_agent_run(
         }),
         None => None,
     };
+    let adapter = storyos_core::ModelAdapter::parse(row.get(/*idx*/ 17)).ok_or_else(|| {
+        CreateAgentRunError::Unavailable(Box::new(std::io::Error::other(
+            "The Model Registration adapter is damaged",
+        )))
+    })?;
+    let decision_position = row.get::<_, String>(/*idx*/ 16);
+    let reads =
+        // The group futures are large, so they live on the heap (#2117).
+        Box::pin(super::read_groups::run_reads(
+            client,
+            scope,
+            run_id,
+            &decision_position,
+            status,
+            selection,
+        ))
+        .await?;
     let mut record = AgentRunRecord {
-        adapter: storyos_core::ModelAdapter::parse(row.get(/*idx*/ 17)).ok_or_else(|| {
-            CreateAgentRunError::Unavailable(Box::new(std::io::Error::other(
-                "The Model Registration adapter is damaged",
-            )))
-        })?,
+        adapter,
         project_agent_id: row.get(0),
         conversation_id: row.get(1),
         memory_settings_revision: row.get(2),
@@ -155,20 +168,14 @@ pub(super) async fn load_agent_run(
             }),
         run_id: row.get(3),
         status,
-        steering_inputs: crate::agent_run_steering::inspect(client, scope, run_id).await?,
+        steering_inputs: reads.steering_inputs,
         context: storyos_application::AgentRunContext {
             joinable_block_ids: payload
                 .as_ref()
                 .and_then(|value| value.pointer("/wire/joinable_block_ids"))
                 .and_then(|value| serde_json::from_value(value.clone()).ok())
                 .unwrap_or_default(),
-            ..super::assembled::load_assembled_context(
-                client,
-                scope,
-                run_id,
-                &row.get::<_, String>(/*idx*/ 16),
-            )
-            .await?
+            ..reads.context
         },
         decision: inspect_decision(
             requested_attempt
@@ -185,26 +192,13 @@ pub(super) async fn load_agent_run(
         subruns: None,
         run_preview: None,
         model,
-        compactions: crate::agent_run_compaction::load_compactions(client, scope, run_id).await?,
-        reference_recovery: crate::agent_run_expiry::load_reference_recovery(client, scope, run_id)
-            .await?,
-        original_result_retrieval: crate::agent_run_retrieval::load_original_result_retrieval(
-            client, scope, run_id,
-        )
-        .await?,
-        unknown_create_successor: crate::agent_run_successor::load_unknown_create_successor(
-            client, scope, run_id,
-        )
-        .await?,
+        compactions: reads.compactions,
+        reference_recovery: reads.reference_recovery,
+        original_result_retrieval: reads.original_result_retrieval,
+        unknown_create_successor: reads.unknown_create_successor,
     };
     let mut answer_binding = row.get::<_, Option<String>>(12);
-    if let Some(selection) = crate::agent_run_successor::load_successor_selection(
-        client,
-        scope,
-        run_id,
-        &row.get::<_, String>(16),
-    )
-    .await?
+    if let Some(selection) = reads.successor
         && let Some(model) = record.model.as_mut()
     {
         answer_binding.clone_from(&selection.continuation_binding_id);
@@ -227,37 +221,40 @@ pub(super) async fn load_agent_run(
             .unwrap_or("unknown")
             .to_owned();
     }
-    if requested_attempt.is_none() {
+    let mut call_results = Vec::new();
+    let mut answer = None;
+    if let Some(current) = reads.current {
         crate::agent_run_final_answer::public_decision(
-            client,
-            scope,
-            run_id,
+            current.counted_answer.as_ref(),
             answer_binding,
             &mut record.decision,
-        )
-        .await?;
-        record.results = Some(
-            crate::agent_run_results::load(client, scope, run_id, status, &record.decision).await?,
         );
-        record.skill_uses = Some(crate::agent_run_skill_uses::load(client, scope, run_id).await?);
-        record.manuscript_uses =
-            Some(crate::agent_run_manuscript_uses::load(client, scope, run_id).await?);
-        record.plan = crate::agent_run_manuscript_uses::load_plan(client, scope, run_id).await?;
-        record.subruns = crate::subrun_read::load_entries(client, scope, run_id).await?;
-        if RunPreview::shown_for(status) {
-            record.run_preview =
-                crate::agent_run_preview::load(client, scope, run_id, &row.get::<_, String>(16))
-                    .await?;
-        }
-        crate::agent_run_propose_edit::public_decision(client, scope, run_id, &mut record.decision)
-            .await?;
+        answer = crate::agent_run_results::answer(status, &record.decision);
+        call_results = current.call_results;
+        record.skill_uses = Some(current.skill_uses);
+        record.manuscript_uses = Some(current.manuscript_uses);
+        record.plan = current.plan;
+        record.subruns = current.subruns;
+        record.run_preview = current.run_preview;
+        crate::agent_run_propose_edit::public_decision(
+            current.last_proposed_edit.as_ref(),
+            &mut record.decision,
+        )?;
+        crate::research_artifact_decision::derive(
+            &current.research_artifacts,
+            &mut record.decision,
+        )?;
     }
-    crate::prose_change_location_read::hydrate_locations(client, scope, &mut record.decision)
-        .await?;
-    crate::agent_run_tool_call::hydrate_calls(client, scope, &mut record.decision).await?;
+    Box::pin(super::read_groups::answer_reads(
+        client,
+        scope,
+        &mut record.context,
+        &mut call_results,
+        &mut record.decision,
+    ))
+    .await?;
     if requested_attempt.is_none() {
-        crate::research_artifact_decision::derive(client, scope, run_id, &mut record.decision)
-            .await?;
+        record.results = Some(storyos_core::run_results(call_results, answer));
     }
     Ok(Some(record))
 }

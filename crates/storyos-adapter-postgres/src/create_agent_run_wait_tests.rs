@@ -30,7 +30,7 @@ fn offered(conversation: ConversationSelection) -> Admission<'static> {
 }
 
 /// A store whose connections go through a new counting proxy.
-fn counted_store() -> (PostgresProjectReader, Arc<Mutex<SentMessages>>) {
+pub(super) fn counted_store() -> (PostgresProjectReader, Arc<Mutex<SentMessages>>) {
     let (proxy_url, messages) = message_counting_proxy(
         &std::env::var("STORYOS_TEST_DATABASE_URL")
             .expect("run through scripts/verify-project-scope.sh"),

@@ -11,18 +11,22 @@ use storyos_core::{AgentRunStatus, MemoryEntryState, MemoryWriteAction, RunCallP
 
 use crate::create_agent_run::{agent_run_database_error, agent_run_parse_error};
 
-/// The results of the Run `run_id` with the status `status`. `closing` is the Decision of its
-/// active RunStep, which gives the final answer text.
-pub(crate) async fn load(
+/// One result of a Run at the position of its call.
+pub(crate) type CallResult = (RunCallPosition, AgentRunResultInspect);
+
+/// The results of the calls of the Run `run_id`. `hydrate` gives each Proposal location its
+/// current state.
+pub(crate) async fn call_results(
     client: &crate::statement_cache::Client,
     scope: &ProjectScope,
     run_id: &str,
-    status: AgentRunStatus,
-    closing: &AgentRunDecisionInspect,
-) -> Result<Vec<AgentRunResultInspect>, CreateAgentRunError> {
+) -> Result<Vec<CallResult>, CreateAgentRunError> {
+    let (owner_user_id, project_id) = (scope.owner_user_id.as_ref(), scope.project_id.as_ref());
+    let params: [&(dyn tokio_postgres::types::ToSql + Sync); 3] =
+        [&owner_user_id, &project_id, &run_id];
     // One response accepts one call of each Host Tool, so each row is one result.
-    let rows = client
-        .query(
+    let (rows, memory_writes) = tokio::join!(biased;
+        client.query(
             "SELECT call.decision_position::bigint, call.call_position, call.decision_id::text,
                     artifact.research_artifact_id::text, (attempt.payload -> 'proposed_edit')::text
                FROM storyos.tool_calls AS call
@@ -37,15 +41,14 @@ pub(crate) async fn load(
                 AND call.run_id = $3::text::uuid AND call.state = 'settled'
                 AND ((call.function_name = 'propose_edit' AND attempt.payload ? 'proposed_edit')
                      OR artifact.research_artifact_id IS NOT NULL)",
-            &[
-                &scope.owner_user_id.as_ref(),
-                &scope.project_id.as_ref(),
-                &run_id,
-            ],
-        )
-        .await
-        .map_err(agent_run_database_error)?;
-    let mut results = memory_writes(client, scope, run_id).await?;
+            &params,
+        ),
+        memory_writes(client, scope, run_id),
+    );
+    let rows = crate::create_agent_run::own_failure(rows.map_err(agent_run_database_error))?;
+    let memory_writes = crate::create_agent_run::own_failure(memory_writes)?;
+    let rows = rows?;
+    let mut results = memory_writes?;
     for row in rows {
         let position = RunCallPosition {
             decision_position: row.get(/*idx*/ 0),
@@ -62,12 +65,10 @@ pub(crate) async fn load(
         }
         let record: serde_json::Value =
             serde_json::from_str(row.get(/*idx*/ 4)).map_err(agent_run_parse_error)?;
-        let mut locations: Vec<ProseChangeLocationInspect> =
+        let locations: Vec<ProseChangeLocationInspect> =
             serde_json::from_value::<Option<_>>(record["locations"].clone())
                 .map_err(agent_run_parse_error)?
                 .unwrap_or_default();
-        crate::prose_change_location_read::hydrate(client, scope, &decision_id, &mut locations)
-            .await?;
         let proposal = AgentRunResultInspect::Proposal {
             decision_id,
             proposal_id: record["proposal_id"]
@@ -78,7 +79,42 @@ pub(crate) async fn load(
         };
         results.push((position, proposal));
     }
-    let answer = match closing {
+    Ok(results)
+}
+
+/// Gives each location of each Proposal of `results` the current state of its Proposal operation.
+/// The reads of all locations go together.
+pub(crate) async fn hydrate(
+    client: &crate::statement_cache::Client,
+    scope: &ProjectScope,
+    results: &mut [CallResult],
+) -> Result<(), CreateAgentRunError> {
+    let proposals = results.iter_mut().filter_map(|(_, result)| match result {
+        AgentRunResultInspect::Proposal {
+            decision_id,
+            locations,
+            ..
+        } => Some(crate::prose_change_location_read::hydrate(
+            client,
+            scope,
+            decision_id,
+            locations,
+        )),
+        AgentRunResultInspect::ResearchArtifact { .. }
+        | AgentRunResultInspect::MemoryWrite { .. }
+        | AgentRunResultInspect::Answer { .. } => None,
+    });
+    crate::create_agent_run::in_statement_order(crate::statement_cache::together(proposals).await)
+        .map(|_| ())
+}
+
+/// The final answer result of a Run with the status `status`. `closing` is the Decision of its
+/// active RunStep, which gives the final answer text.
+pub(crate) fn answer(
+    status: AgentRunStatus,
+    closing: &AgentRunDecisionInspect,
+) -> Option<AgentRunResultInspect> {
+    match closing {
         AgentRunDecisionInspect::Advisory {
             decision_id, text, ..
         } if status == AgentRunStatus::Completed && !text.is_empty() => {
@@ -88,8 +124,7 @@ pub(crate) async fn load(
             })
         }
         _ => None,
-    };
-    Ok(storyos_core::run_results(results, answer))
+    }
 }
 
 /// The change of each settled `write_memory` call of the Run, from the version row that the call

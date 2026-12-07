@@ -216,6 +216,31 @@ impl Client {
     }
 }
 
+/// Runs `futures` together and gives their outputs in the order of the list. Each poll polls the
+/// futures in that order, so their statements on one [`Client`] go in that order (#2117).
+pub(crate) async fn together<F: Future>(futures: impl IntoIterator<Item = F>) -> Vec<F::Output> {
+    let mut running: Vec<_> = futures.into_iter().map(Box::pin).collect();
+    let mut outputs: Vec<Option<F::Output>> = running.iter().map(|_| None).collect();
+    std::future::poll_fn(|context| {
+        let mut ready = true;
+        for (future, output) in running.iter_mut().zip(&mut outputs) {
+            if output.is_none() {
+                match future.as_mut().poll(context) {
+                    Poll::Ready(value) => *output = Some(value),
+                    Poll::Pending => ready = false,
+                }
+            }
+        }
+        if ready {
+            Poll::Ready(())
+        } else {
+            Poll::Pending
+        }
+    })
+    .await;
+    outputs.into_iter().flatten().collect()
+}
+
 /// A transaction on a [`Client`]; it rolls back on drop, as the driver transaction does.
 pub(crate) struct Transaction<'a> {
     transaction: tokio_postgres::Transaction<'a>,

@@ -7,27 +7,16 @@ use storyos_application::{AgentRunDecisionInspect, CreateAgentRunError, ProjectS
 
 use crate::create_agent_run::agent_run_database_error;
 
-/// Replaces the final answer `decision`, or the absent decision, of the completed Run `run_id`
-/// with the research synthesis of its Research Artifact, when the Run has one.
-pub(crate) async fn derive(
+/// The rows `(research_artifact_id, decision_id, continuation_binding_id)` of the Research
+/// Artifacts of the completed Run `run_id`. `derive` checks their count only when the decision
+/// uses them.
+pub(crate) async fn research_artifacts(
     client: &crate::statement_cache::Client,
     scope: &ProjectScope,
     run_id: &str,
-    decision: &mut AgentRunDecisionInspect,
-) -> Result<(), CreateAgentRunError> {
-    let answer_binding = match decision {
-        AgentRunDecisionInspect::Advisory {
-            continuation_binding_id,
-            ..
-        } => Some(continuation_binding_id.clone()),
-        AgentRunDecisionInspect::Absent => None,
-        AgentRunDecisionInspect::ProseChange { .. }
-        | AgentRunDecisionInspect::ResearchSynthesis { .. }
-        | AgentRunDecisionInspect::ToolRequest { .. }
-        | AgentRunDecisionInspect::ExecutionRefused { .. } => return Ok(()),
-    };
-    let Some(row) = client
-        .query_opt(
+) -> Result<Vec<tokio_postgres::Row>, CreateAgentRunError> {
+    client
+        .query(
             "SELECT artifact.research_artifact_id::text, artifact.decision_id::text, last.continuation_binding_id::text
                FROM storyos.agent_runs AS run
                JOIN storyos.research_artifacts AS artifact
@@ -53,9 +42,35 @@ pub(crate) async fn derive(
             ],
         )
         .await
-        .map_err(agent_run_database_error)?
-    else {
-        return Ok(());
+        .map_err(agent_run_database_error)
+}
+
+/// Replaces the final answer `decision`, or the absent decision, of a completed Run with the
+/// research synthesis of its one `research_artifacts` row, when the Run has one.
+pub(crate) fn derive(
+    research_artifacts: &[tokio_postgres::Row],
+    decision: &mut AgentRunDecisionInspect,
+) -> Result<(), CreateAgentRunError> {
+    let answer_binding = match decision {
+        AgentRunDecisionInspect::Advisory {
+            continuation_binding_id,
+            ..
+        } => Some(continuation_binding_id.clone()),
+        AgentRunDecisionInspect::Absent => None,
+        AgentRunDecisionInspect::ProseChange { .. }
+        | AgentRunDecisionInspect::ResearchSynthesis { .. }
+        | AgentRunDecisionInspect::ToolRequest { .. }
+        | AgentRunDecisionInspect::ExecutionRefused { .. } => return Ok(()),
+    };
+    let row = match research_artifacts {
+        [] => return Ok(()),
+        [row] => row,
+        // The read of one row refused more than one row before the reads went together (#2117).
+        [_, _, ..] => {
+            return Err(CreateAgentRunError::Unavailable(Box::new(
+                std::io::Error::other("The completed Run has more than one Research Artifact"),
+            )));
+        }
     };
     *decision = AgentRunDecisionInspect::ResearchSynthesis {
         decision_id: row.get(/*idx*/ 1),

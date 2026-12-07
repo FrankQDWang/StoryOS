@@ -20,14 +20,14 @@ pub(crate) async fn hydrate_locations(
 }
 
 /// Gives each opened or revised location of the Decision `decision_id` the current state of its
-/// Proposal operation.
+/// Proposal operation. The reads of all locations go together.
 pub(crate) async fn hydrate(
     client: &crate::statement_cache::Client,
     scope: &ProjectScope,
     decision_id: &str,
     locations: &mut [ProseChangeLocationInspect],
 ) -> Result<(), CreateAgentRunError> {
-    for location in locations {
+    let reads = locations.iter_mut().filter_map(|location| {
         let (ProseChangeLocationOutcome::Opened {
             proposal_id,
             operation_id,
@@ -39,8 +39,10 @@ pub(crate) async fn hydrate(
             ..
         }) = &location.outcome
         else {
-            continue;
+            return None;
         };
+        let (proposal_id, operation_id) = (proposal_id.clone(), operation_id.clone());
+        Some(async move {
         location.current = client.query_opt(
             "SELECT head.current_revision_id::text, revision.generation, revision.validation,
                     revision.closure, operation.resolution, operation.reservation_state
@@ -73,6 +75,9 @@ pub(crate) async fn hydrate(
             revision_id: row.get(0), generation: row.get(1), validation: row.get(2), closure: row.get(3),
             resolution: row.get(4), reservation_state: row.get(5),
         });
-    }
-    Ok(())
+        Ok(())
+        })
+    });
+    crate::create_agent_run::in_statement_order(crate::statement_cache::together(reads).await)
+        .map(|_| ())
 }
