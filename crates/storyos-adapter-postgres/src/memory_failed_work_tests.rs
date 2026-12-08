@@ -8,7 +8,7 @@ use storyos_adapter_fake_destination::FakeDestination;
 use storyos_application::{
     AuthorEditSettlementEffect, CreatePurpose, DestinationRequest, ModelProviderAdapter,
     ModelStreamSink, NoContractFaults, Observation, PreDispatchRefusal, PreparedRequest,
-    ProjectScope, complete_agent_run,
+    ProjectScope, RejectionCondition, complete_agent_run,
 };
 
 use crate::shared_tests::agent_run_read_chapter::project;
@@ -61,7 +61,8 @@ impl ModelProviderAdapter for RejectsMemoryWork {
         match prepared {
             Exchange::Fake(prepared) => FakeDestination.exchange(prepared, sink).await,
             Exchange::Rejected => Observation::Rejected {
-                reason: "invalid_request".to_owned(),
+                condition: RejectionCondition::NoCondition,
+                detail: "invalid_request".to_owned(),
             },
         }
     }

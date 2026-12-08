@@ -3,7 +3,7 @@
 use storyos_application::{
     CacheUse, ClaimedAgentRun, CompleteAgentRunError, CreatePurpose, CreateRequest, DeclaredTarget,
     DispatchClaim, ModelResponse, ModelUsage, Observation, PriorInput, PriorResponseCalls,
-    RequestAttempt, RequestContextItem,
+    RejectionCondition, RequestAttempt, RequestContextItem,
 };
 use storyos_core::{
     AgentDecisionOutcome, FinishRuleOutcome, ResponseDisposition, ResponseFacts, apply_finish_rule,
@@ -37,18 +37,6 @@ pub(crate) async fn record_create(
             )
             .await;
         }
-        // A real adapter appends the native code after the condition.
-        Observation::Rejected { reason }
-            if !probe
-                && request.previous_response_reference.is_some()
-                && matches!(
-                    reason.split(':').next(),
-                    Some("continuation_expired" | "continuation_unusable")
-                ) =>
-        {
-            return record_continuation_rejection(client, claim, run, dispatch, request, &reason)
-                .await;
-        }
         Observation::NotSubmitted => {
             return persist_create_result(
                 client,
@@ -59,15 +47,22 @@ pub(crate) async fn record_create(
             )
             .await;
         }
-        Observation::Rejected { reason } => {
-            return persist_create_result(
-                client,
-                claim,
-                run,
-                no_response(dispatch, CreateSettlement::Rejected(&reason)),
-                retained,
-            )
-            .await;
+        Observation::Rejected { condition, detail } => {
+            let reference_condition = match condition {
+                RejectionCondition::ContinuationExpired => Some("confirmed_expired"),
+                RejectionCondition::ContinuationUnusable => Some("confirmed_unusable"),
+                RejectionCondition::InputTooLong | RejectionCondition::NoCondition => None,
+            }
+            .filter(|_| !probe && request.previous_response_reference.is_some());
+            let Some(confirmed) = reference_condition else {
+                let detail = detail.as_str();
+                let result =
+                    no_response(dispatch, CreateSettlement::Rejected { condition, detail });
+                return persist_create_result(client, claim, run, result, retained).await;
+            };
+            let rejection = (confirmed, condition.text(&detail));
+            return record_continuation_rejection(client, claim, run, dispatch, request, rejection)
+                .await;
         }
     };
     let declared: Vec<_> = request
@@ -451,13 +446,8 @@ async fn record_continuation_rejection(
     run: &RunPhaseRow,
     dispatch: &DispatchClaim,
     request: &CreateRequest,
-    reason: &str,
+    (reference_condition, rejection): (&str, String),
 ) -> Result<WorkPhase, CompleteAgentRunError> {
-    let condition = if reason.starts_with("continuation_expired") {
-        "confirmed_expired"
-    } else {
-        "confirmed_unusable"
-    };
     client
         .execute(
             "WITH confirmed AS (
@@ -487,8 +477,8 @@ async fn record_continuation_rejection(
                 &claim.project_scope.project_id.as_ref(),
                 &dispatch.model_attempt_id,
                 &request.previous_response_reference,
-                &condition,
-                &reason,
+                &reference_condition,
+                &rejection,
                 &run.assembly_manifest_id,
             ],
         )

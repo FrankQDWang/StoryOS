@@ -1,6 +1,6 @@
 //! The function calling probe through the Agent Plan dispatch path (ADR 0049).
 
-use storyos_application::{CreatePurpose, ToolProbeRequest};
+use storyos_application::{CreatePurpose, RejectionCondition, ToolProbeRequest};
 use storyos_core::{NativeStreamItem, StreamItemRole, StreamItemState, ToolProbe};
 
 use super::*;
@@ -167,7 +167,8 @@ async fn only_an_authorized_pending_tool_entry_dispatches_its_probe_with_no_deci
         (
             "b4e",
             Observation::Rejected {
-                reason: "continuation_unusable:previous_response_not_found".to_owned(),
+                condition: RejectionCondition::ContinuationUnusable,
+                detail: "previous_response_not_found".to_owned(),
             },
             pending,
             true,
@@ -175,7 +176,8 @@ async fn only_an_authorized_pending_tool_entry_dispatches_its_probe_with_no_deci
         (
             "b49",
             Observation::Rejected {
-                reason: "invalid_request".to_owned(),
+                condition: RejectionCondition::NoCondition,
+                detail: "invalid_request".to_owned(),
             },
             head,
             true,
@@ -183,7 +185,8 @@ async fn only_an_authorized_pending_tool_entry_dispatches_its_probe_with_no_deci
         (
             "b48",
             Observation::Rejected {
-                reason: "invalid_request".to_owned(),
+                condition: RejectionCondition::NoCondition,
+                detail: "invalid_request".to_owned(),
             },
             pending,
             false,

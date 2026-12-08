@@ -34,7 +34,7 @@ pub use update_plan_plan::{UPDATE_PLAN_SCRIPT, UPDATE_PLAN_STEPS};
 use storyos_application::{
     CacheUse, CreatePurpose, CreateRequest, DestinationRequest, ModelProviderAdapter,
     ModelResponse, ModelStreamSink, ModelUsage, Observation, PreDispatchRefusal, PreparedRequest,
-    PriorInput, ResponseReference, StreamControl, WirePayloadProjection,
+    PriorInput, RejectionCondition, ResponseReference, StreamControl, WirePayloadProjection,
 };
 use storyos_core::{
     ContextSourceClass, DeclaredTargetKind, HOST_FAKE_MAPPING_REVISION,
@@ -231,9 +231,13 @@ impl ModelProviderAdapter for FakeDestination {
                 tool_loop_plan::outside_script(create)
                     .then_some(tool_loop_plan::UNSCRIPTED_REQUEST_REASON)
             });
-        let plan = match (unanswered.or(rejection), unknown) {
-            (Some(reason), _) => FakePlan::Observed(Observation::Rejected {
-                reason: reason.to_owned(),
+        let rejected = unanswered
+            .map(|reason| (RejectionCondition::NoCondition, reason))
+            .or(rejection.map(|condition| (condition, "")));
+        let plan = match (rejected, unknown) {
+            (Some((condition, detail)), _) => FakePlan::Observed(Observation::Rejected {
+                condition,
+                detail: detail.to_owned(),
             }),
             (None, Some(reference)) => FakePlan::UnknownCreate(reference),
             (None, None) => {
@@ -464,7 +468,8 @@ fn summary(create: &CreateRequest) -> PreparedRequest<FakeExchange> {
         return PreparedRequest {
             projection: projection(digest, serialized_payload),
             prepared: FakeExchange(FakePlan::Observed(Observation::Rejected {
-                reason: recovery_plan::UNANSWERED_CALL_REASON.to_owned(),
+                condition: RejectionCondition::NoCondition,
+                detail: recovery_plan::UNANSWERED_CALL_REASON.to_owned(),
             })),
         };
     }

@@ -1,5 +1,6 @@
 use storyos_application::{
     CacheUse, ClaimedAgentRun, CompleteAgentRun, CompleteAgentRunError, ModelUsage,
+    RejectionCondition,
 };
 use storyos_core::{
     AgentDecisionKind, AgentDecisionOutcome, NativeStreamItem, ProseChangeCandidate,
@@ -39,7 +40,10 @@ pub(crate) enum CreateSettlement<'a> {
     /// Run continues from it.
     NoResult,
     NotSubmitted,
-    Rejected(&'a str),
+    Rejected {
+        condition: RejectionCondition,
+        detail: &'a str,
+    },
 }
 
 /// Records the stream and the Agent Decision of one Create exchange.
@@ -101,13 +105,14 @@ pub(crate) async fn persist_create_result(
         CreateSettlement::NotSubmitted => {
             payload["submission"] = serde_json::json!("not_submitted")
         }
-        CreateSettlement::Rejected(reason) => {
-            payload["rejection"] = serde_json::json!(reason);
-            // The author sees the refusal as one result sentence (ADR 0040). A real adapter
-            // appends the native code after the condition.
-            let capability = match reason.split(':').next() {
-                Some("input_too_long") => "conversation_too_long",
-                _ => "destination_refused",
+        CreateSettlement::Rejected { condition, detail } => {
+            payload["rejection"] = serde_json::json!(condition.text(detail));
+            // The author sees the refusal as one result sentence (ADR 0040).
+            let capability = match condition {
+                RejectionCondition::InputTooLong => "conversation_too_long",
+                RejectionCondition::ContinuationExpired
+                | RejectionCondition::ContinuationUnusable
+                | RejectionCondition::NoCondition => "destination_refused",
             };
             refusal = Some(serde_json::json!({
                 "kind": "execution_refused",

@@ -1,9 +1,15 @@
 use serde_json::{Value, json};
+use storyos_adapter_fake_destination::FakeDestination;
 use storyos_application::{
-    AgentRunDecisionInspect, AgentRunReadSelection, NoContractFaults, complete_agent_run,
-    inspect_agent_run,
+    AgentRunDecisionInspect, AgentRunReadSelection, CreateRequest, DestinationRequest,
+    ModelProviderAdapter, ModelStreamSink, NoContractFaults, Observation, PreDispatchRefusal,
+    PreparedRequest, ProjectScope, complete_agent_run, inspect_agent_run,
 };
-use storyos_core::AgentRunStatus;
+use storyos_core::{AgentRunStatus, ToolChoice};
+
+use crate::shared_tests::agent_run_finish_rule::{complete, conversation_of};
+use crate::shared_tests::model_gateway::{Admission, assisted_chapter};
+use crate::statement_cache::Client;
 
 use crate::shared_tests::agent_run_retrieval::{adapter, destination, real_run};
 use crate::shared_tests::agent_run_tool_exposure::{ADVISORY, finish_stream};
@@ -193,6 +199,125 @@ async fn a_final_answer_or_a_candidate_text_with_u0000_is_refused_and_the_next_f
                 finish(0, "settled", Value::Null),
                 finish(1, "settled", Value::Null),
             ]}),
+        )
+    );
+}
+
+/// The fake destination, sent each Create with `tool_choice: "none"`. Before the last RunStep the
+/// fake rejects such a request of `SCRIPT:always_text` with no condition.
+struct NoToolChoice;
+
+impl ModelProviderAdapter for NoToolChoice {
+    const ADAPTERS: &'static [storyos_core::ModelAdapter] = FakeDestination::ADAPTERS;
+    type Prepared = <FakeDestination as ModelProviderAdapter>::Prepared;
+
+    async fn prepare(
+        &self,
+        request: &DestinationRequest,
+    ) -> Result<PreparedRequest<Self::Prepared>, PreDispatchRefusal> {
+        let request = match request {
+            DestinationRequest::Create(create) => DestinationRequest::Create(CreateRequest {
+                tool_choice: ToolChoice::None,
+                ..create.clone()
+            }),
+            DestinationRequest::Retrieve(_) | DestinationRequest::Abort(_) => request.clone(),
+        };
+        FakeDestination.prepare(&request).await
+    }
+
+    async fn exchange(
+        &self,
+        prepared: Self::Prepared,
+        sink: &mut impl ModelStreamSink,
+    ) -> Observation {
+        FakeDestination.exchange(prepared, sink).await
+    }
+}
+
+/// For each Model Attempt of the Project with a rejection or a produced binding, in the order of
+/// its creation: its role, its stored rejection text, and the reference condition of its binding.
+async fn rejections(admin: &Client, scope: &ProjectScope) -> Value {
+    json_of(
+        admin,
+        "SELECT jsonb_agg(jsonb_build_array(attempt_role, payload->'rejection',
+                      payload #> '{produced_binding,reference_condition}')
+                      ORDER BY model_attempt_id)::text
+           FROM storyos.model_attempts
+          WHERE project_id = $1::text::uuid
+            AND (payload ? 'rejection' OR payload ? 'produced_binding')",
+        &[&scope.project_id.as_ref()],
+    )
+    .await
+}
+
+/// Completes a Run whose message ends with `script` on the fake destination, then a second Run in
+/// its Conversation. Returns the rejections of the Project.
+async fn continued_run(prefixes: [&str; 2], script: &str) -> Value {
+    let (store, admin) = stores().await;
+    let (scope, chapter_id) = assisted_chapter(&store, prefixes[0]).await;
+    let message = format!("Help with this passage. {script}");
+    let first = Admission {
+        message: &message,
+        ..Default::default()
+    }
+    .admit(&store, &scope, &chapter_id, prefixes[0])
+    .await;
+    complete(&store, &admin, &scope, &first).await;
+    let next = Admission {
+        message: "Help.",
+        conversation: conversation_of(prefixes[0]),
+        ..Default::default()
+    }
+    .admit(&store, &scope, &chapter_id, prefixes[1])
+    .await;
+    complete(&store, &admin, &scope, &next).await;
+    rejections(&admin, &scope).await
+}
+
+/// The stored rejection text of each condition that the fake destination gives is the text that
+/// the fake gave before the condition became a type, and a continuation condition confirms the
+/// reference condition of the prior binding.
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn each_rejection_condition_of_the_fake_stores_its_rejection_text() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let expired = continued_run(["4d6", "4d8"], "SCRIPT:reference-expires").await;
+    let unusable = continued_run(["4da", "4db"], "SCRIPT:reference-unusable").await;
+    let (store, admin) = stores().await;
+    let (scope, chapter_id) = assisted_chapter(&store, "4dd").await;
+    let refused = Admission {
+        message: "SCRIPT:always_text",
+        ..Default::default()
+    }
+    .admit(&store, &scope, &chapter_id, "4dd")
+    .await;
+    let claim = claim_run(&admin, scope.clone(), refused.clone()).await;
+    complete_agent_run(
+        &store,
+        &NoToolChoice,
+        &NoContractFaults,
+        &RuntimeClock,
+        &claim,
+    )
+    .await
+    .unwrap();
+    let no_condition = rejections(&admin, &scope).await;
+
+    // The expected texts are the texts that the code before the condition type stored.
+    assert_eq!(
+        (expired, unusable, no_condition),
+        (
+            json!([
+                ["decision", null, "confirmed_expired"],
+                ["rejected_create", "continuation_expired", null],
+                ["decision", null, null],
+            ]),
+            json!([
+                ["decision", null, "confirmed_unusable"],
+                ["rejected_create", "continuation_unusable", null],
+                ["decision", null, null],
+            ]),
+            json!([["decision", "unscripted_request", null]]),
         )
     );
 }

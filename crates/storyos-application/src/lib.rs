@@ -40,6 +40,7 @@ mod embedding_gateway;
 mod model_gateway;
 mod model_gateway_ports;
 mod model_lease_renewal;
+mod model_rejection;
 mod model_stream_commit;
 mod tool_gateway;
 mod tool_gateway_ports;
@@ -192,6 +193,7 @@ pub use model_gateway_ports::{
     RetrieveRequest, StreamControl, StreamStop, ToolOutput, ToolOutputOrigin, ToolProbeRequest,
     WirePayloadProjection, sent_earlier_turns,
 };
+pub use model_rejection::RejectionCondition;
 pub use open_proposal_list::{
     OpenProposalList, OpenProposalListItem, OpenProposalListReader, list_open_proposals,
 };
