@@ -73,5 +73,12 @@ class RequestTests(unittest.TestCase):
             with self.subTest(name), self.assertRaisesRegex(review.Refused, refusal):
                 request_text(2, pull(comments))
 
+class NextStepTests(unittest.TestCase):
+    def test_only_a_failed_last_round_gives_the_small_fix_rule(self):
+        self.assertIn(review.SMALL_FIX, review.next_step(7, review.ROUNDS, passed=False))
+        for number, passed in ((1, False), (review.ROUNDS, True)):
+            self.assertNotIn(review.SMALL_FIX, review.next_step(7, number, passed))
+
+
 if __name__ == "__main__":
     unittest.main()

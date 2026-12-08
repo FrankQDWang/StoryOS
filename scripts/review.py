@@ -40,13 +40,14 @@ POLL = 20
 CODEX_WAIT_MS = 600000
 CODEX_WAITS = 6
 BROKER = "openai-codex/codex/.*/scripts/app-server-broker.mjs"
-LAST_ROUND = f"""PR {{pr}} had {ROUNDS} review rounds, and a fourth round is not permitted.
-Send the open blocking findings to the coordinator session. The coordinator can accept a small fix:
+SMALL_FIX = f"""Send the open blocking findings to the coordinator session. The coordinator can accept a small fix:
 1. The coordinator reviews the fix in a PR comment that names the new head.
-2. Add a test that fails before the fix. A fix that changes only documents, comments, or the PR body has no such test:
-   the review comment gives the source that proves each corrected sentence.
+2. Add a test that fails before the fix. A fix of only documents, comments, or the PR body has no such test.
+   Then the review comment gives the source that proves each corrected sentence: the code, the owner document,
+   or a command result.
 3. Run make check on the new head, put its Check Evidence Line in the PR body, and let the GitHub verify check pass.
 Then the coordinator review comment replaces the verdicts of round {ROUNDS}."""
+LAST_ROUND = f"PR {{pr}} had {ROUNDS} review rounds, and a fourth round is not permitted.\n{SMALL_FIX}"
 # A change to the diff of the ticket after a passed round needs a new round. A merge of the base does not.
 BASE_MERGE = ("When a later merge of the base changes only the head and not the diff of this ticket, do not start a new round: "
               "send the Check Evidence Line of the new head and the GitHub verify check to the coordinator.")
@@ -358,15 +359,19 @@ def review(pr, wait):
     print(f"Round {number} of {ROUNDS} for PR {pr}. Request: {path}")
     for axis, (result, _, url, _) in results.items():
         print(f"{axis}: {result} {url}")
-    if all(result == "PASS" for result, _, _, _ in results.values()):
-        print("Next: merge the current base into the branch. Then run make check one time on that head, or make "
-              "check-full when the ticket requires it. Put its Check Evidence Line in the PR body. Send the PR link and "
-              f"the verdict links to the coordinator session. {BASE_MERGE}")
-    elif number < ROUNDS:
-        print(f"Next: fix the blocking findings, commit, push, and run make review PR={pr} again. Run no make check "
-              "or make check-full before a round passes. The merge gate needs its line for the final head.")
-    else:
-        print("Next: this was the last round. Send the open blocking findings to the coordinator session.")
+    print(next_step(pr, number, all(result == "PASS" for result, _, _, _ in results.values())))
+
+
+def next_step(pr, number, passed):
+    """Return the instruction that a round prints after its verdicts."""
+    if passed:
+        return ("Next: merge the current base into the branch. Then run make check one time on that head, or make "
+                "check-full when the ticket requires it. Put its Check Evidence Line in the PR body. Send the PR link and "
+                f"the verdict links to the coordinator session. {BASE_MERGE}")
+    if number < ROUNDS:
+        return (f"Next: fix the blocking findings, commit, push, and run make review PR={pr} again. Run no make check "
+                "or make check-full before a round passes. The merge gate needs its line for the final head.")
+    return f"Next: this was the last round. {SMALL_FIX}"
 
 
 def main():
