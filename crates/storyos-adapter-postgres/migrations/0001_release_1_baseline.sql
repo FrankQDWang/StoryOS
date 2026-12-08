@@ -3785,7 +3785,7 @@ CREATE POLICY project_instruction_revisions_exact_scope ON storyos.project_instr
 
 GRANT SELECT,INSERT ON TABLE storyos.project_instruction_revisions TO storyos_runtime;
 
--- Agent Memory (ADR 0094)
+-- Agent Memory (ADR 0094 sections 3 and 4)
 
 CREATE TABLE storyos.project_memory_heads (
     owner_user_id uuid NOT NULL,
@@ -3921,7 +3921,7 @@ CREATE POLICY conversation_memory_settings_exact_scope ON storyos.conversation_m
 
 GRANT SELECT,INSERT ON TABLE storyos.conversation_memory_settings TO storyos_runtime;
 
--- The kind of an AgentRun (ADR 0094). A Run of the author has its Project Conversation, its
+-- The kind of an AgentRun (ADR 0094 section 5). A Run of the author has its Project Conversation, its
 -- Conversation Memory Settings revision, its Chapter, its author message, and the Receipt of
 -- `createAgentRun`. A background Run (`memory_capture`, `memory_consolidation`, `intent_pass`) and a Subrun
 -- (`subrun`, ADR 0103 section 3A) have none of them, so
@@ -4109,7 +4109,7 @@ GRANT SELECT,INSERT,UPDATE ON TABLE storyos.model_attempts TO storyos_runtime;
 -- A ToolCall of the Host Tools (`host_tools`, ADR 0091) executes in StoryOS: it settles with no
 -- Destination Attempt and no Outbound Disclosure Event. A member that failed its validation is a
 -- `refused` row with its arguments text as a JSON string and its reason as its result. When the Run
--- exposes no Tool with its name, it pins no Registration or ToolSpec (ADR 0091).
+-- exposes no Tool with its name, it pins no Registration or ToolSpec (ADR 0091 section 3).
 
 CREATE TABLE storyos.tool_calls (
     owner_user_id uuid NOT NULL,
@@ -4167,7 +4167,7 @@ GRANT SELECT,INSERT ON TABLE storyos.tool_calls TO storyos_runtime;
 
 GRANT UPDATE(state, refusal, destination_attempt_id, attempt, effect_outcome, result_text, result_digest, result_bytes) ON TABLE storyos.tool_calls TO storyos_runtime;
 
--- Embedding Attempts (ADR 0095). One row is one embedding request: the Destination Attempt
+-- Embedding Attempts (ADR 0095 section 3). One row is one embedding request: the Destination Attempt
 -- Admission Decision, the Operation Input Snapshot, the Wire Payload Projection, the Destination
 -- Attempt, and the Outbound Disclosure Event. A NULL settlement is OutcomeUnknown. The Project Export
 -- Archive does not hold these rows.
@@ -4199,7 +4199,7 @@ GRANT SELECT,INSERT ON TABLE storyos.embedding_attempts TO storyos_runtime;
 
 GRANT UPDATE(attempt, settlement) ON TABLE storyos.embedding_attempts TO storyos_runtime;
 
--- The passage index work of one Chapter (ADR 0095). A change of the Chapter marks the row
+-- The passage index work of one Chapter (ADR 0095 section 4). A change of the Chapter marks the row
 -- in the transaction of the change: the mark generation increases and the quiet time starts again.
 -- The work is not a Run. The Worker claims a row with a lease and a fence token, in the form of the
 -- export work, and the completion records the mark generation that it covered. The row is pending
@@ -4239,7 +4239,7 @@ CREATE POLICY passage_index_work_worker_update ON storyos.passage_index_work FOR
 
 GRANT SELECT,INSERT,UPDATE ON TABLE storyos.passage_index_work TO storyos_runtime;
 
--- Memory work schedules (ADR 0094). One row for each source of background Memory work:
+-- Memory work schedules (ADR 0094 sections 5 and 6). One row for each source of background Memory work:
 -- its kind, its source, and its due time, which can be empty. `source_id` is the identity of the source.
 -- The source of the kind `conversation_capture` is a Project Conversation, and `conversation_id` names it
 -- too. The completion of a Run of the author in the Conversation sets the due time in the transaction of
@@ -4313,7 +4313,7 @@ CREATE POLICY agent_run_events_exact_scope ON storyos.agent_run_events USING (((
 
 GRANT SELECT,INSERT ON TABLE storyos.agent_run_events TO storyos_runtime;
 
--- Memory Entry reads (ADR 0094). A settled `read_memory_entry` call writes one row in
+-- Memory Entry reads (ADR 0094 sections 4 and 8). A settled `read_memory_entry` call writes one row in
 -- the transaction that settles it: the ToolCall, its Run, and the entry version that StoryOS gave to
 -- the Run. The newest row of an entry is the time of its last read. A refused read writes no row. The
 -- runtime role can only read and insert them.
@@ -4342,7 +4342,7 @@ CREATE POLICY memory_entry_reads_exact_scope ON storyos.memory_entry_reads USING
 
 GRANT SELECT,INSERT ON TABLE storyos.memory_entry_reads TO storyos_runtime;
 
--- Memory captures (ADR 0094). One row for each capture: its source, its background
+-- Memory captures (ADR 0094 sections 5 and 8). One row for each capture: its source, its background
 -- Run, its start time, its state, and its outcome. The source is a Project Conversation with the first
 -- and the last Run whose messages the capture read and the Conversation Memory Settings revision that
 -- permitted it, or a Chapter with its Revision. The Run pins the Model Registration, and thus the
@@ -4389,7 +4389,7 @@ GRANT SELECT,INSERT ON TABLE storyos.memory_captures TO storyos_runtime;
 
 GRANT UPDATE(state, outcome, failure_reason) ON TABLE storyos.memory_captures TO storyos_runtime;
 
--- Memory Observations (ADR 0094). One row for each item of the settled list of a
+-- Memory Observations (ADR 0094 sections 5, 7, and 8). One row for each item of the settled list of a
 -- capture, in list order from position 1: its kind, its state, and its type, title, and text, or for a
 -- conflict its entry number and reason. An observation waits until a consolidation pass consumes it,
 -- and it stays as the record of its capture. The runtime
@@ -4425,7 +4425,7 @@ GRANT SELECT,INSERT ON TABLE storyos.memory_observations TO storyos_runtime;
 
 GRANT UPDATE(state) ON TABLE storyos.memory_observations TO storyos_runtime;
 
--- Memory consolidation passes (ADR 0094). One row for each pass: its background Run,
+-- Memory consolidation passes (ADR 0094 sections 6 and 8). One row for each pass: its background Run,
 -- its start time, the Memory revision that it pinned, and the observations of its input in input
 -- order as [capture, position] pairs. The settled call of `apply_memory_operations` gives the outcome
 -- and each operation of the reply with its result. The runtime role can read and insert a row, it can
@@ -4645,7 +4645,7 @@ CREATE POLICY research_artifacts_exact_scope ON storyos.research_artifacts USING
 
 GRANT SELECT,INSERT ON TABLE storyos.research_artifacts TO storyos_runtime;
 
--- SkillPackage Snapshots (S6-01b, ADR 0089)
+-- SkillPackage Snapshots (S6-01b, ADR 0089 section 2)
 -- Each Snapshot is one complete package of the Skill set of the deployment, content-addressed by
 -- its package digest, a record of one Project. The createAgentRun that first offers the digest to
 -- the Project writes it. Each Run pins its Skill catalog: the name and the package digest of each
