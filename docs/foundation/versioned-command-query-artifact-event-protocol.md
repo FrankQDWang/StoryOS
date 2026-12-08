@@ -2214,7 +2214,7 @@ Observations with `record_memory_observations`. A consolidation pass gets each
 current entry with its text and the waiting observations in its request, and it
 applies its operations with `apply_memory_operations`. Each written version has
 its cause, and each applied write increases the Memory revision of the Project
-by one. No Artifact and no generated document set holds Agent
+by one. No Tool Artifact and no generated document set holds Agent
 Memory, and no public command starts a capture or a consolidation. The
 [Memory owner](fiction-memory-and-research-provenance-semantics.md) and ADR 0094
 give the complete model.

@@ -407,7 +407,7 @@ generic event or JSON bucket.
 
 | Record | Catalog family | Durable meaning |
 |---|---|---|
-| Conversation Messages, Memory Document revisions, and source summaries | `artifact-proposal-draft` | Messages keep their own kind; Memory Documents use the existing Tool Artifact envelope, Creator, payload, revision, and provenance rules |
+| Conversation Messages and source summaries | `artifact-proposal-draft` | Messages keep their own kind |
 | Project Conversation identity, current Memory settings and revision history, and Run settings binding | `operational-run-mailbox` | Conversation-scoped state and admission evidence; neither manuscript authority nor a Provider session |
 | Memory Publication, exact member revisions, current publication pointer, extraction inputs and outcomes, and consolidation progress | `operational-run-mailbox` | Durable maintenance and publication evidence with fenced live state; references Artifact payloads without copying them |
 | ModelContinuationBinding, Context Compaction Projection, exact Attempt and known input/source references | `operational-context-disclosure` | Immutable context and external-operation evidence; preserves sent content, stored reference, Provider report, and Provider-opaque distinctions |

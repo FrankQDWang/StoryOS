@@ -197,7 +197,7 @@ disclosure. Ordinary writing needs no Memory setup or per-item confirmation.
 | 3 | Real conversation, Host, Context, persistence, AgentRun, and Proposal boundaries with a Contract-Faithful Fake Destination; typed streams, incremental/full input, current target and instruction updates, active compaction, continuation, and recovery fences. |
 | 4 | One qualified Agent Plan Responses journey with native continuation, streaming, valid caching behavior, response retrieval, truthful use evidence, and the accepted expiry and unknown-create recovery policies. |
 | 5 | StoryOS ToolCalls through the one Tool Gateway, with no Provider-hosted Operation (ADR 0084); native function/result correlation, research evidence, enforced bounds, and uncertain effects. |
-| 7 | Background extraction and consolidation, Memory Entry inspection and delete, selective recall, independent settings, and Memory lifecycle/export/restore. |
+| 7 | Background extraction and consolidation, Memory Entry inspection and delete, selective recall, independent settings, source restrictions, and Memory lifecycle/export/restore. |
 
 Each stage must qualify the resource and retention profiles needed by its new
 work before that work is enabled. Stage 3 uses controlled fake workloads;
@@ -458,7 +458,7 @@ durable AgentRun, or recovery foundations already required here.
 | S3-REQ-005 | Keep chat adjacent to and non-authoritative over the editor; a fake result, transcript message, MCP App, or Agent action cannot write authoritative prose or an outline. | Artifact, Core/Proposal, MCP App, and product-map owners |
 | S3-REQ-006 | Preserve typed native items, ordering, correlation, and provisional/complete/unknown outcomes. Exercise incremental and full-input continuation, current instructions and target updates, compaction between calls, confirmed expiry rebuild, original-result lookup, bounded unknown-create recovery, and cancellation. Only one complete validated durable Agent Decision may advance continuation. Inspect exact sent input, references, Provider reports, and opaque or missing evidence without claiming model understanding or Provider behavior. | Model Gateway, Context/Disclosure, deterministic verification, and retention owners |
 | S3-REQ-007 | Preserve the Stage 2 AI-independent journey as a release requirement even when the fake path is unavailable. | AI-independent editor owners and repository governance |
-| S3-REQ-008 | Deliver the complete accepted Proposal interaction contract: inline and Block scope, stable Operations, non-overlapping Proposals, safe Undo Accept that reopens the Proposal, and redo through a fresh Acceptance. Derive optional comparison from exact revisions and normalize adjacent fragmented matches into coherent replacement spans in comparison or diagnostics. This does not replace the editable candidate with a default diff interface. | Core/Proposal and Web Editor Session owners |
+| S3-REQ-008 | Deliver the complete accepted Proposal interaction contract: Block scope, stable Operations, non-overlapping Proposals, safe Undo Accept that reopens the Proposal, and redo through a fresh Acceptance. Derive optional comparison from exact revisions and normalize adjacent fragmented matches into coherent replacement spans in comparison or diagnostics. This does not replace the editable candidate with a default diff interface. | Core/Proposal and Web Editor Session owners |
 
 ### 6.2 Explicitly absent or prohibited
 
@@ -498,7 +498,7 @@ must bind to that main and the current owner contracts.
    calls. Inspect incremental/full input and unchanged historical records.
    Exercise confirmed reference expiry, original-result lookup, the permitted
    single unknown-create successor, and cancellation with scripted outcomes.
-6. Exercise inline and Block Proposals, multiple non-overlapping candidates,
+6. Exercise Block Proposals, multiple non-overlapping candidates,
    stable Operation decisions, Undo Accept,
    and redo. Verify the exact accepted state-machine outcomes.
 7. Turn the fake destination off and repeat the Stage 2 manual journey; the

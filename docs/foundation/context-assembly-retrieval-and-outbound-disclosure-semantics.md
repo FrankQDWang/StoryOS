@@ -19,8 +19,8 @@ This specification defines the logical contract by which StoryOS determines,
 discovers, qualifies, selects, projects, records, and discloses context for one
 operation. It governs each StoryOS-controlled submission to a model, Tool,
 MCP server, embedding service, telemetry sink, or other processing destination.
-ADR 0033 owns model continuation, and ADR 0035 owns background Project Memory.
-StoryOS performs no Provider-hosted Operation (ADR 0084).
+ADR 0033 and ADR 0035 give the reasons for model continuation and background
+Project Memory. StoryOS performs no Provider-hosted Operation (ADR 0084).
 
 The contract exists to make a stable editor-integrated discovery-writing Agent
 useful without turning retrieval, prompt construction, provider sessions, or

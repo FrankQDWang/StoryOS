@@ -854,7 +854,8 @@ For a Withdrawal, the names `CurrentProducerWithdrew`, `CurrentProducerOwned`,
 and current-producer `WithdrawProposal` keep the words "current producer". In
 these names, the current producer is the producer of the Proposal.
 
-All first domain attempts produce one `DomainReceipt`. Pre-domain schema,
+Each first domain attempt produces one `DomainReceipt`, except a generation
+batch and a validation attempt (section 7.7). Pre-domain schema,
 scope, authorization, Admission, idempotency, or cause failures follow section
 7.1 and produce no domain Receipt. Applied results are a closed discriminated
 union rather than one Proposal-shaped record with implicit empty fields:
@@ -966,15 +967,15 @@ evidence, not schema fields.
 ### 7.7 Non-author production and validation settlement
 
 `AppendProposalGenerationBatch` and `ValidateProposal` are not author commands.
-Their first domain attempts produce a `DomainReceipt` and a `ValidationReceipt`
-respectively.
+An applied generation batch appends one Proposal Revision and produces one
+`ValidationReceipt`. It produces no `DomainReceipt`. A validation attempt
+produces a `ValidationReceipt`.
 
 Generation batch admission uses the exact `AgentRunDecision` cause. Validation
 keeps the exact cause of the command or committed transition that requested
-validation. None allocates an Authoritative Commit or Author Action. Exact
-duplicate batches and exact command retries return their existing Receipt;
-sequence gaps and digest mismatch settle as typed conflict without another
-Proposal Revision.
+validation. None allocates an Authoritative Commit or Author Action. A batch
+that Core does not apply writes no Proposal Revision and no `ValidationReceipt`,
+and the candidate revision is refused as `stale_candidate`.
 
 Automatic target-drift projection is caused by the exact authority-changing
 Transition that made a Proposal's proof non-current. It appends condition/event
@@ -1088,7 +1089,7 @@ empty. The closed allocation matrix is:
 | applied author Proposal decision | `DomainReceipt` | 0 | exactly 1 Forward | 0 | only the condition explicitly named by its closed result variant |
 | applied producer withdrawal | `DomainReceipt` | 0 | 0 | 0 | only the condition explicitly named by its closed result variant |
 | refused, conflicted, or no-effect Proposal decision | `DomainReceipt` | 0 | 0 | 0 | conflict condition only when returned |
-| generation batch attempt | `DomainReceipt` | 0 | 0 | 0 | 0 |
+| applied generation batch | `ValidationReceipt` | 0 | 0 | 0 | 0 |
 | validation attempt | `ValidationReceipt` | 0 | 0 | 0 | `ProposalConflict` exactly when result is `conflicted` |
 | `AcceptProposal.Applied` for an ordinary domain Proposal | `AcceptanceReceipt` | exactly 1 | exactly 1 Forward | 0 | 0 |
 | `AcceptProposal.Invalid` | `AcceptanceReceipt` | 0 | 0 | 0 | validation becomes `invalid` |

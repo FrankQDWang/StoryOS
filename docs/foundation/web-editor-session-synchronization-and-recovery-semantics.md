@@ -1661,7 +1661,7 @@ The result consumer is likewise closed:
 | `AcceptProposal.Conflicted` | project its exact `ProposalConflict`; expose accept/reject/copy as the `ProposalConflict` row above |
 | `AcceptProposal.Refused` | project the exact returned current target; expose only controls permitted by that current state and never imply Acceptance. After a Core refusal, the status line of the open Proposal shows the refusal text until the next decision or a new Proposal Revision. For `missing_target`, the text tells that the target paragraph is not in the Chapter and that Reject closes the Proposal. getProposal does not return the Core refusal, so the text stays through a reload only from the Local Edit Journal of the same browser profile and journal partition. |
 | `RejectProposalOperations` applied | selected Operations become `rejected`; remove their accept/reject controls |
-| `WithdrawProposal` applied | closure becomes `withdrawn`; remove accept/reject and expose only supersede when current state permits |
+| `WithdrawProposal` applied | closure becomes `withdrawn`; remove each Operation of the Proposal and its controls from the display |
 | `SupersedeProposal` applied | project terminal `superseded`; remove every active Proposal control |
 | any explicit decision `Refused`, `Conflicted`, or `NoEffect` | project the returned `DecisionCurrentTarget` and condition exactly; allocate no lifecycle change locally and derive controls only from that returned current target |
 | exact retry of any settled explicit command | replay the same Receipt, event identities, Heads, and controls; create no duplicate transition or surface |

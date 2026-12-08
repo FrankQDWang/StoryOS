@@ -1537,10 +1537,8 @@ external capability evidence remains distinct from exact account acceptance.
   selected Provider, continuation bindings, current admission, complete results,
   compaction, one-successor recovery, and cancellation fences.
 - **[S8]** [ADR 0034](../adr/0034-bound-provider-hosted-tool-operations.md):
-  complete hosted intake/Tool/outward/effect/resource bounds, Approval targets,
-  single physical accounting, report/unknown evidence, and result/recovery limits.
-  [ADR 0084](../adr/0084-execute-the-research-tool-in-storyos-and-perform-no-provider-hosted-operation.md) withdrew its hosted parts and keeps the Tool Gateway and the
-  Tool Approval with one StoryOS ToolCall target.
+  the Tool Gateway and the Tool Approval with one StoryOS ToolCall target.
+  StoryOS performs no Provider-hosted Operation ([ADR 0084](../adr/0084-execute-the-research-tool-in-storyos-and-perform-no-provider-hosted-operation.md)).
 - **[S9]** [Memory contract](fiction-memory-and-research-provenance-semantics.md):
   bounded extraction/consolidation, publication, selective recall, ordinary
   corrections, fallible source links, and actual retained-copy restrictions.
