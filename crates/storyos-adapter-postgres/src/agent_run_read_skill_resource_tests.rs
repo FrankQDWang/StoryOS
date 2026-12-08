@@ -374,11 +374,16 @@ async fn a_read_of_an_empty_file_or_a_file_of_white_space_gives_its_exact_text()
             ]
         ])
     );
+    // The first request after each call sends its output.
+    let sent = sent(&admin, &run_id).await;
     assert_eq!(
-        sent(&admin, &run_id).await[2][3],
+        json!([sent[1][3], sent[2][3]]),
         json!([
-            ["call_read_skill_resource_0", ""],
-            ["call_read_skill_resource_1", " \n"],
+            [["call_load_skill_0", skill_md(&blank)]],
+            [
+                ["call_read_skill_resource_0", ""],
+                ["call_read_skill_resource_1", " \n"],
+            ]
         ])
     );
     let record = read_record(&admin, &run_id, 2).await;
@@ -435,7 +440,9 @@ async fn seventeen_reads_of_one_file_settle_sixteen_and_refuse_the_last_at_the_l
     ]);
     expected.extend([refused(SkillResourceRefusal::ReadLimit), finish()]);
     assert_eq!(calls(&admin, &run_id).await, json!(["completed", expected]));
-    let call_ids: Vec<Value> = sent(&admin, &run_id).await[2][3]
+    let sent = sent(&admin, &run_id).await;
+    assert_eq!(sent[1][3], json!([["call_load_skill_0", skill_md(&notes)]]));
+    let call_ids: Vec<Value> = sent[2][3]
         .as_array()
         .unwrap()
         .iter()
