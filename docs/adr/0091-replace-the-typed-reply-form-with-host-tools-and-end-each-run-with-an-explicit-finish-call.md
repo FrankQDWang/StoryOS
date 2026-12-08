@@ -6,14 +6,14 @@ The author decided this on 2026-11-12 in conversation, before the Skill tickets 
 
 At `main` `8aa2bcb3`, the model gives its result in two different ways:
 
-- **A typed reply form.** The Host instructions tell the model to reply with one JSON object in the message text: an answer, a clarification, a prose change, or a research synthesis ([ADR 0062](0062-make-the-exact-selection-references-of-a-message-the-working-target.md), [ADR 0071](0071-let-the-agent-grow-a-block-proposal-over-adjacent-chapter-blocks.md), [ADR 0087](0087-record-a-research-synthesis-as-one-immutable-research-artifact.md)). The adapter parses that text. A text that does not parse becomes an answer, and the Web client finds the malformed reply by its text. A prose change or a synthesis that fails its validation gives the RunStep no Agent Decision, and the Run completes with no result. The model never reads the reason.
+- **A typed reply form.** The Host instructions tell the model to reply with one JSON object in the message text: an answer, a clarification, a prose change, or a research synthesis ([ADR 0087](0087-record-a-research-synthesis-as-one-immutable-research-artifact.md)). The adapter parses that text. A text that does not parse becomes an answer, and the Web client finds the malformed reply by its text. A prose change or a synthesis that fails its validation gives the RunStep no Agent Decision, and the Run completes with no result. The model never reads the reason.
 - **A function call.** Since Stage 5, the model asks for web research with a native function call. StoryOS validates the call, executes it, and gives the result to the next RunStep ([ADR 0084](0084-execute-the-research-tool-in-storyos-and-perform-no-provider-hosted-operation.md), [ADR 0085](0085-reenter-each-settled-tool-result-through-context-assembly.md)).
 
 Other facts:
 
 - Stage 6 adds more Tools that StoryOS itself executes. Each new Tool and each new test would be built on the two ways.
-- A response that holds a function call with no output cannot be the prior continuation binding of the next Run. ADR 0085 section 2 gives the reason: each native function call needs its output. The next Run then continues from an older response, and the model does not read that turn.
-- One Run has no limit on its RunSteps (ADR 0085, Consequences).
+- A response that holds a function call with no output cannot be the prior continuation binding of the next Run. ADR 0085 gives the reason: each native function call needs its output. The next Run then continues from an older response, and the model does not read that turn.
+- One Run had no limit on its RunSteps.
 - The recorded probe of 2026-11-03 did not qualify `tool_choice`, parallel function calls, more than one function, or a failed function output ([probe record](../research/agent-plan-function-calling-probe-2026-11-03.md)). The probe of 2026-11-12 qualified `tool_choice: "required"`, three function declarations, two function calls in one response, and a function output that is empty or reports a refusal. It did not qualify `tool_choice: "none"` ([probe record](../research/agent-plan-tool-choice-probe-2026-11-12.md)).
 
 ## Decision
@@ -26,7 +26,7 @@ The typed reply form goes. The Agent Decision of a RunStep is one of two things:
 
 A Host Tool is a Tool that StoryOS executes in its own process. It has no external destination, so its ToolCall has no Destination Attempt and no Outbound Disclosure Event. Its ToolCall record, its validation, and its result stay. A Host Tool can use one embedding request of its own Project before its result, as `hybrid_search_manuscript` does ([ADR 0095](0095-give-the-agent-the-whole-manuscript-through-host-tools-and-add-a-hybrid-search-with-pgvector-and-a-volcengine-embedding-model.md) section 1). That request has its own Embedding Attempt and its own Outbound Disclosure Event, and it is not a Destination Attempt of the ToolCall. StoryOS adds three Host Tools:
 
-- **`propose_edit`.** Its arguments are the block changes of one prose change. It runs the validation of the prose change reply (ADR 0061, ADR 0062, ADR 0071) and opens, revises, or grows the Proposal as that reply did. One call is one change set. Its result says that the Proposal waits for the decision of the author. One response accepts one `propose_edit` call, and the Host refuses a second call of the same response.
+- **`propose_edit`.** Its arguments are the block changes of one prose change. It runs the validation of the prose change reply and opens, revises, or grows the Proposal as that reply did. One call is one change set. Its result says that the Proposal waits for the decision of the author. One response accepts one `propose_edit` call, and the Host refuses a second call of the same response.
 - **`submit_research`.** Its arguments are the summary and the cited claims of one research synthesis. It runs the validation of ADR 0087 and records the Research Artifact. One Agent Decision has at most one Research Artifact, as ADR 0087 section 4 says, so the Host refuses a second call of the same response. One Run records at most one Research Artifact: after a call that recorded an Artifact, the Host refuses each later `submit_research` call of that Run.
 - **`finish`.** Its one argument `answer` is the final answer of the Run, and its result is empty. Section 4 gives its rule.
 
@@ -54,7 +54,7 @@ The author approved these numbers on 2026-11-12.
 | `propose_edit` calls of one Run that the validation can refuse | 3. After the third refusal, the Host refuses each later call, and the result tells the model to end the Run and to tell the author. |
 | RunSteps of one Run | 24. The request of the last RunStep has `tool_choice: "none"`. The text of its response is the final answer. The Host executes no function call of that response. A response with no text completes the Run with no result. |
 
-A steering input that only the last RunStep or no RunStep can read gets the `conflicted` answer of a Run that ended, and the Web Client sends it as the message of the next Run ([ADR 0062](0062-make-the-exact-selection-references-of-a-message-the-working-target.md), [#1480](https://github.com/FrankQDWang/StoryOS/issues/1480)).
+A steering input that only the last RunStep or no RunStep can read gets the `conflicted` answer of a Run that ended, and the Web Client sends it as the message of the next Run ([#1480](https://github.com/FrankQDWang/StoryOS/issues/1480)).
 
 ### 6. The panel shows each result of a Run
 
@@ -85,7 +85,7 @@ This change lands before the Skill tickets of Stage 6. Its first ticket is a rec
 ## Consequences
 
 - The parser of the reply form, the answer that an unparsed text becomes, the malformed reply sentence of the panel, and the refusal `tool_request_invalid` go. They went in #1463.
-- The validation rules of ADR 0062, ADR 0071, ADR 0085, and ADR 0087 stay, and they apply to one call.
+- The prose change validation and the validation rules of ADR 0087 stay, and they apply to one call.
 - Steering, compaction, and the recovery of an unknown Attempt work today only at the first RunStep position or have a bounded rule for a continuation ([ADR 0088](0088-recover-an-unknown-continuation-attempt-by-retrieval-and-one-bounded-successor.md)). Each Run now has more than one RunStep, so the tickets must make these paths correct at each position.
 - The fake model adapter emits function calls, and each test that it drives goes through the ToolCall path.
 - The output of a Host Tool call is a `tool_result` source, so each Run on the tool loop needs a grant with scope `project_writing_assistance_v3` ([ADR 0051](0051-record-the-standing-grant-scope-and-refuse-a-disclosure-outside-it.md)). A binding with an earlier scope gets new binding records at the next `createAgentRun`, and each new grant records the third scope. A Run that pins a grant with the first or second scope refuses at its closing request with `disclosure_outside_grant`.

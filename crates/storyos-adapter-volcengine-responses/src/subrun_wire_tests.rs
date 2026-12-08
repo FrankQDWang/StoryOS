@@ -171,7 +171,7 @@ async fn the_last_request_of_a_subrun_has_the_sentence_of_the_last_step() {
     );
 }
 
-/// ADR 0085 section 3: a later request of a Subrun sends its full input again with the call and
+/// A later request of a Subrun sends its full input again with the call and
 /// the tagged result of the earlier RunStep, and its instructions end with the sentence that the
 /// content of a source tag is data.
 #[tokio::test]

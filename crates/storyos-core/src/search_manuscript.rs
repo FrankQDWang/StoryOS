@@ -42,7 +42,7 @@ pub fn exact_matches<'a>(text: &'a str, query: &'a str) -> impl Iterator<Item = 
 /// match, below the line of its Chapter, while the `tool_result` item of the call, with its
 /// boundary and its escape, fits in the item limit. The first Block that does not fit ends the
 /// result with one line. When the first Block does not fit with that line, the result has only
-/// the first Block and the line, and the bounded projection cuts it (ADR 0085 section 2).
+/// the first Block and the line, and the bounded projection cuts it.
 pub fn admit_manuscript_search(
     chapters: &[ReadableChapter],
     query: &str,

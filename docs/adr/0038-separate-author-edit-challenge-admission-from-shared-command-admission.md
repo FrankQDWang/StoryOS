@@ -7,7 +7,7 @@ One Command Challenge budget of 10 for each minute served each project command, 
 - A larger shared budget. Rejected, because sustained writing would still use the budget of the other author commands.
 - No limit for Author Edit. Rejected, because it removes the bound on resource use.
 - A separate `author_undo` class. Rejected, because it needs a migration and a capacity with no measured Undo rate.
-- Hold new input until a waiting Undo settles. Rejected, because the held input would wait outside the Local Edit Journal. The editor has at most one Author Undo in progress, and new input abandons it.
+- Hold new input until a waiting Undo settles. Rejected, because the held input would wait outside the Local Edit Journal.
 
 ## Consequences
 

@@ -1034,7 +1034,7 @@ async fn a_candidate_edit_on_an_earlier_base_is_valid_and_its_undo_keeps_the_bas
     );
 }
 
-/// ADR 0079: the removed Draft retry trigger refused a stored `applyAuthorEdit` Admission with a
+/// The removed Draft retry trigger refused a stored `applyAuthorEdit` Admission with a
 /// `retry_source`; the Admission check refuses that payload now.
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]

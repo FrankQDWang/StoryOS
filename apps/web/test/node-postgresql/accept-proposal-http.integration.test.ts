@@ -11,7 +11,7 @@ import { UUID_V7, assertForeignRefused, createStory, drainLeftoverWork, freshNam
 } from "../support/http-harness.ts";
 import type { CommandInput, TestStory } from "../support/http-harness.ts";
 
-// The Profile Probe of the AuthoritativeRevision settlement profile (ADR 0075). The Author Edit test of
+// The Profile Probe of the AuthoritativeRevision settlement profile. The Author Edit test of
 // project-http is its second case.
 const server = serverForFile();
 

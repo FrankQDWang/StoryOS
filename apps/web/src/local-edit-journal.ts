@@ -137,7 +137,7 @@ export function recordTargetsCurrentBase(
 }
 
 /**
- * Gives what a record that follows a group binds (ADR 0065). Take the group that covers the record before the run
+ * Gives what a record that follows a group binds. Take the group that covers the record before the run
  * of the record. An applied group gives its installed base. A revised candidate group keeps its head. A record
  * that follows no group binds its own fields.
  */
@@ -511,7 +511,7 @@ export async function validatePayloadChains(
         block_kind: "paragraph" as const, text: checkpoint }];
     let blocks: ManuscriptBlock[];
     if (proposalTarget !== undefined) {
-      // The checkpoint of a candidate run that follows a group is the candidate text before the run (ADR 0065).
+      // The checkpoint of a candidate run that follows a group is the candidate text before the run.
       const runFirst = chainRecords[0]!;
       const prior = records.filter((record) => record.local_intent_sequence < runFirst.local_intent_sequence
         && record.proposal_target?.proposal_id === proposalTarget.proposal_id
@@ -530,7 +530,7 @@ export async function validatePayloadChains(
       }
       blocks = checkpointBlocks;
     } else if (chainRecords[0]!.follows_submission_group !== undefined) {
-      // The checkpoint of a run that follows a group is the text before the run (ADR 0065).
+      // The checkpoint of a run that follows a group is the text before the run.
       const runFirst = chainRecords[0]!.local_intent_sequence;
       const prior = records.filter((record) => record.local_intent_sequence < runFirst
         && record.proposal_target === undefined).at(-1);
@@ -625,7 +625,7 @@ async function validateCoverage(
       throw new Error("Journal Submission Group is corrupt");
     }
     const request = group.frozen_request_body;
-    // A group of records that follow a group binds what the group before it gives (ADR 0065).
+    // A group of records that follow a group binds what the group before it gives.
     const followed = coveredRecords[0] && followedBase(coveredRecords[0],
       { records, groups, ...(workingBoundary === undefined ? {} : { workingBoundary }) });
     if (followed === "waiting" || followed === "unbound"
@@ -753,7 +753,7 @@ export async function validateJournalSnapshot(
   const covered = await validateCoverage(workspace, records, groups, snapshot.workingBoundary);
   const pendingRecords = records.filter((record) => !covered.has(record.local_intent_sequence)
     && record.follows_submission_group === undefined);
-  // Each run of records that follow a group is one later group (ADR 0065).
+  // Each run of records that follow a group is one later group.
   const followers = records.filter((record) => !covered.has(record.local_intent_sequence)
     && record.follows_submission_group !== undefined);
   if (pendingRecords.some((record) =>
@@ -774,7 +774,7 @@ export async function validateJournalSnapshot(
   return validated;
 }
 
-/** A record that follows a group names an earlier group (ADR 0065). */
+/** A record that follows a group names an earlier group. */
 function validFollowsBinding(
   record: JournalIntentRecord,
   groups: JournalSubmissionGroup[],
@@ -895,7 +895,7 @@ function pendingProjectionFromSnapshot(
       }
     }
   }
-  // A record that follows a group stays active until its own group settles (ADR 0065).
+  // A record that follows a group stays active until its own group settles.
   const activeRecords = snapshot.records.filter((record) =>
     (record.follows_submission_group !== undefined || recordTargetsCurrentBase(record, base))
     && !resolvedSequences.has(record.local_intent_sequence));
@@ -1116,7 +1116,7 @@ async function persistCandidateSelection(
 ): Promise<PendingEditProjection> {
   const snapshot = await prepareJournalAppend(workspace);
   const projection = pendingProjectionFromSnapshot(workspace, snapshot);
-  // Input on the settled Revision of a run that follows a group keeps the stored Revision of that run (ADR 0065).
+  // Input on the settled Revision of a run that follows a group keeps the stored Revision of that run.
   const run = snapshot.records.at(-1);
   const edit = run?.follows_submission_group !== undefined && !snapshot.covered.has(run.local_intent_sequence)
     && run.proposal_target?.proposal_id === candidateEdit.target.proposal_id
@@ -1255,7 +1255,7 @@ async function persistAuthorEditUnit(
   const coveredSequences = snapshot.covered;
   const frozenGroup = snapshot.groups.find((group) => group.settlement?.kind === "unsettled");
   const lastRecord = snapshot.records.at(-1);
-  // Input while a group is unsettled, or after records that follow it, follows the latest group (ADR 0065).
+  // Input while a group is unsettled, or after records that follow it, follows the latest group.
   const followsGroup = frozenGroup !== undefined || snapshot.records.some((record) =>
     record.follows_submission_group !== undefined && !coveredSequences.has(record.local_intent_sequence));
   const latestGroup = [...snapshot.groups].sort((left, right) =>
@@ -1361,13 +1361,13 @@ async function persistAuthorEditUnit(
   }
   const retainedChains = new Set((snapshot.localRecovery ?? []).flatMap((item) => item.chains.map((chain) => chain.payload_chain_id)));
   const activeChains = chains.filter((chain) => !retainedChains.has(chain.payload_chain_id));
-  // Each run of records that follow a group has its own chain, so each later group collects alone (ADR 0065).
+  // Each run of records that follow a group has its own chain, so each later group collects alone.
   const followerChain = followsGroup && lastRecord?.follows_submission_group !== undefined
     && !coveredSequences.has(lastRecord.local_intent_sequence)
     ? activeChains.find((chain) => chain.payload_chain_id === lastRecord.payload_chain_ref) : undefined;
   const runFirst = followerChain && snapshot.records.find((item) =>
     item.payload_chain_ref === followerChain.payload_chain_id);
-  // Input after a settled group starts a new chain, also when the base did not change (ADR 0065).
+  // Input after a settled group starts a new chain, also when the base did not change.
   const baseChains = activeChains.filter((chain) => isOpenPayloadChainForBase(chain, base.snapshot_id,
     edit.candidate?.target) && !coveredSequences.has(chain.ordered_patch_refs.at(-1)?.local_intent_sequence ?? 0));
   const expectedProposalHeads = edit.candidate?.expectedProposalHeads ?? base.proposal_head_revision_ids;

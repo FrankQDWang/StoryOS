@@ -1,4 +1,4 @@
-//! Steering inputs at each RunStep position (ADR 0062, ADR 0091). A steering input has the
+//! Steering inputs at each RunStep position (ADR 0091). A steering input has the
 //! position of the RunStep that reads it: the RunStep after the one that was active when the Run
 //! retained it, or after the input before it. That RunStep reads the retained records of the
 //! active RunStep, also its Tool results.
@@ -23,7 +23,7 @@ pub(crate) struct NextInput {
 /// references and the candidate target of the requirement of `retained` move to each candidate
 /// that the active RunStep revised, and then to the current revision of each pending candidate.
 /// The Chapter text references move to the head of their Chapter. Thus the next RunStep reads
-/// the current text (ADR 0062, ADR 0071, ADR 0085, ADR 0091).
+/// the current text.
 pub(crate) async fn read_next(
     client: &crate::statement_cache::Client,
     claim: &ClaimedAgentRun,

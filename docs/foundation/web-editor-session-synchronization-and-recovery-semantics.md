@@ -1443,7 +1443,7 @@ most one candidate round trip.
 During a Challenge wait or an unknown outcome, input enters the Journal at once
 as records that follow the frozen group (section 3.2). The wait does not hold the
 queue. Each later run freezes only after the group before it applies, so the
-groups submit in strict intent order. ADR 0065 gives the complete rule.
+groups submit in strict intent order.
 
 This serial browser admission order prevents dependent edits from overtaking
 one another but is not Project authority order. An `ApplyAuthorEdit`

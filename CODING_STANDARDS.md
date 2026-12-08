@@ -44,7 +44,13 @@ A uniform Rust style keeps boundaries, call sites, and reviews legible across th
 
 ## Tests
 
-- Prove a behavior only at its Behavior Owner ([ADR 0075](docs/adr/0075-prove-each-behavior-at-one-behavior-owner.md)). Do not prove it again at another test layer.
+- Prove a behavior only at its Behavior Owner. Do not prove it again at another test layer. The Behavior Owners are:
+  - `storyos-core` and `storyos-application` unit tests: the pure rules of a command, its outcome for each input.
+  - `storyos-adapter-postgres` tests: the SQL semantics, the stored records, replay, retry, rollback, and damaged or historical stored evidence. Inside them, `command_sequence_tests/` owns the generic guarantees of the command sequence for each command row. A per-command adapter test owns only the classification and the effect rows of its command, its scope isolation, and its own refusals.
+  - `storyos-server` unit tests: the HTTP answer of an error that an HTTP test cannot make without a change to stored rows.
+  - HTTP tests under `apps/web/test/node-postgresql/`: the wire contract. These are the Smoke Check table, one Profile Probe for each settlement profile, for Author Undo compensation, and for export admission, and the files of cross-cutting HTTP behavior, for example host, Origin, Challenge rate, streams, Snapshot, diagnostics, Worker flows, exports, and process cuts. An HTTP test uses the helpers of `apps/web/test/support/http-harness.ts` and does not copy them, and a test file starts one Server for the file when its tests allow it. A Profile Probe does not change the stored rows of a command, its acknowledgement, or its evidence with SQL. Exception: the `altered_candidate` test of `acceptance-refusal-http.integration.test.ts` changes a stored candidate with SQL and proves that outcome through HTTP, because the recovery seed runs it and no adapter test changes a stored candidate. It stays until an adapter test owns the outcome and the seed makes the condition in another way.
+  - Browser-source tests: the Web Client.
+  - Exact-dist journeys: an end-to-end path through the packaged release.
 - Add a test only for a realistic observable regression, a non-trivial invariant or boundary, or a concrete bug. A code change or a coverage increase alone is not a reason for a test.
 - Prefer existing coverage at the public behavior boundary.
 - A change to Agent Loop behavior, tool execution, authorization, recovery, or other user-visible Agent semantics requires integration tests at the public boundary.
@@ -82,7 +88,7 @@ A uniform Rust style keeps boundaries, call sites, and reviews legible across th
 - Implement the side trait `ZeroAuthority` only when a zero-authority outcome writes effect or Activity rows. Then return it from `ProjectCommand::zero_authority`.
 - Name the command kind with a `storyos_contracts::CommandKind` variant. Do not write a command kind string.
 - An applied variant that writes a Forward Author Action names its own `ForwardCommand` entry. Give that entry its Author Undo Disposition in `ForwardCommand::disposition`: a compensation in the module of the forward command, or a Barrier.
-- Add rows to the table-driven contract suite (`command_sequence_tests/`) for each applied variant and zero-authority outcome. The rows prove replay equality, the declared records only, rollback, an in-progress exact retry, and pre-capture versus damaged evidence.
+- Add rows to the table-driven contract suite (`command_sequence_tests/`) for each applied variant and zero-authority outcome. The rows prove replay equality, the declared records only, rollback, an in-progress exact retry, pre-capture versus damaged evidence, the contention refusal, and the missing Admission.
 
 ## Migrations
 

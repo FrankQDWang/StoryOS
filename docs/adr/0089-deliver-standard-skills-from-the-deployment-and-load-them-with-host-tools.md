@@ -12,7 +12,7 @@ At `main` `963a6a3a`, the repository has these facts:
 
 - No Skill code, table, route, or Web control exists.
 - Each record of author content belongs to one Project. The only records that the Projects of a deployment share are the Model Registrations and the Tool Registrations.
-- No sandbox and no script runtime exists. The Tool Approval of Stage 5 was not built ([ADR 0083](0083-use-exa-as-the-first-mcp-research-destination-and-admit-it-through-project-tool-enablement.md) section 4), and [ADR 0084](0084-execute-the-research-tool-in-storyos-and-perform-no-provider-hosted-operation.md) withdrew the Provider sandbox.
+- No sandbox and no script runtime exists. The Tool Approval stays a contract for a later Stage, and [ADR 0084](0084-execute-the-research-tool-in-storyos-and-perform-no-provider-hosted-operation.md) withdrew the Provider sandbox.
 - A Run is a tool loop ([ADR 0091](0091-replace-the-typed-reply-form-with-host-tools-and-end-each-run-with-an-explicit-finish-call.md)). A Host Tool is a Tool that StoryOS itself executes: it has no external destination, and its result returns to the model in the next RunStep. Four Host Tools exist.
 - The operator of the deployment configures the model destination and the research destination, and that configuration is the consent ([ADR 0048](0048-use-the-deployment-model-destination-by-default.md), [ADR 0090](0090-make-web-research-available-in-each-project-without-an-enablement-switch.md)). `createAgentRun` writes the records of both destinations with no action of the author.
 - A new Context source class needs a new scope revision of the standing grant ([ADR 0051](0051-record-the-standing-grant-scope-and-refuse-a-disclosure-outside-it.md)).

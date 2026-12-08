@@ -402,7 +402,7 @@ export function BlockProposalDisplay({
   }
   const projections: BlockProposalProjection[] = [];
   const unavailable: ProposalRead[] = [];
-  // A Proposal whose target Block is not in the Chapter Head has no candidate projection. The author can only reject it (ADR 0064).
+  // A Proposal whose target Block is not in the Chapter Head has no candidate projection. The author can only reject it.
   const absentTargets: { proposalId: string; operationId: string; blockId: string; text: string;
     rejectEligible: boolean; retryRejection: boolean }[] = [];
   // The complete Server list decides which Proposals the editor shows. A locator only causes an earlier read.
@@ -578,7 +578,7 @@ export function BlockProposalDisplay({
         const refresh = response.effect.kind !== "applied" || !refreshedAcceptance.current.has(target.proposalId);
         if (response.effect.kind === "applied") {
           refreshedAcceptance.current.add(target.proposalId);
-          // A reference to the accepted candidate text now refers to the same text in the Chapter (ADR 0062).
+          // A reference to the accepted candidate text now refers to the same text in the Chapter.
           acceptDraftCandidates(scope, response.receipt, await acceptedCandidates(target.proposalId,
             response.receipt), response.effect.authoritative_revision.revision_id);
         }

@@ -213,7 +213,7 @@ pub(crate) async fn create_request(
                 .await?
         }
     };
-    // The outputs answer the response that the prior binding names (ADR 0085 section 3).
+    // The outputs answer the response that the prior binding names.
     let prior = match (&prior_binding, &previous_response_reference) {
         (Some(binding), Some(_)) => Some(
             crate::agent_run_prior_response::PriorResponse::load(

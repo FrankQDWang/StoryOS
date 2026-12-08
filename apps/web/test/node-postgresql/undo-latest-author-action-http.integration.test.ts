@@ -8,7 +8,7 @@ import { USER_A, UUID_V7, assertForeignRefused, createStory, drainLeftoverWork, 
 } from "../support/http-harness.ts";
 import type { CommandInput, TestProject, TestStory } from "../support/http-harness.ts";
 
-// The Profile Probe of the Author Undo compensation (ADR 0075).
+// The Profile Probe of the Author Undo compensation.
 const server = serverForFile();
 
 interface SequenceAlternative { readonly type: string; readonly pattern?: string }

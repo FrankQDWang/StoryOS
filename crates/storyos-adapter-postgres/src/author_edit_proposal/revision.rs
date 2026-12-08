@@ -9,7 +9,7 @@ use super::ProposalEditContext;
 use crate::author_edit::author_edit_database_error;
 
 /// Appends `revision_id` with `candidate_text` for the Operation of `context` and gives it a new
-/// Validation Receipt on its own base (ADR 0064). The Revision records that Operation and its
+/// Validation Receipt on its own base. The Revision records that Operation and its
 /// candidate before the edit.
 pub(crate) async fn append_proposal_revision_as(
     client: &Client,

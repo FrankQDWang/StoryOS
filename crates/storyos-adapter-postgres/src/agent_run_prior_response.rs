@@ -1,6 +1,6 @@
 //! The function calls of the prior response that a request names. The request gives exactly one
-//! output for each of them, because each native function call needs its output (ADR 0085
-//! section 3). The response comes from the prior binding of the request, not from a RunStep
+//! output for each of them, because each native function call needs its output (ADR 0085).
+//! The response comes from the prior binding of the request, not from a RunStep
 //! position: a RunStep that read a steering input before its request has no Model Attempt.
 
 use storyos_application::{

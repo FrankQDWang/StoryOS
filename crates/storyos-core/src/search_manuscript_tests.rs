@@ -198,7 +198,7 @@ fn the_search_stops_at_the_match_limit_of_the_author_search() {
     assert!(search(&above, "x").ends_with("\n[block 2: 1 match]\nxx"));
 }
 
-/// ADR 0052 and ADR 0085 section 2: the item of a result, with its boundary and its escape, is at
+/// ADR 0052: the item of a result, with its boundary and its escape, is at
 /// or below the item limit. Whole Blocks fit in manuscript order, and the first Block that does
 /// not fit ends the result with one line. A first Block that does not fit with that line is the
 /// only Block, and the bounded projection cuts it.

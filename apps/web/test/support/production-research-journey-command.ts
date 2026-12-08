@@ -189,7 +189,7 @@ export async function verifyProductionResearchJourney(context: BrowserContext): 
     await expect(page.locator("[data-assistant-result]")).toHaveText(INVALID_ANSWER);
 
     // The author cancels a Run in the panel while the fake Exa server holds its search answer. The cancel fences the
-    // dispatched ToolCall, and the Worker drops the exchange at its next lease renewal (ADR 0086, #1425).
+    // dispatched ToolCall, and the Worker drops the exchange at its next lease renewal (#1425).
     const held = mcp.hold();
     const cancelRun = await send(page, "再查一下 1890 年利物浦港口的早晨记录。");
     await pointAtFakes(setup.projectId, model.base, mcp.base);

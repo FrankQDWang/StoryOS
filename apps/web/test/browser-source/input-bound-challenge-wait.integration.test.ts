@@ -219,7 +219,7 @@ it("stops the Challenge wait when the input bound stops input, and recovers the 
     fireIdle(timers);
     await expect.poll(() => timers.some((timer) => timer.timeout === 7_000)).toBe(true);
 
-    // Each input during the wait enters the Journal. The bound counts the frozen group and the wait (ADR 0065).
+    // Each input during the wait enters the Journal. The bound counts the frozen group and the wait.
     let inputs = 0;
     while (manuscriptIsEditable(editor()) && inputs < 300) {
       await applyTrustedInput({ operation: "insert_text", text: "x" });
@@ -279,7 +279,7 @@ it("counts the recovered records that follow a group in the input bound after a 
     unmount();
 
     // The reload has no Challenge wait. The first input sends the frozen group, and it applies.
-    // The 9 recovered records that follow it stay unsettled and count in the bound (ADR 0065).
+    // The 9 recovered records that follow it stay unsettled and count in the bound.
     root = await mount([]);
     focusManuscriptEnd(manuscriptEditor(root, window), window);
     const inputs = await typeToBound(root);
@@ -304,7 +304,7 @@ it("counts the records that follow a group with an unknown outcome in the input 
     await expect.poll(() => server.authorEdits.length).toBe(1);
     await expect.poll(() => root.querySelector("[data-save-state]")?.getAttribute("data-save-state")).toBe("saving");
 
-    // No Challenge wait is active. The input follows the group, and the bound counts it (ADR 0065).
+    // No Challenge wait is active. The input follows the group, and the bound counts it.
     const inputs = await typeToBound(root);
     expect({ inputs, ...stopState(root), authorEdits: server.authorEdits.length })
       .toEqual({ inputs: 240, ...STOPPED, authorEdits: 1 });

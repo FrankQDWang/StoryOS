@@ -276,7 +276,7 @@ fn a_range_outside_the_chapter_is_refused_with_the_count_of_its_blocks() {
     );
 }
 
-/// ADR 0052 and ADR 0085 section 2: the item of a result, with its boundary and its escape, is at
+/// ADR 0052: the item of a result, with its boundary and its escape, is at
 /// or below the item limit. Whole Blocks fit from the first Block of the range, and the first
 /// Block that does not fit ends the result with one line. A first Block alone above the limit is
 /// the whole result, and the bounded projection cuts it.

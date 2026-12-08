@@ -10,7 +10,7 @@ import { TestServer, USER_A, UUID_V7, addVolume, assertForeignRefused, createPro
 } from "../support/http-harness.ts";
 import type { CommandInput, TestProject } from "../support/http-harness.ts";
 
-// The Profile Probe of export admission (ADR 0075). An export command is admit-only, so it has no conflict outcome.
+// The Profile Probe of export admission. An export command is admit-only, so it has no conflict outcome.
 const server = serverForFile();
 const EMPTY_MANUSCRIPT = "\n";
 const EMPTY_MANUSCRIPT_SHA256 = createHash("sha256").update(EMPTY_MANUSCRIPT).digest("hex");

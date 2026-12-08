@@ -17,11 +17,11 @@ The 1-based rank of one live Volume among the Project's live Volumes, or of one 
 _Avoid_: Storage key, physical row order, browser-owned order, tombstone-inclusive sequence
 
 **Current Chapter**:
-The optional Project-scoped pointer to the Chapter that is the author's present working location. Its absence on an Empty Project is lawful. The first Chapter on an Empty Project becomes the Current Chapter. A delete of the Current Chapter selects the next live Chapter in tree order, else the previous one, else an Empty Project ([ADR 0066](../adr/0066-record-the-answers-to-the-reference-model-contract-questions.md)). It is Workspace Context, not manuscript structure and not Authoritative State.
+The optional Project-scoped pointer to the Chapter that is the author's present working location. Its absence on an Empty Project is lawful. The first Chapter on an Empty Project becomes the Current Chapter. A delete of the Current Chapter selects the next live Chapter in tree order, else the previous one, else an Empty Project. It is Workspace Context, not manuscript structure and not Authoritative State.
 _Avoid_: Authoritative Chapter, required chapter, current passage as authority
 
 **Manuscript Tree Revision**:
-The Project Scope-local generation of Authoritative manuscript structure. A new Project starts at one, and one Manuscript Structure Transition advances it by one ([ADR 0066](../adr/0066-record-the-answers-to-the-reference-model-contract-questions.md)). A Current Chapter change does not.
+The Project Scope-local generation of Authoritative manuscript structure. A new Project starts at one, and one Manuscript Structure Transition advances it by one. A Current Chapter change does not.
 _Avoid_: Authoritative Revision, Canonical Sibling Order, Canonical Query Snapshot, physical tree_order
 
 **Canonical Manuscript Tree**:

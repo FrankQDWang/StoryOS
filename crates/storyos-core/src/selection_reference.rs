@@ -120,8 +120,8 @@ pub struct CurrentCandidate<'a> {
     pub candidate_text: &'a str,
 }
 
-/// Move each candidate reference to the current revision of its candidate in `current` (ADR
-/// 0085). A reference whose candidate text changed covers all of the current text. The other
+/// Move each candidate reference to the current revision of its candidate in `current`.
+/// A reference whose candidate text changed covers all of the current text. The other
 /// references keep their ranges.
 pub fn follow_current_candidates<'a>(
     references: impl IntoIterator<Item = &'a mut AdmittedSelection>,
@@ -161,11 +161,11 @@ pub enum ChapterHeadPlace {
     Dropped,
 }
 
-/// Move a Chapter text reference from its base to the head `head_revision_id` of its Chapter
-/// (ADR 0085). `base` and `head` are the `(block id, text)` pairs of the two revisions in block
+/// Move a Chapter text reference from its base to the head `head_revision_id` of its Chapter.
+/// `base` and `head` are the `(block id, text)` pairs of the two revisions in block
 /// order. A start or an end whose block has the same text in the head stays. A changed or removed
 /// start moves to offset 0 of the first covered block in the head, and a changed or removed end
-/// to the end of the last covered block in the head. `None` keeps the rule of ADR 0062: the
+/// to the end of the last covered block in the head. `None` leaves the reference as it is: the
 /// reference is not a Chapter text reference, its base is the head, or its range has no text at
 /// its base.
 pub fn follow_chapter_head(
@@ -217,7 +217,7 @@ pub fn follow_chapter_head(
             offset: u32::try_from(last_text.encode_utf16().count()).unwrap_or(u32::MAX),
         }
     };
-    // ADR 0062: a reference whose text the author removed disappears with no sentence.
+    // A reference whose text the author removed disappears with no sentence.
     if select_chapter_text(head, &start, &end).is_none() {
         return Some(ChapterHeadPlace::Dropped);
     }

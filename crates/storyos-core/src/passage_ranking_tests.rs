@@ -240,7 +240,7 @@ fn the_result_has_one_header_and_the_chapter_line_blocks_and_text_of_each_passag
     );
 }
 
-/// ADR 0052 and ADR 0085 section 2: the result keeps whole passages in rank order while its item
+/// ADR 0052: the result keeps whole passages in rank order while its item
 /// fits the limit. The first passage that does not fit ends the result with one line. A first
 /// passage that does not fit with that line is the only passage, and the bounded projection cuts
 /// it.

@@ -20,14 +20,14 @@ A block can hold a line feed: Shift-Enter adds one. [ADR 0064](0064-accept-a-pro
 - An empty part, from two line feeds together or from a line feed at the start or at the end of the candidate, makes no block.
 - The split is a part of the Acceptance: one command, one Revision, one Receipt. Author Undo of the Acceptance restores the earlier Revision and its members, and the Block identity restoration rule applies.
 - The candidate on the screen before the decision does not change: it is one candidate of one target block.
-- A draft reference to a later part becomes a Chapter text reference when the editor shows the accepted Revision. When the editor shows another Revision first (not the Revision before the acceptance), or the client cannot read the new Proposal state, the reference leaves with no sentence, as for deleted text (ADR 0062). The composer does not send a reference that waits for the new blocks.
+- A draft reference to a later part becomes a Chapter text reference when the editor shows the accepted Revision. When the editor shows another Revision first (not the Revision before the acceptance), or the client cannot read the new Proposal state, the reference leaves with no sentence, as for deleted text. The composer does not send a reference that waits for the new blocks.
 - The text of an existing Chapter does not change. A block that already has a line feed keeps it.
 
 ### 3. Return the Editor Session state in command responses
 
 - The responses of the commands Apply Author Edit and Accept Proposal carry the state of the Editor Session after the command: the same fields that a read of the Editor Session gives the tab for the next input (the base Snapshot identity, the base Revision, and the Author Undo frontier). The client uses them and does not read the Editor Session again after the command.
 - The response form of each of these commands gets a new version. The client reads the state from the response only when the response has it. When a response has no state, the client reads the Editor Session, as before this section.
-- An exact retry returns the acknowledgement and the body of the first response with no Editor Session state. The state is a read after the command, and it is not a part of the acknowledgement. The base Snapshot of an Editor Session is one row that each base move changes, so the Server cannot make the state of the first run again. This is an exception to the replay rule of [ADR 0075](0075-prove-each-behavior-at-one-behavior-owner.md) for this one field.
+- An exact retry returns the acknowledgement and the body of the first response with no Editor Session state. The state is a read after the command, and it is not a part of the acknowledgement. The base Snapshot of an Editor Session is one row that each base move changes, so the Server cannot make the state of the first run again. This is an exception, for this one field, to the rule that an exact retry returns the body of the first response.
 - Each check stays: the Command Challenge before each command, its rate classes, the idempotency rules, the Revision compare of an Author Edit, and the head compares of Acceptance. A read that protects another tab or another User stays.
 
 ## Consequences

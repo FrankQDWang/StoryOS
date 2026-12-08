@@ -100,7 +100,7 @@ it("undoes the admitted Author Actions one at a time, also after a reload", asyn
     reopenedRoot.querySelector("[data-save-state]")?.getAttribute("data-author-undo-frontier")
   ).toBe(helloFrontier);
 
-  // The next Undo reverses the earlier edit, and the editor stays writable (ADR 0067).
+  // The next Undo reverses the earlier edit, and the editor stays writable.
   const reopenedWindow = applicationWindow(reopened);
   reopenedEditor.focus();
   focusManuscriptEnd(reopenedEditor, reopenedWindow);

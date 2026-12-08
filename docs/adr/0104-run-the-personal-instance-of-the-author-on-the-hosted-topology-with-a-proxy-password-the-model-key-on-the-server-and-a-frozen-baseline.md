@@ -7,7 +7,7 @@ The author decided this on 2026-11-24 in conversation, after the release of Stag
 [ADR 0096](0096-record-the-product-position-and-put-the-author-voice-before-stage-8-and-stage-9.md) says that the proof of the product position is use: the author writes the own novel in StoryOS. At `main` `47ac3803`, no instance exists in which the author can do that:
 
 1. Each database is disposable. `scripts/dev-postgres.sh` removes its container at each start, and the check form turns off the safe write to the disk.
-2. `storyos-storage` activates an empty database or accepts the exact active identity, and no upgrade edge exists ([ADR 0079](0079-squash-the-migrations-into-one-baseline-and-derive-the-storage-identity.md) section 1). Each change of a migration file makes each existing database refuse to start.
+2. `storyos-storage` activates an empty database or accepts the exact active identity, and no upgrade edge exists. Each change of a migration file makes each existing database refuse to start.
 3. [ADR 0022](0022-prefer-widely-validated-hosted-infrastructure.md) names the production topology: hosted Supabase PostgreSQL, and the Server, the Worker, and the Web resources on one Linux VPS behind a TLS reverse proxy. The compatibility work was deferred. [The preflight of 2026-09-12](../research/supabase-free-compatibility-preflight.md) found three problems: the adapter connects with no TLS, the check of an empty database counts the schemas of the provider, and the role source needs explicit grants for an admin login that is not a superuser. A new hosted project has PostgreSQL 17, and the repository uses PostgreSQL 16.
 4. The product has no login. The packaged Server gives the cookie of the one configured session to each visitor that has no cookie (`crates/storyos-server/src/web_host.rs`). On a public origin, each visitor is the author.
 5. No ADR had selected a resolver of the credential for the Linux VPS, so the real model route stayed off it.
@@ -33,13 +33,12 @@ The real model route runs on the VPS of the personal instance. The resolver of t
 
 ### 4. The baseline is frozen, and the storage has an upgrade edge
 
-No database held data before this instance, so tickets could edit the baseline. With this instance, the rule of ADR 0079 section 1 starts: the baseline freezes, and each later change of the schema is one forward migration.
+No database held data before this instance, so tickets could edit the baseline. With this instance, the baseline freezes, and each later change of the schema is one forward migration.
 
 `storyos-storage` gets one new edge. It accepts a database that is Active with an earlier identity of the same catalog, when the migration files that the ledger records are a prefix of the embedded files, with the same path and the same checksum for each one. It then applies each later file in order, records it, and replaces the proof with the identity of the package, in one transaction. The edge also covers a package with no new file and a changed identity, for example a changed route catalog. Each other difference stays `identity_mismatch`: a recorded file that the package does not have, a changed checksum, and another catalog. The edge needs no flag and no confirmation: the operator runs `storyos-storage` of the new package before the new Server starts, as for a first activation.
 
 The ledger of the baseline permits one attempt today. The ticket of the edge changes the baseline so that the ledger records each attempt. This is the last edit of the baseline: the edit merges before the first activation of the personal instance.
 
-This section amends ADR 0079 section 1, which says that no upgrade edge exists.
 
 ### 5. Hosted PostgreSQL
 

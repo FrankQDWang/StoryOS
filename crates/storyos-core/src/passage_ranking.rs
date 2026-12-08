@@ -280,7 +280,7 @@ fn greatest_common_divisor(mut left: u128, mut right: u128) -> u128 {
 /// result has whole passages in rank order while its `tool_result` item, with its boundary and
 /// its escape, fits in the item limit. The first passage that does not fit ends the result with
 /// one line. When the first passage does not fit with that line, the result has only the first
-/// passage and the line, and the bounded projection cuts it (ADR 0085 section 2).
+/// passage and the line, and the bounded projection cuts it.
 pub fn admit_passage_ranking(
     chapters: &[ChapterPassages],
     ranked: &[PassagePlace],

@@ -10,7 +10,7 @@ Each change of a request mapping or a capability profile added a new Model Regis
 - 4 Host Tool Registrations, `…0e0101` to `…0e0104`. Only `…0e0104` is current.
 - 9 request mappings of the Agent Plan adapter, `responses.create.v1` to `responses.create.v9`, and the branches that build the earlier requests. Only `v9` is current.
 
-The reason to keep an earlier Registration is a stored Run that names it: the Run must keep its request form, or it refuses (ADR 0053, ADR 0059, ADR 0093). [ADR 0079](0079-squash-the-migrations-into-one-baseline-and-derive-the-storage-identity.md) records that no database holds data. Thus no stored Run names an earlier Registration, and the earlier Registrations and mapping branches are code that no product path uses. Their tests prove only that the earlier requests stay the same.
+The reason to keep an earlier Registration is a stored Run that names it: the Run must keep its request form, or it refuses (ADR 0053, ADR 0093). [ADR 0079](0079-squash-the-migrations-into-one-baseline-and-derive-the-storage-identity.md) records that no database holds data. Thus no stored Run names an earlier Registration, and the earlier Registrations and mapping branches are code that no product path uses. Their tests prove only that the earlier requests stay the same.
 
 ## Decision
 
@@ -35,6 +35,6 @@ A superseded Registration, and its mapping branch, stays in the code while a sto
 
 ## Consequences
 
-- [ADR 0059](0059-pin-a-dated-provider-model-version-in-each-model-registration.md) and [ADR 0093](0093-compact-a-run-more-than-one-time-keep-tool-results-as-stubs-and-keep-the-recent-author-messages.md) name Registrations and mappings that the code no longer has. Their decisions stay.
+- [ADR 0093](0093-compact-a-run-more-than-one-time-keep-tool-results-as-stubs-and-keep-the-recent-author-messages.md) names Registrations and mappings that the code no longer has. Its decision stays.
 - The research records under `docs/research/` keep the earlier revisions as evidence.
 - The current requests do not change: the request bytes of the mapping `v9` for 912 request forms have the same digests at the base `c22b066c` and at the heads of [PR #1743](https://github.com/FrankQDWang/StoryOS/pull/1743).

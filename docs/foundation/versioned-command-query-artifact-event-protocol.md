@@ -114,8 +114,7 @@ captured behind a Host mapping and never become canonical StoryOS domain types.
   schema pattern also permits zero. The Server refuses zero in these fields
   with HTTP 400 `invalid_request` before Admission. An expected Project
   assistance revision of zero is lawful: it initializes the Project assistance
-  binding
-  ([ADR 0066](../adr/0066-record-the-answers-to-the-reference-model-contract-questions.md)).
+  binding.
 - Audit time is UTC RFC 3339 with at least millisecond precision. It is never a
   concurrency precondition or causal order.
 
@@ -538,8 +537,8 @@ Public Commands use resource-specific routes and schemas. StoryOS does not
 accept a generic `{ command_type, payload }` mutation endpoint. The
 machine-readable catalog of the served commands, challenges, queries, and
 streams is the generated [Release 1 route catalog](../../generated/route-catalog/versioned-protocol-release-1-route-catalog.json).
-This protocol specification owns it. The Rust operation registry generates it
-([ADR 0074](../adr/0074-generate-the-route-catalog-from-the-operation-registry.md)).
+This protocol specification owns it. The Rust operation table generates it
+([ADR 0081](../adr/0081-generate-the-contract-artifacts-from-one-operation-table.md)).
 It is the only inventory of served routes. Product slice documents do not keep
 a parallel list. The catalog lists each served operation and no planned
 operation. [Section 7.1.2](#712-planned-operations-of-later-stages) lists the

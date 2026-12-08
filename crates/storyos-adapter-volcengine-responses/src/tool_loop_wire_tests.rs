@@ -115,7 +115,7 @@ async fn the_one_proposal_rule_is_between_the_growth_rule_and_the_reference_rule
          together with joinable blocks, and then they join that Proposal. Then the call changes \
          no other block, and it changes the joinable blocks next to the candidate first, with no \
          gap.";
-    // ADR 0062: the Host refuses each later call after the Run opened its Proposal.
+    // The Host refuses each later call after the Run opened its Proposal.
     let one_proposal = "StoryOS accepts one propose_edit call for the author request. Put the \
          changes that answer the request into that one call. After StoryOS accepts the call, the \
          Proposal waits for the decision of the author, and StoryOS refuses each later \
