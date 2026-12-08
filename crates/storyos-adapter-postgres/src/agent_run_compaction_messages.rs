@@ -1,4 +1,4 @@
-//! The earlier author messages of the later request of one compaction (ADR 0093 section 6).
+//! The earlier author messages of the later request of one compaction (ADR 0093).
 
 use storyos_application::{ClaimedAgentRun, CompleteAgentRunError};
 use storyos_core::{

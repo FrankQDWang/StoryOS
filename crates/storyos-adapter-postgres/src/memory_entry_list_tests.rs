@@ -1,4 +1,4 @@
-//! The query of the Memory section of the settings page (ADR 0094 section 9): the order of the
+//! The query of the Memory section of the settings page (ADR 0094): the order of the
 //! Memory Index, the current version of each entry, the source and its availability, the Project
 //! Scope, the Conversation Memory Settings, and the Host limits.
 

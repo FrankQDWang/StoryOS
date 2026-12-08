@@ -1,4 +1,4 @@
-//! The ranked passages of the manuscript (ADR 0095 sections 1 and 2) with real PostgreSQL and the
+//! The ranked passages of the manuscript (ADR 0095) with real PostgreSQL and the
 //! vectors of the fake embedding destination. Test prefix leads `95` and `69`.
 
 use std::time::Duration;

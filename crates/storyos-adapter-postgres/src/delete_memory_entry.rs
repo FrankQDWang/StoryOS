@@ -1,4 +1,4 @@
-//! The Delete Memory Entry command of the settings page (ADR 0094 sections 6 and 9). An applied
+//! The Delete Memory Entry command of the settings page (ADR 0094). An applied
 //! delete writes the next version of the entry with the state `deleted` and moves the Memory
 //! revision of the Project. Each earlier version stays. No diagnostic records a title, a
 //! description, or a text of an entry (ADR 0047).
@@ -30,7 +30,7 @@ use crate::memory_entries::{
 impl PostgresProjectReader {
     /// Settles one delete of a Memory Entry by the author. A delete that waited on the lock of the
     /// Memory head while a consolidation pass settled loses a serialization race. It then settles
-    /// again in a new transaction, so the author does not wait for the pass (ADR 0094 section 6).
+    /// again in a new transaction, so the author does not wait for the pass (ADR 0094).
     pub async fn delete_memory_entry(
         &self,
         envelope: &ProjectCommandEnvelope,
@@ -99,7 +99,7 @@ impl ProjectCommand for DeleteMemoryEntryInput {
         applied: MemoryEntryDeleted,
     ) -> Result<CommandWrite<'_, Self>, storyos_application::ProjectCommandError> {
         // The cause names the Domain Receipt of the command. The mark of the delete is the title,
-        // the description, and the cause of this version (ADR 0094 section 6).
+        // the description, and the cause of this version (ADR 0094).
         let source = VersionSource {
             origin: "author_request",
             cause: json!({ "kind": "author_delete", "receipt_id": envelope.ids.receipt_id }),

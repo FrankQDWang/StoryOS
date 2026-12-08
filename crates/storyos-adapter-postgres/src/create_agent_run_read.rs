@@ -50,7 +50,7 @@ pub(super) async fn load_agent_run(
               WHERE run.owner_user_id = $1::text::uuid
                 AND run.project_id = $2::text::uuid
                 AND run.run_id = $3::text::uuid
-                -- A background Run is not a Run of the author (ADR 0094 section 5).
+                -- A background Run is not a Run of the author (ADR 0094).
                 AND run.run_kind = $5",
             &[
                 &scope.owner_user_id.as_ref(),
@@ -463,7 +463,7 @@ pub(super) async fn conversation_admission(
 }
 
 /// The Skill requirements of each earlier Run of the Project Conversation, oldest Run first, from
-/// the Operation Requirement of its first RunStep (ADR 0089 section 5). Each Run of the table
+/// the Operation Requirement of its first RunStep (ADR 0089). Each Run of the table
 /// passed Admission. A message that `createAgentRun` refused before Admission has no Run.
 pub(super) async fn earlier_skill_requirements(
     client: &Client,

@@ -1,6 +1,6 @@
 use super::{MemoryEntryOrigin, MemoryEntryState, MemoryEntryType, memory_revision_pin};
 
-/// The closed lists of the baseline (ADR 0094 section 3) and their tokens.
+/// The closed lists of a Memory Entry and their tokens.
 #[test]
 fn each_closed_list_has_its_tokens_and_refuses_another_token() {
     let types: Vec<_> = MemoryEntryType::ALL.map(MemoryEntryType::as_str).into();

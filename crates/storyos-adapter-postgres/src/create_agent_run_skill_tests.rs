@@ -1,5 +1,4 @@
-//! The SkillPackage Snapshots and the Skill catalog that `createAgentRun` writes (ADR 0089
-//! section 2).
+//! The SkillPackage Snapshots and the Skill catalog that `createAgentRun` writes (ADR 0089).
 
 use std::sync::Arc;
 

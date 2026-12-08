@@ -1,5 +1,5 @@
 //! The Conversation list and the Conversation read with real PostgreSQL, and the Provider
-//! continuation of each Conversation (ADR 0094 section 10, ADR 0053).
+//! continuation of each Conversation (ADR 0094, ADR 0053).
 
 use crate::statement_cache::Client;
 use serde_json::{Value, json};

@@ -1,4 +1,4 @@
-//! The Embedding Attempt (ADR 0095 section 3): the row that the claim commits before the exchange,
+//! The Embedding Attempt (ADR 0095): the row that the claim commits before the exchange,
 //! its settlement, one store test for each typed refusal, the route of the binding, and the
 //! Project Scope. Test prefix lead `ab` (`ab0`, and `ab7` and later;
 //! `project_embedding_binding_tests` uses `ab1` to `ab6`).

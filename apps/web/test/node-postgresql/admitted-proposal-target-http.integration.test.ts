@@ -42,7 +42,7 @@ async function admitQueued(
   return (await admitRun(baseUrl, { projectId, fetchImpl, chapterId }, key, message)).effect.run_id;
 }
 
-// A refused `propose_edit` call returns its reason to the model, and the final answer is advisory (ADR 0091 section 6).
+// A refused `propose_edit` call returns its reason to the model, and the final answer is advisory (ADR 0091).
 test.each([
   ["Revise this passage: keep the voice.", "advisory", started],
   ["Revise these passages: keep the voice.", "advisory", started],

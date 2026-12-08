@@ -1,5 +1,5 @@
 //! The `skill_instruction` items of a Run whose author selected Skills, and the `skill_catalog`
-//! item of a Run with a pinned catalog, at each request of the Run (ADR 0089 sections 3 and 5,
+//! item of a Run with a pinned catalog, at each request of the Run (ADR 0089,
 //! ADR 0085, ADR 0093).
 
 use std::sync::Arc;
@@ -49,7 +49,7 @@ async fn each_run_step_selects_the_catalog_and_a_later_run_that_continues_sends_
     // Host refuses the `look_up_notes` call, so the first `finish` call does not count. The
     // request of RunStep 1 continues with an unchanged input, so it sends no Skill text and no
     // catalog. The later Run records the Skills of the Conversation, and its first request
-    // continues the prior response, which holds their text (ADR 0089 section 5).
+    // continues the prior response, which holds their text (ADR 0089).
     let (catalog, pinned) = (catalog(&packages), pinned(&packages));
     assert_eq!(
         (

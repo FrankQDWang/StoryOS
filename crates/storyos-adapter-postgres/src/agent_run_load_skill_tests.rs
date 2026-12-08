@@ -1,4 +1,4 @@
-//! The Host Tool `load_skill` of a Run with a pinned catalog (ADR 0089 sections 3 and 7): the
+//! The Host Tool `load_skill` of a Run with a pinned catalog (ADR 0089): the
 //! settled load, the request after it, the refused loads, and the summary request of a
 //! compaction that waits for the output of a load.
 
@@ -17,8 +17,8 @@ use crate::shared_tests::command_sequence_support::stores;
 use crate::shared_tests::create_agent_run_skill::{fixture, package, set};
 use crate::shared_tests::json_row::json_of;
 
-/// A package whose `SKILL.md` has exactly 32,000 counted tokens, the limit of ADR 0089 section
-/// 9, with `<`, `&`, and `"` in its text.
+/// A package whose `SKILL.md` has exactly 32,000 counted tokens, the limit of one Context
+/// item, with `<`, `&`, and `"` in its text.
 fn long_package() -> SkillPackage {
     let head = "---\nname: long-dialogue\ndescription: Use it for long dialogue scenes.\n---\n";
     let line = "Write <each> line & keep the \"exact\" quote marks.\n";

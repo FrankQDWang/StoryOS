@@ -1,4 +1,4 @@
-//! The command `deleteMemoryEntry` of the settings page (ADR 0094 sections 6 and 9).
+//! The command `deleteMemoryEntry` of the settings page (ADR 0094).
 
 use storyos_application::{DeleteMemoryEntryInput, RefusableCommandError};
 use storyos_core::{DeleteMemoryEntryRefusal, TransitionOutcome};

@@ -180,7 +180,7 @@ async fn refusal(request: CreateRequest) -> Option<PreDispatchRefusal> {
     prepared.err()
 }
 
-/// ADR 0093 section 3: the adapter refuses an intent pass of an earlier mapping before dispatch.
+/// The adapter refuses an intent pass of an earlier mapping before dispatch.
 #[tokio::test]
 async fn the_adapter_refuses_an_intent_pass_of_an_earlier_mapping() {
     let earlier = intent_pass(&FILE, crate::tests::EARLIER_MAPPING);

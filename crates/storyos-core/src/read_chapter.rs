@@ -1,4 +1,4 @@
-//! The Host Tool `read_chapter` (ADR 0095 section 1): the Agent reads the text of one Chapter of
+//! The Host Tool `read_chapter` (ADR 0095): the Agent reads the text of one Chapter of
 //! the manuscript, or a range of its Blocks. The call names the Chapter by its number in the
 //! Chapter list, and the range by the numbers of its first and last Block. The result is the
 //! authoritative head text of the Chapter at the time of the call, in the bounds of one Context

@@ -1,4 +1,4 @@
-//! The read-only Tools and the reference items of a capture (ADR 0094 sections 4, 5, and 8). The
+//! The read-only Tools and the reference items of a capture (ADR 0094). The
 //! first request sends the Memory Index, the Chapter list, and the delete marks after the input.
 //! The manuscript and Memory reads execute as in a Run of the author.
 

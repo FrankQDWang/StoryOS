@@ -1,6 +1,6 @@
 //! The explicit Skill selection of one Run, the Skills that the author selected in the earlier
 //! Runs of its Project Conversation, their `skill_instruction` Context items, and the
-//! `skill_catalog` Context item of the pinned catalog (ADR 0089 sections 3, 5, and 7).
+//! `skill_catalog` Context item of the pinned catalog (ADR 0089).
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -16,7 +16,7 @@ use crate::{SkillCatalogEntry, SkillPackageReference, SkillSet, hex_sha256, skil
 pub const SKILL_SELECTION_LIMIT: usize = 8;
 
 /// The most Skills that the author selected that are in effect for one Run: the selections of
-/// the Run and the Skills of its Project Conversation (ADR 0089 section 5).
+/// the Run and the Skills of its Project Conversation (ADR 0089).
 pub const CONVERSATION_SKILL_LIMIT: usize = 8;
 
 /// Why a Run has a Skill requirement.
@@ -26,7 +26,7 @@ pub enum SkillProvenance {
     /// The author selected the Skill in the message of the Run.
     AuthorSelected,
     /// The author selected the Skill in an earlier Run of the same Project Conversation, and the
-    /// Run did not select it again (ADR 0089 section 5).
+    /// Run did not select it again (ADR 0089).
     ConversationSelected,
 }
 
@@ -44,7 +44,7 @@ pub struct SkillRequirement {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct SkillSelectionUnavailable;
 
-/// Whether `reference` has the name rule of ADR 0089 and the digest form of the package digest.
+/// Whether `reference` has the form of a Skill name and the form of a package digest.
 pub fn skill_reference_well_formed(reference: &SkillPackageReference) -> bool {
     crate::skill_package::is_skill_name(&reference.name)
         && reference
@@ -126,7 +126,7 @@ pub fn conversation_skill_requirements(
 /// Whether the selected `item` of `record` is the `SKILL.md` of a `conversation_selected`
 /// requirement. The Provider conversation holds that text after the first request that sends it,
 /// so a request sends the item only with a full input and no prior response, and the current
-/// input digest does not count it (ADR 0089 section 5).
+/// input digest does not count it (ADR 0089).
 pub fn is_conversation_skill(
     record: &CurrentPassageAssemblyRecord,
     item: &SelectedProjection,
@@ -159,7 +159,7 @@ pub struct SkillInstructionUnavailable;
 /// Records the requirements of `sources` in the Operation Requirement of `record`. Adds one
 /// `skill_instruction` item for each source. The item has the exact `SKILL.md` text, and its
 /// source version is the package digest. The Host does not shorten, merge, or rank the items. The reader admitted each
-/// `SKILL.md` in the item token limit (ADR 0089 section 9).
+/// `SKILL.md` in the item token limit (ADR 0089).
 pub fn assemble_skill_instructions(
     record: &mut CurrentPassageAssemblyRecord,
     sources: Vec<SkillInstructionSource>,
@@ -196,8 +196,7 @@ pub fn assemble_skill_instructions(
 /// Records the references of `catalog`, the pinned catalog of the Run, in the Operation
 /// Requirement of `record`, and adds one `skill_catalog` item with the catalog text. Call it after
 /// `assemble_skill_instructions`, so that the item comes after the `skill_instruction` items. An
-/// empty catalog adds nothing. The Server admitted the catalog text in its token limit (ADR 0089
-/// section 9).
+/// empty catalog adds nothing. The Server admitted the catalog text in its token limit (ADR 0089).
 pub fn assemble_skill_catalog(
     record: &mut CurrentPassageAssemblyRecord,
     catalog: &[SkillCatalogEntry],

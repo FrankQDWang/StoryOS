@@ -161,7 +161,7 @@ pub struct CreateAgentRunInput {
     pub working_target: AssistanceWorkingTarget,
     pub instruction: InstructionBinding,
     pub cause: AssistanceCause,
-    // The Skills that the author selected for this Run (ADR 0089 section 5). The field can be
+    // The Skills that the author selected for this Run (ADR 0089). The field can be
     // absent, but its value cannot be null.
     #[serde(
         default,
@@ -560,7 +560,7 @@ pub enum OptionalDecisionInspect {
     },
 }
 
-/// One result of a Run (ADR 0091 section 6).
+/// One result of a Run (ADR 0091).
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum AgentRunResultInspect {
@@ -577,7 +577,7 @@ pub enum AgentRunResultInspect {
         research_artifact_id: String,
     },
     /// The Memory Entry change that one settled `write_memory` call wrote, with the title of the
-    /// version that it wrote (ADR 0094 section 5). It has no entry identity and no entry text
+    /// version that it wrote (ADR 0094). It has no entry identity and no entry text
     /// (ADR 0040).
     MemoryWrite {
         decision_id: String,
@@ -936,21 +936,21 @@ pub struct GetAgentRunResponse {
     // In the Run read, the Host derives one kind from `results` for a client that reads one
     // kind: the last Proposal gives `prose_change`, else a Research Artifact gives
     // `research_synthesis`, else it is the Decision of the active RunStep or the refusal of the Run.
-    // In a read of one Model Attempt, it is the Decision of that RunStep (ADR 0091 section 6).
+    // In a read of one Model Attempt, it is the Decision of that RunStep (ADR 0091).
     pub decision: OptionalDecisionInspect,
     // Only the Run read has it: each result of the Run, in the order in which the model made
-    // it. No result replaces another (ADR 0091 section 6).
+    // it. No result replaces another (ADR 0091).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub results: Option<Vec<AgentRunResultInspect>>,
     // Only the Run read has it: each selected Skill in the order of the Skill names, then each
-    // settled load in item order. No field when the Run used no Skill (ADR 0089 section 8).
+    // settled load in item order. No field when the Run used no Skill (ADR 0089).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub skill_uses: Option<Vec<crate::SkillUseInspect>>,
     // Only the Run read has it: one entry for each Chapter that a settled `read_chapter` call
     // gave and one for each query of a settled `search_manuscript` call, in the order of the first
-    // use. No field when the Run has no entry (ADR 0095 section 1).
+    // use. No field when the Run has no entry (ADR 0095).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub manuscript_uses: Option<Vec<crate::ManuscriptUseInspect>>,

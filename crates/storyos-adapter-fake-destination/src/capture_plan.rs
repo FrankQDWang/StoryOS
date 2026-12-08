@@ -1,4 +1,4 @@
-//! The capture script of the fake model (ADR 0094 section 5). The input of a capture holds the
+//! The capture script of the fake model (ADR 0094). The input of a capture holds the
 //! script: each line `SCRIPT:capture <function name> <JSON arguments>` is the one call of one
 //! RunStep, in line order. Each RunStep after the script lines, and each RunStep of an input with
 //! no script line, calls `record_memory_observations` with an empty list.

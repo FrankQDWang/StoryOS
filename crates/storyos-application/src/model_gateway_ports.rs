@@ -91,11 +91,11 @@ pub enum CreatePurpose {
     /// sends the constant author message or a constant function output, and no project content.
     /// Its response makes no Agent Decision.
     ToolQualification(ToolProbeRequest),
-    /// One RunStep of a capture (ADR 0094 section 5), with the kind of its input. The request
+    /// One RunStep of a capture (ADR 0094), with the kind of its input. The request
     /// sends the input of the capture and the Tool outputs of the Run, and it has no author
     /// message and no Chapter.
     MemoryCapture(storyos_core::CaptureInputKind),
-    /// The one RunStep of a consolidation pass (ADR 0094 section 6). The request sends the
+    /// The one RunStep of a consolidation pass (ADR 0094). The request sends the
     /// current entries and the observations, and it has no author message and no Chapter.
     MemoryConsolidation,
     /// One RunStep of an intent pass (ADR 0101 section 4). The request sends the Character File
@@ -160,7 +160,7 @@ pub struct CreateRequest {
     /// earlier author messages and the earlier turns.
     pub context: Vec<RequestContextItem>,
     /// The exact texts of the earlier author messages that the later request of a compaction
-    /// sends before the current input, oldest first (ADR 0093 section 6).
+    /// sends before the current input, oldest first (ADR 0093).
     pub earlier_author_messages: Vec<String>,
     /// The earlier turns of the Project Conversation that a decision request with a full input and
     /// no prior response sends (ADR 0102). The current input digest does not count them.
@@ -189,7 +189,7 @@ pub struct CreateRequest {
     pub tool_outputs: Vec<ToolOutput>,
     /// The call identifiers of the prior response that have no ToolCall, because the Host
     /// executed no call of the last RunStep. The request gives each of them the output
-    /// `RunStepPlace::unexecuted_call_output` (ADR 0091 section 5).
+    /// `RunStepPlace::unexecuted_call_output` (ADR 0091).
     pub unexecuted_call_ids: Vec<String>,
 }
 
@@ -223,7 +223,7 @@ pub struct RequestContextItem {
     pub source_class: ContextSourceClass,
     pub content: String,
     /// Whether the Provider conversation holds the item after the first request that sends it:
-    /// the `SKILL.md` of a Skill of the Project Conversation (ADR 0089 section 5). Only a request
+    /// the `SKILL.md` of a Skill of the Project Conversation (ADR 0089). Only a request
     /// with a full input and no prior response sends such an item, and the current input digest
     /// does not count it.
     pub full_input_only: bool,
@@ -232,7 +232,7 @@ pub struct RequestContextItem {
 impl RequestContextItem {
     /// The items of `selected` that a Create request sends. A request with the prior response
     /// reference `previous_response_reference` continues a Provider conversation that holds each
-    /// `full_input_only` item, so it does not send such an item (ADR 0089 section 5).
+    /// `full_input_only` item, so it does not send such an item (ADR 0089).
     pub fn sent(selected: Vec<Self>, previous_response_reference: Option<&str>) -> Vec<Self> {
         match previous_response_reference {
             Some(_) => selected
@@ -300,9 +300,9 @@ impl CreateRequest {
         input && output
     }
 
-    /// Whether a pass request has the form of each pass mapping (ADR 0094 section 6). It has an
+    /// Whether a pass request has the form of each pass mapping (ADR 0094). It has an
     /// entries item or an observations item, the output Tool, and no prior response reference. A
-    /// pass with only conflict items sends the entries and no observation (ADR 0094 section 7). A
+    /// pass with only conflict items sends the entries and no observation (ADR 0094). A
     /// pass has one RunStep, so it continues no response. An adapter refuses a pass request
     /// without this form before dispatch.
     pub fn pass_complete(&self) -> bool {

@@ -1,4 +1,4 @@
-//! The execution of a `hybrid_search_manuscript` call (ADR 0095 section 1). The Tool Gateway
+//! The execution of a `hybrid_search_manuscript` call (ADR 0095). The Tool Gateway
 //! transaction gives the call to the Tool Gateway as work that needs the vector of its question.
 //! The Tool Gateway sends the embedding request with no open transaction, and the record step
 //! ranks the current passages of each live Chapter of the Project of the Run with the exact terms
@@ -19,7 +19,7 @@ use crate::agent_run_work::complete_unavailable;
 pub(crate) const DEPLOYMENT_REGISTRATION: &str =
     "NULLIF(current_setting('storyos.embedding_registration', true), '')";
 
-/// Whether the search by meaning is possible for the Run of `claim` (ADR 0095 section 4): the
+/// Whether the search by meaning is possible for the Run of `claim` (ADR 0095): the
 /// deployment has an embedding configuration, the vector store is available, and the latest
 /// embedding use binding of the Project has the Embedding Registration of the deployment.
 pub(crate) async fn possible(

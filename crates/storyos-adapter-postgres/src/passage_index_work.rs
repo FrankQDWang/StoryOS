@@ -1,4 +1,4 @@
-//! The passage index work of a Chapter (ADR 0095 section 4): the marks in the transaction of each
+//! The passage index work of a Chapter (ADR 0095): the marks in the transaction of each
 //! change, and the fenced Worker claim of `storyos.passage_index_work`.
 
 use std::time::Duration;

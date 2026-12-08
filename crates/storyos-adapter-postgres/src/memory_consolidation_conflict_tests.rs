@@ -1,5 +1,5 @@
-//! The conflict item of a capture and the flags that the Host writes from it (ADR 0094 section
-//! 7), and the whole pass with each duty. Each test completes each capture and each pass Run. The
+//! The conflict item of a capture and the flags that the Host writes from it (ADR 0094),
+//! and the whole pass with each duty. Each test completes each capture and each pass Run. The
 //! lead of these tests is `79`.
 
 use crate::statement_cache::Client;

@@ -508,7 +508,7 @@ pub(crate) async fn finish_dispatched(
         });
     }
     // The allowance is spent and the successor outcome is unknown: the Run waits with
-    // `outcome_unknown` and keeps the evidence of each Attempt (ADR 0033, ADR 0088 section 3).
+    // `outcome_unknown` and keeps the evidence of each Attempt (ADR 0033, ADR 0088).
     if flag(marker, "successor_outcome_unknown") {
         update_run(
             client,

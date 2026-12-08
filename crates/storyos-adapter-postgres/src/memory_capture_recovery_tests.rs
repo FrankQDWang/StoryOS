@@ -1,4 +1,4 @@
-//! The recovery of a capture (ADR 0086, ADR 0088, ADR 0094 section 5): a lost Run Lease, a second
+//! The recovery of a capture (ADR 0086, ADR 0088, ADR 0094): a lost Run Lease, a second
 //! delivery of the settled output call, a stale fence, a request with an unknown result, and a
 //! rejected request. A capture ends with one set of observations or with no observation.
 

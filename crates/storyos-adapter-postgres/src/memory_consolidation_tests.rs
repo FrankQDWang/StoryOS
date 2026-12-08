@@ -1,4 +1,4 @@
-//! A consolidation pass in the store (ADR 0094 sections 6 and 8): the start with a direct call, the
+//! A consolidation pass in the store (ADR 0094): the start with a direct call, the
 //! request, a response with no call, each operation, a list with refused and valid operations, an
 //! empty list, and each refusal. Each pass Run completes, and no pass writes a record of AP-22.
 

@@ -1,5 +1,5 @@
 //! The Context items that a Create request sends, and its current input digest (ADR 0085,
-//! ADR 0089 section 5).
+//! ADR 0089).
 
 use storyos_core::ContextSourceClass;
 

@@ -3,7 +3,7 @@ use storyos_contracts::SkillPackageReference;
 
 /// The core references of the Skill selections of a request: 1 to 8 well-formed references with
 /// distinct names. A request with no field selects nothing. The Host parses no Skill name from
-/// the message text (ADR 0089 section 5).
+/// the message text (ADR 0089).
 pub(super) fn resolve(
     selections: Option<&[SkillPackageReference]>,
 ) -> Result<Vec<storyos_core::SkillPackageReference>, ApiError> {

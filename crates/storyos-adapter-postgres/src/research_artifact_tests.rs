@@ -372,7 +372,7 @@ async fn an_invalid_or_incomplete_synthesis_writes_no_artifact() {
             ],
         ),
         // An incomplete response with calls is an invalid tool request. The Host executes none of
-        // its calls, and the Run completes with no result and no refusal (ADR 0091 section 3).
+        // its calls, and the Run completes with no result and no refusal (ADR 0091).
         (
             "c34",
             vec![synthesis("resp_c34_2", "incomplete", two_snapshot_claims)],

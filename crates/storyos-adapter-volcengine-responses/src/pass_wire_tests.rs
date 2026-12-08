@@ -66,7 +66,7 @@ fn message(text: &str) -> serde_json::Value {
     json!([{"role": "user", "content": [{"type": "input_text", "text": text}]}])
 }
 
-/// ADR 0094 sections 3, 6, 7, and 8: the Host instructions of a pass are one text of the current
+/// The Host instructions of a pass are one text of the current
 /// mapping. They give the four duties and what an entry is for. They give the six types, one
 /// entry for each character and each pair, and the limits from the Core constants. They say what
 /// the mark `unused` and an entry of the author mean, and what the delete marks are. They give
@@ -135,7 +135,7 @@ change."
     );
 }
 
-/// ADR 0094 section 6: the request has no author message and no prior response reference. Its
+/// The request has no author message and no prior response reference. Its
 /// one user message has the entries, the observations, and the marks as sections. The entries of
 /// two items are one section. It declares `apply_memory_operations` as one strict function with
 /// the parameters of the Core declaration, with `tool_choice: "required"` and the bounds of the
@@ -218,7 +218,7 @@ async fn a_pass_request_with_no_entry_and_no_mark_has_only_the_observations() {
     );
 }
 
-/// A pass with only conflict items (ADR 0094 section 7): the user message has the entries and the
+/// A pass with only conflict items (ADR 0094): the user message has the entries and the
 /// marks, and no section `Memory observations`.
 #[tokio::test]
 async fn a_pass_request_with_entries_and_no_observation_has_no_observations_section() {
@@ -238,7 +238,7 @@ async fn a_pass_request_with_entries_and_no_observation_has_no_observations_sect
     );
 }
 
-/// ADR 0093 section 3 and ADR 0097: only the current mapping has the pass form, so the adapter
+/// ADR 0097: only the current mapping has the pass form, so the adapter
 /// refuses a pass on a mapping that is not current before dispatch. It also refuses a pass with no entries item and no
 /// observations item, with no output Tool, or with a prior response reference.
 #[tokio::test]

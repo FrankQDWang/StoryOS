@@ -1,4 +1,4 @@
-//! The Host Tool `search_manuscript` (ADR 0095 section 1): the Agent finds an exact term in the
+//! The Host Tool `search_manuscript` (ADR 0095): the Agent finds an exact term in the
 //! whole manuscript. The Tool and the author search of the writing workspace use one exact match.
 //! The result is the authoritative head text of each Block that has a match, at the time of the
 //! call, in the bounds of one Context item. The call has no external effect and gives the Agent

@@ -44,7 +44,7 @@ impl<T> WorkerStore for T where
 }
 
 /// The destination side of the Worker loop: one Model Provider Adapter, its fault observer, the
-/// Tool destination of the ToolDispatch phase, and the embedding adapter (ADR 0095 section 3).
+/// Tool destination of the ToolDispatch phase, and the embedding adapter (ADR 0095).
 pub struct ModelDestination<A, O, T, E> {
     pub adapter: A,
     pub observer: O,
@@ -235,7 +235,7 @@ async fn step<
 }
 
 /// The index work comes after each other claim, also after a schedule row of background Memory
-/// work (ADR 0095 section 4). The step does the next step of the held claim, or it claims the next
+/// work (ADR 0095). The step does the next step of the held claim, or it claims the next
 /// work and does its first step. The claim stays held while its steps write rows, so each turn of
 /// the loop sends at most one embedding request, and the next turn claims the other work first.
 /// Returns whether it did a step.
@@ -259,7 +259,7 @@ async fn passage_index_step<E: EmbeddingProviderAdapter>(
 }
 
 /// Claims one due schedule row of background Memory work after the AgentRun claim found no Run
-/// (ADR 0094 section 5). The step asks for a due row first, so that an idle step makes no claim
+/// (ADR 0094). The step asks for a due row first, so that an idle step makes no claim
 /// span. `true`: a row was claimed.
 async fn memory_work_claim(store: &impl WorkerStore) -> Result<bool, ProjectReadError> {
     if !store.memory_work_due().await? {

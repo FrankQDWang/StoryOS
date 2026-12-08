@@ -1,4 +1,4 @@
-//! The Host Tool `hybrid_search_manuscript` (ADR 0095 sections 1 and 4): the fused result with
+//! The Host Tool `hybrid_search_manuscript` (ADR 0095): the fused result with
 //! the vector of the question before a keyword search, the Project Scope, each settlement and
 //! refusal of the question request, the author actions while the request is in progress, a
 //! stopped Worker, the three facts of the Exposure, a compaction, a term with U+0000, and a
@@ -265,7 +265,7 @@ async fn a_settled_request_with_no_vector_gives_the_exact_term_list() {
     );
 }
 
-/// ADR 0091 section 3: an intake refusal of each field, and `hybrid_search_unavailable` when the
+/// An intake refusal of each field, and `hybrid_search_unavailable` when the
 /// deployment has no embedding configuration at the call, or when the embedding request of the
 /// question is refused before its claim. Each Run continues and completes, and no Embedding
 /// Attempt is written.
@@ -370,7 +370,7 @@ async fn each_refused_call_has_its_label_and_the_run_continues() {
 }
 
 /// A term with U+0000 refuses its call with `unstorable_text`. The Decision and its other call are
-/// stored, the `finish` call beside it does not count, and the Run completes (ADR 0091 section 3, #1694).
+/// stored, the `finish` call beside it does not count, and the Run completes (ADR 0091, #1694).
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
 async fn a_term_with_u0000_refuses_only_its_call_and_the_run_continues() {
@@ -410,7 +410,7 @@ async fn a_term_with_u0000_refuses_only_its_call_and_the_run_continues() {
     );
 }
 
-/// ADR 0095 section 4: with no embedding configuration of the deployment, or with no embedding
+/// ADR 0095: with no embedding configuration of the deployment, or with no embedding
 /// use binding of the Project, the request does not declare the Tool, and it declares each other
 /// manuscript Tool. A call of the name is refused with `unexposed_name`, and the Run continues.
 #[tokio::test]
@@ -455,7 +455,7 @@ async fn the_tool_is_not_declared_with_no_configuration_or_no_binding() {
     );
 }
 
-/// ADR 0095 section 4: the request declares the Tool only when the database has the vector
+/// ADR 0095: the request declares the Tool only when the database has the vector
 /// store. `verify-project-scope.sh` also runs this test on a database without pgvector, where
 /// the call is refused with `unexposed_name`.
 #[tokio::test]
@@ -487,7 +487,7 @@ async fn the_tool_follows_the_vector_store_of_the_database() {
     );
 }
 
-/// ADR 0093 section 5: the message has the compaction prefix of the fake before the script. The
+/// The message has the compaction prefix of the fake before the script. The
 /// summary request continues the response of the call, and the later request is a full input:
 /// both send the exact result, as for a result of `search_manuscript`.
 #[tokio::test]
@@ -604,7 +604,7 @@ async fn a_question_vector_that_is_not_finite_gives_the_exact_term_list() {
     );
 }
 
-/// ADR 0095 section 1: the author acts while the question request is in progress. An Author Edit
+/// The author acts while the question request is in progress. An Author Edit
 /// does not wait, and the record ranks the current text, so the changed passage returns only from
 /// the exact-term list. A steering input goes to the next RunStep with the result.
 #[tokio::test]
@@ -667,7 +667,7 @@ async fn an_edit_or_a_steering_input_during_the_question_request_does_not_wait()
     );
 }
 
-/// ADR 0095 section 1: a cancellation during the question request refuses the call with
+/// A cancellation during the question request refuses the call with
 /// `run_cancelled`, and a pause leaves the call unresolved. The later observation settles only
 /// the Embedding Attempt, and no result enters the Run.
 #[tokio::test]
@@ -735,7 +735,7 @@ async fn a_cancellation_or_a_pause_during_the_question_request_keeps_the_result_
     );
 }
 
-/// ADR 0095 section 3: the Worker stops while the question request is in progress. Its Embedding
+/// The Worker stops while the question request is in progress. Its Embedding
 /// Attempt stays in OutcomeUnknown with no settlement. The next claim of the Run sends a new
 /// request with a new attempt, and it settles the call.
 #[tokio::test]

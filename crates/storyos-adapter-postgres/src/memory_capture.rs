@@ -1,4 +1,4 @@
-//! A capture in the store (ADR 0094 sections 5 and 8): the start in one transaction, the Context
+//! A capture in the store (ADR 0094): the start in one transaction, the Context
 //! Assembly of each RunStep, and the records of the settled output call. A capture is a Run of
 //! the kind `memory_capture` with no Conversation, no Chapter, no author message, and no Receipt. No diagnostic records the input or an observation (ADR 0047).
 
@@ -231,7 +231,7 @@ pub(crate) async fn start(
 }
 
 /// Adds the reference items of the first RunStep: the Memory Index at the current head, the
-/// Chapter list, and the delete marks (ADR 0094 sections 4, 5, and 8).
+/// Chapter list, and the delete marks (ADR 0094).
 async fn add_references(
     client: &Client,
     scope: &ProjectScope,

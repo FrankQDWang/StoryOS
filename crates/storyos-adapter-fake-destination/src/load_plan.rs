@@ -1,4 +1,4 @@
-//! The load script of the fake model (ADR 0089 section 3). An author message
+//! The load script of the fake model (ADR 0089). An author message
 //! `SCRIPT:load_skill <name>[,<name>...][;<name>[,<name>...]...]` gets one `load_skill` call for
 //! each name of a group, in order, with the call identifiers `call_load_skill_0`,
 //! `call_load_skill_1`, and so on across the groups. The first request gets the first group, and

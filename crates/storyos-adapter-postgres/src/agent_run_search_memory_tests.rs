@@ -1,4 +1,4 @@
-//! The Host Tool `search_memory` (ADR 0094 section 4): the search of the current entries after
+//! The Host Tool `search_memory` (ADR 0094): the search of the current entries after
 //! the pin of the Index, the record of the call and the request after it, no read row, the
 //! Project Scope, a search with no match, a refused query, and a compaction.
 

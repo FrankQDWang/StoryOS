@@ -37,8 +37,8 @@ export function exchanges(page: Page) {
 }
 
 /**
- * ADR 0094 section 10: the author opens an earlier Project Conversation in the writing assistant panel, reads it, and
- * continues it. A new browser page opens a Conversation from the workspace address.
+ * The author opens an earlier Project Conversation in the writing assistant panel, reads it, and continues it
+ * (ADR 0094). A new browser page opens a Conversation from the workspace address.
  */
 export async function verifyProductionProjectConversations(context: BrowserContext): Promise<void> {
   const started: (() => Promise<unknown>)[] = [];

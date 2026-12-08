@@ -1,5 +1,5 @@
 //! Pure Core classification of one delete of a Memory Entry by the author on the settings page
-//! (ADR 0094 sections 6 and 9).
+//! (ADR 0094).
 
 use super::TransitionOutcome;
 use crate::transition_outcome::reason_codes;

@@ -50,7 +50,7 @@ async fn each_project_export_table_is_a_live_table() {
     for global in ["tool_registration_revisions", "tool_registration_tools"] {
         assert!(live.contains(global) && !PROJECT_EXPORT_TABLES.contains(&global));
     }
-    // The archive does not hold the Embedding Attempts of the Project (ADR 0095 section 3).
+    // The archive does not hold the Embedding Attempts of the Project (ADR 0095).
     assert!(
         live.contains("embedding_attempts")
             && !super::EXPORT_TABLES
@@ -58,7 +58,7 @@ async fn each_project_export_table_is_a_live_table() {
                 .any(|(table, _)| *table == "embedding_attempts")
     );
     // StoryOS builds the passage vectors again from the Chapters, so the archive does not hold
-    // them or their index work (ADR 0095 sections 2 and 4).
+    // them or their index work (ADR 0095).
     assert!(
         live.contains("passage_index_work")
             && !PROJECT_EXPORT_TABLES.contains(&"passage_index_work")

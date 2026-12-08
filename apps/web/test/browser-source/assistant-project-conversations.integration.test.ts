@@ -17,7 +17,7 @@ import { openPanelHost } from "./assistant-panel-harness.ts";
 import { runWatchFake } from "./run-watch-fake.ts";
 import { CHAPTER, OWNER, jsonResponse } from "./scenario.ts";
 
-// ADR 0094 section 10: the author opens an earlier Project Conversation in the panel and continues it.
+// The author opens an earlier Project Conversation in the panel and continues it (ADR 0094).
 // Each test has its own Project: the page keeps the research reads of a Project (research-turn.tsx), and a test must
 // not use the reads of another test.
 let scope = { owner_user_id: OWNER, project_id: "" };

@@ -10,9 +10,9 @@ import { getProject, listSkills } from "../../../../generated/typescript/storyos
 import { TestServer, USER_A, createProject, problemOf, restartServer, startServer } from "../support/http-harness.ts";
 import { stopStoryOSServer } from "../support/node-integration.ts";
 
-// ADR 0089 sections 5 and 8: the $ picker lists the name and the description of each Skill of the deployment.
+// The $ picker lists the name and the description of each Skill of the deployment (ADR 0089).
 const FIXTURES = fileURLToPath(new URL("../../../../fixtures/skill-packages", import.meta.url));
-// ADR 0100 section 3: the SkillPackages of the StoryOS distribution.
+// The SkillPackages of the StoryOS distribution (ADR 0100).
 const DISTRIBUTION = fileURLToPath(new URL("../../../../skill-packages", import.meta.url));
 const DIALOGUE = {
   reference: { name: "dialogue-style-guide",

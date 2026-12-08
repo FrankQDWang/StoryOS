@@ -1,5 +1,5 @@
-//! The `chapter_list` item of each RunStep of a Run, at each request of the Run (ADR 0095
-//! section 1, ADR 0085).
+//! The `chapter_list` item of each RunStep of a Run, at each request of the Run (ADR 0095,
+//! ADR 0085).
 
 use crate::statement_cache::Client;
 use serde_json::{Value, json};

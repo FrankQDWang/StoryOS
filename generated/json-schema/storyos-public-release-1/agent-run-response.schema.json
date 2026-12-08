@@ -191,7 +191,7 @@
       "type": "object"
     },
     "AgentRunResultInspect": {
-      "description": "One result of a Run (ADR 0091 section 6).",
+      "description": "One result of a Run (ADR 0091).",
       "oneOf": [
         {
           "additionalProperties": false,
@@ -246,7 +246,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "The Memory Entry change that one settled `write_memory` call wrote, with the title of the\nversion that it wrote (ADR 0094 section 5). It has no entry identity and no entry text\n(ADR 0040).",
+          "description": "The Memory Entry change that one settled `write_memory` call wrote, with the title of the\nversion that it wrote (ADR 0094). It has no entry identity and no entry text\n(ADR 0040).",
           "properties": {
             "action": {
               "$ref": "#/$defs/MemoryWriteActionInspect"
@@ -1018,7 +1018,7 @@
       "type": "object"
     },
     "ManuscriptUseInspect": {
-      "description": "One manuscript Tool use of a Run (ADR 0095 section 1). No entry has a result text or a\nToolCall identity.",
+      "description": "One manuscript Tool use of a Run (ADR 0095). No entry has a result text or a\nToolCall identity.",
       "oneOf": [
         {
           "additionalProperties": false,
@@ -2391,7 +2391,7 @@
       "type": "object"
     },
     "SkillUseInspect": {
-      "description": "One Skill that a Run used (ADR 0089 section 8). No entry has a digest or a ToolCall identity.",
+      "description": "One Skill that a Run used (ADR 0089). No entry has a digest or a ToolCall identity.",
       "oneOf": [
         {
           "additionalProperties": false,

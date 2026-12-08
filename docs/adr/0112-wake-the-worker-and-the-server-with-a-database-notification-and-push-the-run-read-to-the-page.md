@@ -66,7 +66,7 @@ A Wake Notification is a PostgreSQL notification (`pg_notify`) on one of two cha
 - The 30 seconds are not only a recovery. Some work becomes due with time and with no write: a Run or an export whose lease expired, a row of the Memory work schedule whose due time came, and index work after its quiet time. The turn after 30 seconds finds this work and each work whose Wake Notification was lost.
 - The 30 seconds are a limit for the wait of an idle Worker only: an idle Worker looks for work again at most 30 seconds after its last turn. Today this limit is 1 second. This ADR gives no limit for the start of work. A Worker that does a step claims nothing until that step ends, and the order of the claims decides which work a turn takes, as today.
 - The idle wait of 50 ms that doubles to 1 second goes away.
-- The order of the claims in one turn does not change ([ADR 0094](0094-deliver-stage-7-with-one-project-instruction-and-agent-memory-as-typed-entries.md) section 5, [ADR 0095](0095-give-the-agent-the-whole-manuscript-through-host-tools-and-add-a-hybrid-search-with-pgvector-and-a-volcengine-embedding-model.md) section 4).
+- The order of the claims in one turn does not change.
 - More than one Worker can listen. Each Worker wakes, and the claim in the database decides which Worker gets the work, as today.
 
 ### 5. The Run Watch

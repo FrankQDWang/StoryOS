@@ -1,41 +1,13 @@
 # Remove the Three Proposal Recovery Commands That No Client Sends
 
-The author decided on 2026-11-20 to remove the three commands, in the cleanup of Stage 5 to Stage 7 ([#1715](https://github.com/FrankQDWang/StoryOS/issues/1715)). The coordinator decided item 4 of the Decision on the same day. Ticket [#1723](https://github.com/FrankQDWang/StoryOS/issues/1723) delivers the two decisions.
-
-## Context
-
-The Server had three Proposal recovery commands:
-
-- `replanProposal` appended a pending Revision to a conflicted Proposal.
-- `reopenWithdrawnProposal` opened a withdrawn Proposal again.
-- `reopenRejectedOperations` made rejected Operations pending again.
-
-The editor had no Replan control, and the Server kept the command. The editor has no control for the two reopen commands. Thus no client sends the three commands. Only their HTTP tests, their Smoke Check rows, and the adapter tests call them. An Acceptance on an earlier base applies (ADR 0064), so a Proposal does not need a Replan. For an Acceptance on an earlier base, the author has three Proposal actions: accept, reject, and edit the candidate text.
-
-## Decision
-
-1. The three commands go from each layer: the contract rows, the command kinds, the route catalog, the Server handlers, the application entry points, the core command types, the PostgreSQL adapter commands, and the closed lists of the baseline migration ([ADR 0079](0079-squash-the-migrations-into-one-baseline-and-derive-the-storage-identity.md)).
-2. The Author Undo of a Replan and of the two reopens goes with them.
-3. The Author Undo of a candidate edit, of a rejection, and of an Acceptance does not change. The Author Undo of a rejection stays a Barrier.
-4. The Compensation of an author Withdrawal writes the closure `open`. Its walk to a producer Withdrawal that keeps the head withdrawn goes. The reason:
-   - The author Withdrawal and the producer Withdrawal each require the closure `open`.
-   - Thus without the explicit reopen, no producer Withdrawal can come after an author Withdrawal that is still the newest action of the author on that Proposal.
-   - Thus no path reaches the walk.
-
-   When the head is not the withdrawn Revision and no recorded Compensation explains it, the Undo still refuses (ADR 0068).
-5. The rule of ADR 0069 that an Author Undo keeps a producer Withdrawal stays for each Compensation that a producer Withdrawal can come before: a candidate edit keeps a `withdrawn` head.
-6. The tables `proposal_replans`, `proposal_withdrawal_reopenings`, and `proposal_operation_reopenings` stay in the baseline. The Project Export Archive reads them. No command writes them now. A later ticket can remove them with the archive format.
+No client sent `replanProposal`, `reopenWithdrawnProposal`, or `reopenRejectedOperations`, and an Acceptance on an earlier base applies (ADR 0064), so a Proposal does not need a Replan. The author decided on 2026-11-20 to remove the three commands with their Author Undo, and the Compensation of an author Withdrawal now writes the closure `open` with no walk to a producer Withdrawal, because without the reopen command no producer Withdrawal can follow an author Withdrawal that is still the newest action of the author on that Proposal. Each change of the Proposal state, the Author Undo, or the command sequence had to keep the three commands and their tests, and a later need is a new ADR.
 
 ## Considered options
 
-- **Keep the commands for a later client.** Refused: no client sends them, and each change of the Proposal state, of the Author Undo, or of the command sequence must keep them and their tests. A later need is a new ADR.
-- **Keep the Author Undo of the removed commands.** Refused: no command can write the record that this Undo reverses.
-- **Keep the walk of the Undo of an author Withdrawal as a defense.** Refused: no path reaches it, and no test can prove it. If a state that we did not see gives such a head, the Undo refuses it, because no record explains the head.
-- **Remove the three tables in the same change.** Refused: the Project Export Archive format names them, and that change is a separate decision.
+- Keep the walk of the Undo of an author Withdrawal as a defense. Rejected: no path reaches it, and no test can prove it. When no recorded Compensation explains a head that is not the withdrawn Revision, the Undo refuses (ADR 0068).
+- Remove the tables `proposal_replans`, `proposal_withdrawal_reopenings`, and `proposal_operation_reopenings` in the same change. Rejected: the Project Export Archive format names them, so that change is a separate decision.
 
 ## Consequences
 
-- A later reopen command must build again: the command, the walk from the head to the Withdrawals that keep it withdrawn, the kept closure in the Undo of an author Withdrawal, and a test of the chain author Withdrawal, reopen, producer Withdrawal, Undo of the reopen, and Undo of the author Withdrawal.
-- No command opens a Proposal that its producer withdrew. Only the HTTP route sends a producer Withdrawal today.
-- The rules of the [Manuscript Revision and Proposal State Machine](../foundation/manuscript-revision-proposal-state-machine.md) for Replan and for the two explicit reopens are historical. A note at the top of that specification says so.
-- A rejected Operation stays rejected, because the Author Undo of a rejection is a Barrier. A withdrawn Proposal opens again only through the Author Undo of an author Withdrawal. A Proposal with the validation `conflicted` or with a Proposal Conflict condition stays acceptable, and a candidate edit validates it again. A Proposal Recovery Conflict condition still blocks Acceptance (ADR 0064), and the editor offers only Reject and Withdraw for it. Thus without the Replan, the current editor gives such a Proposal no path back to Acceptance, and the author can reject or withdraw it. The Server still takes a candidate edit, which writes a new current Revision, and Acceptance reads the conditions of that new Revision.
+- A Proposal with a Proposal Recovery Conflict condition has no path back to Acceptance in the current editor, which offers no new Accept and no candidate edit for it and only retries an Acceptance that it already sent. The Server still takes a candidate edit, which writes a new current Revision, and Acceptance reads the conditions of that new Revision.
+- A later reopen command must build again the command, the walk from the head to the Withdrawals that keep it withdrawn, and the kept closure in the Undo of an author Withdrawal. It must also have a test of this chain: author Withdrawal, reopen, producer Withdrawal, Undo of the reopen, and Undo of the author Withdrawal.

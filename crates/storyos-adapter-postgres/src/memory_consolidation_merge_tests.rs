@@ -1,5 +1,5 @@
 //! The merge, the delete marks, the entries of the author, the mark `unused`, and the conflict
-//! flag in a consolidation pass (ADR 0094 sections 6, 7, and 8). Each test starts a pass with a
+//! flag in a consolidation pass (ADR 0094). Each test starts a pass with a
 //! direct call, and each pass Run and each Run of the author completes. The lead of the tests of
 //! S7-D4b is `62`, and the lead of the tests of the conflict flag (S7-D4b2) is `80`.
 

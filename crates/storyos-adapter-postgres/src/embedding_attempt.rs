@@ -1,4 +1,4 @@
-//! The records of one embedding request (ADR 0095 section 3): the dispatch claim that writes one
+//! The records of one embedding request (ADR 0095): the dispatch claim that writes one
 //! Embedding Attempt before I/O, and the record of its observation. An embedding request is not
 //! a Run.
 

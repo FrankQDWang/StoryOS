@@ -447,7 +447,7 @@ async fn bind_deployment_destination(
 }
 
 /// The Project Instruction Revision that the new Run binds: the current Revision of the
-/// Project, or `None` for "none configured" (ADR 0094 section 2).
+/// Project, or `None` for "none configured" (ADR 0094).
 async fn project_instruction_binding(
     client: &Client,
     envelope: &ProjectCommandEnvelope,

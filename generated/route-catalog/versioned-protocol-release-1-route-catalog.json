@@ -462,7 +462,7 @@
     {
       "name": "WriteMemory",
       "public_route": null,
-      "reason": "The Host Tool write_memory of an AgentRun writes one Memory Entry version in the Tool Gateway transaction when the author asks for it (ADR 0094 section 5); no public route writes an entry.",
+      "reason": "The Host Tool write_memory of an AgentRun writes one Memory Entry version in the Tool Gateway transaction when the author asks for it (ADR 0094); no public route writes an entry.",
       "source": "memory"
     },
     {

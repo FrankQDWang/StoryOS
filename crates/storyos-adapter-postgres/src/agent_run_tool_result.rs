@@ -235,13 +235,13 @@ impl RunToolResults {
     }
 
     /// One `tool_result` Context Candidate for each ToolCall of a decision request. The Core
-    /// rule gives the form of each result from its stored facts (ADR 0093 section 5).
+    /// rule gives the form of each result from its stored facts (ADR 0093).
     pub(crate) fn candidates(&self) -> Vec<ToolResultCandidate<'_>> {
         self.candidates_in(|call| ToolResultForm::in_decision_request(call.installed_stub))
     }
 
     /// The candidates of the later request of a compaction whose summary request continued the
-    /// response of the Decision `waiting_decision_id` (ADR 0093 section 5).
+    /// response of the Decision `waiting_decision_id` (ADR 0093).
     pub(crate) fn later_request_candidates(
         &self,
         waiting_decision_id: Option<&str>,
@@ -358,10 +358,9 @@ async fn stored_tool_calls(
 }
 
 /// The function outputs of `assembly`, in item order: each selected `tool_result` item and each
-/// output of a load, by the Core role rule (ADR 0089 section 3). The
-/// call of each output is the stored ToolCall that the item names. The outputs of the Decision
-/// `prior_decision_id` of the prior response answer that response; the others belong to earlier
-/// RunSteps.
+/// output of a load, by the Core role rule (ADR 0089). The call of each output is the stored
+/// ToolCall that the item names. The outputs of the Decision `prior_decision_id` of the prior
+/// response answer that response; the others belong to earlier RunSteps.
 pub(crate) async fn tool_outputs(
     client: &crate::statement_cache::Client,
     claim: &ClaimedAgentRun,

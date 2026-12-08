@@ -1,4 +1,4 @@
-//! The loop of a capture (ADR 0094 sections 5 and 8): each request has only the output Tool and
+//! The loop of a capture (ADR 0094): each request has only the output Tool and
 //! requires a call, an unexposed call and a refused list do not end it, and the settled call
 //! stores the observations, settles the capture, and completes the Run.
 
@@ -18,7 +18,7 @@ use crate::shared_tests::memory_capture_loop::{
 };
 use crate::shared_tests::model_gateway::{Admission, queued_run_offering};
 
-/// The Tool Exposure of each RunStep of a capture (ADR 0094 section 5).
+/// The Tool Exposure of each RunStep of a capture (ADR 0094).
 pub(crate) const CAPTURE_TOOLS: [&str; 4] = [
     "read_chapter",
     "search_manuscript",
@@ -236,7 +236,7 @@ async fn a_refused_output_call_in_the_last_run_step_settles_with_the_step_limit(
 }
 
 /// Each request of a capture has the kind of the input of the capture row: a Conversation or a
-/// Chapter. The adapter gives each kind its own section (ADR 0094 section 5).
+/// Chapter. The adapter gives each kind its own section (ADR 0094).
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
 async fn each_request_of_a_capture_has_the_kind_of_its_input() {

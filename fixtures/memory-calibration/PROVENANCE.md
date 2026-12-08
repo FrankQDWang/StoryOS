@@ -1,6 +1,6 @@
 # Provenance of the Memory calibration sample
 
-The live calibration run of S7-D7 (ADR 0094 section 8) uses this directory as its sample manuscript. The text of each Chapter file is test data.
+The live calibration run of S7-D7 (ADR 0094) uses this directory as its sample manuscript. The text of each Chapter file is test data.
 
 - The text is original. It was written for this repository on 2026-11-17 for the calibration, in the Simplified Chinese of a present-day novel.
 - It has no text of another work, and it does not copy, translate, or adapt another work.

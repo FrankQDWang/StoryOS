@@ -1,5 +1,5 @@
-//! The embedding adapter of the multimodal embedding path of the Agent Plan route (ADR 0095
-//! section 3). One request has one text, because the route gives one vector for each request.
+//! The embedding adapter of the multimodal embedding path of the Agent Plan route (ADR 0095).
+//! One request has one text, because the route gives one vector for each request.
 //! The request form is the form of the record of S7-C1
 //! (`docs/research/embedding-and-pgvector-probe-2026-11-16.md`).
 

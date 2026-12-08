@@ -1,4 +1,4 @@
-//! The manuscript Tool uses of a Run, in the Run read (ADR 0095 section 1). Test prefix leads
+//! The manuscript Tool uses of a Run, in the Run read (ADR 0095). Test prefix leads
 //! `ac`, and `feb` to `fef`.
 
 use storyos_adapter_fake_destination::EMBEDDING_REJECTION_MARKER;
@@ -149,7 +149,7 @@ async fn each_run_read_names_only_the_uses_of_its_own_run() {
     assert_eq!(uses(&store, &runs[1].0, &runs[0].1).await, None);
 }
 
-/// ADR 0095 section 1: each question of a settled `hybrid_search_manuscript` call is one entry.
+/// Each question of a settled `hybrid_search_manuscript` call is one entry.
 /// A call that settled with the exact-term list only, because the embedding request of its
 /// question gave no vector, gives the entry. A refused call gives no entry. A Run of another Project has only its own entries: its
 /// call is refused because the Project has no embedding use binding.

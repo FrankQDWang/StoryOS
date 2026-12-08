@@ -1,4 +1,4 @@
-//! The delete marks of a capture (ADR 0094 section 8): one `memory_delete_marks` Context item with
+//! The delete marks of a capture (ADR 0094): one `memory_delete_marks` Context item with
 //! the type, the title, and the description of each entry that the author deleted. The marks are
 //! examples of content that the author does not want, and they are data.
 

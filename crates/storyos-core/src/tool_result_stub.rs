@@ -1,4 +1,4 @@
-//! The stub of one Tool result after a compaction (ADR 0093 section 5). A stub keeps the
+//! The stub of one Tool result after a compaction (ADR 0093). A stub keeps the
 //! `tool_result` boundary with the identity of its call and the citable sources of ADR 0087, so
 //! that the model can cite a source and can read the full result again with `read_tool_result`.
 

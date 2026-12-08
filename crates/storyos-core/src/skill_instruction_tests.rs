@@ -270,7 +270,7 @@ fn the_pinned_catalog_adds_one_exact_catalog_item_after_the_skill_instruction_it
     );
 }
 
-/// ADR 0089 section 5: the Skills of the Conversation of a new Run.
+/// The Skills of the Conversation of a new Run.
 #[test]
 fn the_newest_selection_of_each_name_is_in_effect_for_at_most_eight_names() {
     let names: Vec<SkillPackage> = (0..10)
@@ -332,7 +332,7 @@ fn the_newest_selection_of_each_name_is_in_effect_for_at_most_eight_names() {
     );
 }
 
-/// ADR 0056 and ADR 0089 section 5: a request that continues a prior response does not send the
+/// ADR 0056: a request that continues a prior response does not send the
 /// `SKILL.md` of a Skill of the Conversation, so its expected input does not count it. The full
 /// input of a later request sends it, so the check for `conversation_too_long` counts it.
 #[test]

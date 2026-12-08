@@ -29,7 +29,7 @@ function resultLine(result: AgentRunResultInspect): string {
 }
 
 /**
- * Each result of a settled Run in the order in which the model made them (ADR 0091 section 6): a Proposal with its
+ * Each result of a settled Run in the order in which the model made them (ADR 0091): a Proposal with its
  * change sentence and locations, a Research Artifact with its research turn, one line for each Memory write with no
  * control, and the final answer text. A Run with
  * one result shows it as the decision of that kind did before. The Skills of the Run and then its manuscript Tool uses go after its first result. The

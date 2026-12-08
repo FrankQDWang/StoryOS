@@ -14,7 +14,7 @@ import {
   emptyActivityStream, jsonResponse, trackDatabase,
 } from "./scenario.ts";
 
-// The workspace address `/projects/{project_id}?chapter={chapter_id}` (ADR 0094 section 9, S7-D2c).
+// The workspace address `/projects/{project_id}?chapter={chapter_id}` (ADR 0094, S7-D2c).
 const CHAPTER_B = "018f0000-0000-7001-8000-000000000803";
 const REVISION_B = "018f0000-0000-7001-8000-000000000805";
 const VOLUME = "018f0000-0000-7001-8000-000000000815";

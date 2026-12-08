@@ -644,8 +644,8 @@ async fn run_once_claims_the_schedule_row_before_the_index_work_and_completes_th
     );
 }
 
-/// The Worker claims a due schedule row only when the AgentRun claim finds no Run (ADR 0094
-/// section 5): a Run of the author does not wait for background Memory work.
+/// The Worker claims a due schedule row only when the AgentRun claim finds no Run (ADR 0094):
+/// a Run of the author does not wait for background Memory work.
 #[tokio::test(start_paused = true)]
 async fn run_once_claims_a_schedule_row_only_after_the_agent_run_claim_finds_no_run() {
     let store = RaceStore {

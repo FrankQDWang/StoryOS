@@ -241,7 +241,7 @@ fn only_the_fourth_scope_covers_the_skill_source_classes_and_it_keeps_the_third_
     );
 }
 
-/// The Stage 7 source classes (ADR 0095 section 1; ADR 0094 sections 4, 5, and 6).
+/// The Stage 7 source classes (ADR 0094, ADR 0095).
 const STAGE_7_CLASSES: [ContextSourceClass; 10] = [
     ContextSourceClass::ChapterList,
     ContextSourceClass::ManuscriptReadResult,

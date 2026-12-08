@@ -1,4 +1,4 @@
-//! The Memory read script of the fake model (ADR 0094 section 4). An author message with a line
+//! The Memory read script of the fake model (ADR 0094). An author message with a line
 //! `SCRIPT:read_memory_entry <number>[,<number>...]` gets one `read_memory_entry` call for each
 //! number, in order, in one response, with the call identifiers `call_read_memory_entry_0`,
 //! `call_read_memory_entry_1`, and so on. Each number is the JSON text of the argument `entry`.

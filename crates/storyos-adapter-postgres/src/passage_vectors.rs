@@ -1,4 +1,4 @@
-//! The passage vectors of the manuscript (ADR 0095 sections 2 and 4): the vector table of
+//! The passage vectors of the manuscript (ADR 0095): the vector table of
 //! `migrations/0002_passage_vectors.sql`. The rows are a Retrieval Index in the Project Scope.
 //! They hold no text, no block identity, and no position.
 

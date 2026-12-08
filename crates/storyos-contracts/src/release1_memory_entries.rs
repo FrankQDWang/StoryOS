@@ -1,5 +1,5 @@
 //! The wire forms of the query that lists the current Memory Entries of a Project for the settings
-//! page, and of the command that deletes one entry (ADR 0094 sections 6 and 9).
+//! page, and of the command that deletes one entry (ADR 0094).
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -69,7 +69,7 @@ pub const LIST_MEMORY_ENTRIES_METHOD: &str = LIST_MEMORY_ENTRIES.method.as_str()
 pub const DELETE_MEMORY_ENTRY_PATH: &str = DELETE_MEMORY_ENTRY.path;
 pub const DELETE_MEMORY_ENTRY_METHOD: &str = DELETE_MEMORY_ENTRY.method.as_str();
 
-/// The type of a Memory Entry (ADR 0094 section 3), in the order of the Memory Index.
+/// The type of a Memory Entry (ADR 0094), in the order of the Memory Index.
 #[derive(Clone, Copy, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
 #[serde(rename_all = "snake_case")]
 pub enum MemoryEntryTypeInspect {
@@ -114,7 +114,7 @@ pub enum MemoryEntrySourceInspect {
     },
 }
 
-/// The conflict flag of the current version of an entry (ADR 0094 section 7): the reason, the
+/// The conflict flag of the current version of an entry (ADR 0094): the reason, the
 /// source of the conflict, and the time of the flag version.
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
 #[serde(deny_unknown_fields)]

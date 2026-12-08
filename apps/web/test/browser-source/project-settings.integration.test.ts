@@ -20,7 +20,7 @@ import {
   trackDatabase,
 } from "./scenario.ts";
 
-// The settings page of a Project and its Project Instruction section (ADR 0094 sections 2 and 9).
+// The settings page of a Project and its Project Instruction section (ADR 0094).
 const PROJECT = "018f0000-0000-7001-8000-0000000a2001";
 const FOREIGN = "018f0000-0000-7001-8000-0000000a2002";
 const SCOPE = { owner_user_id: OWNER, project_id: PROJECT };

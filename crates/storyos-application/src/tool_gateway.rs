@@ -76,7 +76,7 @@ impl<S: EmbeddingDispatchStore, E: EmbeddingProviderAdapter> QuestionEmbeddings
 /// Lease check. Returns when each ToolCall is resolved. A lost lease drops the exchange locally:
 /// the fence that the cancel or the takeover committed settles the ToolCall (ADR 0086). A
 /// `hybrid_search_manuscript` call sends the embedding request of its question with no open
-/// transaction, and its record step ranks with the result (ADR 0095 section 1). Returns the
+/// transaction, and its record step ranks with the result (ADR 0095). Returns the
 /// Subrun of a `start_subrun` call, which the Gateway runs before the next ToolCall (ADR 0103
 /// section 3A).
 pub(crate) async fn dispatch_tool_calls(

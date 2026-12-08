@@ -1,7 +1,7 @@
-//! The existing manuscript and the path of a Chapter capture in the store (ADR 0094 section 5,
-//! writer 3, S7-D5b): the release of the `held` rows at the first completed Run of the author, the
-//! path from a changed Chapter to an entry, what a capture reads, its failed outcomes, the Project
-//! Scope, the actions of the author during a capture, and a stopped Worker.
+//! The existing manuscript and the path of a Chapter capture in the store (ADR 0094, S7-D5b): the
+//! release of the `held` rows at the first completed Run of the author, the path from a changed
+//! Chapter to an entry, what a capture reads, its failed outcomes, the Project Scope, the actions
+//! of the author during a capture, and a stopped Worker.
 
 use storyos_application::MemoryEntrySourceItem;
 use storyos_core::MemoryEntryOrigin;

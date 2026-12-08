@@ -1,5 +1,5 @@
-//! The cut of the current text of one Chapter into passages for the passage vectors (ADR 0095
-//! section 2). A passage is the unit of one embedding request and of one vector row.
+//! The cut of the current text of one Chapter into passages for the passage vectors (ADR 0095).
+//! A passage is the unit of one embedding request and of one vector row.
 
 use crate::hex_sha256;
 

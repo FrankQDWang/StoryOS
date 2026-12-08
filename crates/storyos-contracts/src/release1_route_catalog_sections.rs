@@ -284,7 +284,7 @@ const NON_PUBLIC_OPERATIONS: &[NonPublic] = &[
     NonPublic {
         name: "WriteMemory",
         source: Owner::Memory,
-        reason: "The Host Tool write_memory of an AgentRun writes one Memory Entry version in the Tool Gateway transaction when the author asks for it (ADR 0094 section 5); no public route writes an entry.",
+        reason: "The Host Tool write_memory of an AgentRun writes one Memory Entry version in the Tool Gateway transaction when the author asks for it (ADR 0094); no public route writes an entry.",
     },
     NonPublic {
         name: "MaintainProjectMemory",

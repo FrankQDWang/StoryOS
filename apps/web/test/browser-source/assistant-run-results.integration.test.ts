@@ -43,11 +43,11 @@ const ALL = completedRun(artifactFixture.artifact.lineage.run_id, [research, pro
 const WITH_SKILLS = { ...ALL, skill_uses: [{ provenance: "author_selected", name: "dialogue-style-guide" },
   { provenance: "agent_selected", name: "internal-comms", reason: "The request asks for an update." }] };
 const SKILL_LINES = ["用了技能：dialogue-style-guide、internal-comms"];
-// ADR 0095 section 1: the manuscript Tool uses of the turn go after its Skills.
+// The manuscript Tool uses of the turn go after its Skills (ADR 0095).
 const WITH_USES = { ...WITH_SKILLS, manuscript_uses: [{ kind: "keyword_search", query: "Lin" },
   { kind: "hybrid_search", question: "谁在渡口等船？" }, { kind: "chapter_read", chapter_id: CHAPTER, title: "Fog" }] };
 const USE_LINES = ["在全书中搜索了「Lin」", "按意思在全书中搜索了「谁在渡口等船？」", "查阅了章节「Fog」"];
-// ADR 0094 section 5: each Memory write of the turn is one line at the position of its result.
+// Each Memory write of the turn is one line at the position of its result (ADR 0094).
 const create = { kind: "memory_write", decision_id: PROPOSAL_DECISION, action: "create", title: "铜铃" };
 const change = { kind: "memory_write", decision_id: PROPOSAL_DECISION, action: "change", title: "铜铃声" };
 const remove = { kind: "memory_write", decision_id: "018f0000-0000-7001-8000-000000000d27", action: "delete", title: "旧雨" };
@@ -144,9 +144,8 @@ it.each([
   });
 });
 
-// ADR 0095 section 1: a search by meaning that settled with the exact-term list only, because the embedding request
-// gave no vector, has the same entry. The Agent got a result, so the turn shows the line after its first result and no
-// error.
+// A search by meaning that settled with the exact-term list only, because the embedding request gave no vector, has
+// the same entry (ADR 0095). The Agent got a result, so the turn shows the line after its first result and no error.
 it("shows the line of a search by meaning with no error, in the current turn and in a history turn", async () => {
   const uses = { manuscript_uses: [{ kind: "hybrid_search", question: "钟声从哪里来？" }] };
   const earlier = { ...completedRun("018f0000-0000-7001-8000-000000000d44", [answer]), ...uses };

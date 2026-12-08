@@ -1,4 +1,4 @@
-//! The Skills that one Run used, for the Run read (ADR 0089 section 8). The usage record comes
+//! The Skills that one Run used, for the Run read (ADR 0089). The usage record comes
 //! from the Skill selection of the Run and from its stored `load_skill` calls. It has no table.
 
 use serde_json::Value;
@@ -28,7 +28,7 @@ pub fn skill_uses(selected: &[SkillRequirement], loads: &[StoredSkillLoad<'_>]) 
     let mut selected: Vec<&SkillRequirement> = selected.iter().collect();
     selected.sort_by(|left, right| left.skill_name.cmp(&right.skill_name));
     // The turn of the selection names a Skill that the author selected. A later turn of the
-    // Conversation names only its own selections and loads (ADR 0089 section 5).
+    // Conversation names only its own selections and loads (ADR 0089).
     let selected = selected
         .into_iter()
         .filter_map(|requirement| match requirement.provenance {

@@ -4,7 +4,7 @@
 //! captured no Snapshot. Its text ends with the citable identities of its Snapshots and Gaps
 //! (ADR 0087). The output of a settled `load_skill` call is a `skill_instruction` item with the
 //! exact `SKILL.md` text, and the output of a settled `read_skill_resource` call is a
-//! `skill_resource` item with the exact text of the file (ADR 0089 section 3). It crosses
+//! `skill_resource` item with the exact text of the file (ADR 0089). It crosses
 //! identity, Project Scope, lifecycle, trust, and Bounded Projection here; the grant scope of the
 //! pinned grant decides its disclosure eligibility at Create admission (ADR 0051).
 
@@ -21,11 +21,11 @@ use crate::{
 pub const TOOL_RESULT_TRUST: &str = "data_only";
 
 /// The trust of the output of a settled `load_skill` call: the instructions of a Skill, below
-/// the Project Instruction and above Data-only Context (ADR 0089 section 3).
+/// the Project Instruction and above Data-only Context (ADR 0089).
 pub const SKILL_LOAD_TRUST: &str = "skill_instruction";
 
 /// The trust of the output of a settled `read_skill_resource` call: a file of a Skill, which is
-/// not Data-only Context (ADR 0089 section 3).
+/// not Data-only Context (ADR 0089).
 pub const SKILL_RESOURCE_TRUST: &str = "skill_resource";
 
 /// One selected `tool_result` source of a continuation, as the Operation Requirement records it.
@@ -119,7 +119,7 @@ impl ToolResultOutput {
     }
 }
 
-/// The form in which the request sends one result (ADR 0093 section 5).
+/// The form in which the request sends one result (ADR 0093).
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ToolResultForm {
     /// The bounded exact form.
@@ -232,7 +232,7 @@ pub fn assemble_tool_result_continuation(
             continue;
         };
         // The output of a Skill call is the exact stored text, also when it is empty or only
-        // white space (ADR 0089 section 3).
+        // white space (ADR 0089).
         let loaded = match (candidate.skill, candidate.state, projection) {
             (
                 Some(skill),
@@ -338,7 +338,7 @@ pub fn assemble_tool_result_continuation(
 }
 
 /// The item of `candidate` and its projection mode. A candidate in the stub form gives its stub
-/// when its exact item is larger than the stub limit (ADR 0093 section 5).
+/// when its exact item is larger than the stub limit (ADR 0093).
 fn candidate_item(
     candidate: &ToolResultCandidate<'_>,
     projection: ToolResultProjection<'_>,
@@ -410,7 +410,7 @@ fn candidate_item(
 }
 
 /// Gives each selected `tool_result` item of `record` whose candidate has the stub form its stub
-/// (ADR 0093 section 5). The considered source keeps the size of the exact result.
+/// (ADR 0093). The considered source keeps the size of the exact result.
 pub(crate) fn stub_selected_results(
     record: &mut CurrentPassageAssemblyRecord,
     candidates: &[ToolResultCandidate<'_>],
@@ -424,7 +424,7 @@ pub(crate) fn stub_selected_results(
     };
     for (source, index) in sources.iter_mut().zip(outputs) {
         let item = &mut record.selected[index];
-        // The output of a load or of a read keeps its exact form (ADR 0089 section 3).
+        // The output of a load or of a read keeps its exact form (ADR 0089).
         if source.skill.is_some() {
             continue;
         }
@@ -459,7 +459,7 @@ pub fn stub_tool_call_ids(record: &CurrentPassageAssemblyRecord) -> Vec<String> 
 }
 
 /// Whether the selected `item` of `record` is the output of a settled `load_skill` call, and not
-/// a Skill that the author selected (ADR 0089 section 3). The Operation Requirement records the
+/// a Skill that the author selected (ADR 0089). The Operation Requirement records the
 /// ToolCall of a load with its Skill, and the item has the source version of that ToolCall. A
 /// request sends a load output as the output of its call, never as a section of the user
 /// message.

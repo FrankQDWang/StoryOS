@@ -1,4 +1,4 @@
-//! The input, record, and settlement of the Update Project Instruction command (ADR 0094 section 2).
+//! The input, record, and settlement of the Update Project Instruction command (ADR 0094).
 
 use std::convert::Infallible;
 

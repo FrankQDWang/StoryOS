@@ -313,7 +313,7 @@ pub fn write_can_change_character(
 
 /// The facts of one Memory Entry of a Project for the start rule of an intent pass: the state and
 /// the type of its last version, and the facts of the version of its last change, which is not a
-/// flag version and not an intent version (ADR 0094 section 7). `author`: the last change has the
+/// flag version and not an intent version (ADR 0094). `author`: the last change has the
 /// origin of a request of the author.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct IntentPassEntryFacts {

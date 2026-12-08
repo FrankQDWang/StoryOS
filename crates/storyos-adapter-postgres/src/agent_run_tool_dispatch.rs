@@ -43,7 +43,7 @@ impl ToolDispatchStore for PostgresProjectReader {
                     continue;
                 }
                 // In the last RunStep, the Host executes only the call that the kind of the Run
-                // allows there (ADR 0091 section 5, ADR 0094 section 5).
+                // allows there (ADR 0091, ADR 0094).
                 let operation =
                     storyos_core::tool_spec(&row.spec_revision).map(|spec| spec.operation);
                 if operation.is_some_and(|operation| !run.kind.executes_call(limit, operation)) {
@@ -79,8 +79,8 @@ impl ToolDispatchStore for PostgresProjectReader {
                         return Ok(Some(ToolWork::QuestionSearch(search)));
                     }
                     crate::agent_run_host_tool::execute(client, claim, &row, spec).await?;
-                    // The settled output call of a background Run completed its Run (ADR 0094
-                    // sections 5 and 6, ADR 0101 section 4).
+                    // The settled output call of a background Run completed its Run (ADR 0094,
+                    // ADR 0101 section 4).
                     if matches!(
                         spec.operation,
                         storyos_core::ToolOperation::RecordMemoryObservations

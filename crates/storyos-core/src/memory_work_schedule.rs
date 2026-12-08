@@ -1,4 +1,4 @@
-//! The schedule of background Memory work (ADR 0094 sections 5 and 6, writer 2). For a Project
+//! The schedule of background Memory work (ADR 0094). For a Project
 //! Conversation: the due time after the completion of a Run of the author, the decision for a
 //! claimed row from the facts that the store loads, and the bounded input text of a
 //! Conversation capture. For a Project: the due time of a consolidation pass and the decision for
@@ -60,7 +60,7 @@ pub enum ConversationCaptureSkip {
     /// Run is after the last Run that it read, its settlement sets the due time again. After
     /// `failed` or `step_limit`, the next completed Run of the author sets it.
     CaptureInProgress,
-    /// The start of the capture refused (ADR 0094 section 8).
+    /// The start of the capture refused (ADR 0094).
     StartRefused,
 }
 
@@ -134,7 +134,7 @@ pub enum ConsolidationSkip {
     NothingWaits,
     /// The settlement of that pass sets the due time again when an observation still waits.
     PassInProgress,
-    /// The admission of S7-D3b refused the start (ADR 0094 section 8).
+    /// The admission of S7-D3b refused the start (ADR 0094).
     StartRefused,
 }
 
@@ -151,8 +151,8 @@ impl ConsolidationSkip {
 /// Decides whether a claimed consolidation row starts one pass. `Ok`: one pass starts, when the
 /// admission of the start permits it.
 pub fn decide_consolidation(facts: &ConsolidationFacts) -> Result<(), ConsolidationSkip> {
-    // A pass with only conflicts sends the entries, so it needs a current entry (ADR 0094
-    // section 7). With no entry, the conflicts wait.
+    // A pass with only conflicts sends the entries, so it needs a current entry (ADR 0094).
+    // With no entry, the conflicts wait.
     if !(facts.observation_waits || (facts.conflict_waits && facts.entry_current)) {
         return Err(ConsolidationSkip::NothingWaits);
     }

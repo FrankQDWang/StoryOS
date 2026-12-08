@@ -1,4 +1,4 @@
-//! The two queries of the Project Conversations of a Project (ADR 0094 section 10).
+//! The two queries of the Project Conversations of a Project (ADR 0094).
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};

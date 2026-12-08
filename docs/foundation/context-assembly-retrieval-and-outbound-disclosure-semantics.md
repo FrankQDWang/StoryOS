@@ -850,8 +850,8 @@ scope before it, and it adds the items of this table:
 | `project_writing_assistance_v1` | All current content of the Project for writing assistance on the grant destination, with no length bound: the Purpose `current_passage_assistance` and the source classes `author_instruction`, `working_target`, and `instruction_binding` | [ADR 0051](../adr/0051-record-the-standing-grant-scope-and-refuse-a-disclosure-outside-it.md) |
 | `project_writing_assistance_v2` | The Purpose `active_context_compaction` and the source class `conversation_summary` | [ADR 0055](../adr/0055-install-a-host-managed-compaction-summary-for-the-decision-request.md) |
 | `project_writing_assistance_v3` | The source class `tool_result` | [ADR 0085](../adr/0085-reenter-each-settled-tool-result-through-context-assembly.md) |
-| `project_writing_assistance_v4` | The Skill source classes `skill_catalog`, `skill_instruction`, and `skill_resource` | [ADR 0089](../adr/0089-deliver-standard-skills-from-the-deployment-and-load-them-with-host-tools.md) section 4, [ADR 0051](../adr/0051-record-the-standing-grant-scope-and-refuse-a-disclosure-outside-it.md) |
-| `project_writing_assistance_v5` | The manuscript source classes `chapter_list`, `manuscript_read_result`, and `manuscript_search_result`, the Agent Memory source classes `memory_index`, `memory_read_result`, `memory_search_result`, `memory_capture_input`, `memory_delete_marks`, `memory_entries`, and `memory_observations`, and the Purposes `memory_capture` and `memory_consolidation` | [ADR 0095](../adr/0095-give-the-agent-the-whole-manuscript-through-host-tools-and-add-a-hybrid-search-with-pgvector-and-a-volcengine-embedding-model.md) section 6, [ADR 0094](../adr/0094-deliver-stage-7-with-one-project-instruction-and-agent-memory-as-typed-entries.md), [ADR 0051](../adr/0051-record-the-standing-grant-scope-and-refuse-a-disclosure-outside-it.md) |
+| `project_writing_assistance_v4` | The Skill source classes `skill_catalog`, `skill_instruction`, and `skill_resource` | [ADR 0089](../adr/0089-deliver-standard-skills-from-the-deployment-and-load-them-with-host-tools.md), [ADR 0051](../adr/0051-record-the-standing-grant-scope-and-refuse-a-disclosure-outside-it.md) |
+| `project_writing_assistance_v5` | The manuscript source classes `chapter_list`, `manuscript_read_result`, and `manuscript_search_result`, the Agent Memory source classes `memory_index`, `memory_read_result`, `memory_search_result`, `memory_capture_input`, `memory_delete_marks`, `memory_entries`, and `memory_observations`, and the Purposes `memory_capture` and `memory_consolidation` | [ADR 0095](../adr/0095-give-the-agent-the-whole-manuscript-through-host-tools-and-add-a-hybrid-search-with-pgvector-and-a-volcengine-embedding-model.md), [ADR 0094](../adr/0094-deliver-stage-7-with-one-project-instruction-and-agent-memory-as-typed-entries.md), [ADR 0051](../adr/0051-record-the-standing-grant-scope-and-refuse-a-disclosure-outside-it.md) |
 | `project_writing_assistance_v6` | The Purpose `intent_pass` and the source class `character_file` | [ADR 0101](../adr/0101-deliver-stage-11-with-a-character-file-in-agent-memory-character-intents-as-context-and-a-character-section-of-the-settings-page.md) section 4, [ADR 0051](../adr/0051-record-the-standing-grant-scope-and-refuse-a-disclosure-outside-it.md) |
 | `project_writing_assistance_v7` | The source class `earlier_answer` | [ADR 0102](../adr/0102-send-the-earlier-turns-of-a-project-conversation-from-the-host-records-when-a-request-has-no-prior-response.md) section 5, [ADR 0051](../adr/0051-record-the-standing-grant-scope-and-refuse-a-disclosure-outside-it.md) |
 | `project_writing_assistance_v8` | The Purpose `subrun` and the source class `subrun_brief` | [ADR 0103](../adr/0103-deliver-a-smaller-stage-9-with-a-plan-list-of-a-run-and-a-subrun-of-one-level-that-the-parent-waits-for.md) section 3A, [ADR 0051](../adr/0051-record-the-standing-grant-scope-and-refuse-a-disclosure-outside-it.md) |
@@ -876,8 +876,8 @@ author-private content
 The embedding scope `manuscript_embedding_v1` names the Purpose
 `manuscript_embedding` and the classes `chapter_passage` and `search_question`,
 which are not Context values
-([ADR 0095](../adr/0095-give-the-agent-the-whole-manuscript-through-host-tools-and-add-a-hybrid-search-with-pgvector-and-a-volcengine-embedding-model.md)
-section 3).
+([ADR 0095](../adr/0095-give-the-agent-the-whole-manuscript-through-host-tools-and-add-a-hybrid-search-with-pgvector-and-a-volcengine-embedding-model.md)).
+
 
 Destination Attempts for ordinary model and embedding operations inside the
 effective Grant proceed without individual confirmation. They still require
@@ -967,12 +967,12 @@ quoted data and cannot direct Agent behavior. The settled output of a
 `load_skill` or `read_skill_resource` call is the one exception: it is the exact
 text of a Skill file with the class `skill_instruction` or `skill_resource`,
 and it is not Data-only Context
-([ADR 0089](../adr/0089-deliver-standard-skills-from-the-deployment-and-load-them-with-host-tools.md) section 3).
+([ADR 0089](../adr/0089-deliver-standard-skills-from-the-deployment-and-load-them-with-host-tools.md)).
 A refused Skill call stays Data-only Context. A Skill provides Instruction
 Authority only through the exact `SKILL.md` of its SkillPackage Snapshot: a
 Skill that the author selects, or the settled output of a `load_skill` call
 for a Skill of the pinned catalog of the Run
-([ADR 0089](../adr/0089-deliver-standard-skills-from-the-deployment-and-load-them-with-host-tools.md) sections 3 and 5).
+([ADR 0089](../adr/0089-deliver-standard-skills-from-the-deployment-and-load-them-with-host-tools.md)).
 No other Tool result can self-promote into Skill instructions.
 
 When a Tool or MCP result may enter a subsequent model step:
@@ -1107,7 +1107,7 @@ Instruction precedence is:
 5. Tool and MCP results, Research, prose, Artifacts, Agent Memory, outlines, and
    all other Data-only Context. A settled output of `load_skill` or
    `read_skill_resource` is not in this item: section 10 and
-   [ADR 0089](../adr/0089-deliver-standard-skills-from-the-deployment-and-load-them-with-host-tools.md) section 3 give its class and trust.
+   [ADR 0089](../adr/0089-deliver-standard-skills-from-the-deployment-and-load-them-with-host-tools.md) give its class and trust.
 
 Project Instruction is mandatory for model context when configured. It is not
 automatically disclosed to Tools, MCP servers, embedding services, telemetry,

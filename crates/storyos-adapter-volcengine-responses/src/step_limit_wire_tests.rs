@@ -128,7 +128,7 @@ async fn a_capture_has_one_limit_sentence_and_its_last_four_name_the_output_tool
     );
 }
 
-/// ADR 0091 section 5 and ADR 0103 section 5: the output of a call that the Host did not execute
+/// ADR 0103 section 5: the output of a call that the Host did not execute
 /// names the limit of the kind of the Run.
 #[tokio::test]
 async fn the_output_of_an_unexecuted_call_names_the_limit_of_the_kind() {

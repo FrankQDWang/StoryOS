@@ -6,7 +6,7 @@ import { TestServer, createStory, drainLeftoverWork, postRun, settleRun, startSe
 import { inspectRun, runRequest, settleOnce } from "../support/acceptance.ts";
 import { queryStoryOSPostgres, stopStoryOSServer } from "../support/node-integration.ts";
 
-// ADR 0095 section 1: the Run read names each Chapter that the Agent read and each term that it searched.
+// The Run read names each Chapter that the Agent read and each term that it searched (ADR 0095).
 test("the Run read of getAgentRun gives each manuscript Tool use of the Run", async () => {
   await drainLeftoverWork();
   const started = await startServer();
@@ -51,7 +51,7 @@ test("the Run read of getAgentRun gives each manuscript Tool use of the Run", as
   await drainLeftoverWork();
 });
 
-// ADR 0095 section 1: with the fake embedding configuration, each question of a settled search by meaning is one entry.
+// With the fake embedding configuration, each question of a settled search by meaning is one entry (ADR 0095).
 // The entry has no passage text, no vector, and no score. A refused call gives no entry.
 test("the Run read of getAgentRun gives each question of a search by meaning", async () => {
   await drainLeftoverWork();

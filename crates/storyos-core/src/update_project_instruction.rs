@@ -1,4 +1,4 @@
-//! Pure Core classification for one save of the Project Instruction (ADR 0094 section 2).
+//! Pure Core classification for one save of the Project Instruction (ADR 0094).
 
 use super::TransitionOutcome;
 use crate::assemble_context::{CONTEXT_ITEM_TOKEN_LIMIT, count_context_item_tokens};

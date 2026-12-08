@@ -7,7 +7,7 @@ import { addressParameter, removeAddressParameter } from "./writing-workspace.ts
 export const ADDRESS_CHAPTER_NOT_FOUND_SENTENCE = "找不到这个章节。";
 
 /**
- * The address `/projects/{project_id}?chapter={chapter_id}` (ADR 0094 section 9). When the manuscript tree is read, the
+ * The address `/projects/{project_id}?chapter={chapter_id}` (ADR 0094). When the manuscript tree is read, the
  * workspace opens the Chapter one time with `open`, the steps of a click in the tree. The Current Chapter sends no
  * command. A Chapter that the tree of this Project does not have (also a value that is not a Chapter identity or a
  * Chapter of another Project), or a workspace that cannot change the Current Chapter, opens nothing and calls

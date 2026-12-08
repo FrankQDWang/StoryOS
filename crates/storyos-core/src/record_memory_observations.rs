@@ -1,4 +1,4 @@
-//! The Host Tool `record_memory_observations` (ADR 0094 sections 5, 7, and 8): the output Tool of
+//! The Host Tool `record_memory_observations` (ADR 0094): the output Tool of
 //! a capture. Its one call gives the typed list of the Memory Observations of the capture, and the
 //! settled call ends the capture. An empty list is a correct result. An item is an observation of
 //! a fact or a conflict with an entry of the author. One Core function validates the list, and the
@@ -126,7 +126,7 @@ pub struct ObservationCandidate {
 }
 
 /// One validated item: a Memory Observation of a fact, or a conflict with the current entry of
-/// the author with the number `entry` (ADR 0094 section 7).
+/// the author with the number `entry` (ADR 0094).
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum MemoryObservation {
     Fact {
@@ -257,7 +257,7 @@ impl ObservationRefusal {
     }
 }
 
-/// Validates the list of one call with the Host limits (ADR 0094 sections 7 and 8). The count
+/// Validates the list of one call with the Host limits (ADR 0094). The count
 /// comes first, and then each item in list order. A conflict counts as one observation, and it
 /// must name one of `author_entries`, the numbers of the current entries of the author. One
 /// refused item refuses the call.
@@ -324,7 +324,7 @@ pub fn observations_result(count: usize) -> ToolResultText {
     })
 }
 
-/// The outcome of a settled capture (ADR 0094 section 5).
+/// The outcome of a settled capture (ADR 0094).
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum CaptureOutcome {
     ObservationsRecorded,

@@ -8,7 +8,7 @@ import { queryStoryOSPostgres, requireStoryOSProtocolError, sessionFetch } from 
 import { USER_A, admitRun, createStory, deleteChapterInput, drainLeftoverWork, flagMemoryEntry, id, prepare,
   seedMemoryEntry, serverForFile, settleOnce } from "../support/http-harness.ts";
 
-// The read of the Memory section of the settings page at the HTTP seam (ADR 0094 section 9).
+// The read of the Memory section of the settings page at the HTTP seam (ADR 0094).
 const started = serverForFile();
 const DATE_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
 

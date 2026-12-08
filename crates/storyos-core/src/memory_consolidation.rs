@@ -1,4 +1,4 @@
-//! The input and the outcome of a consolidation pass (ADR 0094 sections 6 and 8): the Context
+//! The input and the outcome of a consolidation pass (ADR 0094): the Context
 //! Assembly of its one RunStep from the facts that the store loads, the outcomes, and
 //! the outcome of a pass whose Run ends with no settled output call.
 
@@ -14,7 +14,7 @@ use crate::{
     MemoryEntryType, MemorySourceReference, PassMemoryEntry, canonical_json,
 };
 
-/// The most RunSteps of one pass: the pass sends one request (ADR 0094 section 6).
+/// The most RunSteps of one pass: the pass sends one request (ADR 0094).
 pub const MEMORY_CONSOLIDATION_MAX_RUN_STEPS: u64 = 1;
 
 /// Decides the start of a pass with the admission rule of a capture (S7-D3b). The Project has a
@@ -63,8 +63,7 @@ pub struct PassObservation {
     pub title: String,
     pub text: String,
     pub source: MemorySourceReference,
-    /// The refusal label of an observation that returned after a refused operation (ADR 0094
-    /// section 6).
+    /// The refusal label of an observation that returned after a refused operation (ADR 0094).
     pub refused: Option<String>,
 }
 
@@ -78,7 +77,7 @@ impl PassObservation {
     }
 }
 
-/// One conflict observation of a pass (ADR 0094 section 7): the number of an entry of the author,
+/// One conflict observation of a pass (ADR 0094): the number of an entry of the author,
 /// the reason, and the source of its capture. It is not in the request of the pass, and the Host
 /// makes it a flag.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -207,7 +206,7 @@ pub fn assemble_memory_consolidation_context(
     record
 }
 
-/// The count of the oldest observations of `input` that the pass takes (ADR 0094 section 6). It is
+/// The count of the oldest observations of `input` that the pass takes (ADR 0094). It is
 /// the largest count whose expected input (ADR 0056) stays below the window after the output
 /// bound of the binding. The other observations wait for the next pass. A binding with no known
 /// window or output bound gives no limit, so the pass takes each observation.
@@ -276,8 +275,8 @@ struct StoredOperation {
     observations: Vec<i64>,
 }
 
-/// The refusal label that returns the observation `number` of a pass to one more pass (ADR 0094
-/// section 6): the label of the first refused operation that names it. `None`: no refused
+/// The refusal label that returns the observation `number` of a pass to one more pass (ADR 0094):
+/// the label of the first refused operation that names it. `None`: no refused
 /// operation names it, or an applied operation names it.
 pub fn observation_return_refusal(results: &[PassOperationResult], number: u64) -> Option<&str> {
     let names = |item: &&PassOperationResult| {
@@ -291,7 +290,7 @@ pub fn observation_return_refusal(results: &[PassOperationResult], number: u64) 
 }
 
 /// True when the observation `number` of a pass stays `waiting` at the settlement of the pass (ADR
-/// 0094 section 6): a refused operation of the pass names it, no applied operation of the pass
+/// 0094): a refused operation of the pass names it, no applied operation of the pass
 /// names it, and no refused operation of an earlier pass names it (`refused_earlier`).
 pub fn observation_returns(
     results: &[PassOperationResult],
@@ -301,7 +300,7 @@ pub fn observation_returns(
     !refused_earlier && observation_return_refusal(results, number).is_some()
 }
 
-/// The outcome of a pass (ADR 0094 section 6).
+/// The outcome of a pass (ADR 0094).
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ConsolidationOutcome {
     /// One or more operations applied.

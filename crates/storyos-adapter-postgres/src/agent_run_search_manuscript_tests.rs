@@ -1,4 +1,4 @@
-//! The Host Tool `search_manuscript` (ADR 0095 section 1): the settled search of the heads of the
+//! The Host Tool `search_manuscript` (ADR 0095): the settled search of the heads of the
 //! live Chapters, a search with no match, more than one search in one response, the request after
 //! it, the match limit and the bound, a change between two searches, a full input after an
 //! expired reference, and the Project Scope.

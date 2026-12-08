@@ -1,4 +1,4 @@
-//! The failure of a capture (ADR 0094 section 5): a request that the Host refuses before dispatch,
+//! The failure of a capture (ADR 0094): a request that the Host refuses before dispatch,
 //! a request that the destination rejects, and an input that tells the model to act. Each failed
 //! capture stores no observation, and the Host starts no second capture for the same input.
 

@@ -19,7 +19,7 @@ pub enum ToolResultProjection<'a> {
     /// The exchange settled as a native error or a rejection, or its outcome is not known.
     Unavailable(Unavailability),
     /// The Host refused the ToolCall before dispatch, with the stored reason of a call that
-    /// failed its validation (ADR 0091 section 3).
+    /// failed its validation (ADR 0091).
     Rejected(Option<&'a str>),
 }
 

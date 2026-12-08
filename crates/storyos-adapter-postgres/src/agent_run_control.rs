@@ -28,7 +28,7 @@ pub(crate) enum FencedStatus {
 
 /// Locks the AgentRun row of the Project and parses its status. A missing AgentRun is a refusal
 /// before Admission. A background Run is not a Run of the author, so the three control commands
-/// refuse it as a missing Run (ADR 0094 section 5).
+/// refuse it as a missing Run (ADR 0094).
 pub(crate) async fn lock_agent_run(
     client: &Client,
     scope: &ProjectScope,

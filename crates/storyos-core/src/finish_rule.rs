@@ -1,6 +1,6 @@
-//! The finish rule of ADR 0091 section 4 as ADR 0111 amends it: a Run ends at the response with
+//! The finish rule of ADR 0091 as ADR 0111 amends it: a Run ends at the response with
 //! a `finish` call that counted, and the argument `answer` of that call is the final answer. Each
-//! request before the last RunStep has `tool_choice: "required"`. The RunStep limit of section 5
+//! request before the last RunStep has `tool_choice: "required"`. The RunStep limit
 //! ends a Run at its last RunStep, whose request has `tool_choice: "none"`.
 
 use crate::{
@@ -59,7 +59,7 @@ pub fn earlier_run_call_output(function_name: &str) -> &'static str {
     }
 }
 
-/// The most RunSteps of one Run (ADR 0091 section 5).
+/// The most RunSteps of one Run (ADR 0103).
 pub const MAX_RUN_STEPS: u64 = 24;
 
 /// The count of the last RunSteps of a Run whose decision request has a sentence near the limit
@@ -100,8 +100,7 @@ impl RunStepPlace {
     }
 
     /// The output of each function call of a response of the last RunStep. The request that
-    /// names that response sends it, because each function call needs an output (ADR 0091
-    /// section 5).
+    /// names that response sends it, because each function call needs an output (ADR 0091).
     pub fn unexecuted_call_output(self) -> String {
         format!(
             "StoryOS did not execute this call, because the Run reached its limit of {} \
@@ -182,7 +181,7 @@ pub struct StepCall {
 }
 
 /// Whether the resolved calls of one response end the Run: a `finish` call counts when it settled
-/// and no other call of that response was refused (ADR 0091 section 4, ADR 0111).
+/// and no other call of that response was refused (ADR 0091, ADR 0111).
 pub fn finish_counts(calls: &[StepCall]) -> bool {
     let finished = calls.iter().any(|call| {
         call.operation == Some(ToolOperation::Finish) && call.state == ToolCallState::Settled
@@ -211,7 +210,7 @@ pub enum FinishRuleOutcome {
 /// RunStep with `limit`. A function request continues to its ToolCalls in each state before the
 /// last RunStep. In the last RunStep, the text of a complete response is the final answer as an
 /// Advisory, and a final answer with no text gives no result. A response with a Tool item that no
-/// function output can answer is never a prior response (ADR 0091 section 5).
+/// function output can answer is never a prior response (ADR 0091).
 pub fn apply_finish_rule(
     limit: FinishRuleLimit,
     outcome: AgentDecisionOutcome,
@@ -263,7 +262,7 @@ pub fn apply_finish_rule(
         FinishRuleLimit::Open | FinishRuleLimit::Background if function_request => {
             FinishRuleOutcome::Settle(outcome)
         }
-        // A Tool item that is not a complete function call is a structural fault (ADR 0091).
+        // A Tool item that is not a complete function call is a structural fault.
         FinishRuleLimit::Open | FinishRuleLimit::Background if tool_item => {
             FinishRuleOutcome::Settle(outcome)
         }

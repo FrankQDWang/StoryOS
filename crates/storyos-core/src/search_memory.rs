@@ -1,4 +1,4 @@
-//! The Host Tool `search_memory` (ADR 0094 section 4): the Agent finds the current Memory Entries
+//! The Host Tool `search_memory` (ADR 0094): the Agent finds the current Memory Entries
 //! of the Project that hold an exact term in the title, the description, or the text. The search
 //! uses the one exact match of the author search of the manuscript, and no embedding and no
 //! index. The result has the form of the Memory Index with no text of an entry, in the bounds of

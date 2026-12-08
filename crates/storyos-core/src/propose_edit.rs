@@ -1,4 +1,4 @@
-//! The Host Tool `propose_edit` (ADR 0091 sections 2 and 5): its arguments, the prose change
+//! The Host Tool `propose_edit` (ADR 0091): its arguments, the prose change
 //! validation of one call (ADR 0071), and the screen of the calls of one
 //! batch against the earlier calls of the Run.
 

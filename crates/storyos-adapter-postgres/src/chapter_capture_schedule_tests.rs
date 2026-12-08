@@ -1,4 +1,4 @@
-//! The schedule of a Chapter in the store (ADR 0094 section 5, writer 3): one test for the rows
+//! The schedule of a Chapter in the store (ADR 0094): one test for the rows
 //! of the decision table, the order and the rate of three due Chapters, the order under a
 //! concurrent lock, and the input and its excerpt. The tests move the stored due times and capture starts with the test administrator
 //! connection, and each test completes or parks each Run that it queued.

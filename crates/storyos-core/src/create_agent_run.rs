@@ -39,7 +39,7 @@ pub enum CreateAgentRunRefusal {
     InaccessibleConversation,
     ConversationBusy,
     InvalidChapterJoin,
-    /// A Skill selection names a reference that the Server does not offer (ADR 0089 section 7).
+    /// A Skill selection names a reference that the Server does not offer (ADR 0089).
     SkillSelectionUnavailable,
 }
 

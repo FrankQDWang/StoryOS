@@ -4,7 +4,7 @@ The author decided this on 2026-11-24 in conversation, after the release of Stag
 
 ## Context
 
-[ADR 0096](0096-record-the-product-position-and-put-the-author-voice-before-stage-8-and-stage-9.md) says that the proof of the product position is use: the author writes the own novel in StoryOS. At `main` `47ac3803`, no instance exists in which the author can do that:
+The proof of the product position of [ADR 0096](0096-record-the-product-position-and-put-the-author-voice-before-stage-8-and-stage-9.md) is use: the author writes the own novel in StoryOS. At `main` `47ac3803`, no instance exists in which the author can do that:
 
 1. Each database is disposable. `scripts/dev-postgres.sh` removes its container at each start, and the check form turns off the safe write to the disk.
 2. `storyos-storage` activates an empty database or accepts the exact active identity, and no upgrade edge exists. Each change of a migration file makes each existing database refuse to start.

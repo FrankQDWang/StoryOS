@@ -1,6 +1,6 @@
 //! The due write of the schedule row of a Chapter at each Authoritative Commit that changes its
-//! text (ADR 0094 section 5, writer 3), over the command kinds of the command sequence. The
-//! command sequence has no Redo and no promoted Draft. A created Chapter has an empty text.
+//! text (ADR 0094), over the command kinds of the command sequence. The command sequence has no
+//! Redo and no promoted Draft. A created Chapter has an empty text.
 
 use std::time::SystemTime;
 

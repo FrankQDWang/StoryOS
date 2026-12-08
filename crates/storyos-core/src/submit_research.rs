@@ -1,7 +1,7 @@
-//! The Host Tool `submit_research` (ADR 0091 section 2): the model gives the summary and the cited
-//! claims of one research synthesis as arguments. The Host runs the validation of ADR 0087
-//! section 3 against the sources of the Run and records one Research Artifact. One response and
-//! one Run accept one call that records an Artifact.
+//! The Host Tool `submit_research` (ADR 0091): the model gives the summary and the cited
+//! claims of one research synthesis as arguments. The Host validates the claims against the
+//! sources of the Run (ADR 0087) and records one Research Artifact. One response and one Run
+//! accept one call that records an Artifact.
 
 use serde::Deserialize;
 use serde_json::{Value, json};

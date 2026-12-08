@@ -1,6 +1,6 @@
 # Give the Shown Data of Each Run in the Conversation Read, and Read Only the Newest Run at the Open of a Conversation
 
-[The Open of an Earlier Conversation Sends One Run Read for Each Run of the Conversation](https://github.com/FrankQDWang/StoryOS/issues/2113) implements this ADR. It changes the item of [ADR 0094](0094-deliver-stage-7-with-one-project-instruction-and-agent-memory-as-typed-entries.md) section 10 on the Runs of the Conversation read. Each other item of that section stays.
+[The Open of an Earlier Conversation Sends One Run Read for Each Run of the Conversation](https://github.com/FrankQDWang/StoryOS/issues/2113) implements this ADR. It changes the data of each Run in the Conversation read (`getProjectConversation`).
 
 ## Context
 

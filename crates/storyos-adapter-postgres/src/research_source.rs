@@ -153,7 +153,7 @@ impl ResearchSourceReadStore for PostgresProjectReader {
                 &scope.project_id.as_ref(),
                 &run_id,
             ];
-            // A background Run is not a Run of the author (ADR 0094 section 5).
+            // A background Run is not a Run of the author (ADR 0094).
             let run = client
                 .query_opt(
                     "SELECT 1 FROM storyos.agent_runs

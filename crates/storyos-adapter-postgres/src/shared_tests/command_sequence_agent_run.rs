@@ -101,7 +101,7 @@ pub(crate) async fn create_agent_run_call(
         .update_project_assistance(&call.envelope, &call.input)
         .await
         .unwrap();
-    // The Run binds this Project Instruction Revision (ADR 0094 section 2).
+    // The Run binds this Project Instruction Revision (ADR 0094).
     let instruction = storyos_application::UpdateProjectInstructionInput {
         text: "Write in the past tense.".to_owned(),
         expected_revision: 0,

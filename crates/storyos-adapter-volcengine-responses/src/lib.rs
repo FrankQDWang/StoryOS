@@ -106,11 +106,11 @@ impl<R: CredentialResolver> ModelProviderAdapter for AgentPlanResponses<R> {
             (CreatePurpose::CompactionSummary, _) => {
                 return Err(PreDispatchRefusal::UnsupportedRequest);
             }
-            // The capture form (ADR 0094 section 5).
+            // The capture form (ADR 0094).
             (CreatePurpose::MemoryCapture(kind), _) if create.capture_complete() => {
                 capture_wire::capture_body(create, *kind, &route.provider_model_id, bounds)
             }
-            // The pass form (ADR 0094 section 6).
+            // The pass form (ADR 0094).
             (CreatePurpose::MemoryConsolidation, _) if create.pass_complete() => {
                 pass_wire::pass_body(create, &route.provider_model_id, bounds)
             }

@@ -2162,7 +2162,7 @@ capabilities; Agent Plan entitlement is not proof of every Ark capability.
 ### 13.10 Conversation Memory protocol
 
 The [Memory owner](fiction-memory-and-research-provenance-semantics.md) defines
-the maintenance mechanism. ADR 0094 section 3 defines the records of Agent
+the maintenance mechanism. ADR 0094 defines the records of Agent
 Memory: Memory Entries with versions in their own tables in the Project Scope.
 They are not a part of the Tool Artifact family.
 
@@ -2197,7 +2197,7 @@ a setting is not a cancellation. Neither setting deletes a Memory Entry, rewrite
 recorded context, retracts disclosure, or promises semantic forgetting.
 
 `listMemoryEntries` is the author read Query of the Memory section of the
-settings page (ADR 0094 section 9). It returns each current Memory Entry of the
+settings page (ADR 0094). It returns each current Memory Entry of the
 Project in Memory Index order: the identity, the version, the type, the title,
 the description, the text, the origin, the first source reference, and the time
 of the last change. A source record that is not available gives the mark
@@ -2206,7 +2206,7 @@ row. It does not read the Conversation Memory Settings, so the author sees each
 entry that the Agent can read.
 
 `deleteMemoryEntry` is the author command of the delete control of the Memory
-section (ADR 0094 sections 6 and 9). Its path names the entry, and its body
+section (ADR 0094). Its path names the entry, and its body
 gives the version that the page showed. It settles through the command sequence
 with the profile `ActivityOnly` and writes no Author Action, so it is outside
 Author Undo. An applied delete writes the `deleted` version of the entry, keeps

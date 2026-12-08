@@ -72,7 +72,7 @@ fn names(names: &[&str]) -> Vec<String> {
     names.iter().map(|name| (*name).to_owned()).collect()
 }
 
-/// ADR 0089 sections 7 and 9: a load of a name that is not in the pinned catalog, of a Skill that
+/// A load of a name that is not in the pinned catalog, of a Skill that
 /// the Run has, or above 8 Skills of the Run is a refused call, and the refusals apply in this
 /// order. The result of an admitted load is the exact `SKILL.md` text.
 #[test]
@@ -184,7 +184,7 @@ fn call<'a>(
     }
 }
 
-/// ADR 0089 section 3: the output of a settled load is a `skill_instruction` item with the exact
+/// The output of a settled load is a `skill_instruction` item with the exact
 /// text, and the role rule tells it from a selected Skill with the same text by the Operation
 /// Requirement. A refused load stays a `tool_result` item. The summary request of a compaction
 /// keeps the load output that waits for it.

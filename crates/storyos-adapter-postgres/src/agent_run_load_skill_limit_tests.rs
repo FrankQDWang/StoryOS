@@ -1,6 +1,6 @@
-//! The bounds of the loads of a Run (ADR 0089 sections 6 and 9): at most 8 Skills with the
+//! The bounds of the loads of a Run (ADR 0089): at most 8 Skills with the
 //! selected Skills included, each Skill one time, two loads as two separate outputs in call
-//! order, and the exact load outputs after a compaction (ADR 0093 section 5).
+//! order, and the exact load outputs after a compaction (ADR 0093).
 
 use crate::statement_cache::Client;
 use serde_json::{Value, json};

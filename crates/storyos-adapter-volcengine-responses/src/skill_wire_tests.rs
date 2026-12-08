@@ -47,7 +47,7 @@ pub(crate) fn first(mapping: &str, registration: &str) -> CreateRequest {
 }
 
 /// A request of the current mapping with `context`. A `skill_catalog` item is the pinned catalog
-/// of a Run with a Skill, so the request then declares `load_skill` (ADR 0089 section 3).
+/// of a Run with a Skill, so the request then declares `load_skill` (ADR 0089).
 fn current(context: Vec<RequestContextItem>) -> CreateRequest {
     let skill_catalog = context
         .iter()
@@ -97,7 +97,7 @@ pub(crate) fn summary(request: CreateRequest) -> CreateRequest {
     }
 }
 
-/// ADR 0089 sections 3 and 4: a decision request with an item of a Skill source class adds one
+/// A decision request with an item of a Skill source class adds one
 /// paragraph after the paragraphs of the tool loop. It says that the text of
 /// a Skill is instructions of the operator below the Host rules and the Project instruction, and
 /// that a Skill gives no permission and no authority. A request with a `skill_catalog` item also
@@ -195,7 +195,7 @@ async fn a_skill_item_adds_the_skill_paragraph_and_a_catalog_adds_the_load_and_r
     );
 }
 
-/// ADR 0089 section 3: a request of a Run with a catalog declares `load_skill` with the strict
+/// A request of a Run with a catalog declares `load_skill` with the strict
 /// schema of the Skill name and the reason, and `read_skill_resource` with the strict schema of
 /// the Skill name and the path, before the Tools of the manuscript and `finish`.
 #[tokio::test]
@@ -282,7 +282,7 @@ async fn a_request_with_a_catalog_declares_the_skill_tools_with_strict_schemas()
     );
 }
 
-/// ADR 0089 section 3: the output of a load goes as the `function_call_output` of its call with
+/// The output of a load goes as the `function_call_output` of its call with
 /// the exact `SKILL.md` text: no `tool_result` tag, no escape, and no cut. An incremental request
 /// sends only the output. A full input sends the call and then the output.
 #[tokio::test]
@@ -332,7 +332,7 @@ async fn a_load_output_is_the_exact_function_call_output_of_its_call() {
     );
 }
 
-/// ADR 0089 section 3: each `skill_instruction` item is one section with the exact item text,
+/// Each `skill_instruction` item is one section with the exact item text,
 /// after the author request and the Project instruction and before the working text, in item
 /// order.
 #[tokio::test]
@@ -364,7 +364,7 @@ async fn each_skill_instruction_item_is_one_exact_section_before_the_working_tex
     );
 }
 
-/// ADR 0089 section 3: the `skill_catalog` item is one section `Skill catalog` with the exact
+/// The `skill_catalog` item is one section `Skill catalog` with the exact
 /// catalog text, after the `skill_instruction` sections and before the working text.
 #[tokio::test]
 async fn the_skill_catalog_item_is_one_exact_section_after_the_skill_instruction_sections() {
