@@ -1,4 +1,4 @@
-//! The schedule of a consolidation pass in the store (ADR 0094 section 6): the due write at the
+//! The schedule of a consolidation pass in the store (ADR 0094): the due write at the
 //! settlement of a capture and of a pass, one test for each row of the decision table, and the
 //! path through `run_once` from two Runs of the author to the entries. The tests move the stored
 //! times with the test administrator connection, and each test completes each Run that it queued.

@@ -34,7 +34,7 @@ async function save(page: Page, text: string, sentence: string) {
 }
 
 /**
- * ADR 0094 section 9: the author opens the settings page of a Project with the gear control, saves the Project
+ * ADR 0094: the author opens the settings page of a Project with the gear control, saves the Project
  * Instruction, sees the refusal of a text above the limit, and goes back to writing past the warning for a text that
  * is not saved.
  */

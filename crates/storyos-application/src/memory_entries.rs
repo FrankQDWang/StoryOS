@@ -1,5 +1,5 @@
-//! The query of the current Memory Entries of a Project for the settings page (ADR 0094 section
-//! 9). The list has each current entry that the Agent can read. It does not read the
+//! The query of the current Memory Entries of a Project for the settings page (ADR 0094).
+//! The list has each current entry that the Agent can read. It does not read the
 //! Conversation Memory Settings, and it has no pages: the Host limits of S7-D1a and S7-D1a2 bound
 //! it.
 
@@ -25,7 +25,7 @@ pub enum MemoryEntrySourceItem {
     },
 }
 
-/// The conflict flag of the current version of an entry (ADR 0094 section 7).
+/// The conflict flag of the current version of an entry (ADR 0094).
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct MemoryEntryFlagItem {
     pub reason: String,
@@ -88,8 +88,8 @@ pub trait MemoryEntryReader: Sync {
     ) -> impl Future<Output = Result<Option<Vec<MemoryEntryListItem>>, ProjectReadError>> + Send;
 }
 
-/// The current entries of the Project in the order of the Memory Index: the type list of ADR 0094
-/// section 3, and then the entry number.
+/// The current entries of the Project in the order of the Memory Index: the order of the entry
+/// types, and then the entry number.
 pub async fn list_memory_entries(
     reader: &impl MemoryEntryReader,
     scope: &ProjectScope,

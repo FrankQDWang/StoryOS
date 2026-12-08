@@ -1,11 +1,11 @@
 # End a Run at the Response With the Finish Call and Take the Final Answer From Its Argument
 
-The coordinator decided this on 2026-12-04 for [#2067](https://github.com/FrankQDWang/StoryOS/issues/2067), after a live probe of two forms. The author decided the answer after a suggestion (section 6) on 2026-12-04. This ADR amends [ADR 0091](0091-replace-the-typed-reply-form-with-host-tools-and-end-each-run-with-an-explicit-finish-call.md) section 4 and its Considered options, [ADR 0109](0109-show-the-text-that-the-model-writes-in-the-assistant-panel-while-a-run-works.md), and [ADR 0110](0110-let-the-author-choose-the-reasoning-effort-of-the-model-in-the-composer-and-give-the-composer-a-new-layout.md) sections 5 and 7.
+The coordinator decided this on 2026-12-04 for [#2067](https://github.com/FrankQDWang/StoryOS/issues/2067), after a live probe of two forms. The author decided the answer after a suggestion (section 6) on 2026-12-04. This ADR amends [ADR 0091](0091-replace-the-typed-reply-form-with-host-tools-and-end-each-run-with-an-explicit-finish-call.md), [ADR 0109](0109-show-the-text-that-the-model-writes-in-the-assistant-panel-while-a-run-works.md), and [ADR 0110](0110-let-the-author-choose-the-reasoning-effort-of-the-model-in-the-composer-and-give-the-composer-a-new-layout.md) sections 5 and 7.
 
 ## Context
 
-- Before this ADR, each Run of the author and each Subrun ended with two model requests: the response with a `finish` call that counted, and then the closing request with `tool_choice: "none"`, whose text was the final answer (ADR 0091 section 4). The closing request waits for a full model response, also when the answer is one sentence.
-- ADR 0091 rejected a `finish` call that carries the answer as its argument for two reasons: the call has no output, and the answer streams as function arguments. Both reasons have an answer now. The next request that names the response gives the `finish` call its empty result (section 4), and the Run Preview decodes the argument while it grows (section 7).
+- Before this ADR, each Run of the author and each Subrun ended with two model requests: the response with a `finish` call that counted, and then the closing request with `tool_choice: "none"`, whose text was the final answer. The closing request waits for a full model response, also when the answer is one sentence.
+- Before this ADR, StoryOS rejected a `finish` call that carries the answer as its argument for two reasons: the call has no output, and the answer streams as function arguments. Both reasons have an answer now. The next request that names the response gives the `finish` call its empty result (section 4), and the Run Preview decodes the argument while it grows (section 7).
 - The probe of 2026-12-04 sent 93 live requests in 28 Runs: 4 Runs of the baseline (12 requests), 12 Runs of form A (the text beside the `finish` call is the answer), and 12 Runs of form B (the argument `answer` of `finish` is the answer). The [probe result](https://github.com/FrankQDWang/StoryOS/issues/2067#issuecomment-7403862530) has the texts and the times, and the tag `evidence/finish-answer-probe-2026-12-04` has the raw evidence.
   - Form A: the text beside the counted `finish` call was absent in 8 of 12 Runs. The rule of the ticket needed the complete answer in 10 Runs or more.
   - Form B: the argument was the complete final answer in each of the 12 Runs. In each Run, the answer was complete 2.0 s to 5.9 s (median 3.3 s) before the closing response settled.
@@ -21,11 +21,11 @@ Form B. The Host Tool `finish` (ToolSpec `storyos.tool.finish.v2`, Host Tool Reg
 
 ### 2. The end of a Run
 
-This section amends ADR 0091 section 4. It applies to each Run kind that follows the finish rule: the Run of the author and the Subrun. A background Run has no `finish` call and does not change.
+This section amends ADR 0091. It applies to each Run kind that follows the finish rule: the Run of the author and the Subrun. A background Run has no `finish` call and does not change.
 
 - After a `finish` call that counted, the Run completes. The Host sends no closing request. A `finish` call counts when it settled and no other call of its response was refused, as before. The Worker decides this with the Core rule `finish_counts`. When a response has more than one `finish` call, only the first in item order can give the answer.
 - After a `finish` call that does not count, the next request has `tool_choice: "required"`, as each request before a `finish` call had before. Its result tells the model that the author did not get its answer.
-- Each request before the last RunStep has `tool_choice: "required"`. The position of the RunStep alone decides the `tool_choice`. The request of the last RunStep is the only request with `tool_choice: "none"`. Its text is the final answer, as ADR 0091 section 5 says. The sentence of the last RunStep (ADR 0103 section 5) replaces the rule of section 6 for that request: it tells the model not to call `finish` and to write the complete final answer as text.
+- Each request before the last RunStep has `tool_choice: "required"`. The position of the RunStep alone decides the `tool_choice`. The request of the last RunStep is the only request with `tool_choice: "none"`. Its text is the final answer. The sentence of the last RunStep (ADR 0103 section 5) replaces the rule of section 6 for that request: it tells the model not to call `finish` and to write the complete final answer as text.
 - A text with no `finish` call does not end a Run. The Host sentence of ADR 0110 section 5 says the new action (section 8).
 - A response that is cut before it is complete gives the outcome that it gave before: it makes no Decision, and its calls do not settle. This is also true for a response that ends before its first Tool item, and for a complete response with an incomplete item and no call: the response adds no final answer, the Run completes and keeps the results of its earlier RunSteps, and no next RunStep opens. Each background Run keeps its existing rule for such a response.
 
@@ -35,14 +35,14 @@ The final answer of a Run is the argument `answer` of the `finish` call that cou
 
 ### 4. The next Run of the Conversation
 
-This section amends the amendment of 2026-11-14 of ADR 0091.
+This section amends ADR 0091.
 
 - The next Run of a Conversation continues from the response with the `finish` call that ended the earlier Run. That response has function calls, so the first request gives exactly one output for each of them.
 - The `finish` call gets its empty result. Each other call of that response gets the Host sentence "StoryOS executed this call for an earlier author request. Its result is not repeated here." The request sends no stored result again: a result is Context, and the Context Assembly of the new Run did not select it ([ADR 0085](0085-reenter-each-settled-tool-result-through-context-assembly.md)).
 - The first request sends the current input and then these outputs, as the probe showed. A compaction summary request sends these outputs and then its instruction, as for the calls of the last RunStep.
 - A request from the Host records with no prior response (ADR 0102) reads the answer from section 3.
 - The compaction estimate (ADR 0056) counts the output of each of these calls.
-- A successor Attempt that settles the response with the `finish` call keeps the rule of ADR 0088 section 4 and of ADR 0091: a successor binding is used only in its own Run. The next Run does not continue from it: it refuses before its dispatch with `expiry_rebuild_unknown_create`, as after a successor of the closing request before this ADR. This ADR does not change that rule. The issue [After a Successor Attempt Ends a Run, Each Next Run of the Conversation Refuses](https://github.com/FrankQDWang/StoryOS/issues/2069) owns it. The research synthesis of such a Run keeps the binding of the successor.
+- A successor Attempt that settles the response with the `finish` call keeps the rule that a successor binding is used only in its own Run. The next Run does not continue from it: it refuses before its dispatch with `expiry_rebuild_unknown_create`, as after a successor of the closing request before this ADR. This ADR does not change that rule. The issue [After a Successor Attempt Ends a Run, Each Next Run of the Conversation Refuses](https://github.com/FrankQDWang/StoryOS/issues/2069) owns it. The research synthesis of such a Run keeps the binding of the successor.
 
 ### 5. Steering
 

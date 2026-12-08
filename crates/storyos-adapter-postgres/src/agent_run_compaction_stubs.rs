@@ -1,5 +1,5 @@
-//! The later request of one compaction: its Tool result stubs (ADR 0093 section 5) and its
-//! earlier author messages (section 6).
+//! The later request of one compaction: its Tool result stubs and its earlier author messages
+//! (ADR 0093).
 
 use storyos_application::{ClaimedAgentRun, CompleteAgentRunError};
 use storyos_core::{
@@ -12,8 +12,7 @@ use super::{CompactionState, complete_unavailable, unavailable};
 /// The Context Assembly of the later request of `staged`. The summary request continued its
 /// prior response and sent the outputs of the calls of that response, so they keep their exact
 /// form. Each other result went to the model in an earlier decision request, so it is a stub.
-/// The recent author messages of the earlier Runs go before the current input (ADR 0093 section
-/// 6).
+/// The recent author messages of the earlier Runs go before the current input (ADR 0093).
 pub(super) async fn later_record(
     client: &crate::statement_cache::Client,
     claim: &ClaimedAgentRun,

@@ -1,4 +1,4 @@
-//! The schedule of a Chapter capture in the store (ADR 0094 section 5, writer 3): the due write in
+//! The schedule of a Chapter capture in the store (ADR 0094): the due write in
 //! the transaction of each Authoritative Commit that changes the text of a Chapter, the due write
 //! at the settlement of a Chapter capture, and the decision for a claimed row of a Chapter in the
 //! transaction of the claim. No record of this work has manuscript text outside the input of the

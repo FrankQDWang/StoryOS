@@ -1,4 +1,4 @@
-//! The in-process execution of a `record_memory_observations` call (ADR 0094 sections 5 and 8).
+//! The in-process execution of a `record_memory_observations` call (ADR 0094).
 //! Core settles the call: it validates the list against the current entries of the author, decides
 //! the outcome of the capture, and decides whether the call completes the Run. The store writes that settlement in the Tool Gateway
 //! transaction that checked the Run Lease fence, so no request follows a settled call.

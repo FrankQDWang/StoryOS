@@ -1,4 +1,4 @@
-//! The in-process execution of a `load_skill` call (ADR 0089 sections 3, 7, and 9). It reads the
+//! The in-process execution of a `load_skill` call (ADR 0089). It reads the
 //! pinned catalog of the Run, the selected Skills, the settled loads, and the `SKILL.md` of the
 //! Snapshot that the catalog names, and it settles the call with the exact text, or refuses it
 //! with the reason. It reads no Skill directory and writes no Outbound Disclosure Event.
@@ -66,8 +66,9 @@ pub(crate) enum CountedLoads<'a> {
 /// The name of each Skill that the author selected for the claimed Run, from the Operation
 /// Requirement of its first RunStep, and the Skill name of each settled `load_skill` call of the
 /// Run that `counted` names. A Skill of the Project Conversation is not a selection of the Run,
-/// so the load and read rules do not count it (ADR 0089 section 5). The Tool Gateway settles the calls of one response in call order in
-/// one transaction, so each settled call counts for the calls after it.
+/// so the load and read rules do not count it (ADR 0089). The Tool Gateway settles the calls of
+/// one response in call order in one transaction, so each settled call counts for the calls after
+/// it.
 pub(crate) async fn held_skills(
     client: &crate::statement_cache::Client,
     claim: &ClaimedAgentRun,

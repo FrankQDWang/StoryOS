@@ -1,4 +1,4 @@
-//! The Chapter read script of the fake model (ADR 0095 section 1). An author message
+//! The Chapter read script of the fake model (ADR 0095). An author message
 //! `SCRIPT:read_chapter <number>[,<number>...][;<number>[,<number>...]...]` gets one
 //! `read_chapter` call for each number of a group, in order, in one response, with the call
 //! identifiers `call_read_chapter_0`, `call_read_chapter_1`, and so on across the groups. The

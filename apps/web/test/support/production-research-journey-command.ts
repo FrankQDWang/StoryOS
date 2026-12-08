@@ -177,7 +177,7 @@ export async function verifyProductionResearchJourney(context: BrowserContext): 
     assert.deepEqual(await keptRecords(), kept);
 
     // The model sends a research request that StoryOS cannot accept. No Tool runs, the model reads the reason, and
-    // it tells the author in its final answer (ADR 0091 section 3).
+    // it tells the author in its final answer (ADR 0091).
     const invalidRun = await send(page, "再查一下 1890 年的港口日志。");
     await pointAtFakes(setup.projectId, model.base, mcp.base);
     await settleOnce(WORKER_ENV);

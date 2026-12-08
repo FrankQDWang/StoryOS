@@ -1,4 +1,4 @@
-//! The Host Tool `read_chapter` (ADR 0095 section 1): the settled read of the head of a Chapter,
+//! The Host Tool `read_chapter` (ADR 0095): the settled read of the head of a Chapter,
 //! the request after it, each refusal, more than one read in one response, the bound, a change
 //! between two reads, a full input after an expired reference, and the Project Scope.
 

@@ -43,18 +43,16 @@ pub enum ToolOperation {
     /// The Host Tool with which the Agent finds the passages that answer a question (ADR 0095).
     HybridSearchManuscript,
     /// The Host Tool with which the Agent writes one Memory Entry on the request of the author
-    /// (ADR 0094 section 5).
+    /// (ADR 0094).
     WriteMemory,
-    /// The Host Tool with which the Agent reads one Memory Entry (ADR 0094 section 4).
+    /// The Host Tool with which the Agent reads one Memory Entry (ADR 0094).
     ReadMemoryEntry,
     /// The Host Tool with which the Agent finds the Memory Entries that hold an exact term (ADR
-    /// 0094 section 4).
+    /// 0094).
     SearchMemory,
-    /// The Host Tool with which a capture gives its Memory Observations and ends (ADR 0094
-    /// section 5).
+    /// The Host Tool with which a capture gives its Memory Observations and ends (ADR 0094).
     RecordMemoryObservations,
-    /// The Host Tool with which a consolidation pass gives its operations and ends (ADR 0094
-    /// section 6).
+    /// The Host Tool with which a consolidation pass gives its operations and ends (ADR 0094).
     ApplyMemoryOperations,
     /// The Host Tool with which an intent pass gives the intent of its character and ends (ADR
     /// 0101 section 4).

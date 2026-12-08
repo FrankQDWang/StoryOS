@@ -65,7 +65,7 @@ The structured, attributable model context containing the exact full `SKILL.md` 
 _Avoid_: Skill Catalog Entry, prompt merge, StoryOS Skill Extension dump, package resource bundle
 
 **Skill Context Composition**:
-The immutable model-visible collection of separate Skill Instruction Context items used by one RunStep. The order is solely for reproducible serialization ([ADR 0089](../adr/0089-deliver-standard-skills-from-the-deployment-and-load-them-with-host-tools.md) section 6). The Skills that the author selected are in the order of their names. The Skills that the Agent loaded are in the item order of their `load_skill` calls. Items remain semantic peers, are never merged into a synthetic Skill or ranked by position, and their compatible Outcome Obligations compose as a union; any incompatible combination follows Skill Conflict handling.
+The immutable model-visible collection of separate Skill Instruction Context items used by one RunStep. The order is solely for reproducible serialization. The Skills that the author selected are in the order of their names. The Skills that the Agent loaded are in the item order of their `load_skill` calls. Items remain semantic peers, are never merged into a synthetic Skill or ranked by position, and their compatible Outcome Obligations compose as a union; any incompatible combination follows Skill Conflict handling.
 _Avoid_: Concatenated prompt, Primary Skill, list precedence, synthesized SkillPackage
 
 **Skill Applicability Contract**:
@@ -93,7 +93,7 @@ The immutable, attributable set of exact SkillPackage References consulted for o
 _Avoid_: Active Skill, Primary Skill, Supporting Skill, mutable Run-wide Skill list
 
 **Run Skill Requirement**:
-An author-originated, reference-bound requirement that one AgentRun honor an explicitly selected SkillPackage across its remaining work. It persists through RunSteps, Waits, and Holds until prospectively superseded by Steering Input, but grants no capability and need not be consulted by every RunStep. The requirement of one AgentRun never moves into a new AgentRun. By the decision of the author of 2026-11-15 ([ADR 0089](../adr/0089-deliver-standard-skills-from-the-deployment-and-load-them-with-host-tools.md) section 5), a later AgentRun of the same Project Conversation records its own requirement for each Skill that the author selected in an earlier AgentRun of that Conversation. Its provenance `conversation_selected` tells it from a selection of that AgentRun. A new Project Conversation has no such requirement.
+An author-originated, reference-bound requirement that one AgentRun honor an explicitly selected SkillPackage across its remaining work. It persists through RunSteps, Waits, and Holds until prospectively superseded by Steering Input, but grants no capability and need not be consulted by every RunStep. The requirement of one AgentRun never moves into a new AgentRun. By the decision of the author of 2026-11-15 ([#1547](https://github.com/FrankQDWang/StoryOS/issues/1547)), a later AgentRun of the same Project Conversation records its own requirement for each Skill that the author selected in an earlier AgentRun of that Conversation. Its provenance `conversation_selected` tells it from a selection of that AgentRun. A new Project Conversation has no such requirement.
 _Avoid_: Skill Selection Set, permanent project Skill, Capability Grant, implicit inheritance
 
 **Skill Eligibility**:

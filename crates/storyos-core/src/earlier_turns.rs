@@ -164,7 +164,7 @@ pub fn earlier_turns_of(record: &CurrentPassageAssemblyRecord) -> Option<Earlier
 }
 
 /// Removes the earlier turns from `record`. After a compaction of the Run is installed, the
-/// summary and the earlier author messages are in their place (ADR 0093 section 6).
+/// summary and the earlier author messages are in their place (ADR 0093).
 pub fn remove_earlier_turns(record: &mut CurrentPassageAssemblyRecord) {
     let Some(earlier) = record.operation_requirement.earlier_turns.take() else {
         return;

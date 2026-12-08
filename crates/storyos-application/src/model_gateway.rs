@@ -59,7 +59,7 @@ pub async fn complete_agent_run_with_tools(
 }
 
 /// `complete_agent_run_with_tools` with the embedding destination `embeddings` for the questions
-/// of the `hybrid_search_manuscript` calls (ADR 0095 section 1).
+/// of the `hybrid_search_manuscript` calls (ADR 0095).
 pub async fn complete_agent_run_with_destinations(
     store: &(impl ModelDispatchStore + ToolDispatchStore + EmbeddingDispatchStore),
     adapter: &impl ModelProviderAdapter,

@@ -8,7 +8,7 @@
 pub enum MemoryVersionKind<'a> {
     /// A version that changes the entry: not a flag version and not a version with an intent.
     Change,
-    /// A flag version (ADR 0094 section 7). It changes no text.
+    /// A flag version (ADR 0094). It changes no text.
     Flag,
     /// A version with an intent. `author` is the entry of the author and the version of it that
     /// the result names, when the pass read one.

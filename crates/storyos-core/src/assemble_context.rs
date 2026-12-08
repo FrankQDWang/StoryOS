@@ -42,9 +42,9 @@ pub enum ContextPurpose {
     CurrentPassageAssistance,
     /// The summary request of an active compaction of the current Conversation.
     ActiveContextCompaction,
-    /// The capture of a quiet Project Conversation or a changed Chapter (ADR 0094 section 5).
+    /// The capture of a quiet Project Conversation or a changed Chapter (ADR 0094).
     MemoryCapture,
-    /// The consolidation pass of the Memory Observations (ADR 0094 section 6).
+    /// The consolidation pass of the Memory Observations (ADR 0094).
     MemoryConsolidation,
     /// The intent pass of one character (ADR 0101 section 4).
     IntentPass,
@@ -58,8 +58,7 @@ pub enum ContextCause {
     /// Each ToolCall of the durable function request Decision of the prior RunStep is resolved,
     /// and its result goes to the model (Operation Requirement `tool_result_continuation`).
     ToolResultContinuation,
-    /// The Host starts background work on its schedule, with no request of the author
-    /// (ADR 0094 sections 5 and 6).
+    /// The Host starts background work on its schedule, with no request of the author (ADR 0094).
     HostSchedule,
 }
 
@@ -76,30 +75,30 @@ pub enum ContextSourceClass {
     /// The name and the description of each Skill of the catalog of the Run (ADR 0089).
     SkillCatalog,
     /// The `SKILL.md` text of one Skill. It has the instruction rank below the Project
-    /// Instruction, and it is not Data-only Context (ADR 0089 section 3).
+    /// Instruction, and it is not Data-only Context (ADR 0089).
     SkillInstruction,
-    /// The text of one resource file of a Skill (ADR 0089 section 3).
+    /// The text of one resource file of a Skill (ADR 0089).
     SkillResource,
-    /// The order, the title, and the length of each Chapter of the Project (ADR 0095 section 1).
+    /// The order, the title, and the length of each Chapter of the Project (ADR 0095).
     /// Each Stage 7 class is Data-only Context.
     ChapterList,
-    /// The result of a read of the manuscript (ADR 0095 section 1).
+    /// The result of a read of the manuscript (ADR 0095).
     ManuscriptReadResult,
-    /// The result of a keyword search or a hybrid search of the manuscript (ADR 0095 section 1).
+    /// The result of a keyword search or a hybrid search of the manuscript (ADR 0095).
     ManuscriptSearchResult,
-    /// The type, the title, and the description of each current Memory Entry (ADR 0094 section 4).
+    /// The type, the title, and the description of each current Memory Entry (ADR 0094).
     MemoryIndex,
-    /// The result of a read of one Memory Entry (ADR 0094 section 4).
+    /// The result of a read of one Memory Entry (ADR 0094).
     MemoryReadResult,
-    /// The result of a keyword search of the Memory Entries (ADR 0094 section 4).
+    /// The result of a keyword search of the Memory Entries (ADR 0094).
     MemorySearchResult,
-    /// The messages or the Chapter text that one capture reads (ADR 0094 section 5).
+    /// The messages or the Chapter text that one capture reads (ADR 0094).
     MemoryCaptureInput,
-    /// The marks of the entries that the author deleted (ADR 0094 section 6).
+    /// The marks of the entries that the author deleted (ADR 0094).
     MemoryDeleteMarks,
-    /// The current entries that a consolidation pass gets (ADR 0094 section 6).
+    /// The current entries that a consolidation pass gets (ADR 0094).
     MemoryEntries,
-    /// The Memory Observations that a consolidation pass gets (ADR 0094 section 6).
+    /// The Memory Observations that a consolidation pass gets (ADR 0094).
     MemoryObservations,
     /// The Character File that an intent pass gets (ADR 0101 section 4).
     CharacterFile,
@@ -175,19 +174,19 @@ pub struct OperationRequirementRecord {
     /// The ToolCall sources of a `tool_result_continuation`, in item order.
     pub tool_results: Option<Vec<super::ToolResultSource>>,
     /// The earlier author messages that the later request of a compaction sends, oldest first
-    /// (ADR 0093 section 6).
+    /// (ADR 0093).
     pub earlier_author_messages: Option<Vec<super::EarlierAuthorMessageSource>>,
     /// The earlier turns of the Conversation that a request with a full input and no prior
     /// response sends (ADR 0102).
     pub earlier_turns: Option<super::EarlierTurnsRecord>,
     /// The Skill requirements of the Run, in the order of the Skill names. Each RunStep of the
-    /// Run copies them (ADR 0089 section 5).
+    /// Run copies them (ADR 0089).
     pub skill_requirements: Option<Vec<super::SkillRequirement>>,
     /// The SkillPackage Reference of each Skill of the catalog that the Run pinned, in the order
-    /// of the Skill names (ADR 0089 section 3).
+    /// of the Skill names (ADR 0089).
     pub skill_catalog: Option<Vec<super::SkillPackageReference>>,
     /// The Memory revision that the Run pinned. Each RunStep of the Run copies it, and its Memory
-    /// Index lists the entries at this revision (ADR 0094 section 4).
+    /// Index lists the entries at this revision (ADR 0094).
     pub memory_revision: Option<u64>,
     pub instruction: InstructionBindingInput,
     pub destination_identity: String,

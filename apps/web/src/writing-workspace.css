@@ -631,7 +631,7 @@ li[data-chapter-id] { position: relative; }
 .assistant-reference-labels { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 0; padding: 0; list-style: none; }
 .assistant-reference-labels li { overflow: hidden; max-width: 100%; padding: 1px 8px; border-radius: 10px; background: #efede9; color: #6f6c66; font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
 
-/* The gear control and the settings page of a Project (ADR 0094 section 9). */
+/* The gear control and the settings page of a Project (ADR 0094). */
 .tree-footer { align-items: center; gap: 12px; }
 .project-settings-link { flex: none; display: inline-grid; place-items: center; width: 28px; height: 28px; border-radius: 6px; color: var(--muted); }
 .project-settings-link:hover { background: var(--hover); color: var(--ink); }

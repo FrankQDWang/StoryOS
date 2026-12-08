@@ -8,7 +8,7 @@ import { TestServer, createStory, drainLeftoverWork, postRun, settleRun, startSe
 import { inspectRun, runRequest } from "../support/acceptance.ts";
 import { queryStoryOSPostgres, stopStoryOSServer } from "../support/node-integration.ts";
 
-// ADR 0089 section 8: the Run read names each Skill that the Run used.
+// The Run read names each Skill that the Run used (ADR 0089).
 const FIXTURES = fileURLToPath(new URL("../../../../fixtures/skill-packages", import.meta.url));
 const COMMS = { name: "internal-comms",
   package_digest: "sha256:3ccc24f2e8e7c47369c7a2cf8456271c6338b8a83d1917756c3584b2466c67e9" };

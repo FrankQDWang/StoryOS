@@ -5,7 +5,7 @@ use storyos_application::SubrunEntry;
 use storyos_contracts as contracts;
 use storyos_core::{ManuscriptUse, PlanStep, PlanStepStatus, SkillUse};
 
-/// No field when the Run used no Skill (ADR 0089 section 8).
+/// No field when the Run used no Skill (ADR 0089).
 pub(super) fn skill_uses(uses: Option<Vec<SkillUse>>) -> Option<Vec<contracts::SkillUseInspect>> {
     uses.filter(|uses| !uses.is_empty()).map(|uses| {
         uses.into_iter()
@@ -21,7 +21,7 @@ pub(super) fn skill_uses(uses: Option<Vec<SkillUse>>) -> Option<Vec<contracts::S
     })
 }
 
-/// No field when the Run has no manuscript Tool use (ADR 0095 section 1).
+/// No field when the Run has no manuscript Tool use (ADR 0095).
 pub(super) fn manuscript_uses(
     uses: Option<Vec<ManuscriptUse>>,
 ) -> Option<Vec<contracts::ManuscriptUseInspect>> {

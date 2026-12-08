@@ -1,4 +1,4 @@
-//! The ranked passages of the whole manuscript for a question (ADR 0095 sections 1 and 2). The
+//! The ranked passages of the whole manuscript for a question (ADR 0095). The
 //! Host makes a list by exact terms and a list by vector distance, and joins them with Reciprocal
 //! Rank Fusion. The text of each result is the current text of its Chapter, never the index. A
 //! rank or a score gives no authority and is not in the result text.

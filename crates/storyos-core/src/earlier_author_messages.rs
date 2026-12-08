@@ -1,5 +1,5 @@
 //! The earlier messages of the author that the later request of a compaction sends in their exact
-//! words, before the current input (ADR 0093 section 6).
+//! words, before the current input (ADR 0093).
 
 use serde::{Deserialize, Serialize};
 

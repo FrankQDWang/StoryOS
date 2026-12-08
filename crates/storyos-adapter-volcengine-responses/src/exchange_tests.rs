@@ -160,7 +160,7 @@ pub(crate) fn tool_loop_instructions() -> String {
 }
 
 /// The paragraph of the current mapping for a request that declares `write_memory`. Each request
-/// of the author declares it (ADR 0094 section 5).
+/// of the author declares it (ADR 0094).
 pub(crate) fn write_memory_paragraph() -> String {
     format!(
         "{} {}",

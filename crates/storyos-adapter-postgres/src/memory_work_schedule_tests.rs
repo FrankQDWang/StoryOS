@@ -1,4 +1,4 @@
-//! The schedule of a Project Conversation in the store (ADR 0094 section 5, writer 2): the due
+//! The schedule of a Project Conversation in the store (ADR 0094): the due
 //! write at the settlement of a Run of the author, the Worker claim with its row lock, and one
 //! test for each row of the decision table. The tests move the stored due time with the test
 //! administrator connection, and each test completes or parks each Run that it queued.

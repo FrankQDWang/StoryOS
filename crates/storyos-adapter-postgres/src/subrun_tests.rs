@@ -804,7 +804,7 @@ async fn a_subrun_too_long_for_the_window_of_agent_plan_is_refused_before_its_di
     );
 }
 
-/// Item 7 of #436, ADR 0088 section 3: the recovery of the first Model Attempt of a Subrun stops
+/// Item 7 of #436, ADR 0088: the recovery of the first Model Attempt of a Subrun stops
 /// the Subrun as `paused` or as `waiting`, and the call of the parent settles with the sentence of
 /// no result (criterion 3). The parent then continues to its end. For `paused`, the stream of the
 /// Subrun commits a function call item and breaks, so its successor has an unresolved effect. For

@@ -1,4 +1,4 @@
-//! The Memory write script of the fake model (ADR 0094 section 5). Each line
+//! The Memory write script of the fake model (ADR 0094). Each line
 //! `SCRIPT:write_memory <action> <JSON arguments>` of an author message gets one `write_memory`
 //! call in the first request, in line order and in one response, with the call identifiers
 //! `call_write_memory_0`, `call_write_memory_1`, and so on. The JSON object gives the other

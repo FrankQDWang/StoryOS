@@ -32,8 +32,7 @@ pub struct ToolCallRequest {
 pub enum ToolWork {
     /// A ToolCall to a Tool destination.
     Dispatch(ToolCallRequest),
-    /// A pending `hybrid_search_manuscript` call that needs the vector of its question (ADR 0095
-    /// section 1).
+    /// A pending `hybrid_search_manuscript` call that needs the vector of its question (ADR 0095).
     QuestionSearch(QuestionSearch),
     /// A pending `start_subrun` call whose Subrun works (ADR 0103 section 3A).
     Subrun(SubrunWork),

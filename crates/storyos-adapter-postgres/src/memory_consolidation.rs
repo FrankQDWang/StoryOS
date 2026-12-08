@@ -1,4 +1,4 @@
-//! A consolidation pass in the store (ADR 0094 sections 6 and 8): the start in one transaction,
+//! A consolidation pass in the store (ADR 0094): the start in one transaction,
 //! the settled `apply_memory_operations` call in the Tool Gateway transaction, and the failure of a
 //! pass whose Run ends with no settled call. A pass is a Run of the kind `memory_consolidation`
 //! with one RunStep. No diagnostic records an entry, an observation, or an operation (ADR 0047).

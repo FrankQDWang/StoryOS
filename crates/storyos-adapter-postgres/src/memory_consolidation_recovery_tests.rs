@@ -1,4 +1,4 @@
-//! The bound, the recovery, and the Scope of a consolidation pass (ADR 0094 sections 6 and 8,
+//! The bound, the recovery, and the Scope of a consolidation pass (ADR 0094,
 //! ADR 0056, ADR 0086). Each test starts a pass with a direct call, and each pass Run completes.
 //! The lead of these tests is `61`.
 

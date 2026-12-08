@@ -1,4 +1,4 @@
-//! The start of a capture in the store (ADR 0094 sections 5 and 8): the queued Run, the capture,
+//! The start of a capture in the store (ADR 0094): the queued Run, the capture,
 //! and the first RunStep, each refusal, the runtime role, the Project Scope, and the Project
 //! Export Archive. Each test parks its capture Run.
 

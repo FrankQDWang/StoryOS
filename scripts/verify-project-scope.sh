@@ -520,7 +520,7 @@ run_activation_checks() {
     echo "storyos_runtime ran the storage state machine" >&2
     exit 1
   fi
-  # The vector extension is optional (ADR 0095 section 4): a database that does not offer it
+  # The vector extension is optional (ADR 0095): a database that does not offer it
   # activates with the same storage identity and has no vector table. This is the one use of the
   # image without pgvector.
   echo "Running packaged storyos-storage against a fresh database without the vector extension"

@@ -1,4 +1,4 @@
-//! The reads of Agent Memory for a Run (ADR 0094 sections 3, 4, and 8): the pin of the Memory
+//! The reads of Agent Memory for a Run (ADR 0094): the pin of the Memory
 //! revision, the current Memory Entries at a revision, the read of one entry, and the time of the
 //! last read of each entry. No diagnostic records a title, a description, or a text of an entry
 //! (ADR 0047).
@@ -89,8 +89,8 @@ async fn intents(
 
 /// The current Memory Entries of the Project at `memory_revision` for a Run of the kind
 /// `reader`: for each entry, the version with the highest Memory revision that is not above it,
-/// when its state is `current`. The entry is flagged when that version is a flag version (ADR
-/// 0094 section 7), and it has its current intent when the reader gets the intents.
+/// when its state is `current`. The entry is flagged when that version is a flag version
+/// (ADR 0094), and it has its current intent when the reader gets the intents.
 pub(crate) async fn read_memory_index(
     client: &crate::statement_cache::Client,
     scope: &ProjectScope,
@@ -150,7 +150,7 @@ pub(crate) async fn memory_head(
     row.map_or(Ok(0), |row| numeric(row.get(0)))
 }
 
-/// The marks of the entries that the author deleted, newest first (ADR 0094 section 8). A mark is
+/// The marks of the entries that the author deleted, newest first (ADR 0094). A mark is
 /// the last version of an entry with the state `deleted`. Its cause is a delete by the author. A
 /// capture and the consolidation pass of S7-D4b read the marks. The read takes no lock. A delete
 /// writes the origin `author_request`, so the origin of the deleted entry is the origin of the
@@ -313,7 +313,7 @@ pub(crate) async fn last_entry_version(
 /// the texts is the order of the times.
 pub(crate) const TIME_FORM: &str = r#"YYYY-MM-DD"T"HH24:MI:SS.MS"Z""#;
 
-/// The time of the last change of the entry of the row `latest` (ADR 0094 section 7, ADR 0101
+/// The time of the last change of the entry of the row `latest` (ADR 0094, ADR 0101
 /// section 4): the time of its last version that is not a flag version and not an intent version.
 pub(crate) const LAST_CHANGE: &str = "(SELECT changed.recorded_at
        FROM storyos.memory_entry_versions AS changed
@@ -435,7 +435,7 @@ async fn flag_source(
 
 /// For each current entry of the Project, in number order: its identity, its number, and the time
 /// of its last read, or `None` when no Run read it. Only a read of a Run of the author counts
-/// (ADR 0094 section 8), and the Memory Index is not a read. The start of a consolidation pass
+/// (ADR 0094), and the Memory Index is not a read. The start of a consolidation pass
 /// uses it for the mark `unused`.
 pub(crate) async fn last_memory_reads(
     client: &crate::statement_cache::Client,

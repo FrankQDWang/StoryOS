@@ -1,5 +1,4 @@
-//! The facts of a ranking of the passages of the whole manuscript for a question (ADR 0095
-//! sections 1 and 2).
+//! The facts of a ranking of the passages of the whole manuscript for a question (ADR 0095).
 
 use storyos_core::{ChapterPassages, NearestPassage};
 

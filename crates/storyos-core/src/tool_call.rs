@@ -4,7 +4,7 @@
 //! authority: its pinned revision must be active now. The contract of each member (name,
 //! revisions, intake) comes from the Snapshot, never from the current Registration. A member
 //! whose name is not exposed or whose arguments do not fit is a refused call, and its result
-//! gives the model the reason (ADR 0091 section 3). A member that cannot have an output, or
+//! gives the model the reason (ADR 0091). A member that cannot have an output, or
 //! whose pinned revision cannot execute now, rejects the whole batch, and an invalid batch makes
 //! the Agent Decision invalid. A valid batch is part of the Decision: only a durable Decision
 //! derives one ToolCall for each member, in item order.

@@ -2,7 +2,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-/// One manuscript Tool use of a Run (ADR 0095 section 1). No entry has a result text or a
+/// One manuscript Tool use of a Run (ADR 0095). No entry has a result text or a
 /// ToolCall identity.
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]

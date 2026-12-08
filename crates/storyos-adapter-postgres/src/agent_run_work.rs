@@ -86,7 +86,7 @@ pub(crate) enum WorkPhase {
 
 /// Claims the next AgentRun whose Model Registration binds one of `model_kinds`. The Worker claims
 /// only a Run of a dispatched kind or a cancelled Run with a wake-up, and a Run of the author
-/// before background work, so ordinary writing does not wait for a capture (ADR 0094 section 5).
+/// before background work, so ordinary writing does not wait for a capture (ADR 0094).
 async fn claim_agent_run_row(
     transaction: &crate::statement_cache::Transaction<'_>,
     lease_seconds: i64,
@@ -161,7 +161,7 @@ pub(crate) struct RunPhaseRow {
     /// The current author message. A background Run has none, so it is empty.
     pub author_message: String,
     /// The Chapter and the Project Conversation of a Run of the author. A background Run has
-    /// neither (ADR 0094 section 5).
+    /// neither (ADR 0094).
     pub chapter_id: Option<String>,
     pub conversation_id: Option<String>,
     pub sufficiency: String,
@@ -226,7 +226,7 @@ pub(crate) async fn load_run_phase(
     let Some(row) = client
         .query_opt(
             // The current author message is the one `author_instruction` item that is not an
-            // earlier author message of a later request (ADR 0093 section 6) and not a message of
+            // earlier author message of a later request (ADR 0093) and not a message of
             // an earlier turn (ADR 0102).
             "SELECT run.status, COALESCE((SELECT item->>'content' FROM jsonb_array_elements(assembly.payload->'selected') AS item WHERE item->>'source_class'='author_instruction'
                       AND NOT COALESCE(assembly.payload #> '{operation_requirement,earlier_author_messages}', '[]') @> jsonb_build_array(jsonb_build_object('message_id', item->'source_version'))
@@ -693,7 +693,7 @@ pub(crate) async fn update_run(
         .await
         .map_err(complete_unavailable)?;
     // A capture or a pass that the Run ends before an output call settled gets its outcome in the
-    // same transaction (ADR 0094 sections 5 and 6, ADR 0101 section 4). A stale fence changes nothing.
+    // same transaction (ADR 0094, ADR 0101 section 4). A stale fence changes nothing.
     if updated == 1 {
         let end = storyos_core::CaptureRunEnd::Status { status, reason };
         crate::memory_capture::settle_end(client, claim, end).await?;

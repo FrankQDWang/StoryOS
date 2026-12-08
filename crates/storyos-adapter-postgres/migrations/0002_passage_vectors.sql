@@ -1,4 +1,4 @@
--- The passage vectors of the manuscript (ADR 0095 sections 2 and 4), in the form of the record of
+-- The passage vectors of the manuscript (ADR 0095), in the form of the record of
 -- S7-C1. The table exists only when the database offers pgvector. A database without the extension
 -- activates with the same sources and has no vector table. The vector extension is not trusted, so
 -- the admin role of the Storage Activation creates it in the schema extensions. The read form is an

@@ -1,4 +1,4 @@
-//! The in-process execution of a `read_chapter` call (ADR 0095 section 1). It reads the live
+//! The in-process execution of a `read_chapter` call (ADR 0095). It reads the live
 //! Chapters of the Project of the Run in manuscript order, with the authoritative head of each,
 //! and it settles the call with the text of the Blocks of the range of the Chapter that has the
 //! number, or refuses it with the reason. It reads no Proposal candidate, and it writes no Outbound Disclosure Event.

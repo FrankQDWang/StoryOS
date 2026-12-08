@@ -1,4 +1,4 @@
-//! The order of the results of a Run (ADR 0091 section 6). Each result of a call goes at the
+//! The order of the results of a Run (ADR 0091). Each result of a call goes at the
 //! position of its call: the RunStep position, then the position of the call in its response. The
 //! final answer of a completed Run is the last result. No result replaces another.
 

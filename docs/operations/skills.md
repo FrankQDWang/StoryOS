@@ -8,7 +8,7 @@ Set `STORYOS_SKILLS_DIR` in the environment of `storyos-server` to the absolute 
 
 ## The SkillPackages of the StoryOS distribution
 
-StoryOS comes with standard SkillPackages for the work of a novel author ([ADR 0100](../adr/0100-deliver-stage-10-with-writing-rules-distribution-skillpackages-and-marks-on-the-new-words-of-a-candidate.md) sections 2 and 3). Each package is one `SKILL.md` with no script.
+StoryOS comes with standard SkillPackages for the work of a novel author ([ADR 0100](../adr/0100-deliver-stage-10-with-writing-rules-distribution-skillpackages-and-marks-on-the-new-words-of-a-candidate.md)). Each package is one `SKILL.md` with no script.
 
 | Package | What the assistant does |
 | --- | --- |

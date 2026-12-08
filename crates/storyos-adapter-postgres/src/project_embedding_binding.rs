@@ -1,5 +1,5 @@
 //! The embedding grant and use binding that `createAgentRun` makes current for the embedding
-//! configuration of the deployment (ADR 0095 section 3): a Processing Destination Identity with
+//! configuration of the deployment (ADR 0095): a Processing Destination Identity with
 //! its evidence, the Project Destination Grant `manuscript_embedding_v1`, and the use binding of
 //! the Embedding Registration. The configuration by the operator is the consent.
 
@@ -99,7 +99,7 @@ pub(crate) async fn insert_embedding_binding(
         decision: None,
     };
     insert_binding(client, scope, &record).await?;
-    // Each live Chapter gets index work for the new binding (ADR 0095 section 4).
+    // Each live Chapter gets index work for the new binding (ADR 0095).
     crate::passage_index_work::mark_passage_index_work(
         client,
         scope,

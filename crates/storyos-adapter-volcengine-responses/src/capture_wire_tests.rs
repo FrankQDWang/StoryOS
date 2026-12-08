@@ -77,12 +77,12 @@ fn search(origin: ToolOutputOrigin) -> ToolOutput {
     }
 }
 
-/// ADR 0094 sections 3, 5, and 8: the Host instructions of a capture are one text of the current
+/// The Host instructions of a capture are one text of the current
 /// mapping. They say what an entry is for and that an entry does not copy a passage. They say
 /// what a capture of a Project Conversation records, and they give the six types and what the
 /// capture of a Chapter looks for. They give the rule of an uncertainty
 /// and of a decision of the author, and they explain the delete marks. They give the rule of a
-/// conflict with an entry of the author (ADR 0094 section 7), and the sentence of an intent in an
+/// conflict with an entry of the author (ADR 0094), and the sentence of an intent in an
 /// answer of the assistant (ADR 0101 section 5). They have the sentence of S11-12 (#1818):
 /// a detail of the narration is not what a character said. They give the Host limits
 /// from the Core constants. Each section and each function result is data, and one
@@ -154,7 +154,7 @@ fact."
     );
 }
 
-/// ADR 0094 section 5: the first request of each input kind has no author message. Its one user
+/// The first request of each input kind has no author message. Its one user
 /// message has the input, the Memory index, the Chapter list, and the delete marks as sections
 /// with the exact item texts. It declares the four Tools of a capture as strict functions, with
 /// `tool_choice: "required"`, and it has the bounds of the route.
@@ -209,7 +209,7 @@ async fn the_first_request_of_each_input_kind_has_its_sections_and_four_strict_f
     );
 }
 
-/// ADR 0094 section 7: the output function of a capture has the parameters of the Core
+/// The output function of a capture has the parameters of the Core
 /// declaration, so its item has the kind `conflict` with the id of an entry and a reason, and the
 /// strict form requires each key of an item.
 #[tokio::test]
@@ -287,7 +287,7 @@ async fn a_later_request_sends_the_outputs_and_a_full_input_sends_each_call_agai
     );
 }
 
-/// ADR 0093 section 3 and ADR 0097: only the current mapping has the capture form, so the
+/// ADR 0097: only the current mapping has the capture form, so the
 /// adapter refuses a capture request on a mapping that is not current before dispatch.
 /// A capture request with no input item or with no output Tool is refused too.
 #[tokio::test]

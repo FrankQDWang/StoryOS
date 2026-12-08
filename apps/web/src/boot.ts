@@ -382,7 +382,7 @@ export async function readCurrentChapter(
   return chapterValue as GetChapterResponse;
 }
 
-/** The settings page of a Project in the Scope of the session (ADR 0094 section 9). It opens no Editor Session. */
+/** The settings page of a Project in the Scope of the session (ADR 0094). It opens no Editor Session. */
 export async function openProjectSettings(options: {
   baseUrl: string;
   projectId: string;

@@ -328,7 +328,7 @@ fn script_message(message: &str) -> &str {
 const STUB_CALL_MISSING_REASON: &str = "stub_call_missing";
 
 /// Whether an output that `create` sends is a stub that names a call that the request does not
-/// send: as its own call, or as the call that a read stub read (ADR 0093 section 5). A full input
+/// send: as its own call, or as the call that a read stub read (ADR 0093). A full input
 /// sends the call of each output. A request with a prior response reference sends only the
 /// outputs of the calls of that response.
 fn stub_names_unsent_call(create: &CreateRequest) -> bool {
@@ -340,7 +340,7 @@ fn stub_names_unsent_call(create: &CreateRequest) -> bool {
                 || output.origin == storyos_application::ToolOutputOrigin::PriorResponse
         })
         .collect();
-    // The stub escapes each identity as the Host boundary does (ADR 0093 section 5).
+    // The stub escapes each identity as the Host boundary does (ADR 0093).
     let escaped = |id: &str| {
         id.replace('&', "&amp;")
             .replace('<', "&lt;")

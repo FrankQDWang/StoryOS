@@ -1,4 +1,4 @@
-//! The Update Project Instruction command and the read of the current Revision (ADR 0094 section 2).
+//! The Update Project Instruction command and the read of the current Revision (ADR 0094).
 
 use crate::statement_cache::Client;
 use storyos_application::{

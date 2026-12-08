@@ -1,7 +1,7 @@
-//! The in-process execution of a `write_memory` call (ADR 0094 section 5, writer 1). It loads the
-//! current Memory of the Project of the Run, decides the write with the Core rules, and writes the
-//! version and the next Memory revision in the Tool Gateway transaction that settles the call. A
-//! refused call writes no row. No diagnostic records a value of an entry (ADR 0047).
+//! The in-process execution of a `write_memory` call (ADR 0094). It loads the current Memory of
+//! the Project of the Run, decides the write with the Core rules, and writes the version and the
+//! next Memory revision in the Tool Gateway transaction that settles the call. A refused call
+//! writes no row. No diagnostic records a value of an entry (ADR 0047).
 
 use serde_json::json;
 use storyos_application::{ClaimedAgentRun, CompleteAgentRunError};

@@ -161,9 +161,9 @@ fn a_registration_of_the_tool_loop_profile_declares_the_host_tools_of_its_mappin
     };
     // The current mapping and the fake tool loop mapping declare `…0e0107`. Each declares
     // `load_skill` and `read_skill_resource` only for a Run whose pinned catalog has a Skill (ADR
-    // 0089 section 3), `read_memory_entry` and `search_memory` only for a Run whose captured
-    // settings have use (ADR 0094 section 4), and `hybrid_search_manuscript` only when the search
-    // by meaning is possible (ADR 0095 section 4).
+    // 0089), `read_memory_entry` and `search_memory` only for a Run whose captured settings have
+    // use (ADR 0094), and `hybrid_search_manuscript` only when the search by meaning is possible
+    // (ADR 0095).
     for revision in [
         HOST_FAKE_TOOL_LOOP_REGISTRATION.revision,
         AGENT_PLAN_REGISTRATION.revision,
@@ -445,7 +445,7 @@ fn only_an_ordinary_response_without_a_decision_and_with_a_complete_call_request
 
 /// A capture exposes its three read-only Tools and its output Tool. A consolidation pass exposes
 /// only its output Tool. This is also true with a research binding, a Skill, and the search by meaning. The
-/// Memory Settings of a Conversation do not control a capture (ADR 0094 sections 4 to 6). Only a
+/// Memory Settings of a Conversation do not control a capture (ADR 0094). Only a
 /// Run of the author declares `update_plan` and `start_subrun` (ADR 0103 sections 2 and 3A).
 #[test]
 fn a_background_run_gets_only_the_tools_of_its_kind() {

@@ -165,7 +165,7 @@ pub struct ServerConfig {
     pub session_cookie_secure: SessionCookieSecure,
     /// The one model destination that this deployment offers. `None` offers no assistance.
     pub model_destination: Option<storyos_core::DeploymentDestination>,
-    /// The embedding Registration of the deployment (ADR 0095 section 3). `None` offers none.
+    /// The embedding Registration of the deployment (ADR 0095). `None` offers none.
     pub embedding: Option<&'static storyos_core::EmbeddingRegistration>,
     /// The Skills of the deployment, read one time at the start of the Server (ADR 0089).
     pub skills: Arc<storyos_core::SkillSet>,
@@ -215,7 +215,7 @@ impl ServerState {
             .as_deref()
             .and_then(TupleOrigin::from_allowed_origin);
         // The Project commands mark the passage index work only with the embedding
-        // configuration of the deployment (ADR 0095 section 4).
+        // configuration of the deployment (ADR 0095).
         let project_store = config.database_url.as_ref().map(|url| {
             PostgresProjectReader::new(url.expose_secret())
                 .with_max_connections(config.database_max_connections)

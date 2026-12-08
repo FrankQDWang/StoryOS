@@ -11,7 +11,7 @@ import { TestServer, admitRun, archivedTables, createStory, drainLeftoverWork, r
 import type { TestStory } from "../support/http-harness.ts";
 import { queryStoryOSPostgres, stopStoryOSServer } from "../support/node-integration.ts";
 
-// ADR 0089 section 2: createAgentRun stores the Snapshots of the Skill set of the Server and pins the catalog.
+// createAgentRun stores the Snapshots of the Skill set of the Server and pins the catalog (ADR 0089).
 const FIXTURES = fileURLToPath(new URL("../../../../fixtures/skill-packages", import.meta.url));
 const DIALOGUE = "dialogue-style-guide|sha256:e03399e0385ea904f5c37265661480113ef0125e3c7f837cf04875d5cbe8178b";
 const COMMS = "internal-comms|sha256:3ccc24f2e8e7c47369c7a2cf8456271c6338b8a83d1917756c3584b2466c67e9";

@@ -302,7 +302,7 @@ fn the_expected_input_of_a_pass_counts_each_section() {
     );
 }
 
-/// ADR 0094 section 6: an observation returns when a refused operation of the pass names it, no
+/// An observation returns when a refused operation of the pass names it, no
 /// applied operation of the pass names it, and no refused operation of an earlier pass names it.
 #[test]
 fn an_observation_returns_one_time_when_only_a_refused_operation_names_it() {
@@ -319,7 +319,7 @@ fn an_observation_returns_one_time_when_only_a_refused_operation_names_it() {
     assert!(!observation_returns(&results, 3, false));
 }
 
-/// ADR 0094 section 6: the line of an observation that returned has the key `refused` with the
+/// The line of an observation that returned has the key `refused` with the
 /// label of its refusal, and each other line has no such key.
 #[test]
 fn the_line_of_an_observation_that_returned_has_the_label_of_its_refusal() {

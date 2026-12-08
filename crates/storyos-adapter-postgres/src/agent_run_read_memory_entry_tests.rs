@@ -1,4 +1,4 @@
-//! The Host Tool `read_memory_entry` (ADR 0094 sections 4 and 8): the read of the current version
+//! The Host Tool `read_memory_entry` (ADR 0094): the read of the current version
 //! after a write of the same Run, the record of the read and the request after it, each refusal,
 //! the Project Scope, the time of the last read, the grants and the archive of the read rows, a
 //! Run that lost its Lease, a compaction, and a Run with no Memory use.

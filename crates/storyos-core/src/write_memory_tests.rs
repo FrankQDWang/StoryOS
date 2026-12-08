@@ -49,7 +49,7 @@ fn decide(write: &MemoryWrite) -> Result<MemoryVersionWrite, MemoryWriteRefusal>
     decide_memory_write(MemoryWriter::Author, write, &entries, 7)
 }
 
-/// ADR 0094 section 5: `create` writes version 1 with the next number, `change` the next version
+/// `create` writes version 1 with the next number, `change` the next version
 /// with the given values and the kept values, also when each value is equal, and `delete` the
 /// next version with the state `deleted`, the kept title and description, and no text.
 #[test]

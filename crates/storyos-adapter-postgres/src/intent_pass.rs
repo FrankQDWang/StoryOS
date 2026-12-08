@@ -22,7 +22,7 @@ use crate::memory_capture::{admitted_assistance, insert_background_run};
 use crate::read_error;
 
 /// The version of the last change of each entry of the Project: its last version that is not a
-/// flag version and not an intent version (ADR 0094 section 7, ADR 0101 section 4).
+/// flag version and not an intent version (ADR 0094, ADR 0101 section 4).
 const CHANGES: &str = "SELECT DISTINCT ON (memory_entry_id) *
        FROM storyos.memory_entry_versions
       WHERE (owner_user_id, project_id) = ($1::text::uuid, $2::text::uuid)

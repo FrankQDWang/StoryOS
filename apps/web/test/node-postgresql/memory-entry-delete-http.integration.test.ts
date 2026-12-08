@@ -8,7 +8,7 @@ import { USER_A, assertForeignRefused, createStory, deleteMemoryEntryInput, drai
 import type { TestProject } from "../support/http-harness.ts";
 import { queryStoryOSPostgres } from "../support/node-integration.ts";
 
-// The delete of a Memory Entry by the author at the HTTP seam (ADR 0094 sections 6 and 9).
+// The delete of a Memory Entry by the author at the HTTP seam (ADR 0094).
 const server = serverForFile();
 afterAll(() => drainLeftoverWork());
 

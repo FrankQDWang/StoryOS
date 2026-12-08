@@ -140,7 +140,7 @@ fn a_list_at_the_limit_is_exact_and_one_more_character_makes_an_excerpt() {
     assert!(count_context_item_tokens(&above) <= CONTEXT_ITEM_TOKEN_LIMIT);
 }
 
-/// ADR 0095 section 1: above the limit, the Host takes the Current Chapter, then the Chapters
+/// Above the limit, the Host takes the Current Chapter, then the Chapters
 /// before it from the nearest, then the Chapters after it from the nearest. The first line that
 /// does not fit ends the selection. The excerpt keeps manuscript order and the line of each Volume
 /// that has a kept Chapter, and its last line gives the Chapter count and each range that it does

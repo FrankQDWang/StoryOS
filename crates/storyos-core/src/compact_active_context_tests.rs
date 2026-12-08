@@ -474,7 +474,7 @@ fn a_later_request_whose_full_input_reaches_the_window_is_too_long() {
     );
 }
 
-/// ADR 0093 section 5: the full input of a later request counts the stubs, not the exact results.
+/// The full input of a later request counts the stubs, not the exact results.
 #[test]
 fn the_full_input_of_a_later_request_counts_each_stub_and_not_its_exact_result() {
     let mut decision =
@@ -527,7 +527,7 @@ fn the_full_input_of_a_later_request_counts_each_stub_and_not_its_exact_result()
     );
 }
 
-/// ADR 0056 and ADR 0095 section 1: the expected input counts the `chapter_list` item when the
+/// ADR 0056: the expected input counts the `chapter_list` item when the
 /// request sends the current input.
 #[test]
 fn the_expected_input_counts_the_chapter_list_with_the_current_input() {
@@ -642,7 +642,7 @@ fn the_expected_input_counts_the_outputs_of_the_calls_of_an_earlier_run() {
     );
 }
 
-/// ADR 0056 and ADR 0094 section 4: the expected input counts the `memory_index` item when the
+/// ADR 0056: the expected input counts the `memory_index` item when the
 /// request sends the current input.
 #[test]
 fn the_expected_input_counts_the_memory_index_with_the_current_input() {
@@ -682,7 +682,7 @@ fn the_expected_input_counts_the_memory_index_with_the_current_input() {
     assert_eq!((sent, index_tokens), (without_index + 77, Some(77)));
 }
 
-/// ADR 0056 and ADR 0089 section 3: the expected input counts the catalog item with the current
+/// ADR 0056: the expected input counts the catalog item with the current
 /// input and each load output and read output of the prior response. A later full input counts
 /// each such output in its exact form, because a load output and a read output have no stub.
 #[test]
@@ -796,7 +796,7 @@ fn the_expected_input_counts_the_skill_catalog_and_each_exact_load_and_read_outp
     );
 }
 
-/// ADR 0056 and ADR 0095 section 1: the expected input counts each `read_chapter` and
+/// ADR 0056: the expected input counts each `read_chapter` and
 /// `search_manuscript` output of the prior response, with its boundary. A later full input counts
 /// each such output in its exact form, because a read or a search of the manuscript has no stub.
 #[test]

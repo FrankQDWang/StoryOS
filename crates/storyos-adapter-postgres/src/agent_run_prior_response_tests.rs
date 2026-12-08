@@ -1,6 +1,6 @@
 //! Each request that names a prior response gives one output for each call of that response, in
-//! the body of the tool loop wire (ADR 0091 section 5). The fake model of
-//! the tool loop profile answers each request.
+//! the body of the tool loop wire (ADR 0091). The fake model of the tool loop profile answers
+//! each request.
 
 use std::sync::Mutex;
 
@@ -524,7 +524,7 @@ async fn a_model_that_never_calls_a_function_stops_at_the_limit_of_24_run_steps(
 /// The compaction estimate counts the output text that the request sends for each call of the
 /// prior response with no ToolCall of the Run: the sentence of an unexecuted call for each call of
 /// a response of the last RunStep, and the Host sentence for each call of the response with the
-/// `finish` call of an earlier Run (ADR 0056, ADR 0091 section 5, ADR 0111).
+/// `finish` call of an earlier Run (ADR 0056, ADR 0091, ADR 0111).
 #[test]
 fn the_estimate_gets_the_output_text_that_the_request_sends_for_each_call() {
     let call = |call_id: &str, name: &str| super::PriorCall {

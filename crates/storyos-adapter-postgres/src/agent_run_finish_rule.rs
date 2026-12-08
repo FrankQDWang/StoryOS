@@ -1,4 +1,4 @@
-//! The records of the finish rule of ADR 0091 section 4 as ADR 0111 amends it: the `tool_choice`
+//! The records of the finish rule of ADR 0091 as ADR 0111 amends it: the `tool_choice`
 //! of the active RunStep from its position, and the next RunStep after a response with no
 //! function call.
 
@@ -8,8 +8,7 @@ use storyos_core::ToolChoice;
 use crate::agent_run_work::{RunPhaseRow, WorkPhase};
 
 /// The `tool_choice` of the request of the active RunStep of `run`: its position decides (ADR
-/// 0111). A capture has no `finish` call, so each of its requests requires a call (ADR 0094
-/// section 5).
+/// 0111). A capture has no `finish` call, so each of its requests requires a call (ADR 0094).
 pub(crate) fn tool_choice(run: &RunPhaseRow) -> Result<ToolChoice, CompleteAgentRunError> {
     run_step_place(run).map(|place| run.kind.tool_choice(place.decision_position))
 }
@@ -42,7 +41,7 @@ pub(crate) fn run_step_place(
 /// with the `tool_choice` of that RunStep, as for a created response (ADR 0091, ADR 0088). The
 /// Host executes no call of the last RunStep. A response of that RunStep that advances the
 /// continuation keeps its calls as evidence, because the request that names it answers each of
-/// them (ADR 0091 section 5). The calls of another response leave the items.
+/// them (ADR 0091). The calls of another response leave the items.
 pub(crate) fn recovered_outcome(
     run: &RunPhaseRow,
     response: &mut storyos_application::ModelResponse,

@@ -1,4 +1,4 @@
-//! The passage vectors of one Chapter (ADR 0095 sections 2 and 4). The vectors are a Retrieval
+//! The passage vectors of one Chapter (ADR 0095). The vectors are a Retrieval
 //! Index: each row is a fact about the text of its passage, so a row stays correct when the
 //! Chapter changes, and the next call removes each row that is not a current passage.
 

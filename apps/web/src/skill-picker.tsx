@@ -11,7 +11,7 @@ export const composing = (event: KeyboardEvent<HTMLTextAreaElement>) =>
   event.nativeEvent.isComposing || event.keyCode === 229;
 
 /**
- * The Skill picker of the composer (ADR 0089 section 5, ADR 0108 section 1) and the Skills that the next message
+ * The Skill picker of the composer (ADR 0089, ADR 0108 section 1) and the Skills that the next message
  * selects. The selection is state of the composer only, so a reload of the page drops it.
  */
 export function useSkillPicker({ skills, message, allowed, onMessage }: {

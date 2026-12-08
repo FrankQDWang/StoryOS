@@ -90,7 +90,7 @@ fn the_fixture_directory_gives_the_two_stage_6_skills() {
 
 #[test]
 fn the_distribution_directory_gives_exactly_its_named_packages() {
-    // ADR 0100 section 3: the release package copies this directory.
+    // ADR 0100: the release package copies this directory.
     let distribution = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../skill-packages");
     let set = read_skill_directory(Some(&distribution)).expect("valid distribution packages");
     let names: Vec<_> = set

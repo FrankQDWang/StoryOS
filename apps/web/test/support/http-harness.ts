@@ -508,7 +508,7 @@ export async function seedMemoryEntry(projectId: string): Promise<string> {
 
 /**
  * Writes the flag version 2 of the entry that `seedMemoryEntry` wrote, at the Memory revision 2, with the reason
- * `reason` and the source reference `source` (ADR 0094 section 7). A consolidation pass writes such a version.
+ * `reason` and the source reference `source` (ADR 0094). A consolidation pass writes such a version.
  */
 export async function flagMemoryEntry(projectId: string, memoryEntryId: string, reason: string,
   source: Readonly<Record<string, string>>): Promise<void> {

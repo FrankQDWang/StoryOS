@@ -1,4 +1,4 @@
-//! The Host Tool `load_skill` (ADR 0089 sections 3 and 7): the model loads the complete
+//! The Host Tool `load_skill` (ADR 0089): the model loads the complete
 //! `SKILL.md` of one Skill of the pinned catalog of its Run. The result is the exact text of the
 //! Snapshot, and the next request sends it as the output of the call. The call has no external
 //! effect.
@@ -16,7 +16,7 @@ pub const LOAD_SKILL_TOOL_SPEC: ToolSpec = ToolSpec {
     operation: ToolOperation::LoadSkill,
     intake_contract: &[],
     envelope: None,
-    // A `SKILL.md` has at most 32,000 characters (ADR 0089 section 9), so at most 128,000 bytes.
+    // A `SKILL.md` has at most 32,000 characters (ADR 0089), so at most 128,000 bytes.
     result_text_max_bytes: TOOL_RESULT_TEXT_MAX_BYTES,
 };
 
@@ -70,7 +70,7 @@ pub(crate) fn intake(arguments: &Value) -> Result<ToolIntake, IntakeRefusal> {
     Ok(ToolIntake::LoadSkill { skill, reason })
 }
 
-/// The most Skills that one Run loads, the selected Skills included (ADR 0089 section 9).
+/// The most Skills that one Run loads, the selected Skills included (ADR 0089).
 pub const SKILL_LOAD_LIMIT: usize = 8;
 
 /// Why the Host refused one validated `load_skill` call. The result gives the reason.

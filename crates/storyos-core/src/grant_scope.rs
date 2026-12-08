@@ -16,7 +16,7 @@ pub enum GrantScope {
     ProjectWritingAssistanceV3,
     /// The third scope and the Skill source classes `skill_catalog`, `skill_instruction`, and
     /// `skill_resource`: the text of the Skills that the operator of the deployment provides
-    /// (ADR 0089 section 4).
+    /// (ADR 0089).
     ProjectWritingAssistanceV4,
     /// The fourth scope, the Stage 7 source classes of the manuscript and of Agent Memory, and
     /// the Purposes `memory_capture` and `memory_consolidation` (ADR 0094, ADR 0095).
@@ -34,7 +34,7 @@ pub enum GrantScope {
     /// the source classes `agent_query` and `agent_url_selection`, no length bound, no Ambient
     /// Context. It covers no model request.
     ResearchToolV1,
-    /// The embedding destination that `createAgentRun` binds (ADR 0095 section 3): the Purpose
+    /// The embedding destination that `createAgentRun` binds (ADR 0095): the Purpose
     /// `manuscript_embedding` and the source classes `chapter_passage` and `search_question`.
     /// These names are not Context values. It covers no model request.
     ManuscriptEmbeddingV1,

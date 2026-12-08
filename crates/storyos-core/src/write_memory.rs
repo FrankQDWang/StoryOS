@@ -1,4 +1,4 @@
-//! The Host Tool `write_memory` (ADR 0094 section 5, writer 1): on the request of the author, the
+//! The Host Tool `write_memory` (ADR 0094): on the request of the author, the
 //! Agent creates, changes, or deletes one Memory Entry. One function decides each write from the
 //! arguments and from the current entries that the store loads, and the store writes the version
 //! in the transaction that settles the ToolCall.
@@ -167,7 +167,7 @@ pub struct CurrentMemoryEntry {
     pub title: String,
     pub description: String,
     pub text: String,
-    /// The current version has a conflict flag (ADR 0094 section 7). Its line in the Memory Index
+    /// The current version has a conflict flag (ADR 0094). Its line in the Memory Index
     /// is longer, so the Index bound of a write counts it.
     pub flagged: bool,
     /// The entry is a character entry with the origin `author_request`: the part of the author of
@@ -186,7 +186,7 @@ pub enum MemoryWriter {
 }
 
 /// The version that one admitted write adds. `memory_entry_id` is `None` for a new entry. Only a
-/// flag version (ADR 0094 section 7) has a `flag`.
+/// flag version (ADR 0094) has a `flag`.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct MemoryVersionWrite {
     pub action: MemoryWriteAction,

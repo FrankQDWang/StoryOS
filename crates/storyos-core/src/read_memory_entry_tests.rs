@@ -21,7 +21,7 @@ fn names(exposure: &ToolExposure) -> Vec<&str> {
     exposure.tools.iter().map(|tool| tool.name).collect()
 }
 
-/// ADR 0094 section 4: the current mapping and the fake tool loop mapping declare
+/// The current mapping and the fake tool loop mapping declare
 /// `read_memory_entry` with a strict schema only for a Run whose captured Conversation Memory
 /// Settings have `use_enabled`. A Run with no use declares the Tools of before.
 #[test]
@@ -225,7 +225,7 @@ fn an_intent_with_line_breaks_gives_one_line() {
     );
 }
 
-/// ADR 0094 section 7: the result for an entry with a conflict flag has the reason and the
+/// The result for an entry with a conflict flag has the reason and the
 /// source after `changed_at`, and the same text. The source is a Chapter with its number and
 /// title, a Project Conversation, or a source that is not available now.
 #[test]

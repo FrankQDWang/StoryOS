@@ -1,4 +1,4 @@
-//! The return of the observations of a refused operation of a pass (ADR 0094 section 6). The stored
+//! The return of the observations of a refused operation of a pass (ADR 0094). The stored
 //! pass rows give each fact: the observations of the input of a pass and the result of each of its
 //! operations. An observation returns at most one time.
 

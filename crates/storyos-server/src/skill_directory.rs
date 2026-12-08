@@ -1,5 +1,5 @@
-//! The read of the Skill directory of the deployment at the start of the Server (ADR 0089
-//! section 2). The Server reads it one time, and the Worker never reads it.
+//! The read of the Skill directory of the deployment at the start of the Server (ADR 0089).
+//! The Server reads it one time, and the Worker never reads it.
 
 use std::fmt;
 use std::fs;
@@ -33,7 +33,7 @@ pub enum SkillDirectoryRefusal {
         rule: SkillPackageRefusal,
     },
     SkillLimitExceeded,
-    /// The catalog text of the Skill set is above its token limit (ADR 0089 section 9).
+    /// The catalog text of the Skill set is above its token limit (ADR 0089).
     CatalogLimitExceeded,
 }
 

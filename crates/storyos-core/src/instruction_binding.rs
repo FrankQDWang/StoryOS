@@ -1,4 +1,4 @@
-//! The Project Instruction Binding of one AgentRun and its Context item (ADR 0094 section 2).
+//! The Project Instruction Binding of one AgentRun and its Context item (ADR 0094).
 
 use crate::assemble_context::{
     CONTEXT_ITEM_TOKEN_LIMIT, ConsideredSource, ContextBlockReason, ContextSourceClass,

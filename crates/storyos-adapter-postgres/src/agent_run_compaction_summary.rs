@@ -143,7 +143,7 @@ pub(crate) async fn prior_chain(
 
 /// The summary request: no project content, and the response reference of the prior chain. The
 /// outputs of the calls of the prior response go first, because each native function call needs
-/// its output (ADR 0085, ADR 0091 section 5).
+/// its output (ADR 0085, ADR 0091).
 pub(crate) async fn summary_request(
     client: &crate::statement_cache::Client,
     claim: &ClaimedAgentRun,

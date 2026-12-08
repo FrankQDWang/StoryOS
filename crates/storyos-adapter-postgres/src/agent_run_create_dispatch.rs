@@ -298,7 +298,7 @@ pub(crate) fn record_input(
     assembly: storyos_core::CurrentPassageAssemblyRecord,
     author_message: &str,
 ) -> RecordInput {
-    // A function output goes with its call, never in the user message (ADR 0089 section 3).
+    // A function output goes with its call, never in the user message (ADR 0089).
     let (earlier, current): (Vec<_>, Vec<_>) = assembly
         .selected
         .iter()
@@ -331,7 +331,7 @@ pub(crate) fn record_input(
 }
 
 /// The admitted Proposal targets of the Chapter of `run`. A background Run has no Chapter, so
-/// its requests declare no target (ADR 0094 section 5).
+/// its requests declare no target (ADR 0094).
 pub(crate) async fn run_declared_targets(
     client: &crate::statement_cache::Client,
     claim: &ClaimedAgentRun,

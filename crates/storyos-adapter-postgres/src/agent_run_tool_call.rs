@@ -1,7 +1,7 @@
 //! The ToolCall rows of one durable Agent Decision (ADR 0034, ADR 0084). The store writes them
 //! in the transaction that makes the Decision durable, one for each member in item order. A
-//! member that failed its validation is a `refused` row with its reason as its result (ADR 0091
-//! section 3). The identity is the Model Attempt and the native call identifier, so a second
+//! member that failed its validation is a `refused` row with its reason as its result (ADR 0091).
+//! The identity is the Model Attempt and the native call identifier, so a second
 //! delivery of the same observation or a retry of the same commit creates no second row.
 
 use storyos_application::{ClaimedAgentRun, CompleteAgentRunError};

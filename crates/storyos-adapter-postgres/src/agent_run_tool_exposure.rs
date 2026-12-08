@@ -57,7 +57,7 @@ pub(crate) async fn tool_exposure(
             compatibility: ToolCompatibilityDecision::parse(row.get(/*idx*/ 0)),
         });
     }
-    // The pinned catalog of the Run decides the Skill Tool (ADR 0089 section 3).
+    // The pinned catalog of the Run decides the Skill Tool (ADR 0089).
     let skill_catalog: bool = client
         .query_one(
             "SELECT EXISTS (SELECT 1 FROM storyos.agent_run_skill_catalog_entries
@@ -72,8 +72,8 @@ pub(crate) async fn tool_exposure(
         .await
         .map_err(complete_unavailable)?
         .get(/*idx*/ 0);
-    // The captured Conversation Memory Settings of the Run decide the Memory read (ADR 0094
-    // section 4). A background Run has no settings, and a Subrun uses the settings of its parent
+    // The captured Conversation Memory Settings of the Run decide the Memory read (ADR 0094).
+    // A background Run has no settings, and a Subrun uses the settings of its parent
     // Run (ADR 0103 section 3A).
     let memory_use: bool = client
         .query_one(

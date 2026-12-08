@@ -1,7 +1,7 @@
-//! The current entries of a consolidation pass and the versions that its settlement writes (ADR
-//! 0094 sections 6, 7, and 8). The entries have their sources and the mark `unused`. Each admitted
-//! operation writes its version. A merge also writes the deleted version of each merged entry.
-//! A conflict flag writes a flag version.
+//! The current entries of a consolidation pass and the versions that its settlement writes
+//! (ADR 0094). The entries have their sources and the mark `unused`. Each admitted operation
+//! writes its version. A merge also writes the deleted version of each merged entry. A conflict
+//! flag writes a flag version.
 
 use crate::statement_cache::Client;
 use serde_json::{Value, json};
@@ -46,7 +46,7 @@ pub(crate) async fn unused_entries(
 }
 
 /// One item of the input of a pass: an observation of the request, or a conflict that the Host
-/// makes a flag (ADR 0094 section 7).
+/// makes a flag (ADR 0094).
 #[derive(Clone)]
 pub(crate) enum PassItem {
     Observation(PassObservation),
@@ -188,7 +188,7 @@ pub(crate) async fn write_admitted(
             unique.push(source);
         }
     }
-    // A flag version has the cause `conflict_flag` (ADR 0094 section 7).
+    // A flag version has the cause `conflict_flag` (ADR 0094).
     let mut version_cause = cause.clone();
     if admitted.version.flag.is_some() {
         version_cause["kind"] = json!("conflict_flag");

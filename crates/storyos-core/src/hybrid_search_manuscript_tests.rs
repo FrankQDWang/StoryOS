@@ -15,7 +15,7 @@ fn names(revision: &str, hybrid_search: bool) -> Vec<&'static str> {
     exposure.tools.iter().map(|tool| tool.name).collect()
 }
 
-/// ADR 0095 sections 1 and 4: the current mapping and the fake tool loop mapping declare
+/// The current mapping and the fake tool loop mapping declare
 /// `hybrid_search_manuscript` after `search_manuscript` and before `finish` only when the search
 /// by meaning is possible. The description tells the model to use the keyword search first.
 #[test]
@@ -170,7 +170,7 @@ fn a_term_with_u0000_refuses_the_call_as_unstorable_text() {
     );
 }
 
-/// The refusal table of ADR 0095 section 1: an intake refusal of the field, and
+/// The refusals: an intake refusal of the field, and
 /// `hybrid_search_unavailable` when the configuration or the vector store is not available, or
 /// when the admission refuses the embedding request of the question.
 #[test]

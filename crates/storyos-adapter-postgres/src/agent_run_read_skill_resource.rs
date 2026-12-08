@@ -1,4 +1,4 @@
-//! The in-process execution of a `read_skill_resource` call (ADR 0089 sections 3, 7, and 9). It
+//! The in-process execution of a `read_skill_resource` call (ADR 0089). It
 //! reads the pinned catalog of the Run, the Skills that the Run has, the count of its settled
 //! reads, and the file of the Snapshot with the exact path, and it settles the call with the exact
 //! text of the file, or refuses it with the reason. It reads only Snapshot rows, never a Skill

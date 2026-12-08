@@ -21,7 +21,7 @@ import { openPanelHost, seedProseRequest } from "./assistant-panel-harness.ts";
 import { runWatchFake } from "./run-watch-fake.ts";
 import { BLOCK, CHAPTER, OWNER, PROJECT, REVISION, jsonResponse } from "./scenario.ts";
 
-// ADR 0089 sections 5, 7, and 8 and ADR 0108 section 1: the author selects Skills with the $ or / picker, Enter sends
+// ADR 0089 and ADR 0108 section 1: the author selects Skills with the $ or / picker, Enter sends
 // the message, and no view shows a digest.
 const scope = { owner_user_id: OWNER, project_id: PROJECT };
 const CONVERSATION = agentRunFixture.conversation_id;

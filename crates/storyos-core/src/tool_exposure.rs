@@ -54,16 +54,16 @@ pub struct ExposureFacts<'a> {
     pub bound: &'a [BoundTool],
     /// The Model Registration revision that the AgentRun pinned.
     pub model_registration_revision: &'a str,
-    /// Whether the pinned catalog of the Run has a Skill (ADR 0089 section 3).
+    /// Whether the pinned catalog of the Run has a Skill (ADR 0089).
     pub skill_catalog: bool,
     /// Whether the Conversation Memory Settings that the Run captured have `use_enabled`. A Run
-    /// with no settings, as a background Run, has no use (ADR 0094 section 4).
+    /// with no settings, as a background Run, has no use (ADR 0094).
     pub memory_use: bool,
     /// Whether the search by meaning is possible for the Run: the deployment has an embedding
     /// configuration, the vector store is available, and the Project of the Run has the
-    /// embedding use binding of that configuration (ADR 0095 section 4).
+    /// embedding use binding of that configuration (ADR 0095).
     pub hybrid_search: bool,
-    /// The kind of the Run. A background Run gets only the Tools of its kind (ADR 0094 section 5).
+    /// The kind of the Run. A background Run gets only the Tools of its kind (ADR 0094).
     pub run_kind: AgentRunKind,
 }
 
@@ -71,11 +71,11 @@ impl ExposureFacts<'_> {
     /// Whether the Tool Exposure of the RunStep has the Host Tool `operation`. Each Host Tool has
     /// one rule of the facts of the RunStep. `load_skill` and `read_skill_resource` need a Skill
     /// in the pinned catalog of the Run, so a Run with no Skill declares the Tools of before
-    /// (ADR 0089 section 3).
+    /// (ADR 0089).
     fn has_host_tool(&self, operation: ToolOperation) -> bool {
         match self.run_kind {
-            // A capture reads the manuscript and Memory and ends with its output Tool (ADR 0094
-            // section 5). A Tool that a later ticket adds for the author stays out of a capture.
+            // A capture reads the manuscript and Memory and ends with its output Tool (ADR 0094).
+            // A Tool that a later ticket adds for the author stays out of a capture.
             AgentRunKind::MemoryCapture => {
                 return match operation {
                     ToolOperation::SearchManuscript
@@ -100,7 +100,7 @@ impl ExposureFacts<'_> {
                 };
             }
             // A consolidation pass sends one request, and it declares only its output Tool (ADR
-            // 0094 section 6).
+            // 0094).
             AgentRunKind::MemoryConsolidation => {
                 return operation == ToolOperation::ApplyMemoryOperations;
             }
@@ -148,7 +148,7 @@ impl ExposureFacts<'_> {
             // section 3A).
             ToolOperation::StartSubrun => true,
             // A request of the author is not a read and not a capture of Memory, so the Tool does
-            // not depend on the Conversation Memory Settings (ADR 0094 section 5).
+            // not depend on the Conversation Memory Settings (ADR 0094).
             ToolOperation::WriteMemory => true,
             ToolOperation::ReadMemoryEntry | ToolOperation::SearchMemory => self.memory_use,
             ToolOperation::HybridSearchManuscript => self.hybrid_search,

@@ -1,4 +1,4 @@
-//! The conflict flag in a Run and its removal (ADR 0094 section 7): the Memory Index, the result
+//! The conflict flag in a Run and its removal (ADR 0094): the Memory Index, the result
 //! of `read_memory_entry`, and the list of the settings page with and without a flag, and the
 //! removal by a change and by a delete of the author. Each test completes each Run. The lead of
 //! these tests is `90`.
@@ -41,7 +41,7 @@ fn conversation_of(source: &MemoryCaptureSource) -> MemoryEntrySourceItem {
     }
 }
 
-/// The path of ADR 0094 section 7 on the fake destination. A capture of a Project Conversation
+/// The path of a conflict flag on the fake destination. A capture of a Project Conversation
 /// gives a conflict item, and the pass records the flag. A Run before the flag has the line of
 /// S7-D1a, and the next Run has the flag in its Index and reads the reason and the source. A Run
 /// with a change of the author removes the flag from the Index, the read, and the list.

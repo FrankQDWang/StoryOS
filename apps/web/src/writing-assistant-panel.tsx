@@ -237,7 +237,7 @@ function resultText(run: ShownRun): string | undefined {
   }
 }
 
-/** The names of the Skills that the author selected for a Run that the panel read from the Host (ADR 0089 section 8). */
+/** The names of the Skills that the author selected for a Run that the panel read from the Host (ADR 0089). */
 function selectedSkillNames(run: ShownRun): { skillNames?: string[] } {
   const names = (run.skill_uses ?? []).flatMap((use) => use.provenance === "author_selected" ? [use.name] : []);
   return names.length === 0 ? {} : { skillNames: names };
@@ -699,7 +699,7 @@ export function WritingAssistantPanel({
   }, []);
 
   /**
-   * Opens a Conversation of the Project from the Host (ADR 0094 section 10). From the selection, the panel shows the
+   * Opens a Conversation of the Project from the Host (ADR 0094). From the selection, the panel shows the
    * exchanges of no other Conversation. The Conversation read gives the author message and the shown data of each
    * Run, so each earlier exchange shows its results at once (ADR 0115). The newest Run is the current exchange. Only
    * it gets a Run read, which gives each part of its exchange after the author message and the status line. When that

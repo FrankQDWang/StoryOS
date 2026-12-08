@@ -1,5 +1,5 @@
-//! The in-process execution of a `submit_research` call (ADR 0091 section 2). It runs the Core
-//! validation of ADR 0087 section 3 against the sources that the Run captured before the response
+//! The in-process execution of a `submit_research` call (ADR 0091). It runs the Core
+//! validation of ADR 0087 against the sources that the Run captured before the response
 //! of the call, and it records the Research Artifact in the Tool Gateway transaction. One
 //! response and one Run accept one call that records an Artifact.
 

@@ -1,4 +1,4 @@
-//! The resource script of the fake model (ADR 0089 section 3). An author message
+//! The resource script of the fake model (ADR 0089). An author message
 //! `SCRIPT:read_skill_resource [load|load_beside] <skill> <path>[ <path>...]` gets one
 //! `read_skill_resource` call of `<skill>` for each path, in order, in one response, with the call
 //! identifiers `call_read_skill_resource_0`, `call_read_skill_resource_1`, and so on. With `load`,

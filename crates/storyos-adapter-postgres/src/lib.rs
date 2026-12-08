@@ -280,7 +280,7 @@ pub struct PostgresProjectReader {
     challenge_rate_clock_unix_seconds: Option<i64>,
     readable_export_lease_ttl: Duration,
     /// The Embedding Registration of the deployment, or `None` when the deployment has no
-    /// embedding configuration (ADR 0095 section 4).
+    /// embedding configuration (ADR 0095).
     embedding_registration: Option<&'static storyos_core::EmbeddingRegistration>,
 }
 

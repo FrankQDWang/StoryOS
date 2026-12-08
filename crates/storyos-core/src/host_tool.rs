@@ -22,7 +22,7 @@ pub struct HostToolRegistration {
 }
 
 /// The current Host Tools: the Host Tools of ADR 0091, `read_tool_result` (ADR 0093),
-/// `load_skill` and `read_skill_resource` (ADR 0089 section 3), `read_chapter`,
+/// `load_skill` and `read_skill_resource` (ADR 0089), `read_chapter`,
 /// `search_manuscript`, `hybrid_search_manuscript`, the Memory Tools `write_memory`,
 /// `read_memory_entry`, and `search_memory`, the output Tool `record_memory_observations` of a
 /// capture, the output Tool `apply_memory_operations` of a consolidation pass (ADR 0094, ADR
@@ -56,7 +56,7 @@ pub const HOST_TOOL_REGISTRATION: HostToolRegistration = HostToolRegistration {
     ],
 };
 
-/// The Context source class of the settled result of the Host Tool `spec` (ADR 0095 section 1).
+/// The Context source class of the settled result of the Host Tool `spec` (ADR 0095).
 /// Each Host Tool of the manuscript or of the Memory has its own class, and each other Host Tool
 /// gives a `tool_result` item. The output of a refused call is a `tool_result` item.
 pub fn host_tool_result_class(spec: &ToolSpec) -> ContextSourceClass {
@@ -102,7 +102,7 @@ pub fn host_tool(registration_revision: &str, spec_revision: &str) -> Option<&'s
         .find(|spec| spec.revision == spec_revision)
 }
 
-/// The result of a `finish` call beside a refused call of the same response (ADR 0091 section 4,
+/// The result of a `finish` call beside a refused call of the same response (ADR 0091,
 /// ADR 0111).
 pub const FINISH_DOES_NOT_COUNT_RESULT: &str = "Another call of this response was refused, so this \
 finish call does not count, the author did not get its answer, and the work continues. Correct the \

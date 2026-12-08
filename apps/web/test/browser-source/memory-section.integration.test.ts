@@ -9,7 +9,7 @@ import { RELEASE_1_PROTOCOL_PROFILE } from "../../../../generated/typescript/sto
 import { ProjectSettingsView } from "../../src/project-settings.tsx";
 import { OWNER, jsonResponse } from "./scenario.ts";
 
-// The Memory section of the settings page (ADR 0094 section 9).
+// The Memory section of the settings page (ADR 0094).
 const PROJECT = "018f0000-0000-7001-8000-0000000d2001";
 const SCOPE = { owner_user_id: OWNER, project_id: PROJECT };
 const MEMORY = `/api/v1/projects/${PROJECT}/memory-entries`;

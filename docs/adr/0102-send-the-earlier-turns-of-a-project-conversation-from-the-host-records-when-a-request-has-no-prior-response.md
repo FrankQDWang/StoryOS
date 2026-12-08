@@ -10,11 +10,11 @@ At `main` `6da701fb`, the model gets the earlier turns of a Project Conversation
 2. The Model Registration, the mapping, the destination, or the use binding changed. Each release that changes the mapping gives a new Registration (ADR 0053). Thus the next Run of each open Conversation after such a release is such a request.
 3. The Tool Exposure changed.
 
-The panel shows a notice only for case 1 ([ADR 0094](0094-deliver-stage-7-with-one-project-instruction-and-agent-memory-as-typed-entries.md) section 10). In each case, the model does not know what the author and the assistant said before.
+The panel shows a notice only for case 1 ([ADR 0094](0094-deliver-stage-7-with-one-project-instruction-and-agent-memory-as-typed-entries.md)). In each case, the model does not know what the author and the assistant said before.
 
-The Host records already hold each turn. A Run has its author message, each steering input is a retained record, and the Model Attempt of the last Decision of a completed Run has the final answer. The Conversation capture of Agent Memory reads these records (ADR 0094 section 5). The later request of a compaction sends the earlier messages of the author from them ([ADR 0093](0093-compact-a-run-more-than-one-time-keep-tool-results-as-stubs-and-keep-the-recent-author-messages.md) section 6).
+The Host records already hold each turn. A Run has its author message, each steering input is a retained record, and the Model Attempt of the last Decision of a completed Run has the final answer. The Conversation capture of Agent Memory reads these records (ADR 0094). The later request of a compaction sends the earlier messages of the author from them ([ADR 0093](0093-compact-a-run-more-than-one-time-keep-tool-results-as-stubs-and-keep-the-recent-author-messages.md)).
 
-The author will use another model for production, and rates the Claude series and the Gemini series as the best for Chinese prose ([ADR 0096](0096-record-the-product-position-and-put-the-author-voice-before-stage-8-and-stage-9.md) section 6). A Provider that keeps no conversation on its server needs the earlier turns in each request. The rule of this ADR is a part of each such route.
+The author will use another model for production ([ADR 0096](0096-record-the-product-position-and-put-the-author-voice-before-stage-8-and-stage-9.md)), and rates the Claude series and the Gemini series as the best for Chinese prose. A Provider that keeps no conversation on its server needs the earlier turns in each request. The rule of this ADR is a part of each such route.
 
 ## Decision
 
@@ -27,14 +27,14 @@ The Host sends the earlier turns of a Project Conversation from the records that
 - An earlier turn is one earlier completed Run of the author in the same Project Conversation. A Run that is refused, cancelled, or in progress gives no turn. These are the Runs that the Provider conversation holds.
 - A turn has these messages, in this order: the author message of the Run, each steering input that a RunStep of the Run read, and the final answer text of the Run. A Run with no final answer text gives only the messages of the author.
 - Each message has its exact text. The Tool calls and the Tool results of an earlier turn are not a part of it. The model reads the manuscript and Agent Memory with its Tools, and the current input has the current Working Target.
-- A message of the author has the source class `author_instruction`, as in ADR 0093 section 6. A final answer has a new source class for an earlier answer of the assistant. It is Data-only Context: it is model output, and it has no Instruction Authority.
+- A message of the author has the source class `author_instruction`, as in ADR 0093. A final answer has a new source class for an earlier answer of the assistant. It is Data-only Context: it is model output, and it has no Instruction Authority.
 
 ### 3. Which request sends them
 
 - A decision request of a Run of the author sends the earlier turns when it has a full input and no prior response.
-- A request that continues a prior response does not send them, because the Provider conversation holds them. The rule is the rule of the Skill of a Conversation ([ADR 0089](0089-deliver-standard-skills-from-the-deployment-and-load-them-with-host-tools.md) section 5): the items are not a part of the current input digest (ADR 0085), and the expected input of a request that continues a prior response does not count them (ADR 0056). The expected input of a full input counts them.
-- A full input with no prior response must fit. Before the dispatch, the Host counts the full input as ADR 0093 section 4 counts the later request of a compaction: each selected item with the earlier turns, each selection reference text, and each declared target text. When that input reaches the window after the output bound, the AgentRun refuses with `execution_refused` and `conversation_too_long`, and no request goes out. The Host makes this check at the start of the compaction phase of a RunStep, and again after a compaction that did not install and left no usable prior response. A prior binding with no response reference sends the full input, so the check applies to it. This is a third case of ADR 0093 section 4.
-- After a compaction of the Run is installed, no request of the Run sends them. The summary and the earlier messages of the author of ADR 0093 section 6 are in their place.
+- A request that continues a prior response does not send them, because the Provider conversation holds them. The rule is the rule of the Skill of a Conversation: the items are not a part of the current input digest (ADR 0085), and the expected input of a request that continues a prior response does not count them (ADR 0056). The expected input of a full input counts them.
+- A full input with no prior response must fit. Before the dispatch, the Host counts the full input as it counts the later request of a compaction (ADR 0093): each selected item with the earlier turns, each selection reference text, and each declared target text. When that input reaches the window after the output bound, the AgentRun refuses with `execution_refused` and `conversation_too_long`, and no request goes out. The Host makes this check at the start of the compaction phase of a RunStep, and again after a compaction that did not install and left no usable prior response. A prior binding with no response reference sends the full input, so the check applies to it.
+- After a compaction of the Run is installed, no request of the Run sends them. The summary and the earlier messages of the author of ADR 0093 are in their place.
 - A summary request, a request of a background Run, and a qualification probe do not send them.
 
 The Agent Plan route keeps the prior response as its normal path. ADR 0053 refused a Host-held transcript that each request sends in full, and that stays.
@@ -61,14 +61,14 @@ The implementing ticket records the exact texts, the mapping revision, the Model
 
 ### 6. The notice of the panel goes
 
-The sentence "这段对话已超过 72 小时，助手可能不记得之前的内容。" is not true after this change, so the panel does not show it. The field `earlier_turns_expired` of the Conversation read, its Core function, and the retention constant go with it. This amends ADR 0094 section 10.
+The sentence "这段对话已超过 72 小时，助手可能不记得之前的内容。" is not true after this change, so the panel does not show it. The field `earlier_turns_expired` of the Conversation read, its Core function, and the retention constant go with it. This amends ADR 0094.
 
 ### 7. What stays open
 
 The decision ticket stays open for a Provider that keeps no conversation on its server:
 
 - Inside one turn with Tool calls, such a Provider needs each step of the turn in each request, with its private data in the exact form that it returned. Examples are a `thinking` block with its `signature` of the Anthropic Messages API and a thought signature of the Gemini API. The Host keeps no such data today.
-- The author selects the first such Provider, its account, and its cost (ADR 0096 section 6). The decision on that record and the adapter of that Provider come together, after a probe of the route.
+- The author selects the first such Provider, its account, and its cost (ADR 0096). The decision on that record and the adapter of that Provider come together, after a probe of the route.
 
 ## Considered options
 

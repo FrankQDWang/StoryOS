@@ -213,7 +213,7 @@ nothing.
 | S9-REQ-003 | Settle the ToolCall of the parent Run in each case of ADR 0103 section 3A. The final answer of the Subrun is the result. A Subrun that ends with no final answer gives a fixed sentence, and the sentence gives the cause when the cause is a request that was too long. A cancellation of the parent Run cancels its Subrun in the same transaction. A pause stops the work of the Subrun. The next claim of the parent Run continues the same Subrun after a pause and after a lost lease. The Host does not infer a result from the end of a process. Mailbox messages, follow-up tasks, the interrupt of one child, Advisory joins, backpressure, seals, and late results are withdrawn (ADR 0103 section 1). | Subrun and retention owners |
 | S9-REQ-004 | Withdrawn by ADR 0103 section 1. Stage 9 delivers no proactive event work and no schedule work. | AgentRun owner |
 | S9-REQ-005 | Tell the model its limits. The instruction text of each decision request gives the limit of RunSteps of its Run, for a Run of the author, a Subrun, and a Memory capture. The decision request of each of the last 4 RunSteps tells how many RunSteps are left. In the last RunStep, it tells which calls the Host executes: none for a Run of the author and for a Subrun, and only the output call for a Memory capture. The declaration of a Tool gives the limit of that Tool, and the Host refuses a call above the limit with a sentence that gives the limit. A Subrun has a limit of RunSteps in place of a budget reservation. The budget reservations, the Resource Hold, and the Safety Hold of the earlier contract are withdrawn (ADR 0103 sections 1 and 5). | AgentRun and Model Gateway owners |
-| S9-REQ-006 | Withdrawn by ADR 0103 section 1 and by the amendment of ADR 0096 section 6. Stage 9 delivers no model policy. | Model Gateway owner |
+| S9-REQ-006 | Withdrawn by ADR 0103 section 1 and by ADR 0096. Stage 9 delivers no model policy. | Model Gateway owner |
 
 **Author journey S9-JRN-001.** Ask for work with several steps, and see the
 plan list with the state of each step during the work and after it. Ask a
@@ -252,7 +252,7 @@ before writing" of ADR 0096 applies.
 | --- | --- | --- |
 | S10-REQ-001 | Send default writing rules for prose in the Host instructions of each tool-loop request. Each rule states the wanted behaviour and says when a device is appropriate. The rules are no list of forbidden phrases. They are defaults for the style of the prose. A different style applies before them when it is in the author request, in the Project Instruction, in a sample passage that they give, or in the instructions of a Skill. The text of the rules says so. For the instructions of a Skill, this is the exception of ADR 0100 to the order of ADR 0089. A change of the rules gets a new mapping revision and a new Registration. | Context and Model Gateway owners |
 | S10-REQ-002 | Keep the Project Instruction as the one place for the lasting demands and the sample passages of the author. The writing rules tell the model to write in the voice of a sample passage. Stage 10 adds no record, no control, and no automatic capture for them, and StoryOS infers no preference of the author automatically. | Context owner |
-| S10-REQ-003 | Give each deployment the SkillPackages of the StoryOS distribution as files of the release package: a local revision that gives a candidate for each of a small number of places, and a conflict check that reports and changes no text. An agreement before a scene is the third package while its ticket is in the ticket graph of the specification (ADR 0100 section 2). Each is a standard SkillPackage. The operator sets the Skill directory, and an absent setting gives no Skill (ADR 0089). | Skill owner |
+| S10-REQ-003 | Give each deployment the SkillPackages of the StoryOS distribution as files of the release package: a local revision that gives a candidate for each of a small number of places, and a conflict check that reports and changes no text. An agreement before a scene is the third package while its ticket is in the ticket graph of the specification (ADR 0100). Each is a standard SkillPackage. The operator sets the Skill directory, and an absent setting gives no Skill (ADR 0089). | Skill owner |
 | S10-REQ-004 | Mark the new words of each Proposal candidate in the editor, with a tick where words were removed with no replacement. A candidate has no mark when its target Block is empty, and when almost all of its text is new. The pointer on a mark shows the old words of that mark in the target Block, and the target Block has no mark at other times. When the author changes the text of a candidate, the marks follow the text. The marks are in the view only: the document, the Local Edit Journal, each command, and the copied text do not change. | Workspace and Core/Proposal owners |
 
 **Author journey S10-JRN-001.**
@@ -291,7 +291,7 @@ texts on the real route.
 
 Stage 10 adds no automatic capture of a preference, no second model, no mark
 on a machine phrase, no trial that compares models or prompts, and no change
-of the production model (ADR 0100 section 5).
+of the production model (ADR 0100).
 
 ## 8. Stage 11: Character intents
 
@@ -359,7 +359,7 @@ record of a character (ADR 0101 section 7).
 MVP. It has no current stage, Requirement, author journey, evidence bundle,
 implementation ticket, or release dependency. Its page, APIs, and behavior are
 not being designed or implemented. The last stage that the author keeps after
-the decision of ADR 0096 section 5 completes this local MVP route.
+the decision of ADR 0096 completes this local MVP route.
 
 ## 10. Canonical semantic owners
 

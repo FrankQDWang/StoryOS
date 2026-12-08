@@ -30,7 +30,7 @@ fn record() -> crate::CurrentPassageAssemblyRecord {
     assemble_current_passage_context(&passage_assembly("Write the quarrel.", "Rain."))
 }
 
-/// ADR 0094 section 4: one group for each type that has an entry, in the order of the type
+/// One group for each type that has an entry, in the order of the type
 /// list, and the entries of a group in the order of their numbers. The text has no entry text.
 #[test]
 fn the_index_has_one_group_for_each_type_in_the_order_of_the_type_list() {
@@ -64,7 +64,7 @@ fn the_index_has_one_group_for_each_type_in_the_order_of_the_type_list() {
     );
 }
 
-/// ADR 0094 section 7: the line of an entry with a conflict flag has one more field and no
+/// The line of an entry with a conflict flag has one more field and no
 /// reason. The line of an entry with no flag is the line of S7-D1a, so an Index with no flag has
 /// the same text as before the flag.
 #[test]

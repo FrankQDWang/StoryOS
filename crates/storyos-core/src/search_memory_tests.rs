@@ -37,7 +37,7 @@ fn entry(number: u64, entry_type: MemoryEntryType, fields: [&str; 3]) -> Current
     }
 }
 
-/// ADR 0094 section 4: the current mapping and the fake tool loop mapping declare
+/// The current mapping and the fake tool loop mapping declare
 /// `search_memory` with a strict schema after `read_memory_entry`, only for a Run whose captured
 /// Conversation Memory Settings have `use_enabled`.
 #[test]

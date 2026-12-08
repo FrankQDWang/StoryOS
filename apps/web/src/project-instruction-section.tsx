@@ -18,7 +18,7 @@ const OUTCOME_SENTENCES: Record<InstructionSaveOutcome["kind"], string> = {
   unknown: "无法确认是否已保存，请再试一次。",
 };
 
-/** The Project Instruction section of the settings page (ADR 0094 sections 2 and 9). It has no automatic save. */
+/** The Project Instruction section of the settings page (ADR 0094). It has no automatic save. */
 export function ProjectInstructionSection({
   scope, baseUrl, fetchImpl, cryptoImpl, onUnsavedChange,
 }: SettingsSectionProps) {

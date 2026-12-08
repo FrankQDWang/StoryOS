@@ -398,7 +398,7 @@ export interface ProjectReadyState {
   reads?: ProjectReads;
 }
 
-/** The settings page of a Project (ADR 0094 section 9). It opens no Editor Session. */
+/** The settings page of a Project (ADR 0094). It opens no Editor Session. */
 export interface ProjectSettingsReadyState {
   kind: "project-settings-ready";
   profile: Release1ProtocolProfile;
