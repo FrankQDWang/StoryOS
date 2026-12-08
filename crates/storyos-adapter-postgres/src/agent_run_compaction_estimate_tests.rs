@@ -10,10 +10,12 @@ use storyos_application::{
     ModelProviderAdapter, ModelStreamSink, NoContractFaults, Observation, PreDispatchRefusal,
     PreparedRequest, ProjectScope, RequestAttempt, complete_agent_run,
 };
-use storyos_core::{InputEstimateFacts, RequestInput, RequestInputItem as Item};
+use storyos_core::{
+    CurrentPassageAssemblyRecord, InputEstimateFacts, RequestInput, RequestInputItem as Item,
+};
 
 use crate::PostgresProjectReader;
-use crate::shared_tests::agent_run_finish_rule::{complete, tool_loop_run};
+use crate::shared_tests::agent_run_finish_rule::{complete, conversation_of, tool_loop_run};
 use crate::shared_tests::agent_run_steering::{AuthorAction, AuthorAt, Moment, queued, steering};
 use crate::shared_tests::author_edit::AUTHOR_EDIT_TEST_LOCK;
 use crate::shared_tests::command_sequence_support::stores;
@@ -21,14 +23,18 @@ use crate::shared_tests::memory_capture::{project, run_capture, start};
 use crate::shared_tests::memory_capture_loop::{record, requests, script};
 use crate::shared_tests::message_counting_proxy::executing_proxy;
 use crate::shared_tests::model_gateway::{Admission, RuntimeClock, assisted_chapter, claim_run};
+use crate::shared_tests::skill_instruction_context::{selected, selected_run};
 use crate::statement_cache::Client;
 
-/// For one decision request: the input value that the facts of the estimate of the phase give, or
-/// `None` when the decision Context Assembly does not decode, and the input value that the
-/// request sends.
-type Pair = (Option<RequestInput>, RequestInput);
+/// What one decision request sends: its input items, the text of each Context item that its
+/// current input holds, in order, and whether it holds the earlier turns.
+type Sent = (Vec<Item>, Vec<String>, bool);
 
-/// For one decision request: whether the two values of its `Pair` are equal, and the items that
+/// For one decision request: what the facts of the estimate of the phase give, or `None` when the
+/// decision Context Assembly does not decode, and what the request sends.
+type Pair = (Option<Sent>, Sent);
+
+/// For one decision request: whether the two sides of its `Pair` are equal, and the items that
 /// the request sends.
 type Agreement = (bool, Vec<Item>);
 
@@ -44,7 +50,7 @@ fn first() -> Agreement {
     agree(vec![CURRENT])
 }
 
-/// A request whose estimate facts give the value that it sends, with `items`.
+/// A request whose estimate facts give what it sends, with `items`.
 fn agree(items: Vec<Item>) -> Agreement {
     (true, items)
 }
@@ -81,23 +87,30 @@ impl<A: ModelProviderAdapter + Sync> ModelProviderAdapter for EstimateCheck<'_, 
             let targets = super::declared_target_texts(admin, claim, &run)
                 .await
                 .unwrap();
-            // As the phase: a request with a prior chain has the facts of the trigger, and a
-            // request with none has the facts of the full check.
-            let estimated = match (run.disclosure_request.as_ref(), chain.as_ref()) {
-                (Some(record), Some(chain)) => {
+            // As the phase: an ordinary request with a prior chain has the facts of the trigger.
+            // A later request has the facts of the install check, and a request with no prior
+            // chain the facts of the full check: both send the full input.
+            let input = match (chain.as_ref(), run.disclosure_request.as_ref()) {
+                (Some(chain), _) if !run.later_request => {
                     let facts = super::request_facts(&run, chain, &targets, false);
-                    Some(storyos_core::estimated_input(&facts.estimate_facts(record)))
+                    facts.estimate().map(|estimate| estimate.input)
                 }
-                (Some(record), None) => {
+                (_, Some(record)) => {
                     let calls = crate::agent_run_output_calls::output_calls(admin, claim, record)
                         .await
                         .unwrap();
                     let facts = InputEstimateFacts::full_input(record, &targets, &calls);
-                    Some(storyos_core::estimated_input(&facts))
+                    Some(storyos_core::estimate_input(&facts).input)
                 }
-                (None, _) => None,
+                (_, None) => None,
             };
-            let pair = (estimated, create.input());
+            let estimated = (input.zip(run.disclosure_request.as_ref()))
+                .map(|(input, record)| held(&input, &context_of(record)));
+            let sent = create.input();
+            let context: Vec<String> = (create.context.iter())
+                .map(|item| item.content.clone())
+                .collect();
+            let pair = (estimated, held(&sent, &context));
             self.pairs.lock().unwrap().push(pair);
         }
         self.inner.prepare(request).await
@@ -110,6 +123,27 @@ impl<A: ModelProviderAdapter + Sync> ModelProviderAdapter for EstimateCheck<'_, 
     ) -> Observation {
         self.inner.exchange(prepared, sink).await
     }
+}
+
+/// The text of each Context item of the current input of `record`, as the request has them: each
+/// selected item other than a function output, an earlier turn, and an earlier author message.
+fn context_of(record: &CurrentPassageAssemblyRecord) -> Vec<String> {
+    (record.selected.iter())
+        .filter(|item| {
+            !storyos_core::is_function_output(record, item)
+                && !storyos_core::is_earlier_turn(record, item)
+                && !storyos_core::is_earlier_author_message(record, item)
+        })
+        .map(|item| item.content.clone())
+        .collect()
+}
+
+/// What a request with `input` and the Context items `context` sends.
+fn held(input: &RequestInput, context: &[String]) -> Sent {
+    let texts = (input.context_items.iter())
+        .map(|&position| context[position].clone())
+        .collect();
+    (input.items.clone(), texts, input.earlier_turns)
 }
 
 /// Claims and completes the Run `run_id` with `inner`, and gives the `Agreement` of each new
@@ -133,7 +167,7 @@ async fn checked<A: ModelProviderAdapter + Sync>(
         .unwrap();
     let pairs = check.pairs.into_inner().unwrap().into_iter();
     pairs
-        .map(|(estimated, sent)| (estimated.as_ref() == Some(&sent), sent.items))
+        .map(|(estimated, sent)| (estimated.as_ref() == Some(&sent), sent.0))
         .collect()
 }
 
@@ -167,6 +201,43 @@ async fn the_estimate_facts_give_the_items_of_each_sent_decision_request() {
         .await;
         let pairs = checked(&store, &admin, &scope, &run_id, FakeDestination).await;
         actual.push(("lost reference", pairs));
+    }
+    // A compaction at RunStep 1 of a new Conversation: the later request sends the outputs of
+    // RunStep 0 with their calls.
+    {
+        let (scope, chapter_id) = assisted_chapter(&store, "0ba").await;
+        let message = format!(
+            "{} SCRIPT:refuse look_up_notes {{}}",
+            storyos_core::ACTIVE_COMPACTION_REQUEST_PREFIX
+        );
+        let run_id = Admission {
+            message: &message,
+            ..Default::default()
+        }
+        .admit(&store, &scope, &chapter_id, "0ba")
+        .await;
+        let pairs = checked(&store, &admin, &scope, &run_id, FakeDestination).await;
+        actual.push(("later request", pairs));
+    }
+    // A later Run of a Conversation with Skills: its first request continues and does not send
+    // the `SKILL.md` text of the Skills of the Conversation, which come before the catalog.
+    {
+        let (_, skills, _) = selected();
+        let message = "Help with this passage. SCRIPT:refuse look_up_notes {}";
+        let new = ConversationSelection::New;
+        let (scope, chapter_id, run_id) =
+            selected_run(&store, &admin, ["0bb", "0bc"], message, new).await;
+        complete(&store, &admin, &scope, &run_id).await;
+        let later = Admission {
+            message: "Help again.",
+            conversation: conversation_of("0bc"),
+            skills: (skills, Vec::new()),
+            ..Default::default()
+        }
+        .admit(&store, &scope, &chapter_id, "0bd")
+        .await;
+        let pairs = checked(&store, &admin, &scope, &later, FakeDestination).await;
+        actual.push(("skills of the Conversation", pairs));
     }
     // A response with no function call, and then a steering input before the request with the
     // Host sentence.
@@ -273,6 +344,23 @@ async fn the_estimate_facts_give_the_items_of_each_sent_decision_request() {
                     agree(vec![Item::CallOutput(0)]),
                     agree(vec![CURRENT, Item::FunctionCall(0), Item::CallOutput(0)]),
                 ]
+            ),
+            (
+                "later request",
+                vec![
+                    first(),
+                    agree(vec![
+                        CURRENT,
+                        Item::FunctionCall(0),
+                        Item::FunctionCall(1),
+                        Item::CallOutput(0),
+                        Item::CallOutput(1),
+                    ]),
+                ]
+            ),
+            (
+                "skills of the Conversation",
+                vec![agree(vec![CURRENT, Item::CallOutput(0)])]
             ),
             (
                 "host sentence",

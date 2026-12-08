@@ -222,18 +222,23 @@ impl CompactionTrigger {
                 .and_then(crate::BudgetBounds::request_bounds)
                 .map(|bounds| u64::from(bounds.max_output_tokens)),
             prior_reported_tokens: facts.prior_reported_tokens,
-            sent_input_tokens: facts.decision.map_or(
-                /*default*/ 0,
-                |record| sent_input_tokens(record, facts),
-            ),
+            sent_input_tokens: facts
+                .estimate()
+                .map_or(/*default*/ 0, |estimate| estimate.tokens),
         }
     }
 }
 
 impl<'a> CompactionRequestFacts<'a> {
+    /// The estimate of the decision request that the trigger counts, or `None` when the decision
+    /// Context Assembly does not decode.
+    pub fn estimate(&self) -> Option<crate::InputEstimate> {
+        (self.decision).map(|record| crate::estimate_input(&self.estimate_facts(record)))
+    }
+
     /// The facts of the estimate of the request with `record`. The trigger estimates a request
     /// that continues the prior response (ADR 0093).
-    pub fn estimate_facts(
+    fn estimate_facts(
         &self,
         record: &'a crate::CurrentPassageAssemblyRecord,
     ) -> crate::InputEstimateFacts<'a> {
@@ -249,15 +254,6 @@ impl<'a> CompactionRequestFacts<'a> {
             calls: &[],
         }
     }
-}
-
-/// The counted tokens of the text of `record` that the request sends (ADR 0056): the counted text
-/// of each item of its input value.
-fn sent_input_tokens(
-    record: &crate::CurrentPassageAssemblyRecord,
-    facts: &CompactionRequestFacts<'_>,
-) -> u64 {
-    crate::input_estimate::sent_tokens(&facts.estimate_facts(record))
 }
 
 /// Whether the full input of the later request `later` reaches the window after the output
@@ -279,9 +275,12 @@ pub fn later_request_too_long(
             .and_then(crate::BudgetBounds::request_bounds)
             .map(|bounds| u64::from(bounds.max_output_tokens)),
         prior_reported_tokens: Some(0),
-        sent_input_tokens: crate::input_estimate::sent_tokens(
-            &crate::InputEstimateFacts::full_input(later, declared_target_texts, calls),
-        ),
+        sent_input_tokens: crate::estimate_input(&crate::InputEstimateFacts::full_input(
+            later,
+            declared_target_texts,
+            calls,
+        ))
+        .tokens,
     })
 }
 

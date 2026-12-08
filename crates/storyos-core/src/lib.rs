@@ -244,7 +244,7 @@ pub use hybrid_search_manuscript::{
     HYBRID_SEARCH_MANUSCRIPT_TOOL_SPEC, HybridSearchRefusal, NO_SEARCH_BY_MEANING,
     admit_hybrid_search, hybrid_search_result,
 };
-pub use input_estimate::{CallText, InputEstimateFacts, estimated_input};
+pub use input_estimate::{CallText, InputEstimate, InputEstimateFacts, estimate_input};
 pub use instruction_binding::{
     BoundInstruction, assemble_instruction_binding, project_instruction_binding,
 };

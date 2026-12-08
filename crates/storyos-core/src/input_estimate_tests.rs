@@ -1,4 +1,4 @@
-use super::{CallText, InputEstimateFacts, estimated_input, sent_tokens};
+use super::{CallText, InputEstimateFacts, estimate_input};
 use crate::assemble_context::count_context_item_tokens as count;
 use crate::shared_tests::passage_assembly;
 use crate::{
@@ -186,7 +186,10 @@ fn the_estimate_of_each_case_is_the_sum_of_the_counted_texts_of_its_items() {
     ];
 
     let actual: Vec<_> = (cases.iter())
-        .map(|(name, facts, _)| (*name, (estimated_input(facts).items, sent_tokens(facts))))
+        .map(|(name, facts, _)| {
+            let estimate = estimate_input(facts);
+            (*name, (estimate.input.items, estimate.tokens))
+        })
         .collect();
     let expected: Vec<_> = (cases.iter())
         .map(|(name, _, value)| (*name, value.clone()))

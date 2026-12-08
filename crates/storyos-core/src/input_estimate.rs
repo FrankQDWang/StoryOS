@@ -89,9 +89,25 @@ impl<'r> RecordParts<'r> {
     }
 }
 
-/// The input value of the request of `facts`.
-pub fn estimated_input(facts: &InputEstimateFacts<'_>) -> RequestInput {
+/// The estimate of the input of one decision request (ADR 0056).
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct InputEstimate {
+    /// The input value of the request.
+    pub input: RequestInput,
+    /// The counted tokens of the text that the request sends: the counted text of each item of
+    /// `input`.
+    pub tokens: u64,
+}
+
+/// The estimate of the input of the request of `facts`.
+pub fn estimate_input(facts: &InputEstimateFacts<'_>) -> InputEstimate {
     let parts = RecordParts::of(facts.record);
+    let input = value(facts, &parts);
+    let tokens = sent_tokens(facts, &parts, &input);
+    InputEstimate { input, tokens }
+}
+
+fn value(facts: &InputEstimateFacts<'_>, parts: &RecordParts<'_>) -> RequestInput {
     let record_origins = parts.outputs.iter().map(|(source, _)| {
         match facts.prior_decision_id == Some(source.decision_id.as_str()) {
             true => ToolOutputOrigin::PriorResponse,
@@ -111,16 +127,29 @@ pub fn estimated_input(facts: &InputEstimateFacts<'_>) -> RequestInput {
         context_full_input_only: (parts.current.iter())
             .map(|item| crate::is_conversation_skill(facts.record, item))
             .collect(),
-        earlier_turns: crate::earlier_turns_of(facts.record).is_some(),
+        earlier_turns: earlier_turns_selected(facts.record, parts),
         probe: false,
     })
 }
 
-/// The counted tokens of the text that the request of `facts` sends: the counted text of each
-/// item of its input value.
-pub fn sent_tokens(facts: &InputEstimateFacts<'_>) -> u64 {
-    let parts = RecordParts::of(facts.record);
-    let input = estimated_input(facts);
+/// Whether `record` has its earlier turns: a request sends them only when each source of the
+/// earlier turns is a selected item, as `earlier_turns_of` gives them.
+fn earlier_turns_selected(record: &CurrentPassageAssemblyRecord, parts: &RecordParts<'_>) -> bool {
+    let selected: std::collections::HashSet<&str> = (parts.earlier_turns.iter())
+        .map(|item| item.source_version.as_str())
+        .collect();
+    (record.operation_requirement.earlier_turns.as_ref()).is_some_and(|earlier| {
+        (earlier.sources.iter()).all(|source| selected.contains(source.message_id.as_str()))
+    })
+}
+
+/// The counted tokens of the text of `input` that the request of `facts` sends: the counted text
+/// of each item.
+fn sent_tokens(
+    facts: &InputEstimateFacts<'_>,
+    parts: &RecordParts<'_>,
+    input: &RequestInput,
+) -> u64 {
     let output_tokens = |position: usize| match parts.outputs.get(position) {
         Some((_, item)) => item.token_count,
         None => facts
@@ -135,7 +164,7 @@ pub fn sent_tokens(facts: &InputEstimateFacts<'_>) -> u64 {
                     true => count_context_item_tokens(REPLACED_INPUT_LABEL),
                     false => 0,
                 };
-                label + current_tokens(facts, &parts, &input)
+                label + current_tokens(facts, parts, input)
             }
             RequestInputItem::HostSentence(sentence) => count_context_item_tokens(sentence),
             RequestInputItem::FunctionCall(position) => {
