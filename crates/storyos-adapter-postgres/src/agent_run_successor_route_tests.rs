@@ -206,10 +206,16 @@ async fn the_request_after_a_successor_response_continues_it_with_the_current_in
     .await;
     let (scope, run_id) = real_run(&store, &admin, "fa1", &base).await;
     let claim = claim_run(&admin, scope, run_id.clone()).await;
-    complete_agent_run(&store, &adapter(), &NoContractFaults, &RuntimeClock, &claim)
-        .await
+    // Each wait has a limit, so that a Run that ends early does not hold the test lock.
+    let limit = std::time::Duration::from_secs(/*secs*/ 120);
+    let adapter = adapter();
+    let gateway = complete_agent_run(&store, &adapter, &NoContractFaults, &RuntimeClock, &claim);
+    (tokio::time::timeout(limit, gateway).await)
+        .expect("the Run settles")
         .unwrap();
-    served.await.unwrap();
+    (tokio::time::timeout(limit, served).await)
+        .expect("the fake destination serves each reply")
+        .unwrap();
     let row = admin
         .query_one(
             "SELECT later.payload #>> '{continuation,input_mapping}',
