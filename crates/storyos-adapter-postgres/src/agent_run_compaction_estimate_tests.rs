@@ -13,7 +13,7 @@ use storyos_application::{
 use storyos_core::{InputEstimateFacts, RequestInput, RequestInputItem as Item};
 
 use crate::PostgresProjectReader;
-use crate::shared_tests::agent_run_finish_rule::tool_loop_run;
+use crate::shared_tests::agent_run_finish_rule::{complete, tool_loop_run};
 use crate::shared_tests::agent_run_steering::{AuthorAction, AuthorAt, Moment, queued, steering};
 use crate::shared_tests::author_edit::AUTHOR_EDIT_TEST_LOCK;
 use crate::shared_tests::command_sequence_support::stores;
@@ -334,4 +334,65 @@ async fn each_run_step_of_a_background_run_reads_the_calls_of_its_outputs_one_ti
         .count();
     let sent = requests(&admin, &started.run_id).await;
     assert_eq!((sent.as_array().map(Vec::len), reads), (Some(3), 2));
+}
+
+/// A prior binding with no response reference continues nothing, so the Host fake request to
+/// compact starts no compaction there, and the request sends the full input that the full check
+/// decides (ADR 0102). The same request after a binding with a reference compacts.
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn a_prior_binding_with_no_reference_starts_no_compaction() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, admin) = stores().await;
+    let message = format!(
+        "{} Help again.",
+        storyos_core::ACTIVE_COMPACTION_REQUEST_PREFIX
+    );
+    let mut compactions = Vec::new();
+    for ([first, prior, next], reference) in [
+        (["0b4", "0b5", "0b6"], true),
+        (["0b7", "0b8", "0b9"], false),
+    ] {
+        let (scope, chapter_id, _, _) = tool_loop_run(
+            &store,
+            &admin,
+            [first, prior],
+            "Help with this passage.",
+            None,
+            false,
+        )
+        .await;
+        if !reference {
+            admin
+                .execute(
+                    "UPDATE storyos.model_attempts SET payload = payload - 'response_reference'
+                      WHERE project_id = $1::text::uuid",
+                    &[&scope.project_id.as_ref()],
+                )
+                .await
+                .unwrap();
+        }
+        let run_id = Admission {
+            message: &message,
+            conversation: ConversationSelection::Existing {
+                conversation_id: format!("018f0000-0000-7001-8000-00000006{prior}6"),
+            },
+            ..Default::default()
+        }
+        .admit(&store, &scope, &chapter_id, next)
+        .await;
+        complete(&store, &admin, &scope, &run_id).await;
+        let count: i64 = admin
+            .query_one(
+                "SELECT count(*) FROM storyos.active_context_compactions
+                  WHERE run_id = $1::text::uuid",
+                &[&run_id],
+            )
+            .await
+            .unwrap()
+            .get(/*idx*/ 0);
+        compactions.push((reference, count));
+    }
+
+    assert_eq!(compactions, [(true, 1), (false, 0)]);
 }
