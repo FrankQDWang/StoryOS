@@ -361,8 +361,8 @@ pub(crate) async fn record(
             payload["submission"] = serde_json::json!("not_submitted");
             ("settled", None, None, false)
         }
-        Observation::Rejected { reason } => {
-            payload["rejection"] = serde_json::json!(reason);
+        Observation::Rejected { condition, detail } => {
+            payload["rejection"] = serde_json::json!(condition.text(&detail));
             ("settled", None, None, false)
         }
     };

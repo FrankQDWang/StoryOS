@@ -17,8 +17,8 @@ pub use embedding::{AgentPlanEmbeddingExchange, AgentPlanEmbeddings};
 
 use storyos_application::{
     CacheSetting, CreatePurpose, CredentialResolver, DestinationRequest, ModelProviderAdapter,
-    ModelStreamSink, Observation, PreDispatchRefusal, PreparedRequest, RequestAttempt,
-    RequestRoute, ResolvedCredential, RetrieveRequest, WirePayloadProjection,
+    ModelStreamSink, Observation, PreDispatchRefusal, PreparedRequest, RejectionCondition,
+    RequestAttempt, RequestRoute, ResolvedCredential, RetrieveRequest, WirePayloadProjection,
 };
 use storyos_core::ModelAdapter;
 
@@ -213,11 +213,12 @@ impl<R: CredentialResolver> ModelProviderAdapter for AgentPlanResponses<R> {
                 },
             },
         };
-        if let Observation::Rejected { reason } = &mut observation
+        if let Observation::Rejected { condition, detail } = &mut observation
             && continues
-            && reason.as_str() == PREVIOUS_RESPONSE_NOT_FOUND
+            && *condition == RejectionCondition::NoCondition
+            && detail.as_str() == PREVIOUS_RESPONSE_NOT_FOUND
         {
-            *reason = format!("continuation_unusable:{reason}");
+            *condition = RejectionCondition::ContinuationUnusable;
         }
         if let Observation::Terminal(response) = &observation
             && !response.items.is_empty()
@@ -368,9 +369,8 @@ async fn send(
     }
     if !status.is_success() {
         let bytes = response.bytes().await;
-        return Sent::Settled(Observation::Rejected {
-            reason: rejection_reason(status.as_u16(), bytes.as_deref().unwrap_or_default()),
-        });
+        let (condition, detail) = rejection(status.as_u16(), bytes.as_deref().unwrap_or_default());
+        return Sent::Settled(Observation::Rejected { condition, detail });
     }
     Sent::Accepted(response)
 }
@@ -388,9 +388,9 @@ fn single_request_client(timeout: Duration) -> Option<reqwest::Client> {
         .ok()
 }
 
-/// The HTTP status and the native error code. The Provider message text is not kept. An input
-/// above the model window gets the `input_too_long` condition before them.
-fn rejection_reason(status: u16, body: &[u8]) -> String {
+/// The condition, and the HTTP status and the native error code as the detail. The Provider
+/// message text is not kept. An input above the model window gets the `InputTooLong` condition.
+fn rejection(status: u16, body: &[u8]) -> (RejectionCondition, String) {
     let error = serde_json::from_slice::<serde_json::Value>(body)
         .ok()
         .and_then(|body| body.get("error").cloned());
@@ -407,15 +407,16 @@ fn rejection_reason(status: u16, body: &[u8]) -> String {
                     .chars()
                     .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '-'))
         });
-    let reason = match code {
+    let detail = match code {
         Some(code) => format!("http_{status}:{code}"),
         None => format!("http_{status}"),
     };
-    if too_long {
-        format!("input_too_long:{reason}")
+    let condition = if too_long {
+        RejectionCondition::InputTooLong
     } else {
-        reason
-    }
+        RejectionCondition::NoCondition
+    };
+    (condition, detail)
 }
 
 #[cfg(test)]

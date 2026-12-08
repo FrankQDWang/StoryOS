@@ -9,7 +9,7 @@ use storyos_application::{
     CacheUse, ContractFaultPoint, CreatePurpose, CreateRequest, DestinationRequest,
     MemoryCaptureSource, ModelProviderAdapter, ModelResponse, ModelStreamSink, ModelUsage,
     NoContractFaults, Observation, PreDispatchRefusal, PreparedRequest, ProjectScope,
-    RetrievePurpose, ToolDispatchStore, complete_agent_run,
+    RejectionCondition, RetrievePurpose, ToolDispatchStore, complete_agent_run,
 };
 use storyos_core::{NativeStreamItem, StreamItemRole, StreamItemState};
 
@@ -100,7 +100,8 @@ impl ModelProviderAdapter for FaultyCapture {
         match prepared {
             FaultyExchange::Fake(prepared) => FakeDestination.exchange(prepared, sink).await,
             FaultyExchange::Rejected => Observation::Rejected {
-                reason: "invalid_request".to_owned(),
+                condition: RejectionCondition::NoCondition,
+                detail: "invalid_request".to_owned(),
             },
             FaultyExchange::Recovered => Observation::Terminal(ModelResponse {
                 state: StreamItemState::Complete,

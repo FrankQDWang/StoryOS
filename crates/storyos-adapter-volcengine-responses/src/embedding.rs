@@ -114,8 +114,9 @@ impl<R: CredentialResolver> EmbeddingProviderAdapter for AgentPlanEmbeddings<R> 
 /// The observation of one reply. A refusal keeps the status and the native code, and no text.
 fn observation(status: u16, body: &[u8]) -> EmbeddingObservation {
     if !(200..300).contains(&status) {
+        let (condition, detail) = crate::rejection(status, body);
         return EmbeddingObservation::Rejected {
-            reason: crate::rejection_reason(status, body),
+            reason: condition.text(&detail),
         };
     }
     let Ok(reply) = serde_json::from_slice::<Value>(body) else {

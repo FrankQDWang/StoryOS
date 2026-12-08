@@ -560,8 +560,10 @@ pub enum PreDispatchRefusal {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum Observation {
     NotSubmitted,
+    /// The destination refused the request. `detail` is the text that follows the condition.
     Rejected {
-        reason: String,
+        condition: crate::RejectionCondition,
+        detail: String,
     },
     Terminal(ModelResponse),
     OutcomeUnknown {
