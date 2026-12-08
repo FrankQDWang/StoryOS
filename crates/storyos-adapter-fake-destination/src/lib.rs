@@ -34,11 +34,12 @@ pub use update_plan_plan::{UPDATE_PLAN_SCRIPT, UPDATE_PLAN_STEPS};
 use storyos_application::{
     CacheUse, CreatePurpose, CreateRequest, DestinationRequest, ModelProviderAdapter,
     ModelResponse, ModelStreamSink, ModelUsage, Observation, PreDispatchRefusal, PreparedRequest,
-    PriorInput, RejectionCondition, ResponseReference, StreamControl, WirePayloadProjection,
+    RejectionCondition, ResponseReference, StreamControl, WirePayloadProjection,
 };
 use storyos_core::{
     ContextSourceClass, DeclaredTargetKind, HOST_FAKE_MAPPING_REVISION,
-    HOST_FAKE_TOOL_LOOP_MAPPING_REVISION, ModelAdapter, StreamItemState,
+    HOST_FAKE_TOOL_LOOP_MAPPING_REVISION, ModelAdapter, RequestInput, RequestInputItem,
+    StreamItemState,
 };
 
 const HOST_FAKE_EXECUTION_PROFILE: &str = "storyos.host-fake.execution.v1";
@@ -144,9 +145,9 @@ impl ModelProviderAdapter for FakeDestination {
             return Err(PreDispatchRefusal::UnsupportedRequest);
         }
         let mapping_revision = HOST_FAKE_TOOL_LOOP_MAPPING_REVISION;
-        let mut wire = current_input(recorded);
-        let host_sentence = recorded.host_sentence();
-        if let Some(sentence) = host_sentence {
+        let input = recorded.input();
+        let mut wire = current_input(recorded, &input);
+        if let Some(sentence) = input.host_sentence() {
             wire["host_sentence"] = serde_json::json!(sentence);
         }
         wire["mapping_revision"] = serde_json::json!(mapping_revision);
@@ -181,15 +182,30 @@ impl ModelProviderAdapter for FakeDestination {
             .iter()
             .map(|tool| tool.name)
             .collect();
-        // The Host sentence takes the place of the Tool outputs (ADR 0110).
-        wire["tool_outputs"] = create
-            .tool_outputs
-            .iter()
-            .filter(|_| host_sentence.is_none())
+        // The record has each Tool output that the request sends, as the real wire sends it.
+        wire["tool_outputs"] = (input.items.iter())
+            .filter_map(|item| match item {
+                RequestInputItem::CallOutput(position) => Some(&create.tool_outputs[*position]),
+                RequestInputItem::CurrentInput { .. }
+                | RequestInputItem::HostSentence(_)
+                | RequestInputItem::FunctionCall(_)
+                | RequestInputItem::UnexecutedCallOutput(_) => None,
+            })
             .map(|output| serde_json::json!({"call_id": output.call_id, "output": output.output}))
             .collect();
-        if !create.unexecuted_call_ids.is_empty() {
-            wire["unexecuted_call_ids"] = serde_json::json!(create.unexecuted_call_ids);
+        let unexecuted: Vec<&String> = (input.items.iter())
+            .filter_map(|item| match item {
+                RequestInputItem::UnexecutedCallOutput(position) => {
+                    Some(&create.unexecuted_call_ids[*position])
+                }
+                RequestInputItem::CurrentInput { .. }
+                | RequestInputItem::HostSentence(_)
+                | RequestInputItem::FunctionCall(_)
+                | RequestInputItem::CallOutput(_) => None,
+            })
+            .collect();
+        if !unexecuted.is_empty() {
+            wire["unexecuted_call_ids"] = serde_json::json!(unexecuted);
         }
         with_reasoning_effort(&mut wire, create);
         let bytes = storyos_core::canonical_json(&wire);
@@ -368,20 +384,12 @@ fn stub_names_unsent_call(create: &CreateRequest) -> bool {
         })
 }
 
-/// The current input that a request sends, as the tool loop wire sends it: an incremental
-/// continuation with Tool outputs or with the Host sentence sends it only when it changed after
-/// the prior response read it, or when the prior response is the response with the `finish` call
-/// of an earlier Run. A changed input says that it replaces the earlier input
-/// (ADR 0085, ADR 0110, ADR 0111).
-fn current_input(create: &CreateRequest) -> serde_json::Value {
-    let incremental = create.previous_response_reference.is_some()
-        && create.prior_response != storyos_core::PriorResponseCalls::EarlierRun
-        && (!create.tool_outputs.is_empty() || create.host_sentence().is_some());
-    let replaced =
-        create.previous_response_reference.is_some() && create.prior_input == PriorInput::Replaced;
-    if incremental && !replaced {
+/// The current input that a request sends, as `input` gives it. A changed input says that it
+/// replaces the earlier input (ADR 0085).
+fn current_input(create: &CreateRequest, input: &RequestInput) -> serde_json::Value {
+    let Some(replaced) = input.current_input() else {
         return serde_json::json!({});
-    }
+    };
     let mut wire = match &create.passage_input {
         Some(input) => input.clone(),
         None => serde_json::json!({

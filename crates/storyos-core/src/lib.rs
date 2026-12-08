@@ -55,6 +55,7 @@ mod read_tool_result;
 mod rebuild_expired_reference;
 mod record_character_intent;
 mod record_memory_observations;
+mod request_input;
 mod research_destination;
 mod research_source;
 mod research_synthesis;
@@ -370,6 +371,9 @@ pub use record_memory_observations::{
 pub use reject_proposal_operations::{
     RejectProposalOperations, RejectProposalOperationsConflict, RejectProposalOperationsRefusal,
     RejectProposalOperationsResult, reject_proposal_operations,
+};
+pub use request_input::{
+    RequestInput, RequestInputFacts, RequestInputItem, ToolOutputOrigin, request_input,
 };
 pub use research_destination::{
     EXA_ACCOUNT_BOUNDARY, EXA_CREDENTIAL_REFERENCE, EXA_MCP_SERVER_URL, EXA_TOOL_REGISTRATION,

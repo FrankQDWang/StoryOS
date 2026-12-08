@@ -97,8 +97,7 @@ async fn a_read_gives_the_stored_result_as_the_first_read_and_submit_research_ci
                 "artifacts": [["snapshot"]],
             }),
             &json!([{"call_id": "call_web_search", "output": search_output}]),
-            &json!([{"call_id": "call_web_search", "output": search_output},
-                    {"call_id": "call_read_tool_result", "output": search_output}]),
+            &json!([{"call_id": "call_read_tool_result", "output": search_output}]),
             true,
             "host_tools".to_owned(),
         )

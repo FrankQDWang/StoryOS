@@ -205,16 +205,7 @@ pub struct ToolOutput {
     pub origin: ToolOutputOrigin,
 }
 
-/// Where the native function call of one output is. The response that the prior binding of the
-/// request names decides it, not a RunStep position.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum ToolOutputOrigin {
-    /// The response that the prior response reference names: an incremental request sends only
-    /// the output.
-    PriorResponse,
-    /// An earlier RunStep of the Run: only a full input sends it again, with its call.
-    EarlierStep,
-}
+pub use storyos_core::ToolOutputOrigin;
 
 /// One selected Context Assembly item that the request sends.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -226,32 +217,6 @@ pub struct RequestContextItem {
     /// with a full input and no prior response sends such an item, and the current input digest
     /// does not count it.
     pub full_input_only: bool,
-}
-
-impl RequestContextItem {
-    /// The items of `selected` that a Create request sends. A request with the prior response
-    /// reference `previous_response_reference` continues a Provider conversation that holds each
-    /// `full_input_only` item, so it does not send such an item (ADR 0089).
-    pub fn sent(selected: Vec<Self>, previous_response_reference: Option<&str>) -> Vec<Self> {
-        match previous_response_reference {
-            Some(_) => selected
-                .into_iter()
-                .filter(|item| !item.full_input_only)
-                .collect(),
-            None => selected,
-        }
-    }
-}
-
-/// The earlier turns that a Create request sends (ADR 0102). Only a request with a full
-/// input and no prior response sends them: the Provider conversation of a prior response holds
-/// them, and a qualification probe sends its own body.
-pub fn sent_earlier_turns(
-    earlier: Option<storyos_core::EarlierTurns>,
-    previous_response_reference: Option<&str>,
-    probe: bool,
-) -> Option<storyos_core::EarlierTurns> {
-    earlier.filter(|_| previous_response_reference.is_none() && !probe)
 }
 
 /// One admitted Proposal target that the request declares to the destination.
@@ -267,13 +232,6 @@ pub struct DeclaredTarget {
 }
 
 impl CreateRequest {
-    /// The Host sentence of a request that continues its prior response (ADR 0110).
-    pub fn host_sentence(&self) -> Option<&'static str> {
-        self.previous_response_reference
-            .as_ref()
-            .and(self.prior_response.host_sentence())
-    }
-
     /// The input of this request that the model reads, other than the Tool outputs and the Host
     /// instructions.
     pub fn current_input(&self) -> CurrentInput<'_> {

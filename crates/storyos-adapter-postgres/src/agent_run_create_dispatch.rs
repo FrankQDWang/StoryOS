@@ -239,12 +239,6 @@ pub(crate) async fn create_request(
         None => (Vec::new(), PriorResponseCalls::Other),
     };
     let input = record_input(record, assembly, &run.author_message);
-    let context = RequestContextItem::sent(input.context, previous_response_reference.as_deref());
-    let earlier_turns = storyos_application::sent_earlier_turns(
-        input.earlier_turns,
-        previous_response_reference.as_deref(),
-        probe.is_some(),
-    );
     let purpose = match (probe, run.kind) {
         (Some(probe), _) => CreatePurpose::ToolQualification(probe.request),
         (None, storyos_core::AgentRunKind::MemoryCapture) => {
@@ -261,9 +255,9 @@ pub(crate) async fn create_request(
         chapter_id: run.chapter_id.clone().unwrap_or_default(),
         passage_resolution: input.passage_resolution,
         passage_input: input.passage_input,
-        context,
+        context: input.context,
         earlier_author_messages: input.earlier_author_messages,
-        earlier_turns,
+        earlier_turns: input.earlier_turns,
         declared_targets,
         selection_references: input.selection_references,
         previous_response_reference,
@@ -275,7 +269,8 @@ pub(crate) async fn create_request(
         successor_of: None,
         tool_outputs,
         unexecuted_call_ids,
-    })
+    }
+    .with_sent_input())
 }
 
 /// The parts of the request input that the decision record of the active RunStep gives.
