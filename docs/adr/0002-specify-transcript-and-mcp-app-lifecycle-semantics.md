@@ -9,6 +9,7 @@ A transcript-embedded MCP App is an immutable, reproducible App View Artifact, w
 
 ## Consequences
 
+- An App UI Resource Revision also binds the version and the trust identity of its server or connector, and the evidence of its fetch and its validation.
 - Immediately before executable App bytes cross the sandbox boundary, the Host admits them for one exact Instance against the current eligibility generation. A Loader check does not authorize execution.
 - A `ui/message` request of an App creates a transcript command only after an author confirmation. It is never author speech because the App requested it.
 - A `ui/update-model-context` request creates only a bounded, attributed contribution for the requesting Instance. A later Run can include it only through Context Assembly.

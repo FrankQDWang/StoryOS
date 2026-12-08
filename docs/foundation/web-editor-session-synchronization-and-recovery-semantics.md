@@ -1910,8 +1910,7 @@ Browser integration and the deterministic oracle cover:
 - every `ApplyAuthorEdit`, explicit decision, exact retry, undo,
   reversal, and stale-control row in section 8;
 - positive classification of Admission/refusal/reconciliation evidence,
-  Receipts, Draft Artifacts, Proposal conditions, local payload, projections,
-  and authority;
+  Receipts, Proposal conditions, local payload, projections, and authority;
 - the Release-1 local recovery ingress matrix: no source creates a Host
   Artifact, and journal and in-memory sources remain local-only; and
 - applied Activity-backed convergence, zero-authority Receipt-only result

@@ -2132,9 +2132,10 @@ advances to v2. This is a planned schema change of the later Stage that adds
 an effect outside the Project grant, not a new handler or a completed Approval.
 
 Host cancellation is durable before best-effort abort. Known non-submission,
-confirmed outcome, and OutcomeUnknown stay distinct. ADR 0033's one automatic
-successor requires the same request/route, current admission, budget for both
-Attempts, and no unresolved Tool effect. Its predecessor fence and
+confirmed outcome, and OutcomeUnknown stay distinct. The one automatic
+successor of `decide_unknown_create_successor` requires the same
+request/route, current admission, budget for both Attempts, and no unresolved
+Tool effect. Its predecessor fence and
 spent allowance survive restart. Cancellation prohibits that successor.
 Late results may reconcile evidence and usage, not revive execution or advance
 continuation. Confirmed reference expiry uses the separate eligible-context

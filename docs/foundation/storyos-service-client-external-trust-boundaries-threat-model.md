@@ -974,9 +974,10 @@ execute business Tools, or advance a fenced continuation.
 
 Model recovery distinguishes confirmed continuation unavailability from an
 unknown create outcome. Settled expiry may rebuild admitted context. For an
-unknown create, try permitted retrieval first. ADR 0033 allows at most one
-automatic successor only with the same request/route, fresh current admission,
-budget for both Attempts, and no unresolved Tool effect. Persist the
+unknown create, try permitted retrieval first.
+`decide_unknown_create_successor` allows at most one automatic successor only
+with the same request/route, fresh current admission, budget for both
+Attempts, and no unresolved Tool effect. Persist the
 predecessor fence before that successor; restart cannot reset the allowance.
 Cancellation prohibits it. Read-only intent does not prove that a lost
 operation had no effect, cost, or disclosure. A local timeout or requested abort
@@ -1535,7 +1536,7 @@ external capability evidence remains distinct from exact account acceptance.
   guidance into StoryOS authority.
 - **[S7]** [ADR 0033](../adr/0033-use-volcengine-responses-for-the-first-real-model-path.md):
   selected Provider, continuation bindings, current admission, complete results,
-  compaction, one-successor recovery, and cancellation fences.
+  compaction, and cancellation fences.
 - **[S8]** [ADR 0034](../adr/0034-bound-provider-hosted-tool-operations.md):
   the Tool Gateway and the Tool Approval with one StoryOS ToolCall target.
   StoryOS performs no Provider-hosted Operation ([ADR 0084](../adr/0084-execute-the-research-tool-in-storyos-and-perform-no-provider-hosted-operation.md)).

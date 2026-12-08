@@ -51,7 +51,7 @@ impl<A> RealWire<A> {
     }
 
     /// For each Create request in order: its purpose, whether it names a prior response, and
-    /// each input item as `message`, `no_function_call` (the Host sentence of ADR 0110),
+    /// each input item as `message`, `no_function_call` (`NO_FUNCTION_CALL_INPUT`),
     /// `no_function_call_facts` (the Host sentence of the last RunStep), `[output, call_id]`,
     /// `[unexecuted, call_id]`, or `[call, call_id]`.
     fn requests(self) -> Value {
