@@ -16,7 +16,7 @@ fn agent_run_query_rejects_malformed_captured_settings_revision() {
     )
     .expect("positive AgentRun response must be JSON");
     assert!(validator.is_valid(&response));
-    // ADR 0113 section 1: the Run read has no `evidence`, and the read of one Model Attempt has an
+    // ADR 0113: the Run read has no `evidence`, and the read of one Model Attempt has an
     // array. A null is neither form.
     let mut attempt_read = response.clone();
     attempt_read["evidence"] = serde_json::json!([]);

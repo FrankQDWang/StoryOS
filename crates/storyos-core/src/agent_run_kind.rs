@@ -6,7 +6,7 @@ use crate::{FinishRuleLimit, RunStepLimit, RunStepPlace, ToolChoice, ToolOperati
 /// the author keeps `MAX_RUN_STEPS` (ADR 0091).
 pub const MEMORY_CAPTURE_MAX_RUN_STEPS: u64 = 8;
 
-/// The most RunSteps of one Subrun (ADR 0103 section 3A).
+/// The most RunSteps of one Subrun (ADR 0103).
 pub const SUBRUN_MAX_RUN_STEPS: u64 = 12;
 
 /// The kind of one AgentRun. A Run of the author has its Project Conversation, its Conversation
@@ -19,10 +19,10 @@ pub enum AgentRunKind {
     MemoryCapture,
     /// One consolidation pass of the Memory Observations (ADR 0094).
     MemoryConsolidation,
-    /// One intent pass of a character (ADR 0101 section 4).
+    /// One intent pass of a character (ADR 0101).
     IntentPass,
     /// One reading task that a Run of the author gives with `start_subrun`. Only the claim of
-    /// its parent Run runs it (ADR 0103 section 3A).
+    /// its parent Run runs it (ADR 0103).
     Subrun,
 }
 
@@ -90,7 +90,7 @@ impl AgentRunKind {
     }
 
     /// Whether the Memory Index and the reads of Memory of a Run of the kind give the current
-    /// intent of each character. Only a Run of the author gets them (ADR 0101 section 5).
+    /// intent of each character. Only a Run of the author gets them (ADR 0101).
     pub fn reads_intents(self) -> bool {
         self == Self::Author
     }
@@ -157,7 +157,7 @@ impl AgentRunKind {
 
     /// The rule that the finish rule applies to a response at `decision_position`. A background
     /// Run requires its output call also in its last RunStep, so the rule reads each of its
-    /// RunSteps as a background RunStep (ADR 0111 section 2).
+    /// RunSteps as a background RunStep (ADR 0111).
     pub fn finish_rule_limit(self, decision_position: u64) -> FinishRuleLimit {
         match (
             self.ends_at_finish(),

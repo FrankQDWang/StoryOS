@@ -16,7 +16,7 @@ const repositoryRoot = fileURLToPath(new URL("../../../..", import.meta.url));
 const SERVER = join(repositoryRoot, "target/release-package/storyos-server");
 const EDITOR = '[data-manuscript-editor][contenteditable="true"]';
 const SAVED = '[data-save-state="saved"][data-unsettled-intent-count="0"]';
-// The scripts of the fake destination (ADR 0103 sections 2 and 3A), and the three step texts of the plan script.
+// The scripts of the fake destination (ADR 0103), and the three step texts of the plan script.
 const PLAN_SCRIPT = "SCRIPT:update_plan";
 const SUBRUN_SCRIPT = "SCRIPT:start_subrun";
 const STEPS = ["读第一章到第五章", "列出不一致之处", "改写第三章第一段"];

@@ -14,7 +14,7 @@ import { openPanelHost } from "./assistant-panel-harness.ts";
 import { runWatchFake } from "./run-watch-fake.ts";
 import { CHAPTER, OWNER, PROJECT, jsonResponse } from "./scenario.ts";
 
-// ADR 0110 section 4: the choice button of the model and the Reasoning Effort, its menu, and the kept choice.
+// ADR 0110: the choice button of the model and the Reasoning Effort, its menu, and the kept choice.
 const scope = { owner_user_id: OWNER, project_id: PROJECT };
 const MODEL = assistanceFixture.model;
 const SKILL: SkillCatalogEntry = { reference: { name: "dialogue-style-guide", package_digest: `sha256:${"a".repeat(64)}` },

@@ -1,4 +1,4 @@
-//! The Wake Notification on `storyos_run` (ADR 0112 section 2): the trigger of each table of the
+//! The Wake Notification on `storyos_run` (ADR 0112): the trigger of each table of the
 //! Run read and of the Subrun read, one test for each transaction site that changes them while a
 //! Run works, and a rollback. Test prefix leads `24` and `25`: the prefixes `241` to `24f` and
 //! `25a` to `25d`, and the bases `0x2500` to `0x259a` and `0x25e0` to `0x25fa`.

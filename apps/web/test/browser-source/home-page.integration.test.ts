@@ -6,7 +6,7 @@ import { loadStoryOSWebState } from "../../src/app.ts";
 import { mountStage1View } from "../../src/stage1-view.tsx";
 import { jsonResponse } from "./scenario.ts";
 
-// ADR 0108, section 3 (#1993): the home page has the fonts, the colours, and the spacing of the workspace.
+// #1993: the home page has the fonts, the colours, and the spacing of the workspace.
 
 const OWNER = "018f0000-0000-7001-8000-000000000001";
 const PROJECTS = [

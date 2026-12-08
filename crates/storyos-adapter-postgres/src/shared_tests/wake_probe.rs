@@ -1,5 +1,5 @@
 //! A second connection that listens on one channel of the Wake Notification, for the tests of the
-//! Wake Notification (ADR 0112 section 2).
+//! Wake Notification (ADR 0112).
 
 use tokio::sync::mpsc;
 

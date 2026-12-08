@@ -100,7 +100,7 @@ pub(crate) async fn open_next_step(
         match run.kind {
             AgentRunKind::IntentPass => {
                 // Only a refused call gives the second request. A reply with no call ends the
-                // pass, as its last RunStep does (ADR 0101 section 4).
+                // pass, as its last RunStep does (ADR 0101).
                 let states = candidates.iter().map(|candidate| candidate.state);
                 if !storyos_core::intent_pass_sends_again(states) {
                     let end = storyos_core::CaptureRunEnd::LastRunStepEnded;

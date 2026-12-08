@@ -122,7 +122,7 @@ async fn a_run_ends_at_the_response_with_its_finish_call_and_its_answer_is_the_a
     }
 }
 
-/// ADR 0111 section 4: the next Run of the Conversation continues from the response with the
+/// ADR 0111: the next Run of the Conversation continues from the response with the
 /// `finish` call that ended the earlier Run, also when its answer is empty.
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
@@ -657,7 +657,7 @@ impl ModelProviderAdapter for FinishCalls {
     }
 }
 
-/// ADR 0111 section 3: each reader gets the same final answer. When a response has more than one
+/// ADR 0111: each reader gets the same final answer. When a response has more than one
 /// `finish` call, the first in item order gives the answer. An answer of only white space, also
 /// U+00A0, is no answer for the Run read and for the shared SQL source of the other readers.
 #[tokio::test]

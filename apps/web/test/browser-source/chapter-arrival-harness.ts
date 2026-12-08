@@ -21,7 +21,7 @@ import {
   requireDigestValue, trackDatabase,
 } from "./scenario.ts";
 
-// The Arriving Chapter of a selection in the contents (ADR 0105, sections 1 and 2).
+// The Arriving Chapter of a selection in the contents (ADR 0105).
 export const CHAPTER_B = "018f0000-0000-7001-8000-000000000803";
 export const CHAPTER_C = "018f0000-0000-7001-8000-000000000804";
 export const CHAPTER_D = "018f0000-0000-7001-8000-000000199101";

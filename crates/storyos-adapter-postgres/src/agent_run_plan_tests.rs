@@ -1,4 +1,4 @@
-//! The plan of a Run at the dispatch seam and in the Run read (ADR 0103 section 2). Test prefix
+//! The plan of a Run at the dispatch seam and in the Run read (ADR 0103). Test prefix
 //! lead `b1`, and the challenge suffix `0xb1c0`.
 
 use std::sync::Mutex;
@@ -96,7 +96,7 @@ impl ModelProviderAdapter for PlanReads<'_> {
     }
 }
 
-/// ADR 0103 section 2 and the fake message of #435 item 8: each `update_plan` call of the three
+/// ADR 0103 and the fake message of #435 item 8: each `update_plan` call of the three
 /// RunSteps settles with "The plan is recorded.", and the Run read gives the plan of the newest
 /// call after each RunStep and after the end of the Run. The Host changes no step.
 #[tokio::test]
@@ -166,7 +166,7 @@ async fn each_run_step_records_the_plan_and_the_run_read_gives_the_newest_one() 
     );
 }
 
-/// ADR 0103 section 2: the Run read of a Run with no `update_plan` call and of a Run with only a
+/// ADR 0103: the Run read of a Run with no `update_plan` call and of a Run with only a
 /// refused call has no plan, and a Run that the author cancels after one accepted call keeps
 /// that plan.
 #[tokio::test]

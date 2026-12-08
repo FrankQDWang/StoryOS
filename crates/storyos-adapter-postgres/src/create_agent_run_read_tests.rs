@@ -1,4 +1,4 @@
-//! The Attempt evidence is only in the read of one Model Attempt (ADR 0113 section 1). Test
+//! The Attempt evidence is only in the read of one Model Attempt (ADR 0113). Test
 //! prefix `d2a`.
 
 use storyos_application::{

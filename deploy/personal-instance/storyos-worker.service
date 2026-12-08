@@ -1,4 +1,4 @@
-# The Worker of the personal instance (ADR 0104 section 3). It reads the model key and the web search key from
+# The Worker of the personal instance (ADR 0104). It reads the model key and the web search key from
 # STORYOS_ENV_FILE (ADR 0050), which belongs to the user storyos-worker and has mode 600. The Server runs as the
 # user storyos, which cannot read that file.
 [Unit]

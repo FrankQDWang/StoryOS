@@ -1,4 +1,4 @@
-//! The current intent of a character in the Runs of the Project (ADR 0101 section 5): the Memory
+//! The current intent of a character in the Runs of the Project (ADR 0101): the Memory
 //! Index and the reads of a Run of the author, the Index and the reads of a capture, the end of a
 //! result, the items of each kind of Run, and the search. The leads of these tests are `71`, `72`,
 //! and `73`. Each test completes each Run that it queued.

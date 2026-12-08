@@ -453,7 +453,7 @@ async fn a_run_that_a_compaction_cannot_fit_ends_as_too_long() {
     }
 }
 
-/// ADR 0056 and ADR 0110 section 5: after a response of the Run with no function call, the
+/// ADR 0056 and ADR 0110: after a response of the Run with no function call, the
 /// expected input of the next request is the Host sentence, not the author message again.
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]

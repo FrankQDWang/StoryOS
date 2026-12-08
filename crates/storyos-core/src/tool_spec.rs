@@ -55,13 +55,13 @@ pub enum ToolOperation {
     /// The Host Tool with which a consolidation pass gives its operations and ends (ADR 0094).
     ApplyMemoryOperations,
     /// The Host Tool with which an intent pass gives the intent of its character and ends (ADR
-    /// 0101 section 4).
+    /// 0101).
     RecordCharacterIntent,
     /// The Host Tool with which the Agent of a Run of the author records the plan of its work
-    /// (ADR 0103 section 2).
+    /// (ADR 0103).
     UpdatePlan,
     /// The Host Tool with which a Run of the author gives one reading task to a Subrun (ADR
-    /// 0103 section 3A).
+    /// 0103).
     StartSubrun,
 }
 

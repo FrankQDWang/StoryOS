@@ -367,7 +367,7 @@ fn the_snapshot_record_decodes_to_the_pinned_exposure() {
         ),
         (
             // Two research Tools and nine Host Tools (ADR 0095, ADR 0094, ADR
-            // 0103 sections 2 and 3A).
+            // 0103).
             11,
             Some(ExposureSnapshot::empty()),
             Some(ExposureSnapshot::empty()),

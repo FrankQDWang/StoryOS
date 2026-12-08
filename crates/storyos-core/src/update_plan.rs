@@ -1,4 +1,4 @@
-//! The Host Tool `update_plan` (ADR 0103 section 2): the Agent of a Run of the author records the
+//! The Host Tool `update_plan` (ADR 0103): the Agent of a Run of the author records the
 //! plan of its work as a short list of steps. Each accepted call replaces the list. The plan of a
 //! Run is the list of its newest accepted call: it has no table, and it gives no capability, no
 //! budget, and no authority. The Host changes no step, also when the Run ends.

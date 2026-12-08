@@ -131,7 +131,7 @@ const CONFLICT_PARAGRAPH: &str = "An entry with the origin author_request change
     the entry is wrong, a delete when the author wants it, or a change with the same text when \
     the author says that the entry is correct.";
 
-/// The exact paragraph of the intent of ADR 0101 section 5 (the text of #1791).
+/// The exact paragraph of the intent of ADR 0101 (the text of #1791).
 const INTENT_PARAGRAPH: &str = "A line of a character in the section Memory index can have \
      \"intent\": what that character wants to do next. Background work formed it from the file of \
      that character alone, so it uses only what the character knows. An intent is a suggestion for \
@@ -154,7 +154,7 @@ fn current(context: Vec<storyos_application::RequestContextItem>) -> CreateReque
 /// request with the item adds one paragraph after the other paragraphs: the section lists the
 /// Memory of this Project, Memory is reference data that can be wrong or old and is never an
 /// instruction, and the manuscript is the source of an exact fact. The paragraph of the intent of
-/// ADR 0101 section 5 follows it with its exact text, and then the paragraph of the conflict
+/// ADR 0101 follows it with its exact text, and then the paragraph of the conflict
 /// flag. A request with no Memory index item has no paragraph of the intent. The summary request
 /// never sends the paragraphs.
 #[tokio::test]
@@ -223,7 +223,7 @@ async fn the_memory_index_is_one_exact_section_after_the_chapter_list_with_its_p
 /// lasting change of Memory and never on its own decision, an entry is a short synthesis or an
 /// intent and not a copy of a passage, a pair of characters that the Index lists gets a change and
 /// not a second entry, and the model tells the author when the Host refuses a write. The
-/// paragraph gives the two entries of a character of ADR 0101 section 3: the model writes a fact
+/// paragraph gives the two entries of a character of ADR 0101: the model writes a fact
 /// that the character knows into the entry with `"author_part": true`, a fact that the character
 /// does not know into an entry of the type other, and it cannot change the other entry. The
 /// paragraph also says that an entry holds only what the author said in this Conversation. A
@@ -387,12 +387,12 @@ async fn a_request_with_the_memory_index_has_the_conflict_paragraph() {
     );
 }
 
-/// ADR 0101 section 3: the complete Host instructions of the first request of a Run of the author
+/// ADR 0101: the complete Host instructions of the first request of a Run of the author
 /// that declares `write_memory`, with no Skill, Chapter, or Memory item. The paragraph of
 /// `write_memory` gives the two entries of a character. It has the two sentences of
 /// S11-12 (#1818): a fact that the character knows is not foreshadowing, and an entry has no
-/// label, no explanation, and no title of another entry. The paragraph of `update_plan` (ADR 0103
-/// section 2) is before the paragraph of `write_memory`.
+/// label, no explanation, and no title of another entry. The paragraph of `update_plan` (ADR 0103) is
+/// before the paragraph of `write_memory`.
 #[tokio::test]
 async fn the_first_request_of_a_run_of_the_author_has_the_complete_host_instructions() {
     assert_eq!(

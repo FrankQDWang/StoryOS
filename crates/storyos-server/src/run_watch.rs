@@ -1,4 +1,4 @@
-//! The Run Watch: the Run read in a response that stays open (ADR 0112 section 5).
+//! The Run Watch: the Run read in a response that stays open (ADR 0112).
 
 use std::convert::Infallible;
 use std::future::Future;
@@ -208,7 +208,7 @@ type MarkedRead = (contracts::GetAgentRunResponse, Mark);
 /// The drop of the watch releases its registration and records its end one time.
 pub(super) struct Watch<S: RunRead> {
     source: S,
-    /// The read of the open, until the first event sends it (ADR 0113 section 2).
+    /// The read of the open, until the first event sends it (ADR 0113).
     opened: Option<Box<MarkedRead>>,
     /// The time of the quiet read. Each event sets it again.
     next_read_at: Instant,
@@ -221,7 +221,7 @@ pub(super) struct Watch<S: RunRead> {
 
 impl<S: RunRead> Watch<S> {
     /// Admits the request, registers the watch in `watches`, and then reads the Run one time
-    /// (ADR 0113 section 2). The first event sends the answer of this read. A refusal releases the
+    /// (ADR 0113). The first event sends the answer of this read. A refusal releases the
     /// registration and records no end, because no watch opened.
     pub(super) async fn open(
         mut source: S,

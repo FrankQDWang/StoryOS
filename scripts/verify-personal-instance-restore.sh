@@ -1,5 +1,5 @@
 #!/bin/sh
-# The restore drill of the personal instance (issue 1855, ADR 0104 section 7), a lane of make check-full.
+# The restore drill of the personal instance (issue 1855, ADR 0104), a lane of make check-full.
 #
 # It activates a new database with storyos-storage of target/release-package, writes one Project with one Chapter
 # through the packaged Server, runs deploy/personal-instance/backup.sh, runs restore.sh into a second new

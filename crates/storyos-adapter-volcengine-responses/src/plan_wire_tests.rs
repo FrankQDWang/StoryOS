@@ -15,7 +15,7 @@ fn plan_facts(body: &serde_json::Value) -> (Vec<String>, usize) {
     (names, paragraphs.count())
 }
 
-/// ADR 0103 section 2: a decision request and a closing request of a Run of the author declare
+/// ADR 0103: a decision request and a closing request of a Run of the author declare
 /// `update_plan` before `finish`, with the exact description and a strict schema, and have the
 /// paragraph of `update_plan` one time. The request of a capture, of a consolidation pass, of an
 /// intent pass, and a summary request have no such Tool and no such paragraph.
@@ -105,7 +105,7 @@ async fn only_a_request_of_a_run_of_the_author_declares_update_plan_with_its_par
     );
 }
 
-/// ADR 0103 section 3A, item 9 of #436: a decision request and a closing request of a Run of the
+/// ADR 0103 and the ticket #436: a decision request and a closing request of a Run of the
 /// author declare `start_subrun` after `update_plan` and before `finish`, with the exact
 /// description and a strict schema, and have the paragraph of `start_subrun` only one time,
 /// directly after the paragraph of `update_plan`. The request of a background Run, a summary

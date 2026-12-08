@@ -268,7 +268,7 @@ function shownDrawer(drawer: Element | null) {
       [...section.children].map(child => child.textContent))];
 }
 
-// ADR 0103 section 3A: while the Run works, the cards are below the status line and the plan list; after the end,
+// ADR 0103: while the Run works, the cards are below the status line and the plan list; after the end,
 // they are above the first result. The marks of the four states differ in shape, not in colour alone.
 it("shows one card for each state below the status line and the plan, and above the first result after the end",
   async () => {
@@ -396,7 +396,7 @@ it("gives the state text of each state, with the RunStep in work of a working Su
   expect(shownStates).toEqual(cases.map(([, , text]) => [text, 2]));
 });
 
-// ADR 0112 section 6: the open drawer of a working Subrun reads again at each Run answer and shows the new step while
+// ADR 0112: the open drawer of a working Subrun reads again at each Run answer and shows the new step while
 // it stays open. A closed drawer reads nothing. A read that gives `completed` changes the open drawer, and the next Run
 // answer reads no record.
 it("reads the record again at each Run answer while the Subrun works, and stops after the end and after the close",

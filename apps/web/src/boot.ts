@@ -156,7 +156,7 @@ export async function openControlledProject(options: ProjectOpenOptions & {
 
 /**
  * The result of a reopen that keeps its Chapter when Set Current Chapter of that Chapter has no effect: the tab stays on
- * its Chapter with its text, opens nothing, and tries again at its next return to the front (ADR 0107, section 2).
+ * its Chapter with its text, opens nothing, and tries again at its next return to the front (ADR 0107).
  */
 export type ChapterKeptState = { kind: "chapter-kept" };
 
@@ -182,7 +182,7 @@ type EarlyChapterOpen = {
  * the early Chapter read and the early Editor Session read and reads as the first open does. The open of the
  * workspace ends after the Chapter read of the Chapter of the Project read, and only that open writes to the Journal.
  * `shown` is the text of an editor whose base is earlier than the Server. The open puts it on the current Chapter
- * (ADR 0107, section 2). `chapter` is a read of the Chapter `chapterId` that the reopen uses instead of a new read.
+ * (ADR 0107). `chapter` is a read of the Chapter `chapterId` that the reopen uses instead of a new read.
  * Only a reopen with `chapter` keeps its Chapter, so only that reopen can give `ChapterKeptState`.
  */
 export async function reopenControlledProject(options: ReopenOptions & { chapter?: undefined }):
@@ -281,7 +281,7 @@ async function openProjectWorkspace(
       ?? (keepChapter || shown !== undefined && discarded !== undefined ? undefined : readCurrent());
     // Another tab set another Chapter current while this tab had text to send on its Chapter, or while this tab was
     // not at the front. The later action of this tab wins: it sets its Chapter current again and catches up there
-    // (ADR 0107, section 2).
+    // (ADR 0107).
     const other = used === undefined ? await opening.otherChapter(open.current_chapter_id, shown, keepChapter)
       : undefined;
     const back = other === undefined || other.withoutCommand ? undefined : await setChapterBack(options, project,
@@ -293,7 +293,7 @@ async function openProjectWorkspace(
       // The result of a group of the stored Session is not known, so the Session sends no command (#1972). Or another
       // tab wrote a later Revision of the Chapter of a group with no Admission, and the command would move the base of
       // the Session past the group. The tab opens the Chapter of the group as its Current Chapter, as a tab that did
-      // not see the Set Current Chapter of the other tab does (ADR 0107, section 2). The Project on the Server keeps
+      // not see the Set Current Chapter of the other tab does (ADR 0107). The Project on the Server keeps
       // the Current Chapter of the other tab.
       project = { ...project, project: { ...project.project,
         open: { kind: "current_chapter", current_chapter_id: other!.chapterId } } };

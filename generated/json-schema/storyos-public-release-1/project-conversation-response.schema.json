@@ -540,7 +540,7 @@
     },
     "PlanStepInspect": {
       "additionalProperties": false,
-      "description": "One step of the plan of a Run (ADR 0103 section 2), in the order of the list.",
+      "description": "One step of the plan of a Run (ADR 0103), in the order of the list.",
       "properties": {
         "status": {
           "$ref": "#/$defs/PlanStepStatusInspect"

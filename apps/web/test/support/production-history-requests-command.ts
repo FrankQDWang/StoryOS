@@ -479,7 +479,7 @@ async function measureSteps(baseUrl: string, made: Awaited<ReturnType<typeof mak
 /**
  * The permitted difference of step 2 (decision of the coordinator on issue 2112, product issue 2115): after a selection
  * in the contents, the page can read the open Proposal list of the target Chapter before the Set Current Chapter
- * command of that switch (the arrival read of ADR 0105 section 3). No state of the page shows before the click if the
+ * command of that switch (the arrival read of ADR 0105). No state of the page shows before the click if the
  * read comes, so the comparison leaves out 0 or 1 of these reads for each switch, and 2 or more fail the step.
  */
 function arrivalReads(record: StepRecord): { reads: Set<Seen>; failures: string[] } {
@@ -499,7 +499,7 @@ function arrivalReads(record: StepRecord): { reads: Set<Seen>; failures: string[
 
 /**
  * Each status is below 400. The page can also abort the Run Watch (a GET) of a Run that ended, with no status or after
- * a status below 400 (ADR 0112, decision of the coordinator on issue 2112). No other request can end with no status,
+ * a status below 400 (ADR 0112). No other request can end with no status,
  * and no other browser error is permitted.
  */
 function failedEnds(record: StepRecord): string[] {

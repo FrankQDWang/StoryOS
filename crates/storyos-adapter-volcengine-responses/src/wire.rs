@@ -18,7 +18,7 @@ each call and gives you its result in the next step. When StoryOS refuses a call
 gives the reason, and you can correct the call.";
 
 /// The Host instructions of the finish rule and of the Tools that follow the paragraph of the
-/// limit of RunSteps (ADR 0091, ADR 0103 section 5). The first paragraph gives the final answer in
+/// limit of RunSteps (ADR 0091, ADR 0103). The first paragraph gives the final answer in
 /// the argument `answer` of `finish`, and its last two sentences give the short answer after a
 /// settled `propose_edit` call, which the author decided on 2026-12-04 (ADR 0111). The Host does
 /// not check or cut the answer.
@@ -212,7 +212,7 @@ reply. After the answer, call write_memory: a change when the entry is wrong, a 
 author wants it, or a change with the same text when the author says that the entry is correct.";
 
 /// The paragraph of the current mapping that directly follows the paragraph of the Memory Index
-/// and its read and search sentences (ADR 0101 section 5): the intent of a character.
+/// and its read and search sentences (ADR 0101): the intent of a character.
 pub(crate) const INTENT_INSTRUCTION: &str = "\
 A line of a character in the section Memory index can have \"intent\": what that character wants \
 to do next. Background work formed it from the file of that character alone, so it uses only \
@@ -235,7 +235,7 @@ Call search_memory with an exact word when you do not find the entry that you ne
 section Memory index.";
 
 /// The paragraph of the current mapping for a request that declares `update_plan`: the decision
-/// request of a Run of the author (ADR 0103 section 2). It follows the paragraphs of the tool loop,
+/// request of a Run of the author (ADR 0103). It follows the paragraphs of the tool loop,
 /// before the paragraphs of the items.
 pub(crate) const UPDATE_PLAN_INSTRUCTION: &str = "\
 You can show the author a plan with update_plan. Judge the work yourself: when it has several \
@@ -247,7 +247,7 @@ finish, record the final state of each step. When the work is simple, record no 
 is for the author to see: it gives you no permission, and it does not wait for an approval.";
 
 /// The paragraph of the current mapping for a request that declares `start_subrun`: each request
-/// of a Run of the author (ADR 0103 section 3A). It follows the paragraph of `update_plan`.
+/// of a Run of the author (ADR 0103). It follows the paragraph of `update_plan`.
 pub(crate) const START_SUBRUN_INSTRUCTION: &str = "\
 You can give one reading task to a Subrun with start_subrun. A Subrun is a helper with a new \
 context: it sees only the brief that you write, and not this conversation. It can read the \
@@ -459,7 +459,7 @@ pub(crate) fn create_body(
 /// the current input, and the current input says that it replaces the earlier input. Each call of
 /// the prior response that the Host did not execute gets its output last (ADR 0091).
 /// After a response of the Run with no function call, the Host sentence takes the place of the
-/// outputs, and the request does not send the author request again (ADR 0110 section 5). The
+/// outputs, and the request does not send the author request again (ADR 0110). The
 /// first request of a Run after a Run that ended at its `finish` call sends the current input and
 /// then the output of each call of that response (ADR 0111).
 pub(crate) fn input(request: &CreateRequest, text: &str) -> serde_json::Value {

@@ -216,7 +216,7 @@ export async function verifyProductionAuthorVoiceJourney(context: BrowserContext
     await page.locator(`[data-assistant-run-id="${check.body.effect.run_id}"][data-assistant-dispatch="completed"]`)
       .waitFor();
     await expect(page.locator("[data-assistant-current-run] .assistant-result")).toHaveText(ADVICE);
-    // The new Conversation shows only its own exchange, with no divider (ADR 0108 section 1).
+    // The new Conversation shows only its own exchange, with no divider.
     await expect(page.locator("[data-assistant-history-run]")).toHaveCount(0);
     await expect(page.locator(".assistant-conversation-boundary")).toHaveCount(0);
     await expect(page.locator("[data-assistant-current-run] [data-sent-skill-label]")).toHaveText(["$conflict-check"]);

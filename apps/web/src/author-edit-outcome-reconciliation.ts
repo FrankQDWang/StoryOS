@@ -309,7 +309,7 @@ function closedOutcome(payload: unknown): ClosedOutcome | null {
       };
     };
   };
-  // The v1 form is the form before ADR 0106 section 3. No outcome form has the Editor Session state.
+  // The v1 form is the form before ADR 0106. No outcome form has the Editor Session state.
   if ((candidate?.schema_id !== "storyos.query.apply-author-edit-outcome.response.v1"
       && candidate?.schema_id !== "storyos.query.apply-author-edit-outcome.response.v2")
     || !UUID.test((candidate?.correlation_id ?? "") as string)

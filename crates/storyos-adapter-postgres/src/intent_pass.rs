@@ -1,4 +1,4 @@
-//! An intent pass in the store (ADR 0101 section 4): the character entry that needs a pass, the
+//! An intent pass in the store (ADR 0101): the character entry that needs a pass, the
 //! start in the transaction of the claim, the second RunStep after a refused call, the settled
 //! `record_character_intent` call in the Tool Gateway transaction, and the failure of a pass whose
 //! Run ends with no settled call. A pass is a Run of the kind `intent_pass` with at most two
@@ -22,7 +22,7 @@ use crate::memory_capture::{admitted_assistance, insert_background_run};
 use crate::read_error;
 
 /// The version of the last change of each entry of the Project: its last version that is not a
-/// flag version and not an intent version (ADR 0094, ADR 0101 section 4).
+/// flag version and not an intent version (ADR 0094, ADR 0101).
 const CHANGES: &str = "SELECT DISTINCT ON (memory_entry_id) *
        FROM storyos.memory_entry_versions
       WHERE (owner_user_id, project_id) = ($1::text::uuid, $2::text::uuid)
@@ -384,7 +384,7 @@ async fn settle_pass(
 
 /// Makes the intent pass row of the Project of `scope` due when a character entry needs a pass, at
 /// the due time of Core. The settlement of an intent pass and of a consolidation pass with each outcome, and each
-/// applied write of the author on a Memory Entry, use it (ADR 0101 section 4).
+/// applied write of the author on a Memory Entry, use it (ADR 0101).
 pub(crate) async fn mark_due_when_needed(
     client: &Client,
     scope: &ProjectScope,

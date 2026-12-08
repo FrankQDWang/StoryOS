@@ -1,6 +1,6 @@
 import { useEffect } from "react";
 
-// The address, the tab title, and the way back of the writing workspace (ADR 0108, section 3).
+// The address, the tab title, and the way back of the writing workspace.
 
 /** The tab title of the pages with no Project, the same as the title of `index.html`. */
 export const HOME_TAB_TITLE = "StoryOS";

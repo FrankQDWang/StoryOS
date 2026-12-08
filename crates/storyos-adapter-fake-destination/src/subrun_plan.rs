@@ -1,4 +1,4 @@
-//! The Subrun script of the fake model (ADR 0103 section 3A). An author message
+//! The Subrun script of the fake model (ADR 0103). An author message
 //! `SCRIPT:start_subrun` gets one `start_subrun` call in its first request, with the call
 //! identifier `call_start_subrun`. Its brief is `SCRIPT:read_chapter <number>`, where `<number>`
 //! is the number of the Current Chapter in the Chapter list, so the Subrun reads the Current

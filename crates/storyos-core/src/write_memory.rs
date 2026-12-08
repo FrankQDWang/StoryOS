@@ -171,14 +171,13 @@ pub struct CurrentMemoryEntry {
     /// is longer, so the Index bound of a write counts it.
     pub flagged: bool,
     /// The entry is a character entry with the origin `author_request`: the part of the author of
-    /// a character file (ADR 0101 section 3).
+    /// a character file (ADR 0101).
     pub author_part: bool,
 }
 
 /// The writer of one version: the request of the author (`write_memory`) or background work (an
 /// operation of a consolidation pass). A character entry is in the class of its writer, and the
-/// check of one entry for each type and title compares it only with its own class (ADR 0101
-/// section 3).
+/// check of one entry for each type and title compares it only with its own class (ADR 0101).
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum MemoryWriter {
     Author,
@@ -282,7 +281,7 @@ impl MemoryWriteRefusal {
 
 /// Decides one write of `writer` from `write` and the current entries of the Project, and returns
 /// the version to write or the refusal. The checks are in the order of the refusals of S7-D1a2.
-/// The author cannot change a character entry of the background work (ADR 0101 section 3).
+/// The author cannot change a character entry of the background work (ADR 0101).
 pub fn decide_memory_write(
     writer: MemoryWriter,
     write: &MemoryWrite,

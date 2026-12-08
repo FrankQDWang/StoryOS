@@ -8,7 +8,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE_DIR = ROOT / "crates/storyos-adapter-postgres/src"
-# `connection_pool::open` is the one connect path of production code (ADR 0104 section 5).
+# `connection_pool::open` is the one connect path of production code (ADR 0104).
 CONNECT_OWNER = "connection_pool.rs"
 # The statement cache wraps the driver client, so each other file uses the cached types. The owner
 # may name the driver types and forward `batch_execute`; each other rule applies to it.

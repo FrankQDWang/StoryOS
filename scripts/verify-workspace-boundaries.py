@@ -61,7 +61,7 @@ if any("storyos-worker-bin" in names for names in dependencies.values()):
     problems.append("a package depends on the storyos-worker-bin composition root")
 if any(tool_crates & names for names in dependencies.values()):
     problems.append("a package depends on a repository tool crate")
-# ADR 0104 section 5: the adapter has the rustls TLS of the PostgreSQL connection, and no HTTP client and no
+# ADR 0104: the adapter has the rustls TLS of the PostgreSQL connection, and no HTTP client and no
 # other TLS stack.
 transport = {"reqwest", "hyper", "native-tls", "openssl"}
 if transport & closure("storyos-adapter-postgres"):

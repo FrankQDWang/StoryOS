@@ -200,7 +200,7 @@ pub struct CompactionRequestFacts<'a> {
     pub prior_response: crate::PriorResponseCalls,
     /// The output text that the Host gives each call of the prior response that no selected tool
     /// result answers: the Host sentence for a call of the response with the `finish` call of an
-    /// earlier Run (ADR 0111 section 4), and the sentence of an unexecuted call of a last RunStep
+    /// earlier Run (ADR 0111), and the sentence of an unexecuted call of a last RunStep
     /// (ADR 0091). The request sends these outputs.
     pub host_call_outputs: &'a [String],
     /// The Decision position of the RunStep of the request.
@@ -234,7 +234,7 @@ impl CompactionTrigger {
 /// each declared target text. A later RunStep sends the outputs of the calls of its prior
 /// response, and the current input again only when the prior response did not read it (ADR 0085).
 /// After a response of the Run with no function call, it sends the Host sentence in place of the
-/// outputs (ADR 0110 section 5). The first request of a Run that continues the response with the
+/// outputs (ADR 0110). The first request of a Run that continues the response with the
 /// `finish` call of an earlier Run sends the output of each call of that response (ADR 0111).
 /// The request continues a prior response, so it does not send the `SKILL.md` of a Skill of the
 /// Conversation (ADR 0089) or the earlier turns of the Conversation (ADR 0102).

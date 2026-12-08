@@ -119,7 +119,7 @@ interface ProjectEditorHandle {
 interface ProjectEditorStatus {
   selectedChapterId: string;
   canSubmit: boolean;
-  /** True when only the automatic save in progress blocks a send. A send then waits for it (ADR 0108, section 1). */
+  /** True when only the automatic save in progress blocks a send. A send then waits for it. */
   waitsForSave: boolean;
   /** The Chapter whose text the editor part shows: the Arriving Chapter only when it has a copy, and its heading. */
   shown: { chapterId: string; title: string };
@@ -134,11 +134,11 @@ interface ProjectEditorViewProps extends ProjectReadyViewProps {
   handle: { current: ProjectEditorHandle | undefined };
   onStatus: (status: ProjectEditorStatus) => void;
   copies: ChapterCopies;
-  /** The Arrival Input that a switch gives to the next editor part for its hand-over (ADR 0105, section 4). */
+  /** The Arrival Input that a switch gives to the next editor part for its hand-over (ADR 0105). */
   handOverStore: { current: ArrivalInput | undefined };
   /** The caret that the next editor part of its Chapter takes: of a focused Arriving Chapter, or of a new Chapter. */
   caretStore: { current: ChapterCaret | undefined };
-  /** The waiting selection. It stays through the change of the editor part (ADR 0105, section 6). */
+  /** The waiting selection. It stays through the change of the editor part (ADR 0105). */
   waitingStore: { current: WaitingSelection | undefined };
   /** The search match that the next editor part of its Chapter selects: of a switch that a search result started. */
   placeStore: { current: SearchPlace | undefined };
@@ -256,7 +256,7 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
   }, [tree, state.project.project_scope]);
 
   const selectChapter = (chapterId: string) => editor.current?.selectChapter(chapterId) ?? Promise.resolve(false);
-  // A new Chapter opens with the caret at its start (ADR 0108, #1991). The tree is read at once, so the new Chapter is in
+  // A new Chapter opens with the caret at its start (#1991). The tree is read at once, so the new Chapter is in
   // the tree also when it does not open, or when a later click or a failure ends its switch.
   const openCreatedChapter = (chapterId: string) => {
     caretStore.current = { chapterId, selection: CHAPTER_START };
@@ -366,7 +366,7 @@ function ProjectEditorView({
   const saveState = activityStopped ? "needs_attention" : writingSaveState;
   const [editorFailure, setEditorFailure] = useState<string>();
   const [readOnly, setReadOnlyState] = useState(state.editor.kind !== "editor-ready");
-  // The input state of the editor now. The hand-over reads it when it decides (ADR 0105, section 4).
+  // The input state of the editor now. The hand-over reads it when it decides (ADR 0105).
   const readOnlyRef = useRef(readOnly);
   const setReadOnly = (value: boolean) => {
     readOnlyRef.current = value;
@@ -386,7 +386,7 @@ function ProjectEditorView({
   const navigationEndedRef = useRef<() => void>(() => {});
   const navigationCommandsRef = useRef(0);
   // True after a Set Current Chapter command of this part ended with no answer of the Server, until the tab read the
-  // Current Chapter of the Server. Until then, the editor accepts no input (ADR 0105, section 5).
+  // Current Chapter of the Server. Until then, the editor accepts no input (ADR 0105).
   const [resultUnknown, setResultUnknownState] = useState(false);
   const resultUnknownRef = useRef(false);
   const setResultUnknown = (value: boolean) => {
@@ -405,7 +405,7 @@ function ProjectEditorView({
   // The Arrival Input of the Arriving Chapter. It starts on the copy, and a newer copy replaces it while it is empty.
   const inputRef = useRef<ArrivalInput | undefined>(undefined);
   // The Arrival Input that the switch gave to this editor part. It goes to the writing controller when the read of the
-  // open suggestions of this editor finds none, after an open IME composition ended (ADR 0105, section 4).
+  // open suggestions of this editor finds none, after an open IME composition ended (ADR 0105).
   const [handOver, setHandOver] = useState(() => {
     const given = handOverStore.current;
     handOverStore.current = undefined;
@@ -556,7 +556,7 @@ function ProjectEditorView({
   const opened = { profile: state.profile, project: state.project };
   const reopen = (chapterId?: string) => reopenControlledProject({ baseUrl, fetchImpl, cryptoImpl, opened, chapterId });
 
-  // The tab found a later Revision: it opens again on it with its text, and shows no sentence (ADR 0107, section 2).
+  // The tab found a later Revision: it opens again on it with its text, and shows no sentence (ADR 0107).
   // One catch-up runs for each editor part. It waits for an open IME composition, ends input, and makes the editor
   // read-only. It lets the captured input enter the Journal and the submission in flight settle, and closes the
   // controller before the reopen. The close abandons an Author Undo, so the Undo is not sent after the reopen. The
@@ -710,7 +710,7 @@ function ProjectEditorView({
     const earlier = switchWaitRef.current;
     if (structureInFlightRef.current && earlier?.waiting !== true) {
       // With no Arrival Input, a selection during a switch in the contents replaces the Arriving Chapter at once. The
-      // switch then goes on to the newest selection (ADR 0105, section 6).
+      // switch then goes on to the newest selection (ADR 0105).
       // With Arrival Input, the selection waits until the switch ended. A search result is a selection as a click in
       // the contents is.
       if ((contents || place !== undefined) && newestRef.current !== undefined) {
@@ -725,7 +725,7 @@ function ProjectEditorView({
       }
       return Promise.resolve(false);
     }
-    // Arrival Input from before the wait for a rate limit stays until the switch ends (ADR 0105, section 7).
+    // Arrival Input from before the wait for a rate limit stays until the switch ends (ADR 0105).
     if (earlier?.waiting === true && arrivalInputExists()) return waitFor({ chapterId, contents, place }, newestRef.current);
     if (earlier?.waiting === true) {
       earlier.wait.cancel();
@@ -734,7 +734,7 @@ function ProjectEditorView({
       endArrival();
       structureInFlightRef.current = false;
     }
-    // A selection waits until the hand-over ended (ADR 0105, section 6).
+    // A selection waits until the hand-over ended (ADR 0105).
     if (handOverRef.current !== undefined) return waitFor({ chapterId, contents, place }, selectedChapterIdRef.current);
     waitingStore.current = undefined;
     // After a command had an effect, a selection of the Chapter of the editor opens it again on the new base. After an
@@ -805,7 +805,7 @@ function ProjectEditorView({
             for (;;) {
               const chapter = goal();
               // After an unknown result, the tab reads the Project to learn the Current Chapter of the Server before it
-              // sends a command. The read is the reopen when the goal is that Chapter (ADR 0105, section 5).
+              // sends a command. The read is the reopen when the goal is that Chapter (ADR 0105).
               if (resultUnknownRef.current) {
                 const next = await reopen(chapter);
                 if (generation !== switchGenerationRef.current) return;
@@ -847,7 +847,7 @@ function ProjectEditorView({
                 let target = targets.get(chapter);
                 if (target === undefined) {
                   // With no fact "no open suggestion", the tab reads the open suggestions together with the Chapter
-                  // read, so that the Arriving Chapter can accept input before the switch ends (ADR 0105, section 3).
+                  // read, so that the Arriving Chapter can accept input before the switch ends (ADR 0105).
                   // Only a selection in the contents has an Arriving Chapter.
                   if (arrives && copies.get(chapter)?.noOpenSuggestion !== true) void copies.readSuggestions(chapter);
                   const write = copies.chapterRead(chapter);
@@ -904,7 +904,7 @@ function ProjectEditorView({
                 if (switched.effect.kind !== "authoritative_applied"
                   && switched.effect.kind !== "no_effect") {
                   // The command had no effect, so the switch goes on to the newest selection from the Current Chapter
-                  // that the tab knows (ADR 0105, section 6).
+                  // that the tab knows (ADR 0105).
                   if (generation === switchGenerationRef.current && chapter !== goal()) continue;
                   setSwitchRecovery(chapterSwitchRecoveryMessage("unavailable"));
                   return;
@@ -931,7 +931,7 @@ function ProjectEditorView({
               }
               // A selection back to the Current Chapter of the editor before a command had an effect needs no command.
               // Arrival Input on the settled base of this editor stays in this part as a hand-over, after an open IME
-              // composition ended (ADR 0105, section 4). A new read of the open suggestions of this editor decides it.
+              // composition ended (ADR 0105). A new read of the open suggestions of this editor decides it.
               if (!changed) {
                 const typed = inputRef.current;
                 if (typed?.chapterId !== currentChapterId) return;
@@ -956,7 +956,7 @@ function ProjectEditorView({
                 return;
               }
               // Arrival Input on the base of the new editor goes to it. The editor changes only after an open IME
-              // composition ended, so the composition is not cut (ADR 0105, section 4).
+              // composition ended, so the composition is not cut (ADR 0105).
               const typed = inputRef.current;
               if (typed !== undefined && next.kind === "project-ready" && next.editor.kind === "editor-ready") {
                 await compositionEnded(typed);
@@ -1021,7 +1021,7 @@ function ProjectEditorView({
   };
 
   // A new Chapter has no copy, so its own selection has no Arriving Chapter. During a switch in the contents with no
-  // Arrival Input, the new Chapter is the newest selection of that switch, as a later click is (ADR 0105, section 6).
+  // Arrival Input, the new Chapter is the newest selection of that switch, as a later click is (ADR 0105).
   // During a deletion, a switch with Arrival Input, or a switch that keeps the earlier editor, the new Chapter does not
   // open: the tree shows it, and one click opens it (a known limit of #1991).
   const openCreatedChapter = (chapterId: string) => {
@@ -1211,7 +1211,7 @@ function ProjectEditorView({
   inputRef.current = input;
   useSyncExternalStore(input?.subscribe ?? noChanges, () => input?.version());
   // The Arriving Chapter accepts input only when its copy has the fact "no open suggestion", no wait for a Challenge
-  // rate limit is active, and no notice is open (ADR 0105, section 3).
+  // rate limit is active, and no notice is open (ADR 0105).
   const accepting = input !== undefined && arriving?.noOpenSuggestion === true && switchWaiting === undefined
     && unsavedNotice.current === undefined && !input.stopped() && !resultUnknown;
   // While Arrival Input exists, the state line shows the saving state, and the tab asks before it unloads.
@@ -1284,7 +1284,7 @@ function ProjectEditorView({
         onDecisionEnd={copies.proposalsChanged}
         onAccepted={async (settled, accepted) => {
           // An applied Acceptance whose response has the Editor Session state shows its Revision with no read of the
-          // Editor Session (ADR 0106 section 3), and with a list read only for a Project title that is not the title on
+          // Editor Session (ADR 0106), and with a list read only for a Project title that is not the title on
           // the screen (#1967). A decision with no settled response opens the Project with each check of the first open.
           const held = heldProject();
           const shown = held?.projectId === state.project.project.project_id ? held
@@ -1594,7 +1594,7 @@ function EmptyProjectReadyView({
 const CHAPTER_START: EditorSelection = { anchor: 1, head: 1 };
 
 /**
- * Creates the first Volume and its first Chapter in a new Project (ADR 0108, section 3). A failed step ends the
+ * Creates the first Volume and its first Chapter in a new Project. A failed step ends the
  * sequence with no new attempt, and the Project opens as it is.
  */
 async function createFirstChapter(projectId: string, props: Omit<Stage1ViewProps, "state">): Promise<void> {
@@ -1798,7 +1798,7 @@ function Stage1View({
   const [createdProjectId, setCreatedProjectId] = useState<string>();
   useEffect(() => { setBootState(current.kind); }, [current, setBootState]);
   // A Project that the home page opens or creates is at its address, so a reload keeps it. Each address has its own
-  // page, so a move in the browser history loads the page of the new address (ADR 0108, section 3).
+  // page, so a move in the browser history loads the page of the new address.
   const shownPath = useRef(globalThis.location.pathname);
   const openedFromHome = (next: ControlledProjectState) => {
     const name = projectName(next);

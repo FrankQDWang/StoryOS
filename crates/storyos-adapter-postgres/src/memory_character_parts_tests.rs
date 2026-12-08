@@ -1,4 +1,4 @@
-//! The two parts of a character file (ADR 0101 section 3): the part of the author that
+//! The two parts of a character file (ADR 0101): the part of the author that
 //! `write_memory` writes beside the part of the background work, the refusal of a change of the
 //! part of the background work, the field `"author_part": true` of the Memory Index of a Run of
 //! the author and of a capture, and the class of a delete mark. The lead of these tests is `9e`.

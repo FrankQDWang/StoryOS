@@ -1,5 +1,5 @@
 //! The records and the requests of a Subrun at the dispatch seam with the fake destination (ADR
-//! 0103 section 3A). Test prefix lead `67`, and `766` through `769` and `76a` through `76d`.
+//! 0103). Test prefix lead `67`, and `766` through `769` and `76a` through `76d`.
 
 use crate::statement_cache::Client;
 use serde_json::{Value, json};
@@ -195,12 +195,12 @@ async fn item_has(admin: &Client, run_id: &str, class: &str, text: &str) -> Valu
     .await
 }
 
-/// ADR 0103 section 3A, item 5 of #436: a Subrun is one Run of the kind `subrun` with its own
+/// ADR 0103: a Subrun is one Run of the kind `subrun` with its own
 /// RunSteps and ToolCalls. Each of its requests has the purpose of a Subrun, the Project
 /// Instruction of its parent Run, the brief, the Chapter list, and the Memory Index of the pin of
 /// its parent Run with no Character Intent, declares only the read Tools and `finish`, and
 /// follows the finish rule: it ends at the response with its `finish` call, which gives its
-/// answer, and sends no closing request (ADR 0111 criterion 14). Each later request
+/// answer, and sends no closing request (ADR 0111). Each later request
 /// sends its full input with no prior response reference, and the projection of each stored Tool
 /// result under the call identity of its stored ToolCall. A Subrun whose parent has no Memory use
 /// has no Memory Index and no Memory Tool.

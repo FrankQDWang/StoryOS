@@ -1,4 +1,4 @@
-//! The Context Assembly of the RunSteps of a Subrun (ADR 0103 section 3A).
+//! The Context Assembly of the RunSteps of a Subrun (ADR 0103).
 
 use crate::assemble_context::{
     CONTEXT_ITEM_TOKEN_LIMIT, ConsideredSource, ContextCause, ContextPurpose, ContextSourceClass,

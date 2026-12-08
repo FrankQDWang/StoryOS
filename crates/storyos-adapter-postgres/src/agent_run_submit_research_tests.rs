@@ -325,7 +325,7 @@ async fn a_refused_call_gives_its_reason_and_one_run_records_one_artifact() {
     assert_eq!(observed, want);
 }
 
-/// ADR 0111 section 4 and ADR 0088: when the successor Attempt holds the `finish` call with an
+/// ADR 0111 and ADR 0088: when the successor Attempt holds the `finish` call with an
 /// empty answer, the research synthesis of the Run keeps the binding of that successor. The test
 /// gives the Attempt of the `finish` call the successor role, as a successor that settled the
 /// lost request.

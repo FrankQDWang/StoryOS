@@ -12,7 +12,7 @@ import { openPanelHost, seedProseRequest } from "./assistant-panel-harness.ts";
 import { runWatchFake } from "./run-watch-fake.ts";
 import { CHAPTER, OWNER, PROJECT, jsonResponse } from "./scenario.ts";
 
-// ADR 0112 section 6: one follow of the request record sends each Run read and opens each Run Watch, one step at a
+// ADR 0112: one follow of the request record sends each Run read and opens each Run Watch, one step at a
 // time. The panel sends no Run read on a timer.
 const id = (suffix: string) => `018f0000-0000-7001-8000-000000208${suffix}`;
 const RUN = id("101");
@@ -305,7 +305,7 @@ it.each([
     .toEqual({ before: { requests: "RW", closed: false }, closed: [true, false], unexpected: [] });
 });
 
-// The Server sends the first event at once after the open (ADR 0112 section 5).
+// The Server sends the first event at once after the open (ADR 0112).
 it("treats a Run Watch that gives no byte for 40 seconds after the open as an open with no answer: P1, and the "
   + "recovery after 1 s", async () => {
   const server = fakeServer({ [RUN_READ]: [ok(WORKING), ok(WORKING)] });

@@ -1,4 +1,4 @@
-//! The Run Preview (ADR 0109 sections 1 and 4): the provisional text of the Model Attempt that
+//! The Run Preview (ADR 0109): the provisional text of the Model Attempt that
 //! runs now. It is a display only: not a result, not a Proposal, and not evidence.
 
 use crate::{

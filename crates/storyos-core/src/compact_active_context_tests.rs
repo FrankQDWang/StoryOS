@@ -564,7 +564,7 @@ fn the_expected_input_counts_the_chapter_list_with_the_current_input() {
     assert_eq!((sent, list_tokens), (without_list + 50, Some(50)));
 }
 
-/// ADR 0056 and ADR 0110 section 5: after a response of the Run with no function call, the
+/// ADR 0056 and ADR 0110: after a response of the Run with no function call, the
 /// expected input is the Host sentence of the RunStep, after the current input only when it
 /// replaced the earlier input. The last RunStep counts only the two facts.
 #[test]
@@ -607,7 +607,7 @@ fn the_expected_input_after_a_response_with_no_function_call_counts_the_host_sen
     );
 }
 
-/// ADR 0056 and ADR 0111 section 4: the first request of a Run that continues the response with
+/// ADR 0056 and ADR 0111: the first request of a Run that continues the response with
 /// the `finish` call of an earlier Run sends the current input and the output of each call of that
 /// response. The expected input counts the Host sentence of each call other than `finish`.
 #[test]

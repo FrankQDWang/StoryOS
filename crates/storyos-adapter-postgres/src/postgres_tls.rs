@@ -1,4 +1,4 @@
-//! The TLS connector of a PostgreSQL connection with `sslmode=require` (ADR 0104 section 5).
+//! The TLS connector of a PostgreSQL connection with `sslmode=require` (ADR 0104).
 //!
 //! The connector always verifies the certificate chain and the host name. The trust roots are the
 //! certificates of the operating system, or the file of `SSL_CERT_FILE`.

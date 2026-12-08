@@ -70,7 +70,7 @@ fn each_run_kind_has_the_purpose_of_its_requests() {
     );
 }
 
-/// ADR 0102 section 3: only a request with a full input and no prior response sends the earlier
+/// ADR 0102: only a request with a full input and no prior response sends the earlier
 /// turns. A request that continues a prior response and a qualification probe do not.
 #[test]
 fn only_a_request_with_no_prior_response_and_no_probe_sends_the_earlier_turns() {

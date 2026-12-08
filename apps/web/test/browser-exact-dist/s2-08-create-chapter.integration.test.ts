@@ -165,7 +165,7 @@ it("the author creates Chapters from the Volume row of an empty Project and from
     return [...menu.querySelectorAll<HTMLButtonElement>("button[data-chapter-placement]")]
       .map((button) => `${button.dataset.chapterPlacement}:${button.textContent}`);
   };
-  // The menu of each Chapter row has both actions (ADR 0108, #1991): the only, the last, and the first Chapter.
+  // The menu of each Chapter row has both actions (#1991): the only, the last, and the first Chapter.
   const bothActions = ["before:在上方创建章", "after:在下方创建章"];
   expect(await open(0, true)).toEqual(bothActions);
   await page.screenshot({ element: frame, path: "../../../../target/issue-254/chapter-pointer-menu.png" });
@@ -227,7 +227,7 @@ it("the author creates Chapters from the top menu and the Volume row of a ready 
 });
 
 // A Chapter that the author creates during a switch in the contents is the newest selection of that switch, as a later
-// click is (ADR 0105, section 6). The open reads the tree. The other order, a creation after the end of a switch, is in
+// click is (ADR 0105). The open reads the tree. The other order, a creation after the end of a switch, is in
 // the tests above.
 it("a Chapter created during a Chapter switch opens at the end of that switch", async () => {
   const frame = await openApplicationFrame("StoryOS exact-dist Create Chapter during a switch");

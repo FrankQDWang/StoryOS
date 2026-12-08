@@ -1,4 +1,4 @@
-//! The other start rules of an intent pass in the store (ADR 0101 section 4): the writes of the
+//! The other start rules of an intent pass in the store (ADR 0101): the writes of the
 //! author, the consolidation work first, the rate, the result that is not kept, and a failed pass.
 //! The lead of these tests is `35`. Each test completes each Run that it queued.
 

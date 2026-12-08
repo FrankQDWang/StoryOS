@@ -1,4 +1,4 @@
-//! The reads of a Subrun for the panel (ADR 0103 section 3A, "The reads"): the state of a
+//! The reads of a Subrun for the panel (ADR 0103): the state of a
 //! Subrun, and the entries of its RunSteps from its stored responses and ToolCalls. An entry has
 //! no Chapter text, no passage text, and no Memory Entry text.
 

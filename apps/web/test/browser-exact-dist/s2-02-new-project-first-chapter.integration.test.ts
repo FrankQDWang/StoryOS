@@ -22,7 +22,7 @@ function treeTitles(root: Element, selector: string): string[] {
     .map((node) => node.textContent?.trim() ?? "");
 }
 
-// ADR 0108, section 3: a new Project opens on its first Chapter with the caret in it.
+// A new Project opens on its first Chapter with the caret in it.
 it("a new Project opens on its first Chapter, and the text that the author types at once is stored", async () => {
   const frame = await openApplicationFrame("StoryOS exact-dist new Project");
   await expect.poll(() =>

@@ -227,7 +227,7 @@ async fn read_session(
 }
 
 /// The Editor Session `editor_session_id` as its read gives it, in the transaction of a command
-/// that moved its base. The command response carries it (ADR 0106 section 3, ADR 0107 section 3).
+/// that moved its base. The command response carries it (ADR 0106, ADR 0107).
 pub(crate) async fn session_after_command(
     client: &crate::statement_cache::Client,
     scope: &ProjectScope,

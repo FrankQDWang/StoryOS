@@ -1,13 +1,12 @@
 import type { GetAgentRunResponse } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { settledRun } from "./assistant-run-outcome.ts";
 
-/** The line above the change texts of a Run Preview (ADR 0109 section 2). */
+/** The line above the change texts of a Run Preview (ADR 0109). */
 const WRITING_CHANGE_WORDS = "正在写修改建议…";
 
 /**
  * The Run that the panel shows after the read `result`. A new request of the Run has no text yet, so while the Run
- * works, a read with no decision or no text keeps what the panel shows, and newer text replaces it (ADR 0108 section 1,
- * ADR 0109 section 2).
+ * works, a read with no decision or no text keeps what the panel shows, and newer text replaces it (ADR 0109).
  */
 export function keptRun(shown: GetAgentRunResponse | undefined, result: GetAgentRunResponse): GetAgentRunResponse {
   if (shown === undefined || settledRun(result)) return result;
@@ -34,7 +33,7 @@ export function shownPreview(run: GetAgentRunResponse): { answer?: string; chang
 
 /**
  * The change texts that the model writes, one paragraph for each text, in a box that is not a Proposal: it has no
- * Accept, no Reject, and no link, and the manuscript does not change (ADR 0109 section 2).
+ * Accept, no Reject, and no link, and the manuscript does not change (ADR 0109).
  */
 export function RunPreviewChanges({ texts }: { texts: readonly string[] }) {
   return texts.length === 0 ? null : <div className="assistant-run-preview-changes" data-run-preview-changes="">

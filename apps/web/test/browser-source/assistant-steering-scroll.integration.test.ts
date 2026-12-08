@@ -12,7 +12,7 @@ import { openPanelHost, seedProseRequest } from "./assistant-panel-harness.ts";
 import { runWatchFake } from "./run-watch-fake.ts";
 import { CHAPTER, OWNER, PROJECT, jsonResponse } from "./scenario.ts";
 
-// ADR 0108 section 1: a steering input that the author sends after a scroll up shows in the panel, as a request does.
+// A steering input that the author sends after a scroll up shows in the panel, as a request does.
 const scope = { owner_user_id: OWNER, project_id: PROJECT };
 const id = (suffix: string) => `018f0000-0000-7001-8000-000000000${suffix}`;
 const RUN = id("fb1");

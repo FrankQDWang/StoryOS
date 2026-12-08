@@ -97,7 +97,7 @@ impl PriorResponse {
     }
 
     /// The stored facts of the response for a request of the claimed Run at `place`. Core decides
-    /// (ADR 0110 section 5).
+    /// (ADR 0110).
     pub(crate) fn calls(
         &self,
         claim: &ClaimedAgentRun,

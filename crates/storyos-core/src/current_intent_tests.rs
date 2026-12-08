@@ -71,7 +71,7 @@ fn parts() -> (
     )
 }
 
-/// The result is current when the three conditions of ADR 0101 section 4 are true.
+/// The result is current when each of its three conditions is true.
 #[test]
 fn the_result_is_current_when_each_condition_is_true() {
     let (entry, author) = parts();

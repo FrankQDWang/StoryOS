@@ -301,7 +301,7 @@ export async function verifyProductionMultiProposal(context: BrowserContext, ori
       .toContain('Author continues writing.');
     phase = "split-secondary";
     // The author starts a second paragraph in the secondary candidate. Enter in a candidate adds a line feed, and the
-    // candidate stays one candidate of its block until the Acceptance splits it (ADR 0106, section 2).
+    // candidate stays one candidate of its block until the Acceptance splits it (ADR 0106).
     const unsplit = (await getProposal({ ...options, proposalId })).proposal.operations
       .find(operation => operation.operation_id === secondaryOutcome.operation_id)!.candidate_text;
     // A selection, or the caret when `from` is `to`, at offsets of the secondary candidate text.

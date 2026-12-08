@@ -13,7 +13,7 @@ import { openPanelHost, seedProseRequest } from "./assistant-panel-harness.ts";
 import { runWatchFake } from "./run-watch-fake.ts";
 import { BLOCK, CHAPTER, OWNER, PROJECT, REVISION, jsonResponse } from "./scenario.ts";
 
-// ADR 0108 section 1: plain status words, one Skill use line, and a shown result that stays until the Run settles.
+// Plain status words, one Skill use line, and a shown result that stays until the Run settles.
 
 const scope = { owner_user_id: OWNER, project_id: PROJECT };
 const id = (suffix: string) => `018f0000-0000-7001-8000-000000000${suffix}`;
@@ -175,7 +175,7 @@ it("shows the settled outcome, and not the kept text, when the Run settles with 
   expect(panel.shown()).toEqual({ status: null, results: [NO_RESULT_SENTENCE], buttons: [], skills: null });
 });
 
-// Reads stop when the Run settles (ADR 0109 section 3). A check of `刷新` that waited for an open check that found the
+// Reads stop when the Run settles (ADR 0109). A check of `刷新` that waited for an open check that found the
 // Run settled sends no read.
 it("sends no Run read for a check of `刷新` that waited for a check that found the Run settled", async () => {
   const panel = await openPanel([{ status: "claimed", decision: advisory(DECISION, "先看第二句。") }, settled],
@@ -190,7 +190,7 @@ it("sends no Run read for a check of `刷新` that waited for a check that found
     .toEqual({ requested: 2, unavailable: false });
 });
 
-// A check of `刷新` that comes while a check of the same Run is open gets the outcome of that check (ADR 0112 section 6).
+// A check of `刷新` that comes while a check of the same Run is open gets the outcome of that check (ADR 0112).
 // A Run of another Project changes nothing: it is a read with no answer, which shows P1 and starts the wait.
 it("gives the outcome of an open check that found a Run of another Project to a later check of `刷新`", async () => {
   const other = { ...settled, project_scope: { ...scope, project_id: id("fae") } };

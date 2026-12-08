@@ -67,7 +67,7 @@ async fn the_author_steers_at_each_run_step_position_and_the_next_run_step_reads
     let call = "call_finish";
     // While the response of RunStep 1 with the `finish` call that counts is out. The Host
     // retains the input, the Run completes at that `finish` call and opens again, and the next
-    // RunStep reads the input (ADR 0111 section 5). The Run sends no closing request, so no
+    // RunStep reads the input (ADR 0111). The Run sends no closing request, so no
     // later moment of the Run has a request.
     let cases = [(
         "f42",

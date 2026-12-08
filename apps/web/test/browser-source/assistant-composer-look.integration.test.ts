@@ -162,7 +162,7 @@ it("shows a dark filled send button when the composer can send and an outlined o
     const filled = { label: "发送", disabled: false, text: "", symbol: ARROW, fill: "rgb(35, 34, 30)",
       border: "rgb(35, 34, 30)", arrow: "rgb(251, 251, 250)", opacity: "1" };
     expect({ empty, message: await composer.view(), unexpected: composer.unexpected }).toEqual({
-      // The placeholder of ADR 0110 section 4.
+      // The placeholder of ADR 0110.
       empty: { placeholder: "给写作助手发消息…", send: outlined, stop: null, width: 350, overflow: false, freeStart: true },
       message: { placeholder: "给写作助手发消息…", send: filled, stop: null, width: 350, overflow: false, freeStart: true },
       unexpected: [],

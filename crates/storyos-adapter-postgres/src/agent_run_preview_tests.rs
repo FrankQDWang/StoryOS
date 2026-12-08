@@ -1,4 +1,4 @@
-//! The Run Preview of the Run read (ADR 0109 section 1). Test prefix `e8b`.
+//! The Run Preview of the Run read (ADR 0109). Test prefix `e8b`.
 
 use std::sync::Mutex;
 

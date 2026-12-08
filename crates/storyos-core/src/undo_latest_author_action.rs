@@ -31,7 +31,7 @@ pub enum AuthorUndoFrontierKind {
     ReversibleAcceptance {
         resulting_revision_id: String,
         prior_evidence_usable: bool,
-        /// The Acceptance split its candidate into new Blocks (ADR 0106, section 2). A Reversal Proposal changes
+        /// The Acceptance split its candidate into new Blocks (ADR 0106). A Reversal Proposal changes
         /// the text of Blocks and cannot remove them.
         split_added_blocks: bool,
     },

@@ -29,7 +29,7 @@ fn answer(text: &str) -> (EarlierMessageKind, String) {
     (EarlierMessageKind::Answer, text.to_owned())
 }
 
-/// ADR 0102 section 4: the Host takes whole turns from the newest. The first turn that does not
+/// ADR 0102: the Host takes whole turns from the newest. The first turn that does not
 /// fit ends the selection, so an older turn that alone would fit is also left out, and the result
 /// says so.
 #[test]
@@ -67,7 +67,7 @@ fn the_first_turn_that_does_not_fit_ends_the_selection_and_the_result_says_so() 
     );
 }
 
-/// ADR 0052 and ADR 0102 section 4: a turn with a message above the Context item limit does not
+/// ADR 0052 and ADR 0102: a turn with a message above the Context item limit does not
 /// fit, so it ends the selection although the total fits.
 #[test]
 fn a_turn_with_a_message_above_the_item_limit_ends_the_selection() {
@@ -93,7 +93,7 @@ fn a_turn_with_a_message_above_the_item_limit_ends_the_selection() {
     );
 }
 
-/// ADR 0102 sections 2 and 4: a completed Run with no final answer text gives only its messages
+/// ADR 0102: a completed Run with no final answer text gives only its messages
 /// of the author, the Host keeps each turn when all fit, and the record gives the same turns back.
 #[test]
 fn a_turn_with_no_final_answer_has_only_the_messages_of_the_author() {
@@ -132,7 +132,7 @@ fn a_turn_with_no_final_answer_has_only_the_messages_of_the_author() {
     );
 }
 
-/// ADR 0056 and ADR 0102 section 3: a request that continues a prior response does not send the
+/// ADR 0056 and ADR 0102: a request that continues a prior response does not send the
 /// earlier turns, so its expected input does not count them. A full input sends them, so its
 /// check counts them.
 #[test]

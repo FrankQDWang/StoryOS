@@ -1,4 +1,4 @@
-//! The row of the query of one Subrun in the operation table (ADR 0103 section 3A).
+//! The row of the query of one Subrun in the operation table (ADR 0103).
 
 use ts_rs::TS;
 

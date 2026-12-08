@@ -1,4 +1,4 @@
-//! The startup rule of a PostgreSQL URL (ADR 0050, ADR 0104 section 5).
+//! The startup rule of a PostgreSQL URL (ADR 0050, ADR 0104).
 
 #[cfg(test)]
 #[path = "database_url_tests.rs"]

@@ -769,7 +769,7 @@ fn seconds<const N: usize>(values: [u64; N]) -> Vec<Duration> {
     values.into_iter().map(Duration::from_secs).collect()
 }
 
-/// ADR 0112 section 4: an idle Worker turns at once at each signal of the listener connection (a
+/// ADR 0112: an idle Worker turns at once at each signal of the listener connection (a
 /// Wake Notification or a completed `LISTEN`), and else 30 seconds after its last turn.
 #[tokio::test(start_paused = true)]
 async fn an_idle_worker_turns_at_a_signal_and_else_after_30_seconds() {

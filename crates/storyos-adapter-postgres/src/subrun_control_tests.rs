@@ -1,6 +1,6 @@
 //! The cancellation, the pause, and the lost lease of the parent Run while its Subrun works, and
-//! the selection of the Worker, at the dispatch seam with the fake destination (ADR 0103 section
-//! 3A). Test prefix lead `76`.
+//! the selection of the Worker, at the dispatch seam with the fake destination (ADR 0103).
+//! Test prefix lead `76`.
 
 use crate::statement_cache::Client;
 use serde_json::{Value, json};
@@ -369,7 +369,7 @@ async fn no_worker_claim_no_run_read_and_no_earlier_turn_gives_a_subrun() {
     );
 }
 
-/// ADR 0112 section 2: a cancellation of the parent while its Subrun has a Model Attempt in flight
+/// ADR 0112: a cancellation of the parent while its Subrun has a Model Attempt in flight
 /// sends a Wake Notification on `storyos_work`. The parent waits for its Subrun and has no Attempt
 /// in flight, so the Subrun alone makes the cancelled Run claimable. The writes of the claims and
 /// of the work before it send none.

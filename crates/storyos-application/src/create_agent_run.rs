@@ -38,7 +38,7 @@ pub struct CreateAgentRunInput {
     /// The Skills that the author selected for this Run. Empty: no selection (ADR 0089).
     pub skill_selections: Vec<storyos_core::SkillPackageReference>,
     /// The Reasoning Effort of the Run: the requested value or the default of the Registration of
-    /// the destination (ADR 0110 section 1). `None` only with no destination.
+    /// the destination (ADR 0110). `None` only with no destination.
     pub reasoning_effort: Option<storyos_core::ReasoningEffort>,
 }
 
@@ -102,13 +102,13 @@ pub struct AgentRunRecord {
     pub skill_uses: Option<Vec<storyos_core::SkillUse>>,
     /// Each manuscript Tool use of the Run (ADR 0095). Only the Run read has it.
     pub manuscript_uses: Option<Vec<storyos_core::ManuscriptUse>>,
-    /// The plan of the Run: the steps of its newest settled `update_plan` call (ADR 0103 section
-    /// 2). Only the Run read has it, and a Run with no settled call has none.
+    /// The plan of the Run: the steps of its newest settled `update_plan` call (ADR 0103). Only the
+    /// Run read has it, and a Run with no settled call has none.
     pub plan: Option<Vec<storyos_core::PlanStep>>,
-    /// Each Subrun Request of the Run, in the order of its calls (ADR 0103 section 3A). Only the
+    /// Each Subrun Request of the Run, in the order of its calls (ADR 0103). Only the
     /// Run read has it, and a Run with no Subrun Request has none.
     pub subruns: Option<Vec<SubrunEntry>>,
-    /// The Run Preview (ADR 0109 section 1). Only the Run read of a Run that works has it.
+    /// The Run Preview (ADR 0109). Only the Run read of a Run that works has it.
     pub run_preview: Option<storyos_contracts::RunPreviewInspect>,
     pub model: Option<AgentRunModelInspect>,
     /// Each compaction record of the Run, in RunStep order (ADR 0093).
@@ -461,7 +461,7 @@ pub struct SubrunEntry {
     pub state: storyos_core::SubrunState,
 }
 
-/// The record of one Subrun (ADR 0103 section 3A). `step_count` is the count of its RunSteps that
+/// The record of one Subrun (ADR 0103). `step_count` is the count of its RunSteps that
 /// have a Model Attempt with a settled response, and `answer` is its final answer, only for the
 /// state `completed`.
 #[derive(Clone, Debug, Eq, PartialEq)]

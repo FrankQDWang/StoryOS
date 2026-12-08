@@ -38,7 +38,7 @@ pub(super) async fn read(
     let rows_parameters: [&(dyn tokio_postgres::types::ToSql + Sync); 4] =
         [&owner, &project, &conversation_id, &rows_limit];
     // The Conversation, the newest `limit` Runs, and whether the Conversation has an older Run. The
-    // read of an older Run gives only its existence (ADR 0115 section 2).
+    // read of an older Run gives only its existence (ADR 0115).
     let (conversation, rows) = tokio::join!(biased;
         client.query_opt(
             "SELECT EXISTS (

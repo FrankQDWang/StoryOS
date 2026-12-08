@@ -104,12 +104,12 @@ impl ExposureFacts<'_> {
             AgentRunKind::MemoryConsolidation => {
                 return operation == ToolOperation::ApplyMemoryOperations;
             }
-            // An intent pass declares only its output Tool (ADR 0101 section 4).
+            // An intent pass declares only its output Tool (ADR 0101).
             AgentRunKind::IntentPass => {
                 return operation == ToolOperation::RecordCharacterIntent;
             }
             // A Subrun only reads: it has each read Tool that the facts of its parent Run give
-            // the parent, and `finish` (ADR 0103 section 3A).
+            // the parent, and `finish` (ADR 0103).
             AgentRunKind::Subrun => {
                 return match operation {
                     ToolOperation::ReadChapter
@@ -142,10 +142,9 @@ impl ExposureFacts<'_> {
             | ToolOperation::ReadChapter
             | ToolOperation::SearchManuscript
             | ToolOperation::Finish => true,
-            // Only a Run of the author records a plan (ADR 0103 section 2).
+            // Only a Run of the author records a plan (ADR 0103).
             ToolOperation::UpdatePlan => true,
-            // Only a Run of the author starts a Subrun, so a Subrun starts no Subrun (ADR 0103
-            // section 3A).
+            // Only a Run of the author starts a Subrun, so a Subrun starts no Subrun (ADR 0103).
             ToolOperation::StartSubrun => true,
             // A request of the author is not a read and not a capture of Memory, so the Tool does
             // not depend on the Conversation Memory Settings (ADR 0094).
@@ -222,7 +221,7 @@ impl ToolOperation {
             }
             Self::WebFetch => "Reads the text of up to 5 web pages that you give by URL.",
             // A Run of the author and a Subrun declare the same `finish` call. Their instructions
-            // say who gets the answer (ADR 0111 section 6).
+            // say who gets the answer (ADR 0111).
             Self::Finish => {
                 "Ends your work on the request and gives your complete final answer. Only this \
                  answer is given: the text that you write outside it is not."

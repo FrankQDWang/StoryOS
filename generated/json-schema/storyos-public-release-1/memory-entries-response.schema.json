@@ -90,7 +90,7 @@
     },
     "MemoryEntryIntentInspect": {
       "additionalProperties": false,
-      "description": "The current result of the intent pass of a character entry of the background work (ADR 0101\nsections 4 and 6): the intent, at most three questions to the author, the Chapter at which the\npass made the result, and the time of the result. The `chapter` is `null` when the pass had no\nChapter.",
+      "description": "The current result of the intent pass of a character entry of the background work (ADR 0101): the\nintent, at most three questions to the author, the Chapter at which the pass made the result, and\nthe time of the result. The `chapter` is `null` when the pass had no Chapter.",
       "properties": {
         "chapter": {
           "anyOf": [

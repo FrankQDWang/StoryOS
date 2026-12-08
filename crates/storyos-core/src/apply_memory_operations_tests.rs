@@ -590,7 +590,7 @@ fn character(number: u64, origin: MemoryEntryOrigin, title: &str) -> PassMemoryE
     entry
 }
 
-/// ADR 0101 section 3: a pass creates and updates the character entry of the background work
+/// ADR 0101: a pass creates and updates the character entry of the background work
 /// while the character entry of the author with the same title is current. An operation on the
 /// entry of the author is still refused, a second entry of the background work with the same
 /// title is refused, and a relationship keeps one entry for its type and title.
@@ -626,7 +626,7 @@ fn a_pass_writes_the_part_of_the_background_beside_the_part_of_the_author() {
     );
 }
 
-/// ADR 0101 section 3: the delete mark of the part of the author of a character does not refuse
+/// ADR 0101: the delete mark of the part of the author of a character does not refuse
 /// an operation on the part of the background work with the same title. The mark of the part of
 /// the background work refuses a new part of the background work with its title.
 #[test]
@@ -652,7 +652,7 @@ fn a_delete_mark_of_the_part_of_the_author_does_not_stop_the_part_of_the_backgro
     );
 }
 
-/// ADR 0101 section 3: an operation of a pass gives a character a text of at most 4,000
+/// ADR 0101: an operation of a pass gives a character a text of at most 4,000
 /// characters, and another type keeps the limit of 600 characters.
 #[test]
 fn an_operation_gives_a_character_at_most_4000_characters() {

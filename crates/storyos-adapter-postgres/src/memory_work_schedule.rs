@@ -27,7 +27,7 @@ use crate::{PostgresProjectReader, read_error};
 const CONVERSATION_CAPTURE: &str = "conversation_capture";
 /// The kind of the schedule row of the consolidation pass of a Project.
 const CONSOLIDATION: &str = "consolidation";
-/// The kind of the schedule row of the intent pass of a Project (ADR 0101 section 4).
+/// The kind of the schedule row of the intent pass of a Project (ADR 0101).
 const INTENT_PASS: &str = "intent_pass";
 
 /// Sets the due time of the schedule row of the Conversation of the completed Run of the author

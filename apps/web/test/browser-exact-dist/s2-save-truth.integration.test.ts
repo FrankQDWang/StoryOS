@@ -134,7 +134,7 @@ it("shows pending, saving, and saved without calling local input saved, across C
   await waitSaveState(reopenedRoot);
 });
 
-// ADR 0106 section 3: each save takes the base of the Editor Session from its response, and the next save starts on
+// ADR 0106: each save takes the base of the Editor Session from its response, and the next save starts on
 // that base. The browser-source test of the save proves the requests of one save.
 it("keeps each input of three saves in a row after a new load", async () => {
   const { frame, projectId, chapterId } = await openChapterEditor("StoryOS exact-dist saves in a row",

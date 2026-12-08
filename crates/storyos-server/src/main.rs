@@ -137,7 +137,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("STORYOS_SERVER_URL={printed_server_url}");
     or_exit(io::stdout().flush(), "startup_line");
     // The one listener connection of the process: `storyos_run` for the Run Watches, and
-    // `storyos_work` for the Worker when it runs in the process (ADR 0112 section 3).
+    // `storyos_work` for the Worker when it runs in the process (ADR 0112).
     let (run_channel, run_signals) = ListenerChannel::coalesced(WakeChannel::Run);
     let mut channels = vec![run_channel];
     tokio::spawn(storyos_server::signal_run_watches(

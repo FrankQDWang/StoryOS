@@ -134,7 +134,7 @@ struct Destinations<'a, A, T, E, O, C> {
 /// Takes the Subrun of `work` and runs it to its end with the loop of a Run, with the renewal of
 /// the lease of the parent `claim`. The parent sends no model request meanwhile. A lost lease of
 /// the parent stops the Subrun, and the next claim of the parent continues it. The next ToolCall
-/// work of the parent settles the call with the result of the Subrun (ADR 0103 section 3A).
+/// work of the parent settles the call with the result of the Subrun (ADR 0103).
 async fn run_subrun(
     store: &(impl ModelDispatchStore + ToolDispatchStore),
     destinations: &Destinations<

@@ -1,11 +1,11 @@
-# The Caddyfile of the personal instance (ADR 0104 section 2). install.sh writes it to /etc/caddy/Caddyfile with the
+# The Caddyfile of the personal instance (ADR 0104). install.sh writes it to /etc/caddy/Caddyfile with the
 # Host of the instance. Each path needs the proxy password, also the document GET that issues the session cookie.
 # Caddy gets the certificate, and it redirects port 80 to https.
 @HOST@ {
 	import /etc/storyos/proxy-auth.caddy
 	header Strict-Transport-Security "max-age=31536000; includeSubDomains"
 	# Compress the document, the style sheet, the Web script, the JSON responses (issue 1878), and the event streams
-	# (ADR 0113 section 3). Caddy sends each event of an event stream when the Server sends it, also compressed.
+	# (ADR 0113). Caddy sends each event of an event stream when the Server sends it, also compressed.
 	# The packaged document has about 440 bytes, so the minimum is 256 bytes and not the default 512 bytes.
 	encode {
 		zstd

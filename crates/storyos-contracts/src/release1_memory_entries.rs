@@ -140,10 +140,9 @@ pub struct MemoryIntentChapterInspect {
     pub availability: MemorySourceAvailability,
 }
 
-/// The current result of the intent pass of a character entry of the background work (ADR 0101
-/// sections 4 and 6): the intent, at most three questions to the author, the Chapter at which the
-/// pass made the result, and the time of the result. The `chapter` is `null` when the pass had no
-/// Chapter.
+/// The current result of the intent pass of a character entry of the background work (ADR 0101): the
+/// intent, at most three questions to the author, the Chapter at which the pass made the result, and
+/// the time of the result. The `chapter` is `null` when the pass had no Chapter.
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
 #[serde(deny_unknown_fields)]
 pub struct MemoryEntryIntentInspect {

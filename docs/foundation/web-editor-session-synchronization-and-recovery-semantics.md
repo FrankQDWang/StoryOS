@@ -73,7 +73,7 @@ Server-held binding.
 
 ### 2.2 Each Editor Session writes
 
-ADR 0107 section 1 removes the writer lock of the Project. Each open Editor
+ADR 0107 removes the writer lock of the Project. Each open Editor
 Session of a Project can send each writer command: Author Edit, Set Current
 Chapter, the structural commands, Acceptance, rejection, withdrawal, and
 Author Undo. No Editor Session is a read-only observer. The Server keeps no
@@ -133,7 +133,7 @@ partition.
 
 #### 2.2.1 A tab with an earlier base catches up
 
-ADR 0107 section 2 applies. The Journal binds each record to the base of its
+ADR 0107 applies. The Journal binds each record to the base of its
 Editor Session, so a record cannot get a new base in its partition. The tab
 catches up in a new Editor Session on the current Chapter:
 
@@ -908,7 +908,7 @@ BrowserProtocolObservation =
         project_activity_position
       }
       // v3 only, and only on the first run of the edit: the Editor Session after the edit, as a read gives it. The
-      // Web then sends no read of the Editor Session (ADR 0106 section 3).
+      // Web then sends no read of the Editor Session (ADR 0106).
       editor_session_state?: { editor_session, base_snapshot, author_undo_frontier_sequence? }
       completed_intent_record_id
       local_intent_sequence
@@ -1039,7 +1039,7 @@ ApplyAuthorEditOutcomeQueryObservation =
     exact_response_payload_digest
     // The Journal record keeps this schema id and the field name below. The
     // nested response is the v2 or v3 response that the outcome Query (v1 or
-    // v2) gave, with no Editor Session state (ADR 0106 section 3).
+    // v2) gave, with no Editor Session state (ADR 0106).
     schema_id: storyos.query.apply-author-edit-outcome.response.v1
     query_correlation_id
     project_scope

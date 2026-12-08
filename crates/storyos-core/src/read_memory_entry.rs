@@ -81,7 +81,7 @@ pub struct MemoryEntryRead {
     /// The conflict flag of the version, when it is a flag version (ADR 0094).
     pub flag: Option<MemoryReadFlag>,
     /// The text of the current intent of the character, when the entry is the part of the
-    /// background work and the reader is a Run of the author (ADR 0101 section 5).
+    /// background work and the reader is a Run of the author (ADR 0101).
     pub intent: Option<String>,
 }
 

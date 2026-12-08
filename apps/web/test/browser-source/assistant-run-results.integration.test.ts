@@ -39,7 +39,7 @@ function completedRun(runId: string, results: readonly object[]) {
 }
 
 const ALL = completedRun(artifactFixture.artifact.lineage.run_id, [research, proposal, answer]);
-// ADR 0108 section 1: one line names the Skills of the turn, after its first result and before the research sources.
+// One line names the Skills of the turn, after its first result and before the research sources.
 const WITH_SKILLS = { ...ALL, skill_uses: [{ provenance: "author_selected", name: "dialogue-style-guide" },
   { provenance: "agent_selected", name: "internal-comms", reason: "The request asks for an update." }] };
 const SKILL_LINES = ["用了技能：dialogue-style-guide、internal-comms"];

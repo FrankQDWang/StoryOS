@@ -130,7 +130,7 @@ it("reads the Editor Session after a save whose response has no Editor Session s
       chapter: CHAPTER, frontier: "1" });
 });
 
-// The outcome Query gives the first acknowledgement, and the state is not a part of it (ADR 0106 section 3).
+// The outcome Query gives the first acknowledgement, and the state is not a part of it (ADR 0106).
 it("does not settle a save from an outcome Query whose committed response has an Editor Session state", async () => {
   const base = await savedBase();
   const saved = await saveOnce(async () => { throw new TypeError("Failed to fetch"); }, false, (applied) => ({

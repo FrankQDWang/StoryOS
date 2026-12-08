@@ -1,4 +1,4 @@
-//! The change texts and the answer text of a Run Preview (ADR 0109 section 1, ADR 0111). The
+//! The change texts and the answer text of a Run Preview (ADR 0109, ADR 0111). The
 //! arguments text of a `propose_edit` call or of a `finish` call grows while the model writes it,
 //! so it can stop at any character.
 

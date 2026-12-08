@@ -348,7 +348,7 @@ it("shows the selected Conversation before its newest Run answers, and no part o
     });
   });
 
-// ADR 0108 section 1: a Run that works shows `正在处理…`, also before its Run read answers. The test above shows the
+// A Run that works shows `正在处理…`, also before its Run read answers. The test above shows the
 // result of a Run whose row is completed, and the table test below shows the plan of a Run that works.
 it.each(["queued", "claimed", "paused"] as const)(
   "shows `正在处理…` for the newest Run of a selected Conversation whose row is %s", async (status) => {
@@ -369,7 +369,7 @@ it.each(["queued", "claimed", "paused"] as const)(
   });
 
 // Until the Run read of the newest Run answers, the newest exchange shows only the author message and the status
-// line, also when its row has each shown part. Each part comes with the Run read (ADR 0115, ADR 0112 section 6).
+// line, also when its row has each shown part. Each part comes with the Run read (ADR 0115, ADR 0112).
 const A3_ID = RUNS[2]!.runId;
 const ARTIFACT = id("eb4");
 const PARTS = { result: ".assistant-result", plan: "[data-assistant-plan] li", subruns: "[data-assistant-subrun]",

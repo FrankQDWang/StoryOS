@@ -1,4 +1,4 @@
-//! The records of a Subrun (ADR 0103 section 3A): the Subrun Request, the Subrun row, and the
+//! The records of a Subrun (ADR 0103): the Subrun Request, the Subrun row, and the
 //! Context Assembly of its RunSteps. A Subrun binds the grant, the use binding, the Model
 //! Registration revision, and the Project Instruction revision of its parent Run, and it uses the
 //! Memory pin of its parent Run.
@@ -43,7 +43,7 @@ pub(crate) fn subrun_end(
 }
 
 /// The work of the pending `start_subrun` call `row` of the Run of `claim`, in the transaction
-/// with the fence of that Run (ADR 0103 section 3A). A call with a Subrun Request continues its
+/// with the fence of that Run (ADR 0103). A call with a Subrun Request continues its
 /// Subrun while the Subrun works, and it settles with the result of the Subrun after the Subrun
 /// ended. A call with no Subrun Request is refused when it breaks a rule, and otherwise it starts
 /// its Subrun. `None` means that the call is resolved.

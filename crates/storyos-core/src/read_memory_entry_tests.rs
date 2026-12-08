@@ -160,7 +160,7 @@ fn a_read_gives_the_lines_and_the_exact_text_and_a_missing_entry_is_refused() {
     );
 }
 
-/// ADR 0101 section 5: the result for an entry with an intent has the line `intent` after
+/// ADR 0101: the result for an entry with an intent has the line `intent` after
 /// `changed_at`, and the lines of a conflict flag after it.
 #[test]
 fn a_read_of_an_entry_with_an_intent_gives_the_line_intent() {

@@ -1,4 +1,4 @@
-//! The finish rule of ADR 0091 as ADR 0111 amends it: a Run ends at the response with
+//! The finish rule (ADR 0091, ADR 0111): a Run ends at the response with
 //! a `finish` call that counted, and the argument `answer` of that call is the final answer. Each
 //! request before the last RunStep has `tool_choice: "required"`. The RunStep limit
 //! ends a Run at its last RunStep, whose request has `tool_choice: "none"`.
@@ -35,14 +35,14 @@ macro_rules! no_function_call_facts {
 }
 
 /// The one input of a request after a response of its Run with no function call, after the
-/// current input when that input replaced the earlier input (ADR 0110 section 5).
+/// current input when that input replaced the earlier input (ADR 0110).
 pub const NO_FUNCTION_CALL_INPUT: &str = concat!(
     no_function_call_facts!(),
     ": call a Tool, or call finish with the complete final answer."
 );
 
 /// The Host sentence of the last RunStep: only the two facts, because the instructions of that
-/// request give the one action that is left (ADR 0110 section 5).
+/// request give the one action that is left (ADR 0110).
 pub const NO_FUNCTION_CALL_FACTS: &str = concat!(no_function_call_facts!(), ".");
 
 /// The output of a call other than `finish` in the response with the `finish` call that ended
@@ -63,11 +63,11 @@ pub fn earlier_run_call_output(function_name: &str) -> &'static str {
 pub const MAX_RUN_STEPS: u64 = 24;
 
 /// The count of the last RunSteps of a Run whose decision request has a sentence near the limit
-/// (ADR 0103 section 5).
+/// (ADR 0103).
 const NOTICE_RUN_STEPS: u64 = 4;
 
-/// The place of the RunStep of one request against the limit of RunSteps of its Run (ADR 0103
-/// section 5). `AgentRunKind::run_step_place` gives it.
+/// The place of the RunStep of one request against the limit of RunSteps of its Run (ADR 0103).
+/// `AgentRunKind::run_step_place` gives it.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct RunStepPlace {
     pub max_run_steps: u64,
@@ -77,7 +77,7 @@ pub struct RunStepPlace {
     pub last_step_operation: Option<ToolOperation>,
 }
 
-/// What the sentence near the limit of one decision request says (ADR 0103 section 5).
+/// What the sentence near the limit of one decision request says (ADR 0103).
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum StepLimitNotice {
     /// A RunStep before the last: the count of the RunSteps after it.
@@ -119,7 +119,7 @@ pub enum FinishRuleLimit {
     /// The last RunStep of a Run that ends at its `finish` call.
     Last,
     /// A RunStep of a background Run. Such a Run requires its output call also in its last
-    /// RunStep, and a response with no call opens the next RunStep (ADR 0111 section 2).
+    /// RunStep, and a response with no call opens the next RunStep (ADR 0111).
     Background,
 }
 
@@ -166,7 +166,7 @@ impl RunStepLimit {
 }
 
 /// Whether a final answer is blank: each of its characters is white space by the Unicode
-/// property `White_Space`. A blank answer gives no result (ADR 0111 section 3). The SQL readers of
+/// property `White_Space`. A blank answer gives no result (ADR 0111). The SQL readers of
 /// the final answer use the same set of characters.
 pub fn is_blank_answer(text: &str) -> bool {
     text.chars().all(char::is_whitespace)

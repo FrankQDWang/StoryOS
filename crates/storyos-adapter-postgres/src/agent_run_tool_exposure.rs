@@ -74,7 +74,7 @@ pub(crate) async fn tool_exposure(
         .get(/*idx*/ 0);
     // The captured Conversation Memory Settings of the Run decide the Memory read (ADR 0094).
     // A background Run has no settings, and a Subrun uses the settings of its parent
-    // Run (ADR 0103 section 3A).
+    // Run (ADR 0103).
     let memory_use: bool = client
         .query_one(
             "SELECT EXISTS (SELECT 1 FROM storyos.agent_runs AS run

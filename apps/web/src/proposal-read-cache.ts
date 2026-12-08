@@ -62,7 +62,7 @@ type Entry = { read: Promise<ProposalRead>; locator: ProposalLocator; done?: Pro
  * The Proposal reads of one display for one scope, Chapter, and Server (#2105). At each list answer and at each outcome
  * of a read, the cache removes each read of a listed Proposal that has an outcome and is not current (`currentRead`).
  * An open read stays until its outcome. A read that fails with `again` reads again after a wait: 1 s, doubled to 8 s,
- * and an answer starts the waits again (ADR 0112 section 6).
+ * and an answer starts the waits again (ADR 0112).
  */
 export class ProposalReadCache {
   private readonly entries = new Map<string, Entry>();

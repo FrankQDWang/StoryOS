@@ -111,8 +111,7 @@ impl ModelProviderAdapter for FakeDestination {
             return Ok(summary(create));
         }
         // A Subrun has no author message, so the fake reads the script of its reply from its
-        // brief. The recorded request keeps the brief only as its Context item (ADR 0103 section
-        // 3A).
+        // brief. The recorded request keeps the brief only as its Context item (ADR 0103).
         let recorded = create;
         let subrun;
         let create = if create.purpose == CreatePurpose::Subrun {
@@ -182,7 +181,7 @@ impl ModelProviderAdapter for FakeDestination {
             .iter()
             .map(|tool| tool.name)
             .collect();
-        // The Host sentence takes the place of the Tool outputs (ADR 0110 section 5).
+        // The Host sentence takes the place of the Tool outputs (ADR 0110).
         wire["tool_outputs"] = create
             .tool_outputs
             .iter()
@@ -368,8 +367,8 @@ fn stub_names_unsent_call(create: &CreateRequest) -> bool {
 /// The current input that a request sends, as the tool loop wire sends it: an incremental
 /// continuation with Tool outputs or with the Host sentence sends it only when it changed after
 /// the prior response read it, or when the prior response is the response with the `finish` call
-/// of an earlier Run. A changed input says that it replaces the earlier input (ADR 0085, ADR 0110
-/// section 5, ADR 0111).
+/// of an earlier Run. A changed input says that it replaces the earlier input
+/// (ADR 0085, ADR 0110, ADR 0111).
 fn current_input(create: &CreateRequest) -> serde_json::Value {
     let incremental = create.previous_response_reference.is_some()
         && create.prior_response != storyos_core::PriorResponseCalls::EarlierRun
@@ -431,7 +430,7 @@ fn current_input(create: &CreateRequest) -> serde_json::Value {
 }
 
 /// Records the Reasoning Effort of the Run as the real route sends it: each request except the
-/// probe (ADR 0110 section 1).
+/// probe (ADR 0110).
 fn with_reasoning_effort(wire: &mut serde_json::Value, create: &CreateRequest) {
     let probe = matches!(create.purpose, CreatePurpose::ToolQualification(_));
     if let (Some(effort), false) = (create.route.reasoning_effort, probe) {

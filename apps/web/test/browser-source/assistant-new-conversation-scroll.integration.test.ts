@@ -15,7 +15,7 @@ import { applyTrustedInput } from "../support/browser-command-client.ts";
 import { openPanelHost } from "./assistant-panel-harness.ts";
 import { CHAPTER, OWNER, jsonResponse } from "./scenario.ts";
 
-// ADR 0108 section 1: `新对话` shows an empty new Conversation, and the panel shows the newest message.
+// `新对话` shows an empty new Conversation, and the panel shows the newest message.
 // Each test has its own Project: the page keeps the research reads of a Project (research-turn.tsx), and a test must
 // not use the reads of another test.
 let scope = { owner_user_id: OWNER, project_id: "" };

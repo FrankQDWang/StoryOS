@@ -46,9 +46,9 @@ pub enum ContextPurpose {
     MemoryCapture,
     /// The consolidation pass of the Memory Observations (ADR 0094).
     MemoryConsolidation,
-    /// The intent pass of one character (ADR 0101 section 4).
+    /// The intent pass of one character (ADR 0101).
     IntentPass,
-    /// One RunStep of a Subrun (ADR 0103 section 3A).
+    /// One RunStep of a Subrun (ADR 0103).
     Subrun,
 }
 
@@ -100,12 +100,12 @@ pub enum ContextSourceClass {
     MemoryEntries,
     /// The Memory Observations that a consolidation pass gets (ADR 0094).
     MemoryObservations,
-    /// The Character File that an intent pass gets (ADR 0101 section 4).
+    /// The Character File that an intent pass gets (ADR 0101).
     CharacterFile,
     /// The final answer of an earlier turn of the Conversation (ADR 0102). It is model output, so
     /// it is Data-only Context.
     EarlierAnswer,
-    /// The brief of the `start_subrun` call that started the Subrun (ADR 0103 section 3A). The
+    /// The brief of the `start_subrun` call that started the Subrun (ADR 0103). The
     /// assistant wrote it, so it is Data-only Context.
     SubrunBrief,
 }

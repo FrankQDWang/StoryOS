@@ -52,7 +52,7 @@ traffic. A matching semantic version alone is never sufficient.
 
 Release 1 is the initial persisted baseline. The baseline has no stored
 predecessor. A forward file after the baseline takes the upgrade edge of
-section 9.4 (ADR 0104 section 4). A new installation creates the schema,
+section 9.4 (ADR 0104). A new installation creates the schema,
 catalog, roles, forced-RLS policies, constraints, and administrative records in
 one atomic bootstrap before verification and activation. The migrations
 directory holds the closed SQL source set. The build script sorts the SQL files
@@ -1196,7 +1196,7 @@ activation writes the four phases of the table below, and an upgrade writes
 `preflight`, `forward_migration`, `validate_transaction`, and `activate`.
 `migration_phase_checksums` records each migration file one time, with the
 attempt that applied it, so its rows are the recorded files of the database
-(ADR 0104 section 4). The migrator acquires one
+(ADR 0104). The migrator acquires one
 database-level advisory lock only to exclude another migrator, verifies the
 entire applied checksum chain and every LF-normalized source of the migrations
 directory, and refuses drift.
@@ -1259,7 +1259,7 @@ The role source contains no password or secret material. Runtime credential
 provisioning is a deployment-secret step after the atomic bootstrap. It is not
 part of the SQL source set, a schema default, or a repository fixture.
 
-The baseline is frozen (ADR 0104 section 4). Each later change of the schema
+The baseline is frozen (ADR 0104). Each later change of the schema
 is one forward file after the baseline, and the recorded files of a database
 are the predecessor of the upgrade edge. A forward file sets its role as its
 first statement, because it runs as the admin login in an upgrade and as
@@ -1309,7 +1309,7 @@ NewInstallRequired
   -> Active
 ```
 
-The upgrade edge (ADR 0104 section 4) starts from `Active` with an earlier
+The upgrade edge (ADR 0104) starts from `Active` with an earlier
 identity of the same catalog:
 
 ```text

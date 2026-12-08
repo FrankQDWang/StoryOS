@@ -13,7 +13,7 @@ import type { TestStory } from "../support/http-harness.ts";
 import { queryStoryOSPostgres, stopStoryOSServer } from "../support/node-integration.ts";
 import type { StoryOSServer } from "../support/node-integration.ts";
 
-// ADR 0112 section 5: the Run Watch route with the real Server.
+// ADR 0112: the Run Watch route with the real Server.
 const SEND_TIME = /^: (\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z)$/;
 
 async function startRun(story: TestStory, text: string): Promise<string> {
@@ -117,8 +117,8 @@ async function withRunWatch(title: string, check: (started: StoryOSServer, story
   await drainLeftoverWork();
 }
 
-// The Wake Notifications of the Worker on `storyos_run` make the Server send each change at once (ADR 0112 section
-// 5), so the client gets the second event while the Worker works, before the quiet read 15 seconds after the first.
+// The Wake Notifications of the Worker on `storyos_run` make the Server send each change at once (ADR 0112), so the
+// client gets the second event while the Worker works, before the quiet read 15 seconds after the first.
 test("the Run Watch of a real Run gives the Run read, and after the settlement its last event and the end", () =>
   withRunWatch("Run Watch Novel", async (started, story, runId) => {
     const response = await story.fetchImpl(watchUrl(story, runId), { headers: { accept: "text/event-stream" } });
@@ -149,7 +149,7 @@ test("the Run Watch of a real Run gives the Run read, and after the settlement i
     const last = watch.events.at(-1);
     assert.deepEqual(withoutCorrelation(last?.answer ?? read), withoutCorrelation(settled));
 
-    // ADR 0113 section 1: only the read of one Model Attempt has the evidence, as the Run recorded it.
+    // ADR 0113: only the read of one Model Attempt has the evidence, as the Run recorded it.
     if (settled.model_attempt.kind !== "present") throw new Error("expected the Model Attempt of the Run");
     const attemptId = settled.model_attempt.model_attempt_id;
     const attempt = await client.getAgentRun({ baseUrl: story.baseUrl, projectId: story.projectId, runId,
@@ -181,7 +181,7 @@ test("a client close of a real Run Watch ends the watch with one diagnostic line
       outcome: "client_closed" });
   }));
 
-// ADR 0112 section 3: the Server keeps one listener connection. With its in-process Worker, that one database session
+// ADR 0112: the Server keeps one listener connection. With its in-process Worker, that one database session
 // listens on `storyos_run` for the Run Watches and on `storyos_work` for the Worker.
 test("the Server with its in-process Worker listens on both channels in one database session", async () => {
   await drainLeftoverWork();

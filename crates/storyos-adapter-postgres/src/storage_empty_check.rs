@@ -1,5 +1,4 @@
-//! The check of an empty database before the Release 1 Storage Activation (ADR 0020, ADR 0104
-//! section 5).
+//! The check of an empty database before the Release 1 Storage Activation (ADR 0020, ADR 0104).
 
 /// The schemas of the hosted provider. The sources of the names are the schema list of the image
 /// `supabase/postgres` that `scripts/lib/controlled-postgres.sh` pins and of a new hosted project

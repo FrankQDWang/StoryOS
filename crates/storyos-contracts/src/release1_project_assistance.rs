@@ -91,7 +91,7 @@ pub struct ProjectAssistanceBinding {
 }
 
 /// The display name of a model, its Reasoning Effort values in the order of its profile, and the
-/// default value (ADR 0110 section 3).
+/// default value (ADR 0110).
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
 #[serde(deny_unknown_fields)]
 pub struct ProjectAssistanceModel {

@@ -42,7 +42,7 @@ interface EditorWritingSnapshot {
 }
 
 /** Why the quiet entry did not run a structural command. */
-/** `earlier_base`: a save found a later Revision, and the editor waits for the catch-up (ADR 0107, section 2). */
+/** `earlier_base`: a save found a later Revision, and the editor waits for the catch-up (ADR 0107). */
 export type QuietRefusal = "incomplete_semantic_intent" | "unsettled_input" | "journal_unavailable" | "earlier_base";
 
 /** The only owner of the Pending Edit Projection of one current-writer Editor Session (ADR 0046). */
@@ -156,7 +156,7 @@ export function createEditorSessionWritingController({
   onFailure: (error: unknown) => void;
   /**
    * Runs when a save finds a later Revision on the Server. Later captured input stays visible and held, and the caller
-   * catches up with the text that the editor shows (ADR 0107, section 2). Without it, the save requires attention.
+   * catches up with the text that the editor shows (ADR 0107). Without it, the save requires attention.
    */
   onEarlierBase?: () => void;
   now?: () => number;
@@ -180,7 +180,7 @@ export function createEditorSessionWritingController({
   let failed = false;
   // After a failed edit, later captured input stays visible and held. The Journal refuses appends (ADR 0046).
   let attention = false;
-  // A save found a later Revision (ADR 0107, section 2).
+  // A save found a later Revision (ADR 0107).
   let earlierBase = false;
   // The tab ended input for a catch-up: no input, no new submission, and no Author Undo.
   let inputEnded = false;

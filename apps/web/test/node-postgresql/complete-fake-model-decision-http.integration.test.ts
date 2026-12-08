@@ -41,7 +41,7 @@ const REFUSALS = [
   ["Please run an eval on this.", "eval"],
 ] as const;
 
-/** Only the read of the Model Attempt that the Run read `queried` names has the evidence (ADR 0113 section 1). */
+/** Only the read of the Model Attempt that the Run read `queried` names has the evidence (ADR 0113). */
 async function assertEvidence(baseUrl: string, prepared: { projectId: string; fetchImpl: typeof fetch },
   queried: GetAgentRunResponse, sentContent: string | undefined) {
   assert.equal("evidence" in queried, false);

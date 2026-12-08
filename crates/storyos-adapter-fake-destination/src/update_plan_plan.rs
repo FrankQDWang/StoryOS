@@ -1,4 +1,4 @@
-//! The plan script of the fake model (ADR 0103 section 2). An author message `SCRIPT:update_plan`
+//! The plan script of the fake model (ADR 0103). An author message `SCRIPT:update_plan`
 //! gets one `update_plan` call with the same three step texts in each of its first three
 //! requests: in the first request the first step is `in_progress`, in the second request the
 //! first step is `completed` and the second step is `in_progress`, and in the third request each

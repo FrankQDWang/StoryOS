@@ -27,7 +27,7 @@ pub struct HostToolRegistration {
 /// `read_memory_entry`, and `search_memory`, the output Tool `record_memory_observations` of a
 /// capture, the output Tool `apply_memory_operations` of a consolidation pass (ADR 0094, ADR
 /// 0095), the output Tool `record_character_intent` of an intent pass (ADR 0101), and
-/// `update_plan` (ADR 0103 section 2), and `start_subrun` (ADR 0103 section 3A). The Tools are
+/// `update_plan` and `start_subrun` (ADR 0103). The Tools are
 /// before `finish`.
 /// `ExposureFacts::has_host_tool` decides which of them a RunStep declares.
 pub const HOST_TOOL_REGISTRATION: HostToolRegistration = HostToolRegistration {

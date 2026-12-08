@@ -1,4 +1,4 @@
-// ADR 0107, section 2, item 5: one Editor Session is open in one tab.
+// ADR 0107: one Editor Session is open in one tab.
 
 /**
  * The name of the Web Lock of an Editor Session. The tab that has the Session open holds it, so that no other open tab

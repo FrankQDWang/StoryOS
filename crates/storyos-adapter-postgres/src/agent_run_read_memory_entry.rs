@@ -1,6 +1,6 @@
 //! The in-process execution of a `read_memory_entry` call (ADR 0094). It reads the
 //! current version of the entry with the number of the call in the Project of the Run, with the
-//! current intent only for a Run of the author (ADR 0101 section 5), and it
+//! current intent only for a Run of the author (ADR 0101), and it
 //! settles the call with that version and writes one read row in the Tool Gateway transaction
 //! that settles it, or it refuses the call. It writes no Outbound Disclosure Event. No diagnostic
 //! records a value of an entry (ADR 0047).
