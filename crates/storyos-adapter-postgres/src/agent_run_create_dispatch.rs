@@ -54,35 +54,15 @@ pub(crate) async fn record_create(
                 RejectionCondition::InputTooLong | RejectionCondition::NoCondition => None,
             }
             .filter(|_| !probe && request.previous_response_reference.is_some());
-            return match reference_condition {
-                Some(reference_condition) => {
-                    let rejection = condition.text(&detail);
-                    record_continuation_rejection(
-                        client,
-                        claim,
-                        run,
-                        dispatch,
-                        request,
-                        reference_condition,
-                        &rejection,
-                    )
-                    .await
-                }
-                None => {
-                    let settlement = CreateSettlement::Rejected {
-                        condition,
-                        detail: &detail,
-                    };
-                    persist_create_result(
-                        client,
-                        claim,
-                        run,
-                        no_response(dispatch, settlement),
-                        retained,
-                    )
-                    .await
-                }
+            let Some(confirmed) = reference_condition else {
+                let detail = detail.as_str();
+                let result =
+                    no_response(dispatch, CreateSettlement::Rejected { condition, detail });
+                return persist_create_result(client, claim, run, result, retained).await;
             };
+            let rejection = (confirmed, condition.text(&detail));
+            return record_continuation_rejection(client, claim, run, dispatch, request, rejection)
+                .await;
         }
     };
     let declared: Vec<_> = request
@@ -466,8 +446,7 @@ async fn record_continuation_rejection(
     run: &RunPhaseRow,
     dispatch: &DispatchClaim,
     request: &CreateRequest,
-    reference_condition: &str,
-    rejection: &str,
+    (reference_condition, rejection): (&str, String),
 ) -> Result<WorkPhase, CompleteAgentRunError> {
     client
         .execute(

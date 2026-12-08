@@ -220,7 +220,7 @@ impl ModelProviderAdapter for NoToolChoice {
                 tool_choice: ToolChoice::None,
                 ..create.clone()
             }),
-            other => other.clone(),
+            DestinationRequest::Retrieve(_) | DestinationRequest::Abort(_) => request.clone(),
         };
         FakeDestination.prepare(&request).await
     }

@@ -24,9 +24,10 @@ use storyos_core::ModelAdapter;
 
 const EXECUTION_PROFILE: &str = "storyos.volcengine-agent-plan.execution.v1";
 
-/// The rejection of a prior response reference that the destination does not have
-/// (live observation, 2026-10-12). It does not tell an expired reference from another one.
-const PREVIOUS_RESPONSE_NOT_FOUND: &str = "http_400:InvalidParameter.PreviousResponseNotFound";
+/// The native code of an HTTP 400 rejection of a prior response reference that the destination
+/// does not have (live observation, 2026-10-12). It does not tell an expired reference from
+/// another one.
+const PREVIOUS_RESPONSE_NOT_FOUND: &str = "InvalidParameter.PreviousResponseNotFound";
 
 /// The start of the native message of an input above the model window (live observation,
 /// 2026-10-14). Its code `InvalidParameter` is the same as for other parameter errors.
@@ -190,7 +191,8 @@ impl<R: CredentialResolver> ModelProviderAdapter for AgentPlanResponses<R> {
                 };
             }
         };
-        let mut observation = match send(Method::Post(body), &url, &credential, timeout).await {
+        let post = Method::Post { body, continues };
+        let observation = match send(post, &url, &credential, timeout).await {
             Sent::Settled(observation) => observation,
             Sent::Accepted(response) => match stream {
                 Some(mapping_revision) => {
@@ -213,13 +215,6 @@ impl<R: CredentialResolver> ModelProviderAdapter for AgentPlanResponses<R> {
                 },
             },
         };
-        if let Observation::Rejected { condition, detail } = &mut observation
-            && continues
-            && *condition == RejectionCondition::NoCondition
-            && detail.as_str() == PREVIOUS_RESPONSE_NOT_FOUND
-        {
-            *condition = RejectionCondition::ContinuationUnusable;
-        }
         if let Observation::Terminal(response) = &observation
             && !response.items.is_empty()
         {
@@ -323,7 +318,11 @@ async fn retrieve(url: &str, credential: &ResolvedCredential, timeout: Duration)
 }
 
 enum Method {
-    Post(String),
+    /// `continues` is true when the request names a prior response.
+    Post {
+        body: String,
+        continues: bool,
+    },
     Get,
 }
 
@@ -348,8 +347,15 @@ async fn send(
     };
     // A failed read is OutcomeUnknown, also a timeout before the connection. It proves nothing.
     let read = matches!(method, Method::Get);
+    let continues = matches!(
+        method,
+        Method::Post {
+            continues: true,
+            ..
+        }
+    );
     let request = match method {
-        Method::Post(body) => client
+        Method::Post { body, .. } => client
             .post(url)
             .header(reqwest::header::CONTENT_TYPE, "application/json")
             .body(body),
@@ -369,7 +375,8 @@ async fn send(
     }
     if !status.is_success() {
         let bytes = response.bytes().await;
-        let (condition, detail) = rejection(status.as_u16(), bytes.as_deref().unwrap_or_default());
+        let body = bytes.as_deref().unwrap_or_default();
+        let (condition, detail) = rejection(status.as_u16(), body, continues);
         return Sent::Settled(Observation::Rejected { condition, detail });
     }
     Sent::Accepted(response)
@@ -389,8 +396,10 @@ fn single_request_client(timeout: Duration) -> Option<reqwest::Client> {
 }
 
 /// The condition, and the HTTP status and the native error code as the detail. The Provider
-/// message text is not kept. An input above the model window gets the `InputTooLong` condition.
-fn rejection(status: u16, body: &[u8]) -> (RejectionCondition, String) {
+/// message text is not kept. An input above the model window gets the `InputTooLong` condition,
+/// and a continuation whose prior response the destination does not have gets
+/// `ContinuationUnusable`.
+fn rejection(status: u16, body: &[u8], continues: bool) -> (RejectionCondition, String) {
     let error = serde_json::from_slice::<serde_json::Value>(body)
         .ok()
         .and_then(|body| body.get("error").cloned());
@@ -407,14 +416,16 @@ fn rejection(status: u16, body: &[u8]) -> (RejectionCondition, String) {
                     .chars()
                     .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '-'))
         });
+    let condition = if too_long {
+        RejectionCondition::InputTooLong
+    } else if continues && status == 400 && code.as_deref() == Some(PREVIOUS_RESPONSE_NOT_FOUND) {
+        RejectionCondition::ContinuationUnusable
+    } else {
+        RejectionCondition::NoCondition
+    };
     let detail = match code {
         Some(code) => format!("http_{status}:{code}"),
         None => format!("http_{status}"),
-    };
-    let condition = if too_long {
-        RejectionCondition::InputTooLong
-    } else {
-        RejectionCondition::NoCondition
     };
     (condition, detail)
 }
