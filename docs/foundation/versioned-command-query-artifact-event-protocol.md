@@ -10,8 +10,6 @@ Primary-source evidence: [Versioned HTTP, SSE, schema, digest, and MCP protocol 
 
 Security input: [StoryOS Service, Client, and External Trust Boundaries Threat Model](storyos-service-client-external-trust-boundaries-threat-model.md)
 
-> **Superseded note:** [ADR 0092](../adr/0092-remove-streamed-proposal-generation.md) removes streamed Proposal generation. The rules of this document for `PauseProposalGeneration`, `ContinueProposalGeneration`, and `CompleteReadyPartialProposal` are historical. A Proposal opens complete, and each Proposal Revision is `ready`.
-
 ## 1. Purpose and authority
 
 This specification fixes the Foundation wire contract shared by the StoryOS
@@ -574,9 +572,8 @@ It is a planned operation of
 [section 7.1.2](#712-planned-operations-of-later-stages).
 
 The catalog also records the exact public exclusions. Internal
-`AppendProposalGenerationBatch`, `PauseProposalGeneration`, and
-`ValidateProposal` operations remain producer/Core contracts, while
-Tool/MCP/Skill/App execution and Provider/embedding/research dispatch remain
+`AppendProposalGenerationBatch` and `ValidateProposal` operations remain
+producer/Core contracts, while Tool/MCP/Skill/App execution and Provider/embedding/research dispatch remain
 Host/Worker/Adapter contracts. None receives a public `/api/v1` route in
 Release 1.
 
@@ -592,12 +589,7 @@ meaning:
 | `RejectProposalOperations` | Manuscript Revision and Proposal State Machine | `/proposals/{proposal_id}/rejections` | exact selected pending operations and rejection events |
 | `WithdrawProposal` | Manuscript Revision and Proposal State Machine | `/proposals/{proposal_id}/withdrawals` | author cause or exact current-producer cause only |
 | `SupersedeProposal` | Manuscript Revision and Proposal State Machine | `/proposals/{proposal_id}/supersessions` | exact replacing Proposal and current head; terminal `superseded` closure |
-| `CompleteReadyPartialProposal` | Manuscript Revision and Proposal State Machine | `/proposals/{proposal_id}/generation-completions` | exact `ready_partial` generation and candidate digest |
-| `ContinueProposalGeneration` | Manuscript Revision and Proposal State Machine | `/proposals/{proposal_id}/generation-continuations` | synchronous generation-axis transition; a fresh generation ID is returned |
 | `UndoLatestAuthorAction` | Manuscript Revision and Proposal State Machine | `/author-actions/undo` | one unified newest-first frontier; compensation or reversal remains typed |
-
-[ADR 0098](../adr/0098-remove-the-three-proposal-recovery-commands-that-no-client-sends.md) removes `ReplanProposal`, `ReopenWithdrawnProposal`, and
-`ReopenRejectedOperations`. The rules of this document for them are historical.
 
 `SupersedeProposal` is a planned operation of
 [section 7.1.2](#712-planned-operations-of-later-stages). The generated catalog
@@ -619,8 +611,7 @@ producer. The catalog's discriminated request/response schemas encode
 these profiles; it does not duplicate the Core state machine.
 
 All exact retries return the original typed settlement and event identities.
-A terminal `RequiresReconfirmation` carries no Host draft reference: StoryOS
-creates no Recovery Draft ([ADR 0077](../adr/0077-remove-the-host-created-recovery-draft.md)). Every Release 1 editor command in the catalog
+Every Release 1 editor command in the catalog
 excludes `Accepted` from its acknowledgement union; `Accepted` remains an
 asynchronous-operation acknowledgement for the catalogued long-running
 Agent-run, Proposal production, human-readable manuscript export, and portable
@@ -669,9 +660,8 @@ CommandMeta {
 }
 ```
 
-An editor command names its Editor Session. No command names a Project writer
-generation, and no Editor Session is read-only because another Editor Session
-exists (ADR 0107).
+An editor command names its Editor Session. No Editor Session is read-only
+because another Editor Session exists (ADR 0107).
 
 The client-contract and security-policy revisions are closed equality claims
 from the deployed application assets. The Server derives their accepted values
@@ -1125,8 +1115,6 @@ filter only after authorization. Internal Worker queues, lease traffic,
 Mailbox messages, Adapter frames, Provider tokens, and progress noise are not
 public Project Activity Events.
 
-[ADR 0073](../adr/0073-remove-the-refused-edit-draft-and-the-inline-proposal.md) removes the Refused Edit Draft creation record
-`storyos.event.refused-edit-draft-created.v1` and the query `getRefusedEditDraft`.
 Each public Event uses the Project Activity profile.
 
 ### 10.2 Durable Event envelope
@@ -2125,7 +2113,7 @@ with no `evidence` field, and each event of the Run Watch is the same read
 pagination, current redaction, and non-oracular Scope checks apply.
 Provider identifiers are evidence, never public authorization or Core identity.
 
-ADR 0084 withdrew the Provider-hosted Operation. The protocol has no
+StoryOS performs no Provider-hosted Operation (ADR 0084). The protocol has no
 `ProviderHostedOperation` record and no whole-operation hosted admission. A
 StoryOS model request carries no Provider-side tool field. A native response
 item of a type that the request did not ask for makes the Agent Decision
@@ -2136,8 +2124,7 @@ later use.
 
 The planned `decideApproval` route of
 [section 7.1.2](#712-planned-operations-of-later-stages) uses request/response v2 for one closed target:
-`tool_call { tool_call_id, request_digest }`. ADR 0084 withdrew the
-`provider_hosted_operation` target with the operation. Scope and authority
+`tool_call { tool_call_id, request_digest }`. Scope and authority
 evidence bind the complete target. The Approval query/Event projection
 preserves the target and exact request digest; the Approval Event schema
 advances to v2. This is a planned schema change of the later Stage that adds
@@ -2226,7 +2213,7 @@ Observations with `record_memory_observations`. A consolidation pass gets each
 current entry with its text and the waiting observations in its request, and it
 applies its operations with `apply_memory_operations`. Each written version has
 its cause, and each applied write increases the Memory revision of the Project
-by one. No Artifact, no Memory Note, and no generated document set holds Agent
+by one. No Artifact and no generated document set holds Agent
 Memory, and no public command starts a capture or a consolidation. The
 [Memory owner](fiction-memory-and-research-provenance-semantics.md) and ADR 0094
 give the complete model.
@@ -3043,15 +3030,13 @@ All rows bind the same-release profile; additive does not permit mixed releases.
 | `ModelContinuationBinding`, context evidence, active compaction records | Ledger; later owning Rust modules | planned projections through Agent Run v2; no independent public schema | new records; security-sensitive continuation, disclosure, cancellation, and recovery bindings | Stage 3; Stage 4 Provider proof |
 | `storyos.command.decide-approval.{request,response}.v1` → `.v2` | Ledger; later Rust | planned Wire set | breaking closed ToolCall target; security-sensitive | later Stage with an effect outside the Project grant (ADR 0084) |
 | `storyos.event.approval-decision-recorded.v1` → `.v2` | Ledger; later Rust | planned Wire set | breaking target meaning; security-sensitive; Activity envelope v1 stays | later Stage with an effect outside the Project grant (ADR 0084) |
-| `ProviderHostedOperation` and whole-operation admission/accounting | none | none | withdrawn by ADR 0084; no record, projection, or schema | none |
 | `updateContextControls`, `storyos.command.update-context-controls.{request,response}.v1`, `storyos.event.context-controls-updated.v1` → retired | Ledger and Rust challenge targets | current profile bindings; no legacy feature schema emitted | breaking removal without alias; old challenge target is refused now | Protocol now; Stage 7 removes legacy semantics |
 | none → `storyos.command.update-conversation-memory-settings.{request,response}.v1` | Ledger and Rust challenge targets; later Rust payload | current profile bindings; planned Wire set | additive route; security-sensitive author, revision, and atomic idle gate | Protocol binding now; Stage 7 behavior |
 | none → `storyos.query.conversation-memory.{request,response}.v1` | Ledger; later Rust | planned Wire set | additive Query; security-sensitive scoped inspection and source availability | Stage 7 |
 | none → `storyos.event.conversation-memory-settings-updated.v1` | Ledger; later Rust | planned Wire set | additive Event with closed revision meaning; security-sensitive | Stage 7 |
-| none → `storyos.event.memory-note-recorded.v1` and `storyos.event.memory-maintenance-settled.v1` | Ledger and internal-producer validator; later Rust | planned Wire set | additive Events; exact source/publication and closed outcomes; no public generation command | Stage 7 |
-| none → `storyos.artifact.memory-document.v1` and `storyos.artifact.memory-note.v1` | Ledger; later Rust | planned Wire set for content schemas | additive Tool Artifact payloads; existing envelope unchanged; source restrictions remain | Stage 7 |
+| none → `storyos.event.memory-maintenance-settled.v1` | Ledger and internal-producer validator; later Rust | planned Wire set | additive Event; exact source/publication and closed outcomes; no public generation command | Stage 7 |
+| none → `storyos.artifact.memory-document.v1` | Ledger; later Rust | planned Wire set for content schemas | additive Tool Artifact payload; existing envelope unchanged; source restrictions remain | Stage 7 |
 | current challenge target list and release/profile component digests | Rust `project_command_targets.rs`, `release1.rs`, `release1_artifacts.rs`; Ledger | current release profile, profile goldens, OpenAPI metadata | breaking same-release hard cut; challenge/profile schema ids stay; implemented editor DTOs stay | Protocol now |
-| protocol revision/digest and operation mappings in persistence catalog | persistence catalog and its owning document | packaged catalog embedding; no DDL or migration output | breaking Storage Activation identity as stated above; table and migration-chain identities stay | Protocol references now; storage upgrade owner |
 
 The storage and retention owners receive the record and Event deltas above;
 the release owner receives the stage boundaries and still fixes defaults.
@@ -3059,7 +3044,7 @@ the release owner receives the stage boundaries and still fixes defaults.
 Storage must map Conversation identities/settings and publication concurrency
 to its existing families, remove obsolete Memory Candidate/Admission/Suppression
 families, and own export/restore, unavailable sets, and rebuild. Retention owns
-document/Note/job lifetimes, copy restrictions, and active versus historical
+document/job lifetimes, copy restrictions, and active versus historical
 compaction. These remain explicit downstream work, not completed by this ledger.
 
 No new ADR is required: this specification is the designated owner of the

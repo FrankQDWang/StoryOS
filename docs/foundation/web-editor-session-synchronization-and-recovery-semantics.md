@@ -12,8 +12,6 @@
 - Trust boundary: [StoryOS Service, Client, and External Trust Boundaries Threat Model](storyos-service-client-external-trust-boundaries-threat-model.md)
 - Verification: [Deterministic Verification and Failure-Recovery Gates](deterministic-verification-and-failure-recovery-gates.md)
 
-> **Superseded note:** [ADR 0092](../adr/0092-remove-streamed-proposal-generation.md) removes streamed Proposal generation. The rules of this document for the projections of `ContinueProposalGeneration` and `CompleteReadyPartialProposal` are historical. A Proposal opens complete, and each Proposal Revision is `ready`.
-
 ## 1. Purpose, authority, and owner boundary
 
 This specification is the sole owner of Web Editor Session identity and
@@ -73,12 +71,11 @@ Server-held binding.
 
 ### 2.2 Each Editor Session writes
 
-ADR 0107 removes the writer lock of the Project. Each open Editor
-Session of a Project can send each writer command: Author Edit, Set Current
-Chapter, the structural commands, Acceptance, rejection, withdrawal, and
-Author Undo. No Editor Session is a read-only observer. The Server keeps no
-writer generation, and no request form or Editor Session read carries a
-writer state. No takeover command exists.
+Each open Editor Session of a Project can send each writer command: Author
+Edit, Set Current Chapter, the structural commands, Acceptance, rejection,
+withdrawal, and Author Undo. No Editor Session is a read-only observer. The
+Server keeps no writer generation, and no request form or Editor Session read
+carries a writer state. No takeover command exists.
 
 These checks stay: the Command Challenge and its rate classes, idempotency,
 the exact Project Scope, the protected Client Session binding, the exact
@@ -265,9 +262,7 @@ load opens that Chapter at the Server base of the stored Session, as a tab that
 stayed open does, and shows the text of the group there in its recovery state.
 
 The Admissions, Receipts, and Activity of a writer takeover from before ADR
-0107 stay in the store, and the Activity stream replays them. The migration
-`0003_each_editor_session_writes.sql` removes the writer table and the writer
-column of an Admission.
+0107 stay in the store, and the Activity stream replays them.
 
 ### 2.3 Ordering domains remain separate
 
@@ -319,8 +314,6 @@ never rewrites its Editor Session. This preserves the ubiquitous-language
 definition of Local Edit Journal as one Project Scope and Editor Session while
 retaining one Project-wide local order for deterministic cross-tab
 reconciliation. Each open partition admits a `CompletedIntentRecord`.
-IndexedDB version 6 removes the writer generation from the partition, the
-records, and the groups (ADR 0107).
 
 ### 3.2 Immutable intent records
 
@@ -448,7 +441,7 @@ not show the text of that Journal, and the readable export of the Server text
 stays available.
 
 An `ExplicitEditorCommandRecord` durably represents Acceptance,
-rejection, withdrawal, supersede, continuation, completion,
+rejection, withdrawal, supersede,
 Author Undo, or another explicit editor command before network
 submission. It is never coalesced. Before Admission, its protected transport
 attempts may only finish that same already-confirmed submission; after
@@ -1221,7 +1214,7 @@ The attempt-to-GC closure matrix is:
 | applied `ApplyAuthorEdit` v2 or v3 response, including from the outcome Query, exact replay, or fresh-challenge resend | `TerminalResolved { Committed }` / `AppliedReceiptSettled` | collect the attempt capsule; journal GC waits for applied Activity/Snapshot convergence and successor proof |
 | zero-authority `ApplyAuthorEdit` v2 or v3 response, including from the outcome Query, exact replay, or fresh-challenge resend | `TerminalResolved { Committed }` / `ZeroAuthorityReceiptSettled` | collect the attempt capsule; never wait for or fabricate Activity; journal GC still requires the result-visible branch and an exact successor proof |
 | other editor `Committed` response | `TerminalResolved { Committed }` / `OtherEditorReceiptSettled` | retain its Receipt/Activity convergence and successor rules |
-| `RequiresReconfirmation`, including after a supplied settlement query | `TerminalResolved { RequiresReconfirmation }` / matching terminal settlement | collect the attempt capsule; journal GC waits for the visible terminal surface and section 9's exact successor rule |
+| `RequiresReconfirmation`, including after a supplied settlement query | `TerminalResolved { RequiresReconfirmation }` / matching terminal settlement | collect the attempt capsule; journal GC waits for the visible terminal surface and section 11's exact successor rule |
 
 The original capsule is collected only after a replayable response observation,
 an outcome Query `Committed` or `RejectedNoAdmission` observation, or positive
@@ -1338,7 +1331,7 @@ selects the replaceable Release 1 window and ceilings. The current
 `storyos.editor-contract.release-1.v3` retains that legacy policy and the request
 digest binding. The retained v2 Journal read-only recovery boundary is
 specified in the [Refused Edit Input profile](refused-edit-input-release-1-profile.md).
-ADR 0073 removes the structured-source input of that profile. The selection is conservative prerelease policy, not a permanent
+The selection is conservative prerelease policy, not a permanent
 or real-user-validated product default.
 
 The positive long-session case is therefore reachable: 240 consecutive typing
@@ -1668,10 +1661,8 @@ The result consumer is likewise closed:
 | `AcceptProposal.Conflicted` | project its exact `ProposalConflict`; expose accept/reject/copy as the `ProposalConflict` row above |
 | `AcceptProposal.Refused` | project the exact returned current target; expose only controls permitted by that current state and never imply Acceptance. After a Core refusal, the status line of the open Proposal shows the refusal text until the next decision or a new Proposal Revision. For `missing_target`, the text tells that the target paragraph is not in the Chapter and that Reject closes the Proposal. getProposal does not return the Core refusal, so the text stays through a reload only from the Local Edit Journal of the same browser profile and journal partition. |
 | `RejectProposalOperations` applied | selected Operations become `rejected`; remove their accept/reject controls |
-| `WithdrawProposal` applied | closure becomes `withdrawn`; remove accept/reject/continue/complete and expose only supersede when current state permits |
+| `WithdrawProposal` applied | closure becomes `withdrawn`; remove accept/reject and expose only supersede when current state permits |
 | `SupersedeProposal` applied | project terminal `superseded`; remove every active Proposal control |
-| `ContinueProposalGeneration` applied | project the new Generation ID and `generating`; remove controls bound to the prior Generation ID and disable Acceptance until a later exact ready/valid state |
-| `CompleteReadyPartialProposal` applied | project `ready` for the same current Revision with every other returned axis preserved; remove the stale complete control and derive Acceptance only from current validation/closure/resolution |
 | any explicit decision `Refused`, `Conflicted`, or `NoEffect` | project the returned `DecisionCurrentTarget` and condition exactly; allocate no lifecycle change locally and derive controls only from that returned current target |
 | exact retry of any settled explicit command | replay the same Receipt, event identities, Heads, and controls; create no duplicate transition or surface |
 
@@ -1714,10 +1705,8 @@ command with a new Admission.
 
 ## 9. Local recovery
 
-StoryOS has no Host-created Recovery Draft
-([ADR 0077](../adr/0077-remove-the-host-created-recovery-draft.md)). No route,
-request field, upload, or Host Artifact preserves recovered author-edit bytes.
-A terminal `RequiresReconfirmation` carries no draft reference. Its settlement
+No route, request field, upload, or Host Artifact preserves recovered
+author-edit bytes. The settlement of a terminal `RequiresReconfirmation`
 creates no Artifact, no Core edit invocation, and no Author Action.
 
 The unsent author text stays in the browser: a Local Edit Journal record or
@@ -2000,8 +1989,7 @@ advisory until their numerical values are accepted by the appropriate owner.
     Editor Session. A Delete Chapter that leaves a Current Chapter moves the
     base of each Editor Session on the removed Chapter to that Chapter, and
     no other base. Each other deletion moves no base.
-14. StoryOS creates no Recovery Draft ([ADR 0077](../adr/0077-remove-the-host-created-recovery-draft.md)).
-    Browser-only journal and in-memory bytes have no Release-1 Host
+14. Browser-only journal and in-memory bytes have no Release-1 Host
     ingress.
 15. Journal payload collection requires terminal settlement, the applicable
     applied convergence or zero-authority result-visible proof, an exact durable
@@ -2053,10 +2041,7 @@ key, or Admission. The old source remains available when the new edit settles.
 #### Stage 3 delivery scope, 2026-10-02
 
 The author approved local terminal recovery and explicit manual re-entry in
-Issue [266](https://github.com/FrankQDWang/StoryOS/issues/266). Server RecoveryDraft
-creation was deferred to Issue
-[881](https://github.com/FrankQDWang/StoryOS/issues/881). On 2026-10-31 the author
-decided not to build it, and [ADR 0077](../adr/0077-remove-the-host-created-recovery-draft.md) removes it. This delivery note
+Issue [266](https://github.com/FrankQDWang/StoryOS/issues/266). This delivery note
 does not change the seven-state
 prototype. The delivered refusal and conflict states and the separate local
 recovery flow retain their own evidence under Issue

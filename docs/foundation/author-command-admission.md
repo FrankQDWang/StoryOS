@@ -69,8 +69,7 @@ One `AuthorCommandAdmission` binds all of these fields:
   `session_generation`;
 - the accepted `client_contract_revision` and `security_policy_revision`;
 - `editor_session_id` when the command is editor-bound, otherwise an explicit
-  not-applicable value. No Admission names a Project writer generation
-  (ADR 0107);
+  not-applicable value;
 - one closed `author_action_class`;
 - `api_major`, method, `route_template`, `command_schema`, and exact
   `command_kind`;
@@ -231,9 +230,7 @@ After validated storage proves that no Receipt exists, recovery must append
   `command_payload`.
 
 Visible reconfirmation keeps the complete unsent direct-edit text only in the
-browser Local Edit Journal, and the local recovery panel shows it. StoryOS
-creates no Recovery Draft, and the outcome carries no draft reference
-([ADR 0077](../adr/0077-remove-the-host-created-recovery-draft.md)). The old Admission stays terminal. A later
+browser Local Edit Journal, and the local recovery panel shows it. The old Admission stays terminal. A later
 author-confirmed edit is a new command with a new Admission. The Web Editor
 Session owner defines journal, projection, local recovery presentation,
 and local garbage collection; it cannot weaken these invocation

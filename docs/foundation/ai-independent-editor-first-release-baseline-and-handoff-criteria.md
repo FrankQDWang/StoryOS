@@ -86,7 +86,7 @@ linked contract continues to define what that capability means.
 | Context Assembly, retrieval eligibility, projection, manifests, disclosure, and destination attempts | [Context Assembly, Retrieval, and Outbound Disclosure Semantics](context-assembly-retrieval-and-outbound-disclosure-semantics.md) |
 | Responses continuation, typed output, capability combinations, and bounded recovery | [ADR 0033](../adr/0033-use-volcengine-responses-for-the-first-real-model-path.md) |
 | One StoryOS ToolCall path and no Provider-hosted Operation | [ADR 0084](../adr/0084-execute-the-research-tool-in-storyos-and-perform-no-provider-hosted-operation.md), which narrows [ADR 0034](../adr/0034-bound-provider-hosted-tool-operations.md) |
-| Background Memory, documents, Notes, source evidence, and independent conversation settings | [Fiction Memory and Research Provenance Semantics](fiction-memory-and-research-provenance-semantics.md) and [ADR 0035](../adr/0035-use-background-generated-project-memory.md) |
+| Background Memory, documents, source evidence, and independent conversation settings | [Fiction Memory and Research Provenance Semantics](fiction-memory-and-research-provenance-semantics.md) and [ADR 0035](../adr/0035-use-background-generated-project-memory.md) |
 | Author-facing discovery-writing intent and Proposal request interpretation | [Plain-Language Discovery-Writing Assistance Semantics](plain-language-discovery-writing-assistance-semantics.md) |
 | AgentRun, Tool, MCP, Skill, Model Gateway, and external-destination meaning | The existing AgentRun, Tool/MCP, and Model Gateway contracts named by [the current product map](https://github.com/FrankQDWang/StoryOS/issues/1) |
 | Threat boundaries, Host/Origin, credential references, and disclosure safety | [StoryOS Service, Client, and External Trust Boundaries](storyos-service-client-external-trust-boundaries-threat-model.md) |
@@ -178,8 +178,8 @@ Project override or inherited policy. The [conversation protocol](versioned-comm
 owns their meaning, revisions, atomic idle gate, and Run binding.
 
 Stage 3 creates the conversation and these initial settings with Run admission.
-Stages 3 through 6 record the settings but execute no Memory read, extraction,
-consolidation, or Memory Note Tool. Stage 7 activates those capabilities under
+Stages 3 through 6 record the settings but execute no Memory read, extraction, or
+consolidation. Stage 7 activates those capabilities under
 the recorded settings and current source, authority, budget, and disclosure
 gates. Activation does not replace existing settings revisions or grants.
 Defaults are not permission to send data to an unapproved destination.
@@ -197,7 +197,7 @@ disclosure. Ordinary writing needs no Memory setup or per-item confirmation.
 | 3 | Real conversation, Host, Context, persistence, AgentRun, and Proposal boundaries with a Contract-Faithful Fake Destination; typed streams, incremental/full input, current target and instruction updates, active compaction, continuation, and recovery fences. |
 | 4 | One qualified Agent Plan Responses journey with native continuation, streaming, valid caching behavior, response retrieval, truthful use evidence, and the accepted expiry and unknown-create recovery policies. |
 | 5 | StoryOS ToolCalls through the one Tool Gateway, with no Provider-hosted Operation (ADR 0084); native function/result correlation, research evidence, enforced bounds, and uncertain effects. |
-| 7 | Background extraction and consolidation, complete Memory Publications, document/Note inspection, selective recall, independent settings, source restrictions, and Memory lifecycle/export/restore. |
+| 7 | Background extraction and consolidation, complete Memory Publications, document inspection, selective recall, independent settings, source restrictions, and Memory lifecycle/export/restore. |
 
 Each stage must qualify the resource and retention profiles needed by its new
 work before that work is enabled. Stage 3 uses controlled fake workloads;
@@ -237,7 +237,7 @@ prototype, a complete editor, or a disguised product launch.
 | S1-REQ-001 | Open one controlled Project and a bounded current chapter through the protected StoryOS Web Client and real Server/Core/PostgreSQL boundary. A controlled seed or initialization helper may limit setup, but it cannot replace production authority. | PostgreSQL, Protocol, Web Editor Session, and trust-boundary owners |
 | S1-REQ-002 | Capture supported manual author input, including typing, paste, cut, delete, selection replacement, and the supported Chinese/English IME composition boundary, into the real Editor Session and Project Scope-bound Local Edit Journal. | Web Editor Session and Author Command Admission owners |
 | S1-REQ-003 | Submit one bounded direct edit through the real Author Command Admission and Core transition, producing the existing authoritative revision, Receipt, Project Activity observation, and visible pending-to-settled save state. | Author Command Admission, Core, Protocol, and PostgreSQL owners |
-| S1-REQ-004 | Preserve saved and unsettled author work across a bounded reload or process/restart recovery exercise, including the existing recovery-draft or reconfirmation meaning where the owning contracts require it. | Web Editor Session, Core, Protocol, and retention owners |
+| S1-REQ-004 | Preserve saved and unsettled author work across a bounded reload or process/restart recovery exercise, including the existing reconfirmation meaning where the owning contracts require it. | Web Editor Session, Core, Protocol, and retention owners |
 | S1-REQ-005 | Enforce exact User and Project Scope, protected Host/Origin/session identity, input bounds, forced-RLS authority, and no credential or cross-Scope leakage on the exercised path. | Trust-boundary, PostgreSQL, Protocol, and Admission owners |
 | S1-REQ-006 | Produce attributable evidence that the exercised browser, Server, Core, and PostgreSQL path is the production-shaped path and that no disposable substitute is being treated as authority. | Repository governance and all exercised semantic owners |
 
@@ -300,7 +300,7 @@ authorize any Stage 2 capability or AI work.
 | S1-EVD-001 | Contract and baseline crosswalk proving the exercised path's semantic owner, exact revision, Project Scope, and production source. |
 | S1-EVD-002 | Browser integration evidence for input, IME composition, Local Edit Journal durability, pending projection, and save-state convergence. |
 | S1-EVD-003 | Core and persistence evidence for Admission, atomic settlement, Receipt, authoritative revision, Project Activity, and idempotent acknowledgement meaning. |
-| S1-EVD-004 | Recovery/replay evidence for reload or restart with settled and unsettled work, including the owning recovery-draft, reconfirmation, fence, or resync result. |
+| S1-EVD-004 | Recovery/replay evidence for reload or restart with settled and unsettled work, including the owning reconfirmation, fence, or resync result. |
 | S1-EVD-005 | Isolation and trust evidence for Host/Origin/session, exact Project Scope, forced RLS, bounds, secret exclusion, and non-oracular refusal. |
 | S1-EVD-006 | Reviewable provenance proving no prototype, in-memory authority, test Adapter, local-file authority, or .reference/** substitute entered the production claim. |
 
@@ -319,10 +319,10 @@ initialization through export, not merely prove one write path.
 | ID | Required capability | Normative owner |
 | --- | --- | --- |
 | S2-REQ-001 | Work from a new or controlled Project initialization with AI, Agent, model, Provider, Tool, MCP, research, embedding, and network-dependent AI capabilities disabled. Manual writing must not require AI configuration. | Project/identity, PostgreSQL, Protocol, and Web Editor Session owners |
-| S2-REQ-002 | Create, open, and rename the Project through the existing typed author-command and persistence paths, with exact User and Project Scope binding. Release 1 has no Project archive command ([ADR 0078](../adr/0078-remove-the-archive-project-command-and-the-archived-project-state.md)). | Project domain, Admission, Core, Protocol, and PostgreSQL owners |
+| S2-REQ-002 | Create, open, and rename the Project through the existing typed author-command and persistence paths, with exact User and Project Scope binding. | Project domain, Admission, Core, Protocol, and PostgreSQL owners |
 | S2-REQ-003 | Create, rename, reorder, remove, and navigate volumes and chapters without losing pending editor work. An admitted author command can make another eligible Chapter current; install its authorized base and preserve unsettled input in the same Editor Session. Write in more than one Chapter and reopen the Project at its authoritative current Chapter with truthful save state. Presentation selection alone is not the current-Chapter transition. | Web Editor Session, Protocol, Core, and PostgreSQL owners |
 | S2-REQ-004 | Directly write and revise supported manuscript blocks with typing, paste, cut, selection replacement, split, join, move, retype, keyboard navigation, clipboard, undo, and Chinese and English IME behavior. | Web Editor Session, Admission, Core, Artifact, and Protocol owners |
-| S2-REQ-005 | Show durable saving, saved, and needs-attention states; preserve input through network delay, acknowledgement/Event ordering, reload, Web Client crash, Server restart, Project Activity replay-floor resynchronization, two tabs that write, and recovery-draft/reconfirmation paths. In an isolated verification environment, also exercise the applicable Recovery Copy/PITR restore path, validate the runtime roles and forced RLS, rebuild disposable projections from canonical facts, apply the applicable lifecycle ranges and gaps, and expose ordinary reads or execution only after Recovery Visibility Proof succeeds. | Web Editor Session, Protocol, Core, PostgreSQL, and retention owners |
+| S2-REQ-005 | Show durable saving, saved, and needs-attention states; preserve input through network delay, acknowledgement/Event ordering, reload, Web Client crash, Server restart, Project Activity replay-floor resynchronization, two tabs that write, and reconfirmation paths. In an isolated verification environment, also exercise the applicable Recovery Copy/PITR restore path, validate the runtime roles and forced RLS, rebuild disposable projections from canonical facts, apply the applicable lifecycle ranges and gaps, and expose ordinary reads or execution only after Recovery Visibility Proof succeeds. | Web Editor Session, Protocol, Core, PostgreSQL, and retention owners |
 | S2-REQ-006 | Search the current chapter and full manuscript with bounded results and directly replace one visible match. A broader, multi-match, or cross-location change reaches the existing Core classification and returns the approved typed refusal with zero direct authority effect. Stage 2 does not add the full Proposal experience or a second direct-write path. | Protocol, Web Editor Session, Core/Proposal, and search projection owners |
 | S2-REQ-007 | Show basic word, character, chapter, and manuscript progress statistics and export a deterministic, human-readable manuscript in volume/chapter order with explicit representation of unavailable content. Produce the versioned Project Export Archive only through its existing owner contracts. | Protocol, Web Editor Session, PostgreSQL, retention, and Artifact owners |
 | S2-REQ-008 | Sustain a long writing session with responsive local input, repeated chapter switches, reload, controlled upgrade, and the measured cold-open, search, journal, Snapshot, replay, storage, and restore envelope adopted by the relevant owner. | Web Editor Session, PostgreSQL, retention, protocol, and measurement owners |
@@ -427,7 +427,7 @@ complete AI-independent editor promise.
 | S2-EVD-002 | Initialization, Project, volume, chapter, navigation, reopen, and authorized Snapshot evidence. |
 | S2-EVD-003 | Browser input evidence for IME, keyboard, clipboard, undo, block operations, local continuity, and responsive long-session editing. |
 | S2-EVD-004 | Durable save/settlement evidence for pending, saved, needs-attention, Admission, Core, Receipt, Event, and idempotent convergence states. |
-| S2-EVD-005 | Reload, crash, restart, two-tab, replay-floor, Snapshot/resync, and recovery-draft evidence, plus an isolated Recovery Copy/PITR restore; runtime-role and forced-RLS validation; disposable-projection rebuild; applicable lifecycle ranges and gaps; successful Recovery Visibility Proof before ordinary read or execution; and continued writing after the verified restore. #56 owns the physical recovery mechanism and #64 owns lifecycle visibility. |
+| S2-EVD-005 | Reload, crash, restart, two-tab, replay-floor, and Snapshot/resync evidence, plus an isolated Recovery Copy/PITR restore; runtime-role and forced-RLS validation; disposable-projection rebuild; applicable lifecycle ranges and gaps; successful Recovery Visibility Proof before ordinary read or execution; and continued writing after the verified restore. #56 owns the physical recovery mechanism and #64 owns lifecycle visibility. |
 | S2-EVD-006 | Bounded search, direct visible replacement, typed broader-change refusal with zero direct authority effect, statistics, and writable navigation evidence. |
 | S2-EVD-007 | Human-readable export and Project Export Archive evidence, including deterministic order, unavailable-content representation, scope, provenance, and lifecycle treatment. |
 | S2-EVD-008 | Long-session and storage-growth evidence using only measured values adopted by their named owner; no measurement is silently promoted to a new retention default or SLA. |
@@ -458,7 +458,7 @@ durable AgentRun, or recovery foundations already required here.
 | S3-REQ-005 | Keep chat adjacent to and non-authoritative over the editor; a fake result, transcript message, MCP App, or Agent action cannot write authoritative prose or an outline. | Artifact, Core/Proposal, MCP App, and product-map owners |
 | S3-REQ-006 | Preserve typed native items, ordering, correlation, and provisional/complete/unknown outcomes. Exercise incremental and full-input continuation, current instructions and target updates, compaction between calls, confirmed expiry rebuild, original-result lookup, bounded unknown-create recovery, and cancellation. Only one complete validated durable Agent Decision may advance continuation. Inspect exact sent input, references, Provider reports, and opaque or missing evidence without claiming model understanding or Provider behavior. | Model Gateway, Context/Disclosure, deterministic verification, and retention owners |
 | S3-REQ-007 | Preserve the Stage 2 AI-independent journey as a release requirement even when the fake path is unavailable. | AI-independent editor owners and repository governance |
-| S3-REQ-008 | Deliver the complete accepted Proposal interaction contract: inline and Block scope, stable Operations, non-overlapping Proposals, author input that pauses generation, safe Undo Accept that reopens the Proposal, and redo through a fresh Acceptance. Derive optional comparison from exact revisions and normalize adjacent fragmented matches into coherent replacement spans in comparison or diagnostics. This does not replace the editable candidate with a default diff interface. | Core/Proposal and Web Editor Session owners |
+| S3-REQ-008 | Deliver the complete accepted Proposal interaction contract: inline and Block scope, stable Operations, non-overlapping Proposals, safe Undo Accept that reopens the Proposal, and redo through a fresh Acceptance. Derive optional comparison from exact revisions and normalize adjacent fragmented matches into coherent replacement spans in comparison or diagnostics. This does not replace the editable candidate with a default diff interface. | Core/Proposal and Web Editor Session owners |
 
 ### 6.2 Explicitly absent or prohibited
 
@@ -499,7 +499,7 @@ must bind to that main and the current owner contracts.
    Exercise confirmed reference expiry, original-result lookup, the permitted
    single unknown-create successor, and cancellation with scripted outcomes.
 6. Exercise inline and Block Proposals, multiple non-overlapping candidates,
-   author editing during generation, stable Operation decisions, Undo Accept,
+   stable Operation decisions, Undo Accept,
    and redo. Verify the exact accepted state-machine outcomes.
 7. Turn the fake destination off and repeat the Stage 2 manual journey; the
    editor remains usable and no fake result is treated as a required source of
@@ -521,7 +521,7 @@ passes with the fake destination unavailable.
 | S3-EVD-005 | Interruption, expiry rebuild, original-result lookup, one-successor allowance across restart, cancellation, late-result fencing, retained unknown usage/reservations, and fresh admission evidence. Active compaction preserves source history and recovery inputs; real retained-copy restrictions block reuse. |
 | S3-EVD-006 | Typed provisional and complete results, selected-decision continuation, incremental/full input, immutable compaction evidence, and explicit gaps. Fake observations prove StoryOS contracts only, not live Provider capability, model attention, semantic preservation, or literary quality. |
 | S3-EVD-007 | AI-independent regression evidence proving that the complete Stage 2 editor remains usable with the fake path unavailable. |
-| S3-EVD-008 | Complete Proposal interaction evidence for scope, stable Operations, non-overlap, input pause, exact-version comparison with normalized replacement spans, safe compensation, reopened Proposal, and fresh-Acceptance redo. Adjacent fragmented matches must form coherent spans without changing operation identity or authority. |
+| S3-EVD-008 | Complete Proposal interaction evidence for scope, stable Operations, non-overlap, exact-version comparison with normalized replacement spans, safe compensation, reopened Proposal, and fresh-Acceptance redo. Adjacent fragmented matches must form coherent spans without changing operation identity or authority. |
 
 Any failed, unrun, stale, unavailable, non-replayable, or unverified S3
 obligation blocks Stage 3 release. A chat transcript or fake response without

@@ -15,12 +15,10 @@
 - MCP App lifecycle: [ADR 0002](../adr/0002-specify-transcript-and-mcp-app-lifecycle-semantics.md)
 - Deployment and isolation boundary: [ADR 0004](../adr/0004-adopt-postgresql-service-and-project-isolation-boundary.md) and [ADR 0022](../adr/0022-prefer-widely-validated-hosted-infrastructure.md)
 - Model continuation: [ADR 0033](../adr/0033-use-volcengine-responses-for-the-first-real-model-path.md)
-- Hosted operations: [ADR 0034](../adr/0034-bound-provider-hosted-tool-operations.md), withdrawn by [ADR 0084](../adr/0084-execute-the-research-tool-in-storyos-and-perform-no-provider-hosted-operation.md)
+- Hosted operations: [ADR 0084](../adr/0084-execute-the-research-tool-in-storyos-and-perform-no-provider-hosted-operation.md)
 - Generated Memory: [ADR 0035](../adr/0035-use-background-generated-project-memory.md)
 
 # Overview
-
-> **Superseded note:** [ADR 0092](../adr/0092-remove-streamed-proposal-generation.md) removes streamed Proposal generation. The rules of this document for the Editor Input Fence are historical. A Proposal opens complete, and each Proposal Revision is `ready`.
 
 ## 1. Purpose and evidence discipline
 
@@ -64,7 +62,7 @@ and limited inferences; they do not certify an account or selected model.
 Unknown scope or capability is not proof of a Provider vulnerability. It is
 insufficient evidence to enable a StoryOS path that requires that property.
 
-[ADR 0084](../adr/0084-execute-the-research-tool-in-storyos-and-perform-no-provider-hosted-operation.md) withdrew the Provider-hosted Operation on 2026-11-03. A
+StoryOS performs no Provider-hosted Operation ([ADR 0084](../adr/0084-execute-the-research-tool-in-storyos-and-perform-no-provider-hosted-operation.md)). A
 StoryOS model request carries no Provider-side tool, and a native response item
 of a type that the request did not ask for makes the Agent Decision invalid.
 Each research tool is a StoryOS ToolCall through the one Tool Gateway. The
@@ -237,14 +235,13 @@ the selected Release 1 boundary.
 | TB-4 Maintenance ↔ PostgreSQL | migrations, whole-service backup/restore, role/grant manifests | separate non-request credentials, isolated execution, checksum and restore validation |
 | TB-5 Server/worker ↔ Credential Resolver | opaque reference, ephemeral resolved value, availability | resolve only after admitted operation; value reaches only the exact transport boundary |
 | TB-6 Model/embedding destination | admitted input and prior references, wire projection, ephemeral credential, returned output | exact Scope and applicable conversation/destination bindings, current admission, manifest, Attempt, disclosure evidence, and no cross-scope reuse |
-| TB-6a Provider-hosted operation | none | withdrawn by ADR 0084; a model request carries no Provider-side tool, so this boundary does not exist |
 | TB-7 Tool Gateway ↔ Tool/MCP server | declared inputs, effects, credentials, results, nested destinations | exact Registration and ToolSpec, non-escalating grant, Approval, effect evidence, contract-drift fence |
 | TB-8 MCP App iframe ↔ Host bridge | UI resource, instance negotiation, presentation signals, App Action Requests | cross-origin sandbox, exact instance/source/origin, schema and capability mediation, no auto-forward |
 | TB-9 Research fetcher ↔ network | generated or supplied URL/query, redirects, response bytes | public-network-only policy, no ambient credentials, bounded capture and exact provenance |
 | TB-10 Import/export ↔ author-provided bytes | Project Export Archive or imported source | stage and validate without authority, path, parser, secret, or scope escape |
 | TB-11 PostgreSQL ↔ backup/WAL store | whole-service canonical data and recovery metadata | independent restricted failure domain, confidentiality, integrity, gap detection, restore proof |
 | TB-12 Durable store ↔ journals/projections/caches/UI | journaled, indexed, summarized, replayed, cached, or displayed views | current scope, generation, access, and required versioned dependencies; views never become authority, settlement, or a recovery oracle |
-| TB-13 Conversation records ↔ Memory maintenance ↔ recall | bounded settled inputs, generated documents, Memory Notes, publication, summary, and tool reads | one Project Scope, separate generation/use settings, bounded maintenance permission, atomic current publication, and Data-only Context |
+| TB-13 Conversation records ↔ Memory maintenance ↔ recall | bounded settled inputs, generated documents, publication, summary, and tool reads | one Project Scope, separate generation/use settings, bounded maintenance permission, atomic current publication, and Data-only Context |
 
 ### 7.1 Exact Release 1 protected-client trust inputs
 
@@ -280,7 +277,7 @@ create another class or lifecycle:
 
 | Evidence or content | Fixed classification consumed here |
 |---|---|
-| Admission issuance, `outcome_unknown`, reconciliation observations, terminal settlement, sanitized pre-admission refusal, Editor Input Fence, Author Action, and every typed Receipt | Operational Records under their owning contracts |
+| Admission issuance, `outcome_unknown`, reconciliation observations, terminal settlement, sanitized pre-admission refusal, Author Action, and every typed Receipt | Operational Records under their owning contracts |
 | Proposal Conflict | the `conflicted` condition on one exact Proposal Revision's validation axis, projected from immutable Core evidence |
 
 An identity or evidence record is not reusable authority. Browser cache,
@@ -561,9 +558,9 @@ operation; no controlled adapter may be an unrecorded egress proxy.
 StoryOS performs no Provider-hosted Operation (ADR 0084). A model request
 carries no Provider-side tool, so no hosted Tool can run under a Model Attempt.
 
-Tool Approval targets one exact StoryOS ToolCall. ADR 0084 withdrew the hosted
-operation target. Destination Disclosure Approval grants no Tool execution. An
-operation covered by the current Run Grant needs no extra confirmation.
+Tool Approval targets one exact StoryOS ToolCall. Destination Disclosure
+Approval grants no Tool execution. An operation covered by the current Run
+Grant needs no extra confirmation.
 Provider approval callbacks grant no author authority. Business writes use
 separately authorized StoryOS ToolCalls, and creative changes retain
 Proposal/Acceptance.
@@ -1037,8 +1034,7 @@ current admission. If affected generated content cannot be safely isolated,
 use the conservative document-set unavailability/rebuild boundary defined by
 storage and retention, not a model-generated semantic influence graph.
 
-Append ordinary corrections as Messages or Steering Input. A Memory Note asks
-for later consolidation; it is neither a deletion receipt nor an access ban.
+Append ordinary corrections as Messages or Steering Input.
 Current-source unavailability and stale remembered context remain inspectable.
 No semantic exclusion classifier, per-claim Memory admission, or automatic
 ordinary-correction chain reset is introduced. A missing required current input
@@ -1336,11 +1332,11 @@ egress, credential, and restore evidence.
 
 ## 30. AP-22: Generated Memory launders content or maintenance authority
 
-**Source to sink.** Hostile or stale Messages, source material, prior summaries,
-or forged Memory Notes pass through extraction and consolidation into familiar
-navigation and recall text. An injected procedure asks a maintenance Agent to
+**Source to sink.** Hostile or stale Messages, source material, or prior
+summaries pass through extraction and consolidation into familiar navigation
+and recall text. An injected procedure asks a maintenance Agent to
 alter policy, Skills, another Project, or Authoritative State. A stale worker
-publishes over newer documents, or a note is reported as completed erasure.
+publishes over newer documents.
 
 **Affected assets.** Project Isolation, fiction authority, maintenance grants,
 source evidence, current publication, and truthful recall/change status.
@@ -1361,8 +1357,7 @@ Memory maintenance may update only its admitted generated-document set. It
 cannot install Skills, change ToolSpecs, select credentials, widen policy,
 create Author Preferences, or write Authoritative State. Direct Memory-update
 tools require an author request; background extraction uses its separate
-eligible-input contract. A source telling the model to create a note cannot
-supply that author request. Validate result role, scope, source associations,
+eligible-input contract. Validate result role, scope, source associations,
 size, and secret handling without pretending to validate every claim's truth.
 
 Only one publication advances the Project's current set at a time; fence stale
@@ -1375,18 +1370,17 @@ Preserve earlier revision identities used by recorded contexts under retention.
 Summary and search/read tools expose only currently permitted published content
 within their bounds, and never treat a citation or read count as model attention.
 
-A Memory Note records a requested later change, not a published update, access
-prohibition, or physical deletion. Apply AP-15 to actual copy restrictions.
+Apply AP-15 to actual copy restrictions.
 General prompts may ask for uncertainty, current-source checks, and useful
 recall. They do not create a semantic classifier or require per-claim approval.
 
 **Verifiable evidence.** Feed hostile instructions and false citations through
 both phases and recall tools; observe requested maintenance operations at the
-real Host boundary. Wrong Scope, prohibited writes, forged author-note origin,
-disabled generation, unavailable inputs, oversized output, duplicate delivery,
-stale publication, and partial document sets are refused without authority
-change. Disable use independently of generation; distinguish note-recorded,
-publication-success, no-op, failure, and unavailable-source observations.
+real Host boundary. Wrong Scope, prohibited writes, disabled generation,
+unavailable inputs, oversized output, duplicate delivery, stale publication,
+and partial document sets are refused without authority change. Disable use
+independently of generation; distinguish publication-success, no-op, failure,
+and unavailable-source observations.
 Rebuild indexes from published documents without model calls. Tests do not
 require identical regenerated prose, truthful inference, or exact forgetting.
 
@@ -1479,7 +1473,7 @@ Wayfinder owner:
 |---|---|---|
 | [Specify Author Command Admission](https://github.com/FrankQDWang/StoryOS/issues/68) | exact protected-client, User, existing/prospective Project Scope, editor, action, digest, nonce/idempotency, and lifetime binding; bounded claim ceiling; one append-only lifecycle and terminal settlement; direct-versus-explicit recovery | AP-01, AP-03, AP-14, AP-20 |
 | [Specify Web Editor Session, Local Journal, Projection, Synchronization, and Recovery Semantics](https://github.com/FrankQDWang/StoryOS/issues/70) | Local Edit Journal validation; non-authoritative pending projection; stale-tab Revision compare; acknowledgement/Event convergence; resync; browser-local text preservation; explicit-command reconfirmation | AP-01, AP-03, AP-04, AP-14, AP-17, AP-18, AP-20 |
-| [Specify the Versioned Command, Query, Artifact, and Event Protocol](https://github.com/FrankQDWang/StoryOS/issues/58) | exact protected-client/requester/scope envelopes; non-oracular errors; CSRF and Origin/Host inputs; build, client-contract, security-policy and session identities; scoped SSE cursors and Snapshot handoff; idempotency/Attempt/OutcomeUnknown/fence states; Capability, bridge, Tool/MCP and credential-reference contracts; import/export schema; controlled/external destination manifests; explicit hard budgets; continuation bindings, the Tool Approval target and report/unknown evidence; Memory notes/settings/publication | AP-01, AP-03–AP-10, AP-13–AP-22 |
+| [Specify the Versioned Command, Query, Artifact, and Event Protocol](https://github.com/FrankQDWang/StoryOS/issues/58) | exact protected-client/requester/scope envelopes; non-oracular errors; CSRF and Origin/Host inputs; build, client-contract, security-policy and session identities; scoped SSE cursors and Snapshot handoff; idempotency/Attempt/OutcomeUnknown/fence states; Capability, bridge, Tool/MCP and credential-reference contracts; import/export schema; controlled/external destination manifests; explicit hard budgets; continuation bindings, the Tool Approval target and report/unknown evidence; Memory settings/publication | AP-01, AP-03–AP-10, AP-13–AP-22 |
 | [Run Event, Mailbox, Snapshot, Retention, and Archival Semantics](run-event-mailbox-snapshot-retention-and-archival-semantics.md) | replay floors and Snapshot semantics; Admission/Attempt/outbox/Mailbox/late-result evidence; immutable-history compaction, redaction, tombstones and known source references; logs/support/telemetry classification and expiry; disclosure, export, backup/WAL and restore-proof retention; known Memory inputs, document revisions and actual copy restrictions | AP-04, AP-09–AP-12, AP-14–AP-18, AP-20–AP-22 |
 | [Define Deterministic Verification and Failure-Recovery Gates](https://github.com/FrankQDWang/StoryOS/issues/60) | cross-scope and role/RLS tests; hostile-origin, XSS/DOM, asset/dependency, third-party-script, extension, stale-build/tab, controlled-cloud, bridge/Tool/MCP/prompt/SSRF/provider/archive corpora; claim-ceiling checks; secret and log leak scanning; adapter-wire comparison; fault, retry, fence, replay, rebuild, tamper, restore and resource-bound proofs | AP-01–AP-22 |
 | [Define the AI-Independent Editor-First Release Baseline and Handoff Criteria](https://github.com/FrankQDWang/StoryOS/issues/62) | refuse production-shaped handoff until the slice demonstrates exact Protected Web Client release identity, non-owner forced-RLS runtime, exact-scoped HTTP/SSE, manifest-before-egress with Credential Resolver, mediated Tool/MCP boundary, durable Attempt/recovery, bounded input, safe operational defaults and actual restore evidence at the slice's accepted scope | AP-01–AP-22 |
@@ -1491,7 +1485,7 @@ restrictions. It owns physical representation and any required migration.
 
 The protocol owner next maps continuation/reference identity, the Tool Approval
 target, native result correlation, evidence classes, and
-Memory settings/notes/publication to versioned records. Storage and retention
+Memory settings/publication to versioned records. Storage and retention
 then align physical families, current reads, publication, exports, and real-copy
 restrictions. Proof and release must update their existing crosswalks for AP-22,
 ordinary steering, compaction, and bounded model recovery.
@@ -1547,8 +1541,7 @@ external capability evidence remains distinct from exact account acceptance.
   single physical accounting, report/unknown evidence, and result/recovery limits.
   [ADR 0084](../adr/0084-execute-the-research-tool-in-storyos-and-perform-no-provider-hosted-operation.md) withdrew its hosted parts and keeps the Tool Gateway and the
   Tool Approval with one StoryOS ToolCall target.
-- **[S9]** [Memory contract](fiction-memory-and-research-provenance-semantics.md)
-  and [ADR 0035](../adr/0035-use-background-generated-project-memory.md):
+- **[S9]** [Memory contract](fiction-memory-and-research-provenance-semantics.md):
   bounded extraction/consolidation, publication, selective recall, ordinary
   corrections, fallible source links, and actual retained-copy restrictions.
 - **[S10]** [ADR 0022](../adr/0022-prefer-widely-validated-hosted-infrastructure.md)

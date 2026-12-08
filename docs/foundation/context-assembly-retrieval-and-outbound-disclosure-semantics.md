@@ -19,8 +19,8 @@ This specification defines the logical contract by which StoryOS determines,
 discovers, qualifies, selects, projects, records, and discloses context for one
 operation. It governs each StoryOS-controlled submission to a model, Tool,
 MCP server, embedding service, telemetry sink, or other processing destination.
-ADR 0033 owns model continuation, ADR 0084 withdraws the Provider-hosted work
-that ADR 0034 bounded, and ADR 0035 owns background Project Memory.
+ADR 0033 owns model continuation, and ADR 0035 owns background Project Memory.
+StoryOS performs no Provider-hosted Operation (ADR 0084).
 
 The contract exists to make a stable editor-integrated discovery-writing Agent
 useful without turning retrieval, prompt construction, provider sessions, or
@@ -363,8 +363,7 @@ through the ordinary Agent loop; no exclusion or suppression record is inferred.
 When Memory use is enabled, a bounded navigation summary can point to currently
 published Memory Documents. The Agent searches and reads selected documents
 through ordinary retrieval tools. Do not preload all Memory or require an
-embedding index. Apply the Memory owner's separate use and generation settings;
-a Memory Note is guidance for consolidation, not an access-control rule.
+embedding index. Apply the Memory owner's separate use and generation settings.
 
 Speculative Context Prefetch may warm a StoryOS-controlled Project Scope-bound
 index or cache. It selects and discloses nothing. Prefetch that itself calls an
@@ -1051,9 +1050,7 @@ management, not deterministic compliance with a semantic forgetting request.
 
 ### 11.3 Settings, Memory Notes, and business operations
 
-Use the Memory contract's separate use and generation settings. An explicit
-memory-change request can produce a plain-language Memory Note for later
-consolidation; it is not a per-claim suppression or admission decision.
+Use the Memory contract's separate use and generation settings.
 
 Project Instruction, source edits, Archive, Tombstone, Redaction, Project
 Deletion, access permissions, and destination grants retain their owning
@@ -1264,9 +1261,7 @@ Downstream implementation and verification must cover at least:
 24. New source reads reflect source edits or deletion while retained conversation
     items keep their identities and applicable access/retention boundaries.
 25. A bounded Memory summary navigates to on-demand document reads. Memory
-    updates and Notes do not rewrite history or become instruction authority.
-26. Withdrawn: ADR 0084 removed the hosted operation that this case tested.
-27. Withdrawn: ADR 0084 removed the hosted output that this case tested.
+    updates do not rewrite history or become instruction authority.
 28. An incompatible delta/reference mapping uses admitted full input or a new
     transport continuation without changing conversation identity. Unknown
     native compaction capability cannot be inferred from Responses support.

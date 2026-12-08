@@ -19,7 +19,7 @@ The Release 1 baseline has no Draft table.
 The command kind and result kind domains refuse a Domain Receipt of a Draft
 command or result. The Project archive format has no Draft table family.
 
-These rules of the earlier profile stay:
+These rules also apply:
 
 - The batch policy `storyos.author-edit-batch.release-1.preview.v1` keeps its
   legacy 250 ms, 240-unit, and 240-primitive selection. Its retained synthetic

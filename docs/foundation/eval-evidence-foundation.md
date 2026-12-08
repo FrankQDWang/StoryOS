@@ -22,8 +22,3 @@ Normal Agent Run, input/output, Trace, usage, and timing records retain their
 existing requirements. Their owning runtime, Artifact, privacy, permission,
 and recovery contracts remain unchanged. This note adds no capture,
 retention, or verification work for a future Eval surface.
-
-The user's 2026-08-29 clarification replaces the former Eval evidence
-specification. Its case, corpus, assessment, evaluator, score, baseline,
-comparison, and feedback designs are not current product requirements.
-Git history retains that earlier text as history, not an execution input.

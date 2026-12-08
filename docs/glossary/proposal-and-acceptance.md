@@ -36,14 +36,6 @@ _Avoid_: Status assignment, implicit transition, mutable historical resolution
 A removed block-relative address of an Inline Proposal Operation. Before [ADR 0073](../adr/0073-remove-the-refused-edit-draft-and-the-inline-proposal.md), it bound a Manuscript Block, a base Authoritative Revision, a coordinate and boundary contract, a range, and a base-slice digest. Release 1 has no Proposal Anchor: no command writes or reads one, and the storage refuses an Anchor row.
 _Avoid_: Absolute editor position, DOM range, Decoration identity, visible-text match
 
-**Proposal Boundary Ownership**:
-A removed rule of the Inline Proposal. Before [ADR 0073](../adr/0073-remove-the-refused-edit-draft-and-the-inline-proposal.md), author input at an edge of an Inline Proposal Operation went to the adjacent Authoritative State. Release 1 has no Inline Proposal, so the rule has no effect.
-_Avoid_: Inclusive Proposal edge, implicit Proposal growth, cursor affinity as authority
-
-**Proposal Block Exclusivity**:
-A removed rule of the Inline Proposal. Before [ADR 0073](../adr/0073-remove-the-refused-edit-draft-and-the-inline-proposal.md), a manuscript block held at most one unresolved Inline Proposal Operation. Release 1 has no Inline Proposal, so the rule has no effect.
-_Avoid_: Same-block Proposal concurrency, interval sharing, implicit Proposal merge
-
 **Proposal Structural Reshaping**:
 An author edit inside a pending Proposal Operation that splits, joins, moves, retypes, or changes the block span of its candidate content. Release 1 does not make it. The Server refuses a structural primitive on a Proposal target with HTTP 422 `command_target_refused` before Admission.
 _Avoid_: Automatic anchor repair, rejected author input, silent Operation split
@@ -51,10 +43,6 @@ _Avoid_: Automatic anchor repair, rejected author input, silent Operation split
 **Refused Edit Draft**:
 A removed Draft Core Artifact kind. Before [ADR 0073](../adr/0073-remove-the-refused-edit-draft-and-the-inline-proposal.md), the refused `ApplyAuthorEdit` Core Transition created one when one author edit crossed Authoritative State and Proposal ownership. Release 1 has no Refused Edit Draft: no command creates, retries, expands, discards, or undoes one, and the storage refuses a Draft row.
 _Avoid_: Toast-only rejection, partial application, failed Direct Author Action
-
-**Recovery Draft**:
-A Host-created Draft Core Artifact that StoryOS does not have ([ADR 0077](../adr/0077-remove-the-host-created-recovery-draft.md)). A `RequiresReconfirmation` settlement carries no draft reference. The unsent author text stays only in the browser Local Edit Journal and its local recovery panel.
-_Avoid_: Autosaved truth, automatic crash replay, Refused Edit Draft
 
 **Composition Edit**:
 A complete author input intent that one IME composition lifecycle bounds. StoryOS classifies it as a single edit only after the input method finishes, while Agent document writes stay fenced. A single-owner result commits atomically. On a selection that crosses owners, the editor restores the projection from the start of the composition. Then the confirmed text replaces only the First Owner Part.
@@ -113,7 +101,7 @@ An author redo of a successfully undone Acceptance is a new Acceptance attempt a
 _Avoid_: Redo Acceptance, Receipt replay, status rollback
 
 **Author Action**:
-The immutable `AuthorActionRef` Operational Record that the transaction of one successfully committed author-owned Core Transition creates. It binds its Author Action Sequence, its canonical Revision, Receipt, or Commit, and its `Forward | Compensation` disposition. A successful author-authored Proposal Revision receives one Forward Author Action, also without an Authoritative Commit. Admission, refused, conflicted, invalid, no-effect, and recovery-Draft evidence create none. Project creation and Project setting changes are not author-owned Core Transitions, and they create none.
+The immutable `AuthorActionRef` Operational Record that the transaction of one successfully committed author-owned Core Transition creates. It binds its Author Action Sequence, its canonical Revision, Receipt, or Commit, and its `Forward | Compensation` disposition. A successful author-authored Proposal Revision receives one Forward Author Action, also without an Authoritative Commit. Admission, refused, conflicted, invalid, and no-effect evidence create none. Project creation and Project setting changes are not author-owned Core Transitions, and they create none.
 _Avoid_: Author Command Admission, physical-human gesture, browser history item, attempted command
 
 **Author Action Sequence**:
@@ -133,7 +121,7 @@ The Revision that the current Head of a Chapter restores. Start at the Head. Whe
 _Avoid_: Text equality, content match, restored Head identity
 
 **Proposal Head Lineage Revision**:
-A Revision that the current head of a Proposal restores, and the head itself. When a recorded Proposal Compensation appended one, the prior Revision of the compensated Forward action is also one. The Undo Receipt payload of the Compensation records the appended Revision and its parent. When the Compensation of an Acceptance reopened the Proposal with one, the Undo Acceptance Receipt records it, and the accepted Revision is also one. Author Undo of a candidate edit or an author withdrawal compensates when its target is one of them ([ADR 0068](../adr/0068-prove-the-target-of-a-proposal-author-undo-through-the-compensation-lineage-of-the-proposal-head.md)). [ADR 0098](../adr/0098-remove-the-three-proposal-recovery-commands-that-no-client-sends.md) removes the Proposal decisions Replan and reopen, and their Author Undo.
+A Revision that the current head of a Proposal restores, and the head itself. When a recorded Proposal Compensation appended one, the prior Revision of the compensated Forward action is also one. The Undo Receipt payload of the Compensation records the appended Revision and its parent. When the Compensation of an Acceptance reopened the Proposal with one, the Undo Acceptance Receipt records it, and the accepted Revision is also one. Author Undo of a candidate edit or an author withdrawal compensates when its target is one of them ([ADR 0068](../adr/0068-prove-the-target-of-a-proposal-author-undo-through-the-compensation-lineage-of-the-proposal-head.md)).
 _Avoid_: Candidate text equality, Proposal head identity, Chapter Head Lineage Revision
 
 **Author Undo Disposition**:
@@ -165,7 +153,7 @@ An applied Acceptance of a Proposal Revision whose base is behind the Chapter He
 _Avoid_: Rebase, merge, Replan, silent anchor repair
 
 **Receipt**:
-An immutable Operational Record that only StoryOS Core produces for one validation or domain-command attempt. It has one exact typed Receipt identity and exactly one `AuthorCommandAdmission | EditorInputFence | AgentRunDecision` producer cause. Its exhaustive result names every allocated Authoritative Revision, Proposal Revision, Commit, Author Action, Draft Artifact, or Proposal condition. An exact retry returns the same identities, and the Domain, Validation, Acceptance, Undo Acceptance, and Author Undo Receipt identities stay distinct. No Receipt has an Artifact revision, derivation, retention, Acceptance, or authority lifecycle.
+An immutable Operational Record that only StoryOS Core produces for one validation or domain-command attempt. It has one exact typed Receipt identity and exactly one `AuthorCommandAdmission | AgentRunDecision` producer cause. Its exhaustive result names every allocated Authoritative Revision, Proposal Revision, Commit, Author Action, Draft Artifact, or Proposal condition. An exact retry returns the same identities, and the Domain, Validation, Acceptance, Undo Acceptance, and Author Undo Receipt identities stay distinct. No Receipt has an Artifact revision, derivation, retention, Acceptance, or authority lifecycle.
 _Avoid_: Generic receipt ID, Artifact, log text, producer assertion
 
 **Acceptance Receipt**:
