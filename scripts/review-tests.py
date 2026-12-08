@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Tests of the review request of a round after round 1, ADR 0070 amendment of 2026-11-21 (issue 1749).
+"""Tests of the review request of a round after round 1 (issue 1749).
 
 make check and make check-full run them after the make check-fast steps."""
 

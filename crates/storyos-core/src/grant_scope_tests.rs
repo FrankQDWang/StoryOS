@@ -255,7 +255,7 @@ const STAGE_7_CLASSES: [ContextSourceClass; 10] = [
     ContextSourceClass::MemoryObservations,
 ];
 
-/// ADR 0075: this test is the one owner of the refusal of a Stage 7 item or Purpose under an
+/// This test is the one owner of the refusal of a Stage 7 item or Purpose under an
 /// earlier scope.
 #[test]
 fn each_scope_from_the_fifth_names_the_classes_and_the_purposes_of_its_stage() {

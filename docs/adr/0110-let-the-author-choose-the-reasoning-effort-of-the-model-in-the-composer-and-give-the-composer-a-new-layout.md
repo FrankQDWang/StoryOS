@@ -54,7 +54,7 @@ The author selected this layout from three drawn options, and asked for a real n
 
 ### 5. A response with text and no function call
 
-This section amends [ADR 0085](0085-reenter-each-settled-tool-result-through-context-assembly.md) section 3 and [ADR 0091](0091-replace-the-typed-reply-form-with-host-tools-and-end-each-run-with-an-explicit-finish-call.md) section 4. The coordinator proposed it after the trial, and the author approved it on 2026-12-01.
+This section amends [ADR 0085](0085-reenter-each-settled-tool-result-through-context-assembly.md) and [ADR 0091](0091-replace-the-typed-reply-form-with-host-tools-and-end-each-run-with-an-explicit-finish-call.md) section 4. The coordinator proposed it after the trial, and the author approved it on 2026-12-01.
 
 - The rule of ADR 0091 stays: a text with no earlier `finish` call that counted does not end the Run.
 - The route does not enforce `tool_choice: "required"` for each response. Thus the Host handles a response with text and no function call before a `finish` call that counted.

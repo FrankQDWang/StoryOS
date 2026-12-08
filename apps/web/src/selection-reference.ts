@@ -3,7 +3,7 @@ import type { Mappable } from "@tiptap/pm/transform";
 import type { SelectionReference } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import type { ManuscriptParagraph } from "./manuscript-doc.ts";
 
-/** The most references that one message or one AgentRun can hold (ADR 0062). */
+/** The most references that one message or one AgentRun can hold. */
 export const SELECTION_REFERENCE_LIMIT = 8;
 
 export type ChapterTextReference = Extract<SelectionReference, { kind: "chapter_text" }>;

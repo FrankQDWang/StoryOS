@@ -251,7 +251,7 @@ it("reads a Proposal that the list does not have for each Acceptance and Rejecti
 
   await expect.poll(() => server.count(server.read(rejected!))).toBe(1);
   await expect.poll(() => server.inFlight).toBe(0);
-  // A decision that is not settled keeps the controls unavailable (ADR 0064).
+  // A decision that is not settled keeps the controls unavailable.
   expect({ requests: server.after(0), open: display.suggestion(open!), unexpected: server.unexpected }).toEqual({
     requests: [server.list, server.read(open!), server.read(accepted!), server.read(rejected!)].sort(),
     open: SHOWN_WITH_NO_CONTROLS, unexpected: [] });

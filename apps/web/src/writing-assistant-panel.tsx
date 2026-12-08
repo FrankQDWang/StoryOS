@@ -245,7 +245,7 @@ function selectedSkillNames(run: ShownRun): { skillNames?: string[] } {
 
 /**
  * One earlier exchange of a Conversation that the panel opened from the Host, from the shown data of its row of the
- * Conversation read (ADR 0115). It has no reference label (ADR 0062).
+ * Conversation read (ADR 0115). It has no reference label.
  */
 function openedExchange(row: ProjectConversationRun, conversationId: string): TranscriptExchange & { chapterId: string } {
   const run: ShownRun = {

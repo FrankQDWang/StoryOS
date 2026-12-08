@@ -60,7 +60,7 @@ export interface EditorSessionWritingController {
   flush(): Promise<void>;
   whenIdle(): Promise<void>;
   /**
-   * Starts one Author Undo (ADR 0038). Does nothing while an Undo is in progress.
+   * Starts one Author Undo. Does nothing while an Undo is in progress.
    * Resolves with the Proposal that the Undo changed, or `undefined` when it has no result to show.
    * A compensation also gives the Current Chapter after the Undo, because an Undo can change it (ADR 0026).
    */
@@ -96,7 +96,7 @@ export class InputBoundStopError extends Error {
   constructor() { super("Manual input queue limit failed"); }
 }
 
-/** The Server reports that Author Undo is unavailable and changed nothing. The editor stays writable (ADR 0067). */
+/** The Server reports that Author Undo is unavailable and changed nothing. The editor stays writable. */
 export class AuthorUndoUnavailableError extends Error {
   readonly reason: UndoLatestAuthorActionUnavailableReason;
   constructor(reason: UndoLatestAuthorActionUnavailableReason) {
@@ -187,11 +187,11 @@ export function createEditorSessionWritingController({
   let composedWaiters: (() => void)[] = [];
   let composing = false;
   let abandonUndo: (() => void) | undefined;
-  // A Challenge wait does not hold the queue, so input of the wait enters the Journal at once (ADR 0065).
+  // A Challenge wait does not hold the queue, so input of the wait enters the Journal at once.
   let waitEnded: Promise<void> | undefined;
   let endWait: (() => void) | undefined;
   // The Journal has records that follow a group, so the bound counts the Journal records too.
-  // Each Journal projection gives this state, also after a reload and after an unknown outcome (ADR 0065).
+  // Each Journal projection gives this state, also after a reload and after an unknown outcome.
   let followers = journal.has_follower_records === true;
   let inputStopped = false;
   let queuedOperations = 0;
@@ -260,7 +260,7 @@ export function createEditorSessionWritingController({
     cancelWait();
     onFailure(new InputBoundStopError());
     submissionClosed = true;
-    // Queued input still enters the Journal, so only input after the bound is lost (ADR 0065).
+    // Queued input still enters the Journal, so only input after the bound is lost.
     void queue.then(() => { failed = true; });
   };
 
@@ -330,7 +330,7 @@ export function createEditorSessionWritingController({
     // Records that follow the settled group keep their undo group, so later input can continue their run.
     if (pendingIntentCount === 0) undoGroupId = undefined;
     if (submittedCandidate !== undefined) {
-      // Input during an unknown outcome enters the Journal and follows the group (ADR 0065).
+      // Input during an unknown outcome enters the Journal and follows the group.
       const outcome = await candidateOutcome(workspace, submittedCandidate);
       if (outcome.kind === "revised") {
         successors.set(`${submittedCandidate}:${outcome.from}`, outcome.to);
@@ -381,7 +381,7 @@ export function createEditorSessionWritingController({
     if (attention) return false;
     const hardBoundary = HARD_INPUT.includes(origin) || STRUCTURAL_INPUT.includes(origin);
     const completedAt = Date.parse(createdAt);
-    // A new Revision of the same Proposal operation continues the run. The Journal binds it (ADR 0065).
+    // A new Revision of the same Proposal operation continues the run. The Journal binds it.
     const targetOf = (edit: CapturedEdit) => candidateKey(edit) ?? "authoritative";
     const idleBoundary = lastCompletedAt !== undefined && completedAt - lastCompletedAt > AUTHOR_EDIT_BATCH_IDLE_MS;
     if (hardBoundary || idleBoundary || pendingTarget !== undefined && pendingTarget !== targetOf(rebind(capturedEdit))) {
@@ -475,12 +475,12 @@ export function createEditorSessionWritingController({
 
   return {
     capture(edit, origin, blocks) {
-      // New input changes the Author Undo Frontier, so an Undo in progress can only conflict (ADR 0038).
+      // New input changes the Author Undo Frontier, so an Undo in progress can only conflict.
       abandonUndo?.();
       if (inputStopped) return;
       captured += 1;
       unjournaled += 1;
-      // During a wait or while follower records exist, the bound counts the unsettled Journal records too (ADR 0065).
+      // During a wait or while follower records exist, the bound counts the unsettled Journal records too.
       if ((waitEnded !== undefined || followers) && pendingIntentCount + unjournaled > AUTHOR_EDIT_MAX_UNITS) {
         stopInput();
         return;
@@ -539,7 +539,7 @@ export function createEditorSessionWritingController({
               return { proposalId };
             case "compensated":
               await refresh();
-              // Input during the read abandons the Undo, so the editor keeps its Chapter (ADR 0038).
+              // Input during the read abandons the Undo, so the editor keeps its Chapter.
               return { proposalId, currentChapterId: isCurrent() && "project" in settled
                 && settled.project.open.kind === "current_chapter" ? settled.project.open.current_chapter_id : undefined };
             case "unavailable":

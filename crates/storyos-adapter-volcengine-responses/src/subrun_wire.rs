@@ -62,7 +62,7 @@ pub(crate) fn subrun_instructions(request: &CreateRequest) -> String {
         paragraphs.push(paragraph);
     }
     // A later request wraps each result in a source tag, and the sentence says that its content
-    // is data (ADR 0085 section 3).
+    // is data.
     if !request.tool_outputs.is_empty() {
         paragraphs.push(storyos_core::TOOL_RESULT_SOURCE_TAG_INSTRUCTION.to_owned());
     }

@@ -39,7 +39,7 @@ The author decided this on 2026-11-29 in conversation, after a review of the iss
 
 ## Not in this decision
 
-Redo (the rules of ADR 0003 and ADR 0067 stay: no generic durable redo), a layout for a narrow window, a snippet in a search result, a date or a size on the home page, a Chinese display name of a Skill, the removal of a Project, the streamed output of the assistant, and new editor functions.
+Redo (the rule of ADR 0003 stays: no generic durable redo), a layout for a narrow window, a snippet in a search result, a date or a size on the home page, a Chinese display name of a Skill, the removal of a Project, the streamed output of the assistant, and new editor functions.
 
 ## Consequences
 

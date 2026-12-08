@@ -642,7 +642,7 @@ test.each(["undeclared_location"])("scalar requests do not enter the typed scrip
   } finally { await stopRealServer(started.server); }
 });
 
-// ADR 0061: a reply can change a subset of the declared target blocks.
+// A reply can change a subset of the declared target blocks.
 test.each(["chapter", "collection"])("a %s reply that changes only the last target opens a Proposal for that block only", async (scope) => {
   const started = await startServer();
   try {

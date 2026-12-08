@@ -207,7 +207,7 @@ pub struct ToolOutput {
 }
 
 /// Where the native function call of one output is. The response that the prior binding of the
-/// request names decides it, not a RunStep position (ADR 0085 section 3).
+/// request names decides it, not a RunStep position.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ToolOutputOrigin {
     /// The response that the prior response reference names: an incremental request sends only

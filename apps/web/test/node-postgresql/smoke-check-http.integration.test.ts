@@ -12,7 +12,7 @@ import { BINDING, USER_A, addVolume, createProject, createStory, deleteMemoryEnt
 import type { CommandInput, ProjectCommandId, TestProject, TestStory } from "../support/http-harness.ts";
 import { queryStoryOSPostgres } from "../support/node-integration.ts";
 
-// The Smoke Check table (ADR 0075). Each row proves only that its route answers: the route exists, a request with no
+// The Smoke Check table. Each row proves only that its route answers: the route exists, a request with no
 // session is refused, a project command with no Command Challenge proof is refused, and the response has the declared
 // schema. A row expects a declared refusal only when a Profile Probe or a kept file proves the success path. A read that
 // is bound to the latest Project Snapshot also proves its expired-Snapshot answer.

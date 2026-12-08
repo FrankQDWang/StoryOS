@@ -59,11 +59,8 @@ directory holds the closed SQL source set. The build script sorts the SQL files
 by name and computes the LF-normalized SHA-256 of each file. The migration
 chain digest is the SHA-256 of the ordered pairs of path and checksum, one line
 for each value. The activation identity uses this digest as its
-`catalog_checksum` and its `database_schema_identity`. While no database that
-holds data exists, a Stage release can squash the source set into a new
-baseline again. When the first database that holds data exists, the baseline
-freezes, and each change is one forward migration ([ADR 0079](../adr/0079-squash-the-migrations-into-one-baseline-and-derive-the-storage-identity.md)). The baseline
-is now frozen (ADR 0104 section 4): the recorded files of a database are its
+`catalog_checksum` and its `database_schema_identity`. The baseline
+is frozen ([ADR 0104](../adr/0104-run-the-personal-instance-of-the-author-on-the-hosted-topology-with-a-proxy-password-the-model-key-on-the-server-and-a-frozen-baseline.md)): the recorded files of a database are its
 predecessor, and the upgrade edge accepts only recorded files that are a prefix
 of the embedded files. A semantic version or invented predecessor name never
 creates compatibility.
@@ -77,8 +74,7 @@ and Project Scope and has one Scope-bound `observation_id`. A one-based
 `observation_sequence` orders rows within one Admission and has the closed
 range `1..=18446744073709551615`.
 
-Under [ADR 0076](../adr/0076-settle-every-project-command-through-one-sequence-skeleton.md),
-no product path appends to this table. The `getApplyAuthorEditOutcome` Query
+No product path appends to this table. The `getApplyAuthorEditOutcome` Query
 reports `outcome_unknown` for a `pending` Admission that it cannot yet settle,
 and no row records that report. The table and the database rules below stay
 until a separate decision removes them with a migration.
@@ -512,7 +508,7 @@ At minimum, constraints enforce:
 
 Enums that change compatibility semantics are represented by versioned checked
 text or lookup identities, not PostgreSQL enum types that make staged removal
-or renaming unsafe. The baseline defines seven closed lists once as PostgreSQL
+or renaming unsafe. The baseline defines the closed lists that grow as PostgreSQL
 domains over checked text ([ADR 0079](../adr/0079-squash-the-migrations-into-one-baseline-and-derive-the-storage-identity.md)). Database checks reject impossible local shapes; aggregate
 logic and transition receipts reject semantic conflicts that cannot be stated
 as row constraints.

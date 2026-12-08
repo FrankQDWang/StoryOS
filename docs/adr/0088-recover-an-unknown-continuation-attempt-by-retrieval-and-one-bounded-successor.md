@@ -4,7 +4,7 @@
 
 ## Context
 
-At `main` `93674c51`, the retrieval and the one automatic successor exist only at Decision position 0. A Model Attempt with an unknown outcome on a continuation RunStep (Decision position 1 or later, after the ToolCalls of its Decision settled) makes the Run wait with `{"kind":"outcome_unknown","reason":"unknown_result"}` ([ADR 0086](0086-fence-an-interrupted-tool-call-and-classify-it-from-retained-records.md) section 5). The author then starts a new Conversation, and the research turn is lost: the Exa exchanges and the synthesis stream. In the live record, that stream ran for 5 min 50 s.
+At `main` `93674c51`, the retrieval and the one automatic successor exist only at Decision position 0. A Model Attempt with an unknown outcome on a continuation RunStep (Decision position 1 or later, after the ToolCalls of its Decision settled) makes the Run wait with `{"kind":"outcome_unknown","reason":"unknown_result"}`. The author then starts a new Conversation, and the research turn is lost: the Exa exchanges and the synthesis stream. In the live record, that stream ran for 5 min 50 s.
 
 The route facts of ADR 0057 apply. Retrieval works only for a response that finished and that the destination stored. A stream that broke before its terminal event returns `404` later.
 

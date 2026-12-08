@@ -71,7 +71,7 @@ async function applied(kind: Kind, projectId: string, request: Delete, key: stri
 // The fake Server serves the exact requests of the test: the method, the path with the Project of the test, and the
 // Chapter or Volume of the test. It records each other request and throws, so that request fails the test.
 /**
- * As the Server (ADR 0076): the first Challenge gets a rate limit with Retry-After 1, and the next a nonce.
+ * As the Server does: the first Challenge gets a rate limit with Retry-After 1, and the next a nonce.
  * A command is applied only when its nonce, key, method, route, schema, and digest match the Challenge of the nonce.
  */
 function fakeServer(kind: Kind, projectId: string) {

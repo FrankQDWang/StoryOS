@@ -9,7 +9,7 @@ import { UUID_V7, appliedVolume, assertForeignRefused, createChapterInput, creat
 } from "../support/http-harness.ts";
 import type { TestStory } from "../support/http-harness.ts";
 
-// The Profile Probe of the Structural settlement profile (ADR 0075).
+// The Profile Probe of the Structural settlement profile.
 const server = serverForFile();
 const MISSING_CHAPTER = "018f0000-0000-7001-8000-00000000ffff";
 const MISSING_VOLUME = "018f0000-0000-7001-8000-00000000ffff";

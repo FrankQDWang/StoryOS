@@ -114,7 +114,7 @@ impl ToolEffectRequest {
 }
 
 impl IntakeField {
-    /// The source class of the Context contract that a disclosure of this field has (ADR 0083).
+    /// The source class of the Context contract that a disclosure of this field has.
     pub fn source_class(self) -> &'static str {
         match self {
             Self::Query | Self::ResultCount => "agent_query",

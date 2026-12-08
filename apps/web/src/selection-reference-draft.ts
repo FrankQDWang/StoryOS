@@ -180,7 +180,7 @@ export function draftLabels(entries: readonly DraftReference[]): string[] {
  * - A document of the Revision before the acceptance changes nothing: the editor can show it before it loads the
  *   accepted Revision.
  * - A document of another Revision shows first: the reference leaves with no sentence, as for deleted text
- *   (ADR 0062, ADR 0106 section 2).
+ *   (ADR 0106 section 2).
  */
 export function showAcceptedSplits(scope: ProjectScope, chapterId: string, revisionId: string,
   blocks: readonly { manuscript_block_id: string; text: string }[], tree: ChapterOrder | undefined): void {
@@ -216,7 +216,7 @@ export function showAcceptedSplits(scope: ProjectScope, chapterId: string, revis
  * Moves the references of one Chapter with an editor change.
  * - A Chapter text reference moves only while the editor tracks it. A reference whose text is all deleted
  *   disappears. A change that the editor cannot map keeps the reference and stops its tracking. Its base
- *   Revision then stays, and the Host blocks it when the head moved (ADR 0062).
+ *   Revision then stays, and the Host blocks it when the head moved.
  * - A candidate reference moves while the editor shows its candidate, and takes the newest Proposal
  *   Revision. It disappears when its text is deleted or when its candidate goes from the document, for
  *   example after a rejection or a withdrawal.
@@ -333,7 +333,7 @@ function candidateParts(text: string): { start: number; text: string }[] {
 
 /**
  * Makes each reference to an accepted candidate a Chapter text reference at the Revision after the
- * acceptance (ADR 0062). `candidates` gives the accepted candidate text of each Operation. The Server splits the
+ * acceptance. `candidates` gives the accepted candidate text of each Operation. The Server splits the
  * candidate at each line feed: the first part with text stays in the target block, and each next part is a new
  * block after it (ADR 0106, section 2).
  * - A reference in the first part becomes Chapter text at once, with the offsets of the part.
@@ -469,7 +469,7 @@ function clipboardEntry(value: unknown): Omit<DraftReference, "key"> | undefined
  * not valid, and references that the draft cannot hold add nothing, and the paste then gives plain text.
  * - The editor tracks a paste of its last copy while its document did not change after the copy.
  * - In other cases the ranges can be old. A Chapter text reference at its base Revision is then added
- *   without tracking, and the Host blocks it when the head moved (ADR 0062). A moved reference and a
+ *   without tracking, and the Host blocks it when the head moved. A moved reference and a
  *   candidate reference have no exact source, so the paste gives plain text.
  */
 export function pasteReferences(scope: ProjectScope, data: string): boolean {

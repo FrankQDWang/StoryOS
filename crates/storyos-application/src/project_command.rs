@@ -54,7 +54,7 @@ impl std::error::Error for ProjectCommandError {
     }
 }
 
-/// The error of a project command that declares a refusal before its Admission (ADR 0076).
+/// The error of a project command that declares a refusal before its Admission.
 #[derive(Debug)]
 pub enum RefusableCommandError<R> {
     /// The command refused before its Admission. It wrote no row, and the Command Challenge

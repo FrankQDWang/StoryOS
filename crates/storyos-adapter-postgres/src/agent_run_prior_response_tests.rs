@@ -1,5 +1,5 @@
 //! Each request that names a prior response gives one output for each call of that response, in
-//! the body of the tool loop wire (ADR 0085 section 3, ADR 0091 section 5). The fake model of
+//! the body of the tool loop wire (ADR 0091 section 5). The fake model of
 //! the tool loop profile answers each request.
 
 use std::sync::Mutex;

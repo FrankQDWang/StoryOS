@@ -1,5 +1,5 @@
 //! The Command Challenge issue of the store: the idempotency fence, the rate limit of the client
-//! session, and the Challenge row, in one transaction (ADR 0076).
+//! session, and the Challenge row, in one transaction.
 
 use storyos_application::{
     ChallengeRateClass, IssueProjectCommandChallenge,

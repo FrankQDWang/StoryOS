@@ -1,15 +1,15 @@
 # Remove the Compatibility With Earlier Local Edit Journal Versions
 
-The author decided this on 2026-11-20, during the cleanup of the Stage 5 to Stage 7 code ([#1715](https://github.com/FrankQDWang/StoryOS/issues/1715)). Ticket [#1724](https://github.com/FrankQDWang/StoryOS/issues/1724) delivers it. This ADR amends [ADR 0036](0036-bound-active-journal-reads-with-retained-history.md), [ADR 0064](0064-accept-a-proposal-on-an-earlier-base-by-replacing-its-target-text.md), and [ADR 0073](0073-remove-the-refused-edit-draft-and-the-inline-proposal.md).
+The author decided this on 2026-11-20, during the cleanup of the Stage 5 to Stage 7 code ([#1715](https://github.com/FrankQDWang/StoryOS/issues/1715)). Ticket [#1724](https://github.com/FrankQDWang/StoryOS/issues/1724) delivers it. This ADR amends [ADR 0036](0036-bound-active-journal-reads-with-retained-history.md).
 
 ## Context
 
 The Local Edit Journal is IndexedDB version 5. Before this decision, the Web had these paths for data that an earlier client wrote:
 
-- The upgrade of a version 3 or version 4 Journal to version 5 (ADR 0065).
+- The upgrade of a version 3 or version 4 Journal to version 5.
 - A read-only reader of a version 4 Journal that did not upgrade. It gave the local unsent text of each Chapter in a panel and in a file.
-- The read rule of ADR 0073 for a stored record or Submission Group of the removed Refused Edit Draft path.
-- The removal at load of a stored Replan entry of an earlier page (ADR 0064).
+- The read rule for a stored record or Submission Group of the removed Refused Edit Draft path.
+- The removal at load of a stored Replan entry of an earlier page.
 - The Block reconfirmation of a pending record with the primitive `replace_selection` and no Proposal target, and its button.
 
 No production deployment exists ([ADR 0022](0022-prefer-widely-validated-hosted-infrastructure.md)). No author data is in a Journal of an earlier version, and no author data is in a stored record of a removed path. These paths only add code and tests.

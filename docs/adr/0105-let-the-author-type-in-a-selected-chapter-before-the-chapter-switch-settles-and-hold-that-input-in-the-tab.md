@@ -8,7 +8,7 @@ At `main` `ed0d6ffc`, the editor of a selected Chapter is ready after four steps
 
 The input cannot go to the Server or to the Local Edit Journal before the switch settles:
 
-- The Server keeps one base row with one Chapter for an Editor Session ([ADR 0060](0060-use-one-snapshot-identity-for-the-editor-session-base-and-its-canonical-query-snapshot.md)). An applied Author Edit moves that row. An Author Edit of a Chapter that is not the Chapter of the base gets `idempotency_binding_conflict` and leaves an unsettled Admission.
+- The Server keeps one base row with one Chapter for an Editor Session. An applied Author Edit moves that row. An Author Edit of a Chapter that is not the Chapter of the base gets `idempotency_binding_conflict` and leaves an unsettled Admission.
 - The Local Edit Journal has one active base for a partition, and the key of a partition has no Chapter. A record of another Chapter that no group covers makes the Journal read fail, and the editor opens as read-only recovery. Each record stores the Snapshot identity and the base position, and only the Server gives them.
 - The tab keeps no text of a Chapter that is not the Current Chapter.
 
@@ -70,7 +70,7 @@ While the switch waits for the `Retry-After` of a Challenge rate limit, the Arri
 - The switch of a Proposal navigation and the Author Undo of a switch keep the path of today. Two exceptions: when the command of a Proposal navigation ends with no answer of the Server, the editor accepts no input until a selection reads the Project again, as in section 5. A command of a selection waits for the end of a command of a Proposal navigation in flight, as in section 6.
 - The Current Chapter of [ADR 0026](0026-keep-current-chapter-outside-authoritative-state.md) and each check of the Server stay.
 - The Editor Session Writing Controller stays the one owner of the Pending Edit Projection ([ADR 0046](0046-give-the-pending-edit-projection-one-owner-in-the-editor-session-writing-controller.md)). Arrival Input is outside the projection until the hand-over. A current-chapter change still needs no unsettled input of the earlier Chapter.
-- Input in a Chapter that has a base enters the Local Edit Journal at once ([ADR 0065](0065-keep-challenge-wait-input-in-the-local-edit-journal-as-records-that-follow-an-unsettled-group.md)). Arrival Input has no base, so it cannot be a Journal record.
+- Input in a Chapter that has a base enters the Local Edit Journal at once. Arrival Input has no base, so it cannot be a Journal record.
 
 ### Loss bound
 

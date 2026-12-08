@@ -499,7 +499,7 @@ export async function acceptedProjectState(state: ProjectReadyState, accepted: A
     || accepted.project.project_id !== state.project.project.project_id
     || open.kind !== "current_chapter" || open.current_chapter_id !== state.chapter.chapter.chapter_id
     || JSON.stringify(served.editor_session) !== JSON.stringify(editor.session.editor_session)
-    // A new base has a new Snapshot identity (ADR 0060).
+    // A new base has a new Snapshot identity.
     || served.base_snapshot.snapshot_id === editor.session.base_snapshot.snapshot_id) {
     return undefined;
   }

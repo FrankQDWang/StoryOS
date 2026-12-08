@@ -11,7 +11,7 @@ import { TestServer, UUID_V7, assertForeignRefused, createProject, createStory, 
 } from "../support/http-harness.ts";
 import type { CommandInput, TestProject } from "../support/http-harness.ts";
 
-// The Profile Probe of the ActivityOnly settlement profile (ADR 0075).
+// The Profile Probe of the ActivityOnly settlement profile.
 const server = serverForFile();
 
 function rename(project: TestProject, title: string, expectedProjectRevision: string): CommandInput<"updateProject"> {

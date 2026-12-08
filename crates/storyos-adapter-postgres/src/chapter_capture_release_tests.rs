@@ -367,7 +367,7 @@ async fn a_delete_during_a_capture_keeps_an_unavailable_source_and_starts_no_cap
 }
 
 /// A capture reads the authoritative text of its Chapter. A Proposal for the Chapter that waits
-/// with another text does not reach the input. StoryOS has no stored Draft (ADR 0079), and the text
+/// with another text does not reach the input. StoryOS has no stored Draft (ADR 0073), and the text
 /// of the editor that is not committed is not stored.
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]

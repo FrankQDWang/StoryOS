@@ -245,7 +245,7 @@ async fn load_proposal_frontier(
                 -- Without the edited Operation, only the primary candidate is exact.
                 AND (revision.edited_operation_id IS NOT NULL
                   OR validation.manuscript_block_id = proposal.manuscript_block_id)
-                -- An Acceptance that no Undo reopened leaves the Operation `applied` (ADR 0068).
+                -- An Acceptance that no Undo reopened leaves the Operation `applied`.
                 AND EXISTS (
                       SELECT 1 FROM storyos.proposal_operations AS operation
                        WHERE (operation.owner_user_id, operation.project_id,

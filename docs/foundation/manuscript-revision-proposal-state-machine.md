@@ -351,7 +351,7 @@ rewrites Retention.
 
 A candidate edit and its Compensation at Author Undo validate against their own
 base. A Chapter Head that moved after that base does not make these Revisions
-`conflicted` (ADR 0064).
+`conflicted`.
 
 ### 6.5 Validation and conflict
 
@@ -477,8 +477,7 @@ AuthorEditUnit {
 
 A Block Proposal candidate edit sets `proposal_target` to the exact current
 Proposal, pending Operation, Proposal Revision, and manuscript Block. The
-Operation can be the primary or a secondary Operation
-([ADR 0076](../adr/0076-settle-every-project-command-through-one-sequence-skeleton.md)).
+Operation can be the primary or a secondary Operation.
 
 The `expected_proposal_heads` of the edit contains the complete observed chapter Head set,
 including the selected Revision. Each unit has one `ReplaceSelection` with
@@ -496,8 +495,7 @@ recovery retain its identity.
 The request schema of `applyAuthorEdit` is closed. A request with the removed
 field `retry_source`, the removed primitive `ReplaceStructuredSelection`, or the
 removed selection field `ordered_selection` gets HTTP 422
-`invalid_request_shape` before Admission
-([ADR 0073](../adr/0073-remove-the-refused-edit-draft-and-the-inline-proposal.md)).
+`invalid_request_shape` before Admission.
 
 `author_edit_units` is an ordered nonempty list of completed semantic editor
 intents. Each unit's `normalized_primitives` is an ordered nonempty list of:
@@ -1231,8 +1229,7 @@ DomainReceipt {
 ```
 
 `draft_artifact_refs` and `artifact_lifecycle_event_refs` stay in the Receipt
-shape and are always empty
-([ADR 0073](../adr/0073-remove-the-refused-edit-draft-and-the-inline-proposal.md)).
+shape and are always empty.
 The result variant, not a nullable allocation, explains why each collection is
 empty. The closed allocation matrix is:
 
@@ -1316,7 +1313,7 @@ action routes to its registered typed handler:
 - Acceptance -> `UndoAcceptance`;
 - withdrawal -> typed Proposal reopen;
 - any action without a registered exact handler, for example a rejection
-  (ADR 0076) -> Barrier.
+  -> Barrier.
 
 Every first attempt records:
 

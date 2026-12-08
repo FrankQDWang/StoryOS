@@ -65,7 +65,7 @@ pub(crate) async fn open_continuation(
 }
 
 /// Commits gates one to six of the next Context Assembly and makes it the active RunStep. The
-/// next RunStep also reads the steering input that waits for it (ADR 0062). A successor Decision
+/// next RunStep also reads the steering input that waits for it. A successor Decision
 /// calls this directly: its Attempt already holds the produced binding of its
 /// function request, so the next RunStep continues the successor response (ADR 0088). After a
 /// `finish` call that counted, the Run completes in place of a next RunStep, and a steering input
@@ -361,7 +361,7 @@ async fn stored_tool_calls(
 /// output of a load, by the Core role rule (ADR 0089 section 3). The
 /// call of each output is the stored ToolCall that the item names. The outputs of the Decision
 /// `prior_decision_id` of the prior response answer that response; the others belong to earlier
-/// RunSteps (ADR 0085 section 3).
+/// RunSteps.
 pub(crate) async fn tool_outputs(
     client: &crate::statement_cache::Client,
     claim: &ClaimedAgentRun,

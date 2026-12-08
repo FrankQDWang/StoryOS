@@ -68,7 +68,7 @@ function gapLine(gap: SourceGapInspect): string {
 /** One line for each research source of a Run: the title or the URL with the capture time, then
  * each page that is not available with its reason, with no identifier (ADR 0040). Then each call
  * that may have run follows, except a call of the function request `shownDecisionId` that the
- * panel shows with its calls (ADR 0086). */
+ * panel shows with its calls. */
 export function researchSourceLines(
   sources: ListResearchSourcesResponse, shownDecisionId: string | undefined,
 ): string[] {

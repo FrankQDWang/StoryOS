@@ -388,7 +388,7 @@ export async function verifyProductionMultiProposal(context: BrowserContext, ori
     }, addedId);
     await page.locator('[data-add-selection-reference]').click();
     // The editor of the accepted Revision also made each earlier reference to the candidate Chapter text of the block
-    // that shows its paragraph (ADR 0062).
+    // that shows its paragraph.
     await expect(page.locator('[data-selection-reference-label]')).toHaveCount(3);
     assert.deepEqual(await page.evaluate((projectId) => {
       const key = Object.keys(sessionStorage).find((name) => name.startsWith('selection_references:')

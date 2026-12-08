@@ -8,7 +8,7 @@ import { UUID_V7, appliedVolume, assertForeignRefused, createStory, createVolume
   deleteVolumeInput, problemOf, serverForFile } from "../support/http-harness.ts";
 import type { CommandInput, TestProject, TestStory } from "../support/http-harness.ts";
 
-// The Profile Probe of the ChapterSelection settlement profile (ADR 0075).
+// The Profile Probe of the ChapterSelection settlement profile.
 const server = serverForFile();
 const MISSING_CHAPTER = "018f0000-0000-7001-8000-00000000ffff";
 const WRONG_HEAD = "018f0000-0000-7001-8000-00000000fffe";

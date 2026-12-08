@@ -228,7 +228,7 @@ it("journals candidate input while the outcome of its earlier edit is unknown, a
     session.tick(10);
     session.writing.capture(candidateEdit(FIRST_REVISION, "Candidate!", "?"), "typing");
     await session.writing.whenIdle();
-    // The input enters the Journal at once and follows the unsettled group (ADR 0065).
+    // The input enters the Journal at once and follows the unsettled group.
     expect({ held: session.writing.hasIncompleteInput(), records: (await readJournalSnapshot(session.workspace)).records.length,
       saveState: session.writing.snapshot().projection.save_state }).toEqual({ held: false, records: 2, saveState: "saving" });
 
