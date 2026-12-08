@@ -131,8 +131,7 @@ const CONFLICT_PARAGRAPH: &str = "An entry with the origin author_request change
     the entry is wrong, a delete when the author wants it, or a change with the same text when \
     the author says that the entry is correct.";
 
-/// The exact text of `INTENT_INSTRUCTION` in `wire.rs`. The test names the text, so a change of
-/// the code text fails it.
+/// The exact text of `INTENT_INSTRUCTION` (`wire.rs`), so a change of the code text fails the test.
 const INTENT_PARAGRAPH: &str = "A line of a character in the section Memory index can have \
      \"intent\": what that character wants to do next. Background work formed it from the file of \
      that character alone, so it uses only what the character knows. An intent is a suggestion for \

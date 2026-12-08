@@ -2139,7 +2139,7 @@ Tool effect. Its predecessor fence and
 spent allowance survive restart. Cancellation prohibits that successor.
 Late results may reconcile evidence and usage, not revive execution or advance
 continuation. Confirmed reference expiry uses the separate eligible-context
-rebuild path. Ordinary corrections remain Messages or Steering Input and do
+rebuild path (`decide_confirmed_expiry_rebuild`). Ordinary corrections remain Messages or Steering Input and do
 not create semantic exclusions or automatic continuation resets.
 
 Active compaction records exact known inputs/prior projections, producer and

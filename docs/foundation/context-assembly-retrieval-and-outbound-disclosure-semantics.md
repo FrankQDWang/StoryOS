@@ -1141,8 +1141,9 @@ exact sources and retained copies they govern as soon as effective. A Project
 Destination Grant change affects operations bound to that grant, not unrelated
 internal retrieval or another destination. Physical cleanup may follow logical
 ineligibility. When the destination rejects a continuation reference as unusable, rebuild
-the eligible input under ADR 0053, or stop when a rebuild check fails. After an unknown
-outcome, apply the retrieval and the bounded successor of ADR 0057 and ADR 0088; missing
+the eligible input as `decide_confirmed_expiry_rebuild` decides, or stop when a rebuild check
+fails. After an unknown outcome, apply the retrieval of `decide_original_result_retrieval` and
+the bounded successor of `decide_unknown_create_successor`; missing
 responses do not prove expiry or authorize unknown effects to be repeated. Cancellation and predecessor fences remain in force.
 
 No recovery, compaction, or cache process rewrites historical Context Candidates,

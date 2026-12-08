@@ -973,8 +973,9 @@ reconcile external evidence and usage; it cannot supply a new Agent Decision,
 execute business Tools, or advance a fenced continuation.
 
 Model recovery distinguishes confirmed continuation unavailability from an
-unknown create outcome. Settled expiry may rebuild admitted context. For an
-unknown create, try permitted retrieval first.
+unknown create outcome. Settled expiry may rebuild admitted context
+(`decide_confirmed_expiry_rebuild`). For an unknown create, try permitted
+retrieval first (`decide_original_result_retrieval`).
 `decide_unknown_create_successor` allows at most one automatic successor only
 with the same request/route, fresh current admission, budget for both
 Attempts, and no unresolved Tool effect. Persist the
@@ -1535,8 +1536,8 @@ external capability evidence remains distinct from exact account acceptance.
   update/cache limits used to calibrate AP-19 without upgrading platform
   guidance into StoryOS authority.
 - **[S7]** [ADR 0033](../adr/0033-use-volcengine-responses-for-the-first-real-model-path.md):
-  selected Provider, continuation bindings, current admission, complete results,
-  compaction, and cancellation fences.
+  the selected Provider, the continuation chain of each Project Conversation,
+  and a cancelled, fenced, incomplete, or late result as evidence only.
 - **[S8]** [ADR 0034](../adr/0034-bound-provider-hosted-tool-operations.md):
   the Tool Gateway and the Tool Approval with one StoryOS ToolCall target.
   StoryOS performs no Provider-hosted Operation ([ADR 0084](../adr/0084-execute-the-research-tool-in-storyos-and-perform-no-provider-hosted-operation.md)).
