@@ -9,4 +9,4 @@ A `propose_edit` call could revise one referenced pending candidate or change Ch
 
 ## Consequences
 
-- After a growth, the Run can hold more than 8 references, because a Chapter reference that covers joined blocks gives one candidate reference for each joined block. While the Run holds more than 8 references, StoryOS refuses with `steering_reference_limit` each steering input with references that it would otherwise retain.
+- After a growth, the Run can hold more than 8 references, because a Chapter reference that covers joined blocks gives one candidate reference for each joined block.

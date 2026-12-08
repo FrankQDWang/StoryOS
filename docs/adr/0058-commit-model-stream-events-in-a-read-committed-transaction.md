@@ -1,6 +1,6 @@
 # Commit Model Stream Events in a Read Committed Transaction
 
-A serializable stream commit failed with SQLSTATE `40001` while another Run of the same Project did Worker work, because the predicate locks of serializable snapshot isolation (SSI) on small tables and on shared B-tree leaf pages made a read-write cycle with no shared row. Each stream commit now runs in a read committed Project transaction that locks the fenced Run row and then the target Attempt row with `FOR UPDATE`, and the work phases, the dispatch claim, and the record of an observation stay serializable. A transaction outside SSI cannot be a pivot of that cycle, and the row locks still let a change of the Run fence stop the exchange and keep each concurrent update of the Attempt payload.
+A serializable stream commit failed with SQLSTATE `40001` while another Run of the same Project did Worker work, because the predicate locks of serializable snapshot isolation (SSI) on shared pages made a read-write cycle with no shared row. Each stream commit now runs in a read committed Project transaction that locks the fenced Run row and then the target Attempt row with `FOR UPDATE`, and the work phases, the dispatch claim, and the record of an observation stay serializable. A transaction outside SSI cannot be a pivot of that cycle, and the row locks still let a change of the Run fence stop the exchange and keep each concurrent update of the Attempt payload.
 
 ## Considered options
 
