@@ -599,14 +599,24 @@ fn the_estimate_gets_the_output_text_that_the_request_sends_for_each_call() {
     let last_step_response = response(/*function_request*/ false);
     let earlier_run_finish_response = response(/*function_request*/ true);
 
+    let texts = |response: &super::PriorResponse| {
+        let earlier_run = (response.earlier_run_outputs(&claim).into_iter())
+            .map(|output| output.output)
+            .collect::<Vec<_>>();
+        (earlier_run, response.unexecuted_call_outputs(place))
+    };
+
     assert_eq!(
         [
-            last_step_response.host_call_outputs(&claim, place),
-            earlier_run_finish_response.host_call_outputs(&claim, place),
+            texts(&last_step_response),
+            texts(&earlier_run_finish_response),
         ],
         [
-            vec![unexecuted.to_owned(), unexecuted.to_owned()],
-            vec![earlier.to_owned(), String::new()],
+            (
+                Vec::new(),
+                vec![unexecuted.to_owned(), unexecuted.to_owned()]
+            ),
+            (vec![earlier.to_owned(), String::new()], Vec::new()),
         ]
     );
 }

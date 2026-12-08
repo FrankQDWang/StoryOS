@@ -21,7 +21,18 @@ pub(crate) struct SentMessages {
 
 /// A TCP proxy in front of the database that counts the client messages of its connections.
 pub(crate) fn message_counting_proxy(database_url: &str) -> (String, Arc<Mutex<SentMessages>>) {
-    proxy(database_url, /*answers*/ None)
+    proxy(database_url, /*answers*/ None, /*executed*/ None)
+}
+
+/// The statement text of each Bind that the clients of an [`executing_proxy`] sent, in order. A
+/// client binds a statement one time for each run of it.
+pub(crate) type Executed = Arc<Mutex<Vec<String>>>;
+
+/// A proxy in front of the database that keeps the statement text of each Bind of its clients.
+pub(crate) fn executing_proxy(database_url: &str) -> (String, Executed) {
+    let executed = Executed::default();
+    let (proxy_url, _messages) = proxy(database_url, None, Some(Arc::clone(&executed)));
+    (proxy_url, executed)
 }
 
 /// Each byte that the database sent to the clients of a [`recording_proxy`].
@@ -30,11 +41,15 @@ pub(crate) type Answers = Arc<Mutex<Vec<u8>>>;
 /// A [`message_counting_proxy`] that also keeps each byte that the database sent to its clients.
 pub(crate) fn recording_proxy(database_url: &str) -> (String, Arc<Mutex<SentMessages>>, Answers) {
     let answers = Answers::default();
-    let (proxy_url, messages) = proxy(database_url, Some(Arc::clone(&answers)));
+    let (proxy_url, messages) = proxy(database_url, Some(Arc::clone(&answers)), None);
     (proxy_url, messages, answers)
 }
 
-fn proxy(database_url: &str, answers: Option<Answers>) -> (String, Arc<Mutex<SentMessages>>) {
+fn proxy(
+    database_url: &str,
+    answers: Option<Answers>,
+    executed: Option<Executed>,
+) -> (String, Arc<Mutex<SentMessages>>) {
     let config = database_url.parse::<tokio_postgres::Config>().unwrap();
     let port = config.get_ports()[0];
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
@@ -51,8 +66,9 @@ fn proxy(database_url: &str, answers: Option<Answers>) -> (String, Arc<Mutex<Sen
             let (mut client_read, mut server_write) =
                 (client.try_clone().unwrap(), server.try_clone().unwrap());
             let (counted, recorded) = (Arc::clone(&counted), answers.clone());
+            let executed = executed.clone();
             std::thread::spawn(move || {
-                count_and_forward(&mut client_read, &mut server_write, &counted);
+                count_and_forward(&mut client_read, &mut server_write, &counted, executed);
                 close_both(&client_read, &server_write);
             });
             std::thread::spawn(move || {
@@ -94,7 +110,10 @@ fn count_and_forward(
     client: &mut TcpStream,
     server: &mut TcpStream,
     messages: &Mutex<SentMessages>,
+    executed: Option<Executed>,
 ) {
+    // The text of each named statement of the connection, by name.
+    let mut statements = std::collections::HashMap::new();
     let read_message = |from: &mut TcpStream, header: &mut [u8]| {
         from.read_exact(header).ok()?;
         let length = u32::from_be_bytes(header[header.len() - 4..].try_into().ok()?);
@@ -128,7 +147,21 @@ fn count_and_forward(
                     counts.round_trips += 1;
                 }
                 b'S' if previous != b'C' => counts.round_trips += 1,
-                b'P' => counts.parsed.push(parsed_text(&body)),
+                b'P' => {
+                    let (name, text) = parsed_statement(&body);
+                    counts.parsed.push(text.clone());
+                    statements.insert(name, text);
+                }
+                // The portal name comes first, then the statement name.
+                b'B' => {
+                    let name = body.split(|byte| *byte == 0).nth(1).unwrap_or_default();
+                    let text = statements.get(&String::from_utf8_lossy(name).into_owned());
+                    if let (Some(executed), Some(text)) = (&executed, text)
+                        && let Ok(mut executed) = executed.lock()
+                    {
+                        executed.push(text.clone());
+                    }
+                }
                 b'E' => counts.executes += 1,
                 _ => {}
             }
@@ -141,8 +174,9 @@ fn count_and_forward(
 }
 
 // The statement name comes first, then the text; each ends with a zero byte.
-fn parsed_text(body: &[u8]) -> String {
+fn parsed_statement(body: &[u8]) -> (String, String) {
     let mut parts = body.split(|byte| *byte == 0);
-    let _name = parts.next();
-    String::from_utf8_lossy(parts.next().unwrap_or_default()).into_owned()
+    let mut next = || String::from_utf8_lossy(parts.next().unwrap_or_default()).into_owned();
+    let name = next();
+    (name, next())
 }

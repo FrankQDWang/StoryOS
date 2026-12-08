@@ -10,6 +10,33 @@ use super::{
 };
 use crate::shared_tests::passage_assembly;
 
+/// The counted tokens of the label of a current input that replaces the earlier input. The
+/// request sends the label, so the expected input counts it (decision of the author on #2156).
+fn label() -> u64 {
+    crate::assemble_context::count_context_item_tokens(crate::REPLACED_INPUT_LABEL)
+}
+
+/// The call of each Tool result of `candidates`, as a full input sends it.
+fn calls_of(candidates: &[crate::ToolResultCandidate<'_>]) -> Vec<crate::CallText> {
+    (candidates.iter())
+        .map(|candidate| crate::CallText {
+            name: candidate.function_name.to_owned(),
+            arguments: candidate.arguments.to_owned(),
+        })
+        .collect()
+}
+
+/// The counted tokens of the name and the arguments of each call of `candidates`. A full input
+/// sends each call, so it counts them (decision of the author on #2156).
+fn call_tokens(candidates: &[crate::ToolResultCandidate<'_>]) -> u64 {
+    (calls_of(candidates).iter())
+        .map(|call| {
+            crate::assemble_context::count_context_item_tokens(&call.name)
+                + crate::assemble_context::count_context_item_tokens(&call.arguments)
+        })
+        .sum()
+}
+
 fn facts(
     source_restricted: bool,
     exact_required_satisfied: bool,
@@ -316,7 +343,8 @@ fn the_phase_requests_compaction_from_the_threshold_or_the_host_fake_prefix() {
         prior_decision_id: None,
         prior_input: crate::PriorInput::Current,
         prior_response: crate::PriorResponseCalls::Other,
-        host_call_outputs: &[],
+        earlier_run_outputs: &[],
+        unexecuted_call_outputs: &[],
         decision_position: "0",
         compacted_earlier: false,
     };
@@ -380,7 +408,8 @@ fn the_text_of_overlapping_selection_references_counts_toward_compaction() {
             prior_decision_id: None,
             prior_input: crate::PriorInput::Current,
             prior_response: crate::PriorResponseCalls::Other,
-            host_call_outputs: &[],
+            earlier_run_outputs: &[],
+            unexecuted_call_outputs: &[],
             decision_position: "0",
             compacted_earlier: false,
         })
@@ -422,7 +451,8 @@ fn the_host_fake_compacts_one_time_or_at_each_named_run_step() {
             prior_decision_id: None,
             prior_input: crate::PriorInput::Current,
             prior_response: crate::PriorResponseCalls::Other,
-            host_call_outputs: &[],
+            earlier_run_outputs: &[],
+            unexecuted_call_outputs: &[],
             decision_position,
             compacted_earlier,
         })
@@ -460,6 +490,7 @@ fn a_later_request_whose_full_input_reaches_the_window_is_too_long() {
             crate::BudgetBounds::AgentPlanRequestV2.as_str(),
             &later,
             &targets,
+            &[],
         )
     };
     let at_window = 1_015_808 - others - 7;
@@ -515,6 +546,7 @@ fn the_full_input_of_a_later_request_counts_each_stub_and_not_its_exact_result()
             crate::BudgetBounds::AgentPlanRequestV2.as_str(),
             &later,
             &[],
+            &calls_of(&candidates(form)),
         )
     };
 
@@ -555,7 +587,8 @@ fn the_expected_input_counts_the_chapter_list_with_the_current_input() {
         prior_decision_id: None,
         prior_input: crate::PriorInput::Current,
         prior_response: crate::PriorResponseCalls::Other,
-        host_call_outputs: &[],
+        earlier_run_outputs: &[],
+        unexecuted_call_outputs: &[],
         decision_position: "0",
         compacted_earlier: false,
     })
@@ -585,7 +618,8 @@ fn the_expected_input_after_a_response_with_no_function_call_counts_the_host_sen
             prior_decision_id: None,
             prior_input,
             prior_response,
-            host_call_outputs: &[],
+            earlier_run_outputs: &[],
+            unexecuted_call_outputs: &[],
             decision_position: "1",
             compacted_earlier: false,
         })
@@ -603,7 +637,12 @@ fn the_expected_input_after_a_response_with_no_function_call_counts_the_host_sen
             sent(crate::PriorInput::Current, last),
             sent(crate::PriorInput::Replaced, last),
         ],
-        [sentence, current + sentence, facts, current + facts]
+        [
+            sentence,
+            label() + current + sentence,
+            facts,
+            label() + current + facts
+        ]
     );
 }
 
@@ -617,7 +656,7 @@ fn the_expected_input_counts_the_outputs_of_the_calls_of_an_earlier_run() {
     let current: u64 = decision.selected.iter().map(|item| item.token_count).sum();
     let sentence =
         crate::assemble_context::count_context_item_tokens(crate::EARLIER_RUN_CALL_OUTPUT);
-    let sent = |host_call_outputs: &[String]| {
+    let sent = |earlier_run_outputs: &[String]| {
         CompactionTrigger::from_facts(&super::CompactionRequestFacts {
             model_registration_revision: crate::AGENT_PLAN_REGISTRATION.revision,
             budget_bounds: crate::BudgetBounds::AgentPlanRequestV2.as_str(),
@@ -628,7 +667,8 @@ fn the_expected_input_counts_the_outputs_of_the_calls_of_an_earlier_run() {
             prior_decision_id: None,
             prior_input: crate::PriorInput::Current,
             prior_response: crate::PriorResponseCalls::EarlierRun,
-            host_call_outputs,
+            earlier_run_outputs,
+            unexecuted_call_outputs: &[],
             decision_position: "0",
             compacted_earlier: false,
         })
@@ -673,7 +713,8 @@ fn the_expected_input_counts_the_memory_index_with_the_current_input() {
         prior_decision_id: None,
         prior_input: crate::PriorInput::Current,
         prior_response: crate::PriorResponseCalls::Other,
-        host_call_outputs: &[],
+        earlier_run_outputs: &[],
+        unexecuted_call_outputs: &[],
         decision_position: "0",
         compacted_earlier: false,
     })
@@ -715,7 +756,8 @@ fn the_expected_input_counts_the_skill_catalog_and_each_exact_load_and_read_outp
             prior_decision_id: Some("decision-1"),
             prior_input,
             prior_response: crate::PriorResponseCalls::Other,
-            host_call_outputs: &[],
+            earlier_run_outputs: &[],
+            unexecuted_call_outputs: &[],
             decision_position: "1",
             compacted_earlier: false,
         })
@@ -774,9 +816,11 @@ fn the_expected_input_counts_the_skill_catalog_and_each_exact_load_and_read_outp
             crate::BudgetBounds::AgentPlanRequestV2.as_str(),
             &later,
             &[],
+            &calls_of(&candidates(crate::ToolResultForm::Stub)),
         )
     };
-    let at_window = 1_015_808 - current - loads;
+    let at_window =
+        1_015_808 - current - loads - call_tokens(&candidates(crate::ToolResultForm::Stub));
 
     assert_eq!(
         (
@@ -790,7 +834,7 @@ fn the_expected_input_counts_the_skill_catalog_and_each_exact_load_and_read_outp
             catalog_tokens,
             current,
             loads,
-            current + loads,
+            label() + current + loads,
             [true, false]
         )
     );
@@ -815,7 +859,8 @@ fn the_expected_input_counts_each_exact_chapter_read_and_search_output() {
             prior_decision_id: Some("decision-1"),
             prior_input,
             prior_response: crate::PriorResponseCalls::Other,
-            host_call_outputs: &[],
+            earlier_run_outputs: &[],
+            unexecuted_call_outputs: &[],
             decision_position: "1",
             compacted_earlier: false,
         })
@@ -876,9 +921,11 @@ fn the_expected_input_counts_each_exact_chapter_read_and_search_output() {
             crate::BudgetBounds::AgentPlanRequestV2.as_str(),
             &later,
             &[],
+            &calls_of(&candidates(crate::ToolResultForm::Stub)),
         )
     };
-    let at_window = 1_015_808 - current - reads;
+    let at_window =
+        1_015_808 - current - reads - call_tokens(&candidates(crate::ToolResultForm::Stub));
 
     assert_eq!(
         (
@@ -886,6 +933,6 @@ fn the_expected_input_counts_each_exact_chapter_read_and_search_output() {
             sent(&decision, crate::PriorInput::Replaced),
             [too_long(at_window), too_long(at_window - 1)],
         ),
-        (reads, current + reads, [true, false])
+        (reads, label() + current + reads, [true, false])
     );
 }

@@ -144,7 +144,8 @@ pub(super) async fn install_or_refuse(
         summary_within_item_limit: summary_fits_item(decision, &staged.output_text),
     });
     let Err(refusal) = checked else {
-        let mut later = super::stubs::later_record(client, claim, decision, staged).await?;
+        let (mut later, calls) =
+            super::stubs::later_record(client, claim, decision, staged).await?;
         let targets: Vec<String> =
             crate::agent_run_create_dispatch::declared_targets(client, claim, run.chapter()?)
                 .await?
@@ -156,6 +157,7 @@ pub(super) async fn install_or_refuse(
             &run.budget_bounds,
             &later,
             &targets,
+            &calls,
         ) {
             return Ok(InstallOutcome::TooLong);
         }
