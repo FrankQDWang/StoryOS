@@ -107,14 +107,10 @@ use two Skills in one turn; inspect the usage record; change the Skills of the
 deployment while a Run is in progress, and preserve prior Run evidence;
 continue writing when the Skill is unavailable.
 
-[ADR 0089](../adr/0089-deliver-standard-skills-from-the-deployment-and-load-them-with-host-tools.md)
-withdrew the Tool-role and script step, the missing-prerequisite step, the
-package inspection step, and the revocation step of the earlier journey.
-
 | ID | Mandatory evidence |
 | --- | --- |
 | S6-EVD-001 | Standard-package compatibility, exact selection/snapshot, progressive loading, composition, and instruction-authority evidence. |
-| S6-EVD-002 | A change of the Skills of the deployment with a Run in progress, the refusal of an invalid or oversized package at the start of the Server, active-run binding, and editor-regression evidence. ADR 0089 withdrew the Tool-role, script, outcome-obligation, and revocation evidence. |
+| S6-EVD-002 | A change of the Skills of the deployment with a Run in progress, the refusal of an invalid or oversized package at the start of the Server, active-run binding, and editor-regression evidence. |
 
 ## 4. Stage 7: Project continuity and Memory
 
@@ -150,9 +146,6 @@ package inspection step, and the revocation step of the earlier journey.
    with its Memory records. Continue writing with Memory and the embedding
    source unavailable.
 
-[ADR 0094](../adr/0094-deliver-stage-7-with-one-project-instruction-and-agent-memory-as-typed-entries.md)
-withdrew the fiction fact, Author Preference, settings change, copy
-restriction, and payload cleanup steps of the earlier journey.
 [ADR 0095](../adr/0095-give-the-agent-the-whole-manuscript-through-host-tools-and-add-a-hybrid-search-with-pgvector-and-a-volcengine-embedding-model.md)
 added the manuscript search steps.
 
@@ -166,9 +159,9 @@ implementation and measured limits.
 
 | ID | Mandatory evidence |
 | --- | --- |
-| S7-EVD-001 | Cross-conversation identity, Project Instruction revision/binding, generated-recall limitations, and author-authority evidence. ADR 0094 withdrew the structured-truth and explicit-preference evidence. |
+| S7-EVD-001 | Cross-conversation identity, Project Instruction revision/binding, generated-recall limitations, and author-authority evidence. |
 | S7-EVD-002 | Host default settings behavior, eligible capture of Conversations and Chapters, the bounds of a capture, atomic consolidation, stale/duplicate work refusal, the protection and the conflict flag of an author entry, bounded recall, and author inspection and delete. Include AP-22 hostile-input, wrong-Scope, forbidden-write, secret, oversize, disabled, and unavailable-source cases; inspect records and effects, not semantic truth. |
-| S7-EVD-003 | Manuscript search and read, the embedding disclosure and its grant scope, vector index rebuild, the refusal of a stale vector hit, active-compaction separation, and Memory recovery/portability. Cover failed maintenance and truthful gaps with the editor still usable. ADR 0094 withdrew the covered-copy restriction and payload cleanup evidence. |
+| S7-EVD-003 | Manuscript search and read, the embedding disclosure and its grant scope, vector index rebuild, the refusal of a stale vector hit, active-compaction separation, and Memory recovery/portability. Cover failed maintenance and truthful gaps with the editor still usable. |
 
 ## 5. Stage 8: Transcript MCP Apps
 
@@ -196,12 +189,11 @@ Stage 9 comes after the release of Stage 11
 (ADR 0101, [ADR 0103](../adr/0103-deliver-a-smaller-stage-9-with-a-plan-list-of-a-run-and-a-subrun-of-one-level-that-the-parent-waits-for.md)).
 The author decided a smaller Stage 9 on 2026-11-23. It delivers the plan list
 of a Run and a Subrun of one level that its parent Run waits for (ADR 0103), and it tells the model its limit of RunSteps (ADR 0103).
-ADR 0103 withdraws
-the other parts of the earlier contract of this stage, and a later ADR is
-necessary for each one. The specification is
+Each other part of the earlier Stage 9 needs a later ADR before its delivery
+(ADR 0103).
+The specification is
 [Deliver Stage 9: The Plan List of a Run and a Subrun of One Level](https://github.com/FrankQDWang/StoryOS/issues/367).
-The Requirements, the author journey, and the evidence rows below replace the
-rows of the earlier contract. Each Requirement keeps its identifier, so that
+Each Requirement keeps its identifier, so that
 the anchors of section 11 stay correct. A withdrawn Requirement delivers
 nothing.
 
@@ -211,7 +203,7 @@ nothing.
 | S9-REQ-002 | Let a Run of the author give one reading task to a Subrun of one level and wait for it. The Subrun is an AgentRun of its own kind with its own RunSteps, Model Attempts, ToolCalls, and usage. Its context has its own instruction text, the Project Instruction, the brief, the Chapter list, and, when its parent Run has Memory use, the Memory Index of its parent Run with no Character Intent. It has only the reading Tools that its parent Run also has, and `finish`. It cannot start a Subrun, and its final answer is its only result. It uses the grant of its parent Run. A Run can start at most 4 Subruns, and a Subrun has at most 12 RunSteps. The panel shows one card for each Subrun, and the card opens the record of that Subrun, also while the Subrun works (ADR 0103). | Subrun and AgentRun owners |
 | S9-REQ-003 | Settle the ToolCall of the parent Run in each case. The final answer of the Subrun is the result. A Subrun that ends with no final answer gives a fixed sentence, and the sentence gives the cause when the cause is a request that was too long. A cancellation of the parent Run cancels its Subrun in the same transaction. A pause stops the work of the Subrun. The next claim of the parent Run continues the same Subrun after a pause and after a lost lease. The Host does not infer a result from the end of a process. Mailbox messages, follow-up tasks, the interrupt of one child, Advisory joins, backpressure, seals, and late results are withdrawn (ADR 0103). | Subrun and retention owners |
 | S9-REQ-004 | Withdrawn by ADR 0103. Stage 9 delivers no proactive event work and no schedule work. | AgentRun owner |
-| S9-REQ-005 | Tell the model its limits. The instruction text of each decision request gives the limit of RunSteps of its Run, for a Run of the author, a Subrun, and a Memory capture. The decision request of each of the last 4 RunSteps tells how many RunSteps are left. In the last RunStep, it tells which calls the Host executes: none for a Run of the author and for a Subrun, and only the output call for a Memory capture. The declaration of a Tool gives the limit of that Tool, and the Host refuses a call above the limit with a sentence that gives the limit. A Subrun has a limit of RunSteps in place of a budget reservation. The budget reservations, the Resource Hold, and the Safety Hold of the earlier contract are withdrawn (ADR 0103). | AgentRun and Model Gateway owners |
+| S9-REQ-005 | Tell the model its limits. The instruction text of each decision request gives the limit of RunSteps of its Run, for a Run of the author, a Subrun, and a Memory capture. The decision request of each of the last 4 RunSteps tells how many RunSteps are left. In the last RunStep, it tells which calls the Host executes: none for a Run of the author and for a Subrun, and only the output call for a Memory capture. The declaration of a Tool gives the limit of that Tool, and the Host refuses a call above the limit with a sentence that gives the limit. A Subrun has a limit of RunSteps in place of a budget reservation. | AgentRun and Model Gateway owners |
 | S9-REQ-006 | Withdrawn by ADR 0103 and by ADR 0096. Stage 9 delivers no model policy. | Model Gateway owner |
 
 **Author journey S9-JRN-001.** Ask for work with several steps, and see the
@@ -404,10 +396,10 @@ proof owner maps these obligations to exact executable evidence.
 | [Give Each Project One Persistent Main Agent](https://github.com/FrankQDWang/StoryOS/issues/5) | Project Agent identity; S3 foundation and S7 continuity. | `S3-REQ-001`; `S7-REQ-001` |
 | [Use Natural Language as the Default Task Entry](https://github.com/FrankQDWang/StoryOS/issues/6) | Discovery-writing entry; S3 onward. | `S3-REQ-002` |
 | [Protect All Authoritative Creative State](https://github.com/FrankQDWang/StoryOS/issues/7) | Authority invariant in all stages; structured truth deferred by ADR 0094. | `REL-002`; `S7-REQ-002` |
-| [Support Controlled Proactive Runs](https://github.com/FrankQDWang/StoryOS/issues/8) | AgentRun. ADR 0103 withdrew it from Stage 9; a later ADR is necessary for it. | `S9-REQ-004` |
+| [Support Controlled Proactive Runs](https://github.com/FrankQDWang/StoryOS/issues/8) | AgentRun. It is not in Stage 9 (ADR 0103), and a later ADR is necessary for it. | `S9-REQ-004` |
 | [Expose a Layered Interruptible Run Timeline](https://github.com/FrankQDWang/StoryOS/issues/9) | AgentRun; S3 foundation, S5 activity, and the S9 plan list. Stage 9 delivers no layered timeline (ADR 0103). | `S3-REQ-003`; `S5-REQ-005`; `S9-REQ-001` |
 | [Use Adaptive Plan-and-Act Execution](https://github.com/FrankQDWang/StoryOS/issues/10) | AgentRun; S3 foundation and the S9 plan list (ADR 0103). | `S3-REQ-003`; `S9-REQ-001` |
-| [Enforce Multidimensional Run Guardrails](https://github.com/FrankQDWang/StoryOS/issues/11) | Exact AgentRun guardrails as each execution family enters; S3–S9. The guardrail of Stage 9 is the limit of RunSteps that the model knows; ADR 0103 withdrew the budget reservations and the holds of the earlier contract. | `S3-REQ-003`; `S9-REQ-005` |
+| [Enforce Multidimensional Run Guardrails](https://github.com/FrankQDWang/StoryOS/issues/11) | Exact AgentRun guardrails as each execution family enters; S3–S9. The guardrail of Stage 9 is the limit of RunSteps that the model knows; Stage 9 has no budget reservation and no hold (ADR 0103). | `S3-REQ-003`; `S9-REQ-005` |
 | [Unify Capabilities in a Tool Registry](https://github.com/FrankQDWang/StoryOS/issues/12) | Tool/MCP; S5. Static ToolSpec and dynamic authority remain distinct. | `S5-REQ-001` |
 | [Separate Composable Read Tools from Domain Write Commands](https://github.com/FrankQDWang/StoryOS/issues/13) | Tool/MCP and Core boundaries; S5 onward. | `S5-REQ-001`; `S5-REQ-006` |
 | [Support Hierarchical Ephemeral Subruns](https://github.com/FrankQDWang/StoryOS/issues/14) | Durable Subrun contract; S9 delivers a Subrun of one level that its parent Run waits for (ADR 0103). Ephemeral scope is not disposable execution history. | `S9-REQ-002`; `S9-REQ-003` |
@@ -415,7 +407,7 @@ proof owner maps these obligations to exact executable evidence.
 | [Forbid Hidden Persistent Agent Memory](https://github.com/FrankQDWang/StoryOS/issues/16) | Memory authority invariant; S7. | `S7-REQ-001`; `S7-REQ-005` |
 | [Standardize Outputs as Typed Artifacts](https://github.com/FrankQDWang/StoryOS/issues/17) | Artifact invariant in every applicable stage. | `REL-002`; `S5-REQ-006`; `S8-REQ-001` |
 | [Persist Every Agent Run by Default](https://github.com/FrankQDWang/StoryOS/issues/18) | AgentRun durability from S3; each later execution family. | `S3-REQ-003`; `S9-REQ-001` |
-| [Decouple Agent Identity from Model Choice](https://github.com/FrankQDWang/StoryOS/issues/19) | Model Gateway; S3/S4. ADR 0103 withdrew the model policy from Stage 9. | `S3-REQ-003`; `S4-REQ-001`; `S9-REQ-006` |
+| [Decouple Agent Identity from Model Choice](https://github.com/FrankQDWang/StoryOS/issues/19) | Model Gateway; S3/S4. Stage 9 has no model policy (ADR 0103). | `S3-REQ-003`; `S4-REQ-001`; `S9-REQ-006` |
 | [Keep Local Authority and Minimize External Disclosure](https://github.com/FrankQDWang/StoryOS/issues/20) | Scope/Context invariant; S1 authority and every later destination. | `REL-002`; `REL-003`; `S4-REQ-003` |
 | [Package Skills as Versioned Contracts](https://github.com/FrankQDWang/StoryOS/issues/21) | Skill; S6. Standard packages do not require optional extensions. | `S6-REQ-001`; `S6-REQ-004` |
 | [Pin Codex as a Shallow Reference Submodule](https://github.com/FrankQDWang/StoryOS/issues/22) | Historical reference evidence; current AGENTS reference policy governs all stages. | `REL-003`; `REL-007` |
@@ -434,7 +426,7 @@ proof owner maps these obligations to exact executable evidence.
 | [Accept or Reject by Stable Top-Level Blocks](https://github.com/FrankQDWang/StoryOS/issues/35) | Core stable Operations; S2 Block foundation, S3 Acceptance/Rejection. | `S2-REQ-004`; `S2-REQ-009`; `S3-REQ-008` |
 | [Allow Multiple Non-Overlapping Proposals per Chapter](https://github.com/FrankQDWang/StoryOS/issues/36) | Core reservations and non-overlap; S3. | `S3-REQ-008` |
 | [Make Undo Accept Reopen the Proposal](https://github.com/FrankQDWang/StoryOS/issues/37) | Exact safe compensation and Proposal restoration; S3. | `S3-REQ-008` |
-| [Pause Streaming When the Author Starts Editing](https://github.com/FrankQDWang/StoryOS/issues/38) | Input fence and Proposal stream semantics; S3. | `S3-REQ-008` |
+| [Pause Streaming When the Author Starts Editing](https://github.com/FrankQDWang/StoryOS/issues/38) | Absent; a Proposal opens complete (ADR 0092). | `S3-REQ-008` |
 | [Split Selections into Inline and Block Proposals](https://github.com/FrankQDWang/StoryOS/issues/39) | Core/Proposal anchors and operations; S3. | `S3-REQ-008` |
 | [Use GitHub Issues as the Wayfinder Tracker](https://github.com/FrankQDWang/StoryOS/issues/40) | Current issue-tracker rules in all stages. | `REL-006`; `HND-002` |
 | [Extract Adaptable Agent-Kernel Patterns from the Pinned Codex Source](https://github.com/FrankQDWang/StoryOS/issues/41) | Retained research evidence; independent architecture in all stages. | `REL-003`; `REL-007` |
@@ -446,7 +438,7 @@ proof owner maps these obligations to exact executable evidence.
 | [Specify Persistent Agent Run and Orchestration Semantics](https://github.com/FrankQDWang/StoryOS/issues/47) | Canonical AgentRun owner; S3 foundations, and the S9 plan list and limits (ADR 0103). | `S3-REQ-003`; `S9-REQ-001`; `S9-REQ-005` |
 | [Specify ToolSpec, Capability, Approval, and MCP Trust Semantics](https://github.com/FrankQDWang/StoryOS/issues/48) | Canonical Tool/MCP owner, with the Tool Gateway and Tool Approval of ADR 0034 as ADR 0084 narrows it; S5 and later callers. | `S5-REQ-001`; `S5-REQ-002`; `S5-REQ-003`; `S5-REQ-005` |
 | [Specify SkillPackage and Task-Routing Semantics](https://github.com/FrankQDWang/StoryOS/issues/49) | Canonical Skill owner; S6. | `S6-REQ-001`; `S6-REQ-002`; `S6-REQ-003`; `S6-REQ-004` |
-| [Specify ModelGateway and Model-Routing Semantics](https://github.com/FrankQDWang/StoryOS/issues/50) | Canonical Model Gateway and ADR 0033 owner; S3 fake continuation/compaction, S4 Agent Plan, S5 functions. ADR 0103 withdrew the model policy from Stage 9. | `S3-REQ-003`; `S3-REQ-006`; `S4-REQ-001`; `S4-REQ-004`; `S5-REQ-003`; `S9-REQ-006` |
+| [Specify ModelGateway and Model-Routing Semantics](https://github.com/FrankQDWang/StoryOS/issues/50) | Canonical Model Gateway and ADR 0033 owner; S3 fake continuation/compaction, S4 Agent Plan, S5 functions. Stage 9 has no model policy (ADR 0103). | `S3-REQ-003`; `S3-REQ-006`; `S4-REQ-001`; `S4-REQ-004`; `S5-REQ-003`; `S9-REQ-006` |
 | [Specify Fiction Memory and Research Provenance Semantics](https://github.com/FrankQDWang/StoryOS/issues/51) | Canonical Memory and ADR 0035 owner; S3 conversation defaults, S5 research evidence, S7 background Memory. | `S3-REQ-003`; `S5-REQ-004`; `S7-REQ-002`; `S7-REQ-003`; `S7-REQ-005`; `S7-REQ-006` |
 | [Validate a Transcript-Embedded MCP Apps Host](https://github.com/FrankQDWang/StoryOS/issues/52) | Retained prototype evidence; S8 production Host. | `S8-REQ-002`; `S8-REQ-003`; `S8-REQ-004` |
 | [Specify Transcript and MCP App Lifecycle Semantics](https://github.com/FrankQDWang/StoryOS/issues/53) | Canonical MCP App owner; S8. | `S8-REQ-001`; `S8-REQ-002`; `S8-REQ-003`; `S8-REQ-004` |
@@ -459,7 +451,7 @@ proof owner maps these obligations to exact executable evidence.
 | [Define Deterministic Verification and Failure-Recovery Gates](https://github.com/FrankQDWang/StoryOS/issues/60) | Proof owner; consume every current release requirement and stage. | `REL-005`; `REL-007`; `HND-006` |
 | [Record the Deferred Eval Observation Boundary](https://github.com/FrankQDWang/StoryOS/issues/61) | Deferred outside MVP; the Eval boundary owner retains only the future observation concept. | None; outside MVP. |
 | [Define the AI-Independent Editor-First Release Baseline and Handoff Criteria](https://github.com/FrankQDWang/StoryOS/issues/62) | Release owner for this complete route and its coverage. | `REL-004`; `REL-007` |
-| [Specify Subrun Control-Plane, Mailbox, and Observability Semantics](https://github.com/FrankQDWang/StoryOS/issues/63) | Canonical Subrun owner; S9 delivers a Subrun of one level (ADR 0103). ADR 0103 withdrew the Mailbox. | `S9-REQ-002`; `S9-REQ-003` |
+| [Specify Subrun Control-Plane, Mailbox, and Observability Semantics](https://github.com/FrankQDWang/StoryOS/issues/63) | Canonical Subrun owner; S9 delivers a Subrun of one level and no Subrun Mailbox (ADR 0103). | `S9-REQ-002`; `S9-REQ-003` |
 | [Specify Run Event, Mailbox, Snapshot, Retention, and Archival Semantics](https://github.com/FrankQDWang/StoryOS/issues/64) | Canonical retention owner; existing invariants and RET-015 through RET-018 cover generated cleanup, active compaction, covered-copy restrictions, and Memory portability in their allocated stages. | `S2-REQ-005`; `S2-REQ-007`; `S3-REQ-006`; `S4-REQ-004`; `S7-REQ-005`; `S7-REQ-007`; `S8-REQ-003`; `S9-REQ-003` |
 | [Research Durable, Inspectable Agent Memory Architecture](https://github.com/FrankQDWang/StoryOS/issues/65) | Retained research evidence; S7 implementation and proof. | `S7-REQ-005`; `S7-REQ-007` |
 | [Research Trustworthy Browser Author-Intent Attestation Boundaries](https://github.com/FrankQDWang/StoryOS/issues/67) | Retained research evidence; Admission/trust invariant from S1. | `REL-002`; `S2-REQ-003`; `S2-REQ-004` |

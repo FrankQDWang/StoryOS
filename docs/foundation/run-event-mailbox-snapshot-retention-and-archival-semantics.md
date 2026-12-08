@@ -20,8 +20,6 @@
 - Author-view boundary: [ADR 0040](../adr/0040-show-assistance-results-not-run-internals-to-the-author.md)
 - Decisions: [ADR 0009](../adr/0009-require-snapshot-resync-at-replay-generation-boundaries.md), [ADR 0010](../adr/0010-require-lifecycle-proof-before-recovery-visibility.md), and [ADR 0011](../adr/0011-require-explicit-project-deletion-settlement.md)
 
-> **Superseded note:** [ADR 0092](../adr/0092-remove-streamed-proposal-generation.md) removes streamed Proposal generation. The rules of this document for the input fence and the proposal pause fence records are historical. A Proposal opens complete, and each Proposal Revision is `ready`.
-
 ## 1. Purpose and authority
 
 This specification defines the project-local lifecycle that bounds Run and
@@ -157,7 +155,7 @@ defines the narrower retention purge of superseded generated Memory payloads.
 | Project identity, instructions, policy, authoritative heads, revisions, and commits | `project-canonical` | It is the current Project-authoritative state. Retain while the Scope exists and through every accepted author settlement, export, restore, and deletion settlement. | Never compact or rebuild the source. A projection may be rebuilt from it. | Never archive as a substitute for current authority. Project deletion follows section 10 and retains deletion evidence after payload cleanup. | Project/Core contract for canonical state; #56 owns physical storage. |
 | Artifact, Proposal, Draft, source, research, and Artifact lifecycle records | `artifact-proposal-draft` | They preserve author-owned creative state, inspectable proposals, drafts, provenance, and their lifecycle. Retain through the owning contract's settlement and any operational reference or author inspection that names them. | Never infer authority from a rebuildable view. A regenerated summary is new model output, not restored source evidence. | Artifact Tombstone and creative deletion remain with the Artifact contract. Section 2.10 permits only qualified generated Memory payload cleanup; it preserves the Artifact identity, current Head, common retention axis, and required evidence. | Artifact/domain contract for Artifacts; Core/Proposal contracts for their named Proposal/Draft records. |
 | Typed Receipts, validation/acceptance/undo settlement, Author Actions, command idempotency, and receipt settlements | `operational-receipts-actions` | They prove exact author admission, effect identity, acknowledgement, retry, undo, and settlement. The command-response Project capture on a converted idempotency row follows that same lifecycle. Retain until the command/effect is terminal, every exact retry and inspection obligation is settled, and Project Deletion Settlement permits the reduced fence form. | Payload detail may be reduced only to an exact Receipt/Command Idempotency Fence; identity, digest, result, settlement, provenance, and captured response Project are not rebuildable substitutes. | Archive only with an inspectable manifest. Tombstone/delete only under settled project deletion with the minimum settlement, fence, digest, and gap evidence retained. | Core owns Receipts/Author Actions; Author Command Admission owns admission/idempotency binding. |
-| Admission, anti-forgery, editor session, input fence, and proposal pause fence | `operational-admission-editor` | They prove which command or Editor Session was admitted and whether a recovery retry is exact. Retain through terminal settlement, convergence proof, and all pending/unknown outcomes. | Never compact a pending or unknown binding. After settlement, only a verifiable fence/terminal descriptor may replace large payload detail. | Archive only after the editor/session owner’s recovery floor is satisfied. Deletion is fenced by Project Deletion Settlement and leaves the safe lifecycle evidence needed to reject reuse. | Author Command Admission and Web Editor Session owners; #64 governs retention treatment. |
+| Admission, anti-forgery, and editor session | `operational-admission-editor` | They prove which command or Editor Session was admitted and whether a recovery retry is exact. Retain through terminal settlement, convergence proof, and all pending/unknown outcomes. | Never compact a pending or unknown binding. After settlement, only a verifiable fence/terminal descriptor may replace large payload detail. | Archive only after the editor/session owner’s recovery floor is satisfied. Deletion is fenced by Project Deletion Settlement and leaves the safe lifecycle evidence needed to reject reuse. | Author Command Admission and Web Editor Session owners; #64 governs retention treatment. |
 | Agent Run, Subrun, plan, step, grant, lease, execution attempt, result, recovery, usage, transcript, approval, steering, and worker fence | `operational-run-mailbox` | They explain execution state and recovery. Retain until Run/Subrun terminality, finalization, all relevant Attempts/effects/OutcomeUnknown states, and the root Mailbox Seal are durably settled. | Only settled high-volume payloads may be compacted. Run/Subrun identity, terminal transition, cause, result, recovery decision, and fences remain in the Evidence Floor; disposable projections may rebuild. | Archive settled bytes with a manifest or compact them with an explicit gap. Tombstone/delete only through the project lifecycle; never delete a record that could still decide a retry or effect. | AgentRun/Subrun contract for Run meaning; execution owners for their named records. |
 | Immutable Run Events and causal event payloads | `operational-run-mailbox` | They are the authoritative execution history for what the Run did and why. Retain identity, Scope, sequence, cause, schema, digest, and lifecycle meaning for the Evidence Floor through archive and restore proof. | Segment compression is lossless only. Raw associated payload may compact after all settlement and seal conditions; an Event identity or sequence is never rebuilt from a summary. | Archive may move the bytes while preserving digest and order. Tombstone/delete requires a safe historical gap and deletion settlement; it may not claim the event never happened. | Run/Event owner for meaning; #64 owns availability and replay-retention boundary. |
 | Mailbox messages, deliveries, acknowledgements, consumption, Seal, directional high-watermarks, and deduplication Fence | `operational-run-mailbox` | They prevent duplicate consumption and late work. Retain every unsettled delivery; after root Seal retain the Seal digest, direction, sender generation, high-watermarks, and Fence needed to reject late/replayed IDs. | Per-message evidence may be reduced only atomically with a valid Seal Fence. A late sealed message never reopens work. | Include Seal/Fence in archive, export, restore, and gap evidence while the root is retained. Project deletion may remove payloads only after settlement and retains rejection/lifecycle proof. | Mailbox/Run owner for meaning; #64 owns compaction and archival condition. |
@@ -352,11 +350,11 @@ they add no durable space, Artifact kind, or table family.
 | Record role | Existing family | Retention treatment |
 | --- | --- | --- |
 | Generated conversation summaries, consolidated Memory Documents, and navigation summaries | `artifact-proposal-draft` | Retain exact document and revision identity, Creator, provenance, digest, and publication/use references. Current publication members and current Artifact Heads keep their payloads. Only superseded generated revision payloads can qualify for the cleanup below. |
-| Author Messages and Memory Notes, including author-edited revisions | `artifact-proposal-draft` | Preserve their own Artifact lifecycle. Publication replacement, a processed Note, Memory settings, and generated-payload cleanup do not delete them. A processed Note records consideration, not proof that the requested meaning was achieved. |
-| Conversation/settings revisions, Memory Publications, exact membership, extraction inputs/outcomes, pending Notes, and maintenance progress | `operational-run-mailbox` | Preserve admission/settings bindings, exact inputs, publication identity and membership, worker fences, pending work, and outcomes. Pending, leased, conflicted, or OutcomeUnknown work retains the bytes needed for settlement or recovery. Settled redundant execution payloads use section 2.8; publication identity is never a disposable index. |
+| Author Messages | `artifact-proposal-draft` | Preserve their own Artifact lifecycle. Publication replacement, Memory settings, and generated-payload cleanup do not delete them. |
+| Conversation/settings revisions, Memory Publications, exact membership, extraction inputs/outcomes, and maintenance progress | `operational-run-mailbox` | Preserve admission/settings bindings, exact inputs, publication identity and membership, worker fences, pending work, and outcomes. Pending, leased, conflicted, or OutcomeUnknown work retains the bytes needed for settlement or recovery. Settled redundant execution payloads use section 2.8; publication identity is never a disposable index. |
 | Memory use, Attempts, continuation bindings, and Context Compaction Projections | `operational-context-disclosure` | Preserve known input references, producer, exact output digest/reference, Attempt, manifests, use observation, loss/unknown evidence, and availability. Known read, sent content, stored reference, Provider report, and Provider-opaque state remain distinct. |
 | Memory/settings/maintenance Activity and wire representations | `operational-project-activity`, `operational-wire-history` | Retain their source record identity, causal order, exact outcome, and known payload gaps under sections 2.7 and 3. |
-| Memory search fragments and cached reads | `projection-retrieval`, `projection-context-cache`, `projection-generation-control` | Disposable access paths rebuild from allowed retained publications. Losing an index cannot delete Documents, Notes, or conversations. Model regeneration is separate work and need not reproduce earlier wording. |
+| Memory search fragments and cached reads | `projection-retrieval`, `projection-context-cache`, `projection-generation-control` | Disposable access paths rebuild from allowed retained publications. Losing an index cannot delete Documents or conversations. Model regeneration is separate work and need not reproduce earlier wording. |
 
 Generated Memory Payload Cleanup is an automatic, policy-versioned retention
 purge of a superseded generated revision's bytes. It is separate from removing
@@ -370,7 +368,7 @@ Cleanup requires every condition below:
 
 1. The exact Project Scope, generated content role, revision, digest, and
    effective Retention Profile are known. Author-authored or author-edited
-   revisions, Messages, Memory Notes, Research evidence, Proposals, Drafts,
+   revisions, Messages, Research evidence, Proposals, Drafts,
    and Authoritative State are outside this permission.
 2. The revision is neither a current publication member nor a current Artifact
    Head. No unfinished Run, maintenance job, Attempt, recovery obligation,
@@ -580,16 +578,15 @@ or external destination state.
 
 ### 7.1 Generated copies and historical context
 
-Ordinary author corrections remain conversation Messages. A Memory Note asks
-for later model editing; a processed Note or changed Conversation Memory
-Settings does not delete published Memory or invalidate earlier context.
+Ordinary author corrections remain conversation Messages. Changed Conversation
+Memory Settings do not delete published Memory or invalidate earlier context.
 
 An explicit prohibition on reading data and its generated copies uses the
 [storage owner's restriction boundary](postgresql-project-storage-isolation-and-migration-contract.md#83-explicit-prohibition-on-reading-data-and-generated-copies).
 The restriction records the exact Scope and covered payloads. Reliable physical
 isolation permits a narrow fence; otherwise the complete Project generated
 Memory set becomes unavailable, including covered historical generated revisions.
-This broader fence does not delete unrelated Messages, Memory Notes, or
+This broader fence does not delete unrelated Messages or
 Authoritative State. These records retain their own access rules.
 
 Apply the fence before further reads, publication, context reuse, or export.
@@ -748,7 +745,7 @@ Step Snapshot and Context Compaction Projection evidence is Operational Record
 content, not a disposable query result. A recorded opaque Provider reference
 does not export the Provider's internal state or grant reusable authority.
 
-Memory export preserves permitted Document and Note revisions, exact publication
+Memory export preserves permitted Document revisions, exact publication
 membership, Conversation/settings bindings, maintenance outcomes and pending
 inputs, and availability/cleanup Decisions. Missing generated bytes remain an
 explicit gap. Restore applies later restrictions before visibility and fences
@@ -819,7 +816,7 @@ obligations without creating a second physical-table, route, or Event ledger.
 | RET-014 | The #56/#58 catalogs remain the mechanical source for physical-family, route/settlement, public Event, and Activity/Snapshot/cursor consistency; this document adds only a reviewable retention crosswalk and owner boundary, not a second ledger or verifier claim. | Existing catalog checks for mechanical facts; review of this crosswalk for retention semantics; #60 later supplies executable proof. |
 | RET-015 | Generated Memory payload cleanup preserves current publications, Artifact Heads, author records, unsettled work, shared retained bytes, and exact identity/use/Decision/gap evidence. | #64 eligibility; Artifact and storage owners retain their lifecycle and physical boundaries. |
 | RET-016 | Active context compaction may occur between calls in an active Run without deleting history; its immutable evidence is not a disposable cache. Later operational-byte cleanup requires settlement and Seal where applicable. | Context owner for active compaction; #64 for retention. |
-| RET-017 | Ordinary corrections and Memory Notes do not cause semantic suppression or a continuation reset. Real covered-copy restrictions fence all owned access and reconstruction paths before cleanup. | Memory/Context/storage owners for meaning and fences; #64 for cleanup and retained evidence. |
+| RET-017 | Ordinary corrections do not cause semantic suppression or a continuation reset. Real covered-copy restrictions fence all owned access and reconstruction paths before cleanup. | Memory/Context/storage owners for meaning and fences; #64 for cleanup and retained evidence. |
 | RET-018 | Memory export and restore preserve permitted revisions, publication membership, pending work, and lifecycle gaps. Missing evidence blocks visibility; index rebuild and new model generation remain distinct. | #56 physical portability; #64 lifecycle inclusion; #60 later executable proof. |
 
 ### 14.2 Required invariants and completion constraints
@@ -855,10 +852,10 @@ Later deterministic verification must demonstrate at least that:
     a shared payload required by another retained reference stays physically present;
 12. active compaction preserves source history and recovery inputs; deleting a
     cache never deletes the immutable compaction evidence;
-13. ordinary Notes leave the current Memory readable, while real covered-copy
+13. real covered-copy
     restrictions block stale jobs, old reads, captured exports, and opaque reuse;
     allowed-input reconstruction cannot lift an earlier payload fence; and
-14. recovery preserves pending Notes and publication/cleanup identity, shows
+14. recovery preserves publication/cleanup identity, shows
     unavailable Memory truthfully, and never substitutes newly generated wording
     for a missing historical revision.
 

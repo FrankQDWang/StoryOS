@@ -16,12 +16,8 @@ _Avoid_: Full prompt forwarding, implicit Transcript, inherited model context, a
 Any Transcript, Project Instruction, Working Target, Agent Memory, project data, or other surrounding content supplied to a non-model destination without an exact Destination Context Intake Contract field and current minimum-necessary decision. Ambient Context is prohibited even when the destination shares a Provider, process, network connection, or AgentRun.
 _Avoid_: Convenience metadata, default Tool context, provider session state
 
-**Provider-hosted Tool Destination**:
-Withdrawn on 2026-11-03 by [ADR 0084](../adr/0084-execute-the-research-tool-in-storyos-and-perform-no-provider-hosted-operation.md); the entry stays for the reading of older records. A Tool processing boundary operated by or behind a model Provider and declared within a separately admitted Provider-hosted Operation. Its exact Registration, intake, permitted outward processing, and authority are distinct from the model destination's, while the operation binds the applicable manifests and actual submission evidence without inventing Host dispatch records for invisible internal steps; it inherits no model context or permission.
-_Avoid_: Model Tool Request, StoryOS ToolCall, provider prompt capability, inherited disclosure
-
 **Provider-hosted Operation**:
-Withdrawn on 2026-11-03 by [ADR 0084](../adr/0084-execute-the-research-tool-in-storyos-and-perform-no-provider-hosted-operation.md); the entry stays for the reading of older records. The bounded search, read, or temporary-computation work that one exact Model Attempt may cause through its complete admitted hosted Tool set. This Operational Record binds the explicit intake, permitted effects, destinations, authority, budget, and result evidence before submission without claiming StoryOS control of each Provider-internal step.
+Work that a model Provider does inside a Model Attempt with its own hosted Tools. StoryOS performs no Provider-hosted Operation: a StoryOS model request carries no Provider-side tool ([ADR 0084](../adr/0084-execute-the-research-tool-in-storyos-and-perform-no-provider-hosted-operation.md)).
 _Avoid_: StoryOS ToolCall, AgentRun, Agent Decision, Provider session, per-step Host approval
 
 **Telemetry Disclosure**:
@@ -41,7 +37,7 @@ A Tool whose Tool Registration binds a built-in implementation that StoryOS exec
 _Avoid_: Built-in command, Provider-hosted Tool, MCP tool, Agent Decision kind
 
 **Project Tool Enablement**:
-Withdrawn on 2026-11-12 by [ADR 0090](../adr/0090-make-web-research-available-in-each-project-without-an-enablement-switch.md). No Project selection enables or disables a Tool Registration. `createAgentRun` binds the offered research Registration of the deployment, and the Project Destination Grant `research_tool_v1` holds the use authorization.
+No Project selection enables or disables a Tool Registration. `createAgentRun` binds the offered research Registration of the deployment, and the Project Destination Grant `research_tool_v1` holds the use authorization.
 _Avoid_: research switch, Tool Registration, Tool Exposure, Capability Grant
 
 **Tool Contract Drift**:

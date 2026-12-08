@@ -62,7 +62,7 @@ boundary and in authoritative storage.
 | Fixture | Required positive cases | Oracle | Independent expectation |
 | --- | --- | --- | --- |
 | `FX-PRODUCTION-EDITOR` | Production Tiptap/ProseMirror and fixed workspace; at least two writable Chapters; stable Block coordinates; old prose and unsettled Journal; hydrate/edit/settle/reload. | `ORC-PRODUCTION-EDITOR` | The accepted package/adoption and browser workspace match; admitted Chapter changes install the correct base of the Editor Session; old input remains recoverable; programmatic projection creates no author intent; canonical and visible prose agree after settlement/reload. |
-| `FX-PROPOSAL-INTERACTION` | Inline/Block scope; stable Operations; multiple non-overlapping Proposals; input pause; editable candidate; exact-version optional comparison with coherent replacement spans; Undo Accept/reopen/fresh-Acceptance redo. | `ORC-PROPOSAL-INTERACTION` | Each interaction matches the Core state machine; adjacent fragmented matches normalize without changing Operation identity; input pause preserves author work; only an explicit current Acceptance changes authority; safe Proposal lineage reopens the exact Proposal; lineage drift can derive a new Proposal without blocking safe compensation; authoritative Head drift requires a ReversalProposal or Unavailable; redo uses fresh Acceptance. |
+| `FX-PROPOSAL-INTERACTION` | Block scope; stable Operations; multiple non-overlapping Proposals; editable candidate; exact-version optional comparison with coherent replacement spans; Undo Accept/reopen/fresh-Acceptance redo. | `ORC-PROPOSAL-INTERACTION` | Each interaction matches the Core state machine; adjacent fragmented matches normalize without changing Operation identity; only an explicit current Acceptance changes authority; safe Proposal lineage reopens the exact Proposal; lineage drift can derive a new Proposal without blocking safe compensation; authoritative Head drift requires a ReversalProposal or Unavailable; redo uses fresh Acceptance. |
 | `FX-PRODUCT-5` | Exact Tool/MCP contract and Project use; native function/result correlation; complete business batch; research sources/gaps/partial results; cancellation and unknown outcomes. | `ORC-PRODUCT-5` | StoryOS effects match their own admission. Host facts and unknowns stay separate. No ambient intake, invalid batch execution, duplicate accounting, direct creative write, or blind retry. Section 2.3 defines the exact cases. |
 | `FX-PRODUCT-6` | Instruction-only Skills of the deployment, one installation scope, selection and the unique name, immutable package snapshots, progressive resources, precedence/composition, and a change of the Skills of the deployment. ADR 0089 deferred Tool/script Skills, optional extensions, outcome obligations, revocation, and each Skill that an author provides. | `ORC-PRODUCT-6` | The selected exact package remains recorded; loading and composition grant no authority; an active Run never switches snapshots after a change of the Skills of the deployment. |
 | `FX-PRODUCT-7` | One Project Agent across conversations; the Project Instruction; Host default settings; background capture of Conversations and Chapters and consolidation; Memory Entries, Observations, and the Memory Index; selective recall; manuscript search and read; the vector index; recovery. ADR 0094 deferred the fiction and preference records, restrictions, and cleanup. | `ORC-PRODUCT-7` | Atomic consolidation, current read permission, bounded records/effects, and the protection of an author entry follow ADR 0094 and section 2.4. Generated Memory grants no authority. Ordinary corrections do not reset continuation. |
@@ -115,7 +115,7 @@ outcomes; it does not prescribe generated prose or claim model understanding.
 | Exact real-route qualification | `S4-REQ-001`, `S4-EVD-001`. | `DVG-01`, `DVG-05`, `DVG-11`; `ORC-CONTRACT`, `ORC-DISPATCH-DISCLOSURE`. | `CFP-CONTRACT-DRIFT`, `CFP-DISPATCH-BEFORE-CLAIM`; `SCH-DRIFT/NORMAL/SCOPE`. | `B-CONTRACT`, `B-CONTEXT`, `B-REAL-ADVISORY`. |
 | Business ToolCall | `S5-REQ-001`, `S5-REQ-003`, `S5-REQ-005`, `S5-EVD-001`, `S5-EVD-002`, `S5-EVD-003`. | `DVG-02`, `DVG-04`, `DVG-05`, `DVG-07`, `DVG-08`, `DVG-11`; `ORC-PRODUCT-5`. | `CFP-MODEL-BEFORE-DECISION`, `CFP-DISPATCH-AFTER-IO-BEFORE-CONFIRMATION`, `CFP-LATE-RESULT`; `SCH-NORMAL/SCOPE/DRIFT/UNKNOWN/FENCE`. | `B-CONTEXT`, `B-FAKE`, `B-RECOVERY`, `B-REAL-ADVISORY`. |
 | Memory capture and consolidation (the publication fault points apply to the commit of a consolidation pass) | `S7-REQ-005`, `S7-REQ-006`, `S7-EVD-002`. | `DVG-02`, `DVG-04`, `DVG-07`, `DVG-11`; `ORC-PRODUCT-7`, `ORC-RECOVERY-ATOMICITY`. | `CFP-MEMORY-BEFORE-PUBLICATION`, `CFP-MEMORY-AFTER-PUBLICATION`, `CFP-FENCE-AFTER-TAKEOVER`, `CFP-SCOPE-BEFORE-QUERY`; `SCH-NORMAL/CRASH/FENCE/REORDER/SCOPE`. | `B-CONTEXT`, `B-RECOVERY`, `B-REPLAY`, `B-SCOPE`. |
-| Manuscript retrieval and Memory portability (ADR 0094 withdrew the restriction and cleanup cases, and their byte-acquisition and cleanup fault points have no subject) | `S7-REQ-007`, `S7-EVD-003`. | `DVG-02`, `DVG-04`, `DVG-07`, `DVG-09`, `DVG-10`, `DVG-11`; `ORC-PRODUCT-7`, `ORC-RESTORE-LIFECYCLE`. | `CFP-MEMORY-BEFORE-BYTE-ACQUISITION`, `CFP-LIFECYCLE-AFTER-INVALIDATION-BEFORE-CLEANUP`, `CFP-RESTORE-STAGING`, `CFP-RESTORE-BEFORE-VISIBILITY`, `CFP-RESTORE-AFTER-VISIBILITY`; `SCH-LIFECYCLE/CRASH/REORDER/RESTORE/SCOPE`. | `B-CONTEXT`, `B-RECOVERY`, `B-REPLAY`, `B-RESTORE`. |
+| Manuscript retrieval and Memory portability (Memory has no covered-copy restriction case and no cleanup case of old Memory payloads, so its byte-acquisition and cleanup fault points have no subject) | `S7-REQ-007`, `S7-EVD-003`. | `DVG-02`, `DVG-04`, `DVG-07`, `DVG-09`, `DVG-10`, `DVG-11`; `ORC-PRODUCT-7`, `ORC-RESTORE-LIFECYCLE`. | `CFP-MEMORY-BEFORE-BYTE-ACQUISITION`, `CFP-LIFECYCLE-AFTER-INVALIDATION-BEFORE-CLEANUP`, `CFP-RESTORE-STAGING`, `CFP-RESTORE-BEFORE-VISIBILITY`, `CFP-RESTORE-AFTER-VISIBILITY`; `SCH-LIFECYCLE/CRASH/REORDER/RESTORE/SCOPE`. | `B-CONTEXT`, `B-RECOVERY`, `B-REPLAY`, `B-RESTORE`. |
 
 Each refined row adds its case group's exact selection to its existing cells;
 none replaces the original row or removes an earlier obligation. A shared
@@ -194,10 +194,8 @@ existing dispositions. Every missing required case is `BLOCK-ALL`.
 
 ### 2.3 Tool and research cases
 
-[ADR 0084](../adr/0084-execute-the-research-tool-in-storyos-and-perform-no-provider-hosted-operation.md) withdrew the Provider-hosted Operation. A model request
-carries no Provider-side tool. The earlier hosted-set admission, hosted Tool
-Approval, and qualified hosted journey cases are withdrawn, and Stage 5 waived
-them ([#363](https://github.com/FrankQDWang/StoryOS/issues/363)). Tool
+StoryOS performs no Provider-hosted Operation ([ADR 0084](../adr/0084-execute-the-research-tool-in-storyos-and-perform-no-provider-hosted-operation.md)). A model request
+carries no Provider-side tool. Tool
 Approval keeps one target, the StoryOS ToolCall, for a later Stage that adds
 an effect outside the Project grant.
 
@@ -224,10 +222,7 @@ an effect outside the Project grant.
 ### 2.4 Memory cases
 
 `ORC-PRODUCT-7` retains the Project Instruction proof and adds the following
-records/effects cases of ADR 0094 and ADR 0095. ADR 0094 withdrew these cases
-of the earlier form: the fiction and preference proof, a change of the settings
-by the author, the Memory Note, the published document set, the covered-copy
-restriction, and the payload cleanup.
+records/effects cases of ADR 0094 and ADR 0095.
 
 1. A save of the Project Instruction makes one immutable Revision. A Run binds
    the current Revision at its creation and keeps it. A save above the Context
@@ -326,8 +321,8 @@ The maps use the parent's finite token grammar. All named positive fixtures
 and oracles are defined in section 2. `EV-SR` is never a mandatory input.
 
 `SMAP-STAGE-9` does not select the three `CFP-MAILBOX-*` points. They are the
-points of the Subrun Mailbox Seal, and ADR 0103 withdrew the Subrun
-Mailbox and its Seal: no record of Stage 9 has a Seal. For the same cause,
+points of the Subrun Mailbox Seal, and Stage 9 has no Subrun Mailbox
+and no Seal (ADR 0103): no record of Stage 9 has a Seal. For the same cause,
 `ORC-RUN-FINALIZATION` in `SMAP-STAGE-9` examines the settlement of a Run and
 of a Subrun under the Fence, and it requires no Seal.
 
@@ -391,9 +386,9 @@ Every row uses `BLOCK-ALL` for missing, failed, stale, or unreplayable evidence.
 | `S7-REQ-005` | Keep Agent Memory as typed Memory Entries (ADR 0094). The Agent writes an entry at once on the request of the author. Bounded background captures of quiet Project Conversations and of changed Chapters give typed Memory Observations. A fenced consolidation pass applies validated typed operations in one transaction and prunes the entries. Background work cannot change an entry of the author; it records a conflict flag. A bounded Memory Index is in the context of a Run, and the Agent searches and reads entries with Host Tools without embedding. Keep origins, source references, model/prompt/input identities, and maintenance outcomes recorded. `OWN-MEM`, `OWN-RET`. `OWN-PG`. `OWN-TRUST`. | `SMAP-STAGE-7` | `BLOCK-ALL`. |
 | `S7-REQ-006` | Apply the Host defaults of the Conversation Memory Settings with no author control (ADR 0094). Offer author inspection of each Memory Entry with its origin, source, and conflict flag on the settings page, and a delete that background work does not undo. Ordinary corrections remain Messages. Retire semantic Include/Pin/Exclude and per-claim Admission/Suppression controls without aliases. `OWN-CTX`. `OWN-MEM`. `OWN-PROTO`. | `SMAP-STAGE-7` | `BLOCK-ALL`. |
 | `S7-REQ-007` | Give the Agent the whole manuscript (ADR 0095): the Chapter list in the context, a keyword search, a read, and a hybrid search. The vector index is rebuildable, and the embedding requests keep their own grant scope, bounds, and disclosure record. Deliver archive/export/restore and recovery of the Memory records. Existing active compaction and Provider continuation stay separate; ordinary corrections do not reset continuation. Memory recall does not require embedding. The removal of superseded Memory payload bytes and the fence of a covered-copy restriction stay deferred (ADR 0094). `OWN-CTX`, `OWN-MODEL`, `OWN-PG`, `OWN-RET`. | `SMAP-STAGE-7` | `BLOCK-ALL`. |
-| `S7-EVD-001` | Cross-conversation identity, Project Instruction revision/binding, generated-recall limitations, and author-authority evidence. ADR 0094 withdrew the structured-truth and explicit-preference evidence. `OWN-AGENT`, `OWN-MEM`, `OWN-ADM`. | `SMAP-STAGE-7` | `BLOCK-ALL`. |
+| `S7-EVD-001` | Cross-conversation identity, Project Instruction revision/binding, generated-recall limitations, and author-authority evidence. `OWN-AGENT`, `OWN-MEM`, `OWN-ADM`. | `SMAP-STAGE-7` | `BLOCK-ALL`. |
 | `S7-EVD-002` | Host default settings behavior, eligible capture of Conversations and Chapters, the bounds of a capture, atomic consolidation, stale/duplicate work refusal, the protection and the conflict flag of an author entry, bounded recall, and author inspection and delete. Include AP-22 hostile-input, wrong-Scope, forbidden-write, secret, oversize, disabled, and unavailable-source cases; inspect records and effects, not semantic truth. `OWN-MEM`, `OWN-CTX`, `OWN-RET`. `OWN-TRUST`. `OWN-PG`. `OWN-PROTO`. | `SMAP-STAGE-7` | `BLOCK-ALL`. |
-| `S7-EVD-003` | Manuscript search and read, the embedding disclosure and its grant scope, vector index rebuild, the refusal of a stale vector hit, active-compaction separation, and Memory recovery/portability. Cover failed maintenance and truthful gaps with the editor still usable. ADR 0094 withdrew the covered-copy restriction and payload cleanup evidence. `OWN-CTX`, `OWN-MODEL`, `OWN-WEB`. `OWN-PG`. `OWN-RET`. | `SMAP-STAGE-7` | `BLOCK-ALL`. |
+| `S7-EVD-003` | Manuscript search and read, the embedding disclosure and its grant scope, vector index rebuild, the refusal of a stale vector hit, active-compaction separation, and Memory recovery/portability. Cover failed maintenance and truthful gaps with the editor still usable. `OWN-CTX`, `OWN-MODEL`, `OWN-WEB`. `OWN-PG`. `OWN-RET`. | `SMAP-STAGE-7` | `BLOCK-ALL`. |
 | `S7-JRN-001` | Execute every step of the accepted Stage 7 author journey on one exact released candidate, including the complete AI-disabled regression; `OWN-REL` and the stage's named owners. | `SMAP-STAGE-7` | `BLOCK-ALL`; every journey step is mandatory. |
 | `S8-REQ-001` | Production character, relationship, timeline, and research transcript views over StoryOS-owned data. `OWN-APP`, `OWN-ARTIFACT`. | `SMAP-STAGE-8` | `BLOCK-ALL`. |
 | `S8-REQ-002` | Immutable resources/View revisions, sandbox Instances, negotiation, limits, revocation, and termination. `OWN-APP`, `OWN-TRUST`. | `SMAP-STAGE-8` | `BLOCK-ALL`. |

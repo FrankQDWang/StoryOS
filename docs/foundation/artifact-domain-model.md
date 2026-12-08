@@ -11,8 +11,6 @@
 - Operational lifecycle refinement: [Run Event, Mailbox, Snapshot, Retention, and Archival Semantics](run-event-mailbox-snapshot-retention-and-archival-semantics.md)
 - Ownership and deployment decision: [ADR 0004: Adopt a PostgreSQL Service and Project Isolation Boundary](../adr/0004-adopt-postgresql-service-and-project-isolation-boundary.md)
 
-> **Superseded note:** [ADR 0092](../adr/0092-remove-streamed-proposal-generation.md) removes streamed Proposal generation. The rules of this document for the generation values `generating` and `ready_partial`, the pause of an Agent generation by author input, and the `EditorInputFence` are historical. A Proposal opens complete, and each Proposal Revision is `ready`.
-
 ## 1. Purpose
 
 This specification defines the durable domain language shared by the StoryOS editor, Agent Kernel, Tools, Skills, MCP integrations, transcript, and any future observation surface. It establishes:
@@ -77,7 +75,7 @@ Operational Records explain execution rather than product content. They include:
 - `AuthorCommandAdmission` issuance, OutcomeUnknown, reconciliation, and
   terminal-settlement records;
 - sanitized pre-admission refusal records;
-- `EditorInputFence` and `AuthorActionRef`;
+- `AuthorActionRef`;
 - every typed Receipt, including `DomainReceipt`, `ValidationReceipt`,
   `AcceptanceReceipt`, `UndoAcceptanceReceipt`, and `AuthorUndoReceipt`.
 
@@ -99,11 +97,10 @@ typed producer cause is closed in section 8.6.
 | Operational Record | Durable execution/context/authorization/usage/validation/transition evidence with only its owning record's append-only or immutable lifecycle and no Artifact lifecycle | the exact StoryOS component named by the closed record type | this specification |
 | `AuthorCommandAdmission` | Operational Record whose exact append-only lifecycle permits `pending` to reach `ReceiptSettled`, `RequiresReconfirmation`, or nonterminal `outcome_unknown`, which may repeat before one terminal settlement; pre-admission refusal is a separate immutable Operational Record and not an Admission state | StoryOS Server admission and reconciliation boundary | [Author Command Admission](author-command-admission.md) |
 | `PreAdmissionRefusalRecord` | Immutable, bounded, sanitized Operational Record outside the Admission lifecycle; it positively proves that no Admission, Command, nonce consumption, Receipt, or Core effect exists | StoryOS Server pre-admission validation boundary | [Author Command Admission](author-command-admission.md) |
-| `EditorInputFence` | Immutable Operational Record and automatic safety cause; it is recorded once and never receives an Author Action Sequence | StoryOS Host at the protected editor-input boundary; Core consumes the exact identity as its safety cause | [Manuscript Revision and Proposal State Machine](manuscript-revision-proposal-state-machine.md) |
 | `AuthorActionRef` | Immutable Author Action Operational Record created only for a successfully committed author-owned Core Transition, with one Project Scope-local sequence and `Forward \| Compensation` disposition | StoryOS Core, atomically with the successful Transition | [Manuscript Revision and Proposal State Machine](manuscript-revision-proposal-state-machine.md) |
 | typed Receipt | Immutable Operational Record for one Core validation or domain-command attempt; it has no Artifact revision, derivation, retention, or Acceptance lifecycle | StoryOS Core only | [Manuscript Revision and Proposal State Machine](manuscript-revision-proposal-state-machine.md) for the current closed Receipt kinds |
 | `ProposalConflict` | The `conflicted` condition on an exact Proposal Revision's validation axis, projected from immutable Core Receipt/Event evidence; the condition is not a fourth durable space, another Artifact, or the Operational Record that detected it | StoryOS Core validation or target-drift detection | [Manuscript Revision and Proposal State Machine](manuscript-revision-proposal-state-machine.md) |
-| `ProposalRecoveryConflict` | Fail-closed recovery condition on a preserved Proposal surface when exact Heads, stream/fence order, Anchors, digests, or checkpoint evidence cannot prove one review projection; it is neither an Artifact nor a Receipt | StoryOS Core recovery classification over exact durable Core and Host recovery evidence | [Manuscript Revision and Proposal State Machine](manuscript-revision-proposal-state-machine.md); the [Web Editor Session contract](web-editor-session-synchronization-and-recovery-semantics.md) owns journal and checkpoint evidence |
+| `ProposalRecoveryConflict` | Fail-closed recovery condition on a preserved Proposal surface when exact Heads, digests, or checkpoint evidence cannot prove one review projection; it is neither an Artifact nor a Receipt | StoryOS Core recovery classification over exact durable Core and Host recovery evidence | [Manuscript Revision and Proposal State Machine](manuscript-revision-proposal-state-machine.md); the [Web Editor Session contract](web-editor-session-synchronization-and-recovery-semantics.md) owns journal and checkpoint evidence |
 | `Proposal` | `Proposal` Core Artifact with immutable revisions, retention, and the orthogonal generation, validation, closure, and per-Operation resolution axes | `Author \| AgentRunStep \| ToolCall`, plus `CoreTransition` only for a typed Reversal Proposal | [Manuscript Revision and Proposal State Machine](manuscript-revision-proposal-state-machine.md) |
 | `AuthoritativeRevision` | Immutable version of one object in Authoritative State other than manuscript structure, guarded by an expected prior Revision and selected through current Heads; it is not a Manuscript Tree Revision | StoryOS Core in a committed Direct Author Action, Acceptance, or safe compensation | [Manuscript Revision and Proposal State Machine](manuscript-revision-proposal-state-machine.md) |
 | `Acceptance` | Author-admitted Core command and attempt over one exact eligible Proposal Revision; its durable admission, Command, Author Action when applied, and Receipt evidence are Operational Records, while its result may create new Authoritative Revisions | StoryOS Core under one exact Author Command Admission | [Manuscript Revision and Proposal State Machine](manuscript-revision-proposal-state-machine.md) |
@@ -164,16 +161,10 @@ An External Source Snapshot is not a Research Artifact kind. It is an
 Operational Record of its research ToolCall, and a `ResearchSynthesis` cites it
 (section 5.3).
 
-The manuscript editor recovery flow has no Draft kind.
-[ADR 0073](../adr/0073-remove-the-refused-edit-draft-and-the-inline-proposal.md) removes the Refused Edit Draft and `InlineEditProposal`, and
-[ADR 0077](../adr/0077-remove-the-host-created-recovery-draft.md) removes the Host-created `RecoveryDraft`. `PlanDraft` belongs to plan authoring
+The manuscript editor recovery flow has no Draft kind. `PlanDraft` belongs to plan authoring
 and is not an alternative outcome for an Author Edit.
 
 One Candidate represents one independently reviewable semantic candidate. A batch of such candidates creates multiple Candidate Artifacts and may create an Analysis Report that organizes them.
-
-Generated Memory Documents and Memory Notes use the existing Tool Artifact
-family under the [Memory contract](fiction-memory-and-research-provenance-semantics.md).
-Their notes do not require one Candidate Artifact for each remembered statement.
 
 ### 3.2 Extension Artifacts
 
@@ -372,7 +363,7 @@ A Proposal uses orthogonal state axes rather than one combinatorial enum:
 
 ```text
 generation:
-  generating | ready_partial | ready
+  ready
 
 validation:
   pending | valid | invalid | conflicted
@@ -385,10 +376,6 @@ closure:
 ```
 
 `partially_resolved` and `resolved` are derived from the stable Proposal Operations rather than persisted as additional states.
-
-`ready_partial` preserves content after generation stops before intended completion. It remains editable but cannot be accepted until the author explicitly completes the current content or generation finishes and Core validation succeeds.
-
-A Ready Partial Proposal may resume generation from its current revision or regenerate into a new revision. An author may explicitly complete the current partial content, transitioning the resulting revision to `ready` before validation.
 
 A conflict means the target, base version, or preconditions no longer hold. StoryOS does not silently rebase or merge a conflicted Proposal.
 
@@ -416,7 +403,7 @@ A Proposal Operation is a stable author decision unit. It is not a visual diff h
 - applied and rejected incarnations are permanently frozen against the exact revision that resolved them;
 - editing remaining pending operations after partial resolution creates a new Proposal Revision and requires validation again.
 
-One Proposal has exactly one active writer. Agent generation owns the write while `generating`; author input atomically pauses that writer, preserves the partial revision, transitions to `ready_partial`, and gives authorship priority. Concurrent writes fail through expected-revision checking.
+One Proposal has exactly one active writer. Concurrent writes fail through expected-revision checking.
 
 ## 7. Proposal contract
 
@@ -553,7 +540,7 @@ When the Proposal head advanced incompatibly, was withdrawn or superseded, Story
 
 ### 8.5 Unified author undo order
 
-Every successfully committed author-owned Core Transition receives one Project Scope-local `AuthorActionSequence`, independent of `AuthoritativeCommit.sequence`. This includes a successful author-authored Proposal Revision even though it creates no Authoritative Commit; refused, conflicted, and no-effect edits receive no action. Automatic producer, validation, and input-safety transitions may be visible but do not become author actions merely because an Author Command Admission caused or preceded them. Each author action is either a `Forward` action carrying a typed reversible or Barrier disposition, or a `Compensation` naming the exact earlier Forward action it settled. A reversible source-consuming retry or expansion handler must compensate its content or derived Proposal effect together with reopening the exact retained source Draft; it never performs only half of that reversal. The derived Author Undo Frontier is the latest Forward action not named by a successful Compensation; Compensation entries remain auditable but are never undo candidates, and at most one may name a given source. `UndoLatestAuthorAction` names that exact Frontier and routes through its registered typed Core handler; a mismatch conflicts and a Barrier stops undo without skipping to older work. A Reversal Proposal is a new Forward action and does not compensate its source. ProseMirror history remains a session-local inverse candidate rather than ordering truth, and reapplication is always a fresh Forward domain command rather than generic durable redo.
+Every successfully committed author-owned Core Transition receives one Project Scope-local `AuthorActionSequence`, independent of `AuthoritativeCommit.sequence`. This includes a successful author-authored Proposal Revision even though it creates no Authoritative Commit; refused, conflicted, and no-effect edits receive no action. Automatic producer and validation transitions may be visible but do not become author actions merely because an Author Command Admission caused or preceded them. Each author action is either a `Forward` action carrying a typed reversible or Barrier disposition, or a `Compensation` naming the exact earlier Forward action it settled. The derived Author Undo Frontier is the latest Forward action not named by a successful Compensation; Compensation entries remain auditable but are never undo candidates, and at most one may name a given source. `UndoLatestAuthorAction` names that exact Frontier and routes through its registered typed Core handler; a mismatch conflicts and a Barrier stops undo without skipping to older work. A Reversal Proposal is a new Forward action and does not compensate its source. ProseMirror history remains a session-local inverse candidate rather than ordering truth, and reapplication is always a fresh Forward domain command rather than generic durable redo.
 
 ### 8.6 Typed Receipts
 
@@ -569,7 +556,6 @@ producer. Every Receipt separately links one exact exhaustive producer cause:
 ```text
 ProducerCause =
   AuthorCommandAdmission { author_command_admission_id }
-  | EditorInputFence { editor_input_fence_id }
   | AgentRunDecision { run_id, decision_id }
 ```
 
@@ -697,7 +683,7 @@ author-owned creative state.
 18. Transcript Messages never rewrite history by resolving mutable latest Artifact revisions.
 19. Every project-scoped durable object, reference, command, idempotency record, index, cache, and read projection binds and validates one exact Project Scope.
 20. No cross-Project Scope reference, join, retrieval result, cache reuse, or disclosure is valid merely because an opaque ID or content digest matches.
-21. Admission issuance, pre-admission refusal, OutcomeUnknown, reconciliation, terminal settlement, Editor Input Fences, Author Actions, and typed Receipts remain Operational Records; none can be promoted into Authoritative State or reused as authority.
+21. Admission issuance, pre-admission refusal, OutcomeUnknown, reconciliation, terminal settlement, Author Actions, and typed Receipts remain Operational Records; none can be promoted into Authoritative State or reused as authority.
 22. The manuscript editor recovery flow creates no Draft Artifact ([ADR 0077](../adr/0077-remove-the-host-created-recovery-draft.md)). Browser-local unsent text never proves or applies an author-owned Core Transition.
 23. Proposal Conflict and Proposal Recovery Conflict are conditions on preserved Proposal surfaces projected from exact evidence, never new Artifacts, Receipts, or authority states.
 24. Artifact Creator and Core `ProducerCause` are separate closed unions with no generic `System`, browser, model, MCP, extension, or local-projection fallback.

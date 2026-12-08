@@ -8,15 +8,11 @@
 - Research input: [Manuscript revision and Proposal state-machine source audit](../research/manuscript-revision-proposal-state-machine-source-audit.md)
 - Editor evidence: [Tiptap / ProseMirror durable Proposal mechanics](../research/tiptap-prosemirror-proposal-mechanics.md)
 
-> **Superseded note:** [ADR 0092](../adr/0092-remove-streamed-proposal-generation.md) removes streamed Proposal generation. The rules of this document for these items are historical: the generation values `generating` and `ready_partial`, the pause of a Proposal Generation, the two fences, `ContinueProposalGeneration`, and `CompleteReadyPartialProposal`. The two fences are the Editor Input Fence and the Proposal Pause Fence. A Proposal opens complete, and each Proposal Revision is `ready`.
-
-> **Superseded note:** [ADR 0098](../adr/0098-remove-the-three-proposal-recovery-commands-that-no-client-sends.md) removes `ReplanProposal`, the explicit reopen of a withdrawn Proposal (`ReopenWithdrawnProposal`), and the explicit reopen of rejected Operations (`ReopenRejectedOperations`). The rules of this document for these commands, their transitions, their events, and the Author Undo of each are historical.
-
 ## 1. Scope and authority
 
 This specification defines the logical StoryOS Core contract for manuscript
 identities, immutable revisions, Proposal state, author and Agent edits,
-validation, Acceptance, rejection, replanning, undo, idempotency, conflict, and
+validation, Acceptance, rejection, undo, idempotency, conflict, and
 crash recovery. It refines the parent domain model without changing its primary
 authority rule: only a Direct Author Action, Acceptance, or safe author-approved
 compensation changes Authoritative State.
@@ -57,7 +53,6 @@ DomainReceiptId              ValidationReceiptId
 AcceptanceReceiptId          UndoAcceptanceReceiptId
 AuthorUndoReceiptId          AuthorCommandAdmissionId
 EditorSessionId              ProjectionCheckpointId
-EditorInputFenceId
 DraftId                      IdempotencyKey
 DomainEventId
 ```
@@ -303,7 +298,7 @@ Proposal kind check refuses each `inline_edit` Proposal.
 ### 6.3 Four orthogonal state axes
 
 ```text
-generation: generating | ready_partial | ready
+generation: ready
 validation: pending | valid | invalid | conflicted
 closure: open | withdrawn | superseded
 operation resolution: pending | applied | rejected
@@ -319,32 +314,22 @@ Unlisted transitions are invalid.
 
 | Axis | From | To | Required command or fact |
 | --- | --- | --- | --- |
-| generation | `generating` | `ready` | current Generation completes |
-| generation | `generating` | `ready_partial` | author pause, interruption, or recoverable termination |
-| generation | `ready_partial` | `generating` | explicit continuation with new Generation ID |
-| generation | `ready_partial` | `ready` | author explicitly completes current content |
-| generation | `ready` | `generating` | explicit continue/regenerate with new Generation ID |
 | validation | `pending` | `valid` | current Core validation succeeds |
 | validation | `pending` | `invalid` | current content violates its own contract |
 | validation | `pending`, `valid`, or `invalid` | `conflicted` | exact target proof no longer holds |
 | validation | `valid`, `invalid`, or `conflicted` | `valid` or `conflicted` | author edits pending content in a new Proposal Revision, and Core validates it in the same Transition |
-| validation | `conflicted` | `pending` | an explicit Replan in a new Proposal Revision (historical, ADR 0098) |
 | closure | `open` | `withdrawn` | `WithdrawProposal` |
 | closure | `withdrawn` | `open` | Author Undo of an author Withdrawal in a new Revision (ADR 0098) |
-| closure | `withdrawn` | `open` | explicit reopen with new Revision (historical, ADR 0098) |
 | closure | `open` or `withdrawn` | `superseded` | `SupersedeProposal` |
 | resolution | `pending` | `applied` | successful Acceptance |
 | resolution | `pending` | `rejected` | `RejectProposalOperations` |
-| resolution | `rejected` | `pending` | explicit reopen in a new Revision (historical, ADR 0098) |
 | resolution | `applied` | `pending` | successful Undo Acceptance in a new Revision |
 
 The validation `conflicted` does not block Acceptance
 ([ADR 0064](../adr/0064-accept-a-proposal-on-an-earlier-base-by-replacing-its-target-text.md)).
 
-`superseded` is terminal. Content correction, replan, rejected-operation
-reopen, and Undo Acceptance append new Proposal Revisions. A Replan Revision
-starts validation at `pending`. The Revision of an author candidate edit gets
-its validation and a new Validation Receipt in the same Transition as the edit.
+`superseded` is terminal. Content correction and Undo Acceptance append new
+Proposal Revisions. The Revision of an author candidate edit gets its validation and a new Validation Receipt in the same Transition as the edit.
 Thus the next read of that Revision shows the result of its validation, never
 `pending`. Closure never rewrites Operation resolution, and resolution never
 rewrites Retention.
@@ -372,9 +357,7 @@ Any of the following conflicts:
 Core never silently maps, rebases, merges, or revalidates the old Revision
 against a changed Head. Acceptance does not map the old Revision either. It
 resolves each target on the current Chapter Head and replaces the target text
-(section 7.5). `ReplanProposal` appends a new Revision with current
-base Revisions, digests, and preconditions, retaining an Operation ID
-only when semantic identity is proven unchanged.
+(section 7.5).
 
 ## 7. Command contracts
 
@@ -395,7 +378,6 @@ The v1 producer cause is exhaustive:
 ```text
 ProducerCause =
   AuthorCommandAdmission { author_command_admission_id }
-  | EditorInputFence { editor_input_fence_id }
   | AgentRunDecision { run_id, decision_id }
 ```
 
@@ -546,9 +528,7 @@ permanent product default, real-user validation, or latency SLA.
 
 `storyos.editor-contract.release-1.v3` retains this legacy batch policy. The
 existing request digest binds `editor_contract_revision` and the exact ordered
-`author_edit_units`, so batching needs no new policy field. ADR 0073 removes the
-mixed-source wire shape of the
-[Refused Edit Input profile](refused-edit-input-release-1-profile.md). The old
+`author_edit_units`, so batching needs no new policy field. The old
 synthetic measurements qualify only the legacy primitive workload. A policy change requires a
 new policy revision and matching Editor Contract revision. A missing or
 mismatched mapping falls back to one intent per command or a safe pre-Admission
@@ -705,7 +685,7 @@ Proposal target has exactly one `ReplaceSelection`. The Server refuses a
 structural primitive on a Proposal target before Admission with HTTP 422
 `command_target_refused`. Thus an author edit never makes Proposal Structural
 Reshaping in a Proposal candidate. A Proposal Revision that is already
-`conflicted` still accepts a direct Proposal edit without a Replan. The new
+`conflicted` still accepts a direct Proposal edit. The new
 Revision validates against its own base (section 6.4), and Acceptance can apply
 it (ADR 0064).
 
@@ -754,39 +734,6 @@ reservation and appends one durable Proposal Revision before it becomes a
 recoverable review state. Provider token events are Model Stream evidence, not
 Proposal batches.
 
-At the first author input signal, the editor adapter synchronously closes its
-runtime Agent-write gate before another Agent dispatch may touch ProseMirror.
-The Host then issues:
-
-```text
-PauseProposalGeneration {
-  command_schema_version
-  project_scope
-  proposal_id
-  generation_id
-  expected_proposal_revision_id
-  expected_candidate_digest
-  last_applied_stream_seq
-  projection_checkpoint_id
-  editor_input_fence_id
-  editor_session_id
-  local_intent_range
-  idempotency_key
-}
-```
-
-One Core Transition binds the exact current durable candidate Head, records
-generation `ready_partial`, and persists the admitted-through Pause Fence and
-Receipt/event. It never promotes provisional, unadmitted editor bytes into a
-Revision. Batches above the fence remain Run evidence and are permanently
-ineligible for Proposal or editor replay. `compositionend` never resumes
-generation. Explicit continuation creates a new Generation ID. This automatic
-safety Transition uses an `EditorInputFence` cause and does not allocate an
-Author Action Sequence or consume an Author Command Admission. The eventual
-successful `ApplyAuthorEdit` has its own admission and is the gesture's one
-Forward action. A crash after the fence but before that edit leaves the safety
-fact intact without inventing an author action.
-
 ### 7.4 Validate and replan
 
 ```text
@@ -800,26 +747,11 @@ ValidateProposal {
   producer_cause
   idempotency_key
 }
-
-ReplanProposal {
-  command_schema_version
-  project_scope
-  proposal_id
-  conflicted_proposal_revision_id
-  expected_current_proposal_head
-  expected_current_target_revisions
-  replacement_operations
-  producer_cause
-  idempotency_key
-}
 ```
 
 Only Core produces a Validation Receipt. It binds the exact Proposal Revision,
 target Revisions, schema checks, domain invariants, preconditions, validator
-version, and result. Replan appends a new pending Revision; it never edits the
-old conflict or Receipt. The named source may carry either Proposal Conflict or
-Proposal Recovery Conflict; Replan must resolve the exact preserved surface and
-current targets without collapsing those condition kinds.
+version, and result.
 Core also gives a Validation Receipt to the Revision of an author candidate
 edit in the same Transition as the edit (section 6.4).
 
@@ -877,11 +809,7 @@ The remaining Proposal decisions are exact-head, idempotent commands:
 ```text
 RejectProposalOperations
 WithdrawProposal
-ReopenWithdrawnProposal
 SupersedeProposal
-ReopenRejectedOperations
-CompleteReadyPartialProposal
-ContinueProposalGeneration
 ```
 
 Every command has the common command fields `command_schema_version`,
@@ -912,11 +840,7 @@ ProposalWithdrawalReason =
 | --- | --- |
 | `RejectProposalOperations` | `proposal_id`, `source_current_proposal_revision_id`, `selected_pending_operation_ids`, complete `expected_target_revisions`, `rejection_reason: ProposalRejectionReason` |
 | `WithdrawProposal` | `proposal_id`, `source_current_proposal_revision_id`, `expected_closure: open`, complete `expected_target_revisions`, `withdrawal_reason: ProposalWithdrawalReason` |
-| `ReopenWithdrawnProposal` | `proposal_id`, `source_current_proposal_revision_id`, exact `withdrawal_event_ref`, `expected_closure: withdrawn`, complete `expected_target_revisions` |
 | `SupersedeProposal` | `proposal_id`, `source_current_proposal_revision_id`, `expected_closure: open \| withdrawn`, `replacing_proposal_id`, `replacing_proposal_revision_id`, `expected_replacing_proposal_head`, complete `expected_target_revisions` |
-| `ReopenRejectedOperations` | `proposal_id`, `source_current_proposal_revision_id`, `selected_rejected_operation_ids`, matching `rejection_event_refs`, complete `expected_target_revisions` |
-| `CompleteReadyPartialProposal` | `proposal_id`, `source_current_proposal_revision_id`, `generation_id`, `expected_generation_state: ready_partial`, `expected_candidate_digest`, `last_applied_stream_seq`, complete `expected_target_revisions` |
-| `ContinueProposalGeneration` | `proposal_id`, `source_current_proposal_revision_id`, `prior_generation_id`, `expected_generation_state: ready_partial \| ready`, `expected_candidate_digest`, `selected_pending_operation_ids`, complete `expected_target_revisions` |
 
 All commands except `WithdrawProposal` require
 `AuthorCommandAdmission { action_class: explicit_editor_command }`.
@@ -926,13 +850,12 @@ source. `CurrentProducerWithdrew` is required for the latter and forbidden for
 the author cause. A Proposal Revision records no producer. Thus an author
 candidate edit does not change which producer can withdraw the Proposal.
 
-`ReplanProposal` likewise permits an explicit author cause or the exact current
-producer. No other non-author cause is eligible. For a Withdrawal, the names
-`CurrentProducerWithdrew`, `CurrentProducerOwned`, and current-producer
-`WithdrawProposal` keep the words "current producer". In these names, the
-current producer is the producer of the Proposal.
+For a Withdrawal, the names `CurrentProducerWithdrew`, `CurrentProducerOwned`,
+and current-producer `WithdrawProposal` keep the words "current producer". In
+these names, the current producer is the producer of the Proposal.
 
-All first domain attempts produce one `DomainReceipt`. Pre-domain schema,
+Each first domain attempt produces one `DomainReceipt`, except a generation
+batch and a validation attempt (section 7.7). Pre-domain schema,
 scope, authorization, Admission, idempotency, or cause failures follow section
 7.1 and produce no domain Receipt. Applied results are a closed discriminated
 union rather than one Proposal-shaped record with implicit empty fields:
@@ -940,10 +863,6 @@ union rather than one Proposal-shaped record with implicit empty fields:
 ```text
 AuthorForwardAllocation =
   Forward { author_action_sequence }
-
-AuthorDecisionAllocation =
-  AuthorForwardAllocation
-  | CurrentProducerOwned
 
 DecisionCurrentTarget =
   Proposal {
@@ -985,42 +904,6 @@ ProposalDecisionResult =
           }
       closure_event_ref
     }
-  | ProposalRevisionAppended {
-      proposal_id
-      prior_proposal_revision_id
-      resulting_proposal_revision_id
-      transition:
-        ReopenWithdrawn {
-          withdrawal_event_ref
-          prior_closure: withdrawn
-          resulting_closure: open
-          resulting_validation: pending
-          preserved_generation
-          preserved_operation_resolutions
-          action: AuthorForwardAllocation
-        }
-        | ReopenRejected {
-            operation_ids
-            rejection_event_refs
-            prior_resolution: rejected
-            resulting_resolution: pending
-            resulting_validation: pending
-            preserved_generation
-            preserved_closure
-            action: AuthorForwardAllocation
-          }
-        | Replan {
-            source_condition:
-              ProposalConflict { proposal_conflict_ref }
-              | ProposalRecoveryConflict { proposal_recovery_conflict_ref }
-            resulting_validation: pending
-            preserved_generation
-            preserved_closure
-            preserved_operation_resolutions
-            action: AuthorDecisionAllocation
-          }
-      state_event_refs
-    }
   | ProposalSuperseded {
       proposal_id
       source_current_proposal_revision_id
@@ -1032,32 +915,6 @@ ProposalDecisionResult =
       replacing_proposal_id
       replacing_proposal_revision_id
       supersession_event_ref
-      action: AuthorForwardAllocation
-    }
-  | ProposalGenerationCompleted {
-      proposal_id
-      source_current_proposal_revision_id
-      generation_id
-      prior_generation_state: ready_partial
-      resulting_generation_state: ready
-      preserved_validation
-      preserved_closure
-      preserved_operation_resolutions
-      generation_event_ref
-      action: AuthorForwardAllocation
-    }
-  | ProposalGenerationStarted {
-      proposal_id
-      source_current_proposal_revision_id
-      prior_generation_id
-      prior_generation_state: ready_partial | ready
-      new_generation_id
-      resulting_generation_state: generating
-      selected_operation_ids
-      preserved_validation
-      preserved_closure
-      preserved_operation_resolutions
-      generation_event_ref
       action: AuthorForwardAllocation
     }
   | Refused { current_target: DecisionCurrentTarget, reason }
@@ -1081,20 +938,10 @@ the enclosing Receipt also binds the command payload and prior/resulting Heads.
 | `RejectProposalOperations` | `ProposalOperationsResolved` with selected Operations `rejected` and exact rejection events | 0 | 1 Forward |
 | author `WithdrawProposal` | `ProposalClosureChanged` to `withdrawn`; Operation resolution unchanged | 0 | 1 Forward |
 | current-producer `WithdrawProposal` | same `ProposalClosureChanged` with `CurrentProducerOwned` | 0 | 0 |
-| `ReopenWithdrawnProposal` | `ProposalRevisionAppended.ReopenWithdrawn`, closure `open` | 0 | 1 Forward |
 | `SupersedeProposal` | `ProposalSuperseded`, closure terminal `superseded` | 0 | 1 Forward |
-| `ReopenRejectedOperations` | `ProposalRevisionAppended.ReopenRejected`, selected Operations `pending`, validation `pending` | 0 | 1 Forward |
-| `CompleteReadyPartialProposal` | `ProposalGenerationCompleted`, generation `ready`; current Proposal Revision and every other axis are preserved | 0 | 1 Forward |
-| `ContinueProposalGeneration` | `ProposalGenerationStarted` with a newly allocated Generation ID; current Proposal Revision and every other axis are preserved until a content batch appends a Revision | 0 | 1 Forward |
 
-`ReplanProposal` uses the exact fields in section 7.4 and returns
-`ProposalRevisionAppended.Replan`: one Forward action for an author cause and
-`CurrentProducerOwned` for an `AgentRunDecision` cause. Rejection never
-means withdrawal. Supersession never rewrites Operation resolution. Reopen,
-replan, and continuation never reuse a prior Validation Receipt or Generation
-ID. `CompleteReadyPartialProposal` and the initial
-`ContinueProposalGeneration` Transition append no content Revision and change
-only the generation axis. Refused, conflicted, and no-effect results allocate no
+Rejection never means withdrawal. Supersession never rewrites Operation
+resolution. Refused, conflicted, and no-effect results allocate no
 Authoritative Commit or Author Action and do not change Proposal
 lifecycle.
 
@@ -1105,7 +952,6 @@ The accepted prototype's transitions map one-to-one as follows:
 
 | Author-facing transition | Core command and positive semantic result |
 | --- | --- |
-| replan Proposal Conflict or Proposal Recovery Conflict | `ProposalRevisionAppended.Replan` |
 | reject conflicted or ordinary Proposal Operations | `ProposalOperationsResolved` |
 | withdraw a Proposal Recovery Conflict surface | `ProposalClosureChanged` |
 | accept ordinary Proposal Operations | `AcceptProposal.Applied` |
@@ -1120,16 +966,16 @@ evidence, not schema fields.
 
 ### 7.7 Non-author production and validation settlement
 
-`AppendProposalGenerationBatch`, `PauseProposalGeneration`, and
-`ValidateProposal` are not author commands. Their first domain attempts produce
-a `DomainReceipt`, `DomainReceipt`, and `ValidationReceipt` respectively.
+`AppendProposalGenerationBatch` and `ValidateProposal` are not author commands.
+An applied generation batch appends one Proposal Revision and produces one
+`ValidationReceipt`. It produces no `DomainReceipt`. A validation attempt
+produces a `ValidationReceipt`.
 
-Generation batch admission uses the exact `AgentRunDecision` cause. Pause
-uses `EditorInputFence`. Validation keeps the exact cause of the command or
-committed transition that requested validation. None allocates an
-Authoritative Commit or Author Action. Exact duplicate batches and exact command
-retries return their existing Receipt; sequence gaps and digest mismatch settle
-as typed conflict without another Proposal Revision.
+Generation batch admission uses the exact `AgentRunDecision` cause. Validation
+keeps the exact cause of the command or committed transition that requested
+validation. None allocates an Authoritative Commit or Author Action. A batch
+that Core does not apply writes no Proposal Revision and no `ValidationReceipt`,
+and the candidate revision is refused as `stale_candidate`.
 
 Automatic target-drift projection is caused by the exact authority-changing
 Transition that made a Proposal's proof non-current. It appends condition/event
@@ -1240,10 +1086,10 @@ empty. The closed allocation matrix is:
 | `ApplyAuthorEdit.Refused` | `DomainReceipt` | 0 | 0 | 0 | 0 |
 | `ApplyAuthorEdit.Conflicted` | `DomainReceipt` | 0 | 0 | 0 | exactly 1 `ProposalConflict` only when an exact Proposal Revision is the affected surface; otherwise 0 |
 | `ApplyAuthorEdit.NoEffect` | `DomainReceipt` | 0 | 0 | 0 | 0 |
-| applied author Proposal decision or replan | `DomainReceipt` | 0 | exactly 1 Forward | 0 | only the condition explicitly named by its closed result variant |
-| applied producer withdrawal or replan | `DomainReceipt` | 0 | 0 | 0 | only the condition explicitly named by its closed result variant |
+| applied author Proposal decision | `DomainReceipt` | 0 | exactly 1 Forward | 0 | only the condition explicitly named by its closed result variant |
+| applied producer withdrawal | `DomainReceipt` | 0 | 0 | 0 | only the condition explicitly named by its closed result variant |
 | refused, conflicted, or no-effect Proposal decision | `DomainReceipt` | 0 | 0 | 0 | conflict condition only when returned |
-| generation batch or pause attempt | `DomainReceipt` | 0 | 0 | 0 | 0 |
+| applied generation batch | `ValidationReceipt` | 0 | 0 | 0 | 0 |
 | validation attempt | `ValidationReceipt` | 0 | 0 | 0 | `ProposalConflict` exactly when result is `conflicted` |
 | `AcceptProposal.Applied` for an ordinary domain Proposal | `AcceptanceReceipt` | exactly 1 | exactly 1 Forward | 0 | 0 |
 | `AcceptProposal.Invalid` | `AcceptanceReceipt` | 0 | 0 | 0 | validation becomes `invalid` |
@@ -1369,27 +1215,13 @@ when the Revision that the edit wrote is one of them and the edited Operation is
 withdrawal target is correct when the current head is withdrawn and the
 withdrawn Revision is one of them.
 
-A Proposal decision is a Replan or a reopen. Its target is correct when the
-Revision that the decision wrote is one of them. The Undo of a reopen of
-rejected Operations also needs each reopened Operation to be `pending` and
-`unresolved`.
-
 The Compensation appends its Revision to the current head.
 
 Author Undo keeps a Withdrawal by the producer of the Proposal
 ([ADR 0069](../adr/0069-keep-a-producer-withdrawal-through-author-undo.md)).
-When the current head is `withdrawn`, the Compensation of a candidate edit, a
-Replan, or a reopen of rejected Operations keeps the closure `withdrawn`. It
-restores the content as before. The Compensation of an author Withdrawal writes
-the closure `open` (ADR 0098).
-
-The explicit reopen accepts a Withdrawal event that still keeps the head
-withdrawn. A walk from the `withdrawn` head finds these Withdrawals. From a
-recorded Proposal Compensation Revision with a `withdrawn` parent, the walk goes
-to the parent. From the Compensation of an explicit reopen, it goes to the
-withdrawn Revision of that reopen. Thus after the Undo of a reopen, the author
-can reopen the same Withdrawal again. An author Withdrawal that Author Undo
-compensated keeps nothing withdrawn.
+When the current head is `withdrawn`, the Compensation of a candidate edit
+keeps the closure `withdrawn`. It restores the content as before. The
+Compensation of an author Withdrawal writes the closure `open` (ADR 0098).
 
 ### 10.2 UndoAcceptance
 
@@ -1458,7 +1290,7 @@ commit reconciles to those same Receipts and never creates a second Author
 Action.
 
 There is no durable generic redo and no `RedoAcceptance`. Reapplication is a
-new Author Edit, reopen, or Acceptance against current state with a new Author
+new Author Edit or Acceptance against current state with a new Author
 Command Admission, idempotency key, Commit, and Receipts.
 
 ## 11. Editor ownership and support boundary
@@ -1467,11 +1299,6 @@ Production Proposal editing is admitted only for the current Editor Support
 Profile: desktop Chrome with Chinese and English input, exact compatible editor
 contract versions, prior evidence, and passing live non-destructive capability
 checks. Unknown or violated evidence selects Proposal Safe Mode.
-
-The adapter closes its in-memory Agent-write gate synchronously on the earliest
-author input signal. This runtime mechanism protects active browser composition
-but is not durable truth. Core Heads, Proposal Pause Fences, command Receipts,
-and sequence checks provide correctness.
 
 Native undo/redo, UniqueID repair, paste, cut, drop, drag, deletion, and IME
 output all re-enter the same ownership classifier. Agent batches remain outside
@@ -1487,7 +1314,7 @@ Recovery trusts only validated durable Core facts:
 - current Authoritative Heads and Commit sequence;
 - current Proposal Heads, state axes, and Operation resolutions;
 - Domain, Validation, Acceptance, Undo, and Author Undo Receipts;
-- Proposal Generations, stream events, and Pause Fences;
+- Proposal Generations and stream events;
 - digests, schema/coordinate profiles, and durable outbox intent.
 
 An editor projection checkpoint is a cache keyed by every exact Head, digest,
@@ -1526,22 +1353,10 @@ not the illustrative #46 facts that follow it. This state machine consumes
 that equality decision and does not redefine Admission issuance, expiry,
 settlement, or recovery lifecycle.
 
-This recovery flow creates no Draft Artifact. StoryOS has no Host-created
-Recovery Draft ([ADR 0077](../adr/0077-remove-the-host-created-recovery-draft.md)). A later Retry
-uses a new Admission unless the automatic same-Admission row above still
-applies. Journal mechanics, Snapshot transport, local
-projection, and garbage collection remain owned by the Web Editor Session
-contract.
-
-For a streaming Proposal:
-
-- `ready_partial` or a Pause Fence permanently excludes later batches;
-- `generating` may rebuild only from an exact Head, digest, contiguous sequence,
-  compatible checkpoint, and no ambiguous runtime-gate window;
-- ambiguity between a closed runtime gate and a durable fence creates a
-  Proposal Recovery Conflict condition on the preserved Proposal surface;
-- missing sequences, digest mismatch, duplicate Block IDs, or
-  unsupported contracts select Proposal Safe Mode and disable Acceptance.
+This recovery flow creates no Draft Artifact. A later Retry uses a new
+Admission unless the automatic same-Admission row above still applies. Journal
+mechanics, Snapshot transport, local projection, and garbage collection remain
+owned by the Web Editor Session contract.
 
 Proposal Conflict and Proposal Recovery Conflict are conditions on a preserved
 Proposal surface. Neither is a Draft Artifact.
@@ -1560,17 +1375,12 @@ these one-to-one semantics:
 | --- | --- |
 | apply an Author Edit to authority | `AuthoritativeAuthorEditApplied` |
 | apply an Author Edit to a Proposal | `ProposalAuthorEditApplied` |
-| start or continue generation | `ProposalGenerationStarted` |
 | admit a generation batch | `ProposalGenerationBatchAdmitted` |
-| pause generation | `ProposalGenerationPaused`, `ProposalPauseFenceRecorded` |
-| finish generation | `ProposalGenerationCompleted` |
 | validate Proposal | `ProposalValidationSettled` |
 | detect target drift | `ProposalConflictDetected` |
-| replan Proposal | `ProposalReplanned` |
 | accept selected Operations | `AcceptanceAttemptSettled`, `ProposalOperationsApplied` |
 | reject selected Operations | `ProposalOperationsRejected` |
-| reopen rejected Operations | `ProposalOperationsReopened` |
-| withdraw or reopen | `ProposalWithdrawn`, `ProposalReopened` |
+| withdraw | `ProposalWithdrawn` |
 | supersede | `ProposalSuperseded` |
 | undo Acceptance | `UndoAcceptanceSettled` |
 | route unified undo | `AuthorUndoRouted`, `AuthorUndoSettled` |
@@ -1600,25 +1410,23 @@ available.
 8. Tiptap state and document-wide positions are projections, never durable
    Proposal identity or authority.
 9. One Author Edit is classified and committed as a whole.
-10. Author input permanently fences the current Agent generation before the
-    candidate is edited.
-11. Acceptance binds exact Author Command Admission, Proposal Revision,
+10. Acceptance binds exact Author Command Admission, Proposal Revision,
     Validation Receipt, pending selection, target Revisions, and idempotency
     input.
-12. Direct Undo Acceptance requires that the current Head of each affected
+11. Direct Undo Acceptance requires that the current Head of each affected
     target is the expected Head and that its Head Lineage Revision (section
     10.1) is the resulting Revision of the Acceptance (ADR 0067). A current
     Head that is not the expected Head conflicts. Another lineage Revision
     creates a Reversal Proposal or returns unavailable.
-13. Unified undo acts only on the exact Author Undo Frontier; Compensation
+12. Unified undo acts only on the exact Author Undo Frontier; Compensation
     actions are unique per source and are not candidates, and a Barrier is
     never skipped.
-14. Recovery reconstructs from Core facts and exposes ambiguity instead of
+13. Recovery reconstructs from Core facts and exposes ambiguity instead of
     replaying or guessing.
-15. Every entity, command, reference, Head, Receipt, event, sequence,
+14. Every entity, command, reference, Head, Receipt, event, sequence,
     idempotency record, and recovery projection validates one exact Project
     Scope; no opaque ID, digest, or client assertion permits cross-scope access.
-16. The conservative Author Edit commit boundary is one completed semantic
+15. The conservative Author Edit commit boundary is one completed semantic
     intent. `storyos.author-edit-batch.release-1.preview.v1` owns replaceable
     prerelease ceilings before Admission. Every shared Admission and Author Edit
     semantic field must remain equal. Web proves complete local coverage; Core
@@ -1626,12 +1434,12 @@ available.
     transient body and settles the complete list atomically as one result. The
     final body and digest receive one Admission; no intermediate unit or later
     merge can create a partial effect.
-17. Every first domain attempt settles through its owning typed Receipt; only
+16. Every first domain attempt settles through its owning typed Receipt; only
     the exhaustive result variant allocates the Commit, Author Action, Draft, or
     Proposal condition named by its matrix.
-18. A missing response or temporarily unavailable store never proves
+17. A missing response or temporarily unavailable store never proves
     non-commit. Post-admission uncertainty remains `outcome_unknown` until
     authoritative reconciliation reaches exactly one terminal settlement.
-19. This editor flow has no Draft Artifact kind.
+18. This editor flow has no Draft Artifact kind.
     Proposal Conflict and Proposal Recovery Conflict remain conditions on
     preserved Proposal surfaces.
