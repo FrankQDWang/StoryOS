@@ -1,4 +1,4 @@
-//! The facts that the compaction phase gives the estimate make the same input items as the
+//! The facts that the compaction phase gives the estimate make the same input value as the
 //! decision request that the phase then sends, and the work step of a background Run reads the
 //! calls of its function outputs one time (#2156).
 
@@ -10,7 +10,7 @@ use storyos_application::{
     ModelProviderAdapter, ModelStreamSink, NoContractFaults, Observation, PreDispatchRefusal,
     PreparedRequest, ProjectScope, RequestAttempt, complete_agent_run,
 };
-use storyos_core::{InputEstimateFacts, RequestInputItem as Item};
+use storyos_core::{InputEstimateFacts, RequestInput, RequestInputItem as Item};
 
 use crate::PostgresProjectReader;
 use crate::shared_tests::agent_run_finish_rule::tool_loop_run;
@@ -23,10 +23,14 @@ use crate::shared_tests::message_counting_proxy::executing_proxy;
 use crate::shared_tests::model_gateway::{Admission, RuntimeClock, assisted_chapter, claim_run};
 use crate::statement_cache::Client;
 
-/// For one decision request: the items of the value that the facts of the estimate of the phase
-/// give, or `None` when the decision Context Assembly does not decode, and the items that the
+/// For one decision request: the input value that the facts of the estimate of the phase give, or
+/// `None` when the decision Context Assembly does not decode, and the input value that the
 /// request sends.
-type Pair = (Option<Vec<Item>>, Vec<Item>);
+type Pair = (Option<RequestInput>, RequestInput);
+
+/// For one decision request: whether the two values of its `Pair` are equal, and the items that
+/// the request sends.
+type Agreement = (bool, Vec<Item>);
 
 const CURRENT: Item = Item::CurrentInput {
     replaces_earlier: false,
@@ -36,13 +40,13 @@ const REPLACED: Item = Item::CurrentInput {
 };
 
 /// The first request of a Run with no prior response: a full input with no Tool output.
-fn first() -> Pair {
+fn first() -> Agreement {
     agree(vec![CURRENT])
 }
 
-/// A request whose estimate facts and sent request both give `items`.
-fn agree(items: Vec<Item>) -> Pair {
-    (Some(items.clone()), items)
+/// A request whose estimate facts give the value that it sends, with `items`.
+fn agree(items: Vec<Item>) -> Agreement {
+    (true, items)
 }
 
 /// The adapter `inner`, which also keeps the `Pair` of each new decision request. The phase
@@ -77,25 +81,23 @@ impl<A: ModelProviderAdapter + Sync> ModelProviderAdapter for EstimateCheck<'_, 
             let targets = super::declared_target_texts(admin, claim, &run)
                 .await
                 .unwrap();
-            // The phase estimates a request that continues the prior response with the facts of
-            // the trigger, and a full input with the facts of its full check.
-            let estimated = match chain.as_ref().filter(|_| super::continues(chain.as_ref())) {
-                Some(chain) => super::request_facts(&run, chain, &targets, false)
-                    .sent_input()
-                    .map(|input| input.items),
-                None => match run.disclosure_request.as_ref() {
-                    Some(record) => {
-                        let calls =
-                            crate::agent_run_output_calls::output_calls(admin, claim, record)
-                                .await
-                                .unwrap();
-                        let facts = InputEstimateFacts::full_input(record, &targets, &calls);
-                        Some(storyos_core::estimated_input(&facts).items)
-                    }
-                    None => None,
-                },
+            // As the phase: a request with a prior chain has the facts of the trigger, and a
+            // request with none has the facts of the full check.
+            let estimated = match (run.disclosure_request.as_ref(), chain.as_ref()) {
+                (Some(record), Some(chain)) => {
+                    let facts = super::request_facts(&run, chain, &targets, false);
+                    Some(storyos_core::estimated_input(&facts.estimate_facts(record)))
+                }
+                (Some(record), None) => {
+                    let calls = crate::agent_run_output_calls::output_calls(admin, claim, record)
+                        .await
+                        .unwrap();
+                    let facts = InputEstimateFacts::full_input(record, &targets, &calls);
+                    Some(storyos_core::estimated_input(&facts))
+                }
+                (None, _) => None,
             };
-            let pair = (estimated, create.input().items);
+            let pair = (estimated, create.input());
             self.pairs.lock().unwrap().push(pair);
         }
         self.inner.prepare(request).await
@@ -110,15 +112,15 @@ impl<A: ModelProviderAdapter + Sync> ModelProviderAdapter for EstimateCheck<'_, 
     }
 }
 
-/// Claims and completes the Run `run_id` with `inner`, and gives the `Pair` of each new decision
-/// request.
+/// Claims and completes the Run `run_id` with `inner`, and gives the `Agreement` of each new
+/// decision request.
 async fn checked<A: ModelProviderAdapter + Sync>(
     store: &PostgresProjectReader,
     admin: &Client,
     scope: &ProjectScope,
     run_id: &str,
     inner: A,
-) -> Vec<Pair> {
+) -> Vec<Agreement> {
     let claim = claim_run(admin, scope.clone(), run_id.to_owned()).await;
     let check = EstimateCheck {
         inner,
@@ -129,7 +131,10 @@ async fn checked<A: ModelProviderAdapter + Sync>(
     complete_agent_run(store, &check, &NoContractFaults, &RuntimeClock, &claim)
         .await
         .unwrap();
-    check.pairs.into_inner().unwrap()
+    let pairs = check.pairs.into_inner().unwrap().into_iter();
+    pairs
+        .map(|(estimated, sent)| (estimated.as_ref() == Some(&sent), sent.items))
+        .collect()
 }
 
 #[tokio::test]
@@ -196,27 +201,46 @@ async fn the_estimate_facts_give_the_items_of_each_sent_decision_request() {
         actual.push(("steering during the finish response", pairs));
     }
     // The next Run of a Conversation after a Run that stopped at its limit with two calls, after
-    // a Run that stopped at its limit with no function call, and after a Run that ended with its
-    // `finish` call.
-    for (name, [first, limited, next], script) in [
+    // a Run that stopped at its limit with no function call, after a Run that ended with its
+    // `finish` call, and after such a Run whose responses have no response reference.
+    for (name, [first, limited, next], script, reference) in [
         (
             "after the limit",
             ["9a4", "9a5", "9a6"],
             "SCRIPT:never_finish",
+            true,
         ),
         (
             "after no function call",
             ["9aa", "9ab", "9ac"],
             "SCRIPT:always_text",
+            true,
         ),
         (
             "after the finish call",
             ["9a7", "9a8", "9a9"],
             "Help with this passage.",
+            true,
+        ),
+        (
+            "after a response with no reference",
+            ["0b1", "0b2", "0b3"],
+            "Help with this passage.",
+            false,
         ),
     ] {
         let (scope, chapter_id, _, _) =
             tool_loop_run(&store, &admin, [first, limited], script, None, false).await;
+        if !reference {
+            admin
+                .execute(
+                    "UPDATE storyos.model_attempts SET payload = payload - 'response_reference'
+                      WHERE project_id = $1::text::uuid",
+                    &[&scope.project_id.as_ref()],
+                )
+                .await
+                .unwrap();
+        }
         let run_id = Admission {
             message: "Help again.",
             conversation: ConversationSelection::Existing {
@@ -276,6 +300,10 @@ async fn the_estimate_facts_give_the_items_of_each_sent_decision_request() {
                 "after the finish call",
                 vec![agree(vec![CURRENT, Item::CallOutput(0)])]
             ),
+            (
+                "after a response with no reference",
+                vec![agree(vec![CURRENT])]
+            ),
         ]
     );
 }
@@ -294,15 +322,15 @@ async fn each_run_step_of_a_background_run_reads_the_calls_of_its_outputs_one_ti
     let store = PostgresProjectReader::new(proxy_url);
     let (scope, _, source) = project(&store, &admin, "9ae").await;
     // Two refused calls, then the settled list: the second and the third request have outputs.
-    let edit = ("propose_edit", serde_json::json!({"reason": "改写"}));
-    let observation = serde_json::json!({"type": "other", "title": "林舟", "text": "雨夜。"});
+    let edit = ("propose_edit", serde_json::json!({"reason": "Revise."}));
+    let observation = serde_json::json!({"type": "other", "title": "Mara", "text": "Rain."});
     let input = script(&[edit.clone(), edit, record(serde_json::json!([observation]))]);
     let started = start(&store, &scope, &source, &input).await.unwrap();
     executed.lock().unwrap().clear();
     run_capture(&store, &admin, &scope, &started.run_id).await;
 
     let reads = (executed.lock().unwrap().iter())
-        .filter(|text| text.contains("AS input(tool_call_id, call_id, ordinal)"))
+        .filter(|text| *text == crate::agent_run_output_calls::OUTPUT_CALLS_QUERY)
         .count();
     let sent = requests(&admin, &started.run_id).await;
     assert_eq!((sent.as_array().map(Vec::len), reads), (Some(3), 2));

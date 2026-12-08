@@ -208,6 +208,12 @@ impl AgentRunKind {
         !self.has_conversation() && self != Self::Subrun
     }
 
+    /// Whether each decision request of a Run of the kind must fit with its full input. A
+    /// background Run and a Subrun do not compact (ADR 0056).
+    pub fn checks_full_request(self) -> bool {
+        !self.has_conversation()
+    }
+
     /// Whether the decision request with `record` and the call of each of its function outputs
     /// `calls` is too long for a Run of the kind. A background Run and a Subrun do not compact.
     /// Each of its requests sends its full input with the calls and the Tool results of the Run.
@@ -220,7 +226,7 @@ impl AgentRunKind {
         record: &crate::CurrentPassageAssemblyRecord,
         calls: &[crate::CallText],
     ) -> bool {
-        !self.has_conversation()
+        self.checks_full_request()
             && crate::later_request_too_long(
                 model_registration_revision,
                 budget_bounds,

@@ -231,15 +231,9 @@ impl CompactionTrigger {
 }
 
 impl<'a> CompactionRequestFacts<'a> {
-    /// The input value of the decision request that the trigger estimates, or `None` when the
-    /// decision Context Assembly does not decode.
-    pub fn sent_input(&self) -> Option<crate::RequestInput> {
-        (self.decision).map(|record| crate::estimated_input(&self.estimate_facts(record)))
-    }
-
     /// The facts of the estimate of the request with `record`. The trigger estimates a request
     /// that continues the prior response (ADR 0093).
-    fn estimate_facts(
+    pub fn estimate_facts(
         &self,
         record: &'a crate::CurrentPassageAssemblyRecord,
     ) -> crate::InputEstimateFacts<'a> {

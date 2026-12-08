@@ -78,7 +78,8 @@ pub(crate) async fn advance_active_compaction(
         _ => Vec::new(),
     };
     if record == CompactionRecordState::Absent
-        && full_input_too_long(client, claim, run, continues(chain.as_ref()), &target_texts).await?
+        && chain.is_none()
+        && full_input_too_long(client, claim, run, &target_texts).await?
     {
         return Ok(CompactionAdvance::TooLong);
     }
@@ -108,7 +109,7 @@ pub(crate) async fn advance_active_compaction(
                         claim,
                         run,
                         RequestAttempt::New,
-                        chain.reference,
+                        Some(chain.reference),
                         Some(&chain.model_attempt_id),
                     )
                     .await?,
@@ -170,10 +171,12 @@ pub(crate) async fn advance_active_compaction(
             declared_target_texts(client, claim, run).await?,
         )
     };
-    // A compaction that did not install can leave no usable prior response. Then the ordinary
-    // request sends the full input.
-    let full_too_long =
-        full_input_too_long(client, claim, run, continues(chain.as_ref()), &target_texts).await?;
+    // A compaction that started and did not install can leave no usable prior response. Then the
+    // ordinary request sends the full input.
+    let full_too_long = match started && !later_request && chain.is_none() {
+        true => full_input_too_long(client, claim, run, &target_texts).await?,
+        false => false,
+    };
     Ok(
         match decision_request_kind(
             later_request,
@@ -195,31 +198,21 @@ pub(crate) async fn advance_active_compaction(
     )
 }
 
-/// Whether the decision request sends a prior response reference. A prior binding with no
-/// reference sends the full input.
-fn continues(chain: Option<&summary::PriorChain>) -> bool {
-    chain.is_some_and(|chain| chain.reference.is_some())
-}
-
-/// Whether the decision request of `run` sends a full input that does not fit, when it has no
-/// prior response (ADR 0056, ADR 0102). Only a full input sends the call of each function output,
-/// so only then the check loads the calls.
+/// Whether the decision request of `run`, which continues no prior response, sends a full input
+/// that does not fit (ADR 0056, ADR 0102). The full input sends the call of each function output,
+/// so the check loads the calls.
 async fn full_input_too_long(
     client: &crate::statement_cache::Client,
     claim: &ClaimedAgentRun,
     run: &RunPhaseRow,
-    prior_response: bool,
     target_texts: &[String],
 ) -> Result<bool, CompleteAgentRunError> {
     let Some(decision) = run.disclosure_request.as_ref() else {
         return Ok(false);
     };
-    let calls = match prior_response {
-        true => Vec::new(),
-        false => crate::agent_run_output_calls::output_calls(client, claim, decision).await?,
-    };
+    let calls = crate::agent_run_output_calls::output_calls(client, claim, decision).await?;
     Ok(storyos_core::full_decision_request_too_long(
-        prior_response,
+        /*prior_response*/ false,
         &run.model_registration_revision,
         &run.budget_bounds,
         decision,

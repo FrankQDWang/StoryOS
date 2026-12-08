@@ -8,6 +8,15 @@ use storyos_core::CurrentPassageAssemblyRecord;
 use crate::agent_run_tool_authority::damaged;
 use crate::agent_run_work::complete_unavailable;
 
+/// The read of the stored call of each function output, by its position in the request.
+pub(crate) const OUTPUT_CALLS_QUERY: &str =
+    "SELECT input.ordinal, call.function_name, call.arguments::text
+   FROM unnest($4::text[], $5::text[]) WITH ORDINALITY AS input(tool_call_id, call_id, ordinal)
+   JOIN storyos.tool_calls AS call
+     ON call.owner_user_id = $1::text::uuid AND call.project_id = $2::text::uuid
+    AND call.run_id = $3::text::uuid AND call.tool_call_id = input.tool_call_id::uuid
+    AND call.call_id = input.call_id";
+
 /// The call of each function output of `assembly`, in item order: each selected `tool_result`
 /// item and each output of a load, by the Core role rule (ADR 0089). The call of each output is
 /// the stored ToolCall that the item names. An assembly with no function output reads nothing.
@@ -26,13 +35,7 @@ pub(crate) async fn output_calls(
         .unzip();
     let mut stored: std::collections::BTreeMap<i64, tokio_postgres::Row> = client
         .query(
-            "SELECT input.ordinal, call.function_name, call.arguments::text
-               FROM unnest($4::text[], $5::text[]) WITH ORDINALITY
-                    AS input(tool_call_id, call_id, ordinal)
-               JOIN storyos.tool_calls AS call
-                 ON call.owner_user_id = $1::text::uuid AND call.project_id = $2::text::uuid
-                AND call.run_id = $3::text::uuid AND call.tool_call_id = input.tool_call_id::uuid
-                AND call.call_id = input.call_id",
+            OUTPUT_CALLS_QUERY,
             &[
                 &claim.project_scope.owner_user_id.as_ref(),
                 &claim.project_scope.project_id.as_ref(),

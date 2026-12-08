@@ -58,7 +58,7 @@ pub(crate) async fn load_summary_attempt(
 /// of the Conversation and its response reference.
 pub(crate) struct PriorChain {
     pub model_attempt_id: String,
-    pub reference: Option<String>,
+    pub reference: String,
     /// The reported input and output tokens of the prior response, or `None` when unreported.
     pub reported_tokens: Option<u64>,
     /// The Decision of the prior response, whose calls the request answers.
@@ -76,7 +76,8 @@ pub(crate) struct PriorChain {
 }
 
 /// The prior binding that the current continuation decision selects, or `None` when the decision
-/// request continues no prior response. Then nothing is to be compacted.
+/// request continues no prior response. Then nothing is to be compacted. A prior binding with no
+/// response reference continues nothing: the request sends its full input (ADR 0102).
 pub(crate) async fn prior_chain(
     client: &crate::statement_cache::Client,
     claim: &ClaimedAgentRun,
@@ -122,6 +123,9 @@ pub(crate) async fn prior_chain(
     let Some(row) = row else {
         return Ok(None);
     };
+    let Some(reference) = row.get::<_, Option<String>>(/*idx*/ 1) else {
+        return Ok(None);
+    };
     let prior = crate::agent_run_prior_response::PriorResponse::load(
         client,
         claim,
@@ -136,7 +140,7 @@ pub(crate) async fn prior_chain(
         prior.unexecuted_call_outputs(crate::agent_run_finish_rule::run_step_place(run)?);
     Ok(Some(PriorChain {
         model_attempt_id: row.get(/*idx*/ 0),
-        reference: row.get(/*idx*/ 1),
+        reference,
         reported_tokens: row
             .get::<_, Option<String>>(/*idx*/ 2)
             .and_then(|tokens| tokens.parse().ok()),
@@ -230,7 +234,6 @@ async fn chain_outputs(
 ) -> Result<Vec<ToolOutput>, CompleteAgentRunError> {
     let prior = prior_chain(client, claim, run)
         .await?
-        .filter(|chain| chain.reference.is_some())
         .map(|chain| chain.model_attempt_id);
     let (outputs, _) = waiting_outputs(client, claim, Some(decision), prior.as_deref()).await?;
     Ok(outputs)
@@ -268,7 +271,7 @@ pub(crate) async fn commit_claim(
     }
     let Some(chain) = prior_chain(client, claim, run)
         .await?
-        .filter(|chain| chain.reference == request.previous_response_reference)
+        .filter(|chain| request.previous_response_reference.as_ref() == Some(&chain.reference))
     else {
         return Ok(None);
     };

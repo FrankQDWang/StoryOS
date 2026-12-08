@@ -12,7 +12,7 @@ use crate::{
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct CallText {
     pub name: String,
-    /// The arguments as the request sends them: canonical JSON text.
+    /// The arguments text that the request sends.
     pub arguments: String,
 }
 
@@ -64,20 +64,25 @@ impl<'a> InputEstimateFacts<'a> {
 
 /// The parts of a Context Assembly record that the items of the input value count.
 struct RecordParts<'r> {
-    /// The Context items of the current input: each selected item other than a function output
-    /// and an earlier turn.
+    /// The Context items of the current input, as the request has them: each selected item other
+    /// than a function output, an earlier turn, and an earlier author message.
     current: Vec<&'r SelectedProjection>,
+    /// The earlier author messages. The current input sends them with the author instruction.
+    earlier_messages: Vec<&'r SelectedProjection>,
     earlier_turns: Vec<&'r SelectedProjection>,
     outputs: Vec<(&'r ToolResultSource, &'r SelectedProjection)>,
 }
 
 impl<'r> RecordParts<'r> {
     fn of(record: &'r CurrentPassageAssemblyRecord) -> Self {
-        let (earlier_turns, current) = (record.selected.iter())
+        let (earlier_turns, others): (Vec<_>, Vec<_>) = (record.selected.iter())
             .filter(|item| !crate::is_function_output(record, item))
             .partition(|item| crate::is_earlier_turn(record, item));
+        let (earlier_messages, current) =
+            (others.into_iter()).partition(|item| crate::is_earlier_author_message(record, item));
         Self {
             current,
+            earlier_messages,
             earlier_turns,
             outputs: crate::function_outputs(record),
         }
@@ -86,10 +91,7 @@ impl<'r> RecordParts<'r> {
 
 /// The input value of the request of `facts`.
 pub fn estimated_input(facts: &InputEstimateFacts<'_>) -> RequestInput {
-    value(facts, &RecordParts::of(facts.record))
-}
-
-fn value(facts: &InputEstimateFacts<'_>, parts: &RecordParts<'_>) -> RequestInput {
+    let parts = RecordParts::of(facts.record);
     let record_origins = parts.outputs.iter().map(|(source, _)| {
         match facts.prior_decision_id == Some(source.decision_id.as_str()) {
             true => ToolOutputOrigin::PriorResponse,
@@ -109,7 +111,7 @@ fn value(facts: &InputEstimateFacts<'_>, parts: &RecordParts<'_>) -> RequestInpu
         context_full_input_only: (parts.current.iter())
             .map(|item| crate::is_conversation_skill(facts.record, item))
             .collect(),
-        earlier_turns: !parts.earlier_turns.is_empty(),
+        earlier_turns: crate::earlier_turns_of(facts.record).is_some(),
         probe: false,
     })
 }
@@ -118,7 +120,7 @@ fn value(facts: &InputEstimateFacts<'_>, parts: &RecordParts<'_>) -> RequestInpu
 /// item of its input value.
 pub fn sent_tokens(facts: &InputEstimateFacts<'_>) -> u64 {
     let parts = RecordParts::of(facts.record);
-    let input = value(facts, &parts);
+    let input = estimated_input(facts);
     let output_tokens = |position: usize| match parts.outputs.get(position) {
         Some((_, item)) => item.token_count,
         None => facts
@@ -152,13 +154,16 @@ pub fn sent_tokens(facts: &InputEstimateFacts<'_>) -> u64 {
 }
 
 /// The counted tokens of the current input: each Context item and the earlier turns that `input`
-/// holds, each selection reference text, and each declared target text.
+/// holds, each earlier author message, each selection reference text, and each declared target
+/// text.
 fn current_tokens(
     facts: &InputEstimateFacts<'_>,
     parts: &RecordParts<'_>,
     input: &RequestInput,
 ) -> u64 {
-    let held = (input.context_items.iter()).map(|&position| parts.current[position].token_count);
+    let held = (input.context_items.iter())
+        .map(|&position| parts.current[position].token_count)
+        .chain(parts.earlier_messages.iter().map(|item| item.token_count));
     let earlier_turns = (parts.earlier_turns.iter())
         .filter(|_| input.earlier_turns)
         .map(|item| item.token_count);

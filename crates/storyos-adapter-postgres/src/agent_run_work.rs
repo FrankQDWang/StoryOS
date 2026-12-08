@@ -521,13 +521,15 @@ pub(crate) async fn settle_one_phase(
         } else {
             run
         };
-        // The check below and the request read the calls of the function outputs of one load.
-        let calls = match run.disclosure_request.as_ref() {
-            Some(record) => {
-                Some(crate::agent_run_output_calls::output_calls(client, claim, record).await?)
-            }
-            None => None,
-        };
+        // The check below and the request read the calls of the function outputs of one load. A
+        // request of a Run of the author loads them after its admission.
+        let calls =
+            match (run.disclosure_request.as_ref()).filter(|_| run.kind.checks_full_request()) {
+                Some(record) => {
+                    Some(crate::agent_run_output_calls::output_calls(client, claim, record).await?)
+                }
+                None => None,
+            };
         // A background Run does not compact, so its full request must fit (ADR 0056).
         if let (Some(record), Some(calls)) = (run.disclosure_request.as_ref(), calls.as_deref())
             && run.kind.full_request_too_long(
