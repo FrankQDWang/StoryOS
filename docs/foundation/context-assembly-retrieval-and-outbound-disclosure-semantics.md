@@ -579,7 +579,7 @@ neither a complete semantic influence graph nor reconstruction of all earlier
 raw content. Retained-copy access restrictions still apply to the actual input.
 
 Install the result only for a later request. A changed Effective Model Context
-uses a new RunStep and Model Invocation under ADR 0033. Preserve Messages, Run
+uses a new RunStep and Model Invocation. Preserve Messages, Run
 Events, Tool results, Step Snapshots, manifests, and original request evidence
 under their owning retention rules. Active compaction is not Operational
 History Compaction, deletion, or background Memory consolidation.
@@ -610,7 +610,7 @@ it mentions. Physical cache cleanup may follow logical invalidation.
 Provider prompt caches, prior-response handles, encrypted compaction objects,
 and session continuity are Opaque Provider Continuity. They may optimize a Wire
 Payload Projection but cannot become StoryOS history, a Context Candidate, cached
-permission, or the only evidence of Effective Destination Context. Use ADR 0033's
+permission, or the only evidence of Effective Destination Context. Use the
 current binding, authorization, and validated request mapping. A delta/reference
 can avoid resending prior input; it does not prove internal content or attention.
 If the mapping cannot represent the new request, use admitted full input or a
@@ -1141,8 +1141,9 @@ exact sources and retained copies they govern as soon as effective. A Project
 Destination Grant change affects operations bound to that grant, not unrelated
 internal retrieval or another destination. Physical cleanup may follow logical
 ineligibility. When the destination rejects a continuation reference as unusable, rebuild
-the eligible input under ADR 0053, or stop when a rebuild check fails. After an unknown
-outcome, apply the retrieval and the bounded successor of ADR 0057 and ADR 0088; missing
+the eligible input as `decide_confirmed_expiry_rebuild` decides, or stop when a rebuild check
+fails. After an unknown outcome, apply the retrieval of `decide_original_result_retrieval` and
+the bounded successor of `decide_unknown_create_successor`; missing
 responses do not prove expiry or authorize unknown effects to be repeated. Cancellation and predecessor fences remain in force.
 
 No recovery, compaction, or cache process rewrites historical Context Candidates,

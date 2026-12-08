@@ -53,8 +53,7 @@ DomainReceiptId              ValidationReceiptId
 AcceptanceReceiptId          UndoAcceptanceReceiptId
 AuthorUndoReceiptId          AuthorCommandAdmissionId
 EditorSessionId              ProjectionCheckpointId
-DraftId                      IdempotencyKey
-DomainEventId
+IdempotencyKey               DomainEventId
 ```
 
 Core uses an RFC 9562-conforming CSPRNG implementation and enforces uniqueness.

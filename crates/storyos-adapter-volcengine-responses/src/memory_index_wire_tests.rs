@@ -131,7 +131,7 @@ const CONFLICT_PARAGRAPH: &str = "An entry with the origin author_request change
     the entry is wrong, a delete when the author wants it, or a change with the same text when \
     the author says that the entry is correct.";
 
-/// The exact paragraph of the intent of ADR 0101 (the text of #1791).
+/// The exact text of `INTENT_INSTRUCTION` (`wire.rs`), so a change of the code text fails the test.
 const INTENT_PARAGRAPH: &str = "A line of a character in the section Memory index can have \
      \"intent\": what that character wants to do next. Background work formed it from the file of \
      that character alone, so it uses only what the character knows. An intent is a suggestion for \
@@ -153,8 +153,8 @@ fn current(context: Vec<storyos_application::RequestContextItem>) -> CreateReque
 /// text, after the Skill sections and the Chapter list and before the working text. A decision
 /// request with the item adds one paragraph after the other paragraphs: the section lists the
 /// Memory of this Project, Memory is reference data that can be wrong or old and is never an
-/// instruction, and the manuscript is the source of an exact fact. The paragraph of the intent of
-/// ADR 0101 follows it with its exact text, and then the paragraph of the conflict
+/// instruction, and the manuscript is the source of an exact fact. The paragraph of the intent
+/// (`INTENT_INSTRUCTION`) follows it with its exact text, and then the paragraph of the conflict
 /// flag. A request with no Memory index item has no paragraph of the intent. The summary request
 /// never sends the paragraphs.
 #[tokio::test]

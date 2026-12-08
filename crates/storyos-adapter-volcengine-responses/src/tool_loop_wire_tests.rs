@@ -183,8 +183,7 @@ async fn a_request_that_names_a_response_of_the_last_run_step_gives_each_of_its_
     );
 }
 
-/// The Host sentence of ADR 0111 for a call other than `finish` of the response that
-/// ended an earlier Run. The test names the text, so a change of the code text fails it.
+/// The exact text of `EARLIER_RUN_CALL_OUTPUT` (`finish_rule.rs`), so a change fails the test.
 const EARLIER_RUN_SENTENCE: &str =
     "StoryOS executed this call for an earlier author request. Its result is not repeated here.";
 
