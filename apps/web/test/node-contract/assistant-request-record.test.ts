@@ -40,6 +40,7 @@ const PROPOSAL_READ = `GET ${P}/proposals/${PROPOSAL}`;
 const OPEN_FAILED = "无法打开这段对话，请稍后再试。";
 const REFUSED = "本次请求未被接收。请检查当前章节和写作助手状态。";
 const SEND_FAILED = "无法提交请求，请稍后再试。";
+const RESULT_PENDING = "请求结果仍待确认。请稍后检查。";
 
 const json = (body: object, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
@@ -57,10 +58,11 @@ const REVISED = runRead("completed", { decision: { kind: "prose_change", decisio
       validation_receipt_id: id("117"), prior_revision_id: id("118") } }] } });
 const SOURCE = { ...proposal, project_scope: scope, proposal: { ...proposal.proposal, proposal_id: PROPOSAL,
   source: { kind: "agent_run_decision", run_id: RUN, decision_id: id("112") } } };
-/** The read of a Conversation with one settled Run, `runId`. */
-const conversationRead = (conversationId: string, runId: string) => ({ ...conversation, project_scope: scope,
-  conversation_id: conversationId, completeness: "complete",
-  runs: [{ ...conversation.runs[0], run_id: runId, chapter_id: CHAPTER, author_message: "Earlier." }] });
+/** The read of a Conversation with one Run, `runId`: a settled Run, or a working Run with no result. */
+const conversationRead = (conversationId: string, runId: string, working = false) => ({ ...conversation,
+  project_scope: scope, conversation_id: conversationId, completeness: "complete",
+  runs: [{ ...conversation.runs[0], run_id: runId, chapter_id: CHAPTER, author_message: "Earlier.",
+    ...working ? { status: "claimed", decision: { kind: "absent" }, results: [] } : {} }] });
 const otherRun = runRead("completed", { run_id: OTHER_RUN, conversation_id: OTHER, decision: DONE.decision });
 const DONE_NEW = { ...DONE, run_id: NEW_RUN };
 const treeRead = { ...tree, project_scope: scope, snapshot: { ...tree.snapshot, project_scope: scope } };
@@ -165,9 +167,9 @@ function fakeTimers() {
 const turn = () => new Promise((resolve) => setImmediate(resolve));
 /** Waits until `condition` is true: the fake got the named request, or the module shows the named state. */
 async function until(condition: () => boolean) {
-  const end = Date.now() + 10_000;
+  const end = Date.now() + 4_000;
   while (!condition()) {
-    if (Date.now() > end) throw new Error("The condition did not become true in 10 s.");
+    if (Date.now() > end) throw new Error("The condition did not become true in 4 s.");
     await turn();
   }
 }
@@ -188,21 +190,28 @@ const STORED: RequestReference = { ...SEARCH, runId: RUN, conversationId: CONVER
 const opened: { close: () => void }[] = [];
 afterEach(() => { for (const record of opened.splice(0)) record.close(); });
 
+/** The steps of the panel that the module runs. */
+type Hooks = { onNewExchange?: (cause: "open" | "send") => void; clearDraft?: () => void };
 /** Starts a module on `server` with the record `record` in the storage. */
-function begin(server: Server, { record, storage = fakeStorage() }: { record?: RequestReference;
-  storage?: Storage } = {}) {
+function begin(server: Server, { record, storage = fakeStorage(), hooks = {} }: { record?: RequestReference;
+  storage?: Storage; hooks?: Hooks } = {}) {
   if (record !== undefined) storage.items.set(KEY, JSON.stringify(record));
   const events = new EventTarget();
   const timers = fakeTimers();
   const located: string[] = [];
+  const cleared: (readonly string[])[] = [];
   const module = createAssistantRequestRecord({ scope, baseUrl: "http://storyos.test", fetchImpl: server.fetchImpl,
     cryptoImpl: crypto, timers, page: { sessionStorage: storage, addEventListener: events.addEventListener.bind(events),
       removeEventListener: events.removeEventListener.bind(events) },
-    onAnswer: () => {}, onOpenedProposal: (locator) => located.push(locator.proposalId), onNewExchange: () => {},
-    clearDraft: () => {} });
+    onAnswer: () => {}, onOpenedProposal: (locator) => located.push(locator.proposalId),
+    onNewExchange: hooks.onNewExchange ?? (() => {}),
+    clearDraft: (keys) => {
+      cleared.push(keys);
+      hooks.clearDraft?.();
+    } });
   module.start();
   const handle = {
-    module, storage, timers, located,
+    module, storage, timers, located, cleared,
     page: (event: "pagehide" | "pageshow") => events.dispatchEvent(new Event(event)),
     close: () => module.close(),
     /** What the panel shows: the Run and the Conversation of the record, the shown Run status, and the status. */
@@ -330,9 +339,9 @@ describe("the actions of the author while the record is not settled", () => {
 });
 
 /** Mounts the module on a settled record of `RUN` in `CONVERSATION`. */
-async function settled(server: Server, storage?: Storage) {
+async function settled(server: Server, storage?: Storage, hooks: Hooks = {}) {
   server.serve(RUN_READ, DONE);
-  const record = begin(server, { record: STORED, ...storage === undefined ? {} : { storage } });
+  const record = begin(server, { record: STORED, hooks, ...storage === undefined ? {} : { storage } });
   await until(() => record.view().run === "completed");
   return record;
 }
@@ -424,7 +433,8 @@ describe("the open of a Conversation", () => {
       const server = fakeServer();
       const record = await settled(server);
       const working = { ...otherRun, status: "claimed", decision: { kind: "absent" } };
-      const held = holdOpen(server, OTHER_RUN_READ);
+      server.serve(OPEN(OTHER), conversationRead(OTHER, OTHER_RUN, true));
+      const held = server.hold(OTHER_RUN_READ);
       record.module.select(OTHER);
       await until(() => held.state.asked);
 
@@ -551,6 +561,52 @@ describe("a send", () => {
       .toEqual({ served: [TREE, CHALLENGE], stored: null, unexpected: [] });
   });
 
+  it("shows the record of a send to the steps of the panel in the same step as its storage write", async () => {
+    const server = fakeServer();
+    const seen: { shown: string | undefined; stored: string | undefined }[] = [];
+    const storage = fakeStorage();
+    const record = await settled(server, storage, { onNewExchange: () => seen.push({
+      shown: record.module.snapshot().reference?.message, stored: stored(storage)?.message }) });
+    server.serve(TREE, treeRead);
+    server.serve(CHALLENGE, challenge);
+    const held = server.hold(CREATE);
+    record.send();
+    await until(() => held.state.asked);
+
+    expect({ seen, unexpected: server.unexpected }).toEqual({ seen: [{ shown: "Next.", stored: "Next." }],
+      unexpected: [] });
+  });
+
+  it("restores the earlier record and sends no command when the module ends at the record of a send", async () => {
+    const server = fakeServer();
+    const record = await settled(server);
+    server.serve(TREE, treeRead);
+    server.serve(CHALLENGE, challenge);
+    record.module.subscribe(() => {
+      if (record.module.snapshot().reference?.correlationId !== STORED.correlationId) record.close();
+    });
+    record.send();
+    await until(() => !record.view().sending);
+
+    expect({ stored: stored(record.storage), served: server.served, unexpected: server.unexpected }).toEqual({
+      stored: STORED, served: [RUN_READ, TREE, CHALLENGE], unexpected: [] });
+  });
+
+  it("keeps the admission and reads its Run when the step that clears the draft fails", async () => {
+    const server = fakeServer();
+    const record = begin(server, { hooks: { clearDraft: () => { throw new Error("The draft step failed."); } } });
+    server.serve(TREE, treeRead);
+    server.serve(CHALLENGE, challenge);
+    server.serve(CREATE, accepted);
+    server.serve(NEW_RUN_READ, DONE_NEW);
+    record.send();
+    await until(() => record.view().run === "completed" && !record.view().sending);
+
+    expect({ view: record.view(), stored: stored(record.storage)?.runId, unexpected: server.unexpected }).toEqual({
+      view: { runId: NEW_RUN, conversationId: CONVERSATION, run: "completed", status: "", sending: false,
+        opening: undefined }, stored: NEW_RUN, unexpected: [] });
+  });
+
   it("restores the earlier record in memory and in the storage when the step of the record fails before the command",
     async () => {
       const server = fakeServer();
@@ -577,15 +633,15 @@ describe("a send whose command answers after the end of the module", () => {
     first.send();
     await until(() => command.state.asked);
     first.close();
-    return { storage, command, sent: stored(storage)! };
+    return { first, storage, command, sent: stored(storage)! };
   }
-  /** A later module of the Project on the same storage finds the admitted Run of the send. */
-  async function recovered(server: Server, storage: Storage, sent: RequestReference) {
-    server.serve(activityOf(sent.snapshotId!), activity(sent.correlationId, NEW_RUN));
-    server.serve(NEW_RUN_READ, DONE_NEW);
-    const later = begin(server, { storage });
-    await until(() => later.view().run === "completed");
-    return later;
+  /** A later module of the Project on the same storage searches the Activity of the send for its Run. */
+  async function later(server: Server, storage: Storage, sent: RequestReference, found: boolean) {
+    server.serve(activityOf(sent.snapshotId!), found ? activity(sent.correlationId, NEW_RUN) : "");
+    if (found) server.serve(NEW_RUN_READ, DONE_NEW);
+    const module = begin(server, { storage });
+    await until(() => module.view().run === "completed" || module.view().status === RESULT_PENDING);
+    return module;
   }
   // What a later module did with the stored record before the answer, and the stored record after the answer.
   const LATER: [string, (server: Server, storage: Storage, sent: RequestReference) => Promise<void>,
@@ -593,26 +649,26 @@ describe("a send whose command answers after the end of the module", () => {
     ["no change by a later module", async () => {},
       (sent) => ({ ...sent, runId: NEW_RUN, conversationId: CONVERSATION })],
     ["`新对话` of a later module that found the Run", async (server, storage, sent) => {
-      (await recovered(server, storage, sent)).module.newConversation();
+      (await later(server, storage, sent, true)).module.newConversation();
     }, (_, before) => before],
     ["the open of another Conversation by a later module that found the Run", async (server, storage, sent) => {
-      const later = await recovered(server, storage, sent);
+      const module = await later(server, storage, sent, true);
       server.serve(OPEN(OTHER), conversationRead(OTHER, OTHER_RUN));
       server.serve(OTHER_RUN_READ, otherRun);
-      later.module.select(OTHER);
-      await until(() => later.view().conversationId === OTHER);
+      module.module.select(OTHER);
+      await until(() => module.view().conversationId === OTHER);
     }, (_, before) => before],
   ];
+  // The ended module clears the draft of the send after it applied the admission. Each applied Run answer clears it too.
   it.each(LATER)("stores the admitted Run only into the record of the send after %s, and reads no Run",
     async (_, act, after) => {
       const server = fakeServer();
-      const { storage, command, sent } = await ended(server);
+      const { first, storage, command, sent } = await ended(server);
       await act(server, storage, sent);
-      const before = { stored: stored(storage)!, served: [...server.served] };
+      const before = { stored: stored(storage)!, served: [...server.served], cleared: first.cleared.length };
 
       command.give(admitted, 202);
-      await until(() => command.state.answered);
-      await quiet();
+      await until(() => first.cleared.length > before.cleared);
 
       expect({ stored: stored(storage), served: server.served, unexpected: server.unexpected }).toEqual({
         stored: after(sent, before.stored), served: before.served, unexpected: [] });
@@ -623,10 +679,41 @@ describe("a send whose command answers after the end of the module", () => {
     const { storage, command } = await ended(server);
 
     command.give({ schema_id: "storyos.problem.v1", code: "conversation_busy", message: "Busy." }, 422);
-    await until(() => command.state.answered);
-    await quiet();
+    await until(() => stored(storage)?.correlationId === STORED.correlationId);
 
     expect({ stored: stored(storage), unexpected: server.unexpected }).toEqual({ stored: STORED, unexpected: [] });
+  });
+
+  it("gives a late refusal to the later module that shows the record of the send", async () => {
+    const server = fakeServer();
+    const { storage, command, sent } = await ended(server);
+    const module = await later(server, storage, sent, false);
+    const waiting = { view: module.view(), unresolved: module.module.snapshot().unresolved };
+
+    command.give({ schema_id: "storyos.problem.v1", code: "conversation_busy", message: "Busy." }, 422);
+    await until(() => module.view().runId === RUN);
+
+    expect({ waiting, view: module.view(), unresolved: module.module.snapshot().unresolved, stored: stored(storage),
+      unexpected: server.unexpected }).toEqual({
+      waiting: { view: { runId: undefined, conversationId: CONVERSATION, run: undefined, status: RESULT_PENDING,
+        sending: false, opening: undefined }, unresolved: true },
+      view: { ...SETTLED_VIEW, status: REFUSED }, unresolved: false, stored: STORED, unexpected: [] });
+  });
+
+  it("gives a late admission to the later module that shows the record of the send, which reads the Run", async () => {
+    const server = fakeServer();
+    const { storage, command, sent } = await ended(server);
+    const module = await later(server, storage, sent, false);
+    const served = server.served.length;
+    server.serve(NEW_RUN_READ, DONE_NEW);
+
+    command.give(admitted, 202);
+    await until(() => module.view().run === "completed");
+
+    expect({ view: module.view(), stored: stored(storage)?.runId, again: server.served.slice(served),
+      unexpected: server.unexpected }).toEqual({ view: { runId: NEW_RUN, conversationId: CONVERSATION,
+      run: "completed", status: "", sending: false, opening: undefined }, stored: NEW_RUN, again: [NEW_RUN_READ],
+    unexpected: [] });
   });
 });
 
