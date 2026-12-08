@@ -7,7 +7,7 @@ export const SKILL_SELECTION_LIMIT = 8;
 /** The sentence when the deployment no longer offers a selected Skill (ADR 0089). */
 export const SKILL_UNAVAILABLE_SENTENCE = "所选技能现在不可用，消息没有发送。请重新选择技能，或直接发送。";
 
-/** `￥` is the character that a Chinese input method types for the `$` key. `/` is the entry of ADR 0108. */
+/** `￥` is the character that a Chinese input method types for the `$` key. `/` is also a trigger character. */
 const TRIGGERS = new Set(["$", "￥", "/"]);
 
 /**

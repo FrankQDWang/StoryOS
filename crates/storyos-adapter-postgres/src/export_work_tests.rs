@@ -656,7 +656,7 @@ fn archive_export_command(
     (envelope, ExportProjectArchiveInput { export_id })
 }
 
-/// ADR 0112 section 2: the request of a readable export sends a Wake Notification on
+/// ADR 0112: the request of a readable export sends a Wake Notification on
 /// `storyos_work`. The test removes its export, so that a later test claims its own export.
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
@@ -673,7 +673,7 @@ async fn a_readable_export_request_sends_a_wake_notification() {
     assert_eq!(arrived, [WORK_CHANNEL]);
 }
 
-/// ADR 0112 section 2: the request of an archive export sends a Wake Notification on
+/// ADR 0112: the request of an archive export sends a Wake Notification on
 /// `storyos_work`. The test removes its export, so that a later test claims its own export.
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]

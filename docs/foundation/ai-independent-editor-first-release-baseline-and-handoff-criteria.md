@@ -145,7 +145,7 @@ The continuation contract defines `S5-*` through `S11-*`. The release order
 after Stage 7 is
 Stage 10, then Stage 11, then Stage 9: the number of a stage is its identity,
 and it is not its place in the order. Stage 8 stays on EXECUTION HOLD, and a
-later ADR decides about it (ADR 0101 section 1 item 4).
+later ADR decides about it (ADR 0101).
 The last stage that the author keeps completes the current local MVP route.
 [Eval](eval-evidence-foundation.md) is outside
 MVP and has no current design, implementation, or release gate. Stage order is the

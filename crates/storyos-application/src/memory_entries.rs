@@ -43,8 +43,7 @@ pub struct MemoryIntentChapterItem {
     pub available: bool,
 }
 
-/// The current result of the intent pass of a character entry of the background work (ADR 0101
-/// section 4).
+/// The current result of the intent pass of a character entry of the background work (ADR 0101).
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct MemoryEntryIntentItem {
     pub text: String,

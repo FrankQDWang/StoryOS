@@ -283,7 +283,7 @@ pub fn accept_proposal(command: &AcceptProposal) -> AcceptProposalOutcome {
 #[path = "accept_proposal_tests.rs"]
 mod tests;
 
-/// The Blocks of an accepted candidate of `target` (ADR 0106, section 2). Each line feed of the
+/// The Blocks of an accepted candidate of `target` (ADR 0106). Each line feed of the
 /// candidate ends a part, and an empty part makes no Block. The first part keeps the identity and
 /// the type of the target Block. Each next part is a new paragraph Block with the identity that
 /// `new_block_id` gives, in order. When no part has text, the target Block has empty text.

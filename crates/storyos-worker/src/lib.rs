@@ -58,7 +58,7 @@ pub fn readable_export_lease_ttl(seconds: Option<u64>) -> Duration {
     Duration::from_secs(seconds.unwrap_or(/*default*/ 30))
 }
 
-/// The longest wait of an idle Worker (ADR 0112 section 4). The turn after it finds work that
+/// The longest wait of an idle Worker (ADR 0112). The turn after it finds work that
 /// becomes due with time, and work whose Wake Notification was lost.
 const IDLE_LIMIT: Duration = Duration::from_secs(30);
 

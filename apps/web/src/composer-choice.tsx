@@ -4,7 +4,7 @@ import { CheckSymbol } from "./composer-symbols.tsx";
 import { chosenEffort, effortLabel } from "./reasoning-effort-choice.ts";
 
 /**
- * The choice button of the model and the Reasoning Effort, and its menu above the composer (ADR 0110 section 4). With
+ * The choice button of the model and the Reasoning Effort, and its menu above the composer (ADR 0110). With
  * no `model`, the composer has neither. A click on a value, a click outside the menu, a move of the focus out of the
  * menu, a second click on the button, and the Escape key close the menu. The open menu has the focus on the selected
  * effort, so that the keyboard reaches each value with Tab and selects it with Enter.

@@ -1,4 +1,4 @@
-//! The Host Tool `record_character_intent` (ADR 0101 section 4): the output Tool of an intent
+//! The Host Tool `record_character_intent` (ADR 0101): the output Tool of an intent
 //! pass. Its one call gives the intent of the character and at most three questions to the author.
 //! The Host refuses a call above a limit, and the model gets the refusal as the result of the call,
 //! so that the second RunStep can correct it. The settled call ends the pass.
@@ -16,7 +16,7 @@ pub(crate) const RECORD_CHARACTER_INTENT_TOOL_SPEC: ToolSpec = ToolSpec {
     result_text_max_bytes: 512,
 };
 
-/// The most characters of an intent (ADR 0101 section 4).
+/// The most characters of an intent (ADR 0101).
 pub const CHARACTER_INTENT_MAX_CHARS: usize = 150;
 /// The most questions of one intent pass.
 pub const CHARACTER_QUESTIONS_MAX: usize = 3;
@@ -137,7 +137,7 @@ pub struct CharacterIntent {
     pub questions: Vec<String>,
 }
 
-/// Validates one call with the Host limits (ADR 0101 section 4): the intent first, then the count
+/// Validates one call with the Host limits (ADR 0101): the intent first, then the count
 /// of the questions, and then each question in list order. Each limit counts the characters of
 /// the text as the call gave it, and the Host keeps that text. An intent of only white space is
 /// empty, and a question of only white space or with a line break or another control character

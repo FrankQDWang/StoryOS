@@ -14,7 +14,7 @@ fn chapter() -> ChapterListEntry {
     }
 }
 
-/// ADR 0103 section 3A: the first RunStep of a Subrun has the Project Instruction of its parent,
+/// ADR 0103: the first RunStep of a Subrun has the Project Instruction of its parent,
 /// the brief, the Chapter list, and the Memory Index of the pin of its parent, in this order. With
 /// no Memory use of the parent, it has no Memory Index. A later RunStep keeps these items and adds
 /// the Tool results of the Subrun.

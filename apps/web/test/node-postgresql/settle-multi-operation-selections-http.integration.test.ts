@@ -853,7 +853,7 @@ test(`partial Acceptance preserves ${history} evidence and replaces the remainin
       idempotencyKey: id(`${ns}0352`), antiForgery: nonce, request: firstRequest,
     });
     if (durableResponse === undefined) throw new Error("expected the lost response");
-    // A replay gives no Editor Session state (ADR 0106 section 3).
+    // A replay gives no Editor Session state (ADR 0106).
     const { editor_session_state: _lostState, ...durableReplay } = durableResponse;
     assert.deepEqual(firstAccepted, durableReplay);
     assert.deepEqual(await retainedHistory(), originalHistory);

@@ -18,7 +18,7 @@ import { beginTreeAction, selectTreeChapter } from "../support/inline-chapter-cr
 import { focusManuscriptEnd, manuscriptBody, manuscriptEditor, manuscriptIsEditable, MANUSCRIPT_EDITOR_SELECTOR }
   from "../support/manuscript-surface.ts";
 
-// ADR 0108, section 3 (#1992): the address of an open Project, the way back to the list, and the tab title.
+// #1992: the address of an open Project, the way back to the list, and the tab title.
 
 afterEach(async () => {
   await updateAuthorEditSubmissionHold({ action: "release" });

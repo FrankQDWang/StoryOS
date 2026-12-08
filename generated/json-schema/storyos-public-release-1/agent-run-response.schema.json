@@ -1975,7 +1975,7 @@
     },
     "PlanStepInspect": {
       "additionalProperties": false,
-      "description": "One step of the plan of a Run (ADR 0103 section 2), in the order of the list.",
+      "description": "One step of the plan of a Run (ADR 0103), in the order of the list.",
       "properties": {
         "status": {
           "$ref": "#/$defs/PlanStepStatusInspect"
@@ -2231,7 +2231,7 @@
     },
     "RunPreviewInspect": {
       "additionalProperties": false,
-      "description": "The provisional text of the Model Attempt that runs now (ADR 0109 section 1). It is a display\nonly, and no command uses it.",
+      "description": "The provisional text of the Model Attempt that runs now (ADR 0109). It is a display\nonly, and no command uses it.",
       "properties": {
         "answer_text": {
           "type": [

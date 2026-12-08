@@ -22,13 +22,13 @@ pub enum GrantScope {
     /// the Purposes `memory_capture` and `memory_consolidation` (ADR 0094, ADR 0095).
     ProjectWritingAssistanceV5,
     /// The fifth scope, the source class `character_file`, and the Purpose `intent_pass` (ADR
-    /// 0101 section 4).
+    /// 0101).
     ProjectWritingAssistanceV6,
     /// The sixth scope `project_writing_assistance_v6` and the source class `earlier_answer`: the
     /// final answers of the earlier turns of the Conversation (ADR 0102).
     ProjectWritingAssistanceV7,
     /// The seventh scope, the source class `subrun_brief`, and the Purpose `subrun`: the request
-    /// of a Subrun of a Run of the author (ADR 0103 section 3A).
+    /// of a Subrun of a Run of the author (ADR 0103).
     ProjectWritingAssistanceV8,
     /// The research destination that `createAgentRun` binds (ADR 0090): the Purpose `research`,
     /// the source classes `agent_query` and `agent_url_selection`, no length bound, no Ambient

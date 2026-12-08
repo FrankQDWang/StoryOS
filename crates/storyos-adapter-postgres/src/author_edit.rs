@@ -68,7 +68,7 @@ impl PostgresProjectReader {
     }
 
     /// Settles one admitted Author Edit through the settle step. The outcome Query gives no Editor
-    /// Session state (ADR 0106 section 3), so this settlement reads no Editor Session.
+    /// Session state (ADR 0106), so this settlement reads no Editor Session.
     pub(crate) async fn complete_admitted_author_edit(
         &self,
         command: &ApplyAuthorEditCommand,

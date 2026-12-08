@@ -1,4 +1,4 @@
-// ADR 0107, section 2: a tab whose save finds the later Revision of another tab catches up on it, with its own input.
+// ADR 0107: a tab whose save finds the later Revision of another tab catches up on it, with its own input.
 import { afterEach, expect, it, vi } from "vitest";
 
 import assistanceFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-project-assistance.json";

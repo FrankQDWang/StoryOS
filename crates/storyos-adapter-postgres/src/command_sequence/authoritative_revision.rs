@@ -68,7 +68,7 @@ pub(crate) struct RevisionWrite<E> {
     /// The Editor Session whose base Snapshot moves to the new Revision.
     pub(crate) editor_session_id: String,
     pub(crate) session_base: RevisionBase,
-    /// The response of the command has the Editor Session state after a base move (ADR 0106 section 3). The
+    /// The response of the command has the Editor Session state after a base move (ADR 0106). The
     /// response of Author Undo has no state, so Undo reads no Editor Session.
     pub(crate) reports_session: bool,
 }

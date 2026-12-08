@@ -390,7 +390,7 @@ export function storyosEditorProps(blockId: string) {
     },
     handleDrop: (view: EditorView, event: DragEvent) => {
       event.preventDefault();
-      // A drop on the empty surfaces of the editor goes to the end of the block above it (ADR 0108 section 2). A drop in
+      // A drop on the empty surfaces of the editor goes to the end of the block above it. A drop in
       // the side padding beside a block goes to the line beside it, as a drop in text does.
       const beside = event.target === view.dom ? blockBeside(view, event.clientY) : undefined;
       const above = event.target === view.dom && beside === undefined ? endOfBlockAbove(view, event.clientY) : undefined;
@@ -429,7 +429,7 @@ export function storyosEditorProps(blockId: string) {
         view.dispatch(view.state.tr.insertText(event.data));
         return true;
       },
-      // A click in the empty area below the last block puts the caret at its end (ADR 0108 section 2).
+      // A click in the empty area below the last block puts the caret at its end.
       mousedown: (view: EditorView, event: Event) => {
         if (!(event instanceof MouseEvent) || event.button !== 0 || event.target !== view.dom || !view.editable) {
           return false;

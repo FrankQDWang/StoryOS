@@ -402,7 +402,7 @@ async fn long_plan_run(
     .await
 }
 
-/// ADR 0056 and ADR 0102 section 3: the expected input of a full input with no prior response
+/// ADR 0056 and ADR 0102: the expected input of a full input with no prior response
 /// counts the earlier turns and the declared target texts. The selected items are one token below
 /// the window, so only the text of the target block crosses it, and the Run refuses before the
 /// dispatch.
@@ -445,7 +445,7 @@ async fn a_full_input_with_the_earlier_turns_above_the_window_refuses_before_the
     );
 }
 
-/// ADR 0102 section 2: the final answer of a completed Run is an earlier turn also when the
+/// ADR 0102: the final answer of a completed Run is an earlier turn also when the
 /// successor Model Attempt of an unknown continuation request holds its `finish` call.
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
@@ -500,7 +500,7 @@ async fn a_final_answer_on_a_successor_attempt_is_an_earlier_turn() {
     );
 }
 
-/// ADR 0102 section 3: a prior binding with no response reference sends the full input, so the
+/// ADR 0102: a prior binding with no response reference sends the full input, so the
 /// earlier turns count, and the Run refuses before the dispatch above the window.
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]

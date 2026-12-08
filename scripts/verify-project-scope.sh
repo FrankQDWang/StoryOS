@@ -175,7 +175,7 @@ assert_packaged_worker_refuses_claim() {
   fi
 }
 
-# The listen command of the packaged Worker (ADR 0112 section 3) runs only after the check of the Storage Activation
+# The listen command of the packaged Worker (ADR 0112) runs only after the check of the Storage Activation
 # proof: with no database, it stops at that check and prints no line. With the Active proof, it prints the line of its
 # completed LISTEN to stdout and writes the diagnostic event of that LISTEN to stderr. Both runs have no STORYOS_LOG,
 # so they write at info.
@@ -212,7 +212,7 @@ assert_packaged_worker_listens() {
 }
 
 # The packaged Worker and the in-process Worker of the Server start the listener connection, and a Wake Notification
-# starts an idle turn at once (ADR 0112 section 4). Without it, the next idle turn comes 30 seconds after the last one.
+# starts an idle turn at once (ADR 0112). Without it, the next idle turn comes 30 seconds after the last one.
 # The request is the consolidation row of Project A of the controlled fixture. The commit of its due time sends a Wake
 # Notification, and the claim of the Worker makes the due time empty. In each round, the check waits until the process
 # ran a Worker statement after its LISTEN and then no Worker statement for the quiet time. Then it commits the request
@@ -698,7 +698,7 @@ run_provider_storage() {
   fi
 }
 
-# The Release 1 Storage Activation on a database of the hosted provider (ADR 0104 section 5). The admin login
+# The Release 1 Storage Activation on a database of the hosted provider (ADR 0104). The admin login
 # postgres of the provider image is not a superuser.
 run_provider_activation_checks() {
   start_postgres "$provider_container" "$storyos_provider_postgres_image"
@@ -899,7 +899,7 @@ print("COMMIT;")
 PY
 }
 
-# The upgrade edge on new provider databases (ADR 0104 section 4). First the package refuses a database that the
+# The upgrade edge on new provider databases (ADR 0104). First the package refuses a database that the
 # package of $earlier_ledger_commit activated, because the checksum of a recorded file changed, and it changes
 # nothing. Then the test activates the package without its last file, writes a Project with a Chapter, and takes
 # the edge to the package and then to another route catalog. The package of this build takes the edge back to its

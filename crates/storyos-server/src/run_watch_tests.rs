@@ -245,7 +245,7 @@ fn ended(outcome: WatchOutcome, events: &[(SendTime, contracts::GetAgentRunRespo
     }
 }
 
-// ADR 0113 section 2: the open reads the Run one time. A second read would take a scripted answer
+// ADR 0113: the open reads the Run one time. A second read would take a scripted answer
 // that is absent, and the test would fail.
 #[tokio::test(start_paused = true)]
 async fn a_run_that_works_no_more_at_the_open_gives_one_event_and_the_end() {
@@ -274,7 +274,7 @@ async fn a_run_that_works_at_the_open_gives_the_answer_of_that_read_as_the_first
     assert_eq!(record.reads(), [(0, 1), (17, 1)]);
 }
 
-/// ADR 0113 section 2: the admission comes before the registration and the read of the open.
+/// ADR 0113: the admission comes before the registration and the read of the open.
 #[tokio::test(start_paused = true)]
 async fn a_refused_admission_at_the_open_registers_no_watch_and_reads_nothing() {
     let watches = Arc::new(RunWatches::default());
@@ -462,7 +462,7 @@ async fn a_signal_with_a_changed_run_answer_gives_one_event_at_once() {
     assert_eq!(sent, [(0, queued), (5, claimed), (20, settled)]);
 }
 
-/// ADR 0112 section 5: the watch is registered before the read of the open, so a write that commits
+/// ADR 0112: the watch is registered before the read of the open, so a write that commits
 /// after that read gives an examination. The two signals before the first event give one.
 #[tokio::test(start_paused = true)]
 async fn a_signal_after_the_read_of_the_open_gives_one_examination() {

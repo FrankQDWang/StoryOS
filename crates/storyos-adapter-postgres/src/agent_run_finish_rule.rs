@@ -1,4 +1,4 @@
-//! The records of the finish rule of ADR 0091 as ADR 0111 amends it: the `tool_choice`
+//! The records of the finish rule (ADR 0091, ADR 0111): the `tool_choice`
 //! of the active RunStep from its position, and the next RunStep after a response with no
 //! function call.
 
@@ -27,7 +27,7 @@ pub(crate) fn finish_rule_limit(
     run_step_place(run).map(|place| run.kind.finish_rule_limit(place.decision_position))
 }
 
-/// The place of the active RunStep of `run` against the limit of its kind (ADR 0103 section 5).
+/// The place of the active RunStep of `run` against the limit of its kind (ADR 0103).
 pub(crate) fn run_step_place(
     run: &RunPhaseRow,
 ) -> Result<storyos_core::RunStepPlace, CompleteAgentRunError> {

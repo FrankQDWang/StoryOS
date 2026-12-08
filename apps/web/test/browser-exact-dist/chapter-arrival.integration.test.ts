@@ -111,7 +111,7 @@ it("stores the input of the earlier Chapter at the selection, stores the keys in
     await switched("Chapter B", "");
 
     // Chapter A has the copy of its settled base: it is on the screen at once, and the editor of Chapter B ends. The
-    // copy has the fact "no open suggestion", so the Arriving Chapter is editable (ADR 0105, section 3).
+    // copy has the fact "no open suggestion", so the Arriving Chapter is editable (ADR 0105).
     const editorB = manuscriptEditor(root(), win);
     await updateAuthorEditSubmissionHold({ action: "hold" });
     focusManuscriptEnd(editorB, win);
@@ -160,7 +160,7 @@ it("stores the input of the earlier Chapter at the selection, stores the keys in
     await switched("Chapter C", "", loaded);
 
     // A second selection with Arrival Input waits until the hand-over ended. Then its quiet step waits for the save of
-    // the input in Chapter A, and the tab goes on to Chapter B (ADR 0105, section 6). The command to Chapter A expects
+    // the input in Chapter A, and the tab goes on to Chapter B (ADR 0105). The command to Chapter A expects
     // the Revision of Chapter A before that save.
     const headA = await revisionOf(loaded, projectId, a);
     await updateAuthorEditSubmissionHold({ action: "hold_set_current_chapter" });

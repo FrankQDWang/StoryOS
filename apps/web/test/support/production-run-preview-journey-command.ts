@@ -19,7 +19,7 @@ const PARAGRAPH = "The lantern went dark.";
 const MESSAGE = "Revise this passage: keep the voice. SCRIPT:stream_preview";
 
 /**
- * ADR 0109 section 2: the Worker holds a Run after it committed the partial items of its first request. The panel
+ * ADR 0109: the Worker holds a Run after it committed the partial items of its first request. The panel
  * shows the answer text and the change text that the model writes, and the stored text of the Chapter does not change.
  * After the release, the panel shows the results of the Run as before, and no Run Preview. The component tests prove
  * the read interval and the texts between requests.
@@ -65,7 +65,7 @@ export async function verifyProductionRunPreviewJourney(context: BrowserContext)
     });
     const current = page.locator("[data-assistant-current-run]");
     // The answer text of the preview is the partial message and then the started answer of the `finish` call, the first
-    // half of the advice of the fake (ADR 0111 section 7).
+    // half of the advice of the fake (ADR 0111).
     await expect(current.locator(".assistant-run-preview-answer > *"))
       .toHaveText(["I revise the passage and", "This passage is inspectable Host-fake"]);
     await expect(current.locator("[data-run-preview-notice]")).toHaveText("正在写修改建议…");

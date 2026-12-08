@@ -165,7 +165,7 @@ fn a_valid_list_keeps_its_order_and_a_character_has_the_longer_text() {
     );
 }
 
-/// ADR 0101 section 3: an observation of a character has a text of at most 4,000 characters, and
+/// ADR 0101: an observation of a character has a text of at most 4,000 characters, and
 /// another type keeps the limit of 600 characters.
 #[test]
 fn an_observation_of_a_character_has_at_most_4000_characters() {

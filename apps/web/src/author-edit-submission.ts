@@ -423,7 +423,7 @@ async function settleAuthorEditResponse({
     throw new Error("Author Edit acknowledgement does not converge");
   }
   // The first run of the edit gives the Editor Session state, so the Web sends no read. A replay and an
-  // earlier response form have none, and the Web reads the Editor Session (ADR 0106 section 3).
+  // earlier response form have none, and the Web reads the Editor Session (ADR 0106).
   const state = settledResponse.editor_session_state ?? undefined;
   const canonical: GetEditorSessionResponse = state === undefined
     ? await getEditorSession({

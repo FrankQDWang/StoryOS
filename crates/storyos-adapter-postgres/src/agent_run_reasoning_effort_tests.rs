@@ -1,4 +1,4 @@
-//! ADR 0110 section 1: the AgentRun record holds the Reasoning Effort of the Run, and each model
+//! ADR 0110: the AgentRun record holds the Reasoning Effort of the Run, and each model
 //! request of the Run sends it. The fake destination records the field in the Wire Payload
 //! Projection of each Model Attempt as the real route sends it. The test prefixes have the lead
 //! `16`.
@@ -136,7 +136,7 @@ async fn a_run_with_no_requested_effort_sends_the_default_of_its_registration() 
     );
 }
 
-/// ADR 0110 section 1: a Subrun has the effort of its parent Run, also when that is not the
+/// ADR 0110: a Subrun has the effort of its parent Run, also when that is not the
 /// default.
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
@@ -176,7 +176,7 @@ async fn a_subrun_sends_the_effort_of_its_parent() {
     );
 }
 
-/// ADR 0110 section 1: the summary request of a compaction sends the effort of its Run.
+/// ADR 0110: the summary request of a compaction sends the effort of its Run.
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
 async fn the_summary_request_of_a_compaction_sends_the_effort_of_its_run() {

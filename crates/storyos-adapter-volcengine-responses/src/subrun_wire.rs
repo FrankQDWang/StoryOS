@@ -1,4 +1,4 @@
-//! The request body of one RunStep of a Subrun on the current mapping (ADR 0103 section 3A). The
+//! The request body of one RunStep of a Subrun on the current mapping (ADR 0103). The
 //! request has no author message: its user message has the Project instruction, the task, the
 //! Chapter list, and the Memory index as sections. Each RunStep sends the full input with the
 //! calls and the Tool outputs of the Subrun (ADR 0085), and the finish rule of a Run of the

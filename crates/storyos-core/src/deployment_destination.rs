@@ -46,7 +46,7 @@ impl DestinationKind {
     }
 
     /// The head Registration of this kind in the build: the Registration that admission binds
-    /// and whose profile gives the Reasoning Effort values (ADR 0110 sections 1 and 3).
+    /// and whose profile gives the Reasoning Effort values (ADR 0110).
     pub fn registration(self) -> &'static ModelRegistration {
         match self {
             Self::HostFake => &crate::HOST_FAKE_TOOL_LOOP_REGISTRATION,

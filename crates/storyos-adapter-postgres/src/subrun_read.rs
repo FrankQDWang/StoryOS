@@ -1,4 +1,4 @@
-//! The reads of the Subruns of a Run of the author (ADR 0103 section 3A, "The reads"). The
+//! The reads of the Subruns of a Run of the author (ADR 0103). The
 //! records come from the Subrun Requests, the Subrun rows, their Model Attempts, and their stored
 //! ToolCalls. The Core rules `subrun_state` and `subrun_steps` decide the state and the entries.
 

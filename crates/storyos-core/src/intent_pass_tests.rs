@@ -41,7 +41,7 @@ fn context(file: super::CharacterFile<'_>) -> (Vec<(crate::ContextSourceClass, S
     (selected, kind)
 }
 
-/// ADR 0101 section 4: the context of a pass has one item of the class `character_file` and no
+/// ADR 0101: the context of a pass has one item of the class `character_file` and no
 /// other item. The item has the name line and each part with text under its heading, and a file
 /// with no entry of the author has no part `Told by the author`.
 #[test]

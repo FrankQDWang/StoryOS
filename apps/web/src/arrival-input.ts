@@ -4,7 +4,7 @@ import type { InputOrigin } from "./editor-types.ts";
 import { AUTHOR_EDIT_MAX_UNITS, type JournalAuthorEdit } from "./local-edit-journal.ts";
 import type { ManuscriptParagraph } from "./manuscript-doc.ts";
 
-/** The input kinds that an Arriving Chapter does not accept (ADR 0105, section 3). */
+/** The input kinds that an Arriving Chapter does not accept (ADR 0105). */
 const REFUSED_ORIGINS: ReadonlySet<unknown> = new Set<InputOrigin>(["move_block", "retype_block", "cut", "drop"]);
 
 /** The part of the Editor Session Writing Controller that the editor uses for input, and the input check. */
@@ -47,7 +47,7 @@ export interface ArrivalInput extends ArrivalSink {
   blocks(): readonly ManuscriptParagraph[];
   /** True after a stop. The input then accepts no more edit. */
   stopped(): boolean;
-  /** True while an IME composition is open. The hand-over waits for its end (ADR 0105, section 4). */
+  /** True while an IME composition is open. The hand-over waits for its end (ADR 0105). */
   composing(): boolean;
   /** The last selection in the Arriving Chapter. */
   selection(): EditorSelection | undefined;

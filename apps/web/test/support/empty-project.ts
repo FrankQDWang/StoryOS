@@ -7,7 +7,7 @@ import { SECURITY_POLICY_REVISION, uuidV7 } from "../../src/client-identity.ts";
 
 /**
  * Creates a Project with no Volume through the Server and returns its identity. The home form also creates the first
- * Volume and Chapter (ADR 0108, section 3), so a journey that makes its own Volumes and Chapters uses this.
+ * Volume and Chapter, so a journey that makes its own Volumes and Chapters uses this.
  */
 export async function createEmptyProject(options: { baseUrl: string; fetchImpl: typeof fetch }, title: string):
   Promise<string> {

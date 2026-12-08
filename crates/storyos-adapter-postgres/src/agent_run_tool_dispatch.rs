@@ -80,7 +80,7 @@ impl ToolDispatchStore for PostgresProjectReader {
                     }
                     crate::agent_run_host_tool::execute(client, claim, &row, spec).await?;
                     // The settled output call of a background Run completed its Run (ADR 0094,
-                    // ADR 0101 section 4).
+                    // ADR 0101).
                     if matches!(
                         spec.operation,
                         storyos_core::ToolOperation::RecordMemoryObservations

@@ -306,7 +306,7 @@ fn each_scope_from_the_fifth_names_the_classes_and_the_purposes_of_its_stage() {
         .map(|purpose| admitted(&with_purpose(purpose))),
         [[false, false, false, false, true, true, true, true, false]; 2]
     );
-    // The sixth scope names the Stage 11 class and Purpose first (ADR 0101 section 4).
+    // The sixth scope names the Stage 11 class and Purpose first (ADR 0101).
     assert_eq!(
         [
             admitted(&with_item(
@@ -334,7 +334,7 @@ fn each_scope_from_the_fifth_names_the_classes_and_the_purposes_of_its_stage() {
         )),
         [false, false, false, false, false, false, true, true, false]
     );
-    // Only the eighth scope names the brief and the Purpose of a Subrun (ADR 0103 section 3A).
+    // Only the eighth scope names the brief and the Purpose of a Subrun (ADR 0103).
     assert_eq!(
         [
             admitted(&with_item(request.clone(), ContextSourceClass::SubrunBrief)),

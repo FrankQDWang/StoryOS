@@ -141,7 +141,7 @@ async function openHome(server: ReturnType<typeof twoProjectServer>): Promise<HT
   return loaded.root;
 }
 
-// ADR 0108, section 3 (#1992): the home page opens one Project at a time. A click while an open waits does nothing, so
+// #1992: the home page opens one Project at a time. A click while an open waits does nothing, so
 // no open is left behind with an Editor Session, and one author action adds one history entry.
 it("does nothing at a second click while the open of a Project waits", async () => {
   const startAddress = location.href;

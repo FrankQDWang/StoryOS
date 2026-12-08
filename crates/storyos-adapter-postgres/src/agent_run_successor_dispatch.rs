@@ -500,7 +500,7 @@ pub(crate) async fn finish_dispatched(
         )
         .await?;
         // A `finish` call that counted completes the Run here. The Worker then reads a steering
-        // input that waits, as on the direct path (ADR 0111 section 5).
+        // input that waits, as on the direct path (ADR 0111).
         let phase = crate::agent_run_tool_result::open_next_step(client, claim, run).await?;
         return Ok(match phase {
             WorkPhase::Done(result) => SuccessorWork::Done(result),

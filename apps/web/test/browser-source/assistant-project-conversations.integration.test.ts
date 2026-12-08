@@ -393,7 +393,7 @@ it.each([
     requests: [...MOUNTED, ...requests], status, shown: status === null ? 2 : 0 });
 });
 
-// ADR 0108, section 1 (#1994): a message sent during the automatic save waits for that save.
+// #1994: a message sent during the automatic save waits for that save.
 it.each([
   ["opens", A, null],
   ["fails to open", MISSING, "无法打开这段对话，请稍后再试。"],

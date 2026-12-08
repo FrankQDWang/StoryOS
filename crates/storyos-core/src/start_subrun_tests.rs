@@ -6,7 +6,7 @@ use super::{
 };
 use crate::{AgentRunStatus, IntakeRefusal, ToolCallState, ToolIntake};
 
-/// ADR 0103 section 3A, item 2 of #436: a call is accepted when the title has 1 through 40
+/// ADR 0103: a call is accepted when the title has 1 through 40
 /// characters on one line, the brief has 1 through 4000 characters, neither is only white space,
 /// and the Run has fewer than 4 Subrun Requests. A refused call gets the sentence of the first
 /// rule that failed, as a `refused` call with the label of that rule. Each digest is the SHA-256

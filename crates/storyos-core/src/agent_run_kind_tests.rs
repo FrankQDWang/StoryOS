@@ -232,7 +232,7 @@ fn the_full_request_of_a_background_run_is_refused_at_the_window() {
     );
 }
 
-/// ADR 0101 section 5: only a Run of the author gets the current intents.
+/// ADR 0101: only a Run of the author gets the current intents.
 #[test]
 fn only_a_run_of_the_author_reads_the_intents() {
     assert_eq!(
@@ -242,7 +242,7 @@ fn only_a_run_of_the_author_reads_the_intents() {
 }
 
 /// Only the last 4 RunSteps of a Run of the author, of a capture, and of a Subrun have a sentence
-/// near the limit (ADR 0103 section 5).
+/// near the limit (ADR 0103).
 #[test]
 fn only_the_last_four_run_steps_have_a_notice_of_the_limit() {
     let notices = |kind: AgentRunKind| {

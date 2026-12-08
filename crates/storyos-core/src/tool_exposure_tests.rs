@@ -446,7 +446,7 @@ fn only_an_ordinary_response_without_a_decision_and_with_a_complete_call_request
 /// A capture exposes its three read-only Tools and its output Tool. A consolidation pass exposes
 /// only its output Tool. This is also true with a research binding, a Skill, and the search by meaning. The
 /// Memory Settings of a Conversation do not control a capture (ADR 0094). Only a
-/// Run of the author declares `update_plan` and `start_subrun` (ADR 0103 sections 2 and 3A).
+/// Run of the author declares `update_plan` and `start_subrun` (ADR 0103).
 #[test]
 fn a_background_run_gets_only_the_tools_of_its_kind() {
     let active = [bound(
@@ -507,7 +507,7 @@ fn a_background_run_gets_only_the_tools_of_its_kind() {
     assert!(!author.contains(&"apply_memory_operations"));
     assert!(!author.contains(&"record_character_intent"));
     // A Subrun reads only: it has the read Tools that the facts of its parent Run give, and
-    // `finish`, also with a research binding and a Skill (ADR 0103 section 3A).
+    // `finish`, also with a research binding and a Skill (ADR 0103).
     assert_eq!(
         [true, false].map(|memory_use| names(crate::AgentRunKind::Subrun, memory_use)),
         [

@@ -109,7 +109,7 @@ async function renderPanel(run: string, reads: readonly object[], { earlier }: {
   };
 }
 
-// ADR 0103 section 2: while the Run works, the complete list is directly below the status line, and each step has
+// ADR 0103: while the Run works, the complete list is directly below the status line, and each step has
 // its text, its state, and the accessible name of its mark. After the end, the list is directly above the first result.
 it("shows the plan below the status line while the Run works and above the first result after the end", async () => {
   const shown = await renderPanel(RUNS[0]!, [read("claimed", MIXED), read("completed", MIXED)]);
@@ -144,7 +144,7 @@ it("shows the plan of an earlier turn above its results, with no control", async
   }
 });
 
-// ADR 0103 section 2: a Run with no plan shows no list. The panel shows the newest list, and a changed plan comes with
+// ADR 0103: a Run with no plan shows no list. The panel shows the newest list, and a changed plan comes with
 // an event of a Run that exists: the panel sends the same requests as for a Run with no plan.
 it("replaces the list with the plan of a later event and sends no other request", async () => {
   const first = plan(["in_progress", "pending"], ["读第一章", "列出不一致之处"]);

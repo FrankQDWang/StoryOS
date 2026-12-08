@@ -10,13 +10,13 @@ import { send } from "./production-project-conversations-command.ts";
 import { assertProjectReceipts } from "./project-receipts.ts";
 
 const repositoryRoot = fileURLToPath(new URL("../../../..", import.meta.url));
-// The fake destination reads its script from the author message (ADR 0103 section 2).
+// The fake destination reads its script from the author message (ADR 0103).
 const SCRIPT = "SCRIPT:update_plan";
 // The three step texts of the plan script of the fake destination.
 const STEPS = ["读第一章到第五章", "列出不一致之处", "改写第三章第一段"];
 
 /**
- * ADR 0103 section 2: the author sends the plan script, and the Run records its plan with `update_plan`. After the
+ * ADR 0103: the author sends the plan script, and the Run records its plan with `update_plan`. After the
  * Run ends, the panel shows the three steps as done, in step order, directly above the answer.
  */
 export async function verifyProductionPlanJourney(context: BrowserContext): Promise<void> {
@@ -54,7 +54,7 @@ export async function verifyProductionPlanJourney(context: BrowserContext): Prom
 
     // An event of the Run Watch brings the plan of the ended Run, directly above the answer.
     await page.locator(`[data-assistant-run-id="${runId}"][data-assistant-dispatch="completed"]`).waitFor();
-    // ADR 0112 section 6: the panel read the Run one time after the send, and then followed it with one Run Watch.
+    // ADR 0112: the panel read the Run one time after the send, and then followed it with one Run Watch.
     // The Server sends the change of the Run to the Run Watch at once, so the panel sends no other Run read.
     assert.deepEqual({ runReads: gets.filter((path) => path === runPath).length,
       runWatches: gets.filter((path) => path === `${runPath}/watch`).length }, { runReads: 1, runWatches: 1 });

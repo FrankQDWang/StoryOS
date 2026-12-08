@@ -23,7 +23,7 @@ import "./assistant-composer.css";
 type ConversationSelection = { runId?: string; conversationId?: string; conversationChoice?: "new" };
 
 /**
- * A message that waits for the automatic save (ADR 0108, section 1). It keeps the draft of its send, the message and
+ * A message that waits for the automatic save. It keeps the draft of its send, the message and
  * its references, Skills, and Reasoning Effort choice, and its Conversation selection. `selected` gives false after the author
  * opened another Conversation.
  */
@@ -88,7 +88,7 @@ export function AssistantComposer({ context, available, sending, current, run, s
   const active = known && !settledRun(run);
   const pause = active && run.status !== "paused" && message.trim().length === 0;
   // A message that starts a new Run during the automatic save waits for that save, so that the AgentRun gets the saved
-  // text (ADR 0108, section 1). A pause, a guidance, and a cancellation do not wait. The send button is disabled during
+  // text. A pause, a guidance, and a cancellation do not wait. The send button is disabled during
   // the wait.
   const [waiting, setWaiting] = useState<WaitingSend>();
   const choice = useChoiceMenu({ model, chosen, onEffort: (value) => onEffort?.(value) });
@@ -279,7 +279,7 @@ export function AssistantComposer({ context, available, sending, current, run, s
       </ul>}
       <textarea name="assistant-message" aria-label="给写作助手的消息" rows={2} maxLength={4000}
         {...picker.field}
-        // Enter and Cmd+Enter (Ctrl+Enter) send the message, and Shift+Enter adds a line (ADR 0108 section 1). An
+        // Enter and Cmd+Enter (Ctrl+Enter) send the message, and Shift+Enter adds a line. An
         // Enter adds no line also when the composer cannot send. The key goes to an open picker or an input method.
         // Alt+Enter is not a send key.
         onKeyDown={(event) => {

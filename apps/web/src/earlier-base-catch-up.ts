@@ -47,7 +47,7 @@ function movedBlocks(base: readonly ManuscriptParagraph[], shown: readonly Manus
 }
 
 /**
- * Puts the text of a tab with an earlier base on the current Chapter, block by block (ADR 0107, section 2). A block that
+ * Puts the text of a tab with an earlier base on the current Chapter, block by block (ADR 0107). A block that
  * the tab changed replaces the current block, so the later edit of a block wins. A block that only the other tab
  * changed keeps its current text. A block that the tab added or moved goes after the nearest earlier block of the tab,
  * with its Block ID. A changed block that the other tab deleted goes in as a paragraph at its place with `mintId()`,

@@ -1,4 +1,4 @@
-//! ADR 0110 section 1: each body form of a Run sends the Reasoning Effort of the Run, and the
+//! ADR 0110: each body form of a Run sends the Reasoning Effort of the Run, and the
 //! probe body does not change.
 
 use serde_json::json;

@@ -50,7 +50,7 @@ export function ReadFailed({ memory }: { memory: MemoryEntries }) {
 
 /**
  * The Memory section of the settings page (ADR 0094). It shows each current Memory Entry at the time of the
- * read, except the entries of the type character: the section "人物" shows them (ADR 0101 section 6). The only control
+ * read, except the entries of the type character: the section "人物" shows them (ADR 0101). The only control
  * that changes an entry is its delete control, and a delete has no undo.
  */
 export function MemorySection({ scope, memory }: SettingsSectionProps) {

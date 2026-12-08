@@ -9,7 +9,7 @@ const MARK_NAMES: Record<PlanStepStatusInspect, string> = {
 };
 
 /**
- * The plan of a Run as the newest Run read gave it (ADR 0103 section 2): the complete list in the order of the steps,
+ * The plan of a Run as the newest Run read gave it (ADR 0103): the complete list in the order of the steps,
  * with one mark for the state of each step. The shape of each mark comes from the style sheet, so the states differ
  * without colour alone, and the panel shows no other new text. The list has no control. A Run with no plan shows no
  * list.

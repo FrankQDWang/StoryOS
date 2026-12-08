@@ -33,7 +33,7 @@ async function sendAndSettle(page: Page, baseUrl: string, setup: Awaited<ReturnT
 }
 
 /**
- * ADR 0110 section 4 against the fake model: the choice button shows the default effort, a Run with no choice sends
+ * ADR 0110 against the fake model: the choice button shows the default effort, a Run with no choice sends
  * it, a Run after the choice `低` sends `low`, and the choice stays after a reload.
  */
 export async function verifyProductionEffortJourney(context: BrowserContext): Promise<void> {

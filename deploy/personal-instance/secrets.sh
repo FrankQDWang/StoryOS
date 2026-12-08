@@ -1,5 +1,5 @@
 #!/bin/sh
-# Writes the secrets of the personal instance (ADR 0104 sections 2 and 3), each one only to its file of mode 600.
+# Writes the secrets of the personal instance (ADR 0104), each one only to its file of mode 600.
 #
 # Usage: secrets.sh [<name>]
 #

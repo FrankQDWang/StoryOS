@@ -69,7 +69,7 @@ pub(crate) async fn memory_revision_pin(
 }
 
 /// The text of the current intent of each entry with a current result at `memory_revision`, by
-/// its identity, when a Run of the kind `reader` gets the intents (ADR 0101 section 5).
+/// its identity, when a Run of the kind `reader` gets the intents (ADR 0101).
 async fn intents(
     client: &crate::statement_cache::Client,
     scope: &ProjectScope,
@@ -154,7 +154,7 @@ pub(crate) async fn memory_head(
 /// the last version of an entry with the state `deleted`. Its cause is a delete by the author. A
 /// capture and the consolidation pass of S7-D4b read the marks. The read takes no lock. A delete
 /// writes the origin `author_request`, so the origin of the deleted entry is the origin of the
-/// version before the mark (ADR 0101 section 3).
+/// version before the mark (ADR 0101).
 pub(crate) async fn read_delete_marks(
     client: &crate::statement_cache::Client,
     scope: &ProjectScope,
@@ -313,8 +313,8 @@ pub(crate) async fn last_entry_version(
 /// the texts is the order of the times.
 pub(crate) const TIME_FORM: &str = r#"YYYY-MM-DD"T"HH24:MI:SS.MS"Z""#;
 
-/// The time of the last change of the entry of the row `latest` (ADR 0094, ADR 0101
-/// section 4): the time of its last version that is not a flag version and not an intent version.
+/// The time of the last change of the entry of the row `latest` (ADR 0094, ADR 0101): the time of
+/// its last version that is not a flag version and not an intent version.
 pub(crate) const LAST_CHANGE: &str = "(SELECT changed.recorded_at
        FROM storyos.memory_entry_versions AS changed
       WHERE (changed.owner_user_id, changed.project_id, changed.memory_entry_id) =

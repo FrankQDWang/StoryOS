@@ -353,8 +353,7 @@ pub struct EditorBaseSnapshot {
 }
 
 /// The state of the Editor Session after a command that moved its base: the binding, the base
-/// Snapshot, and the Author Undo Frontier that a read of the Editor Session gives (ADR 0106
-/// section 3, ADR 0107 section 3).
+/// Snapshot, and the Author Undo Frontier that a read of the Editor Session gives (ADR 0106, ADR 0107).
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
 #[serde(deny_unknown_fields)]
 pub struct EditorSessionState {

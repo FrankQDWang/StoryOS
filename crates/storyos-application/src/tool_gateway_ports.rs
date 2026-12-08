@@ -34,7 +34,7 @@ pub enum ToolWork {
     Dispatch(ToolCallRequest),
     /// A pending `hybrid_search_manuscript` call that needs the vector of its question (ADR 0095).
     QuestionSearch(QuestionSearch),
-    /// A pending `start_subrun` call whose Subrun works (ADR 0103 section 3A).
+    /// A pending `start_subrun` call whose Subrun works (ADR 0103).
     Subrun(SubrunWork),
 }
 

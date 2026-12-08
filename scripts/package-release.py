@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Package one clean Git source tree with its exact Web bytes, its SkillPackages, and Server digest pin.
 
-With --target linux-x86_64, the Rust build and the checks of the package run in Linux containers (ADR 0104
-section 6). The Web resources and the manifest come from the same build of the host in each case.
+With --target linux-x86_64, the Rust build and the checks of the package run in Linux containers (ADR 0104).
+The Web resources and the manifest come from the same build of the host in each case.
 """
 
 import argparse

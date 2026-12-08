@@ -317,8 +317,8 @@ authority, Scope, permission, and disclosure paths.
 | Stage 5 | Skill, Memory, embedding, MCP App, and Subrun execution. |
 | Stage 6 | Memory, embedding, MCP App, and Subrun execution. |
 | Stage 7 | MCP App, and Subrun execution. |
-| Stage 8 | Subrun execution. This row and `SMAP-STAGE-8` have the order before ADR 0103. Stage 8 is on EXECUTION HOLD, and the later ADR that decides about it corrects them (ADR 0101 section 1 item 4). |
-| Stage 9 | MCP App. Stage 9 comes after Stage 11 (ADR 0103). A Subrun of a Subrun, the Subrun Message, the Subrun Mailbox, the Subrun Interrupt, the Proactive Trigger, and the Model Routing Policy are also absent (ADR 0103 section 1). |
+| Stage 8 | Subrun execution. This row and `SMAP-STAGE-8` have the order before ADR 0103. Stage 8 is on EXECUTION HOLD, and the later ADR that decides about it corrects them (ADR 0101). |
+| Stage 9 | MCP App. Stage 9 comes after Stage 11 (ADR 0101). A Subrun of a Subrun, the Subrun Message, the Subrun Mailbox, the Subrun Interrupt, the Proactive Trigger, and the Model Routing Policy are also absent (ADR 0103). |
 | Stage 10 | MCP App, and Subrun execution. Stage 10 comes after Stage 7 and before Stage 8 (ADR 0096). |
 | Stage 11 | MCP App, and Subrun execution. Stage 11 comes after Stage 10 (ADR 0101). |
 
@@ -326,7 +326,7 @@ The maps use the parent's finite token grammar. All named positive fixtures
 and oracles are defined in section 2. `EV-SR` is never a mandatory input.
 
 `SMAP-STAGE-9` does not select the three `CFP-MAILBOX-*` points. They are the
-points of the Subrun Mailbox Seal, and ADR 0103 section 1 withdrew the Subrun
+points of the Subrun Mailbox Seal, and ADR 0103 withdrew the Subrun
 Mailbox and its Seal: no record of Stage 9 has a Seal. For the same cause,
 `ORC-RUN-FINALIZATION` in `SMAP-STAGE-9` examines the settlement of a Run and
 of a Subrun under the Fence, and it requires no Seal.
@@ -405,9 +405,9 @@ Every row uses `BLOCK-ALL` for missing, failed, stale, or unreplayable evidence.
 | `S9-REQ-001` | The plan list of a Run of the author: the Host Tool, the validation of a list, the newest accepted list in the Run read, and the list in the panel. The Host changes no step when a Run ends. No approval and no authority. `OWN-AGENT`, `OWN-WEB`. | `SMAP-STAGE-9` | `BLOCK-ALL`. |
 | `S9-REQ-002` | A Subrun of one level that its parent Run waits for: its own kind and execution records, its context, only the reading Tools that its parent Run also has and `finish`, no child, the grant of its parent Run, the limits of 4 Subruns and of 12 RunSteps, and the card and the record in the panel, also while the Subrun works. `OWN-SUBRUN`, `OWN-AGENT`, `OWN-WEB`. | `SMAP-STAGE-9` | `BLOCK-ALL`. |
 | `S9-REQ-003` | The settlement of the ToolCall of the parent Run in each case: a final answer, no final answer, a request of the Subrun that is too long, a refused call, a cancelled parent, a paused parent, and a lost lease. No result is inferred from the end of a process. `OWN-SUBRUN`, `OWN-RET`. | `SMAP-STAGE-9` | `BLOCK-ALL`. |
-| `S9-REQ-004` | Withdrawn for Stage 9 by ADR 0103 section 1. Proactive event work and schedule work stay absent. `OWN-AGENT`. | `SMAP-STAGE-9` | `BLOCK-ALL`. |
+| `S9-REQ-004` | Withdrawn for Stage 9 by ADR 0103. Proactive event work and schedule work stay absent. `OWN-AGENT`. | `SMAP-STAGE-9` | `BLOCK-ALL`. |
 | `S9-REQ-005` | The limit of RunSteps in the instruction text of each decision request, the sentence near the limit in the last 4 RunSteps, the calls that the Host executes in the last RunStep of each kind, and the limit of a Tool in its declaration and in its refusal sentence. `OWN-AGENT`, `OWN-MODEL`. | `SMAP-STAGE-9` | `BLOCK-ALL`. |
-| `S9-REQ-006` | Withdrawn for Stage 9 by ADR 0103 section 1 and by ADR 0096. No model policy exists. `OWN-MODEL`. | `SMAP-STAGE-9` | `BLOCK-ALL`. |
+| `S9-REQ-006` | Withdrawn for Stage 9 by ADR 0103 and by ADR 0096. No model policy exists. `OWN-MODEL`. | `SMAP-STAGE-9` | `BLOCK-ALL`. |
 | `S9-EVD-001` | The validation of a plan list, the newest accepted list in the Run read, the list in the panel, the unchanged list at the end of a Run with a step that is not `completed`, and the record of the live check of the plan list. `OWN-AGENT`, `OWN-WEB`. | `SMAP-STAGE-9` | `BLOCK-ALL`. |
 | `S9-EVD-002` | The Tools of a Subrun, each of which its parent Run also has, the context and the execution records of a Subrun, the settlement in each case with the cause of a request that is too long, the two reads, the card and the record in the panel, also while the Subrun works, and the record of the live check of the Subrun. `OWN-SUBRUN`, `OWN-AGENT`, `OWN-RET`, `OWN-WEB`. | `SMAP-STAGE-9` | `BLOCK-ALL`. |
 | `S9-EVD-003` | The limit of RunSteps in a decision request before the last 4 RunSteps, the sentences near the limit in the decision requests of each kind, the calls that the Host executes in the last RunStep of each kind, the limit of a Tool in its declaration and in its refusal sentence, and editor regression. `OWN-AGENT`, `OWN-MODEL`, `OWN-WEB`. | `SMAP-STAGE-9` | `BLOCK-ALL`. |
@@ -442,8 +442,8 @@ candidate's commit/tree. No branch consumes a future-stage result.
 | `SMAP-RELEASE-STAGE-7` | `SMAP-STAGE-7` | `S7-JRN-001` | Exact Stage 10 input (ADR 0096). |
 | `SMAP-RELEASE-STAGE-10` | `SMAP-STAGE-10` | `S10-JRN-001` | Exact Stage 11 input (ADR 0101). |
 | `SMAP-RELEASE-STAGE-11` | `SMAP-STAGE-11` | `S11-JRN-001` | Exact Stage 9 input (ADR 0103). |
-| `SMAP-RELEASE-STAGE-9` | `SMAP-STAGE-9` | `S9-JRN-001` | Exact Stage 8 input. Stage 8 is on EXECUTION HOLD, and no work of Stage 8 starts before a later ADR decides about it (ADR 0101 section 1 item 4). |
-| `SMAP-RELEASE-STAGE-8` | `SMAP-STAGE-8` | `S8-JRN-001` | On EXECUTION HOLD. A later ADR decides about Stage 8 and about the stage after it (ADR 0101 section 1 item 4). |
+| `SMAP-RELEASE-STAGE-9` | `SMAP-STAGE-9` | `S9-JRN-001` | Exact Stage 8 input. Stage 8 is on EXECUTION HOLD, and no work of Stage 8 starts before a later ADR decides about it (ADR 0101). |
+| `SMAP-RELEASE-STAGE-8` | `SMAP-STAGE-8` | `S8-JRN-001` | On EXECUTION HOLD. A later ADR decides about Stage 8 and about the stage after it (ADR 0101). |
 
 Controlled-cloud delivery remains a separate gate after the first four
 stages. It proves the exact selected released local stage, not all future

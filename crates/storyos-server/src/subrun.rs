@@ -1,5 +1,4 @@
-//! The query `getSubrun` and the wire shapes of the reads of the Subruns of a Run (ADR 0103
-//! section 3A, "The reads").
+//! The query `getSubrun` and the wire shapes of the reads of the Subruns of a Run (ADR 0103).
 
 use storyos_application::inspect_subrun;
 use storyos_core::{SubrunState, SubrunStep};

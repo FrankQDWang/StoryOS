@@ -120,7 +120,7 @@ async function backgroundPart(projectId: string, title: string): Promise<string>
 
 /**
  * Writes the version 2 of the part of the background work `memoryEntryId` with the result of one intent pass, as an
- * intent pass writes it (ADR 0101 section 4), at the time `recordedAt`. The result names the version 1 of the part of
+ * intent pass writes it (ADR 0101), at the time `recordedAt`. The result names the version 1 of the part of
  * the author `authorEntryId`, when it is not `null`.
  */
 async function recordIntent(projectId: string, memoryEntryId: string, chapterId: string, authorEntryId: string | null,
@@ -151,7 +151,7 @@ async function changeText(projectId: string, memoryEntryId: string): Promise<voi
      ORDER BY version DESC LIMIT 1`);
 }
 
-test("listMemoryEntries gives the current intent result only for a character entry of the background work (ADR 0101 sections 4 and 6)", async () => {
+test("listMemoryEntries gives the current intent result only for a character entry of the background work (ADR 0101)", async () => {
   await drainLeftoverWork();
   const story = await createStory(started, { title: "Memory Intent Novel", chapters: ["第一章", "第二章"] });
   const [kept = "", removed = ""] = story.chapterIds;

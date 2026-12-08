@@ -235,7 +235,7 @@ async fn a_qualified_registration_rebinds_the_project_and_dispatches_each_reques
             REFERENCE.to_owned(),
         )),
         bounds: BudgetBounds::AgentPlanRequestV2.request_bounds(),
-        // Each Run records the default effort of its Registration (ADR 0110 section 1).
+        // Each Run records the default effort of its Registration (ADR 0110).
         reasoning_effort: Some(storyos_core::ReasoningEffort::Medium),
     };
     let sent = |adapter: ScriptedAgentPlan| {
@@ -723,7 +723,7 @@ async fn real_attempt_evidence(
             .unwrap()
     };
     let current = read(storyos_application::AgentRunReadSelection::Current).await;
-    // Only the read of one Model Attempt has the evidence (ADR 0113 section 1).
+    // Only the read of one Model Attempt has the evidence (ADR 0113).
     let attempt_id = current.model.unwrap().model_attempt_id;
     let record = read(storyos_application::AgentRunReadSelection::ModelAttempt(
         attempt_id,

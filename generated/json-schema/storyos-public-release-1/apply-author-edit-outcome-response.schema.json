@@ -295,7 +295,7 @@
     },
     "CommittedApplyAuthorEdit": {
       "additionalProperties": false,
-      "description": "The acknowledgement of a committed Author Edit: the response of the command with no Editor\nSession state, because the state is a read after the command (ADR 0106 section 3).",
+      "description": "The acknowledgement of a committed Author Edit: the response of the command with no Editor\nSession state, because the state is a read after the command (ADR 0106).",
       "properties": {
         "author_command_admission_id": {
           "type": "string"

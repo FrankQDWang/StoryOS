@@ -29,7 +29,7 @@ pub(super) async fn load_agent_run(
                     attempt.outbound_disclosure_event_id::text,
                     attempt.model_invocation_id::text, attempt.dispatch_state,
                     attempt.decision_id::text, attempt.continuation_binding_id::text,
-                    -- Only the read of one Model Attempt takes the evidence (ADR 0113 section 1).
+                    -- Only the read of one Model Attempt takes the evidence (ADR 0113).
                     (CASE WHEN $4::text IS NULL THEN attempt.payload - 'evidence'
                           ELSE attempt.payload END)::text,
                     settings.use_enabled, settings.contribution_enabled, COALESCE(attempt.decision_position,run.active_decision_position)::text,

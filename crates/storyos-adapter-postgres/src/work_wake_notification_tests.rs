@@ -1,4 +1,4 @@
-//! The Wake Notification on `storyos_work` (ADR 0112 section 2): the trigger of each table from
+//! The Wake Notification on `storyos_work` (ADR 0112): the trigger of each table from
 //! which the Worker claims, one test for each write that makes a row claimable at once, the
 //! writes that make work due later, a rollback, and the idle turn of the Worker, also on
 //! `storyos_run`. Test prefix lead `42`, and `411` and `412`.
@@ -247,7 +247,7 @@ async fn a_background_run_that_gives_way_sends_a_wake_notification() {
 }
 
 /// The delete of a character entry of the Project makes the intent pass of the Project due now
-/// (ADR 0101 section 4).
+/// (ADR 0101).
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
 async fn a_memory_entry_delete_that_makes_the_intent_pass_due_sends_a_wake_notification() {
@@ -529,7 +529,7 @@ async fn worker_waits(admin: &Client, after: &str) {
         .expect("the Worker reaches its wait");
 }
 
-/// ADR 0112 section 4 and parent D1: the Worker of the binary and of the Server
+/// ADR 0112 and parent D1: the Worker of the binary and of the Server
 /// (`start_work_listener` and `storyos_worker::run`) waits while idle. The Wake Notification of an
 /// export request wakes it at once, much before its turn after 30 seconds. Its turns send no Wake
 /// Notification, so it reaches its wait again, and the next request wakes it again.
@@ -591,7 +591,7 @@ async fn an_idle_worker_wakes_at_an_export_request_and_reaches_its_wait_again() 
     );
 }
 
-/// ADR 0112 section 2: a turn of the Worker that finds no work changes no row, so it sends no Wake
+/// ADR 0112: a turn of the Worker that finds no work changes no row, so it sends no Wake
 /// Notification on `storyos_run`.
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]

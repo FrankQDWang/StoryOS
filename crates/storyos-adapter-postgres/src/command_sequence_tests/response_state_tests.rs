@@ -1,4 +1,4 @@
-//! Which applied run of a command gives the Editor Session state (ADR 0106 section 3): the run
+//! Which applied run of a command gives the Editor Session state (ADR 0106): the run
 //! that moves the base. The HTTP tests of the two commands prove that the state equals a read of
 //! the Editor Session after the command, and that a replay has no state.
 

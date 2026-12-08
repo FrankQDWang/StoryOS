@@ -45,7 +45,7 @@ async function workUntil(what: string, done: () => Promise<boolean>) {
 }
 
 /**
- * The writing workspace shows no intent and no question (ADR 0101 section 5). The messages of the author and the text
+ * The writing workspace shows no intent and no question (ADR 0101). The messages of the author and the text
  * of Chapter B hold the script lines of the fake model, so the check leaves out the messages and the editor.
  */
 async function assertNoIntent(page: Page) {

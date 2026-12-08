@@ -96,7 +96,7 @@ export function draftEntries(scope: ProjectScope): DraftReference[] {
 
 /**
  * The references that a message sends. A reference that waits for the new blocks of an accepted candidate is not
- * sent: its candidate is decided, and the Host refuses a reference to it (ADR 0106, section 2).
+ * sent: its candidate is decided, and the Host refuses a reference to it (ADR 0106).
  */
 export function sentDraftEntries(entries: readonly DraftReference[]): DraftReference[] {
   return entries.filter((entry) => entry.split === undefined);
@@ -180,7 +180,7 @@ export function draftLabels(entries: readonly DraftReference[]): string[] {
  * - A document of the Revision before the acceptance changes nothing: the editor can show it before it loads the
  *   accepted Revision.
  * - A document of another Revision shows first: the reference leaves with no sentence, as for deleted text
- *   (ADR 0106 section 2).
+ *   (ADR 0106).
  */
 export function showAcceptedSplits(scope: ProjectScope, chapterId: string, revisionId: string,
   blocks: readonly { manuscript_block_id: string; text: string }[], tree: ChapterOrder | undefined): void {
@@ -319,7 +319,7 @@ export function acceptedCandidateTexts(
 
 /**
  * The parts of a candidate that the Server makes into blocks: the text between line feeds that is not empty
- * (ADR 0106, section 2). Each part has its start offset in the candidate.
+ * (ADR 0106). Each part has its start offset in the candidate.
  */
 function candidateParts(text: string): { start: number; text: string }[] {
   const parts: { start: number; text: string }[] = [];
@@ -335,7 +335,7 @@ function candidateParts(text: string): { start: number; text: string }[] {
  * Makes each reference to an accepted candidate a Chapter text reference at the Revision after the
  * acceptance. `candidates` gives the accepted candidate text of each Operation. The Server splits the
  * candidate at each line feed: the first part with text stays in the target block, and each next part is a new
- * block after it (ADR 0106, section 2).
+ * block after it (ADR 0106).
  * - A reference in the first part becomes Chapter text at once, with the offsets of the part.
  * - A reference that ends after the first part waits for the new blocks (see `AcceptedSplit`).
  * - A start in a line feed moves to the next part, and an end in a line feed moves to the end of the part before

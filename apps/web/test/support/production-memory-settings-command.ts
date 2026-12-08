@@ -72,7 +72,7 @@ async function flagFirstEntry(projectId: string, chapterId: string): Promise<voi
 }
 
 /**
- * ADR 0094 and ADR 0101 section 6: the author asks the assistant to remember a character, and opens the
+ * ADR 0094 and ADR 0101: the author asks the assistant to remember a character, and opens the
  * settings page with the gear. The section "人物" has the file of the character with its text, its origin line, and the
  * link to its source Conversation. The section "记忆" has the other entries and no group "人物".
  * The origin line of an entry from a Chapter opens the workspace at that Chapter (S7-D2c). A flagged entry shows

@@ -1,4 +1,4 @@
-//! The intent pass script of the fake model (ADR 0101 section 4). The Character File holds the
+//! The intent pass script of the fake model (ADR 0101). The Character File holds the
 //! script: each line `SCRIPT:intent <JSON arguments>` is the one `record_character_intent` call of
 //! one RunStep, in line order, and a line `SCRIPT:intent-no-call` makes the response of its RunStep
 //! a text with no call. Each RunStep after the script lines, and each RunStep of a file with no

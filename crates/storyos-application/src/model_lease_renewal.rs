@@ -40,7 +40,7 @@ pub(crate) async fn renew_while<T>(
 }
 
 /// `renew_while` for an exchange that the Host can only drop. Returns `None` when the claim has
-/// lost its lease, to a cancellation fence or a takeover: `work` does not start after a fence that
+/// lost its lease, to a cancellation fence or the next claim of the Run: `work` does not start after a fence that
 /// committed before it, and a `work` in progress is dropped. Nothing stops the request at the
 /// destination.
 pub(crate) async fn renew_or_drop<T>(

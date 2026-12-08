@@ -23,10 +23,10 @@ pub struct MemoryIndexEntry {
     /// `true` when the last version of the entry at the pinned revision is a flag version (ADR
     /// 0094). The Index does not hold the reason of the flag.
     pub flagged: bool,
-    /// The entry is the part of the author of a character file (ADR 0101 section 3).
+    /// The entry is the part of the author of a character file (ADR 0101).
     pub author_part: bool,
     /// The text of the current intent of the character, when the entry is the part of the
-    /// background work and the reader is a Run of the author (ADR 0101 section 5).
+    /// background work and the reader is a Run of the author (ADR 0101).
     pub intent: Option<String>,
 }
 

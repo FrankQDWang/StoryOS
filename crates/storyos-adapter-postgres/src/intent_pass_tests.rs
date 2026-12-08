@@ -1,4 +1,4 @@
-//! An intent pass in the store (ADR 0101 section 4): the start after an applied consolidation
+//! An intent pass in the store (ADR 0101): the start after an applied consolidation
 //! pass, the version with the result, the context of one file item, the refused calls, a pass
 //! with no settled call, the order of two entries, the entries of the author, a new text after a
 //! result, the archive, and a refused start. Each test completes each Run that it queued.
@@ -312,7 +312,7 @@ async fn source_project(
     (scope, chapter, source)
 }
 
-/// ADR 0101 section 4: an applied consolidation pass that writes a character entry makes the row
+/// ADR 0101: an applied consolidation pass that writes a character entry makes the row
 /// due, and the claim starts one pass with no author action. The pass completes on the fake, and
 /// it writes one version with the intent, the questions, and the Chapter at the next Memory
 /// revision. The version copies each other field, and the time of the last change stays. The
@@ -672,7 +672,7 @@ async fn a_delete_during_a_pass_keeps_no_result_and_writes_no_version() {
 pub(super) const NOT_KEPT: &str =
     "The Host did not keep the intent: the character file changed after the pass read it.";
 
-/// ADR 0110 section 1: a capture, a consolidation pass, and an intent pass have the default effort
+/// ADR 0110: a capture, a consolidation pass, and an intent pass have the default effort
 /// of their Registration, and each of their requests sends it. The Run of the author in the
 /// Project has the effort `high`, and the background Runs do not copy it.
 #[tokio::test]

@@ -21,7 +21,7 @@ import {
 } from "./scenario.ts";
 
 // The Journals of these tests are rows that the released client of `main` `54525595` wrote at version 5 (ADR 0099
-// rule for a later version, ADR 0107). The fixture notes give the requests of the recording.
+// rule for a later version, #1947). The fixture notes give the requests of the recording.
 type Fixture = { version: number; stores: { name: string; keyPath: string | string[];
   indexes: { name: string; keyPath: string | string[]; unique: boolean }[]; rows: Record<string, unknown>[] }[] };
 const ACTIVE_KEY = `active_session:${OWNER}:${PROJECT}`;

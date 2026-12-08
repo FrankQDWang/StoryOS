@@ -603,7 +603,7 @@ export async function verifyProductionProseRequest(context: BrowserContext, scen
           await route.abort("failed");
           return;
         }
-        // ADR 0106 section 3: an exact retry gives the acknowledgement of the first run with no Editor Session state.
+        // ADR 0106: an exact retry gives the acknowledgement of the first run with no Editor Session state.
         assert.equal(Object.hasOwn(body, "editor_session_state"), false);
         assert.deepEqual(acknowledgement, appliedAcknowledgement);
         if (acceptancePosts === 4) await route.abort("failed");
@@ -665,7 +665,7 @@ export async function verifyProductionProseRequest(context: BrowserContext, scen
     await page.screenshot({ path: join(repositoryRoot, "target", "issue-851-follow-up.png"), fullPage: true });
     await page.locator("[data-assistant-new-conversation]").click();
     await page.reload();
-    // The new Conversation is empty until the next send (ADR 0108 section 1).
+    // The new Conversation is empty until the next send.
     await page.locator('[data-assistant-availability="available"]').waitFor();
     await expect(page.locator("[data-assistant-current-run]")).toHaveCount(0);
     const newResponse = page.waitForResponse((response) =>

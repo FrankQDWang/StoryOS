@@ -5,7 +5,7 @@ import { test } from "vitest";
 import { StoryOSProtocolError, watchAgentRun } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import type { GetAgentRunResponse } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 
-// ADR 0112 section 5: the generated client function of the Run Watch.
+// ADR 0112: the generated client function of the Run Watch.
 const BASE = "http://storyos.test";
 const PROJECT = "018f0000-0000-7001-8000-000000000201";
 const RUN = "018f0000-0000-7001-8000-000000000a34";

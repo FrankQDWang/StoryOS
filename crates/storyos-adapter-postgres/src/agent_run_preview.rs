@@ -1,5 +1,5 @@
-//! The Run Preview of the Run read (ADR 0109 section 1): the provisional text of the Model
-//! Attempt that runs now for the active decision position. It is a display only (section 4).
+//! The Run Preview of the Run read (ADR 0109): the provisional text of the Model
+//! Attempt that runs now for the active decision position. It is a display only.
 
 use serde_json::Value;
 use storyos_application::{CreateAgentRunError, ProjectScope};

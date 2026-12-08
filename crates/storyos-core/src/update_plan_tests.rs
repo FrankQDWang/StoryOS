@@ -35,7 +35,7 @@ fn refused(refusal: PlanRefusal) -> (ToolCallState, Option<&'static str>, String
     )
 }
 
-/// ADR 0103 section 2: a call is accepted when the list has 1 through 12 steps, each text has 1
+/// ADR 0103: a call is accepted when the list has 1 through 12 steps, each text has 1
 /// through 100 characters on one line and is not only white space, and at most one step is
 /// `in_progress`. A refused call gets the first sentence of the rules that applies.
 #[test]
@@ -147,7 +147,7 @@ fn the_intake_takes_only_a_list_of_texts_with_a_status() {
     );
 }
 
-/// ADR 0103 section 2: the plan of a Run is the list of its newest accepted call. A refused call
+/// ADR 0103: the plan of a Run is the list of its newest accepted call. A refused call
 /// after an accepted call does not change the plan, and a Run with only refused calls has no
 /// plan.
 #[test]

@@ -11,7 +11,7 @@ export const composing = (event: KeyboardEvent<HTMLTextAreaElement>) =>
   event.nativeEvent.isComposing || event.keyCode === 229;
 
 /**
- * The Skill picker of the composer (ADR 0089, ADR 0108 section 1) and the Skills that the next message
+ * The Skill picker of the composer (ADR 0089) and the Skills that the next message
  * selects. The selection is state of the composer only, so a reload of the page drops it.
  */
 export function useSkillPicker({ skills, message, allowed, onMessage }: {
@@ -68,7 +68,7 @@ export function useSkillPicker({ skills, message, allowed, onMessage }: {
           event.preventDefault();
           setActiveIndex((active + (event.key === "ArrowDown" ? 1 : entries.length - 1)) % entries.length);
         } else if (event.key === "Enter" && !event.shiftKey && !event.metaKey && !event.ctrlKey) {
-          // Shift+Enter and Cmd+Enter (Ctrl+Enter) go to the composer (ADR 0108). Alt+Enter selects, as Enter does.
+          // Shift+Enter and Cmd+Enter (Ctrl+Enter) go to the composer. Alt+Enter selects, as Enter does.
           event.preventDefault();
           choose(entries[active]!);
         } else if (event.key === "Escape") {

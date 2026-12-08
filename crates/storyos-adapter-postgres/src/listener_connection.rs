@@ -1,4 +1,4 @@
-//! The listener connection of a process (ADR 0112 section 3): one connection outside the
+//! The listener connection of a process (ADR 0112): one connection outside the
 //! connection pool that listens for Wake Notifications and gives a signal to the user of each
 //! channel. No command or query uses it, and it opens no transaction.
 
@@ -19,7 +19,7 @@ pub const WORK_CHANNEL: &str = "storyos_work";
 /// The channel of the Wake Notifications for the Run Watch of the Server.
 pub const RUN_CHANNEL: &str = "storyos_run";
 
-/// A channel of the Wake Notifications (ADR 0112 section 2).
+/// A channel of the Wake Notifications (ADR 0112).
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum WakeChannel {
     /// `storyos_work`: work for the Worker can be there.

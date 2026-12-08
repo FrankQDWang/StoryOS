@@ -1,4 +1,4 @@
-//! An Acceptance splits its candidate at each line feed into Blocks (ADR 0106, section 2).
+//! An Acceptance splits its candidate at each line feed into Blocks (ADR 0106).
 
 use storyos_application::{AcceptProposalInput, ProjectScope};
 use storyos_core::{

@@ -187,7 +187,7 @@ pub(crate) struct LoadedAcceptance {
     pub current_head_revision_id: String,
     pub prior_evidence_usable: bool,
     /// The resulting Revision has a Block that the prior Revision does not have: the split of the
-    /// accepted candidate added it (ADR 0106, section 2).
+    /// accepted candidate added it (ADR 0106).
     split_added_blocks: bool,
     prior_payload_present: bool,
     facts: Option<AcceptanceFacts>,

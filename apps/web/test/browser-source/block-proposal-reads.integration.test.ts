@@ -12,7 +12,7 @@ import { candidateFor, withActEnvironment, type Proposal } from "./proposal-disp
 import { jsonResponse } from "./scenario.ts";
 
 // #2105: the editor reads a Proposal only for a use, a refresh reads only the Proposals that can have changed, and a
-// read with no answer is read again after a wait (ADR 0112 section 6).
+// read with no answer is read again after a wait (ADR 0112).
 const id = (kind: number, index: number) => `018f0000-0000-7001-8000-00002105${kind}${String(index).padStart(3, "0")}`;
 
 /** The open Proposal `index` of the Chapter of `workspace`, at the revision `revision`. */

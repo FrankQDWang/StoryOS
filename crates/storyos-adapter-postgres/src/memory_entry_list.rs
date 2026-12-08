@@ -3,7 +3,7 @@
 //! record that the Project does not have now is unavailable and does not fail the read (Memory
 //! contract, section 10). A flag version gives the flag with its source (ADR 0094). A
 //! character entry of the background work gives its current intent result at the current Memory
-//! revision (ADR 0101 section 4). The read does not read the Conversation Memory Settings. No
+//! revision (ADR 0101). The read does not read the Conversation Memory Settings. No
 //! diagnostic
 //! records a title, a description, or a text of an entry (ADR 0047).
 
@@ -241,7 +241,7 @@ async fn current_intents(
 }
 
 /// The intent version of each entry with a current result at the Memory revision `revision`, by
-/// the rule of Core. A Run of the author reads it at its pinned revision (ADR 0101 section 5).
+/// the rule of Core. A Run of the author reads it at its pinned revision (ADR 0101).
 pub(crate) async fn intents_at(
     client: &impl crate::statement_cache::GenericClient,
     values: &[&(dyn tokio_postgres::types::ToSql + Sync); 2],

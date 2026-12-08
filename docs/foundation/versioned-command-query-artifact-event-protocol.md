@@ -457,7 +457,7 @@ The result is the closed
 The response form is `storyos.query.apply-author-edit-outcome.response.v2`.
 `Committed` contains the exact `ApplyAuthorEditResponse` v3 with no Editor
 Session state: the state is a read after the command, not a part of the
-acknowledgement (ADR 0106 section 3). `Rejected` is
+acknowledgement (ADR 0106). `Rejected` is
 possible only when a lock-serialized read proves that the exact challenge is
 expired, unconsumed, and pending, with no Admission or Receipt.
 `RequiresReconfirmation` is the terminal no-Receipt settlement for an
@@ -2121,7 +2121,7 @@ response v3. An optional exact `model_attempt_id` selects one Model Attempt of
 that Run, and only that read has `evidence`: the context evidence of the selected
 Model Attempt. Without it, the Query returns a bounded summary and references
 with no `evidence` field, and each event of the Run Watch is the same read
-(ADR 0113 section 1). Existing Snapshot
+(ADR 0113). Existing Snapshot
 pagination, current redaction, and non-oracular Scope checks apply.
 Provider identifiers are evidence, never public authorization or Core identity.
 
@@ -3039,7 +3039,7 @@ All rows bind the same-release profile; additive does not permit mixed releases.
 | --- | --- | --- | --- | --- |
 | `storyos.command.create-agent-run.{request,response}.v1` → `.v2` | Ledger; later Rust | planned Wire set | breaking closed conversation selection and exact identity/settings binding; security-sensitive | Stage 3 |
 | `storyos.query.agent-run.{request,response}.v1` → `.v2` | Ledger; later Rust | planned Wire set | breaking evidence variants and exact Attempt filter; security-sensitive redaction | Stage 3; Stage 4 Provider proof |
-| `storyos.query.agent-run.response.v2` → `.v3` | Rust | current Wire set | breaking: only the read of one Model Attempt (`model_attempt_id`) has `evidence`; the Run read and each event of the Run Watch have no `evidence`; the request schema stays `.v2` (ADR 0113 section 1) | Specification 2075 |
+| `storyos.query.agent-run.response.v2` → `.v3` | Rust | current Wire set | breaking: only the read of one Model Attempt (`model_attempt_id`) has `evidence`; the Run read and each event of the Run Watch have no `evidence`; the request schema stays `.v2` (ADR 0113) | Specification 2075 |
 | `ModelContinuationBinding`, context evidence, active compaction records | Ledger; later owning Rust modules | planned projections through Agent Run v2; no independent public schema | new records; security-sensitive continuation, disclosure, cancellation, and recovery bindings | Stage 3; Stage 4 Provider proof |
 | `storyos.command.decide-approval.{request,response}.v1` → `.v2` | Ledger; later Rust | planned Wire set | breaking closed ToolCall target; security-sensitive | later Stage with an effect outside the Project grant (ADR 0084) |
 | `storyos.event.approval-decision-recorded.v1` → `.v2` | Ledger; later Rust | planned Wire set | breaking target meaning; security-sensitive; Activity envelope v1 stays | later Stage with an effect outside the Project grant (ADR 0084) |

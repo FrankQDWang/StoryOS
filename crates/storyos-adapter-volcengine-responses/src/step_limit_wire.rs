@@ -1,5 +1,5 @@
 //! The sentences of the current mapping that give the model the limit of RunSteps of its Run and
-//! tell it when its work comes near to that limit (ADR 0103 section 5). `{limit}`, `{left}`, and
+//! tell it when its work comes near to that limit (ADR 0103). `{limit}`, `{left}`, and
 //! `{tool}` are the places of the numbers and of the name of the output Tool.
 
 use storyos_core::{RunStepPlace, StepLimitNotice};
@@ -25,7 +25,7 @@ pub(crate) const STEPS_LEFT_OUTPUT_SENTENCE: &str =
 
 /// The sentence of the last RunStep of a Run whose Host executes no call of that RunStep. It
 /// replaces the rule that puts the final answer in the argument of `finish`: the text of this
-/// RunStep is the final answer (ADR 0111 section 2).
+/// RunStep is the final answer (ADR 0111).
 pub(crate) const LAST_STEP_SENTENCE: &str = "Step limit: this is your last step. StoryOS executes \
 no function call now, so do not call finish. Write your complete final answer as text, with the \
 results that you have: in this step, this text is the final answer.";

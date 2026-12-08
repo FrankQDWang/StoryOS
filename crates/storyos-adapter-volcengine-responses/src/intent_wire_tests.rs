@@ -47,7 +47,7 @@ fn message(text: &str) -> serde_json::Value {
     json!([{"role": "user", "content": [{"type": "input_text", "text": text}]}])
 }
 
-/// ADR 0101 section 4 and the ticket #1789: the complete request of the first RunStep of an intent
+/// ADR 0101 and the ticket #1789: the complete request of the first RunStep of an intent
 /// pass has the exact Host instructions, no author message, the section `Character file` with the
 /// name line and the two parts in their order, one strict function, `tool_choice: "required"`, and
 /// no prior response reference.

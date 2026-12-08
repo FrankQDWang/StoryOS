@@ -1,4 +1,4 @@
-// ADR 0107, section 2: a tab that comes to the front shows the later Revision of another tab, with its own input on it.
+// ADR 0107: a tab that comes to the front shows the later Revision of another tab, with its own input on it.
 import { afterEach, expect, it, vi } from "vitest";
 import { userEvent } from "vitest/browser";
 

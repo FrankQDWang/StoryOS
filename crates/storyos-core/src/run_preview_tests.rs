@@ -56,7 +56,7 @@ fn preview(answer_text: Option<&str>, change_texts: Option<&[&str]>) -> Option<R
     })
 }
 
-/// ADR 0109 section 1: the answer text of each message item in item order, and the change texts
+/// ADR 0109: the answer text of each message item in item order, and the change texts
 /// of the newest `propose_edit` call. No reasoning summary, no refusal, and no arguments of
 /// another Tool.
 #[test]

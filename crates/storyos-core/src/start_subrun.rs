@@ -1,4 +1,4 @@
-//! The Host Tool `start_subrun` (ADR 0103 section 3A): a Run of the author gives one reading task
+//! The Host Tool `start_subrun` (ADR 0103): a Run of the author gives one reading task
 //! to a Subrun and waits for its final answer. The Tool needs no approval: a call is
 //! `pending`, then `settled` or `refused`.
 
@@ -155,7 +155,7 @@ pub fn subrun_works(status: AgentRunStatus) -> bool {
 
 /// The result of the call of the parent for its Subrun at `end`, or `None` while the Subrun
 /// works. The result is the final answer text of a completed Subrun when the ToolCall record can
-/// hold it (ADR 0103 section 3A). A Subrun refused because its request was too long gives
+/// hold it (ADR 0103). A Subrun refused because its request was too long gives
 /// `SUBRUN_TOO_LONG`. Each other end gives `SUBRUN_NO_RESULT`.
 pub fn subrun_result(end: SubrunEnd<'_>) -> Option<ToolResultText> {
     if subrun_works(end.status) {

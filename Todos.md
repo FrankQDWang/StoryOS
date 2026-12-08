@@ -67,11 +67,11 @@ Each idea must pass two questions: does it need setup before writing (then it is
 - **The scope of the author-voice stage.** Decided: [ADR 0100](docs/adr/0100-deliver-stage-10-with-writing-rules-distribution-skillpackages-and-marks-on-the-new-words-of-a-candidate.md).
 - **The production model.** Which vendor, which account, and which cost. See section 4.1.
 - **Stage 9.** Decided: [ADR 0103](docs/adr/0103-deliver-a-smaller-stage-9-with-a-plan-list-of-a-run-and-a-subrun-of-one-level-that-the-parent-waits-for.md) sets a smaller scope: the plan list of a Run, and a Subrun of one level that the parent waits for.
-- **Stage 8.** The author intends to withdraw Stage 8 in its present form ([ADR 0101](docs/adr/0101-deliver-stage-11-with-a-character-file-in-agent-memory-character-intents-as-context-and-a-character-section-of-the-settings-page.md) section 1). A later ADR decides it when that work starts.
+- **Stage 8.** The author intends to withdraw Stage 8 in its present form ([ADR 0101](docs/adr/0101-deliver-stage-11-with-a-character-file-in-agent-memory-character-intents-as-context-and-a-character-section-of-the-settings-page.md)). A later ADR decides it when that work starts.
 
 ## 6. Parked items from the Stage 7 work
 
 - **A Conversation that is older than the retention of the Provider.** Done by [#1826](https://github.com/FrankQDWang/StoryOS/issues/1826): a request with a full input and no prior response sends the earlier turns from the Host records, and the panel has no notice ([ADR 0102](docs/adr/0102-send-the-earlier-turns-of-a-project-conversation-from-the-host-records-when-a-request-has-no-prior-response.md)).
 - **No vector index.** The hybrid search reads the vectors with an exact scan in the Project Scope, because an HNSW index below the Project Isolation returned no row in the probe. The measured time was 61 to 72 ms at 20,000 rows. Look at this again when a Project is much larger. Record: [the probe](docs/research/embedding-and-pgvector-probe-2026-11-16.md).
-- **The hosted database.** The probe found that the hosted service offers PostgreSQL 15 and 17. Local development and the checks now use PostgreSQL 17, the version of a new hosted project ([ADR 0104](docs/adr/0104-run-the-personal-instance-of-the-author-on-the-hosted-topology-with-a-proxy-password-the-model-key-on-the-server-and-a-frozen-baseline.md) section 5).
+- **The hosted database.** The probe found that the hosted service offers PostgreSQL 15 and 17. Local development and the checks now use PostgreSQL 17, the version of a new hosted project.
 - **One more request before `finish`.** In one live run of Stage 7, the model wrote text before it called `finish`, and the Run sent one more request. The release evaluation of Stage 7 looks at this.

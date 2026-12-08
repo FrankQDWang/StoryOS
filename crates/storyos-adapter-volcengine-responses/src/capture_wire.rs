@@ -12,7 +12,7 @@ observation is a decision, a preference, or an intent that the messages have. Yo
 record a fact that only the manuscript has.";
 
 /// The sentence of the current mapping after the rule of a capture of a Project Conversation (ADR
-/// 0101 section 5): an intent in an answer of the assistant.
+/// 0101): an intent in an answer of the assistant.
 pub(crate) const CAPTURE_INTENT_RULE: &str = " An answer of the assistant can tell what a \
 character wants to do next. That is a suggestion of background work: it is not a decision of the \
 author and not a fact of the story, and you record it only when a message of the author makes it \

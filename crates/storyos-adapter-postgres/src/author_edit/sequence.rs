@@ -109,7 +109,7 @@ pub(crate) struct AuthorEdit<'a> {
     pub(crate) fault: AuthorEditFault,
     /// The identity of a Proposal Revision that the edit can append.
     proposal_revision_id: String,
-    /// The settlement has the Editor Session state after a base move (ADR 0106 section 3).
+    /// The settlement has the Editor Session state after a base move (ADR 0106).
     reports_session: bool,
 }
 

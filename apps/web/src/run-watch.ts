@@ -4,12 +4,12 @@ import { settledRun } from "./assistant-run-outcome.ts";
 
 /** P1 of #2075: the panel tries again by itself. */
 export const RESULT_UNCONFIRMED_SENTENCE = "无法确认请求结果，请稍后检查。";
-/** P2 of #2075: the Server refused the session with the status 401 (ADR 0112 section 6). */
+/** P2 of #2075: the Server refused the session with the status 401 (ADR 0112). */
 export const SESSION_EXPIRED_SENTENCE = "登录状态已过期，请刷新页面。";
 /** P3 of #2075: the Server cannot give the Run. */
 export const RESULT_UNREADABLE_SENTENCE = "请求结果暂不可读取，请稍后检查。";
 
-/** The time with no byte after which the panel closes a Run Watch and does the recovery (ADR 0112 section 6). */
+/** The time with no byte after which the panel closes a Run Watch and does the recovery (ADR 0112). */
 const SILENCE_MS = 40_000;
 /** The first wait before a read again after a failure. It doubles to `LAST_WAIT_MS`. */
 export const FIRST_WAIT_MS = 1_000;
@@ -29,7 +29,7 @@ export function failureOf(error: unknown): { sentence: string; again: boolean } 
 
 /**
  * The waits before each read again after failures in sequence: 1 s, doubled for each failure to a limit of 8 s
- * (ADR 0112 section 6). `reset` starts the sequence again after an answer.
+ * (ADR 0112). `reset` starts the sequence again after an answer.
  */
 export function retryWaits(): { next: () => number; reset: () => void } {
   let wait = FIRST_WAIT_MS;
@@ -45,7 +45,7 @@ export function retryWaits(): { next: () => number; reset: () => void } {
 
 /**
  * Gives a fetch that calls `heard` for each part of a response body that the page reads, so that each part starts the
- * 40 seconds again (ADR 0112 section 6).
+ * 40 seconds again (ADR 0112).
  */
 export function hearing(fetchImpl: typeof fetch, heard: () => void): typeof fetch {
   return async (input, init) => {
@@ -71,7 +71,7 @@ export type ReadOutcome = "answer" | "failure" | "none";
  */
 export type ReadRequest = "share" | "fresh" | "admission";
 
-/** The follow of one request record: the one owner of its Run reads and of its Run Watch (ADR 0112 section 6). */
+/** The follow of one request record: the one owner of its Run reads and of its Run Watch (ADR 0112). */
 export type Follow = {
   /**
    * Asks for a Run read. The follow ends an open Run Watch or a wait, reads the Run, and opens a new Run Watch for a
@@ -90,7 +90,7 @@ export const ENDED_FOLLOW: Follow = { read: () => Promise.resolve("none"), close
 /**
  * Starts the follow of a request record. The follow is in one step at a time: a Run read, an open Run Watch, a wait,
  * no request (`idle`), or the end (the Run settled, a stop, or the close). When a step ends, the follow aborts its
- * request, and an outcome of a step that is not the step in progress changes nothing (ADR 0112 section 6).
+ * request, and an outcome of a step that is not the step in progress changes nothing (ADR 0112).
  * A Run read that found a Run that works opens the Run Watch. A Run Watch that gave an event and then ended or gave no
  * byte for 40 seconds starts a read at once. A failed read or open, an answer that `check` refused, and a Run Watch
  * that gave no event wait 1 s, doubled to 8 s, and then read the Run. An event sets the wait back to 1 s. Each status

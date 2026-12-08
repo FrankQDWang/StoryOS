@@ -1,4 +1,4 @@
-//! The upgrade edge of the Storage Activation on a real database (ADR 0104 section 4). The roles of
+//! The upgrade edge of the Storage Activation on a real database (ADR 0104). The roles of
 //! `0000_roles.sql` are of the cluster, so the test needs a new cluster: the container of the
 //! controlled image, or the cluster of `STORYOS_TEST_UPGRADE_ADMIN_URL`, which the lane
 //! `provider-activation` gives on the image of the hosted provider.

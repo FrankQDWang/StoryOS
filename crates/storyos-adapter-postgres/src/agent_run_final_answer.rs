@@ -8,7 +8,7 @@ use storyos_application::{AgentRunDecisionInspect, CreateAgentRunError, ProjectS
 use crate::create_agent_run::agent_run_database_error;
 
 /// The SQL pattern of a blank answer: only characters with the Unicode property `White_Space`,
-/// as `storyos_core::is_blank_answer` (ADR 0111 section 3). The pattern names each character, so
+/// as `storyos_core::is_blank_answer` (ADR 0111). The pattern names each character, so
 /// the database locale does not change it.
 macro_rules! blank_answer_pattern {
     () => {

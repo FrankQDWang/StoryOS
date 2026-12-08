@@ -1,5 +1,5 @@
 #!/bin/sh
-# The first activation of the personal instance (ADR 0104 section 5), after install.sh. It runs storyos-storage of
+# The first activation of the personal instance (ADR 0104), after install.sh. It runs storyos-storage of
 # the current package with the admin URL, sets the password of the runtime role, makes the one User row of the
 # configured session with the admin connection, and starts the Server and the Worker. A second run is safe.
 #

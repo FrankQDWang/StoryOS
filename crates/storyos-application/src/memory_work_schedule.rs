@@ -34,7 +34,7 @@ pub enum MemoryWorkSource {
     Conversation(String),
     Project,
     Chapter(String),
-    /// The Project for an intent pass (ADR 0101 section 4).
+    /// The Project for an intent pass (ADR 0101).
     ProjectIntents,
 }
 

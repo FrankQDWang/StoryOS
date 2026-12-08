@@ -75,7 +75,7 @@ pub(crate) async fn insert_background_run(
     assistance: &ProjectAssistanceRecord,
     kind: AgentRunKind,
 ) -> Result<(), ProjectReadError> {
-    // A background Run has the default Reasoning Effort of its Registration (ADR 0110 section 1).
+    // A background Run has the default Reasoning Effort of its Registration (ADR 0110).
     // A Registration that the build does not know gets no value, and the request route refuses it.
     let reasoning_effort = storyos_core::model_registration(
         &assistance.model_registration_revision,

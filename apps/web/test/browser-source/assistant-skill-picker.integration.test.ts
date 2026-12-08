@@ -21,7 +21,7 @@ import { openPanelHost, seedProseRequest } from "./assistant-panel-harness.ts";
 import { runWatchFake } from "./run-watch-fake.ts";
 import { BLOCK, CHAPTER, OWNER, PROJECT, REVISION, jsonResponse } from "./scenario.ts";
 
-// ADR 0089 and ADR 0108 section 1: the author selects Skills with the $ or / picker, Enter sends
+// ADR 0089: the author selects Skills with the $ or / picker, Enter sends
 // the message, and no view shows a digest.
 const scope = { owner_user_id: OWNER, project_id: PROJECT };
 const CONVERSATION = agentRunFixture.conversation_id;
@@ -45,7 +45,7 @@ const addReference = () => addDraftReferences(scope, [{ reference, moved: false,
 
 /**
  * The create input that the panel sends for a message of a new Conversation. The assistance read of the fake gives
- * the default effort `medium`, and each new Run of the author has its effort (ADR 0110 section 1).
+ * the default effort `medium`, and each new Run of the author has its effort (ADR 0110).
  */
 const createInput = (text: string, extra: Record<string, unknown>, correlationId: unknown) => ({
   conversation: { kind: "new" }, author_message: { text }, instruction: { kind: "absent" },
@@ -557,8 +557,8 @@ it("sends no Skill with a steering message or with its resend as a new Run", asy
   // The conflicted steering message goes again as a new Run, whose read shows its result.
   await expect.poll(panel.results).toEqual([RESULT]);
   const [, steer, , create] = panel.posts;
-  // A steering message to a Run that works does not change its effort, so it has no `reasoning_effort` (ADR 0110
-  // section 1). Its resend is a new Run, which has the effort.
+  // A steering message to a Run that works does not change its effort, so it has no `reasoning_effort` (ADR 0110).
+  // Its resend is a new Run, which has the effort.
 
   expect({ picker, routes: panel.posts.map((post) => post.route), steer: steer?.body.steer_agent_run_input,
     create: create?.body.create_agent_run_input }).toEqual({
@@ -627,7 +627,7 @@ it("names the Skills of a turn after its outcome sentence as plain text, and its
     });
   });
 
-// ADR 0108, section 1 (#1994): a message sent during the automatic save waits for that save.
+// #1994: a message sent during the automatic save waits for that save.
 it("sends a message that waited for the save, and keeps a white-space edit of the wait in the field", async () => {
   const panel = await openPanel({ saving: true });
   await panel.type("Help.");
