@@ -1,9 +1,11 @@
 # Give the Connection Pool a Maximum, and Let a Store Operation Wait for a Connection
 
-The connection pool of ADR 0031 opened a new connection when it had no idle one, with no maximum, so on the personal instance the session pooler (15 client connections for the runtime role) refused the next connection, and some reads of a burst of Proposal reads got `503 project_store_unavailable`. Each pool has a maximum (`STORYOS_DATABASE_MAX_CONNECTIONS`, default 8) that counts each of its connections in use, idle, or in its open, and when the maximum of connections is in use, a checkout waits, in the order of arrival, for a free connection, with no time limit. The pooler limit is a fact of the provider plan and a `503` with a client retry keeps the cause, and the author does not want a time limit because it is a tuned number, while a request that the client leaves drops its future and so ends its wait.
+The connection pool of ADR 0031 opened a new connection when it had no idle one, with no maximum, so on the personal instance the session pooler (15 client connections for the runtime role) refused the next connection, and some reads of a burst of Proposal reads got `503 project_store_unavailable`. Each pool has a maximum (`STORYOS_DATABASE_MAX_CONNECTIONS`, default 8) that counts each of its connections in use, idle, or in its open, and when the pool has its maximum and no idle connection, a checkout waits, in the order of arrival, for a free connection, with no time limit. The author does not want a time limit because it is a tuned number, and a request that the client leaves drops its future and so ends its wait.
 
 ## Considered options
 
+- A larger limit of the pooler. Rejected: the limit is a fact of the provider plan, and a pool with no maximum fails at each limit.
+- A `503` with a retry of the client. Rejected: the cause stays, and each client must repeat the retry.
 - One shared pool for the Server and its in-process Worker. Not decided: ADR 0031 deferred it, and the personal instance runs no in-process Worker.
 
 ## Consequences

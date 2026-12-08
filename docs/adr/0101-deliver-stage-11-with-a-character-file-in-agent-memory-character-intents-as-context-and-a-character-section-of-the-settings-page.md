@@ -13,5 +13,5 @@ After Stage 10 the author said that the plot of a novel grows from its character
 ## Consequences
 
 - The limit of knowledge of the two parts is a rule of the instructions of the model that writes a part. The Host cannot examine the meaning of a text, so it does not refuse a text that breaks the rule.
-- The settings page stays a place to read: it has no control that edits a character file, starts an intent pass, or answers a question, and the author answers a question in a Conversation.
+- The settings page stays a place to read: it has no control that edits a character file or a Memory Entry, starts an intent pass or sets the intent pass on or off, or answers a question, and the author answers a question in a Conversation.
 - The order of the work after Stage 10 was Stage 11, the base for more than one Provider (ADR 0102), and a smaller Stage 9 (ADR 0103). Stage 8 stays on EXECUTION HOLD, the author intends to withdraw it in its present form, and a later ADR decides it.
