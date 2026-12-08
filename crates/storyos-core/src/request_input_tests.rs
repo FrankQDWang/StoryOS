@@ -20,6 +20,8 @@ fn continuation() -> RequestInputFacts {
         prior_response: PriorResponseCalls::Other,
         output_origins: Vec::new(),
         unexecuted_calls: 0,
+        context_full_input_only: Vec::new(),
+        earlier_turns: false,
         probe: false,
     }
 }
@@ -32,22 +34,18 @@ fn full_input() -> RequestInputFacts {
     }
 }
 
-/// The value of a request that continues a prior response.
-fn continued(items: Vec<Item>) -> RequestInput {
+/// The value of a request with these items, no Context item, and no earlier turns.
+fn value(items: Vec<Item>) -> RequestInput {
     RequestInput {
         items,
-        full_input_only_items: false,
+        context_items: Vec::new(),
         earlier_turns: false,
     }
 }
 
-/// The value of a request with a full input that is no probe.
-fn full(items: Vec<Item>) -> RequestInput {
-    RequestInput {
-        items,
-        full_input_only_items: true,
-        earlier_turns: true,
-    }
+/// The marks of three Context items: the second is a `full_input_only` item.
+fn marked_context() -> Vec<bool> {
+    vec![false, true, false]
 }
 
 #[test]
@@ -61,7 +59,7 @@ fn each_case_of_the_facts_gives_its_input_items() {
                 output_origins: vec![EarlierStep],
                 ..continuation()
             },
-            continued(vec![Item::HostSentence(NO_FUNCTION_CALL_INPUT)]),
+            value(vec![Item::HostSentence(NO_FUNCTION_CALL_INPUT)]),
         ),
         (
             "host sentence of the last RunStep",
@@ -69,10 +67,10 @@ fn each_case_of_the_facts_gives_its_input_items() {
                 prior_response: PriorResponseCalls::NoFunctionCallInLastStep,
                 ..continuation()
             },
-            continued(vec![Item::HostSentence(NO_FUNCTION_CALL_FACTS)]),
+            value(vec![Item::HostSentence(NO_FUNCTION_CALL_FACTS)]),
         ),
         // Form 2: no Tool output.
-        ("no tool output", continuation(), continued(vec![CURRENT])),
+        ("no tool output", continuation(), value(vec![CURRENT])),
         // Form 3: only the outputs of the calls of the prior response.
         (
             "prior response with outputs",
@@ -80,7 +78,7 @@ fn each_case_of_the_facts_gives_its_input_items() {
                 output_origins: vec![EarlierStep, PriorResponse, PriorResponse],
                 ..continuation()
             },
-            continued(vec![Item::CallOutput(1), Item::CallOutput(2)]),
+            value(vec![Item::CallOutput(1), Item::CallOutput(2)]),
         ),
         // Form 4: the full input sends each call and each output.
         (
@@ -89,7 +87,7 @@ fn each_case_of_the_facts_gives_its_input_items() {
                 output_origins: vec![EarlierStep, EarlierStep],
                 ..full_input()
             },
-            full(vec![
+            value(vec![
                 CURRENT,
                 Item::FunctionCall(0),
                 Item::FunctionCall(1),
@@ -104,7 +102,7 @@ fn each_case_of_the_facts_gives_its_input_items() {
                 output_origins: vec![PriorResponse],
                 ..continuation()
             },
-            continued(vec![CURRENT, Item::CallOutput(0)]),
+            value(vec![CURRENT, Item::CallOutput(0)]),
         ),
         (
             "replaced input with outputs",
@@ -113,7 +111,7 @@ fn each_case_of_the_facts_gives_its_input_items() {
                 output_origins: vec![PriorResponse],
                 ..continuation()
             },
-            continued(vec![REPLACED, Item::CallOutput(0)]),
+            value(vec![REPLACED, Item::CallOutput(0)]),
         ),
         (
             "replaced input with the host sentence",
@@ -122,7 +120,7 @@ fn each_case_of_the_facts_gives_its_input_items() {
                 prior_response: PriorResponseCalls::NoFunctionCall,
                 ..continuation()
             },
-            continued(vec![REPLACED, Item::HostSentence(NO_FUNCTION_CALL_INPUT)]),
+            value(vec![REPLACED, Item::HostSentence(NO_FUNCTION_CALL_INPUT)]),
         ),
         (
             "unexecuted calls with outputs",
@@ -131,7 +129,7 @@ fn each_case_of_the_facts_gives_its_input_items() {
                 unexecuted_calls: 2,
                 ..continuation()
             },
-            continued(vec![
+            value(vec![
                 Item::CallOutput(0),
                 Item::UnexecutedCallOutput(0),
                 Item::UnexecutedCallOutput(1),
@@ -143,29 +141,70 @@ fn each_case_of_the_facts_gives_its_input_items() {
                 unexecuted_calls: 1,
                 ..continuation()
             },
-            continued(vec![CURRENT, Item::UnexecutedCallOutput(0)]),
+            value(vec![CURRENT, Item::UnexecutedCallOutput(0)]),
         ),
-        // A request with no prior response holds the full_input_only items and the earlier
-        // turns. A probe holds no earlier turns.
-        ("no prior response", full_input(), full(vec![CURRENT])),
+        // The current input holds a `full_input_only` Context item only when the request names
+        // no prior response.
         (
-            "probe",
+            "full_input_only item with a reference",
             RequestInputFacts {
+                context_full_input_only: marked_context(),
+                ..continuation()
+            },
+            RequestInput {
+                context_items: vec![0, 2],
+                ..value(vec![CURRENT])
+            },
+        ),
+        (
+            "full_input_only item with no reference",
+            RequestInputFacts {
+                context_full_input_only: marked_context(),
+                ..full_input()
+            },
+            RequestInput {
+                context_items: vec![0, 1, 2],
+                ..value(vec![CURRENT])
+            },
+        ),
+        // The current input holds the earlier turns only when the request names no prior
+        // response and is no probe.
+        (
+            "earlier turns with a reference",
+            RequestInputFacts {
+                earlier_turns: true,
+                ..continuation()
+            },
+            value(vec![CURRENT]),
+        ),
+        (
+            "earlier turns with no reference",
+            RequestInputFacts {
+                earlier_turns: true,
+                ..full_input()
+            },
+            RequestInput {
+                earlier_turns: true,
+                ..value(vec![CURRENT])
+            },
+        ),
+        (
+            "earlier turns of a probe",
+            RequestInputFacts {
+                earlier_turns: true,
+                context_full_input_only: marked_context(),
                 probe: true,
                 ..full_input()
             },
             RequestInput {
-                earlier_turns: false,
-                ..full(vec![CURRENT])
+                context_items: vec![0, 1, 2],
+                ..value(vec![CURRENT])
             },
         ),
         (
-            "probe with a prior response",
-            RequestInputFacts {
-                probe: true,
-                ..continuation()
-            },
-            continued(vec![CURRENT]),
+            "no earlier turns and no Context item",
+            full_input(),
+            value(vec![CURRENT]),
         ),
     ];
 

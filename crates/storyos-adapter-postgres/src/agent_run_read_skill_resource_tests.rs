@@ -183,7 +183,7 @@ async fn a_read_of_the_resource_of_each_fixture_settles_with_its_exact_text() {
             json!([
                 ["decision", 0, TOOLS, []],
                 ["decision", 1, TOOLS, [load]],
-                ["decision", 2, TOOLS, [load, read(&updates)]],
+                ["decision", 2, TOOLS, [read(&updates)]],
             ]),
             json!([
                 ["decision", 0, TOOLS, []],
@@ -377,7 +377,6 @@ async fn a_read_of_an_empty_file_or_a_file_of_white_space_gives_its_exact_text()
     assert_eq!(
         sent(&admin, &run_id).await[2][3],
         json!([
-            ["call_load_skill_0", skill_md(&blank)],
             ["call_read_skill_resource_0", ""],
             ["call_read_skill_resource_1", " \n"],
         ])
@@ -442,8 +441,9 @@ async fn seventeen_reads_of_one_file_settle_sixteen_and_refuse_the_last_at_the_l
         .iter()
         .map(|output| output[0].clone())
         .collect();
-    let mut order = vec![json!("call_load_skill_0")];
-    order.extend((0..17).map(|index| json!(format!("call_read_skill_resource_{index}"))));
+    let order: Vec<Value> = (0..17)
+        .map(|index| json!(format!("call_read_skill_resource_{index}")))
+        .collect();
     assert_eq!(call_ids, order);
 }
 

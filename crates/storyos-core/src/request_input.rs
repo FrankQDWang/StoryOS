@@ -26,6 +26,10 @@ pub struct RequestInputFacts {
     pub output_origins: Vec<ToolOutputOrigin>,
     /// The count of the calls of the prior response that the Host did not execute.
     pub unexecuted_calls: usize,
+    /// The `full_input_only` mark of each Context item of the request, in item order.
+    pub context_full_input_only: Vec<bool>,
+    /// Whether the request has earlier turns.
+    pub earlier_turns: bool,
     /// Whether the request is a Tool qualification probe, which sends its own body.
     pub probe: bool,
 }
@@ -52,9 +56,9 @@ pub enum RequestInputItem {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct RequestInput {
     pub items: Vec<RequestInputItem>,
-    /// Whether the current input holds the `full_input_only` Context items.
-    pub full_input_only_items: bool,
-    /// Whether the current input holds the earlier turns.
+    /// The positions of the Context items that the current input holds, in item order.
+    pub context_items: Vec<usize>,
+    /// Whether the current input holds the earlier turns of the request.
     pub earlier_turns: bool,
 }
 
@@ -93,8 +97,8 @@ impl RequestInput {
 ///    then each output of a call of the prior response, then the output of each unexecuted call.
 /// 4. A full input: the current input, then each call, then each output.
 ///
-/// A prior response holds the `full_input_only` Context items and the earlier turns, and a probe
-/// sends no earlier turns.
+/// The current input holds each Context item and the earlier turns, but a prior response holds
+/// the `full_input_only` items and the earlier turns, and a probe sends no earlier turns.
 pub fn request_input(facts: &RequestInputFacts) -> RequestInput {
     let continues = facts.names_prior_response;
     let replaces_earlier = continues && facts.prior_input == PriorInput::Replaced;
@@ -125,10 +129,14 @@ pub fn request_input(facts: &RequestInputFacts) -> RequestInput {
             .chain(outputs().map(RequestInputItem::CallOutput))
             .collect(),
     };
+    let context_items = (facts.context_full_input_only.iter().enumerate())
+        .filter(|(_, full_input_only)| !continues || !**full_input_only)
+        .map(|(index, _)| index)
+        .collect();
     RequestInput {
         items,
-        full_input_only_items: !continues,
-        earlier_turns: !continues && !facts.probe,
+        context_items,
+        earlier_turns: facts.earlier_turns && !continues && !facts.probe,
     }
 }
 

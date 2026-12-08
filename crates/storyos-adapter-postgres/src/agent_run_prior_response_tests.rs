@@ -488,9 +488,10 @@ async fn a_steering_input_goes_before_the_host_sentence() {
     );
 }
 
-/// A steering input arrives before the request with the Host sentence of a Run with no settled
-/// ToolCall. The prior response read the current input, so the request that reads the steering
-/// input sends only the Host sentence, and not the text of the steering input (#2152).
+/// A steering input arrives after a response with no function call of a Run with no settled
+/// ToolCall. The check for a changed current input finds no `tool_results` and gives `false`
+/// before it compares the input digests, so the next request sends only the Host sentence, and
+/// not the text of the steering input (#2152).
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
 async fn a_steering_input_before_the_host_sentence_of_a_run_with_no_tool_call_is_not_sent() {

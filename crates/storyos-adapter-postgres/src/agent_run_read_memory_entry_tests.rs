@@ -139,16 +139,10 @@ async fn a_read_after_a_write_of_the_same_run_gives_the_current_version_and_the_
             json!([
                 "decision",
                 2,
-                [
-                    [
-                        "call_write_memory_0",
-                        boundary("call_write_memory_0", "ok", created)
-                    ],
-                    [
-                        "call_read_memory_entry_0",
-                        boundary("call_read_memory_entry_0", "ok", &text)
-                    ]
-                ],
+                [[
+                    "call_read_memory_entry_0",
+                    boundary("call_read_memory_entry_0", "ok", &text)
+                ]],
                 false
             ]),
             json!([

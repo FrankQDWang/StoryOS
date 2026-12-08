@@ -186,8 +186,9 @@ async fn two_loads_are_two_outputs_in_call_order_and_each_full_input_sends_both_
     .await;
 
     // Each output is the exact text of one Skill, in the item order of its call and not in the
-    // order of the Skill names. Each request after a lost reference sends its full input with
-    // each output again.
+    // order of the Skill names. A request that names the prior response sends only the output of
+    // its call, and each request after a lost reference sends its full input with each output
+    // again.
     let (comms_md, dialogue_md) = (skill_md(&comms), skill_md(&dialogue));
     let first = json!(["call_load_skill_0", comms_md]);
     let second = json!(["call_load_skill_1", dialogue_md]);
@@ -206,7 +207,7 @@ async fn two_loads_are_two_outputs_in_call_order_and_each_full_input_sends_both_
                 ["decision", 0, false, []],
                 ["rejected_create", 1, true, [first]],
                 ["decision", 1, false, [first]],
-                ["rejected_create", 2, true, [first, second]],
+                ["rejected_create", 2, true, [second]],
                 ["decision", 2, false, [first, second]],
             ]),
         )

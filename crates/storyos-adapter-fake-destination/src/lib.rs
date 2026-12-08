@@ -147,8 +147,7 @@ impl ModelProviderAdapter for FakeDestination {
         let mapping_revision = HOST_FAKE_TOOL_LOOP_MAPPING_REVISION;
         let input = recorded.input();
         let mut wire = current_input(recorded, &input);
-        let host_sentence = input.host_sentence();
-        if let Some(sentence) = host_sentence {
+        if let Some(sentence) = input.host_sentence() {
             wire["host_sentence"] = serde_json::json!(sentence);
         }
         wire["mapping_revision"] = serde_json::json!(mapping_revision);
@@ -183,11 +182,15 @@ impl ModelProviderAdapter for FakeDestination {
             .iter()
             .map(|tool| tool.name)
             .collect();
-        // The Host sentence takes the place of the Tool outputs (ADR 0110).
-        wire["tool_outputs"] = create
-            .tool_outputs
-            .iter()
-            .filter(|_| host_sentence.is_none())
+        // The record has each Tool output that the request sends, as the real wire sends it.
+        wire["tool_outputs"] = (input.items.iter())
+            .filter_map(|item| match item {
+                RequestInputItem::CallOutput(position) => Some(&create.tool_outputs[*position]),
+                RequestInputItem::CurrentInput { .. }
+                | RequestInputItem::HostSentence(_)
+                | RequestInputItem::FunctionCall(_)
+                | RequestInputItem::UnexecutedCallOutput(_) => None,
+            })
             .map(|output| serde_json::json!({"call_id": output.call_id, "output": output.output}))
             .collect();
         let unexecuted: Vec<&String> = (input.items.iter())
