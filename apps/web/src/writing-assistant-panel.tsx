@@ -141,6 +141,7 @@ export function WritingAssistantPanel({
       followNewest.current = true;
     },
     clearDraft: (keys) => clearDraftReferences(context.scope, keys),
+    reportError: (error) => reportError(error),
   }), [context?.scope.owner_user_id, context?.scope.project_id]);
   const { reference, run, status, sending, opening, openFailed, unresolved } = useSyncExternalStore(
     requests?.subscribe ?? ignoreChanges, () => requests?.snapshot() ?? NO_REQUEST);

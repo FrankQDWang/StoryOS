@@ -124,7 +124,7 @@ export type SendInput = {
   references: SentReferences;
   selected: SentSkills | undefined;
   onAdmitted: () => void;
-  /** Runs in the same step that stores the request record, before the command goes. */
+  /** Runs in the same task as the storage write of the request record, after the command started. */
   onRecorded: (() => void) | undefined;
   /** Runs after the Server refused the command, after the status sentence. */
   onRefused: (error: unknown, cause: "skills" | "command") => Promise<void>;
@@ -163,15 +163,6 @@ export interface AssistantRequestRecord {
   /** Ends the follow, the Command Challenge wait, and each answer that is in progress. The end is final. */
   close(): void;
 }
-
-/** The late answer of a send of a module that ended: the admission of its Run, or a refusal of its command. */
-type LateAnswer = { correlationId: string } & (
-  | { kind: "admitted"; runId: string; conversationId: string }
-  | { kind: "refused"; previous: RequestReference | undefined; run: GetAgentRunResponse | undefined; status: string });
-
-// The open module of each stored record of a page, by its browser storage and its key. The late answer of a send of a
-// module that ended goes to it (#2150).
-const openModules = new WeakMap<object, Map<string, (late: LateAnswer) => boolean>>();
 
 function storageKey(scope: ProjectScope): string {
   return `prose_request:${scope.owner_user_id}:${scope.project_id}`;
@@ -335,7 +326,7 @@ type State = {
 
 export function createAssistantRequestRecord({
   scope, baseUrl, fetchImpl, cryptoImpl, timers, challengeTimers, page, onAnswer, onOpenedProposal, onNewExchange,
-  clearDraft,
+  clearDraft, reportError,
 }: {
   scope: ProjectScope;
   baseUrl: string;
@@ -353,6 +344,8 @@ export function createAssistantRequestRecord({
   onNewExchange: (cause: "open" | "send") => void;
   /** Removes the references with these draft keys from the composer: the Host admitted their Run. */
   clearDraft: (keys: readonly string[]) => void;
+  /** Gets each error of a callback or of a subscriber. The error does not undo or stop the step that called it. */
+  reportError: (error: unknown) => void;
 }): AssistantRequestRecord {
   const storage = page.sessionStorage;
   const key = storageKey(scope);
@@ -389,19 +382,38 @@ export function createAssistantRequestRecord({
 
   const unresolved = ({ reference, run }: State) =>
     reference !== undefined && (run === undefined || !settledRun(run) || reference.conversationId === undefined);
+  /**
+   * Calls a callback or a subscriber after the step has its result. Its error goes to `reportError`, and it does not
+   * undo or stop the step (rule 2 of #2150).
+   */
+  const notify = (callback: () => unknown) => {
+    try {
+      callback();
+    } catch (error) {
+      reportError(error);
+    }
+  };
+  /** Gives the state to the subscribers. After the end of the module, nothing publishes (rule 3 of #2150). */
   const publish = () => {
+    if (closed) return;
     const { reference, run, status, failure, sending, opening, openFailed } = state;
     shown = { reference, run, sending, opening, openFailed, unresolved: unresolved(state),
       status: failure !== undefined && failure.yielded === undefined && failure.correlationId === reference?.correlationId
         ? failure.sentence : status };
-    for (const listener of [...listeners]) listener();
+    for (const listener of [...listeners]) notify(listener);
   };
-  const change = (next: Partial<State>) => {
+  /** Changes the state with no publish. After the end of the module, nothing changes the memory (rule 3). */
+  const set = (next: Partial<State>) => {
+    if (closed) return;
     if ("reference" in next && next.reference?.correlationId !== follow?.correlationId) {
       follow?.follow.close();
       follow = undefined;
     }
     state = { ...state, ...next };
+  };
+  const change = (next: Partial<State>) => {
+    if (closed) return;
+    set(next);
     publish();
   };
   /** Writes the record into the browser storage. Throws when the storage refuses it. */
@@ -410,43 +422,35 @@ export function createAssistantRequestRecord({
     else storage.setItem(key, JSON.stringify(next));
   };
   /**
-   * Makes `next` the record, in memory and in the storage, with the other changes `more`. A refused storage write
-   * loses only the record for a reload (#1696).
+   * Makes `next` the record, in memory and in the storage, with the other changes `more`, with no publish. A refused
+   * storage write loses only the record for a reload (#1696).
    */
-  const keep = (next: RequestReference | undefined, more: Partial<State> = {}) => {
+  const record = (next: RequestReference | undefined, more: Partial<State> = {}) => {
+    if (closed) return;
     try {
       store(next);
     } catch {
       // The record in memory is the record.
     }
-    change({ ...more, reference: next });
+    set({ ...more, reference: next });
+  };
+  const keep = (next: RequestReference | undefined, more: Partial<State> = {}) => {
+    if (closed) return;
+    record(next, more);
+    publish();
   };
   /**
-   * After the end of the module, another module of the Project can own the stored record. The late answer of a send
-   * goes to the open module when it shows the record of that send. Else it changes the stored record only while that
-   * record is the record of the send, and each later change of the stored record stays.
+   * After the end of the module, another module of the Project can own the stored record. A late answer of a send
+   * changes the stored record only while it is the record of that send, and each later change of that record stays.
    */
-  const settleLate = (late: LateAnswer) => {
-    if (openModules.get(storage)?.get(key)?.(late) === true) return;
+  const settleStored = (correlationId: string, next: (stored: RequestReference) => RequestReference | undefined) => {
     const stored = readReference(storage.getItem(key), scope);
-    if (stored?.correlationId !== late.correlationId) return;
+    if (stored?.correlationId !== correlationId) return;
     try {
-      store(late.kind === "admitted" ? { ...stored, runId: late.runId, conversationId: late.conversationId }
-        : late.previous);
+      store(next(stored));
     } catch {
       // The next module reads the Run of the stored record again.
     }
-  };
-  /** Applies the late answer of a send of a module that ended, when this module shows the record of that send. */
-  const adopt = (late: LateAnswer): boolean => {
-    const current = state.reference;
-    if (closed || current?.correlationId !== late.correlationId) return false;
-    if (late.kind === "refused") keep(late.previous, { run: late.run, status: late.status });
-    else if (current.runId === undefined) {
-      keep({ ...current, runId: late.runId, conversationId: late.conversationId });
-      void followOf(state.reference).read("share");
-    }
-    return true;
   };
 
   // The rule of each answer: it changes the state only when it is of the record and of the Conversation selection that
@@ -486,7 +490,13 @@ export function createAssistantRequestRecord({
       // The admission can give the Run ID during the search, so an empty search is final only for a record with none.
       runId = current.runId ?? runFromActivity(body, current);
       if (runId === undefined) return none();
-      if (current.runId === undefined) keep({ ...current, runId });
+      if (current.runId === undefined) {
+        // The Run read starts before the subscribers get the Run ID.
+        record({ ...current, runId });
+        const read = getAgentRun({ baseUrl, fetchImpl, signal, projectId: scope.project_id, runId });
+        publish();
+        return await read;
+      }
     }
     return await getAgentRun({ baseUrl, fetchImpl, signal, projectId: scope.project_id, runId });
   };
@@ -528,7 +538,9 @@ export function createAssistantRequestRecord({
     const stateOf = (location: ProseChangeLocationInspect) => location.outcome.kind === "refused" ? ""
       : `${location.outcome.operation_id}:${location.outcome.revision_id}:${canonicalValue(location.current)}`;
     const locators: { locator: ProposalLocator; state: string }[] = [];
-    const give = () => { for (const { locator, state: shownState } of locators) onOpenedProposal(locator, shownState); };
+    const give = () => {
+      for (const { locator, state: shownState } of locators) notify(() => onOpenedProposal(locator, shownState));
+    };
     // A failed source read does not stop the other Proposals of the Run read. The next Run read reads it again.
     let failure: { error: unknown } | undefined;
     for (const [index, proposal] of proposals.entries()) {
@@ -567,18 +579,19 @@ export function createAssistantRequestRecord({
     const current = { ...state.reference!, conversationId: result.conversation_id };
     const last = newOutcome(from);
     answeredRecord = current.correlationId;
-    // The drawer of a Subrun gets each Run answer now, before the outcome of its read (ADR 0112).
-    onAnswer();
     // Between two steps of a Run, a read has no decision and no text of the next step yet. A send and the open of a
     // Conversation clear the shown Run, so the kept decision and text are always of this Run. A sentence of the
     // follow goes with the answer. A sentence of a run control stays until the composer writes the line again.
-    keep(current, { failure: undefined, run: keptRun(state.run, result),
+    record(current, { failure: undefined, run: keptRun(state.run, result),
       status: state.status === RESULT_PENDING_SENTENCE || state.status === RESULT_UNCONFIRMED_SENTENCE ? "" : state.status });
-    // The Run exists, so its references go from the composer also after a lost acknowledgement.
-    clearDraft(current.referenceKeys ?? []);
     // A passed Proposal read changes no status, and `showProposals` throws no failure when this answer is not the last
     // outcome.
     void showProposals(current, result, last).catch(() => change({ status: RESULT_UNCONFIRMED_SENTENCE }));
+    publish();
+    // The drawer of a Subrun gets each Run answer now, before the outcome of its read (ADR 0112).
+    notify(onAnswer);
+    // The Run exists, so its references go from the composer also after a lost acknowledgement.
+    notify(() => clearDraft(current.referenceKeys ?? []));
   };
 
   /**
@@ -639,11 +652,13 @@ export function createAssistantRequestRecord({
     }
     selection += 1;
     const from = mark();
-    onNewExchange("open");
-    change({ status: "", openFailed: false, opening: { conversationId } });
+    set({ status: "", openFailed: false, opening: { conversationId } });
+    const options = { scope, baseUrl, fetchImpl, conversationId };
+    const reading = readConversationRows(options);
+    publish();
+    notify(() => onNewExchange("open"));
     try {
-      const options = { scope, baseUrl, fetchImpl, conversationId };
-      const read = await readConversationRows(options);
+      const read = await reading;
       if (!shows(from)) return;
       change({ opening: { conversationId, read } });
       const { rows, opened } = read;
@@ -656,11 +671,12 @@ export function createAssistantRequestRecord({
         runId: row.run_id, conversationId, history: rows.slice(0, -1).map((earlier) => openedExchange(earlier, conversationId)),
         opened, ...selectedSkillNames(run),
       };
-      keep(next, { opening: undefined, run });
+      record(next, { opening: undefined, run });
       // The module applied the answer of the newest Run, so the follow of a Run that works starts with its Run Watch.
       startFollow(next, settledRun(run) ? "end" : "watch");
       answeredRecord = next.correlationId;
       void showProposals(next, run, newOutcome(mark())).catch(() => {});
+      publish();
     } catch {
       if (!shows(from)) return;
       if (pageHidden) {
@@ -680,14 +696,19 @@ export function createAssistantRequestRecord({
     admission = admissionWait;
     const from = mark();
     const { reference: previous, run: previousRun } = state;
-    let storedNew = false;
     let commandSent = false;
     let sentRecord: string | undefined;
-    /** Shows the earlier record again with `status`: the command did not go, or the Server refused it. */
+    /** Shows the earlier record again with `status`, after the Server refused the command. */
     const restorePrevious = (status: string) => {
-      if (!closed) keep(previous, { run: previousRun, status });
-      else if (sentRecord !== undefined) {
-        settleLate({ kind: "refused", correlationId: sentRecord, previous, run: previousRun, status });
+      if (closed) settleStored(sentRecord!, () => previous);
+      else keep(previous, { run: previousRun, status });
+    };
+    /** `onRefused` after the status sentence. Its error goes to `reportError`. */
+    const refused = async (error: unknown, cause: "skills" | "command") => {
+      try {
+        await onRefused(error, cause);
+      } catch (failure) {
+        reportError(failure);
       }
     };
     change({ sending: true, status: "" });
@@ -759,27 +780,25 @@ export function createAssistantRequestRecord({
       // The module ended during the wait for the two answers, so no command goes.
       if (challenge === undefined || !shows(from)) return;
       current.snapshotId = tree.snapshot.snapshot_id;
-      // Only this write must pass: without the record, a reload cannot find the Run of the command. The record goes
-      // into the memory in the same step, and a failure or the end of the module before the command restores both.
+      // The record and its command are one step, with no callback between them (rule 1 of #2150). Only this write must
+      // pass: without the record, a reload cannot find the Run of the command.
       store(current);
-      storedNew = true;
+      set({ reference: current, run: undefined });
+      const command = createAgentRun({
+        baseUrl, fetchImpl, projectId: scope.project_id, idempotencyKey: current.idempotencyKey,
+        antiForgery: challenge.nonce, request,
+      });
       sentRecord = current.correlationId;
-      change({ reference: current, run: undefined });
-      onNewExchange("send");
-      onRecorded?.();
-      if (closed) {
-        restorePrevious(SEND_FAILED_SENTENCE);
-        return;
-      }
-      // The follow of the record lives from here to the end of the record, also after a lost acknowledgement.
-      startFollow(current, "idle");
       commandSent = true;
+      // The follow of the record lives from here to the end of the record, also after a lost acknowledgement. It
+      // starts before the subscribers, so that an end of the module in a subscriber closes it.
+      startFollow(current, "idle");
+      publish();
+      notify(() => onNewExchange("send"));
+      notify(() => onRecorded?.());
       let admitted: CreateAgentRunResponse;
       try {
-        admitted = await createAgentRun({
-          baseUrl, fetchImpl, projectId: scope.project_id, idempotencyKey: current.idempotencyKey,
-          antiForgery: challenge.nonce, request,
-        });
+        admitted = await command;
       } catch (error) {
         if (historicalAcknowledgementUnavailable(error)) {
           change({ status: HISTORICAL_ACKNOWLEDGEMENT_MESSAGE });
@@ -787,19 +806,21 @@ export function createAssistantRequestRecord({
         }
         // The message and its references stay in the composer, and the author selects again or sends it.
         if (skillSelectionUnavailable(error)) {
+          const ended = closed;
           restorePrevious(SKILL_UNAVAILABLE_SENTENCE);
-          if (closed) return;
-          selected?.unavailable();
-          await onRefused(error, "skills");
+          if (ended) return;
+          notify(() => selected?.unavailable());
+          await refused(error, "skills");
           return;
         }
         if (error instanceof StoryOSProtocolError
           && error.code === "command_http_error"
           && error.status !== undefined && error.status >= 400 && error.status < 500) {
+          const ended = closed;
           restorePrevious(refusedWith(error, "assistance_unavailable") ? "写作助手当前不可用。你仍可以直接写作。"
             : "本次请求未被接收。请检查当前章节和写作助手状态。");
-          if (closed) return;
-          await onRefused(error, "command");
+          if (ended) return;
+          await refused(error, "command");
           return;
         }
         throw error;
@@ -811,21 +832,18 @@ export function createAssistantRequestRecord({
       }
       const ids = { runId: admitted.effect.run_id, conversationId: admitted.conversation_id };
       const acknowledged = { ...current, ...ids };
-      if (closed) settleLate({ kind: "admitted", correlationId: current.correlationId, ...ids });
-      else keep(acknowledged);
-      // The Run exists, so its references go from the composer also after the end of the module. A failure of a step
-      // of the composer does not stop the Run read.
-      try {
-        clearDraft(current.referenceKeys ?? []);
-        if (!closed) onAdmitted();
-      } catch {
-        // The composer keeps its draft.
-      }
-      await followOf(acknowledged).read("admission");
+      const ended = closed;
+      if (ended) settleStored(current.correlationId, (stored) => ({ ...stored, ...ids }));
+      else record(acknowledged);
+      const reading = followOf(acknowledged).read("admission");
+      publish();
+      // The Run exists, so its references go from the composer also after the end of the module.
+      notify(() => clearDraft(current.referenceKeys ?? []));
+      if (!ended) notify(onAdmitted);
+      await reading;
     })().catch(() => {
       if (!commandSent) {
-        if (storedNew) restorePrevious(SEND_FAILED_SENTENCE);
-        else change({ status: SEND_FAILED_SENTENCE });
+        change({ status: SEND_FAILED_SENTENCE });
       } else if (answeredRecord !== sentRecord) {
         // The sentence of a send with no answer shows only while the module applied no answer of its Run.
         change({ status: RESULT_UNCONFIRMED_SENTENCE });
@@ -843,9 +861,6 @@ export function createAssistantRequestRecord({
     },
     start() {
       if (closed) return;
-      const pageModules = openModules.get(storage) ?? new Map<string, (late: LateAnswer) => boolean>();
-      openModules.set(storage, pageModules);
-      pageModules.set(key, adopt);
       page.addEventListener("pagehide", hide);
       page.addEventListener("pageshow", show);
       const stored = state.reference;
@@ -893,7 +908,6 @@ export function createAssistantRequestRecord({
       follow?.follow.close();
       follow = undefined;
       admission?.cancel();
-      if (openModules.get(storage)?.get(key) === adopt) openModules.get(storage)?.delete(key);
       page.removeEventListener("pagehide", hide);
       page.removeEventListener("pageshow", show);
     },
