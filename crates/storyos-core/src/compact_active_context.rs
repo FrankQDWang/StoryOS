@@ -198,11 +198,12 @@ pub struct CompactionRequestFacts<'a> {
     pub prior_input: crate::PriorInput,
     /// Whether the prior response is a response of this Run with no function call.
     pub prior_response: crate::PriorResponseCalls,
-    /// The output text that the Host gives each call of the prior response that no selected tool
-    /// result answers: the Host sentence for a call of the response with the `finish` call of an
-    /// earlier Run (ADR 0111), and the sentence of an unexecuted call of a last RunStep
-    /// (ADR 0091). The request sends these outputs.
-    pub host_call_outputs: &'a [String],
+    /// The output of each call of the response with the `finish` call of an earlier Run: the
+    /// Host sentence of the call (ADR 0111). The request sends these outputs.
+    pub earlier_run_outputs: &'a [String],
+    /// The output of each call of the prior response that the Host did not execute: the sentence
+    /// of an unexecuted call of a last RunStep (ADR 0091). The request sends these outputs.
+    pub unexecuted_call_outputs: &'a [String],
     /// The Decision position of the RunStep of the request.
     pub decision_position: &'a str,
     /// Whether the Run compacted at an earlier RunStep.
@@ -229,82 +230,52 @@ impl CompactionTrigger {
     }
 }
 
-/// The counted tokens of the text of `record` that the request sends (ADR 0056). A request with
-/// no Tool result sends the new turn: each selected item, each selection reference text, and
-/// each declared target text. A later RunStep sends the outputs of the calls of its prior
-/// response, and the current input again only when the prior response did not read it (ADR 0085).
-/// After a response of the Run with no function call, it sends the Host sentence in place of the
-/// outputs (ADR 0110). The first request of a Run that continues the response with the
-/// `finish` call of an earlier Run sends the output of each call of that response (ADR 0111).
-/// The request continues a prior response, so it does not send the `SKILL.md` of a Skill of the
-/// Conversation (ADR 0089) or the earlier turns of the Conversation (ADR 0102).
+impl<'a> CompactionRequestFacts<'a> {
+    /// The input value of the decision request that the trigger estimates, or `None` when the
+    /// decision Context Assembly does not decode.
+    pub fn sent_input(&self) -> Option<crate::RequestInput> {
+        (self.decision).map(|record| crate::estimated_input(&self.estimate_facts(record)))
+    }
+
+    /// The facts of the estimate of the request with `record`. The trigger estimates a request
+    /// that continues the prior response (ADR 0093).
+    fn estimate_facts(
+        &self,
+        record: &'a crate::CurrentPassageAssemblyRecord,
+    ) -> crate::InputEstimateFacts<'a> {
+        crate::InputEstimateFacts {
+            record,
+            declared_target_texts: self.declared_target_texts,
+            names_prior_response: true,
+            prior_decision_id: self.prior_decision_id,
+            prior_input: self.prior_input,
+            prior_response: self.prior_response,
+            earlier_run_outputs: self.earlier_run_outputs,
+            unexecuted_call_outputs: self.unexecuted_call_outputs,
+            calls: &[],
+        }
+    }
+}
+
+/// The counted tokens of the text of `record` that the request sends (ADR 0056): the counted text
+/// of each item of its input value.
 fn sent_input_tokens(
     record: &crate::CurrentPassageAssemblyRecord,
     facts: &CompactionRequestFacts<'_>,
 ) -> u64 {
-    let current = record.selected.iter().filter(|item| {
-        !crate::is_function_output(record, item)
-            && !crate::is_conversation_skill(record, item)
-            && !crate::is_earlier_turn(record, item)
-    });
-    if let Some(sentence) = facts.prior_response.host_sentence() {
-        let sentence = crate::assemble_context::count_context_item_tokens(sentence);
-        return match facts.prior_input {
-            crate::PriorInput::Current => sentence,
-            crate::PriorInput::Replaced => {
-                input_tokens(current, record, facts.declared_target_texts) + sentence
-            }
-        };
-    }
-    let tool_results = crate::function_outputs(record);
-    let host_call_outputs = facts
-        .host_call_outputs
-        .iter()
-        .map(|output| crate::assemble_context::count_context_item_tokens(output));
-    let outputs: u64 = tool_results
-        .iter()
-        .filter(|(source, _)| facts.prior_decision_id == Some(source.decision_id.as_str()))
-        .map(|(_, item)| item.token_count)
-        .chain(host_call_outputs)
-        .sum();
-    if !tool_results.is_empty() && facts.prior_input == crate::PriorInput::Current {
-        return outputs;
-    }
-    input_tokens(current, record, facts.declared_target_texts) + outputs
-}
-
-/// The counted tokens of `items`, of each selection reference text of `record`, and of each
-/// declared target text.
-fn input_tokens<'r>(
-    items: impl IntoIterator<Item = &'r crate::assemble_context::SelectedProjection>,
-    record: &crate::CurrentPassageAssemblyRecord,
-    declared_target_texts: &[String],
-) -> u64 {
-    let references = record
-        .operation_requirement
-        .selection_references
-        .iter()
-        .flatten()
-        .filter_map(|admitted| admitted.selected_text.as_deref());
-    let sent_texts = references
-        .chain(declared_target_texts.iter().map(String::as_str))
-        .map(crate::assemble_context::count_context_item_tokens);
-    items
-        .into_iter()
-        .map(|item| item.token_count)
-        .chain(sent_texts)
-        .sum()
+    crate::input_estimate::sent_tokens(&facts.estimate_facts(record))
 }
 
 /// Whether the full input of the later request `later` reaches the window after the output
 /// bound. The later request continues no prior response, so each text that it sends counts: the
-/// summary, the current input, and each Tool result (ADR 0093). An unknown window or output bound
-/// gives `false`.
+/// summary, the current input, the call of each function output from `calls`, and each Tool
+/// result (ADR 0093). An unknown window or output bound gives `false`.
 pub fn later_request_too_long(
     model_registration_revision: &str,
     budget_bounds: &str,
     later: &crate::CurrentPassageAssemblyRecord,
     declared_target_texts: &[String],
+    calls: &[crate::CallText],
 ) -> bool {
     conversation_too_long(&CompactionTrigger {
         window_tokens: crate::model_registration(model_registration_revision)
@@ -314,20 +285,24 @@ pub fn later_request_too_long(
             .and_then(crate::BudgetBounds::request_bounds)
             .map(|bounds| u64::from(bounds.max_output_tokens)),
         prior_reported_tokens: Some(0),
-        sent_input_tokens: input_tokens(&later.selected, later, declared_target_texts),
+        sent_input_tokens: crate::input_estimate::sent_tokens(
+            &crate::InputEstimateFacts::full_input(later, declared_target_texts, calls),
+        ),
     })
 }
 
 /// Whether a decision request of a Run of the author is too long when it has no prior response.
-/// Such a request sends its full input with the earlier turns of the Conversation and each Tool
-/// result of the Run, so each text counts (ADR 0056, ADR 0102). The compaction trigger checks a
-/// request that continues a prior response (ADR 0093).
+/// Such a request sends its full input with the earlier turns of the Conversation, the call of
+/// each function output from `calls`, and each Tool result of the Run, so each text counts
+/// (ADR 0056, ADR 0102). The compaction trigger checks a request that continues a prior response
+/// (ADR 0093).
 pub fn full_decision_request_too_long(
     prior_response: bool,
     model_registration_revision: &str,
     budget_bounds: &str,
     decision: &crate::CurrentPassageAssemblyRecord,
     declared_target_texts: &[String],
+    calls: &[crate::CallText],
 ) -> bool {
     !prior_response
         && later_request_too_long(
@@ -335,6 +310,7 @@ pub fn full_decision_request_too_long(
             budget_bounds,
             decision,
             declared_target_texts,
+            calls,
         )
 }
 

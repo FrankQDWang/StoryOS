@@ -521,14 +521,22 @@ pub(crate) async fn settle_one_phase(
         } else {
             run
         };
+        // The check below and the request read the calls of the function outputs of one load.
+        let calls = match run.disclosure_request.as_ref() {
+            Some(record) => {
+                Some(crate::agent_run_output_calls::output_calls(client, claim, record).await?)
+            }
+            None => None,
+        };
         // A background Run does not compact, so its full request must fit (ADR 0056).
-        if run.disclosure_request.as_ref().is_some_and(|record| {
-            run.kind.full_request_too_long(
+        if let (Some(record), Some(calls)) = (run.disclosure_request.as_ref(), calls.as_deref())
+            && run.kind.full_request_too_long(
                 &run.model_registration_revision,
                 &run.budget_bounds,
                 record,
+                calls,
             )
-        }) {
+        {
             let refusal = serde_json::json!({
                 "kind": "execution_refused",
                 "capability": "conversation_too_long"
@@ -561,6 +569,7 @@ pub(crate) async fn settle_one_phase(
                                 Some(_) => PriorContext::Rebuild,
                                 None => PriorContext::Continue,
                             },
+                            calls,
                         )
                         .await?,
                     )))
@@ -609,6 +618,7 @@ pub(crate) async fn settle_one_phase(
                     model_attempt_id: attempt_id,
                 }),
                 PriorContext::Continue,
+                /*calls*/ None,
             )
             .await?,
         ))));

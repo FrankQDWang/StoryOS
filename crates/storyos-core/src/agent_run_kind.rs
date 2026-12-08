@@ -208,15 +208,17 @@ impl AgentRunKind {
         !self.has_conversation() && self != Self::Subrun
     }
 
-    /// Whether the decision request with `record` is too long for a Run of the kind. A
-    /// background Run and a Subrun do not compact. Each of its requests sends its full input and the Tool
-    /// results of the Run. Thus the check of ADR 0056 counts each text of the request. The
-    /// compaction phase checks a request of a Run of the author (ADR 0093).
+    /// Whether the decision request with `record` and the call of each of its function outputs
+    /// `calls` is too long for a Run of the kind. A background Run and a Subrun do not compact.
+    /// Each of its requests sends its full input with the calls and the Tool results of the Run.
+    /// Thus the check of ADR 0056 counts each text of the request. The compaction phase checks a
+    /// request of a Run of the author (ADR 0093).
     pub fn full_request_too_long(
         self,
         model_registration_revision: &str,
         budget_bounds: &str,
         record: &crate::CurrentPassageAssemblyRecord,
+        calls: &[crate::CallText],
     ) -> bool {
         !self.has_conversation()
             && crate::later_request_too_long(
@@ -224,6 +226,7 @@ impl AgentRunKind {
                 budget_bounds,
                 record,
                 &[],
+                calls,
             )
     }
 }

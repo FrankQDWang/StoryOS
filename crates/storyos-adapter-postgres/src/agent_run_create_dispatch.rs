@@ -168,7 +168,9 @@ pub(crate) enum PriorContext {
     Summary,
 }
 
-/// Builds the provider-neutral Create request for the active decision.
+/// Builds the provider-neutral Create request for the active decision. `calls` is the call of
+/// each function output of `record` when the caller already loaded them with
+/// `agent_run_output_calls::output_calls`; with `None`, the request loads them.
 pub(crate) async fn create_request(
     client: &crate::statement_cache::Client,
     claim: &ClaimedAgentRun,
@@ -176,6 +178,7 @@ pub(crate) async fn create_request(
     record: &serde_json::Value,
     attempt: RequestAttempt,
     prior_context: PriorContext,
+    calls: Option<Vec<storyos_core::CallText>>,
 ) -> Result<CreateRequest, CompleteAgentRunError> {
     let assembly = storyos_core::decode_assembly_record(record).ok_or_else(|| {
         CompleteAgentRunError::Unavailable(Box::new(std::io::Error::other(
@@ -220,13 +223,15 @@ pub(crate) async fn create_request(
         ),
         (_, None) | (None, _) => None,
     };
-    let mut tool_outputs = crate::agent_run_tool_result::tool_outputs(
-        client,
-        claim,
+    let calls = match calls {
+        Some(calls) => calls,
+        None => crate::agent_run_output_calls::output_calls(client, claim, &assembly).await?,
+    };
+    let mut tool_outputs = crate::agent_run_output_calls::tool_outputs(
         &assembly,
+        calls,
         prior.as_ref().and_then(|prior| prior.decision_id()),
-    )
-    .await?;
+    );
     if let Some(prior) = &prior {
         tool_outputs.extend(prior.earlier_run_outputs(claim));
     }

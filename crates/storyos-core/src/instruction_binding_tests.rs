@@ -159,7 +159,8 @@ fn the_expected_input_counts_the_item_when_the_request_sends_the_current_input()
             prior_decision_id: None,
             prior_input: crate::PriorInput::Current,
             prior_response: crate::PriorResponseCalls::Other,
-            host_call_outputs: &[],
+            earlier_run_outputs: &[],
+            unexecuted_call_outputs: &[],
             decision_position: "0",
             compacted_earlier: false,
         })

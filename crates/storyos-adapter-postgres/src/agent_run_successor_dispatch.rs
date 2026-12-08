@@ -55,6 +55,7 @@ pub(crate) async fn successor_request(
         &record,
         attempt,
         PriorContext::Continue,
+        /*calls*/ None,
     )
     .await?;
     request.successor_of = run.attempt_id.clone();

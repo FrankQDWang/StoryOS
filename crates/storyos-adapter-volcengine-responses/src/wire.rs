@@ -1,7 +1,10 @@
 //! The exact request body of one Agent Plan Responses Create request.
 
 use storyos_application::{CreateRequest, RequestBounds, ToolOutput, ToolOutputOrigin};
-use storyos_core::{ContextSourceClass, DeclaredTargetKind, RequestInputItem, SelectionReference};
+use storyos_core::{
+    ContextSourceClass, DeclaredTargetKind, REPLACED_INPUT_LABEL, RequestInputItem,
+    SelectionReference,
+};
 
 /// The first Host instructions (ADR 0091): the role and the steps. The paragraph of the limit of
 /// RunSteps and `TOOL_LOOP_RULES_INSTRUCTIONS` follow them. Together they describe the Tools, the
@@ -292,16 +295,6 @@ fn earlier_turns_section(earlier: &storyos_core::EarlierTurns) -> String {
         false => format!("{EARLIER_TURNS_LABEL}:\n{turns}"),
     }
 }
-
-/// The first paragraph of a current input that an incremental continuation sends again, so that
-/// the model reads the current input in place of the input of its earlier steps (ADR 0085).
-pub(crate) const REPLACED_INPUT_LABEL: &str = "\
-The input of this author request changed after your last step. This input replaces the earlier \
-input of this author request: read the working text, the references, and the target blocks only \
-from this input. While a Proposal that you opened for this request has a pending candidate for a \
-block, StoryOS can remove that block from the target blocks. When the text under \"Author \
-request\" is the same as in the earlier input, the author sent no new message and made no new \
-selection.";
 
 /// The canonical JSON body of a streamed request, which is also the committed Wire Payload
 /// Projection. Instructions do not carry forward with a prior response reference, so each

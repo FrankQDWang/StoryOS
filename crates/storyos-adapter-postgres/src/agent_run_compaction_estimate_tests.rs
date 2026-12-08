@@ -1,0 +1,309 @@
+//! The facts that the compaction phase gives the estimate make the same input items as the
+//! decision request that the phase then sends, and the work step of a background Run reads the
+//! calls of its function outputs one time (#2156).
+
+use std::sync::Mutex;
+
+use storyos_adapter_fake_destination::FakeDestination;
+use storyos_application::{
+    ClaimedAgentRun, ConversationSelection, CreatePurpose, DestinationRequest,
+    ModelProviderAdapter, ModelStreamSink, NoContractFaults, Observation, PreDispatchRefusal,
+    PreparedRequest, ProjectScope, RequestAttempt, complete_agent_run,
+};
+use storyos_core::{InputEstimateFacts, RequestInputItem as Item};
+
+use crate::PostgresProjectReader;
+use crate::shared_tests::agent_run_finish_rule::tool_loop_run;
+use crate::shared_tests::agent_run_steering::{AuthorAction, AuthorAt, Moment, queued, steering};
+use crate::shared_tests::author_edit::AUTHOR_EDIT_TEST_LOCK;
+use crate::shared_tests::command_sequence_support::stores;
+use crate::shared_tests::memory_capture::{project, run_capture, start};
+use crate::shared_tests::memory_capture_loop::{record, requests, script};
+use crate::shared_tests::message_counting_proxy::executing_proxy;
+use crate::shared_tests::model_gateway::{Admission, RuntimeClock, assisted_chapter, claim_run};
+use crate::statement_cache::Client;
+
+/// For one decision request: the items of the value that the facts of the estimate of the phase
+/// give, or `None` when the decision Context Assembly does not decode, and the items that the
+/// request sends.
+type Pair = (Option<Vec<Item>>, Vec<Item>);
+
+const CURRENT: Item = Item::CurrentInput {
+    replaces_earlier: false,
+};
+const REPLACED: Item = Item::CurrentInput {
+    replaces_earlier: true,
+};
+
+/// The first request of a Run with no prior response: a full input with no Tool output.
+fn first() -> Pair {
+    agree(vec![CURRENT])
+}
+
+/// A request whose estimate facts and sent request both give `items`.
+fn agree(items: Vec<Item>) -> Pair {
+    (Some(items.clone()), items)
+}
+
+/// The adapter `inner`, which also keeps the `Pair` of each new decision request. The phase
+/// loads its facts before the request is prepared, and the dispatch claim commits after it, so
+/// the loads here read the state that the phase read.
+struct EstimateCheck<'c, A> {
+    inner: A,
+    admin: &'c Client,
+    claim: ClaimedAgentRun,
+    pairs: Mutex<Vec<Pair>>,
+}
+
+impl<A: ModelProviderAdapter + Sync> ModelProviderAdapter for EstimateCheck<'_, A> {
+    const ADAPTERS: &'static [storyos_core::ModelAdapter] = A::ADAPTERS;
+    type Prepared = A::Prepared;
+
+    async fn prepare(
+        &self,
+        request: &DestinationRequest,
+    ) -> Result<PreparedRequest<Self::Prepared>, PreDispatchRefusal> {
+        if let DestinationRequest::Create(create) = request
+            && create.purpose == CreatePurpose::Decision
+            && matches!(create.attempt, RequestAttempt::New)
+        {
+            let (admin, claim) = (self.admin, &self.claim);
+            let run = crate::agent_run_work::load_run_phase(admin, claim)
+                .await
+                .unwrap();
+            let chain = super::summary::prior_chain(admin, claim, &run)
+                .await
+                .unwrap();
+            let targets = super::declared_target_texts(admin, claim, &run)
+                .await
+                .unwrap();
+            // The phase estimates a request that continues the prior response with the facts of
+            // the trigger, and a full input with the facts of its full check.
+            let estimated = match chain.as_ref().filter(|_| super::continues(chain.as_ref())) {
+                Some(chain) => super::request_facts(&run, chain, &targets, false)
+                    .sent_input()
+                    .map(|input| input.items),
+                None => match run.disclosure_request.as_ref() {
+                    Some(record) => {
+                        let calls =
+                            crate::agent_run_output_calls::output_calls(admin, claim, record)
+                                .await
+                                .unwrap();
+                        let facts = InputEstimateFacts::full_input(record, &targets, &calls);
+                        Some(storyos_core::estimated_input(&facts).items)
+                    }
+                    None => None,
+                },
+            };
+            let pair = (estimated, create.input().items);
+            self.pairs.lock().unwrap().push(pair);
+        }
+        self.inner.prepare(request).await
+    }
+
+    async fn exchange(
+        &self,
+        prepared: Self::Prepared,
+        sink: &mut impl ModelStreamSink,
+    ) -> Observation {
+        self.inner.exchange(prepared, sink).await
+    }
+}
+
+/// Claims and completes the Run `run_id` with `inner`, and gives the `Pair` of each new decision
+/// request.
+async fn checked<A: ModelProviderAdapter + Sync>(
+    store: &PostgresProjectReader,
+    admin: &Client,
+    scope: &ProjectScope,
+    run_id: &str,
+    inner: A,
+) -> Vec<Pair> {
+    let claim = claim_run(admin, scope.clone(), run_id.to_owned()).await;
+    let check = EstimateCheck {
+        inner,
+        admin,
+        claim: claim.clone(),
+        pairs: Mutex::new(Vec::new()),
+    };
+    complete_agent_run(store, &check, &NoContractFaults, &RuntimeClock, &claim)
+        .await
+        .unwrap();
+    check.pairs.into_inner().unwrap()
+}
+
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn the_estimate_facts_give_the_items_of_each_sent_decision_request() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, admin) = stores().await;
+    let mut actual = Vec::new();
+
+    // A tool loop: two reads in two RunSteps.
+    {
+        let (scope, chapter_id) = assisted_chapter(&store, "9a1").await;
+        let run_id = Admission {
+            message: "SCRIPT:read_chapter 1;1",
+            ..Default::default()
+        }
+        .admit(&store, &scope, &chapter_id, "9a1")
+        .await;
+        let pairs = checked(&store, &admin, &scope, &run_id, FakeDestination).await;
+        actual.push(("tool loop", pairs));
+    }
+    // A read, and then a full input after each lost response reference.
+    {
+        let (scope, chapter_id) = assisted_chapter(&store, "9ad").await;
+        let run_id = Admission {
+            message: "SCRIPT:read_chapter 1\nSCRIPT:step-reference-expires",
+            ..Default::default()
+        }
+        .admit(&store, &scope, &chapter_id, "9ad")
+        .await;
+        let pairs = checked(&store, &admin, &scope, &run_id, FakeDestination).await;
+        actual.push(("lost reference", pairs));
+    }
+    // A response with no function call, and then a steering input before the request with the
+    // Host sentence.
+    {
+        let (scope, chapter_id) = assisted_chapter(&store, "9a2").await;
+        let run_id = Admission {
+            message: "Revise these passages in the narrator voice. \
+                      SCRIPT:propose_text_before_finish",
+            ..Default::default()
+        }
+        .admit(&store, &scope, &chapter_id, "9a2")
+        .await;
+        let input = steering(&store, &scope, 0x9a2f, &run_id, "Keep the voice.", None).await;
+        let author = AuthorAt::new(
+            &store,
+            Moment::BeforeRequest(3),
+            AuthorAction::Steer(vec![input]),
+        );
+        let pairs = checked(&store, &admin, &scope, &run_id, author).await;
+        actual.push(("host sentence", pairs));
+    }
+    // A steering input while the response with the `finish` call is out: the Run opens again.
+    {
+        let (scope, _, run_id) = queued(&store, "9a3").await;
+        let input = steering(&store, &scope, 0x9a3f, &run_id, "Keep the voice.", None).await;
+        let author = AuthorAt::new(
+            &store,
+            Moment::DuringRequest(1),
+            AuthorAction::Steer(vec![input]),
+        );
+        let pairs = checked(&store, &admin, &scope, &run_id, author).await;
+        actual.push(("steering during the finish response", pairs));
+    }
+    // The next Run of a Conversation after a Run that stopped at its limit with two calls, after
+    // a Run that stopped at its limit with no function call, and after a Run that ended with its
+    // `finish` call.
+    for (name, [first, limited, next], script) in [
+        (
+            "after the limit",
+            ["9a4", "9a5", "9a6"],
+            "SCRIPT:never_finish",
+        ),
+        (
+            "after no function call",
+            ["9aa", "9ab", "9ac"],
+            "SCRIPT:always_text",
+        ),
+        (
+            "after the finish call",
+            ["9a7", "9a8", "9a9"],
+            "Help with this passage.",
+        ),
+    ] {
+        let (scope, chapter_id, _, _) =
+            tool_loop_run(&store, &admin, [first, limited], script, None, false).await;
+        let run_id = Admission {
+            message: "Help again.",
+            conversation: ConversationSelection::Existing {
+                conversation_id: format!("018f0000-0000-7001-8000-00000006{limited}6"),
+            },
+            ..Default::default()
+        }
+        .admit(&store, &scope, &chapter_id, next)
+        .await;
+        let pairs = checked(&store, &admin, &scope, &run_id, FakeDestination).await;
+        actual.push((name, pairs));
+    }
+
+    let sentence = Item::HostSentence(storyos_core::NO_FUNCTION_CALL_INPUT);
+    assert_eq!(
+        actual,
+        vec![
+            (
+                "tool loop",
+                vec![
+                    first(),
+                    agree(vec![Item::CallOutput(0)]),
+                    agree(vec![Item::CallOutput(1)]),
+                ]
+            ),
+            (
+                "lost reference",
+                vec![
+                    first(),
+                    agree(vec![Item::CallOutput(0)]),
+                    agree(vec![CURRENT, Item::FunctionCall(0), Item::CallOutput(0)]),
+                ]
+            ),
+            (
+                "host sentence",
+                vec![
+                    first(),
+                    agree(vec![REPLACED, Item::CallOutput(0)]),
+                    agree(vec![sentence]),
+                    agree(vec![REPLACED, sentence]),
+                ]
+            ),
+            (
+                "steering during the finish response",
+                vec![first(), agree(vec![REPLACED, Item::CallOutput(0)])]
+            ),
+            (
+                "after the limit",
+                vec![agree(vec![
+                    CURRENT,
+                    Item::UnexecutedCallOutput(0),
+                    Item::UnexecutedCallOutput(1),
+                ])]
+            ),
+            ("after no function call", vec![agree(vec![CURRENT])]),
+            (
+                "after the finish call",
+                vec![agree(vec![CURRENT, Item::CallOutput(0)])]
+            ),
+        ]
+    );
+}
+
+/// Each RunStep of a background Run whose request has a function output reads the calls of those
+/// outputs one time: the full-request check and the request use the same read.
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn each_run_step_of_a_background_run_reads_the_calls_of_its_outputs_one_time() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (_store, admin) = stores().await;
+    let (proxy_url, executed) = executing_proxy(
+        &std::env::var("STORYOS_TEST_DATABASE_URL")
+            .expect("run through scripts/verify-project-scope.sh"),
+    );
+    let store = PostgresProjectReader::new(proxy_url);
+    let (scope, _, source) = project(&store, &admin, "9ae").await;
+    // Two refused calls, then the settled list: the second and the third request have outputs.
+    let edit = ("propose_edit", serde_json::json!({"reason": "改写"}));
+    let observation = serde_json::json!({"type": "other", "title": "林舟", "text": "雨夜。"});
+    let input = script(&[edit.clone(), edit, record(serde_json::json!([observation]))]);
+    let started = start(&store, &scope, &source, &input).await.unwrap();
+    executed.lock().unwrap().clear();
+    run_capture(&store, &admin, &scope, &started.run_id).await;
+
+    let reads = (executed.lock().unwrap().iter())
+        .filter(|text| text.contains("AS input(tool_call_id, call_id, ordinal)"))
+        .count();
+    let sent = requests(&admin, &started.run_id).await;
+    assert_eq!((sent.as_array().map(Vec::len), reads), (Some(3), 2));
+}

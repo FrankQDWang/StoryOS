@@ -67,9 +67,12 @@ pub(crate) struct PriorChain {
     pub prior_input: storyos_application::PriorInput,
     /// What the prior response called, for the RunStep of the request.
     pub prior_response: storyos_application::PriorResponseCalls,
-    /// The output text that the Host gives each call of the prior response with no ToolCall of
-    /// this Run, as `PriorResponse::host_call_outputs` gives it.
-    pub host_call_outputs: Vec<String>,
+    /// The output of each call of the response with the `finish` call of an earlier Run, as
+    /// `PriorResponse::earlier_run_outputs` gives it.
+    pub earlier_run_outputs: Vec<String>,
+    /// The output of each call of the prior response that the Host did not execute, as
+    /// `PriorResponse::unexecuted_call_outputs` gives it.
+    pub unexecuted_call_outputs: Vec<String>,
 }
 
 /// The prior binding that the current continuation decision selects, or `None` when the decision
@@ -126,8 +129,11 @@ pub(crate) async fn prior_chain(
     )
     .await?;
     let prior_response = prior.calls(claim, crate::agent_run_finish_rule::run_step_place(run)?);
-    let host_call_outputs =
-        prior.host_call_outputs(claim, crate::agent_run_finish_rule::run_step_place(run)?);
+    let earlier_run_outputs = (prior.earlier_run_outputs(claim).into_iter())
+        .map(|output| output.output)
+        .collect();
+    let unexecuted_call_outputs =
+        prior.unexecuted_call_outputs(crate::agent_run_finish_rule::run_step_place(run)?);
     Ok(Some(PriorChain {
         model_attempt_id: row.get(/*idx*/ 0),
         reference: row.get(/*idx*/ 1),
@@ -137,7 +143,8 @@ pub(crate) async fn prior_chain(
         decision_id: row.get(/*idx*/ 3),
         prior_input: continuation.prior_input,
         prior_response,
-        host_call_outputs,
+        earlier_run_outputs,
+        unexecuted_call_outputs,
     }))
 }
 
@@ -201,10 +208,11 @@ async fn waiting_outputs(
     )
     .await?;
     let mut outputs = match decision {
-        Some(decision) => {
-            crate::agent_run_tool_result::tool_outputs(client, claim, decision, prior.decision_id())
-                .await?
-        }
+        Some(decision) => crate::agent_run_output_calls::tool_outputs(
+            decision,
+            crate::agent_run_output_calls::output_calls(client, claim, decision).await?,
+            prior.decision_id(),
+        ),
         None => Vec::new(),
     };
     outputs.retain(|output| output.origin == ToolOutputOrigin::PriorResponse);

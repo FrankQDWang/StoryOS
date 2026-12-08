@@ -214,7 +214,7 @@ fn the_full_request_of_a_background_run_is_refused_at_the_window() {
                 AGENT_PLAN_REGISTRATION.revision,
                 HOST_FAKE_TOOL_LOOP_REGISTRATION.revision,
             ]
-            .map(|revision| kind.full_request_too_long(revision, bounds, &record))
+            .map(|revision| kind.full_request_too_long(revision, bounds, &record, &[]))
         })
     };
     assert_eq!(

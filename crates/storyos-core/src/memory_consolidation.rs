@@ -220,7 +220,14 @@ pub fn pass_observation_count(
             observations: &input.observations[..count],
             ..input.clone()
         });
-        !crate::later_request_too_long(model_registration_revision, budget_bounds, &record, &[])
+        // The first request of a pass has no function output, so it sends no call.
+        !crate::later_request_too_long(
+            model_registration_revision,
+            budget_bounds,
+            &record,
+            &[],
+            &[],
+        )
     };
     // The expected input grows with the count, so a binary search finds the largest count.
     let (mut low, mut high) = (0, input.observations.len());

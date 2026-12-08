@@ -12,13 +12,14 @@ use super::{CompactionState, complete_unavailable, unavailable};
 /// The Context Assembly of the later request of `staged`. The summary request continued its
 /// prior response and sent the outputs of the calls of that response, so they keep their exact
 /// form. Each other result went to the model in an earlier decision request, so it is a stub.
-/// The recent author messages of the earlier Runs go before the current input (ADR 0093).
+/// The recent author messages of the earlier Runs go before the current input (ADR 0093). It also
+/// gives the call of each function output of the later request, from the same loaded ToolCalls.
 pub(super) async fn later_record(
     client: &crate::statement_cache::Client,
     claim: &ClaimedAgentRun,
     decision: &CurrentPassageAssemblyRecord,
     staged: &CompactionState,
-) -> Result<CurrentPassageAssemblyRecord, CompleteAgentRunError> {
+) -> Result<(CurrentPassageAssemblyRecord, Vec<storyos_core::CallText>), CompleteAgentRunError> {
     let prior = crate::agent_run_prior_response::PriorResponse::load(
         client,
         claim,
@@ -33,7 +34,8 @@ pub(super) async fn later_record(
         &results.later_request_candidates(prior.decision_id()),
     );
     keep_earlier_author_messages(&mut later, &super::messages::load(client, claim).await?);
-    Ok(later)
+    let calls = results.calls_of(&later)?;
+    Ok((later, calls))
 }
 
 /// Records on the staged compaction each ToolCall whose result the later request `later` sends
