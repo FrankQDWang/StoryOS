@@ -43,7 +43,8 @@ BROKER = "openai-codex/codex/.*/scripts/app-server-broker.mjs"
 LAST_ROUND = f"""PR {{pr}} had {ROUNDS} review rounds, and a fourth round is not permitted.
 Send the open blocking findings to the coordinator session. The coordinator can accept a small fix:
 1. The coordinator reviews the fix in a PR comment that names the new head.
-2. Add a test that fails before the fix.
+2. Add a test that fails before the fix. A fix that changes only documents, comments, or the PR body has no such test:
+   the review comment gives the source that proves each corrected sentence.
 3. Run make check on the new head, put its Check Evidence Line in the PR body, and let the GitHub verify check pass.
 Then the coordinator review comment replaces the verdicts of round {ROUNDS}."""
 # A change to the diff of the ticket after a passed round needs a new round. A merge of the base does not.

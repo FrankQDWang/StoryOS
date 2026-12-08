@@ -26,7 +26,6 @@ The author approved these items for all work. Do them without a question:
 - The ticket pull request goes into the integration branch. Its body starts with `Closes #<ticket>. Parent: #<specification>.`, so that `make review` finds the ticket.
 - The aggregate pull request goes from the integration branch to `main`. Its body has a `Closes #<issue>` line for the specification and for each delivered ticket. It has no closing reference for an unmet product stage gate or for another specification.
 - Implementation commits go to `main` only through the aggregate pull request. Each merge is an ordinary merge commit, unless the specification requires another method.
-- GitHub closes linked issues only for a pull request into the default branch.
 
 ## Ticket life cycle
 
@@ -169,7 +168,7 @@ Then it sends the [review prompt](review-prompt.md) and the request to one new r
 When round 3 has open blocking findings, send them to the coordinator, which can accept a small fix:
 
 1. The coordinator reviews the fix in a pull request comment that names the new head.
-2. The fix adds a test that fails before the fix.
+2. The fix adds a test that fails before the fix. A fix that changes only documents, comments, or the pull request body has no such test: the review comment gives the source that proves each corrected sentence.
 3. The new head meets the conditions 1 and 2 of the [merge gate](#merge-gate).
 
 Then the coordinator review comment replaces the verdicts of round 3.
