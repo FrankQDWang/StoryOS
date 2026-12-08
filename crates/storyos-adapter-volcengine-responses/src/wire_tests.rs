@@ -1,5 +1,7 @@
 use super::*;
-use storyos_application::{DeclaredTarget, DestinationRequest, RequestAttempt, RequestContextItem};
+use storyos_application::{
+    DeclaredTarget, DestinationRequest, PriorInput, RequestAttempt, RequestContextItem,
+};
 use storyos_core::{
     AdmittedSelection, CompactionRequestFacts, CompactionTrigger, DeclaredTargetKind, TextPoint,
 };

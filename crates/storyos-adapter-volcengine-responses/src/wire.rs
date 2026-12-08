@@ -1,9 +1,7 @@
 //! The exact request body of one Agent Plan Responses Create request.
 
-use storyos_application::{
-    CreateRequest, PriorInput, PriorResponseCalls, RequestBounds, ToolOutput, ToolOutputOrigin,
-};
-use storyos_core::{ContextSourceClass, DeclaredTargetKind, SelectionReference};
+use storyos_application::{CreateRequest, RequestBounds, ToolOutput, ToolOutputOrigin};
+use storyos_core::{ContextSourceClass, DeclaredTargetKind, RequestInputItem, SelectionReference};
 
 /// The first Host instructions (ADR 0091): the role and the steps. The paragraph of the limit of
 /// RunSteps and `TOOL_LOOP_RULES_INSTRUCTIONS` follow them. Together they describe the Tools, the
@@ -453,15 +451,9 @@ pub(crate) fn create_body(
     storyos_core::canonical_json(&body)
 }
 
-/// The input items, with `text` as the user message. A prior response reference holds the user
-/// message and the calls of that response, so an incremental continuation sends only their
-/// outputs. When the current input changed after the prior response read it, the outputs follow
-/// the current input, and the current input says that it replaces the earlier input. Each call of
-/// the prior response that the Host did not execute gets its output last (ADR 0091).
-/// After a response of the Run with no function call, the Host sentence takes the place of the
-/// outputs, and the request does not send the author request again (ADR 0110). The
-/// first request of a Run after a Run that ended at its `finish` call sends the current input and
-/// then the output of each call of that response (ADR 0111).
+/// The input items of the request in their wire form, with `text` as the user message
+/// (`CreateRequest::input`). A current input that replaces the earlier input has the label that
+/// says so (ADR 0085).
 pub(crate) fn input(request: &CreateRequest, text: &str) -> serde_json::Value {
     let message = |text: String| {
         serde_json::json!({
@@ -469,58 +461,30 @@ pub(crate) fn input(request: &CreateRequest, text: &str) -> serde_json::Value {
             "content": [{"type": "input_text", "text": text}],
         })
     };
-    let replaced = request.previous_response_reference.is_some()
-        && request.prior_input == PriorInput::Replaced;
-    let current = || match replaced {
-        true => message(format!("{REPLACED_INPUT_LABEL}\n\n{text}")),
-        false => message(text.to_owned()),
-    };
     let output = |call_id: &str, output: &str| serde_json::json!({"type": "function_call_output", "call_id": call_id, "output": output});
-    if let Some(sentence) = request.host_sentence() {
-        let sentence = message(sentence.to_owned());
-        return replaced
-            .then(current)
-            .into_iter()
-            .chain([sentence])
-            .collect();
-    }
     let unexecuted_output = request.run_step.unexecuted_call_output();
-    let unexecuted = request
-        .unexecuted_call_ids
-        .iter()
-        .map(|call_id| output(call_id, &unexecuted_output));
-    if request.tool_outputs.is_empty() {
-        return std::iter::once(current()).chain(unexecuted).collect();
-    }
-    if request.previous_response_reference.is_some() {
-        // The first request of a Run that continues the response with the `finish` call of an
-        // earlier Run sends its new input before the outputs (ADR 0111).
-        let new_input = replaced || request.prior_response == PriorResponseCalls::EarlierRun;
-        return new_input
-            .then(current)
-            .into_iter()
-            .chain(
-                request
-                    .tool_outputs
-                    .iter()
-                    .filter(|item| item.origin == ToolOutputOrigin::PriorResponse)
-                    .map(|item| output(&item.call_id, &item.output)),
-            )
-            .chain(unexecuted)
-            .collect();
-    }
-    let message = message(text.to_owned());
-    let calls = request.tool_outputs.iter().map(|item| {
-        serde_json::json!({"type": "function_call", "call_id": item.call_id,
-                           "name": item.name, "arguments": item.arguments})
-    });
-    let outputs = request
-        .tool_outputs
-        .iter()
-        .map(|item| output(&item.call_id, &item.output));
-    std::iter::once(message)
-        .chain(calls)
-        .chain(outputs)
+    (request.input().items.into_iter())
+        .map(|item| match item {
+            RequestInputItem::CurrentInput {
+                replaces_earlier: true,
+            } => message(format!("{REPLACED_INPUT_LABEL}\n\n{text}")),
+            RequestInputItem::CurrentInput {
+                replaces_earlier: false,
+            } => message(text.to_owned()),
+            RequestInputItem::HostSentence(sentence) => message(sentence.to_owned()),
+            RequestInputItem::FunctionCall(position) => {
+                let item = &request.tool_outputs[position];
+                serde_json::json!({"type": "function_call", "call_id": item.call_id,
+                                   "name": item.name, "arguments": item.arguments})
+            }
+            RequestInputItem::CallOutput(position) => {
+                let item = &request.tool_outputs[position];
+                output(&item.call_id, &item.output)
+            }
+            RequestInputItem::UnexecutedCallOutput(position) => {
+                output(&request.unexecuted_call_ids[position], &unexecuted_output)
+            }
+        })
         .collect()
 }
 

@@ -272,8 +272,12 @@ struct NoCallRun {
 }
 
 /// A Run of the fake model with `message` in a new Project of `prefix`, which the author steers
-/// with `steering_input` before the third request when it is `Some`.
-async fn no_call_run(prefix: &str, message: &str, steering_input: Option<&str>) -> NoCallRun {
+/// with the text of `steering_input` at its moment when it is `Some`.
+async fn no_call_run(
+    prefix: &str,
+    message: &str,
+    steering_input: Option<(Moment, &str)>,
+) -> NoCallRun {
     let (store, admin) = stores().await;
     let (scope, chapter_id) = assisted_chapter(&store, prefix).await;
     let run_id = Admission {
@@ -282,18 +286,15 @@ async fn no_call_run(prefix: &str, message: &str, steering_input: Option<&str>) 
     }
     .admit(&store, &scope, &chapter_id, prefix)
     .await;
-    let inputs = match steering_input {
-        Some(text) => {
+    let (moment, inputs) = match steering_input {
+        Some((moment, text)) => {
             let suffix = u16::from_str_radix(&format!("{prefix}f"), 16).unwrap();
-            vec![steering(&store, &scope, suffix, &run_id, text, None).await]
+            let input = steering(&store, &scope, suffix, &run_id, text, None).await;
+            (moment, vec![input])
         }
-        None => Vec::new(),
+        None => (Moment::BeforeRequest(1), Vec::new()),
     };
-    let author = AuthorAt::new(
-        &store,
-        Moment::BeforeRequest(3),
-        AuthorAction::Steer(inputs),
-    );
+    let author = AuthorAt::new(&store, moment, AuthorAction::Steer(inputs));
     let adapter = RealWire::new(author);
     settle(&store, &admin, &scope, &run_id, &adapter)
         .await
@@ -451,7 +452,7 @@ async fn a_steering_input_goes_before_the_host_sentence() {
     let run = no_call_run(
         "152",
         "Revise these passages in the narrator voice. SCRIPT:propose_text_before_finish",
-        Some("Keep the voice."),
+        Some((Moment::BeforeRequest(3), "Keep the voice.")),
     )
     .await;
 
@@ -483,6 +484,46 @@ async fn a_steering_input_goes_before_the_host_sentence() {
             AgentRunStatus::Completed,
             1,
             true,
+        )
+    );
+}
+
+/// A steering input arrives before the request with the Host sentence of a Run with no settled
+/// ToolCall. The prior response read the current input, so the request that reads the steering
+/// input sends only the Host sentence, and not the text of the steering input (#2152).
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn a_steering_input_before_the_host_sentence_of_a_run_with_no_tool_call_is_not_sent() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let run = no_call_run(
+        "154",
+        "SCRIPT:text_first",
+        Some((Moment::BeforeRequest(2), "Keep the voice.")),
+    )
+    .await;
+    let sends_the_steering_input = (run.inputs.iter())
+        .map(|input| input.to_string().contains("Keep the voice."))
+        .collect::<Vec<_>>();
+
+    // The input stops the prepared request of RunStep 1. The request that reads it sends the
+    // Host sentence again, and the fake destination records the same. The code before #2152
+    // gives the same values.
+    assert_eq!(
+        (
+            run.requests,
+            run.recorded,
+            sends_the_steering_input,
+            run.status
+        ),
+        (
+            json!([
+                ["decision", false, ["message"]],
+                ["decision", true, ["no_function_call"]],
+                ["decision", true, ["no_function_call"]],
+            ]),
+            json!([[true, null, false], [false, NO_FUNCTION_CALL_INPUT, false]]),
+            vec![false, false, false],
+            AgentRunStatus::Completed,
         )
     );
 }
