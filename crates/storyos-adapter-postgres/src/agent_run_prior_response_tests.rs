@@ -10,7 +10,7 @@ use storyos_application::{
     AgentRunDecisionInspect, AgentRunReadSelection, AgentRunReadStore, ConversationSelection,
     CreatePurpose, CreateRequest, DestinationRequest, DispatchClaim, ModelProviderAdapter,
     ModelStreamSink, NoContractFaults, Observation, PreDispatchRefusal, PreparedRequest,
-    RequestAttempt, RequestRoute, complete_agent_run,
+    RequestAttempt, RequestRoute, SteerAgentRunInput, complete_agent_run,
 };
 use storyos_contracts::ProseChangeLocationOutcome;
 use storyos_core::{
@@ -20,10 +20,11 @@ use storyos_core::{
 
 use crate::shared_tests::agent_run_finish_rule::tool_loop_run;
 use crate::shared_tests::agent_run_steering::{
-    AuthorAction, AuthorAt, Moment, queued, settle, steering,
+    AuthorAction, AuthorAt, Creates, Moment, queued, settle, steering,
 };
 use crate::shared_tests::author_edit::AUTHOR_EDIT_TEST_LOCK;
-use crate::shared_tests::command_sequence_support::stores;
+use crate::shared_tests::command_sequence_steer_agent_run::STEER_AGENT_RUN;
+use crate::shared_tests::command_sequence_support::{CommandCall, issued, stores};
 use crate::shared_tests::model_gateway::{Admission, RuntimeClock, assisted_chapter, claim_run};
 
 /// The adapter `inner`, which also keeps the input of each Create request in the body that the
@@ -251,6 +252,124 @@ async fn the_next_run_sends_the_author_request_and_answers_each_call_of_the_earl
             "{script}"
         );
     }
+}
+
+/// The fake model of the tool loop profile. While the first Create request is out, the author
+/// sends `steering`, and the request is not submitted.
+struct NotSubmittedFirst<'a> {
+    store: &'a crate::PostgresProjectReader,
+    steering: CommandCall<SteerAgentRunInput>,
+    creates: Creates,
+}
+
+impl ModelProviderAdapter for NotSubmittedFirst<'_> {
+    const ADAPTERS: &'static [storyos_core::ModelAdapter] = FakeDestination::ADAPTERS;
+    type Prepared = (
+        Option<usize>,
+        <FakeDestination as ModelProviderAdapter>::Prepared,
+    );
+
+    async fn prepare(
+        &self,
+        request: &DestinationRequest,
+    ) -> Result<PreparedRequest<Self::Prepared>, PreDispatchRefusal> {
+        let create = self.creates.count(request);
+        let prepared = FakeDestination.prepare(request).await?;
+        Ok(PreparedRequest {
+            prepared: (create, prepared.prepared),
+            projection: prepared.projection,
+        })
+    }
+
+    async fn exchange(
+        &self,
+        (create, prepared): Self::Prepared,
+        sink: &mut impl ModelStreamSink,
+    ) -> Observation {
+        if create == Some(1) {
+            let call = &self.steering;
+            self.store
+                .steer_agent_run(&call.envelope, &call.input)
+                .await
+                .unwrap();
+            return Observation::NotSubmitted;
+        }
+        FakeDestination.exchange(prepared, sink).await
+    }
+}
+
+/// The first request of a Run that continues the response of an earlier Run is not submitted,
+/// and a Steering Input opens the next RunStep. Its request continues the same response of the
+/// earlier Run, so it sends the current input with no label, and then the result of the `finish`
+/// call (#2158).
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn a_steering_input_after_a_request_that_was_not_submitted_goes_with_no_label() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, admin) = stores().await;
+    let (scope, chapter_id, _, _) = tool_loop_run(
+        &store,
+        &admin,
+        ["d04", "d05"],
+        "Help with this passage.",
+        None,
+        false,
+    )
+    .await;
+    let conversation_id = "018f0000-0000-7001-8000-00000006d056".to_owned();
+    let run_id = Admission {
+        message: "Help again.",
+        conversation: ConversationSelection::Existing {
+            conversation_id: conversation_id.clone(),
+        },
+        ..Default::default()
+    }
+    .admit(&store, &scope, &chapter_id, "d06")
+    .await;
+    let input = SteerAgentRunInput {
+        run_id: run_id.clone(),
+        conversation_id,
+        author_message: "Keep the voice.".to_owned(),
+        selection_references: None,
+    };
+    let adapter = RealWire::new(NotSubmittedFirst {
+        store: &store,
+        steering: issued(&store, &scope, 0xd06f, &STEER_AGENT_RUN, input).await,
+        creates: Creates::default(),
+    });
+    settle(&store, &admin, &scope, &run_id, &adapter)
+        .await
+        .unwrap();
+    let texts: Vec<String> = (adapter.inputs().iter()).map(Value::to_string).collect();
+    let sends = |text: &str| {
+        (texts.iter())
+            .map(|input| input.contains(text))
+            .collect::<Vec<_>>()
+    };
+    let label = serde_json::to_string(storyos_core::REPLACED_INPUT_LABEL).unwrap();
+    let record = store
+        .read_agent_run(&scope, &run_id, &AgentRunReadSelection::Current)
+        .await
+        .unwrap()
+        .unwrap();
+
+    assert_eq!(
+        (
+            sends("Keep the voice."),
+            sends(label.trim_matches('"')),
+            adapter.requests(),
+            record.status
+        ),
+        (
+            vec![false, true],
+            vec![false, false],
+            json!([
+                ["decision", true, ["message", ["output", "call_finish"]]],
+                ["decision", true, ["message", ["output", "call_finish"]]],
+            ]),
+            AgentRunStatus::Completed,
+        )
+    );
 }
 
 /// The facts of one Run of `no_call_run`.
@@ -489,12 +608,13 @@ async fn a_steering_input_goes_before_the_host_sentence() {
 }
 
 /// A steering input arrives after a response with no function call of a Run with no settled
-/// ToolCall. The check for a changed current input finds no `tool_results` and gives `false`
-/// before it compares the input digests, so the next request sends only the Host sentence, and
-/// not the text of the steering input (#2152).
+/// ToolCall. The request that reads it continues a response of the same Run, so it compares the
+/// current input with the input that the response read, and it sends the changed current input
+/// with the label of a replaced input before the Host sentence (#2158).
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
-async fn a_steering_input_before_the_host_sentence_of_a_run_with_no_tool_call_is_not_sent() {
+async fn a_steering_input_before_the_host_sentence_of_a_run_with_no_tool_call_goes_with_the_label()
+{
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let run = no_call_run(
         "154",
@@ -502,28 +622,33 @@ async fn a_steering_input_before_the_host_sentence_of_a_run_with_no_tool_call_is
         Some((Moment::BeforeRequest(2), "Keep the voice.")),
     )
     .await;
-    let sends_the_steering_input = (run.inputs.iter())
-        .map(|input| input.to_string().contains("Keep the voice."))
-        .collect::<Vec<_>>();
+    let texts: Vec<String> = (run.inputs.iter()).map(Value::to_string).collect();
+    let sends = |text: &str| {
+        (texts.iter())
+            .map(|input| input.contains(text))
+            .collect::<Vec<_>>()
+    };
+    let label = serde_json::to_string(storyos_core::REPLACED_INPUT_LABEL).unwrap();
 
     // The input stops the prepared request of RunStep 1. The request that reads it sends the
-    // Host sentence again, and the fake destination records the same. The code before #2152
-    // gives the same values.
+    // current input with the label and the steering input, and then the Host sentence.
     assert_eq!(
         (
             run.requests,
             run.recorded,
-            sends_the_steering_input,
+            sends("Keep the voice."),
+            sends(label.trim_matches('"')),
             run.status
         ),
         (
             json!([
                 ["decision", false, ["message"]],
                 ["decision", true, ["no_function_call"]],
-                ["decision", true, ["no_function_call"]],
+                ["decision", true, ["message", "no_function_call"]],
             ]),
-            json!([[true, null, false], [false, NO_FUNCTION_CALL_INPUT, false]]),
-            vec![false, false, false],
+            json!([[true, null, false], [true, NO_FUNCTION_CALL_INPUT, false]]),
+            vec![false, false, true],
+            vec![false, false, true],
             AgentRunStatus::Completed,
         )
     );

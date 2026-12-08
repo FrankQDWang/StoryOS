@@ -379,15 +379,16 @@ async fn stored_tool_calls(
         .collect()
 }
 
-/// True when the active RunStep is a `tool_result_continuation` and the input that its request
-/// sends, other than its Tool outputs, differs from the input of the function request Attempt
-/// before it. The input is all that the model reads: the selected Context text, the declared
-/// targets, the selection references, and the passage input. `author_message` is the message that
-/// the RunStep reads, with each steering input. The prior response read the input of that
-/// Attempt, so an incremental request sends a changed input again (ADR 0085).
+/// True when the request of the active RunStep continues the response of `prior_binding_id` of
+/// the same Run, and its current input differs from the input of the Attempt of that response.
+/// The input is all that the model reads: the selected Context text, the declared targets, the
+/// selection references, and the passage input. `author_message` is the message that the RunStep
+/// reads, with each Steering Input. A request that continues a response of an earlier Run, or no
+/// response, sends the current input as the input of the Run (ADR 0085, #2158).
 pub(crate) async fn continuation_input_changed(
     client: &crate::statement_cache::Client,
     claim: &ClaimedAgentRun,
+    prior_binding_id: Option<&str>,
     author_message: &str,
 ) -> Result<bool, CompleteAgentRunError> {
     let Some(row) = client
@@ -400,19 +401,18 @@ pub(crate) async fn continuation_input_changed(
                      requirement.decision_position) =
                     (run.owner_user_id, run.project_id, run.run_id, run.active_decision_position)
                 AND requirement.requirement_role = 'primary'
-               LEFT JOIN storyos.model_attempts AS attempt
+               JOIN storyos.model_attempts AS attempt
                  ON (attempt.owner_user_id, attempt.project_id, attempt.run_id) =
                     (run.owner_user_id, run.project_id, run.run_id)
-                AND attempt.attempt_role = 'decision'
-                AND attempt.decision_position = run.active_decision_position - 1
+                AND attempt.continuation_binding_id = $4::text::uuid
               WHERE run.owner_user_id = $1::text::uuid
                 AND run.project_id = $2::text::uuid
-                AND run.run_id = $3::text::uuid
-                AND requirement.payload #> '{operation_requirement,tool_results}' IS NOT NULL",
+                AND run.run_id = $3::text::uuid",
             &[
                 &claim.project_scope.owner_user_id.as_ref(),
                 &claim.project_scope.project_id.as_ref(),
                 &claim.run_id,
+                &prior_binding_id,
             ],
         )
         .await

@@ -57,6 +57,7 @@ pub(crate) async fn decide_continuation(
             match crate::agent_run_tool_result::continuation_input_changed(
                 client,
                 claim,
+                known_prior_binding_id.as_deref(),
                 author_message,
             )
             .await?
