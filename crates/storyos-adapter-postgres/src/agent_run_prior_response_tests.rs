@@ -404,7 +404,6 @@ async fn the_request_after_a_response_with_no_function_call_sends_the_host_sente
             json!([
                 [true, null, false],
                 [true, null, true],
-                // The Host sentence of ADR 0111.
                 [
                     false,
                     "Your last response had no function call, and the author does not see its \

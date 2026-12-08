@@ -13,5 +13,6 @@ The proof of the product position (ADR 0096) is that the author writes the own n
 ## Consequences
 
 - An instance that holds data has no public origin without a password at the proxy. This changes the public HTTPS profile of ADR 0023 for this deployment.
+- Only the author puts the database password, the proxy password, and the model key into their files on the instance, and no agent reads those files.
 - The real model route on the VPS stays for the personal use of the author (ADR 0048). A commercial use needs another route and a new ADR.
 - These stay open: a login product, a second User, and each form of access for other people; the hosted recovery acceptance of ADR 0021 and the controlled-cloud handoff (`PASS-CLOUD`); and Project Restore, because the daily dump is a backup of the whole database. A paid plan with provider backups does not replace the daily dump.
