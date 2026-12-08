@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import type { GetAgentRunResponse } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import {
-  createAssistantRequestRecord, SEND_FAILED_SENTENCE, type RequestReference, type SendInput,
+  createAssistantRequestRecord, type RequestReference, type SendInput,
 } from "../../src/assistant-request-record.ts";
 import { runWatchFake } from "../browser-source/run-watch-fake.ts";
 
@@ -26,16 +26,20 @@ const PROPOSAL = id("301");
 const P = `/api/v1/projects/${scope.project_id}`;
 const RUN_READ = `GET ${P}/agent-runs/${RUN}`;
 const WATCH = `${RUN_READ}/watch`;
-const ACTIVITY = `GET ${P}/activity`;
+/** The search of the Activity of a Snapshot for the Run ID of a record. */
+const activityOf = (snapshotId: string) =>
+  `GET ${P}/activity?snapshot_id=${snapshotId}&protocol_release=storyos.public.release.1`;
 const TREE = `GET ${P}/manuscript/tree`;
 const CHALLENGE = `POST ${P}/anti-forgery-challenges`;
 const CREATE = `POST ${P}/agent-runs`;
 const NEW_RUN_READ = `GET ${P}/agent-runs/${NEW_RUN}`;
 const OPEN = (conversationId: string) => `GET ${P}/conversations/${conversationId}`;
 const OTHER_RUN_READ = `GET ${P}/agent-runs/${OTHER_RUN}`;
+const OTHER_WATCH = `${OTHER_RUN_READ}/watch`;
 const PROPOSAL_READ = `GET ${P}/proposals/${PROPOSAL}`;
 const OPEN_FAILED = "无法打开这段对话，请稍后再试。";
 const REFUSED = "本次请求未被接收。请检查当前章节和写作助手状态。";
+const SEND_FAILED = "无法提交请求，请稍后再试。";
 
 const json = (body: object, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
@@ -58,29 +62,39 @@ const conversationRead = (conversationId: string, runId: string) => ({ ...conver
   conversation_id: conversationId, completeness: "complete",
   runs: [{ ...conversation.runs[0], run_id: runId, chapter_id: CHAPTER, author_message: "Earlier." }] });
 const otherRun = runRead("completed", { run_id: OTHER_RUN, conversation_id: OTHER, decision: DONE.decision });
+const DONE_NEW = { ...DONE, run_id: NEW_RUN };
 const treeRead = { ...tree, project_scope: scope, snapshot: { ...tree.snapshot, project_scope: scope } };
 const admitted = { ...created, project_scope: scope, conversation_id: CONVERSATION,
   effect: { ...created.effect, run_id: NEW_RUN, conversation_id: CONVERSATION } };
 const challenge = fixture<object>("create-project-command-challenge.json");
+const NOT_FOUND = { schema_id: "storyos.problem.v1", code: "resource_unavailable", message: "No." };
+/** The Activity of a Snapshot with the creation of the Run `runId` for the record `correlationId`. */
+const activity = (correlationId: string, runId: string) => `data: ${JSON.stringify({ event_kind: "agent_run_created",
+  correlation_id: correlationId, project_scope: scope, payload: { run_id: runId } })}\n\n`;
 
 type Answer = (init: RequestInit | undefined) => Response | Promise<Response>;
 const accepted: Answer = () => json(admitted, 202);
+/** A JSON body, or the text of an event stream. */
+const response = (body: object | string, status = 200) => typeof body === "string"
+  ? new Response(body, { status, headers: { "content-type": "text/event-stream" } }) : json(body, status);
 /** An answer that comes when the test gives it. A late answer comes also after the abort of its request. */
 function gate() {
   let give: (answer: () => Response) => void = () => {};
   const given = new Promise<() => Response>((resolve) => { give = resolve; });
-  const state = { asked: false, aborted: false };
+  const state = { asked: false, aborted: false, answered: false };
   const answer: Answer = async (init) => {
     state.asked = true;
     init?.signal?.addEventListener("abort", () => { state.aborted = true; });
-    return (await given)();
+    const late = (await given)();
+    state.answered = true;
+    return late;
   };
-  return { answer, give: (body: object, status = 200) => give(() => json(body, status)), state };
+  return { answer, give: (body: object | string, status = 200) => give(() => response(body, status)), state };
 }
 
 /**
- * A fake Server of the Project. It answers each request with the next answer of its queue for that exact request, and
- * records it. It records and throws on each other request.
+ * A fake Server of the Project. It answers each request with the next answer of its queue for that exact request (the
+ * method, the path, and the query), and records it. It records and throws on each other request.
  */
 function fakeServer() {
   const queues = new Map<string, Answer[]>();
@@ -88,7 +102,8 @@ function fakeServer() {
   const unexpected: string[] = [];
   const watch = runWatchFake();
   const fetchImpl: typeof fetch = async (input, init) => {
-    const name = `${init?.method ?? "GET"} ${new URL(input instanceof Request ? input.url : String(input)).pathname}`;
+    const url = new URL(input instanceof Request ? input.url : String(input));
+    const name = `${init?.method ?? "GET"} ${url.pathname}${url.search}`;
     const answer = queues.get(name)?.shift();
     if (answer === undefined) {
       unexpected.push(name);
@@ -100,9 +115,9 @@ function fakeServer() {
   return {
     fetchImpl, served, unexpected, watch,
     /** Puts answers at the end of the queue of `name`. */
-    serve(name: string, ...answers: (Answer | object)[]) {
+    serve(name: string, ...answers: (Answer | object | string)[]) {
       queues.set(name, [...queues.get(name) ?? [],
-        ...answers.map((answer) => typeof answer === "function" ? answer as Answer : () => json(answer))]);
+        ...answers.map((answer) => typeof answer === "function" ? answer as Answer : () => response(answer))]);
     },
     /** Holds the next answer of `name` until the test gives it. */
     hold(name: string) {
@@ -147,14 +162,28 @@ function fakeTimers() {
   };
 }
 
-/** Lets each answer that the test gave reach the module. */
-const settle = async () => {
-  for (let turn = 0; turn < 30; turn += 1) await new Promise((resolve) => setImmediate(resolve));
+const turn = () => new Promise((resolve) => setImmediate(resolve));
+/** Waits until `condition` is true: the fake got the named request, or the module shows the named state. */
+async function until(condition: () => boolean) {
+  const end = Date.now() + 10_000;
+  while (!condition()) {
+    if (Date.now() > end) throw new Error("The condition did not become true in 10 s.");
+    await turn();
+  }
+}
+/**
+ * Lets a late answer that left the fake reach the module. Only a step that must change nothing uses it: no change has
+ * no event to wait for. The test also records each request, so a late answer that the module applies in error and that
+ * sends a request shows in the record after this wait or after it.
+ */
+const quiet = async () => {
+  for (let count = 0; count < 30; count += 1) await turn();
 };
 
 /** A stored record whose admission answer was lost: the module searches the Activity for its Run ID. */
 const SEARCH: RequestReference = { scope, message: "Help.", chapterId: CHAPTER, correlationId: id("131"),
   idempotencyKey: id("132"), snapshotId: id("133") };
+const SEARCH_READ = activityOf(SEARCH.snapshotId!);
 const STORED: RequestReference = { ...SEARCH, runId: RUN, conversationId: CONVERSATION };
 const opened: { close: () => void }[] = [];
 afterEach(() => { for (const record of opened.splice(0)) record.close(); });
@@ -189,91 +218,111 @@ function begin(server: Server, { record, storage = fakeStorage() }: { record?: R
   opened.push(handle);
   return handle;
 }
+type Handle = ReturnType<typeof begin>;
 
-/** Each thing that can be in progress while the record is not settled, and the start of it. */
-const UNSETTLED = {
-  "a Run read": async (server: Server) => {
+/**
+ * Each thing that can be in progress while the record is not settled, and its start. `give` gives its answer, which
+ * settles the record of `runId` in `CONVERSATION` and sends the requests `answered` when the record still shows. `again`
+ * serves the reads `reads` of the next follow step.
+ */
+type Unsettled = { record: Handle; give: () => void; aborted: () => boolean; runId: string; answered: string[];
+  again: { serve: () => void; reads: string[] } };
+const UNSETTLED: { [name: string]: (server: Server) => Promise<Unsettled> } = {
+  "a Run read": async (server) => {
     const held = server.hold(RUN_READ);
     const record = begin(server, { record: STORED });
-    await settle();
-    return { record, give: () => held.give(DONE), aborted: () => held.state.aborted, again: { read: RUN_READ, answer: DONE } };
+    await until(() => held.state.asked);
+    return { record, give: () => held.give(DONE), aborted: () => held.state.aborted, runId: RUN, answered: [],
+      again: { serve: () => server.serve(RUN_READ, DONE), reads: [RUN_READ] } };
   },
-  "the search of the Run ID": async (server: Server) => {
-    const held = server.hold(ACTIVITY);
+  // The Run read after the search stays in the queue while the module applies no answer of the search.
+  "the search of the Run ID": async (server) => {
+    const held = server.hold(SEARCH_READ);
     const record = begin(server, { record: SEARCH });
-    await settle();
-    return { record, give: () => held.give({}), aborted: () => held.state.aborted,
-      again: { read: ACTIVITY, answer: () => new Response("", { status: 200 }) } };
+    await until(() => held.state.asked);
+    return { record, aborted: () => held.state.aborted, runId: RUN, answered: [RUN_READ],
+      give: () => {
+        server.serve(RUN_READ, DONE);
+        held.give(activity(SEARCH.correlationId, RUN));
+      },
+      again: { serve: () => server.serve(SEARCH_READ, activity(SEARCH.correlationId, RUN)),
+        reads: [SEARCH_READ, RUN_READ] } };
   },
-  "an event of the Run Watch": async (server: Server) => {
+  "an event of the Run Watch": async (server) => {
     server.serve(RUN_READ, WORKING);
     server.watched();
     const record = begin(server, { record: STORED });
-    await settle();
-    // An aborted Run Watch of the fake gives no later event.
+    await until(() => server.watch.watches.length === 1);
     const watch = server.watch.last;
-    return { record, give: () => { if (!watch.closed) watch.send(DONE); }, aborted: () => watch.closed,
-      again: { read: RUN_READ, answer: DONE } };
+    return { record, give: () => watch.send(DONE), aborted: () => watch.closed, runId: RUN, answered: [],
+      again: { serve: () => server.serve(RUN_READ, DONE), reads: [RUN_READ] } };
   },
-  "a send after its admission": async (server: Server) => {
+  "a send after its admission": async (server) => {
     server.serve(TREE, treeRead);
     server.serve(CHALLENGE, challenge);
     server.serve(CREATE, accepted);
     const held = server.hold(NEW_RUN_READ);
     const record = begin(server);
     record.send();
-    await settle();
-    return { record, give: () => held.give({ ...DONE, run_id: NEW_RUN }), aborted: () => held.state.aborted,
-      again: { read: NEW_RUN_READ, answer: { ...DONE, run_id: NEW_RUN } } };
+    await until(() => held.state.asked);
+    return { record, give: () => held.give(DONE_NEW), aborted: () => held.state.aborted, runId: NEW_RUN, answered: [],
+      again: { serve: () => server.serve(NEW_RUN_READ, DONE_NEW), reads: [NEW_RUN_READ] } };
   },
 };
 
 /** The record, its Run, and the status. The end of a read also ends the send that waits for it. */
-const shown = (record: ReturnType<typeof begin>) => ({ ...record.view(), sending: undefined });
+const shown = (record: Handle) => ({ ...record.view(), sending: undefined });
 
 describe("the actions of the author while the record is not settled", () => {
-  it.each(Object.keys(UNSETTLED) as (keyof typeof UNSETTLED)[])(
+  // The answer is in progress while the author acts, and it still settles the record that the module shows.
+  it.each(Object.keys(UNSETTLED))(
     "refuses a Conversation selection, `新对话`, and a send during %s", async (name) => {
       const server = fakeServer();
-      const { record } = await UNSETTLED[name](server);
+      const { record, give, runId, answered } = await UNSETTLED[name]!(server);
       const before = { view: record.view(), served: [...server.served] };
 
+      give();
       record.module.select(OTHER);
       record.module.newConversation();
       const sent = record.send();
-      await settle();
+      const refused = record.view();
+      await until(() => record.view().run === "completed" && !record.view().sending);
 
-      expect({ view: record.view(), served: server.served, sent, unexpected: server.unexpected }).toEqual({
-        view: { ...before.view, status: OPEN_FAILED }, served: before.served, sent: false, unexpected: [] });
+      expect({ refused, sent, view: record.view(), choice: record.module.snapshot().reference?.conversationChoice,
+        served: server.served, unexpected: server.unexpected }).toEqual({
+        refused: { ...before.view, status: OPEN_FAILED }, sent: false,
+        view: { runId, conversationId: CONVERSATION, run: "completed", status: OPEN_FAILED, sending: false,
+          opening: undefined },
+        choice: undefined, served: [...before.served, ...answered], unexpected: [] });
     });
 
-  it.each(Object.keys(UNSETTLED) as (keyof typeof UNSETTLED)[])(
-    "ends %s at `pagehide`, applies no late answer, and reads the Run at `pageshow`", async (name) => {
+  it.each(Object.keys(UNSETTLED))(
+    "ends %s at `pagehide`, applies its answer in progress no more, and reads the Run at `pageshow`", async (name) => {
       const server = fakeServer();
-      const { record, give, aborted, again: { read, answer } } = await UNSETTLED[name](server);
-      const before = shown(record);
+      const { record, give, aborted, again } = await UNSETTLED[name]!(server);
+      const before = { view: shown(record), aborted: true, served: server.served.length };
 
-      record.page("pagehide");
       give();
-      await settle();
+      record.page("pagehide");
+      await quiet();
       const hidden = { view: shown(record), aborted: aborted(), served: server.served.length };
-      server.serve(read, answer);
+      again.serve();
       record.page("pageshow");
-      await settle();
+      await until(() => record.view().run === "completed");
 
       expect({ hidden, again: server.served.slice(hidden.served), unexpected: server.unexpected }).toEqual({
-        hidden: { view: before, aborted: true, served: hidden.served }, again: [read], unexpected: [] });
+        hidden: before, again: again.reads, unexpected: [] });
     });
 
-  it.each(Object.keys(UNSETTLED) as (keyof typeof UNSETTLED)[])(
-    "applies no answer of %s that comes after the end of the module", async (name) => {
+  it.each(Object.keys(UNSETTLED))(
+    "applies no answer of %s that is in progress at the end of the module", async (name) => {
       const server = fakeServer();
-      const { record, give, aborted } = await UNSETTLED[name](server);
+      const { record, give, aborted } = await UNSETTLED[name]!(server);
       const before = { view: shown(record), stored: stored(record.storage), served: [...server.served] };
 
-      record.close();
       give();
-      await settle();
+      record.close();
+      await quiet();
 
       expect({ view: shown(record), stored: stored(record.storage), served: server.served, aborted: aborted(),
         unexpected: server.unexpected }).toEqual({ ...before, aborted: true, unexpected: [] });
@@ -284,92 +333,133 @@ describe("the actions of the author while the record is not settled", () => {
 async function settled(server: Server, storage?: Storage) {
   server.serve(RUN_READ, DONE);
   const record = begin(server, { record: STORED, ...storage === undefined ? {} : { storage } });
-  await settle();
+  await until(() => record.view().run === "completed");
   return record;
 }
 
+/** The two reads of the open of `OTHER`. `holdOpen` holds the read `late` and serves the read before it. */
+const OPEN_READS = [["the Conversation read", OPEN(OTHER)], ["the Run read of the newest Run", OTHER_RUN_READ]];
+function holdOpen(server: Server, late: string) {
+  if (late === OTHER_RUN_READ) server.serve(OPEN(OTHER), conversationRead(OTHER, OTHER_RUN));
+  return server.hold(late);
+}
+const openAnswer = (late: string) => late === OTHER_RUN_READ ? otherRun : conversationRead(OTHER, OTHER_RUN);
+const SETTLED_VIEW = { runId: RUN, conversationId: CONVERSATION, run: "completed", status: "", sending: false,
+  opening: undefined };
+
 describe("the open of a Conversation", () => {
-  it.each([["the Conversation read", OPEN(OTHER)], ["the Run read of the newest Run", OTHER_RUN_READ]])(
-    "shows the later selection when %s of the earlier selection answers after it", async (_, late) => {
-      const server = fakeServer();
-      const record = await settled(server);
-      const held = server.hold(late);
-      if (late === OTHER_RUN_READ) server.serve(OPEN(OTHER), conversationRead(OTHER, OTHER_RUN));
-      server.serve(OPEN(CONVERSATION), conversationRead(CONVERSATION, RUN));
-      server.serve(RUN_READ, DONE);
-
-      record.module.select(OTHER);
-      await settle();
-      record.module.select(CONVERSATION);
-      await settle();
-      const later = record.view();
-      held.give(late === OTHER_RUN_READ ? otherRun : conversationRead(OTHER, OTHER_RUN));
-      await settle();
-
-      expect({ later, view: record.view(), stored: stored(record.storage)?.conversationId,
-        unexpected: server.unexpected }).toEqual({ later: { runId: RUN, conversationId: CONVERSATION,
-        run: "completed", status: "", sending: false, opening: undefined }, view: later, stored: CONVERSATION,
-      unexpected: [] });
-    });
-
-  it("refuses `新对话` and a send while a Conversation opens", async () => {
+  it.each(OPEN_READS)("shows the later selection when %s of the earlier selection answers after it", async (_, late) => {
     const server = fakeServer();
     const record = await settled(server);
-    server.hold(OPEN(OTHER));
+    const held = holdOpen(server, late!);
+    server.serve(OPEN(CONVERSATION), conversationRead(CONVERSATION, RUN));
+    server.serve(RUN_READ, DONE);
+
     record.module.select(OTHER);
-    await settle();
-    const before = { view: record.view(), served: [...server.served] };
+    await until(() => held.state.asked);
+    const first = record.module.snapshot().reference?.correlationId;
+    record.module.select(CONVERSATION);
+    await until(() => record.module.snapshot().reference?.correlationId !== first
+      && record.module.snapshot().opening === undefined);
+    const later = record.view();
+    held.give(openAnswer(late!));
+    await until(() => held.state.answered);
+    await quiet();
+
+    expect({ later, view: record.view(), stored: stored(record.storage)?.conversationId,
+      unexpected: server.unexpected }).toEqual({ later: SETTLED_VIEW, view: SETTLED_VIEW, stored: CONVERSATION,
+      unexpected: [] });
+  });
+
+  it.each(OPEN_READS)("refuses `新对话` and a send during %s of an open", async (_, late) => {
+    const server = fakeServer();
+    const record = await settled(server);
+    const held = holdOpen(server, late!);
+    if (late === OPEN(OTHER)) server.serve(OTHER_RUN_READ, otherRun);
+    record.module.select(OTHER);
+    await until(() => held.state.asked);
+    const before = record.view();
 
     record.module.newConversation();
     const sent = record.send();
-    await settle();
+    const refused = { view: record.view(), choice: record.module.snapshot().reference?.conversationChoice, sent };
+    held.give(openAnswer(late!));
+    await until(() => record.view().conversationId === OTHER);
 
-    expect({ view: record.view(), served: server.served, sent, choice: record.module.snapshot().reference
-      ?.conversationChoice, unexpected: server.unexpected }).toEqual({ ...before, sent: false, choice: undefined,
-      unexpected: [] });
-  });
-
-  it("keeps the earlier record when the open fails after `pagehide`, and applies an open that answers", async () => {
-    const server = fakeServer();
-    const record = await settled(server);
-    const failing = server.hold(OPEN(OTHER));
-    record.module.select(OTHER);
-    await settle();
-
-    record.page("pagehide");
-    failing.give({ schema_id: "storyos.problem.v1", code: "resource_unavailable", message: "No." }, 404);
-    await settle();
-    const failed = { view: record.view(), stored: stored(record.storage)?.conversationId };
-    server.serve(OPEN(OTHER), conversationRead(OTHER, OTHER_RUN));
-    server.serve(OTHER_RUN_READ, otherRun);
-    record.module.select(OTHER);
-    await settle();
-
-    expect({ failed, view: record.view(), unexpected: server.unexpected }).toEqual({
-      failed: { view: { runId: RUN, conversationId: CONVERSATION, run: "completed", status: "", sending: false,
-        opening: undefined }, stored: CONVERSATION },
+    expect({ refused, view: record.view(), served: server.served, unexpected: server.unexpected }).toEqual({
+      refused: { view: before, choice: undefined, sent: false },
       view: { runId: OTHER_RUN, conversationId: OTHER, run: "completed", status: "", sending: false,
         opening: undefined },
-      unexpected: [] });
+      served: [RUN_READ, OPEN(OTHER), OTHER_RUN_READ], unexpected: [] });
   });
 
-  it.each([["the Conversation read", OPEN(OTHER)], ["the Run read of the newest Run", OTHER_RUN_READ]])(
-    "applies no answer of %s after the end of the module", async (_, late) => {
+  it.each(OPEN_READS)("keeps the earlier record when %s of an open fails after `pagehide`, and applies a later open",
+    async (_, late) => {
       const server = fakeServer();
       const record = await settled(server);
-      const held = server.hold(late);
-      if (late === OTHER_RUN_READ) server.serve(OPEN(OTHER), conversationRead(OTHER, OTHER_RUN));
+      const failing = holdOpen(server, late!);
       record.module.select(OTHER);
-      await settle();
-      const before = { view: record.view(), stored: stored(record.storage) };
+      await until(() => failing.state.asked);
 
-      record.close();
-      held.give(late === OTHER_RUN_READ ? otherRun : conversationRead(OTHER, OTHER_RUN));
-      await settle();
+      record.page("pagehide");
+      failing.give(NOT_FOUND, 404);
+      await until(() => record.view().opening === undefined);
+      const failed = { view: record.view(), stored: stored(record.storage)?.conversationId };
+      server.serve(OPEN(OTHER), conversationRead(OTHER, OTHER_RUN));
+      server.serve(OTHER_RUN_READ, otherRun);
+      record.module.select(OTHER);
+      await until(() => record.view().conversationId === OTHER);
 
-      expect({ view: record.view(), stored: stored(record.storage), unexpected: server.unexpected })
-        .toEqual({ ...before, unexpected: [] });
+      expect({ failed, view: record.view(), unexpected: server.unexpected }).toEqual({
+        failed: { view: SETTLED_VIEW, stored: CONVERSATION },
+        view: { runId: OTHER_RUN, conversationId: OTHER, run: "completed", status: "", sending: false,
+          opening: undefined },
+        unexpected: [] });
     });
+
+  // A follow that starts between `pagehide` and `pageshow` starts in the hidden step: it reads the Run at `pageshow`,
+  // and opens the Run Watch after that read.
+  it("opens no Run Watch for the working newest Run of an open that answers after `pagehide` until `pageshow`",
+    async () => {
+      const server = fakeServer();
+      const record = await settled(server);
+      const working = { ...otherRun, status: "claimed", decision: { kind: "absent" } };
+      const held = holdOpen(server, OTHER_RUN_READ);
+      record.module.select(OTHER);
+      await until(() => held.state.asked);
+
+      record.page("pagehide");
+      held.give(working);
+      await until(() => record.view().conversationId === OTHER);
+      await quiet();
+      const hidden = { view: record.view(), served: server.served.length, watches: server.watch.watches.length };
+      server.serve(OTHER_RUN_READ, working);
+      server.watched(OTHER_WATCH);
+      record.page("pageshow");
+      await until(() => server.watch.watches.length === 1);
+
+      expect({ hidden, again: server.served.slice(hidden.served), unexpected: server.unexpected }).toEqual({
+        hidden: { view: { runId: OTHER_RUN, conversationId: OTHER, run: "claimed", status: "", sending: false,
+          opening: undefined }, served: 3, watches: 0 },
+        again: [OTHER_RUN_READ, OTHER_WATCH], unexpected: [] });
+    });
+
+  it.each(OPEN_READS)("applies no answer of %s after the end of the module", async (_, late) => {
+    const server = fakeServer();
+    const record = await settled(server);
+    const held = holdOpen(server, late!);
+    record.module.select(OTHER);
+    await until(() => held.state.asked);
+    const before = { view: record.view(), stored: stored(record.storage) };
+
+    record.close();
+    held.give(openAnswer(late!));
+    await until(() => held.state.answered);
+    await quiet();
+
+    expect({ view: record.view(), stored: stored(record.storage), unexpected: server.unexpected })
+      .toEqual({ ...before, unexpected: [] });
+  });
 });
 
 describe("a send", () => {
@@ -378,19 +468,19 @@ describe("a send", () => {
       const server = fakeServer();
       const record = await settled(server);
       server.serve(TREE, treeRead);
-      if (step === "before its record") server.hold(CHALLENGE);
+      let held: ReturnType<typeof gate>;
+      if (step === "before its record") held = server.hold(CHALLENGE);
       else {
         server.serve(CHALLENGE, challenge);
-        server.hold(CREATE);
+        held = server.hold(CREATE);
       }
       record.send();
-      await settle();
+      await until(() => held.state.asked);
       const before = { view: record.view(), served: [...server.served] };
 
       record.module.select(OTHER);
       record.module.newConversation();
       const sent = record.send();
-      await settle();
 
       expect({ view: record.view(), served: server.served, sent, unexpected: server.unexpected }).toEqual({
         view: { ...before.view, status: OPEN_FAILED }, served: before.served, sent: false, unexpected: [] });
@@ -402,19 +492,20 @@ describe("a send", () => {
       const record = begin(server);
       server.serve(TREE, treeRead);
       if (late === CREATE) server.serve(CHALLENGE, challenge);
-      const held = server.hold(late);
+      const held = server.hold(late!);
       if (late === CHALLENGE) server.serve(CREATE, accepted);
       record.send();
-      await settle();
+      await until(() => held.state.asked);
 
       record.page("pagehide");
       if (late === CHALLENGE) held.give(challenge);
       else held.give(admitted, 202);
-      await settle();
+      await until(() => stored(record.storage)?.runId === NEW_RUN);
+      await quiet();
       const hidden = { view: record.view(), stored: stored(record.storage)?.runId, served: [...server.served] };
-      server.serve(NEW_RUN_READ, { ...DONE, run_id: NEW_RUN });
+      server.serve(NEW_RUN_READ, DONE_NEW);
       record.page("pageshow");
-      await settle();
+      await until(() => record.view().run === "completed");
 
       expect({ hidden, view: record.view(), unexpected: server.unexpected }).toEqual({
         hidden: { view: { runId: NEW_RUN, conversationId: CONVERSATION, run: undefined, status: "", sending: true,
@@ -432,11 +523,11 @@ describe("a send", () => {
       code: "challenge_rate_limited", message: "Later." }), { status: 429,
       headers: { "content-type": "application/json", "retry-after": "38" } }));
     record.send();
-    await settle();
+    await until(() => record.timers.pending.size === 1);
     const waits = [...record.timers.pending.values()].map((timer) => timer.timeout);
 
     record.close();
-    await settle();
+    await quiet();
 
     expect({ waits, pending: record.timers.pending.size, served: server.served, stored: stored(record.storage),
       unexpected: server.unexpected }).toEqual({ waits: [38_000], pending: 0, served: [TREE, CHALLENGE],
@@ -449,64 +540,141 @@ describe("a send", () => {
     server.serve(TREE, treeRead);
     const held = server.hold(CHALLENGE);
     record.send();
-    await settle();
+    await until(() => held.state.asked);
 
     record.close();
     held.give(challenge);
-    await settle();
+    await until(() => held.state.answered);
+    await quiet();
 
     expect({ served: server.served, stored: stored(record.storage), unexpected: server.unexpected })
       .toEqual({ served: [TREE, CHALLENGE], stored: null, unexpected: [] });
   });
 
-  it("stores the admitted Run when the command answers after the end of the module, and reads no Run", async () => {
-    const server = fakeServer();
-    const record = begin(server);
+  it("restores the earlier record in memory and in the storage when the step of the record fails before the command",
+    async () => {
+      const server = fakeServer();
+      const record = await settled(server);
+      server.serve(TREE, treeRead);
+      server.serve(CHALLENGE, challenge);
+      record.send({ onRecorded: () => { throw new Error("The step of the record failed."); } });
+      await until(() => !record.view().sending);
+
+      expect({ view: record.view(), stored: stored(record.storage), served: server.served,
+        unexpected: server.unexpected }).toEqual({ view: { ...SETTLED_VIEW, status: SEND_FAILED }, stored: STORED,
+        served: [RUN_READ, TREE, CHALLENGE], unexpected: [] });
+    });
+});
+
+describe("a send whose command answers after the end of the module", () => {
+  /** A module on a settled record sends, and ends while its command waits. Its storage holds the record of the send. */
+  async function ended(server: Server) {
+    const storage = fakeStorage();
+    const first = await settled(server, storage);
     server.serve(TREE, treeRead);
     server.serve(CHALLENGE, challenge);
-    const held = server.hold(CREATE);
-    record.send();
-    await settle();
+    const command = server.hold(CREATE);
+    first.send();
+    await until(() => command.state.asked);
+    first.close();
+    return { storage, command, sent: stored(storage)! };
+  }
+  /** A later module of the Project on the same storage finds the admitted Run of the send. */
+  async function recovered(server: Server, storage: Storage, sent: RequestReference) {
+    server.serve(activityOf(sent.snapshotId!), activity(sent.correlationId, NEW_RUN));
+    server.serve(NEW_RUN_READ, DONE_NEW);
+    const later = begin(server, { storage });
+    await until(() => later.view().run === "completed");
+    return later;
+  }
+  // What a later module did with the stored record before the answer, and the stored record after the answer.
+  const LATER: [string, (server: Server, storage: Storage, sent: RequestReference) => Promise<void>,
+    (sent: RequestReference, before: RequestReference) => RequestReference][] = [
+    ["no change by a later module", async () => {},
+      (sent) => ({ ...sent, runId: NEW_RUN, conversationId: CONVERSATION })],
+    ["`新对话` of a later module that found the Run", async (server, storage, sent) => {
+      (await recovered(server, storage, sent)).module.newConversation();
+    }, (_, before) => before],
+    ["the open of another Conversation by a later module that found the Run", async (server, storage, sent) => {
+      const later = await recovered(server, storage, sent);
+      server.serve(OPEN(OTHER), conversationRead(OTHER, OTHER_RUN));
+      server.serve(OTHER_RUN_READ, otherRun);
+      later.module.select(OTHER);
+      await until(() => later.view().conversationId === OTHER);
+    }, (_, before) => before],
+  ];
+  it.each(LATER)("stores the admitted Run only into the record of the send after %s, and reads no Run",
+    async (_, act, after) => {
+      const server = fakeServer();
+      const { storage, command, sent } = await ended(server);
+      await act(server, storage, sent);
+      const before = { stored: stored(storage)!, served: [...server.served] };
 
-    record.close();
-    held.give(admitted, 202);
-    await settle();
+      command.give(admitted, 202);
+      await until(() => command.state.answered);
+      await quiet();
 
-    expect({ served: server.served, stored: stored(record.storage)?.runId, unexpected: server.unexpected })
-      .toEqual({ served: [TREE, CHALLENGE, CREATE], stored: NEW_RUN, unexpected: [] });
+      expect({ stored: stored(storage), served: server.served, unexpected: server.unexpected }).toEqual({
+        stored: after(sent, before.stored), served: before.served, unexpected: [] });
+    });
+
+  it("restores the earlier record when the Server refuses the command after the end of the module", async () => {
+    const server = fakeServer();
+    const { storage, command } = await ended(server);
+
+    command.give({ schema_id: "storyos.problem.v1", code: "conversation_busy", message: "Busy." }, 422);
+    await until(() => command.state.answered);
+    await quiet();
+
+    expect({ stored: stored(storage), unexpected: server.unexpected }).toEqual({ stored: STORED, unexpected: [] });
   });
 });
 
 describe("the read of a Proposal source", () => {
-  // Each action that can come before the answer of the Proposal read, and whether the locator still goes.
-  const ACTIONS: [string, (record: ReturnType<typeof begin>, server: Server) => void, string[]][] = [
+  // Each action that can come before the answer of the Proposal read, the request that shows that the action started,
+  // and whether the locator still goes.
+  const ACTIONS: [string, (record: Handle, server: Server) => (() => boolean), string[]][] = [
     ["the selection of another Conversation", (record, server) => {
-      server.hold(OPEN(OTHER));
+      const held = server.hold(OPEN(OTHER));
       record.module.select(OTHER);
+      return () => held.state.asked;
     }, []],
     // `新对话` changes only the Conversation of the next message. The record and the selection stay.
-    ["`新对话`", (record) => record.module.newConversation(), [PROPOSAL]],
+    ["`新对话`", (record) => {
+      record.module.newConversation();
+      return () => true;
+    }, [PROPOSAL]],
     ["a new send", (record, server) => {
       server.serve(TREE, treeRead);
       server.serve(CHALLENGE, challenge);
-      server.hold(CREATE);
+      const held = server.hold(CREATE);
       record.send();
+      return () => held.state.asked;
     }, []],
     // `pagehide` changes no record and no selection.
-    ["`pagehide`", (record) => record.page("pagehide"), [PROPOSAL]],
-    ["the end of the module", (record) => record.close(), []],
+    ["`pagehide`", (record) => {
+      record.page("pagehide");
+      return () => true;
+    }, [PROPOSAL]],
+    ["the end of the module", (record) => {
+      record.close();
+      return () => true;
+    }, []],
   ];
   it.each(ACTIONS)("gives the Proposal to the editor after %s only while the record shows", async (_, act, located) => {
     const server = fakeServer();
     server.serve(RUN_READ, REVISED);
     const held = server.hold(PROPOSAL_READ);
     const record = begin(server, { record: STORED });
-    await settle();
+    await until(() => held.state.asked);
 
-    act(record, server);
-    await settle();
+    await until(act(record, server));
     held.give(SOURCE);
-    await settle();
+    if (located.length > 0) await until(() => record.located.length > 0);
+    else {
+      await until(() => held.state.answered);
+      await quiet();
+    }
 
     expect({ located: record.located, unexpected: server.unexpected }).toEqual({ located, unexpected: [] });
   });
@@ -531,10 +699,10 @@ describe("a full browser storage", () => {
       server.serve(TREE, treeRead);
       server.serve(CHALLENGE, challenge);
       server.serve(CREATE, accepted);
-      server.hold(NEW_RUN_READ);
+      const held = server.hold(NEW_RUN_READ);
       let admittedCalls = 0;
       record.send({ onAdmitted: () => { admittedCalls += 1; } });
-      await settle();
+      await until(() => held.state.asked);
 
       expect({ view: record.view(), admittedCalls, stored: stored(record.storage)?.runId,
         unexpected: server.unexpected }).toEqual({ view: { runId: NEW_RUN, conversationId: CONVERSATION,
@@ -547,23 +715,22 @@ describe("a full browser storage", () => {
     const record = await settled(server, fakeStorage((written) => written.correlationId === STORED.correlationId));
     server.serve(TREE, treeRead);
     server.serve(CHALLENGE, challenge);
-    server.serve(CREATE, (() => json({ schema_id: "storyos.problem.v1", code: "conflict", message: "No." }, 422)) as Answer);
+    server.serve(CREATE, () => json({ schema_id: "storyos.problem.v1", code: "conversation_busy", message: "Busy." }, 422));
     const refusals: string[] = [];
     record.send({ onRefused: async (_, cause) => { refusals.push(cause); } });
-    await settle();
+    await until(() => refusals.length === 1);
 
     expect({ view: record.view(), correlationId: record.module.snapshot().reference?.correlationId, refusals,
-      unexpected: server.unexpected }).toEqual({ view: { runId: RUN, conversationId: CONVERSATION, run: "completed",
-      status: REFUSED, sending: false, opening: undefined }, correlationId: STORED.correlationId,
-    refusals: ["command"], unexpected: [] });
+      unexpected: server.unexpected }).toEqual({ view: { ...SETTLED_VIEW, status: REFUSED },
+      correlationId: STORED.correlationId, refusals: ["command"], unexpected: [] });
   });
 
-  it("keeps the labels of a retained steering input", async () => {
+  it("keeps the labels of a retained Steering Input", async () => {
     const server = fakeServer();
     server.serve(RUN_READ, WORKING);
     server.watched();
     const record = begin(server, { record: STORED, storage: fakeStorage(() => true) });
-    await settle();
+    await until(() => server.watch.watches.length === 1);
 
     record.module.retainGuidance(id("401"), ["第一章"], []);
 
@@ -577,11 +744,9 @@ describe("a full browser storage", () => {
     server.serve(TREE, treeRead);
     server.serve(CHALLENGE, challenge);
     record.send();
-    await settle();
+    await until(() => !record.view().sending);
 
     expect({ view: record.view(), served: server.served, unexpected: server.unexpected }).toEqual({
-      view: { runId: RUN, conversationId: CONVERSATION, run: "completed", status: SEND_FAILED_SENTENCE,
-        sending: false, opening: undefined },
-      served: [RUN_READ, TREE, CHALLENGE], unexpected: [] });
+      view: { ...SETTLED_VIEW, status: SEND_FAILED }, served: [RUN_READ, TREE, CHALLENGE], unexpected: [] });
   });
 });

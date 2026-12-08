@@ -34,7 +34,7 @@ const CONVERSATION_OPEN_FAILED_SENTENCE = "无法打开这段对话，请稍后�
 /** The follow found no Run of the request, and waits for `刷新` with no request. */
 const RESULT_PENDING_SENTENCE = "请求结果仍待确认。请稍后检查。";
 /** The sentence of a send that stopped before its command went. */
-export const SEND_FAILED_SENTENCE = "无法提交请求，请稍后再试。";
+const SEND_FAILED_SENTENCE = "无法提交请求，请稍后再试。";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export type TranscriptExchange = {
@@ -57,7 +57,7 @@ export type TranscriptExchange = {
  */
 export type OpeningConversation = { conversationId: string; read?: ConversationRows };
 
-/** The labels and the references that one retained steering input added (ADR 0062). */
+/** The labels and the references that one retained Steering Input added (ADR 0062). */
 export type GuidanceReferences = { steeringInputId: string; labels: string[]; references: SelectionReference[] };
 
 export type RequestReference = {
@@ -157,7 +157,7 @@ export interface AssistantRequestRecord {
   refresh(): void;
   /** Starts a run control or a wait for the save in the Conversation selection of now. */
   runControl(): RunControl;
-  /** Keeps the labels and the references of a retained steering input in the record. */
+  /** Keeps the labels and the references of a retained Steering Input in the record. */
   retainGuidance(steeringInputId: string, labels: string[], references: SelectionReference[]): void;
   setStatus(status: string): void;
   /** Ends the follow, the Command Challenge wait, and each answer that is in progress. The end is final. */
@@ -412,6 +412,19 @@ export function createAssistantRequestRecord({
     }
     change({ ...more, reference: next });
   };
+  /**
+   * After the end of the module, another module of the Project can own the stored record. A late answer of a send
+   * changes the stored record only while it is the record of that send, and each later change of that record stays.
+   */
+  const settleStored = (correlationId: string, next: (stored: RequestReference) => RequestReference | undefined) => {
+    const stored = readReference(storage.getItem(key), scope);
+    if (stored?.correlationId !== correlationId) return;
+    try {
+      store(next(stored));
+    } catch {
+      // The next module reads the Run of the stored record again.
+    }
+  };
 
   // The rule of each answer: it changes the state only when it is of the record and of the Conversation selection that
   // the module shows now.
@@ -647,7 +660,11 @@ export function createAssistantRequestRecord({
     let storedNew = false;
     let commandSent = false;
     let sentRecord: string | undefined;
-    const restorePrevious = () => keep(previous, { run: previousRun });
+    let sentCorrelation: string | undefined;
+    const restorePrevious = () => {
+      if (!closed) keep(previous, { run: previousRun });
+      else if (sentCorrelation !== undefined) settleStored(sentCorrelation, () => previous);
+    };
     change({ sending: true, status: "" });
     void (async () => {
       const current: RequestReference & { idempotencyKey: string } = {
@@ -717,12 +734,14 @@ export function createAssistantRequestRecord({
       // The module ended during the wait for the two answers, so no command goes.
       if (challenge === undefined || !shows(from)) return;
       current.snapshotId = tree.snapshot.snapshot_id;
-      // Only this write must pass: without the record, a reload cannot find the Run of the command.
+      // Only this write must pass: without the record, a reload cannot find the Run of the command. The record goes
+      // into the memory in the same step, and a failure before the command restores both.
       store(current);
-      onRecorded?.();
       storedNew = true;
+      sentCorrelation = current.correlationId;
       onNewExchange("send");
       change({ reference: current, run: undefined });
+      onRecorded?.();
       // The follow of the record lives from here to the end of the record, also after a lost acknowledgement.
       startFollow(current, "idle");
       sentRecord = current.correlationId;
@@ -741,6 +760,7 @@ export function createAssistantRequestRecord({
         // The message and its references stay in the composer, and the author selects again or sends it.
         if (skillSelectionUnavailable(error)) {
           restorePrevious();
+          if (closed) return;
           selected?.unavailable();
           change({ status: SKILL_UNAVAILABLE_SENTENCE });
           await onRefused(error, "skills");
@@ -750,6 +770,7 @@ export function createAssistantRequestRecord({
           && error.code === "command_http_error"
           && error.status !== undefined && error.status >= 400 && error.status < 500) {
           restorePrevious();
+          if (closed) return;
           change({ status: refusedWith(error, "assistance_unavailable") ? "写作助手当前不可用。你仍可以直接写作。"
             : "本次请求未被接收。请检查当前章节和写作助手状态。" });
           await onRefused(error, "command");
@@ -762,9 +783,15 @@ export function createAssistantRequestRecord({
         || (current.conversationId !== undefined && admitted.conversation_id !== current.conversationId)) {
         throw new Error("Run admission Scope mismatch");
       }
-      const acknowledged = { ...current, runId: admitted.effect.run_id, conversationId: admitted.conversation_id };
-      keep(acknowledged);
+      const ids = { runId: admitted.effect.run_id, conversationId: admitted.conversation_id };
+      const acknowledged = { ...current, ...ids };
+      // The Run exists, so its references go from the composer also after the end of the module.
       clearDraft(current.referenceKeys ?? []);
+      if (closed) {
+        settleStored(current.correlationId, (stored) => ({ ...stored, ...ids }));
+        return;
+      }
+      keep(acknowledged);
       onAdmitted();
       await followOf(acknowledged).read("admission");
     })().catch(() => {
@@ -825,7 +852,7 @@ export function createAssistantRequestRecord({
     },
     retainGuidance(steeringInputId, labels, references) {
       const latest = state.reference;
-      if (latest === undefined || (labels.length === 0 && references.length === 0)) return;
+      if (closed || latest === undefined || (labels.length === 0 && references.length === 0)) return;
       keep({ ...latest, guidance: [...latest.guidance ?? [], { steeringInputId, labels, references }] });
     },
     setStatus: (status) => change({ status }),
