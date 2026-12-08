@@ -1,4 +1,4 @@
-//! The store tests of the passage index work (ADR 0095 section 4). The tests move the times of the
+//! The store tests of the passage index work (ADR 0095). The tests move the times of the
 //! work rows with the admin connection, and they park the work of other Projects. Test prefix
 //! leads `f3`, `2f`, and `59`.
 

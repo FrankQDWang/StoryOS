@@ -1,4 +1,4 @@
-//! The results of a Run in the order in which the model made them (ADR 0091 section 6): the
+//! The results of a Run in the order in which the model made them (ADR 0091): the
 //! Proposal of each `propose_edit` call that settled, the Research Artifact of the
 //! `submit_research` call that settled, the Memory Entry change of each `write_memory` call that
 //! settled, then the final answer text of a completed Run. No result replaces another.
@@ -130,7 +130,7 @@ pub(crate) fn answer(
 /// The change of each settled `write_memory` call of the Run, from the version row that the call
 /// wrote. A refused call wrote no version. A version of background work can keep the source of the
 /// call from its entry, so only a version with the cause kind `author_request` is a write of the
-/// call: `write_memory` is the one writer of that cause (ADR 0091 section 6, #1692).
+/// call: `write_memory` is the one writer of that cause (ADR 0091, #1692).
 async fn memory_writes(
     client: &crate::statement_cache::Client,
     scope: &ProjectScope,

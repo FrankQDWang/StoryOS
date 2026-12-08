@@ -1,4 +1,4 @@
-//! The manuscript search script of the fake model (ADR 0095 section 1). An author message whose
+//! The manuscript search script of the fake model (ADR 0095). An author message whose
 //! first line is `SCRIPT:search_manuscript <query>` gets one `search_manuscript` call with the
 //! rest of the line as its query in the first request. A first line
 //! `SCRIPT:hybrid_search_manuscript <question>` gets one `hybrid_search_manuscript` call with the

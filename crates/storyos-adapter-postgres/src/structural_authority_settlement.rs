@@ -69,7 +69,7 @@ pub(crate) async fn persist_structure_commit(
     receipt_id: &str,
     binding: StructureCommitBinding<'_>,
 ) -> Result<(), tokio_postgres::Error> {
-    // A Structure Transition changes the Chapter or the Chapters of the Volume (ADR 0095 section 4).
+    // A Structure Transition changes the Chapter or the Chapters of the Volume (ADR 0095).
     let changed = match &binding.identity {
         StructureAffectedIdentity::Volume { volume_id } => *volume_id,
         StructureAffectedIdentity::Chapter { chapter_id }

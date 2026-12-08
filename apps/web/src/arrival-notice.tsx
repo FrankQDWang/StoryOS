@@ -10,7 +10,7 @@ export interface UnsavedArrival {
 
 /**
  * The one notice of the tab for text that is not saved. It belongs to the open Project, so a later switch, a reopen,
- * and a failed reopen keep it. It stays until the author closes it or the tab leaves the Project (ADR 0105, section 4).
+ * and a failed reopen keep it. It stays until the author closes it or the tab leaves the Project (ADR 0105).
  */
 export interface ArrivalNotice {
   readonly current: UnsavedArrival | undefined;

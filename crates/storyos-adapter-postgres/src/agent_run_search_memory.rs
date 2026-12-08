@@ -1,4 +1,4 @@
-//! The in-process execution of a `search_memory` call (ADR 0094 section 4). It reads the current
+//! The in-process execution of a `search_memory` call (ADR 0094). It reads the current
 //! Memory Entries of the Project of the Run at the time of the call, and it settles the call
 //! with the entries that hold the term. A search writes no read row: only a read of an entry
 //! counts as a read. It writes no Outbound Disclosure Event. No diagnostic records the term or a

@@ -1,4 +1,4 @@
-//! The types of the start of a capture (ADR 0094 section 5). The store pins the current Model Use
+//! The types of the start of a capture (ADR 0094). The store pins the current Model Use
 //! Binding, the grant, and the Model Registration of the Project, and Core decides the admission.
 
 /// The source of one capture.

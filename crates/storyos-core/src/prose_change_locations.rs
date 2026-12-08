@@ -33,7 +33,7 @@ pub struct DeclaredLocation {
     pub kind: DeclaredTargetKind,
 }
 
-/// Why the validation of ADR 0061, ADR 0062, and ADR 0071 refuses a prose change result.
+/// Why the prose change validation refuses a prose change result.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ProseChangeRefusal {
     NoChange,
@@ -51,9 +51,9 @@ pub enum ProseChangeRefusal {
     OversizedText,
 }
 
-/// The first rule that the prose changes break, or `None` (ADR 0061). Each change is for a
+/// The first rule that the prose changes break, or `None`. Each change is for a
 /// different declared target with its declared base, and one or more changes are necessary.
-/// A change of a pending candidate is the only change of its result (ADR 0062). Or the result
+/// A change of a pending candidate is the only change of its result. Or the result
 /// grows the Proposal of that candidate over joinable blocks (ADR 0071).
 pub fn prose_change_refusal(
     targets: &[DeclaredLocation],

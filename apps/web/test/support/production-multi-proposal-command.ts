@@ -301,7 +301,7 @@ export async function verifyProductionMultiProposal(context: BrowserContext, ori
       .toContain('Author continues writing.');
     phase = "split-secondary";
     // The author starts a second paragraph in the secondary candidate. Enter in a candidate adds a line feed, and the
-    // candidate stays one candidate of its block until the Acceptance splits it (ADR 0106, section 2).
+    // candidate stays one candidate of its block until the Acceptance splits it (ADR 0106).
     const unsplit = (await getProposal({ ...options, proposalId })).proposal.operations
       .find(operation => operation.operation_id === secondaryOutcome.operation_id)!.candidate_text;
     // A selection, or the caret when `from` is `to`, at offsets of the secondary candidate text.
@@ -388,7 +388,7 @@ export async function verifyProductionMultiProposal(context: BrowserContext, ori
     }, addedId);
     await page.locator('[data-add-selection-reference]').click();
     // The editor of the accepted Revision also made each earlier reference to the candidate Chapter text of the block
-    // that shows its paragraph (ADR 0062).
+    // that shows its paragraph.
     await expect(page.locator('[data-selection-reference-label]')).toHaveCount(3);
     assert.deepEqual(await page.evaluate((projectId) => {
       const key = Object.keys(sessionStorage).find((name) => name.startsWith('selection_references:')

@@ -68,7 +68,7 @@
     },
     "ProjectAssistanceModel": {
       "additionalProperties": false,
-      "description": "The display name of a model, its Reasoning Effort values in the order of its profile, and the\ndefault value (ADR 0110 section 3).",
+      "description": "The display name of a model, its Reasoning Effort values in the order of its profile, and the\ndefault value (ADR 0110).",
       "properties": {
         "default_reasoning_effort": {
           "maxLength": 32,

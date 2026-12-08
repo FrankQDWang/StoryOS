@@ -1,5 +1,5 @@
 #!/bin/sh
-# Upgrades the personal instance to a new release package (ADR 0104 section 4). It installs the archive, stops
+# Upgrades the personal instance to a new release package (ADR 0104). It installs the archive, stops
 # the Worker and the Server, makes a dump with backup.sh, runs storyos-storage of the new package, changes the link
 # /opt/storyos/current, and starts the two services. When a step before the change of the link fails, the script
 # starts the old package again and exits with an error. A failed run of storyos-storage gets a second run first: the

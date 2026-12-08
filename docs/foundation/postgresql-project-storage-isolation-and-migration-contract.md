@@ -11,8 +11,6 @@
 - Release 1 source set: the SQL files of [`crates/storyos-adapter-postgres/migrations/`](../../crates/storyos-adapter-postgres/migrations/) and the migration chain digest that the `storyos-adapter-postgres` build script derives from them ([ADR 0079](../adr/0079-squash-the-migrations-into-one-baseline-and-derive-the-storage-identity.md))
 - Removed catalog: [ADR 0079](../adr/0079-squash-the-migrations-into-one-baseline-and-derive-the-storage-identity.md) removed the hand-kept persistence catalog. The tag `evidence/pre-cleanup-round-2` keeps its last version. The catalog family IDs of this document refer to that version.
 
-> **Superseded note:** [ADR 0092](../adr/0092-remove-streamed-proposal-generation.md) removes streamed Proposal generation. The rules of this document for the Editor Input Fence and the Proposal Pause Fence records are historical. A Proposal opens complete, and each Proposal Revision is `ready`.
-
 ## 0. Release 1 closure and compatibility identity
 
 Sections 1–12 preserve the accepted Foundation decisions. This Release 1
@@ -52,18 +50,15 @@ traffic. A matching semantic version alone is never sufficient.
 
 Release 1 is the initial persisted baseline. The baseline has no stored
 predecessor. A forward file after the baseline takes the upgrade edge of
-section 9.4 (ADR 0104 section 4). A new installation creates the schema,
+section 9.4 (ADR 0104). A new installation creates the schema,
 catalog, roles, forced-RLS policies, constraints, and administrative records in
 one atomic bootstrap before verification and activation. The migrations
 directory holds the closed SQL source set. The build script sorts the SQL files
 by name and computes the LF-normalized SHA-256 of each file. The migration
 chain digest is the SHA-256 of the ordered pairs of path and checksum, one line
 for each value. The activation identity uses this digest as its
-`catalog_checksum` and its `database_schema_identity`. While no database that
-holds data exists, a Stage release can squash the source set into a new
-baseline again. When the first database that holds data exists, the baseline
-freezes, and each change is one forward migration ([ADR 0079](../adr/0079-squash-the-migrations-into-one-baseline-and-derive-the-storage-identity.md)). The baseline
-is now frozen (ADR 0104 section 4): the recorded files of a database are its
+`catalog_checksum` and its `database_schema_identity`. The baseline
+is frozen ([ADR 0104](../adr/0104-run-the-personal-instance-of-the-author-on-the-hosted-topology-with-a-proxy-password-the-model-key-on-the-server-and-a-frozen-baseline.md)): the recorded files of a database are its
 predecessor, and the upgrade edge accepts only recorded files that are a prefix
 of the embedded files. A semantic version or invented predecessor name never
 creates compatibility.
@@ -77,8 +72,7 @@ and Project Scope and has one Scope-bound `observation_id`. A one-based
 `observation_sequence` orders rows within one Admission and has the closed
 range `1..=18446744073709551615`.
 
-Under [ADR 0076](../adr/0076-settle-every-project-command-through-one-sequence-skeleton.md),
-no product path appends to this table. The `getApplyAuthorEditOutcome` Query
+No product path appends to this table. The `getApplyAuthorEditOutcome` Query
 reports `outcome_unknown` for a `pending` Admission that it cannot yet settle,
 and no row records that report. The table and the database rules below stay
 until a separate decision removes them with a migration.
@@ -377,7 +371,7 @@ no one family crosses an authority or durability boundary:
 | `project-canonical` | Authoritative State | Project policy, manuscript objects, immutable Revisions/Payloads, Heads, Commits, and scoped counters | Core and Release 1 manuscript/project routes |
 | `artifact-proposal-draft` | Artifacts | Artifact, Proposal, Draft, provenance, memory, research, and source Revision histories | Proposal/Artifact routes; never a Canonical Head |
 | `operational-receipts-actions` | Operational Records | All typed Receipt kinds, Author Actions, idempotency, and domain evidence | Settlement queries and Receipt-backed Activity |
-| `operational-admission-editor` | Operational Records | Admission, nonce/challenge, Editor Session, Input Fence, and Pause Fence records | Admission and editor-session routes |
+| `operational-admission-editor` | Operational Records | Admission, nonce/challenge, and Editor Session records | Admission and editor-session routes |
 | `operational-run-mailbox` | Operational Records | Run, Subrun, Step, Mailbox, Transcript, Approval, budget, lease, fence, and outbox evidence | Agent/run routes and downstream retention owner |
 | `operational-context-disclosure` | Operational Records | Processing Destination Identity, requirement/selection, Manifest, binding, Decision, Attempt, wire projection, and disclosure evidence | Context, model, Tool, and MCP boundaries |
 | `operational-wire-history` | Historical Operational Records | Immutable Application Wire Records and first materialized public Event representations | Public commands/Events are represented; query-response bytes and transport framing are not |
@@ -413,16 +407,16 @@ generic event or JSON bucket.
 
 | Record | Catalog family | Durable meaning |
 |---|---|---|
-| Conversation Messages, Memory Document revisions, source summaries, and Memory Notes | `artifact-proposal-draft` | Messages keep their own kind; Memory Documents and Notes use the existing Tool Artifact envelope, Creator, payload, revision, and provenance rules |
+| Conversation Messages and source summaries | `artifact-proposal-draft` | Messages keep their own kind |
 | Project Conversation identity, current Memory settings and revision history, and Run settings binding | `operational-run-mailbox` | Conversation-scoped state and admission evidence; neither manuscript authority nor a Provider session |
 | Memory Publication, exact member revisions, current publication pointer, extraction inputs and outcomes, and consolidation progress | `operational-run-mailbox` | Durable maintenance and publication evidence with fenced live state; references Artifact payloads without copying them |
 | ModelContinuationBinding, Context Compaction Projection, exact Attempt and known input/source references | `operational-context-disclosure` | Immutable context and external-operation evidence; preserves sent content, stored reference, Provider report, and Provider-opaque distinctions |
-| Memory Note and maintenance Activity, settings Activity, and their wire representations | `operational-project-activity`, `operational-wire-history` | Exact committed source records projected through the protocol's existing Events |
+| Memory maintenance Activity, settings Activity, and their wire representations | `operational-project-activity`, `operational-wire-history` | Exact committed source records projected through the protocol's existing Events |
 | Covered-copy restriction and Memory availability fence | `operational-lifecycle` | Durable current-read and recovery restriction; not a semantic suppression rule |
 | Memory text search, fragments, and cached reads | `projection-retrieval`, `projection-context-cache`, `projection-generation-control` | Disposable access paths over exact allowed document revisions and publication identity |
 
-Authoritative State remains independent. A Memory Note does not become an
-Author Preference, and a publication does not create an Authoritative Commit.
+Authoritative State remains independent. A publication does not create an
+Authoritative Commit.
 Markdown is the bounded readable payload form. PostgreSQL owns its exact bytes,
 revisions, publication membership, and recoverable work; a Tool-visible view
 cannot become a second unmanaged local truth store.
@@ -498,9 +492,6 @@ At minimum, constraints enforce:
 - one-use anti-forgery nonce binding per Client Session generation, exact
   existing or prospective Scope, route, command kind, digest, and idempotency
   record;
-- one Editor Input Fence per scoped Editor Session, local
-  intent range, and active Proposal Generation, with at most one associated
-  Proposal Pause Fence;
 - one immutable attempt sequence per Run lane, ToolCall, Model Invocation, and
   Destination operation as required by their owning semantics;
 - one active lease generation per fenced resource;
@@ -512,7 +503,7 @@ At minimum, constraints enforce:
 
 Enums that change compatibility semantics are represented by versioned checked
 text or lookup identities, not PostgreSQL enum types that make staged removal
-or renaming unsafe. The baseline defines seven closed lists once as PostgreSQL
+or renaming unsafe. The baseline defines the closed lists that grow as PostgreSQL
 domains over checked text ([ADR 0079](../adr/0079-squash-the-migrations-into-one-baseline-and-derive-the-storage-identity.md)). Database checks reject impossible local shapes; aggregate
 logic and transition receipts reject semantic conflicts that cannot be stated
 as row constraints.
@@ -585,9 +576,9 @@ The physical mapping is closed as follows:
 | Authoritative State, Authoritative Revision, Authoritative Commit, Head, and canonical payload | `project-canonical` | Immutable Revision/Payload and Commit rows plus one scoped current Head; Commit and counter sequence are gapless on commit |
 | Artifact, Proposal, Draft, provenance, lifecycle source, and source Snapshot | `artifact-proposal-draft` | Immutable Artifact/Proposal/Draft revisions and typed lifecycle/provenance edges; no shared Head or payload identity with Canonical State |
 | Domain, Validation, Acceptance, Undo Acceptance, and Author Undo Receipt | `operational-receipts-actions` | One independent typed immutable Receipt identity per first attempt; the typed payload contains no nullable or sentinel authority representation, and exact retry returns the same row |
-| Author Action and Author Undo Frontier evidence | `operational-receipts-actions` | One independent scoped Author Action sequence; successful author Proposal edits receive a Forward action, while Admission/Fence/refusal/conflict/no-effect evidence does not |
+| Author Action and Author Undo Frontier evidence | `operational-receipts-actions` | One independent scoped Author Action sequence; successful author Proposal edits receive a Forward action, while Admission/refusal/conflict/no-effect evidence does not |
 | Author Command Admission, terminal settlement, anti-forgery challenge, and idempotency | `operational-admission-editor` and `operational-receipts-actions` | Exact User, Project Scope, client/session generation, action class, digest, target, nonce, lifetime, and one terminal settlement; `outcome_unknown` is nonterminal |
-| Editor Session, Input Fence, and Proposal Pause Fence | `operational-admission-editor` | Scope-bound operational evidence; no browser Local Edit Journal row becomes PostgreSQL authority |
+| Editor Session | `operational-admission-editor` | Scope-bound operational evidence; no browser Local Edit Journal row becomes PostgreSQL authority |
 | Application Wire Record | `operational-wire-history` | Store exact accepted schema-valid message-content bytes once with route, method, release, schema, content type, digest profile, idempotency/Command reference, and resulting identity; never store cookies, headers, nonces, secrets, malformed bodies, or query-response archives |
 | Public Event wire representation | `operational-wire-history` | Store the first compact JSON representation with Event identity, Activity profile, schema, redaction profile, and representation digest; duplicate delivery is not another Wire Record |
 | Project Activity Event and position | `operational-project-activity` | Append one immutable Event and scoped `project_activity_position` only when the result has client-visible Activity; for direct `ApplyAuthorEdit.AuthoritativeApplied` this is one exact Receipt, Commit, Revision, and Author Action relation; other Author Edit results and other commands follow their owner-defined Activity allocation |
@@ -849,29 +840,23 @@ Attempt retains separate dispatch and disclosure evidence. A stale worker
 cannot replace a newer accepted extraction: settlement checks its lease and
 the exact expected input/head binding under the owning guard.
 
-`RecordMemoryNote` commits the Tool Artifact revision, exact requesting author
-Message and validated ToolCall/Decision references, pending maintenance intent,
-and Note Activity together. A duplicate delivery returns the same Note. An
-ordinary Memory correction or request to forget a preference queues model editing;
-recording it does not make the published Memory unavailable or claim success.
-
 One Project-scoped publication guard owns the current Memory Publication.
 Each publication has a stable identity, an ordered exact member-revision set,
 its navigation-summary reference when present, previous publication reference when present,
-and the maintenance operation that produced it. Members, summary, Notes,
+and the maintenance operation that produced it. Members, summary,
 inputs, and producer references retain full Scope and immutable digests.
 The current pointer and its monotonic generation are durable Operational
 Records, not a disposable index or an Artifact's mutable latest alias.
 
 Consolidation captures the current publication, bounded extraction outputs,
-pending Note revisions, and the current availability fence before model work.
+and the current availability fence before model work.
 Generated output is staged and cannot enter ordinary reads, recall, or export
 as a published set. Publication uses one short transaction, after all model
 I/O, in the lock order of section 5.2. It checks the exact lease generation and
 token, expected publication generation, input bindings, complete member set,
 and current permissions and covered-copy restrictions. It atomically commits
 the new publication and current document Heads, advances the pointer, records
-which exact inputs/Notes were processed, appends the maintenance outcome and
+which exact inputs were processed, appends the maintenance outcome and
 required Activity, and invalidates old current-read projections. No reader
 can combine a new summary with old set membership.
 
@@ -879,10 +864,8 @@ A publication conflict cannot overwrite the winner. Retry rereads the new
 publication and pending inputs; it cannot merely relabel stale generated
 output. Failure or `source_unavailable` leaves the previous publication pointer
 unchanged. If that set has a real read restriction, it remains unavailable.
-A verified `no_op` may record processed inputs/Notes and its outcome under the
-same guard without a new publication. A processed Note proves only that the
-job considered it, not that a semantic request was satisfied. Notes outside
-the captured input set remain pending. A crash before settlement advances
+A verified `no_op` may record processed inputs and its outcome under the
+same guard without a new publication. A crash before settlement advances
 nothing; a lost acknowledgement after commit replays that exact settlement.
 The protocol's outcome Event carries a publication reference only for
 `published`.
@@ -995,7 +978,7 @@ destination change affect only the uses their owning controls govern. New
 source reads and their caches check current sources. Generated Memory reads
 check the published documents and their actual access/availability restrictions,
 not the latest state of every source mentioned in their text. Ordinary edits,
-source deletion, Memory Notes, or changed settings do not recursively erase
+source deletion, or changed settings do not recursively erase
 generated paraphrases, historical Messages, summaries, or Provider references.
 
 Historical-input caches bind exact retained records and covered-copy rules;
@@ -1127,10 +1110,9 @@ make it available; matching a locator string never silently binds a secret.
 
 Archive changes ordinary visibility while retaining canonical content and
 history. Tombstone records that a source is no longer live and controls future
-use according to its owning domain. These facts remain distinct from Memory
-Notes and Conversation settings. Ordinary Memory corrections and requests to forget a
-preference let the foreground Agent record guidance for background model editing;
-they do not make the Project's generated Memory unavailable.
+use according to its owning domain. These facts remain distinct from
+Conversation settings. Ordinary Memory corrections and requests to forget a
+preference do not make the Project's generated Memory unavailable.
 
 The owning transition writes the lifecycle fact and projection invalidation in
 one transaction. Physical cache and index deletion may lag; eligibility may
@@ -1148,8 +1130,7 @@ does not resurrect purged payload or pretend a known gap is complete.
 
 When the author explicitly requires that named data and its generated copies
 must no longer be readable, the owning lifecycle operation records the exact
-Scope, requested coverage, and read restriction. It is distinct from a Memory
-Note. Storage does not infer this request from ordinary creative language or
+Scope, requested coverage, and read restriction. Storage does not infer this request from ordinary creative language or
 compile a natural-language semantic deletion registry.
 
 If reliable physical boundaries isolate the covered generated content, fence
@@ -1157,8 +1138,8 @@ that content. Only when they cannot do so may the complete Project generated
 Memory set become temporarily unavailable. Model citations are not proof of
 a complete influence graph and cannot justify a narrower fence. The broader
 fence covers generated document payloads and historical generated revisions
-within that Project; it does not delete unrelated author Messages, Memory
-Notes, or Authoritative State. Those records retain their own access rules.
+within that Project; it does not delete unrelated author Messages or
+Authoritative State. Those records retain their own access rules.
 
 The lifecycle transaction advances a durable Scope-bound availability fence
 under the same publication guard, records unavailable coverage, and invalidates
@@ -1170,8 +1151,8 @@ already captured export inputs, not only new source selection.
 
 Reconstruction starts with a fresh permitted input set and current fence.
 It cannot reuse the fenced generated documents, cached copies, or an opaque
-Provider continuation that may contain covered input. Retained conversations,
-Notes, and extraction outputs are inputs only where their own covered-copy
+Provider continuation that may contain covered input. Retained conversations
+and extraction outputs are inputs only where their own covered-copy
 rules permit reading them. If allowed inputs are insufficient, Memory remains
 unavailable; the editor and independently authorized Agent work can continue.
 A complete replacement publishes atomically under section 5.7 after validating
@@ -1200,7 +1181,7 @@ activation writes the four phases of the table below, and an upgrade writes
 `preflight`, `forward_migration`, `validate_transaction`, and `activate`.
 `migration_phase_checksums` records each migration file one time, with the
 attempt that applied it, so its rows are the recorded files of the database
-(ADR 0104 section 4). The migrator acquires one
+(ADR 0104). The migrator acquires one
 database-level advisory lock only to exclude another migrator, verifies the
 entire applied checksum chain and every LF-normalized source of the migrations
 directory, and refuses drift.
@@ -1263,7 +1244,7 @@ The role source contains no password or secret material. Runtime credential
 provisioning is a deployment-secret step after the atomic bootstrap. It is not
 part of the SQL source set, a schema default, or a repository fixture.
 
-The baseline is frozen (ADR 0104 section 4). Each later change of the schema
+The baseline is frozen (ADR 0104). Each later change of the schema
 is one forward file after the baseline, and the recorded files of a database
 are the predecessor of the upgrade edge. A forward file sets its role as its
 first statement, because it runs as the admin login in an upgrade and as
@@ -1313,7 +1294,7 @@ NewInstallRequired
   -> Active
 ```
 
-The upgrade edge (ADR 0104 section 4) starts from `Active` with an earlier
+The upgrade edge (ADR 0104) starts from `Active` with an earlier
 identity of the same catalog:
 
 ```text
@@ -1440,11 +1421,10 @@ then becomes visible through one atomic promotion. Any failure removes or
 quarantines staging and changes no live Project. Projections rebuild afterward;
 Credential References that cannot resolve become Unbound.
 
-Memory portability retains permitted document and Note revisions, exact
+Memory portability retains permitted document revisions, exact
 publication membership and current pointer, Conversation/settings bindings,
-maintenance inputs, pending Notes, outcomes, and availability fences. It does
-not substitute regenerated text for missing payload or lose a pending Note
-because a worker once claimed it. Restore validates these references and
+maintenance inputs, outcomes, and availability fences. It does
+not substitute regenerated text for missing payload. Restore validates these references and
 later restrictions before read visibility, fences pre-restore workers, and
 reconciles unsettled work before a new claim. Current Memory may remain
 explicitly unavailable while the independent editor passes its recovery gates.
@@ -1592,7 +1572,7 @@ covers at least:
     and Author Action; exact retry returns each original settlement and
     refuses every impossible authority relation.
 27. concurrent Conversation settings and foreground admission cannot bypass
-    the idle/revision gate; Note retries, failed extraction, stale publication,
+    the idle/revision gate; failed extraction, stale publication,
     and crash cuts neither lose pending inputs nor expose a partial set;
 28. ordinary Memory correction keeps the current set readable, while an
     explicit covered-copy restriction fences exactly its reliable boundary or
@@ -1631,8 +1611,7 @@ covers at least:
 10. Secret material never enters ordinary domain persistence or portable data;
     Credential References fail closed and rebind explicitly.
 11. Lifecycle changes invalidate only their governed uses without rewriting
-    historical evidence. Ordinary corrections remain Messages; explicit
-    Memory-change requests may produce Notes. A covered-copy prohibition may
+    historical evidence. Ordinary corrections remain Messages. A covered-copy prohibition may
     require a conservative generated-set fence.
     Retention purge preserves required Tombstones and provenance gaps.
 12. Migration release identity is declared and verified; schema drift and
@@ -1667,7 +1646,7 @@ covers at least:
     validates the result-specific relation cardinality. It never reconstructs
     a result from a fake Activity, nullable or sentinel authority value,
     compatibility view, wrapper, dual read, or dual write.
-21. Memory Documents and Notes are Artifacts; publication, maintenance, and
+21. Memory Documents are Artifacts; publication, maintenance, and
     active compaction evidence are Operational Records. Atomic publication
     and fenced recovery prove record identity, not semantic correctness.
 

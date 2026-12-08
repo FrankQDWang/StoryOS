@@ -126,7 +126,7 @@ impl ProjectCommand for CancelAgentRunInput {
     }
 
     /// Fences the Run and each Subrun of the Run that did not end. Only an in-flight Model Attempt
-    /// sets the wakeup, so a new Worker claim sends its one Abort (ADR 0039, ADR 0103 section 3A).
+    /// sets the wakeup, so a new Worker claim sends its one Abort (ADR 0039, ADR 0103).
     async fn apply(
         &self,
         client: &Client,

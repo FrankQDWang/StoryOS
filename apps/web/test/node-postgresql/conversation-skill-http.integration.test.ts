@@ -9,7 +9,7 @@ import { TestServer, createStory, drainLeftoverWork, postRun, settleRun, startSe
 import { runRequest } from "../support/acceptance.ts";
 import { queryStoryOSPostgres, stopStoryOSServer } from "../support/node-integration.ts";
 
-// ADR 0089 section 5: a Skill that the author selected stays in effect for the later turns of the Conversation.
+// A Skill that the author selected stays in effect for the later turns of the Conversation (ADR 0089).
 const FIXTURES = fileURLToPath(new URL("../../../../fixtures/skill-packages", import.meta.url));
 const DIALOGUE = { name: "dialogue-style-guide",
   package_digest: "sha256:e03399e0385ea904f5c37265661480113ef0125e3c7f837cf04875d5cbe8178b" };

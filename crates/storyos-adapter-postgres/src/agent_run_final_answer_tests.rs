@@ -1,7 +1,7 @@
 use crate::shared_tests::author_edit::AUTHOR_EDIT_TEST_LOCK;
 use crate::shared_tests::command_sequence_support::stores;
 
-/// ADR 0111 section 3: the SQL readers and the last RunStep use one blank rule. PostgreSQL finds
+/// ADR 0111: the SQL readers and the last RunStep use one blank rule. PostgreSQL finds
 /// the SQL pattern true for exactly the characters for which `storyos_core::is_blank_answer` is
 /// true.
 #[tokio::test]

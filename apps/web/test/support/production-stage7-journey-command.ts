@@ -131,12 +131,12 @@ export async function verifyProductionStage7Journey(context: BrowserContext): Pr
     { timeout: 10_000 }).toContain(marker);
     const settled = (table: string, where: string) => value(`SELECT count(*)::text FROM storyos.${table}
       WHERE project_id = '${project}'::uuid AND outcome IS NOT NULL AND ${where}`);
-    // ADR 0038 permits 10 Challenges of the shared class in each minute for each Project, and the client does not wait
-    // when the limit refuses a send or a Chapter switch (#1679). The journey asks for about 17 in less than one minute,
-    // so it resets the windows of the Project before steps 3, 5, and 6. Each part then asks for at most 5.
+    // The `shared` Challenge Rate Class permits 10 Challenges a minute for one client session, and the client does
+    // not wait when the limit refuses a send or a Chapter switch (#1679). The journey asks for about 17 in less than
+    // one minute, so it resets the windows of the Project before steps 3, 5, and 6. Each part then asks for at most 5.
     const resetChallenges = () => value(`UPDATE storyos.project_command_challenge_rate_windows SET issued_count = 0
       WHERE project_id = '${project}'::uuid`);
-    // The journey examines the section "记忆", so it selects that item of the navigation (ADR 0101 section 6).
+    // The journey examines the section "记忆", so it selects that item of the navigation (ADR 0101).
     const openSettings = async () => {
       await page.goto(`${workspace}/settings`);
       await page.locator('[data-settings-item="memory"]').click();

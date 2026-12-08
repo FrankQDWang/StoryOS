@@ -1,4 +1,4 @@
-//! The pruning fact of a consolidation pass (ADR 0094 section 8): the mark `unused` of a
+//! The pruning fact of a consolidation pass (ADR 0094): the mark `unused` of a
 //! background entry that no Run of the author read for a long time and that did not change in
 //! that time. The Host deletes no entry by age. The mark is a fact for the model, and a delete is
 //! an operation of the model that the Host validates.
@@ -6,7 +6,7 @@
 use crate::MemoryEntryOrigin;
 
 /// The days with no read and no change after which a background entry gets the mark `unused`
-/// (ADR 0094 section 8). An initial value that S7-D7 can change.
+/// (ADR 0094). An initial value that S7-D7 can change.
 pub const MEMORY_UNUSED_AFTER_DAYS: i64 = 90;
 
 const DAY_MILLISECONDS: i64 = 86_400_000;

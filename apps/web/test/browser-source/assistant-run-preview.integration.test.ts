@@ -107,7 +107,7 @@ it.each([
     runRead("claimed", { run_preview: { answer_text: "I revise **the** passage", change_texts: ["Guard the narr"] } }),
     runRead("claimed"),
     runRead("claimed", { run_preview: { answer_text: "", change_texts: [""] } }),
-    // A later `propose_edit` call revises the change (ADR 0109 section 2).
+    // A later `propose_edit` call revises the change (ADR 0109).
     runRead("claimed", { run_preview: { answer_text: "I revise the passage and keep the voice.",
       change_texts: ["Keep the quiet pace.", "Wi"] } }),
     settled,

@@ -1,4 +1,4 @@
-//! The path of ADR 0094 section 7 with a Chapter as the source (S7-D6b): the commit of a Chapter,
+//! The path of a conflict flag with a Chapter as the source (S7-D6b): the commit of a Chapter,
 //! its capture from the schedule of S7-D5, the pass, the flag in a Run, and its removal by a
 //! change of the author. Each Run completes. The lead of this test is `a0`.
 

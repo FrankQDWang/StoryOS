@@ -1,7 +1,6 @@
-//! The Host Tool `read_skill_resource` of a Run with a pinned catalog (ADR 0089 sections 3, 7,
-//! and 9): the settled read of a file of each fixture, the request after it, each refusal, the
-//! limit of 16 reads, the exact read output after a compaction, and a `read_tool_result` call of a
-//! Skill call.
+//! The Host Tool `read_skill_resource` of a Run with a pinned catalog (ADR 0089): the settled
+//! read of a file of each fixture, the request after it, each refusal, the limit of 16 reads, the
+//! exact read output after a compaction, and a `read_tool_result` call of a Skill call.
 
 use std::sync::Arc;
 

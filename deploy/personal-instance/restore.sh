@@ -1,6 +1,6 @@
 #!/bin/sh
-# Loads one dump of backup.sh into a database with no schema storyos, in a new database project (ADR 0104 section
-# 7): the roles of 0000_roles.sql, the schema extensions with vector, the dump, the grants outside the schema
+# Loads one dump of backup.sh into a database with no schema storyos, in a new database project (ADR 0104):
+# the roles of 0000_roles.sql, the schema extensions with vector, the dump, the grants outside the schema
 # storyos, and the password of the runtime role.
 # After it, the Server of the same package starts with no run of storyos-storage, because the dump holds the
 # activation proof.

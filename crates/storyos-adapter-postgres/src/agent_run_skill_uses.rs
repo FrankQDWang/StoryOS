@@ -1,4 +1,4 @@
-//! The Skills that a Run used, for the Run read (ADR 0089 section 8). This module reads the
+//! The Skills that a Run used, for the Run read (ADR 0089). This module reads the
 //! Skill selection of the first RunStep and the stored `load_skill` calls of the Run, and the
 //! Core rule `skill_uses` decides the entries.
 

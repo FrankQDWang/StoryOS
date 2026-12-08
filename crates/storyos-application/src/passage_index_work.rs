@@ -1,4 +1,4 @@
-//! The passage index work of a Chapter (ADR 0095 section 4). A change of the Chapter marks its work
+//! The passage index work of a Chapter (ADR 0095). A change of the Chapter marks its work
 //! in the transaction of the change. The work is not a Run: a Worker claims it with a lease and a
 //! fence token, and each step sends at most one embedding request.
 

@@ -49,7 +49,7 @@ fn turn(run_id: &str, messages: &[(EarlierMessageKind, &str)]) -> EarlierTurn {
     }
 }
 
-/// ADR 0102 section 5: the section of the earlier turns comes directly before the author request,
+/// ADR 0102: the section of the earlier turns comes directly before the author request,
 /// with its exact heading, the line of the left-out turns when the limit left out a turn, the
 /// number of each turn, and the speaker of each message.
 #[tokio::test]

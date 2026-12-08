@@ -12,7 +12,7 @@ import { candidateFor, withActEnvironment, type Proposal } from "./proposal-disp
 import { jsonResponse } from "./scenario.ts";
 
 // #2105: the editor reads a Proposal only for a use, a refresh reads only the Proposals that can have changed, and a
-// read with no answer is read again after a wait (ADR 0112 section 6).
+// read with no answer is read again after a wait (ADR 0112).
 const id = (kind: number, index: number) => `018f0000-0000-7001-8000-00002105${kind}${String(index).padStart(3, "0")}`;
 
 /** The open Proposal `index` of the Chapter of `workspace`, at the revision `revision`. */
@@ -251,7 +251,7 @@ it("reads a Proposal that the list does not have for each Acceptance and Rejecti
 
   await expect.poll(() => server.count(server.read(rejected!))).toBe(1);
   await expect.poll(() => server.inFlight).toBe(0);
-  // A decision that is not settled keeps the controls unavailable (ADR 0064).
+  // A decision that is not settled keeps the controls unavailable.
   expect({ requests: server.after(0), open: display.suggestion(open!), unexpected: server.unexpected }).toEqual({
     requests: [server.list, server.read(open!), server.read(accepted!), server.read(rejected!)].sort(),
     open: SHOWN_WITH_NO_CONTROLS, unexpected: [] });

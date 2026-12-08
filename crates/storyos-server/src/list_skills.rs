@@ -1,7 +1,7 @@
 use super::*;
 
 /// The Skills that the Server validated at its start, in name order, after the Project visibility
-/// check. The read writes no row and reads no Skill directory (ADR 0089 section 8).
+/// check. The read writes no row and reads no Skill directory (ADR 0089).
 pub(super) async fn list_skills(
     State(state): State<Arc<ServerState>>,
     Path(project_id): Path<String>,

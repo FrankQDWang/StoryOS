@@ -1,9 +1,9 @@
-//! The Memory Entry of a Project (ADR 0094 section 3): its closed lists, its source references,
+//! The Memory Entry of a Project (ADR 0094): its closed lists, its source references,
 //! and the pin of the Memory revision of a Run. A Memory Entry is Data-only Context. No rule of
 //! the Host reads its text as an instruction or as a permission.
 
 /// The type of a Memory Entry. The order of the variants is the order of the groups of the
-/// Memory Index (ADR 0094 section 4).
+/// Memory Index (ADR 0094).
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub enum MemoryEntryType {
     WritingPreference,
@@ -65,7 +65,7 @@ impl MemoryEntryOrigin {
 }
 
 /// A character entry with the origin `author_request` is the part of the author of a character
-/// file, and each other character entry is the part of the background work (ADR 0101 section 3).
+/// file, and each other character entry is the part of the background work (ADR 0101).
 /// An entry of another type has no part.
 pub fn memory_author_part(entry_type: MemoryEntryType, origin: MemoryEntryOrigin) -> bool {
     entry_type == MemoryEntryType::Character && origin == MemoryEntryOrigin::AuthorRequest

@@ -67,7 +67,7 @@ async fn the_author_steers_at_each_run_step_position_and_the_next_run_step_reads
     let call = "call_finish";
     // While the response of RunStep 1 with the `finish` call that counts is out. The Host
     // retains the input, the Run completes at that `finish` call and opens again, and the next
-    // RunStep reads the input (ADR 0111 section 5). The Run sends no closing request, so no
+    // RunStep reads the input (ADR 0111). The Run sends no closing request, so no
     // later moment of the Run has a request.
     let cases = [(
         "f42",
@@ -511,8 +511,8 @@ async fn run_position(admin: &Client, run_id: &str) -> Value {
 }
 
 /// A pause opens no position. The steering input that resumes the Run has position 1, so the
-/// first request goes out at position 1 and reads the input, and position 0 sends no request
-/// (ADR 0062). A queued Run with no pause does the same. Position 0 counts, so the Run sends at
+/// first request goes out at position 1 and reads the input, and position 0 sends no request.
+/// A queued Run with no pause does the same. Position 0 counts, so the Run sends at
 /// most 23 requests.
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]

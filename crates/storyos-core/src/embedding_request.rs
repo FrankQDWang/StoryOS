@@ -1,4 +1,4 @@
-//! The embedding request of the manuscript search (ADR 0095 section 3): its Registration, its
+//! The embedding request of the manuscript search (ADR 0095): its Registration, its
 //! one text, and its admission. An embedding request is not a Run. It has no AgentRun, no
 //! RunStep, and no Model Attempt.
 

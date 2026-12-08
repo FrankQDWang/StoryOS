@@ -1,5 +1,5 @@
-//! The input, the start rule, and the outcome of an intent pass (ADR 0101 section 4): the Context
-//! Assembly of its RunSteps from the Character File that the store loads (ADR 0039), the decision
+//! The input, the start rule, and the outcome of an intent pass (ADR 0101): the Context
+//! Assembly of its RunSteps from the Character File that the store loads, the decision
 //! of a claimed schedule row, the outcome of a settled call, and the outcome of a pass whose Run
 //! ends with no settled call.
 
@@ -77,7 +77,7 @@ pub struct IntentPassAssembly<'a> {
 
 /// The Context Assembly of an intent pass: the Purpose `intent_pass`, the cause `host_schedule`,
 /// and the one `character_file` item. The pass has no Memory Index, no Chapter, and no other entry
-/// (ADR 0101 section 4).
+/// (ADR 0101).
 pub fn assemble_intent_pass_context(
     input: &IntentPassAssembly<'_>,
 ) -> CurrentPassageAssemblyRecord {
@@ -161,7 +161,7 @@ pub fn next_intent_pass_context(
 
 /// Whether an intent pass sends its second request after a RunStep whose calls have the states
 /// `states`. Only a call that the Host refused gives the second request, with the refusal as its
-/// Tool result. A reply with no call ends the pass (ADR 0101 section 4).
+/// Tool result. A reply with no call ends the pass (ADR 0101).
 pub fn intent_pass_sends_again(states: impl IntoIterator<Item = ToolCallState>) -> bool {
     states
         .into_iter()
@@ -217,7 +217,7 @@ pub fn intent_pass_failure(end: CaptureRunEnd<'_>) -> Option<&str> {
 }
 
 /// The shortest time from the start of one intent pass of a Project to the start of the next
-/// (ADR 0101 section 4).
+/// (ADR 0101).
 pub(crate) const INTENT_PASS_INTERVAL: Duration = Duration::from_secs(/*1 minute*/ 60);
 
 /// The facts of one claimed intent pass row of a Project.
@@ -270,7 +270,7 @@ impl IntentPassSkip {
 
 /// Decides whether a claimed intent pass row starts one pass. `Ok`: one pass starts, when the
 /// admission of the start permits it. The consolidation work of the Project goes first, and a
-/// Project starts at most one intent pass in `INTENT_PASS_INTERVAL` (ADR 0101 section 4).
+/// Project starts at most one intent pass in `INTENT_PASS_INTERVAL` (ADR 0101).
 pub fn decide_intent_pass(facts: &IntentPassFacts) -> Result<(), IntentPassSkip> {
     if !facts.entry_needs_pass {
         return Err(IntentPassSkip::NoEntryNeedsPass);
@@ -313,7 +313,7 @@ pub fn write_can_change_character(
 
 /// The facts of one Memory Entry of a Project for the start rule of an intent pass: the state and
 /// the type of its last version, and the facts of the version of its last change, which is not a
-/// flag version and not an intent version (ADR 0094 section 7). `author`: the last change has the
+/// flag version and not an intent version (ADR 0094). `author`: the last change has the
 /// origin of a request of the author.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct IntentPassEntryFacts {
@@ -382,7 +382,7 @@ fn characters(entries: &[IntentPassEntryFacts]) -> impl Iterator<Item = NeededCh
 /// entry that recorded a result read the current two versions, or a failed pass later than that
 /// pass read the current two versions. A pass that is not kept does not count as a pass that
 /// recorded a result or as a pass that failed (#1790 items 4 and 5). A character with only the
-/// entry of the author needs no pass (ADR 0101 section 4). `passes` is in start order.
+/// entry of the author needs no pass (ADR 0101). `passes` is in start order.
 pub fn select_intent_pass_entry<'a>(
     entries: &'a [IntentPassEntryFacts],
     passes: &[IntentPassRecord],
@@ -409,7 +409,7 @@ pub fn select_intent_pass_entry<'a>(
 /// the character in `entries`, and while no consolidation pass of the Project is in progress. Else
 /// no part of the result is kept: a change, a delete, or a new entry of the author after the start
 /// gives `NotKept`. The consolidation work comes first: a version would move the Memory revision
-/// and make the running consolidation pass stale (ADR 0101 section 4).
+/// and make the running consolidation pass stale (ADR 0101).
 pub fn settle_intent_result(
     read: &IntentPassRead,
     entries: &[IntentPassEntryFacts],

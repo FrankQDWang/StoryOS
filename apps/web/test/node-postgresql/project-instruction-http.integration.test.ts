@@ -8,7 +8,7 @@ import { USER_A, archivedTables, assertForeignRefused, createStory, drainLeftove
 import type { CommandInput, TestProject } from "../support/http-harness.ts";
 import { queryStoryOSPostgres } from "../support/node-integration.ts";
 
-// The save and the read of the Project Instruction at the HTTP seam (ADR 0094 section 2).
+// The save and the read of the Project Instruction at the HTTP seam (ADR 0094).
 const server = serverForFile();
 afterAll(() => drainLeftoverWork());
 

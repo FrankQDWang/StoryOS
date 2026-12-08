@@ -1,4 +1,4 @@
-//! The conflict flag of a consolidation pass (ADR 0094 section 7): the operation `flag_conflict`
+//! The conflict flag of a consolidation pass (ADR 0094): the operation `flag_conflict`
 //! names one current entry of the author, a short reason, and one or more observations. The Host
 //! does not change the entry. It writes one flag version with the same values as the version
 //! before it, and with the reason and the source of the flag.
@@ -133,7 +133,7 @@ fn flag_version(entry: &PassMemoryEntry, flag: MemoryConflictFlag) -> AdmittedOp
 }
 
 /// The flags that the Host writes from the conflict observations of a pass, after the operations
-/// of the model (ADR 0094 section 7). `current` are the current entries after these operations.
+/// of the model (ADR 0094). `current` are the current entries after these operations.
 /// A conflict whose entry is not a current entry of the author gives no flag. Each flag counts
 /// for the flags after it.
 pub(crate) fn host_flags(

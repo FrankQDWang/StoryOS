@@ -147,7 +147,7 @@ pub(crate) async fn settle_cancelled(
 
 /// Records the reference of an unknown create as the retrieval subject of the active decision, at
 /// each Decision position (ADR 0088). A probe has no recovery: its Attempt stays uncertain, and
-/// the executor sends the probe again at most one time (ADR 0049).
+/// the executor sends the probe again at most one time.
 pub(crate) async fn record_unknown_create(
     client: &crate::statement_cache::Client,
     claim: &ClaimedAgentRun,

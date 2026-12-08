@@ -166,7 +166,7 @@ function fakeServer({ reads, commands = [], proposals = false, acceptance = "ref
   assistant, unavailable = [], lost = [], rejection = "resolved", other = false, proposalResult = false, locationB = false,
   third = false, sessions = [SESSION], statistics = false, responseState = false, another = false, runSource = false }: {
   reads: string[]; commands?: string[]; proposals?: boolean;
-  /** An applied Acceptance has the Editor Session state of this page in its response (ADR 0106 section 3). */
+  /** An applied Acceptance has the Editor Session state of this page in its response (ADR 0106). */
   responseState?: boolean | "other_session" | "earlier_base" | "earlier_snapshot" | "other_chapter" | "other_project";
   acceptance?: "refused" | "applied" | "late"; switchAfterAcceptance?: boolean;
   /** The Editor Session of each creation, in order. A creation after the last one gets the last one. */

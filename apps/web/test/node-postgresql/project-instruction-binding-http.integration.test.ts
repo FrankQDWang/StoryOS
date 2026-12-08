@@ -7,7 +7,7 @@ import { createStory, drainLeftoverWork, inspectRun, postRun, runRequest, select
 import type { TestStory } from "../support/http-harness.ts";
 import { queryStoryOSPostgres } from "../support/node-integration.ts";
 
-// Each Run binds the current Project Instruction Revision, and getAgentRun shows it (ADR 0094 section 2).
+// Each Run binds the current Project Instruction Revision, and getAgentRun shows it (ADR 0094).
 const server = serverForFile();
 afterAll(() => drainLeftoverWork());
 

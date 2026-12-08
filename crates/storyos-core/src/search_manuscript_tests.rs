@@ -30,7 +30,7 @@ fn item_tokens(text: &str) -> u64 {
     count_context_item_tokens(&ToolResultProjection::Ok(text).continuation_text("call-1"))
 }
 
-/// ADR 0095 section 1: the current mapping and the fake tool loop mapping declare
+/// The current mapping and the fake tool loop mapping declare
 /// `search_manuscript` in each Run, before `finish`, with a strict schema of one query.
 #[test]
 fn each_current_mapping_declares_search_manuscript_with_a_strict_schema() {
@@ -198,7 +198,7 @@ fn the_search_stops_at_the_match_limit_of_the_author_search() {
     assert!(search(&above, "x").ends_with("\n[block 2: 1 match]\nxx"));
 }
 
-/// ADR 0052 and ADR 0085 section 2: the item of a result, with its boundary and its escape, is at
+/// ADR 0052: the item of a result, with its boundary and its escape, is at
 /// or below the item limit. Whole Blocks fit in manuscript order, and the first Block that does
 /// not fit ends the result with one line. A first Block that does not fit with that line is the
 /// only Block, and the bounded projection cuts it.
@@ -251,7 +251,7 @@ fn the_result_keeps_whole_blocks_while_its_item_fits_the_limit() {
     );
 }
 
-/// ADR 0095 section 1: the settled result of `search_manuscript` is a `manuscript_search_result`
+/// The settled result of `search_manuscript` is a `manuscript_search_result`
 /// item.
 #[test]
 fn the_result_of_search_manuscript_has_the_manuscript_search_class() {

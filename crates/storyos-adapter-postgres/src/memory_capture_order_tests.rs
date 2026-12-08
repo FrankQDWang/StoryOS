@@ -1,4 +1,4 @@
-//! The Runs of the author go first (ADR 0094 section 5): the Worker claims a queued Run of the
+//! The Runs of the author go first (ADR 0094): the Worker claims a queued Run of the
 //! author before a queued capture, and a capture gives its claim back between two RunSteps when a
 //! Run of the author is queued. The capture continues later at the same RunStep.
 

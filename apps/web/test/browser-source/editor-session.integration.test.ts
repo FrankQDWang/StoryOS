@@ -237,7 +237,7 @@ it("reads a full page of local recovery after a retained Draft retry record of a
   } finally { await test.close(); }
 });
 
-// A record that follows a group must name an earlier frozen authoritative group (ADR 0065).
+// A record that follows a group must name an earlier frozen authoritative group.
 it("fails closed for a record that follows a group that the Journal does not have", async () => {
   const test = await openJournalAppendTestWorkspace();
   try {

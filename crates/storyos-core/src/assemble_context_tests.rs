@@ -380,8 +380,7 @@ fn each_skill_source_class_roundtrips_with_its_persisted_name() {
     assert_eq!(decode_assembly_record(&payload), Some(record));
 }
 
-/// The Stage 7 source classes of ADR 0095 section 1 and ADR 0094 sections 4 to 6, with their
-/// persisted names.
+/// The Stage 7 source classes (ADR 0094, ADR 0095) and their persisted names.
 const STAGE_7_SOURCE_CLASSES: [(ContextSourceClass, &str); 10] = [
     (ContextSourceClass::ChapterList, "chapter_list"),
     (

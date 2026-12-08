@@ -1,4 +1,4 @@
-//! The passage vectors of a Chapter (ADR 0095 sections 2 and 4) with real PostgreSQL and the fake
+//! The passage vectors of a Chapter (ADR 0095) with real PostgreSQL and the fake
 //! embedding destination. Test prefix lead `28`.
 
 use crate::statement_cache::Client;
@@ -200,7 +200,7 @@ async fn the_vector_store_is_available_exactly_when_the_database_offers_the_exte
     assert_eq!(vector_table_visible(&store, &scope).await, offered);
 }
 
-/// ADR 0095 section 4: the Worker path follows the vector store of the database. With the vector
+/// The Worker path follows the vector store of the database. With the vector
 /// table, the mark of a Chapter gives work that a claim takes, and its steps write one row for
 /// each passage. Without it, the mark gives no work, a claim takes nothing, and no Embedding
 /// Attempt starts.

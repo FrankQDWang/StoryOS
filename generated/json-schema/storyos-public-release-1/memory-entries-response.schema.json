@@ -2,7 +2,7 @@
   "$defs": {
     "MemoryEntryFlagInspect": {
       "additionalProperties": false,
-      "description": "The conflict flag of the current version of an entry (ADR 0094 section 7): the reason, the\nsource of the conflict, and the time of the flag version.",
+      "description": "The conflict flag of the current version of an entry (ADR 0094): the reason, the\nsource of the conflict, and the time of the flag version.",
       "properties": {
         "flagged_at": {
           "format": "date-time",
@@ -90,7 +90,7 @@
     },
     "MemoryEntryIntentInspect": {
       "additionalProperties": false,
-      "description": "The current result of the intent pass of a character entry of the background work (ADR 0101\nsections 4 and 6): the intent, at most three questions to the author, the Chapter at which the\npass made the result, and the time of the result. The `chapter` is `null` when the pass had no\nChapter.",
+      "description": "The current result of the intent pass of a character entry of the background work (ADR 0101): the\nintent, at most three questions to the author, the Chapter at which the pass made the result, and\nthe time of the result. The `chapter` is `null` when the pass had no Chapter.",
       "properties": {
         "chapter": {
           "anyOf": [
@@ -189,7 +189,7 @@
       ]
     },
     "MemoryEntryTypeInspect": {
-      "description": "The type of a Memory Entry (ADR 0094 section 3), in the order of the Memory Index.",
+      "description": "The type of a Memory Entry (ADR 0094), in the order of the Memory Index.",
       "enum": [
         "writing_preference",
         "foreshadowing",

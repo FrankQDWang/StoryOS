@@ -1,8 +1,8 @@
-//! The input and the outcomes of a Conversation capture in the store (ADR 0094 section 5, writer
-//! 2): the Runs that the input reads, the Context item limit, the due time at the settlement of a
-//! capture, the Project Scope, the actions of the author during a capture, and a stopped Worker.
-//! The tests move the stored due time with the test administrator connection, and each test
-//! completes or parks each Run that it queued.
+//! The input and the outcomes of a Conversation capture in the store (ADR 0094): the Runs that the
+//! input reads, the Context item limit, the due time at the settlement of a capture, the Project
+//! Scope, the actions of the author during a capture, and a stopped Worker. The tests move the
+//! stored due time with the test administrator connection, and each test completes or parks each
+//! Run that it queued.
 
 use crate::statement_cache::Client;
 use serde_json::{Value, json};

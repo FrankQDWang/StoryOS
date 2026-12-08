@@ -1,11 +1,11 @@
 # Source after setting repository_root.
 
-# The PostgreSQL 17 image with pgvector (ADR 0095, ADR 0104 section 5), with its exact tag and
+# The PostgreSQL 17 image with pgvector (ADR 0095, ADR 0104), with its exact tag and
 # digest. Each script that starts PostgreSQL reads this variable.
 storyos_postgres_image=pgvector/pgvector:0.8.7-pg17-bookworm@sha256:b513c48566e4777cd3370451400000c78eda6a08131d68f4c31d4a76f27bd8fd
 # The C.UTF-8 locale keeps the text order of the earlier Alpine image (the record, "Text order").
 storyos_postgres_initdb_args=--locale=C.UTF-8
-# The PostgreSQL 17 image of the hosted provider (ADR 0104 section 5), with its exact tag and digest. It has the
+# The PostgreSQL 17 image of the hosted provider (ADR 0104), with its exact tag and digest. It has the
 # schemas and the roles of the provider, and its admin login postgres is not a superuser. Its initdb arguments are
 # those of the image, which give the locale of the hosted database.
 storyos_provider_postgres_image=supabase/postgres:17.12.0.002@sha256:0b64586fb84124b9070525a6528616594a1aa84a75d84cd4c3d43acc8de3ba92

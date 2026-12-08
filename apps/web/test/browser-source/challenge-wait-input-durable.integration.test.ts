@@ -292,7 +292,7 @@ it("keeps input open when a 240-unit group is in flight without a Challenge wait
 
 /**
  * Candidate typing "!" gets the 429 wait. During the wait the author types "x" in the candidate, "y" in the Chapter,
- * and "z" in the candidate. Each run follows the candidate group (ADR 0065).
+ * and "z" in the candidate. Each run follows the candidate group.
  */
 async function typeCandidateDuringWait(editor: Awaited<ReturnType<typeof openWaitEditor>>) {
   editor.writing.capture(candidateTyped("Candidate", "!"), "typing");

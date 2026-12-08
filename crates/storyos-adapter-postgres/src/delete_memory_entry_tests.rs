@@ -1,4 +1,4 @@
-//! The Delete Memory Entry command (ADR 0094 sections 6 and 9): each row of the outcome table,
+//! The Delete Memory Entry command (ADR 0094): each row of the outcome table,
 //! the `deleted` version and its mark next to a delete by `write_memory`, each reader after the
 //! delete, the Project Export Archive, and a Run that pinned its Index before the delete. The
 //! lead of these tests is `ad`. Each entry of these tests has the origin `author_request`, and it

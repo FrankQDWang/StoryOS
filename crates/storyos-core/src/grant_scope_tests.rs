@@ -241,7 +241,7 @@ fn only_the_fourth_scope_covers_the_skill_source_classes_and_it_keeps_the_third_
     );
 }
 
-/// The Stage 7 source classes (ADR 0095 section 1; ADR 0094 sections 4, 5, and 6).
+/// The Stage 7 source classes (ADR 0094, ADR 0095).
 const STAGE_7_CLASSES: [ContextSourceClass; 10] = [
     ContextSourceClass::ChapterList,
     ContextSourceClass::ManuscriptReadResult,
@@ -255,7 +255,7 @@ const STAGE_7_CLASSES: [ContextSourceClass; 10] = [
     ContextSourceClass::MemoryObservations,
 ];
 
-/// ADR 0075: this test is the one owner of the refusal of a Stage 7 item or Purpose under an
+/// This test is the one owner of the refusal of a Stage 7 item or Purpose under an
 /// earlier scope.
 #[test]
 fn each_scope_from_the_fifth_names_the_classes_and_the_purposes_of_its_stage() {
@@ -306,7 +306,7 @@ fn each_scope_from_the_fifth_names_the_classes_and_the_purposes_of_its_stage() {
         .map(|purpose| admitted(&with_purpose(purpose))),
         [[false, false, false, false, true, true, true, true, false]; 2]
     );
-    // The sixth scope names the Stage 11 class and Purpose first (ADR 0101 section 4).
+    // The sixth scope names the Stage 11 class and Purpose first (ADR 0101).
     assert_eq!(
         [
             admitted(&with_item(
@@ -334,7 +334,7 @@ fn each_scope_from_the_fifth_names_the_classes_and_the_purposes_of_its_stage() {
         )),
         [false, false, false, false, false, false, true, true, false]
     );
-    // Only the eighth scope names the brief and the Purpose of a Subrun (ADR 0103 section 3A).
+    // Only the eighth scope names the brief and the Purpose of a Subrun (ADR 0103).
     assert_eq!(
         [
             admitted(&with_item(request.clone(), ContextSourceClass::SubrunBrief)),

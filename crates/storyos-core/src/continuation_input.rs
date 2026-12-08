@@ -16,7 +16,7 @@ pub enum PriorInput {
 }
 
 /// What the prior response of a request called, and so the Host sentence of the request (ADR
-/// 0110 section 5).
+/// 0110).
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub enum PriorResponseCalls {
     /// The request names no prior response, the prior response has a function call of this Run,

@@ -1,4 +1,4 @@
-//! The embedding adapter of the Contract-Faithful Fake Destination (ADR 0095 section 3). The
+//! The embedding adapter of the Contract-Faithful Fake Destination (ADR 0095). The
 //! vector depends only on the text, so a restart loses nothing.
 
 use serde_json::json;

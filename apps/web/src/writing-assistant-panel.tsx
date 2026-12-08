@@ -125,7 +125,7 @@ export type AssistantContext = {
   chapterId?: string;
   tree?: GetManuscriptTreeResponse | undefined;
   canSubmit: boolean;
-  /** True when only the automatic save in progress blocks a send. The composer then waits for it (ADR 0108). */
+  /** True when only the automatic save in progress blocks a send. The composer then waits for it. */
   waitsForSave?: boolean;
   baseUrl: string;
   fetchImpl: typeof fetch;
@@ -199,7 +199,7 @@ function runFromActivity(body: string, ref: RequestReference): string | undefine
   return undefined;
 }
 
-/** The text of the answer of the model, which the panel shows with Markdown (ADR 0108 section 1), or `undefined`. */
+/** The text of the answer of the model, which the panel shows with Markdown, or `undefined`. */
 function answerText(run: ShownRun): string | undefined {
   return run.decision.kind === "advisory" ? run.decision.text : undefined;
 }
@@ -237,7 +237,7 @@ function resultText(run: ShownRun): string | undefined {
   }
 }
 
-/** The names of the Skills that the author selected for a Run that the panel read from the Host (ADR 0089 section 8). */
+/** The names of the Skills that the author selected for a Run that the panel read from the Host (ADR 0089). */
 function selectedSkillNames(run: ShownRun): { skillNames?: string[] } {
   const names = (run.skill_uses ?? []).flatMap((use) => use.provenance === "author_selected" ? [use.name] : []);
   return names.length === 0 ? {} : { skillNames: names };
@@ -245,7 +245,7 @@ function selectedSkillNames(run: ShownRun): { skillNames?: string[] } {
 
 /**
  * One earlier exchange of a Conversation that the panel opened from the Host, from the shown data of its row of the
- * Conversation read (ADR 0115). It has no reference label (ADR 0062).
+ * Conversation read (ADR 0115). It has no reference label.
  */
 function openedExchange(row: ProjectConversationRun, conversationId: string): TranscriptExchange & { chapterId: string } {
   const run: ShownRun = {
@@ -313,7 +313,7 @@ type RevisedSource = { source: ProposalLocator | undefined } | { error: unknown 
 const RUN_STATUSES: readonly unknown[] = [
   "queued", "claimed", "waiting", "paused", "completed", "refused", "cancelled",
 ] satisfies readonly GetAgentRunResponse["status"][];
-/** The one status word of a Run that is not settled (ADR 0108 section 1). */
+/** The one status word of a Run that is not settled. */
 const PROCESSING_WORDS = "正在处理…";
 
 export function WritingAssistantPanel({
@@ -339,7 +339,7 @@ export function WritingAssistantPanel({
   // answer use this record and not the stored one (#1696).
   const record = useRef(reference);
   // The follow of the request record that the panel shows: the one owner of its Run reads and of its Run Watch (ADR
-  // 0112 section 6). A change of the record closes it, and so does the unmount.
+  // 0112). A change of the record closes it, and so does the unmount.
   const follow = useRef<{ correlationId: string; follow: Follow }>(undefined);
   const setReference = (next: RequestReference | undefined) => {
     if (next?.correlationId !== follow.current?.correlationId) {
@@ -374,7 +374,7 @@ export function WritingAssistantPanel({
   // The Run answers that the panel applied, for the drawer of the current exchange.
   const [answers] = useState(runAnswers);
   const [skills, setSkills] = useState<SkillCatalogEntry[]>();
-  // The model of the assistance read and the last effort that the author selected in the Project (ADR 0110 section 4).
+  // The model of the assistance read and the last effort that the author selected in the Project (ADR 0110).
   const [model, setModel] = useState<ProjectAssistanceModel>();
   const [keptEffort, setKeptEffort] = useState(() => context === undefined ? undefined : readKeptEffort(context.scope));
   // A refused selection reads the Skills of the deployment again.
@@ -521,7 +521,7 @@ export function WritingAssistantPanel({
 
   /**
    * The one path of each Run answer that passed the check of the follow: an event of the Run Watch, and the answer of
-   * a Run read (ADR 0112 section 6). The panel shows the answer, and the failure sentence goes. The Proposal reads of
+   * a Run read (ADR 0112). The panel shows the answer, and the failure sentence goes. The Proposal reads of
    * the answer start after this. They change the panel only while it is the last applied answer, and no step of the
    * follow waits for them. Gives the end of the Proposal reads.
    */
@@ -529,7 +529,7 @@ export function WritingAssistantPanel({
     const current = { ...record.current!, conversationId: result.conversation_id };
     const last = newOutcome(current.correlationId);
     answeredRecord.current = current.correlationId;
-    // The drawer of a Subrun gets each Run answer now, before the outcome of its read (ADR 0112 section 6).
+    // The drawer of a Subrun gets each Run answer now, before the outcome of its read (ADR 0112).
     answers.give();
     setFailure(undefined);
     try {
@@ -551,7 +551,7 @@ export function WritingAssistantPanel({
   };
 
   /**
-   * Starts the follow of the request record `current` (ADR 0112 section 6). Each answer must be of the Project, the
+   * Starts the follow of the request record `current` (ADR 0112). Each answer must be of the Project, the
    * Run, and the Conversation of the request record that the panel shows at that moment, in the Conversation selection
    * of the start. Else it changes nothing.
    */
@@ -699,7 +699,7 @@ export function WritingAssistantPanel({
   }, []);
 
   /**
-   * Opens a Conversation of the Project from the Host (ADR 0094 section 10). From the selection, the panel shows the
+   * Opens a Conversation of the Project from the Host (ADR 0094). From the selection, the panel shows the
    * exchanges of no other Conversation. The Conversation read gives the author message and the shown data of each
    * Run, so each earlier exchange shows its results at once (ADR 0115). The newest Run is the current exchange. Only
    * it gets a Run read, which gives each part of its exchange after the author message and the status line. When that
@@ -786,7 +786,7 @@ export function WritingAssistantPanel({
   /**
    * `onRecorded` runs in the same step that stores the request record, before the request goes. `held` is the
    * Reasoning Effort choice that a message kept while it waited for the automatic save. Without it, the Run gets the
-   * current choice of the author, so each new Run sends the effort that the composer shows (ADR 0110 section 4).
+   * current choice of the author, so each new Run sends the effort that the composer shows (ADR 0110).
    */
   const submit = (message: string, onAdmitted: () => void, frozen?: SentReferences, onRecorded?: () => void,
     selected?: SentSkills, held?: { chosen: string | undefined }) => {
@@ -969,7 +969,7 @@ export function WritingAssistantPanel({
     ? <p className="assistant-status" data-assistant-earlier-hidden="">更早的消息没有显示。</p> : null;
   // A Conversation that opens is in place of the current one. Its newest Run is the current exchange from the start,
   // so that the controls of that Run stay when the open ends.
-  // After `新对话`, the panel shows an empty new Conversation until the next send (ADR 0108 section 1).
+  // After `新对话`, the panel shows an empty new Conversation until the next send.
   const fresh = opening === undefined && reference?.conversationChoice === "new";
   const shownHistory = opening !== undefined
     ? (opening.read?.rows ?? []).slice(0, -1).map((row) => openedExchange(row, opening.conversationId))
@@ -986,7 +986,7 @@ export function WritingAssistantPanel({
     : reference === undefined || fresh ? undefined : { ...reference, ...(run === undefined ? {} : { run }) };
   const currentRun = current?.run;
   const currentTerminal = currentRun !== undefined && settledRun(currentRun);
-  // The text that the model writes while the Run works (ADR 0109 section 2).
+  // The text that the model writes while the Run works (ADR 0109).
   const preview = currentRun === undefined ? undefined : shownPreview(currentRun);
   const busy = sending || opening !== undefined;
 
@@ -1077,7 +1077,7 @@ export function WritingAssistantPanel({
                 : <>{answerText(currentRun) !== undefined ? <AnswerText text={answerText(currentRun)!} className="assistant-result" current />
                   : resultText(currentRun) === undefined ? null
                     : <p className="assistant-result" data-assistant-result="">{resultText(currentRun)}</p>}
-                  {/* A result that the panel shows stays until the Run settles (ADR 0108 section 1). */}
+                  {/* A result that the panel shows stays until the Run settles. */}
                   {preview?.answer === undefined ? null
                     : <AnswerText text={preview.answer} className="assistant-result assistant-run-preview-answer" />}
                   <RunPreviewChanges texts={preview?.changes ?? []} />

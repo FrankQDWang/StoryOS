@@ -1,4 +1,4 @@
-//! The Host Tool `search_manuscript` (ADR 0095 section 1): the Agent finds an exact term in the
+//! The Host Tool `search_manuscript` (ADR 0095): the Agent finds an exact term in the
 //! whole manuscript. The Tool and the author search of the writing workspace use one exact match.
 //! The result is the authoritative head text of each Block that has a match, at the time of the
 //! call, in the bounds of one Context item. The call has no external effect and gives the Agent
@@ -42,7 +42,7 @@ pub fn exact_matches<'a>(text: &'a str, query: &'a str) -> impl Iterator<Item = 
 /// match, below the line of its Chapter, while the `tool_result` item of the call, with its
 /// boundary and its escape, fits in the item limit. The first Block that does not fit ends the
 /// result with one line. When the first Block does not fit with that line, the result has only
-/// the first Block and the line, and the bounded projection cuts it (ADR 0085 section 2).
+/// the first Block and the line, and the bounded projection cuts it.
 pub fn admit_manuscript_search(
     chapters: &[ReadableChapter],
     query: &str,

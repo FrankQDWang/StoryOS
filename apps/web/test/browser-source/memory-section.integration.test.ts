@@ -9,7 +9,7 @@ import { RELEASE_1_PROTOCOL_PROFILE } from "../../../../generated/typescript/sto
 import { ProjectSettingsView } from "../../src/project-settings.tsx";
 import { OWNER, jsonResponse } from "./scenario.ts";
 
-// The Memory section of the settings page (ADR 0094 section 9).
+// The Memory section of the settings page (ADR 0094).
 const PROJECT = "018f0000-0000-7001-8000-0000000d2001";
 const SCOPE = { owner_user_id: OWNER, project_id: PROJECT };
 const MEMORY = `/api/v1/projects/${PROJECT}/memory-entries`;
@@ -375,7 +375,7 @@ it("reads again after a failed read, and the Project Instruction section stays u
   expect(server.paths.filter((path) => path === MEMORY).length).toBe(3);
 });
 
-// The section "人物" of the settings page (ADR 0101 section 6).
+// The section "人物" of the settings page (ADR 0101).
 const characters = () => document.querySelector<HTMLElement>("[data-character-section]");
 const names = () => [...document.querySelectorAll("[data-character-name]")].map((name) => name.textContent);
 const chosenName = () => document.querySelector('[data-character-name][aria-current="true"]')?.textContent;
@@ -408,7 +408,7 @@ const character = (number: number, title: string, fields: Partial<MemoryEntryIns
   entry(number, { entry_type: "character", title, origin: "chapter",
     source: { kind: "chapter", chapter_id: CHAPTER, title: "渡口", availability: "available" }, ...fields });
 
-it("lists each character one time, and the search 搜索人物 keeps the names that hold the text (ADR 0101 section 6)",
+it("lists each character one time, and the search 搜索人物 keeps the names that hold the text (ADR 0101)",
   async () => {
     await openCharacters([character(5, "林舟"), entry(1, {}), character(6, "阿青", { origin: "author_request" }),
       character(7, "林舟", { origin: "author_request" }), character(8, "青石")]);
@@ -433,7 +433,7 @@ it("lists each character one time, and the search 搜索人物 keeps the names t
     expect([document.querySelector("[data-character-file] h3")?.textContent, fileEntries()]).toEqual(["青石", ["8"]]);
   });
 
-it("shows the file 档案 with the entry of the author first, its flag, and only the delete controls (ADR 0101 section 6)",
+it("shows the file 档案 with the entry of the author first, its flag, and only the delete controls (ADR 0101)",
   async () => {
     const flag = { reason: "第三章说他会说话。", flagged_at: "2026-11-17T09:00:00.000Z",
       source: { kind: "chapter" as const, chapter_id: CHAPTER, title: "渡口", availability: "available" as const } };
@@ -563,7 +563,7 @@ it("shows 这里还没有人物以外的记忆。 and no group in the section �
     .toEqual([["这里还没有人物以外的记忆。"], 0]);
 });
 
-// The intent result of a character on the settings page (ADR 0101 sections 5 and 6).
+// The intent result of a character on the settings page (ADR 0101).
 const INTENT = "他想在涨水前把船修好，再去问母亲那封信的事。";
 const QUESTIONS = ["母亲的信在谁手里？", "他知道阿青要走吗？"];
 const result = (fields: Partial<NonNullable<MemoryEntryInspect["intent"]>> = {}) => ({ text: INTENT,
@@ -575,7 +575,6 @@ const blockLines = (selector: string) => [...document.querySelectorAll(`[data-ch
 
 it("shows 接下来想做什么 with the intent and its Chapter, and 助手还不清楚的事 with each question, with no control",
   async () => {
-    // The sketch of ADR 0101 section 6 gives the measures of the block.
     const styles = Object.assign(document.createElement("link"), { rel: "stylesheet", href: "/src/writing-workspace.css" });
     const loaded = new Promise((resolve, reject) => { styles.onload = resolve; styles.onerror = reject; });
     document.head.append(styles);

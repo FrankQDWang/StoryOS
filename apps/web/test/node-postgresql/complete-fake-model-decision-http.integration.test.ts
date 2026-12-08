@@ -41,7 +41,7 @@ const REFUSALS = [
   ["Please run an eval on this.", "eval"],
 ] as const;
 
-/** Only the read of the Model Attempt that the Run read `queried` names has the evidence (ADR 0113 section 1). */
+/** Only the read of the Model Attempt that the Run read `queried` names has the evidence (ADR 0113). */
 async function assertEvidence(baseUrl: string, prepared: { projectId: string; fetchImpl: typeof fetch },
   queried: GetAgentRunResponse, sentContent: string | undefined) {
   assert.equal("evidence" in queried, false);
@@ -191,7 +191,7 @@ test("Worker distinguishes prose-change, a question, and CFP holds", async () =>
     assert.equal(clarified.decision.text, CLARIFICATION);
     assert.equal(clarified.decision.continuation.kind, "present");
 
-    // ADR 0089: the words "load a skill" name no refused capability, so the message dispatches.
+    // The words "load a skill" name no refused capability, so the message dispatches (ADR 0089).
     const skillWords = await admitRun(started.baseUrl, prepared, id("eb14"), "Please load a skill for this.");
     await settleOnce();
     const dispatched = await inspectRun(started.baseUrl, prepared, skillWords.effect.run_id);

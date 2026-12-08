@@ -1,6 +1,6 @@
 //! Each request that names a prior response gives one output for each call of that response, in
-//! the body of the tool loop wire (ADR 0085 section 3, ADR 0091 section 5). The fake model of
-//! the tool loop profile answers each request.
+//! the body of the tool loop wire (ADR 0091). The fake model of the tool loop profile answers
+//! each request.
 
 use std::sync::Mutex;
 
@@ -51,8 +51,8 @@ impl<A> RealWire<A> {
     }
 
     /// For each Create request in order: its purpose, whether it names a prior response, and
-    /// each input item as `message`, `no_function_call` (the Host sentence of ADR 0110 section
-    /// 5), `no_function_call_facts` (the Host sentence of the last RunStep), `[output, call_id]`,
+    /// each input item as `message`, `no_function_call` (`NO_FUNCTION_CALL_INPUT`),
+    /// `no_function_call_facts` (the Host sentence of the last RunStep), `[output, call_id]`,
     /// `[unexecuted, call_id]`, or `[call, call_id]`.
     fn requests(self) -> Value {
         Value::Array(self.bodies.into_inner().unwrap())
@@ -152,7 +152,7 @@ async fn a_request_after_a_steering_input_between_two_requests_answers_each_call
     let (scope, _, run_id) = queued(&store, "570").await;
     let input = steering(&store, &scope, 0x57f0, &run_id, "Keep the voice.", None).await;
     // While the response of RunStep 1 with the `finish` call is out: the Run completes at that
-    // call and opens again, and the next RunStep reads the input (ADR 0111 section 5).
+    // call and opens again, and the next RunStep reads the input (ADR 0111).
     let author = AuthorAt::new(
         &store,
         Moment::DuringRequest(1),
@@ -343,7 +343,7 @@ async fn no_call_run(prefix: &str, message: &str, steering_input: Option<&str>) 
     }
 }
 
-/// ADR 0110 section 5: the request after a response with text and no function call has the Host
+/// ADR 0110: the request after a response with text and no function call has the Host
 /// sentence. It is never empty, and it does not send the author request again.
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
@@ -404,7 +404,6 @@ async fn the_request_after_a_response_with_no_function_call_sends_the_host_sente
             json!([
                 [true, null, false],
                 [true, null, true],
-                // The Host sentence of ADR 0111 section 8.
                 [
                     false,
                     "Your last response had no function call, and the author does not see its \
@@ -500,7 +499,7 @@ async fn a_model_that_never_calls_a_function_stops_at_the_limit_of_24_run_steps(
 
     // The last RunStep gives its text as the final answer, as the limit does for each Run. Its
     // instructions give the one action that is left, so its input has only the two facts (ADR
-    // 0110 section 5).
+    // 0110).
     assert_eq!(
         (run.requests, last, run.status),
         (
@@ -524,7 +523,7 @@ async fn a_model_that_never_calls_a_function_stops_at_the_limit_of_24_run_steps(
 /// The compaction estimate counts the output text that the request sends for each call of the
 /// prior response with no ToolCall of the Run: the sentence of an unexecuted call for each call of
 /// a response of the last RunStep, and the Host sentence for each call of the response with the
-/// `finish` call of an earlier Run (ADR 0056, ADR 0091 section 5, ADR 0111).
+/// `finish` call of an earlier Run (ADR 0056, ADR 0091, ADR 0111).
 #[test]
 fn the_estimate_gets_the_output_text_that_the_request_sends_for_each_call() {
     let call = |call_id: &str, name: &str| super::PriorCall {

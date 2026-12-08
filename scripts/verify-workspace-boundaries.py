@@ -26,7 +26,7 @@ forbidden = [path for path in manifests if "/.reference/" in str(path)]
 if manifests != expected or forbidden:
     raise SystemExit(f"unexpected workspace manifests: {manifests}; forbidden: {forbidden}")
 
-# ADR 0039: a Model Provider Adapter for a real Provider stays out of the Server, the Worker
+# A Model Provider Adapter for a real Provider stays out of the Server (ADR 0039), the Worker
 # library, and persistence. The Server may use the Contract-Faithful Fake Destination adapter.
 dependencies = {
     package["name"]: {
@@ -61,7 +61,7 @@ if any("storyos-worker-bin" in names for names in dependencies.values()):
     problems.append("a package depends on the storyos-worker-bin composition root")
 if any(tool_crates & names for names in dependencies.values()):
     problems.append("a package depends on a repository tool crate")
-# ADR 0104 section 5: the adapter has the rustls TLS of the PostgreSQL connection, and no HTTP client and no
+# ADR 0104: the adapter has the rustls TLS of the PostgreSQL connection, and no HTTP client and no
 # other TLS stack.
 transport = {"reqwest", "hyper", "native-tls", "openssl"}
 if transport & closure("storyos-adapter-postgres"):

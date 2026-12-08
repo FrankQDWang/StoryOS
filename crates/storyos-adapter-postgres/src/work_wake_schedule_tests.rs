@@ -1,4 +1,4 @@
-//! The Wake Notification on `storyos_work` (ADR 0112 section 2) for the writes of the Memory work
+//! The Wake Notification on `storyos_work` (ADR 0112) for the writes of the Memory work
 //! schedule, the Chapter capture schedule, and the passage index that make a row claimable at
 //! once. Test prefix leads `415` to `41d`, and the challenges `41e0` to `41e3`.
 

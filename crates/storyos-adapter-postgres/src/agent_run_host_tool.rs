@@ -76,7 +76,7 @@ pub(crate) async fn execute(
             return crate::intent_pass::execute(client, claim, row, intent, questions).await;
         }
         // A call that breaks a rule of a plan is refused, and the newest settled call is the plan
-        // of the Run (ADR 0103 section 2).
+        // of the Run (ADR 0103).
         ToolIntake::UpdatePlan { steps } => {
             let (state, refusal, result) = storyos_core::settle_plan_call(steps);
             return resolve(
@@ -87,7 +87,7 @@ pub(crate) async fn execute(
             )
             .await;
         }
-        // `next_tool_call` resolves a `start_subrun` call with its Subrun (ADR 0103 section 3A).
+        // `next_tool_call` resolves a `start_subrun` call with its Subrun (ADR 0103).
         ToolIntake::StartSubrun { .. } => {
             return Err(damaged("The Host ToolCall is damaged"));
         }

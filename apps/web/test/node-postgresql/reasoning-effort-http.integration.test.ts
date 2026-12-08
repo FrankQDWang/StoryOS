@@ -32,7 +32,7 @@ async function efforts(story: Story) {
     FROM storyos.agent_runs WHERE project_id = '${story.projectId}'::uuid`)) as unknown;
 }
 
-// ADR 0110 section 1: createAgentRun records the requested Reasoning Effort or the default of the
+// ADR 0110: createAgentRun records the requested Reasoning Effort or the default of the
 // Registration. It refuses a value that the profile does not list, and then no AgentRun exists.
 test("createAgentRun records the requested or the default effort and refuses an unlisted one", async () => {
   await drainLeftoverWork();
@@ -50,7 +50,7 @@ test("createAgentRun records the requested or the default effort and refuses an 
   assert.deepEqual([afterRefusals, recorded], [[], [[defaulted, "medium"], [low, "low"]]]);
 });
 
-// ADR 0110 section 3: the read of the Project assistance gives the display name of the model, its
+// ADR 0110: the read of the Project assistance gives the display name of the model, its
 // Reasoning Effort values in the order of the profile, and the default. A new Project has no binding
 // yet, so the read gives the model of the deployment destination, which its first Run binds (ADR
 // 0048). Each value of the read admits a Run with that value, and then the binding gives the same

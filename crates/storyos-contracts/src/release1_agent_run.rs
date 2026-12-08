@@ -62,7 +62,7 @@ pub(super) const GET_AGENT_RUN: QueryOperation = QueryOperation {
     fixture: "storyos.golden.getAgentRun.positive.v1",
 };
 
-/// The Run Watch (ADR 0112 section 5): each event is the response of the Run read.
+/// The Run Watch (ADR 0112): each event is the response of the Run read.
 pub(super) const WATCH_AGENT_RUN: QueryOperation = QueryOperation {
     operation_id: "watchAgentRun",
     method: HttpMethod::Get,
@@ -161,7 +161,7 @@ pub struct CreateAgentRunInput {
     pub working_target: AssistanceWorkingTarget,
     pub instruction: InstructionBinding,
     pub cause: AssistanceCause,
-    // The Skills that the author selected for this Run (ADR 0089 section 5). The field can be
+    // The Skills that the author selected for this Run (ADR 0089). The field can be
     // absent, but its value cannot be null.
     #[serde(
         default,
@@ -171,7 +171,7 @@ pub struct CreateAgentRunInput {
     #[schemars(with = "Vec<SkillPackageReference>", length(min = 1, max = 8))]
     #[ts(optional)]
     pub skill_selections: Option<Vec<SkillPackageReference>>,
-    // The Reasoning Effort that the author selected for this Run (ADR 0110 section 1). The field
+    // The Reasoning Effort that the author selected for this Run (ADR 0110). The field
     // can be absent, but its value cannot be null.
     #[serde(
         default,
@@ -560,7 +560,7 @@ pub enum OptionalDecisionInspect {
     },
 }
 
-/// One result of a Run (ADR 0091 section 6).
+/// One result of a Run (ADR 0091).
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum AgentRunResultInspect {
@@ -577,7 +577,7 @@ pub enum AgentRunResultInspect {
         research_artifact_id: String,
     },
     /// The Memory Entry change that one settled `write_memory` call wrote, with the title of the
-    /// version that it wrote (ADR 0094 section 5). It has no entry identity and no entry text
+    /// version that it wrote (ADR 0094). It has no entry identity and no entry text
     /// (ADR 0040).
     MemoryWrite {
         decision_id: String,
@@ -863,7 +863,7 @@ pub struct AgentRunStreamItemInspect {
     pub refusal: Option<String>,
 }
 
-/// The provisional text of the Model Attempt that runs now (ADR 0109 section 1). It is a display
+/// The provisional text of the Model Attempt that runs now (ADR 0109). It is a display
 /// only, and no command uses it.
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
 #[serde(deny_unknown_fields)]
@@ -936,37 +936,36 @@ pub struct GetAgentRunResponse {
     // In the Run read, the Host derives one kind from `results` for a client that reads one
     // kind: the last Proposal gives `prose_change`, else a Research Artifact gives
     // `research_synthesis`, else it is the Decision of the active RunStep or the refusal of the Run.
-    // In a read of one Model Attempt, it is the Decision of that RunStep (ADR 0091 section 6).
+    // In a read of one Model Attempt, it is the Decision of that RunStep (ADR 0091).
     pub decision: OptionalDecisionInspect,
     // Only the Run read has it: each result of the Run, in the order in which the model made
-    // it. No result replaces another (ADR 0091 section 6).
+    // it. No result replaces another (ADR 0091).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub results: Option<Vec<AgentRunResultInspect>>,
     // Only the Run read has it: each selected Skill in the order of the Skill names, then each
-    // settled load in item order. No field when the Run used no Skill (ADR 0089 section 8).
+    // settled load in item order. No field when the Run used no Skill (ADR 0089).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub skill_uses: Option<Vec<crate::SkillUseInspect>>,
     // Only the Run read has it: one entry for each Chapter that a settled `read_chapter` call
     // gave and one for each query of a settled `search_manuscript` call, in the order of the first
-    // use. No field when the Run has no entry (ADR 0095 section 1).
+    // use. No field when the Run has no entry (ADR 0095).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub manuscript_uses: Option<Vec<crate::ManuscriptUseInspect>>,
     // Only the Run read has it: the steps of the newest accepted `update_plan` call of the Run, in
     // their order, while the Run works and after it ends. No field when the Run has no accepted
-    // call (ADR 0103 section 2).
+    // call (ADR 0103).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub plan: Option<Vec<crate::PlanStepInspect>>,
     // Only the Run read has it: one entry for each Subrun Request of the Run, in the order of its
-    // `start_subrun` calls. No field when the Run has no Subrun Request (ADR 0103 section 3A).
+    // `start_subrun` calls. No field when the Run has no Subrun Request (ADR 0103).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub subruns: Option<Vec<crate::SubrunEntryInspect>>,
-    // Only the Run read has it, while the Run works and when a text is not empty (ADR 0109
-    // section 1).
+    // Only the Run read has it, while the Run works and when a text is not empty (ADR 0109).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub run_preview: Option<RunPreviewInspect>,
@@ -982,7 +981,7 @@ pub struct GetAgentRunResponse {
     pub original_result_retrieval: OptionalOriginalResultRetrievalInspect,
     pub unknown_create_successor: OptionalUnknownCreateSuccessorInspect,
     // Only the read of one Model Attempt has it: the content that StoryOS sent to the model in
-    // that Model Attempt (ADR 0113 section 1).
+    // that Model Attempt (ADR 0113).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(with = "Vec<AttemptEvidence>")]
     #[ts(optional)]

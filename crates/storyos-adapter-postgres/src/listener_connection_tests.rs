@@ -92,7 +92,7 @@ async fn signal_in_time(wake: &mut mpsc::UnboundedReceiver<WakeSignal>) -> WakeS
         .expect("an open signal channel")
 }
 
-/// ADR 0112 section 3, with two connections: the listener gives a signal for a Wake Notification
+/// ADR 0112, with two connections: the listener gives a signal for a Wake Notification
 /// on its channel after the commit, with its arrival time, and none for a transaction that rolls
 /// back. After the end of its session, it opens a new connection, completes `LISTEN`, gives the
 /// signal of a completed `LISTEN`, and gets a later Wake Notification. The events record the loss
@@ -267,7 +267,7 @@ async fn listen_and_wait_for_the_liveness_statement(
 }
 
 /// A Wake Notification while the liveness statement waits for its answer gives its signal at
-/// once, and the answer then records a queue use above 0.1 (ADR 0112 section 3). For the next
+/// once, and the answer then records a queue use above 0.1 (ADR 0112). For the next
 /// liveness statement, 30 seconds after the first, the answer comes before a Wake Notification,
 /// which then gives its signal, and a use of exactly 0.1 records no event. A use of 0.5 records an
 /// event, and a use of 0 records none. No loss occurs.
@@ -315,7 +315,7 @@ async fn a_notification_and_a_liveness_answer_in_each_order() {
     );
 }
 
-/// ADR 0112 section 3: a liveness statement with no answer in 10 seconds is a loss. The listener
+/// ADR 0112: a liveness statement with no answer in 10 seconds is a loss. The listener
 /// closes that connection and opens a new one 1 second later.
 #[tokio::test(start_paused = true)]
 async fn a_liveness_statement_with_no_answer_in_10_seconds_is_a_loss() {
@@ -340,7 +340,7 @@ async fn a_liveness_statement_with_no_answer_in_10_seconds_is_a_loss() {
     );
 }
 
-/// ADR 0112 section 3: a due liveness statement starts before the Wake Notifications that are
+/// ADR 0112: a due liveness statement starts before the Wake Notifications that are
 /// ready at that time. The listener gives their signals while the statement waits, so the fake
 /// server sees the statement before the listener gave them all.
 #[tokio::test(start_paused = true)]
@@ -426,7 +426,7 @@ fn lines_of(projection: &Projection, target: &str) -> Vec<(String, bool)> {
         .collect()
 }
 
-/// ADR 0047: the three events of the listener connection, as the JSON formatter of the binaries
+/// The three events of the listener connection, as the JSON formatter of the binaries
 /// writes them, have their fields and no span, also when the caller starts the listener inside a
 /// span. The line of the span of the caller shows that the formatter writes spans.
 #[tokio::test(start_paused = true)]

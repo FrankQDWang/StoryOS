@@ -384,7 +384,7 @@ fn the_form_of_a_result_follows_the_installed_stubs_and_the_waiting_decision() {
     );
 }
 
-/// ADR 0095 section 1: the settled result of `read_chapter` is a `manuscript_read_result` item,
+/// The settled result of `read_chapter` is a `manuscript_read_result` item,
 /// and the settled result of `search_manuscript` is a `manuscript_search_result` item, each with
 /// the trust `data_only` and the ToolCall identity as its source version. Each is a function
 /// output, it keeps its exact form in the stub form, and the bound cut gives the mode

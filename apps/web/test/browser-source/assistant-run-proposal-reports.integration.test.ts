@@ -15,7 +15,7 @@ import {
 } from "./scenario.ts";
 
 // #2072: a Run answer whose Proposal results the editor already has starts no read of the open suggestions. The first
-// answer comes from the Run read, and each later answer from an event of the Run Watch (ADR 0112 section 6).
+// answer comes from the Run read, and each later answer from an event of the Run Watch (ADR 0112).
 const P = `/api/v1/projects/${PROJECT}`;
 const id = (suffix: string) => `018f0000-0000-7001-8000-000000207${suffix}`;
 const scope = { owner_user_id: OWNER, project_id: PROJECT };

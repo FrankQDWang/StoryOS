@@ -1,5 +1,4 @@
-//! The reads of the Project Conversations of a Project (ADR 0094 section 10). Each read writes no
-//! row.
+//! The reads of the Project Conversations of a Project (ADR 0094). Each read writes no row.
 
 use storyos_application::{
     ProjectConversationListItem, ProjectConversationReader, ProjectReadError, ProjectScope,

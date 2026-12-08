@@ -49,8 +49,8 @@ export function ReadFailed({ memory }: { memory: MemoryEntries }) {
 }
 
 /**
- * The Memory section of the settings page (ADR 0094 section 9). It shows each current Memory Entry at the time of the
- * read, except the entries of the type character: the section "人物" shows them (ADR 0101 section 6). The only control
+ * The Memory section of the settings page (ADR 0094). It shows each current Memory Entry at the time of the
+ * read, except the entries of the type character: the section "人物" shows them (ADR 0101). The only control
  * that changes an entry is its delete control, and a delete has no undo.
  */
 export function MemorySection({ scope, memory }: SettingsSectionProps) {
@@ -154,7 +154,7 @@ function Origin({ entry, projectId }: { entry: MemoryEntryInspect; projectId: st
 }
 
 /**
- * The conflict flag of an entry below its title (ADR 0094 section 7): "可能已过时", the reason, the source of the conflict,
+ * The conflict flag of an entry below its title (ADR 0094): "可能已过时", the reason, the source of the conflict,
  * and the sentence that tells the author what to do. An entry with no flag has an empty place. No control removes a flag.
  */
 export function Flag({ entry, projectId }: { entry: MemoryEntryInspect; projectId: string }) {

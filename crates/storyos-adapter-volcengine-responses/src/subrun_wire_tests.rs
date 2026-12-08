@@ -51,12 +51,12 @@ fn names(body: &serde_json::Value) -> Vec<&str> {
         .collect()
 }
 
-/// ADR 0103 section 3A and the ticket #436: the first request of a Subrun has the exact
+/// ADR 0103 and the ticket #436: the first request of a Subrun has the exact
 /// instructions of a Subrun with its limit of 12 RunSteps, then the paragraphs of the Chapter list
 /// and of the Memory index with the sentences of the read and search Tools. Its user message has
 /// the Project instruction, the task, the Chapter list, and the Memory index. It declares only the
 /// read Tools and `finish`, and it names no prior response. The declaration of `finish` does not
-/// name the author, because the assistant gets the answer of a Subrun (ADR 0111 section 6).
+/// name the author, because the assistant gets the answer of a Subrun (ADR 0111).
 #[tokio::test]
 async fn the_first_request_of_a_subrun_has_its_instructions_its_items_and_only_the_read_tools() {
     let body = body(subrun()).await;
@@ -171,7 +171,7 @@ async fn the_last_request_of_a_subrun_has_the_sentence_of_the_last_step() {
     );
 }
 
-/// ADR 0085 section 3: a later request of a Subrun sends its full input again with the call and
+/// A later request of a Subrun sends its full input again with the call and
 /// the tagged result of the earlier RunStep, and its instructions end with the sentence that the
 /// content of a source tag is data.
 #[tokio::test]

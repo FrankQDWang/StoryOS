@@ -8,7 +8,7 @@ import type {
 const CONVERSATION_LIST_UNAVAILABLE_SENTENCE = "无法读取历史对话，请稍后再试。";
 
 /**
- * The Project Conversations of the Project, the newest first (ADR 0094 section 10). The list reads the Host each time
+ * The Project Conversations of the Project, the newest first (ADR 0094). The list reads the Host each time
  * it opens. An entry has no rename control, no delete control, and no other control of a Conversation.
  */
 export function ProjectConversationList({ scope, baseUrl, fetchImpl, currentConversationId, disabled, onSelect }: {

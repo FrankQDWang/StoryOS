@@ -23,17 +23,17 @@ axum = "=0.8.9"
 # ADR 0050: the typed settings of the Server and the Worker.
 dotenvy = "=0.15.7"
 figment = { version = "=0.10.19", default-features = false }
-# ADR 0112 section 5: storyos-server gives the Run Watch body to axum as a `futures_core::Stream`.
+# ADR 0112: storyos-server gives the Run Watch body to axum as a `futures_core::Stream`.
 futures-core = "=0.3.33"
 hmac = "=0.13.0"
 jsonschema = { version = "=0.50.1", default-features = false }
 mime = "=0.3.17"
 # The repository tool crate storyos-literal-guard alone uses proc-macro2 and syn.
 proc-macro2 = { version = "=1.0.107", features = ["span-locations"] }
-# ADR 0039, ADR 0083: only storyos-adapter-volcengine-responses and storyos-adapter-mcp-client use an
+# Only storyos-adapter-volcengine-responses and storyos-adapter-mcp-client use an
 # HTTP client.
 reqwest = { version = "=0.13.5", default-features = false, features = ["rustls"] }
-# ADR 0104 section 5: storyos-adapter-postgres uses these three crates only for the TLS of the
+# ADR 0104: storyos-adapter-postgres uses these three crates only for the TLS of the
 # PostgreSQL connection.
 rustls = { version = "=0.23.45", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
 rustls-native-certs = "=0.8.4"
@@ -48,7 +48,7 @@ tokio-postgres = "=0.7.15"
 tokio-rustls = { version = "=0.26.6", default-features = false }
 tower = { version = "=0.5.3", features = ["util"] }
 tracing = "=0.1.44"
-# ADR 0047: JSON lines only, with no ANSI output and no `log` bridge.
+# ADR 0047: JSON lines only. No ANSI output and no `log` bridge.
 tracing-subscriber = { version = "=0.3.23", default-features = false, features = ["fmt", "json"] }
 # Serde owns strict wire decoding; generated TypeScript shape is verified separately.
 ts-rs = { version = "=12.0.1", features = ["no-serde-warnings"] }

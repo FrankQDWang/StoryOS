@@ -1,5 +1,5 @@
 //! The public `decision` of a completed Run that recorded a Research
-//! Artifact (ADR 0091 section 6): `research_synthesis` with that Artifact, in place of the final
+//! Artifact (ADR 0091): `research_synthesis` with that Artifact, in place of the final
 //! answer text or of no result. The continuation binding stays the one of the last response of
 //! the Run, which the next Run of the Conversation continues from (ADR 0111).
 

@@ -10,17 +10,17 @@ use crate::{
 pub const HOST_FAKE_TOOL_LOOP_MAPPING_REVISION: &str = "storyos.host-fake.mapping.v2";
 
 /// The current Agent Plan mapping: the tool loop mapping with the Host instructions of the Tools
-/// and the finish rule, strict functions, and the `tool_choice` of the finish rule (ADR 0091),
-/// the stored Tool results (ADR 0093), the Skill sections (ADR 0089 sections 3 and 4), the
-/// manuscript and Memory items and Tools (ADR 0094, ADR 0095), the Host instructions of the
-/// Memory rules of ADR 0094 sections 5 and 6, the default writing rules for prose of each
-/// tool-loop request (ADR 0100 section 2), the instructions of the two parts of a character file
-/// (ADR 0101 section 3), the section of the earlier turns of the Conversation (ADR 0102), and the
-/// Host Tool `update_plan` with its paragraph of the Host instructions (ADR 0103 section 2), the
-/// sentences of the limit of RunSteps (ADR 0103 section 5), the request of a Subrun (ADR 0103
-/// section 3A), the Host Tool `start_subrun` with its paragraph of the Host instructions (ADR
-/// 0103 section 3A), the Host sentence after a response with no function call (ADR 0110
-/// section 5), and the `finish` call with the final answer in its argument `answer` (ADR 0111).
+/// and the finish rule, strict functions, and the `tool_choice` of the finish rule (ADR 0091), the
+/// stored Tool results (ADR 0093), the Skill sections (ADR 0089), the manuscript and Memory items
+/// and Tools (ADR 0094, ADR 0095), the Host instructions of the Memory rules (ADR 0094), the
+/// default writing rules for prose of each tool-loop request (ADR 0100), the instructions of the
+/// two parts of a character file (ADR 0101), the section of the earlier turns of the
+/// Conversation (ADR 0102), and the Host Tool `update_plan` with its paragraph of the Host
+/// instructions (ADR 0103), the sentences of the limit of RunSteps (ADR 0103),
+/// the request of a Subrun (ADR 0103), the Host Tool `start_subrun` with its paragraph
+/// of the Host instructions (ADR 0103), the Host sentence after a response with no
+/// function call (ADR 0110), and the `finish` call with the final answer in its argument
+/// `answer` (ADR 0111).
 pub const AGENT_PLAN_MAPPING_REVISION: &str = "storyos.volcengine-agent-plan.responses.create.v18";
 
 const STAGE_3_PROOF: CapabilityEvidence = CapabilityEvidence::Qualified {
@@ -62,7 +62,7 @@ pub const HOST_FAKE_TOOL_LOOP_CAPABILITY_PROFILE: ModelCapabilityProfile = Model
 };
 
 /// The fake model Registration of the Host fake destination and of the journeys. It replaces
-/// `fa18`, because its profile lists the Reasoning Effort values (ADR 0110 section 2).
+/// `fa18`, because its profile lists the Reasoning Effort values (ADR 0110).
 pub const HOST_FAKE_TOOL_LOOP_REGISTRATION: ModelRegistration = ModelRegistration {
     revision: "018f0000-0000-7001-8000-00000000fa32",
     adapter: ModelAdapter::HostFake,

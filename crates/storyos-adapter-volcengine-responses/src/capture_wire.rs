@@ -1,19 +1,18 @@
-//! The request body of one RunStep of a capture on the current mapping (ADR 0094 sections
-//! 3, 5, and 8). The request has no author message: its user message has the input of the capture, the
+//! The request body of one RunStep of a capture on the current mapping (ADR 0094).
+//! The request has no author message: its user message has the input of the capture, the
 //! Memory Index, the Chapter list, and the delete marks as sections. It declares the Tools of the
 //! capture as strict functions with `tool_choice: "required"`.
 
 use storyos_application::{CreateRequest, RequestBounds};
 use storyos_core::{CaptureInputKind, ContextSourceClass};
 
-/// The sentences of the current mapping for a capture of a Project Conversation (ADR 0094
-/// section 5).
+/// The sentences of the current mapping for a capture of a Project Conversation (ADR 0094).
 pub(crate) const CONVERSATION_CAPTURE_RULE: &str = " In a capture of a Project Conversation, an \
 observation is a decision, a preference, or an intent that the messages have. You can read the manuscript to understand a message, and you do not \
 record a fact that only the manuscript has.";
 
 /// The sentence of the current mapping after the rule of a capture of a Project Conversation (ADR
-/// 0101 section 5): an intent in an answer of the assistant.
+/// 0101): an intent in an answer of the assistant.
 pub(crate) const CAPTURE_INTENT_RULE: &str = " An answer of the assistant can tell what a \
 character wants to do next. That is a suggestion of background work: it is not a decision of the \
 author and not a fact of the story, and you record it only when a message of the author makes it \

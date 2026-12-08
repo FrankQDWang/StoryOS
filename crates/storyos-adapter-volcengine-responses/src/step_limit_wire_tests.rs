@@ -41,7 +41,7 @@ async fn instructions(request: CreateRequest) -> String {
         .to_owned()
 }
 
-/// ADR 0103 section 5: each request of a Run of the author gives its limit of 24 RunSteps
+/// ADR 0103: each request of a Run of the author gives its limit of 24 RunSteps
 /// directly after the paragraph of the steps. Only the decision requests of the last 4 RunSteps
 /// have the sentence near the limit, at the end of the instructions.
 #[tokio::test]
@@ -93,7 +93,7 @@ async fn a_request_of_a_run_of_the_author_gives_its_limit_and_the_last_four_give
     );
 }
 
-/// ADR 0103 section 5: a capture keeps its one limit sentence, and the sentences near the limit
+/// ADR 0103: a capture keeps its one limit sentence, and the sentences near the limit
 /// name its output Tool.
 #[tokio::test]
 async fn a_capture_has_one_limit_sentence_and_its_last_four_name_the_output_tool() {
@@ -128,7 +128,7 @@ async fn a_capture_has_one_limit_sentence_and_its_last_four_name_the_output_tool
     );
 }
 
-/// ADR 0091 section 5 and ADR 0103 section 5: the output of a call that the Host did not execute
+/// ADR 0103: the output of a call that the Host did not execute
 /// names the limit of the kind of the Run.
 #[tokio::test]
 async fn the_output_of_an_unexecuted_call_names_the_limit_of_the_kind() {
@@ -150,7 +150,7 @@ async fn the_output_of_an_unexecuted_call_names_the_limit_of_the_kind() {
     );
 }
 
-/// ADR 0103 section 5: a compaction summary request is not a decision request, so it has no
+/// ADR 0103: a compaction summary request is not a decision request, so it has no
 /// limit sentence and no sentence near the limit, also in the last 4 RunSteps.
 #[tokio::test]
 async fn a_compaction_summary_request_has_no_sentence_of_the_step_limit() {

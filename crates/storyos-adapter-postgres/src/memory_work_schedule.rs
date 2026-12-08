@@ -1,9 +1,9 @@
-//! The schedule of background Memory work in the store (ADR 0094 sections 5 and 6, writers 2 and
-//! 3): the due writes in the transactions of the settlements, and the Worker claim of a due row. The
-//! claim, the decision, the start of the capture or the pass, and the empty due time are one
-//! transaction. Thus a Worker that stops before the commit leaves the row due, and a second
-//! delivery starts no second capture for the same messages and no second pass. No record of this
-//! work has message text outside the input of the capture (ADR 0047).
+//! The schedule of background Memory work in the store (ADR 0094): the due writes in the
+//! transactions of the settlements, and the Worker claim of a due row. The claim, the decision,
+//! the start of the capture or the pass, and the empty due time are one transaction. Thus a
+//! Worker that stops before the commit leaves the row due, and a second delivery starts no second
+//! capture for the same messages and no second pass. No record of this work has message text
+//! outside the input of the capture (ADR 0047).
 
 use std::time::SystemTime;
 
@@ -27,7 +27,7 @@ use crate::{PostgresProjectReader, read_error};
 const CONVERSATION_CAPTURE: &str = "conversation_capture";
 /// The kind of the schedule row of the consolidation pass of a Project.
 const CONSOLIDATION: &str = "consolidation";
-/// The kind of the schedule row of the intent pass of a Project (ADR 0101 section 4).
+/// The kind of the schedule row of the intent pass of a Project (ADR 0101).
 const INTENT_PASS: &str = "intent_pass";
 
 /// Sets the due time of the schedule row of the Conversation of the completed Run of the author

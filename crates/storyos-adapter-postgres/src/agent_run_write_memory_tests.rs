@@ -1,7 +1,7 @@
-//! The Host Tool `write_memory` (ADR 0094 section 5, writer 1): the settled writes of one
-//! response in call order, the record and the next request, each refusal, the Project Scope, a
-//! cancel after a settled write, a Run that lost its Lease, the Index of the writing Run and of
-//! the next Run, and the Project Export Archive.
+//! The Host Tool `write_memory` (ADR 0094): the settled writes of one response in call order, the
+//! record and the next request, each refusal, the Project Scope, a cancel after a settled write, a
+//! Run that lost its Lease, the Index of the writing Run and of the next Run, and the Project
+//! Export Archive.
 
 use serde_json::{Value, json};
 use storyos_adapter_fake_destination::FakeDestination;

@@ -106,19 +106,19 @@ impl<R: CredentialResolver> ModelProviderAdapter for AgentPlanResponses<R> {
             (CreatePurpose::CompactionSummary, _) => {
                 return Err(PreDispatchRefusal::UnsupportedRequest);
             }
-            // The capture form (ADR 0094 section 5).
+            // The capture form (ADR 0094).
             (CreatePurpose::MemoryCapture(kind), _) if create.capture_complete() => {
                 capture_wire::capture_body(create, *kind, &route.provider_model_id, bounds)
             }
-            // The pass form (ADR 0094 section 6).
+            // The pass form (ADR 0094).
             (CreatePurpose::MemoryConsolidation, _) if create.pass_complete() => {
                 pass_wire::pass_body(create, &route.provider_model_id, bounds)
             }
-            // The intent pass form (ADR 0101 section 4).
+            // The intent pass form (ADR 0101).
             (CreatePurpose::IntentPass, _) if create.intent_pass_complete() => {
                 intent_wire::intent_pass_body(create, &route.provider_model_id, bounds)
             }
-            // The Subrun form (ADR 0103 section 3A).
+            // The Subrun form (ADR 0103).
             (CreatePurpose::Subrun, _) if create.subrun_complete() => {
                 subrun_wire::subrun_body(create, &route.provider_model_id, bounds)
             }
@@ -134,7 +134,7 @@ impl<R: CredentialResolver> ModelProviderAdapter for AgentPlanResponses<R> {
         };
         let body = match (route.reasoning_effort, probe) {
             (Some(effort), false) => with_reasoning_effort(&body, effort.as_str()),
-            // The probe body does not change (ADR 0110 section 1).
+            // The probe body does not change (ADR 0110).
             (_, true) | (None, false) => body,
         };
         let projection = WirePayloadProjection {
@@ -293,7 +293,7 @@ impl<R: CredentialResolver> AgentPlanResponses<R> {
 }
 
 /// Adds the Reasoning Effort of the Run to one request body: `"reasoning": {"effort": <value>}`
-/// (ADR 0110 section 1). Each body form of a Run gets it from this one place.
+/// (ADR 0110). Each body form of a Run gets it from this one place.
 fn with_reasoning_effort(body: &str, effort: &str) -> String {
     let mut value: serde_json::Value =
         serde_json::from_str(body).expect("a body form is canonical JSON");

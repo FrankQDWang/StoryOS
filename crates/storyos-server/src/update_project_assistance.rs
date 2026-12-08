@@ -205,7 +205,7 @@ fn contract_assistance(record: &ProjectAssistanceRecord) -> contracts::ProjectAs
 
 /// The model of the destination `destination`. The constants of the build give the name and
 /// the values, so that they are the values that admission accepts. No stored Registration or
-/// profile row gives them (ADR 0110 section 3).
+/// profile row gives them (ADR 0110).
 fn contract_model(destination: DestinationKind) -> contracts::ProjectAssistanceModel {
     let registration = destination.registration();
     let efforts = registration.capability_profile.reasoning_efforts;

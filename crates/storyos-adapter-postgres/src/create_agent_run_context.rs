@@ -19,10 +19,9 @@ pub(crate) struct PassageContextInput<'a> {
     pub passage_targets: Option<&'a [storyos_core::PassageContextTarget]>,
     pub candidate_target: Option<&'a storyos_core::ProposalCandidateTarget>,
     pub selection_references: Option<&'a [storyos_core::SelectionReference]>,
-    /// The Skill requirements of the Run, in the order of the Skill names (ADR 0089 section 5).
+    /// The Skill requirements of the Run, in the order of the Skill names (ADR 0089).
     pub skill_requirements: &'a [storyos_core::SkillRequirement],
-    /// The Memory revision that the Run pinned. Each RunStep of the Run copies it (ADR 0094
-    /// section 4).
+    /// The Memory revision that the Run pinned. Each RunStep of the Run copies it (ADR 0094).
     pub memory_revision: Option<u64>,
     /// The resolved ToolCalls of a `tool_result_continuation`, in item order.
     pub tool_results: Option<&'a [storyos_core::ToolResultCandidate<'a>]>,
@@ -239,7 +238,7 @@ pub(crate) async fn persist_current_passage_assembly(
 }
 
 /// The Project Instruction Revision that the Run `run_id` bound at its admission, with its exact
-/// text, or `None` for "none configured". A later save does not change it (ADR 0094 section 2).
+/// text, or `None` for "none configured". A later save does not change it (ADR 0094).
 pub(crate) async fn bound_instruction(
     client: &crate::statement_cache::Client,
     scope: &ProjectScope,
@@ -336,7 +335,7 @@ pub(crate) async fn current_chapter_payload(
 }
 
 /// Writes the Operation Requirement and the Context Assembly Manifest of one RunStep, and gives
-/// the manifest identifier. A background Run has no Receipt (ADR 0094 section 5).
+/// the manifest identifier. A background Run has no Receipt (ADR 0094).
 pub(crate) async fn insert_assembly(
     client: &crate::statement_cache::Client,
     scope: &ProjectScope,

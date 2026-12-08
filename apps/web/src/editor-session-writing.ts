@@ -42,14 +42,14 @@ interface EditorWritingSnapshot {
 }
 
 /** Why the quiet entry did not run a structural command. */
-/** `earlier_base`: a save found a later Revision, and the editor waits for the catch-up (ADR 0107, section 2). */
+/** `earlier_base`: a save found a later Revision, and the editor waits for the catch-up (ADR 0107). */
 export type QuietRefusal = "incomplete_semantic_intent" | "unsettled_input" | "journal_unavailable" | "earlier_base";
 
 /** The only owner of the Pending Edit Projection of one current-writer Editor Session (ADR 0046). */
 export interface EditorSessionWritingController {
   /** Accepts one captured edit. `blocks` is the manuscript that the editor shows after the edit. */
   capture(edit: CapturedEdit, origin: InputOrigin, blocks?: readonly ManuscriptParagraph[]): void;
-  /** Abandons an Author Undo in progress. The editor calls it at new input and when it closes (ADR 0038). */
+  /** Abandons an Author Undo in progress. The editor calls it at new input and when it closes. */
   abandonUndo(): void;
   /** Shows input that is not captured yet, for example an IME composition, as `saving`. */
   showSaving(blocks?: readonly ManuscriptParagraph[]): void;
@@ -60,7 +60,7 @@ export interface EditorSessionWritingController {
   flush(): Promise<void>;
   whenIdle(): Promise<void>;
   /**
-   * Starts one Author Undo with the rules of ADR 0038. Does nothing while an Undo is in progress.
+   * Starts one Author Undo. Does nothing while an Undo is in progress.
    * Resolves with the Proposal that the Undo changed, or `undefined` when it has no result to show.
    * A compensation also gives the Current Chapter after the Undo, because an Undo can change it (ADR 0026).
    */
@@ -73,7 +73,7 @@ export interface EditorSessionWritingController {
     : Promise<{ kind: "ran"; result: Result } | { kind: "refused"; reason: QuietRefusal }>;
   /** True during an IME composition, and while captured input waits outside the Journal. */
   hasIncompleteInput(): boolean;
-  /** True from the start of an Author Undo to its end. A closed editor abandons it (ADR 0038). */
+  /** True from the start of an Author Undo to its end. A closed editor abandons it. */
   undoInProgress(): boolean;
   canAcceptInput(hardBoundary: boolean, candidate?: { proposalId: string; operationId: string }): boolean;
   /** An IME composition holds submission until it ends. */
@@ -96,7 +96,7 @@ export class InputBoundStopError extends Error {
   constructor() { super("Manual input queue limit failed"); }
 }
 
-/** The Server reports that Author Undo is unavailable and changed nothing. The editor stays writable (ADR 0067). */
+/** The Server reports that Author Undo is unavailable and changed nothing. The editor stays writable. */
 export class AuthorUndoUnavailableError extends Error {
   readonly reason: UndoLatestAuthorActionUnavailableReason;
   constructor(reason: UndoLatestAuthorActionUnavailableReason) {
@@ -156,7 +156,7 @@ export function createEditorSessionWritingController({
   onFailure: (error: unknown) => void;
   /**
    * Runs when a save finds a later Revision on the Server. Later captured input stays visible and held, and the caller
-   * catches up with the text that the editor shows (ADR 0107, section 2). Without it, the save requires attention.
+   * catches up with the text that the editor shows (ADR 0107). Without it, the save requires attention.
    */
   onEarlierBase?: () => void;
   now?: () => number;
@@ -180,18 +180,18 @@ export function createEditorSessionWritingController({
   let failed = false;
   // After a failed edit, later captured input stays visible and held. The Journal refuses appends (ADR 0046).
   let attention = false;
-  // A save found a later Revision (ADR 0107, section 2).
+  // A save found a later Revision (ADR 0107).
   let earlierBase = false;
   // The tab ended input for a catch-up: no input, no new submission, and no Author Undo.
   let inputEnded = false;
   let composedWaiters: (() => void)[] = [];
   let composing = false;
   let abandonUndo: (() => void) | undefined;
-  // A Challenge wait does not hold the queue, so input of the wait enters the Journal at once (ADR 0065).
+  // A Challenge wait does not hold the queue, so input of the wait enters the Journal at once.
   let waitEnded: Promise<void> | undefined;
   let endWait: (() => void) | undefined;
   // The Journal has records that follow a group, so the bound counts the Journal records too.
-  // Each Journal projection gives this state, also after a reload and after an unknown outcome (ADR 0065).
+  // Each Journal projection gives this state, also after a reload and after an unknown outcome.
   let followers = journal.has_follower_records === true;
   let inputStopped = false;
   let queuedOperations = 0;
@@ -255,12 +255,12 @@ export function createEditorSessionWritingController({
   const stopInput = (): void => {
     if (inputStopped || failed) return;
     inputStopped = true;
-    // Otherwise the wait saves the frozen group after input stopped (ADR 0036).
+    // Otherwise the wait saves the frozen group after input stopped.
     clearIdle();
     cancelWait();
     onFailure(new InputBoundStopError());
     submissionClosed = true;
-    // Queued input still enters the Journal, so only input after the bound is lost (ADR 0065).
+    // Queued input still enters the Journal, so only input after the bound is lost.
     void queue.then(() => { failed = true; });
   };
 
@@ -330,7 +330,7 @@ export function createEditorSessionWritingController({
     // Records that follow the settled group keep their undo group, so later input can continue their run.
     if (pendingIntentCount === 0) undoGroupId = undefined;
     if (submittedCandidate !== undefined) {
-      // Input during an unknown outcome enters the Journal and follows the group (ADR 0065).
+      // Input during an unknown outcome enters the Journal and follows the group.
       const outcome = await candidateOutcome(workspace, submittedCandidate);
       if (outcome.kind === "revised") {
         successors.set(`${submittedCandidate}:${outcome.from}`, outcome.to);
@@ -381,7 +381,7 @@ export function createEditorSessionWritingController({
     if (attention) return false;
     const hardBoundary = HARD_INPUT.includes(origin) || STRUCTURAL_INPUT.includes(origin);
     const completedAt = Date.parse(createdAt);
-    // A new Revision of the same Proposal operation continues the run. The Journal binds it (ADR 0065).
+    // A new Revision of the same Proposal operation continues the run. The Journal binds it.
     const targetOf = (edit: CapturedEdit) => candidateKey(edit) ?? "authoritative";
     const idleBoundary = lastCompletedAt !== undefined && completedAt - lastCompletedAt > AUTHOR_EDIT_BATCH_IDLE_MS;
     if (hardBoundary || idleBoundary || pendingTarget !== undefined && pendingTarget !== targetOf(rebind(capturedEdit))) {
@@ -475,12 +475,12 @@ export function createEditorSessionWritingController({
 
   return {
     capture(edit, origin, blocks) {
-      // New input changes the Author Undo Frontier, so an Undo in progress can only conflict (ADR 0038).
+      // New input changes the Author Undo Frontier, so an Undo in progress can only conflict.
       abandonUndo?.();
       if (inputStopped) return;
       captured += 1;
       unjournaled += 1;
-      // During a wait or while follower records exist, the bound counts the unsettled Journal records too (ADR 0065).
+      // During a wait or while follower records exist, the bound counts the unsettled Journal records too.
       if ((waitEnded !== undefined || followers) && pendingIntentCount + unjournaled > AUTHOR_EDIT_MAX_UNITS) {
         stopInput();
         return;
@@ -539,7 +539,7 @@ export function createEditorSessionWritingController({
               return { proposalId };
             case "compensated":
               await refresh();
-              // Input during the read abandons the Undo, so the editor keeps its Chapter (ADR 0038).
+              // Input during the read abandons the Undo, so the editor keeps its Chapter.
               return { proposalId, currentChapterId: isCurrent() && "project" in settled
                 && settled.project.open.kind === "current_chapter" ? settled.project.open.current_chapter_id : undefined };
             case "unavailable":

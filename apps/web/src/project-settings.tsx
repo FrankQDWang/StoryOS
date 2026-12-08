@@ -19,7 +19,7 @@ export type SettingsSectionProps = {
 };
 
 /**
- * The sections of the settings page in the order of the navigation (ADR 0094 section 9, ADR 0101 section 6). The author
+ * The sections of the settings page in the order of the navigation (ADR 0094, ADR 0101). The author
  * approved the item words with the sketch of the page on 2026-11-22.
  */
 const SECTIONS: ReadonlyArray<{ key: string; item: string; Section: (props: SettingsSectionProps) => ReactNode }> = [

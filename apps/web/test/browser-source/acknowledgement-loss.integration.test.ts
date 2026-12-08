@@ -535,7 +535,7 @@ it("converges lost ApplyAuthorEdit acknowledgement from persistent outcome evide
       kind: "outcome_query_unresolved",
       strongest: { kind: "challenge_issued", expires_at: EXPIRES },
     });
-    // Input while the outcome is unknown follows the unsettled group (ADR 0065).
+    // Input while the outcome is unknown follows the unsettled group.
     await persistFollower(workspace);
     const unknownSnapshot = await snapshot(workspace);
     await expect(retainLocalRecovery(workspace, requireGroup(unknownSnapshot).journal_submission_group_id))

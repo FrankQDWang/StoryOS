@@ -65,7 +65,7 @@ release-package:
 	pnpm --dir apps/web run typecheck
 	python3 scripts/package-release.py
 
-# The same package for Linux x86_64 (ADR 0104 section 6). The Rust build and the checks run in containers.
+# The same package for Linux x86_64 (ADR 0104). The Rust build and the checks run in containers.
 # It is not a step of make check or make check-full, because the build needs many minutes.
 release-package-linux:
 	pnpm install --frozen-lockfile

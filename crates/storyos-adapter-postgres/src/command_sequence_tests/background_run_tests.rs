@@ -1,4 +1,4 @@
-//! A background Run (ADR 0094 section 5) is a row of `agent_runs` with no Project Conversation, no
+//! A background Run (ADR 0094) is a row of `agent_runs` with no Project Conversation, no
 //! Conversation Memory Settings revision, no Chapter, no author message, and no Receipt. No read
 //! and no command of the author gets it, and the Worker does not claim it. No code starts one
 //! yet, so each test inserts it with the test administrator connection.

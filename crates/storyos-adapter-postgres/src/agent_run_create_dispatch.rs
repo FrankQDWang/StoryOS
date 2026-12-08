@@ -213,7 +213,7 @@ pub(crate) async fn create_request(
                 .await?
         }
     };
-    // The outputs answer the response that the prior binding names (ADR 0085 section 3).
+    // The outputs answer the response that the prior binding names.
     let prior = match (&prior_binding, &previous_response_reference) {
         (Some(binding), Some(_)) => Some(
             crate::agent_run_prior_response::PriorResponse::load(
@@ -298,7 +298,7 @@ pub(crate) fn record_input(
     assembly: storyos_core::CurrentPassageAssemblyRecord,
     author_message: &str,
 ) -> RecordInput {
-    // A function output goes with its call, never in the user message (ADR 0089 section 3).
+    // A function output goes with its call, never in the user message (ADR 0089).
     let (earlier, current): (Vec<_>, Vec<_>) = assembly
         .selected
         .iter()
@@ -331,7 +331,7 @@ pub(crate) fn record_input(
 }
 
 /// The admitted Proposal targets of the Chapter of `run`. A background Run has no Chapter, so
-/// its requests declare no target (ADR 0094 section 5).
+/// its requests declare no target (ADR 0094).
 pub(crate) async fn run_declared_targets(
     client: &crate::statement_cache::Client,
     claim: &ClaimedAgentRun,

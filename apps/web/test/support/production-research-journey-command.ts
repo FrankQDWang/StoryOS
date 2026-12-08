@@ -177,7 +177,7 @@ export async function verifyProductionResearchJourney(context: BrowserContext): 
     assert.deepEqual(await keptRecords(), kept);
 
     // The model sends a research request that StoryOS cannot accept. No Tool runs, the model reads the reason, and
-    // it tells the author in its final answer (ADR 0091 section 3).
+    // it tells the author in its final answer (ADR 0091).
     const invalidRun = await send(page, "再查一下 1890 年的港口日志。");
     await pointAtFakes(setup.projectId, model.base, mcp.base);
     await settleOnce(WORKER_ENV);
@@ -189,7 +189,7 @@ export async function verifyProductionResearchJourney(context: BrowserContext): 
     await expect(page.locator("[data-assistant-result]")).toHaveText(INVALID_ANSWER);
 
     // The author cancels a Run in the panel while the fake Exa server holds its search answer. The cancel fences the
-    // dispatched ToolCall, and the Worker drops the exchange at its next lease renewal (ADR 0086, #1425).
+    // dispatched ToolCall, and the Worker drops the exchange at its next lease renewal (#1425).
     const held = mcp.hold();
     const cancelRun = await send(page, "再查一下 1890 年利物浦港口的早晨记录。");
     await pointAtFakes(setup.projectId, model.base, mcp.base);

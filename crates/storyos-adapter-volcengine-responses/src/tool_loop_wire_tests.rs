@@ -115,7 +115,7 @@ async fn the_one_proposal_rule_is_between_the_growth_rule_and_the_reference_rule
          together with joinable blocks, and then they join that Proposal. Then the call changes \
          no other block, and it changes the joinable blocks next to the candidate first, with no \
          gap.";
-    // ADR 0062: the Host refuses each later call after the Run opened its Proposal.
+    // The Host refuses each later call after the Run opened its Proposal.
     let one_proposal = "StoryOS accepts one propose_edit call for the author request. Put the \
          changes that answer the request into that one call. After StoryOS accepts the call, the \
          Proposal waits for the decision of the author, and StoryOS refuses each later \
@@ -183,8 +183,7 @@ async fn a_request_that_names_a_response_of_the_last_run_step_gives_each_of_its_
     );
 }
 
-/// The Host sentence of ADR 0111 section 4 for a call other than `finish` of the response that
-/// ended an earlier Run. The test names the text, so a change of the code text fails it.
+/// The exact text of `EARLIER_RUN_CALL_OUTPUT` (`finish_rule.rs`), so a change fails the test.
 const EARLIER_RUN_SENTENCE: &str =
     "StoryOS executed this call for an earlier author request. Its result is not repeated here.";
 
@@ -308,10 +307,10 @@ async fn the_mapping_declares_the_answer_of_finish_and_the_short_answer_after_a_
     );
 }
 
-/// ADR 0093: the current mapping declares `read_tool_result` and says in one paragraph what it
-/// does, and in one more paragraph what a stub is and when to read a stored result (ADR 0093
-/// section 5). ADR 0100 section 2: the block of the default writing rules is between the first
-/// paragraphs of the tool loop and the paragraph of `read_tool_result`.
+/// The current mapping declares `read_tool_result` and says in one paragraph what it does, and
+/// in one more paragraph what a stub is and when to read a stored result. The block of the
+/// default writing rules is between the first paragraphs of the tool loop and the paragraph of
+/// `read_tool_result`.
 #[tokio::test]
 async fn the_current_mapping_declares_read_tool_result_and_says_what_a_stub_is() {
     let request = |mapping: &str, registration: &str| {
@@ -453,7 +452,7 @@ async fn the_current_mapping_declares_read_tool_result_and_says_what_a_stub_is()
     );
 }
 
-/// ADR 0093 section 5: the later request of a compaction is a full input. It sends each call of
+/// The later request of a compaction is a full input. It sends each call of
 /// the Run, the stub of each result that an earlier request sent, and the exact form of each
 /// result that waits for this request.
 #[tokio::test]
@@ -519,7 +518,7 @@ fn request_of(mapping: &str) -> CreateRequest {
     request
 }
 
-/// ADR 0093 section 6: the later request of a compaction sends the earlier author messages in
+/// The later request of a compaction sends the earlier author messages in
 /// their exact words, oldest first, with their label, after the summary and before the current
 /// input.
 #[tokio::test]
@@ -552,7 +551,7 @@ async fn the_later_request_sends_the_earlier_author_messages_before_the_current_
     );
 }
 
-/// ADR 0093 section 6: the summary instruction of the current mapping also names the Proposals
+/// The summary instruction of the current mapping also names the Proposals
 /// that the author accepted or rejected, the story facts that the conversation fixed, and the
 /// research results with their sources.
 #[tokio::test]
@@ -575,7 +574,7 @@ async fn the_summary_instruction_names_three_more_topics() {
     );
 }
 
-/// ADR 0100 section 2: a decision request and a closing request with a Skill item, a catalog,
+/// A decision request and a closing request with a Skill item, a catalog,
 /// `write_memory`, the Chapter list, and the Memory Index have the block of the writing rules
 /// one time, before the paragraphs of those items.
 #[tokio::test]

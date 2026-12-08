@@ -17,7 +17,7 @@ export interface ChallengeAdmissionWait {
   retry<Result>(request: () => Promise<Result>, onWait?: () => void): Promise<Result | undefined>;
   /**
    * Runs one request. On a Challenge rate limit, it returns `waiting` at once and calls `onRetry` after the
-   * `Retry-After` wait. Thus the caller can do other work during the wait (ADR 0065).
+   * `Retry-After` wait. Thus the caller can do other work during the wait.
    */
   attempt<Result>(request: () => Promise<Result>, onRetry: () => void)
     : Promise<{ kind: "done"; result: Result } | { kind: "waiting" } | { kind: "cancelled" }>;

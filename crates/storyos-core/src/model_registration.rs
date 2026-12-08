@@ -35,7 +35,7 @@ pub struct ModelRegistration {
     /// The exact provider model identifier. When the provider publishes dated versions, it is a
     /// dated version identifier, never an undated name or an alias such as "latest" (ADR 0059).
     pub provider_model_id: &'static str,
-    /// The name of the model for the author (ADR 0110 section 3). The database does not store it.
+    /// The name of the model for the author (ADR 0110). The database does not store it.
     pub display_name: &'static str,
     /// The exact wire mapping revision of the adapter.
     pub mapping_revision: &'static str,
@@ -162,7 +162,7 @@ pub struct ModelCapabilityProfile {
     pub reasoning_efforts: ReasoningEfforts,
 }
 
-/// One Reasoning Effort value of a model request (ADR 0110 section 1). The wire and the record
+/// One Reasoning Effort value of a model request (ADR 0110). The wire and the record
 /// hold its name.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -191,7 +191,7 @@ impl ReasoningEffort {
 }
 
 /// The Reasoning Effort values of the model of one profile, in the order of the model, and the
-/// default value of that list (ADR 0110 section 1).
+/// default value of that list (ADR 0110).
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
 pub struct ReasoningEfforts {
     pub values: &'static [ReasoningEffort],
@@ -219,7 +219,7 @@ impl ReasoningEfforts {
 }
 
 /// The Reasoning Effort values of `doubao-seed-2-1-pro-260915` with the default `medium` (ADR
-/// 0110 section 2). The profile of the fake destination lists the same values.
+/// 0110). The profile of the fake destination lists the same values.
 pub const AGENT_PLAN_REASONING_EFFORTS: ReasoningEfforts = ReasoningEfforts {
     values: &[
         ReasoningEffort::Minimal,

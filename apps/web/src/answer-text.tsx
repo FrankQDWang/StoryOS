@@ -11,7 +11,7 @@ import { Fragment, useMemo, type ReactNode } from "react";
 import "./assistant-answer.css";
 
 /**
- * The answer text of the model with the small set of Markdown of ADR 0108 section 1: paragraphs, line breaks, a
+ * The answer text of the model with a small set of Markdown: paragraphs, line breaks, a
  * heading as a bold line, block quotes, unordered and ordered lists, bold, and italic. A CommonMark parser reads the
  * text. The parser also knows tables and addresses, so that they show as their text. The CJK extension lets bold and
  * italic end at Chinese punctuation, as in `**注意：**内容`. This makes React elements only, so HTML in an answer

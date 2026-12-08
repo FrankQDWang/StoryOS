@@ -2,7 +2,7 @@ use super::{ApiError, invalid_request_shape, valid_uuid};
 use storyos_contracts::{SelectionCoordinateProfile, SelectionPoint, SelectionReference};
 
 /// The core references of a request, after the shape checks that need no Project data. An
-/// empty or reversed range goes on to the Context Assembly, which blocks it (ADR 0062).
+/// empty or reversed range goes on to the Context Assembly, which blocks it.
 pub(super) fn resolve(
     references: &[SelectionReference],
 ) -> Result<Vec<storyos_core::SelectionReference>, ApiError> {

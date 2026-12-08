@@ -1,5 +1,5 @@
-//! The rules of a standard SkillPackage and of the Skill set of one deployment (ADR 0089 sections
-//! 2 and 9). The rules read no file: the Server reader gives the bytes and the decoded frontmatter.
+//! The rules of a standard SkillPackage and of the Skill set of one deployment (ADR 0089).
+//! The rules read no file: the Server reader gives the bytes and the decoded frontmatter.
 
 use std::collections::BTreeSet;
 
@@ -9,7 +9,7 @@ use crate::{CONTEXT_ITEM_TOKEN_LIMIT, admit_archive_path, canonical_json, hex_sh
 pub const SKILL_PACKAGE_FILE_LIMIT: usize = 64;
 pub const SKILL_PACKAGE_BYTE_LIMIT: u64 = 1_048_576;
 pub const SKILL_SET_LIMIT: usize = 32;
-/// The most counted tokens of the catalog text of one deployment (ADR 0089 section 9).
+/// The most counted tokens of the catalog text of one deployment (ADR 0089).
 pub const SKILL_CATALOG_TOKEN_LIMIT: u64 = 32_000;
 pub const SKILL_PACKAGE_INVENTORY_PROFILE: &str = "storyos.skill-package.inventory.sha256.v1";
 pub const SKILL_MD_PATH: &str = "SKILL.md";
@@ -148,7 +148,7 @@ pub fn skill_md_frontmatter(text: &str) -> Option<&str> {
     None
 }
 
-/// Validates one package directory against the Agent Skills format and the limits of ADR 0089.
+/// Validates one package directory against the Agent Skills format and the package limits.
 pub fn admit_skill_package(input: SkillPackageInput) -> Result<SkillPackage, SkillPackageRefusal> {
     let SkillPackageInput {
         directory_name,
@@ -350,7 +350,7 @@ pub struct SkillCatalogEntry {
 
 /// The text of the `skill_catalog` item: one canonical JSON line with the `name` and the
 /// `description` of each entry, in the order of the Skill names. The text has no digest, because
-/// the model names a Skill by its name (ADR 0089 section 3).
+/// the model names a Skill by its name (ADR 0089).
 pub fn skill_catalog_text(entries: &[SkillCatalogEntry]) -> String {
     let mut lines: Vec<_> = entries
         .iter()
@@ -370,7 +370,7 @@ pub fn skill_catalog_text(entries: &[SkillCatalogEntry]) -> String {
         .join("\n")
 }
 
-/// What one `createAgentRun` writes for the Skill set of the deployment (ADR 0089 section 2).
+/// What one `createAgentRun` writes for the Skill set of the deployment (ADR 0089).
 #[derive(Debug, Eq, PartialEq)]
 pub struct SkillCatalogPlan<'a> {
     /// Each offered package whose digest the Project does not have, in name order.

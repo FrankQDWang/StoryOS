@@ -143,7 +143,7 @@ pub(crate) async fn prior_chain(
 
 /// The summary request: no project content, and the response reference of the prior chain. The
 /// outputs of the calls of the prior response go first, because each native function call needs
-/// its output (ADR 0085, ADR 0091 section 5).
+/// its output (ADR 0085, ADR 0091).
 pub(crate) async fn summary_request(
     client: &crate::statement_cache::Client,
     claim: &ClaimedAgentRun,
@@ -361,7 +361,7 @@ pub(crate) async fn commit_claim(
 }
 
 /// Commits the operation requirement and the manifest of the summary request, with no project
-/// content. This occurs before the store returns the request (ADR 0005 gate six, ADR 0039). The
+/// content. This occurs before the store returns the request (ADR 0005, ADR 0039). The
 /// dispatch claim adds the destination and disclosure manifests later.
 pub(crate) async fn commit_assembly(
     client: &crate::statement_cache::Client,

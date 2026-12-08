@@ -95,7 +95,7 @@ test("A repeated Author Edit Challenge request across a rate policy revision ret
     const edit = { baseUrl, projectId, fetchImpl, idempotencyKey: key, antiForgery: original.nonce, request };
     const applied = await applyAuthorEdit(edit);
     assert.equal(applied.effect.kind, "authoritative_applied");
-    // A replay gives no Editor Session state (ADR 0106 section 3).
+    // A replay gives no Editor Session state (ADR 0106).
     const { editor_session_state: _firstState, ...replayed } = applied;
     assert.deepEqual(await applyAuthorEdit(edit), replayed);
     assert.deepEqual(await state(), { issued: 1, admissions: 1, consumed: 1 });

@@ -1,5 +1,4 @@
-//! The embedding grant and use binding of `createAgentRun` (ADR 0095 section 3). Test prefix lead
-//! `ab`.
+//! The embedding grant and use binding of `createAgentRun` (ADR 0095). Test prefix lead `ab`.
 
 use crate::statement_cache::Client;
 use serde_json::{Value, json};

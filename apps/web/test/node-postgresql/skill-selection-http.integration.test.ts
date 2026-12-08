@@ -8,7 +8,7 @@ import { TestServer, createStory, drainLeftoverWork, postRun, problemCode, start
 import { inspectRun, runRequest } from "../support/acceptance.ts";
 import { requireStoryOSProtocolError, stopStoryOSServer } from "../support/node-integration.ts";
 
-// ADR 0089 sections 5 and 7: the author selects Skills of the deployment in the field skill_selections.
+// The author selects Skills of the deployment in the field skill_selections (ADR 0089).
 const FIXTURES = fileURLToPath(new URL("../../../../fixtures/skill-packages", import.meta.url));
 const DIALOGUE = { name: "dialogue-style-guide",
   package_digest: "sha256:e03399e0385ea904f5c37265661480113ef0125e3c7f837cf04875d5cbe8178b" };

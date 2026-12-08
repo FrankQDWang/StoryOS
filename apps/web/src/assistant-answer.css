@@ -1,4 +1,4 @@
-/* The blocks of an answer of the model (ADR 0108 section 1). A line feed in a block is a line break. */
+/* The blocks of an answer of the model. A line feed in a block is a line break. */
 .assistant-answer { white-space: pre-wrap; }
 /* `:where` keeps the reset below the gap rule. */
 .assistant-answer :where(p, ul, ol, blockquote) { margin: 0; }

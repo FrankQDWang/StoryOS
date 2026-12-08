@@ -41,7 +41,7 @@ impl QuestionEmbeddings for NoQuestionEmbeddings {
     }
 }
 
-/// The question embeddings through the embedding sequence of ADR 0039 with `store` and
+/// The question embeddings through the embedding sequence of `embedding_gateway.rs` with `store` and
 /// `adapter`.
 pub(crate) struct Embeddings<'a, S, E> {
     pub store: &'a S,
@@ -74,11 +74,10 @@ impl<S: EmbeddingDispatchStore, E: EmbeddingProviderAdapter> QuestionEmbeddings
 /// Dispatches each pending ToolCall in item order: gets the next ToolCall, prepares, commits the
 /// dispatch claim, exchanges with no open transaction, and records the observation after a Run
 /// Lease check. Returns when each ToolCall is resolved. A lost lease drops the exchange locally:
-/// the fence that the cancel or the takeover committed settles the ToolCall (ADR 0086). A
-/// `hybrid_search_manuscript` call sends the embedding request of its question with no open
-/// transaction, and its record step ranks with the result (ADR 0095 section 1). Returns the
-/// Subrun of a `start_subrun` call, which the Gateway runs before the next ToolCall (ADR 0103
-/// section 3A).
+/// the fence that the cancel or the next claim after a lost Run Lease committed settles the
+/// ToolCall (ADR 0086). A `hybrid_search_manuscript` call sends the embedding request of its
+/// question with no open transaction, and its record step ranks with the result (ADR 0095). Returns
+/// the Subrun of a `start_subrun` call, which the Gateway runs before the next ToolCall (ADR 0103).
 pub(crate) async fn dispatch_tool_calls(
     store: &(impl ModelDispatchStore + ToolDispatchStore),
     tools: &impl ToolDestinationAdapter,

@@ -1,4 +1,4 @@
-//! The Memory writes of a Run in its results (ADR 0091 section 6, ADR 0094 section 5): the order,
+//! The Memory writes of a Run in its results (ADR 0091, ADR 0094): the order,
 //! a refused call, a version of background work, a read of one Model Attempt, a cancel after
 //! a settled write, and a pass that flags an entry of a Run. Test prefixes `a27` and `a28`.
 

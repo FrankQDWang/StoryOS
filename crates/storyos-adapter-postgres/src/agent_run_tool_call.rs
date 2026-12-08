@@ -1,7 +1,7 @@
 //! The ToolCall rows of one durable Agent Decision (ADR 0034, ADR 0084). The store writes them
 //! in the transaction that makes the Decision durable, one for each member in item order. A
-//! member that failed its validation is a `refused` row with its reason as its result (ADR 0091
-//! section 3). The identity is the Model Attempt and the native call identifier, so a second
+//! member that failed its validation is a `refused` row with its reason as its result (ADR 0091).
+//! The identity is the Model Attempt and the native call identifier, so a second
 //! delivery of the same observation or a retry of the same commit creates no second row.
 
 use storyos_application::{ClaimedAgentRun, CompleteAgentRunError};
@@ -173,7 +173,7 @@ pub(crate) async fn pending_tool_call_exists(
 }
 
 /// Whether a ToolCall of the Run has an effect that no evidence settled: a ToolCall with no
-/// observation, or one whose outcome Core classifies as unknown (ADR 0033 section 5, ADR 0086).
+/// observation, or one whose outcome Core classifies as unknown (ADR 0033, ADR 0086).
 /// A ToolCall of an earlier Decision can keep an unknown effect when a continuation starts.
 pub(crate) async fn unresolved_tool_effect(
     client: &crate::statement_cache::Client,

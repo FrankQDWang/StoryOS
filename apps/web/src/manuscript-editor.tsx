@@ -274,7 +274,7 @@ export function ManuscriptEditor({
 
   onAuthorUndoRef.current = () => {
     const current = writingRef.current;
-    // An Arriving Chapter has no Author Undo, also while its hand-over waits (ADR 0105, section 3).
+    // An Arriving Chapter has no Author Undo, also while its hand-over waits (ADR 0105).
     if (editor === null || current === undefined || arrivalRef.current !== undefined) return true;
     void current.undo().then((outcome) => {
       if (outcome !== undefined) onCandidateSettledRef.current?.(outcome.proposalId);
@@ -283,7 +283,7 @@ export function ManuscriptEditor({
     return true;
   };
 
-  // The statistics panel shows the count of the Chapter on the screen at once after each change (ADR 0108 section 2).
+  // The statistics panel shows the count of the Chapter on the screen at once after each change.
   useEffect(() => {
     if (editor === null) return;
     const show = () => {
@@ -528,7 +528,7 @@ export function ManuscriptEditor({
     return () => {
       dom.removeEventListener("compositionstart", onCompositionStart, true);
       dom.removeEventListener("compositionend", onCompositionEnd);
-      // A closed editor abandons its Author Undo (ADR 0038).
+      // A closed editor abandons its Author Undo.
       sink.abandonUndo();
     };
   }, [editor, writing, arrival]);

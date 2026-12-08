@@ -7,7 +7,7 @@ use storyos_application::{
 use storyos_core::{EmbeddingAdapter, EmbeddingInput, EmbeddingRegistration};
 
 /// Serves each embedding request with the adapter of its Embedding Registration. It never uses
-/// the fake adapter in place of another adapter (ADR 0039, ADR 0095 section 3).
+/// the fake adapter in place of another adapter (ADR 0039, ADR 0095).
 pub(crate) struct RegisteredEmbeddings<R> {
     pub(crate) fake: FakeEmbeddings,
     pub(crate) agent_plan: AgentPlanEmbeddings<R>,

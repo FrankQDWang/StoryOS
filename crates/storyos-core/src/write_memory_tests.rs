@@ -49,7 +49,7 @@ fn decide(write: &MemoryWrite) -> Result<MemoryVersionWrite, MemoryWriteRefusal>
     decide_memory_write(MemoryWriter::Author, write, &entries, 7)
 }
 
-/// ADR 0094 section 5: `create` writes version 1 with the next number, `change` the next version
+/// `create` writes version 1 with the next number, `change` the next version
 /// with the given values and the kept values, also when each value is equal, and `delete` the
 /// next version with the state `deleted`, the kept title and description, and no text.
 #[test]
@@ -259,7 +259,7 @@ fn the_index_bound_of_a_write_counts_the_conflict_flags() {
     );
 }
 
-/// ADR 0101 section 3: a character has one entry of the author and one entry of the background
+/// ADR 0101: a character has one entry of the author and one entry of the background
 /// work with the same title. A create of the author beside the entry of the background work is
 /// admitted, a second entry of the author is refused, and the author changes only the entry of
 /// the author. A change of the entry of the background work is refused, and its delete is
@@ -319,7 +319,7 @@ fn the_author_writes_the_part_of_the_author_beside_the_part_of_the_background() 
     );
 }
 
-/// ADR 0101 section 3: the text of a character entry has at most 4,000 characters, and the text
+/// ADR 0101: the text of a character entry has at most 4,000 characters, and the text
 /// of another type keeps the limit of 600 characters.
 #[test]
 fn a_character_text_has_at_most_4000_characters() {

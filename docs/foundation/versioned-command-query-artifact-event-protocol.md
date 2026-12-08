@@ -10,8 +10,6 @@ Primary-source evidence: [Versioned HTTP, SSE, schema, digest, and MCP protocol 
 
 Security input: [StoryOS Service, Client, and External Trust Boundaries Threat Model](storyos-service-client-external-trust-boundaries-threat-model.md)
 
-> **Superseded note:** [ADR 0092](../adr/0092-remove-streamed-proposal-generation.md) removes streamed Proposal generation. The rules of this document for `PauseProposalGeneration`, `ContinueProposalGeneration`, and `CompleteReadyPartialProposal` are historical. A Proposal opens complete, and each Proposal Revision is `ready`.
-
 ## 1. Purpose and authority
 
 This specification fixes the Foundation wire contract shared by the StoryOS
@@ -114,8 +112,7 @@ captured behind a Host mapping and never become canonical StoryOS domain types.
   schema pattern also permits zero. The Server refuses zero in these fields
   with HTTP 400 `invalid_request` before Admission. An expected Project
   assistance revision of zero is lawful: it initializes the Project assistance
-  binding
-  ([ADR 0066](../adr/0066-record-the-answers-to-the-reference-model-contract-questions.md)).
+  binding.
 - Audit time is UTC RFC 3339 with at least millisecond precision. It is never a
   concurrency precondition or causal order.
 
@@ -458,7 +455,7 @@ The result is the closed
 The response form is `storyos.query.apply-author-edit-outcome.response.v2`.
 `Committed` contains the exact `ApplyAuthorEditResponse` v3 with no Editor
 Session state: the state is a read after the command, not a part of the
-acknowledgement (ADR 0106 section 3). `Rejected` is
+acknowledgement (ADR 0106). `Rejected` is
 possible only when a lock-serialized read proves that the exact challenge is
 expired, unconsumed, and pending, with no Admission or Receipt.
 `RequiresReconfirmation` is the terminal no-Receipt settlement for an
@@ -538,8 +535,8 @@ Public Commands use resource-specific routes and schemas. StoryOS does not
 accept a generic `{ command_type, payload }` mutation endpoint. The
 machine-readable catalog of the served commands, challenges, queries, and
 streams is the generated [Release 1 route catalog](../../generated/route-catalog/versioned-protocol-release-1-route-catalog.json).
-This protocol specification owns it. The Rust operation registry generates it
-([ADR 0074](../adr/0074-generate-the-route-catalog-from-the-operation-registry.md)).
+This protocol specification owns it. The Rust operation table generates it
+([ADR 0081](../adr/0081-generate-the-contract-artifacts-from-one-operation-table.md)).
 It is the only inventory of served routes. Product slice documents do not keep
 a parallel list. The catalog lists each served operation and no planned
 operation. [Section 7.1.2](#712-planned-operations-of-later-stages) lists the
@@ -575,9 +572,8 @@ It is a planned operation of
 [section 7.1.2](#712-planned-operations-of-later-stages).
 
 The catalog also records the exact public exclusions. Internal
-`AppendProposalGenerationBatch`, `PauseProposalGeneration`, and
-`ValidateProposal` operations remain producer/Core contracts, while
-Tool/MCP/Skill/App execution and Provider/embedding/research dispatch remain
+`AppendProposalGenerationBatch` and `ValidateProposal` operations remain
+producer/Core contracts, while Tool/MCP/Skill/App execution and Provider/embedding/research dispatch remain
 Host/Worker/Adapter contracts. None receives a public `/api/v1` route in
 Release 1.
 
@@ -593,12 +589,7 @@ meaning:
 | `RejectProposalOperations` | Manuscript Revision and Proposal State Machine | `/proposals/{proposal_id}/rejections` | exact selected pending operations and rejection events |
 | `WithdrawProposal` | Manuscript Revision and Proposal State Machine | `/proposals/{proposal_id}/withdrawals` | author cause or exact current-producer cause only |
 | `SupersedeProposal` | Manuscript Revision and Proposal State Machine | `/proposals/{proposal_id}/supersessions` | exact replacing Proposal and current head; terminal `superseded` closure |
-| `CompleteReadyPartialProposal` | Manuscript Revision and Proposal State Machine | `/proposals/{proposal_id}/generation-completions` | exact `ready_partial` generation and candidate digest |
-| `ContinueProposalGeneration` | Manuscript Revision and Proposal State Machine | `/proposals/{proposal_id}/generation-continuations` | synchronous generation-axis transition; a fresh generation ID is returned |
 | `UndoLatestAuthorAction` | Manuscript Revision and Proposal State Machine | `/author-actions/undo` | one unified newest-first frontier; compensation or reversal remains typed |
-
-[ADR 0098](../adr/0098-remove-the-three-proposal-recovery-commands-that-no-client-sends.md) removes `ReplanProposal`, `ReopenWithdrawnProposal`, and
-`ReopenRejectedOperations`. The rules of this document for them are historical.
 
 `SupersedeProposal` is a planned operation of
 [section 7.1.2](#712-planned-operations-of-later-stages). The generated catalog
@@ -620,8 +611,7 @@ producer. The catalog's discriminated request/response schemas encode
 these profiles; it does not duplicate the Core state machine.
 
 All exact retries return the original typed settlement and event identities.
-A terminal `RequiresReconfirmation` carries no Host draft reference: StoryOS
-creates no Recovery Draft ([ADR 0077](../adr/0077-remove-the-host-created-recovery-draft.md)). Every Release 1 editor command in the catalog
+Every Release 1 editor command in the catalog
 excludes `Accepted` from its acknowledgement union; `Accepted` remains an
 asynchronous-operation acknowledgement for the catalogued long-running
 Agent-run, Proposal production, human-readable manuscript export, and portable
@@ -1126,8 +1116,6 @@ filter only after authorization. Internal Worker queues, lease traffic,
 Mailbox messages, Adapter frames, Provider tokens, and progress noise are not
 public Project Activity Events.
 
-[ADR 0073](../adr/0073-remove-the-refused-edit-draft-and-the-inline-proposal.md) removes the Refused Edit Draft creation record
-`storyos.event.refused-edit-draft-created.v1` and the query `getRefusedEditDraft`.
 Each public Event uses the Project Activity profile.
 
 ### 10.2 Durable Event envelope
@@ -2122,11 +2110,11 @@ response v3. An optional exact `model_attempt_id` selects one Model Attempt of
 that Run, and only that read has `evidence`: the context evidence of the selected
 Model Attempt. Without it, the Query returns a bounded summary and references
 with no `evidence` field, and each event of the Run Watch is the same read
-(ADR 0113 section 1). Existing Snapshot
+(ADR 0113). Existing Snapshot
 pagination, current redaction, and non-oracular Scope checks apply.
 Provider identifiers are evidence, never public authorization or Core identity.
 
-ADR 0084 withdrew the Provider-hosted Operation. The protocol has no
+StoryOS performs no Provider-hosted Operation (ADR 0084). The protocol has no
 `ProviderHostedOperation` record and no whole-operation hosted admission. A
 StoryOS model request carries no Provider-side tool field. A native response
 item of a type that the request did not ask for makes the Agent Decision
@@ -2137,21 +2125,21 @@ later use.
 
 The planned `decideApproval` route of
 [section 7.1.2](#712-planned-operations-of-later-stages) uses request/response v2 for one closed target:
-`tool_call { tool_call_id, request_digest }`. ADR 0084 withdrew the
-`provider_hosted_operation` target with the operation. Scope and authority
+`tool_call { tool_call_id, request_digest }`. Scope and authority
 evidence bind the complete target. The Approval query/Event projection
 preserves the target and exact request digest; the Approval Event schema
 advances to v2. This is a planned schema change of the later Stage that adds
 an effect outside the Project grant, not a new handler or a completed Approval.
 
 Host cancellation is durable before best-effort abort. Known non-submission,
-confirmed outcome, and OutcomeUnknown stay distinct. ADR 0033's one automatic
-successor requires the same request/route, current admission, budget for both
-Attempts, and no unresolved Tool effect. Its predecessor fence and
+confirmed outcome, and OutcomeUnknown stay distinct. The one automatic
+successor of `decide_unknown_create_successor` requires the same
+request/route, current admission, budget for both Attempts, and no unresolved
+Tool effect. Its predecessor fence and
 spent allowance survive restart. Cancellation prohibits that successor.
 Late results may reconcile evidence and usage, not revive execution or advance
 continuation. Confirmed reference expiry uses the separate eligible-context
-rebuild path. Ordinary corrections remain Messages or Steering Input and do
+rebuild path (`decide_confirmed_expiry_rebuild`). Ordinary corrections remain Messages or Steering Input and do
 not create semantic exclusions or automatic continuation resets.
 
 Active compaction records exact known inputs/prior projections, producer and
@@ -2163,7 +2151,7 @@ capabilities; Agent Plan entitlement is not proof of every Ark capability.
 ### 13.10 Conversation Memory protocol
 
 The [Memory owner](fiction-memory-and-research-provenance-semantics.md) defines
-the maintenance mechanism. ADR 0094 section 3 defines the records of Agent
+the maintenance mechanism. ADR 0094 defines the records of Agent
 Memory: Memory Entries with versions in their own tables in the Project Scope.
 They are not a part of the Tool Artifact family.
 
@@ -2198,7 +2186,7 @@ a setting is not a cancellation. Neither setting deletes a Memory Entry, rewrite
 recorded context, retracts disclosure, or promises semantic forgetting.
 
 `listMemoryEntries` is the author read Query of the Memory section of the
-settings page (ADR 0094 section 9). It returns each current Memory Entry of the
+settings page (ADR 0094). It returns each current Memory Entry of the
 Project in Memory Index order: the identity, the version, the type, the title,
 the description, the text, the origin, the first source reference, and the time
 of the last change. A source record that is not available gives the mark
@@ -2207,7 +2195,7 @@ row. It does not read the Conversation Memory Settings, so the author sees each
 entry that the Agent can read.
 
 `deleteMemoryEntry` is the author command of the delete control of the Memory
-section (ADR 0094 sections 6 and 9). Its path names the entry, and its body
+section (ADR 0094). Its path names the entry, and its body
 gives the version that the page showed. It settles through the command sequence
 with the profile `ActivityOnly` and writes no Author Action, so it is outside
 Author Undo. An applied delete writes the `deleted` version of the entry, keeps
@@ -2227,7 +2215,7 @@ Observations with `record_memory_observations`. A consolidation pass gets each
 current entry with its text and the waiting observations in its request, and it
 applies its operations with `apply_memory_operations`. Each written version has
 its cause, and each applied write increases the Memory revision of the Project
-by one. No Artifact, no Memory Note, and no generated document set holds Agent
+by one. No Tool Artifact and no generated document set holds Agent
 Memory, and no public command starts a capture or a consolidation. The
 [Memory owner](fiction-memory-and-research-provenance-semantics.md) and ADR 0094
 give the complete model.
@@ -3040,19 +3028,15 @@ All rows bind the same-release profile; additive does not permit mixed releases.
 | --- | --- | --- | --- | --- |
 | `storyos.command.create-agent-run.{request,response}.v1` → `.v2` | Ledger; later Rust | planned Wire set | breaking closed conversation selection and exact identity/settings binding; security-sensitive | Stage 3 |
 | `storyos.query.agent-run.{request,response}.v1` → `.v2` | Ledger; later Rust | planned Wire set | breaking evidence variants and exact Attempt filter; security-sensitive redaction | Stage 3; Stage 4 Provider proof |
-| `storyos.query.agent-run.response.v2` → `.v3` | Rust | current Wire set | breaking: only the read of one Model Attempt (`model_attempt_id`) has `evidence`; the Run read and each event of the Run Watch have no `evidence`; the request schema stays `.v2` (ADR 0113 section 1) | Specification 2075 |
+| `storyos.query.agent-run.response.v2` → `.v3` | Rust | current Wire set | breaking: only the read of one Model Attempt (`model_attempt_id`) has `evidence`; the Run read and each event of the Run Watch have no `evidence`; the request schema stays `.v2` (ADR 0113) | Specification 2075 |
 | `ModelContinuationBinding`, context evidence, active compaction records | Ledger; later owning Rust modules | planned projections through Agent Run v2; no independent public schema | new records; security-sensitive continuation, disclosure, cancellation, and recovery bindings | Stage 3; Stage 4 Provider proof |
 | `storyos.command.decide-approval.{request,response}.v1` → `.v2` | Ledger; later Rust | planned Wire set | breaking closed ToolCall target; security-sensitive | later Stage with an effect outside the Project grant (ADR 0084) |
 | `storyos.event.approval-decision-recorded.v1` → `.v2` | Ledger; later Rust | planned Wire set | breaking target meaning; security-sensitive; Activity envelope v1 stays | later Stage with an effect outside the Project grant (ADR 0084) |
-| `ProviderHostedOperation` and whole-operation admission/accounting | none | none | withdrawn by ADR 0084; no record, projection, or schema | none |
 | `updateContextControls`, `storyos.command.update-context-controls.{request,response}.v1`, `storyos.event.context-controls-updated.v1` → retired | Ledger and Rust challenge targets | current profile bindings; no legacy feature schema emitted | breaking removal without alias; old challenge target is refused now | Protocol now; Stage 7 removes legacy semantics |
 | none → `storyos.command.update-conversation-memory-settings.{request,response}.v1` | Ledger and Rust challenge targets; later Rust payload | current profile bindings; planned Wire set | additive route; security-sensitive author, revision, and atomic idle gate | Protocol binding now; Stage 7 behavior |
 | none → `storyos.query.conversation-memory.{request,response}.v1` | Ledger; later Rust | planned Wire set | additive Query; security-sensitive scoped inspection and source availability | Stage 7 |
 | none → `storyos.event.conversation-memory-settings-updated.v1` | Ledger; later Rust | planned Wire set | additive Event with closed revision meaning; security-sensitive | Stage 7 |
-| none → `storyos.event.memory-note-recorded.v1` and `storyos.event.memory-maintenance-settled.v1` | Ledger and internal-producer validator; later Rust | planned Wire set | additive Events; exact source/publication and closed outcomes; no public generation command | Stage 7 |
-| none → `storyos.artifact.memory-document.v1` and `storyos.artifact.memory-note.v1` | Ledger; later Rust | planned Wire set for content schemas | additive Tool Artifact payloads; existing envelope unchanged; source restrictions remain | Stage 7 |
 | current challenge target list and release/profile component digests | Rust `project_command_targets.rs`, `release1.rs`, `release1_artifacts.rs`; Ledger | current release profile, profile goldens, OpenAPI metadata | breaking same-release hard cut; challenge/profile schema ids stay; implemented editor DTOs stay | Protocol now |
-| protocol revision/digest and operation mappings in persistence catalog | persistence catalog and its owning document | packaged catalog embedding; no DDL or migration output | breaking Storage Activation identity as stated above; table and migration-chain identities stay | Protocol references now; storage upgrade owner |
 
 The storage and retention owners receive the record and Event deltas above;
 the release owner receives the stage boundaries and still fixes defaults.
@@ -3060,7 +3044,7 @@ the release owner receives the stage boundaries and still fixes defaults.
 Storage must map Conversation identities/settings and publication concurrency
 to its existing families, remove obsolete Memory Candidate/Admission/Suppression
 families, and own export/restore, unavailable sets, and rebuild. Retention owns
-document/Note/job lifetimes, copy restrictions, and active versus historical
+job lifetimes, copy restrictions, and active versus historical
 compaction. These remain explicit downstream work, not completed by this ledger.
 
 No new ADR is required: this specification is the designated owner of the

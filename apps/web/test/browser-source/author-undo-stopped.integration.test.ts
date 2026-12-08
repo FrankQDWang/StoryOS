@@ -123,7 +123,7 @@ async function undoWith(effect: Record<string, unknown>) {
     }));
     const notice = () => loaded.root.querySelector('[role="alert"]')?.textContent ?? "";
     const failure = () => loaded.root.querySelector("[data-editor-failure]")?.getAttribute("data-editor-failure") ?? "";
-    // Before ADR 0067 the editor fails and shows no notice, so wait for the first of the two.
+    // A defective editor fails and shows no notice, so wait for the first of the two.
     await expect.poll(() => notice() !== "" || failure() !== "").toBe(true);
     return {
       notice: notice(),

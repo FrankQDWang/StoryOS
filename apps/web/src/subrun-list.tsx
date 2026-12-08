@@ -13,7 +13,7 @@ import type { AssistantContext } from "./writing-assistant-panel.tsx";
 /** The limit of RunSteps of a Subrun: `SUBRUN_MAX_RUN_STEPS` of `storyos-core`. */
 const SUBRUN_MAX_RUN_STEPS = 12;
 
-/** Line 1 of the card of each state (ADR 0103 section 3A). */
+/** Line 1 of the card of each state (ADR 0103). */
 const CARD_LINES: Record<SubrunStateInspect, string> = {
   working: "正在通读前文",
   completed: "已通读前文",
@@ -58,7 +58,7 @@ function stepLines(steps: readonly SubrunStepInspect[]): { text: string; paragra
 
 /**
  * The Run answers that the panel applies. The open drawer gets each Run answer when the panel applies it, so that it
- * decides with its state at that time (ADR 0112 section 6).
+ * decides with its state at that time (ADR 0112).
  */
 export type RunAnswers = { listen: (listener: () => void) => () => void };
 
@@ -76,7 +76,7 @@ export function runAnswers(): RunAnswers & { give: () => void } {
 
 /**
  * The record of one Subrun in a drawer from the right side of the window. It reads `getSubrun` when it opens and at the
- * Run answers of the panel (ADR 0112 section 6). In the current exchange, a read with no answer, the status 429, or a
+ * Run answers of the panel (ADR 0112). In the current exchange, a read with no answer, the status 429, or a
  * status 5xx is sent again, because the last read of a Subrun can come after the end of the Run Watch, and no Run
  * answer comes after that.
  */
@@ -108,7 +108,7 @@ function SubrunDrawer({ context, subrunId, answers, onClose }: {
   useEffect(() => {
     // The close aborts the open read, and its outcome changes nothing.
     const controller = new AbortController();
-    // The state of the reads (ADR 0112 section 6). `end`: a record shows the Subrun as one that works no more, a status
+    // The state of the reads (ADR 0112). `end`: a record shows the Subrun as one that works no more, a status
     // stopped the reads, or the drawer is of an exchange of the history.
     let state: "quiet" | "open" | "wait" | "end" = "quiet";
     // A Run answer during the open read asks for one more read after it.
@@ -185,7 +185,7 @@ function SubrunDrawer({ context, subrunId, answers, onClose }: {
         </section>
         {record.state !== "completed" || record.answer === undefined ? null : <section>
           <h3>结论</h3>
-          {/* The conclusion is the answer of the model (ADR 0108 section 1). */}
+          {/* The conclusion is the answer of the model. */}
           <AnswerText text={record.answer} className="subrun-drawer-text" />
         </section>}
       </>}
@@ -194,7 +194,7 @@ function SubrunDrawer({ context, subrunId, answers, onClose }: {
 }
 
 /**
- * One card for each Subrun of the Run, in the order of the read (ADR 0103 section 3A). A click on a card opens the
+ * One card for each Subrun of the Run, in the order of the read (ADR 0103). A click on a card opens the
  * drawer with its record. The focus goes back to the card when the drawer closes. A Run with no Subrun shows nothing.
  */
 export function SubrunList({ run, context, answers }: {

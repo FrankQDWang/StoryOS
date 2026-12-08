@@ -1370,7 +1370,7 @@ it("accepts input at once in a Chapter that the tab showed read-only, before the
       .toEqual({ typed: { ...READY, body: "Beta?", fact: "true" }, stored: "Beta?", edits: 1 });
   });
 
-// ADR 0105, section 3: the tab reads the open suggestions of a Chapter with no copy together with the Chapter read of
+// ADR 0105: the tab reads the open suggestions of a Chapter with no copy together with the Chapter read of
 // the switch, not after it (#1934).
 it.each([
   ["the Chapter read", READ_B, openProposals(CHAPTER_B)],
@@ -1509,7 +1509,7 @@ async function savedKey(workspace: Awaited<ReturnType<typeof openWorkspace>>) {
 
 // #1960: the switch finds no Arrival Input and changes the editor. A key that the author types in the Arriving Chapter
 // in the same task, before or after the switch decided, goes into the Author Edit. An IME composition with no text
-// holds the decision until its end (ADR 0105, section 4), so the key comes in a known order.
+// holds the decision until its end (ADR 0105), so the key comes in a known order.
 for (const order of ["before", "after"] as const) {
   it(`saves a key typed in an Arriving Chapter with no Arrival Input ${order} the switch decided its end`, async () => {
     const workspace = await openWorkspace();
@@ -1564,7 +1564,7 @@ it("saves a key typed in an Arriving Chapter while the Chapter read of the reope
   expect(typed).toEqual({ ...READY, body: "Beta?", arriving: "true" });
 });
 
-// ADR 0105, section 4: with no Arrival Input, a newer Revision of the Chapter read of the switch replaces the shown
+// ADR 0105: with no Arrival Input, a newer Revision of the Chapter read of the switch replaces the shown
 // text. The editor of the newer text keeps the focus and the caret of the click (#1934).
 it("keeps the focus and the caret of a click when a newer Revision replaces the text of an Arriving Chapter", async () => {
   const workspace = await openWorkspace((server) => {
@@ -1693,7 +1693,7 @@ it("accepts no more input when the Chapter read of the switch gives another Revi
   await expect.poll(() => ({ ...workspace.ready(), notice: workspace.notice()?.text })).toEqual({ ...READY,
     body: "Beta two", notice: "Beta?" });
   await expectRequests(workspace.server, before, [...SWITCH_STEPS, ...REOPEN_STEPS], [...PANEL_READS, ACTIVITY]);
-  // While Arrival Input exists, the footer shows the saving state (ADR 0105, section 3).
+  // While Arrival Input exists, the footer shows the saving state (ADR 0105).
   expect(stopped).toEqual({ ...READY, body: "Beta?", editable: false, save: "saving", footer: "保存中" });
 });
 
@@ -2521,7 +2521,7 @@ it.each([
     expectSetup(workspace.server, before, ...copyReads(CHAPTER_B));
   });
 
-// #1925: a Set Current Chapter command with no answer of the Server has an unknown result (ADR 0105, section 5).
+// #1925: a Set Current Chapter command with no answer of the Server has an unknown result (ADR 0105).
 
 it("reads the Project and ends with the ready editor of the selected Chapter when the responses of a command and of its repeat are lost",
   async () => {
@@ -2841,7 +2841,7 @@ it("opens no Chapter that the author creates during a deletion, and shows it in 
   expect(opened()).toEqual(closed);
 });
 
-// ADR 0108, section 3 (#1992): during a switch, the tab title names the Chapter whose text the editor part shows. The
+// #1992: during a switch, the tab title names the Chapter whose text the editor part shows. The
 // journey s2-project-address proves the tab title after a switch.
 it("names in the tab title the Chapter that the editor part shows during a switch", async () => {
   const workspace = await openWorkspace();
@@ -2864,7 +2864,7 @@ it("names in the tab title the Chapter that the editor part shows during a switc
     withCopy: { tab: "Chapter B · Project A", heading: "Chapter B" } });
 });
 
-// A send during the automatic save waits for that save (ADR 0108, section 1; #1994).
+// A send during the automatic save waits for that save (#1994).
 
 /** Types `text` into the message field of the assistant, and gives the field. */
 function typeMessage(root: HTMLElement, text: string): HTMLTextAreaElement {

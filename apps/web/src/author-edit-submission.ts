@@ -158,7 +158,7 @@ export async function freezeOneIntentSubmission(
   const coveredSequences = snapshot.covered;
   const firstUncovered = snapshot.records.find((record) =>
     !coveredSequences.has(record.local_intent_sequence));
-  // A record that follows a group submits only on the installed base that it binds (ADR 0065).
+  // A record that follows a group submits only on the installed base that it binds.
   const boundFirst = firstUncovered && boundJournalRecord(firstUncovered, snapshot, workspace.session.base_snapshot);
   if (firstUncovered && (boundFirst === undefined
     || !recordTargetsCurrentBase(boundFirst, workspace.session.base_snapshot))) {
@@ -400,7 +400,7 @@ async function settleAuthorEditResponse({
     else await commitStrongerGroup(workspace, next);
     return;
   }
-  // Records that follow this group are not in its text (ADR 0065).
+  // Records that follow this group are not in its text.
   const last = group.covered_sequence_range.last;
   const groupBody = pending.unsettled_intent_count > group.ordered_coverage.length
     ? (await validateJournalSnapshot(workspace, await readJournalSnapshot(workspace))).bodyBySequence.get(last)
@@ -423,7 +423,7 @@ async function settleAuthorEditResponse({
     throw new Error("Author Edit acknowledgement does not converge");
   }
   // The first run of the edit gives the Editor Session state, so the Web sends no read. A replay and an
-  // earlier response form have none, and the Web reads the Editor Session (ADR 0106 section 3).
+  // earlier response form have none, and the Web reads the Editor Session (ADR 0106).
   const state = settledResponse.editor_session_state ?? undefined;
   const canonical: GetEditorSessionResponse = state === undefined
     ? await getEditorSession({

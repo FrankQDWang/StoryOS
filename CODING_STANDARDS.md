@@ -35,15 +35,22 @@ A uniform Rust style keeps boundaries, call sites, and reviews legible across th
 
 ## Observability
 
-- Add a span only to a boundary function of [ADR 0047](docs/adr/0047-write-server-and-worker-diagnostic-projections-as-json-lines-to-stderr.md). These are the HTTP request middleware, the `command_sequence` entries, the Worker claims, and the Model Gateway dispatch with its port implementations. The `prepare` and `exchange` of the MCP client are also boundary functions. The listener connection has no span, and it records only its events of the ADR 0047 table.
+- Add a span only to a boundary function ([ADR 0047](docs/adr/0047-write-server-and-worker-diagnostic-projections-as-json-lines-to-stderr.md)). These are the HTTP request middleware, the `command_sequence` entries, the Worker claims, and the Model Gateway dispatch with its port implementations. The `prepare` and `exchange` of the MCP client are also boundary functions. The listener connection has no span, and it records only the three events of `crates/storyos-adapter-postgres/src/listener_connection.rs`.
 - Instrument a boundary function at its definition with `#[tracing::instrument(skip_all, fields(...))]`. Attach no span to a future with `.instrument(...)` at a call site.
-- The Run Watch writes one `info` event outside a span at the end of each watch. It records only `project_id`, `run_id`, `events`, `last_sent_at`, and `outcome` of the ADR 0047 table.
-- Record only the fields of the ADR 0047 table. Each field value is a literal or a `DiagnosticField` value. Never record the `Display` or `Debug` text of a value or an error.
+- The Run Watch (`crates/storyos-server/src/run_watch.rs`) writes one `info` event outside a span at the end of each watch. It records only `project_id`, `run_id`, `events`, `last_sent_at`, and `outcome`.
+- The `fields(...)` of the `#[tracing::instrument]` attribute of a boundary function declare the fields of its span, for example in `crates/storyos-server/src/request_span.rs`. The macro call of an event declares the fields of the event. Record no other field.
+- Each field value is a literal or a `DiagnosticField` value (`crates/storyos-application/src/diagnostics.rs`). Never record the `Display` or `Debug` text of a value or an error.
 - Before you add instrumentation, find whether the callee, or the implementation method it directly delegates to, already has it.
 
 ## Tests
 
-- Prove a behavior only at its Behavior Owner ([ADR 0075](docs/adr/0075-prove-each-behavior-at-one-behavior-owner.md)). Do not prove it again at another test layer.
+- Prove a behavior only at its Behavior Owner. Do not prove it again at another test layer. The Behavior Owners are:
+  - `storyos-core` and `storyos-application` unit tests: the pure rules of a command, its outcome for each input.
+  - `storyos-adapter-postgres` tests: the SQL semantics, the stored records, replay, retry, rollback, and damaged or historical stored evidence. Inside them, `command_sequence_tests/` owns the generic guarantees of the command sequence for each command row. A per-command adapter test owns only the classification and the effect rows of its command, its scope isolation, and its own refusals.
+  - `storyos-server` unit tests: the HTTP answer of an error that an HTTP test cannot make without a change to stored rows.
+  - HTTP tests under `apps/web/test/node-postgresql/`: the wire contract. These are the Smoke Check table, one Profile Probe for each settlement profile, for Author Undo compensation, and for export admission, and the files of cross-cutting HTTP behavior, for example host, Origin, Challenge rate, streams, Snapshot, diagnostics, Worker flows, exports, and process cuts. An HTTP test uses the helpers of `apps/web/test/support/http-harness.ts` and does not copy them, and a test file starts one Server for the file when its tests allow it. A Profile Probe does not change the stored rows of a command, its acknowledgement, or its evidence with SQL. Exception: the `altered_candidate` test of `acceptance-refusal-http.integration.test.ts` changes a stored candidate with SQL and proves that outcome through HTTP, because the recovery seed runs it and no adapter test changes a stored candidate. It stays until an adapter test owns the outcome and the seed makes the condition in another way.
+  - Browser-source tests: the Web Client.
+  - Exact-dist journeys: an end-to-end path through the packaged release.
 - Add a test only for a realistic observable regression, a non-trivial invariant or boundary, or a concrete bug. A code change or a coverage increase alone is not a reason for a test.
 - Prefer existing coverage at the public behavior boundary.
 - A change to Agent Loop behavior, tool execution, authorization, recovery, or other user-visible Agent semantics requires integration tests at the public boundary.
@@ -75,17 +82,17 @@ A uniform Rust style keeps boundaries, call sites, and reviews legible across th
 
 ## Project commands
 
-- A project command consumes one Project Command Challenge and settles one Author Command Admission. It settles through `command_sequence` in `storyos-adapter-postgres`. Do not write its transaction, its replay query, an application Store trait, or a binding self-check. ADR 0076 lists the operations that stay outside the sequence.
+- A project command consumes one Project Command Challenge and settles one Author Command Admission. It settles through `command_sequence` in `storyos-adapter-postgres`. Do not write its transaction, its replay query, an application Store trait, or a binding self-check. These operations stay outside the sequence: `createEditorSession`, the current-producer form of `withdrawProposal`, and the Worker settlement of an admitted export.
 - Implement `ProjectCommand` for a command that settles in one transaction. Declare its five types: `Error`, `Profile` (a `SettlementProfile`), `Plan`, `Applied`, and `Settlement` (the settlement type of the application crate). Declare one `CommandSpec`: the command kind, the applied variants, the Activity kind, the replay effect query, the `CommandResponse` value, the contention refusal, and the constant Receipt payload. Implement `classify`, `apply`, and `decode`. Override `applied_receipt`, `diagnose_missing_admission`, or `check_replay_binding` only when the command needs it.
 - Implement `AdmittedCommand` on the same command when it has an admit step and a settle step, as the Author Edit does.
 - Implement the side trait `ZeroAuthority` only when a zero-authority outcome writes effect or Activity rows. Then return it from `ProjectCommand::zero_authority`.
 - Name the command kind with a `storyos_contracts::CommandKind` variant. Do not write a command kind string.
-- An applied variant that writes a Forward Author Action names its own `ForwardCommand` entry. Give that entry its Author Undo Disposition in `ForwardCommand::disposition`: a compensation in the module of the forward command, or a Barrier. Record the disposition in an ADR.
-- Add rows to the table-driven contract suite (`command_sequence_tests/`) for each applied variant and zero-authority outcome. The rows prove replay equality, the declared records only, rollback, an in-progress exact retry, and pre-capture versus damaged evidence.
+- An applied variant that writes a Forward Author Action names its own `ForwardCommand` entry. Give that entry its Author Undo Disposition in `ForwardCommand::disposition`: a compensation in the module of the forward command, or a Barrier.
+- Add rows to the table-driven contract suite (`command_sequence_tests/`) for each applied variant and zero-authority outcome. The rows prove replay equality, the declared records only, rollback, an in-progress exact retry, pre-capture versus damaged evidence, the contention refusal, and the missing Admission.
 
 ## Migrations
 
-- The baseline is frozen ([ADR 0104](docs/adr/0104-run-the-personal-instance-of-the-author-on-the-hosted-topology-with-a-proxy-password-the-model-key-on-the-server-and-a-frozen-baseline.md) section 4). A ticket that changes the schema adds one forward file to `crates/storyos-adapter-postgres/migrations/`, with the next number. It does not edit `0000_roles.sql`, `0001_release_1_baseline.sql`, or an earlier forward file.
+- The baseline is frozen ([ADR 0104](docs/adr/0104-run-the-personal-instance-of-the-author-on-the-hosted-topology-with-a-proxy-password-the-model-key-on-the-server-and-a-frozen-baseline.md)). Storage Activation refuses an upgrade when the path or the checksum of a recorded file changed (`later_sources` in `crates/storyos-adapter-postgres/src/storage_activation.rs`). A ticket that changes the schema adds one forward file to `crates/storyos-adapter-postgres/migrations/`, with the next number. It does not edit `0000_roles.sql`, `0001_release_1_baseline.sql`, or an earlier forward file.
 - A forward file runs as the admin login in an upgrade, and as `storyos_owner` after the baseline in a first activation. Thus its first statement sets its role: `SET LOCAL ROLE storyos_owner;`, or `RESET ROLE;` for statements that need the admin login. A file does not set the role for a later file.
 
 ## Comments and documentation
@@ -96,7 +103,7 @@ A uniform Rust style keeps boundaries, call sites, and reviews legible across th
 ## Contracts and generated artifacts
 
 - Treat a change to ToolSpec, MCP adapters, Skill manifests, Artifact and Run events, external APIs, configuration, persisted data, or recovery formats as a contract change. Review its breaking and migration impact explicitly.
-- Request text or surface text that an ADR requires has one test that names the ADR. A change that removes or replaces the code of that text keeps the test.
+- Each request text or surface text that a decision requires has one test that asserts the text. A change that removes or replaces the code of that text keeps the test.
 - Editable sources own deterministic generated artifacts. Change and stage a generated artifact with the editable source that produces it.
 - Regenerate it with the StoryOS-owned command, classify its diff separately from hand-written lines, and review the generated diff for drift.
 - Describe a public operation as one row of the operation table `OPERATION_TABLE` in `storyos-contracts` ([ADR 0081](docs/adr/0081-generate-the-contract-artifacts-from-one-operation-table.md)). Put only the hand fields in the row. Do not write OpenAPI, JSON Schema, TypeScript, or fixture code for one operation.

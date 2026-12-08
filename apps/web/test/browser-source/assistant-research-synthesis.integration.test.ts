@@ -159,7 +159,7 @@ it.each([
   });
 });
 
-// ADR 0110 section 4: the Run of the button sends the effort that the composer shows, as a message does.
+// ADR 0110: the Run of the button sends the effort that the composer shows, as a message does.
 it("sends the kept Reasoning Effort with the Run that uses the research result", async () => {
   localStorage.setItem(`reasoning_effort:${OWNER}:${PROJECT}`, "low");
   const panel = await openSynthesis({});

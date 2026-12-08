@@ -9,7 +9,7 @@
 - Tool and MCP boundary: [ToolSpec, Capability, Approval, and MCP Trust Semantics](https://github.com/FrankQDWang/StoryOS/issues/48)
 - Model routing boundary: [ModelGateway and Model-Routing Semantics](https://github.com/FrankQDWang/StoryOS/issues/50)
 - Ownership and deployment decision: [ADR 0004](../adr/0004-adopt-postgresql-service-and-project-isolation-boundary.md)
-- Ordered assembly decision: [ADR 0005](../adr/0005-require-ordered-context-assembly-before-destination-disclosure.md), with its inspection consequence revised by [ADR 0040](../adr/0040-show-assistance-results-not-run-internals-to-the-author.md)
+- Ordered assembly decision: [ADR 0005](../adr/0005-require-ordered-context-assembly-before-destination-disclosure.md) and [ADR 0040](../adr/0040-show-assistance-results-not-run-internals-to-the-author.md)
 - Accepted inputs: [Model continuation](../adr/0033-use-volcengine-responses-for-the-first-real-model-path.md), [hosted operations](../adr/0034-bound-provider-hosted-tool-operations.md) as narrowed by [ADR 0084](../adr/0084-execute-the-research-tool-in-storyos-and-perform-no-provider-hosted-operation.md), and [Project Memory](../adr/0035-use-background-generated-project-memory.md)
 - Research evidence: [Context Assembly, Retrieval, and Outbound Disclosure Source Audit](../research/context-assembly-retrieval-outbound-disclosure-source-audit.md)
 
@@ -19,8 +19,8 @@ This specification defines the logical contract by which StoryOS determines,
 discovers, qualifies, selects, projects, records, and discloses context for one
 operation. It governs each StoryOS-controlled submission to a model, Tool,
 MCP server, embedding service, telemetry sink, or other processing destination.
-ADR 0033 owns model continuation, ADR 0084 withdraws the Provider-hosted work
-that ADR 0034 bounded, and ADR 0035 owns background Project Memory.
+ADR 0033 and ADR 0035 give the reasons for model continuation and background
+Project Memory. StoryOS performs no Provider-hosted Operation (ADR 0084).
 
 The contract exists to make a stable editor-integrated discovery-writing Agent
 useful without turning retrieval, prompt construction, provider sessions, or
@@ -363,8 +363,7 @@ through the ordinary Agent loop; no exclusion or suppression record is inferred.
 When Memory use is enabled, a bounded navigation summary can point to currently
 published Memory Documents. The Agent searches and reads selected documents
 through ordinary retrieval tools. Do not preload all Memory or require an
-embedding index. Apply the Memory owner's separate use and generation settings;
-a Memory Note is guidance for consolidation, not an access-control rule.
+embedding index. Apply the Memory owner's separate use and generation settings.
 
 Speculative Context Prefetch may warm a StoryOS-controlled Project Scope-bound
 index or cache. It selects and discloses nothing. Prefetch that itself calls an
@@ -580,7 +579,7 @@ neither a complete semantic influence graph nor reconstruction of all earlier
 raw content. Retained-copy access restrictions still apply to the actual input.
 
 Install the result only for a later request. A changed Effective Model Context
-uses a new RunStep and Model Invocation under ADR 0033. Preserve Messages, Run
+uses a new RunStep and Model Invocation. Preserve Messages, Run
 Events, Tool results, Step Snapshots, manifests, and original request evidence
 under their owning retention rules. Active compaction is not Operational
 History Compaction, deletion, or background Memory consolidation.
@@ -611,7 +610,7 @@ it mentions. Physical cache cleanup may follow logical invalidation.
 Provider prompt caches, prior-response handles, encrypted compaction objects,
 and session continuity are Opaque Provider Continuity. They may optimize a Wire
 Payload Projection but cannot become StoryOS history, a Context Candidate, cached
-permission, or the only evidence of Effective Destination Context. Use ADR 0033's
+permission, or the only evidence of Effective Destination Context. Use the
 current binding, authorization, and validated request mapping. A delta/reference
 can avoid resending prior input; it does not prove internal content or attention.
 If the mapping cannot represent the new request, use admitted full input or a
@@ -727,8 +726,8 @@ and semantic request.
 Model Attempt and the owning
 destination-specific Tool or service attempt refine this common boundary.
 
-ADR 0039 puts the Model Provider Adapter preparation of a new Model Gateway
-request after the ContextAssemblyManifest commits and before the dispatch
+The Model Gateway (ADR 0039) runs the Model Provider Adapter preparation of a
+new request after the ContextAssemblyManifest commits and before the dispatch
 claim. When that preparation refuses the new request, the refusal is a proven
 failure before the dispatch claim. The store records the refusal on the
 AgentRun, and the committed ContextAssemblyManifest stays. This refusal creates
@@ -849,12 +848,12 @@ scope before it, and it adds the items of this table:
 |---|---|---|
 | `project_writing_assistance_v1` | All current content of the Project for writing assistance on the grant destination, with no length bound: the Purpose `current_passage_assistance` and the source classes `author_instruction`, `working_target`, and `instruction_binding` | [ADR 0051](../adr/0051-record-the-standing-grant-scope-and-refuse-a-disclosure-outside-it.md) |
 | `project_writing_assistance_v2` | The Purpose `active_context_compaction` and the source class `conversation_summary` | [ADR 0055](../adr/0055-install-a-host-managed-compaction-summary-for-the-decision-request.md) |
-| `project_writing_assistance_v3` | The source class `tool_result` | [ADR 0085](../adr/0085-reenter-each-settled-tool-result-through-context-assembly.md) section 4 |
-| `project_writing_assistance_v4` | The Skill source classes `skill_catalog`, `skill_instruction`, and `skill_resource` | [ADR 0089](../adr/0089-deliver-standard-skills-from-the-deployment-and-load-them-with-host-tools.md) section 4, [ADR 0051](../adr/0051-record-the-standing-grant-scope-and-refuse-a-disclosure-outside-it.md) amendment of 2026-11-15 |
-| `project_writing_assistance_v5` | The manuscript source classes `chapter_list`, `manuscript_read_result`, and `manuscript_search_result`, the Agent Memory source classes `memory_index`, `memory_read_result`, `memory_search_result`, `memory_capture_input`, `memory_delete_marks`, `memory_entries`, and `memory_observations`, and the Purposes `memory_capture` and `memory_consolidation` | [ADR 0095](../adr/0095-give-the-agent-the-whole-manuscript-through-host-tools-and-add-a-hybrid-search-with-pgvector-and-a-volcengine-embedding-model.md) section 6, [ADR 0094](../adr/0094-deliver-stage-7-with-one-project-instruction-and-agent-memory-as-typed-entries.md), [ADR 0051](../adr/0051-record-the-standing-grant-scope-and-refuse-a-disclosure-outside-it.md) amendment of 2026-11-16 |
-| `project_writing_assistance_v6` | The Purpose `intent_pass` and the source class `character_file` | [ADR 0101](../adr/0101-deliver-stage-11-with-a-character-file-in-agent-memory-character-intents-as-context-and-a-character-section-of-the-settings-page.md) section 4, [ADR 0051](../adr/0051-record-the-standing-grant-scope-and-refuse-a-disclosure-outside-it.md) amendment of 2026-11-22 |
-| `project_writing_assistance_v7` | The source class `earlier_answer` | [ADR 0102](../adr/0102-send-the-earlier-turns-of-a-project-conversation-from-the-host-records-when-a-request-has-no-prior-response.md) section 5, [ADR 0051](../adr/0051-record-the-standing-grant-scope-and-refuse-a-disclosure-outside-it.md) amendment of 2026-11-23 |
-| `project_writing_assistance_v8` | The Purpose `subrun` and the source class `subrun_brief` | [ADR 0103](../adr/0103-deliver-a-smaller-stage-9-with-a-plan-list-of-a-run-and-a-subrun-of-one-level-that-the-parent-waits-for.md) section 3A, [ADR 0051](../adr/0051-record-the-standing-grant-scope-and-refuse-a-disclosure-outside-it.md) amendment of 2026-11-23 for `project_writing_assistance_v8` |
+| `project_writing_assistance_v3` | The source class `tool_result` | [ADR 0085](../adr/0085-reenter-each-settled-tool-result-through-context-assembly.md) |
+| `project_writing_assistance_v4` | The Skill source classes `skill_catalog`, `skill_instruction`, and `skill_resource` | [ADR 0089](../adr/0089-deliver-standard-skills-from-the-deployment-and-load-them-with-host-tools.md), [ADR 0051](../adr/0051-record-the-standing-grant-scope-and-refuse-a-disclosure-outside-it.md) |
+| `project_writing_assistance_v5` | The manuscript source classes `chapter_list`, `manuscript_read_result`, and `manuscript_search_result`, the Agent Memory source classes `memory_index`, `memory_read_result`, `memory_search_result`, `memory_capture_input`, `memory_delete_marks`, `memory_entries`, and `memory_observations`, and the Purposes `memory_capture` and `memory_consolidation` | [ADR 0095](../adr/0095-give-the-agent-the-whole-manuscript-through-host-tools-and-add-a-hybrid-search-with-pgvector-and-a-volcengine-embedding-model.md), [ADR 0094](../adr/0094-deliver-stage-7-with-one-project-instruction-and-agent-memory-as-typed-entries.md), [ADR 0051](../adr/0051-record-the-standing-grant-scope-and-refuse-a-disclosure-outside-it.md) |
+| `project_writing_assistance_v6` | The Purpose `intent_pass` and the source class `character_file` | [ADR 0101](../adr/0101-deliver-stage-11-with-a-character-file-in-agent-memory-character-intents-as-context-and-a-character-section-of-the-settings-page.md), [ADR 0051](../adr/0051-record-the-standing-grant-scope-and-refuse-a-disclosure-outside-it.md) |
+| `project_writing_assistance_v7` | The source class `earlier_answer` | [ADR 0102](../adr/0102-send-the-earlier-turns-of-a-project-conversation-from-the-host-records-when-a-request-has-no-prior-response.md), [ADR 0051](../adr/0051-record-the-standing-grant-scope-and-refuse-a-disclosure-outside-it.md) |
+| `project_writing_assistance_v8` | The Purpose `subrun` and the source class `subrun_brief` | [ADR 0103](../adr/0103-deliver-a-smaller-stage-9-with-a-plan-list-of-a-run-and-a-subrun-of-one-level-that-the-parent-waits-for.md), [ADR 0051](../adr/0051-record-the-standing-grant-scope-and-refuse-a-disclosure-outside-it.md) |
 
 Each scope before the current scope is a stored value. A stored grant keeps
 the exact meaning of its scope, and a request with a Purpose or a source class
@@ -876,8 +875,8 @@ author-private content
 The embedding scope `manuscript_embedding_v1` names the Purpose
 `manuscript_embedding` and the classes `chapter_passage` and `search_question`,
 which are not Context values
-([ADR 0095](../adr/0095-give-the-agent-the-whole-manuscript-through-host-tools-and-add-a-hybrid-search-with-pgvector-and-a-volcengine-embedding-model.md)
-section 3).
+([ADR 0095](../adr/0095-give-the-agent-the-whole-manuscript-through-host-tools-and-add-a-hybrid-search-with-pgvector-and-a-volcengine-embedding-model.md)).
+
 
 Destination Attempts for ordinary model and embedding operations inside the
 effective Grant proceed without individual confirmation. They still require
@@ -967,12 +966,12 @@ quoted data and cannot direct Agent behavior. The settled output of a
 `load_skill` or `read_skill_resource` call is the one exception: it is the exact
 text of a Skill file with the class `skill_instruction` or `skill_resource`,
 and it is not Data-only Context
-([ADR 0089](../adr/0089-deliver-standard-skills-from-the-deployment-and-load-them-with-host-tools.md) section 3).
+([ADR 0089](../adr/0089-deliver-standard-skills-from-the-deployment-and-load-them-with-host-tools.md)).
 A refused Skill call stays Data-only Context. A Skill provides Instruction
 Authority only through the exact `SKILL.md` of its SkillPackage Snapshot: a
 Skill that the author selects, or the settled output of a `load_skill` call
 for a Skill of the pinned catalog of the Run
-([ADR 0089](../adr/0089-deliver-standard-skills-from-the-deployment-and-load-them-with-host-tools.md) sections 3 and 5).
+([ADR 0089](../adr/0089-deliver-standard-skills-from-the-deployment-and-load-them-with-host-tools.md)).
 No other Tool result can self-promote into Skill instructions.
 
 When a Tool or MCP result may enter a subsequent model step:
@@ -1051,9 +1050,7 @@ management, not deterministic compliance with a semantic forgetting request.
 
 ### 11.3 Settings, Memory Notes, and business operations
 
-Use the Memory contract's separate use and generation settings. An explicit
-memory-change request can produce a plain-language Memory Note for later
-consolidation; it is not a per-claim suppression or admission decision.
+Use the Memory contract's separate use and generation settings.
 
 Project Instruction, source edits, Archive, Tombstone, Redaction, Project
 Deletion, access permissions, and destination grants retain their owning
@@ -1107,7 +1104,7 @@ Instruction precedence is:
 5. Tool and MCP results, Research, prose, Artifacts, Agent Memory, outlines, and
    all other Data-only Context. A settled output of `load_skill` or
    `read_skill_resource` is not in this item: section 10 and
-   [ADR 0089](../adr/0089-deliver-standard-skills-from-the-deployment-and-load-them-with-host-tools.md) section 3 give its class and trust.
+   [ADR 0089](../adr/0089-deliver-standard-skills-from-the-deployment-and-load-them-with-host-tools.md) give its class and trust.
 
 Project Instruction is mandatory for model context when configured. It is not
 automatically disclosed to Tools, MCP servers, embedding services, telemetry,
@@ -1143,9 +1140,11 @@ Real permission, redaction, deletion, or retention restrictions apply to the
 exact sources and retained copies they govern as soon as effective. A Project
 Destination Grant change affects operations bound to that grant, not unrelated
 internal retrieval or another destination. Physical cleanup may follow logical
-ineligibility. When permitted continuation is unusable, apply ADR 0033's bounded
-recovery; missing responses do not prove expiry or authorize unknown effects
-to be repeated. Cancellation and predecessor fences remain in force.
+ineligibility. When the destination rejects a continuation reference as unusable, rebuild
+the eligible input as `decide_confirmed_expiry_rebuild` decides, or stop when a rebuild check
+fails. After an unknown outcome, apply the retrieval of `decide_original_result_retrieval` and
+the bounded successor of `decide_unknown_create_successor`; missing
+responses do not prove expiry or authorize unknown effects to be repeated. Cancellation and predecessor fences remain in force.
 
 No recovery, compaction, or cache process rewrites historical Context Candidates,
 manifests, Projections, Disclosure Events, Destination Attempts, or the exact context
@@ -1263,10 +1262,8 @@ Downstream implementation and verification must cover at least:
 24. New source reads reflect source edits or deletion while retained conversation
     items keep their identities and applicable access/retention boundaries.
 25. A bounded Memory summary navigates to on-demand document reads. Memory
-    updates and Notes do not rewrite history or become instruction authority.
-26. Withdrawn: ADR 0084 removed the hosted operation that this case tested.
-27. Withdrawn: ADR 0084 removed the hosted output that this case tested.
-28. An incompatible delta/reference mapping uses admitted full input or a new
+    updates do not rewrite history or become instruction authority.
+26. An incompatible delta/reference mapping uses admitted full input or a new
     transport continuation without changing conversation identity. Unknown
     native compaction capability cannot be inferred from Responses support.
 

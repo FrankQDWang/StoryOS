@@ -1,4 +1,4 @@
-//! The ledger of the Storage Activation (ADR 0104 section 4). Each first activation and each
+//! The ledger of the Storage Activation (ADR 0104). Each first activation and each
 //! upgrade is one attempt with its phases. Each migration file has one row with the attempt that
 //! applied it, so the rows give the recorded files of the database.
 

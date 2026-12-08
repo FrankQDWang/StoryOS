@@ -12,7 +12,7 @@ const STANDARD_ROUTE: ProjectCommandRoute = ProjectCommandRoute {
 };
 
 // ADR 0032: a replay without its stored acknowledgement is a 409, and damaged stored evidence is a 503. The
-// Profile Probes do not damage stored evidence (ADR 0075), so this test owns the HTTP answer of both errors.
+// Profile Probes do not damage stored evidence, so this test owns the HTTP answer of both errors.
 #[test]
 fn a_replay_separates_historical_absence_from_damaged_evidence_at_http() {
     let historical =

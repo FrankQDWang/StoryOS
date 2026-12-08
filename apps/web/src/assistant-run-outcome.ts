@@ -11,10 +11,10 @@ export type ShownRun = Pick<ProjectConversationRun, "run_id" | "status" | "steer
   | "skill_uses" | "manuscript_uses" | "plan" | "subruns" | "unknown_create_successor">
   & { results?: AgentRunResultInspect[] | undefined };
 
-/** The sentence for a request whose result did not arrive. The author approved it (ADR 0057). */
+/** The sentence for a request whose result did not arrive. The author approved it (#1132). */
 export const NO_RESULT_SENTENCE = "没有收到这次的结果，正文没有改动。请开始新对话重试。";
 
-/** The sentence for a request after one without a result. The author approved it (ADR 0057). */
+/** The sentence for a request after one without a result. The author approved it (#1132). */
 export const PREVIOUS_REQUEST_UNRESOLVED_SENTENCE = "上一条请求还没有结果，请开始新对话。";
 
 /** The sentence for a request that the model destination refused. The author approved it (#1110). */
@@ -68,7 +68,7 @@ function gapLine(gap: SourceGapInspect): string {
 /** One line for each research source of a Run: the title or the URL with the capture time, then
  * each page that is not available with its reason, with no identifier (ADR 0040). Then each call
  * that may have run follows, except a call of the function request `shownDecisionId` that the
- * panel shows with its calls (ADR 0086). */
+ * panel shows with its calls. */
 export function researchSourceLines(
   sources: ListResearchSourcesResponse, shownDecisionId: string | undefined,
 ): string[] {
@@ -86,7 +86,7 @@ export function researchSourceLines(
 /** The result sentence of a research synthesis. The claims and their sources follow it. */
 export const RESEARCH_SYNTHESIS_SENTENCE = "研究结果如下。每条结论后的编号对应下方的来源。";
 
-/** The line of one Memory write of a Run (ADR 0094 section 5). The author approved the delete line on 2026-11-16. */
+/** The line of one Memory write of a Run (ADR 0094). The author approved the delete line on 2026-11-16. */
 export function memoryWriteSentence(action: MemoryWriteActionInspect, title: string): string {
   return action === "delete" ? `已删除记忆：${title}` : `已记住：${title}`;
 }
@@ -99,7 +99,7 @@ export function proposalSentence(locations: readonly ProseChangeLocationInspect[
 }
 
 /**
- * Each result of a settled Run in the order in which the model made them (ADR 0091 section 6). `undefined` for a
+ * Each result of a settled Run in the order in which the model made them (ADR 0091). `undefined` for a
  * Run in progress, a Run that the Host refused, and a Run with no result: the panel shows their decision.
  */
 export function runResults(run: ShownRun): readonly AgentRunResultInspect[] | undefined {

@@ -37,7 +37,7 @@ fn entry(number: u64, entry_type: MemoryEntryType, fields: [&str; 3]) -> Current
     }
 }
 
-/// ADR 0094 section 4: the current mapping and the fake tool loop mapping declare
+/// The current mapping and the fake tool loop mapping declare
 /// `search_memory` with a strict schema after `read_memory_entry`, only for a Run whose captured
 /// Conversation Memory Settings have `use_enabled`.
 #[test]
@@ -211,7 +211,7 @@ fn a_search_lists_the_entries_that_hold_the_term_in_the_order_of_the_index() {
     );
 }
 
-/// ADR 0052 and ADR 0085 section 2: a valid Memory can hold more matches than one Context item.
+/// ADR 0052: a valid Memory can hold more matches than one Context item.
 /// The result keeps whole entry lines while its item, with its boundary and its escape, fits the
 /// item limit, and the first entry that does not fit ends the result with one line. Thus the
 /// bounded projection does not cut the item. The entries that the result keeps give a complete

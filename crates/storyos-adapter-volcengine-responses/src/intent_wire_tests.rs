@@ -47,7 +47,7 @@ fn message(text: &str) -> serde_json::Value {
     json!([{"role": "user", "content": [{"type": "input_text", "text": text}]}])
 }
 
-/// ADR 0101 section 4 and the ticket #1789: the complete request of the first RunStep of an intent
+/// ADR 0101 and the ticket #1789: the complete request of the first RunStep of an intent
 /// pass has the exact Host instructions, no author message, the section `Character file` with the
 /// name line and the two parts in their order, one strict function, `tool_choice: "required"`, and
 /// no prior response reference.
@@ -180,7 +180,7 @@ async fn refusal(request: CreateRequest) -> Option<PreDispatchRefusal> {
     prepared.err()
 }
 
-/// ADR 0093 section 3: the adapter refuses an intent pass of an earlier mapping before dispatch.
+/// The adapter refuses an intent pass of an earlier mapping before dispatch.
 #[tokio::test]
 async fn the_adapter_refuses_an_intent_pass_of_an_earlier_mapping() {
     let earlier = intent_pass(&FILE, crate::tests::EARLIER_MAPPING);

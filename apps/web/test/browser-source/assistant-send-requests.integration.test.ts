@@ -171,7 +171,7 @@ it("sends the tree read and the Challenge request, then the command, then the Ru
       .toEqual({ pair: [TREE, CHALLENGE].sort(), rest: [CREATE, RUN, `${RUN}/watch`] });
   });
 
-// ADR 0112 section 6: a Run read after the send that gets no answer gives P1, and the panel reads again after 1 s. The
+// ADR 0112: a Run read after the send that gets no answer gives P1, and the panel reads again after 1 s. The
 // status 401 gives P2, and the panel sends no more request for the Run.
 it.each([
   ["no answer, waits 1 s, and then reads the Run again", () => { throw new TypeError("Failed to fetch"); }, 1_000,

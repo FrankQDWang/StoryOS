@@ -1,5 +1,5 @@
-//! The Project Instruction Binding of each AgentRun and the requests that send its text (ADR 0094
-//! section 2, ADR 0085, ADR 0093).
+//! The Project Instruction Binding of each AgentRun and the requests that send its text (ADR 0094,
+//! ADR 0085, ADR 0093).
 
 use crate::statement_cache::Client;
 use serde_json::{Value, json};

@@ -36,7 +36,7 @@ test("the Run read gives each result in the order in which the model made them",
     const [researchArtifactId, researchDecisionId] = (await queryPostgres(`
       SELECT research_artifact_id::text || '|' || decision_id::text FROM storyos.research_artifacts
        WHERE run_id = '${created.effect.run_id}'::uuid`)).split("|");
-    // The derived decision keeps the Proposal for a client that reads one kind (ADR 0091 section 6).
+    // The derived decision keeps the Proposal for a client that reads one kind (ADR 0091).
     assert.ok(run.decision.kind === "prose_change" && run.decision.opened_proposal.kind === "present");
     const proposalId = run.decision.opened_proposal.proposal_id;
     assert.deepEqual(run.results?.map((result) => result.kind), ["research_artifact", "proposal", "answer"]);
@@ -65,7 +65,7 @@ test("the Run read gives each result in the order in which the model made them",
   }
 });
 
-// ADR 0094 section 5: each settled `write_memory` call is a result of its own Run, in the Scope of its Project.
+// Each settled `write_memory` call is a result of its own Run, in the Scope of its Project (ADR 0094).
 test("the Run read of a Project gives only the Memory writes of its own Run, also after a cancel", async () => {
   await drainLeftoverWork();
   const started = await startServer();

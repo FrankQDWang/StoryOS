@@ -1,4 +1,4 @@
-//! The Host Tool `read_skill_resource` (ADR 0089 sections 3, 7, and 9): the model reads one text
+//! The Host Tool `read_skill_resource` (ADR 0089): the model reads one text
 //! file of the Snapshot of a Skill that its Run has. The result is the exact text of the file, and
 //! the next request sends it as the output of the call. The call has no external effect.
 
@@ -16,11 +16,11 @@ pub const READ_SKILL_RESOURCE_TOOL_SPEC: ToolSpec = ToolSpec {
     operation: ToolOperation::ReadSkillResource,
     intake_contract: &[],
     envelope: None,
-    // A readable file has at most 32,000 counted tokens (ADR 0089 section 9).
+    // A readable file has at most 32,000 counted tokens (ADR 0089).
     result_text_max_bytes: TOOL_RESULT_TEXT_MAX_BYTES,
 };
 
-/// The most settled reads of one Run (ADR 0089 section 9).
+/// The most settled reads of one Run (ADR 0089).
 pub const SKILL_RESOURCE_READ_LIMIT: usize = 16;
 
 pub(crate) const DESCRIPTION: &str = "Reads one file of the package of a Skill that this work \

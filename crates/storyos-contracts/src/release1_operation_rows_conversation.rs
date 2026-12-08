@@ -1,4 +1,4 @@
-//! The rows of the Project Conversation queries in the operation table (ADR 0094 section 10).
+//! The rows of the Project Conversation queries in the operation table (ADR 0094).
 
 use ts_rs::TS;
 

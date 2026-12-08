@@ -3,7 +3,7 @@ import type {
   GetAgentRunResponse, ProjectConversationRun, ProjectScope,
 } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 
-/** The facts of a Conversation that the panel opened from the Host (ADR 0094 section 10). */
+/** The facts of a Conversation that the panel opened from the Host (ADR 0094). */
 export type OpenedConversation = {
   conversationId: string;
   /** The oldest Run that the read gave. The line of a truncated read goes above it. */

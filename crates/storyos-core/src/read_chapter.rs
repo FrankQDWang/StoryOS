@@ -1,4 +1,4 @@
-//! The Host Tool `read_chapter` (ADR 0095 section 1): the Agent reads the text of one Chapter of
+//! The Host Tool `read_chapter` (ADR 0095): the Agent reads the text of one Chapter of
 //! the manuscript, or a range of its Blocks. The call names the Chapter by its number in the
 //! Chapter list, and the range by the numbers of its first and last Block. The result is the
 //! authoritative head text of the Chapter at the time of the call, in the bounds of one Context
@@ -138,8 +138,7 @@ pub struct BlockRange {
 /// the range while the `tool_result` item of the call, with its boundary and its escape, fits in
 /// the item limit. The first Block that does not fit ends the result with one line that says
 /// where the Chapter continues. When the first Block does not fit with that line, the result has
-/// only the first Block and the line, and the bounded projection cuts it with its mark (ADR 0085
-/// section 2).
+/// only the first Block and the line, and the bounded projection cuts it with its mark.
 pub fn admit_chapter_read(
     chapters: &[ReadableChapter],
     chapter: i64,
@@ -231,7 +230,7 @@ pub(crate) fn text_cost(text: &str) -> u64 {
 /// native call `call_id`. `frame` gives the cost of the other text of a result that keeps `kept`
 /// parts. The result keeps each part while its `tool_result` item, with its boundary and its
 /// escape, fits in the item limit. When the first part does not fit, the result keeps it, and the
-/// bounded projection cuts the result with its mark (ADR 0085 section 2).
+/// bounded projection cuts the result with its mark.
 pub(crate) fn kept_prefix(costs: &[u64], frame: impl Fn(usize) -> u64, call_id: &str) -> usize {
     let budget = CONTEXT_ITEM_TOKEN_LIMIT.saturating_sub(count_context_item_tokens(
         &ToolResultProjection::Ok("").continuation_text(call_id),

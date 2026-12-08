@@ -151,7 +151,7 @@ fn a_call_that_did_not_settle_or_of_another_tool_gives_no_entry() {
     assert_eq!(uses(&calls), []);
 }
 
-/// ADR 0095 section 1: each question of a settled `hybrid_search_manuscript` call is one entry in
+/// Each question of a settled `hybrid_search_manuscript` call is one entry in
 /// the order of the first use. The terms do not make a new entry, and a question with the text of
 /// a keyword query is a different entry. A refused call and a failed call give no entry.
 #[test]

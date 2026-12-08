@@ -1,4 +1,4 @@
-//! The input and the settlement of the Delete Memory Entry command (ADR 0094 sections 6 and 9).
+//! The input and the settlement of the Delete Memory Entry command (ADR 0094).
 
 use std::convert::Infallible;
 

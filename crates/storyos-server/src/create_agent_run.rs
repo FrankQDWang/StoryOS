@@ -123,7 +123,7 @@ fn create_agent_run_input(
     valid_uuid(chapter_id)?;
     let skill_selections = super::skill_selections::resolve(input.skill_selections.as_deref())?;
     // The profile of the destination lists the values. An unlisted value refuses the request
-    // before admission, so no AgentRun exists (ADR 0110 section 1).
+    // before admission, so no AgentRun exists (ADR 0110).
     let reasoning_effort = destination
         .as_ref()
         .map(|destination| {

@@ -11,7 +11,7 @@ import { UUID_V7, assertForeignRefused, createStory, drainLeftoverWork, freshNam
 } from "../support/http-harness.ts";
 import type { CommandInput, TestStory } from "../support/http-harness.ts";
 
-// The Profile Probe of the AuthoritativeRevision settlement profile (ADR 0075). The Author Edit test of
+// The Profile Probe of the AuthoritativeRevision settlement profile. The Author Edit test of
 // project-http is its second case.
 const server = serverForFile();
 
@@ -62,7 +62,7 @@ test("acceptProposal applies, replays, and refuses", async () => {
   assert.match(effect.authoritative_revision.revision_id, UUID_V7);
   assert.equal(effect.authoritative_revision.body, REVISED);
   // The first run gives the Editor Session state that a read right after it gives, and a replay gives none
-  // (ADR 0106 section 3).
+  // (ADR 0106).
   const { editor_session_state: state, ...firstRun } = accepted.response;
   const { schema_id: _schema, correlation_id: _correlation, project_scope: _scope, ...read } = await getEditorSession({
     baseUrl: story.baseUrl, projectId: story.projectId, editorSessionId, fetchImpl: story.fetchImpl });

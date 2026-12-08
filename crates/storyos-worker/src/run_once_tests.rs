@@ -644,8 +644,8 @@ async fn run_once_claims_the_schedule_row_before_the_index_work_and_completes_th
     );
 }
 
-/// The Worker claims a due schedule row only when the AgentRun claim finds no Run (ADR 0094
-/// section 5): a Run of the author does not wait for background Memory work.
+/// The Worker claims a due schedule row only when the AgentRun claim finds no Run (ADR 0094):
+/// a Run of the author does not wait for background Memory work.
 #[tokio::test(start_paused = true)]
 async fn run_once_claims_a_schedule_row_only_after_the_agent_run_claim_finds_no_run() {
     let store = RaceStore {
@@ -769,7 +769,7 @@ fn seconds<const N: usize>(values: [u64; N]) -> Vec<Duration> {
     values.into_iter().map(Duration::from_secs).collect()
 }
 
-/// ADR 0112 section 4: an idle Worker turns at once at each signal of the listener connection (a
+/// ADR 0112: an idle Worker turns at once at each signal of the listener connection (a
 /// Wake Notification or a completed `LISTEN`), and else 30 seconds after its last turn.
 #[tokio::test(start_paused = true)]
 async fn an_idle_worker_turns_at_a_signal_and_else_after_30_seconds() {

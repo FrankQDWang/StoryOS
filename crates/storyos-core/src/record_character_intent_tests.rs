@@ -5,7 +5,7 @@ use super::{
 };
 use crate::{IntakeRefusal, ToolIntake};
 
-/// Each value above a limit of ADR 0101 section 4 is refused with its own label, and a value at
+/// Each value above a Host limit is refused with its own label, and a value at
 /// each limit is valid. Each limit counts the outer white space, and a question with an outer line
 /// break, U+2028, or U+2029 is invalid.
 #[test]

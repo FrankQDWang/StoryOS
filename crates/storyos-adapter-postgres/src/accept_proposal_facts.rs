@@ -70,8 +70,7 @@ impl LoadedProposal {
     }
 
     /// The Chapter after the Acceptance of `selected_ids`. The candidate of each target Block
-    /// replaces its text, and each line feed of the candidate starts a new Block (ADR 0106,
-    /// section 2).
+    /// replaces its text, and each line feed of the candidate starts a new Block (ADR 0106).
     pub(super) fn accepted_chapter(&self, selected_ids: &[String]) -> AcceptedChapter {
         let selected: std::collections::BTreeSet<&str> =
             selected_ids.iter().map(String::as_str).collect();

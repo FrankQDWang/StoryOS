@@ -65,7 +65,7 @@ it("stores a key typed in an Arriving Chapter after the switch found no Arrival 
   await expect.poll(shown, { timeout: 15_000 }).toEqual({ title: "Chapter B", editable: true, arriving: "true" });
   const arriving = manuscriptEditor(root(), win);
   focusManuscriptEnd(arriving, win);
-  // An IME composition with no text holds the end of the switch (ADR 0105, section 4).
+  // An IME composition with no text holds the end of the switch (ADR 0105).
   arriving.dispatchEvent(new win.CompositionEvent("compositionstart", { bubbles: true }));
   await updateAuthorEditSubmissionHold({ action: "release" });
   await expect.poll(() => recorded.mock.calls.some(([key]) => key.startsWith("active_session:")), { timeout: 15_000 })

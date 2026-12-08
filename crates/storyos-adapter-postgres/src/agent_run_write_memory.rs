@@ -1,7 +1,7 @@
-//! The in-process execution of a `write_memory` call (ADR 0094 section 5, writer 1). It loads the
-//! current Memory of the Project of the Run, decides the write with the Core rules, and writes the
-//! version and the next Memory revision in the Tool Gateway transaction that settles the call. A
-//! refused call writes no row. No diagnostic records a value of an entry (ADR 0047).
+//! The in-process execution of a `write_memory` call (ADR 0094). It loads the current Memory of
+//! the Project of the Run, decides the write with the Core rules, and writes the version and the
+//! next Memory revision in the Tool Gateway transaction that settles the call. A refused call
+//! writes no row. No diagnostic records a value of an entry (ADR 0047).
 
 use serde_json::json;
 use storyos_application::{ClaimedAgentRun, CompleteAgentRunError};
@@ -60,7 +60,7 @@ pub(crate) async fn execute(
             write_memory_version(client, scope, written, &source)
                 .await
                 .map_err(CompleteAgentRunError::Unavailable)?;
-            // A change of a character entry can need an intent pass (ADR 0101 section 4).
+            // A change of a character entry can need an intent pass (ADR 0101).
             if storyos_core::write_can_change_character(&version, &entries) {
                 crate::intent_pass::mark_due_when_needed(client, scope)
                     .await

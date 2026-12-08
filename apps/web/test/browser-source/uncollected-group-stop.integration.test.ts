@@ -80,7 +80,7 @@ type Primitive = { kind: string; from: number; to: number; text?: string };
 
 /**
  * A Server with Chapter A (current) and Chapter B that applies each Author Edit on the current head of the current
- * Chapter. The mode gives the first Author Edit or its Challenge (ADR 0065).
+ * Chapter. The mode gives the first Author Edit or its Challenge.
  */
 function writingServer(scenario: ReturnType<typeof createBrowserScenario>, mode: Mode) {
   const sessionId = scenario.session.editor_session.editor_session_id;
@@ -476,7 +476,7 @@ it("saves 240 inputs with no pause after a group with no effect", async () => {
     await applyTrustedInput({ operation: "backspace" });
     await expect.poll(async () => Object.values(await journalCounts(scenario.journalName))[0]?.all.records).toBe(2);
     await settle(root, timers);
-    // Input after the settled group starts a new payload chain, so the chain limit counts only this run (ADR 0065).
+    // Input after the settled group starts a new payload chain, so the chain limit counts only this run.
     const typed = await typeToStop(root, timers, 1, 240);
     const journal = Object.values(await journalCounts(scenario.journalName))[0];
     expect({ inputs: typed.inputs, view: view(root), unsettled: status(root).unsettled, working: journal?.working,

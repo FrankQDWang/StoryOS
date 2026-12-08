@@ -13,8 +13,8 @@ pub use storyos_core::{PriorInput, PriorResponseCalls, RequestBounds};
 
 use crate::{ClaimedAgentRun, CompleteAgentRun, CompleteAgentRunError};
 
-/// The most provisional Model Stream Events that an adapter sends to the sink in one commit
-/// (ADR 0039). Each terminal item event commits at once.
+/// The most provisional Model Stream Events that an adapter sends to the sink in one commit.
+/// Each terminal item event commits at once.
 pub const PROVISIONAL_STREAM_EVENT_BOUND: usize = 64;
 
 /// The longest time between two commits of one streamed exchange, also when no event arrives.
@@ -66,7 +66,7 @@ pub struct RequestRoute {
     /// `None` is an unknown bound, which blocks a real request.
     pub bounds: Option<RequestBounds>,
     /// The Reasoning Effort of the Run. Each request of the Run sends it, except the probe (ADR
-    /// 0110 section 1). `None` for a Run of before the column, which sends no effort.
+    /// 0110). `None` for a Run of before the column, which sends no effort.
     pub reasoning_effort: Option<storyos_core::ReasoningEffort>,
 }
 
@@ -91,17 +91,17 @@ pub enum CreatePurpose {
     /// sends the constant author message or a constant function output, and no project content.
     /// Its response makes no Agent Decision.
     ToolQualification(ToolProbeRequest),
-    /// One RunStep of a capture (ADR 0094 section 5), with the kind of its input. The request
+    /// One RunStep of a capture (ADR 0094), with the kind of its input. The request
     /// sends the input of the capture and the Tool outputs of the Run, and it has no author
     /// message and no Chapter.
     MemoryCapture(storyos_core::CaptureInputKind),
-    /// The one RunStep of a consolidation pass (ADR 0094 section 6). The request sends the
+    /// The one RunStep of a consolidation pass (ADR 0094). The request sends the
     /// current entries and the observations, and it has no author message and no Chapter.
     MemoryConsolidation,
-    /// One RunStep of an intent pass (ADR 0101 section 4). The request sends the Character File
+    /// One RunStep of an intent pass (ADR 0101). The request sends the Character File
     /// and the Tool outputs of the Run, and it has no author message and no Chapter.
     IntentPass,
-    /// One RunStep of a Subrun (ADR 0103 section 3A). The request sends the brief, the reference
+    /// One RunStep of a Subrun (ADR 0103). The request sends the brief, the reference
     /// items, and the Tool outputs of the Subrun, and it has no author message and no Chapter.
     Subrun,
 }
@@ -160,7 +160,7 @@ pub struct CreateRequest {
     /// earlier author messages and the earlier turns.
     pub context: Vec<RequestContextItem>,
     /// The exact texts of the earlier author messages that the later request of a compaction
-    /// sends before the current input, oldest first (ADR 0093 section 6).
+    /// sends before the current input, oldest first (ADR 0093).
     pub earlier_author_messages: Vec<String>,
     /// The earlier turns of the Project Conversation that a decision request with a full input and
     /// no prior response sends (ADR 0102). The current input digest does not count them.
@@ -172,15 +172,14 @@ pub struct CreateRequest {
     pub previous_response_reference: Option<String>,
     /// Whether the prior response read the current input of this request (ADR 0085).
     pub prior_input: PriorInput,
-    /// Whether the prior response is a response of this Run with no function call (ADR 0110
-    /// section 5).
+    /// Whether the prior response is a response of this Run with no function call (ADR 0110).
     pub prior_response: PriorResponseCalls,
     /// The Tool Exposure of this RunStep. The adapter declares each exposed Tool as one function
     /// and sends no Tool for an empty Exposure (ADR 0084).
     pub tool_exposure: ToolExposure,
     /// The `tool_choice` of the finish rule (ADR 0091).
     pub tool_choice: storyos_core::ToolChoice,
-    /// The place of the RunStep of this request against the limit of its Run (ADR 0103 section 5).
+    /// The place of the RunStep of this request against the limit of its Run (ADR 0103).
     pub run_step: storyos_core::RunStepPlace,
     /// The unknown predecessor Model Attempt that this one bounded successor replaces.
     pub successor_of: Option<String>,
@@ -189,12 +188,12 @@ pub struct CreateRequest {
     pub tool_outputs: Vec<ToolOutput>,
     /// The call identifiers of the prior response that have no ToolCall, because the Host
     /// executed no call of the last RunStep. The request gives each of them the output
-    /// `RunStepPlace::unexecuted_call_output` (ADR 0091 section 5).
+    /// `RunStepPlace::unexecuted_call_output` (ADR 0091).
     pub unexecuted_call_ids: Vec<String>,
 }
 
-/// One native function call of the Run and its projected output (ADR 0033: the request keeps
-/// the native tool-call and result correlation).
+/// One native function call of the Run and its projected output. The request keeps the native
+/// tool-call and result correlation.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ToolOutput {
     pub call_id: String,
@@ -207,7 +206,7 @@ pub struct ToolOutput {
 }
 
 /// Where the native function call of one output is. The response that the prior binding of the
-/// request names decides it, not a RunStep position (ADR 0085 section 3).
+/// request names decides it, not a RunStep position.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ToolOutputOrigin {
     /// The response that the prior response reference names: an incremental request sends only
@@ -223,7 +222,7 @@ pub struct RequestContextItem {
     pub source_class: ContextSourceClass,
     pub content: String,
     /// Whether the Provider conversation holds the item after the first request that sends it:
-    /// the `SKILL.md` of a Skill of the Project Conversation (ADR 0089 section 5). Only a request
+    /// the `SKILL.md` of a Skill of the Project Conversation (ADR 0089). Only a request
     /// with a full input and no prior response sends such an item, and the current input digest
     /// does not count it.
     pub full_input_only: bool,
@@ -232,7 +231,7 @@ pub struct RequestContextItem {
 impl RequestContextItem {
     /// The items of `selected` that a Create request sends. A request with the prior response
     /// reference `previous_response_reference` continues a Provider conversation that holds each
-    /// `full_input_only` item, so it does not send such an item (ADR 0089 section 5).
+    /// `full_input_only` item, so it does not send such an item (ADR 0089).
     pub fn sent(selected: Vec<Self>, previous_response_reference: Option<&str>) -> Vec<Self> {
         match previous_response_reference {
             Some(_) => selected
@@ -244,7 +243,7 @@ impl RequestContextItem {
     }
 }
 
-/// The earlier turns that a Create request sends (ADR 0102 section 3). Only a request with a full
+/// The earlier turns that a Create request sends (ADR 0102). Only a request with a full
 /// input and no prior response sends them: the Provider conversation of a prior response holds
 /// them, and a qualification probe sends its own body.
 pub fn sent_earlier_turns(
@@ -268,7 +267,7 @@ pub struct DeclaredTarget {
 }
 
 impl CreateRequest {
-    /// The Host sentence of a request that continues its prior response (ADR 0110 section 5).
+    /// The Host sentence of a request that continues its prior response (ADR 0110).
     pub fn host_sentence(&self) -> Option<&'static str> {
         self.previous_response_reference
             .as_ref()
@@ -300,9 +299,9 @@ impl CreateRequest {
         input && output
     }
 
-    /// Whether a pass request has the form of each pass mapping (ADR 0094 section 6). It has an
+    /// Whether a pass request has the form of each pass mapping (ADR 0094). It has an
     /// entries item or an observations item, the output Tool, and no prior response reference. A
-    /// pass with only conflict items sends the entries and no observation (ADR 0094 section 7). A
+    /// pass with only conflict items sends the entries and no observation (ADR 0094). A
     /// pass has one RunStep, so it continues no response. An adapter refuses a pass request
     /// without this form before dispatch.
     pub fn pass_complete(&self) -> bool {
@@ -317,8 +316,8 @@ impl CreateRequest {
         observations && output && self.previous_response_reference.is_none()
     }
 
-    /// Whether an intent pass request has the form of each intent pass mapping (ADR 0101 section
-    /// 4): exactly one file item and no item of another class than the Tool results of the Run,
+    /// Whether an intent pass request has the form of each intent pass mapping (ADR 0101):
+    /// exactly one file item and no item of another class than the Tool results of the Run,
     /// exactly the one output Tool, `tool_choice: "required"`, and no prior response reference. A
     /// background Run has no prior binding, so its second RunStep sends the full input with the
     /// Tool outputs of the Run (ADR 0085). An adapter refuses an intent pass request without this
@@ -342,7 +341,7 @@ impl CreateRequest {
             && self.previous_response_reference.is_none()
     }
 
-    /// Whether a Subrun request has the form of each Subrun mapping (ADR 0103 section 3A):
+    /// Whether a Subrun request has the form of each Subrun mapping (ADR 0103):
     /// exactly one brief item, the Tool `finish`, and no prior response reference. A Subrun has
     /// no prior binding, so each RunStep sends the full input with the Tool outputs of the
     /// Subrun. An adapter refuses a Subrun request without this form before dispatch.

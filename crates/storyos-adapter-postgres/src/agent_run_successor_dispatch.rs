@@ -500,7 +500,7 @@ pub(crate) async fn finish_dispatched(
         )
         .await?;
         // A `finish` call that counted completes the Run here. The Worker then reads a steering
-        // input that waits, as on the direct path (ADR 0111 section 5).
+        // input that waits, as on the direct path (ADR 0111).
         let phase = crate::agent_run_tool_result::open_next_step(client, claim, run).await?;
         return Ok(match phase {
             WorkPhase::Done(result) => SuccessorWork::Done(result),
@@ -508,7 +508,7 @@ pub(crate) async fn finish_dispatched(
         });
     }
     // The allowance is spent and the successor outcome is unknown: the Run waits with
-    // `outcome_unknown` and keeps the evidence of each Attempt (ADR 0033, ADR 0088 section 3).
+    // `outcome_unknown` and keeps the evidence of each Attempt (ADR 0033, ADR 0088).
     if flag(marker, "successor_outcome_unknown") {
         update_run(
             client,

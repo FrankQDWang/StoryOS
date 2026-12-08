@@ -286,7 +286,7 @@ test("ordinary clarification keeps the Conversation and resolves fresh targets w
     const question = await admitPassages(started.baseUrl, fetchImpl, projectId, chapterId,
       'Rewrite the first paragraph of chapter "Chapter A"', id(`${ns}81`));
     // A question to the author is the answer of the `finish` call, and the RunStep of that call keeps its
-    // continuation (ADR 0091 section 1, ADR 0111). The request that does not resolve has the text of the Current Chapter,
+    // continuation (ADR 0091, ADR 0111). The request that does not resolve has the text of the Current Chapter,
     // as a message with no passage request does (#1496).
     if (question.decision.kind !== "advisory") throw new Error("expected the question as advice");
     assert.deepEqual({ question: question.decision.text, continuation: question.decision.continuation.kind,
@@ -626,7 +626,7 @@ test.each(["undeclared_location"])("scalar requests do not enter the typed scrip
     const before = await getChapter({ baseUrl: started.baseUrl, projectId, chapterId, fetchImpl });
     const run = await admitPassages(started.baseUrl, fetchImpl, projectId, chapterId,
       `Revise this passage SCRIPT:${script}`, id(`${ns}41`));
-    // A question to the author is the final text of an advisory decision (ADR 0091 section 1).
+    // A question to the author is the final text of an advisory decision (ADR 0091).
     assert.ok(run.decision.kind === "advisory");
     assert.equal(run.decision.text, "Which unique Chapter and paragraph numbers should I revise?");
     assert.equal(await queryPostgres(`SELECT count(*)::text FROM storyos.proposals WHERE source_run_id='${run.run_id}'::uuid;`), "0");
@@ -642,7 +642,7 @@ test.each(["undeclared_location"])("scalar requests do not enter the typed scrip
   } finally { await stopRealServer(started.server); }
 });
 
-// ADR 0061: a reply can change a subset of the declared target blocks.
+// A reply can change a subset of the declared target blocks.
 test.each(["chapter", "collection"])("a %s reply that changes only the last target opens a Proposal for that block only", async (scope) => {
   const started = await startServer();
   try {
@@ -675,7 +675,7 @@ test.each(["chapter", "collection"])("a %s reply that changes only the last targ
 
 // Each `propose_edit` call that the Host refuses, with the refusal label of its ToolCall. An incomplete call item is
 // not a function request, so it gives no ToolCall. No output can answer it, so its response does not advance the
-// continuation, and the Run ends with no Decision (ADR 0091 section 5).
+// continuation, and the Run ends with no Decision (ADR 0091).
 test.each([
   ["duplicate_location", "advisory", "refused:repeated_block"],
   ["empty_locations", "advisory", "refused:no_change"],
@@ -853,7 +853,7 @@ test(`partial Acceptance preserves ${history} evidence and replaces the remainin
       idempotencyKey: id(`${ns}0352`), antiForgery: nonce, request: firstRequest,
     });
     if (durableResponse === undefined) throw new Error("expected the lost response");
-    // A replay gives no Editor Session state (ADR 0106 section 3).
+    // A replay gives no Editor Session state (ADR 0106).
     const { editor_session_state: _lostState, ...durableReplay } = durableResponse;
     assert.deepEqual(firstAccepted, durableReplay);
     assert.deepEqual(await retainedHistory(), originalHistory);

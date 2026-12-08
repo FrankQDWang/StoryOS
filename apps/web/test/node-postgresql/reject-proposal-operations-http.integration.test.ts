@@ -10,7 +10,7 @@ import { USER_A, UUID_V7, archivedTables, assertForeignRefused, createStory, dra
 } from "../support/http-harness.ts";
 import type { CommandInput, OpenedProposal } from "../support/http-harness.ts";
 
-// The Profile Probe of the ActionOnly settlement profile (ADR 0075).
+// The Profile Probe of the ActionOnly settlement profile.
 const server = serverForFile();
 const WRONG_HEAD = "018f0000-0000-7001-8000-00000000fffe";
 

@@ -1,4 +1,4 @@
-//! The Core part of the function `apply_memory_operations` (ADR 0094 sections 6 and 8): the output
+//! The Core part of the function `apply_memory_operations` (ADR 0094): the output
 //! of a consolidation pass. Its one call gives the typed list of the operations of the pass. One
 //! Core function validates each operation in list order against the entries and the observations
 //! of the pass, and gives the value that the store applies in the transaction that settles the
@@ -300,7 +300,7 @@ pub struct PassSettlement {
     pub result: ToolResultText,
 }
 
-/// Settles the call of a pass (ADR 0039, ADR 0094 section 6). A pass whose pinned Memory revision
+/// Settles the call of a pass (ADR 0094). A pass whose pinned Memory revision
 /// is not the revision now is stale, and it applies nothing. Otherwise Core decides each
 /// operation, and then the Host flags of the conflicts. The outcome is `applied` when one or more
 /// operations or flags applied.

@@ -1,4 +1,4 @@
-//! The row of the Run Watch in the operation table (ADR 0112 section 5).
+//! The row of the Run Watch in the operation table (ADR 0112).
 
 use super::agent_run_rows::{AGENT_RUN_FIXTURE, AGENT_RUN_RESPONSE};
 use super::{Fixture, Headers, OperationRow, SchemaSources};

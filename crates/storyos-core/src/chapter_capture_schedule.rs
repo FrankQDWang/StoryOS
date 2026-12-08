@@ -1,4 +1,4 @@
-//! The schedule of a Chapter capture (ADR 0094 section 5, writer 3): the due time after an
+//! The schedule of a Chapter capture (ADR 0094): the due time after an
 //! Authoritative Commit that changes the text of a Chapter, the rate and the order of the Chapter
 //! captures of a Project, the decision for a claimed row from the facts that the store loads (ADR
 //! 0039), and the bounded input text of a Chapter capture. Each time rule gets its times as values.
@@ -92,7 +92,7 @@ pub enum ChapterCaptureSkip {
     RateWait(SystemTime),
     /// The row becomes `held`.
     NoCompletedRun,
-    /// The start of S7-D3b refused (ADR 0094 section 8). The row becomes `held`.
+    /// The start of S7-D3b refused (ADR 0094). The row becomes `held`.
     StartRefused,
 }
 

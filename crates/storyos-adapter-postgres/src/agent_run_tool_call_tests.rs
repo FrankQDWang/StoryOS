@@ -322,7 +322,7 @@ async fn an_incomplete_response_with_a_complete_function_call_derives_no_tool_ca
         ),
         (
             // A structural fault gives no ToolCall and no refusal: the Run completes with the
-            // results that it already made (ADR 0091 section 3).
+            // results that it already made (ADR 0091).
             json!({
                 "status": "completed",
                 "settlement": null,
@@ -397,7 +397,7 @@ async fn create_with_call(
 }
 
 /// The facts of a Create whose batch `refusal` rejected it, with the stored function call `item`.
-/// The Run completes with no result and no refusal (ADR 0091 section 3).
+/// The Run completes with no result and no refusal (ADR 0091).
 fn rejected_create(
     refusal: &str,
     item: serde_json::Value,

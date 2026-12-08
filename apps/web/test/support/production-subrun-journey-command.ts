@@ -11,11 +11,11 @@ import { send } from "./production-project-conversations-command.ts";
 import { assertProjectReceipts } from "./project-receipts.ts";
 
 const repositoryRoot = fileURLToPath(new URL("../../../..", import.meta.url));
-// The fake destination reads its script from the author message (ADR 0103 section 3A).
+// The fake destination reads its script from the author message (ADR 0103).
 const SCRIPT = "SCRIPT:start_subrun";
 
 /**
- * ADR 0103 section 3A: the author sends the Subrun script, and the Run starts one Subrun that reads the Current
+ * ADR 0103: the author sends the Subrun script, and the Run starts one Subrun that reads the Current
  * Chapter. After the Run ends, the turn shows one card with `已通读前文`, and its drawer shows the brief, one `读取`
  * line, and the answer of the Subrun. The component tests prove the close and the focus rules.
  */

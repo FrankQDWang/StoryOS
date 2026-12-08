@@ -20,7 +20,7 @@ import {
   trackDatabase,
 } from "./scenario.ts";
 
-// The settings page of a Project and its Project Instruction section (ADR 0094 sections 2 and 9).
+// The settings page of a Project and its Project Instruction section (ADR 0094).
 const PROJECT = "018f0000-0000-7001-8000-0000000a2001";
 const FOREIGN = "018f0000-0000-7001-8000-0000000a2002";
 const SCOPE = { owner_user_id: OWNER, project_id: PROJECT };
@@ -205,7 +205,7 @@ it("shows the gear control in the tree footer of a workspace with no Chapter", a
     ?.getAttribute("href")).toBe(`/projects/${PROJECT}/settings`);
 });
 
-it("shows no intent and no question in the writing workspace of an open Chapter (ADR 0101 section 5)", async () => {
+it("shows no intent and no question in the writing workspace of an open Chapter (ADR 0101)", async () => {
   const scenario = createBrowserScenario();
   const scope = scenario.project.project_scope;
   const intent = { text: "他想在涨水前把船修好。", questions: ["母亲的信在谁手里？"], recorded_at: "2026-11-20T08:30:00.000Z",
@@ -367,7 +367,7 @@ function navigation() {
       .map((section) => section.querySelector("h2")?.textContent)];
 }
 
-it("shows the section of the selected item of the navigation (ADR 0101 section 6), and keeps the text that is not saved",
+it("shows the section of the selected item of the navigation (ADR 0101), and keeps the text that is not saved",
   async () => {
     const server = fakeServer();
     const navigated = await settingsPage(server.fetchImpl);

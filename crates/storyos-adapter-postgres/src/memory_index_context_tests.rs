@@ -1,5 +1,5 @@
 //! The pin of the Memory revision of a Run and its `memory_index` item at each request of the
-//! Run (ADR 0094 section 4, ADR 0085).
+//! Run (ADR 0094, ADR 0085).
 
 use crate::statement_cache::Client;
 use serde_json::{Value, json};

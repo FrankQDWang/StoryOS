@@ -1,5 +1,5 @@
-//! The SkillPackage Snapshots of a Project and the Skill catalog of each Run (ADR 0089 section
-//! 2). `createAgentRun` writes them in the transaction of the Run row. A Snapshot is immutable and
+//! The SkillPackage Snapshots of a Project and the Skill catalog of each Run (ADR 0089).
+//! `createAgentRun` writes them in the transaction of the Run row. A Snapshot is immutable and
 //! content-addressed by its package digest, and the runtime role can only read and insert them.
 
 use std::collections::BTreeSet;
@@ -162,7 +162,7 @@ async fn insert_catalog(
 }
 
 /// The `SKILL.md` bytes of the Snapshot of each requirement, in requirement order. The read
-/// takes only Snapshot rows of the Project, never a directory (ADR 0089 section 2).
+/// takes only Snapshot rows of the Project, never a directory (ADR 0089).
 pub(crate) async fn skill_instruction_sources(
     client: &Client,
     scope: &ProjectScope,
@@ -183,7 +183,7 @@ pub(crate) async fn skill_instruction_sources(
 }
 
 /// The `SKILL.md` bytes of the Snapshot of `reference` in the Project, or `None` when the
-/// Snapshot has no such file. The read takes only Snapshot rows (ADR 0089 section 2).
+/// Snapshot has no such file. The read takes only Snapshot rows (ADR 0089).
 pub(crate) async fn skill_md(
     client: &Client,
     scope: &ProjectScope,

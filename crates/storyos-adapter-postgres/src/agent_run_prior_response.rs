@@ -1,6 +1,6 @@
 //! The function calls of the prior response that a request names. The request gives exactly one
-//! output for each of them, because each native function call needs its output (ADR 0085
-//! section 3). The response comes from the prior binding of the request, not from a RunStep
+//! output for each of them, because each native function call needs its output (ADR 0085).
+//! The response comes from the prior binding of the request, not from a RunStep
 //! position: a RunStep that read a steering input before its request has no Model Attempt.
 
 use storyos_application::{
@@ -97,7 +97,7 @@ impl PriorResponse {
     }
 
     /// The stored facts of the response for a request of the claimed Run at `place`. Core decides
-    /// (ADR 0110 section 5).
+    /// (ADR 0110).
     pub(crate) fn calls(
         &self,
         claim: &ClaimedAgentRun,
@@ -112,7 +112,7 @@ impl PriorResponse {
 
     /// The count of the calls of the response, or 0 for the response of the last RunStep of an
     /// earlier Run. That response is not a function request, and the Host executed none of its
-    /// calls, so the request answers them as unexecuted calls (ADR 0091 section 5).
+    /// calls, so the request answers them as unexecuted calls (ADR 0091).
     fn earlier_or_own_calls(&self, claim: &ClaimedAgentRun) -> usize {
         match self.run_id == claim.run_id || self.function_request {
             true => self.calls.len(),
@@ -144,7 +144,7 @@ impl PriorResponse {
 
     /// The output text that a request at `place` gives each call of the response that has no
     /// ToolCall of the Run of the request: the outputs of `earlier_run_outputs`, or for a response
-    /// that is not a function request the sentence of an unexecuted call (ADR 0091 section 5). The
+    /// that is not a function request the sentence of an unexecuted call (ADR 0091). The
     /// compaction estimate counts these texts, as the request sends them.
     pub(crate) fn host_call_outputs(
         &self,
@@ -161,7 +161,7 @@ impl PriorResponse {
 
     /// The calls of the response that no output of `outputs` with the origin `PriorResponse`
     /// answers. The Host executed none of them: they are the calls of the last RunStep of the
-    /// limit (ADR 0091 section 5). A function request has a ToolCall for each call, so each of
+    /// limit (ADR 0091). A function request has a ToolCall for each call, so each of
     /// its calls must have its output.
     pub(crate) fn unexecuted_calls(
         &self,

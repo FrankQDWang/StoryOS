@@ -212,7 +212,7 @@ export interface PendingEditProjection {
   unsettled_intent_count: number;
   /** If absent, the Author Edit count equals the total unsettled count. */
   author_edit_unsettled_intent_count?: number;
-  /** True when an unsettled record follows a group (ADR 0065). */
+  /** True when an unsettled record follows a group. */
   has_follower_records?: true;
   authoritative_revision_id: string;
   author_undo_frontier_sequence?: string;
@@ -398,7 +398,7 @@ export interface ProjectReadyState {
   reads?: ProjectReads;
 }
 
-/** The settings page of a Project (ADR 0094 section 9). It opens no Editor Session. */
+/** The settings page of a Project (ADR 0094). It opens no Editor Session. */
 export interface ProjectSettingsReadyState {
   kind: "project-settings-ready";
   profile: Release1ProtocolProfile;

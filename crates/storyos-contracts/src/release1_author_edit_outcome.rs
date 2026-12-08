@@ -111,7 +111,7 @@ pub enum ApplyAuthorEditReconfirmationReason {
 }
 
 /// The acknowledgement of a committed Author Edit: the response of the command with no Editor
-/// Session state, because the state is a read after the command (ADR 0106 section 3).
+/// Session state, because the state is a read after the command (ADR 0106).
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
 #[serde(deny_unknown_fields)]
 pub struct CommittedApplyAuthorEdit {

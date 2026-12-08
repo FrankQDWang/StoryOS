@@ -11,7 +11,7 @@ import {
 import { earlierJournalKey, type EarlierJournalText } from "./local-recovery-record.ts";
 
 /**
- * The upgrade of a version 5 Local Edit Journal to version 6 (the ADR 0099 rule for a later version, ADR 0107). A
+ * The upgrade of a version 5 Local Edit Journal to version 6 (the ADR 0099 rule for a later version). A
  * version 5 partition identifier has the writer generation after the Editor Session identifier, and the rows have the
  * writer fields of before ADR 0107. The upgrade changes the partition identifier in each field and key that stores it,
  * and it removes the writer fields. A frozen request keeps the form that the client sent, because its digest names that
@@ -216,7 +216,7 @@ async function version5Sessions(database: IDBDatabase): Promise<Version5Session[
 
 /**
  * Records that the open of the new Editor Session `to` replaced the Session `from` of the version 5 rows, after `to` got
- * the text of `from` (ADR 0107, section 2). One transaction puts `to` in the place of `from` in the Sessions of the
+ * the text of `from` (ADR 0107). One transaction puts `to` in the place of `from` in the Sessions of the
  * version 5 rows and records the transfer. The tab calls it before it ends the lock of `from`, so no other tab claims
  * `from` and copies the same text again (#1965). After a stop before the tab stored `to`, a tab with no stored Session
  * claims `to`, and a tab that has `from` stored goes on in `to` (`sessionTransferTarget`). A Session that is not a

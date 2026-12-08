@@ -30,7 +30,7 @@ fn item_tokens(text: &str) -> u64 {
     count_context_item_tokens(&ToolResultProjection::Ok(text).continuation_text("call-1"))
 }
 
-/// ADR 0095 section 1: the current mapping and the fake tool loop mapping declare `read_chapter`
+/// The current mapping and the fake tool loop mapping declare `read_chapter`
 /// in each Run, before `finish`, with a strict schema of one integer and a range of Blocks.
 #[test]
 fn each_current_mapping_declares_read_chapter_with_a_strict_schema() {
@@ -156,7 +156,7 @@ fn a_read_gives_the_header_and_each_block_in_order() {
     );
 }
 
-/// ADR 0095 section 1: a range gives its Blocks from `first_block` to `last_block`, and the
+/// A range gives its Blocks from `first_block` to `last_block`, and the
 /// header names its first and last Block. A null value is the first or the last Block, and a
 /// `last_block` above the count reads to the last Block.
 #[test]
@@ -192,7 +192,7 @@ fn a_range_gives_its_blocks_and_the_header_names_them() {
     );
 }
 
-/// ADR 0039: the first refusal is `chapter_not_found`, for a number that no live Chapter has.
+/// The first refusal is `chapter_not_found`, for a number that no live Chapter has.
 /// The store gives only the live Chapters, so after the author removes the last Chapter, its
 /// number is above the count, as in the third case.
 #[test]
@@ -232,7 +232,7 @@ fn a_number_of_no_live_chapter_is_refused() {
     );
 }
 
-/// ADR 0039 and ADR 0095 section 1: the second refusal is `block_range_invalid`: `first_block`
+/// The second refusal is `block_range_invalid`: `first_block`
 /// is below 1 or above the count of the Blocks, or `last_block` is below `first_block`. The
 /// result gives the count of the Blocks.
 #[test]
@@ -276,7 +276,7 @@ fn a_range_outside_the_chapter_is_refused_with_the_count_of_its_blocks() {
     );
 }
 
-/// ADR 0052 and ADR 0085 section 2: the item of a result, with its boundary and its escape, is at
+/// ADR 0052: the item of a result, with its boundary and its escape, is at
 /// or below the item limit. Whole Blocks fit from the first Block of the range, and the first
 /// Block that does not fit ends the result with one line. A first Block alone above the limit is
 /// the whole result, and the bounded projection cuts it.
@@ -344,7 +344,7 @@ fn the_result_keeps_whole_blocks_while_its_item_fits_the_limit() {
     );
 }
 
-/// ADR 0095 section 1: one Core rule gives the source class of the settled result of a Host
+/// One Core rule gives the source class of the settled result of a Host
 /// Tool from its ToolSpec. The result of `read_chapter` is a `manuscript_read_result` item.
 #[test]
 fn the_result_of_read_chapter_has_the_manuscript_read_class() {

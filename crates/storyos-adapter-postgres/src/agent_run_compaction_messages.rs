@@ -1,4 +1,4 @@
-//! The earlier author messages of the later request of one compaction (ADR 0093 section 6).
+//! The earlier author messages of the later request of one compaction (ADR 0093).
 
 use storyos_application::{ClaimedAgentRun, CompleteAgentRunError};
 use storyos_core::{
@@ -9,7 +9,7 @@ use super::{CompactionState, complete_unavailable, unavailable};
 
 /// The author message and each steering input that a RunStep read, of each earlier completed Run
 /// of the Conversation of the claimed Run, oldest first. The prior response chain of a
-/// Conversation holds only completed Runs (ADR 0053), so these messages are the messages that the
+/// Conversation holds only completed Runs, so these messages are the messages that the
 /// summary covers.
 pub(super) async fn load(
     client: &crate::statement_cache::Client,

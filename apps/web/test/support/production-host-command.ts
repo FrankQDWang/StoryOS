@@ -94,7 +94,7 @@ async function typeAndSave(page: Page, place: "start" | "end", text: string): Pr
 /**
  * Types `text` at the start or the end of the text of a page that can have an earlier base, and waits until the page
  * shows `body` and saved it. A save on an earlier base gets `stale_authoritative_head`, and the page catches up with
- * no sentence (ADR 0107, section 2).
+ * no sentence (ADR 0107).
  */
 async function typeOnEarlierBase(page: Page, place: "start" | "end", text: string, body: string): Promise<void> {
   const editor = page.locator(MANUSCRIPT_EDITABLE);
@@ -206,7 +206,7 @@ export async function verifyProductionHostJourney(sharedContext: BrowserContext)
     assert.equal(await manuscriptBody(observer), afterPageTwo);
 
     // Page 1 did not read again, so its base is earlier. It types on the second block, which page 2 did not change, and
-    // both edits stay (ADR 0107, section 2).
+    // both edits stay (ADR 0107).
     const afterPageOne = `${afterPageTwo} Page one again.`;
     await typeOnEarlierBase(writer, "end", " Page one again.", afterPageOne);
     await writer.reload();
@@ -325,7 +325,7 @@ export async function verifyProductionChapterSwitchLoad(sharedContext: BrowserCo
       window.getSelection()?.addRange(range);
     });
     // Page 1 types on the second block, and page 2 types on the first block (only with the clock pause), so both edits
-    // stay (ADR 0107, section 2).
+    // stay (ADR 0107).
     await writer.keyboard.insertText(" Unsent on page one.");
     await writer.locator('[data-save-state="saving"][data-unsettled-intent-count="1"]').waitFor();
     if (held !== "clock") {

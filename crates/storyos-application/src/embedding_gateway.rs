@@ -1,4 +1,4 @@
-//! The Model Gateway function of one embedding request (ADR 0039, ADR 0095 section 3): prepare,
+//! The Model Gateway function of one embedding request (ADR 0039, ADR 0095): prepare,
 //! commit the dispatch claim, exchange with no open transaction, and record. An embedding
 //! request is not a Run. No retry and no fallback: a stopped process leaves the Embedding
 //! Attempt in OutcomeUnknown, and the caller makes a new request with a new attempt.
@@ -134,7 +134,7 @@ pub trait EmbeddingProviderAdapter: Sync {
     ) -> impl Future<Output = EmbeddingObservation> + Send;
 }
 
-/// Sends one embedding request of the Project of `scope` in the order of ADR 0039. `registration`
+/// Sends one embedding request of the Project of `scope` in the order of the Model Gateway. `registration`
 /// is the embedding configuration of the deployment; `None` refuses with
 /// `embedding_not_configured`.
 #[tracing::instrument(skip_all, fields(

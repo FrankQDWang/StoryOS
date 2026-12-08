@@ -129,7 +129,7 @@ async fn a_valid_call_records_one_artifact_with_the_lineage_of_its_agent_decisio
             if continuation_binding_id.is_some() && continuation_binding_id == quiet_binding
     );
     // "Use this in the story": the next Run of the Conversation continues the response with the
-    // `finish` call, and its Proposal names the Artifact (ADR 0087 section 8). After a Run with no
+    // `finish` call, and its Proposal names the Artifact (ADR 0087). After a Run with no
     // Artifact, the Proposal names no Artifact. Each Proposal needs free blocks, so that Run has
     // its own Project.
     let fresh = research_project("87d").await;
@@ -325,7 +325,7 @@ async fn a_refused_call_gives_its_reason_and_one_run_records_one_artifact() {
     assert_eq!(observed, want);
 }
 
-/// ADR 0111 section 4 and ADR 0088: when the successor Attempt holds the `finish` call with an
+/// ADR 0111 and ADR 0088: when the successor Attempt holds the `finish` call with an
 /// empty answer, the research synthesis of the Run keeps the binding of that successor. The test
 /// gives the Attempt of the `finish` call the successor role, as a successor that settled the
 /// lost request.

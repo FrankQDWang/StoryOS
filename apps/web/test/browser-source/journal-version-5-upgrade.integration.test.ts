@@ -21,7 +21,7 @@ import {
 } from "./scenario.ts";
 
 // The Journals of these tests are rows that the released client of `main` `54525595` wrote at version 5 (ADR 0099
-// rule for a later version, ADR 0107). The fixture notes give the requests of the recording.
+// rule for a later version, #1947). The fixture notes give the requests of the recording.
 type Fixture = { version: number; stores: { name: string; keyPath: string | string[];
   indexes: { name: string; keyPath: string | string[]; unique: boolean }[]; rows: Record<string, unknown>[] }[] };
 const ACTIVE_KEY = `active_session:${OWNER}:${PROJECT}`;
@@ -530,7 +530,7 @@ it.each([["an unresolved outcome Query", sentFixture], ["a POST in flight", inFl
     cryptoImpl: crypto });
   await expect.poll(() => server.nonces.length).toBe(1);
 
-  // The outcome Query names the idempotency key and the nonce of the version 5 send (ADR 0046).
+  // The outcome Query names the idempotency key and the nonce of the version 5 send.
   expect({ requests: server.requests, nonces: server.nonces }).toEqual({
     requests: [SESSION_READ, `${OUTCOME}${String(sent!.idempotency_key)}`],
     nonces: [(capsule!.exact_client_controlled_headers as Record<string, string>)["X-StoryOS-Anti-Forgery"]] });

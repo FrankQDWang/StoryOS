@@ -1,7 +1,7 @@
 import type { ProjectAssistanceModel, ProjectScope }
   from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 
-/** The labels of the Reasoning Effort values (ADR 0110 section 4). */
+/** The labels of the Reasoning Effort values (ADR 0110). */
 const LABELS = new Map([["minimal", "关闭"], ["low", "低"], ["medium", "中"], ["high", "高"]]);
 
 /** The label of a Reasoning Effort value. A value with no label shows as its text. */

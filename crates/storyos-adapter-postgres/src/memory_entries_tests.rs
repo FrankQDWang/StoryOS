@@ -1,4 +1,4 @@
-//! The records of Agent Memory (ADR 0094 section 3): the grants of the runtime role, the Scope
+//! The records of Agent Memory (ADR 0094): the grants of the runtime role, the Scope
 //! of a read, and the Project Export Archive.
 
 use serde_json::json;
@@ -10,7 +10,7 @@ use crate::shared_tests::command_sequence_support::seed_project;
 use crate::shared_tests::command_sequence_support::stores;
 use crate::shared_tests::memory_entries::{archived, as_runtime, write_versions};
 
-/// The grants of ADR 0094 section 3, and the Scope of a read: two Projects of one User each read
+/// The grants of the runtime role, and the Scope of a read: two Projects of one User each read
 /// only their own entries, and a read in the Scope of one Project sees no row of the other.
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]

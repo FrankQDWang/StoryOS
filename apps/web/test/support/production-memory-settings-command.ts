@@ -52,7 +52,7 @@ async function writeChapterEntry(projectId: string, chapterId: string): Promise<
 }
 
 /**
- * Writes a flag version of entry 1 with SQL, as a consolidation pass does (ADR 0094 section 7). The source of the
+ * Writes a flag version of entry 1 with SQL, as a consolidation pass does (ADR 0094). The source of the
  * conflict is the Chapter `chapterId`.
  */
 async function flagFirstEntry(projectId: string, chapterId: string): Promise<void> {
@@ -72,7 +72,7 @@ async function flagFirstEntry(projectId: string, chapterId: string): Promise<voi
 }
 
 /**
- * ADR 0094 section 9 and ADR 0101 section 6: the author asks the assistant to remember a character, and opens the
+ * ADR 0094 and ADR 0101: the author asks the assistant to remember a character, and opens the
  * settings page with the gear. The section "人物" has the file of the character with its text, its origin line, and the
  * link to its source Conversation. The section "记忆" has the other entries and no group "人物".
  * The origin line of an entry from a Chapter opens the workspace at that Chapter (S7-D2c). A flagged entry shows

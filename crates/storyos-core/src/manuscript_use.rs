@@ -1,4 +1,4 @@
-//! The manuscript Tool uses of one Run, for the Run read (ADR 0095 section 1). The record comes
+//! The manuscript Tool uses of one Run, for the Run read (ADR 0095). The record comes
 //! from the stored `read_chapter`, `search_manuscript`, and `hybrid_search_manuscript` calls of
 //! the Run. It has no table.
 

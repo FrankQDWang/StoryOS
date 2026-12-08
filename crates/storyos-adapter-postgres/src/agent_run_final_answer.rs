@@ -8,7 +8,7 @@ use storyos_application::{AgentRunDecisionInspect, CreateAgentRunError, ProjectS
 use crate::create_agent_run::agent_run_database_error;
 
 /// The SQL pattern of a blank answer: only characters with the Unicode property `White_Space`,
-/// as `storyos_core::is_blank_answer` (ADR 0111 section 3). The pattern names each character, so
+/// as `storyos_core::is_blank_answer` (ADR 0111). The pattern names each character, so
 /// the database locale does not change it.
 macro_rules! blank_answer_pattern {
     () => {
@@ -19,7 +19,7 @@ pub(crate) use blank_answer_pattern;
 
 /// The row `(model_attempt_id, decision_id, answer)` of the `finish` call that counted in the
 /// active RunStep of the Run with the alias `$run`. A `finish` call counts when it settled and
-/// no other call of its response was refused (ADR 0091 section 4). When a response has more than
+/// no other call of its response was refused (ADR 0091). When a response has more than
 /// one `finish` call, only the first in item order can count, so each reader gets the same
 /// answer. The answer can be blank.
 macro_rules! counted_finish_rows {

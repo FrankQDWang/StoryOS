@@ -208,7 +208,7 @@ input:focus-visible {
   margin: 0;
 }
 
-/* A first-line indent of two characters and a gap of half a line (ADR 0108 section 2). */
+/* A first-line indent of two characters and a gap of half a line. */
 .manuscript-editor > p {
   margin-bottom: 1em;
 }
@@ -631,7 +631,7 @@ li[data-chapter-id] { position: relative; }
 .assistant-reference-labels { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 0; padding: 0; list-style: none; }
 .assistant-reference-labels li { overflow: hidden; max-width: 100%; padding: 1px 8px; border-radius: 10px; background: #efede9; color: #6f6c66; font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
 
-/* The gear control and the settings page of a Project (ADR 0094 section 9). */
+/* The gear control and the settings page of a Project (ADR 0094). */
 .tree-footer { align-items: center; gap: 12px; }
 .project-settings-link { flex: none; display: inline-grid; place-items: center; width: 28px; height: 28px; border-radius: 6px; color: var(--muted); }
 .project-settings-link:hover { background: var(--hover); color: var(--ink); }
@@ -641,8 +641,8 @@ li[data-chapter-id] { position: relative; }
 .project-settings header a { color: var(--ink); text-decoration: none; }
 .project-settings header p { margin: 0; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .project-settings h1 { margin: 40px 0 28px; font-family: "Noto Serif SC", "Songti SC", serif; font-size: 26px; font-weight: 600; }
-/* The navigation on the left side and the selected section on the right side. The measures are those of the sketch of
-   ADR 0101 section 6 (#1793). */
+/* The navigation on the left side and the selected section on the right side. The measures are those of the sketch that
+   the author approved (#1793). */
 .settings-body { display: grid; grid-template-columns: 132px minmax(0, 1fr); gap: 32px; align-items: start; }
 .settings-nav ul { display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; }
 .settings-nav button { display: block; width: 100%; padding: 8px 10px; border: 0; border-radius: 6px; background: transparent; color: var(--muted); text-align: left; cursor: pointer; }

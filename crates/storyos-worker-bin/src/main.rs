@@ -1,9 +1,9 @@
 //! The StoryOS Worker binary: the Worker loop with the PostgreSQL store, the fake and Agent Plan
 //! adapters, and the credential resolver of the Worker settings. `--discover-exa` runs one
 //! `Discover` exchange of the MCP client adapter. `--rebuild-passage-index` marks the passage index
-//! work of each Chapter with a work row, and sends no request (ADR 0095 section 4). `--listen
+//! work of each Chapter with a work row, and sends no request (ADR 0095). `--listen
 //! <seconds>` prints each Wake Notification on `storyos_work` for that time, and `--no-liveness`
-//! turns off its liveness statement (ADR 0112 section 7).
+//! turns off its liveness statement (ADR 0112).
 
 mod contract_fault_holds;
 mod credential;

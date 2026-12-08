@@ -1,4 +1,4 @@
-//! Background work gives way to the Runs of the author (ADR 0094 section 5). Between two
+//! Background work gives way to the Runs of the author (ADR 0094). Between two
 //! RunSteps, a background Run gives its claim back when a Run of the author that this Worker can
 //! claim is queued. Core decides it (`storyos_core::yields_to_author`).
 

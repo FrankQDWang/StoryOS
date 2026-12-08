@@ -7,7 +7,7 @@ export interface HeldWatch {
   /** True when the page took from the response each part that the test sent, or closed the response. */
   readonly read: boolean;
   /**
-   * Sends each run as one event, after a comment line with a send time, as the Server does (ADR 0112 section 5). The
+   * Sends each run as one event, after a comment line with a send time, as the Server does (ADR 0112). The
    * events go in one part of the response.
    */
   send(...runs: object[]): void;

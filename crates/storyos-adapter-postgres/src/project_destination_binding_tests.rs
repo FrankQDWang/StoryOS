@@ -219,7 +219,7 @@ async fn a_binding_with_earlier_bounds_or_an_earlier_registration_gets_new_recor
         )
         .await
         .unwrap();
-    // A binding from before migration 0091 has the bounds of ADR 0049, and a binding from
+    // A binding from before migration 0091 has the bounds `agent_plan_request_v1`, and a binding from
     // before the tool loop has the reply form Registration with the bounds of its Tools.
     let earlier = [
         (
@@ -283,7 +283,7 @@ async fn a_binding_with_earlier_bounds_or_an_earlier_registration_gets_new_recor
         .unwrap();
 }
 
-/// ADR 0094, ADR 0095, and ADR 0053: an AgentRun that pinned `fa21` refuses with Registration
+/// ADR 0094, ADR 0095, and ADR 0097: an AgentRun that pinned `fa21` refuses with Registration
 /// drift after the deployment offers a later head, and with `model_use_binding_stale` after its
 /// own Project binds that head at its next `createAgentRun`.
 #[tokio::test]

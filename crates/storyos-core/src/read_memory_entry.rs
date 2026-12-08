@@ -1,4 +1,4 @@
-//! The Host Tool `read_memory_entry` (ADR 0094 section 4): the Agent reads one Memory Entry by
+//! The Host Tool `read_memory_entry` (ADR 0094): the Agent reads one Memory Entry by
 //! the number that the section `Memory index` gives. The result is the current version of the
 //! entry at the time of the call, and not the version of the pinned Index. The store records each
 //! settled read, so that the newest record of an entry is the time of its last read. The call has
@@ -78,10 +78,10 @@ pub struct MemoryEntryRead {
     /// The time of the write of the version, in UTC, in the form of RFC 3339.
     pub changed_at: String,
     pub text: String,
-    /// The conflict flag of the version, when it is a flag version (ADR 0094 section 7).
+    /// The conflict flag of the version, when it is a flag version (ADR 0094).
     pub flag: Option<MemoryReadFlag>,
     /// The text of the current intent of the character, when the entry is the part of the
-    /// background work and the reader is a Run of the author (ADR 0101 section 5).
+    /// background work and the reader is a Run of the author (ADR 0101).
     pub intent: Option<String>,
 }
 

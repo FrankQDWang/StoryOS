@@ -8,7 +8,7 @@ import type { SettingsSectionProps } from "./project-settings.tsx";
 /** The author approved the placeholder and the heading with the sketch of the page on 2026-11-22. */
 const SEARCH_PLACEHOLDER = "搜索人物";
 const FILE_HEADING = "档案";
-/** The author approved the headings of the two blocks of an intent result with the sketch (ADR 0101 section 6). */
+/** The author approved the headings of the two blocks of an intent result with the sketch of the page on 2026-11-22. */
 const INTENT_HEADING = "接下来想做什么";
 const QUESTIONS_HEADING = "助手还不清楚的事";
 // The ticket #1824 gives the sentence of a Memory with no character entry. The author approved it on 2026-11-22.
@@ -16,7 +16,7 @@ const NO_CHARACTER_SENTENCE = "助手还没有记住任何人物。";
 
 /**
  * The entries of the type character by name, in the order of the Memory Index. Two entries with one title are one
- * character. In each file, the entry of the author comes first (ADR 0101 sections 3 and 6).
+ * character. In each file, the entry of the author comes first (ADR 0101).
  */
 function characters(entries: readonly MemoryEntryInspect[]): Map<string, MemoryEntryInspect[]> {
   const files = new Map<string, MemoryEntryInspect[]>();
@@ -31,7 +31,7 @@ function characters(entries: readonly MemoryEntryInspect[]): Map<string, MemoryE
 }
 
 /**
- * The section "人物" of the settings page (ADR 0101 section 6): a search, the list of the names, and the file of the
+ * The section "人物" of the settings page (ADR 0101): a search, the list of the names, and the file of the
  * selected character. The only control that changes an entry is its delete control.
  */
 export function CharacterSection({ scope, memory }: SettingsSectionProps) {
@@ -56,7 +56,7 @@ export function CharacterSection({ scope, memory }: SettingsSectionProps) {
   const selected = [chosen?.name, ...following].find((name) => name !== undefined && names.includes(name))
     ?? names[0];
   const file = selected === undefined ? undefined : files.get(selected);
-  // Only the part of the background work has a current intent result (ADR 0101 section 4).
+  // Only the part of the background work has a current intent result (ADR 0101).
   const intent = file?.find((entry) => entry.intent !== undefined)?.intent;
   const keep = () => {
     if (selected === undefined) return;
@@ -105,7 +105,7 @@ export function CharacterSection({ scope, memory }: SettingsSectionProps) {
 
 /**
  * The block "接下来想做什么" with the intent and the Chapter at which the pass made it, and the block "助手还不清楚的事"
- * with the questions. A block with no content is not shown. The blocks have no control (ADR 0101 section 6).
+ * with the questions. A block with no content is not shown. The blocks have no control (ADR 0101).
  */
 function IntentBlocks({ intent }: { intent: MemoryEntryIntentInspect }) {
   const chapter = intent.chapter;

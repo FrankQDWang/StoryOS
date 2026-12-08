@@ -15,12 +15,11 @@ Release 1 contract:
 does not match the closed request schema of `applyAuthorEdit`. The Server
 answers HTTP 422 `invalid_request_shape` before Admission and writes nothing.
 
-The Release 1 baseline has no Draft table
-([ADR 0079](../adr/0079-squash-the-migrations-into-one-baseline-and-derive-the-storage-identity.md)).
+The Release 1 baseline has no Draft table.
 The command kind and result kind domains refuse a Domain Receipt of a Draft
 command or result. The Project archive format has no Draft table family.
 
-These rules of the earlier profile stay:
+These rules also apply:
 
 - The batch policy `storyos.author-edit-batch.release-1.preview.v1` keeps its
   legacy 250 ms, 240-unit, and 240-primitive selection. Its retained synthetic

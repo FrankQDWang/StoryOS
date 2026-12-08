@@ -1,6 +1,6 @@
-//! The finish rule of ADR 0091 section 4 as ADR 0111 amends it: a Run ends at the response with
+//! The finish rule (ADR 0091, ADR 0111): a Run ends at the response with
 //! a `finish` call that counted, and the argument `answer` of that call is the final answer. Each
-//! request before the last RunStep has `tool_choice: "required"`. The RunStep limit of section 5
+//! request before the last RunStep has `tool_choice: "required"`. The RunStep limit
 //! ends a Run at its last RunStep, whose request has `tool_choice: "none"`.
 
 use crate::{
@@ -35,14 +35,14 @@ macro_rules! no_function_call_facts {
 }
 
 /// The one input of a request after a response of its Run with no function call, after the
-/// current input when that input replaced the earlier input (ADR 0110 section 5).
+/// current input when that input replaced the earlier input (ADR 0110).
 pub const NO_FUNCTION_CALL_INPUT: &str = concat!(
     no_function_call_facts!(),
     ": call a Tool, or call finish with the complete final answer."
 );
 
 /// The Host sentence of the last RunStep: only the two facts, because the instructions of that
-/// request give the one action that is left (ADR 0110 section 5).
+/// request give the one action that is left (ADR 0110).
 pub const NO_FUNCTION_CALL_FACTS: &str = concat!(no_function_call_facts!(), ".");
 
 /// The output of a call other than `finish` in the response with the `finish` call that ended
@@ -59,15 +59,15 @@ pub fn earlier_run_call_output(function_name: &str) -> &'static str {
     }
 }
 
-/// The most RunSteps of one Run (ADR 0091 section 5).
+/// The most RunSteps of one Run (ADR 0103).
 pub const MAX_RUN_STEPS: u64 = 24;
 
 /// The count of the last RunSteps of a Run whose decision request has a sentence near the limit
-/// (ADR 0103 section 5).
+/// (ADR 0103).
 const NOTICE_RUN_STEPS: u64 = 4;
 
-/// The place of the RunStep of one request against the limit of RunSteps of its Run (ADR 0103
-/// section 5). `AgentRunKind::run_step_place` gives it.
+/// The place of the RunStep of one request against the limit of RunSteps of its Run (ADR 0103).
+/// `AgentRunKind::run_step_place` gives it.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct RunStepPlace {
     pub max_run_steps: u64,
@@ -77,7 +77,7 @@ pub struct RunStepPlace {
     pub last_step_operation: Option<ToolOperation>,
 }
 
-/// What the sentence near the limit of one decision request says (ADR 0103 section 5).
+/// What the sentence near the limit of one decision request says (ADR 0103).
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum StepLimitNotice {
     /// A RunStep before the last: the count of the RunSteps after it.
@@ -100,8 +100,7 @@ impl RunStepPlace {
     }
 
     /// The output of each function call of a response of the last RunStep. The request that
-    /// names that response sends it, because each function call needs an output (ADR 0091
-    /// section 5).
+    /// names that response sends it, because each function call needs an output (ADR 0091).
     pub fn unexecuted_call_output(self) -> String {
         format!(
             "StoryOS did not execute this call, because the Run reached its limit of {} \
@@ -120,7 +119,7 @@ pub enum FinishRuleLimit {
     /// The last RunStep of a Run that ends at its `finish` call.
     Last,
     /// A RunStep of a background Run. Such a Run requires its output call also in its last
-    /// RunStep, and a response with no call opens the next RunStep (ADR 0111 section 2).
+    /// RunStep, and a response with no call opens the next RunStep (ADR 0111).
     Background,
 }
 
@@ -167,7 +166,7 @@ impl RunStepLimit {
 }
 
 /// Whether a final answer is blank: each of its characters is white space by the Unicode
-/// property `White_Space`. A blank answer gives no result (ADR 0111 section 3). The SQL readers of
+/// property `White_Space`. A blank answer gives no result (ADR 0111). The SQL readers of
 /// the final answer use the same set of characters.
 pub fn is_blank_answer(text: &str) -> bool {
     text.chars().all(char::is_whitespace)
@@ -182,7 +181,7 @@ pub struct StepCall {
 }
 
 /// Whether the resolved calls of one response end the Run: a `finish` call counts when it settled
-/// and no other call of that response was refused (ADR 0091 section 4, ADR 0111).
+/// and no other call of that response was refused (ADR 0091, ADR 0111).
 pub fn finish_counts(calls: &[StepCall]) -> bool {
     let finished = calls.iter().any(|call| {
         call.operation == Some(ToolOperation::Finish) && call.state == ToolCallState::Settled
@@ -211,7 +210,7 @@ pub enum FinishRuleOutcome {
 /// RunStep with `limit`. A function request continues to its ToolCalls in each state before the
 /// last RunStep. In the last RunStep, the text of a complete response is the final answer as an
 /// Advisory, and a final answer with no text gives no result. A response with a Tool item that no
-/// function output can answer is never a prior response (ADR 0091 section 5).
+/// function output can answer is never a prior response (ADR 0091).
 pub fn apply_finish_rule(
     limit: FinishRuleLimit,
     outcome: AgentDecisionOutcome,
@@ -263,7 +262,7 @@ pub fn apply_finish_rule(
         FinishRuleLimit::Open | FinishRuleLimit::Background if function_request => {
             FinishRuleOutcome::Settle(outcome)
         }
-        // A Tool item that is not a complete function call is a structural fault (ADR 0091).
+        // A Tool item that is not a complete function call is a structural fault.
         FinishRuleLimit::Open | FinishRuleLimit::Background if tool_item => {
             FinishRuleOutcome::Settle(outcome)
         }
@@ -284,7 +283,7 @@ pub fn apply_finish_rule(
 
 /// The final answer of a response of the last RunStep: the text of its messages. A
 /// response that is not complete, or that has an incomplete item, a refusal, or a Tool item,
-/// makes no Agent Decision (ADR 0052).
+/// makes no Agent Decision.
 fn closing_answer(
     response_state: StreamItemState,
     items: &[NativeStreamItem],

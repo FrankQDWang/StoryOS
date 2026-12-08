@@ -338,7 +338,7 @@ impl ModelProviderAdapter for SteerDuringSuccessor<'_> {
     }
 }
 
-/// ADR 0111 section 5 on the successor path (criteria 11 and 12 of the ticket): a steering input
+/// ADR 0111 on the successor path: a steering input
 /// that arrives while the successor request with the counted `finish` call is out is retained.
 /// The Run completes at that call and opens again, and the next RunStep reads the input, as on
 /// the direct path.

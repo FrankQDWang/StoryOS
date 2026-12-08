@@ -1,4 +1,4 @@
-//! Ports and values of the Tool Gateway dispatch sequence: the store port pattern of ADR 0039 for
+//! Ports and values of the Tool Gateway dispatch sequence: the store port pattern of `model_gateway_ports.rs` for
 //! the Tool destination (ADR 0083, ADR 0084).
 
 use std::future::Future;
@@ -23,8 +23,8 @@ pub struct ToolCallRequest {
     pub server_arguments: Map<String, Value>,
     /// The Credential Reference of the current use binding. `None` refuses before the claim.
     pub credential_reference: Option<CredentialReference>,
-    /// The Context Assembly Manifest that the store committed for this preparation (ADR 0005
-    /// gate six). The dispatch claim refers to it.
+    /// The Context Assembly Manifest that the store committed for this preparation (ADR 0005).
+    /// The dispatch claim refers to it.
     pub context_assembly_manifest_id: String,
 }
 
@@ -32,10 +32,9 @@ pub struct ToolCallRequest {
 pub enum ToolWork {
     /// A ToolCall to a Tool destination.
     Dispatch(ToolCallRequest),
-    /// A pending `hybrid_search_manuscript` call that needs the vector of its question (ADR 0095
-    /// section 1).
+    /// A pending `hybrid_search_manuscript` call that needs the vector of its question (ADR 0095).
     QuestionSearch(QuestionSearch),
-    /// A pending `start_subrun` call whose Subrun works (ADR 0103 section 3A).
+    /// A pending `start_subrun` call whose Subrun works (ADR 0103).
     Subrun(SubrunWork),
 }
 

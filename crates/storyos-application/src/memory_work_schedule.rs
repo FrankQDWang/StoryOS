@@ -1,5 +1,4 @@
-//! The claim port of the schedule of background Memory work (ADR 0094 sections 5 and 6, writers 2
-//! and 3).
+//! The claim port of the schedule of background Memory work (ADR 0094).
 //! The Worker claims one due schedule row when it has no export work and no Run to claim. The
 //! store decides and starts the capture or the pass in the transaction of the claim, so that a
 //! second delivery starts no second capture for the same messages and no second pass.
@@ -35,7 +34,7 @@ pub enum MemoryWorkSource {
     Conversation(String),
     Project,
     Chapter(String),
-    /// The Project for an intent pass (ADR 0101 section 4).
+    /// The Project for an intent pass (ADR 0101).
     ProjectIntents,
 }
 

@@ -1,4 +1,4 @@
-//! The pass script of the fake model (ADR 0094 section 6). The observations of a pass hold the
+//! The pass script of the fake model (ADR 0094). The observations of a pass hold the
 //! script: each text line `SCRIPT:operation <JSON operation>` of an observation is one operation of
 //! the one `apply_memory_operations` call, in input order. A text line `SCRIPT:no-call` makes the
 //! response a text with no call. An input with no script line gives an empty list.

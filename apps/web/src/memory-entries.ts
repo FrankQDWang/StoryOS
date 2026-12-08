@@ -22,7 +22,7 @@ export type MemoryEntries = {
 };
 
 /**
- * One read of `listMemoryEntries` for the whole settings page (ADR 0094 section 9), so that the sections "记忆" and
+ * One read of `listMemoryEntries` for the whole settings page (ADR 0094), so that the sections "记忆" and
  * "人物" show the same entries. After `entry_changed`, the page reads the list again.
  */
 export function useMemoryEntries({ scope, baseUrl, fetchImpl, cryptoImpl }: {

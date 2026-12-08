@@ -64,7 +64,7 @@ async fn open_chapter(
         .iter()
         .map(|candidate| (candidate.manuscript_block_id.as_str(), candidate))
         .collect();
-    // ADR 0061: a target block that the reply does not change keeps its text.
+    // A target block that the reply does not change keeps its text.
     let selected: Vec<_> = if multiple {
         targets
             .into_iter()

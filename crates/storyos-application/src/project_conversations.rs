@@ -1,4 +1,4 @@
-//! The two queries of the Project Conversations of a Project (ADR 0094 section 10). The Host
+//! The two queries of the Project Conversations of a Project (ADR 0094). The Host
 //! bounds and the label rule are here.
 
 use std::future::Future;

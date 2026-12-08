@@ -1,4 +1,4 @@
-//! The in-process execution of a `search_manuscript` call (ADR 0095 section 1). It searches the
+//! The in-process execution of a `search_manuscript` call (ADR 0095). It searches the
 //! authoritative head of each live Chapter of the Project of the Run, in manuscript order, with
 //! the exact match of the author search, and it settles the call with the bounded list of the
 //! Blocks that have a match. It searches no Proposal candidate, and it writes no Outbound

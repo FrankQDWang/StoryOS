@@ -331,7 +331,7 @@ export interface EditorWorkspaceOpening {
   /**
    * The stored Editor Session and the Chapter of its base, when that Chapter is not `currentChapterId` and the Session
    * has text that can catch up on it, or `keep` tells that the tab keeps its Chapter: another tab set another Chapter
-   * current (ADR 0107, section 2). For an Author Edit group that the Server did not apply, `revisionId` is the Revision
+   * current (ADR 0107). For an Author Edit group that the Server did not apply, `revisionId` is the Revision
    * of the Server base of the Session: the Chapter goes back only at that Revision, so Set Current Chapter does not
    * move the base past the group. For a group with an unknown result, `withoutCommand` tells that the tab opens the
    * Chapter with no Set Current Chapter (#1972).
@@ -479,7 +479,7 @@ export async function openEditorWorkspace(options: EditorWorkspaceOptions & {
 
 /**
  * The open of the Project after an applied Acceptance whose response has the Editor Session state of the editor of
- * `state`, with no read of the Editor Session (ADR 0106 section 3). The open writes the new base as the active base of the Journal of the
+ * `state`, with no read of the Editor Session (ADR 0106). The open writes the new base as the active base of the Journal of the
  * editor and keeps that Journal. It gives `undefined` when the response does not fit the editor: another Project, another
  * Current Chapter, another Editor Session, the Snapshot identity of the earlier base, a base that is not on the Revision of the
  * response, or a Journal whose active base is not the base of the editor. The page then opens the Project again, as after a response with no state.
@@ -499,7 +499,7 @@ export async function acceptedProjectState(state: ProjectReadyState, accepted: A
     || accepted.project.project_id !== state.project.project.project_id
     || open.kind !== "current_chapter" || open.current_chapter_id !== state.chapter.chapter.chapter_id
     || JSON.stringify(served.editor_session) !== JSON.stringify(editor.session.editor_session)
-    // A new base has a new Snapshot identity (ADR 0060).
+    // A new base has a new Snapshot identity.
     || served.base_snapshot.snapshot_id === editor.session.base_snapshot.snapshot_id) {
     return undefined;
   }
@@ -611,7 +611,7 @@ async function partitionHasOpenWork(workspace: EditorWorkspace): Promise<boolean
 }
 
 /**
- * The text of the stored Editor Session that a catch-up can put on the current Chapter (ADR 0107, section 2), or
+ * The text of the stored Editor Session that a catch-up can put on the current Chapter (ADR 0107), or
  * `undefined` when its open work is not only Author Edit text of the Chapter. A group that went out with no known
  * result, input in a Proposal candidate, and decision work keep the stored Session, because the catch-up cannot know
  * if they applied. A group that never went to the Server has no result, so its text can catch up (#1964). `shown` is
@@ -695,7 +695,7 @@ async function finishEditorWorkspace(started: Promise<EditorSessionStart>, {
 }): Promise<OpenedEditorWorkspace> {
   const scope = project.project_scope;
   let start = await started;
-  // The text of the stored Session that the new Editor Session puts on the current Chapter (ADR 0107, section 2).
+  // The text of the stored Session that the new Editor Session puts on the current Chapter (ADR 0107).
   let text: EarlierBaseText | undefined;
   const mintId = () => uuidV7(cryptoImpl);
   // ADR 0107: another Editor Session can write, so the stored Session can have an earlier base than the Chapter read.
@@ -735,7 +735,7 @@ async function finishEditorWorkspace(started: Promise<EditorSessionStart>, {
           && await lostGroupResult(stored) !== undefined) {
           // Another tab wrote a later Revision of the Chapter of a group with no known result or no Admission. The
           // tab opens the Chapter at the base of its Session and shows the text of the group there, as a tab that
-          // stayed open does (ADR 0107, section 2). The group stays in its recovery, and no command moves the base
+          // stayed open does (ADR 0107). The group stays in its recovery, and no command moves the base
           // (#1972).
           chapter = chapterAtSessionBase(chapter, start.sessionValue);
         } else if (stored.session.base_snapshot.chapter_id !== chapter.chapter.chapter_id) {

@@ -1,4 +1,4 @@
-//! The cause of a failed PostgreSQL connection in fixed words (ADR 0104 section 5).
+//! The cause of a failed PostgreSQL connection in fixed words (ADR 0104).
 //!
 //! A message of the server or of the TLS library can name the user, the database, or the host,
 //! so the text keeps only the kind of each error, the SQLSTATE, and fixed sentences.

@@ -743,7 +743,7 @@ fn assert_receipt_sequence_documents(generated: &GeneratedFiles) {
     );
 }
 
-/// No request or Editor Session read carries a writer state (ADR 0107 section 1).
+/// No request or Editor Session read carries a writer state (ADR 0107).
 fn assert_writer_free_documents(generated: &GeneratedFiles) {
     let request: serde_json::Value = serde_json::from_slice(
         &generated[format!("{SCHEMA_DIRECTORY}/apply-author-edit-request.schema.json").as_str()],

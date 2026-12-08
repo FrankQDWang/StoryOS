@@ -1,5 +1,5 @@
 #!/bin/sh
-# Makes one dump of the schema storyos in the custom format with the admin connection (ADR 0104 section 7), and
+# Makes one dump of the schema storyos in the custom format with the admin connection (ADR 0104), and
 # removes each dump that is older than 14 days. A failed dump leaves the older dumps and exits with an error.
 # The timer storyos-backup.timer runs this script each day.
 #

@@ -183,7 +183,7 @@ impl fmt::Debug for ConnectionPool {
 }
 
 /// The entry of the pool and of the startup gate: verified TLS with `sslmode=require`, and a
-/// plain connection as before with each other mode (ADR 0104 section 5). `listener` connects with
+/// plain connection as before with each other mode (ADR 0104). `listener` connects with
 /// the same rule.
 pub(crate) async fn open(database_url: &str) -> Result<Client, tokio_postgres::Error> {
     // The task of the connection stays after its handle drops, until the connection ends.
@@ -225,7 +225,7 @@ impl Drop for ListenerDriver {
     }
 }
 
-/// Opens the listener connection of ADR 0112 section 3 with the rule of `open`. It is not a
+/// Opens the listener connection of ADR 0112 with the rule of `open`. It is not a
 /// connection of the pool. Each notification goes to `arrivals`, and the end of the connection
 /// drops `arrivals`.
 pub(crate) async fn listener(

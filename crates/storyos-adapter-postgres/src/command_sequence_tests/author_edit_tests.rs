@@ -196,7 +196,7 @@ fn exact_retry(command: &ApplyAuthorEditCommand) -> ApplyAuthorEditCommand {
 }
 
 /// The settlement of `first` as a replay gives it: a replay gives no Editor Session state
-/// (ADR 0106 section 3).
+/// (ADR 0106).
 fn replayed_form(first: &AuthorEditSettlement) -> AuthorEditSettlement {
     AuthorEditSettlement {
         editor_session: None,
@@ -294,7 +294,7 @@ async fn a_failing_settle_step_rolls_back_every_row_and_a_later_settle_step_comp
             settled.editor_session.is_none(),
         ));
     }
-    // The settlement of the outcome Query reads no Editor Session (ADR 0106 section 3).
+    // The settlement of the outcome Query reads no Editor Session (ADR 0106).
     let expected = RECORDS.map(|(kind, _rows)| {
         (
             ([0; 5], (1, 0, "in_progress".to_owned())),
@@ -1034,7 +1034,7 @@ async fn a_candidate_edit_on_an_earlier_base_is_valid_and_its_undo_keeps_the_bas
     );
 }
 
-/// ADR 0079: the removed Draft retry trigger refused a stored `applyAuthorEdit` Admission with a
+/// The removed Draft retry trigger refused a stored `applyAuthorEdit` Admission with a
 /// `retry_source`; the Admission check refuses that payload now.
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]

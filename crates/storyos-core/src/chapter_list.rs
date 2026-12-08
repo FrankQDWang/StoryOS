@@ -1,4 +1,4 @@
-//! The Chapter list of each Run (ADR 0095 section 1): one `chapter_list` Context item with the
+//! The Chapter list of each Run (ADR 0095): one `chapter_list` Context item with the
 //! number, the length, and the title of each live Chapter of the Project, in manuscript order.
 
 use crate::assemble_context::{

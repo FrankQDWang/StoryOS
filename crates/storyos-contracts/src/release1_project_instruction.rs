@@ -1,4 +1,4 @@
-//! The wire forms of the Project Instruction query and its save command (ADR 0094 section 2).
+//! The wire forms of the Project Instruction query and its save command (ADR 0094).
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};

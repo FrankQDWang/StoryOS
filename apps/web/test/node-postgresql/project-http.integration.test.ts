@@ -938,7 +938,7 @@ test("each Editor Session settles its own Author Edit and exact retries return o
     assert.equal(otherApplied.receipt.result, "authoritative_applied");
     const secondRevision = otherApplied.effect.authoritative_revision.revision_id;
     assert.notEqual(secondRevision, firstRevision);
-    // The first run gives the Editor Session state that a read right after it gives (ADR 0106 section 3).
+    // The first run gives the Editor Session state that a read right after it gives (ADR 0106).
     const { schema_id: _otherSchema, correlation_id: _otherCorrelation, project_scope: _otherScope, ...otherRead } =
       await getEditorSession({ baseUrl, projectId: PROJECT_A,
         editorSessionId: otherSession.editor_session.editor_session_id, fetchImpl: browserFetch(baseUrl, "session-a") });

@@ -1,7 +1,7 @@
-//! The manuscript Tool uses of a Run, for the Run read (ADR 0095 section 1). This module reads
+//! The manuscript Tool uses of a Run, for the Run read (ADR 0095). This module reads
 //! the stored `read_chapter`, `search_manuscript`, and `hybrid_search_manuscript` calls of the
 //! Run, and the Core rule `manuscript_uses` decides the entries. It also reads the stored
-//! `update_plan` calls, and the Core rule `run_plan` decides the plan (ADR 0103 section 2).
+//! `update_plan` calls, and the Core rule `run_plan` decides the plan (ADR 0103).
 
 use storyos_application::{CreateAgentRunError, ProjectScope};
 use storyos_core::{
@@ -40,7 +40,7 @@ pub(crate) async fn load(
     Ok(storyos_core::manuscript_uses(&calls))
 }
 
-/// The plan of the Run `run_id` from its stored `update_plan` calls (ADR 0103 section 2).
+/// The plan of the Run `run_id` from its stored `update_plan` calls (ADR 0103).
 pub(crate) async fn load_plan(
     client: &crate::statement_cache::Client,
     scope: &ProjectScope,

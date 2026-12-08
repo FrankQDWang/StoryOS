@@ -1,4 +1,4 @@
-//! The Skills that a Run used, in the Run read (ADR 0089 section 8).
+//! The Skills that a Run used, in the Run read (ADR 0089).
 
 use storyos_application::{AgentRunReadSelection, AgentRunReadStore};
 use storyos_core::{SKILL_MD_PATH, SkillFileInput, SkillUse};

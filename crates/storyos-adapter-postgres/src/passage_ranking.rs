@@ -1,4 +1,4 @@
-//! The read of the ranked passages of the manuscript (ADR 0095 sections 1 and 2). One read-only
+//! The read of the ranked passages of the manuscript (ADR 0095). One read-only
 //! transaction reads the authoritative head of each live Chapter and the nearest vector rows of
 //! the current passages. The vector read is an exact scan in the Project Scope, with no vector
 //! index (the record of S7-C1). The Core cut decides which passages are current.

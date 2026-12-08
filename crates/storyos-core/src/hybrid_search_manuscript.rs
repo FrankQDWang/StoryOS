@@ -1,4 +1,4 @@
-//! The Host Tool `hybrid_search_manuscript` (ADR 0095 section 1): the Agent gives a question in
+//! The Host Tool `hybrid_search_manuscript` (ADR 0095): the Agent gives a question in
 //! ordinary words and the exact terms that it knows, and gets the ranked passages of S7-C3a. The
 //! call has no external effect and gives the Agent no target.
 
@@ -77,8 +77,7 @@ pub(crate) fn intake(arguments: &Value) -> Result<ToolIntake, IntakeRefusal> {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum HybridSearchRefusal {
     /// At the call, the deployment has no embedding configuration or the database has no vector
-    /// store, or the admission refuses the embedding request of the question (ADR 0095 section
-    /// 3).
+    /// store, or the admission refuses the embedding request of the question (ADR 0095).
     Unavailable,
 }
 
@@ -121,8 +120,8 @@ pub fn admit_hybrid_search(
 pub const NO_SEARCH_BY_MEANING: &str = "The search by meaning was not available for this call, so \
 this result has only the passages that have the exact terms.";
 
-/// The result of a call with the terms `terms` for the current passages `chapters` (ADR 0095
-/// section 1). With the nearest vector rows of the question, the exact-term list and the vector
+/// The result of a call with the terms `terms` for the current passages `chapters` (ADR 0095).
+/// With the nearest vector rows of the question, the exact-term list and the vector
 /// list are joined with Reciprocal Rank Fusion. With no vector of the question, because the
 /// embedding request failed, the result is the exact-term list with `NO_SEARCH_BY_MEANING` as its
 /// first line.

@@ -1,8 +1,8 @@
-//! The request body of one RunStep of a Subrun on the current mapping (ADR 0103 section 3A). The
+//! The request body of one RunStep of a Subrun on the current mapping (ADR 0103). The
 //! request has no author message: its user message has the Project instruction, the task, the
 //! Chapter list, and the Memory index as sections. Each RunStep sends the full input with the
 //! calls and the Tool outputs of the Subrun (ADR 0085), and the finish rule of a Run of the
-//! author decides its `tool_choice` (ADR 0091 section 4).
+//! author decides its `tool_choice` (ADR 0091).
 
 use storyos_application::{CreateRequest, RequestBounds};
 use storyos_core::{ContextSourceClass, ToolOperation};
@@ -62,7 +62,7 @@ pub(crate) fn subrun_instructions(request: &CreateRequest) -> String {
         paragraphs.push(paragraph);
     }
     // A later request wraps each result in a source tag, and the sentence says that its content
-    // is data (ADR 0085 section 3).
+    // is data.
     if !request.tool_outputs.is_empty() {
         paragraphs.push(storyos_core::TOOL_RESULT_SOURCE_TAG_INSTRUCTION.to_owned());
     }

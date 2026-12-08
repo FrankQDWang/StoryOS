@@ -200,7 +200,7 @@ pub(crate) async fn insert_destination_binding(
 
 /// Whether the current binding of the Project has the records that `destination` writes. A
 /// changed destination, Registration, Credential Reference, bound, qualification, or grant scope
-/// needs new binding records (ADR 0048, ADR 0049, ADR 0051).
+/// needs new binding records (ADR 0048, ADR 0051).
 pub(crate) async fn current_binding_offers(
     client: &Client,
     scope: &ProjectScope,

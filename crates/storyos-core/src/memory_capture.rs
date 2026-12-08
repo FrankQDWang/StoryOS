@@ -1,5 +1,5 @@
-//! The start of a capture (ADR 0094 sections 5 and 8): the admission from the facts that the store
-//! loads (ADR 0039), and the Context Assembly of the first RunStep. Background work uses the
+//! The start of a capture (ADR 0094): the admission from the facts that the store
+//! loads, and the Context Assembly of the first RunStep. Background work uses the
 //! current Model Use Binding and grant of the Project and writes neither of them.
 
 use crate::GrantScope;
@@ -43,7 +43,7 @@ pub struct CaptureEnd<'a> {
     pub failure_reason: Option<&'a str>,
 }
 
-/// The outcome of a running capture from the facts of its Run (ADR 0039, ADR 0094 section 5).
+/// The outcome of a running capture from the facts of its Run (ADR 0094).
 /// `None`: the capture continues. A Run that ends in another way fails the capture. The Host
 /// starts no second capture for the same input by itself.
 pub fn capture_end(end: CaptureRunEnd<'_>) -> Option<CaptureEnd<'_>> {
@@ -111,7 +111,7 @@ pub fn admit_memory_capture(facts: &CaptureAdmissionFacts<'_>) -> Result<(), Cap
     Ok(())
 }
 
-/// The source of the input of one capture (ADR 0094 section 5): the messages of a Project
+/// The source of the input of one capture (ADR 0094): the messages of a Project
 /// Conversation or the text of one Chapter. Each request of the capture gives the input the
 /// section of its kind.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -209,7 +209,7 @@ pub fn assemble_memory_capture_context(
     }
 }
 
-/// The reference items of the first RunStep of a capture (ADR 0094 sections 4, 5, and 8).
+/// The reference items of the first RunStep of a capture (ADR 0094).
 #[derive(Clone, Copy, Debug)]
 pub struct CaptureReferences<'a> {
     /// The Memory revision of the Project head at the start of the capture.

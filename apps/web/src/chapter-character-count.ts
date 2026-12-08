@@ -2,7 +2,7 @@ import { useSyncExternalStore } from "react";
 
 /**
  * The character count of the profile `storyos.statistics.unicode-16.0.0.v1`: the Unicode scalar values of the block
- * texts, joined with one line feed between two blocks (ADR 0108 section 2).
+ * texts, joined with one line feed between two blocks.
  */
 export function chapterCharacterCount(texts: readonly string[]): number {
   let count = Math.max(texts.length - 1, 0);

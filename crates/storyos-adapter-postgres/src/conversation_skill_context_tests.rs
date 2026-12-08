@@ -1,5 +1,5 @@
 //! The Skills that the author selected in an earlier Run of the Project Conversation, at each
-//! request of a later Run of that Conversation (ADR 0089 section 5, ADR 0085, ADR 0093).
+//! request of a later Run of that Conversation (ADR 0089, ADR 0085, ADR 0093).
 
 use std::sync::Arc;
 

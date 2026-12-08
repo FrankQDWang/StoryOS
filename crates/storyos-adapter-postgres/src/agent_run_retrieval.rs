@@ -485,7 +485,7 @@ fn facts(
         scope_permitted: text(subject, "owner_user_id")
             == Some(claim.project_scope.owner_user_id.as_ref())
             && text(subject, "project_id") == Some(claim.project_scope.project_id.as_ref()),
-        // A background Run and its subject have no Conversation (ADR 0094 section 5).
+        // A background Run and its subject have no Conversation (ADR 0094).
         conversation_permitted: text(subject, "conversation_id").unwrap_or_default()
             == advance.conversation_id,
         destination_permitted: advance.grant_admitted

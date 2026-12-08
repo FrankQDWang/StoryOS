@@ -1,4 +1,4 @@
-//! The delete marks of a capture (ADR 0094 section 8): one `memory_delete_marks` Context item with
+//! The delete marks of a capture (ADR 0094): one `memory_delete_marks` Context item with
 //! the type, the title, and the description of each entry that the author deleted. The marks are
 //! examples of content that the author does not want, and they are data.
 
@@ -19,7 +19,7 @@ pub struct MemoryDeleteMark {
     pub entry_type: MemoryEntryType,
     pub title: String,
     pub description: String,
-    /// The deleted entry was the part of the author of a character file (ADR 0101 section 3). Its
+    /// The deleted entry was the part of the author of a character file (ADR 0101). Its
     /// mark does not stop the part of the background work of that character.
     pub author_part: bool,
 }

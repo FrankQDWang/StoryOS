@@ -1,4 +1,4 @@
-//! The return of the observations of a refused operation of a pass (ADR 0094 section 6), each with
+//! The return of the observations of a refused operation of a pass (ADR 0094), each with
 //! a pass on the fake destination. The lead of these tests is `51`.
 
 use crate::statement_cache::Client;

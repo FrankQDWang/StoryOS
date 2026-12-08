@@ -205,7 +205,7 @@ async fn a_refused_call_gives_its_reason_and_the_limits_keep_one_proposal_for_ea
         )
         .await
         .unwrap();
-    // The corrected call came after a Tool result, so its Proposal has the lineage of ADR 0085.
+    // The corrected call came after a Tool result, so its Proposal has the Tool result lineage.
     let row = admin
         .query_one(
             "SELECT proposal.source_lineage::text, requirement.operation_requirement_id::text,
