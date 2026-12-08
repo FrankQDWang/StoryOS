@@ -188,6 +188,53 @@ async fn a_successor_call_of_an_unexposed_name_is_a_refused_call_and_the_run_con
     );
 }
 
+/// The request after the response of a successor Attempt continues that response. The successor
+/// stores the input of its predecessor, so the input of the request is not a changed input
+/// (#2158).
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn the_request_after_a_successor_response_continues_it_with_the_current_input() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, admin) = stores().await;
+    let (base, served) = destination(vec![
+        broken_stream("resp_fa1"),
+        stored("resp_fa1", "in_progress"),
+        function_call_stream("resp_fa1s"),
+        stored("resp_fa1", "in_progress"),
+        finish_stream("resp_fa1c"),
+    ])
+    .await;
+    let (scope, run_id) = real_run(&store, &admin, "fa1", &base).await;
+    let claim = claim_run(&admin, scope, run_id.clone()).await;
+    complete_agent_run(&store, &adapter(), &NoContractFaults, &RuntimeClock, &claim)
+        .await
+        .unwrap();
+    served.await.unwrap();
+    let row = admin
+        .query_one(
+            "SELECT later.payload #>> '{continuation,input_mapping}',
+                    later.payload #>> '{continuation,prior_input}',
+                    later.payload #>> '{continuation,prior_continuation_binding_id}'
+                      = successor.continuation_binding_id::text
+               FROM storyos.model_attempts AS later
+               JOIN storyos.model_attempts AS successor USING (run_id)
+              WHERE later.run_id = $1::text::uuid AND later.attempt_role = 'decision'
+                AND later.decision_position = 1 AND successor.attempt_role = 'successor'",
+            &[&run_id],
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(
+        (row.get(0), row.get(1), row.get(2)),
+        (
+            Some("incremental".to_owned()),
+            Some("current".to_owned()),
+            Some(true)
+        )
+    );
+}
+
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
 async fn a_committed_tool_item_or_a_changed_request_pauses_the_successor_before_egress() {
