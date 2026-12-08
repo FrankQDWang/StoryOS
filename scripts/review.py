@@ -45,7 +45,8 @@ SMALL_FIX = f"""Send the open blocking findings to the coordinator session. The 
 2. Add a test that fails before the fix. A fix of only documents, comments, or the PR body has no such test.
    Then the review comment gives the source that proves each corrected sentence: the code, the owner document,
    or a command result.
-3. Run make check on the new head, put its Check Evidence Line in the PR body, and let the GitHub verify check pass.
+3. Run make check on the new head, or make check-full when the ticket requires it. Put its Check Evidence Line in the
+   PR body, and let the GitHub verify check pass.
 Then the coordinator review comment replaces the verdicts of round {ROUNDS}."""
 LAST_ROUND = f"PR {{pr}} had {ROUNDS} review rounds, and a fourth round is not permitted.\n{SMALL_FIX}"
 # A change to the diff of the ticket after a passed round needs a new round. A merge of the base does not.

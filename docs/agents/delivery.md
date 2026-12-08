@@ -108,7 +108,7 @@ After each 10 merged tickets and after the last one, the coordinator runs one ba
 
 After the last ticket merges, the coordinator opens the aggregate pull request and puts a Check Evidence Line of its head in the body. Then it merges by the [merge gate](#merge-gate).
 
-Then the coordinator synchronizes `main`. A closed issue alone does not prove acceptance, so the coordinator evaluates each parent user story on the `main` tree and posts the Resolution on the parent. It closes each issue that passed and is still open. It opens again each issue that GitHub closed and did not pass. Then it refreshes the current map.
+Then the coordinator synchronizes `main`. A closed issue alone does not prove acceptance, so the coordinator evaluates each parent user story on the `main` tree and posts the Resolution on the parent. It closes each issue that passed and is still open. It reopens each failed issue that GitHub closed. Then it refreshes the current map.
 
 ### 10. Retrospect and clean up
 
