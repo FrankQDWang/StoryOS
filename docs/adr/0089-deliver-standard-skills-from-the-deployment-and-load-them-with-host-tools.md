@@ -17,4 +17,5 @@ The Skill glossary designed a StoryOS Skill Extension, uploads by the author, an
 - The author accepted one risk: the instructions of a third-party Skill can lead the Agent to put manuscript text into a research query. The controls are the choice of the Skills by the operator and the Host instructions, and in this release the author is the operator. In a later deployment with more than one author, the operator chooses the Skills for each author, and that release decides again what an author sees and controls.
 - A Run that reads many long resources can end with `conversation_too_long`, because a compaction does not make a resource result smaller.
 - A Skill that an author provides (an upload, a replacement, or a removal by the author) needs its own entry in a later release, and the author decides that design first.
-- A later Stage that adds a script runtime builds the Tool Approval first, and a later Stage that adds a second Skill Installation Scope or a second Skill Source decides how packages with the same name coexist.
+- A later Stage that adds a script runtime builds the Tool Approval first.
+- A later Stage that adds a second Skill Installation Scope or a second Skill Source decides how packages with the same name coexist.
