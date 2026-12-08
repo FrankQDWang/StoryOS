@@ -1409,23 +1409,23 @@ available.
 8. Tiptap state and document-wide positions are projections, never durable
    Proposal identity or authority.
 9. One Author Edit is classified and committed as a whole.
-11. Acceptance binds exact Author Command Admission, Proposal Revision,
+10. Acceptance binds exact Author Command Admission, Proposal Revision,
     Validation Receipt, pending selection, target Revisions, and idempotency
     input.
-12. Direct Undo Acceptance requires that the current Head of each affected
+11. Direct Undo Acceptance requires that the current Head of each affected
     target is the expected Head and that its Head Lineage Revision (section
     10.1) is the resulting Revision of the Acceptance (ADR 0067). A current
     Head that is not the expected Head conflicts. Another lineage Revision
     creates a Reversal Proposal or returns unavailable.
-13. Unified undo acts only on the exact Author Undo Frontier; Compensation
+12. Unified undo acts only on the exact Author Undo Frontier; Compensation
     actions are unique per source and are not candidates, and a Barrier is
     never skipped.
-14. Recovery reconstructs from Core facts and exposes ambiguity instead of
+13. Recovery reconstructs from Core facts and exposes ambiguity instead of
     replaying or guessing.
-15. Every entity, command, reference, Head, Receipt, event, sequence,
+14. Every entity, command, reference, Head, Receipt, event, sequence,
     idempotency record, and recovery projection validates one exact Project
     Scope; no opaque ID, digest, or client assertion permits cross-scope access.
-16. The conservative Author Edit commit boundary is one completed semantic
+15. The conservative Author Edit commit boundary is one completed semantic
     intent. `storyos.author-edit-batch.release-1.preview.v1` owns replaceable
     prerelease ceilings before Admission. Every shared Admission and Author Edit
     semantic field must remain equal. Web proves complete local coverage; Core
@@ -1433,12 +1433,12 @@ available.
     transient body and settles the complete list atomically as one result. The
     final body and digest receive one Admission; no intermediate unit or later
     merge can create a partial effect.
-17. Every first domain attempt settles through its owning typed Receipt; only
+16. Every first domain attempt settles through its owning typed Receipt; only
     the exhaustive result variant allocates the Commit, Author Action, Draft, or
     Proposal condition named by its matrix.
-18. A missing response or temporarily unavailable store never proves
+17. A missing response or temporarily unavailable store never proves
     non-commit. Post-admission uncertainty remains `outcome_unknown` until
     authoritative reconciliation reaches exactly one terminal settlement.
-19. This editor flow has no Draft Artifact kind.
+18. This editor flow has no Draft Artifact kind.
     Proposal Conflict and Proposal Recovery Conflict remain conditions on
     preserved Proposal surfaces.

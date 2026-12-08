@@ -1112,8 +1112,7 @@ Archive changes ordinary visibility while retaining canonical content and
 history. Tombstone records that a source is no longer live and controls future
 use according to its owning domain. These facts remain distinct from
 Conversation settings. Ordinary Memory corrections and requests to forget a
-preference let the foreground Agent record guidance for background model editing;
-they do not make the Project's generated Memory unavailable.
+preference do not make the Project's generated Memory unavailable.
 
 The owning transition writes the lifecycle fact and projection invalidation in
 one transaction. Physical cache and index deletion may lag; eligibility may

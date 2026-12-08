@@ -424,7 +424,7 @@ proof owner maps these obligations to exact executable evidence.
 | [Accept or Reject by Stable Top-Level Blocks](https://github.com/FrankQDWang/StoryOS/issues/35) | Core stable Operations; S2 Block foundation, S3 Acceptance/Rejection. | `S2-REQ-004`; `S2-REQ-009`; `S3-REQ-008` |
 | [Allow Multiple Non-Overlapping Proposals per Chapter](https://github.com/FrankQDWang/StoryOS/issues/36) | Core reservations and non-overlap; S3. | `S3-REQ-008` |
 | [Make Undo Accept Reopen the Proposal](https://github.com/FrankQDWang/StoryOS/issues/37) | Exact safe compensation and Proposal restoration; S3. | `S3-REQ-008` |
-| [Pause Streaming When the Author Starts Editing](https://github.com/FrankQDWang/StoryOS/issues/38) | Input fence and Proposal stream semantics; S3. | `S3-REQ-008` |
+| [Pause Streaming When the Author Starts Editing](https://github.com/FrankQDWang/StoryOS/issues/38) | Absent; a Proposal opens complete (ADR 0092). | none |
 | [Split Selections into Inline and Block Proposals](https://github.com/FrankQDWang/StoryOS/issues/39) | Core/Proposal anchors and operations; S3. | `S3-REQ-008` |
 | [Use GitHub Issues as the Wayfinder Tracker](https://github.com/FrankQDWang/StoryOS/issues/40) | Current issue-tracker rules in all stages. | `REL-006`; `HND-002` |
 | [Extract Adaptable Agent-Kernel Patterns from the Pinned Codex Source](https://github.com/FrankQDWang/StoryOS/issues/41) | Retained research evidence; independent architecture in all stages. | `REL-003`; `REL-007` |

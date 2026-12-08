@@ -1262,7 +1262,7 @@ Downstream implementation and verification must cover at least:
     items keep their identities and applicable access/retention boundaries.
 25. A bounded Memory summary navigates to on-demand document reads. Memory
     updates do not rewrite history or become instruction authority.
-28. An incompatible delta/reference mapping uses admitted full input or a new
+26. An incompatible delta/reference mapping uses admitted full input or a new
     transport continuation without changing conversation identity. Unknown
     native compaction capability cannot be inferred from Responses support.
 
