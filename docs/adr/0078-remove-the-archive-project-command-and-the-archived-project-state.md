@@ -1,6 +1,6 @@
 # Remove the Archive Project Command and the Archived Project State
 
-The `archiveProject` command set a Project to a one-way `archived` lifecycle state, and the Web Client had no archive control, but a single author with few Projects has little need to hide a Project, and a one-way control that the author can press by mistake has more risk than value. Release 1 has no `archiveProject` command and has one Project lifecycle state, `active`. The Project Archive export, the human-readable export, and their restore paths are a different feature with the same word, and they stay.
+The `archiveProject` command set a Project to a one-way `archived` lifecycle state, and the Web Client had no archive control, but a single author with few Projects has little need to hide a Project, and a one-way control that the author can press by mistake has more risk than value. Release 1 has no `archiveProject` command and has one Project lifecycle state, `active`. The Project Export Archive with its Project Restore, and the human-readable export, are a different feature with the same word, and they stay.
 
 ## Considered options
 

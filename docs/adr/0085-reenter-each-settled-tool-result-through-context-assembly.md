@@ -7,7 +7,3 @@ When the ToolCalls of a durable function request Decision settled, the Run compl
 - Send each earlier output again with each later request. Rejected for a request with a prior response reference, because the prior response already holds the earlier items. Such a request sends the outputs of the calls of that response, and a full input sends them all.
 - Start a new transport when the digest of the current input changed during the Tool exchange, for example after an Author Edit of the Chapter. Rejected, because an incremental request can keep the Provider conversation: it sends the current input again before the outputs, and the first paragraph of that input says that it replaces the earlier input. A changed Tool Exposure, a restricted covered copy, or another processing boundary still starts a new transport, and a prior reference that a destination confirmed unusable or expired still gives a full input.
 - Admit `tool_result` under the second grant scope. Rejected, because a stored grant keeps the meaning that it had when the author accepted it. The source class needs the third scope `project_writing_assistance_v3`.
-
-## Consequences
-
-- The destination needs an output for each native function call of the response that a request continues. Thus a refused, failed, or unknown call also gets an output sentence, and a missing output blocks the request.

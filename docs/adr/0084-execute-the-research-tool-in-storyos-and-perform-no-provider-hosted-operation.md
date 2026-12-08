@@ -9,4 +9,5 @@ A model Provider can run a web search or a remote MCP server inside its own serv
 
 ## Consequences
 
+- Each research service has one Tool Registration and one adapter crate. A later service is a new Registration and a new adapter crate under a new ADR.
 - The Tool Approval of ADR 0034 stays a contract for a later Stage that adds an effect outside the Project grant.

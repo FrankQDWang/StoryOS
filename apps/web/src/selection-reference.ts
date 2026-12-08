@@ -3,7 +3,7 @@ import type { Mappable } from "@tiptap/pm/transform";
 import type { SelectionReference } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import type { ManuscriptParagraph } from "./manuscript-doc.ts";
 
-/** The most references that one message or one AgentRun can hold. */
+/** The most references that one message can add to an AgentRun. A Proposal Growth can take a Run over it. */
 export const SELECTION_REFERENCE_LIMIT = 8;
 
 export type ChapterTextReference = Extract<SelectionReference, { kind: "chapter_text" }>;
