@@ -1,6 +1,16 @@
 import { StoryOSProtocolError } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import type { GetAgentRunResponse } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { settledRun } from "./assistant-run-outcome.ts";
+import type { TimerHandle } from "./challenge-admission-wait.ts";
+
+/** The target of the page events `pagehide` and `pageshow`. */
+export type PageEvents = Pick<EventTarget, "addEventListener" | "removeEventListener">;
+
+/** The timers of the follow. */
+export type FollowTimers = {
+  setTimeoutImpl: (callback: () => void, timeout: number) => TimerHandle;
+  clearTimeoutImpl: (timer: TimerHandle) => void;
+};
 
 /** P1 of #2075: the panel tries again by itself. */
 export const RESULT_UNCONFIRMED_SENTENCE = "无法确认请求结果，请稍后检查。";
@@ -97,7 +107,9 @@ export const ENDED_FOLLOW: Follow = { read: () => Promise.resolve("none"), close
  * other than 429 and 5xx stops the follow. `pagehide` ends the step, and `pageshow` reads the Run. A follow that
  * starts between `pagehide` and `pageshow` starts in that state.
  */
-export function followRequest({ start, hidden: startHidden, read, check, apply, watch, fail }: {
+export function followRequest({ page, timers, start, hidden: startHidden, read, check, apply, watch, fail }: {
+  page: PageEvents;
+  timers: FollowTimers;
   /** `watch` after an applied answer of a Run that works, `idle` before the first read, `end` after a settled Run. */
   start: "watch" | "idle" | "end";
   /** True when the follow starts between `pagehide` and `pageshow`: a start `watch` waits for `pageshow`. */
@@ -119,8 +131,10 @@ export function followRequest({ start, hidden: startHidden, read, check, apply, 
   const waits = retryWaits();
   // True after the follow applied an answer of the Run.
   let answered = start === "watch" || start === "end";
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  let quiet: ReturnType<typeof setTimeout> | undefined;
+  const { setTimeoutImpl, clearTimeoutImpl } = timers;
+  let timer: TimerHandle | undefined;
+  let quiet: TimerHandle | undefined;
+  const clear = (handle: TimerHandle | undefined) => { if (handle !== undefined) clearTimeoutImpl(handle); };
   let controller = new AbortController();
   // The outcome of the read in progress, and of the last read, which an ended read gives to its requests.
   let reading: Promise<ReadOutcome> | undefined;
@@ -129,8 +143,8 @@ export function followRequest({ start, hidden: startHidden, read, check, apply, 
   let shown: { outcome: Promise<ReadOutcome>; give: (outcome: Promise<ReadOutcome>) => void } | undefined;
   const step = (next: typeof state) => {
     const mine = ++turn;
-    clearTimeout(timer);
-    clearTimeout(quiet);
+    clear(timer);
+    clear(quiet);
     controller.abort();
     controller = new AbortController();
     state = next;
@@ -141,7 +155,7 @@ export function followRequest({ start, hidden: startHidden, read, check, apply, 
     if (failureOf(error).again) {
       const ms = waits.next();
       step("wait");
-      timer = setTimeout(() => void readStep(), ms);
+      timer = setTimeoutImpl(() => void readStep(), ms);
     } else step("end");
     fail(error);
   };
@@ -178,8 +192,8 @@ export function followRequest({ start, hidden: startHidden, read, check, apply, 
     const { live, signal } = step("watch");
     let evented = false;
     const silent = () => {
-      clearTimeout(quiet);
-      quiet = setTimeout(() => { if (live()) ended(undefined); }, SILENCE_MS);
+      clear(quiet);
+      quiet = setTimeoutImpl(() => { if (live()) ended(undefined); }, SILENCE_MS);
     };
     // A Run Watch that gave an event was lost, so the read starts at once. One with no event is a failed open.
     const ended = (error: unknown) => {
@@ -213,11 +227,11 @@ export function followRequest({ start, hidden: startHidden, read, check, apply, 
     step("end");
     shown?.give(Promise.resolve("none"));
     shown = undefined;
-    globalThis.removeEventListener("pagehide", hide);
-    globalThis.removeEventListener("pageshow", show);
+    page.removeEventListener("pagehide", hide);
+    page.removeEventListener("pageshow", show);
   };
-  globalThis.addEventListener("pagehide", hide);
-  globalThis.addEventListener("pageshow", show);
+  page.addEventListener("pagehide", hide);
+  page.addEventListener("pageshow", show);
   if (state === "watch") open();
   return {
     read: (request) => {

@@ -4,25 +4,6 @@ import { settledRun } from "./assistant-run-outcome.ts";
 /** The line above the change texts of a Run Preview (ADR 0109). */
 const WRITING_CHANGE_WORDS = "正在写修改建议…";
 
-/**
- * The Run that the panel shows after the read `result`. A new request of the Run has no text yet, so while the Run
- * works, a read with no decision or no text keeps what the panel shows, and newer text replaces it (ADR 0109).
- */
-export function keptRun(shown: GetAgentRunResponse | undefined, result: GetAgentRunResponse): GetAgentRunResponse {
-  if (shown === undefined || settledRun(result)) return result;
-  const kept = { ...result,
-    decision: shown.decision.kind !== "absent" && result.decision.kind === "absent" ? shown.decision : result.decision };
-  const answer = result.run_preview?.answer_text || shown.run_preview?.answer_text;
-  const fresh = result.run_preview?.change_texts;
-  const changes = fresh?.some((text) => text.length > 0) ? fresh : shown.run_preview?.change_texts;
-  if (answer === undefined && changes === undefined) {
-    delete kept.run_preview;
-    return kept;
-  }
-  return { ...kept, run_preview: { ...answer === undefined ? {} : { answer_text: answer },
-    ...changes === undefined ? {} : { change_texts: changes } } };
-}
-
 /** The Run Preview of a Run that works, or `undefined` for a settled Run. */
 export function shownPreview(run: GetAgentRunResponse): { answer?: string; changes: string[] } | undefined {
   if (settledRun(run) || run.run_preview === undefined) return undefined;

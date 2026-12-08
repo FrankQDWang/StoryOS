@@ -1,5 +1,5 @@
 import type {
-  AgentRunResultInspect, ListResearchSourcesResponse, MemoryWriteActionInspect, ProjectConversationRun,
+  AgentRunResultInspect, GetAgentRunResponse, ListResearchSourcesResponse, MemoryWriteActionInspect, ProjectConversationRun,
   ProseChangeLocationInspect, ResearchArtifactInspect, SourceGapInspect, SourceGapReason, ToolCallInspect,
 } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 
@@ -149,4 +149,23 @@ export function stoppedWithoutResult(run: ShownRun): boolean {
 export function settledRun(run: ShownRun): boolean {
   return run.status === "completed" || run.status === "refused" || run.status === "cancelled"
     || stoppedWithoutResult(run);
+}
+
+/**
+ * The Run that the panel shows after the read `result`. A new request of the Run has no text yet, so while the Run
+ * works, a read with no decision or no text keeps what the panel shows, and newer text replaces it (ADR 0109).
+ */
+export function keptRun(shown: GetAgentRunResponse | undefined, result: GetAgentRunResponse): GetAgentRunResponse {
+  if (shown === undefined || settledRun(result)) return result;
+  const kept = { ...result,
+    decision: shown.decision.kind !== "absent" && result.decision.kind === "absent" ? shown.decision : result.decision };
+  const answer = result.run_preview?.answer_text || shown.run_preview?.answer_text;
+  const fresh = result.run_preview?.change_texts;
+  const changes = fresh?.some((text) => text.length > 0) ? fresh : shown.run_preview?.change_texts;
+  if (answer === undefined && changes === undefined) {
+    delete kept.run_preview;
+    return kept;
+  }
+  return { ...kept, run_preview: { ...answer === undefined ? {} : { answer_text: answer },
+    ...changes === undefined ? {} : { change_texts: changes } } };
 }
