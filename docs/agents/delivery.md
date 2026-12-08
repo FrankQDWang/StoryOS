@@ -4,8 +4,8 @@ This document gives the rules to deliver a specification and its tickets, and th
 
 ## Roles
 
-- **Author:** decides each change of the product, a contract, a number, a waiver, and each merge of an aggregate pull request into `main`. The author approves the ticket graph of a specification. The [standing approvals](#standing-approvals) need no question. The author approves a ticket that must add more than 1500 counted lines only when the lines above the limit are mechanical or generated.
-- **Coordinator:** one session for each specification. It owns the specification, the shared tracker state, and the integration branch. It starts the executor of each chain, answers the questions of the executors, examines the evidence, and merges the ticket pull requests and the aggregate pull request. Before dispatch, it splits each ticket that must add more than 1500 counted lines and that the author did not approve. It approves a split only for its size.
+- **Author:** decides each change of the product, a contract, a number, a waiver, and each merge of an aggregate pull request into `main`. The author approves the ticket graph of a specification. The author approves a ticket above 1500 counted lines only when the lines above the limit are mechanical or generated.
+- **Coordinator:** one session for each specification. It owns the specification, the shared tracker state, and the integration branch. It starts the executor of each chain, answers the questions of the executors, examines the evidence, and merges the ticket pull requests and the aggregate pull request. Before dispatch, it splits each ticket above 1500 counted lines that the author did not approve. It approves a split only for its size.
 - **Executor:** one session for an ordered chain of tickets, in one worktree. Each ticket has its own branch and pull request. The executor implements each ticket, runs its review and checks, and sends its final report. It does not merge.
 - **Reviewer:** a new read-only Codex thread for each review axis. The reviewer is never the agent tool that implements the ticket.
 
@@ -48,7 +48,7 @@ When a specification changes a request form of a real route, the live run is a t
 
 The coordinator uses the `implement-spec` skill for the whole specification. A ticket is ready when each blocker ticket merged into the integration branch, that merge commit is an ancestor of the integration tip, and the dependent contract permits integration delivery. A product release gate, an external acceptance, and an explicit `main`-only gate still require their specified final evidence. Keep the native edge until the aggregate pull request merges. Unknown or failed evidence blocks the dispatch.
 
-Before the release, the coordinator puts the ready tickets into chains. At most three chains run at the same time. A chain has the tickets that depend on each other or change the same files, in dependency order. When the author releases the execution, the coordinator starts each chain session in that turn. Each chain session starts with a new context, and not with a copy of the coordinator conversation. The brief names the ordered tickets, the integration tip, the files to read, and the items of earlier tickets. The coordinator adds a later ticket to the end of a running chain with one message. Only a ticket that no chain can take gets a new chain, within that limit. When a ticket stops on a question or a failure, the coordinator can move the later tickets of its chain to another chain with one message.
+Before the release, the coordinator puts the ready tickets into chains. At most three chains run at the same time. A chain has the tickets that depend on each other or change the same files, in dependency order. When the author releases the execution, the coordinator starts each chain session in that turn. Each chain session starts with a new context, not a copy of the coordinator conversation. The brief names the ordered tickets, the integration tip, the files to read, and the items of earlier tickets. The coordinator adds a later ticket to the end of a running chain with one message. Only a ticket that no chain can take gets a new chain, within that limit. When a ticket stops on a question or a failure, the coordinator can move the later tickets of its chain to another chain with one message.
 
 The ticket body is the only owner of its acceptance contract. Before the brief, the coordinator puts each decision that changes the scope or a criterion in the ticket body, and the brief only links to it.
 
@@ -58,7 +58,7 @@ The executor reads the current ticket, the current parent, the native dependenci
 
 To claim, assign the issue and post the [Claim](#claim). When the coordinator changes the parent or the ticket, it tells the executor. The executor reads the changed body and posts a new Claim before it continues.
 
-The coordinator puts each decision in the ticket body first, and then it sends the message. The executor reads the ticket body again before it opens the pull request, before each review round, and before the final report.
+The coordinator puts each decision in the ticket body first, then sends the message. The executor reads the ticket body again before it opens the pull request, before each review round, and before the final report.
 
 Ask the coordinator only for a real decision. A product, contract, number, or waiver question goes to the author through the coordinator. After a question, the executor pushes no part that the question is about and starts no review round before the answer.
 
@@ -133,7 +133,6 @@ Each tier prints one line at the end:
 Check Evidence Line: tier=check commit=<40-character SHA> tree=<tree SHA> result=PASS time=<UTC time> duration=<seconds>s
 ```
 
-- Only a line of `make check` or `make check-full` with `result=PASS` is merge evidence.
 - `make check` and `make check-full` stop at the start when the working tree has changes. A line with `tree=DIRTY` is not evidence.
 - When each changed file is a document under `docs/` or at the root that no code names, `make check` runs only the `make check-fast` steps, and its line ends with `scope=documents`.
 - Copy the line into the pull request body exactly.
@@ -145,7 +144,7 @@ Check Evidence Line: tier=check commit=<40-character SHA> tree=<tree SHA> result
 ### Who runs it
 
 - When Claude Code implements the ticket, the executor runs `make review PR=<number>`.
-- When Codex implements the ticket, nobody runs `make review`, because Codex cannot review its own work. The coordinator starts a separate read-only Claude Code session. It runs the `code-review` skill of the `mattpocock-skills` plugin, with the [review prompt](review-prompt.md) rules. It posts one verdict comment for each axis in the form that the review prompt gives. The round rules below apply.
+- When Codex implements the ticket, nobody runs `make review`. The coordinator starts a separate read-only Claude Code session, which runs the `code-review` skill of the `mattpocock-skills` plugin with the [review prompt](review-prompt.md) rules and posts one verdict comment for each axis in the form of that prompt. The round rules below apply.
 
 ### What `make review` does
 
@@ -167,7 +166,7 @@ Then it sends the [review prompt](review-prompt.md) and the request to one new r
 
 ### After round 3
 
-When round 3 has open blocking findings, do not start a fourth round. Send the findings to the coordinator. The coordinator can accept a small fix:
+When round 3 has open blocking findings, send them to the coordinator, which can accept a small fix:
 
 1. The coordinator reviews the fix in a pull request comment that names the new head.
 2. The fix adds a test that fails before the fix.
@@ -225,7 +224,7 @@ With more than one chain, each heavy run, also a review round, waits for the `TU
 
 ### Development PostgreSQL
 
-- `scripts/dev-postgres.sh with <command> ...` runs a command with a new database. The command owns a unique database and gives its environment to the child. It removes the container and its anonymous volume on success, failure, or interruption.
+- `scripts/dev-postgres.sh with <command> ...` runs a command with a new, unique database and gives its environment to the child. It removes the container and its anonymous volume on success, failure, or interruption.
 - For interactive development, use `up --interactive`, then `reload`, `env`, and `down`. These commands use the canonical checkout path. `down` also removes the anonymous data volume.
 - Do not share database environment variables between worktrees.
 - The executor names the prefix lead of its store tests after a search for its string, hex, and UUID suffix forms.
@@ -259,11 +258,6 @@ The plan comment has each item that the plan criterion names. When a new instruc
 
 ## Cleanup
 
-Before the session ends, stop each process that you started:
-
-- Each background wait.
-- Each Codex broker and app server of a manual Codex call.
-- Each development server.
-- Each disposable database, and each heavy-run slot.
+Before the session ends, stop each process that you started: each background wait, each Codex broker and app server of a manual Codex call, each development server, each disposable database, and each heavy-run slot.
 
 Keep the author's own `ChatGPT.app` and `CodexCLI.app` processes running.

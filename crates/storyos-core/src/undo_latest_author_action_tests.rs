@@ -249,7 +249,6 @@ fn every_zero_authority_undo_outcome_round_trips_through_its_receipt_codes() {
     let outcomes = [
         TransitionOutcome::Conflicted(UndoLatestAuthorActionConflict::FrontierMismatch),
         TransitionOutcome::Conflicted(UndoLatestAuthorActionConflict::WrongTargetHead),
-        TransitionOutcome::Conflicted(UndoLatestAuthorActionConflict::SourceBindingChanged),
         TransitionOutcome::Refused(UndoLatestAuthorActionUnavailable::NoFrontier),
         TransitionOutcome::Refused(UndoLatestAuthorActionUnavailable::Barrier),
         TransitionOutcome::Refused(UndoLatestAuthorActionUnavailable::SourceUnavailable),

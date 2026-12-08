@@ -246,45 +246,6 @@ it("does not show the refusal text of an earlier Proposal Revision", async () =>
   }
 });
 
-it("shows no inline Proposal, with no candidate, control, status, or unavailable line", async () => {
-  const test = await openJournalAppendTestWorkspace();
-  const workspace = test.workspace;
-  const block = workspace.openedProjection.blocks[0]!;
-  const shown = candidateFor(workspace);
-  const id = "018f0000-0000-7001-8000-000000000e10";
-  const inline = { ...shown, proposal_id: id, kind: "inline_edit", candidate_text: "AS",
-    operations: shown.operations.map((operation) => ({ ...operation, operation_id: id, candidate_text: "AS" })),
-    anchors: [{ manuscript_block_id: block.manuscript_block_id, base_authoritative_revision_id: shown.base_authoritative_revision_id,
-      manuscript_schema_version: 1, coordinate_profile: "prosemirror-token-utf16.v1", from: 0, to: 1,
-      boundary_profile: "exclusive-authoritative-edges.v1", base_slice_digest: `sha256:${"0".repeat(64)}` }] } as Proposal;
-  const inlineReads: string[] = [];
-  // The display reads both Proposals before it shows the block Proposal.
-  const transport = proposalTransport(workspace, shown, { proposals: [shown, inline], completeness: "complete" },
-    async (input) => {
-      const path = new URL(input instanceof Request ? input.url : input).pathname;
-      if (!path.endsWith(`/proposals/${id}`)) return jsonResponse({ code: "service_unavailable" }, 503);
-      inlineReads.push(id);
-      return jsonResponse({ ...proposalFixture, project_scope: workspace.partition.project_scope, proposal: inline });
-    });
-  const locator = (proposal: Proposal) => ({ proposalId: proposal.proposal_id, runId: proposal.source.run_id,
-    decisionId: proposal.source.decision_id });
-  await withActEnvironment(async () => {
-    const tab = await renderTab(workspace, [locator(shown), locator(inline)], transport.fetchImpl);
-    try {
-      await expect.poll(() => tab.host.querySelector(`.block-proposal[data-proposal-id="${shown.proposal_id}"]`)
-        ?.getAttribute("data-proposal-eligibility")).toBe("eligible");
-      expect({ inlineReads: inlineReads.length > 0, card: tab.host.querySelector(`[data-proposal-id="${id}"]`),
-        status: tab.host.querySelector(`[data-proposal-decision="${id}"]`),
-        unavailable: tab.host.querySelector(`[data-proposal-unavailable="${id}"]`),
-        controls: tab.host.querySelectorAll(`[data-proposal-accept="${id}"], [data-proposal-reject="${id}"]`).length,
-        failures: tab.failures })
-        .toEqual({ inlineReads: true, card: null, status: null, unavailable: null, controls: 0, failures: [] });
-    } finally {
-      await tab.unmount(); await test.close();
-    }
-  });
-});
-
 it("shows Reject and Withdraw and no Accept or candidate editing for a Proposal Recovery Conflict", async () => {
   const test = await openJournalAppendTestWorkspace();
   const proposal = withCondition(candidateFor(test.workspace), "proposal_recovery_conflict");

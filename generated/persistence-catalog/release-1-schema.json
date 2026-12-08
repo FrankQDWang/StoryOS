@@ -6668,7 +6668,7 @@
       },
       "privileges": [
         "storyos_owner=arwdDxtm/storyos_owner",
-        "storyos_runtime=ar/storyos_owner"
+        "storyos_runtime=r/storyos_owner"
       ],
       "row_level_security": {
         "enabled": true,
@@ -7041,7 +7041,7 @@
       },
       "privileges": [
         "storyos_owner=arwdDxtm/storyos_owner",
-        "storyos_runtime=ar/storyos_owner"
+        "storyos_runtime=r/storyos_owner"
       ],
       "row_level_security": {
         "enabled": true,
@@ -7397,7 +7397,7 @@
       },
       "privileges": [
         "storyos_owner=arwdDxtm/storyos_owner",
-        "storyos_runtime=ar/storyos_owner"
+        "storyos_runtime=r/storyos_owner"
       ],
       "row_level_security": {
         "enabled": true,

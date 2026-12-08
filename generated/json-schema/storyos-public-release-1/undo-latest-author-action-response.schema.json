@@ -310,8 +310,7 @@
     "UndoLatestAuthorActionConflictReason": {
       "enum": [
         "frontier_mismatch",
-        "wrong_target_head",
-        "source_binding_changed"
+        "wrong_target_head"
       ],
       "type": "string"
     },
