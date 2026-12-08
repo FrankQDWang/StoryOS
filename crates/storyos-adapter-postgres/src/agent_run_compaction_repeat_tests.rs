@@ -390,6 +390,15 @@ async fn a_run_that_a_compaction_cannot_fit_ends_as_too_long() {
             SET payload = jsonb_set(payload, '{selected,0,token_count}', '1015808')
           WHERE run_id = '{run}'::uuid AND manifest_role = 'decision'
             AND decision_position = 0";
+    // The count makes the full input of the decision request one token below the window, so
+    // only the summary of the later request takes it to the window.
+    let decision_fits = "UPDATE storyos.context_assembly_manifests
+            SET payload = jsonb_set(payload, '{selected,0,token_count}', to_jsonb(1015807 -
+                (SELECT sum((item->>'token_count')::bigint)
+                   FROM jsonb_array_elements(payload->'selected') WITH ORDINALITY AS i(item, n)
+                  WHERE n > 1)))
+          WHERE run_id = '{run}'::uuid AND manifest_role = 'decision'
+            AND decision_position = 0";
     let cases = [
         // The second summary request supplies no summary, and the usage is at the window.
         (
@@ -427,6 +436,15 @@ async fn a_run_that_a_compaction_cannot_fit_ends_as_too_long() {
             ["84e", "84f"],
             first_compaction(),
             long_input,
+            json!([[0, "staged", null]]),
+            json!(["refused", "conversation_too_long", 0]),
+        ),
+        // The install check counts the later request with its summary, not the decision request
+        // that fits (#2156).
+        (
+            ["0be", "0bf"],
+            first_compaction(),
+            decision_fits,
             json!([[0, "staged", null]]),
             json!(["refused", "conversation_too_long", 0]),
         ),
