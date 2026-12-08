@@ -489,12 +489,13 @@ async fn a_steering_input_goes_before_the_host_sentence() {
 }
 
 /// A steering input arrives after a response with no function call of a Run with no settled
-/// ToolCall. The check for a changed current input finds no `tool_results` and gives `false`
-/// before it compares the input digests, so the next request sends only the Host sentence, and
-/// not the text of the steering input (#2152).
+/// ToolCall. The request that reads it continues a response of the same Run, so it compares the
+/// current input with the input that the response read, and it sends the changed current input
+/// with the label of a replaced input before the Host sentence (#2158).
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
-async fn a_steering_input_before_the_host_sentence_of_a_run_with_no_tool_call_is_not_sent() {
+async fn a_steering_input_before_the_host_sentence_of_a_run_with_no_tool_call_goes_with_the_label()
+{
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let run = no_call_run(
         "154",
@@ -502,28 +503,33 @@ async fn a_steering_input_before_the_host_sentence_of_a_run_with_no_tool_call_is
         Some((Moment::BeforeRequest(2), "Keep the voice.")),
     )
     .await;
-    let sends_the_steering_input = (run.inputs.iter())
-        .map(|input| input.to_string().contains("Keep the voice."))
-        .collect::<Vec<_>>();
+    let texts: Vec<String> = (run.inputs.iter()).map(Value::to_string).collect();
+    let sends = |text: &str| {
+        (texts.iter())
+            .map(|input| input.contains(text))
+            .collect::<Vec<_>>()
+    };
+    let label = serde_json::to_string(storyos_core::REPLACED_INPUT_LABEL).unwrap();
 
     // The input stops the prepared request of RunStep 1. The request that reads it sends the
-    // Host sentence again, and the fake destination records the same. The code before #2152
-    // gives the same values.
+    // current input with the label and the steering input, and then the Host sentence.
     assert_eq!(
         (
             run.requests,
             run.recorded,
-            sends_the_steering_input,
+            sends("Keep the voice."),
+            sends(label.trim_matches('"')),
             run.status
         ),
         (
             json!([
                 ["decision", false, ["message"]],
                 ["decision", true, ["no_function_call"]],
-                ["decision", true, ["no_function_call"]],
+                ["decision", true, ["message", "no_function_call"]],
             ]),
-            json!([[true, null, false], [false, NO_FUNCTION_CALL_INPUT, false]]),
-            vec![false, false, false],
+            json!([[true, null, false], [true, NO_FUNCTION_CALL_INPUT, false]]),
+            vec![false, false, true],
+            vec![false, false, true],
             AgentRunStatus::Completed,
         )
     );

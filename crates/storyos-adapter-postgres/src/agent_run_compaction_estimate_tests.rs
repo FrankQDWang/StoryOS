@@ -259,6 +259,25 @@ async fn the_estimate_facts_give_the_items_of_each_sent_decision_request() {
         let pairs = checked(&store, &admin, &scope, &run_id, author).await;
         actual.push(("host sentence", pairs));
     }
+    // A response with no function call of a Run with no settled ToolCall, and then a steering
+    // input before the request with the Host sentence (#2158).
+    {
+        let (scope, chapter_id) = assisted_chapter(&store, "d01").await;
+        let run_id = Admission {
+            message: "SCRIPT:text_first",
+            ..Default::default()
+        }
+        .admit(&store, &scope, &chapter_id, "d01")
+        .await;
+        let input = steering(&store, &scope, 0xd01f, &run_id, "Keep the voice.", None).await;
+        let author = AuthorAt::new(
+            &store,
+            Moment::BeforeRequest(2),
+            AuthorAction::Steer(vec![input]),
+        );
+        let pairs = checked(&store, &admin, &scope, &run_id, author).await;
+        actual.push(("host sentence with no ToolCall", pairs));
+    }
     // A steering input while the response with the `finish` call is out: the Run opens again.
     {
         let (scope, _, run_id) = queued(&store, "9a3").await;
@@ -367,6 +386,14 @@ async fn the_estimate_facts_give_the_items_of_each_sent_decision_request() {
                 vec![
                     first(),
                     agree(vec![REPLACED, Item::CallOutput(0)]),
+                    agree(vec![sentence]),
+                    agree(vec![REPLACED, sentence]),
+                ]
+            ),
+            (
+                "host sentence with no ToolCall",
+                vec![
+                    first(),
                     agree(vec![sentence]),
                     agree(vec![REPLACED, sentence]),
                 ]
