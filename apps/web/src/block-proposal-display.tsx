@@ -425,9 +425,7 @@ export function BlockProposalDisplay({
   const expectedHeads = reads.flatMap(({ proposal }) => proposal?.chapter_id === chapterId && proposal.closure === "open"
       && proposal.operations.some((item) => item.resolution === "pending" && item.reservation_state === "unresolved")
     ? [proposal.revision_id] : []).sort();
-  // The Web shows no inline Proposal (ADR 0073).
-  const shownReads = reads.filter(({ proposal }) => proposal?.kind !== "inline_edit");
-  const pendingOperations = shownReads.flatMap<ProposalRead & { operation: BlockProposalInspect["operations"][number] | undefined }>(({ locator, proposal }) => proposal === undefined
+  const pendingOperations = reads.flatMap<ProposalRead & { operation: BlockProposalInspect["operations"][number] | undefined }>(({ locator, proposal }) => proposal === undefined
     ? [{ locator, proposal, operation: undefined }]
     : proposal.operations.filter((item) => item.resolution === "pending"
       && !settledEarlier(proposal, item.operation_id)).map((operation) => ({ locator, proposal, operation })));
@@ -866,7 +864,7 @@ export function BlockProposalDisplay({
         onWithdrawProposal={withdrawDisplayed}
         onCopyProposal={copyDisplayed} />
       {recoveryUnavailable ? <p role="alert">接受记录暂不可读取，请检查本地数据。</p> : null}
-      {shownReads.map(({ locator, proposal }) => (
+      {reads.map(({ locator, proposal }) => (
         // The status of a settled decision shows only for a Proposal that the complete list has (#2105). The problem of
         // an Acceptance that is not settled shows always.
         <ProposalDecisionStatus key={locator.proposalId} proposalId={locator.proposalId}
@@ -889,7 +887,7 @@ export function BlockProposalDisplay({
           onRetryRejection={() => retryRejection(locator.proposalId)}
           onRetryWithdraw={() => retryWithdraw(locator.proposalId)} />
       ))}
-      {reloadIds.filter((proposalId) => !shownReads.some(({ locator }) => locator.proposalId === proposalId))
+      {reloadIds.filter((proposalId) => !reads.some(({ locator }) => locator.proposalId === proposalId))
         .map((proposalId) => (
           <p key={proposalId} data-proposal-decision={proposalId} role="status">{RELOAD_MESSAGE}</p>))}
       {unavailable.filter(({ locator, proposal }) => proposal?.operation_resolution !== "applied"

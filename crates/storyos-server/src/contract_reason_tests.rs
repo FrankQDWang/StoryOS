@@ -329,10 +329,6 @@ fn every_undo_reason_maps_to_its_public_reason() {
             UndoLatestAuthorActionConflict::WrongTargetHead,
             contracts::UndoLatestAuthorActionConflictReason::WrongTargetHead,
         ),
-        (
-            UndoLatestAuthorActionConflict::SourceBindingChanged,
-            contracts::UndoLatestAuthorActionConflictReason::SourceBindingChanged,
-        ),
     ]);
     assert_maps(vec![
         (

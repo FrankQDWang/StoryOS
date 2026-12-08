@@ -65,7 +65,6 @@ pub struct UndoLatestAuthorActionRequest {
 pub enum UndoLatestAuthorActionConflictReason {
     FrontierMismatch,
     WrongTargetHead,
-    SourceBindingChanged,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]

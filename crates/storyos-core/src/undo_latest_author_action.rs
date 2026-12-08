@@ -58,7 +58,6 @@ pub type UndoLatestAuthorActionOutcome = TransitionOutcome<
 pub enum UndoLatestAuthorActionConflict {
     FrontierMismatch,
     WrongTargetHead,
-    SourceBindingChanged,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -71,7 +70,6 @@ pub enum UndoLatestAuthorActionUnavailable {
 reason_codes!(UndoLatestAuthorActionConflict {
     FrontierMismatch => "frontier_mismatch",
     WrongTargetHead => "wrong_target_head",
-    SourceBindingChanged => "source_binding_changed",
 });
 reason_codes!(UndoLatestAuthorActionUnavailable {
     NoFrontier => "no_frontier",

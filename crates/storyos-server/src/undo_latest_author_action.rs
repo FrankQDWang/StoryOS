@@ -186,8 +186,7 @@ fn undo_response(
                         .zero_authority_effect
                         .and_then(|frontier| frontier.current_author_undo_frontier_sequence)
                         .map(|sequence| sequence.to_string()),
-                    UndoLatestAuthorActionConflict::WrongTargetHead
-                    | UndoLatestAuthorActionConflict::SourceBindingChanged => None,
+                    UndoLatestAuthorActionConflict::WrongTargetHead => None,
                 },
                 reason: contract_reason(&reason)?,
             },

@@ -333,7 +333,7 @@ export type UndoLatestAuthorActionInput = { expected_author_undo_frontier_sequen
 
 export type UndoLatestAuthorActionRequest = { command_schema: string, undo_latest_author_action_input: UndoLatestAuthorActionInput, };
 
-export type UndoLatestAuthorActionConflictReason = "frontier_mismatch" | "wrong_target_head" | "source_binding_changed";
+export type UndoLatestAuthorActionConflictReason = "frontier_mismatch" | "wrong_target_head";
 
 export type UndoLatestAuthorActionUnavailableReason = "no_frontier" | "barrier" | "source_unavailable";
 
