@@ -26,7 +26,6 @@ The author approved these items for all work. Do them without a question:
 - The ticket pull request goes into the integration branch. Its body starts with `Closes #<ticket>. Parent: #<specification>.`, so that `make review` finds the ticket.
 - The aggregate pull request goes from the integration branch to `main`. Its body has a `Closes #<issue>` line for the specification and for each delivered ticket. It has no closing reference for an unmet product stage gate or for another specification.
 - Implementation commits go to `main` only through the aggregate pull request. Each merge is an ordinary merge commit, unless the specification requires another method.
-- GitHub closes linked issues only for a pull request into the default branch.
 
 ## Ticket life cycle
 
@@ -67,7 +66,7 @@ Ask the coordinator only for a real decision. A product, contract, number, or wa
 - Use the `tdd` skill at the approved public seams.
 - After each product or test edit, run `make check-fast`.
 - Commit on the ticket branch.
-- Wait for `make check`, `make check-full`, and `make review` in the turn that starts the command: the end of a turn can stop the Codex jobs of the session. Wait in steps of at most 2 minutes, because a coordinator message arrives only between steps.
+- Wait for `make check`, `make check-full`, and `make review` in the turn that starts the command: the end of a turn can stop the Codex jobs of the session. Wait in steps of at most 2 minutes: a coordinator message arrives only between steps.
 - When the counted lines will exceed the [change size](../../CODING_STANDARDS.md#change-size) limit, stop and report to the coordinator, which splits the ticket.
 
 ### 5. Open the pull request
@@ -109,7 +108,7 @@ After each 10 merged tickets and after the last one, the coordinator runs one ba
 
 After the last ticket merges, the coordinator opens the aggregate pull request and puts a Check Evidence Line of its head in the body. Then it merges by the [merge gate](#merge-gate).
 
-Then the coordinator synchronizes `main`. A closed issue alone does not prove acceptance, so the coordinator evaluates each parent user story on the `main` tree and posts the Resolution on the parent. It closes each issue that passed and is still open. It opens again each issue that GitHub closed and that did not pass. Then it refreshes the current map.
+Then the coordinator synchronizes `main`. A closed issue alone does not prove acceptance, so the coordinator evaluates each parent user story on the `main` tree and posts the Resolution on the parent. It closes each issue that passed and is still open. It reopens each failed issue that GitHub closed. Then it refreshes the current map.
 
 ### 10. Retrospect and clean up
 
@@ -137,7 +136,7 @@ Check Evidence Line: tier=check commit=<40-character SHA> tree=<tree SHA> result
 - When each changed file is a document under `docs/` or at the root that no code names, `make check` runs only the `make check-fast` steps, and its line ends with `scope=documents`.
 - Copy the line into the pull request body exactly.
 - Each new head, also a merge of the base branch, needs a new line.
-- Start a long tier in the background, and wait for the process to exit. The result is the line, its last output, and not a step that passed.
+- Start a long tier in the background, and wait for the process to exit. The result is the line, its last output, not a step that passed.
 
 ## Codex review
 
@@ -148,7 +147,7 @@ Check Evidence Line: tier=check commit=<40-character SHA> tree=<tree SHA> result
 
 ### What `make review` does
 
-`make review PR=<number>` runs one round on the two axes, Standards and Spec. Before it starts, it requires these conditions:
+`make review PR=<number>` runs one round on the two axes, Standards and Spec. Before it starts, it requires:
 
 - The worktree is clean and at the head of the pull request.
 - No line of the pull request body has the word `pending`.
@@ -169,7 +168,7 @@ Then it sends the [review prompt](review-prompt.md) and the request to one new r
 When round 3 has open blocking findings, send them to the coordinator, which can accept a small fix:
 
 1. The coordinator reviews the fix in a pull request comment that names the new head.
-2. The fix adds a test that fails before the fix.
+2. The fix adds a test that fails before the fix. A fix of only documents, comments, or the pull request body has no such test. Then the review comment gives the source that proves each corrected sentence: the code, the owner document, or a command result.
 3. The new head meets the conditions 1 and 2 of the [merge gate](#merge-gate).
 
 Then the coordinator review comment replaces the verdicts of round 3.
@@ -218,7 +217,7 @@ Each worktree owns its source, `target/`, `node_modules/`, release package, and 
 
 ### Heavy runs on a shared host
 
-One heavy run uses most of the host, so before `make check` or `make check-full`, take the one slot. Run `mkdir -p <main checkout>/target/verify-slots`, then `mkdir <main checkout>/target/verify-slots/slot-1`. When `mkdir` fails, the slot is in use: wait. Put an owner file with your session and the command in the slot. After the run, remove the slot with `rm <owner file>` and then `rmdir <slot>`, each as one command. A client can refuse `rm -rf`, and then the slot stays.
+One heavy run uses most of the host, so before `make check` or `make check-full`, take the one slot. Run `mkdir -p <main checkout>/target/verify-slots`, then `mkdir <main checkout>/target/verify-slots/slot-1`. When `mkdir` fails, the slot is in use: wait. Put an owner file with your session and the command in the slot. After the run, remove the slot with `rm <owner file>`, then `rmdir <slot>`, each as one command. A client can refuse `rm -rf`, and then the slot stays.
 
 With more than one chain, each heavy run, also a review round, waits for the `TURN` of the coordinator to `HEAVY REQUEST <command> head <SHA>`. The answer to a `HOLD` is `ACK HOLD`. Each of these messages names the head.
 
