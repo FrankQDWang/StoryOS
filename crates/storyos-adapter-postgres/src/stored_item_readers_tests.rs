@@ -8,9 +8,9 @@ use storyos_core::{NativeStreamItem, StreamItemRole, StreamItemState};
 
 use crate::agent_run_compaction::item_ids;
 use crate::agent_run_preview::preview_items;
-use crate::agent_run_prior_response::PriorCall;
+use crate::agent_run_prior_response::prior_call;
 use crate::agent_run_successor::tool_item;
-use crate::create_agent_run::read::run_read_items;
+use crate::create_agent_run::run_read_items;
 use crate::model_attempt_items::encode_items;
 
 /// A complete assistant message as the writer stores it.
@@ -330,18 +330,17 @@ fn reader_2_the_run_preview_undoes_the_escape_and_keeps_a_lone_backslash() {
     );
 }
 
-fn prior(call_id: &str, name: &str, arguments: &str) -> Option<PriorCall> {
-    Some(PriorCall {
-        call_id: call_id.to_owned(),
-        name: name.to_owned(),
-        arguments: arguments.to_owned(),
-    })
+/// The call identifier, the name, and the arguments of a prior call.
+type Call = (String, String, String);
+
+fn prior(call_id: &str, name: &str, arguments: &str) -> Option<Call> {
+    Some((call_id.to_owned(), name.to_owned(), arguments.to_owned()))
 }
 
 #[test]
 fn reader_3_a_prior_call_needs_a_call_identifier_and_reads_no_role_or_state() {
     let complete = prior("call-1", "search", "{\"q\":1}");
-    let cases: Vec<(&str, Value, Option<PriorCall>)> = vec![
+    let cases: Vec<(&str, Value, Option<Call>)> = vec![
         ("the writer form", call(), complete),
         (
             "a missing call identifier",
@@ -381,14 +380,14 @@ fn reader_3_a_prior_call_needs_a_call_identifier_and_reads_no_role_or_state() {
         ("an item that is not an object", json!(7), None),
     ];
     for (form, item, expected) in cases {
-        assert_eq!(PriorCall::of(&item), expected, "{form}");
+        assert_eq!(prior_call(&item), expected, "{form}");
     }
 }
 
 #[test]
 fn reader_3_a_prior_call_gives_an_escaped_text_in_its_stored_form() {
     assert_eq!(
-        PriorCall::of(&escaped_item()),
+        prior_call(&escaped_item()),
         prior(STORED_TEXT, STORED_TEXT, STORED_TEXT)
     );
 }

@@ -21,17 +21,16 @@ pub(crate) enum PriorKey<'a> {
 }
 
 /// One function call item of the prior response.
-#[derive(Debug, Eq, PartialEq)]
-pub(crate) struct PriorCall {
-    pub(crate) call_id: String,
-    pub(crate) name: String,
-    pub(crate) arguments: String,
+struct PriorCall {
+    call_id: String,
+    name: String,
+    arguments: String,
 }
 
 impl PriorCall {
     /// The call of the stored item `item`, or `None` for an item with no call identifier.
     /// Each text is in its stored form.
-    pub(crate) fn of(item: &serde_json::Value) -> Option<Self> {
+    fn of(item: &serde_json::Value) -> Option<Self> {
         let item = crate::model_attempt_items::stored_item(item);
         let text = |field: Option<ItemText>| field.map(|text| text.stored_form().to_owned());
         Some(Self {
@@ -40,6 +39,12 @@ impl PriorCall {
             arguments: text(item.arguments).unwrap_or_default(),
         })
     }
+}
+
+/// The call identifier, the name, and the arguments that `PriorCall::of` gives for `item`.
+#[cfg(test)]
+pub(crate) fn prior_call(item: &serde_json::Value) -> Option<(String, String, String)> {
+    PriorCall::of(item).map(|call| (call.call_id, call.name, call.arguments))
 }
 
 /// The bound response that a request continues.
