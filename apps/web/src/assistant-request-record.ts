@@ -505,8 +505,9 @@ export function createAssistantRequestRecord({
     else if (current.runId !== late.runId || current.conversationId !== late.conversationId) {
       const acknowledged = { ...current, runId: late.runId, conversationId: late.conversationId };
       record(acknowledged);
-      // A Run that the search found has its read or its retry in the follow already.
-      if (current.runId === undefined) void followOf(acknowledged).read("admission");
+      // A Run that the search found has its read or its retry in the follow already. A search in progress ends, so
+      // its failure does not stop the follow of the admitted Run.
+      if (current.runId === undefined) void followOf(acknowledged).read("fresh");
       publish();
     }
     return true;
@@ -931,9 +932,10 @@ export function createAssistantRequestRecord({
       page.addEventListener("pagehide", hide);
       page.addEventListener("pageshow", show);
       if (state.reference === undefined) {
-        // A late refusal of the first send left no record, so no Run read comes before the address.
+        // A late refusal of the first send left no record, so no Run read comes before the address. An address that
+        // came before `start` with no record opened already.
+        if (!storedReadDone && addressed !== undefined) void open(addressed, CONVERSATION_NOT_FOUND_SENTENCE);
         storedReadDone = true;
-        if (addressed !== undefined) void open(addressed, CONVERSATION_NOT_FOUND_SENTENCE);
         if (taken) publish();
         return;
       }

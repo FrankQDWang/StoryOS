@@ -196,6 +196,9 @@ export function WritingAssistantPanel({
     setModel(owned ? response.model : undefined);
   };
 
+  // The number of the last assistance read. Only the answer of the last read shows, so an earlier read that answers
+  // after the read of a refusal changes nothing (#2155).
+  const assistanceRead = useRef(0);
   useEffect(() => {
     setModel(undefined);
     if (context === undefined) {
@@ -203,16 +206,16 @@ export function WritingAssistantPanel({
       return;
     }
     setKeptEffort(readKeptEffort(context.scope));
-    let active = true;
+    const read = assistanceRead.current += 1;
     void (context.reads?.take("assistance") ?? getProjectAssistance({
       baseUrl: context.baseUrl, fetchImpl: context.fetchImpl,
       projectId: context.scope.project_id,
     })).then((response) => {
-      if (active) showAssistance(context.scope, response);
+      if (read === assistanceRead.current) showAssistance(context.scope, response);
     }).catch(() => {
-      if (active) setAvailability("unavailable");
+      if (read === assistanceRead.current) setAvailability("unavailable");
     });
-    return () => { active = false; };
+    return () => { assistanceRead.current += 1; };
   }, [context?.baseUrl, context?.fetchImpl, context?.scope.owner_user_id, context?.scope.project_id]);
 
   useEffect(() => {
@@ -254,10 +257,14 @@ export function WritingAssistantPanel({
    * failed read keeps the held state, unless the refusal itself says that the assistance is unavailable.
    */
   const readAssistance = async ({ baseUrl, fetchImpl, scope }: AssistantContext, refusal: unknown) => {
+    const read = assistanceRead.current += 1;
     try {
-      showAssistance(scope, await getProjectAssistance({ baseUrl, fetchImpl, projectId: scope.project_id }));
+      const response = await getProjectAssistance({ baseUrl, fetchImpl, projectId: scope.project_id });
+      if (read === assistanceRead.current) showAssistance(scope, response);
     } catch {
-      if (refusedWith(refusal, "assistance_unavailable")) setAvailability("unavailable");
+      if (read === assistanceRead.current && refusedWith(refusal, "assistance_unavailable")) {
+        setAvailability("unavailable");
+      }
     }
   };
 

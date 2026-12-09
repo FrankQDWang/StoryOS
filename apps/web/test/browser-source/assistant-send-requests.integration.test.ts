@@ -59,11 +59,12 @@ const drained = () => act(() => new Promise<void>((resolve) => {
  * replaces the answer of a later request, and the fake holds the answer of each later request of `held` until `release`.
  */
 async function openPanel({ answers = {}, held = [] }: {
-  answers?: Record<string, (init: RequestInit | undefined, url: URL) => Response>;
+  answers?: Record<string, (init: RequestInit | undefined, url: URL) => Response | undefined>;
   held?: string[] } = {}) {
   const requests: string[] = [];
   const unexpected: string[] = [];
-  const releases = new Map<string, () => void>();
+  // The held requests of each route, in the order of the requests.
+  const releases = new Map<string, Array<() => void>>();
   // The routes whose answer the panel read.
   const read = new Set<string>();
   const timers: Array<{ callback: () => void; timeout: number; cleared: boolean }> = [];
@@ -92,8 +93,15 @@ async function openPanel({ answers = {}, held = [] }: {
       unexpected.push(route);
       throw new TypeError(`unexpected request ${route}`);
     }
-    if (opened && held.includes(route)) await new Promise<void>((resolve) => { releases.set(route, resolve); });
+    if (opened && held.includes(route)) {
+      await new Promise<void>((resolve) => { releases.set(route, [...releases.get(route) ?? [], resolve]); });
+    }
+    // An answer refuses a request whose query is not the exact target of the test.
     const response = answer(init, url);
+    if (response === undefined) {
+      unexpected.push(`${route}${url.search}`);
+      throw new TypeError(`unexpected request ${route}${url.search}`);
+    }
     const text = response.text.bind(response);
     response.text = async () => {
       const body = await text();
@@ -134,16 +142,16 @@ async function openPanel({ answers = {}, held = [] }: {
       await userEvent.type(host.querySelector("textarea")!, MESSAGE);
       await userEvent.click(host.querySelector("button.send-button")!);
     },
-    isHeld: (route: string) => releases.has(route),
+    isHeld: (route: string, count = 1) => (releases.get(route)?.length ?? 0) >= count,
     /** Presses `刷新` when the panel shows it. */
     refresh: async () => {
       await expect.poll(() => host.querySelector("[data-assistant-inspect]")).not.toBeNull();
       await act(async () => { host.querySelector<HTMLButtonElement>("[data-assistant-inspect]")!.click(); });
     },
-    /** Gives the held answer of `route`. A later request of `route` is held again. */
-    release: async (route: string) => {
-      const resolve = releases.get(route)!;
-      releases.delete(route);
+    /** Gives the answer of the first held request of `route`, or of the last. A later request is held again. */
+    release: async (route: string, which: "first" | "last" = "first") => {
+      const queue = releases.get(route)!;
+      const resolve = which === "first" ? queue.shift()! : queue.pop()!;
       await act(async () => { resolve(); });
     },
     /** Waits until the panel read the answer of `route` and took each step that follows it. */
@@ -365,23 +373,24 @@ it.each([
 });
 
 // #2155: the late refusal of a send of an ended panel goes to the panel that the author opened again for the Project.
-it("shows the earlier exchange and the refusal sentence when a refusal comes after the panel of the Project opened "
-  + "again, and the author can send", async () => {
+/**
+ * The first send is admitted and completes. The command of the second send is held, and the panel ends and mounts
+ * again on the same storage, as when the author opens the Project again. `refusal` answers the second command.
+ */
+async function openedAgain(refusal: () => Response, { answers = {}, held = [] }: {
+  answers?: Record<string, (init: RequestInit | undefined, url: URL) => Response | undefined>; held?: string[] } = {}) {
   let creates = 0;
-  // The query of each Activity search of the panel that opened again.
-  const searches: string[] = [];
-  const panel = await openPanel({ held: [CREATE], answers: {
-    [CREATE]: (init) => (creates += 1) > 1 ? problem("conversation_busy", 422) : admission(init),
+  const panel: Panel = await openPanel({ held: [CREATE, ...held], answers: {
+    [CREATE]: (init) => (creates += 1) > 1 ? refusal() : admission(init),
     [RUN]: () => jsonResponse({ ...agentRunFixture, project_scope: scope, run_id: createFixture.effect.run_id,
       status: "completed" }),
-    [ACTIVITY]: (_, url) => {
-      searches.push(url.search);
-      return stream("")();
-    },
+    // Only the search of the record of the second send.
+    [ACTIVITY]: (_, url) => url.search === `?snapshot_id=${panel.recorded()}&protocol_release=storyos.public.release.1`
+      ? stream("")() : undefined,
     [`${RUN}/research-sources`]: () => jsonResponse({ ...sourcesFixture, project_scope: scope,
       run_id: createFixture.effect.run_id, snapshots: [], gaps: [], unknown_calls: [] }),
     [ASSISTANCE]: () => assistance("available"),
-    [SKILLS]: () => jsonResponse({ ...skillsFixture, project_scope: scope, skills: [] }) } });
+    [SKILLS]: () => jsonResponse({ ...skillsFixture, project_scope: scope, skills: [] }), ...answers } });
   await panel.send();
   await expect.poll(() => panel.isHeld(CREATE)).toBe(true);
   await panel.release(CREATE);
@@ -389,11 +398,16 @@ it("shows the earlier exchange and the refusal sentence when a refusal comes aft
   await userEvent.type(document.querySelector("textarea")!, "Again.");
   await userEvent.click(document.querySelector("button.send-button")!);
   await expect.poll(() => panel.isHeld(CREATE)).toBe(true);
-  const { snapshotId } = JSON.parse(sessionStorage.getItem(`prose_request:${OWNER}:${PROJECT}`)!) as { snapshotId: string };
-
   await panel.remount();
   await expect.poll(() => panel.view().status).toBe("请求结果仍待确认。请稍后检查。");
-  const lastMessage = () => [...document.querySelectorAll(".assistant-author-message")].at(-1)?.textContent;
+  return panel;
+}
+const lastMessage = () => [...document.querySelectorAll(".assistant-author-message")].at(-1)?.textContent;
+const sendEnabled = () => !document.querySelector<HTMLButtonElement>("button.send-button")!.disabled;
+
+it("shows the earlier exchange and the refusal sentence when a refusal comes after the panel of the Project opened "
+  + "again, and the author can send", async () => {
+  const panel = await openedAgain(() => problem("conversation_busy", 422));
   const reopened = { ...panel.view(), message: lastMessage() };
   const asked = panel.requests.length;
   await panel.release(CREATE);
@@ -403,13 +417,31 @@ it("shows the earlier exchange and the refusal sentence when a refusal comes aft
   const refused = { ...panel.view(), message: lastMessage() };
   await userEvent.type(document.querySelector("textarea")!, "Next.");
 
-  expect({ reopened, refused, searches,
-    enabled: !document.querySelector<HTMLButtonElement>("button.send-button")!.disabled }).toEqual({
-      reopened: { availability: "available", dispatch: "uncertain", text: "", references: 0, exchange: true,
-        status: "请求结果仍待确认。请稍后检查。", message: "Again." },
-      refused: { availability: "available", dispatch: "completed", text: "", references: 0, exchange: true,
-        status: "本次请求未被接收。请检查当前章节和写作助手状态。", message: MESSAGE },
-      searches: [`?snapshot_id=${snapshotId}&protocol_release=storyos.public.release.1`],
-      enabled: true,
-    });
+  expect({ reopened, refused, enabled: sendEnabled() }).toEqual({
+    reopened: { availability: "available", dispatch: "uncertain", text: "", references: 0, exchange: true,
+      status: "请求结果仍待确认。请稍后检查。", message: "Again." },
+    refused: { availability: "available", dispatch: "completed", text: "", references: 0, exchange: true,
+      status: "本次请求未被接收。请检查当前章节和写作助手状态。", message: MESSAGE },
+    enabled: true,
+  });
+});
+
+it("shows the assistance of the read after a late refusal when the first assistance read of the panel that opened "
+  + "again answers after it", async () => {
+  // The answers in the order of the releases: the read of the refusal first, then the first read of the panel.
+  const answered = [assistance("unavailable"), assistance("available")];
+  const panel = await openedAgain(() => problem("assistance_unavailable", 422),
+    { held: [ASSISTANCE], answers: { [ASSISTANCE]: () => answered.shift() } });
+  await expect.poll(() => panel.isHeld(ASSISTANCE)).toBe(true);
+  await panel.release(CREATE);
+  await expect.poll(() => panel.isHeld(ASSISTANCE, 2)).toBe(true);
+
+  await panel.release(ASSISTANCE, "last");
+  await expect.poll(() => panel.view().availability).toBe("unavailable");
+  await panel.release(ASSISTANCE, "first");
+  await expect.poll(() => answered.length).toBe(0);
+  await drained();
+
+  expect({ availability: panel.view().availability, status: panel.view().status, enabled: sendEnabled() }).toEqual({
+    availability: "unavailable", status: "写作助手当前不可用。你仍可以直接写作。", enabled: false });
 });

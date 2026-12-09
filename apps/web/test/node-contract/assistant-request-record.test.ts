@@ -924,21 +924,32 @@ describe("a send whose command answers after the end of the module", () => {
       left.command.give(admitted, 202);
       await until(() => left.command.state.answered);
       await quiet();
+      const admittedNow = { view: facts(open), served: server.served.slice(before.served) };
+      server.serve(NEW_RUN_READ, DONE_NEW);
+      const retries = [...open.timers.pending.entries()];
+      open.timers.pending.clear();
+      for (const [, timer] of retries) timer.callback();
+      await until(() => open.view().run === "completed");
 
-      expect({ view: facts(open), served: server.served.slice(before.served), unexpected: server.unexpected })
-        .toEqual({ view: { ...before.view, conversationId: CONVERSATION }, served: [], unexpected: [] });
+      expect({ admittedNow, retries: retries.length, served: server.served.slice(before.served),
+        unexpected: server.unexpected }).toEqual({
+        admittedNow: { view: { ...before.view, conversationId: CONVERSATION }, served: [] }, retries: 1,
+        served: [NEW_RUN_READ], unexpected: [] });
   });
 
-  it("reads the Run one time when the admission comes during the search of the open module", async () => {
+  // The admission ends the search, so no answer of the search stops or delays the follow of the admitted Run.
+  it.each([["no Run of the send", "", 200], ["the status 404", problem("refused"), 404],
+    ["the status 401", problem("refused"), 401], ["the status 503", problem("unavailable"), 503]])(
+    "reads the Run one time when the admission comes during the search of the open module, and the search gives %s",
+    async (_, answer, status) => {
     const server = fakeServer();
     const { open, command, searched, before } = await reopened(server, "held");
     server.serve(NEW_RUN_READ, DONE_NEW);
 
     command.give(admitted, 202);
     await until(() => command.state.answered);
-    // The search gives no Run of the send, so the Run ID comes only from the admission.
-    searched!.give("");
-    await until(() => searched!.state.answered);
+    searched!.give(answer!, status as number);
+    await until(() => open.view().run === "completed");
     await quiet();
 
     expect({ view: facts(open), served: server.served.slice(before), unexpected: server.unexpected }).toEqual({
@@ -993,11 +1004,13 @@ describe("a send whose command answers after the end of the module", () => {
     });
 
   // A search that stopped on a status other than 429 and 5xx ended the follow (ADR 0112).
-  it.each([401, 404])("stores the Run ID of a late admission with no Run read after the search stopped on %s",
-    async (code) => {
+  it.each([[401, "登录状态已过期，请刷新页面。"], [404, "请求结果暂不可读取，请稍后检查。"]])(
+    "stores the Run ID of a late admission with no Run read after the search stopped on %s", async (code, sentence) => {
       const server = fakeServer();
-      const { open, command, storage, sent, before } = await reopened(server, () => json(problem("refused"), code));
+      const { open, command, storage, sent, before } = await reopened(server,
+        () => json(problem("refused"), code as number));
       const failed = facts(open);
+      expect(failed.status).toBe(sentence);
 
       command.give(admitted, 202);
       await until(() => command.state.answered);
@@ -1019,6 +1032,36 @@ describe("a send whose command answers after the end of the module", () => {
         unexpected: [] });
     });
 
+  // The open module does what the module of the send does: the earlier record has no Conversation for the next send.
+  it.each([["the first send", "first"], ["a send after `新对话`", "new"]])(
+    "sends into a new Conversation after a late refusal of %s", async (_, earlier) => {
+      const server = fakeServer();
+      const storage = fakeStorage();
+      const first = earlier === "first" ? begin(server, { storage }) : await settled(server, storage);
+      if (earlier === "new") first.module.newConversation();
+      server.serve(TREE, treeRead);
+      server.serve(CHALLENGE, challenge);
+      const command = server.hold(CREATE);
+      first.send();
+      await until(() => command.state.asked);
+      first.close();
+      const sent = stored(storage)!;
+      server.serve(activityOf(sent.snapshotId!), "");
+      const open = begin(server, { storage });
+      await until(() => open.view().status === PENDING);
+
+      command.give(problem("conversation_busy"), 422);
+      await until(() => command.state.answered);
+      await quiet();
+      const refused = { message: open.module.snapshot().reference?.message,
+        choice: open.module.snapshot().reference?.conversationChoice };
+      const again = await sendAgain(server, open);
+
+      expect({ refused, ...again, unexpected: server.unexpected }).toEqual({
+        refused: earlier === "first" ? { message: undefined, choice: undefined } : { message: "Help.", choice: "new" },
+        sent: true, conversation: { kind: "new" }, unexpected: [] });
+    });
+
   it("gives an error of `onRefused` of the open module to `reportError`", async () => {
     const server = fakeServer();
     const { open, command } = await reopened(server);
@@ -1028,7 +1071,8 @@ describe("a send whose command answers after the end of the module", () => {
     command.give(problem("conversation_busy"), 422);
     await until(() => open.reported.length === 1);
 
-    expect({ reported: open.reported, view: facts(open) }).toEqual({ reported: [failure], view: EARLIER(REFUSED) });
+    expect({ reported: open.reported, view: facts(open), unexpected: server.unexpected })
+      .toEqual({ reported: [failure], view: EARLIER(REFUSED), unexpected: [] });
   });
 
   it("calls no `onRefused` when a subscriber ends the open module at the earlier record of a late refusal",
@@ -1041,7 +1085,8 @@ describe("a send whose command answers after the end of the module", () => {
       await until(() => command.state.answered);
       await quiet();
 
-      expect({ view: facts(open), calls }).toEqual({ view: EARLIER(REFUSED), calls: ["onRecorded"] });
+      expect({ view: facts(open), calls, unexpected: server.unexpected })
+        .toEqual({ view: EARLIER(REFUSED), calls: ["onRecorded"], unexpected: [] });
     });
 
   it("accepts `新对话` and a selection in the open module after a late refusal", async () => {
@@ -1161,6 +1206,22 @@ describe("a send whose command answers after the end of the module", () => {
       expect({ seen, served: server.served.slice(before), unexpected: server.unexpected })
         .toEqual({ seen: [[NEW_RUN, undefined, true]], served: [NEW_RUN_READ], unexpected: [] });
     });
+
+    it("opens the Conversation of the address one time when the address comes before the start with no record",
+      async () => {
+        const server = fakeServer();
+        const open = begin(server, { start: false });
+        server.serve(OPEN(OTHER), conversationRead(OTHER, OTHER_RUN));
+        server.serve(OTHER_RUN_READ, otherRun);
+
+        open.module.openAddressed(OTHER);
+        open.module.start();
+        await until(() => open.view().conversationId === OTHER);
+        await quiet();
+
+        expect({ served: server.served, unexpected: server.unexpected })
+          .toEqual({ served: [OPEN(OTHER), OTHER_RUN_READ], unexpected: [] });
+      });
 
     it("opens the Conversation of the address when a late refusal of the first send left no record", async () => {
       const server = fakeServer();
