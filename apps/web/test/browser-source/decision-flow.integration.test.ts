@@ -3,6 +3,8 @@ import { expect, it } from "vitest";
 import acceptanceFixture from "../../../../generated/golden-wire/storyos-public-release-1/accept-proposal.json";
 import proposalFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-proposal.json";
 import { StoryOSProtocolError } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
+import { createChallengeAdmissionWait, type ChallengeAdmissionWait, type TimerHandle }
+  from "../../src/challenge-admission-wait.ts";
 import { decisionInput, readAcceptanceJournal, reconcileDisplayedAcceptance, writeFlight, type DecisionFlight }
   from "../../src/acceptance-journal.ts";
 import { requestResult } from "../../src/indexed-db-request.ts";
@@ -33,13 +35,14 @@ const OTHER_VALUE = id(6);
  * `receipt.result`, or neither. `empty result` has the empty text as `receipt.result` and as the kind of `effect`.
  * `empty effect` has `effect: {}` and no `receipt.result`. `number effect` has the number 5 as `effect` and no
  * `receipt.result`. `number result` has the number 1 as `receipt.result` and as the kind of `effect`. `saved 503` is a
- * fetch that throws the HTTP 503 error of an earlier command, `revoked` is a fetch that throws a revoked `Proxy`, and
+ * fetch that throws the HTTP 503 error of an earlier command, `saved 429` is a fetch that throws the HTTP 429 error of an
+ * earlier Challenge request (#2188), `revoked` is a fetch that throws a revoked `Proxy`, and
  * `unreadable body` is an HTTP 200 answer whose body read fails with a `TypeError`. `ok` and the answers `ok …`
  * settle with an effect (#2183). Only a historical Acceptance Receipt has `ok conflicted` (ADR 0064). The answers of
  * `SERVER_ANSWERS` are HTTP error answers with the body that the Server or a proxy gives (#2186).
  */
 type Answer = "ok" | "ok applied" | "ok invalid" | "ok conflicted" | "ok refused" | "mismatch" | "lost" | "error" | "string" | "other realm" | "not json" | "other schema" | "null"
-  | "no receipt" | "empty effect" | "number effect" | "number result" | "saved 503" | "revoked" | "unreadable body"
+  | "no receipt" | "empty effect" | "number effect" | "number result" | "saved 503" | "saved 429" | "revoked" | "unreadable body"
   | "no project scope" | "no effect or result" | "no result" | "no effect" | "empty result" | keyof typeof PROBLEMS
   | keyof typeof SERVER_ANSWERS;
 const PROBLEMS = {
@@ -47,6 +50,12 @@ const PROBLEMS = {
   "409": [409, "acceptance_session_ineligible"], "422": [422, "challenge_invalid"], "403": [403, "forbidden"],
   "409 other": [409, "proposal_conflict"], "429": [429, "rate_limited"], "429 wait": [429, "rate_limited"],
   "503": [503, "project_store_unavailable"],
+  // #2188: the 429 of the Challenge route of the Server, with `Retry-After` from 1 to 60
+  // (crates/storyos-server/src/lib.rs:935-952, crates/storyos-adapter-postgres/src/project_command_challenge_issue.rs:
+  // 285-290), and a 429 of another hop with a `Retry-After` that is not from 1 to 60.
+  "429 limit 1": [429, "challenge_rate_limited"], "429 limit 5": [429, "challenge_rate_limited"],
+  "429 limit 60": [429, "challenge_rate_limited"], "429 header 0": [429, "rate_limited"],
+  "429 header 61": [429, "rate_limited"], "429 header abc": [429, "rate_limited"],
 } as const;
 /**
  * The message of each problem of the Server for the word of the kind (crates/storyos-server/src/lib.rs:843-858,
@@ -60,6 +69,7 @@ const SERVER_MESSAGES: Record<string, (word: string) => string> = {
   acceptance_session_ineligible: () => "This Acceptance session is no longer eligible. Inspect the Proposal and open the "
     + "Project again before a new attempt.",
   challenge_invalid: (word) => `The ${word} challenge is invalid.`,
+  challenge_rate_limited: () => "The command challenge rate limit is exceeded.",
   project_store_unavailable: () => "The Project store is unavailable.",
 };
 const problemBody = (code: string, word = "Acceptance") => JSON.stringify({ schema_id: "storyos.problem.v1", code,
@@ -153,12 +163,18 @@ function fakeServer(workspace: EditorReadyState) {
   let correlation = "";
   let status = 0;
   const queue = { challenge: [] as Answer[], command: [] as Answer[] };
+  /** The key of each Challenge request, and a hook that runs while a Challenge request is open (#2188). */
+  const challengeKeys: string[] = [];
+  const hooks: { challenge?: () => void } = {};
   /** The last value that the `fetch` threw. */
   let rejected: unknown;
   // An HTTP error of an earlier command, which the `fetch` throws with no response.
   // The type file of the client declares no arguments of the constructor, so the fields come after it.
   const saved = Object.assign(new StoryOSProtocolError(), { code: "command_http_error", status: 503,
     message: "StoryOS command failed with HTTP 503", responseBody: problemBody("project_store_unavailable") });
+  const saved429 = Object.assign(new StoryOSProtocolError(), { code: "command_http_error", status: 429,
+    message: "StoryOS command failed with HTTP 429", responseBody: problemBody("challenge_rate_limited"),
+    retryAfterSeconds: 1 });
   const reject = (value: unknown): never => {
     rejected = value;
     throw value;
@@ -169,6 +185,7 @@ function fakeServer(workspace: EditorReadyState) {
     if (item === "string") reject("offline");
     if (item === "other realm") reject(new (frameError())("offline"));
     if (item === "saved 503") reject(saved);
+    if (item === "saved 429") reject(saved429);
     if (item === "revoked") {
       const { proxy, revoke } = Proxy.revocable({}, {});
       revoke();
@@ -187,9 +204,9 @@ function fakeServer(workspace: EditorReadyState) {
     }
     if (!(item in PROBLEMS)) return undefined;
     const [status, code] = PROBLEMS[item as keyof typeof PROBLEMS];
+    const retryAfter = item === "429 wait" ? "5" : /^429 (?:limit|header) (.+)$/.exec(item)?.[1];
     return new Response(problemBody(code, route === "acceptances" ? "Acceptance" : "Rejection"), { status,
-      headers: { "content-type": "application/json",
-      ...item === "429 wait" ? { "retry-after": "5" } : {} } });
+      headers: { "content-type": "application/json", ...retryAfter === undefined ? {} : { "retry-after": retryAfter } } });
   }
   const refuse = (request: Request, reason: string): never => {
     const path = new URL(request.url).pathname;
@@ -205,6 +222,9 @@ function fakeServer(workspace: EditorReadyState) {
       && sendsJson(request)) {
       const key = (JSON.parse(body) as { idempotency_key: string }).idempotency_key;
       sent.push("challenge");
+      challengeKeys.push(key);
+      hooks.challenge?.();
+      delete hooks.challenge;
       const nonce = nonces.get(key) ?? String.fromCharCode(97 + nonces.size).repeat(64);
       nonces.set(key, nonce);
       return failed(queue.challenge.shift()!) ?? jsonResponse({ nonce, expires_at: "2026-12-09T08:05:00.000Z",
@@ -276,7 +296,7 @@ function fakeServer(workspace: EditorReadyState) {
       throw error;
     }
   });
-  return { fetchImpl, sent, commands, answered, unexpected, rejected: () => rejected,
+  return { fetchImpl, sent, commands, answered, unexpected, rejected: () => rejected, challengeKeys, hooks,
     /** Gives the answers of the next step, a call of `kind`. */
     script(next: Step, kind: Kind) {
       step = next;
@@ -331,8 +351,31 @@ async function stored(workspace: EditorReadyState, kind: Kind): Promise<string[]
     });
 }
 
-function run(kind: Kind, workspace: EditorReadyState, fetchImpl: typeof fetch, step: Step) {
-  const base = { baseUrl: location.origin, fetchImpl, cryptoImpl: crypto, workspace, proposalId: PROPOSAL };
+/**
+ * Timers that record the delay of each timer. A timer fires at once, apart from `hold`: then the timer waits, and
+ * `onSet` runs after it is set.
+ */
+function fakeTimers(hold = false) {
+  const delays: number[] = [];
+  const cleared: TimerHandle[] = [];
+  let count = 0;
+  const timers = { delays, cleared, onSet: undefined as (() => void) | undefined,
+    setTimeoutImpl: (callback: () => void, timeout: number): TimerHandle => {
+      delays.push(timeout);
+      count += 1;
+      if (hold) queueMicrotask(() => timers.onSet?.());
+      else queueMicrotask(callback);
+      return count;
+    },
+    clearTimeoutImpl: (timer: TimerHandle) => { cleared.push(timer); } };
+  return timers;
+}
+
+function run(kind: Kind, workspace: EditorReadyState, fetchImpl: typeof fetch, step: Step,
+  admission?: ChallengeAdmissionWait) {
+  // A variable and not a literal: the options of 903656bb have no `wait` (#2188).
+  const base = { baseUrl: location.origin, fetchImpl, cryptoImpl: crypto, workspace, proposalId: PROPOSAL,
+    ...admission === undefined ? {} : { wait: { admission } } };
   if (step.call === "retry") return kind.retry(base);
   return kind.call({ ...base, operationId: step.operation === "other" ? OTHER_OPERATION : OPERATION,
     proposalRevisionId: REVISION, target: step.value === "other" ? OTHER_VALUE : kind.target(workspace) });
@@ -349,8 +392,12 @@ type Both = string | Record<Name, string>;
  */
 /** `fresh`: the command of the call has a key, a nonce, and a correlation ID that no earlier command had (#2183). */
 /** `resend`: each command of the cell and of its setup has the same key, nonce, and body (#2186 rule 2). */
+/**
+ * `timers`: the delay of each timer of the wait of the call (#2188). `cancel`: the display cancels the wait while its
+ * timer waits (`timer`) or while the first Challenge request is open (`open`).
+ */
 type Cell = Step & { state: string; setup?: Step[]; only?: Name; change?: number; same?: true;
-  fresh?: true; resend?: true;
+  fresh?: true; resend?: true; timers?: number[]; cancel?: "timer" | "open";
   sent: Both; result: Both; stored: (Both)[] };
 
 const SENT = "challenge, command";
@@ -364,6 +411,7 @@ const UNKNOWN = "own | unsettled | delivery delivery_unknown | flight delivery_u
 /** An HTTP error answer with no proof leaves the flight `delivery_unknown` (#2186 rule 1). */
 const UNPROVEN = (attempts = "response_observed") => `${UNKNOWN} | attempts ${attempts}`;
 const NO_NONCE = "own | unsettled | delivery frozen | flight frozen";
+const CANCELLED = "throws The wait of the decision was cancelled";
 const MISMATCH = "throws {W} acknowledgement does not match the frozen command";
 /** The requests when an Acceptance reads the Proposal after an HTTP 409 or 422 answer, for a recorded refusal. */
 const ACCEPTANCE_READS = { Acceptance: `${SENT}, read`, Rejection: SENT };
@@ -433,7 +481,8 @@ const CELLS: Cell[] = [
     stored: ["own | settled | delivery frozen | no flight | attempts connection_lost, response_observed"] },
   { state: "none", command: ["error", "error"], change: 3, sent: `${SENT}, command`, result: "throws Request failed",
     stored: [`${UNKNOWN} | attempts connection_lost, connection_lost`] },
-  { state: "none", challenge: ["429"], sent: "challenge", result: HTTP(429), stored: [NO_NONCE] },
+  { state: "none", challenge: ["429", "ok"], command: ["ok"], sent: `challenge, ${SENT}`, result: "returns",
+    timers: [1000], stored: [SETTLED] },
   { state: "none", challenge: ["lost"], sent: "challenge", result: "throws Connection lost", stored: [NO_NONCE] },
   { state: "none", call: "retry", sent: "", result: "throws {W} recovery is not available", stored: [] },
 
@@ -454,8 +503,36 @@ const CELLS: Cell[] = [
     stored: [SETTLED] },
   { state: "frozen", setup: [{ challenge: ["lost"] }], call: "retry", command: ["ok"], sent: SENT, result: "returns",
     stored: [SETTLED] },
-  { state: "frozen", setup: [{ challenge: ["lost"] }], call: "retry", challenge: ["429"], sent: "challenge",
-    result: HTTP(429), stored: [NO_NONCE] },
+  { state: "frozen", setup: [{ challenge: ["lost"] }], call: "retry", challenge: ["429", "ok"], command: ["ok"],
+    sent: `challenge, ${SENT}`, result: "returns", timers: [1000], stored: [SETTLED] },
+  // #2188: a 429 of the Challenge only delays the decision, for a first call and for a retry of a stored state.
+  ...([{ state: "none" }, { state: "frozen", setup: [{ challenge: ["lost"] }], call: "retry" }] satisfies
+    Pick<Cell, "state" | "setup" | "call">[]).flatMap((start): Cell[] => [
+      ...(["429 limit 1", "429 limit 5", "429 limit 60", "429 header 0", "429 header 61", "429 header abc"] as const)
+        .map((answer): Cell => ({ ...start, challenge: [answer, "ok"], command: ["ok"], sent: `challenge, ${SENT}`,
+          result: "returns", timers: [answer.startsWith("429 limit") ? Number(answer.slice(10)) * 1000 : 1000],
+          stored: [SETTLED] })),
+      { ...start, challenge: ["429 limit 5", "429 limit 5", "ok"], command: ["ok"], sent: `challenge, challenge, ${SENT}`,
+        result: "returns", timers: [5000, 5000], stored: [SETTLED] },
+      { ...start, challenge: ["429 limit 5", "429 limit 5", "429 limit 5", "ok"], command: ["ok"],
+        sent: `challenge, challenge, challenge, ${SENT}`, result: "returns", timers: [5000, 5000, 5000],
+        stored: [SETTLED] },
+      { ...start, challenge: ["429 limit 5", "lost"], sent: "challenge, challenge", result: "throws Connection lost",
+        timers: [5000], stored: [NO_NONCE] },
+      { ...start, challenge: ["429 limit 5"], cancel: "timer", sent: "challenge", result: CANCELLED, timers: [5000],
+        stored: [NO_NONCE] },
+      { ...start, challenge: ["429 limit 5"], cancel: "open", sent: "challenge", result: CANCELLED,
+        stored: [NO_NONCE] },
+      { ...start, challenge: ["ok"], cancel: "open", command: ["ok"], sent: SENT, result: "returns",
+        stored: [SETTLED] },
+      // Rule 5: a rejection of the `fetch` of the Challenge request goes to the caller at once and unchanged, also
+      // the error of an earlier HTTP 429 answer, first and after a wait.
+      ...([["saved 429", HTTP(429)], ["revoked", "throws a value that cannot be read"]] as const)
+        .flatMap(([answer, result]): Cell[] => [
+          { ...start, challenge: [answer], same: true, sent: "challenge", result, stored: [NO_NONCE] },
+          { ...start, challenge: ["429 limit 5", answer], same: true, sent: "challenge, challenge", result,
+            timers: [5000], stored: [NO_NONCE] }]),
+    ]),
   { state: "frozen with a nonce", setup: [{ command: ["mismatch"] }], command: ["ok"], sent: "command",
     result: "returns",
     stored: ["own | settled | delivery frozen | no flight | attempts response_unreadable, response_observed"] },
@@ -540,11 +617,13 @@ const answers = (step: Step) => [step.call ?? "first call", step.value === "othe
     : [`Challenge ${(step.challenge ?? ["ok"]).join(", ")}`], ...step.command === undefined ? []
     : [`command ${step.command.join(", ")}${step.refusal === true ? " with a recorded refusal" : ""}`]]
   .filter(Boolean).join(", ");
+const cancelled = (cell: Cell) => cell.cancel === undefined ? ""
+  : `, a cancel while ${cell.cancel === "timer" ? "the timer waits" : "the Challenge request is open"}`;
 
 for (const cell of CELLS) {
   for (const name of cell.only === undefined ? ["Acceptance", "Rejection"] as const : [cell.only]) {
     const title = `${name}, stored ${cell.state}${cell.setup === undefined ? "" : ` (${cell.setup.map((step) =>
-      `${step.kind === "other" ? OTHER[name] : name} ${answers(step)}`).join("; ")})`}: ${answers(cell)}`
+      `${step.kind === "other" ? OTHER[name] : name} ${answers(step)}`).join("; ")})`}: ${answers(cell)}${cancelled(cell)}`
       + `${cell.change === undefined ? "" : ` [change ${cell.change}]`}`;
     it(title, async () => {
       const test = await openJournalAppendTestWorkspace();
@@ -560,10 +639,15 @@ for (const cell of CELLS) {
         }
         const from = server.sent.length;
         const commandsFrom = server.commands.length;
+        const keysFrom = server.challengeKeys.length;
         server.script(cell, kind);
+        const timers = fakeTimers(cell.cancel === "timer");
+        const admission = createChallengeAdmissionWait(timers);
+        timers.onSet = () => admission.cancel();
+        if (cell.cancel === "open") server.hooks.challenge = () => admission.cancel();
         let returned: unknown;
         let caught: unknown;
-        const result = await run(kind, workspace, server.fetchImpl, cell)
+        const result = await run(kind, workspace, server.fetchImpl, cell, admission)
           .then((value) => {
           returned = value;
           return "returns";
@@ -575,9 +659,11 @@ for (const cell of CELLS) {
         const both = (value: Both) => (typeof value === "string" ? value : value[name])
           .replaceAll("{W}", name).replaceAll("{unresolved}", kind.unresolved);
         expect({ sent: server.sent.slice(from).join(", "), result, stored: await stored(workspace, kind),
-          left: server.left(), unexpected: server.unexpected })
+          left: server.left(), unexpected: server.unexpected, timers: timers.delays, cleared: timers.cleared.length,
+          challengeKeys: new Set(server.challengeKeys.slice(keysFrom)).size })
           .toEqual({ sent: both(cell.sent), result: both(cell.result), stored: cell.stored.map(both), left: [],
-            unexpected: [] });
+            unexpected: [], timers: cell.timers ?? [], cleared: cell.cancel === "timer" ? 1 : 0,
+            challengeKeys: server.challengeKeys.length > keysFrom ? 1 : 0 });
         // A call that returns gives the last answer that the Server sent: the answer to this call, or the stored
         // answer of the settled decision that it replays.
         if (result === "returns") {

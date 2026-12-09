@@ -1282,6 +1282,7 @@ function ProjectEditorView({
             && pending.body === savedRevision.body
             && JSON.stringify(pending.blocks) === JSON.stringify(savedRevision.blocks))}
         onDecisionEnd={copies.proposalsChanged}
+        challengeTimers={writingTimers}
         onAccepted={async (settled, accepted) => {
           // An applied Acceptance whose response has the Editor Session state shows its Revision with no read of the
           // Editor Session (ADR 0106), and with a list read only for a Project title that is not the title on

@@ -17,21 +17,24 @@ export function candidateFor(workspace: EditorReadyState): Proposal {
 }
 
 // One tab of the author: the display gets only the locators of this tab and reads the rest from the transport.
-// `onAccepted` is the reopen after a decision; by default it does nothing.
+// `onAccepted` is the reopen after a decision; by default it does nothing. `props` are more props of the display, or a
+// function that gives them from the writing controller of the tab.
 export async function renderTab(workspace: EditorReadyState, locators: ProposalLocator[], fetchImpl: typeof fetch,
-  onAccepted: (settled: boolean, accepted?: AcceptProposalResponse) => Promise<void> = async () => {}) {
+  onAccepted: (settled: boolean, accepted?: AcceptProposalResponse) => Promise<void> = async () => {},
+  props: object | ((writing: ReturnType<typeof createEditorSessionWritingController>) => object) = {}) {
   const host = document.createElement("div"); document.body.append(host);
   const root = createRoot(host);
   const failures: unknown[] = [];
   const writing = createEditorSessionWritingController({ workspace, baseUrl: location.origin, fetchImpl,
     onFailure: (error) => { failures.push(error); } });
+  const more = typeof props === "function" ? props(writing) : props;
   function View() {
     const { projection } = useSyncExternalStore(writing.subscribe, writing.snapshot);
     return createElement(BlockProposalDisplay, { scope: workspace.partition.project_scope,
       chapterId: workspace.session.base_snapshot.chapter_id, authoritativeRevisionId: projection.authoritative_revision_id,
       locators, refreshKey: 0, safeToProject: true, onAccepted,
       blocks: projection.blocks, editable: true, persistWorkspace: workspace, writing, baseUrl: location.origin, fetchImpl,
-      cryptoImpl: crypto, onFailure: (error) => { failures.push(error); } });
+      cryptoImpl: crypto, onFailure: (error) => { failures.push(error); }, ...more });
   }
   await act(async () => { root.render(createElement(View)); });
   return { host, failures,

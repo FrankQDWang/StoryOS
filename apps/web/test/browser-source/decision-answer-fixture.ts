@@ -1,7 +1,8 @@
 import rejectionFixture from "../../../../generated/golden-wire/storyos-public-release-1/reject-proposal-operations.json";
-import { digestAcceptProposal, digestRejectProposalOperations }
+import withdrawalFixture from "../../../../generated/golden-wire/storyos-public-release-1/withdraw-proposal.json";
+import { digestAcceptProposal, digestRejectProposalOperations, digestWithdrawProposal }
   from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
-import type { AcceptProposalRequest, RejectProposalOperationsRequest }
+import type { AcceptProposalRequest, RejectProposalOperationsRequest, WithdrawProposalRequest }
   from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import type { EditorReadyState } from "../../src/editor-types.ts";
 
@@ -67,6 +68,32 @@ export async function rejectionAnswer(body: string, key: string, workspace: Edit
       proposal_id: proposalId, proposal_revision_id: input.proposal_revision_id,
       selected_pending_operation_ids: input.selected_pending_operation_ids, expected_target_revisions: revisions,
       prior_authoritative_revision_ids: revisions, resulting_authoritative_revision_ids: revisions },
+    project: project(workspace) };
+}
+
+/**
+ * As the Server: the resolved answer to the Withdrawal command `body` with the idempotency key `key`
+ * (crates/storyos-server/src/withdraw_proposal.rs:236-252 and :277-303). The effect keeps the generation of the
+ * Proposal and `revisionValidation`, the validation that the Proposal Revision stores
+ * (crates/storyos-adapter-postgres/src/withdraw_proposal.rs:75 and :161). The three Revision lists of the Receipt are
+ * the one head that the request names.
+ */
+export async function withdrawalAnswer(body: string, key: string, workspace: EditorReadyState,
+  proposal: { proposal_id: string; generation: string }, revisionValidation: string) {
+  const request = JSON.parse(body) as WithdrawProposalRequest;
+  const input = request.withdraw_proposal_input;
+  const scope = workspace.partition.project_scope;
+  const head = input.expected_target_revisions;
+  const ids = commandIds(key);
+  return { ...withdrawalFixture, correlation_id: input.correlation_id, project_scope: scope, command_id: ids.command,
+    author_command_admission_id: ids.admission,
+    effect: { ...withdrawalFixture.effect, preserved_generation: proposal.generation,
+      preserved_validation: revisionValidation, withdrawal_reason: input.withdrawal_reason,
+      closure_event_refs: [`018f0000-0000-7001-8400-${key.slice(-12)}`] },
+    receipt: { ...withdrawalFixture.receipt, receipt_id: ids.receipt, author_command_admission_id: ids.admission,
+      project_scope: scope, command_digest: await digestWithdrawProposal(request, crypto), idempotency_key: key,
+      proposal_id: proposal.proposal_id, proposal_revision_id: input.proposal_revision_id,
+      expected_target_revisions: head, prior_authoritative_revision_ids: head, resulting_authoritative_revision_ids: head },
     project: project(workspace) };
 }
 
