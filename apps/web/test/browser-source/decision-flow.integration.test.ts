@@ -139,6 +139,14 @@ function thrown(error: unknown): string {
  * current step. A read gives the recorded refusal of the last command when the step has `refusal`: the refusal that
  * the Server records for the HTTP status of that answer.
  */
+/** A `fetch` that refuses a call with a `this` (a method call), as a native `fetch` does. */
+function nativeFetch(fetchImpl: typeof fetch): typeof fetch {
+  return function (this: unknown, input: RequestInfo | URL, init?: RequestInit) {
+    if (this !== undefined) throw new TypeError("Illegal invocation");
+    return fetchImpl(input, init);
+  };
+}
+
 function fakeServer(workspace: EditorReadyState) {
   const project = `/api/v1/projects/${workspace.partition.project_scope.project_id}`;
   const sent: string[] = [];
@@ -307,8 +315,11 @@ type Both = string | Record<Name, string>;
  * One cell of the table: the stored state of the decision (made by the `setup` steps), the call, and the answers. A
  * cell with `only` cannot occur for the other kind. `change` names the change of #2180 that the cell proves.
  */
-/** `same`: the call throws the last value that the `fetch` threw, the same value and not a copy. */
-type Cell = Step & { state: string; setup?: Step[]; only?: Name; change?: number; same?: true;
+/**
+ * `same`: the call throws the last value that the `fetch` threw, the same value and not a copy. `native`: the `fetch`
+ * refuses a call with a `this`, as a native `fetch` does.
+ */
+type Cell = Step & { state: string; setup?: Step[]; only?: Name; change?: number; same?: true; native?: true;
   sent: Both; result: Both; stored: (Both)[] };
 
 const SENT = "challenge, command";
@@ -436,6 +447,7 @@ const CELLS: Cell[] = [
     result: "throws a value that cannot be read", stored: [`${UNKNOWN} | attempts connection_lost, connection_lost`] },
   { state: "none", command: ["unreadable body", "ok"], sent: `${SENT}, command`, result: "returns",
     stored: ["own | settled | delivery frozen | no flight | attempts connection_lost, response_observed"] },
+  { state: "none", command: ["ok"], native: true, sent: SENT, result: "returns", stored: [SETTLED] },
 ];
 
 const answers = (step: Step) => [step.call ?? "first call", step.value === "other" ? "other value" : "",
@@ -448,6 +460,7 @@ for (const cell of CELLS) {
   for (const name of cell.only === undefined ? ["Acceptance", "Rejection"] as const : [cell.only]) {
     const title = `${name}, stored ${cell.state}${cell.setup === undefined ? "" : ` (${cell.setup.map((step) =>
       `${step.kind === "other" ? OTHER[name] : name} ${answers(step)}`).join("; ")})`}: ${answers(cell)}`
+      + `${cell.native ? ", a native fetch" : ""}`
       + `${cell.change === undefined ? "" : ` [change ${cell.change}]`}`;
     it(title, async () => {
       const test = await openJournalAppendTestWorkspace();
@@ -466,7 +479,8 @@ for (const cell of CELLS) {
         server.script(cell, kind);
         let returned: unknown;
         let caught: unknown;
-        const result = await run(kind, workspace, server.fetchImpl, cell).then((value) => {
+        const result = await run(kind, workspace, cell.native ? nativeFetch(server.fetchImpl) : server.fetchImpl, cell)
+          .then((value) => {
           returned = value;
           return "returns";
         }, (error: unknown) => {

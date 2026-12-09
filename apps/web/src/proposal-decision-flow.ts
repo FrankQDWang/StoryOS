@@ -290,8 +290,10 @@ async function decideLocked(kind: DecisionKind, target: DecisionTarget, values: 
   const submit = async () => {
     const attempt = await beginAcceptanceAttempt(workspace, frozen);
     // The mark of a rejection of the `fetch` of the command: no response came (change 3).
+    // A bare call, as the client makes: a native `fetch` refuses a call with another `this`.
+    const send = target.fetchImpl;
     const fetchImpl: typeof fetch = async (input, init) => {
-      try { return await target.fetchImpl(input, init); } catch (value) { throw new FetchRejection(value); }
+      try { return await send(input, init); } catch (value) { throw new FetchRejection(value); }
     };
     let response: DecisionResponse;
     try {
