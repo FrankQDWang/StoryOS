@@ -147,7 +147,9 @@ function fakeServer(queues: Partial<Record<string, Answer[]>>): Server {
   const after: Record<string, Answer> = { [ACTIVITY]: NEVER, [RUN_READ]: NEVER, [WATCH]: (init) => watch.answer(init),
     [CHALLENGE]: ok(challengeFixture), [CANCEL]: ok({ ...cancelFixture, project_scope: scope,
       receipt: { ...cancelFixture.receipt, project_scope: scope }, effect: { ...cancelFixture.effect, run_id: RUN } }) };
-  const fetchImpl: typeof fetch = async (input, init) => {
+  // As a native fetch, it refuses a call with a `this`.
+  const fetchImpl: typeof fetch = async function (this: unknown, input, init) {
+    if (this !== undefined) throw new TypeError("Illegal invocation");
     const name = `${init?.method ?? "GET"} ${new URL(input instanceof Request ? input.url : input).pathname}`;
     if (name === `GET ${P}/assistance`) return jsonResponse({ ...assistanceFixture, project_scope: scope });
     if (name === `GET ${P}/skills`) return jsonResponse({ ...skillsFixture, project_scope: scope, skills: [] });
@@ -605,6 +607,8 @@ async function arrive(row: Row, arrival: Arrival, { server, panel, held, next }:
     if (row === "open") held.give(ANSWERS[401]!);
     if (row === "search" || row === "read" || row === "open") await after(held.used);
   } else if (arrival === "refresh") {
+    // After a stop, `刷新` starts the follow again with a Run read, whose answer is a Run that works (#2182).
+    if (row === "stop") server.queues[RUN_READ]!.push(ok(PREVIEW));
     await panel.check();
     // `刷新` gets the outcome of the open read, so its answer goes as for `works`.
     if (row === "search") search(ok(PREVIEW));
@@ -654,6 +658,41 @@ async function arrive(row: Row, arrival: Arrival, { server, panel, held, next }:
     }
   }
 }
+
+// #2182: the case of the author. A step of the follow stops on 404 `resource_unavailable`, and the panel shows P3. A
+// click on `刷新` sends one read. Until its answer, P3 stays and the panel shows `正在处理…` while the exits are locked
+// (writing-assistant-panel.tsx:417-420): a Run that is not settled locks them, and a search locks them in its step. The
+// answer shows the Run and opens the Run Watch.
+const STOP_404 = problem(404, "resource_unavailable");
+it.each([
+  ["the Run read", (read: Answer) => ({ [RUN_READ]: [STOP_404, read] }), false, "R", true, "R"],
+  ["the open of the Run Watch", (read: Answer) => ({ [RUN_READ]: [ok(WORKING), read], [WATCH]: [STOP_404] }), false,
+    "RW", true, "R"],
+  ["the search", (read: Answer) => ({ [ACTIVITY]: [STOP_404, read] }), true, "A", false, "A"],
+] as const)("reads again at a click on `刷新` after %s stopped on 404, keeps P3 until the answer, and opens the Run Watch",
+  async (_, queues, search, stopped, working, first) => {
+    const read = gate();
+    let asked = false;
+    const server = fakeServer(queues((init) => {
+      asked = true;
+      return read.answer(init);
+    }));
+    const { state, shown, check } = await mount(server, { search });
+    await until(() => state().status.includes(P3));
+    const atStop = { requests: server.letters(), status: state().status.join(" "), working: state().working };
+    await check();
+    await until(() => asked);
+    const during = { requests: server.letters().slice(stopped.length), status: state().status.join(" "),
+      working: state().working };
+    if (first === "A") server.queues[RUN_READ] = [ok(PREVIEW)];
+    read.give(first === "A" ? activity(ACTIVITY_BODY) : ok(PREVIEW));
+    await until(() => server.watch.open === 1);
+
+    expect({ atStop, during, requests: server.letters().slice(stopped.length), status: state().status.join(" "),
+      shown: shown(), unexpected: server.unexpected }).toEqual({ atStop: { requests: stopped, status: P3, working },
+      during: { requests: first, status: P3, working: true }, requests: first === "A" ? "ARW" : "RW", status: "",
+      shown: SEARCHED, unexpected: [] });
+  });
 
 // Each step of the follow and each arrival that can come in it: the requests, the status line, the shown Run, and the
 // open Run Watches. The pull request body gives the reason for each other step and arrival. A `foreign` answer is of
@@ -712,7 +751,7 @@ it.each([
   ["wait", "refresh", "RWR", P1, "working", 0],
   ["wait", "control", "RWCXR", P1, "working", 0],
   ["wait", "page", "RWR", P1, "working", 0],
-  ["stop", "refresh", "RW", P3, "working", 0],
+  ["stop", "refresh", "RWRW", "", SEARCHED, 1],
   ["stop", "control", "RWCX", P3, "working", 0],
   ["stop", "page", "RW", P3, "working", 0],
   ["settled", "page", "R", "", ANSWER, 0],

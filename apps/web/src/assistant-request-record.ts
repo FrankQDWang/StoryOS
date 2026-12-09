@@ -1028,7 +1028,13 @@ export function createAssistantRequestRecord({
       else keep({ ...reference, conversationChoice: "new" }, { status: "" });
     },
     // A record that the search did not find has no search in progress, so `刷新` starts one (#2177).
-    refresh: () => void followOf(state.reference).read(state.notFound ? "fresh" : "share"),
+    refresh: () => {
+      // Only `刷新` starts a stopped follow again: a new follow of the shown record, whose first read is the read of
+      // `刷新` (#2182). While a selection opens, the stopped follow does not have the mark of the record, and it stays.
+      const kept = follow;
+      if (kept?.stopped === true && state.reference !== undefined && shows(kept.from)) startFollow(state.reference, "idle");
+      void followOf(state.reference).read(state.notFound ? "fresh" : "share");
+    },
     runControl() {
       const from = mark();
       return {
