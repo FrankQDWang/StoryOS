@@ -34,10 +34,9 @@ const OTHER_VALUE = id(6);
  * `empty effect` has `effect: {}` and no `receipt.result`. `number effect` has the number 5 as `effect` and no
  * `receipt.result`. `number result` has the number 1 as `receipt.result` and as the kind of `effect`. `saved 503` is a
  * fetch that throws the HTTP 503 error of an earlier command, `revoked` is a fetch that throws a revoked `Proxy`, and
- * `unreadable body` is an HTTP 200 answer whose body read fails with a `TypeError`. `ok` settles with the effect
- * `refused` (`stale_proposal_revision`) for an Acceptance and `resolved` for a Rejection; `ok applied`, `ok invalid`, `ok conflicted`, and
- * `ok refused` settle with the effect that they name (#2183). The answers of `SERVER_ANSWERS` are HTTP error answers
- * with the body that the Server or a proxy gives (#2186).
+ * `unreadable body` is an HTTP 200 answer whose body read fails with a `TypeError`. `ok` and the answers `ok …`
+ * settle with an effect (#2183). Only a historical Acceptance Receipt has `ok conflicted` (ADR 0064). The answers of
+ * `SERVER_ANSWERS` are HTTP error answers with the body that the Server or a proxy gives (#2186).
  */
 type Answer = "ok" | "ok applied" | "ok invalid" | "ok conflicted" | "ok refused" | "mismatch" | "lost" | "error" | "string" | "other realm" | "not json" | "other schema" | "null"
   | "no receipt" | "empty effect" | "number effect" | "number result" | "saved 503" | "revoked" | "unreadable body"
@@ -381,7 +380,7 @@ const EARLIER: [string, Step[], Both[], Name?][] = [
   ["settled", [{ command: ["ok"] }], [SETTLED]],
   ["settled", [{ command: ["ok applied"] }], [SETTLED], "Acceptance"],
   ["settled", [{ command: ["ok invalid"] }], [SETTLED], "Acceptance"],
-  ["settled", [{ command: ["ok conflicted"] }], [SETTLED], "Rejection"],
+  ["settled", [{ command: ["ok conflicted"] }], [SETTLED]],
   ["settled", [{ command: ["ok refused"] }], [SETTLED]],
   ["refused", [{ command: ["422"], refusal: true }], [REFUSED], "Acceptance"],
   ["refused", [{ command: ["409"], refusal: true }], [REFUSED], "Acceptance"],
