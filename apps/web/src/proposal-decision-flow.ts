@@ -166,6 +166,17 @@ function retry(kind: DecisionKind, target: DecisionTarget): Promise<DecisionResp
 }
 
 /**
+ * A rejection of the `fetch` of the command send. The flow reads no class, code, or field of the rejected value: it
+ * reads the class of an error only when the `fetch` gave a response.
+ */
+class FetchRejection {
+  readonly value: unknown;
+  constructor(value: unknown) {
+    this.value = value;
+  }
+}
+
+/**
  * An unknown delivery of the command: the request went, and no answer of the Server came. It keeps the value that the
  * send threw, which the caller gets as it is (change 9). The flow reads no field of that value.
  */
@@ -278,12 +289,21 @@ async function decideLocked(kind: DecisionKind, target: DecisionTarget, values: 
   const frozen = flight;
   const submit = async () => {
     const attempt = await beginAcceptanceAttempt(workspace, frozen);
+    // The mark of a rejection of the `fetch` of the command: no response came (change 3).
+    const fetchImpl: typeof fetch = async (input, init) => {
+      try { return await target.fetchImpl(input, init); } catch (value) { throw new FetchRejection(value); }
+    };
     let response: DecisionResponse;
     try {
       response = await kind.send({ baseUrl: target.baseUrl, projectId, proposalId: frozen.proposalId,
-        fetchImpl: target.fetchImpl, idempotencyKey: frozen.idempotencyKey, antiForgery: frozen.nonce ?? "",
+        fetchImpl, idempotencyKey: frozen.idempotencyKey, antiForgery: frozen.nonce ?? "",
         request: frozen.request });
     } catch (error) {
+      if (error instanceof FetchRejection) {
+        await finishAcceptanceAttempt(workspace.database, attempt.id,
+          { kind: "delivery_unknown", evidence: "connection_lost" });
+        throw new UnknownDelivery(error.value);
+      }
       if (error instanceof StoryOSProtocolError && error.code === "command_http_error") {
         const refusal = await kind.refusal?.(target, frozen, error);
         const problem = attempt.ordinal === 1

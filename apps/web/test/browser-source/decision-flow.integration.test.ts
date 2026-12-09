@@ -2,7 +2,7 @@ import { expect, it } from "vitest";
 
 import proposalFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-proposal.json";
 import rejectionFixture from "../../../../generated/golden-wire/storyos-public-release-1/reject-proposal-operations.json";
-import { digestAcceptProposal, digestRejectProposalOperations }
+import { digestAcceptProposal, digestRejectProposalOperations, StoryOSProtocolError }
   from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import type { AcceptProposalRequest, RejectProposalOperationsRequest }
   from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
@@ -32,10 +32,12 @@ const OTHER_VALUE = id(6);
  * and a Receipt with no Project Scope. `no effect or result`, `no result`, and `no effect` have no `effect`, no
  * `receipt.result`, or neither. `empty result` has the empty text as `receipt.result` and as the kind of `effect`.
  * `empty effect` has `effect: {}` and no `receipt.result`. `number effect` has the number 5 as `effect` and no
- * `receipt.result`. `number result` has the number 1 as `receipt.result` and as the kind of `effect`.
+ * `receipt.result`. `number result` has the number 1 as `receipt.result` and as the kind of `effect`. `saved 503` is a
+ * fetch that throws the HTTP 503 error of an earlier command, `revoked` is a fetch that throws a revoked `Proxy`, and
+ * `unreadable body` is an HTTP 200 answer whose body read fails with a `TypeError`.
  */
 type Answer = "ok" | "mismatch" | "lost" | "error" | "string" | "other realm" | "not json" | "other schema" | "null"
-  | "no receipt" | "empty effect" | "number effect" | "number result"
+  | "no receipt" | "empty effect" | "number effect" | "number result" | "saved 503" | "revoked" | "unreadable body"
   | "no project scope" | "no effect or result" | "no result" | "no effect" | "empty result" | keyof typeof PROBLEMS;
 const PROBLEMS = {
   "401": [401, "authentication_required"], "403 site": [403, "request_site_refused"],
@@ -108,13 +110,6 @@ const OTHER: Record<Name, Name> = { Acceptance: "Rejection", Rejection: "Accepta
 type Step = { kind?: "other"; call?: "retry"; value?: "other"; operation?: "other"; challenge?: Answer[];
   command?: Answer[]; refusal?: true };
 
-/**
- * As the Server, for the one Proposal of the test: the Challenge route of the Project, the command route of the kind
- * of the current step, and the read of the Proposal. Each other request goes to `unexpected`. A Challenge gives one
- * nonce for each key, and a command must have the nonce of its key. The answers come in order from the queues of the
- * current step. A read gives the recorded refusal of the last command when the step has `refusal`: the refusal that
- * the Server records for the HTTP status of that answer.
- */
 /** The `Error` constructor of a frame: an `Error` of another realm, for which `instanceof Error` is false. */
 function frameError(): ErrorConstructor {
   const frame = document.createElement("iframe");
@@ -124,12 +119,26 @@ function frameError(): ErrorConstructor {
   return constructor;
 }
 
-/** The text of the result of a call: the message of an `Error` of the page, or the type and text of another value. */
+/**
+ * The text of the result of a call: the message of an `Error` of the page, or the type and text of another value. A
+ * revoked `Proxy` throws at each read.
+ */
 function thrown(error: unknown): string {
-  return `throws ${error instanceof Error ? error.message
-    : `value ${Object.prototype.toString.call(error)} ${String(error)}`}`;
+  try {
+    return `throws ${error instanceof Error ? error.message
+      : `value ${Object.prototype.toString.call(error)} ${String(error)}`}`;
+  } catch {
+    return "throws a value that cannot be read";
+  }
 }
 
+/**
+ * As the Server, for the one Proposal of the test: the Challenge route of the Project, the command route of the kind
+ * of the current step, and the read of the Proposal. Each other request goes to `unexpected`. A Challenge gives one
+ * nonce for each key, and a command must have the nonce of its key. The answers come in order from the queues of the
+ * current step. A read gives the recorded refusal of the last command when the step has `refusal`: the refusal that
+ * the Server records for the HTTP status of that answer.
+ */
 function fakeServer(workspace: EditorReadyState) {
   const project = `/api/v1/projects/${workspace.partition.project_scope.project_id}`;
   const sent: string[] = [];
@@ -142,11 +151,31 @@ function fakeServer(workspace: EditorReadyState) {
   let correlation = "";
   let status = 0;
   const queue = { challenge: [] as Answer[], command: [] as Answer[] };
+  /** The last value that the `fetch` threw. */
+  let rejected: unknown;
+  // An HTTP error of an earlier command, which the `fetch` throws with no response.
+  // The type file of the client declares no arguments of the constructor, so the fields come after it.
+  const saved = Object.assign(new StoryOSProtocolError(), { code: "command_http_error", status: 503,
+    message: "StoryOS command failed with HTTP 503", responseBody: problemBody("project_store_unavailable") });
+  const reject = (value: unknown): never => {
+    rejected = value;
+    throw value;
+  };
   function failed(item: Answer): Response | undefined {
-    if (item === "lost") throw new TypeError("Connection lost");
-    if (item === "error") throw new Error("Request failed");
-    if (item === "string") throw "offline";
-    if (item === "other realm") throw new (frameError())("offline");
+    if (item === "lost") reject(new TypeError("Connection lost"));
+    if (item === "error") reject(new Error("Request failed"));
+    if (item === "string") reject("offline");
+    if (item === "other realm") reject(new (frameError())("offline"));
+    if (item === "saved 503") reject(saved);
+    if (item === "revoked") {
+      const { proxy, revoke } = Proxy.revocable({}, {});
+      revoke();
+      reject(proxy);
+    }
+    if (item === "unreadable body") {
+      return new Response(new ReadableStream({ start: (controller) => controller.error(new TypeError("Body read failed")) }),
+        { status: 200 });
+    }
     if (item === "null") return jsonResponse(null);
     if (item === "not json") return new Response("invalid JSON", { status: 200 });
     if (!(item in PROBLEMS)) return undefined;
@@ -213,7 +242,7 @@ function fakeServer(workspace: EditorReadyState) {
     unexpected.push(`${method} ${path}`);
     throw new Error(`Unexpected request: ${method} ${path}`);
   };
-  return { fetchImpl, sent, commands, answered, unexpected,
+  return { fetchImpl, sent, commands, answered, unexpected, rejected: () => rejected,
     /** Gives the answers of the next step, a call of `kind`. */
     script(next: Step, kind: Kind) {
       step = next;
@@ -278,7 +307,8 @@ type Both = string | Record<Name, string>;
  * One cell of the table: the stored state of the decision (made by the `setup` steps), the call, and the answers. A
  * cell with `only` cannot occur for the other kind. `change` names the change of #2180 that the cell proves.
  */
-type Cell = Step & { state: string; setup?: Step[]; only?: Name; change?: number;
+/** `same`: the call throws the last value that the `fetch` threw, the same value and not a copy. */
+type Cell = Step & { state: string; setup?: Step[]; only?: Name; change?: number; same?: true;
   sent: Both; result: Both; stored: (Both)[] };
 
 const SENT = "challenge, command";
@@ -392,11 +422,20 @@ const CELLS: Cell[] = [
   { state: "none", command: ["no effect"], change: 10, sent: SENT, result: MISMATCH, stored: [FROZEN_NONCE] },
   { state: "none", command: ["empty result"], change: 10, sent: SENT, result: "returns", stored: [SETTLED] },
   { state: "none", command: ["empty effect"], change: 10, sent: SENT, result: MISMATCH, stored: [FROZEN_NONCE] },
-  { state: "none", command: ["other realm", "other realm"], change: 9, sent: `${SENT}, command`,
+  { state: "none", command: ["other realm", "other realm"], change: 9, same: true, sent: `${SENT}, command`,
     result: "throws value [object Error] Error: offline",
     stored: [`${UNKNOWN} | attempts connection_lost, connection_lost`] },
   { state: "none", command: ["number effect"], change: 10, sent: SENT, result: MISMATCH, stored: [FROZEN_NONCE] },
   { state: "none", command: ["number result"], change: 10, sent: SENT, result: MISMATCH, stored: [FROZEN_NONCE] },
+  // The cells of round 3: a rejection of the `fetch` is an unknown delivery, and the flow reads nothing of the value.
+  { state: "none", command: ["saved 503", "ok"], change: 3, sent: `${SENT}, command`, result: "returns",
+    stored: ["own | settled | delivery frozen | no flight | attempts connection_lost, response_observed"] },
+  { state: "none", command: ["saved 503", "saved 503"], change: 3, same: true, sent: `${SENT}, command`,
+    result: HTTP(503), stored: [`${UNKNOWN} | attempts connection_lost, connection_lost`] },
+  { state: "none", command: ["lost", "revoked"], change: 9, same: true, sent: `${SENT}, command`,
+    result: "throws a value that cannot be read", stored: [`${UNKNOWN} | attempts connection_lost, connection_lost`] },
+  { state: "none", command: ["unreadable body", "ok"], sent: `${SENT}, command`, result: "returns",
+    stored: ["own | settled | delivery frozen | no flight | attempts connection_lost, response_observed"] },
 ];
 
 const answers = (step: Step) => [step.call ?? "first call", step.value === "other" ? "other value" : "",
@@ -426,10 +465,15 @@ for (const cell of CELLS) {
         const commandsFrom = server.commands.length;
         server.script(cell, kind);
         let returned: unknown;
+        let caught: unknown;
         const result = await run(kind, workspace, server.fetchImpl, cell).then((value) => {
           returned = value;
           return "returns";
-        }, (error: unknown) => thrown(error));
+        }, (error: unknown) => {
+          caught = error;
+          return thrown(error);
+        });
+        if (cell.same) expect(caught === server.rejected()).toBe(true);
         const both = (value: Both) => (typeof value === "string" ? value : value[name])
           .replaceAll("{W}", name).replaceAll("{unresolved}", kind.unresolved);
         expect({ sent: server.sent.slice(from).join(", "), result, stored: await stored(workspace, kind),
