@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import type { GetAgentRunResponse } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import {
-  createAssistantRequestRecord, type RequestReference, type RequestSnapshot, type SendInput,
+  createAssistantRequestRecord, resultText, type RequestReference, type RequestSnapshot, type SendInput,
 } from "../../src/assistant-request-record.ts";
 import { runWatchFake } from "../browser-source/run-watch-fake.ts";
 
@@ -63,9 +63,9 @@ const openedChange = (run: object) => ({ ...run, decision: { ...CHANGE, location
 const SOURCE = { ...proposal, project_scope: scope, proposal: { ...proposal.proposal, proposal_id: PROPOSAL,
   source: { kind: "agent_run_decision", run_id: RUN, decision_id: id("112") } } };
 /** The read of a Conversation with one Run, `runId`: a settled Run, or a working Run with no result. */
-const conversationRead = (conversationId: string, runId: string, working = false) => ({ ...conversation,
-  project_scope: scope, conversation_id: conversationId, completeness: "complete",
-  runs: [{ ...conversation.runs[0], run_id: runId, chapter_id: CHAPTER, author_message: "Earlier.",
+const conversationRead = (conversationId: string, runId: string, working = false, message = "Earlier.") => ({
+  ...conversation, project_scope: scope, conversation_id: conversationId, completeness: "complete",
+  runs: [{ ...conversation.runs[0], run_id: runId, chapter_id: CHAPTER, author_message: message,
     ...working ? { status: "claimed", decision: { kind: "absent" }, results: [] } : {} }] });
 const otherRun = runRead("completed", { run_id: OTHER_RUN, conversation_id: OTHER, decision: DONE.decision });
 const DONE_NEW = { ...DONE, run_id: NEW_RUN };
@@ -374,16 +374,19 @@ const openAnswer = (late: string) => late === OTHER_RUN_READ ? otherRun : conver
 const SETTLED_VIEW = { runId: RUN, conversationId: CONVERSATION, run: "completed", status: "", sending: false,
   opening: undefined };
 const WORKING_OTHER = { ...otherRun, status: "claimed", decision: { kind: "absent" } };
-/** What the panel shows of the record: the view, the author message, and the Run of the answer. */
-const shownOf = (record: Handle) => ({ view: record.view(), message: record.module.snapshot().reference?.message,
-  answer: record.module.snapshot().run?.run_id });
-const LATER_SHOWN = { view: SETTLED_VIEW, message: "Earlier.", answer: RUN };
-/** Selects `OTHER` with `late` held, then selects `CONVERSATION`, whose Run read is `later`. */
-async function selectTwice(server: Server, record: Handle, late: string, later: () => void = () => {},
-  working = false) {
+/** What the panel shows of the record: the view, the author message, the answer, and the lines of the open. */
+const shownOf = (record: Handle) => {
+  const { reference, run } = record.module.snapshot();
+  return { view: record.view(), message: reference?.message, answer: run === undefined ? undefined : resultText(run),
+    opened: reference?.opened };
+};
+const LATER_SHOWN = { view: { ...SETTLED_VIEW, runId: NEW_RUN }, message: "Later.", answer: "Later answer.",
+  opened: { conversationId: CONVERSATION, firstRunId: NEW_RUN, truncated: false } };
+/** Selects `OTHER` with `late` held, then selects `CONVERSATION`, whose newest Run is now `NEW_RUN`. */
+async function selectTwice(server: Server, record: Handle, late: string, { working = false } = {}) {
   const held = holdOpen(server, late, working);
-  server.serve(OPEN(CONVERSATION), conversationRead(CONVERSATION, RUN));
-  later();
+  server.serve(OPEN(CONVERSATION), conversationRead(CONVERSATION, NEW_RUN, false, "Later."));
+  server.serve(NEW_RUN_READ, { ...DONE_NEW, decision: { ...DONE.decision, text: "Later answer." } });
   record.module.select(OTHER);
   await until(() => held.state.asked);
   const first = record.module.snapshot().reference?.correlationId;
@@ -493,7 +496,7 @@ describe("the open of a Conversation", () => {
     async (_, late) => {
       const server = fakeServer();
       const record = await settled(server);
-      const { held, first } = await selectTwice(server, record, late!, () => server.serve(RUN_READ, DONE));
+      const { held, first } = await selectTwice(server, record, late!);
       await until(() => record.module.snapshot().reference?.correlationId !== first
         && record.module.snapshot().opening === undefined);
       const selected = shownOf(record);
@@ -505,7 +508,7 @@ describe("the open of a Conversation", () => {
       expect({ selected, shown: shownOf(record), openFailed: record.module.snapshot().openFailed,
         stored: stored(record.storage)?.conversationId, served: server.served, unexpected: server.unexpected })
         .toEqual({ selected: LATER_SHOWN, shown: LATER_SHOWN, openFailed: false, stored: CONVERSATION,
-          served: [RUN_READ, ...late === OTHER_RUN_READ ? [OPEN(OTHER)] : [], late, OPEN(CONVERSATION), RUN_READ],
+          served: [RUN_READ, ...late === OTHER_RUN_READ ? [OPEN(OTHER)] : [], late, OPEN(CONVERSATION), NEW_RUN_READ],
           unexpected: [] });
     });
 
@@ -513,8 +516,7 @@ describe("the open of a Conversation", () => {
     async () => {
       const server = fakeServer();
       const record = await settled(server);
-      const { held, first } = await selectTwice(server, record, OTHER_RUN_READ, () => server.serve(RUN_READ, DONE),
-        true);
+      const { held, first } = await selectTwice(server, record, OTHER_RUN_READ, { working: true });
       await until(() => record.module.snapshot().reference?.correlationId !== first
         && record.module.snapshot().opening === undefined);
 
@@ -524,7 +526,7 @@ describe("the open of a Conversation", () => {
 
       expect({ shown: shownOf(record), watches: server.watch.watches.length, served: server.served,
         unexpected: server.unexpected }).toEqual({ shown: LATER_SHOWN, watches: 0,
-        served: [RUN_READ, OPEN(OTHER), OTHER_RUN_READ, OPEN(CONVERSATION), RUN_READ], unexpected: [] });
+        served: [RUN_READ, OPEN(OTHER), OTHER_RUN_READ, OPEN(CONVERSATION), NEW_RUN_READ], unexpected: [] });
     });
 
   it("opens the Run Watch of the working newest Run of an open only after its Run read, and reads that Run one time",
