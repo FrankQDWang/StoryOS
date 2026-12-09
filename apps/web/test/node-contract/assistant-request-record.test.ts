@@ -1067,3 +1067,116 @@ describe("a full browser storage", () => {
       view: { ...SETTLED_VIEW, status: SEND_FAILED }, served: [RUN_READ, TREE, CHALLENGE], unexpected: [] });
   });
 });
+
+/** What the panel shows after the open of the Conversation of the address, and each request that went. */
+const addressed = (record: Handle, server: Server, hidden?: string) => ({ conversationId: record.view().conversationId,
+  status: record.view().status, ...hidden === undefined ? {} : { hidden }, served: server.served,
+  unexpected: server.unexpected });
+const serveOther = (server: Server) => {
+  server.serve(OPEN(OTHER), conversationRead(OTHER, OTHER_RUN));
+  server.serve(OTHER_RUN_READ, otherRun);
+};
+const OPENS = [OPEN(OTHER), OTHER_RUN_READ];
+const OPENED_ADDRESS = { conversationId: OTHER, status: "", unexpected: [] };
+/**
+ * Starts a module on the stored record `STORED` and ends its first Run read with `pagehide`. Gives the status of the
+ * hidden page.
+ */
+async function hideFirstRead(server: Server, address: "before" | "after") {
+  const held = server.hold(RUN_READ);
+  const record = begin(server, { record: STORED });
+  if (address === "before") record.module.openAddressed(OTHER);
+  await until(() => held.state.asked);
+  record.page("pagehide");
+  held.give(DONE);
+  await quiet();
+  if (address === "after") record.module.openAddressed(OTHER);
+  await quiet();
+  return { record, hidden: record.view().status };
+}
+/** `pageshow` with a Run read that answers `DONE`, and the open of `OTHER`. */
+async function show(record: Handle, server: Server) {
+  server.serve(RUN_READ, DONE);
+  serveOther(server);
+  record.page("pageshow");
+  await until(() => record.view().conversationId === OTHER || record.view().status !== "");
+  await quiet();
+}
+// Each way that the first Run read of the stored record ends, and the open of the Conversation of the address. A read
+// that `pagehide` ended is neither an answer nor a failure, so the open waits for the read of `pageshow` (#2166).
+const ADDRESS_CASES: [string, (server: Server) => Promise<object>, object][] = [
+  ["the first Run read answers", async (server) => {
+    server.serve(RUN_READ, DONE);
+    serveOther(server);
+    const record = begin(server, { record: STORED });
+    record.module.openAddressed(OTHER);
+    await until(() => record.view().conversationId === OTHER);
+    return addressed(record, server);
+  }, { ...OPENED_ADDRESS, served: [RUN_READ, ...OPENS] }],
+  ["the first Run read fails", async (server) => {
+    server.serve(RUN_READ, () => json(NOT_FOUND, 404));
+    const record = begin(server, { record: STORED });
+    record.module.openAddressed(OTHER);
+    await until(() => record.view().status !== "");
+    await quiet();
+    return addressed(record, server);
+  }, { conversationId: CONVERSATION, status: "请求结果暂不可读取，请稍后检查。", served: [RUN_READ], unexpected: [] }],
+  ["the search of the Run ID finds the Run", async (server) => {
+    server.serve(SEARCH_READ, activity(SEARCH.correlationId, RUN));
+    server.serve(RUN_READ, DONE);
+    serveOther(server);
+    const record = begin(server, { record: SEARCH });
+    record.module.openAddressed(OTHER);
+    await until(() => record.view().conversationId === OTHER);
+    return addressed(record, server);
+  }, { ...OPENED_ADDRESS, served: [SEARCH_READ, RUN_READ, ...OPENS] }],
+  ["the search of the Run ID finds no Run while the page shows", async (server) => {
+    server.serve(SEARCH_READ, activity(id("199"), RUN));
+    const record = begin(server, { record: SEARCH });
+    record.module.openAddressed(OTHER);
+    await until(() => record.view().status === "找不到这段对话。");
+    await quiet();
+    return addressed(record, server);
+  }, { conversationId: undefined, status: "找不到这段对话。", served: [SEARCH_READ], unexpected: [] }],
+  ["no stored record", async (server) => {
+    serveOther(server);
+    const record = begin(server);
+    record.module.openAddressed(OTHER);
+    await until(() => record.view().conversationId === OTHER);
+    return addressed(record, server);
+  }, { ...OPENED_ADDRESS, served: OPENS }],
+  ["`pagehide` ends the first Run read and `pageshow` follows", async (server) => {
+    const { record, hidden } = await hideFirstRead(server, "before");
+    await show(record, server);
+    return addressed(record, server, hidden);
+  }, { ...OPENED_ADDRESS, hidden: "", served: [RUN_READ, RUN_READ, ...OPENS] }],
+  ["`pagehide` ends the first Run read and the module ends before `pageshow`", async (server) => {
+    const { record, hidden } = await hideFirstRead(server, "before");
+    record.close();
+    await quiet();
+    return addressed(record, server, hidden);
+  }, { conversationId: CONVERSATION, status: "", hidden: "", served: [RUN_READ], unexpected: [] }],
+  ["a second `pagehide` ends the Run read of `pageshow`", async (server) => {
+    const { record } = await hideFirstRead(server, "before");
+    const held = server.hold(RUN_READ);
+    record.page("pageshow");
+    await until(() => held.state.asked);
+    record.page("pagehide");
+    held.give(DONE);
+    await quiet();
+    const hidden = record.view().status;
+    await show(record, server);
+    return addressed(record, server, hidden);
+  }, { ...OPENED_ADDRESS, hidden: "", served: [RUN_READ, RUN_READ, RUN_READ, ...OPENS] }],
+  ["`openAddressed` comes after `pagehide` and before `pageshow`", async (server) => {
+    const { record, hidden } = await hideFirstRead(server, "after");
+    await show(record, server);
+    return addressed(record, server, hidden);
+  }, { ...OPENED_ADDRESS, hidden: "", served: [RUN_READ, RUN_READ, ...OPENS] }],
+];
+
+describe("the open of the Conversation of the address", () => {
+  it.each(ADDRESS_CASES)("when %s", async (_, step, expected) => {
+    expect(await step(fakeServer())).toEqual(expected);
+  });
+});
