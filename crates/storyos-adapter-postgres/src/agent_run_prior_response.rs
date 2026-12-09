@@ -41,12 +41,6 @@ impl PriorCall {
     }
 }
 
-/// The call identifier, the name, and the arguments that `PriorCall::of` gives for `item`.
-#[cfg(test)]
-pub(crate) fn prior_call(item: &serde_json::Value) -> Option<(String, String, String)> {
-    PriorCall::of(item).map(|call| (call.call_id, call.name, call.arguments))
-}
-
 /// The bound response that a request continues.
 pub(crate) struct PriorResponse {
     decision_id: Option<String>,
@@ -190,3 +184,5 @@ impl PriorResponse {
 #[cfg(test)]
 #[path = "agent_run_prior_response_tests.rs"]
 mod tests;
+#[cfg(test)]
+pub(crate) use tests::prior_call;
