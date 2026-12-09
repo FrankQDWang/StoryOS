@@ -28,10 +28,11 @@ const OTHER_VALUE = id(6);
  * error, `string` is a fetch that rejects with a string, `other schema` is an answer with another schema and no
  * Receipt, and a status names an HTTP error answer of `PROBLEMS`. `null`, `no receipt`, and `no project scope` are
  * HTTP 200 answers that do not have each field that the check reads: the JSON value null, an answer with no Receipt,
- * and a Receipt with no Project Scope.
+ * and a Receipt with no Project Scope. `no effect or result`, `no result`, and `no effect` have no `effect`, no
+ * `receipt.result`, or neither.
  */
 type Answer = "ok" | "mismatch" | "lost" | "error" | "string" | "not json" | "other schema" | "null" | "no receipt"
-  | "no project scope" | keyof typeof PROBLEMS;
+  | "no project scope" | "no effect or result" | "no result" | "no effect" | keyof typeof PROBLEMS;
 const PROBLEMS = {
   "401": [401, "authentication_required"], "403 site": [403, "request_site_refused"],
   "409": [409, "acceptance_session_ineligible"], "422": [422, "challenge_invalid"], "403": [403, "forbidden"],
@@ -128,9 +129,8 @@ function fakeServer(workspace: EditorReadyState) {
     if (item === "string") throw "offline";
     if (item === "null") return jsonResponse(null);
     if (item === "not json") return new Response("invalid JSON", { status: 200 });
-    if (item === "ok" || item === "mismatch" || item === "other schema" || item === "no receipt"
-      || item === "no project scope") return undefined;
-    const [status, code] = PROBLEMS[item];
+    if (!(item in PROBLEMS)) return undefined;
+    const [status, code] = PROBLEMS[item as keyof typeof PROBLEMS];
     return new Response(problemBody(code), { status, headers: { "content-type": "application/json",
       ...item === "429 wait" ? { "retry-after": "5" } : {} } });
   }
@@ -165,7 +165,10 @@ function fakeServer(workspace: EditorReadyState) {
       const bodies: Record<string, unknown> = { ok: answer, mismatch: { ...answer, correlation_id: id(99) },
         "other schema": { ...answer, schema_id: "storyos.command.other.response.v1", receipt: undefined },
         "no receipt": { ...answer, receipt: undefined },
-        "no project scope": { ...answer, receipt: { ...answer.receipt, project_scope: undefined } } };
+        "no project scope": { ...answer, receipt: { ...answer.receipt, project_scope: undefined } },
+        "no effect or result": { ...answer, effect: undefined, receipt: { ...answer.receipt, result: undefined } },
+        "no result": { ...answer, receipt: { ...answer.receipt, result: undefined } },
+        "no effect": { ...answer, effect: undefined } };
       return jsonResponse(bodies[item]);
     }
     if (method === "GET" && path === `${project}/proposals/${PROPOSAL}`) {
@@ -359,6 +362,10 @@ const CELLS: Cell[] = [
   { state: "none", command: ["null"], change: 10, sent: SENT, result: MISMATCH, stored: [FROZEN_NONCE] },
   { state: "none", command: ["no receipt"], change: 10, sent: SENT, result: MISMATCH, stored: [FROZEN_NONCE] },
   { state: "none", command: ["no project scope"], change: 10, sent: SENT, result: MISMATCH, stored: [FROZEN_NONCE] },
+  { state: "none", command: ["no effect or result"], change: 10, sent: SENT, result: MISMATCH,
+    stored: [FROZEN_NONCE] },
+  { state: "none", command: ["no result"], change: 10, sent: SENT, result: MISMATCH, stored: [FROZEN_NONCE] },
+  { state: "none", command: ["no effect"], change: 10, sent: SENT, result: MISMATCH, stored: [FROZEN_NONCE] },
 ];
 
 const answers = (step: Step) => [step.call ?? "first call", step.value === "other" ? "other value" : "",

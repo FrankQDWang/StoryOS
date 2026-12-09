@@ -318,7 +318,7 @@ async function decideLocked(kind: DecisionKind, target: DecisionTarget, values: 
       || receipt?.project_scope?.owner_user_id !== frozen.project_scope.owner_user_id
       || receipt?.project_scope?.project_id !== frozen.project_scope.project_id
       || answer?.author_command_admission_id !== receipt?.author_command_admission_id
-      || receipt?.result !== answer?.effect?.kind
+      || !nonEmpty(receipt?.result) || receipt?.result !== answer?.effect?.kind
       || receipt?.proposal_id !== frozen.proposalId
       || receipt?.proposal_revision_id !== input.proposal_revision_id
       || receipt?.idempotency_key !== frozen.idempotencyKey
