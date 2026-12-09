@@ -373,6 +373,18 @@ function holdOpen(server: Server, late: string) {
 const openAnswer = (late: string) => late === OTHER_RUN_READ ? otherRun : conversationRead(OTHER, OTHER_RUN);
 const SETTLED_VIEW = { runId: RUN, conversationId: CONVERSATION, run: "completed", status: "", sending: false,
   opening: undefined };
+const WORKING_OTHER = { ...otherRun, status: "claimed", decision: { kind: "absent" } };
+/** Selects `OTHER` with `late` held, then selects `CONVERSATION`, whose Run read is `later`. */
+async function selectTwice(server: Server, record: Handle, late: string, later: () => void = () => {}) {
+  const held = holdOpen(server, late);
+  server.serve(OPEN(CONVERSATION), conversationRead(CONVERSATION, RUN));
+  later();
+  record.module.select(OTHER);
+  await until(() => held.state.asked);
+  const first = record.module.snapshot().reference?.correlationId;
+  record.module.select(CONVERSATION);
+  return { held, first };
+}
 
 describe("the open of a Conversation", () => {
   it.each(OPEN_READS)("shows the later selection when %s of the earlier selection answers after it", async (_, late) => {
@@ -471,6 +483,97 @@ describe("the open of a Conversation", () => {
           opening: undefined }, served: 3, watches: 0 },
         again: [OTHER_RUN_READ, OTHER_WATCH], unexpected: [] });
     });
+
+  it.each(OPEN_READS)("shows the later selection when %s of the earlier selection answers during the later open",
+    async (_, late) => {
+      const server = fakeServer();
+      const record = await settled(server);
+      let later: ReturnType<typeof gate> | undefined;
+      const { held } = await selectTwice(server, record, late!, () => { later = server.hold(RUN_READ); });
+      await until(() => later!.state.asked);
+
+      held.give(openAnswer(late!));
+      await until(() => held.state.answered);
+      await quiet();
+      const during = record.view();
+      later!.give(DONE);
+      await until(() => record.view().opening === undefined);
+
+      expect({ during, view: record.view(), stored: stored(record.storage)?.conversationId,
+        unexpected: server.unexpected }).toEqual({ during: { ...SETTLED_VIEW, opening: CONVERSATION },
+        view: SETTLED_VIEW, stored: CONVERSATION, unexpected: [] });
+    });
+
+  it.each(OPEN_READS)("changes nothing when %s of the earlier selection fails after a later selection",
+    async (_, late) => {
+      const server = fakeServer();
+      const record = await settled(server);
+      const { held, first } = await selectTwice(server, record, late!, () => server.serve(RUN_READ, DONE));
+      await until(() => record.module.snapshot().reference?.correlationId !== first
+        && record.module.snapshot().opening === undefined);
+
+      held.give({ ...NOT_FOUND, code: "project_store_unavailable" }, 503);
+      await until(() => held.state.answered);
+      await quiet();
+
+      expect({ view: record.view(), openFailed: record.module.snapshot().openFailed,
+        stored: stored(record.storage)?.conversationId, unexpected: server.unexpected }).toEqual({
+        view: SETTLED_VIEW, openFailed: false, stored: CONVERSATION, unexpected: [] });
+    });
+
+  it("opens no Run Watch for the working newest Run of an earlier selection whose Run read answers after a later one",
+    async () => {
+      const server = fakeServer();
+      const record = await settled(server);
+      server.serve(OPEN(OTHER), conversationRead(OTHER, OTHER_RUN, true));
+      const { held, first } = await selectTwice(server, record, OTHER_RUN_READ, () => server.serve(RUN_READ, DONE));
+      await until(() => record.module.snapshot().reference?.correlationId !== first
+        && record.module.snapshot().opening === undefined);
+
+      held.give(WORKING_OTHER);
+      await until(() => held.state.answered);
+      await quiet();
+
+      expect({ view: record.view(), watches: server.watch.watches.length, unexpected: server.unexpected })
+        .toEqual({ view: SETTLED_VIEW, watches: 0, unexpected: [] });
+    });
+
+  it("opens the Run Watch of the working newest Run of an open only after its Run read, and reads that Run one time",
+    async () => {
+      const server = fakeServer();
+      const record = await settled(server);
+      server.serve(OPEN(OTHER), conversationRead(OTHER, OTHER_RUN, true));
+      const held = server.hold(OTHER_RUN_READ);
+      server.watched(OTHER_WATCH);
+      record.module.select(OTHER);
+      await until(() => held.state.asked);
+      await quiet();
+      const reading = { served: [...server.served], watches: server.watch.watches.length };
+
+      held.give(WORKING_OTHER);
+      await until(() => server.watch.watches.length === 1);
+
+      expect({ reading, served: server.served, run: record.view().run, unexpected: server.unexpected }).toEqual({
+        reading: { served: [RUN_READ, OPEN(OTHER), OTHER_RUN_READ], watches: 0 },
+        served: [RUN_READ, OPEN(OTHER), OTHER_RUN_READ, OTHER_WATCH], run: "claimed", unexpected: [] });
+    });
+
+  it.each(OPEN_READS)("keeps the record when %s of an open fails after the end of the module", async (_, late) => {
+    const server = fakeServer();
+    const record = await settled(server);
+    const held = holdOpen(server, late!);
+    record.module.select(OTHER);
+    await until(() => held.state.asked);
+    const before = stored(record.storage);
+
+    record.close();
+    held.give(NOT_FOUND, 404);
+    await until(() => held.state.answered);
+    await quiet();
+
+    expect({ stored: stored(record.storage), unexpected: server.unexpected }).toEqual({ stored: before,
+      unexpected: [] });
+  });
 
   it.each(OPEN_READS)("applies no answer of %s after the end of the module", async (_, late) => {
     const server = fakeServer();
@@ -572,6 +675,49 @@ describe("a send", () => {
 
     record.close();
     held.give(challenge);
+    await until(() => held.state.answered);
+    await quiet();
+
+    expect({ served: server.served, stored: stored(record.storage), unexpected: server.unexpected })
+      .toEqual({ served: [TREE, CHALLENGE], stored: null, unexpected: [] });
+  });
+
+  it("sends the Challenge again with the same key after the wait of a rate limit, and then one command", async () => {
+    const server = fakeServer();
+    const record = begin(server);
+    const keys: string[] = [];
+    const keyed = (answer: () => Response): Answer => (init) => {
+      keys.push((JSON.parse(String(init?.body)) as { idempotency_key: string }).idempotency_key);
+      return answer();
+    };
+    server.serve(TREE, treeRead);
+    server.serve(CHALLENGE, keyed(() => json({ ...NOT_FOUND, code: "challenge_rate_limited" }, 429)),
+      keyed(() => json(challenge)));
+    server.serve(CREATE, accepted);
+    server.serve(NEW_RUN_READ, DONE_NEW);
+    record.send();
+    await until(() => record.timers.pending.size === 1);
+    const waiting = { sending: record.view().sending, served: [...server.served] };
+
+    [...record.timers.pending.values()][0]!.callback();
+    await until(() => record.view().run === "completed");
+
+    expect({ waiting, keys: new Set(keys).size, served: server.served, runId: record.view().runId,
+      unexpected: server.unexpected }).toEqual({ waiting: { sending: true, served: [TREE, CHALLENGE] }, keys: 1,
+      served: [TREE, CHALLENGE, CHALLENGE, CREATE, NEW_RUN_READ], runId: NEW_RUN, unexpected: [] });
+  });
+
+  it("sends no command when the tree read answers after the Challenge and after the end of the module", async () => {
+    const server = fakeServer();
+    const record = begin(server);
+    const held = server.hold(TREE);
+    server.serve(CHALLENGE, challenge);
+    record.send();
+    await until(() => held.state.asked && server.served.includes(CHALLENGE));
+    await quiet();
+
+    record.close();
+    held.give(treeRead);
     await until(() => held.state.answered);
     await quiet();
 
