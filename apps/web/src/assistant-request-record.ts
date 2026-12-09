@@ -877,10 +877,15 @@ export function createAssistantRequestRecord({
       page.addEventListener("pageshow", show);
       const stored = state.reference;
       if (stored === undefined) return;
-      void startFollow(stored, "idle").read("share").finally(() => {
+      const started = startFollow(stored, "idle");
+      // A read that `pagehide` ended is neither an answer nor a failure, so the open of the address waits for the read
+      // of `pageshow` (#2166). A closed or replaced follow gives "none" and ends the wait.
+      const first = (): void => void started.read("share").catch(() => "failure" as const).then((outcome) => {
+        if (outcome === "none" && pageHidden && follow?.follow === started) return first();
         storedReadDone = true;
         if (addressed !== undefined) void open(addressed, CONVERSATION_NOT_FOUND_SENTENCE);
       });
+      first();
     },
     openAddressed(conversationId) {
       if (addressed !== undefined) return;
