@@ -609,6 +609,12 @@ fn damaged_values() -> Vec<(&'static str, Value)> {
     ]
 }
 
+/// A named stored text whose escapes are not complete: the six characters of the escape of
+/// U+0000 and a lone backslash. `main` gave these seven characters.
+const INCOMPLETE_STORED: &str = "\\u0000\\";
+/// `INCOMPLETE_STORED` through the reader: U+0000, and the lone backslash stays one backslash.
+const INCOMPLETE_MODEL: &str = "\0\\";
+
 /// The forms of `escaped_fields` beside the stored, escaped text of `field`, with the result of
 /// `main` for a reader that gives the stored form, and whether `escaped_fields` names the field.
 fn escaped_field_forms(field: &str) -> Vec<(&'static str, Option<Value>, bool)> {
@@ -672,6 +678,24 @@ fn the_run_read_and_a_prior_call_give_the_result_of_main_for_a_form_that_the_wri
             "prior call: {label}"
         );
     }
+    let incomplete = |field: &str| {
+        with(
+            with(message(), field, json!(INCOMPLETE_STORED)),
+            "escaped_fields",
+            json!([field]),
+        )
+    };
+    let items = run_read_items(&record(vec![incomplete("text")]));
+    assert_eq!(
+        items[0].text.as_deref(),
+        Some(INCOMPLETE_MODEL),
+        "Run read: incomplete"
+    );
+    assert_eq!(
+        prior_call(&incomplete("call_id")).map(|call| call.0),
+        Some(INCOMPLETE_MODEL.to_owned()),
+        "prior call: incomplete"
+    );
     let item = with(
         with(message(), "text", json!(7)),
         "escaped_fields",
@@ -765,6 +789,11 @@ async fn the_sql_readers_give_the_result_of_main_for_a_form_that_the_writer_cann
                 MODEL_TEXT.to_owned(),
             ),
         ];
+        cases.push((
+            "a named text whose escapes are not complete",
+            json!({ field: INCOMPLETE_STORED, "escaped_fields": [field] }).to_string(),
+            INCOMPLETE_MODEL.to_owned(),
+        ));
         for (label, escaped, names) in escaped_field_forms(field) {
             let mut item = json!({ field: STORED_TEXT });
             if let Some(escaped) = escaped {
