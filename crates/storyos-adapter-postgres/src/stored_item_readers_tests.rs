@@ -10,6 +10,7 @@ use crate::agent_run_compaction::item_ids;
 use crate::agent_run_preview::preview_items;
 use crate::agent_run_prior_response::prior_call;
 use crate::agent_run_successor::tool_item;
+use crate::agent_run_tool_probe::probe_call_id;
 use crate::create_agent_run::run_read_items;
 use crate::model_attempt_items::encode_items;
 
@@ -216,12 +217,38 @@ fn reader_1_the_run_read_gives_each_field_as_it_is_stored() {
 }
 
 #[test]
-fn reader_1_the_run_read_gives_an_escaped_text_in_its_stored_form() {
-    let items = run_read_items(&record(vec![escaped_item()]));
-    assert_eq!(items.len(), 1);
-    assert_eq!(items[0].text.as_deref(), Some(STORED_TEXT));
-    assert_eq!(items[0].call_id.as_deref(), Some(STORED_TEXT));
-    assert_eq!(items[0].arguments.as_deref(), Some(STORED_TEXT));
+fn reader_1_the_run_read_gives_the_text_of_the_model_and_the_stored_item_id() {
+    let item = encode_items(&[NativeStreamItem {
+        item_id: MODEL_TEXT.to_owned(),
+        role: StreamItemRole::Tool,
+        state: StreamItemState::Complete,
+        text: Some(format!("text {MODEL_TEXT}")),
+        summary: Some(format!("summary {MODEL_TEXT}")),
+        call_id: Some(format!("call {MODEL_TEXT}")),
+        arguments: Some(format!("arguments {MODEL_TEXT}")),
+        refusal: Some(format!("refusal {MODEL_TEXT}")),
+        native_type: Some("function_call".to_owned()),
+        name: None,
+    }])[0]
+        .clone();
+    let items = run_read_items(&record(vec![item]));
+    let model = |field: &str| Some(format!("{field} {MODEL_TEXT}"));
+    assert_eq!(
+        items,
+        vec![AgentRunStreamItem {
+            // The identifier stays as the record stores it: the read also gives the preserved
+            // item identifiers of a compaction in their stored form.
+            item_id: STORED_TEXT.to_owned(),
+            role: "tool".to_owned(),
+            state: "complete".to_owned(),
+            phase: "complete".to_owned(),
+            text: model("text"),
+            summary: model("summary"),
+            call_id: model("call"),
+            arguments: model("arguments"),
+            refusal: model("refusal"),
+        }]
+    );
 }
 
 fn preview(item_id: &str, role: StreamItemRole, text: Option<&str>) -> NativeStreamItem {
@@ -385,11 +412,47 @@ fn reader_3_a_prior_call_needs_a_call_identifier_and_reads_no_role_or_state() {
 }
 
 #[test]
-fn reader_3_a_prior_call_gives_an_escaped_text_in_its_stored_form() {
+fn reader_3_a_prior_call_gives_the_text_of_the_model() {
+    let item = encode_items(&[NativeStreamItem {
+        item_id: "e1".to_owned(),
+        role: StreamItemRole::Tool,
+        state: StreamItemState::Complete,
+        text: None,
+        summary: None,
+        call_id: Some(format!("call {MODEL_TEXT}")),
+        arguments: Some(format!("arguments {MODEL_TEXT}")),
+        refusal: None,
+        native_type: Some("function_call".to_owned()),
+        name: Some(format!("name {MODEL_TEXT}")),
+    }])[0]
+        .clone();
     assert_eq!(
-        prior_call(&escaped_item()),
-        prior(STORED_TEXT, STORED_TEXT, STORED_TEXT)
+        prior_call(&item),
+        prior(
+            &format!("call {MODEL_TEXT}"),
+            &format!("name {MODEL_TEXT}"),
+            &format!("arguments {MODEL_TEXT}")
+        )
     );
+}
+
+#[test]
+fn the_tool_probe_gives_the_call_identifier_of_the_model() {
+    let item = encode_items(&[NativeStreamItem {
+        item_id: "e1".to_owned(),
+        role: StreamItemRole::Tool,
+        state: StreamItemState::Complete,
+        text: None,
+        summary: None,
+        call_id: Some(MODEL_TEXT.to_owned()),
+        arguments: Some("{}".to_owned()),
+        refusal: None,
+        native_type: Some("function_call".to_owned()),
+        name: Some("probe".to_owned()),
+    }])[0]
+        .clone();
+    assert_eq!(probe_call_id(&item), Some(MODEL_TEXT.to_owned()));
+    assert_eq!(probe_call_id(&without(item, "call_id")), None);
 }
 
 #[test]

@@ -101,9 +101,10 @@ pub(crate) async fn read(
     // has a function call of the last RunStep. The place of a text comes from the stored items,
     // which keep the order in which the stream gave each item for the first time. The read proves
     // no order for a stream that gives its items in an order different from the terminal response.
+    // Stored form: the join compares the `call_id` of an item with the stored ToolCall `call_id`.
     let texts = client
         .query(
-            "SELECT attempt.decision_position::text, item->>'text',
+            "SELECT attempt.decision_position::text, item::text,
                     (SELECT COALESCE(min(call.call_position), 2147483647)
                        FROM jsonb_array_elements(attempt.payload->'items')
                             WITH ORDINALITY AS later(other, place)
@@ -129,7 +130,14 @@ pub(crate) async fn read(
     let texts = (texts.iter())
         .map(|row| {
             let before = position(row.get(/*idx*/ 2))?;
-            Ok((position(row.get(/*idx*/ 0))?, before, row.get(/*idx*/ 1)))
+            let item: serde_json::Value =
+                serde_json::from_str(row.get(/*idx*/ 1)).map_err(|_| damaged())?;
+            // The text of the model: the read gives it to the author.
+            let text = crate::model_attempt_items::stored_item(&item)
+                .text
+                .map(|text| text.original().into_owned())
+                .ok_or_else(damaged)?;
+            Ok((position(row.get(/*idx*/ 0))?, before, text))
         })
         .collect::<Result<Vec<(u64, u64, String)>, CreateAgentRunError>>()?;
     let revisions = [
