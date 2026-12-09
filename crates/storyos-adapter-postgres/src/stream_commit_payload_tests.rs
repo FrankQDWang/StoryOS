@@ -7,7 +7,7 @@ use storyos_core::{
     StreamItemRole, StreamItemState,
 };
 
-use crate::agent_run_observation::encode_items;
+use crate::model_attempt_items::encode_items;
 use crate::shared_tests::author_edit::AUTHOR_EDIT_TEST_LOCK;
 use crate::shared_tests::command_sequence_support::stores;
 use crate::shared_tests::json_row::json_of;

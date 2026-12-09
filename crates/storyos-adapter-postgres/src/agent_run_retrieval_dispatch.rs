@@ -11,9 +11,7 @@ use storyos_core::{
 };
 use uuid::Uuid;
 
-use crate::agent_run_observation::{
-    CreateResult, CreateSettlement, encode_items, persist_create_result,
-};
+use crate::agent_run_observation::{CreateResult, CreateSettlement, persist_create_result};
 use crate::agent_run_retrieval::{
     RecordedRetrieval, RetrievalAdvance, RetrievalRunWrite, SettledRetrieval, decide, settle,
 };
@@ -402,7 +400,7 @@ impl RetrievedResult {
                 batch_evidence: None,
             });
         };
-        let items = encode_items(&response.items);
+        let items = crate::model_attempt_items::encode_items(&response.items);
         let complete = response
             .items
             .iter()

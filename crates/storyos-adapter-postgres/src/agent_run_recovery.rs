@@ -203,7 +203,7 @@ pub(crate) async fn record_cancelled_create(
             Some(crate::provider_evidence::encode_cache_use(
                 response.cache_use,
             )),
-            Some(crate::agent_run_observation::encode_items(&response.items)),
+            Some(crate::model_attempt_items::encode_items(&response.items)),
         ),
         Observation::NotSubmitted
         | Observation::Rejected { .. }

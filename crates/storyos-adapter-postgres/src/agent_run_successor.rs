@@ -12,6 +12,7 @@ use storyos_core::{
 use uuid::Uuid;
 
 use crate::agent_run_work::{RunPhaseRow, complete_unavailable, update_run};
+use crate::model_attempt_items::StoredRole;
 
 /// The error of a successor record with no text in a required field.
 const INCOMPLETE: &str = "The successor record is incomplete";
@@ -72,12 +73,9 @@ pub(crate) fn conditions(
 
 /// Whether the stored Model Attempt record `payload` has a committed Tool item.
 pub(crate) fn tool_item(payload: &serde_json::Value) -> bool {
-    payload
-        .get("items")
-        .and_then(serde_json::Value::as_array)
-        .into_iter()
-        .flatten()
-        .any(|item| matches!(text(item, "role"), Some("tool")))
+    crate::model_attempt_items::stored_items(payload)
+        .iter()
+        .any(|item| item.role == Some(StoredRole::Known(storyos_core::StreamItemRole::Tool)))
 }
 
 /// The fake profile scripts a successor by the author message. A capture has no author message,

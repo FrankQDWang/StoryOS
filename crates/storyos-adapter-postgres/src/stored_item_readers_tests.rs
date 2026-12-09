@@ -7,11 +7,11 @@ use storyos_application::AgentRunStreamItem;
 use storyos_core::{NativeStreamItem, StreamItemRole, StreamItemState};
 
 use crate::agent_run_compaction::item_ids;
-use crate::agent_run_observation::encode_items;
 use crate::agent_run_preview::preview_items;
 use crate::agent_run_prior_response::PriorCall;
 use crate::agent_run_successor::tool_item;
 use crate::create_agent_run::read::run_read_items;
+use crate::model_attempt_items::encode_items;
 
 /// A complete assistant message as the writer stores it.
 fn message() -> Value {

@@ -4,7 +4,6 @@ use storyos_application::{
 };
 use storyos_core::{
     AgentDecisionKind, AgentDecisionOutcome, NativeStreamItem, ProseChangeCandidate,
-    StreamItemRole, StreamItemState,
 };
 use uuid::Uuid;
 
@@ -65,7 +64,7 @@ pub(crate) async fn persist_create_result(
         ),
     };
     let mut payload = retained_payload;
-    payload["items"] = merge_items(payload["items"].take(), result.items);
+    crate::model_attempt_items::merge_record_items(&mut payload, result.items);
     payload["decision"] = match (&result.outcome, decision_id.as_deref()) {
         (
             AgentDecisionOutcome::Decision {
@@ -259,88 +258,6 @@ pub(crate) async fn open_selected_proposal(
         )
         .await
     }
-}
-
-/// Keeps the committed stream items in order. An item with a known item ID replaces that item.
-pub(crate) fn merge_items(
-    committed: serde_json::Value,
-    events: &[NativeStreamItem],
-) -> serde_json::Value {
-    let mut items = match committed {
-        serde_json::Value::Array(items) => items,
-        serde_json::Value::Null
-        | serde_json::Value::Bool(_)
-        | serde_json::Value::Number(_)
-        | serde_json::Value::String(_)
-        | serde_json::Value::Object(_) => Vec::new(),
-    };
-    for event in events.iter().map(encode_item) {
-        match items
-            .iter_mut()
-            .find(|item| item["item_id"] == event["item_id"])
-        {
-            Some(item) => *item = event,
-            None => items.push(event),
-        }
-    }
-    serde_json::Value::Array(items)
-}
-
-pub(crate) fn encode_items(items: &[NativeStreamItem]) -> serde_json::Value {
-    items.iter().map(encode_item).collect()
-}
-
-fn encode_item(item: &NativeStreamItem) -> serde_json::Value {
-    let phase = match item.state {
-        StreamItemState::Provisional => "provisional",
-        StreamItemState::Complete => "complete",
-        StreamItemState::Incomplete => "incomplete",
-        StreamItemState::Failed => "failed",
-        StreamItemState::Cancelled => "cancelled",
-        StreamItemState::Unknown => "unknown",
-    };
-    let mut escaped_fields = Vec::new();
-    let mut field = |name: &'static str, value: Option<&str>| {
-        storable_text(value).map(|(text, escaped)| {
-            if escaped {
-                escaped_fields.push(name);
-            }
-            text
-        })
-    };
-    let mut encoded = serde_json::json!({
-        "item_id": field("item_id", Some(item.item_id.as_str())),
-        "role": match item.role {
-            StreamItemRole::Assistant => "assistant",
-            StreamItemRole::Tool => "tool",
-        },
-        "state": phase,
-        "phase": phase,
-        "text": field("text", item.text.as_deref()),
-        "summary": field("summary", item.summary.as_deref()),
-        "call_id": field("call_id", item.call_id.as_deref()),
-        "arguments": field("arguments", item.arguments.as_deref()),
-        "refusal": field("refusal", item.refusal.as_deref()),
-        "native_type": field("native_type", item.native_type.as_deref()),
-        "name": field("name", item.name.as_deref())
-    });
-    if !escaped_fields.is_empty() {
-        encoded["escaped_fields"] = serde_json::json!(escaped_fields);
-    }
-    encoded
-}
-
-/// The text of one native item field in a form that a `jsonb` value can keep, and whether the
-/// form is escaped. PostgreSQL refuses U+0000 in `jsonb`, so a model text with U+0000 is kept
-/// as evidence in an escaped form: each backslash becomes two backslashes, and each U+0000
-/// becomes the six characters `\u0000`. The item names each escaped field in
-/// `escaped_fields`, so the original text stays recoverable.
-fn storable_text(text: Option<&str>) -> Option<(String, bool)> {
-    let text = text?;
-    if !text.contains('\0') {
-        return Some((text.to_owned(), false));
-    }
-    Some((text.replace('\\', "\\\\").replace('\0', "\\u0000"), true))
 }
 
 pub(crate) fn encode_decision(

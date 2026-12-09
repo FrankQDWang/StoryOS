@@ -9,6 +9,7 @@ use storyos_application::{
 
 use crate::agent_run_tool_authority::damaged;
 use crate::agent_run_work::complete_unavailable;
+use crate::model_attempt_items::ItemText;
 
 /// The record that names the prior response of a request.
 #[derive(Clone, Copy)]
@@ -29,12 +30,14 @@ pub(crate) struct PriorCall {
 
 impl PriorCall {
     /// The call of the stored item `item`, or `None` for an item with no call identifier.
+    /// Each text is in its stored form.
     pub(crate) fn of(item: &serde_json::Value) -> Option<Self> {
-        let field = |key: &str| item.get(key).and_then(serde_json::Value::as_str);
+        let item = crate::model_attempt_items::stored_item(item);
+        let text = |field: Option<ItemText>| field.map(|text| text.stored_form().to_owned());
         Some(Self {
-            call_id: field("call_id")?.to_owned(),
-            name: field("name").unwrap_or_default().to_owned(),
-            arguments: field("arguments").unwrap_or_default().to_owned(),
+            call_id: text(item.call_id)?,
+            name: text(item.name).unwrap_or_default(),
+            arguments: text(item.arguments).unwrap_or_default(),
         })
     }
 }
