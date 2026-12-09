@@ -49,12 +49,17 @@ const WORKING = runRead("claimed");
 const DONE = runRead("completed", { decision: { kind: "advisory", decision_id: id("111"), selected: true,
   text: "Done.", continuation: { kind: "absent" } } });
 // A settled Run with one change that revised `PROPOSAL`. The module reads the Proposal for its source.
-const REVISED = runRead("completed", { decision: { kind: "prose_change", decision_id: id("112"), selected: true,
-  text: "Kept.", producer_input: "[]", continuation: { kind: "absent" }, authoritative: false,
-  opened_proposal: { kind: "absent" }, locations: [{ chapter_id: CHAPTER, manuscript_block_id: id("113"),
-    base_authoritative_revision_id: id("114"), candidate_text: "Revised.", explanation: "Keep.", current: null,
-    outcome: { kind: "revised", proposal_id: PROPOSAL, operation_id: id("115"), revision_id: id("116"),
-      validation_receipt_id: id("117"), prior_revision_id: id("118") } }] } });
+const LOCATION = { chapter_id: CHAPTER, manuscript_block_id: id("113"), base_authoritative_revision_id: id("114"),
+  candidate_text: "Revised.", explanation: "Keep.", current: null };
+const CHANGE = { kind: "prose_change", decision_id: id("112"), selected: true, text: "Kept.", producer_input: "[]",
+  continuation: { kind: "absent" }, authoritative: false, opened_proposal: { kind: "absent" } };
+const REVISED = runRead("completed", { decision: { ...CHANGE, locations: [{ ...LOCATION, outcome: { kind: "revised",
+  proposal_id: PROPOSAL, operation_id: id("115"), revision_id: id("116"), validation_receipt_id: id("117"),
+  prior_revision_id: id("118") } }] } });
+/** `run` with one change that opened `PROPOSAL`: the module gives it to the editor with no Proposal read. */
+const openedChange = (run: object) => ({ ...run, decision: { ...CHANGE, locations: [{ ...LOCATION, outcome: {
+  kind: "opened", proposal_id: PROPOSAL, operation_id: id("115"), revision_id: id("116"),
+  validation_receipt_id: id("117") } }] } });
 const SOURCE = { ...proposal, project_scope: scope, proposal: { ...proposal.proposal, proposal_id: PROPOSAL,
   source: { kind: "agent_run_decision", run_id: RUN, decision_id: id("112") } } };
 /** The read of a Conversation with one Run, `runId`: a settled Run, or a working Run with no result. */
@@ -186,7 +191,7 @@ const SEARCH: RequestReference = { scope, message: "Help.", chapterId: CHAPTER, 
   idempotencyKey: id("132"), snapshotId: id("133") };
 const SEARCH_READ = activityOf(SEARCH.snapshotId!);
 const STORED: RequestReference = { ...SEARCH, runId: RUN, conversationId: CONVERSATION };
-const opened: { close: () => void; reported: unknown[] }[] = [];
+const opened: { close: () => void; reported: unknown[]; closing: { served: number | undefined } }[] = [];
 const openedHandles = () => opened;
 afterEach(() => { for (const record of opened.splice(0)) record.close(); });
 
@@ -217,10 +222,16 @@ function begin(server: Server, { record, storage = fakeStorage(), hooks = {} }: 
     },
     reportError: (error) => reported.push(error) });
   module.start();
+  // The number of the requests that went before the first `close()`.
+  const closing = { served: undefined as number | undefined };
   const handle = {
     module, storage, timers, located, cleared, reported, hooks,
+    closing,
     page: (event: "pagehide" | "pageshow") => events.dispatchEvent(new Event(event)),
-    close: () => module.close(),
+    close: () => {
+      closing.served ??= server.served.length;
+      module.close();
+    },
     /** What the panel shows: the Run and the Conversation of the record, the shown Run status, and the status. */
     view: () => {
       const { reference, run, status, sending, opening } = module.snapshot();
@@ -729,27 +740,33 @@ async function sendStep(server: Server, mode: Mode, place: string) {
   server.serve(CREATE, accepted);
   server.serve(NEW_RUN_READ, DONE_NEW);
   const act = acting(mode, () => record);
+  if (place === "subscriber at the start") subscriber(record, act, (shown) => shown.sending);
   if (place === "subscriber at the record") subscriber(record, act, (shown) => shown.reference?.message === "Next.");
   if (place === "subscriber at the admission") subscriber(record, act, (shown) => shown.reference?.runId === NEW_RUN);
   if (place === "onNewExchange") record.hooks.onNewExchange = act;
   if (place === "clearDraft") record.hooks.clearDraft = act;
   record.send({ ...place === "onRecorded" ? { onRecorded: act } : {}, ...place === "onAdmitted" ? { onAdmitted: act }
     : {} });
-  await until(() => stored(record.storage)?.runId === NEW_RUN && (mode !== "throws" || record.view().run === "completed"));
+  await until(() => (mode !== "throws" && place === "subscriber at the start")
+    || (stored(record.storage)?.runId === NEW_RUN && (mode !== "throws" || record.view().run === "completed")));
   if (mode !== "throws") await quiet();
   return outcome(record, server);
 }
 /** The Run read of a stored record answers. */
 async function answerStep(server: Server, mode: Mode, place: string) {
-  server.serve(RUN_READ, place === "onOpenedProposal" ? REVISED : DONE);
+  const opens = place === "onOpenedProposal with no read";
+  server.serve(RUN_READ, opens ? openedChange(DONE) : place === "onOpenedProposal" ? REVISED : DONE);
   if (place === "onOpenedProposal") server.serve(PROPOSAL_READ, SOURCE);
   const hooks: Hooks = {};
   const record = begin(server, { record: STORED, hooks });
   const act = acting(mode, () => record);
+  const seen: (string | undefined)[] = [];
   if (place === "subscriber at the answer") subscriber(record, act, (shown) => shown.run !== undefined);
+  else if (opens) hooks.onOpenedProposal = () => { seen.push(record.view().run); act(); };
   else hooks[place as "onAnswer" | "clearDraft" | "onOpenedProposal"] = act;
-  await until(() => record.view().run === "completed" && (place !== "onOpenedProposal" || record.located.length > 0));
-  return outcome(record, server);
+  await until(() => record.located.length > 0 || (record.view().run === "completed" && !place.startsWith("onOpened")));
+  if (!opens) return outcome(record, server);
+  return { ...outcome(record, server), seen };
 }
 /** The search of the Run ID of a stored record finds it. */
 async function searchStep(server: Server, mode: Mode) {
@@ -764,16 +781,22 @@ async function searchStep(server: Server, mode: Mode) {
 /** The open of `OTHER` from a settled record. */
 async function openStep(server: Server, mode: Mode, place: string) {
   const record = await settled(server);
+  const opens = place === "onOpenedProposal with no read";
   server.serve(OPEN(OTHER), conversationRead(OTHER, OTHER_RUN));
-  server.serve(OTHER_RUN_READ, otherRun);
+  server.serve(OTHER_RUN_READ, opens ? openedChange(otherRun) : otherRun);
   const act = acting(mode, () => record);
+  const seen: (string | undefined)[] = [];
   if (place === "onNewExchange") record.hooks.onNewExchange = act;
   if (place === "subscriber at the start") subscriber(record, act, (shown) => shown.opening !== undefined);
+  if (place === "subscriber between the reads") subscriber(record, act, (shown) => shown.opening?.read !== undefined);
   if (place === "subscriber at the end") subscriber(record, act, (shown) => shown.reference?.conversationId === OTHER);
+  if (opens) record.hooks.onOpenedProposal = () => { seen.push(record.view().conversationId); act(); };
   record.module.select(OTHER);
-  await until(() => record.view().conversationId === OTHER || (mode !== "throws" && place !== "subscriber at the end"));
+  await until(() => record.view().conversationId === OTHER || record.located.length > 0
+    || (mode !== "throws" && !["subscriber at the end", "onOpenedProposal with no read"].includes(place)));
   if (mode !== "throws") await quiet();
-  return outcome(record, server);
+  if (!opens) return outcome(record, server);
+  return { ...outcome(record, server), seen };
 }
 /** A send on a settled record. The Server refuses its command with `code`. */
 async function refusalStep(server: Server, mode: Mode, place: string, code: string) {
@@ -783,12 +806,15 @@ async function refusalStep(server: Server, mode: Mode, place: string, code: stri
   server.serve(CREATE, () => json({ schema_id: "storyos.problem.v1", code, message: "No." }, 422));
   const act = acting(mode, () => record);
   const refusals: string[] = [];
-  record.send({ selected: { references: [], unavailable: place === "unavailable" ? act : () => {} },
+  if (place === "subscriber") subscriber(record, act, (shown) => shown.status !== "");
+  // The Skills refusal answers one valid Skill reference; the refusal of a busy Conversation answers a send with none.
+  record.send({ selected: code === "conversation_busy" ? undefined : { references: [{ name: "dialogue-style-guide",
+    package_digest: `sha256:${"a".repeat(64)}` }], unavailable: place === "unavailable" ? act : () => {} },
     onRefused: async (_, cause) => {
       refusals.push(cause);
       if (place === "onRefused") act();
     } });
-  await until(() => refusals.length === 1);
+  await until(() => refusals.length === 1 || (place !== "onRefused" && record.view().status !== ""));
   return { ...outcome(record, server), refusals };
 }
 /** `新对话` on a settled record. */
@@ -815,6 +841,8 @@ const COMMAND = REFUSAL(REFUSED, "command");
 // step and after the requests that the step starts, so its error or the end of the module undoes none of them. After
 // the end, the memory stays, and only the stored record gets a late admission (rule 3).
 const CALLBACKS: [string, (server: Server, mode: Mode) => Promise<object>, object, object][] = [
+  ["a subscriber at the start of a send", (server, mode) => sendStep(server, mode, "subscriber at the start"),
+    ADMITTED, ANSWERED],
   ["a subscriber at the record of a send", (server, mode) => sendStep(server, mode, "subscriber at the record"),
     ADMITTED, { ...ADMITTED, runId: undefined, run: undefined, served: SENT }],
   ["`onNewExchange` of a send", (server, mode) => sendStep(server, mode, "onNewExchange"),
@@ -832,6 +860,9 @@ const CALLBACKS: [string, (server: Server, mode: Mode) => Promise<object>, objec
   ["`clearDraft` of a Run answer", (server, mode) => answerStep(server, mode, "clearDraft"), ANSWERED, ANSWERED],
   ["`onOpenedProposal`", (server, mode) => answerStep(server, mode, "onOpenedProposal"),
     { ...ANSWERED, served: [RUN_READ, PROPOSAL_READ] }, { ...ANSWERED, served: [RUN_READ, PROPOSAL_READ] }],
+  ["`onOpenedProposal` of a Proposal with no source read, at a Run answer",
+    (server, mode) => answerStep(server, mode, "onOpenedProposal with no read"),
+    { ...ANSWERED, seen: ["completed"] }, { ...ANSWERED, seen: ["completed"] }],
   ["a subscriber at the Run ID of a search", searchStep,
     { ...ANSWERED, served: [SEARCH_READ, RUN_READ] }, { ...ANSWERED, conversationId: undefined, run: undefined,
       served: [SEARCH_READ, RUN_READ] }],
@@ -839,14 +870,22 @@ const CALLBACKS: [string, (server: Server, mode: Mode) => Promise<object>, objec
     OPENED, { ...ANSWERED, opening: OTHER, served: [RUN_READ, OPEN(OTHER)] }],
   ["`onNewExchange` of an open", (server, mode) => openStep(server, mode, "onNewExchange"),
     OPENED, { ...ANSWERED, opening: OTHER, served: [RUN_READ, OPEN(OTHER)] }],
+  ["a subscriber between the two reads of an open",
+    (server, mode) => openStep(server, mode, "subscriber between the reads"),
+    OPENED, { ...ANSWERED, opening: OTHER, served: [RUN_READ, OPEN(OTHER), OTHER_RUN_READ] }],
   ["a subscriber at the end of an open", (server, mode) => openStep(server, mode, "subscriber at the end"),
     OPENED, OPENED],
+  ["`onOpenedProposal` of a Proposal with no source read, at the end of an open",
+    (server, mode) => openStep(server, mode, "onOpenedProposal with no read"),
+    { ...OPENED, seen: [OTHER] }, { ...OPENED, seen: [OTHER] }],
   ["`unavailable` of the Skills", (server, mode) => refusalStep(server, mode, "unavailable",
-    "skill_selection_unavailable"), SKILLS, SKILLS],
+    "skill_selection_unavailable"), SKILLS, { ...SKILLS, refusals: [] }],
   ["`onRefused` of the Skills", (server, mode) => refusalStep(server, mode, "onRefused",
     "skill_selection_unavailable"), SKILLS, SKILLS],
   ["`onRefused` of a command", (server, mode) => refusalStep(server, mode, "onRefused", "conversation_busy"),
     COMMAND, COMMAND],
+  ["a subscriber at a refusal", (server, mode) => refusalStep(server, mode, "subscriber", "conversation_busy"),
+    COMMAND, { ...COMMAND, refusals: [] }],
   ["a subscriber at another change (`新对话`)", changeStep, { choice: "new", stored: "new" },
     { choice: "new", stored: "new" }],
 ];
@@ -861,12 +900,56 @@ describe("a callback or a subscriber", () => {
         .toEqual({ result: expected, reported: [FAILURE], unexpected: [] });
     });
 
+  // After `close()` returns, no request goes (rule 6).
   it.each(CALLBACKS)("%s that ends the module undoes nothing of the step", async (_, step, _throws, expected) => {
     const server = fakeServer();
     const result = await step(server, "ends the module");
+    const ended = openedHandles().find((handle) => handle.closing.served !== undefined);
 
-    expect({ result, reported: openedHandles().flatMap((handle) => handle.reported), unexpected: server.unexpected })
-      .toEqual({ result: expected, reported: [], unexpected: [] });
+    expect({ result, reported: openedHandles().flatMap((handle) => handle.reported),
+      afterClose: server.served.slice(ended?.closing.served ?? 0), unexpected: server.unexpected })
+      .toEqual({ result: expected, reported: [], afterClose: [], unexpected: [] });
+  });
+});
+
+describe("the checks after a callback (rule 6)", () => {
+  it.each([["`onAnswer`", "pagehide"], ["`onAnswer`", "the end of the module"], ["a subscriber", "pagehide"],
+    ["a subscriber", "the end of the module"]])(
+    "opens no Run Watch and starts no timer after %s of a working Run gives %s", async (where, action) => {
+      const server = fakeServer();
+      server.serve(RUN_READ, WORKING);
+      const hooks: Hooks = {};
+      const record = begin(server, { record: STORED, hooks });
+      let done = false;
+      const act = () => done || (done = true, action === "pagehide" ? record.page("pagehide") : record.close());
+      if (where === "`onAnswer`") hooks.onAnswer = act;
+      else subscriber(record, act, (shown) => shown.run !== undefined);
+      await until(() => record.view().run === "claimed");
+      await quiet();
+      const after = { watches: server.watch.watches.length, timers: record.timers.pending.size,
+        served: [...server.served] };
+      if (action === "pagehide") {
+        server.serve(RUN_READ, WORKING);
+        server.watched();
+        record.page("pageshow");
+        await until(() => server.watch.watches.length === 1);
+      }
+
+      expect({ after, again: server.served.slice(after.served.length), unexpected: server.unexpected }).toEqual({
+        after: { watches: 0, timers: 0, served: [RUN_READ] }, again: action === "pagehide" ? [RUN_READ, WATCH] : [],
+        unexpected: [] });
+    });
+
+  it("calls no later subscriber after a subscriber ends the module", async () => {
+    const server = fakeServer();
+    const record = await settled(server);
+    let later = 0;
+    record.module.subscribe(() => record.close());
+    record.module.subscribe(() => { later += 1; });
+
+    record.module.newConversation();
+
+    expect({ later, unexpected: server.unexpected }).toEqual({ later: 0, unexpected: [] });
   });
 });
 

@@ -177,6 +177,8 @@ export function followRequest({ page, timers, start, hidden: startHidden, read, 
         return "failure";
       }
       applied(run);
+      // `apply` can hide the page or end the follow, and then the step is not live (rule 6 of #2150).
+      if (!live()) return "answer";
       if (settledRun(run)) step("end");
       else open();
       return "answer";
@@ -207,7 +209,7 @@ export function followRequest({ page, timers, start, hidden: startHidden, read, 
       evented = true;
       waits.reset();
       applied(run);
-      if (settledRun(run)) step("end");
+      if (live() && settledRun(run)) step("end");
     }, () => { if (live()) silent(); }).then(() => { if (live()) ended(undefined); }, (error: unknown) => {
       if (live()) ended(error);
     });

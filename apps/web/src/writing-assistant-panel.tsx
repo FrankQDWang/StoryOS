@@ -259,7 +259,7 @@ export function WritingAssistantPanel({
   };
 
   /**
-   * `onRecorded` runs in the same step that stores the request record, before the request goes. `held` is the
+   * `onRecorded` runs after the request record is stored and its command started (rule 1 of #2150). `held` is the
    * Reasoning Effort choice that a message kept while it waited for the automatic save. Without it, the Run gets the
    * current choice of the author, so each new Run sends the effort that the composer shows (ADR 0110).
    */

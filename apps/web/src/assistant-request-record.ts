@@ -324,6 +324,16 @@ type State = {
   openFailed: boolean;
 };
 
+const unresolved = ({ reference, run }: State) =>
+  reference !== undefined && (run === undefined || !settledRun(run) || reference.conversationId === undefined);
+/** What the panel shows of `state`. A failure sentence of the follow replaces the status while it is of the record. */
+const snapshotOf = (state: State): RequestSnapshot => {
+  const { reference, run, status, failure, sending, opening, openFailed } = state;
+  return { reference, run, sending, opening, openFailed, unresolved: unresolved(state),
+    status: failure !== undefined && failure.yielded === undefined && failure.correlationId === reference?.correlationId
+      ? failure.sentence : status };
+};
+
 export function createAssistantRequestRecord({
   scope, baseUrl, fetchImpl, cryptoImpl, timers, challengeTimers, page, onAnswer, onOpenedProposal, onNewExchange,
   clearDraft, reportError,
@@ -351,7 +361,7 @@ export function createAssistantRequestRecord({
   const key = storageKey(scope);
   let state: State = { reference: readReference(storage.getItem(key), scope), run: undefined, status: "",
     failure: undefined, sending: false, opening: undefined, openFailed: false };
-  let shown: RequestSnapshot = NO_REQUEST;
+  let shown: RequestSnapshot = snapshotOf(state);
   const listeners = new Set<() => void>();
   // The number of the last Conversation selection. A later selection and the end of the module win.
   let selection = 0;
@@ -380,8 +390,6 @@ export function createAssistantRequestRecord({
   let addressed: string | undefined;
   let closed = false;
 
-  const unresolved = ({ reference, run }: State) =>
-    reference !== undefined && (run === undefined || !settledRun(run) || reference.conversationId === undefined);
   /**
    * Calls a callback or a subscriber after the step has its result. Its error goes to `reportError`, and it does not
    * undo or stop the step (rule 2 of #2150).
@@ -393,16 +401,14 @@ export function createAssistantRequestRecord({
       reportError(error);
     }
   };
-  /** Gives the state to the subscribers. After the end of the module, nothing publishes (rule 3 of #2150). */
+  /** Gives the state to the subscribers while the module lives (rules 3 and 6 of #2150). */
   const publish = () => {
-    if (closed) return;
-    const { reference, run, status, failure, sending, opening, openFailed } = state;
-    shown = { reference, run, sending, opening, openFailed, unresolved: unresolved(state),
-      status: failure !== undefined && failure.yielded === undefined && failure.correlationId === reference?.correlationId
-        ? failure.sentence : status };
-    for (const listener of [...listeners]) notify(listener);
+    for (const listener of [...listeners]) {
+      if (closed) return;
+      notify(listener);
+    }
   };
-  /** Changes the state with no publish. After the end of the module, nothing changes the memory (rule 3). */
+  /** Changes the state and the snapshot (rule 5) with no publish. After the end, it changes nothing (rule 3). */
   const set = (next: Partial<State>) => {
     if (closed) return;
     if ("reference" in next && next.reference?.correlationId !== follow?.correlationId) {
@@ -410,6 +416,7 @@ export function createAssistantRequestRecord({
       follow = undefined;
     }
     state = { ...state, ...next };
+    shown = snapshotOf(state);
   };
   const change = (next: Partial<State>) => {
     if (closed) return;
@@ -660,11 +667,14 @@ export function createAssistantRequestRecord({
     try {
       const read = await reading;
       if (!shows(from)) return;
-      change({ opening: { conversationId, read } });
       const { rows, opened } = read;
       // Only the newest Run gets a Run read: the module follows it, and its controls and Proposals need it (ADR 0115).
+      // The read starts before the subscribers get the rows (rule 2 of #2150).
       const row = rows.at(-1)!;
-      const run = await readNewestRun({ ...options, row });
+      set({ opening: { conversationId, read } });
+      const newest = readNewestRun({ ...options, row });
+      publish();
+      const run = await newest;
       if (!shows(from)) return;
       const next: RequestReference = {
         scope, message: row.author_message, chapterId: row.chapter_id, correlationId: uuidV7(cryptoImpl),
@@ -711,8 +721,9 @@ export function createAssistantRequestRecord({
         reportError(failure);
       }
     };
-    change({ sending: true, status: "" });
-    void (async () => {
+    // The send starts its work before the subscribers get `sending` (rule 2 of #2150).
+    set({ sending: true, status: "" });
+    const work = (async () => {
       const current: RequestReference & { idempotencyKey: string } = {
         scope, message, chapterId, correlationId: uuidV7(cryptoImpl), idempotencyKey: uuidV7(cryptoImpl),
         ...(previous?.opened === undefined ? {} : { opened: previous.opened }),
@@ -756,6 +767,8 @@ export function createAssistantRequestRecord({
         },
       };
       const commandDigest = await digestCreateAgentRun(request, cryptoImpl);
+      // A subscriber of `sending` can end the module (rule 6 of #2150).
+      if (!shows(from)) return;
       const treeRead = getManuscriptTree({ baseUrl, fetchImpl, projectId: scope.project_id }).then((tree) => {
         if (tree.project_scope.owner_user_id !== scope.owner_user_id
           || tree.project_scope.project_id !== scope.project_id
@@ -806,20 +819,20 @@ export function createAssistantRequestRecord({
         }
         // The message and its references stay in the composer, and the author selects again or sends it.
         if (skillSelectionUnavailable(error)) {
-          const ended = closed;
           restorePrevious(SKILL_UNAVAILABLE_SENTENCE);
-          if (ended) return;
+          // A subscriber of the restored record or `unavailable` can end the module (rule 6 of #2150).
+          if (closed) return;
           notify(() => selected?.unavailable());
+          if (closed) return;
           await refused(error, "skills");
           return;
         }
         if (error instanceof StoryOSProtocolError
           && error.code === "command_http_error"
           && error.status !== undefined && error.status >= 400 && error.status < 500) {
-          const ended = closed;
           restorePrevious(refusedWith(error, "assistance_unavailable") ? "写作助手当前不可用。你仍可以直接写作。"
             : "本次请求未被接收。请检查当前章节和写作助手状态。");
-          if (ended) return;
+          if (closed) return;
           await refused(error, "command");
           return;
         }
@@ -841,7 +854,9 @@ export function createAssistantRequestRecord({
       notify(() => clearDraft(current.referenceKeys ?? []));
       if (!ended) notify(onAdmitted);
       await reading;
-    })().catch(() => {
+    })();
+    publish();
+    void work.catch(() => {
       if (!commandSent) {
         change({ status: SEND_FAILED_SENTENCE });
       } else if (answeredRecord !== sentRecord) {
@@ -852,7 +867,6 @@ export function createAssistantRequestRecord({
     return true;
   };
 
-  publish();
   return {
     snapshot: () => shown,
     subscribe(listener) {
