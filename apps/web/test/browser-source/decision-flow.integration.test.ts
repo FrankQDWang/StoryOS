@@ -327,12 +327,12 @@ const CELLS: Cell[] = [
     result: "throws {W} response requires review (HTTP 403)", stored: [KNOWN("403")] },
   { state: "known_problem", setup: [{ command: ["403"] }], value: "other", challenge: [], change: 6, sent: "",
     result: "throws {W} response requires review (HTTP 403)", stored: [KNOWN("403")] },
-  { state: "other decision pending", setup: [{ kind: "other", command: ["mismatch"] }], challenge: [], change: 2,
+  { state: "other decision unsettled", setup: [{ kind: "other", command: ["mismatch"] }], challenge: [], change: 2,
     sent: "", result: "throws A prior Acceptance decision is unresolved",
     stored: [FROZEN_NONCE.replace("own", "other")] },
-  { state: "other decision pending", setup: [{ command: ["mismatch"] }], operation: "other", challenge: [], sent: "",
+  { state: "other decision unsettled", setup: [{ command: ["mismatch"] }], operation: "other", challenge: [], sent: "",
     result: "throws A prior Acceptance decision is unresolved", stored: [FROZEN_NONCE] },
-  { state: "other decision pending", setup: [{ kind: "other", command: ["mismatch"] }], call: "retry", challenge: [],
+  { state: "other decision unsettled", setup: [{ kind: "other", command: ["mismatch"] }], call: "retry", challenge: [],
     sent: "", result: "throws {W} recovery is not available", stored: [FROZEN_NONCE.replace("own", "other")] },
 ];
 
