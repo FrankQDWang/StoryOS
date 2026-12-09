@@ -335,8 +335,7 @@ type State = {
   openFailed: boolean;
   /**
    * True after the last search of the Activity for the record finished with no Run, or stopped (#2177). A search that
-   * starts and each other record make it false. A late admission gives the record a Run ID and leaves it true, so
-   * `exitsLocked` checks the Run ID.
+   * starts, a late admission, and each other record make it false, so it is false for each record with a Run ID.
    */
   notFound: boolean;
 };
@@ -344,10 +343,10 @@ type State = {
 const unresolved = ({ reference, run }: State) =>
   reference !== undefined && (run === undefined || !settledRun(run) || reference.conversationId === undefined);
 /**
- * True while the record refuses `新对话` and a selection: it is not resolved, and it is not a record with no Run ID that
- * the search did not find (#2177). A record whose Run works keeps the refusals.
+ * True while the record refuses `新对话` and a selection: it is not resolved, and the search did not find it (#2177). A
+ * record whose Run works keeps the refusals.
  */
-const exitsLocked = (state: State) => unresolved(state) && !(state.notFound && state.reference?.runId === undefined);
+const exitsLocked = (state: State) => unresolved(state) && !state.notFound;
 /** What the panel shows of `state`. A failure sentence of the follow replaces the status while it is of the record. */
 const snapshotOf = (state: State): RequestSnapshot => {
   const { reference, run, status, failure, sending, opening, openFailed } = state;
@@ -397,7 +396,7 @@ export function createAssistantRequestRecord({
   let selection = 0;
   // The follow of the record: the one owner of its Run reads and of its Run Watch (ADR 0112). A change of the record
   // closes it, and so does the end of the module.
-  let follow: { correlationId: string; follow: Follow } | undefined;
+  let follow: { correlationId: string; follow: Follow; from: { selection: number; correlationId: string } } | undefined;
   // The read of the source of each Proposal revision that a Run revised, as `{project}:{proposal}@{revision}`. A
   // revision and its source do not change, so a later Run read of the same revision reads no Proposal (#2072). A
   // failed read goes, so the next Run read reads again.
@@ -502,6 +501,9 @@ export function createAssistantRequestRecord({
       // The next module reads the Run of the stored record again.
     }
   };
+  /** The record is no more "not found": a search starts, or a late admission gives it a Run ID (#2177). */
+  const leaveNotFound = (): Partial<State> => !state.notFound ? {}
+    : { notFound: false, ...(state.status === RESULT_PENDING_SENTENCE ? { status: "" } : {}) };
   /** `onRefused` after the status sentence. Its error goes to `reportError`. */
   const refused = async (error: unknown, cause: "skills" | "command") => {
     try {
@@ -518,6 +520,8 @@ export function createAssistantRequestRecord({
     const current = state.reference;
     // `close` takes the module from the list, so an ended module gets no late answer.
     if (current?.correlationId !== late.correlationId) return false;
+    // The author left the record at the start of a selection, so the late answer changes nothing, also in the storage.
+    if (state.opening !== undefined) return true;
     // The sentence is the last outcome of the send, so it replaces a failure sentence of the search.
     if (late.kind === "sentence") change({ failure: undefined, status: late.status });
     else if (late.kind === "refused") {
@@ -527,7 +531,7 @@ export function createAssistantRequestRecord({
     }
     else if (current.runId !== late.runId || current.conversationId !== late.conversationId) {
       const acknowledged = { ...current, runId: late.runId, conversationId: late.conversationId };
-      record(acknowledged);
+      record(acknowledged, leaveNotFound());
       // A Run that the search found has its read or its retry in the follow already. A search in progress ends, so
       // its failure does not stop the follow of the admitted Run.
       if (current.runId === undefined) void followOf(acknowledged).read("fresh");
@@ -568,8 +572,10 @@ export function createAssistantRequestRecord({
         baseUrl, fetchImpl, signal, projectId: current.scope.project_id, snapshotId: current.snapshotId,
         protocolRelease: "storyos.public.release.1",
       });
-      // The exits close while the search runs. Its request started before the subscribers get that (rule 2 of #2150).
-      if (state.notFound) change({ notFound: false });
+      // The exits close while the search runs, after its request started (rule 2 of #2150). The follow keeps the read
+      // before the next microtask, so a `刷新` of a subscriber shares it. No event of the page comes between.
+      await Promise.resolve();
+      if (state.notFound) change(leaveNotFound());
       const body = await search;
       current = recordOf(from);
       if (signal.aborted || current === undefined) return;
@@ -687,7 +693,7 @@ export function createAssistantRequestRecord({
    */
   const startFollow = (current: RequestReference, start: "watch" | "idle" | "end"): Follow => {
     follow?.follow.close();
-    const from: Mark = { selection, correlationId: current.correlationId };
+    const from = { selection, correlationId: current.correlationId };
     const started = followRequest({
       page, timers, start, hidden: pageHidden,
       read: (signal) => readRun(from, signal),
@@ -713,7 +719,7 @@ export function createAssistantRequestRecord({
           ...(!again && recordOf(from) !== undefined && recordOf(from)?.runId === undefined ? { notFound: true } : {}) });
       },
     });
-    follow = { correlationId: current.correlationId, follow: started };
+    follow = { correlationId: current.correlationId, follow: started, from };
     return started;
   };
   /**
@@ -772,6 +778,9 @@ export function createAssistantRequestRecord({
     } catch {
       if (!shows(from)) return;
       if (pageHidden) {
+        // The record stays, so its follow applies again in its own state. A stopped follow stays stopped (#2081).
+        const kept = follow;
+        if (kept !== undefined && kept.correlationId === state.reference?.correlationId) kept.from.selection = selection;
         change({ opening: undefined });
         return;
       }
@@ -996,8 +1005,8 @@ export function createAssistantRequestRecord({
       const { reference } = state;
       if (closed || reference === undefined || exitsLocked(state) || state.sending || state.opening !== undefined) return;
       // Here an unresolved record is only a record with no Run ID that the search did not find (`exitsLocked`). It goes
-      // from the memory and the storage, so that a reload does not show it again (#2177).
-      if (unresolved(state)) keep(undefined, { status: "" });
+      // from the memory and the storage, and the state is the state of a reload with no record (#2177).
+      if (unresolved(state)) keep(undefined, { run: undefined, status: "", failure: undefined, openFailed: false });
       else keep({ ...reference, conversationChoice: "new" }, { status: "" });
     },
     refresh: () => void followOf(state.reference).read("share"),

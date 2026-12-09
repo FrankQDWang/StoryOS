@@ -486,10 +486,12 @@ it("lets the author leave a send whose command got no answer after `刷新` foun
       history: !button("[data-assistant-conversation-history]").disabled, send: sendEnabled() });
     await panel.send();
     await expect.poll(() => panel.view().status).toBe("无法确认请求结果，请稍后检查。");
-    const lost = { ...panel.view(), message: lastMessage(), exits: exits() };
+    const processing = () => document.querySelector("[data-assistant-run-status]") !== null;
+    const lost = { ...panel.view(), message: lastMessage(), exits: exits(), processing: processing() };
     await panel.refresh();
     await expect.poll(() => panel.view().status).toBe("请求结果仍待确认。你可以再点“刷新”，或开始新对话。");
-    const notFound = { ...panel.view(), message: lastMessage(), exits: exits() };
+    // The panel says nothing about whether the message of a record with open exits went (#2177).
+    const notFound = { ...panel.view(), message: lastMessage(), exits: exits(), processing: processing() };
     // The list of `历史对话` lets the author select a Conversation.
     await userEvent.click(button("[data-assistant-conversation-history]"));
     await expect.poll(() => document.querySelector("[data-assistant-conversation-entry]")).not.toBeNull();
@@ -504,10 +506,10 @@ it("lets the author leave a send whose command got no answer after `刷新` foun
       || route === ACTIVITY), message: lastMessage() }).toEqual({
       lost: { availability: "available", dispatch: "uncertain", text: MESSAGE, references: 1, exchange: true,
         status: "无法确认请求结果，请稍后检查。", message: MESSAGE,
-        exits: { newConversation: false, history: false, send: false } },
+        exits: { newConversation: false, history: false, send: false }, processing: true },
       notFound: { availability: "available", dispatch: "uncertain", text: MESSAGE, references: 1, exchange: true,
         status: "请求结果仍待确认。你可以再点“刷新”，或开始新对话。", message: MESSAGE,
-        exits: { newConversation: true, history: true, send: false } },
+        exits: { newConversation: true, history: true, send: false }, processing: false },
       listed: true,
       left: { availability: "available", dispatch: "idle", text: MESSAGE, references: 1, exchange: false, status: null,
         message: undefined, send: true },

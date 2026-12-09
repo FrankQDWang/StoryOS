@@ -660,7 +660,7 @@ async function arrive(row: Row, arrival: Arrival, { server, panel, held, next }:
 // another Run. `control` is the cancel of the Run, and a run control waits for its Run read with `CHECKING`.
 it.each([
   ["idle", "refresh", "AARW", "", SEARCHED, 1],
-  ["idle", "page", "A", STILL, "working", 0],
+  ["idle", "page", "A", STILL, "none", 0],
   ["search", "works", "ARW", "", SEARCHED, 1],
   ["search", "settled", "AR", "", ANSWER, 0],
   ["search", "foreign", "AR", P1, "working", 0],
@@ -670,8 +670,8 @@ it.each([
   ["search", "300", "AR", P3, "working", 0],
   ["search", "refresh", "ARW", "", SEARCHED, 1],
   ["search", "storage", "ARW", "", "working", 1],
-  ["search", "page", "AA", STILL, "working", 0],
-  ["search", "late", "AA", STILL, "working", 0],
+  ["search", "page", "AA", STILL, "none", 0],
+  ["search", "late", "AA", STILL, "none", 0],
   ["read", "works", "RWRW", "", SEARCHED, 1],
   ["read", "settled", "RWR", "", ANSWER, 0],
   ["read", "foreign", "RWR", P1, "working", 0],

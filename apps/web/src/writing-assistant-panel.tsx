@@ -411,8 +411,10 @@ export function WritingAssistantPanel({
               {earlierHidden(current.runId)}
               <AuthorMessages message={current.message} labels={current.referenceLabels}
                 skills={current.skillNames} run={currentRun} guidance={current.guidance} />
-              {/* Before the Run read answers, the row of a Conversation tells if its newest Run is not settled. */}
-              {currentTerminal ? null : opening !== undefined && currentRun === undefined
+              {/* Before the Run read answers, the row of a Conversation tells if its newest Run is not settled. A
+                record with open exits that is not settled is a record that the search did not find, so the panel says
+                nothing about whether its message went (#2177). */}
+              {currentTerminal || (opening === undefined && !exitsLocked) ? null : opening !== undefined && currentRun === undefined
                 && (newestRow === undefined || !rowRunWorks(newestRow.status))
                 ? <p className="assistant-status" data-assistant-result-loading="">{RESULT_LOADING_SENTENCE}</p>
                 : <p data-assistant-run-status="">{PROCESSING_WORDS}</p>}
