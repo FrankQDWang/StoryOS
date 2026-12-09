@@ -46,7 +46,7 @@ const unavailable = () => jsonResponse({ schema_id: "storyos.problem.v1", code: 
  * The fake of `decision-page-fake.ts` for the decisions and the Proposal reads. The Author Edits of the editor, and
  * their Command Challenges, go to `authorEdits`: they wait with no answer, or they get the 503 of `unavailable`, as
  * `control.edits` gives at each request.
- * `failRead` gives that 503 to the next read of one Proposal. `hold` keeps each decision Challenge request and each
+ * `failRead` gives that 503 to the next read of one Proposal, and `failList` to the next read of the open list. `hold` keeps each decision Challenge request and each
  * command of a route until `release`.
  */
 function transportFor(workspace: EditorReadyState, proposal: Proposal, plans: Planned[], others: Proposal[] = [],
@@ -54,7 +54,7 @@ function transportFor(workspace: EditorReadyState, proposal: Proposal, plans: Pl
   const fake = server(workspace, proposal, plans, others);
   const serve = fake.fetchImpl;
   const authorEdits: string[] = [];
-  const control = { edits, failRead: undefined as string | undefined, hold: undefined as string | undefined,
+  const control = { edits, failList: false, failRead: undefined as string | undefined, hold: undefined as string | undefined,
     held: [] as (() => void)[] };
   const fetchImpl: typeof fetch = async (input, init) => {
     const url = new URL(input instanceof Request ? input.url : String(input));
@@ -63,6 +63,10 @@ function transportFor(workspace: EditorReadyState, proposal: Proposal, plans: Pl
     if (url.pathname.endsWith("/manuscript/author-edits") || (challenge && body.includes("author-edits"))) {
       authorEdits.push(challenge ? "challenge" : "command");
       return control.edits === "503" ? unavailable() : new Promise<Response>(() => {});
+    }
+    if (control.failList && url.pathname.endsWith("/open-proposals")) {
+      control.failList = false;
+      return unavailable();
     }
     if (control.failRead !== undefined && url.pathname.endsWith(`/proposals/${control.failRead}`)) {
       control.failRead = undefined;
@@ -577,9 +581,10 @@ it("a Proposal whose Acceptance has no known result shows the sentence of a refu
 });
 
 // Rule 1 and table 3: a read with no click that moves the Proposal to another branch of the status line shows that
-// branch as on 2e916820. A second tab of the author rejects the Proposal; a new `refreshKey` of the page then reads it
-// again (a new `refreshKey` that reports the Proposal), and each Operation is resolved
-// (proposal-decision-status.tsx:73-75).
+// branch as on 2e916820. A second tab of the author rejects the Proposal. A new `refreshKey` of the page that reports
+// the Proposal then reads it again, and each Operation is resolved (proposal-decision-status.tsx:73-75). The read of
+// the open list fails, so the display keeps the Proposal that the complete list would not have
+// (block-proposal-display.tsx:546-548).
 it("a read with no click that finds each Operation resolved shows no sentence of the failed copy, as on 2e916820",
   async () => {
     const test = await openJournalAppendTestWorkspace();
@@ -597,13 +602,15 @@ it("a read with no click that finds each Operation resolved shows no sentence of
           await expect.poll(() => calls).toContain("onDecisionEnd");
         });
         const reads = transport.events.filter((event) => event === "read rejected").length;
+        transport.control.failList = true;
         refreshKey = 1;
         await tab.rerender();
         await expect.poll(() => transport.events.filter((event) => event === "read rejected").length)
           .toBeGreaterThan(reads);
         await quiet(transport);
-        expect({ status: statusText(tab.host, proposal), commands: transport.commands.length,
-          unexpected: transport.unexpected }).toEqual({ status: null, commands: 1, unexpected: [] });
+        expect({ status: statusText(tab.host, proposal), cards: page(tab.host).cards, failList: transport.control.failList,
+          commands: transport.commands.length, unexpected: transport.unexpected })
+          .toEqual({ status: null, cards: [], failList: false, commands: 1, unexpected: [] });
       }, () => ({ get refreshKey() { return refreshKey; },
         get reportedAt() { return new Map([[proposal.proposal_id, refreshKey]]); } }));
     } finally {
