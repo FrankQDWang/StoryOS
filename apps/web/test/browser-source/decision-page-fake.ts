@@ -9,6 +9,7 @@ import type { AcceptProposalRequest, RejectProposalOperationsRequest, WithdrawPr
   from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import type { EditorReadyState } from "../../src/editor-types.ts";
 import { acceptDisplayedBlockProposal } from "../../src/proposal-decision-flow.ts";
+import { withdrawDisplayedBlockProposal } from "../../src/withdraw-block-proposal.ts";
 import { acceptanceAnswer, nativeFetch, rejectionAnswer, sendsJson, withdrawalAnswer } from "./decision-answer-fixture.ts";
 import { openJournalAppendTestWorkspace } from "./local-edit-journal-append-fixture.ts";
 import { candidateFor, page, renderTab, withActEnvironment, type Proposal } from "./proposal-display-harness.ts";
@@ -122,6 +123,8 @@ export function server(workspace: EditorReadyState, proposal: Proposal, answers:
   const commands: { route: string; key: string; nonce: string; correlation: string }[] = [];
   /** The key of each Challenge request that the fake answers. */
   const challengeKeys: string[] = [];
+  /** Each request that the fake gets. */
+  const requests: string[] = [];
   // `refusal`: the Server recorded a refusal of the Command Challenge of the first Acceptance command, and the read of
   // the Proposal gives it (crates/storyos-server/src/get_proposal.rs:36).
   const state: { resolution?: "applied" | "rejected" | "withdrawn"; challenges: number; refusal?: true } =
@@ -236,13 +239,14 @@ export function server(workspace: EditorReadyState, proposal: Proposal, answers:
         answer.kind === "resolved" ? undefined : effect));
   };
   const handle = async (request: Request): Promise<Response> => {
+    requests.push(`${request.method} ${new URL(request.url).pathname}`);
     try { return await serve(request); } catch (error) {
       if (error instanceof LostConnection || error instanceof UnexpectedRequest) throw error;
       return refuse(request, `unreadable: ${error instanceof Error ? error.message : String(error)}`);
     }
   };
   const fetchImpl = nativeFetch(handle);
-  return { fetchImpl, unexpected, commands, events, state, challengeKeys };
+  return { fetchImpl, unexpected, commands, events, state, challengeKeys, requests };
 }
 
 /**
@@ -316,13 +320,27 @@ const CHALLENGE_BODY = JSON.stringify({ method: "POST", route_template: COMMANDS
     profile: "storyos.command.acceptProposal.jcs.v1", value_hex_lowercase: "a".repeat(64) },
   idempotency_key: "018f0000-0000-7001-8000-000000000999" });
 
-/** The rows of the Withdrawal route (#2188), for a fake with a planned Withdrawal. */
+/** A Withdrawal of the flow, as a click sends it: a good Challenge, then the command. */
+const withdrawal = (fetchImpl: typeof fetch, workspace: EditorReadyState, proposal: Proposal, proposalId: string) =>
+  withdrawDisplayedBlockProposal({ baseUrl: location.origin, fetchImpl, cryptoImpl: crypto, workspace, proposalId,
+    proposalRevisionId: proposal.revision_id,
+    targetRevisionId: workspace.session.base_snapshot.authoritative_head_revision_id });
+
+/**
+ * The rows of the Withdrawal route (#2188), for a fake with a planned Withdrawal. Each is a click of the flow with one
+ * change: it sends a good Challenge, then a Withdrawal command that the fake refuses.
+ */
 export const WITHDRAWAL_REFUSED: typeof REFUSED = [
-  ["a Withdrawal with no Challenge", undefined, (fetchImpl, urls) => fetchImpl(urls.withdrawals!,
-    { method: "POST", headers: { "content-type": "application/json" }, body: "{}" })],
-  ["a Withdrawal on the path of another Proposal", undefined, (fetchImpl, urls) => fetchImpl(
-    urls.withdrawals!.replace(/proposals\/[^/]+\//, "proposals/018f0000-0000-7001-8000-0000000000ef/"),
-    { method: "POST", headers: { "content-type": "application/json" }, body: "{}" })],
+  ["a Withdrawal command with no Challenge nonce", undefined, (fetchImpl, _, workspace, proposal) => {
+    const send = fetchImpl;
+    return withdrawal((input, init) => {
+      const headers = new Headers(init?.headers);
+      headers.delete("x-storyos-anti-forgery");
+      return send(input, { ...init, headers });
+    }, workspace, proposal, proposal.proposal_id);
+  }],
+  ["a Withdrawal of another Proposal", undefined, (fetchImpl, _, workspace, proposal) =>
+    withdrawal(fetchImpl, workspace, proposal, "018f0000-0000-7001-8000-0000000000ef")],
 ];
 
 /**
@@ -349,10 +367,12 @@ export async function refusedByTheFake(name: string, native: true | undefined, c
     const before = fake();
     const result = await Promise.resolve().then(() => call(transport.fetchImpl, urls, test.workspace, proposal))
       .then(() => "returns", () => "rejects");
-    const click = name.startsWith("an Acceptance");
+    // A click of the Acceptance flow sends the command two times, and a click of the Withdrawal flow one time.
+    const sends = name.startsWith("an Acceptance") ? 2 : name.startsWith("a Withdrawal") ? 1 : 0;
     expect({ result, unexpected: transport.unexpected.length, reasons: new Set(transport.unexpected).size,
       challenges: transport.state.challenges, fake: fake() }).toEqual({ result: "rejects",
-      unexpected: native ? 0 : click ? 2 : 1, reasons: native ? 0 : 1, challenges: click ? 1 : 0, fake: before });
+      unexpected: native ? 0 : sends > 0 ? sends : 1, reasons: native ? 0 : 1, challenges: sends > 0 ? 1 : 0,
+      fake: before });
   } finally {
     await test.close();
   }
