@@ -2699,9 +2699,10 @@ describe("a send whose command answers after the end of the module", () => {
         });
 
       // The column "`刷新` while a send waits for its answer". With no Run ID: the search of the record of the send
-      // stopped while its command waits. With a Run ID: the Run read of the admitted Run stops, and a subscriber of
-      // that stop calls `刷新` while the send still waits; a click cannot come there, because the send ends in the
-      // step of that outcome. A Run that works stops only at the open of its Run Watch, after the end of the send.
+      // stopped while its command waits. With a Run ID: the search of the send found the Run while the command waits,
+      // and its Run read or the open of its Run Watch stopped. Also, the Run read of the admitted Run can stop, and a
+      // subscriber of that stop calls `刷新` while the send still waits; a click cannot come there, because the send
+      // ends in the step of that outcome.
       it.each(STATUSES)("starts again the search of the record of a send that stopped on %s while its command waits",
         async (status) => {
           const server = fakeServer();
@@ -2719,6 +2720,30 @@ describe("a send whose command answers after the end of the module", () => {
           expect({ requests: server.served.slice(before), view: view(record), unexpected: server.unexpected })
             .toEqual({ requests: [search, NEW_RUN_READ], view: { ...READ_SETTLED, sending: true },
               unexpected: [] });
+        });
+      it.each((["a Run that works", "a Run ID and no answer"] as const).flatMap((row) =>
+        STATUSES.map((status) => [row, status] as const)))(
+        "reads the Run that the search of a send found again at a click on `刷新` after %s stopped on %s while the "
+        + "command waits", async (row, status) => {
+          const server = fakeServer();
+          const { record, search, sent } = await waiting(server);
+          server.serve(search, activity(sent.correlationId, NEW_RUN));
+          if (row === "a Run that works") {
+            server.serve(NEW_RUN_READ, WORKING_NEW);
+            server.serve(NEW_WATCH, refusal(status));
+          } else server.serve(NEW_RUN_READ, refusal(status));
+          record.module.refresh();
+          await until(() => record.module.snapshot().status === sentenceOf(status));
+          await quiet();
+          const during = view(record);
+          const before = server.served.length;
+          server.serve(NEW_RUN_READ, DONE_NEW);
+          record.module.refresh();
+          await quiet();
+
+          expect({ during, requests: server.served.slice(before), view: view(record), unexpected: server.unexpected })
+            .toEqual({ during: { ...STOP(row, status), sending: true }, requests: [NEW_RUN_READ],
+              view: { ...READ_SETTLED, sending: true }, unexpected: [] });
         });
       it.each(STATUSES)("reads the admitted Run again at a `刷新` of a subscriber of its stop on %s while the send waits",
         async (status) => {
@@ -2746,6 +2771,9 @@ describe("a send whose command answers after the end of the module", () => {
       // answer, 429, 5xx, and an answer that the check refused wait 1 s and read again; each other status stops the
       // follow again with its sentence. A Run read never gives "no Run", so that row is only for no Run ID.
       const OTHER_ANSWER = { ...DONE_NEW, run_id: OTHER_RUN };
+      // No answer is a fetch that fails before a response, so it has no HTTP status.
+      const RETRIES: [string, Answer][] = [["no answer", () => { throw new TypeError("Failed to fetch"); }],
+        ["429", () => json(problem("unavailable"), 429)], ["5xx", () => json(problem("unavailable"), 500)]];
       const RESULTS: [string, Row[], (row: Row, at: Stopped) => [string, Answer | object | string][],
         (row: Row) => { requests: string[]; view: object; timers: number[] }][] = [
         ["a Run that works", ["a Run ID and no answer", "no Run ID"], () => [[NEW_RUN_READ, WORKING_NEW]],
@@ -2755,9 +2783,8 @@ describe("a send whose command answers after the end of the module", () => {
           (row) => ({ requests: READ(row), view: READ_SETTLED, timers: [] })],
         ["no Run", ["no Run ID"], () => [],
           (row) => ({ requests: [firstOf(row)], timers: [], view: { ...STOP(row, 404), status: NOT_FOUND_SENTENCE } })],
-        ...([["no answer", 503], ["429", 429], ["5xx", 500]] as const).map(([name, code]):
-          typeof RESULTS[number] => [name, ["a Run ID and no answer", "no Run ID"], (row) => row === "no Run ID" ? []
-            : [[NEW_RUN_READ, () => json(problem("unavailable"), code)]], (row) => ({ requests: [firstOf(row)],
+        ...RETRIES.map(([name, answer]): typeof RESULTS[number] => [name, ["a Run ID and no answer", "no Run ID"],
+          (row) => row === "no Run ID" ? [] : [[NEW_RUN_READ, answer]], (row) => ({ requests: [firstOf(row)],
             timers: [1_000], view: { ...STOP(row, 404), status: UNCONFIRMED, exitsLocked: true } })]),
         ["an answer that the check refused", ["a Run ID and no answer", "no Run ID"],
           () => [[NEW_RUN_READ, OTHER_ANSWER]], (row) => ({ requests: READ(row), timers: [1_000],
@@ -2776,10 +2803,9 @@ describe("a send whose command answers after the end of the module", () => {
           // has no Run read.
           const own = answers(row, at);
           if (row === "no Run ID") {
-            const search = name === "no Run" ? EMPTY : name === "no answer" ? () => json(problem("unavailable"), 503)
-              : name === "429" ? () => json(problem("unavailable"), 429) : name === "5xx"
-                ? () => json(problem("unavailable"), 500) : name.startsWith("the status")
-                  ? refusal(Number(name.slice(-3))) : activity(at.sent.correlationId, NEW_RUN);
+            const retry = RETRIES.find(([retried]) => retried === name)?.[1];
+            const search = name === "no Run" ? EMPTY : retry ?? (name.startsWith("the status")
+              ? refusal(Number(name.slice(-3))) : activity(at.sent.correlationId, NEW_RUN));
             server.serve(SENT_SEARCH, search);
           }
           for (const [request, answer] of own) server.serve(request, answer);
@@ -2787,29 +2813,22 @@ describe("a send whose command answers after the end of the module", () => {
           at.record.module.refresh();
           await quiet();
 
-          expect({ requests: server.served.slice(at.before), view: view(at.record),
-            timers: [...at.record.timers.pending.values()].map((timer) => timer.timeout),
-            unexpected: server.unexpected }).toEqual({ ...expected, unexpected: [] });
+          const result = { requests: server.served.slice(at.before), view: view(at.record),
+            timers: [...at.record.timers.pending.values()].map((timer) => timer.timeout) };
+          // A read that waits 1 s sends its last request again when the second ends.
+          const again = expected.timers[0] === 1_000 ? expected.requests.at(-1) : undefined;
+          if (again !== undefined) {
+            const timers = [...at.record.timers.pending.values()];
+            at.record.timers.pending.clear();
+            server.serve(again, () => new Promise<Response>(() => {}));
+            for (const timer of timers) timer.callback();
+            await until(() => server.served.length > at.before + expected.requests.length);
+          }
+
+          expect({ ...result, next: server.served.slice(at.before + expected.requests.length),
+            unexpected: server.unexpected }).toEqual({ ...expected, next: again === undefined ? [] : [again],
+            unexpected: [] });
         });
-
-      it("reads the Run one time at `刷新` after a Run read stopped on 404 `resource_unavailable`, shows the Run, and "
-        + "opens its Run Watch", async () => {
-        const server = fakeServer();
-        server.serve(RUN_READ, () => json(NOT_FOUND, 404));
-        const record = begin(server, { record: STORED });
-        await until(() => record.view().status === UNREADABLE);
-        await quiet();
-        const failed = { status: record.view().status, requests: [...server.served] };
-        server.serve(RUN_READ, WORKING);
-        server.watched();
-        record.module.refresh();
-        await until(() => server.watch.open === 1);
-
-        expect({ failed, view: record.view(), requests: server.served, unexpected: server.unexpected }).toEqual({
-          failed: { status: UNREADABLE, requests: [RUN_READ] },
-          view: { runId: RUN, conversationId: CONVERSATION, run: "claimed", status: "", sending: false,
-            opening: undefined }, requests: [RUN_READ, RUN_READ, WATCH], unexpected: [] });
-      });
 
       it("searches one time at `刷新` after a search stopped on 404 `resource_unavailable`, and finds the Run",
         async () => {
