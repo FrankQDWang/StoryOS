@@ -30,6 +30,14 @@ impl ModelAttemptRecord {
         };
         Ok(Self { payload, facts })
     }
+
+    /// The facts of `decoded`. A record that does not decode gives each fact as absent. Each
+    /// phase that reads the record returns the decode error before its work.
+    pub(crate) fn facts_of(decoded: &Result<Self, serde_json::Error>) -> AttemptRecordFacts {
+        decoded
+            .as_ref()
+            .map_or_else(|_| AttemptRecordFacts::default(), |record| record.facts)
+    }
 }
 
 #[cfg(test)]

@@ -32,8 +32,8 @@ pub struct RunWorkFacts {
     pub checked_step: Option<u64>,
     /// The active RunStep has a decision Model Attempt.
     pub attempt: bool,
-    /// The active Context Assembly has a Destination Manifest.
-    pub destination_manifest: bool,
+    /// The active Context Assembly has a Destination Context Manifest.
+    pub destination_context_manifest: bool,
     /// The Attempt has an Agent Decision.
     pub decision: bool,
     /// The Attempt has a continuation binding.
@@ -78,8 +78,8 @@ pub struct RecoverySubjects {
 /// The work phase of a claimed AgentRun whose active RunStep has a decision Model Attempt.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum AttemptPhase {
-    /// The Attempt has no Destination Manifest.
-    DestinationManifestMissing,
+    /// The Attempt has no Destination Context Manifest.
+    DestinationContextManifestMissing,
     /// The recovery of an unknown Create with no Decision.
     Recovery(RecoverySubjects),
     /// Send the claimed Create again.
@@ -116,8 +116,8 @@ pub fn run_work_phase(facts: &RunWorkFacts) -> RunWorkPhase {
 
 fn attempt_phase(facts: &RunWorkFacts) -> AttemptPhase {
     let record = &facts.record;
-    if !facts.destination_manifest {
-        return AttemptPhase::DestinationManifestMissing;
+    if !facts.destination_context_manifest {
+        return AttemptPhase::DestinationContextManifestMissing;
     }
     if !facts.decision && (record.retrieval_subject || record.successor_subject) {
         return AttemptPhase::Recovery(RecoverySubjects {

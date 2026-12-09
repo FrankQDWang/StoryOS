@@ -56,3 +56,19 @@ fn the_decision_advances_the_continuation_only_when_the_value_is_the_boolean_tru
         assert!(!facts(Some(record)).advances_continuation, "{record}");
     }
 }
+
+#[test]
+fn a_record_that_does_not_decode_gives_each_fact_as_absent() {
+    // PostgreSQL stores a jsonb record deeper than the nesting limit of the decoder.
+    let deep = format!(
+        r#"{{"original_result_retrieval": {}1{}}}"#,
+        "[".repeat(200),
+        "]".repeat(200)
+    );
+    let decoded = ModelAttemptRecord::decode(Some(&deep));
+    assert!(decoded.is_err());
+    assert_eq!(
+        ModelAttemptRecord::facts_of(&decoded),
+        AttemptRecordFacts::default()
+    );
+}

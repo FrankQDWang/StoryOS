@@ -10,7 +10,7 @@ use super::PostgresProjectReader;
 use crate::agent_run_observation::merge_items;
 use crate::agent_run_work::{
     CreateAdmission, RunPhaseRow, WorkPhase, admit_create, complete_unavailable, hold_if_requested,
-    load_run_phase, settle_one_phase, update_run,
+    load_run_phase, load_work_phase, settle_one_phase, update_run,
 };
 use crate::update_project_assistance::read_assistance_record;
 
@@ -28,9 +28,9 @@ impl ModelDispatchStore for PostgresProjectReader {
                 .await
                 .map_err(complete_unavailable)?;
             let phase = async {
+                let selected = load_work_phase(&transaction.client, claim, checked_step).await?;
                 let phase =
-                    settle_one_phase(&transaction.client, claim, lease_seconds, checked_step)
-                        .await?;
+                    settle_one_phase(&transaction.client, claim, lease_seconds, selected).await?;
                 advance_steering(&transaction.client, claim, lease_seconds, phase).await
             }
             .await;

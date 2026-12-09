@@ -13,7 +13,7 @@ fn claimed() -> RunWorkFacts {
         decision_position: 1,
         checked_step: None,
         attempt: true,
-        destination_manifest: true,
+        destination_context_manifest: true,
         decision: true,
         continuation_binding: true,
         record: AttemptRecordFacts::default(),
@@ -50,7 +50,7 @@ const ROWS: [(usize, Change); 9] = [
         facts.continuation_binding = false;
         facts.kind = AgentRunKind::Author;
     }),
-    (5, |facts| facts.destination_manifest = false),
+    (5, |facts| facts.destination_context_manifest = false),
     (6, |facts| {
         facts.decision = false;
         facts.record.retrieval_subject = true;
@@ -70,7 +70,7 @@ fn row(phase: RunWorkPhase) -> usize {
         RunWorkPhase::Settled => 2,
         RunWorkPhase::BetweenSteps(_) => 3,
         RunWorkPhase::BeforeRequest => 4,
-        RunWorkPhase::Attempt(AttemptPhase::DestinationManifestMissing) => 5,
+        RunWorkPhase::Attempt(AttemptPhase::DestinationContextManifestMissing) => 5,
         RunWorkPhase::Attempt(AttemptPhase::Recovery(_)) => 6,
         RunWorkPhase::Attempt(AttemptPhase::ClaimedCreate) => 7,
         RunWorkPhase::Attempt(AttemptPhase::ToolCalls) => 8,
@@ -149,10 +149,10 @@ fn row_4_a_run_of_the_author_with_no_attempt_does_the_work_before_the_request() 
 }
 
 #[test]
-fn row_5_an_attempt_with_no_destination_manifest_is_an_error() {
+fn row_5_an_attempt_with_no_destination_context_manifest_is_an_error() {
     assert_eq!(
-        phase(|facts| facts.destination_manifest = false),
-        RunWorkPhase::Attempt(AttemptPhase::DestinationManifestMissing)
+        phase(|facts| facts.destination_context_manifest = false),
+        RunWorkPhase::Attempt(AttemptPhase::DestinationContextManifestMissing)
     );
 }
 

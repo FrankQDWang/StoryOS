@@ -105,6 +105,7 @@ mod acceptance_refusal;
 mod admitted_proposal_target;
 mod agent_run_abort;
 mod agent_run_attempt;
+mod agent_run_before_request;
 mod agent_run_compaction;
 mod agent_run_continuation;
 mod agent_run_control;
