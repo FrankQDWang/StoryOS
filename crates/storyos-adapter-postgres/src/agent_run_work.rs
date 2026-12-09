@@ -4,12 +4,13 @@ use storyos_application::{
     ProjectScope, RequestAttempt, UserId,
 };
 use storyos_core::{
-    AgentRunKind, AssistanceAvailability, BudgetBounds, CreateAdmission as CoreCreateAdmission,
-    CreateAdmissionFacts, ModelAdapter, RouteFacts, RuntimeQualification,
+    AgentRunKind, AgentRunStatus, AssistanceAvailability, AttemptPhase, AttemptRecordFacts,
+    BudgetBounds, CreateAdmission as CoreCreateAdmission, CreateAdmissionFacts, ModelAdapter,
+    RouteFacts, RunWorkFacts, RunWorkPhase, RuntimeQualification, run_work_phase,
 };
 
-use crate::agent_run_compaction::CompactionAdvance;
 use crate::agent_run_create_dispatch::PriorContext;
+use crate::model_attempt_record::ModelAttemptRecord;
 
 use super::*;
 use crate::update_project_assistance::read_assistance_record;
@@ -446,211 +447,174 @@ pub(crate) async fn admit_create(
     Ok(CreateAdmission::Settled)
 }
 
-/// Settles one work phase of the claimed Run. `checked_step`: the RunStep position at which the
-/// claim already checked the queue of the author.
+/// The claimed Run, the decode of its stored Model Attempt record, and its work phase.
+pub(crate) struct ClaimedRunPhase {
+    run: RunPhaseRow,
+    /// The decode of the record. Only a phase that reads the record returns its error, at the
+    /// step where it reads the record.
+    attempt: Result<ModelAttemptRecord, serde_json::Error>,
+    phase: RunWorkPhase,
+}
+
+/// Locks the fenced Run and selects its work phase. `checked_step`: the RunStep position at which
+/// the claim already checked the queue of the author.
+pub(crate) async fn load_work_phase(
+    client: &crate::statement_cache::Client,
+    claim: &ClaimedAgentRun,
+    checked_step: Option<u64>,
+) -> Result<ClaimedRunPhase, CompleteAgentRunError> {
+    let run = load_run_phase(client, claim).await?;
+    let attempt = ModelAttemptRecord::decode(run.attempt_payload.as_deref());
+    let record = ModelAttemptRecord::facts_of(&attempt);
+    let phase = run_work_phase(&work_facts(&run, record, checked_step)?);
+    Ok(ClaimedRunPhase {
+        run,
+        attempt,
+        phase,
+    })
+}
+
+/// Settles the work phase of the claimed Run that `load_work_phase` selected in the same
+/// transaction.
 pub(crate) async fn settle_one_phase(
     client: &crate::statement_cache::Client,
     claim: &ClaimedAgentRun,
     lease_seconds: i64,
-    checked_step: Option<u64>,
+    selected: ClaimedRunPhase,
 ) -> Result<WorkPhase, CompleteAgentRunError> {
-    let run = load_run_phase(client, claim).await?;
-    if run.status == "cancelled" {
-        return crate::agent_run_recovery::settle_cancelled(client, claim, &run).await;
-    }
-    if run.settled() {
-        return Ok(WorkPhase::Done(CompleteAgentRun::AlreadySettled));
-    }
-    if run.attempt_id.is_none() && run.kind.gives_way_to_author() {
-        let position = run
-            .decision_position
-            .parse::<u64>()
-            .map_err(|error| CompleteAgentRunError::Unavailable(Box::new(error)))?;
-        if checked_step != Some(position) {
-            return Ok(WorkPhase::BetweenSteps(position));
-        }
-    }
-    if run.attempt_id.is_none()
-        && crate::agent_run_steering::advance_before_request(
-            client,
-            claim,
-            &run.decision_position,
-            lease_seconds,
-        )
-        .await?
-    {
-        return Ok(WorkPhase::Hold("steering"));
-    }
-    let assistance = read_assistance_record(client, &claim.project_scope)
-        .await
-        .map_err(|error| CompleteAgentRunError::Unavailable(Box::new(error)))?;
-    let Some(attempt_id) = run.attempt_id.clone() else {
-        // Compaction occurs before the decision request of each RunStep of the AgentRun, when
-        // the mapping of the pinned Registration compacts (ADR 0055, ADR 0093).
-        let compacted = if run
-            .kind
-            .compacts_before_decision(&run.model_registration_revision)
-        {
-            match crate::agent_run_compaction::advance_active_compaction(client, claim, &run)
-                .await?
-            {
-                CompactionAdvance::Dispatch(request) => return Ok(WorkPhase::Dispatch(request)),
-                CompactionAdvance::TooLong => {
-                    update_run(
-                        client,
-                        claim,
-                        "refused",
-                        Some(&serde_json::json!({
-                            "kind": "execution_refused",
-                            "capability": "conversation_too_long"
-                        })),
-                        /*clear_lease*/ true,
-                    )
-                    .await?;
-                    return Ok(WorkPhase::Done(CompleteAgentRun::Settled));
-                }
-                CompactionAdvance::Decide { later_request } => later_request,
-            }
-        } else {
-            false
-        };
-        // An install commits the Context Assembly of the later request, and a refusal after it
-        // leaves the decision Context Assembly. Read the active one again.
-        let run = if compacted != run.later_request {
-            load_run_phase(client, claim).await?
-        } else {
-            run
-        };
-        // The check below and the request read the calls of the function outputs of one load. A
-        // request of a Run of the author loads them after its admission.
-        let calls =
-            match (run.disclosure_request.as_ref()).filter(|_| run.kind.checks_full_request()) {
-                Some(record) => {
-                    Some(crate::agent_run_output_calls::output_calls(client, claim, record).await?)
-                }
-                None => None,
-            };
-        // A background Run does not compact, so its full request must fit (ADR 0056).
-        if let (Some(record), Some(calls)) = (run.disclosure_request.as_ref(), calls.as_deref())
-            && run.kind.full_request_too_long(
-                &run.model_registration_revision,
-                &run.budget_bounds,
-                record,
-                calls,
-            )
-        {
-            let refusal = serde_json::json!({
-                "kind": "execution_refused",
-                "capability": "conversation_too_long"
-            });
-            update_run(
-                client,
-                claim,
-                "refused",
-                Some(&refusal),
-                /*clear_lease*/ true,
-            )
-            .await?;
-            return Ok(WorkPhase::Done(CompleteAgentRun::Settled));
-        }
-        let record: serde_json::Value = serde_json::from_str(&run.assembly_payload)
-            .map_err(|error| CompleteAgentRunError::Unavailable(Box::new(error)))?;
-        return Ok(
-            match admit_create(client, claim, &run, assistance.as_ref()).await? {
-                CreateAdmission::Settled => WorkPhase::Done(CompleteAgentRun::Settled),
-                CreateAdmission::Dispatch { rebuild, .. } => {
-                    WorkPhase::Dispatch(Box::new(DestinationRequest::Create(
-                        crate::agent_run_create_dispatch::create_request(
-                            client,
-                            claim,
-                            &run,
-                            &record,
-                            RequestAttempt::New,
-                            match rebuild {
-                                _ if run.later_request => PriorContext::Summary,
-                                Some(_) => PriorContext::Rebuild,
-                                None => PriorContext::Continue,
-                            },
-                            calls,
-                        )
-                        .await?,
-                    )))
-                }
-            },
-        );
-    };
-    let record: serde_json::Value = serde_json::from_str(&run.assembly_payload)
-        .map_err(|error| CompleteAgentRunError::Unavailable(Box::new(error)))?;
-    let RunPhaseRow {
-        destination_manifest_id: destination_manifest,
-        decision_id,
-        continuation_id,
-        ..
-    } = &run;
-    if destination_manifest.is_none() {
-        return Err(CompleteAgentRunError::Unavailable(Box::new(
-            std::io::Error::other("The Destination Manifest is missing after dispatch claim"),
-        )));
-    }
-    let payload: serde_json::Value =
-        serde_json::from_str(run.attempt_payload.as_deref().unwrap_or("null"))
-            .map_err(|error| CompleteAgentRunError::Unavailable(Box::new(error)))?;
-    // A retrieved original result that settled the decision continues like a Create result.
-    if decision_id.is_none()
-        && (payload.get("original_result_retrieval").is_some()
-            || payload.get("unknown_create_successor").is_some())
-    {
-        return crate::agent_run_recovery::advance(
-            client,
-            claim,
-            &run,
-            &payload,
-            assistance.as_ref(),
-        )
-        .await;
-    }
-    if decision_id.is_none() {
-        return Ok(WorkPhase::Dispatch(Box::new(DestinationRequest::Create(
-            crate::agent_run_create_dispatch::create_request(
+    let ClaimedRunPhase {
+        run,
+        attempt,
+        phase,
+    } = selected;
+    let phase = match phase {
+        RunWorkPhase::Cancelled(duties) => {
+            return crate::agent_run_recovery::settle_cancelled(
                 client,
                 claim,
                 &run,
-                &record,
-                RequestAttempt::Claimed(DispatchClaim {
-                    model_attempt_id: attempt_id,
-                }),
-                PriorContext::Continue,
-                /*calls*/ None,
+                &decoded(attempt)?.payload,
+                duties,
             )
-            .await?,
-        ))));
+            .await;
+        }
+        RunWorkPhase::Settled => return Ok(WorkPhase::Done(CompleteAgentRun::AlreadySettled)),
+        RunWorkPhase::BetweenSteps(position) => return Ok(WorkPhase::BetweenSteps(position)),
+        RunWorkPhase::BeforeRequest => {
+            return crate::agent_run_before_request::before_request(
+                client,
+                claim,
+                run,
+                lease_seconds,
+            )
+            .await;
+        }
+        RunWorkPhase::Attempt(phase) => phase,
+    };
+    let assistance = read_assistance_record(client, &claim.project_scope)
+        .await
+        .map_err(|error| CompleteAgentRunError::Unavailable(Box::new(error)))?;
+    let assembly: serde_json::Value = serde_json::from_str(&run.assembly_payload)
+        .map_err(|error| CompleteAgentRunError::Unavailable(Box::new(error)))?;
+    match phase {
+        AttemptPhase::DestinationContextManifestMissing => {
+            Err(CompleteAgentRunError::Unavailable(Box::new(
+                std::io::Error::other("The Destination Manifest is missing after dispatch claim"),
+            )))
+        }
+        // A retrieved original result that settled the decision continues like a Create result.
+        AttemptPhase::Recovery(subjects) => {
+            crate::agent_run_recovery::advance(
+                client,
+                claim,
+                &run,
+                &decoded(attempt)?.payload,
+                subjects,
+                assistance.as_ref(),
+            )
+            .await
+        }
+        AttemptPhase::ClaimedCreate => {
+            decoded(attempt)?;
+            Ok(WorkPhase::Dispatch(Box::new(DestinationRequest::Create(
+                crate::agent_run_create_dispatch::create_request(
+                    client,
+                    claim,
+                    &run,
+                    &assembly,
+                    RequestAttempt::Claimed(DispatchClaim {
+                        model_attempt_id: attempt_id(&run)?,
+                    }),
+                    PriorContext::Continue,
+                    /*calls*/ None,
+                )
+                .await?,
+            ))))
+        }
+        AttemptPhase::ToolCalls => {
+            decoded(attempt)?;
+            crate::agent_run_tool_dispatch::advance(client, claim, &run).await
+        }
+        AttemptPhase::BindContinuation => {
+            let attempt = decoded(attempt)?;
+            crate::agent_run_continuation::bind_produced_continuation(
+                client,
+                claim,
+                &attempt_id(&run)?,
+                &attempt.payload,
+                &attempt.payload,
+            )
+            .await?;
+            complete(client, claim).await
+        }
+        AttemptPhase::Complete => {
+            decoded(attempt)?;
+            complete(client, claim).await
+        }
     }
-    if payload
-        .pointer("/decision/kind")
-        .and_then(serde_json::Value::as_str)
-        == Some("tool_request")
-    {
-        return crate::agent_run_tool_dispatch::advance(client, claim, &run).await;
-    }
-    if decision_id.is_some()
-        && continuation_id.is_none()
-        && payload
-            .get("decision")
-            .and_then(|value| value.get("advances_continuation"))
-            .and_then(serde_json::Value::as_bool)
-            == Some(true)
-    {
-        crate::agent_run_continuation::bind_produced_continuation(
-            client,
-            claim,
-            &attempt_id,
-            &payload,
-            &payload,
-        )
-        .await?;
-        return complete(client, claim).await;
-    }
-    complete(client, claim).await
+}
+
+/// The decoded record, or its decode error.
+fn decoded(
+    attempt: Result<ModelAttemptRecord, serde_json::Error>,
+) -> Result<ModelAttemptRecord, CompleteAgentRunError> {
+    attempt.map_err(|error| CompleteAgentRunError::Unavailable(Box::new(error)))
+}
+
+/// The facts of the row of `run` and of its stored Model Attempt record that select its phase.
+fn work_facts(
+    run: &RunPhaseRow,
+    record: AttemptRecordFacts,
+    checked_step: Option<u64>,
+) -> Result<RunWorkFacts, CompleteAgentRunError> {
+    let unavailable = |message: &'static str| {
+        CompleteAgentRunError::Unavailable(Box::new(std::io::Error::other(message)))
+    };
+    Ok(RunWorkFacts {
+        status: AgentRunStatus::parse(&run.status)
+            .ok_or_else(|| unavailable("The AgentRun status is unknown"))?,
+        kind: run.kind,
+        // The column has a CHECK for the range of `u64`.
+        decision_position: run
+            .decision_position
+            .parse()
+            .map_err(|error| CompleteAgentRunError::Unavailable(Box::new(error)))?,
+        checked_step,
+        attempt: run.attempt_id.is_some(),
+        destination_context_manifest: run.destination_manifest_id.is_some(),
+        decision: run.decision_id.is_some(),
+        continuation_binding: run.continuation_id.is_some(),
+        record,
+    })
+}
+
+/// The decision Model Attempt of the active RunStep, which a phase of an Attempt has.
+fn attempt_id(run: &RunPhaseRow) -> Result<String, CompleteAgentRunError> {
+    run.attempt_id.clone().ok_or_else(|| {
+        CompleteAgentRunError::Unavailable(Box::new(std::io::Error::other(
+            "The Model Attempt is missing",
+        )))
+    })
 }
 
 pub(crate) async fn complete(

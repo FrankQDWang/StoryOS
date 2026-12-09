@@ -5,7 +5,10 @@ use storyos_application::{
     Observation, ProjectAssistanceRecord, ProjectScope, ReferenceRetrieval, ReportedBinding,
     RequestAttempt, ResponseReference,
 };
-use storyos_core::{LookupUnavailable, RetrievalBounds, RuntimeQualification, SuccessorLookup};
+use storyos_core::{
+    CancellationDuties, LookupUnavailable, RecoverySubjects, RetrievalBounds, RuntimeQualification,
+    SuccessorLookup,
+};
 
 use crate::agent_run_create_dispatch::PriorContext;
 use crate::agent_run_retrieval::{
@@ -22,10 +25,11 @@ pub(crate) async fn advance(
     claim: &ClaimedAgentRun,
     run: &RunPhaseRow,
     payload: &serde_json::Value,
+    subjects: RecoverySubjects,
     assistance: Option<&ProjectAssistanceRecord>,
 ) -> Result<WorkPhase, CompleteAgentRunError> {
-    let follow_successor = payload.get("unknown_create_successor").is_some();
-    if payload.get("original_result_retrieval").is_some() {
+    let follow_successor = subjects.successor;
+    if subjects.retrieval {
         let work = advance_original_result_retrieval(
             client,
             claim,
@@ -72,16 +76,14 @@ pub(crate) async fn settle_cancelled(
     client: &crate::statement_cache::Client,
     claim: &ClaimedAgentRun,
     run: &RunPhaseRow,
+    payload: &serde_json::Value,
+    duties: CancellationDuties,
 ) -> Result<WorkPhase, CompleteAgentRunError> {
-    let payload: serde_json::Value =
-        serde_json::from_str(run.attempt_payload.as_deref().unwrap_or("null"))
-            .map_err(|error| CompleteAgentRunError::Unavailable(Box::new(error)))?;
-    let refused = payload.get("cancellation_duties_refused").is_some();
-    if payload.get("original_result_retrieval").is_some() && !refused {
+    if duties.reconcile_retrieval {
         let work = advance_original_result_retrieval(
             client,
             claim,
-            &payload,
+            payload,
             RetrievalAdvance::of(run),
             RetrievalFence::Fenced,
             RetrievalRunWrite::Write,
@@ -93,19 +95,17 @@ pub(crate) async fn settle_cancelled(
             ))));
         }
     }
-    let cancellation = if refused {
-        None
-    } else {
+    let cancellation = if duties.read_pending_abort {
         crate::agent_run_abort::pending(client, claim, run).await?
+    } else {
+        None
     };
     if let Some(cancellation) = cancellation {
         if let Some(attempt_id) = run
             .attempt_id
             .as_deref()
             .filter(|attempt_id| *attempt_id == cancellation.model_attempt_id)
-            && payload.get("original_result_retrieval").is_none()
-            && payload.get("observed_after_cancellation").is_none()
-            && run.decision_position == "0"
+            && duties.observe_create
         {
             let record: serde_json::Value = serde_json::from_str(&run.assembly_payload)
                 .map_err(|error| CompleteAgentRunError::Unavailable(Box::new(error)))?;
