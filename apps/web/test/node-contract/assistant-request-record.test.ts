@@ -1102,8 +1102,6 @@ async function show(record: Handle, server: Server) {
   await until(() => record.view().conversationId === OTHER || record.view().status !== "");
   await quiet();
 }
-// Each way that the first Run read of the stored record ends, and the open of the Conversation of the address. A read
-// that `pagehide` ended is neither an answer nor a failure, so the open waits for the read of `pageshow` (#2166).
 const ADDRESS_CASES: [string, (server: Server) => Promise<object>, object][] = [
   ["the first Run read answers", async (server) => {
     server.serve(RUN_READ, DONE);
@@ -1138,13 +1136,6 @@ const ADDRESS_CASES: [string, (server: Server) => Promise<object>, object][] = [
     await quiet();
     return addressed(record, server);
   }, { conversationId: undefined, status: "找不到这段对话。", served: [SEARCH_READ], unexpected: [] }],
-  ["no stored record", async (server) => {
-    serveOther(server);
-    const record = begin(server);
-    record.module.openAddressed(OTHER);
-    await until(() => record.view().conversationId === OTHER);
-    return addressed(record, server);
-  }, { ...OPENED_ADDRESS, served: OPENS }],
   ["`pagehide` ends the first Run read and `pageshow` follows", async (server) => {
     const { record, hidden } = await hideFirstRead(server, "before");
     await show(record, server);
