@@ -92,17 +92,34 @@ export function server(workspace: EditorReadyState, proposal: Proposal, answers:
   const project = `/api/v1/projects/${workspace.partition.project_scope.project_id}`;
   const listPath = `${project}/chapters/${workspace.session.base_snapshot.chapter_id}/open-proposals`;
   const proposalPath = `${project}/proposals/${proposal.proposal_id}`;
-  const list = { proposals: [proposal, ...others], completeness: "complete" as const };
+  // The open list of the Server has only a Proposal with a pending Operation
+  // (crates/storyos-adapter-postgres/src/open_proposal_list.rs:59-63). The read of each other Proposal stays.
+  const open = others.filter((item) => item.operations.some((operation) => operation.resolution === "pending"));
+  const list = { proposals: [proposal, ...open], completeness: "complete" as const };
   const challenges = new Map<string, { nonce: string; route: Route; digest: string }>();
   const unexpected: string[] = [];
   const events: string[] = [];
   const commands: { route: string; key: string; nonce: string; correlation: string }[] = [];
-  const state: { resolution?: "applied" | "rejected"; challenges: number } = { challenges: 0 };
-  const resolve = (resolution: "applied" | "rejected") => { state.resolution = resolution; list.proposals = others; };
-  const read = () => state.resolution === undefined ? proposal : { ...proposal,
-    operation_resolution: state.resolution, reservation_state: "resolved",
-    operations: proposal.operations.map((operation) => ({ ...operation, resolution: state.resolution!,
-      reservation_state: "resolved" })) };
+  // `refusal`: the Server recorded a refusal of the Command Challenge of the first Acceptance command, and the read of
+  // the Proposal gives it (crates/storyos-server/src/get_proposal.rs:36).
+  const state: { resolution?: "applied" | "rejected"; challenges: number; refusal?: true } = { challenges: 0 };
+  const resolve = (resolution: "applied" | "rejected") => { state.resolution = resolution; list.proposals = open; };
+  const refusal = () => {
+    const first = commands.find((command) => command.route === "acceptances");
+    return state.refusal !== true || first === undefined ? proposal.latest_acceptance_refusal : { kind: "present" as const,
+      refusal_id: "018f0000-0000-7001-8000-000000218201", correlation_id: first.correlation,
+      reason: "invalid_challenge" as const, boundary: "challenge" as const, command_schema: COMMANDS.acceptances.schema,
+      refusal_profile_revision: "storyos.acceptance-refusal.release-1.v1",
+      client_contract_revision: workspace.partition.client_contract_revision,
+      security_policy_revision: workspace.partition.security_policy_revision,
+      limit_profile_revision: workspace.partition.limit_profile_revision,
+      challenge_rate_policy_revision: "storyos.challenge-rate.release-1.v1", recorded_at: "2026-12-09T08:00:00.000Z" };
+  };
+  const read = () => state.resolution === undefined ? { ...proposal, latest_acceptance_refusal: refusal() }
+    : { ...proposal, operation_resolution: state.resolution, reservation_state: "resolved",
+      latest_acceptance_refusal: refusal(),
+      operations: proposal.operations.map((operation) => ({ ...operation, resolution: state.resolution!,
+        reservation_state: "resolved" })) };
   const listed = withOpenProposalList(() => Promise.reject(new Error("Not the list")), workspace, list);
   const refuse = (request: Request, reason: string): never => {
     unexpected.push(`${request.method} ${request.url} ${reason}`);

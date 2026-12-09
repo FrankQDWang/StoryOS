@@ -49,11 +49,25 @@ const PROBLEMS = {
   "409 other": [409, "proposal_conflict"], "429": [429, "rate_limited"], "429 wait": [429, "rate_limited"],
   "503": [503, "project_store_unavailable"],
 } as const;
-const problemBody = (code: string) => JSON.stringify({ schema_id: "storyos.problem.v1", code,
-  message: `The ${code} problem.` });
+/**
+ * The message of each problem of the Server for the word of the kind (crates/storyos-server/src/lib.rs:843-858,
+ * crates/storyos-server/src/command_admission.rs:496-523, crates/storyos-server/src/accept_proposal.rs:181-186). Only
+ * the Acceptance route gives `acceptance_session_ineligible`. `forbidden`, `proposal_conflict`, and `rate_limited` are
+ * answers of another hop in the closed list of #2180, with the message `The {code} problem.`.
+ */
+const SERVER_MESSAGES: Record<string, (word: string) => string> = {
+  authentication_required: () => "Authentication is required.",
+  request_site_refused: () => "The request site is not allowed.",
+  acceptance_session_ineligible: () => "This Acceptance session is no longer eligible. Inspect the Proposal and open the "
+    + "Project again before a new attempt.",
+  challenge_invalid: (word) => `The ${word} challenge is invalid.`,
+  project_store_unavailable: () => "The Project store is unavailable.",
+};
+const problemBody = (code: string, word = "Acceptance") => JSON.stringify({ schema_id: "storyos.problem.v1", code,
+  message: SERVER_MESSAGES[code]?.(word) ?? `The ${code} problem.` });
 /** The status and the body of each answer of the Server or a proxy that proves nothing, for the word of the kind. */
 const SERVER_ANSWERS: Record<"409 binding" | "400" | "502 proxy", [number, (word: string) => string, string]> = {
-  // A resend while the first send is admitted and not settled (crates/storyos-adapter-postgres/src/lib.rs:391-392,
+  // A resend while the first send is admitted and not settled (crates/storyos-adapter-postgres/src/lib.rs:396,
   // crates/storyos-adapter-postgres/src/command_sequence/settle.rs:80-82, crates/storyos-server/src/
   // command_admission.rs:499-502, lib.rs:961-971).
   "409 binding": [409, (word) => JSON.stringify({ schema_id: "storyos.problem.v1", code: "idempotency_binding_conflict",
@@ -174,7 +188,8 @@ function fakeServer(workspace: EditorReadyState) {
     }
     if (!(item in PROBLEMS)) return undefined;
     const [status, code] = PROBLEMS[item as keyof typeof PROBLEMS];
-    return new Response(problemBody(code), { status, headers: { "content-type": "application/json",
+    return new Response(problemBody(code, route === "acceptances" ? "Acceptance" : "Rejection"), { status,
+      headers: { "content-type": "application/json",
       ...item === "429 wait" ? { "retry-after": "5" } : {} } });
   }
   const refuse = (request: Request, reason: string): never => {
@@ -290,7 +305,7 @@ async function stored(workspace: EditorReadyState, kind: Kind): Promise<string[]
   const flights = metadata.filter((row) => typeof row.journal_submission_group_id === "string");
   const problemText = (problem: Problem) => {
     const known = Object.values(PROBLEMS).some(([status, code]) => status === problem.status
-      && problem.responseBody === problemBody(code));
+      && ["Acceptance", "Rejection"].some((word) => problem.responseBody === problemBody(code, word)));
     const extra = Object.keys(problem).filter((key) => !["kind", "status", "code", "responseBody", "message"]
       .includes(key));
     return [problem.status, problem.code, known ? "" : "other body", ...extra].filter(Boolean).join(" ");
@@ -372,7 +387,7 @@ const EARLIER: [string, Step[], Both[], Name?][] = [
   ["refused", [{ command: ["409"], refusal: true }], [REFUSED], "Acceptance"],
   ["pre_admission_problem", [{ command: ["401"] }], [PROBLEM("401 authentication_required")]],
   ["pre_admission_problem", [{ command: ["403 site"] }], [PROBLEM("403 request_site_refused")]],
-  ["pre_admission_problem", [{ command: ["409"] }], [PROBLEM("409 acceptance_session_ineligible")]],
+  ["pre_admission_problem", [{ command: ["409"] }], [PROBLEM("409 acceptance_session_ineligible")], "Acceptance"],
   ["pre_admission_problem", [{ command: ["422"] }], [PROBLEM("422 challenge_invalid")]],
   ["two records", [{ command: ["422"] }, { command: ["ok refused"] }], [PROBLEM("422 challenge_invalid"), SETTLED]],
   ["two records", [{ command: ["ok refused"] }, { command: ["422"] }], [SETTLED, PROBLEM("422 challenge_invalid")]],
@@ -398,8 +413,8 @@ const CELLS: Cell[] = [
     stored: [UNPROVEN("connection_lost, response_observed")] },
   { state: "none", command: ["lost", "403 site"], sent: `${SENT}, command`, result: HTTP(403),
     stored: [UNPROVEN("connection_lost, response_observed")] },
-  { state: "none", command: ["lost", "409"], sent: { Acceptance: `${SENT}, command, read`, Rejection: `${SENT}, command` },
-    result: HTTP(409), stored: [UNPROVEN("connection_lost, response_observed")] },
+  { state: "none", only: "Acceptance", command: ["lost", "409"], sent: `${SENT}, command, read`, result: HTTP(409),
+    stored: [UNPROVEN("connection_lost, response_observed")] },
   { state: "none", command: ["lost", "422"], sent: { Acceptance: `${SENT}, command, read`, Rejection: `${SENT}, command` },
     result: HTTP(422), stored: [PROBLEM("422 challenge_invalid", "connection_lost, response_observed")] },
   { state: "none", only: "Acceptance", command: ["lost", "422"], refusal: true, sent: `${SENT}, command, read`,
