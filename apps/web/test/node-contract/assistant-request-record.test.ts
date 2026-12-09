@@ -14,7 +14,7 @@ const fixture = <Value>(name: string): Value => JSON.parse(readFileSync(
 const agentRun = fixture<GetAgentRunResponse>("get-agent-run.json");
 const conversation = fixture<{ runs: object[] }>("get-project-conversation.json");
 const created = fixture<{ effect: object }>("create-agent-run.json");
-const tree = fixture<{ snapshot: object }>("get-manuscript-tree.json");
+const tree = fixture<{ snapshot: { snapshot_id: string } }>("get-manuscript-tree.json");
 const proposal = fixture<{ proposal: object }>("get-proposal.json");
 
 const id = (suffix: string) => `018f0000-0000-7001-8000-000000215${suffix}`;
@@ -108,7 +108,9 @@ function fakeServer() {
   const served: string[] = [];
   const unexpected: string[] = [];
   const watch = runWatchFake();
-  const fetchImpl: typeof fetch = async (input, init) => {
+  // As a native fetch, it refuses a call with a `this`.
+  const fetchImpl: typeof fetch = async function (this: unknown, input, init) {
+    if (this !== undefined) throw new TypeError("Illegal invocation");
     const url = new URL(input instanceof Request ? input.url : String(input));
     const name = `${init?.method ?? "GET"} ${url.pathname}${url.search}`;
     const answer = queues.get(name)?.shift();
@@ -1080,7 +1082,8 @@ describe("a send whose command answers after the end of the module", () => {
 
   // A search that stopped on a status other than 429 and 5xx ended the follow (ADR 0112).
   it.each([[401, "登录状态已过期，请刷新页面。"], [404, "请求结果暂不可读取，请稍后检查。"]])(
-    "stores the Run ID of a late admission with no Run read after the search stopped on %s", async (code, sentence) => {
+    "stores the Run ID of a late admission with no Run read after the search stopped on %s, and `刷新` reads the Run",
+    async (code, sentence) => {
       const server = fakeServer();
       const { open, command, storage, sent, before } = await reopened(server,
         () => json(problem("refused"), code as number));
@@ -1092,10 +1095,13 @@ describe("a send whose command answers after the end of the module", () => {
       await quiet();
 
       const answered = { view: facts(open), served: server.served.slice(before) };
-      // `刷新` reads nothing after the stop, as for each stopped follow. A reload reads the stored Run, with no search.
+      // `刷新` starts the stopped follow again, and its read is the Run read of the Run ID (#2182). A reload reads the
+      // stored Run, with no search.
+      server.serve(NEW_RUN_READ, DONE_NEW);
       open.module.refresh();
+      await until(() => open.view().run === "completed");
       await quiet();
-      const refreshed = server.served.slice(before);
+      const refreshed = { view: facts(open), served: server.served.slice(before) };
       open.close();
       server.serve(NEW_RUN_READ, DONE_NEW);
       const reloaded = begin(server, { storage });
@@ -1103,8 +1109,9 @@ describe("a send whose command answers after the end of the module", () => {
 
       expect({ answered, stored: stored(storage), refreshed, reloaded: server.served.slice(before),
         unexpected: server.unexpected }).toEqual({ answered: { view: { ...failed, runId: NEW_RUN }, served: [] },
-        stored: { ...sent, runId: NEW_RUN, conversationId: CONVERSATION }, refreshed: [], reloaded: [NEW_RUN_READ],
-        unexpected: [] });
+        stored: { ...sent, runId: NEW_RUN, conversationId: CONVERSATION },
+        refreshed: { view: { ...failed, runId: NEW_RUN, run: "completed", status: "", unresolved: false },
+          served: [NEW_RUN_READ] }, reloaded: [NEW_RUN_READ, NEW_RUN_READ], unexpected: [] });
     });
 
   // The open module does what the module of the send does: the earlier record has no Conversation for the next send.
@@ -1409,19 +1416,23 @@ describe("a send whose command answers after the end of the module", () => {
         .toEqual({ view: SHOWN, sent: false, served: [SEARCH_READ], unexpected: [] });
     });
 
+    // `刷新` starts the stopped follow again with a search (#2182). `pagehide` ends that search, and `pageshow` searches
+    // again, as for each read of a follow. The same status stops it again with the same sentence.
     it.each(stops)("shows the record after a search that stopped on %s with the exits open, the sentence of the "
-      + "status, and the send refused; `刷新` and `pageshow` send no request", async (status) => {
+      + "status, and the send refused; `刷新` searches, and `pagehide` and `pageshow` search again", async (status) => {
       const server = fakeServer();
       const shown = await searched(server, () => json(problem("refused"), status));
       const view = exits(shown);
       const sent = shown.send();
+      server.serve(SEARCH_READ, () => json(problem("refused"), status), () => json(problem("refused"), status));
       shown.module.refresh();
       shown.page("pagehide");
       shown.page("pageshow");
       await quiet();
 
       expect({ view, sent, after: exits(shown), served: server.served, unexpected: server.unexpected }).toEqual({
-        view: STOPPED(status), sent: false, after: STOPPED(status), served: [SEARCH_READ], unexpected: [] });
+        view: STOPPED(status), sent: false, after: STOPPED(status), served: [SEARCH_READ, SEARCH_READ, SEARCH_READ],
+        unexpected: [] });
     });
 
     const SEARCHES: [string, Answer | string][] = [["an empty search", EMPTY],
@@ -1544,12 +1555,12 @@ describe("a send whose command answers after the end of the module", () => {
     });
 
     // A failed open while the page is hidden changes nothing (#2046): the record, its status, and its open exits stay.
-    // The follow of the record applies again in its own state: `刷新` searches after an empty search, a stopped follow
-    // stays stopped (#2081), and the follow of a settled Run has ended. `pageshow` sends no request for each (#2081). A
-    // reload reads again.
+    // The follow of the record applies again in its own state: `刷新` searches after an empty search, `刷新` starts a
+    // stopped follow again with a search, which stops again (#2182), and the follow of a settled Run has ended.
+    // `pageshow` sends no request for each (#2081). A reload reads again.
     const HIDDEN: [string, RequestReference, Answer | object | string, string[]][] = [
       ["an empty search", SEARCH, EMPTY, [SEARCH_READ]],
-      ["a search that stopped on 404", SEARCH, () => json(problem("refused"), 404), []],
+      ["a search that stopped on 404", SEARCH, () => json(problem("refused"), 404), [SEARCH_READ]],
       ["a settled Run", STORED, DONE, []],
     ];
     it.each(HIDDEN)("lets the follow of the record apply again after a failed selection while the page is hidden, "
@@ -1991,7 +2002,7 @@ describe("a send whose command answers after the end of the module", () => {
     // The author left the record at the start of a selection, so a late answer of its send while the open runs changes
     // nothing in the memory and the storage. The open then ends as it does with no late answer. After an open that
     // fails while the page is hidden, the record stays with no Run ID: after an empty search, `刷新` searches and finds
-    // the Run of a late admission; after a stopped search, `刷新` sends no request (#2081), and a reload searches.
+    // the Run of a late admission; after a stopped search, `刷新` starts the follow again with a search (#2182).
     // A Skills refusal and a command refusal are one kind of late answer (`refused`); only the cause differs.
     const LATE: [string, object, number][] = [["admission", admitted, 202],
       ["refusal", problem("conversation_busy"), 422], ["Skills refusal", problem("skill_selection_unavailable"), 422],
@@ -2026,8 +2037,8 @@ describe("a send whose command answers after the end of the module", () => {
         if (end === "fails while the page is hidden") {
           open.page("pageshow");
           const found = kind === "admission";
-          if (!stopped) server.serve(activityOf(sent.snapshotId!), found ? activity(sent.correlationId, NEW_RUN) : EMPTY);
-          if (found && !stopped) server.serve(NEW_RUN_READ, DONE_NEW);
+          server.serve(activityOf(sent.snapshotId!), found ? activity(sent.correlationId, NEW_RUN) : EMPTY);
+          if (found) server.serve(NEW_RUN_READ, DONE_NEW);
           open.module.refresh();
           await quiet();
           refreshed = { view: open.view(), requests: server.served.length - asked };
@@ -2044,9 +2055,9 @@ describe("a send whose command answers after the end of the module", () => {
             : end === "fails" ? { view: { runId: undefined, conversationId: undefined, run: undefined,
               status: OPEN_FAILED, sending: false, opening: undefined }, stored: undefined }
               : { view: kept, stored: CONVERSATION },
-          refreshed: end !== "fails while the page is hidden" ? undefined : stopped ? { view: kept, requests: 0 }
+          refreshed: end !== "fails while the page is hidden" ? undefined
             : kind === "admission" ? { view: { ...kept, runId: NEW_RUN, run: "completed", status: "" }, requests: 2 }
-              : { view: kept, requests: 1 },
+              : { view: { ...kept, status: NOT_FOUND_SENTENCE }, requests: 1 },
           unexpected: [] });
       });
 
@@ -2122,12 +2133,13 @@ describe("a send whose command answers after the end of the module", () => {
         during: { status: "Composer.", exitsLocked: true, aborted: false }, after: NOT_FOUND_SENTENCE, unexpected: [] });
     });
 
-    // From a stopped search, `刷新` sends no request (#2081), so a call after it in the same task works.
+    // From a stopped search, `刷新` starts the follow again with a search (#2182). The exits close in its step, so a
+    // call after it in the same task is refused, as after an empty search.
     const STOPPED_PAIRS: [string, (record: Handle) => void, { served: string[]; reference: string | undefined }][] = [
       ["a selection", (record) => { record.module.refresh(); record.module.select(OTHER); },
-        { served: [OPEN(OTHER), OTHER_RUN_READ], reference: "opened" }],
+        { served: [SEARCH_READ], reference: SEARCH.correlationId }],
       ["`新对话`", (record) => { record.module.refresh(); record.module.newConversation(); },
-        { served: [], reference: undefined }],
+        { served: [SEARCH_READ], reference: SEARCH.correlationId }],
     ];
     it.each(STOPPED_PAIRS)("gives the result of the table for `刷新`, then %s from a stopped search in the same task",
       async (_, act, result) => {
@@ -2135,6 +2147,7 @@ describe("a send whose command answers after the end of the module", () => {
         const shown = await searched(server, () => json(problem("refused"), 404));
         server.serve(OPEN(OTHER), conversationRead(OTHER, OTHER_RUN));
         server.serve(OTHER_RUN_READ, otherRun);
+        server.serve(SEARCH_READ, () => json(problem("refused"), 404));
         const before = server.served.length;
         act(shown);
         await quiet();
@@ -2144,6 +2157,8 @@ describe("a send whose command answers after the end of the module", () => {
           : reference?.correlationId, unexpected: server.unexpected }).toEqual({ ...result, unexpected: [] });
       });
 
+    /** The search of the record of a send: the Snapshot of the tree read of the send. */
+    const SENT_SEARCH = activityOf(treeRead.snapshot.snapshot_id);
     /** A send of `record` whose command waits. Gives the gate of the command and the search of its record. */
     async function waiting(server: Server) {
       const storage = fakeStorage();
@@ -2160,7 +2175,7 @@ describe("a send whose command answers after the end of the module", () => {
     // the record is not "not found", and no sentence names an exit while it runs. The end of the send decides: an
     // admission gives a record with a Run ID; a refusal of the command or of the Skills gives the earlier record; with
     // no answer or with the sentence of an unavailable acknowledgement, the record stays with no Run ID: when its follow
-    // stopped, the exits open (it reads no more), and else they stay refused. A stop before the command went keeps the
+    // stopped, the exits open (it reads no more by itself), and else they stay refused. A stop before the command went keeps the
     // earlier record, which is resolved, so no search of the send can run.
     const SEARCH_ENDS: [string, Answer | string][] = [["an empty search", EMPTY],
       ["a search that stopped on 404", () => json(problem("refused"), 404)],
@@ -2185,14 +2200,14 @@ describe("a send whose command answers after the end of the module", () => {
       "a search that stopped on 404, an admission": { view: { runId: NEW_RUN, run: undefined, exitsLocked: true,
         status: UNREADABLE }, refresh: 0 },
       "a search that stopped on 404, no answer": { view: { runId: undefined, run: undefined, exitsLocked: false,
-        status: UNREADABLE }, refresh: 0 },
+        status: UNREADABLE }, refresh: 1 },
       "a search that stopped on 404, a refusal": { view: { runId: RUN, run: "completed", exitsLocked: false,
         status: REFUSED }, refresh: 0 },
       "a search that stopped on 404, a Skills refusal": { view: { runId: RUN, run: "completed", exitsLocked: false,
         status: SKILLS_REFUSED }, refresh: 0 },
       // The stop sentence is the failure of the follow, so it shows in place of the sentence of the send.
       "a search that stopped on 404, the sentence of an unavailable acknowledgement": { view: { runId: undefined,
-        run: undefined, exitsLocked: false, status: UNREADABLE }, refresh: 0 },
+        run: undefined, exitsLocked: false, status: UNREADABLE }, refresh: 1 },
       "a search that failed with 503, an admission": { view: { runId: NEW_RUN, run: "claimed", exitsLocked: true,
         status: "" }, refresh: 0 },
       "a search that failed with 503, no answer": { view: { runId: undefined, run: undefined, exitsLocked: true,
@@ -2228,10 +2243,10 @@ describe("a send whose command answers after the end of the module", () => {
         const { runId, run, status: shown } = record.view();
         const view = { runId, run, exitsLocked: record.module.snapshot().exitsLocked, status: shown };
         const exitSentence = seen.includes(NOT_FOUND_SENTENCE);
-        // After an end with no Run ID, `刷新` searches unless the follow stopped (#2081).
+        // After an end with no Run ID, `刷新` searches, also after a stop (#2182).
         const before = server.served.length;
         if (end === "no answer" || end === "the sentence of an unavailable acknowledgement") {
-          if (search !== "a search that stopped on 404") server.serve(route, EMPTY);
+          server.serve(route, EMPTY);
           record.module.refresh();
           await quiet();
         }
@@ -2292,31 +2307,35 @@ describe("a send whose command answers after the end of the module", () => {
         await until(() => search.state.asked);
         return { record, id: SEARCH.correlationId, when: () => record.module.snapshot().status === UNREADABLE,
           trigger: () => search.give(problem("refused"), 404), finish: () => {} };
-      }, (action) => ({ requests: action === "a selection" ? [OPEN(OTHER), OTHER_RUN_READ] : [],
-        shows: action === "`新对话`" ? undefined : action === "a selection" ? "opened" : "record",
-        stored: action === "`新对话`" ? undefined : action === "a selection" ? "opened" : "record" })],
+      }, (action) => ({ requests: action === "`刷新`" ? [SEARCH_READ] : action === "a selection" ? [OPEN(OTHER),
+        OTHER_RUN_READ] : [], shows: action === "`新对话`" ? undefined : action === "a selection" ? "opened" : "record",
+      stored: action === "`新对话`" ? undefined : action === "a selection" ? "opened" : "record" })],
       ["the end of a send with no answer whose follow stopped", async (server) => {
         const { record, command, search, sent } = await waiting(server);
         server.serve(search, () => json(problem("refused"), 404));
         record.module.refresh();
         await until(() => server.served.includes(search));
         await quiet();
+        // `刷新` starts the stopped follow again with a search (#2182).
+        server.serve(search, EMPTY);
         return { record, id: sent.correlationId, when: () => !record.module.snapshot().sending,
           trigger: () => command.give(problem("unavailable"), 503), finish: () => {} };
-      }, (action) => ({ requests: action === "a selection" ? [OPEN(OTHER), OTHER_RUN_READ] : [],
-        shows: action === "`新对话`" ? undefined : action === "a selection" ? "opened" : "record",
-        stored: action === "`新对话`" ? undefined : action === "a selection" ? "opened" : "record" })],
+      }, (action) => ({ requests: action === "`刷新`" ? [SENT_SEARCH] : action === "a selection" ? [OPEN(OTHER),
+        OTHER_RUN_READ] : [], shows: action === "`新对话`" ? undefined : action === "a selection" ? "opened" : "record",
+      stored: action === "`新对话`" ? undefined : action === "a selection" ? "opened" : "record" })],
       ["the end of a send with the sentence of an unavailable acknowledgement whose follow stopped", async (server) => {
         const { record, command, search, sent } = await waiting(server);
         server.serve(search, () => json(problem("refused"), 404));
         record.module.refresh();
         await until(() => server.served.includes(search));
         await quiet();
+        // `刷新` starts the stopped follow again with a search (#2182).
+        server.serve(search, EMPTY);
         return { record, id: sent.correlationId, when: () => !record.module.snapshot().sending,
           trigger: () => command.give(problem("historical_acknowledgement_unavailable"), 409), finish: () => {} };
-      }, (action) => ({ requests: action === "a selection" ? [OPEN(OTHER), OTHER_RUN_READ] : [],
-        shows: action === "`新对话`" ? undefined : action === "a selection" ? "opened" : "record",
-        stored: action === "`新对话`" ? undefined : action === "a selection" ? "opened" : "record" })],
+      }, (action) => ({ requests: action === "`刷新`" ? [SENT_SEARCH] : action === "a selection" ? [OPEN(OTHER),
+        OTHER_RUN_READ] : [], shows: action === "`新对话`" ? undefined : action === "a selection" ? "opened" : "record",
+      stored: action === "`新对话`" ? undefined : action === "a selection" ? "opened" : "record" })],
       ["the failed open while the page is hidden", async (server) => {
         const record = await searched(server);
         const opening = server.hold(OPEN(OTHER));
@@ -2447,6 +2466,341 @@ describe("a send whose command answers after the end of the module", () => {
           status: "", sending: false, opening: undefined }, requests: [OPEN(OTHER), OTHER_RUN_READ] },
         reload: { runId: OTHER_RUN, conversationId: OTHER, run: "completed", status: "", sending: false,
           opening: undefined }, stored: OTHER, unexpected: [] });
+    });
+
+    // #2182: after a stop of the follow, `刷新` starts it again with one read, as the first read of a follow. No other
+    // event starts it again. Each row stops the follow of the record of a send of an ended module in the open module of
+    // the Project, so that its command can still answer: a Run that works (the open of its Run Watch stops), a Run ID
+    // with no answer (its Run read stops), and no Run ID (its search stops).
+    describe("a `刷新` after a stop of the follow (#2182)", () => {
+      const ROWS = ["a Run that works", "a Run ID and no answer", "no Run ID"] as const;
+      type Row = typeof ROWS[number];
+      const STATUSES = [401, 404] as const;
+      const NEW_WATCH = `${NEW_RUN_READ}/watch`;
+      const refusal = (status: number): Answer => () =>
+        json(status === 404 ? NOT_FOUND : problem("authentication_required"), status);
+      const sentenceOf = (status: number) => status === 401 ? SESSION_EXPIRED : UNREADABLE;
+      /** Stops the follow of `row` with `status`. */
+      async function stopped(server: Server, row: Row, status: number) {
+        const left = await ended(server);
+        server.serve(SENT_SEARCH, row === "no Run ID" ? refusal(status) : activity(left.sent.correlationId, NEW_RUN));
+        if (row === "a Run ID and no answer") server.serve(NEW_RUN_READ, refusal(status));
+        if (row === "a Run that works") {
+          server.serve(NEW_RUN_READ, WORKING_NEW);
+          server.serve(NEW_WATCH, refusal(status));
+        }
+        const record = begin(server, { storage: left.storage });
+        await until(() => record.module.snapshot().status === sentenceOf(status));
+        await quiet();
+        return { ...left, record, before: server.served.length };
+      }
+      type Stopped = Awaited<ReturnType<typeof stopped>>;
+      /** The first request of the read of `刷新`. */
+      const firstOf = (row: Row) => row === "no Run ID" ? SENT_SEARCH : NEW_RUN_READ;
+      /** Serves the read of `刷新`: the search finds the Run, and the Run read gives it settled. */
+      const found = (server: Server, row: Row, { sent }: Stopped) => {
+        if (row === "no Run ID") server.serve(SENT_SEARCH, activity(sent.correlationId, NEW_RUN));
+        server.serve(NEW_RUN_READ, DONE_NEW);
+      };
+      const READ = (row: Row) => row === "no Run ID" ? [SENT_SEARCH, NEW_RUN_READ] : [NEW_RUN_READ];
+      const view = (record: Handle) => {
+        const { reference, run, status, exitsLocked, sending, opening } = record.module.snapshot();
+        return { runId: reference?.runId, run: run?.status, status, exitsLocked, sending,
+          opening: opening?.conversationId };
+      };
+      // A record with a Run ID whose Run is not settled keeps the exits locked (#2177).
+      const STOP = (row: Row, status: number) => ({ runId: row === "no Run ID" ? undefined : NEW_RUN,
+        run: row === "a Run that works" ? "claimed" : undefined, status: sentenceOf(status),
+        exitsLocked: row !== "no Run ID", sending: false, opening: undefined });
+      const READ_SETTLED = { runId: NEW_RUN, run: "completed", status: "", exitsLocked: false, sending: false,
+        opening: undefined };
+
+      // The table of states: each column acts on a stopped follow and gives its result. A cell that cannot occur is not
+      // in the table; the pull request body gives the reason.
+      type Column = [string, Row[], (server: Server, at: Stopped, row: Row) => Promise<object>,
+        (row: Row, status: number) => object];
+      const COLUMNS: Column[] = [
+        ["`刷新`", [...ROWS], async (server, at, row) => {
+          found(server, row, at);
+          at.record.module.refresh();
+          return {};
+        }, (row) => ({ requests: READ(row), view: READ_SETTLED })],
+        ["`刷新` two times in one task", [...ROWS], async (server, at, row) => {
+          found(server, row, at);
+          at.record.module.refresh();
+          at.record.module.refresh();
+          return {};
+        }, (row) => ({ requests: READ(row), view: READ_SETTLED })],
+        // `pagehide` ends the read of `刷新`, and `pageshow` reads again. The answer of the ended read changes nothing.
+        ["`刷新`, then `pagehide`, then `pageshow`", [...ROWS], async (server, at, row) => {
+          const ended = server.hold(firstOf(row));
+          found(server, row, at);
+          at.record.module.refresh();
+          await until(() => ended.state.asked);
+          at.record.page("pagehide");
+          at.record.page("pageshow");
+          await quiet();
+          ended.give(NOT_FOUND, 404);
+          return {};
+        }, (row) => ({ requests: [firstOf(row), ...READ(row)], view: READ_SETTLED })],
+        // A `刷新` while the page is hidden waits for `pageshow` (#2046).
+        ["`刷新` while the page is hidden", [...ROWS], async (server, at, row) => {
+          at.record.page("pagehide");
+          at.record.module.refresh();
+          await quiet();
+          const hidden = { requests: server.served.slice(at.before), view: view(at.record) };
+          found(server, row, at);
+          at.record.page("pageshow");
+          return { hidden };
+        }, (row, status) => ({ hidden: { requests: [], view: STOP(row, status) }, requests: READ(row),
+          view: READ_SETTLED })],
+        // The open of a selection has the mark of the follow (#2177), so `刷新` sends no request, and the stop stays.
+        ["`刷新` while a selection opens", ["no Run ID"], async (server, at) => {
+          server.hold(OPEN(OTHER));
+          at.record.module.select(OTHER);
+          at.record.module.refresh();
+          return {};
+        }, (row, status) => ({ requests: [OPEN(OTHER)], view: { ...STOP(row, status), opening: OTHER } })],
+        // A late admission of a record with a Run ID changes nothing. One with no Run ID gives the Run ID, and its read
+        // ends the search of `刷新`.
+        ["`刷新`, then a late admission", [...ROWS], async (server, at, row) => {
+          const search = row === "no Run ID" ? server.hold(SENT_SEARCH) : undefined;
+          server.serve(NEW_RUN_READ, DONE_NEW);
+          at.record.module.refresh();
+          if (search !== undefined) await until(() => search.state.asked);
+          at.command.give(admitted, 202);
+          await until(() => at.command.state.answered);
+          await quiet();
+          search?.give(NOT_FOUND, 404);
+          return {};
+        }, (row) => ({ requests: row === "no Run ID" ? [SENT_SEARCH, NEW_RUN_READ] : [NEW_RUN_READ],
+          view: READ_SETTLED })],
+        // The late admission starts no read of a stopped follow. `刷新` then reads the Run of the Run ID.
+        ["a late admission, then `刷新`", [...ROWS], async (server, at) => {
+          at.command.give(admitted, 202);
+          await until(() => at.command.state.answered);
+          await quiet();
+          const admittedState = { requests: server.served.slice(at.before), runId: at.record.view().runId };
+          server.serve(NEW_RUN_READ, DONE_NEW);
+          at.record.module.refresh();
+          return { admittedState };
+        }, () => ({ admittedState: { requests: [], runId: NEW_RUN }, requests: [NEW_RUN_READ], view: READ_SETTLED })],
+        // The read of `刷新` keeps the exits locked, so `新对话` and a selection are refused in its step.
+        ["`刷新`, then `新对话`", [...ROWS], async (server, at, row) => {
+          found(server, row, at);
+          at.record.module.refresh();
+          at.record.module.newConversation();
+          return {};
+        }, (row) => ({ requests: READ(row), view: READ_SETTLED })],
+        ["`刷新`, then a selection", [...ROWS], async (server, at, row) => {
+          found(server, row, at);
+          at.record.module.refresh();
+          at.record.module.select(OTHER);
+          return {};
+        }, (row) => ({ requests: READ(row), view: { ...READ_SETTLED, status: OPEN_FAILED } })],
+        // The end of the module aborts the read of `刷新`, and its answer changes nothing.
+        ["`刷新`, then the end of the module", [...ROWS], async (server, at, row) => {
+          const read = server.hold(firstOf(row));
+          at.record.module.refresh();
+          await until(() => read.state.asked);
+          at.record.close();
+          found(server, row, at);
+          read.give(row === "no Run ID" ? activity(at.sent.correlationId, NEW_RUN) : DONE_NEW);
+          await until(() => read.state.answered);
+          return { aborted: read.state.aborted };
+        }, (row, status) => ({ aborted: true, requests: [firstOf(row)],
+          view: { ...STOP(row, status), exitsLocked: true } })],
+        // `pageshow` with no `刷新` sends no request, and no timer of the follow waits.
+        ["`pageshow` with no `刷新`", [...ROWS], async (_, at) => {
+          at.record.page("pagehide");
+          at.record.page("pageshow");
+          return { timers: at.record.timers.pending.size };
+        }, (row, status) => ({ timers: 0, requests: [], view: STOP(row, status) })],
+      ];
+      it.each(COLUMNS.flatMap(([column, rows, act, expected]) => rows.flatMap((row) => STATUSES.map((status) =>
+        [column, row, status, act, expected(row, status)] as const))))(
+        "gives the result of the table of states for %s after a stop with %s on %s",
+        async (_, row, status, act, expected) => {
+          const server = fakeServer();
+          const at = await stopped(server, row, status);
+          const before = view(at.record);
+          const observed = await act(server, at, row);
+          await quiet();
+
+          expect({ before, ...observed, requests: server.served.slice(at.before), view: view(at.record),
+            unexpected: server.unexpected }).toEqual({ before: STOP(row, status), ...expected,
+            unexpected: [] });
+        });
+
+      // The column "`刷新` while a send waits for its answer". With no Run ID: the search of the record of the send
+      // stopped while its command waits. With a Run ID: the Run read of the admitted Run stops, and a subscriber of
+      // that stop calls `刷新` while the send still waits; a click cannot come there, because the send ends in the
+      // step of that outcome. A Run that works stops only at the open of its Run Watch, after the end of the send.
+      it.each(STATUSES)("starts again the search of the record of a send that stopped on %s while its command waits",
+        async (status) => {
+          const server = fakeServer();
+          const { record, search, sent } = await waiting(server);
+          server.serve(search, refusal(status));
+          record.module.refresh();
+          await until(() => record.module.snapshot().status === sentenceOf(status));
+          await quiet();
+          const before = server.served.length;
+          server.serve(search, activity(sent.correlationId, NEW_RUN));
+          server.serve(NEW_RUN_READ, DONE_NEW);
+          record.module.refresh();
+          await quiet();
+
+          expect({ requests: server.served.slice(before), view: view(record), unexpected: server.unexpected })
+            .toEqual({ requests: [search, NEW_RUN_READ], view: { ...READ_SETTLED, sending: true },
+              unexpected: [] });
+        });
+      it.each(STATUSES)("reads the admitted Run again at a `刷新` of a subscriber of its stop on %s while the send waits",
+        async (status) => {
+          const server = fakeServer();
+          const { record, command } = await waiting(server);
+          server.serve(NEW_RUN_READ, refusal(status), DONE_NEW);
+          let during: object | undefined;
+          record.module.subscribe(() => {
+            const shown = record.module.snapshot();
+            if (during !== undefined || shown.status !== sentenceOf(status) || !shown.sending) return;
+            during = view(record);
+            record.module.refresh();
+          });
+          const before = server.served.length;
+          command.give(admitted, 202);
+          await until(() => !record.view().sending);
+          await quiet();
+
+          expect({ during, requests: server.served.slice(before), view: view(record), unexpected: server.unexpected })
+            .toEqual({ during: { ...STOP("a Run ID and no answer", status), sending: true },
+              requests: [NEW_RUN_READ, NEW_RUN_READ], view: READ_SETTLED, unexpected: [] });
+        });
+
+      // The result of the read of `刷新` (point 1): an answer applies, and a Run that works gets its Run Watch; no
+      // answer, 429, 5xx, and an answer that the check refused wait 1 s and read again; each other status stops the
+      // follow again with its sentence. A Run read never gives "no Run", so that row is only for no Run ID.
+      const OTHER_ANSWER = { ...DONE_NEW, run_id: OTHER_RUN };
+      const RESULTS: [string, Row[], (row: Row, at: Stopped) => [string, Answer | object | string][],
+        (row: Row) => { requests: string[]; view: object; timers: number[] }][] = [
+        ["a Run that works", ["a Run ID and no answer", "no Run ID"], () => [[NEW_RUN_READ, WORKING_NEW]],
+          (row) => ({ requests: [...READ(row), NEW_WATCH], timers: [40_000],
+            view: { ...READ_SETTLED, run: "claimed", exitsLocked: true } })],
+        ["a settled Run", ["a Run ID and no answer", "no Run ID"], () => [[NEW_RUN_READ, DONE_NEW]],
+          (row) => ({ requests: READ(row), view: READ_SETTLED, timers: [] })],
+        ["no Run", ["no Run ID"], () => [],
+          (row) => ({ requests: [firstOf(row)], timers: [], view: { ...STOP(row, 404), status: NOT_FOUND_SENTENCE } })],
+        ...([["no answer", 503], ["429", 429], ["5xx", 500]] as const).map(([name, code]):
+          typeof RESULTS[number] => [name, ["a Run ID and no answer", "no Run ID"], (row) => row === "no Run ID" ? []
+            : [[NEW_RUN_READ, () => json(problem("unavailable"), code)]], (row) => ({ requests: [firstOf(row)],
+            timers: [1_000], view: { ...STOP(row, 404), status: UNCONFIRMED, exitsLocked: true } })]),
+        ["an answer that the check refused", ["a Run ID and no answer", "no Run ID"],
+          () => [[NEW_RUN_READ, OTHER_ANSWER]], (row) => ({ requests: READ(row), timers: [1_000],
+            view: { ...STOP(row, 404), runId: NEW_RUN, status: UNCONFIRMED, exitsLocked: true } })],
+        ...STATUSES.map((code): typeof RESULTS[number] => [`the status ${code}`, ["a Run ID and no answer", "no Run ID"],
+          (row) => row === "no Run ID" ? [] : [[NEW_RUN_READ, refusal(code)]],
+          (row) => ({ requests: [firstOf(row)], timers: [], view: { ...STOP(row, 404), status: sentenceOf(code) } })]),
+      ];
+      it.each(RESULTS.flatMap(([name, rows, answers, expected]) => rows.map((row) =>
+        [name, row, answers, expected(row)] as const)))(
+        "gives the result of point 1 for %s at the read of `刷新` of a record with %s", async (name, row, answers,
+          expected) => {
+          const server = fakeServer();
+          const at = await stopped(server, row, 404);
+          // The search of the record with no Run ID gives the answer of the row in place of a found Run, where the row
+          // has no Run read.
+          const own = answers(row, at);
+          if (row === "no Run ID") {
+            const search = name === "no Run" ? EMPTY : name === "no answer" ? () => json(problem("unavailable"), 503)
+              : name === "429" ? () => json(problem("unavailable"), 429) : name === "5xx"
+                ? () => json(problem("unavailable"), 500) : name.startsWith("the status")
+                  ? refusal(Number(name.slice(-3))) : activity(at.sent.correlationId, NEW_RUN);
+            server.serve(SENT_SEARCH, search);
+          }
+          for (const [request, answer] of own) server.serve(request, answer);
+          if (expected.requests.includes(NEW_WATCH)) server.watched(NEW_WATCH);
+          at.record.module.refresh();
+          await quiet();
+
+          expect({ requests: server.served.slice(at.before), view: view(at.record),
+            timers: [...at.record.timers.pending.values()].map((timer) => timer.timeout),
+            unexpected: server.unexpected }).toEqual({ ...expected, unexpected: [] });
+        });
+
+      it("reads the Run one time at `刷新` after a Run read stopped on 404 `resource_unavailable`, shows the Run, and "
+        + "opens its Run Watch", async () => {
+        const server = fakeServer();
+        server.serve(RUN_READ, () => json(NOT_FOUND, 404));
+        const record = begin(server, { record: STORED });
+        await until(() => record.view().status === UNREADABLE);
+        await quiet();
+        const failed = { status: record.view().status, requests: [...server.served] };
+        server.serve(RUN_READ, WORKING);
+        server.watched();
+        record.module.refresh();
+        await until(() => server.watch.open === 1);
+
+        expect({ failed, view: record.view(), requests: server.served, unexpected: server.unexpected }).toEqual({
+          failed: { status: UNREADABLE, requests: [RUN_READ] },
+          view: { runId: RUN, conversationId: CONVERSATION, run: "claimed", status: "", sending: false,
+            opening: undefined }, requests: [RUN_READ, RUN_READ, WATCH], unexpected: [] });
+      });
+
+      it("searches one time at `刷新` after a search stopped on 404 `resource_unavailable`, and finds the Run",
+        async () => {
+          const server = fakeServer();
+          const record = await searched(server, () => json(NOT_FOUND, 404));
+          const failed = exits(record).status;
+          server.serve(SEARCH_READ, activity(SEARCH.correlationId, RUN));
+          server.serve(RUN_READ, DONE);
+          record.module.refresh();
+          await until(() => record.view().run === "completed");
+          await quiet();
+
+          expect({ failed, view: record.view(), requests: server.served, unexpected: server.unexpected }).toEqual({
+            failed: UNREADABLE, view: { runId: RUN, conversationId: CONVERSATION, run: "completed", status: "",
+              sending: false, opening: undefined }, requests: [SEARCH_READ, SEARCH_READ, RUN_READ], unexpected: [] });
+        });
+
+      it("sends one request at each `刷新` after a stop on 401, and shows the same sentence after a second 401",
+        async () => {
+          const server = fakeServer();
+          server.serve(RUN_READ, refusal(401), refusal(401), refusal(401));
+          const record = begin(server, { record: STORED });
+          await until(() => record.view().status === SESSION_EXPIRED);
+          await quiet();
+          const clicks: { requests: number; status: string }[] = [];
+          for (let click = 0; click < 2; click += 1) {
+            const before = server.served.length;
+            record.module.refresh();
+            await quiet();
+            clicks.push({ requests: server.served.length - before, status: record.view().status });
+          }
+
+          expect({ clicks, unexpected: server.unexpected }).toEqual({ clicks: [
+            { requests: 1, status: SESSION_EXPIRED }, { requests: 1, status: SESSION_EXPIRED }], unexpected: [] });
+        });
+
+      it.each(ROWS)("sends no request at `pageshow` and in 60 seconds on the fake clock after a stop of %s",
+        async (row) => {
+          const server = fakeServer();
+          const at = await stopped(server, row, 404);
+          at.record.page("pagehide");
+          at.record.page("pageshow");
+          // The fake clock: each timer that is due in the 60 seconds fires, in order.
+          let clock = 0;
+          for (;;) {
+            const due = [...at.record.timers.pending.entries()].sort(([, a], [, b]) => a.timeout - b.timeout)[0];
+            if (due === undefined || clock + due[1].timeout > 60_000) break;
+            clock += due[1].timeout;
+            at.record.timers.pending.delete(due[0]);
+            due[1].callback();
+            await quiet();
+          }
+          await quiet();
+
+          expect({ requests: server.served.slice(at.before), view: view(at.record), unexpected: server.unexpected })
+            .toEqual({ requests: [], view: STOP(row, 404), unexpected: [] });
+        });
     });
   });
 });
