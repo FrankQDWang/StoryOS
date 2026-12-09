@@ -236,7 +236,7 @@ async function after(workspace: EditorReadyState, transport: Transport, tab: Tab
 }
 
 // Table 1, rows 1 and 2, and the read of table 3: a click during an IME composition in the candidate text does not
-// agree with the displayed text (block-proposal-display.tsx:570, :768). The display then reads the open list and the
+// agree with the displayed text (block-proposal-display.tsx:587, :785). The display then reads the open list and the
 // Proposal again (:579, :774), and the sentence stays after that read.
 it.each([
   { name: "Acceptance", label: "✓ 接受" },
@@ -267,7 +267,7 @@ it.each([
 });
 
 // Table 1, row 3: the Withdrawal has no text check. During a composition the text of the editor is not saved, so the
-// page projects no Proposal (stage1-view.tsx:1278-1282, block-proposal-display.tsx:477-479) while the card stays, and
+// page projects no Proposal (stage1-view.tsx:1278-1282, block-proposal-display.tsx:486-488) while the card stays, and
 // the click is not eligible (withdraw-block-proposal.ts:279-280).
 it("Withdrawal: a click on a card that the page no longer projects shows the condition and then the changed sentence",
   async () => {
@@ -292,8 +292,8 @@ it("Withdrawal: a click on a card that the page no longer projects shows the con
   });
 
 // Table 1, rows 4 and 5: the display projects the Proposal during the composition (`safeToProject: true`), so the
-// click passes the check of the card and stops at the input that is not complete (block-proposal-display.tsx:586,
-// :781).
+// click passes the check of the card and stops at the input that is not complete (block-proposal-display.tsx:594-597,
+// :792-795).
 it.each([
   { name: "Acceptance", label: "✓ 接受" },
   { name: "Rejection", label: "× 拒绝" },
@@ -321,7 +321,7 @@ it.each([
 });
 
 // Table 1, rows 6 and 7: the flush of the click sends the typed text, and its Author Edit gets a 503
-// (block-proposal-display.tsx:588-591, :783-785).
+// (block-proposal-display.tsx:598-604, :796-801).
 it.each([
   { name: "Acceptance", label: "✓ 接受" },
   { name: "Rejection", label: "× 拒绝" },
@@ -349,7 +349,7 @@ it.each([
   }
 });
 
-// Table 1, row 8: the read of the copy fails (block-proposal-display.tsx:904-912).
+// Table 1, row 8: the read of the copy fails (block-proposal-display.tsx:914-931).
 it("copy: a copy whose read fails shows the condition and then the sentence of the failed copy", async () => {
   const test = await openJournalAppendTestWorkspace();
   const { workspace } = test;
@@ -372,7 +372,7 @@ it("copy: a copy whose read fails shows the condition and then the sentence of t
 });
 
 // Rule 3: a value of `decisionMessages` that is not one of the four sentences does not show in the branch of the
-// condition (proposal-decision-status.tsx:77-79). A conflicted Acceptance keeps its Operation pending.
+// condition (proposal-decision-status.tsx:73-75). A conflicted Acceptance keeps its Operation pending.
 it("a settled sentence of a Proposal whose Operation stays open does not show on its status line, as on "
   + "2e916820", async () => {
   const test = await openJournalAppendTestWorkspace();
@@ -421,7 +421,7 @@ it("a later Rejection click that the page does not refuse removes the sentence o
 });
 
 // Table 3: a copy that succeeds is a click that the page does not refuse. The sentence of the copy that succeeds
-// shows as on 2e916820 (proposal-decision-status.tsx:94-95).
+// shows as on 2e916820 (proposal-decision-status.tsx:90-91).
 it("a copy that succeeds removes the sentence of the failed copy and shows the copy sentence after the condition",
   async () => {
     await updateClipboardPermission({ action: "grant" });
@@ -490,7 +490,7 @@ async function twoProposals(plans: Planned[], check: (tab: Tab, transport: Trans
 }
 
 // Table 3 and rule 2: a click that returns because another decision of the display runs is not a refusal
-// (block-proposal-display.tsx:885).
+// (block-proposal-display.tsx:900).
 it("a Withdrawal click while a decision of another Proposal runs keeps the sentence of the failed copy", async () => {
   await twoProposals([rejected({ kind: "resolved" })], async (tab, transport, first, second, calls) => {
     transport.control.hold = "rejections";
@@ -509,7 +509,7 @@ it("a Withdrawal click while a decision of another Proposal runs keeps the sente
 });
 
 // Rule 2: an Accept or a Reject click that returns because another decision of the display runs is not a refusal
-// (block-proposal-display.tsx:561, :756). The first Proposal gets `请先保存候选文字。`. Then a Withdrawal of the second
+// (block-proposal-display.tsx:570, :768). The first Proposal gets `请先保存候选文字。`. Then a Withdrawal of the second
 // Proposal waits at its Command Challenge, so that decision runs during the click.
 it.each([
   { name: "Accept", label: "✓ 接受" },
@@ -582,7 +582,7 @@ it("a new display of the Proposal shows no sentence of a refused click of an ear
 });
 
 // Rule 1, pin: with a pending Acceptance, the status line shows the value of `decisionMessages` with the retry control
-// (proposal-decision-status.tsx:72), also one of the four sentences, before and during a click on the retry control,
+// (proposal-decision-status.tsx:67), also one of the four sentences, before and during a click on the retry control,
 // as on 2e916820. A second tab of the author sent the Acceptance and got no answer: the first tab finds its stored
 // record at the read after its own refused click.
 it("a Proposal whose Acceptance has no known result shows the sentence of a refused click with the retry control, "
@@ -600,7 +600,7 @@ it("a Proposal whose Acceptance has no known result shows the sentence of a refu
       });
       await compose(tab.host, proposal);
       // The read after the refused click finds the pending Acceptance, and the editor becomes read-only. The retry
-      // control does not check the input (block-proposal-display.tsx:681-684).
+      // control does not check the input (block-proposal-display.tsx:694-697).
       await scriptClick(controlOf(tab.host, proposal, "✓ 接受"));
       const retryPage = (disabled: boolean) => ({ text: `${CHANGED}重试接受`,
         buttons: [["重试接受", disabled]] });
@@ -625,9 +625,9 @@ it("a Proposal whose Acceptance has no known result shows the sentence of a refu
 
 // Rule 1 and table 3: a read with no click that moves the Proposal to another branch of the status line shows that
 // branch as on 2e916820. A second tab of the author rejects the Proposal. A new `refreshKey` of the page that reports
-// the Proposal then reads it again, and each Operation is resolved (proposal-decision-status.tsx:73-75). The read of
+// the Proposal then reads it again, and each Operation is resolved (proposal-decision-status.tsx:69-71). The read of
 // the open list fails, so the display keeps the Proposal that the complete list would not have
-// (block-proposal-display.tsx:546-548).
+// (block-proposal-display.tsx:196-204).
 it("a read with no click that finds each Operation resolved shows no sentence of the failed copy, as on 2e916820",
   async () => {
     const test = await openJournalAppendTestWorkspace();
@@ -753,7 +753,7 @@ it.each([
     `${project}/manuscript/author-edits` },
   { name: "the Author Edits of another Project", plan: "edits", method: "POST", path: () =>
     `${OTHER_PROJECT}/manuscript/author-edits` },
-  { name: "the Challenge of an Author Edit of another Project", plan: "edits", method: "POST", path: () =>
+  { name: "an Edit Challenge of another Project", plan: "edits", method: "POST", path: () =>
     `${OTHER_PROJECT}/anti-forgery-challenges`, body: JSON.stringify({ route_template: AUTHOR_EDITS_TEMPLATE }) },
   { name: "the Rejection of another Proposal", plan: "hold", method: "POST", path: (project: string) =>
     `${project}/proposals/018f0000-0000-7001-8000-0000002190fe/rejections` },
@@ -782,7 +782,7 @@ it.each([
 
 // Rule 2 (round 1): a sentence that comes after an `await` shows only while its click is the last click on a control
 // of that Proposal. `decisionMessages` keeps its writes as on 2e916820: the late failure of a copy writes its sentence
-// there, so the copy sentence of S (proposal-decision-status.tsx:94-95) goes, and the status line shows the condition.
+// there, so the copy sentence of S (proposal-decision-status.tsx:90-91) goes, and the status line shows the condition.
 it("a copy whose read fails after a later copy succeeded shows no sentence of the failed copy", async () => {
   await updateClipboardPermission({ action: "grant" });
   const test = await openJournalAppendTestWorkspace();
