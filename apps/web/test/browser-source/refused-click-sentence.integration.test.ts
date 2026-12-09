@@ -513,8 +513,9 @@ it("a Proposal with a pending Acceptance shows the sentence of a refused click w
         await expect.poll(() => calls).toContain("onDecisionEnd");
       });
       await compose(tab.host, proposal);
+      // The read after the refused click finds the pending Acceptance, and the editor becomes read-only. The retry
+      // control does not check the input (block-proposal-display.tsx:681-684).
       await scriptClick(controlOf(tab.host, proposal, "✓ 接受"));
-      await applyImeComposition({ operation: "cancel" });
       const retryPage = (disabled: boolean) => ({ text: `${CHANGED}重试接受`,
         buttons: [["重试接受", disabled]] });
       const shown = () => ({ text: statusText(tab.host, proposal), buttons: [...tab.host.querySelectorAll<
