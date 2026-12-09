@@ -427,34 +427,40 @@ it("shows the earlier exchange and the refusal sentence when a refusal comes aft
 });
 
 // The first assistance read of the panel that opened again is held. The refusal reads the assistance again, and that
-// read answers first. An older answer does not replace a newer answer, and a read with no answer replaces nothing. The
-// refusal `assistance_unavailable` is itself the newer answer when its read fails.
+// read is held too. The answer of a read shows only when no later read is open and no later read gave an answer. A
+// failed read gives no answer, apart from a failed read after an `assistance_unavailable` refusal (#2155).
 it.each([
-  ["a command refusal, the read of the refusal answers unavailable", "conversation_busy", "unavailable", "unavailable",
-    "本次请求未被接收。请检查当前章节和写作助手状态。", false],
-  ["a command refusal, the read of the refusal fails", "conversation_busy", "fails", "available",
-    "本次请求未被接收。请检查当前章节和写作助手状态。", true],
-  ["an `assistance_unavailable` refusal, the read of the refusal fails", "assistance_unavailable", "fails",
-    "unavailable", "写作助手当前不可用。你仍可以直接写作。", false],
-] as const)("shows the newer assistance answer after %s and the first read of the panel answers available later",
-  async (_, code, reread, availability, status, enabled) => {
-    // The answers in the order of the releases: the read of the refusal first, then the first read of the panel.
-    const answered = [reread === "fails" ? problem("unavailable", 503) : assistance("unavailable"),
-      assistance("available")];
-    const panel = await openedAgain(() => problem(code, 422),
-      { held: [ASSISTANCE], answers: { [ASSISTANCE]: () => answered.shift() } });
-    await expect.poll(() => panel.isHeld(ASSISTANCE)).toBe(true);
-    await panel.release(CREATE);
-    await expect.poll(() => panel.isHeld(ASSISTANCE, 2)).toBe(true);
+  ["(a) the first read answers first, then the read of a command refusal answers unavailable", "conversation_busy",
+    "first", "unavailable", "unavailable", "本次请求未被接收。请检查当前章节和写作助手状态。", false],
+  ["(b) the first read answers first, then the read of a command refusal fails", "conversation_busy", "first",
+    "fails", "available", "本次请求未被接收。请检查当前章节和写作助手状态。", true],
+  ["(c) the first read answers first, then the read of an `assistance_unavailable` refusal fails",
+    "assistance_unavailable", "first", "fails", "unavailable", "写作助手当前不可用。你仍可以直接写作。", false],
+  ["(d) the read of a command refusal answers unavailable first, then the first read", "conversation_busy", "last",
+    "unavailable", "unavailable", "本次请求未被接收。请检查当前章节和写作助手状态。", false],
+] as const)("shows the assistance by the order of the reads when %s", async (_, code, order, reread, availability,
+  status, enabled) => {
+  // The answer of each read, by the order of the start.
+  const answers = { first: assistance("available"),
+    last: reread === "fails" ? problem("unavailable", 503) : assistance("unavailable") };
+  let given: "first" | "last" = order;
+  const panel = await openedAgain(() => problem(code, 422),
+    { held: [ASSISTANCE], answers: { [ASSISTANCE]: () => answers[given] } });
+  await expect.poll(() => panel.isHeld(ASSISTANCE)).toBe(true);
+  await panel.release(CREATE);
+  await expect.poll(() => panel.isHeld(ASSISTANCE, 2)).toBe(true);
+  await userEvent.type(document.querySelector("textarea")!, "Next.");
+  const before = { availability: panel.view().availability, enabled: sendEnabled() };
 
-    await panel.release(ASSISTANCE, "last");
-    await expect.poll(() => answered.length).toBe(1);
-    await drained();
-    await panel.release(ASSISTANCE, "first");
-    await expect.poll(() => answered.length).toBe(0);
-    await drained();
-    await userEvent.type(document.querySelector("textarea")!, "Next.");
+  await panel.release(ASSISTANCE, order);
+  await drained();
+  // While the read that started later is open, the page keeps its state.
+  const between = { availability: panel.view().availability, enabled: sendEnabled() };
+  given = order === "first" ? "last" : "first";
+  await panel.release(ASSISTANCE, "first");
+  await drained();
 
-    expect({ availability: panel.view().availability, status: panel.view().status, enabled: sendEnabled() })
-      .toEqual({ availability, status, enabled });
-  });
+  expect({ between, availability: panel.view().availability, status: panel.view().status, enabled: sendEnabled() })
+    .toEqual({ between: order === "first" ? before : { availability: "unavailable", enabled: false }, availability,
+      status, enabled });
+});

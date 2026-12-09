@@ -99,6 +99,9 @@ const ignoreChanges = () => () => {};
 /** The run control of a panel with no Project: it is in no Conversation selection. */
 const NO_RUN_CONTROL: RunControl = { refresh: async () => {}, selected: () => false };
 
+/** An assistance read of the panel: open, ended with no answer, or ended with the step that shows its answer. */
+type AssistanceRead = { answer: "open" | "none" | (() => void) };
+
 export function WritingAssistantPanel({
   collapsed, context, onOpenedProposal, onNavigateProposal, requestedConversationId, challengeTimers,
 }: {
@@ -196,14 +199,30 @@ export function WritingAssistantPanel({
     setModel(owned ? response.model : undefined);
   };
 
-  // The number of the last assistance read, and of the last read whose answer shows. An answer shows only when it is
-  // newer than the shown one, so an earlier read that answers after the read of a refusal changes nothing (#2155). A
-  // read with no answer shows nothing and stops no earlier answer.
-  const assistanceRead = useRef({ last: 0, shown: 0 });
-  const showRead = (read: number, show: () => void) => {
-    if (read <= assistanceRead.current.shown) return;
-    assistanceRead.current.shown = read;
-    show();
+  // The assistance reads of the context, in the order of their start. The answer of a read shows only when no read
+  // that started after it is open and no read that started after it gave an answer (#2155). So an earlier answer
+  // waits while a later read is open, and it shows when each later read ended with no answer.
+  const assistanceReads = useRef<AssistanceRead[]>([]);
+  const startRead = () => {
+    const read: AssistanceRead = { answer: "open" };
+    assistanceReads.current.push(read);
+    return read;
+  };
+  /** Ends `read` with its answer, or with no answer, and shows the answer that the rule gives now. */
+  const endRead = (read: AssistanceRead, answer: (() => void) | undefined) => {
+    const reads = assistanceReads.current;
+    if (!reads.includes(read)) return;
+    read.answer = answer ?? "none";
+    for (let index = reads.length - 1; index >= 0; index -= 1) {
+      const later = reads[index]!.answer;
+      if (later === "open") return;
+      if (later !== "none") {
+        reads.splice(0, index + 1);
+        later();
+        return;
+      }
+    }
+    reads.length = 0;
   };
   useEffect(() => {
     setModel(undefined);
@@ -212,17 +231,17 @@ export function WritingAssistantPanel({
       return;
     }
     setKeptEffort(readKeptEffort(context.scope));
-    const read = assistanceRead.current.last += 1;
+    const read = startRead();
     void (context.reads?.take("assistance") ?? getProjectAssistance({
       baseUrl: context.baseUrl, fetchImpl: context.fetchImpl,
       projectId: context.scope.project_id,
     })).then((response) => {
-      showRead(read, () => showAssistance(context.scope, response));
+      endRead(read, () => showAssistance(context.scope, response));
     }).catch(() => {
-      showRead(read, () => setAvailability("unavailable"));
+      endRead(read, () => setAvailability("unavailable"));
     });
     // Each read of the earlier context shows nothing.
-    return () => { assistanceRead.current.shown = assistanceRead.current.last; };
+    return () => { assistanceReads.current = []; };
   }, [context?.baseUrl, context?.fetchImpl, context?.scope.owner_user_id, context?.scope.project_id]);
 
   useEffect(() => {
@@ -264,13 +283,13 @@ export function WritingAssistantPanel({
    * failed read keeps the held state, unless the refusal itself says that the assistance is unavailable.
    */
   const readAssistance = async ({ baseUrl, fetchImpl, scope }: AssistantContext, refusal: unknown) => {
-    const read = assistanceRead.current.last += 1;
+    const read = startRead();
     try {
       const response = await getProjectAssistance({ baseUrl, fetchImpl, projectId: scope.project_id });
-      showRead(read, () => showAssistance(scope, response));
+      endRead(read, () => showAssistance(scope, response));
     } catch {
-      // The refusal itself tells that the assistance is unavailable, so it is the newer answer.
-      if (refusedWith(refusal, "assistance_unavailable")) showRead(read, () => setAvailability("unavailable"));
+      // The refusal itself tells that the assistance is unavailable, so its failed read gives that answer.
+      endRead(read, refusedWith(refusal, "assistance_unavailable") ? () => setAvailability("unavailable") : undefined);
     }
   };
 
