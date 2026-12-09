@@ -394,6 +394,8 @@ export function createAssistantRequestRecord({
   const listeners = new Set<() => void>();
   // The number of the last Conversation selection. A later selection and the end of the module win.
   let selection = 0;
+  // The status of the record before the first open of a chain of selections, which a later open of the chain keeps.
+  let statusBeforeOpen = "";
   // The follow of the record: the one owner of its Run reads and of its Run Watch (ADR 0112). A change of the record
   // closes it, and so does the end of the module.
   // `stopped`: the follow stopped after a failure (#2081), so it reads no more.
@@ -757,7 +759,7 @@ export function createAssistantRequestRecord({
     }
     selection += 1;
     const from = mark();
-    const status = state.status;
+    if (state.opening === undefined) statusBeforeOpen = state.status;
     set({ status: "", openFailed: false, opening: { conversationId } });
     const options = { scope, baseUrl, fetchImpl, conversationId };
     const reading = readConversationRows(options);
@@ -792,7 +794,7 @@ export function createAssistantRequestRecord({
         // The record stays, so its follow applies again in its own state. A stopped follow stays stopped (#2081).
         const kept = follow;
         if (kept !== undefined && kept.correlationId === state.reference?.correlationId) kept.from.selection = selection;
-        change({ opening: undefined, ...(state.status === "" ? { status } : {}) });
+        change({ opening: undefined, ...(state.status === "" ? { status: statusBeforeOpen } : {}) });
         return;
       }
       // The record of the earlier Conversation goes, so that no message goes into a Conversation off the screen.

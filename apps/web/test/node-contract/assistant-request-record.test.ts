@@ -1586,6 +1586,131 @@ describe("a send whose command answers after the end of the module", () => {
         unexpected: [] });
     });
 
+    // A `刷新` while a selection opens: in a task before `pagehide` it sends no request, because the open took the mark
+    // of the follow. After `pagehide` it waits for `pageshow` (run-watch.ts:241). The hidden failure gives the mark back to the
+    // record, so `pageshow` then searches once. With no `刷新`, `pageshow` sends no request.
+    it.each([["no `刷新`", false, false, []], ["a `刷新` before `pagehide`", true, false, []],
+      ["a `刷新` after `pagehide`", false, true, [SEARCH_READ]]] as const)(
+      "sends the requests of the table at `pageshow` after a selection that fails while the page is hidden, with %s",
+      async (_, before, after, requests) => {
+        const server = fakeServer();
+        const shown = await searched(server);
+        const opening = server.hold(OPEN(OTHER));
+        shown.module.select(OTHER);
+        await until(() => opening.state.asked);
+        const asked = server.served.length;
+        // The page gives `刷新` and `pagehide` in two tasks.
+        if (before) shown.module.refresh();
+        await quiet();
+        shown.page("pagehide");
+        if (after) shown.module.refresh();
+        await quiet();
+        const hidden = server.served.slice(asked);
+        opening.give(NOT_FOUND, 404);
+        await until(() => opening.state.answered);
+        await quiet();
+        if (after) server.serve(SEARCH_READ, EMPTY);
+        shown.page("pageshow");
+        await quiet();
+
+        expect({ hidden, pageshow: server.served.slice(asked + hidden.length), status: exits(shown).status,
+          unexpected: server.unexpected }).toEqual({ hidden: [], pageshow: requests, status: NOT_FOUND_SENTENCE,
+          unexpected: [] });
+      });
+
+    // A `pagehide` that a subscriber sends in the notification of the empty result comes before the follow steps to
+    // idle (run-watch.ts:170-172 steps in the `.then` of the read), so the follow goes to hidden (run-watch.ts:218), and
+    // `pageshow` searches again. The page cannot give this order: only microtasks come between the notification and the
+    // step to idle, and the browser sends `pagehide` in a task. The search closes the exits while it runs, and its
+    // answer applies.
+    it.each(["the first search", "the search of `刷新`"])(
+      "searches at `pageshow` after a `pagehide` of a subscriber in the notification of the empty result of %s",
+      async (search) => {
+        const server = fakeServer();
+        const first = server.hold(SEARCH_READ);
+        const record = begin(server, { record: SEARCH });
+        await until(() => first.state.asked);
+        if (search !== "the first search") {
+          first.give(EMPTY);
+          await until(() => record.module.snapshot().status === NOT_FOUND_SENTENCE);
+          await quiet();
+        }
+        const ended = search === "the first search" ? first : server.hold(SEARCH_READ);
+        if (search !== "the first search") {
+          record.module.refresh();
+          await until(() => ended.state.asked);
+        }
+        let hid = false;
+        record.module.subscribe(() => {
+          if (hid || record.module.snapshot().status !== NOT_FOUND_SENTENCE) return;
+          hid = true;
+          record.page("pagehide");
+        });
+        ended.give(EMPTY);
+        await until(() => hid);
+        await quiet();
+        const hidden = exits(record);
+        const before = server.served.length;
+        const again = server.hold(SEARCH_READ);
+        record.page("pageshow");
+        await until(() => again.state.asked);
+        const during = { exitsLocked: record.module.snapshot().exitsLocked, status: record.module.snapshot().status };
+        again.give(EMPTY);
+        await until(() => record.module.snapshot().status === NOT_FOUND_SENTENCE);
+        await quiet();
+
+        expect({ hidden: { exitsLocked: hidden.exitsLocked, status: hidden.status }, requests:
+          server.served.slice(before), during, after: exits(record), unexpected: server.unexpected }).toEqual({
+          hidden: { exitsLocked: false, status: NOT_FOUND_SENTENCE }, requests: [SEARCH_READ],
+          during: { exitsLocked: true, status: "" }, after: hidden, unexpected: [] });
+      });
+
+    // A chain of selections: each later selection starts while the earlier one opens. The record keeps the status of
+    // before the first open of the chain, so a hidden failure of the last selection puts it back. An earlier selection
+    // changes nothing when it answers or fails after a later one started.
+    const THIRD = id("203");
+    const CHAIN_ENDS = ["the last fails while the page is hidden, before the first answers",
+      "the last fails while the page is hidden, and the first answers after it",
+      "the first fails while the page is hidden, and then the last fails while the page is hidden",
+      "three selections, and the last fails while the page is hidden"] as const;
+    const CHAIN_STARTS = [["an empty search", EMPTY], ["a search that stopped on 404", () => json(problem("refused"), 404)]] as
+      const;
+    it.each(CHAIN_STARTS.flatMap(([start, search]) => CHAIN_ENDS.map((end) => [start, end, search] as const)))(
+      "keeps the status of the record after %s for a chain of selections where %s", async (_, end, search) => {
+        const server = fakeServer();
+        const shown = await searched(server, search);
+        const before = exits(shown);
+        const chain = end.startsWith("three") ? [OTHER, CONVERSATION, THIRD] : [OTHER, THIRD];
+        const opens = chain.map((conversationId) => {
+          const opening = server.hold(OPEN(conversationId));
+          shown.module.select(conversationId);
+          return opening;
+        });
+        await until(() => opens.every((opening) => opening.state.asked));
+        shown.page("pagehide");
+        const [first, last] = [opens[0]!, opens.at(-1)!];
+        let between: unknown;
+        if (end.startsWith("the first fails")) {
+          first.give(NOT_FOUND, 404);
+          await until(() => first.state.answered);
+          await quiet();
+          between = shown.module.snapshot().opening?.conversationId;
+        }
+        last.give(NOT_FOUND, 404);
+        await until(() => last.state.answered);
+        await quiet();
+        const failed = exits(shown);
+        if (end.endsWith("answers after it")) {
+          first.give(conversationRead(OTHER, OTHER_RUN));
+          await until(() => first.state.answered);
+          await quiet();
+        }
+
+        expect({ between, failed, after: exits(shown), unexpected: server.unexpected }).toEqual({
+          between: end.startsWith("the first fails") ? THIRD : undefined, failed: before, after: before,
+          unexpected: [] });
+      });
+
     // The exits close in the step that starts the search: its request starts before the subscribers get the state.
     it("closes the exits at `刷新` while its search runs, and shows the Run that the search finds", async () => {
       const server = fakeServer();
@@ -1963,15 +2088,38 @@ describe("a send whose command answers after the end of the module", () => {
       const before = server.served.length;
       act(shown, server);
       await quiet();
+      const aborted = search.state.aborted;
       if (search.state.asked && !search.state.aborted) search.give(EMPTY);
       await quiet();
       const reference = shown.module.snapshot().reference;
       const opened = reference?.conversationId === OTHER ? "opened" : reference?.correlationId;
       const storedRecord = stored(shown.storage);
 
+      // Only the end of the module aborts the search; else the search answers.
       expect({ served: server.served.slice(before), status: shown.module.snapshot().status, reference: opened,
         stored: storedRecord?.conversationId === OTHER ? "opened" : storedRecord?.correlationId,
-        unexpected: server.unexpected }).toEqual({ ...result, unexpected: [] });
+        aborted, unexpected: server.unexpected }).toEqual({ ...result,
+        aborted: result.status === "" && result.reference === SEARCH.correlationId, unexpected: [] });
+    });
+
+    // `setStatus` after `刷新` in the same task: the status of the composer shows while the search runs, and the answer of
+    // the search gives its own sentence.
+    it("shows the status of `setStatus` after `刷新` in the same task until the search answers", async () => {
+      const server = fakeServer();
+      const shown = await searched(server);
+      const search = server.hold(SEARCH_READ);
+      shown.module.refresh();
+      shown.module.setStatus("Composer.");
+      await until(() => search.state.asked);
+      await quiet();
+      const during = { status: shown.module.snapshot().status, exitsLocked: shown.module.snapshot().exitsLocked,
+        aborted: search.state.aborted };
+      search.give(EMPTY);
+      await until(() => shown.module.snapshot().status === NOT_FOUND_SENTENCE);
+      await quiet();
+
+      expect({ during, after: exits(shown).status, unexpected: server.unexpected }).toEqual({
+        during: { status: "Composer.", exitsLocked: true, aborted: false }, after: NOT_FOUND_SENTENCE, unexpected: [] });
     });
 
     // From a stopped search, `刷新` sends no request (#2081), so a call after it in the same task works.
@@ -2117,14 +2265,17 @@ describe("a send whose command answers after the end of the module", () => {
     // A subscriber that calls `刷新`, `新对话`, a selection, or the end of the module in each notification that #2177
     // adds or moves. `start` gives the record, the notification (`when`), the step that publishes it, and the answers
     // that end the step.
-    type Moment = { record: Handle; id: string; when: () => boolean; trigger: () => void; finish: () => void };
-    const MOMENTS: [string, (server: Server) => Promise<Moment>, (action: string) => object][] = [
+    // `held`: the request that the step keeps in progress, which the end of the module aborts.
+    type Moment = { record: Handle; id: string; when: () => boolean; trigger: () => void; finish: () => void;
+      held?: { state: { aborted: boolean } } };
+    type Outcome = { requests: string[]; shows: string | undefined; stored: string | undefined };
+    const MOMENTS: [string, (server: Server) => Promise<Moment>, (action: string) => Outcome][] = [
       ["the closed exits at the start of a search", async (server) => {
         const record = await searched(server);
         const search = server.hold(SEARCH_READ);
         return { record, id: SEARCH.correlationId, when: () => record.module.snapshot().exitsLocked,
           trigger: () => record.module.refresh(),
-          finish: () => { if (!search.state.aborted) search.give(EMPTY); } };
+          finish: () => { if (!search.state.aborted) search.give(EMPTY); }, held: search };
       }, () => ({ requests: [SEARCH_READ], shows: "record", stored: "record" })],
       ["the result of an empty search", async (server) => {
         const search = server.hold(SEARCH_READ);
@@ -2189,7 +2340,7 @@ describe("a send whose command answers after the end of the module", () => {
         const read = server.hold(NEW_RUN_READ);
         return { record: open, id: sent.correlationId, when: () => open.module.snapshot().reference?.runId === NEW_RUN,
           trigger: () => command.give(admitted, 202),
-          finish: () => { if (!read.state.aborted) read.give(DONE_NEW); } };
+          finish: () => { if (!read.state.aborted) read.give(DONE_NEW); }, held: read };
       }, () => ({ requests: [NEW_RUN_READ], shows: "record", stored: "record" })],
     ];
     const SUBSCRIBER_ACTIONS: [string, (record: Handle) => void][] = [
@@ -2200,9 +2351,9 @@ describe("a send whose command answers after the end of the module", () => {
     ];
     it.each(MOMENTS.flatMap(([moment, start, result]) => SUBSCRIBER_ACTIONS.map(([action, act]) =>
       [action, moment, start, act, result(action)] as const)))(
-      "gives the result of the table for %s of a subscriber at %s", async (action, _, start, act, result) => {
+      "gives the result of the table for %s of a subscriber at %s", async (action, moment, start, act, result) => {
         const server = fakeServer();
-        const { record, id: recordId, when, trigger, finish } = await start(server);
+        const { record, id: recordId, when, trigger, finish, held } = await start(server);
         if (action === "a selection") {
           server.serve(OPEN(OTHER), conversationRead(OTHER, OTHER_RUN));
           server.serve(OTHER_RUN_READ, otherRun);
@@ -2217,15 +2368,20 @@ describe("a send whose command answers after the end of the module", () => {
         const before = server.served.length;
         trigger();
         await quiet();
+        const beforeFinish = server.served.slice(before);
+        const aborted = held?.state.aborted;
         finish();
         await quiet();
         const name = (reference: RequestReference | null | undefined) => reference === undefined || reference === null
           ? undefined : reference.conversationId === OTHER ? "opened" : reference.correlationId === recordId ? "record"
             : reference.correlationId;
 
-        expect({ acted, requests: server.served.slice(before), shows: name(record.module.snapshot().reference),
-          stored: name(stored(record.storage)), unexpected: server.unexpected }).toEqual({ acted: true, ...result,
-          unexpected: [] });
+        // A `刷新` while the page is hidden waits for `pageshow`; the end of the module aborts the held request.
+        const hiddenRefresh = moment === "the failed open while the page is hidden" && action === "`刷新`";
+        expect({ acted, requests: server.served.slice(before), beforeFinish, aborted,
+          shows: name(record.module.snapshot().reference), stored: name(stored(record.storage)),
+          unexpected: server.unexpected }).toEqual({ acted: true, ...result, beforeFinish: hiddenRefresh ? [] : result.requests,
+          aborted: held === undefined ? undefined : action === "the end of the module", unexpected: [] });
       });
 
     // A late admission after the author left the record changes no record, and the Run exists, so its sent references
