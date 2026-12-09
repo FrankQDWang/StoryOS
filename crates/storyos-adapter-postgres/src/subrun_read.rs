@@ -104,9 +104,10 @@ pub(crate) async fn read(
     // Stored form: the join compares the `call_id` of an item with the stored ToolCall `call_id`.
     let texts = client
         .query(
-            "SELECT attempt.decision_position::text,
-                    jsonb_build_object('text', item->'text',
-                                       'escaped_fields', item->'escaped_fields')::text,
+            concat!(
+            "SELECT attempt.decision_position::text, ",
+            crate::model_attempt_items::sql_item_fields!("text"),
+            ",
                     (SELECT COALESCE(min(call.call_position), 2147483647)
                        FROM jsonb_array_elements(attempt.payload->'items')
                             WITH ORDINALITY AS later(other, place)
@@ -124,7 +125,8 @@ pub(crate) async fn read(
                 AND attempt.payload->'items' @> '[{\"native_type\": \"function_call\"}]'
                 AND attempt.payload #>> '{decision,kind}' IS DISTINCT FROM 'advisory'
                 AND item->>'role' = 'assistant' AND item->>'text' <> ''
-              ORDER BY attempt.decision_position, attempt.model_attempt_id, entry.place",
+              ORDER BY attempt.decision_position, attempt.model_attempt_id, entry.place"
+            ),
             &ids,
         )
         .await

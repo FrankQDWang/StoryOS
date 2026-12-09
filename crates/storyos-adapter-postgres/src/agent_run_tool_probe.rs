@@ -59,10 +59,10 @@ async fn prior_function_call(
 ) -> Result<Option<(String, String)>, CompleteAgentRunError> {
     Ok(client
         .query_opt(
-            "SELECT attempt.payload->>'response_reference',
-                    jsonb_build_object('call_id', item->'call_id',
-                                       'escaped_fields', item->'escaped_fields')::text,
-                    item->>'call_id'
+            concat!(
+                "SELECT attempt.payload->>'response_reference', ",
+                crate::model_attempt_items::sql_item_fields!("call_id"),
+                ", item->>'call_id'
                FROM storyos.model_attempts AS attempt
                JOIN storyos.agent_runs AS prior
                  ON (prior.owner_user_id, prior.project_id, prior.run_id) =
@@ -82,7 +82,8 @@ async fn prior_function_call(
                 AND prior.model_registration_revision::text = $5
                 AND binding.processing_destination_identity::text = $6
               ORDER BY attempt.model_attempt_id DESC
-              LIMIT 1",
+              LIMIT 1"
+            ),
             &[
                 &claim.project_scope.owner_user_id.as_ref(),
                 &claim.project_scope.project_id.as_ref(),

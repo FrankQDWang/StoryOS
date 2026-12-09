@@ -196,9 +196,29 @@ pub(crate) fn items_of(items: Option<&Value>) -> impl Iterator<Item = StoredItem
         .map(stored_item)
 }
 
+/// The SQL expression of the fields of the stored item `item` that `sql_field_text` reads: the
+/// field, and only the string entries of `escaped_fields`. A strict path does not unwrap a nested
+/// list, as the reader does not.
+macro_rules! sql_item_fields {
+    ($field:literal) => {
+        concat!(
+            "jsonb_build_object('",
+            $field,
+            "', item->'",
+            $field,
+            "', 'escaped_fields',
+               CASE WHEN jsonb_typeof(item->'escaped_fields') = 'array'
+                    THEN jsonb_path_query_array(item->'escaped_fields',
+                                                'strict $[*] ? (@.type() == \"string\")')
+               END)::text"
+        )
+    };
+}
+pub(crate) use sql_item_fields;
+
 /// The text that a SQL reader gives for one field of a stored item. `fields` is the JSON text of
-/// the item fields that `field` reads, and `sql_text` is the text of the field from the SQL
-/// operator `->>`. A string field gives the text of the model. Another value, or fields that do
+/// the item fields that `field` reads, with only the string entries of `escaped_fields`, and
+/// `sql_text` is the text of the field from the SQL operator `->>`. A string field gives the text of the model. Another value, or fields that do
 /// not parse, give `sql_text`.
 pub(crate) fn sql_field_text(
     fields: &str,

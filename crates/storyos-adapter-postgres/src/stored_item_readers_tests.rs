@@ -596,3 +596,189 @@ fn reader_5_the_item_identifiers_keep_each_string_in_its_stored_form() {
         "an escaped item_id"
     );
 }
+
+/// The stored forms that the writer cannot write, as the JSON value of a field (#2174, point 6).
+/// A number that Rust cannot parse (1e400) fails the parse of the record, which is the same code on
+/// `main` for the Run read and `PriorCall::of`, so only the SQL readers have it.
+fn damaged_values() -> Vec<(&'static str, Value)> {
+    vec![
+        ("a number", json!(7.5)),
+        ("a boolean", json!(true)),
+        ("an object", json!({"a": 1})),
+        ("a list", json!([1, "x"])),
+    ]
+}
+
+/// The forms of `escaped_fields` beside the stored, escaped text of `field`, with the result of
+/// `main` for a reader that gives the stored form, and whether `escaped_fields` names the field.
+fn escaped_field_forms(field: &str) -> Vec<(&'static str, Option<Value>, bool)> {
+    vec![
+        ("escaped_fields missing", None, false),
+        ("escaped_fields a string", Some(json!(field)), false),
+        (
+            "escaped_fields a nested list",
+            Some(json!([[field]])),
+            false,
+        ),
+        (
+            "escaped_fields with a number",
+            Some(json!([7, field])),
+            true,
+        ),
+    ]
+}
+
+#[test]
+fn the_run_read_and_a_prior_call_give_the_result_of_main_for_a_form_that_the_writer_cannot_write() {
+    for (label, value) in damaged_values() {
+        let items = run_read_items(&record(vec![with(message(), "text", value.clone())]));
+        assert_eq!(items[0].text, None, "Run read: {label}");
+        assert_eq!(
+            prior_call(&with(call(), "call_id", value)),
+            None,
+            "prior call: {label}"
+        );
+    }
+    let items = run_read_items(&record(vec![json!(7)]));
+    assert_eq!(
+        items,
+        vec![read_item("", "", "", "", None)],
+        "an item that is not an object"
+    );
+    assert_eq!(prior_call(&json!(7)), None, "an item that is not an object");
+    let named = |field: &str, value: Value, escaped: Option<Value>| {
+        let item = with(message(), field, value);
+        match escaped {
+            Some(escaped) => with(item, "escaped_fields", escaped),
+            None => without(item, "escaped_fields"),
+        }
+    };
+    for (label, escaped, names) in escaped_field_forms("text") {
+        let expected = if names { MODEL_TEXT } else { STORED_TEXT };
+        let item = named("text", json!(STORED_TEXT), escaped);
+        let items = run_read_items(&record(vec![item]));
+        assert_eq!(
+            items[0].text.as_deref(),
+            Some(expected),
+            "Run read: {label}"
+        );
+    }
+    for (label, escaped, names) in escaped_field_forms("call_id") {
+        let expected = if names { MODEL_TEXT } else { STORED_TEXT };
+        let item = named("call_id", json!(STORED_TEXT), escaped);
+        assert_eq!(
+            prior_call(&item).map(|call| call.0),
+            Some(expected.to_owned()),
+            "prior call: {label}"
+        );
+    }
+    let item = with(
+        with(message(), "text", json!(7)),
+        "escaped_fields",
+        json!(["text"]),
+    );
+    let items = run_read_items(&record(vec![item]));
+    assert_eq!(
+        items[0].text, None,
+        "escaped_fields names a field that is not a string"
+    );
+}
+
+/// The text that the SQL expression `sql_item_fields` and `sql_field_text` give for the field
+/// `field` of the stored item with the JSON text `item`.
+async fn sql_reader_text(
+    admin: &crate::statement_cache::Client,
+    field: &str,
+    item: &str,
+) -> String {
+    let statement = match field {
+        "text" => concat!(
+            "SELECT ",
+            crate::model_attempt_items::sql_item_fields!("text"),
+            ", item->>'text' FROM (SELECT $1::text::jsonb AS item) AS row_item"
+        ),
+        _ => concat!(
+            "SELECT ",
+            crate::model_attempt_items::sql_item_fields!("call_id"),
+            ", item->>'call_id' FROM (SELECT $1::text::jsonb AS item) AS row_item"
+        ),
+    };
+    let row = admin.query_one(statement, &[&item]).await.unwrap();
+    match field {
+        "text" => subrun_text(row.get(0), row.get(1)),
+        _ => probe_call_id(row.get(0), row.get(1)),
+    }
+}
+
+/// The Subrun read and the Tool probe give the text of `->>` of `main` for each value that is not
+/// a string, also a number that Rust cannot parse, and the text of the model only for a string
+/// field that `escaped_fields` names (#2174, point 6). Their row filters are the filters of `main`.
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn the_sql_readers_give_the_result_of_main_for_a_form_that_the_writer_cannot_write() {
+    let _test_guard = crate::shared_tests::author_edit::AUTHOR_EDIT_TEST_LOCK
+        .lock()
+        .await;
+    let (_store, admin) = crate::shared_tests::command_sequence_support::stores().await;
+    let stored = json!(STORED_TEXT);
+    for field in ["text", "call_id"] {
+        // Each item as JSON text, because serde_json cannot hold the number 1e400.
+        let mut cases: Vec<(&str, String, String)> = vec![
+            (
+                "a number",
+                format!(r#"{{"{field}": 7.50}}"#),
+                "7.50".to_owned(),
+            ),
+            (
+                "a number that Rust cannot parse",
+                format!(r#"{{"{field}": 1e400}}"#),
+                format!("1{}", "0".repeat(400)),
+            ),
+            (
+                "a boolean",
+                format!(r#"{{"{field}": true}}"#),
+                "true".to_owned(),
+            ),
+            (
+                "an object",
+                format!(r#"{{"{field}": {{"a": 1}}}}"#),
+                r#"{"a": 1}"#.to_owned(),
+            ),
+            (
+                "a list",
+                format!(r#"{{"{field}": [1, "x"]}}"#),
+                r#"[1, "x"]"#.to_owned(),
+            ),
+            (
+                "escaped_fields names a field that is not a string",
+                format!(r#"{{"{field}": 7, "escaped_fields": ["{field}"]}}"#),
+                "7".to_owned(),
+            ),
+            (
+                "escaped_fields that Rust cannot parse",
+                format!(r#"{{"{field}": {stored}, "escaped_fields": 1e400}}"#),
+                STORED_TEXT.to_owned(),
+            ),
+            (
+                "escaped_fields with a number that Rust cannot parse",
+                format!(r#"{{"{field}": {stored}, "escaped_fields": ["{field}", 1e400]}}"#),
+                MODEL_TEXT.to_owned(),
+            ),
+        ];
+        for (label, escaped, names) in escaped_field_forms(field) {
+            let mut item = json!({ field: STORED_TEXT });
+            if let Some(escaped) = escaped {
+                item["escaped_fields"] = escaped;
+            }
+            let expected = if names { MODEL_TEXT } else { STORED_TEXT };
+            cases.push((label, item.to_string(), expected.to_owned()));
+        }
+        for (label, item, expected) in cases {
+            assert_eq!(
+                sql_reader_text(&admin, field, &item).await,
+                expected,
+                "{field}: {label}"
+            );
+        }
+    }
+}
