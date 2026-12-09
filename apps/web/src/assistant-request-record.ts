@@ -334,8 +334,9 @@ type State = {
   opening: OpeningConversation | undefined;
   openFailed: boolean;
   /**
-   * True after the last search of the Activity for the record finished with no Run, or stopped (#2177). The record has
-   * no Run ID then. A search that starts and each other record make it false.
+   * True after the last search of the Activity for the record finished with no Run, or stopped (#2177). A search that
+   * starts and each other record make it false. A late admission gives the record a Run ID and leaves it true, so
+   * `exitsLocked` checks the Run ID.
    */
   notFound: boolean;
 };
@@ -994,7 +995,8 @@ export function createAssistantRequestRecord({
     newConversation() {
       const { reference } = state;
       if (closed || reference === undefined || exitsLocked(state) || state.sending || state.opening !== undefined) return;
-      // A record with no Run that the search did not find goes, so that a reload does not show it again (#2177).
+      // Here an unresolved record is only a record with no Run ID that the search did not find (`exitsLocked`). It goes
+      // from the memory and the storage, so that a reload does not show it again (#2177).
       if (unresolved(state)) keep(undefined, { status: "" });
       else keep({ ...reference, conversationChoice: "new" }, { status: "" });
     },
