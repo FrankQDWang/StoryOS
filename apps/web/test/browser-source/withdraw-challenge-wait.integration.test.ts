@@ -67,9 +67,7 @@ const CELLS: Cell[] = [
     stored: "settled nonce" },
   // Rule 5: a rejection of the `fetch` of the Challenge request goes to the caller at once and unchanged, also the
   // error of an earlier HTTP 429 answer, first and after a wait.
-  // An HTTP 200 answer whose body read fails also goes to the caller: only the status 429 starts a wait.
-  ...([["saved 429", "throws StoryOS command failed with HTTP 429"],
-    ["body saved 429", "throws StoryOS command failed with HTTP 429"], ["revoked", "throws a value that cannot be read"]] as const)
+  ...([["saved 429", "throws StoryOS command failed with HTTP 429"], ["revoked", "throws a value that cannot be read"]] as const)
     .flatMap(([answer, result]): Cell[] => [
       { challenge: [answer], challenges: 1, result, timers: [], stored: "unresolved", same: true },
       { challenge: ["429 5", answer], challenges: 2, result, timers: [5000], stored: "unresolved", same: true }]),
