@@ -700,9 +700,9 @@ export function createAssistantRequestRecord({
    * Conversation of the record that the module shows at that moment, in the Conversation selection of the start. Else
    * it changes nothing.
    */
-  const startFollow = (current: RequestReference, start: "watch" | "idle" | "end",
-    from = { selection, correlationId: current.correlationId }): Follow => {
+  const startFollow = (current: RequestReference, start: "watch" | "idle" | "end"): Follow => {
     follow?.follow.close();
+    const from = { selection, correlationId: current.correlationId };
     const started = followRequest({
       page, timers, start, hidden: pageHidden,
       read: (signal) => readRun(from, signal),
@@ -1029,12 +1029,10 @@ export function createAssistantRequestRecord({
     },
     // A record that the search did not find has no search in progress, so `刷新` starts one (#2177).
     refresh: () => {
-      // Only `刷新` starts a stopped follow again: a new follow with the mark of the stopped one, so its first read is
-      // the read of `刷新` (#2182).
+      // Only `刷新` starts a stopped follow again: a new follow of the shown record, whose first read is the read of
+      // `刷新` (#2182). While a selection opens, the stopped follow does not have the mark of the record, and it stays.
       const kept = follow;
-      if (kept?.stopped === true && state.reference !== undefined && shows(kept.from)) {
-        startFollow(state.reference, "idle", kept.from);
-      }
+      if (kept?.stopped === true && state.reference !== undefined && shows(kept.from)) startFollow(state.reference, "idle");
       void followOf(state.reference).read(state.notFound ? "fresh" : "share");
     },
     runControl() {
