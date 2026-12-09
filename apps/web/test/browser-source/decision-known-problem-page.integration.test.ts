@@ -2,7 +2,7 @@ import { act } from "react";
 import { expect, it } from "vitest";
 
 import proposalFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-proposal.json";
-import { rejectDisplayedBlockProposal } from "../../src/reject-block-proposal.ts";
+import { rejectDisplayedBlockProposal } from "../../src/proposal-decision-flow.ts";
 import type { EditorReadyState } from "../../src/editor-types.ts";
 import { decide } from "./journal-decision-fixture.ts";
 import { openJournalAppendTestWorkspace } from "./local-edit-journal-append-fixture.ts";

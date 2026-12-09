@@ -25,8 +25,7 @@ export type AcceptanceFlight = {
   author_visible_decision_ref: { proposal_id: string; operation_id: string; revision_id: string; operation_ids?: string[] };
   frozen_request_digest: DigestValue;
   settlement: "frozen" | "delivery_unknown" | "known_problem";
-  problem?: { status: number; code: string; responseBody: string;
-    retryAfterSeconds?: number };
+  problem?: { status: number; code: string; responseBody: string };
   proposalId: string;
   idempotencyKey: string;
   nonce?: string;
@@ -443,6 +442,31 @@ export async function reconcileDisplayedAcceptance(workspace: EditorReadyState,
   return "pending";
 }
 
+export async function rejectionJournalState(workspace: EditorWorkspace): Promise<{
+  proposalIds: string[];
+  pendingIds: string[];
+  settledResults: Record<string, RejectProposalOperationsResponse["effect"]["kind"]>;
+}> {
+  const journal = await readAcceptanceJournal(workspace);
+  const proposalIds = new Set<string>();
+  const pendingIds = new Set<string>();
+  const settledResults: Record<string, RejectProposalOperationsResponse["effect"]["kind"]> = {};
+  for (const record of [...journal.records].sort((left, right) =>
+    (left.local_intent_sequence as number) - (right.local_intent_sequence as number))) {
+    if (record.command_kind !== "rejectProposalOperations") continue;
+    const id = (record.author_visible_decision_ref as { proposal_id: string }).proposal_id;
+    const group = journal.groups.find((item) =>
+      (item.ordered_coverage as { intent_record_ref: string }[])?.[0]?.intent_record_ref
+        === record.explicit_command_record_id);
+    proposalIds.add(id);
+    if ((group?.settlement as { kind?: string })?.kind === "unsettled") pendingIds.add(id);
+    const settlement = group?.settlement as RejectionSettlement | undefined;
+    if (settlement?.kind === "settled") settledResults[id] = settlement.response.effect.kind;
+  }
+  return { proposalIds: [...proposalIds], pendingIds: [...pendingIds],
+    settledResults };
+}
+
 export async function writeFlight(database: IDBDatabase, flight: DecisionFlight,
   settlement?: AcceptanceSettlement | RejectionSettlement): Promise<void> {
   const transaction = database.transaction(["metadata", "submission_groups"], "readwrite",
@@ -473,6 +497,8 @@ export async function createFlight(workspace: EditorReadyState,
   flight: Omit<AcceptanceFlight, "local_intent_sequence">): Promise<AcceptanceFlight>;
 export async function createFlight(workspace: EditorReadyState,
   flight: Omit<RejectionFlight, "local_intent_sequence">): Promise<RejectionFlight>;
+export async function createFlight(workspace: EditorReadyState,
+  flight: Omit<DecisionFlight, "local_intent_sequence">): Promise<DecisionFlight>;
 export async function createFlight(workspace: EditorReadyState,
   flight: Omit<DecisionFlight, "local_intent_sequence">): Promise<DecisionFlight> {
   const database = workspace.database;

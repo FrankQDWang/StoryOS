@@ -9,11 +9,10 @@ import { ManuscriptEditor, type ManuscriptEditorProps } from "./manuscript-edito
 import type { EditorReadyState } from "./editor-types.ts";
 import type { BlockProposalProjection } from "./block-proposal-decoration.ts";
 import { canonicalValue as canonical } from "./canonical-value.ts";
-import { acceptDisplayedBlockProposal, retryPendingDisplayedAcceptance } from "./accept-block-proposal.ts";
 import { acceptDraftCandidates, acceptedCandidateTexts, proposalOfRead } from "./selection-reference-draft.ts";
-import { rejectDisplayedBlockProposal, rejectionJournalState,
-  retryPendingDisplayedRejection } from "./reject-block-proposal.ts";
-import { acceptanceJournalProposals, acceptanceSessionBlocked, hasPendingDisplayedAcceptance,
+import { acceptDisplayedBlockProposal, rejectDisplayedBlockProposal, retryPendingDisplayedAcceptance,
+  retryPendingDisplayedRejection } from "./proposal-decision-flow.ts";
+import { acceptanceJournalProposals, acceptanceSessionBlocked, hasPendingDisplayedAcceptance, rejectionJournalState,
   knownProblemDisplayedAcceptance, latestDisplayedDecisionIsAcceptance, reconcileDisplayedAcceptance,
   settledDisplayedAcceptance } from "./acceptance-journal.ts";
 import { proposalConditionKind } from "./proposal-recovery-surface.ts";

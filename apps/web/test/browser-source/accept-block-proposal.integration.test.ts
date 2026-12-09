@@ -3,7 +3,7 @@ import { expect, it } from "vitest";
 import { digestAcceptProposal } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import type { AcceptProposalRequest } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { acceptDisplayedBlockProposal, retryPendingDisplayedAcceptance }
-  from "../../src/accept-block-proposal.ts";
+  from "../../src/proposal-decision-flow.ts";
 import { acceptanceJournalProposals, readAcceptanceJournal }
   from "../../src/acceptance-journal.ts";
 import { readJournalSnapshot, rebuildPendingProjection } from "../../src/local-edit-journal.ts";

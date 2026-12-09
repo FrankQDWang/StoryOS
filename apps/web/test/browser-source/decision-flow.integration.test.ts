@@ -6,10 +6,10 @@ import { digestAcceptProposal, digestRejectProposalOperations }
   from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import type { AcceptProposalRequest, RejectProposalOperationsRequest }
   from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
-import { acceptDisplayedBlockProposal, retryPendingDisplayedAcceptance } from "../../src/accept-block-proposal.ts";
 import { readAcceptanceJournal, writeFlight, type DecisionFlight } from "../../src/acceptance-journal.ts";
 import type { EditorReadyState } from "../../src/editor-types.ts";
-import { rejectDisplayedBlockProposal, retryPendingDisplayedRejection } from "../../src/reject-block-proposal.ts";
+import { acceptDisplayedBlockProposal, rejectDisplayedBlockProposal, retryPendingDisplayedAcceptance,
+  retryPendingDisplayedRejection } from "../../src/proposal-decision-flow.ts";
 import { openJournalAppendTestWorkspace } from "./local-edit-journal-append-fixture.ts";
 import { jsonResponse } from "./scenario.ts";
 
