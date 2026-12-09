@@ -338,7 +338,8 @@ it.each(FLIGHT_TABLE_MODULES)("%s keeps a newer flight when a refusal of the old
   ]);
 });
 
-it("settles a Rejection after a refused Challenge and does not send its nonce again", async () => {
+it("settles a Rejection after a refused Challenge, and sends the next try with a new key, Challenge, and correlation "
+  + "and not its nonce again (#2183)", async () => {
   const test = await openJournalAppendTestWorkspace();
   const server = fakeServer({ digest: digestRejectProposalOperations }, refusesFirstKey);
   const reject = () => rejectDisplayedBlockProposal({ baseUrl: location.origin, fetchImpl: server.fetchImpl,
@@ -346,13 +347,16 @@ it("settles a Rejection after a refused Challenge and does not send its nonce ag
     proposalRevisionId: PROPOSAL_REVISION, targetRevisionId: REVISION });
   try {
     await expect(reject()).rejects.toMatchObject({ status: 422 });
-    await expect(reject()).rejects.toThrow("A prior Rejection decision is unresolved");
     const { groups } = await readAcceptanceJournal(test.workspace);
     expect(groups.map((group) => (group.settlement as { kind: string }).kind)).toEqual(["pre_admission_problem"]);
-    expect(server.sent).toEqual([
+    // The answer of this fake to the second command is not a Rejection answer, so only the requests count here.
+    await reject().catch(() => undefined);
+    expect({ sent: server.sent, correlations: new Set(server.correlations).size }).toEqual({ sent: [
       { step: "challenge", key: 1, nonce: null },
       { step: "command", key: 1, nonce: FIRST_NONCE },
-    ]);
+      { step: "challenge", key: 2, nonce: null },
+      { step: "command", key: 2, nonce: SECOND_NONCE },
+    ], correlations: 2 });
   } finally {
     await test.close();
   }

@@ -14,15 +14,19 @@ export const historyId = (kind: number, index: number) =>
 /**
  * Writes one decision of the author in the Local Edit Journal of `workspace`, as the decision commands write it. An
  * Acceptance `settled` has a conflicted response, `refused` a refusal, and `problem` a pre-admission problem. A Rejection
- * `settled` has a resolved response, `refused` a response that refuses it because the Operation is not pending, and
- * `problem` a pre-admission problem. `unsettled` keeps the flight of the decision, and `known problem` keeps it with the
- * HTTP 401 problem of a later attempt, so the Acceptance stays unsettled.
+ * `settled` has a resolved response, `refused` a response that refuses it because the Operation is not pending,
+ * `conflicted` a response with a changed head, and `problem` a pre-admission problem. `unsettled` keeps the flight of the decision, and `known problem` keeps it with the
+ * HTTP 401 problem of a later attempt, so the Acceptance stays unsettled. `session problem` is the pre-admission
+ * problem `acceptance_session_ineligible`. `decision` gives the Proposal Revision and the Operation: two records with
+ * the same `decision` are two attempts of one decision (#2183).
  */
 export async function decide(workspace: EditorReadyState, index: number, proposalId: string,
-  outcome: "settled" | "refused" | "problem" | "unsettled" | "known problem", rejection = false) {
+  outcome: "settled" | "refused" | "conflicted" | "problem" | "session problem" | "unsettled" | "known problem",
+  rejection = false,
+  decision = index) {
   const partition = workspace.partition;
-  const revisionId = historyId(1, index);
-  const operationId = historyId(2, index);
+  const revisionId = historyId(1, decision);
+  const operationId = historyId(2, decision);
   const correlationId = historyId(3, index);
   const shared = {
     kind: "explicit_editor_command" as const,
@@ -39,10 +43,13 @@ export async function decide(workspace: EditorReadyState, index: number, proposa
     idempotencyKey: historyId(6, index),
   };
   // The Server names the command in the sentence of the problem.
-  const problemBody = JSON.stringify({ schema_id: "storyos.problem.v1", code: "challenge_invalid",
-    message: rejection ? "The Rejection challenge is invalid." : "The Acceptance challenge is invalid." });
+  const session = outcome === "session problem";
+  const problemBody = JSON.stringify({ schema_id: "storyos.problem.v1",
+    code: session ? "acceptance_session_ineligible" : "challenge_invalid",
+    message: session ? "The Editor Session is not eligible." : rejection ? "The Rejection challenge is invalid."
+      : "The Acceptance challenge is invalid." });
   const problem = { kind: "pre_admission_problem" as const,
-    problem: parsePreAdmissionAcceptanceProblem(422, problemBody)! };
+    problem: parsePreAdmissionAcceptanceProblem(session ? 409 : 422, problemBody)! };
   if (rejection) {
     const request: RejectProposalOperationsRequest = {
       command_schema: "storyos.command.reject-proposal-operations.request.v1",
@@ -61,17 +68,18 @@ export async function decide(workspace: EditorReadyState, index: number, proposa
       command_kind: "rejectProposalOperations", frozen_request_digest: digest });
     if (outcome === "unsettled") return;
     // The JSON import has no literal types, so the response is typed as the Server gives it.
-    const refused = outcome === "refused";
+    const effect = outcome === "refused" ? { kind: "refused", reason: "operation_not_pending" }
+      : outcome === "conflicted" ? { kind: "conflicted", reason: "changed_head" } : undefined;
     const response = { ...rejectionFixture, correlation_id: correlationId, project_scope: partition.project_scope,
-      ...refused ? { effect: { kind: "refused", reason: "operation_not_pending" } } : {},
-      receipt: { ...rejectionFixture.receipt, ...refused ? { result: "refused" } : {},
+      ...effect === undefined ? {} : { effect },
+      receipt: { ...rejectionFixture.receipt, ...effect === undefined ? {} : { result: effect.kind },
         project_scope: partition.project_scope, command_digest: digest,
         idempotency_key: shared.idempotencyKey, proposal_id: proposalId, proposal_revision_id: revisionId,
         selected_pending_operation_ids: [operationId],
         expected_target_revisions: request.reject_proposal_operations_input.expected_target_revisions } } as
       RejectProposalOperationsResponse;
     const resolved: RejectionSettlement = { kind: "settled", response };
-    await writeFlight(workspace.database, flight, outcome === "problem" ? problem : resolved);
+    await writeFlight(workspace.database, flight, outcome === "problem" || session ? problem : resolved);
     return;
   }
   const request: AcceptProposalRequest = {
@@ -91,7 +99,7 @@ export async function decide(workspace: EditorReadyState, index: number, proposa
     command_kind: "acceptProposal", frozen_request_digest: digest });
   const head = workspace.session.base_snapshot.authoritative_head_revision_id;
   const settlement: AcceptanceSettlement | undefined = outcome === "unsettled" || outcome === "known problem" ? undefined
-    : outcome === "problem" ? problem
+    : outcome === "problem" || session ? problem
       : outcome === "refused" ? { kind: "refused", refusal: { kind: "present",
         refusal_id: historyId(8, index), correlation_id: correlationId,
         reason: "invalid_challenge", boundary: "challenge",

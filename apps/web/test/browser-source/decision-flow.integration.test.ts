@@ -1,16 +1,14 @@
 import { expect, it } from "vitest";
 
+import acceptanceFixture from "../../../../generated/golden-wire/storyos-public-release-1/accept-proposal.json";
 import proposalFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-proposal.json";
-import rejectionFixture from "../../../../generated/golden-wire/storyos-public-release-1/reject-proposal-operations.json";
-import { digestAcceptProposal, digestRejectProposalOperations, StoryOSProtocolError }
-  from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
-import type { AcceptProposalRequest, RejectProposalOperationsRequest }
-  from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
+import { StoryOSProtocolError } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { readAcceptanceJournal, writeFlight, type DecisionFlight } from "../../src/acceptance-journal.ts";
 import { requestResult } from "../../src/indexed-db-request.ts";
 import type { EditorReadyState } from "../../src/editor-types.ts";
 import { acceptDisplayedBlockProposal, rejectDisplayedBlockProposal, retryPendingDisplayedAcceptance,
   retryPendingDisplayedRejection } from "../../src/proposal-decision-flow.ts";
+import { acceptanceAnswer, rejectionAnswer } from "./decision-answer-fixture.ts";
 import { openJournalAppendTestWorkspace } from "./local-edit-journal-append-fixture.ts";
 import { jsonResponse } from "./scenario.ts";
 
@@ -34,9 +32,11 @@ const OTHER_VALUE = id(6);
  * `empty effect` has `effect: {}` and no `receipt.result`. `number effect` has the number 5 as `effect` and no
  * `receipt.result`. `number result` has the number 1 as `receipt.result` and as the kind of `effect`. `saved 503` is a
  * fetch that throws the HTTP 503 error of an earlier command, `revoked` is a fetch that throws a revoked `Proxy`, and
- * `unreadable body` is an HTTP 200 answer whose body read fails with a `TypeError`.
+ * `unreadable body` is an HTTP 200 answer whose body read fails with a `TypeError`. `ok` settles with the effect
+ * `conflicted` for an Acceptance and `resolved` for a Rejection; `ok applied`, `ok invalid`, `ok conflicted`, and
+ * `ok refused` settle with the effect that they name (#2183).
  */
-type Answer = "ok" | "mismatch" | "lost" | "error" | "string" | "other realm" | "not json" | "other schema" | "null"
+type Answer = "ok" | "ok applied" | "ok invalid" | "ok conflicted" | "ok refused" | "mismatch" | "lost" | "error" | "string" | "other realm" | "not json" | "other schema" | "null"
   | "no receipt" | "empty effect" | "number effect" | "number result" | "saved 503" | "revoked" | "unreadable body"
   | "no project scope" | "no effect or result" | "no result" | "no effect" | "empty result" | keyof typeof PROBLEMS;
 const PROBLEMS = {
@@ -61,22 +61,8 @@ const KINDS = {
     call: (options: Call) => acceptDisplayedBlockProposal({ ...options, validationReceiptId: options.target,
       authoritativeRevisionId: head(options.workspace) }),
     retry: retryPendingDisplayedAcceptance,
-    async answer(body: string, key: string, workspace: EditorReadyState) {
-      const request = JSON.parse(body) as AcceptProposalRequest;
-      const input = request.accept_proposal_input;
-      const scope = workspace.partition.project_scope;
-      return { schema_id: "storyos.command.accept-proposal.response.v1", correlation_id: input.correlation_id,
-        project_scope: scope, command_id: id(10), author_command_admission_id: id(11),
-        receipt: { receipt_id: id(12), project_scope: scope, command_digest: await digestAcceptProposal(request, crypto),
-          idempotency_key: key, author_command_admission_id: id(11), proposal_id: PROPOSAL,
-          proposal_revision_id: input.proposal_revision_id, validation_receipt_id: input.validation_receipt_id,
-          selected_operation_ids: input.selected_operation_ids,
-          prior_authoritative_revision_ids: [head(workspace)], resulting_authoritative_revision_ids: [head(workspace)],
-          authoritative_commit_ids: [], condition_refs: [], result: "conflicted", created_at: "2026-12-09T08:00:00.000Z" },
-        project: { project_id: scope.project_id, title: "Project A",
-          open: { kind: "current_chapter", current_chapter_id: workspace.session.base_snapshot.chapter_id } },
-        effect: { kind: "conflicted", reason: "changed_head" } };
-    },
+    answer: (body: string, key: string, workspace: EditorReadyState) =>
+      acceptanceAnswer(body, key, workspace, PROPOSAL, { kind: "conflicted", reason: "changed_head" }),
   },
   Rejection: {
     command: "rejectProposalOperations", route: "rejections",
@@ -84,22 +70,8 @@ const KINDS = {
     target: head,
     call: (options: Call) => rejectDisplayedBlockProposal({ ...options, targetRevisionId: options.target }),
     retry: retryPendingDisplayedRejection,
-    async answer(body: string, key: string, workspace: EditorReadyState) {
-      const request = JSON.parse(body) as RejectProposalOperationsRequest;
-      const input = request.reject_proposal_operations_input;
-      const scope = workspace.partition.project_scope;
-      // As the Server: the three Revision lists of the Receipt are the one head that the request names.
-      const revisions = input.expected_target_revisions;
-      return { ...rejectionFixture, correlation_id: input.correlation_id, project_scope: scope,
-        effect: { ...rejectionFixture.effect, operation_ids: input.selected_pending_operation_ids },
-        receipt: { ...rejectionFixture.receipt, project_scope: scope,
-          command_digest: await digestRejectProposalOperations(request, crypto), idempotency_key: key,
-          proposal_id: PROPOSAL, proposal_revision_id: input.proposal_revision_id,
-          selected_pending_operation_ids: input.selected_pending_operation_ids, expected_target_revisions: revisions,
-          prior_authoritative_revision_ids: revisions, resulting_authoritative_revision_ids: revisions },
-        project: { project_id: scope.project_id, title: "Project A",
-          open: { kind: "current_chapter", current_chapter_id: workspace.session.base_snapshot.chapter_id } } };
-    },
+    answer: (body: string, key: string, workspace: EditorReadyState) =>
+      rejectionAnswer(body, key, workspace, PROPOSAL),
   },
 };
 type Name = keyof typeof KINDS;
@@ -218,7 +190,13 @@ function fakeServer(workspace: EditorReadyState) {
       const problem = failed(item);
       if (problem !== undefined) return problem;
       const answer = await kind.answer(body, key, workspace);
+      // The effects of the Server, with the same kind in `receipt.result`.
+      const effect = (value: { kind: string; reason?: string }) => ({ ...answer, effect: value,
+        receipt: { ...answer.receipt, result: value.kind } });
       const bodies: Record<string, unknown> = { ok: answer, mismatch: { ...answer, correlation_id: id(99) },
+        "ok applied": effect(acceptanceFixture.effect), "ok invalid": effect({ kind: "invalid", reason: "invalid_validation" }),
+        "ok conflicted": effect({ kind: "conflicted", reason: "changed_head" }),
+        "ok refused": effect({ kind: "refused", reason: "operation_not_pending" }),
         "other schema": { ...answer, schema_id: "storyos.command.other.response.v1", receipt: undefined },
         "no receipt": { ...answer, receipt: undefined },
         "no project scope": { ...answer, receipt: { ...answer.receipt, project_scope: undefined } },
@@ -319,12 +297,16 @@ type Both = string | Record<Name, string>;
  * `same`: the call throws the last value that the `fetch` threw, the same value and not a copy. `native`: the `fetch`
  * refuses a call with a `this`, as a native `fetch` does.
  */
+/** `fresh`: the command of the call has a key, a nonce, and a correlation ID that no earlier command had (#2183). */
 type Cell = Step & { state: string; setup?: Step[]; only?: Name; change?: number; same?: true; native?: true;
+  fresh?: true;
   sent: Both; result: Both; stored: (Both)[] };
 
 const SENT = "challenge, command";
 const SETTLED = "own | settled | delivery frozen | no flight | attempts response_observed";
-const PROBLEM = (status: string) => `own | pre_admission_problem | ${status} | delivery frozen | no flight | attempts response_observed`;
+const PROBLEM = (status: string, attempts = "response_observed", delivery = "frozen") =>
+  `own | pre_admission_problem | ${status} | delivery ${delivery} | no flight | attempts ${attempts}`;
+const REFUSED = "own | refused | delivery frozen | no flight | attempts response_observed";
 const KNOWN = (status: string, attempts = "response_observed") =>
   `own | unsettled | delivery known_problem ${status} command_http_error | flight known_problem nonce | attempts ${attempts}`;
 const HTTP = (status: number) => `throws StoryOS command failed with HTTP ${status}`;
@@ -338,6 +320,23 @@ const typed = (answer: "401" | "403 site" | "409" | "422", status: number, code:
   state: "none", command: [answer], sent, result: HTTP(status), stored: [PROBLEM(`${status} ${code}`)] });
 const known = (answer: "403" | "409 other" | "429" | "503", status: number, sent: Both): Cell => ({
   state: "none", command: [answer], sent, result: HTTP(status), stored: [KNOWN(`${status}`)] });
+
+/** The earlier records of the decision for the cells of #2183 rule 1: the state, its steps, and its stored text. */
+const EARLIER: [string, Step[], Both[], Name?][] = [
+  ["settled", [{ command: ["ok"] }], [SETTLED]],
+  ["settled", [{ command: ["ok applied"] }], [SETTLED], "Acceptance"],
+  ["settled", [{ command: ["ok invalid"] }], [SETTLED], "Acceptance"],
+  ["settled", [{ command: ["ok conflicted"] }], [SETTLED], "Rejection"],
+  ["settled", [{ command: ["ok refused"] }], [SETTLED]],
+  ["refused", [{ command: ["422"], refusal: true }], [REFUSED], "Acceptance"],
+  ["refused", [{ command: ["409"], refusal: true }], [REFUSED], "Acceptance"],
+  ["pre_admission_problem", [{ command: ["401"] }], [PROBLEM("401 authentication_required")]],
+  ["pre_admission_problem", [{ command: ["403 site"] }], [PROBLEM("403 request_site_refused")]],
+  ["pre_admission_problem", [{ command: ["409"] }], [PROBLEM("409 acceptance_session_ineligible")]],
+  ["pre_admission_problem", [{ command: ["422"] }], [PROBLEM("422 challenge_invalid")]],
+  ["two records", [{ command: ["422"] }, { command: ["ok refused"] }], [PROBLEM("422 challenge_invalid"), SETTLED]],
+  ["two records", [{ command: ["ok refused"] }, { command: ["422"] }], [SETTLED, PROBLEM("422 challenge_invalid")]],
+];
 
 const CELLS: Cell[] = [
   { state: "none", command: ["ok"], sent: SENT, result: "returns", stored: [SETTLED] },
@@ -355,6 +354,10 @@ const CELLS: Cell[] = [
     stored: ["own | refused | delivery frozen | no flight | attempts response_observed"] },
   { state: "none", command: ["lost", "401"], sent: `${SENT}, command`, result: HTTP(401),
     stored: [KNOWN("401", "connection_lost, response_observed")] },
+  { state: "none", command: ["lost", "422"], sent: { Acceptance: `${SENT}, command, read`, Rejection: `${SENT}, command` },
+    result: HTTP(422), stored: [PROBLEM("422 challenge_invalid", "connection_lost, response_observed")] },
+  { state: "none", only: "Acceptance", command: ["lost", "422"], refusal: true, sent: `${SENT}, command, read`,
+    result: HTTP(422), stored: ["own | refused | delivery frozen | no flight | attempts connection_lost, response_observed"] },
   { state: "none", command: ["lost", "ok"], sent: `${SENT}, command`, result: "returns",
     stored: ["own | settled | delivery frozen | no flight | attempts connection_lost, response_observed"] },
   { state: "none", command: ["lost", "lost"], sent: `${SENT}, command`, result: "throws Connection lost",
@@ -374,15 +377,16 @@ const CELLS: Cell[] = [
   { state: "none", challenge: ["lost"], sent: "challenge", result: "throws Connection lost", stored: [NO_NONCE] },
   { state: "none", call: "retry", sent: "", result: "throws {W} recovery is not available", stored: [] },
 
-  { state: "settled", setup: [{ command: ["ok"] }], sent: "", result: "returns", stored: [SETTLED] },
-  { state: "settled", setup: [{ command: ["ok"] }], call: "retry", sent: "",
-    result: "throws {W} recovery is not available", stored: [SETTLED] },
-  { state: "settled", setup: [{ command: ["ok"] }], value: "other", sent: "", result: "throws {unresolved}",
-    stored: [SETTLED] },
-  { state: "refused", only: "Acceptance", setup: [{ command: ["422"], refusal: true }], sent: "",
-    result: "throws {unresolved}", stored: ["own | refused | delivery frozen | no flight | attempts response_observed"] },
-  { state: "pre_admission_problem", setup: [{ command: ["422"] }], sent: "", result: "throws {unresolved}",
-    stored: [PROBLEM("422 challenge_invalid")] },
+  // #2183 rule 1: with no flight, a first call is a new attempt (a new key, correlation ID, and Challenge) for each
+  // settlement of each earlier record of the decision, also with another value. A retry finds no flight: the cell of
+  // `main` for one settled record, and the cells of two records, which `main` cannot make.
+  ...EARLIER.flatMap(([state, setup, before, only], index): Cell[] => ([
+    { state, setup, fresh: true, command: ["ok"], sent: SENT, result: "returns", stored: [...before, SETTLED] },
+    { state, setup, fresh: true, value: "other", command: ["ok"], sent: SENT, result: "returns",
+      stored: [...before, SETTLED] },
+    ...index === 0 || setup.length > 1 ? [{ state, setup, call: "retry" as const, challenge: [], sent: "",
+      result: "throws {W} recovery is not available", stored: before }] : [],
+  ] satisfies Cell[]).map((cell): Cell => only === undefined ? cell : { ...cell, only })),
   { state: "other kind settled", setup: [{ kind: "other", command: ["ok"] }], change: 2, command: ["ok"], sent: SENT,
     result: "returns", stored: [SETTLED.replace("own", "other"), SETTLED] },
 
@@ -398,9 +402,14 @@ const CELLS: Cell[] = [
   { state: "frozen with a nonce", setup: [{ command: ["mismatch"] }], call: "retry", challenge: [], command: ["ok"],
     sent: "command", result: "returns",
     stored: ["own | settled | delivery frozen | no flight | attempts response_unreadable, response_observed"] },
+  // #2183 rule 2: 422 `challenge_invalid` settles the attempt on each attempt.
   { state: "frozen with a nonce", setup: [{ command: ["mismatch"] }], call: "retry", challenge: [], command: ["422"],
     sent: { Acceptance: "command, read", Rejection: "command" }, result: HTTP(422),
-    stored: [KNOWN("422", "response_unreadable, response_observed")] },
+    stored: [PROBLEM("422 challenge_invalid", "response_unreadable, response_observed")] },
+  { state: "delivery_unknown", setup: [{ command: ["lost", "lost"] }], call: "retry", challenge: [], command: ["422"],
+    sent: { Acceptance: "command, read", Rejection: "command" }, result: HTTP(422),
+    stored: [PROBLEM("422 challenge_invalid", "connection_lost, connection_lost, response_observed",
+      "delivery_unknown")] },
   { state: "delivery_unknown", setup: [{ command: ["lost", "lost"] }], call: "retry", challenge: [], command: ["ok"],
     sent: "command", result: "returns", stored: ["own | settled | delivery delivery_unknown | no flight | attempts "
       + "connection_lost, connection_lost, response_observed"] },
@@ -501,6 +510,17 @@ for (const cell of CELLS) {
           expect(returned).toEqual(server.answered.at(-1));
         }
         expect(new Set(server.commands.slice(commandsFrom)).size).toBeLessThanOrEqual(1);
+        if (cell.fresh) {
+          const identity = (command: string) => {
+            const { key, nonce, body } = JSON.parse(command) as { key: string; nonce: string; body: string };
+            const input = Object.values(JSON.parse(body) as Record<string, { correlation_id?: string }>)
+              .find((value) => typeof value === "object");
+            return [key, nonce, input?.correlation_id];
+          };
+          const earlier = server.commands.slice(0, commandsFrom).flatMap(identity);
+          const [now] = server.commands.slice(commandsFrom).map(identity);
+          expect(now?.filter((value) => value === undefined || earlier.includes(value))).toEqual([]);
+        }
       } finally {
         await test.close();
       }
