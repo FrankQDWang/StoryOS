@@ -940,6 +940,50 @@ describe("the checks after a callback (rule 6)", () => {
         unexpected: [] });
     });
 
+  it("ends the follow of a settled Run after `pagehide` in `onAnswer`, so `pageshow` sends no request", async () => {
+    const server = fakeServer();
+    server.serve(RUN_READ, DONE);
+    const hooks: Hooks = {};
+    const record = begin(server, { record: STORED, hooks });
+    hooks.onAnswer = () => { delete hooks.onAnswer; record.page("pagehide"); };
+    await until(() => record.view().run === "completed");
+    record.page("pageshow");
+    await quiet();
+
+    expect({ served: server.served, unexpected: server.unexpected }).toEqual({ served: [RUN_READ], unexpected: [] });
+  });
+
+  it("calls `clearDraft` and no `onAnswer` after a subscriber ends the module at a Run answer", async () => {
+    const server = fakeServer();
+    server.serve(RUN_READ, DONE);
+    const hooks: Hooks = {};
+    const record = begin(server, { record: STORED, hooks });
+    let answers = 0;
+    hooks.onAnswer = () => { answers += 1; };
+    subscriber(record, acting("ends the module", () => record), (shown) => shown.run !== undefined);
+    await until(() => record.cleared.length === 1);
+    await quiet();
+
+    expect({ answers, unexpected: server.unexpected }).toEqual({ answers: 0, unexpected: [] });
+  });
+
+  it("calls `onRecorded` and no `onNewExchange` after a subscriber ends the module at the record of a send",
+    async () => {
+      const server = fakeServer();
+      const record = await settled(server);
+      server.serve(TREE, treeRead);
+      server.serve(CHALLENGE, challenge);
+      server.serve(CREATE, accepted);
+      const calls: string[] = [];
+      record.hooks.onNewExchange = () => { calls.push("onNewExchange"); };
+      subscriber(record, acting("ends the module", () => record), (shown) => shown.reference?.message === "Next.");
+      record.send({ onRecorded: () => { calls.push("onRecorded"); } });
+      await until(() => stored(record.storage)?.runId === NEW_RUN);
+      await quiet();
+
+      expect({ calls, unexpected: server.unexpected }).toEqual({ calls: ["onRecorded"], unexpected: [] });
+    });
+
   it("calls no later subscriber after a subscriber ends the module", async () => {
     const server = fakeServer();
     const record = await settled(server);
