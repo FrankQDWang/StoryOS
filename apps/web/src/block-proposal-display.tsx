@@ -20,7 +20,7 @@ import { acceptanceJournalProposals, acceptanceSessionBlocked, hasPendingDisplay
 import { proposalConditionKind } from "./proposal-recovery-surface.ts";
 import { authorWithdrawControlReady, dispatchDisplayedWithdraw, dispatchDisplayedWithdrawRetry,
   pendingWithdrawIds } from "./withdraw-block-proposal.ts";
-import { NO_EFFECT_PROBLEM_CODES, ProposalDecisionStatus, type AcceptanceRefusalStatus }
+import { NO_EFFECT_PROBLEM_CODES, ProposalDecisionStatus, REFUSED_CLICK_SENTENCES, type AcceptanceRefusalStatus }
   from "./proposal-decision-status.tsx";
 import {
   HISTORICAL_ACKNOWLEDGEMENT_MESSAGE, historicalAcknowledgementUnavailable,
@@ -126,6 +126,14 @@ export function BlockProposalDisplay({
   // The message of a settled decision. While it is the message of its Proposal, it shows only for a Proposal that the
   // complete list has, as each status of a settled decision (#2105).
   const [settledMessages, setSettledMessages] = useState<Record<string, string>>({});
+  // The sentence of the last click on a control of each Proposal that the page refused, or of a failed copy (#2190).
+  // The next click on a control of that Proposal removes it.
+  const [refusedClicks, setRefusedClicks] = useState<Record<string, string | undefined>>({});
+  const refuseClick = (proposalId: string, sentence: string) => {
+    if (REFUSED_CLICK_SENTENCES.includes(sentence)) {
+      setRefusedClicks((current) => ({ ...current, [proposalId]: sentence }));
+    }
+  };
   // null: a later decision replaced the refusal, so the journal read does not bring it back.
   const [acceptanceRefusals, setAcceptanceRefusals] = useState<Record<string, AcceptanceRefusalStatus | null>>({});
   const [knownProblems, setKnownProblems] = useState<Record<string, {
@@ -212,6 +220,7 @@ export function BlockProposalDisplay({
     acceptingRef.current = true;
     setAccepting(proposalId);
     setAcceptanceRefusals((current) => ({ ...current, [proposalId]: null }));
+    setRefusedClicks((current) => ({ ...current, [proposalId]: undefined }));
   };
   // A refusal shows only for the Proposal Revision that it refused.
   const currentRefusal = (proposalId: string, proposal: BlockProposalInspect | undefined) => {
@@ -566,6 +575,7 @@ export function BlockProposalDisplay({
       || workspace === undefined) {
       setDecisionMessages((current) => ({ ...current,
         [target.proposalId]: "候选文字已变化。请检查当前版本。" }));
+      refuseClick(target.proposalId, "候选文字已变化。请检查当前版本。");
       setSettlementRefresh((value) => value + 1);
       return;
     }
@@ -645,6 +655,7 @@ export function BlockProposalDisplay({
               ? "请先恢复写作会话。系统不会自动提交。"
             : error instanceof Error && error.message.startsWith("请先")
               ? error.message : "接受结果暂不可确认。请刷新检查，或重试同一操作。" }));
+        if (error instanceof Error) refuseClick(target.proposalId, error.message);
         setSettlementRefresh((value) => value + 1);
         try { await onAccepted(false); } catch { /* The frozen command remains available. */ }
       } finally {
@@ -759,6 +770,7 @@ export function BlockProposalDisplay({
         && item.manuscript_block_id === projection.blockId) === undefined) {
       setDecisionMessages((current) => ({ ...current,
         [target.proposalId]: "候选文字已变化。请检查当前版本。" }));
+      refuseClick(target.proposalId, "候选文字已变化。请检查当前版本。");
       setSettlementRefresh((value) => value + 1);
       return;
     }
@@ -797,6 +809,7 @@ export function BlockProposalDisplay({
             ? HISTORICAL_ACKNOWLEDGEMENT_MESSAGE
             : error instanceof Error && error.message.startsWith("请先")
               ? error.message : "拒绝结果暂不可确认。请刷新检查，或重试同一操作。" }));
+        if (error instanceof Error) refuseClick(target.proposalId, error.message);
         setSettlementRefresh((value) => value + 1);
         try { await onAccepted(false); } catch { /* The frozen command remains available. */ }
       } finally {
@@ -847,8 +860,11 @@ export function BlockProposalDisplay({
     authoritativeRevisionId,
     markBusy: startDecision,
     markIdle: finishDecision,
-    report: (proposalId: string, message: string) => setDecisionMessages((current) =>
-      ({ ...current, [proposalId]: message })),
+    report: (proposalId: string, message: string) => {
+      setDecisionMessages((current) => ({ ...current, [proposalId]: message }));
+      // Only the refusal of the Withdrawal check gives this sentence (withdraw-block-proposal.ts:282).
+      if (message === "候选文字已变化。请检查当前版本。") refuseClick(proposalId, message);
+    },
     refresh: () => setSettlementRefresh((value) => value + 1),
     withdrawn: (proposalId: string) => settleOperations(proposalId, undefined, "*"),
     // A withdrawal opens the Project with each check of the first open, as before #1875.
@@ -881,6 +897,7 @@ export function BlockProposalDisplay({
   };
 
   const copyDisplayed = (proposalId: string) => {
+    setRefusedClicks((current) => ({ ...current, [proposalId]: undefined }));
     const displayed = reads.find(({ proposal }) => proposal?.proposal_id === proposalId)?.proposal;
     if (displayed === undefined || displayed.candidate_text.length === 0) return;
     void (async () => {
@@ -893,6 +910,7 @@ export function BlockProposalDisplay({
     })().catch(() => {
       setDecisionMessages((current) => ({ ...current,
         [proposalId]: "候选文字暂不能复制。请检查当前版本。" }));
+      refuseClick(proposalId, "候选文字暂不能复制。请检查当前版本。");
     });
   };
 
@@ -935,6 +953,7 @@ export function BlockProposalDisplay({
             && decisionMessages[locator.proposalId] === settledMessages[locator.proposalId]
             ? undefined : decisionMessages[locator.proposalId]}
           acceptanceRefusal={currentRefusal(locator.proposalId, proposal)}
+          refusedClick={refusedClicks[locator.proposalId]}
           acceptanceChecked={acceptanceChecked} retryDisabled={accepting !== undefined}
           waiting={waitingId === locator.proposalId}
           onRetryPending={() => retryPending(locator.proposalId)}
