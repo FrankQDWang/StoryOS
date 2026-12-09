@@ -149,7 +149,7 @@ export function WritingAssistantPanel({
     onRefused: (error, cause) => refusedSend.current(error, cause),
     reportError: (error) => reportError(error),
   }), [context?.scope.owner_user_id, context?.scope.project_id]);
-  const { reference, run, status, sending, opening, openFailed, unresolved } = useSyncExternalStore(
+  const { reference, run, status, sending, opening, openFailed, unresolved, exitsLocked } = useSyncExternalStore(
     requests?.subscribe ?? ignoreChanges, () => requests?.snapshot() ?? NO_REQUEST);
   // The steering input that the panel shows when it comes in. It is above the shown result of its Run, so the panel
   // puts it at the top of the view, or at the bottom of the panel when the content after it is lower than the view.
@@ -363,17 +363,17 @@ export function WritingAssistantPanel({
         <header className="agent-header">
           <strong>写作助手</strong>
           <button type="button" data-assistant-new-conversation=""
-            disabled={reference === undefined || unresolved || busy || reference.conversationChoice === "new"}
+            disabled={reference === undefined || exitsLocked || busy || reference.conversationChoice === "new"}
             onClick={() => requests?.newConversation()}>新对话</button>
           <button type="button" data-assistant-conversation-history="" aria-expanded={listOpen}
-            disabled={context === undefined || unresolved || sending}
+            disabled={context === undefined || exitsLocked || sending}
             onClick={() => setListOpen((open) => !open)}>历史对话</button>
         </header>
         <div className="assistant-conversation" aria-live="polite" ref={conversationView}>
           {listOpen && context !== undefined ? <ProjectConversationList scope={context.scope} baseUrl={context.baseUrl}
             fetchImpl={context.fetchImpl}
             currentConversationId={fresh ? undefined : opening?.conversationId ?? reference?.conversationId}
-            disabled={unresolved || sending}
+            disabled={exitsLocked || sending}
             onSelect={(conversationId) => requests?.select(conversationId)} />
             : null}
           {availability === "unavailable" ? (
@@ -411,8 +411,10 @@ export function WritingAssistantPanel({
               {earlierHidden(current.runId)}
               <AuthorMessages message={current.message} labels={current.referenceLabels}
                 skills={current.skillNames} run={currentRun} guidance={current.guidance} />
-              {/* Before the Run read answers, the row of a Conversation tells if its newest Run is not settled. */}
-              {currentTerminal ? null : opening !== undefined && currentRun === undefined
+              {/* Before the Run read answers, the row of a Conversation tells if its newest Run is not settled. A
+                record with open exits that is not settled is a record that the search did not find, so the panel says
+                nothing about whether its message went (#2177). */}
+              {currentTerminal || (opening === undefined && !exitsLocked) ? null : opening !== undefined && currentRun === undefined
                 && (newestRow === undefined || !rowRunWorks(newestRow.status))
                 ? <p className="assistant-status" data-assistant-result-loading="">{RESULT_LOADING_SENTENCE}</p>
                 : <p data-assistant-run-status="">{PROCESSING_WORDS}</p>}

@@ -5,6 +5,7 @@ import agentRunFixture from "../../../../generated/golden-wire/storyos-public-re
 import assistanceFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-project-assistance.json";
 import challengeFixture from "../../../../generated/golden-wire/storyos-public-release-1/create-project-command-challenge.json";
 import createFixture from "../../../../generated/golden-wire/storyos-public-release-1/create-agent-run.json";
+import listFixture from "../../../../generated/golden-wire/storyos-public-release-1/list-project-conversations.json";
 import skillsFixture from "../../../../generated/golden-wire/storyos-public-release-1/list-skills.json";
 import sourcesFixture from "../../../../generated/golden-wire/storyos-public-release-1/list-research-sources.json";
 import treeFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-manuscript-tree.json";
@@ -399,7 +400,7 @@ async function openedAgain(refusal: () => Response, { answers = {}, held = [] }:
   await userEvent.click(document.querySelector("button.send-button")!);
   await expect.poll(() => panel.isHeld(CREATE)).toBe(true);
   await panel.remount();
-  await expect.poll(() => panel.view().status).toBe("请求结果仍待确认。请稍后检查。");
+  await expect.poll(() => panel.view().status).toBe("请求结果仍待确认。你可以再点“刷新”，或开始新对话。");
   return panel;
 }
 const lastMessage = () => [...document.querySelectorAll(".assistant-author-message")].at(-1)?.textContent;
@@ -419,7 +420,7 @@ it("shows the earlier exchange and the refusal sentence when a refusal comes aft
 
   expect({ reopened, refused, enabled: sendEnabled() }).toEqual({
     reopened: { availability: "available", dispatch: "uncertain", text: "", references: 0, exchange: true,
-      status: "请求结果仍待确认。请稍后检查。", message: "Again." },
+      status: "请求结果仍待确认。你可以再点“刷新”，或开始新对话。", message: "Again." },
     refused: { availability: "available", dispatch: "completed", text: "", references: 0, exchange: true,
       status: "本次请求未被接收。请检查当前章节和写作助手状态。", message: MESSAGE },
     enabled: true,
@@ -463,4 +464,77 @@ it.each([
   expect({ between, availability: panel.view().availability, status: panel.view().status, enabled: sendEnabled() })
     .toEqual({ between: order === "first" ? before : { availability: "unavailable", enabled: false }, availability,
       status, enabled });
+});
+
+// #2177: a send whose command does not arrive. `刷新` finds no Run, and the author leaves the record with `新对话`. The
+// composer still holds the message and its reference, because only an admission clears them, and the author sends it
+// again. Each send has one command.
+it("lets the author leave a send whose command got no answer after `刷新` found no Run, and send a new message",
+  async () => {
+    const commands: unknown[] = [];
+    const panel: Panel = await openPanel({ answers: {
+      [CREATE]: (init) => {
+        commands.push((JSON.parse(String(init?.body)) as CreateAgentRunRequest).create_agent_run_input.conversation);
+        if (commands.length === 1) throw new TypeError("Failed to fetch");
+        return admission(init);
+      },
+      [ACTIVITY]: (_, url) => url.search === `?snapshot_id=${panel.recorded()}&protocol_release=storyos.public.release.1`
+        ? stream("")() : undefined,
+      [`GET ${P}/conversations`]: () => jsonResponse({ ...listFixture, project_scope: scope }) } });
+    const button = (selector: string) => document.querySelector<HTMLButtonElement>(selector)!;
+    const exits = () => ({ newConversation: !button("[data-assistant-new-conversation]").disabled,
+      history: !button("[data-assistant-conversation-history]").disabled, send: sendEnabled() });
+    await panel.send();
+    await expect.poll(() => panel.view().status).toBe("无法确认请求结果，请稍后检查。");
+    const processing = () => document.querySelector("[data-assistant-run-status]") !== null;
+    const lost = { ...panel.view(), message: lastMessage(), exits: exits(), processing: processing() };
+    await panel.refresh();
+    await expect.poll(() => panel.view().status).toBe("请求结果仍待确认。你可以再点“刷新”，或开始新对话。");
+    // The panel says nothing about whether the message of a record with open exits went (#2177).
+    const notFound = { ...panel.view(), message: lastMessage(), exits: exits(), processing: processing() };
+    // The list of `历史对话` lets the author select a Conversation.
+    await userEvent.click(button("[data-assistant-conversation-history]"));
+    await expect.poll(() => document.querySelector("[data-assistant-conversation-entry]")).not.toBeNull();
+    const listed = !button("[data-assistant-conversation-entry]").disabled;
+    await userEvent.click(button("[data-assistant-conversation-history]"));
+    await userEvent.click(button("[data-assistant-new-conversation]"));
+    const left = { ...panel.view(), message: lastMessage(), send: sendEnabled() };
+    await userEvent.click(button("button.send-button"));
+    await expect.poll(() => panel.view().dispatch).toBe("queued");
+
+    expect({ lost, notFound, listed, left, commands, sent: panel.requests.filter((route) => route === CREATE
+      || route === ACTIVITY), message: lastMessage() }).toEqual({
+      lost: { availability: "available", dispatch: "uncertain", text: MESSAGE, references: 1, exchange: true,
+        status: "无法确认请求结果，请稍后检查。", message: MESSAGE,
+        exits: { newConversation: false, history: false, send: false }, processing: true },
+      notFound: { availability: "available", dispatch: "uncertain", text: MESSAGE, references: 1, exchange: true,
+        status: "请求结果仍待确认。你可以再点“刷新”，或开始新对话。", message: MESSAGE,
+        exits: { newConversation: true, history: true, send: false }, processing: false },
+      listed: true,
+      left: { availability: "available", dispatch: "idle", text: MESSAGE, references: 1, exchange: false, status: null,
+        message: undefined, send: true },
+      commands: [{ kind: "new" }, { kind: "new" }], sent: [CREATE, ACTIVITY, CREATE], message: MESSAGE });
+  });
+
+// #2177: after a reload, the panel searches again for the record of the send with no answer. The composer has the
+// reference of the message from the browser storage, and no text.
+it("searches again after a reload for a send whose command got no answer, and keeps only its reference in the "
+  + "composer", async () => {
+  const panel: Panel = await openPanel({ answers: {
+    [CREATE]: () => { throw new TypeError("Failed to fetch"); },
+    [ACTIVITY]: (_, url) => url.search === `?snapshot_id=${panel.recorded()}&protocol_release=storyos.public.release.1`
+      ? stream("")() : undefined,
+    [ASSISTANCE]: () => assistance("available"),
+    [SKILLS]: () => jsonResponse({ ...skillsFixture, project_scope: scope, skills: [] }) } });
+  await panel.send();
+  await expect.poll(() => panel.view().status).toBe("无法确认请求结果，请稍后检查。");
+  const asked = panel.requests.length;
+  await panel.remount();
+  await expect.poll(() => panel.view().status).toBe("请求结果仍待确认。你可以再点“刷新”，或开始新对话。");
+
+  expect({ view: { ...panel.view(), message: lastMessage() }, searched: panel.requests.slice(asked)
+    .filter((route) => route === ACTIVITY) }).toEqual({
+    view: { availability: "available", dispatch: "uncertain", text: "", references: 1, exchange: true,
+      status: "请求结果仍待确认。你可以再点“刷新”，或开始新对话。", message: MESSAGE },
+    searched: [ACTIVITY] });
 });
