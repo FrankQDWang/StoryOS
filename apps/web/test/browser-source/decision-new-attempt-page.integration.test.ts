@@ -73,6 +73,21 @@ const COMMANDS = {
       crypto) },
 } as const;
 const UUID_V7 = /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+/** A request that the fake does not serve. */
+class UnexpectedRequest extends Error {}
+/** The planned `lost` answer: the fetch rejects with a `TypeError`, as with no connection. */
+class LostConnection extends TypeError {}
+
+/**
+ * One JSON content type, as the Server requires for the Challenge and the command: `application/json` or a type with
+ * the suffix `+json`, with no empty parameter (crates/storyos-server/src/project_command_challenge.rs:14-37).
+ */
+function jsonContent(request: Request): boolean {
+  const value = request.headers.get("content-type") ?? "";
+  const essence = value.split(";")[0]!.trim().toLowerCase();
+  return !value.includes(",") && !value.trimEnd().endsWith(";")
+    && (essence === "application/json" || /^application\/[^/\s]+\+json$/.test(essence));
+}
 
 /**
  * As the Server, for the one Proposal of the test. Each request is first a `Request` of its effective method, URL,
@@ -84,11 +99,13 @@ const UUID_V7 = /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f
  *   289-291, reject_proposal_operations.rs:238-240; the Proposal fields come from its first Operation,
  *   get_proposal.rs:23-26). No read gives a recorded refusal: the Server records none when it cannot prove the
  *   Challenge of the 422 (acceptance_refusal.rs:65-67).
- * - `POST` of the Command Challenge with the route, the schema, a digest, and a UUIDv7 key of a decision command: a
+ * - `POST` of the Command Challenge with a JSON content type and the route, the schema, a digest, and a UUIDv7 key of
+ *   a decision command: a
  *   64-digit hexadecimal nonce of its own key (crates/storyos-server/src/project_command_challenge.rs:60-99).
  * - `POST` of the decision command of the next planned answer: only on its route, with the key, the nonce, and the
  *   request digest of its Challenge, and with `application/json`.
- * `events` has each command answer and each read in order.
+ * A request whose body the fake cannot read also goes to `unexpected`. `events` has each command answer and each read
+ * in order.
  */
 function server(workspace: EditorReadyState, proposal: Proposal, answers: Planned[]) {
   const project = `/api/v1/projects/${workspace.partition.project_scope.project_id}`;
@@ -106,11 +123,11 @@ function server(workspace: EditorReadyState, proposal: Proposal, answers: Planne
     operations: proposal.operations.map((operation) => ({ ...operation, resolution: state.resolution!,
       reservation_state: "resolved" })) };
   const listed = withOpenProposalList(() => Promise.reject(new Error("Not the list")), workspace, list);
-  const refuse = (request: Request, reason: string) => {
+  const refuse = (request: Request, reason: string): never => {
     unexpected.push(`${request.method} ${request.url} ${reason}`);
-    throw new Error(`Unexpected request: ${request.method} ${request.url} ${reason}`);
+    throw new UnexpectedRequest(`Unexpected request: ${request.method} ${request.url} ${reason}`);
   };
-  const handle = async (request: Request): Promise<Response> => {
+  const serve = async (request: Request): Promise<Response> => {
     const url = new URL(request.url);
     const { method } = request;
     if (url.origin !== location.origin || url.search !== "") return refuse(request, "");
@@ -120,6 +137,7 @@ function server(workspace: EditorReadyState, proposal: Proposal, answers: Planne
       return jsonResponse({ ...proposalFixture, project_scope: workspace.partition.project_scope, proposal: read() });
     }
     if (method === "POST" && url.pathname === `${project}/anti-forgery-challenges`) {
+      if (!jsonContent(request)) return refuse(request, "content type");
       const body = await request.json() as { method?: string; route_template?: string; command_schema?: string;
         canonical_command_digest?: { value_hex_lowercase?: string }; idempotency_key?: string };
       const route = (Object.keys(COMMANDS) as Route[]).find((name) => COMMANDS[name].template === body.route_template
@@ -149,13 +167,13 @@ function server(workspace: EditorReadyState, proposal: Proposal, answers: Planne
     if (planned?.[0] !== route) return refuse(request, "not the planned route");
     if (challenge?.route !== route || challenge.nonce !== nonce
       || challenge.digest !== (await COMMANDS[route].digest(body)).value_hex_lowercase
-      || request.headers.get("content-type") !== "application/json") {
+      || !jsonContent(request)) {
       return refuse(request, "not the Challenge of its key");
     }
     answers.shift();
     const answer = planned[1];
     events.push(`command ${typeof answer === "string" ? answer : answer.kind}`);
-    if (answer === "lost") throw new TypeError("Failed to fetch");
+    if (answer === "lost") throw new LostConnection("Failed to fetch");
     if (typeof answer === "string") return problem(route, answer);
     if (answer.kind === "applied" || answer.applies === true) resolve("applied");
     if (answer.kind === "resolved") resolve("rejected");
@@ -166,9 +184,22 @@ function server(workspace: EditorReadyState, proposal: Proposal, answers: Planne
       : await rejectionAnswer(body, key, workspace, proposal.proposal_id,
         answer.kind === "resolved" ? undefined : effect));
   };
+  // Each request that the fake does not serve, also one whose body it cannot read, goes to `unexpected`. Only the
+  // planned `lost` rejects with no record.
+  const handle = async (request: Request): Promise<Response> => {
+    try { return await serve(request); } catch (error) {
+      if (error instanceof LostConnection || error instanceof UnexpectedRequest) throw error;
+      return refuse(request, `unreadable: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  };
   const fetchImpl = function (this: unknown, input: RequestInfo | URL, init?: RequestInit) {
     if (this !== undefined) throw new TypeError("Illegal invocation");
-    return handle(new Request(input, init));
+    let request: Request;
+    try { request = new Request(input, init); } catch (error) {
+      unexpected.push(`a request that is not valid: ${error instanceof Error ? error.message : String(error)}`);
+      return Promise.reject(error);
+    }
+    return handle(request);
   };
   return { fetchImpl, unexpected, commands, events, state };
 }

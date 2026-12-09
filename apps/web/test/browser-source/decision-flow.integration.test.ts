@@ -165,13 +165,16 @@ function fakeServer(workspace: EditorReadyState) {
     return new Response(problemBody(code), { status, headers: { "content-type": "application/json",
       ...item === "429 wait" ? { "retry-after": "5" } : {} } });
   }
-  const fetchImpl: typeof fetch = async (input, init) => {
+  const serve: typeof fetch = async (input, init) => {
     const path = new URL(input instanceof Request ? input.url : input).pathname;
     // The effective method: of `init`, then of a `Request` (#2183 review round 2).
     const method = init?.method ?? (input instanceof Request ? input.method : "GET");
     const body = String(init?.body);
     const kind = Object.values(KINDS).find((item) => path === `${project}/proposals/${PROPOSAL}/${item.route}`);
-    if (method === "POST" && path === `${project}/anti-forgery-challenges` && queue.challenge.length > 0) {
+    // The Challenge needs one JSON content type, as on the Server
+    // (crates/storyos-server/src/project_command_challenge.rs:14-37).
+    const json = (new Headers(init?.headers).get("content-type") ?? "").split(";")[0]!.trim() === "application/json";
+    if (method === "POST" && path === `${project}/anti-forgery-challenges` && queue.challenge.length > 0 && json) {
       sent.push("challenge");
       const key = (JSON.parse(body) as { idempotency_key: string }).idempotency_key;
       const nonce = nonces.get(key) ?? String.fromCharCode(97 + nonces.size).repeat(64);
@@ -233,6 +236,15 @@ function fakeServer(workspace: EditorReadyState) {
     }
     unexpected.push(`${method} ${path}`);
     throw new Error(`Unexpected request: ${method} ${path}`);
+  };
+  // A request whose body the fake cannot read also goes to `unexpected`. Only a planned rejection and the refusal of
+  // an unexpected request reject with no new record (#2183 review round 3).
+  const fetchImpl: typeof fetch = async (input, init) => {
+    try { return await serve(input, init); } catch (error) {
+      if (error === rejected || (error instanceof Error && error.message.startsWith("Unexpected request:"))) throw error;
+      unexpected.push(`unreadable request: ${error instanceof Error ? error.message : String(error)}`);
+      throw error;
+    }
   };
   return { fetchImpl, sent, commands, answered, unexpected, rejected: () => rejected,
     /** Gives the answers of the next step, a call of `kind`. */
