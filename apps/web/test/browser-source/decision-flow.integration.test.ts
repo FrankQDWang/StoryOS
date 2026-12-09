@@ -3,7 +3,8 @@ import { expect, it } from "vitest";
 import acceptanceFixture from "../../../../generated/golden-wire/storyos-public-release-1/accept-proposal.json";
 import proposalFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-proposal.json";
 import { StoryOSProtocolError } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
-import { readAcceptanceJournal, writeFlight, type DecisionFlight } from "../../src/acceptance-journal.ts";
+import { readAcceptanceJournal, reconcileDisplayedAcceptance, writeFlight, type DecisionFlight }
+  from "../../src/acceptance-journal.ts";
 import { requestResult } from "../../src/indexed-db-request.ts";
 import type { EditorReadyState } from "../../src/editor-types.ts";
 import { acceptDisplayedBlockProposal, rejectDisplayedBlockProposal, retryPendingDisplayedAcceptance,
@@ -194,7 +195,10 @@ function fakeServer(workspace: EditorReadyState) {
       const effect = (value: { kind: string; reason?: string }) => ({ ...answer, effect: value,
         receipt: { ...answer.receipt, result: value.kind } });
       const bodies: Record<string, unknown> = { ok: answer, mismatch: { ...answer, correlation_id: id(99) },
-        "ok applied": effect(acceptanceFixture.effect), "ok invalid": effect({ kind: "invalid", reason: "invalid_validation" }),
+        // The applied Receipt has the Revision and the Commit of the effect (decision-answer-fixture.ts).
+        "ok applied": item === "ok applied"
+          ? await acceptanceAnswer(body, key, workspace, PROPOSAL, acceptanceFixture.effect) : undefined,
+        "ok invalid": effect({ kind: "invalid", reason: "invalid_validation" }),
         "ok conflicted": effect({ kind: "conflicted", reason: "changed_head" }),
         "ok refused": effect({ kind: "refused", reason: "operation_not_pending" }),
         "other schema": { ...answer, schema_id: "storyos.command.other.response.v1", receipt: undefined },
@@ -565,6 +569,115 @@ it.each(["Acceptance", "Rejection"] as const)("reads the flight of a %s retry in
     }
     expect({ result: await retry, sent: server.sent.slice(from), unexpected: server.unexpected })
       .toEqual({ result: `throws ${name} recovery is not available`, sent: [], unexpected: [] });
+  } finally {
+    await test.close();
+  }
+});
+
+/** The flights of the Journal of `workspace`, without the other metadata rows. */
+async function flights(workspace: EditorReadyState): Promise<DecisionFlight[]> {
+  const rows = await requestResult(workspace.database.transaction("metadata", "readonly").objectStore("metadata")
+    .getAll()) as DecisionFlight[];
+  return rows.filter((row) => typeof row.journal_submission_group_id === "string");
+}
+
+it.each(["Acceptance", "Rejection"] as const)("%s: writes no record at a click when the read of the Journal refuses "
+  + "the Journal (#2183 rule 8)", async (name) => {
+  const test = await openJournalAppendTestWorkspace();
+  try {
+    const { workspace } = test;
+    const kind = KINDS[name];
+    const server = fakeServer(workspace);
+    server.script({ command: ["ok"] }, kind);
+    await run(kind, workspace, server.fetchImpl, {});
+    // The coverage of the settled group names a record that the Journal does not have.
+    const [group] = (await readAcceptanceJournal(workspace)).groups as Record<string, unknown>[];
+    await requestResult(workspace.database.transaction("submission_groups", "readwrite")
+      .objectStore("submission_groups").put({ ...group, ordered_coverage: [{
+        ...(group!.ordered_coverage as object[])[0], intent_record_ref: id(98) }] }));
+    const rows = async () => {
+      const transaction = workspace.database.transaction(["intents", "submission_groups"], "readonly");
+      return [(await requestResult(transaction.objectStore("intents").getAll())).length,
+        (await requestResult(transaction.objectStore("submission_groups").getAll())).length,
+        (await flights(workspace)).length];
+    };
+    const before = await rows();
+    const from = server.sent.length;
+    const result = await run(kind, workspace, server.fetchImpl, {}).then(() => "returns",
+      (error: unknown) => thrown(error));
+    expect({ result, rows: await rows(), sent: server.sent.slice(from), unexpected: server.unexpected })
+      .toEqual({ result: "throws Acceptance Journal is corrupt", rows: before, sent: [], unexpected: [] });
+  } finally {
+    await test.close();
+  }
+});
+
+it("keeps the flight of a new Acceptance attempt when a late reconciliation of the earlier attempt writes its "
+  + "refusal (#2183 rule 7)", async () => {
+  const test = await openJournalAppendTestWorkspace();
+  try {
+    const { workspace } = test;
+    const kind = KINDS.Acceptance;
+    const server = fakeServer(workspace);
+    server.script({ command: ["lost", "lost"] }, kind);
+    await run(kind, workspace, server.fetchImpl, {}).catch(() => undefined);
+    const [early] = await flights(workspace) as Extract<DecisionFlight, { command_kind: "acceptProposal" }>[];
+    // The view reconciles the earlier attempt with a recorded refusal of its command. The test holds the result of
+    // its read of the flight, and gives it after the next attempt.
+    let read!: () => void;
+    const reading = new Promise<void>((resolve) => { read = resolve; });
+    let give!: () => void;
+    const given = new Promise<void>((resolve) => { give = resolve; });
+    const database = new Proxy(workspace.database, { get(target, property) {
+      const value: unknown = Reflect.get(target, property);
+      if (property !== "transaction") return typeof value === "function" ? value.bind(target) : value;
+      return (stores: string | string[], mode?: IDBTransactionMode, options?: IDBTransactionOptions) => {
+        const transaction = target.transaction(stores, mode, options);
+        if (stores !== "metadata") return transaction;
+        return { objectStore: () => ({ getAll: (range: IDBKeyRange) => {
+          const request = transaction.objectStore("metadata").getAll(range);
+          const held: { result?: unknown; error: null; onsuccess?: () => void } = { error: null };
+          request.onsuccess = () => {
+            held.result = request.result;
+            read();
+            void given.then(() => held.onsuccess?.());
+          };
+          return held;
+        } }) };
+      };
+    } });
+    const refusal = { kind: "present", refusal_id: id(13),
+      correlation_id: early!.request.accept_proposal_input.correlation_id, reason: "invalid_challenge",
+      boundary: "challenge", command_schema: "storyos.command.accept-proposal.request.v1",
+      refusal_profile_revision: "storyos.acceptance-refusal.release-1.v1",
+      client_contract_revision: workspace.partition.client_contract_revision,
+      security_policy_revision: workspace.partition.security_policy_revision,
+      limit_profile_revision: workspace.partition.limit_profile_revision,
+      challenge_rate_policy_revision: "storyos.challenge-rate.release-1.v1", recorded_at: "2026-12-09T08:00:00.000Z" };
+    const reconciled = reconcileDisplayedAcceptance({ ...workspace, database },
+      { ...proposalFixture.proposal, proposal_id: PROPOSAL, latest_acceptance_refusal: refusal } as never,
+      workspace.session.base_snapshot.authoritative_head_revision_id);
+    await reading;
+    // The retry settles the earlier attempt, and the next click is a new attempt with the same flight key.
+    server.script({ challenge: [], command: ["ok"] }, kind);
+    await run(kind, workspace, server.fetchImpl, { call: "retry" });
+    server.script({ command: ["lost", "lost"] }, kind);
+    await run(kind, workspace, server.fetchImpl, {}).catch(() => undefined);
+    const [later] = await flights(workspace);
+    give();
+    await reconciled;
+    const after = await flights(workspace);
+    const from = server.sent.length;
+    server.script({ challenge: [], command: ["ok"] }, kind);
+    const retry = await run(kind, workspace, server.fetchImpl, { call: "retry" }).then(() => "returns",
+      (error: unknown) => thrown(error));
+    const settled = "own | settled | delivery delivery_unknown | no flight | attempts connection_lost, connection_lost, "
+      + "response_observed";
+    expect({ sameKey: later?.key === early?.key, newGroup: later?.journal_submission_group_id
+      !== early?.journal_submission_group_id, after: after.map((flight) => flight.journal_submission_group_id),
+    retry, sent: server.sent.slice(from), stored: await stored(workspace, kind), unexpected: server.unexpected })
+      .toEqual({ sameKey: true, newGroup: true, after: [later?.journal_submission_group_id], retry: "returns",
+        sent: ["command"], stored: [settled, settled], unexpected: [] });
   } finally {
     await test.close();
   }

@@ -322,7 +322,10 @@ export async function settledDisplayedAcceptance(workspace: EditorWorkspace,
 /** True when the latest local decision on the Proposal is an Acceptance, not a later Rejection. */
 export async function latestDisplayedDecisionIsAcceptance(workspace: EditorWorkspace,
   proposalId: string): Promise<boolean> {
-  const journal = await readAcceptanceJournal(workspace);
+  return latestDecisionIsAcceptance(await readAcceptanceJournal(workspace), proposalId);
+}
+
+function latestDecisionIsAcceptance(journal: AcceptanceJournal, proposalId: string): boolean {
   const latest = journal.records.filter((record) =>
     (record.author_visible_decision_ref as { proposal_id?: string })?.proposal_id === proposalId)
     .sort((left, right) => (right.local_intent_sequence as number) - (left.local_intent_sequence as number))[0];
@@ -345,8 +348,7 @@ export async function knownProblemDisplayedAcceptance(workspace: EditorWorkspace
   const settlement = group?.settlement as AcceptanceSettlement | { kind: "unsettled" } | undefined;
   if (settlement?.kind === "pre_admission_problem") {
     // The problem shows only while its record is also the latest decision record of the Proposal (#2183).
-    return await latestDisplayedDecisionIsAcceptance(workspace, proposalId)
-      ? { ...settlement.problem, terminal: true } : undefined;
+    return latestDecisionIsAcceptance(journal, proposalId) ? { ...settlement.problem, terminal: true } : undefined;
   }
   if (settlement?.kind !== "unsettled" || delivery?.kind !== "known_problem"
     || typeof delivery.status !== "number" || typeof delivery.responseBody !== "string") {
@@ -491,18 +493,25 @@ export async function writeFlight(database: IDBDatabase, flight: DecisionFlight,
     { durability: "strict" });
   const metadata = transaction.objectStore("metadata");
   const groups = transaction.objectStore("submission_groups");
-  const groupRequest = groups.get(flight.journal_submission_group_id);
-  groupRequest.onsuccess = () => {
-    const group = groupRequest.result as Record<string, unknown> | undefined;
-    if (group === undefined) { transaction.abort(); return; }
-    if (settlement === undefined) {
-      metadata.put(flight);
-      groups.put({ ...group, acceptance_delivery: flight.problem === undefined
-        ? flight.settlement : { kind: "known_problem", ...flight.problem } });
-    } else {
-      metadata.delete(flight.key);
-      groups.put({ ...group, settlement });
-    }
+  const storedRequest = metadata.get(flight.key);
+  storedRequest.onsuccess = () => {
+    // Two attempts of one decision have one flight key (#2183 rule 7). A late write of an earlier attempt changes
+    // nothing when the key holds the flight of a later attempt.
+    const stored = storedRequest.result as DecisionFlight | undefined;
+    if (stored !== undefined && stored.journal_submission_group_id !== flight.journal_submission_group_id) return;
+    const groupRequest = groups.get(flight.journal_submission_group_id);
+    groupRequest.onsuccess = () => {
+      const group = groupRequest.result as Record<string, unknown> | undefined;
+      if (group === undefined) { transaction.abort(); return; }
+      if (settlement === undefined) {
+        metadata.put(flight);
+        groups.put({ ...group, acceptance_delivery: flight.problem === undefined
+          ? flight.settlement : { kind: "known_problem", ...flight.problem } });
+      } else {
+        metadata.delete(flight.key);
+        groups.put({ ...group, settlement });
+      }
+    };
   };
   await new Promise<void>((resolve, reject) => {
     transaction.oncomplete = () => resolve();

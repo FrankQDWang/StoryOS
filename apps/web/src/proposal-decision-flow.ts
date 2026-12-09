@@ -195,6 +195,8 @@ async function decideLocked(kind: DecisionKind, target: DecisionTarget, values: 
   const key = `${decisionPrefix(kind.command)}:${partition.journal_partition_id}:${target.proposalId}:${values.proposalRevisionId}:${values.operationIds.join(",")}`;
   let flight = await readFlight(workspace.database, key);
   if (flight !== undefined && flight.command_kind !== kind.command) throw new Error(kind.unresolved);
+  // The read validates the Journal before a new flight writes to it (#2183 rule 8).
+  let journal = await readAcceptanceJournal(workspace);
   // A click with no flight is a new attempt, also after an earlier record of the same decision (#2183).
   if (flight === undefined) {
     const command = kind.frozenCommand(values, workspace, uuidV7(target.cryptoImpl));
@@ -214,8 +216,8 @@ async function decideLocked(kind: DecisionKind, target: DecisionTarget, values: 
       idempotencyKey: uuidV7(target.cryptoImpl),
       ...command,
     });
+    journal = await readAcceptanceJournal(workspace);
   }
-  const journal = await readAcceptanceJournal(workspace);
   if (flight.problem !== undefined) {
     throw new Error(`${kind.word} response requires review (HTTP ${flight.problem.status})`);
   }

@@ -111,19 +111,20 @@ it.each(READERS)("gives the result of the latest of two records of one decision 
 
 it("hides the problem of one kind of decision after a later record of the other kind on the Proposal (#2183)",
   async () => {
-    // Each pair: the earlier record, the later record (`true` for an Acceptance), and what the two readers give.
-    const pairs: [Outcome, boolean, Outcome, boolean, { acceptance: string; rejection: string }][] = [
-      ["problem", true, "problem", false, { acceptance: "none", rejection: "pre_admission_problem" }],
-      ["problem", false, "problem", true, { acceptance: "challenge_invalid", rejection: "none" }],
-      ["problem", true, "settled", false, { acceptance: "none", rejection: "resolved" }],
-      ["problem", false, "settled", true, { acceptance: "none", rejection: "none" }],
+    // Each pair: the earlier record, the later record, and what the two readers give.
+    type Decision = "Acceptance" | "Rejection";
+    const pairs: [Outcome, Decision, Outcome, Decision, { acceptance: string; rejection: string }][] = [
+      ["problem", "Acceptance", "problem", "Rejection", { acceptance: "none", rejection: "pre_admission_problem" }],
+      ["problem", "Rejection", "problem", "Acceptance", { acceptance: "challenge_invalid", rejection: "none" }],
+      ["problem", "Acceptance", "settled", "Rejection", { acceptance: "none", rejection: "resolved" }],
+      ["problem", "Rejection", "applied", "Acceptance", { acceptance: "none", rejection: "none" }],
     ];
     const results: unknown[] = [];
-    for (const [earlier, earlierAcceptance, later, laterAcceptance] of pairs) {
+    for (const [earlier, earlierKind, later, laterKind] of pairs) {
       const test = await openJournalAppendTestWorkspace();
       try {
-        await decide(test.workspace, 0, DECIDED, earlier, !earlierAcceptance, 0);
-        await decide(test.workspace, 1, DECIDED, later, !laterAcceptance, 0);
+        await decide(test.workspace, 0, DECIDED, earlier, earlierKind === "Rejection", 0);
+        await decide(test.workspace, 1, DECIDED, later, laterKind === "Rejection", 0);
         const problem = await knownProblemDisplayedAcceptance(test.workspace, DECIDED);
         results.push({ acceptance: problem?.code ?? "none",
           rejection: (await rejectionJournalState(test.workspace)).settledResults[DECIDED] ?? "none" });

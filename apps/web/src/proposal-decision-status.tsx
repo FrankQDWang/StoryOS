@@ -40,15 +40,17 @@ export function ProposalDecisionStatus({
   onRetryWithdraw: () => void;
 }) {
   const posture: SessionPosture = !sessionOpen ? "closed" : sessionBlocked ? "blocked" : "current";
+  // An Acceptance problem that proves the request did nothing. It shows only while its record is the latest decision
+  // record of the Proposal, and then before the result of an earlier Rejection (#2183 rule 4).
+  const noEffect = problem !== undefined && problem.terminal && NO_EFFECT_PROBLEM_CODES.includes(problem.code);
   const message = reload ?? (pendingRejection
     ? "拒绝结果尚未确认。请重试同一操作。"
-    : rejectionResult === "conflicted" ? "正文已变化，拒绝结果请检查。"
-      : rejectionResult === "refused" || rejectionResult === "pre_admission_problem"
+    : rejectionResult === "conflicted" && !noEffect ? "正文已变化，拒绝结果请检查。"
+      : (rejectionResult === "refused" || rejectionResult === "pre_admission_problem") && !noEffect
         ? "此次拒绝未生效，请检查当前候选文字。"
         : pendingWithdraw
           ? "撤回结果尚未确认。请重试同一操作。"
-          // An Acceptance problem that proves the request did nothing (#2183).
-          : problem !== undefined && problem.terminal && NO_EFFECT_PROBLEM_CODES.includes(problem.code)
+          : noEffect
             ? "上次接受请求已被拒绝，候选文字仍保留。"
           : problem !== undefined && problem.code !== "acceptance_session_ineligible"
             ? `Acceptance ${problem.code} (HTTP ${problem.status}): ${problem.message}`

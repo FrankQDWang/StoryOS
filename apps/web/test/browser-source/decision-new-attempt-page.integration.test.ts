@@ -19,32 +19,41 @@ const problem = (answer: keyof typeof PROBLEMS) => new Response(JSON.stringify({
 
 /**
  * One answer of the Server to a decision command: `lost` is a fetch that rejects with a `TypeError`, a key of
- * `PROBLEMS` is that typed problem, and an effect is a settled answer with that effect.
+ * `PROBLEMS` is that typed problem, and an effect is a settled answer with that effect. `applies` marks a refusal of a
+ * command whose decision an earlier attempt applied in fact: the Server state has the Operation as applied.
  */
-type Answer = "lost" | keyof typeof PROBLEMS | { kind: string; reason?: string };
+type Answer = "lost" | keyof typeof PROBLEMS | { kind: string; reason?: string; applies?: true };
 
 /**
  * As the Server: the open Proposal list of the Chapter, the read of the Proposal, and the Challenge and the decision
- * commands of the Proposal. Each Challenge request gets a nonce of its own key. The commands take the answers of
- * `answers` in turn. After `resolve`, and after an answer `applied` or `resolved`, the read gives the Operation as
- * applied or rejected and the list no longer has the Proposal. Each other request goes to `unexpected`.
+ * commands of the Proposal. Each other method or path goes to `unexpected`, and the fetch refuses a call with a `this`,
+ * as a native `fetch` does. Each Challenge request gets a nonce of its own key. The commands take the answers of
+ * `answers` in turn. After an applied or resolved decision, the read gives the Operation as applied or rejected with
+ * its reservation resolved and the Proposal closure unchanged
+ * (crates/storyos-adapter-postgres/src/accept_proposal.rs:289-291, reject_proposal_operations.rs:238-240; the Proposal
+ * fields come from its first Operation, get_proposal.rs:23-26), and the list no longer has the Proposal. `events` has
+ * each command answer and each read in order.
  */
 function server(workspace: EditorReadyState, proposal: Proposal, answers: Answer[]) {
   const project = `/api/v1/projects/${workspace.partition.project_scope.project_id}`;
+  const listPath = `${project}/chapters/${workspace.session.base_snapshot.chapter_id}/open-proposals`;
+  const proposalPath = `${project}/proposals/${proposal.proposal_id}`;
   const list = { proposals: [proposal], completeness: "complete" as const };
   const nonces = new Map<string, string>();
   const unexpected: string[] = [];
-  const reads: string[] = [];
+  const events: string[] = [];
   const commands: { route: string; key: string; nonce: string; correlation: string }[] = [];
-  const state: { resolution?: string; challenges: number } = { challenges: 0 };
+  const state: { resolution?: "applied" | "rejected"; challenges: number } = { challenges: 0 };
+  const resolve = (resolution: "applied" | "rejected") => { state.resolution = resolution; list.proposals = []; };
   const read = () => state.resolution === undefined ? proposal : { ...proposal,
-    operation_resolution: state.resolution, closure: "closed",
-    operations: proposal.operations.map((operation) => ({ ...operation, resolution: state.resolution! })) };
-  const fetchImpl = withOpenProposalList(async (input, init) => {
+    operation_resolution: state.resolution, reservation_state: "resolved",
+    operations: proposal.operations.map((operation) => ({ ...operation, resolution: state.resolution!,
+      reservation_state: "resolved" })) };
+  const served = withOpenProposalList(async (input, init) => {
     const path = new URL(input instanceof Request ? input.url : input).pathname;
     const method = init?.method ?? "GET";
-    if (method === "GET" && path === `${project}/proposals/${proposal.proposal_id}`) {
-      reads.push(path);
+    if (method === "GET" && path === proposalPath) {
+      events.push(`read ${state.resolution ?? "pending"}`);
       return jsonResponse({ ...proposalFixture, project_scope: workspace.partition.project_scope, proposal: read() });
     }
     if (method === "POST" && path === `${project}/anti-forgery-challenges`) {
@@ -55,8 +64,9 @@ function server(workspace: EditorReadyState, proposal: Proposal, answers: Answer
       return jsonResponse({ nonce, expires_at: "2026-12-09T08:05:00.000Z",
         limit_profile_revision: "storyos.foundation.absolute.v1" });
     }
-    const route = /^\/proposals\/[^/]+\/(acceptances|rejections)$/.exec(path.slice(project.length))?.[1];
-    if (method === "POST" && route !== undefined && path.includes(proposal.proposal_id)) {
+    const route = method === "POST" && path === `${proposalPath}/acceptances` ? "acceptances"
+      : method === "POST" && path === `${proposalPath}/rejections` ? "rejections" : undefined;
+    if (route !== undefined) {
       const headers = new Headers(init?.headers);
       const key = headers.get("idempotency-key") ?? "";
       const body = String(init?.body);
@@ -64,26 +74,36 @@ function server(workspace: EditorReadyState, proposal: Proposal, answers: Answer
         .find((value) => typeof value === "object");
       commands.push({ route, key, nonce: headers.get("x-storyos-anti-forgery") ?? "",
         correlation: input?.correlation_id ?? "" });
-      if (nonces.get(key) !== headers.get("x-storyos-anti-forgery")) return problem("422");
-      const answer = answers.shift();
-      if (answer === "lost") throw new TypeError("Failed to fetch");
-      if (answer === undefined) return problem("422");
-      if (typeof answer === "string") return problem(answer);
-      if (answer.kind === "applied" || answer.kind === "resolved") {
-        state.resolution = answer.kind === "applied" ? "applied" : "rejected";
-        list.proposals = [];
+      if (nonces.get(key) !== headers.get("x-storyos-anti-forgery")) {
+        events.push("command 422 wrong nonce");
+        return problem("422");
       }
+      const answer = answers.shift() ?? "422";
+      events.push(`command ${typeof answer === "string" ? answer : answer.kind}`);
+      if (answer === "lost") throw new TypeError("Failed to fetch");
+      if (typeof answer === "string") return problem(answer);
+      if (answer.kind === "applied" || answer.applies === true) resolve("applied");
+      if (answer.kind === "resolved") resolve("rejected");
+      const effect = { kind: answer.kind, ...answer.reason === undefined ? {} : { reason: answer.reason } };
       return jsonResponse(route === "acceptances"
-        ? await acceptanceAnswer(body, key, workspace, proposal.proposal_id, answer)
+        ? await acceptanceAnswer(body, key, workspace, proposal.proposal_id,
+          answer.kind === "applied" ? acceptanceFixture.effect : effect)
         : await rejectionAnswer(body, key, workspace, proposal.proposal_id,
-          answer.kind === "resolved" ? undefined : answer));
+          answer.kind === "resolved" ? undefined : effect));
     }
     unexpected.push(`${method} ${path}`);
     throw new Error(`Unexpected request: ${method} ${path}`);
   }, workspace, list);
-  return { fetchImpl, unexpected, commands, reads, state, list,
-    /** The Server resolves the Operation: the read gives `resolution`, and the list no longer has the Proposal. */
-    resolve(resolution: "applied" | "rejected") { state.resolution = resolution; list.proposals = []; } };
+  const fetchImpl = function (this: unknown, input: RequestInfo | URL, init?: RequestInit) {
+    if (this !== undefined) throw new TypeError("Illegal invocation");
+    const path = new URL(input instanceof Request ? input.url : input).pathname;
+    if (path.endsWith("/open-proposals") && !((init?.method ?? "GET") === "GET" && path === listPath)) {
+      unexpected.push(`${init?.method ?? "GET"} ${path}`);
+      return Promise.reject(new Error(`Unexpected request: ${path}`));
+    }
+    return served(input, init);
+  };
+  return { fetchImpl, unexpected, commands, events, state };
 }
 
 /** The mounted display of one Proposal, with a click on one of the controls of its card. */
@@ -114,12 +134,12 @@ const rejectCall = (workspace: EditorReadyState, proposal: Proposal, fetchImpl: 
   targetRevisionId: workspace.session.base_snapshot.authoritative_head_revision_id });
 
 const DECISIONS = [
-  ["Acceptance", "✓ 接受", "上次接受请求已被拒绝，候选文字仍保留。", acceptanceFixture.effect, "applied"],
+  ["Acceptance", "✓ 接受", "上次接受请求已被拒绝，候选文字仍保留。", { kind: "applied" }, "applied"],
   ["Rejection", "× 拒绝", "此次拒绝未生效，请检查当前候选文字。", { kind: "resolved" }, "rejected"],
 ] as const;
 
-it.each(DECISIONS)("keeps the decision controls of an %s whose first click gets `422 challenge_invalid`, and sends a "
-  + "new attempt at the second click", async (_, label, sentence, effect, resolution) => {
+it.each(DECISIONS)("%s: keeps the decision controls after a first click that gets `422 challenge_invalid`, and sends "
+  + "a new attempt at the second click", async (_, label, sentence, effect, resolution) => {
   const test = await openJournalAppendTestWorkspace();
   const proposal = candidateFor(test.workspace);
   const transport = server(test.workspace, proposal, ["422", effect]);
@@ -151,20 +171,24 @@ it("shows the Server state after a new attempt of an Acceptance that the Server 
   const test = await openJournalAppendTestWorkspace();
   const proposal = candidateFor(test.workspace);
   const transport = server(test.workspace, proposal,
-    ["lost", "lost", "422", { kind: "refused", reason: "operation_not_pending" }]);
+    ["lost", "lost", "422", { kind: "refused", reason: "operation_not_pending", applies: true }]);
   try {
     const call = acceptCall(test.workspace, proposal, transport.fetchImpl);
     await expect(acceptDisplayedBlockProposal(call)).rejects.toThrow();
     await expect(retryPendingDisplayedAcceptance(call)).rejects.toMatchObject({ status: 422 });
     await mounted(test.workspace, proposal, transport.fetchImpl, async (tab, click) => {
       await expect.poll(() => page(tab.host).controls.map(([, text]) => text)).toContain("✓ 接受");
-      // The first send was admitted: the Server has applied the Operation, and the new command has no second effect.
-      transport.resolve("applied");
+      // The first send was admitted in fact: the new command has no second effect, and the Server state has the
+      // Operation as applied.
       await click("✓ 接受");
       await expect.poll(() => page(tab.host).cards).toEqual([]);
-      expect({ editable: page(tab.host).editable, commands: transport.commands.length,
+      const refused = transport.events.indexOf("command refused");
+      expect({ editable: page(tab.host).editable,
+        commands: transport.events.filter((event) => event.startsWith("command")),
+        readAfterRefusal: transport.events.slice(refused + 1).includes("read applied"),
         unexpected: transport.unexpected, failures: tab.failures })
-        .toEqual({ editable: "true", commands: 4, unexpected: [], failures: [] });
+        .toEqual({ editable: "true", commands: ["command lost", "command lost", "command 422", "command refused"],
+          readAfterRefusal: true, unexpected: [], failures: [] });
     });
   } finally {
     await test.close();
@@ -223,6 +247,16 @@ const TWO_KINDS: [string, Decision, Decision, string[]][] = [
   ["a Rejection with 422, then an Acceptance with 422", { ...REJECT, answer: "422" }, { ...ACCEPT, answer: "422" },
     ["上次接受请求已被拒绝，候选文字仍保留。"]],
   ["an Acceptance with 422, then a Rejection with 422", { ...ACCEPT, answer: "422" }, { ...REJECT, answer: "422" },
+    ["此次拒绝未生效，请检查当前候选文字。"]],
+  // The sentence of rule 4 for the latest record goes before the result of an earlier settled answer of the other kind.
+  ["a conflicted Rejection, then an Acceptance with 422",
+    { ...REJECT, answer: { kind: "conflicted", reason: "changed_head" } }, { ...ACCEPT, answer: "422" },
+    ["上次接受请求已被拒绝，候选文字仍保留。"]],
+  ["a refused Rejection, then an Acceptance with 422",
+    { ...REJECT, answer: { kind: "refused", reason: "operation_not_pending" } }, { ...ACCEPT, answer: "422" },
+    ["上次接受请求已被拒绝，候选文字仍保留。"]],
+  ["a refused Acceptance, then a Rejection with 422",
+    { ...ACCEPT, answer: { kind: "refused", reason: "stale_proposal_revision" } }, { ...REJECT, answer: "422" },
     ["此次拒绝未生效，请检查当前候选文字。"]],
 ];
 
