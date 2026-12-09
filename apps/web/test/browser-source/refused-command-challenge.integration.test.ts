@@ -24,7 +24,7 @@ import { deleteOwnedChapter } from "../../src/delete-chapter.ts";
 import { deleteOwnedVolume } from "../../src/delete-volume.ts";
 import { requestOwnedHumanReadableExport } from "../../src/export-human-readable.ts";
 import { rebuildPendingProjection } from "../../src/local-edit-journal.ts";
-import { rejectDisplayedBlockProposal } from "../../src/reject-block-proposal.ts";
+import { rejectDisplayedBlockProposal } from "../../src/proposal-decision-flow.ts";
 import { renameOwnedProject } from "../../src/rename-project.ts";
 import { setOwnedCurrentChapter } from "../../src/set-current-chapter.ts";
 import { undoOwnedLatestAuthorAction } from "../../src/undo-latest-author-action.ts";

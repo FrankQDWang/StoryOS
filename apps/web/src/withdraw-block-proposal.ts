@@ -5,6 +5,7 @@ import type { DigestValue, ProjectScope, WithdrawProposalRequest, WithdrawPropos
 import { RELEASE_1_PROTOCOL_PROFILE }
   from "../../../generated/typescript/storyos-public-release-1/release-profile.mjs";
 import type { EditorReadyState, EditorWorkspace } from "./editor-types.ts";
+import { decisionLockName } from "./proposal-decision-flow.ts";
 import { challengeRefused } from "./refused-command.ts";
 import { SECURITY_POLICY_REVISION, uuidV7 } from "./client-identity.ts";
 
@@ -143,7 +144,7 @@ export async function withdrawDisplayedBlockProposal(options: WithdrawTarget): P
   }
   const workspace = options.workspace;
   return navigator.locks.request(
-    `storyos-decision:${workspace.partition.journal_partition_id}:${options.proposalId}`,
+    decisionLockName(workspace, options.proposalId),
     async () => {
       const key = withdrawKey(workspace.partition.journal_partition_id, options.proposalId,
         options.proposalRevisionId);
@@ -189,7 +190,7 @@ async function retryPendingDisplayedWithdraw(options: Pick<WithdrawTarget, "base
   }
   const workspace = options.workspace;
   return navigator.locks.request(
-    `storyos-decision:${workspace.partition.journal_partition_id}:${options.proposalId}`,
+    decisionLockName(workspace, options.proposalId),
     async () => {
       const prefix = `withdraw:${workspace.partition.journal_partition_id}:${options.proposalId}:`;
       const rows = await readRequest(workspace.database.transaction("metadata", "readonly")

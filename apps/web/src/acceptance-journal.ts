@@ -25,8 +25,7 @@ export type AcceptanceFlight = {
   author_visible_decision_ref: { proposal_id: string; operation_id: string; revision_id: string; operation_ids?: string[] };
   frozen_request_digest: DigestValue;
   settlement: "frozen" | "delivery_unknown" | "known_problem";
-  problem?: { status: number; code: string; responseBody: string;
-    retryAfterSeconds?: number };
+  problem?: { status: number; code: string; responseBody: string };
   proposalId: string;
   idempotencyKey: string;
   nonce?: string;
@@ -38,6 +37,12 @@ export type RejectionFlight = Omit<AcceptanceFlight, "command_kind" | "request">
   request: RejectProposalOperationsRequest;
 };
 export type DecisionFlight = AcceptanceFlight | RejectionFlight;
+/** The command kind of a decision with its request body. */
+export type DecisionCommand = Pick<AcceptanceFlight, "command_kind" | "request">
+  | Pick<RejectionFlight, "command_kind" | "request">;
+/** A flight that `createFlight` gets: the Journal gives its sequence. */
+export type NewDecisionFlight = Omit<AcceptanceFlight, "local_intent_sequence">
+  | Omit<RejectionFlight, "local_intent_sequence">;
 type DecisionInput = {
   proposal_revision_id: string;
   selected_operation_ids: string[];
@@ -49,7 +54,7 @@ type DecisionInput = {
   security_policy_revision: string;
   correlation_id: string;
 };
-export function decisionInput(flight: DecisionFlight): DecisionInput {
+export function decisionInput(flight: DecisionCommand): DecisionInput {
   if (flight.command_kind === "acceptProposal") {
     const input = flight.request.accept_proposal_input;
     return { ...input, target_revisions: [input.expected_authoritative_revision_id],
@@ -63,7 +68,7 @@ export function decisionRoute(kind: DecisionFlight["command_kind"]): string {
   return `/api/v1/projects/{project_id}/proposals/{proposal_id}/${kind === "acceptProposal"
     ? "acceptances" : "rejections"}`;
 }
-function decisionSchema(kind: DecisionFlight["command_kind"]): string {
+export function decisionSchema(kind: DecisionFlight["command_kind"]): string {
   return kind === "acceptProposal" ? "storyos.command.accept-proposal.request.v1"
     : "storyos.command.reject-proposal-operations.request.v1";
 }
@@ -73,10 +78,10 @@ export function decisionDigestProfile(kind: DecisionFlight["command_kind"]): str
 }
 const MAX_ACCEPTANCE_RECORDS = 2400;
 
-function decisionPrefix(flight: DecisionFlight): string {
-  return flight.command_kind === "acceptProposal" ? "acceptance" : "rejection";
+export function decisionPrefix(kind: DecisionFlight["command_kind"]): "acceptance" | "rejection" {
+  return kind === "acceptProposal" ? "acceptance" : "rejection";
 }
-function digestDecision(flight: DecisionFlight, cryptoImpl: Crypto): Promise<DigestValue> {
+export function digestDecision(flight: DecisionCommand, cryptoImpl: Crypto): Promise<DigestValue> {
   return flight.command_kind === "acceptProposal"
     ? digestAcceptProposal(flight.request, cryptoImpl)
     : digestRejectProposalOperations(flight.request, cryptoImpl);
@@ -443,6 +448,31 @@ export async function reconcileDisplayedAcceptance(workspace: EditorReadyState,
   return "pending";
 }
 
+export async function rejectionJournalState(workspace: EditorWorkspace): Promise<{
+  proposalIds: string[];
+  pendingIds: string[];
+  settledResults: Record<string, RejectProposalOperationsResponse["effect"]["kind"]>;
+}> {
+  const journal = await readAcceptanceJournal(workspace);
+  const proposalIds = new Set<string>();
+  const pendingIds = new Set<string>();
+  const settledResults: Record<string, RejectProposalOperationsResponse["effect"]["kind"]> = {};
+  for (const record of [...journal.records].sort((left, right) =>
+    (left.local_intent_sequence as number) - (right.local_intent_sequence as number))) {
+    if (record.command_kind !== "rejectProposalOperations") continue;
+    const id = (record.author_visible_decision_ref as { proposal_id: string }).proposal_id;
+    const group = journal.groups.find((item) =>
+      (item.ordered_coverage as { intent_record_ref: string }[])?.[0]?.intent_record_ref
+        === record.explicit_command_record_id);
+    proposalIds.add(id);
+    if ((group?.settlement as { kind?: string })?.kind === "unsettled") pendingIds.add(id);
+    const settlement = group?.settlement as RejectionSettlement | undefined;
+    if (settlement?.kind === "settled") settledResults[id] = settlement.response.effect.kind;
+  }
+  return { proposalIds: [...proposalIds], pendingIds: [...pendingIds],
+    settledResults };
+}
+
 export async function writeFlight(database: IDBDatabase, flight: DecisionFlight,
   settlement?: AcceptanceSettlement | RejectionSettlement): Promise<void> {
   const transaction = database.transaction(["metadata", "submission_groups"], "readwrite",
@@ -473,13 +503,14 @@ export async function createFlight(workspace: EditorReadyState,
   flight: Omit<AcceptanceFlight, "local_intent_sequence">): Promise<AcceptanceFlight>;
 export async function createFlight(workspace: EditorReadyState,
   flight: Omit<RejectionFlight, "local_intent_sequence">): Promise<RejectionFlight>;
+export async function createFlight(workspace: EditorReadyState, flight: NewDecisionFlight): Promise<DecisionFlight>;
 export async function createFlight(workspace: EditorReadyState,
   flight: Omit<DecisionFlight, "local_intent_sequence">): Promise<DecisionFlight> {
   const database = workspace.database;
   const requestDigest = await digestDecision(flight as DecisionFlight, workspace.cryptoImpl);
   const input = decisionInput(flight as DecisionFlight);
   if (JSON.stringify(requestDigest) !== JSON.stringify(flight.frozen_request_digest)
-    || flight.key !== `${decisionPrefix(flight as DecisionFlight)}:${flight.journal_partition_id}:${flight.proposalId}:${flight.author_visible_decision_ref.revision_id}:${decisionMembers(flight.author_visible_decision_ref).join(",")}`
+    || flight.key !== `${decisionPrefix(flight.command_kind)}:${flight.journal_partition_id}:${flight.proposalId}:${flight.author_visible_decision_ref.revision_id}:${decisionMembers(flight.author_visible_decision_ref).join(",")}`
     || flight.request.command_schema !== decisionSchema(flight.command_kind)
     || input.selected_operation_ids.length === 0
     || flight.author_visible_decision_ref.proposal_id !== flight.proposalId
@@ -525,7 +556,7 @@ async function commitFlight(workspace: EditorReadyState,
   const metadata = transaction.objectStore("metadata");
   const sequenceRequest = metadata.get("local_intent_sequence");
   const schemaRequest = metadata.get("schema");
-  const prefix = `${decisionPrefix(flight as DecisionFlight)}:${flight.journal_partition_id}:${flight.proposalId}:`;
+  const prefix = `${decisionPrefix(flight.command_kind)}:${flight.journal_partition_id}:${flight.proposalId}:`;
   const pendingRequest = metadata.getAllKeys(IDBKeyRange.bound(prefix, `${prefix}\uffff`));
   const otherPrefix = `${flight.command_kind === "acceptProposal" ? "rejection" : "acceptance"}:${flight.journal_partition_id}:${flight.proposalId}:`;
   const otherPendingRequest = metadata.getAllKeys(IDBKeyRange.bound(otherPrefix,
