@@ -6,6 +6,7 @@ import assistanceFixture from "../../../../generated/golden-wire/storyos-public-
 import challengeFixture from "../../../../generated/golden-wire/storyos-public-release-1/create-project-command-challenge.json";
 import createFixture from "../../../../generated/golden-wire/storyos-public-release-1/create-agent-run.json";
 import skillsFixture from "../../../../generated/golden-wire/storyos-public-release-1/list-skills.json";
+import sourcesFixture from "../../../../generated/golden-wire/storyos-public-release-1/list-research-sources.json";
 import treeFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-manuscript-tree.json";
 import type { CreateAgentRunRequest } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { addDraftReferences } from "../../src/selection-reference-draft.ts";
@@ -111,18 +112,17 @@ async function openPanel({ answers = {}, held = [] }: {
       coordinate_profile: "storyos.editor.utf16-code-unit.v1",
       start: { manuscript_block_id: BLOCK, offset: 0 }, end: { manuscript_block_id: BLOCK, offset: 4 } },
     label: { chapter: "第 1 章 渡口", part: { kind: "paragraphs", first: 1, last: 1 } } }]);
-  await act(async () => {
-    panelHost.root.render(createElement(WritingAssistantPanel, {
+  const element = createElement(WritingAssistantPanel, {
       collapsed: false,
       context: { scope, chapterId: CHAPTER, canSubmit: true, baseUrl: location.origin, fetchImpl, cryptoImpl: crypto },
       challengeTimers: {
         setTimeoutImpl: (callback, timeout) => timers.push({ callback, timeout, cleared: false }) - 1,
         clearTimeoutImpl: (timer) => { if (typeof timer === "number" && timers[timer]) timers[timer].cleared = true; },
       },
-    }));
-  });
-  const panel = host.querySelector("[data-writing-assistant]")!;
-  await expect.poll(() => [panel.getAttribute("data-assistant-availability"), requests.includes(SKILLS)])
+    });
+  await act(async () => { panelHost.root.render(element); });
+  const shown = () => host.querySelector("[data-writing-assistant]")!;
+  await expect.poll(() => [shown().getAttribute("data-assistant-availability"), requests.includes(SKILLS)])
     .toEqual(["available", true]);
   requests.length = 0;
   read.clear();
@@ -148,9 +148,14 @@ async function openPanel({ answers = {}, held = [] }: {
     /** The Snapshot of the stored request record. */
     recorded: () => (JSON.parse(sessionStorage.getItem(`prose_request:${OWNER}:${PROJECT}`) ?? "{}") as {
       snapshotId?: string }).snapshotId,
+    /** Ends the panel and mounts it again on the same storage, as when the author opens the Project again. */
+    remount: async () => {
+      await panelHost.reload();
+      await act(async () => { panelHost.root.render(element); });
+    },
     view: () => ({
-      availability: panel.getAttribute("data-assistant-availability"),
-      dispatch: panel.getAttribute("data-assistant-dispatch"),
+      availability: shown().getAttribute("data-assistant-availability"),
+      dispatch: shown().getAttribute("data-assistant-dispatch"),
       text: host.querySelector("textarea")!.value,
       references: host.querySelectorAll("[data-selection-reference-label]").length,
       exchange: host.querySelector("[data-assistant-current-run]") !== null,
@@ -351,4 +356,46 @@ it.each([
     view: { availability: "unavailable", dispatch: "idle", text: MESSAGE, references: 1, exchange: false,
       status: UNAVAILABLE },
   });
+});
+
+// #2155: the late refusal of a send of an ended panel goes to the panel that the author opened again for the Project.
+it("shows the earlier exchange and the refusal sentence when a refusal comes after the panel of the Project opened "
+  + "again, and the author can send", async () => {
+  let creates = 0;
+  const panel = await openPanel({ held: [CREATE], answers: {
+    [CREATE]: (init) => (creates += 1) > 1 ? problem("conversation_busy", 422) : jsonResponse({ ...createFixture,
+      project_scope: scope, project: { ...createFixture.project, project_id: PROJECT,
+        open: { kind: "current_chapter", current_chapter_id: CHAPTER } },
+      correlation_id: (JSON.parse(String(init?.body)) as CreateAgentRunRequest).create_agent_run_input.correlation_id },
+    202),
+    [RUN]: () => jsonResponse({ ...agentRunFixture, project_scope: scope, run_id: createFixture.effect.run_id,
+      status: "completed" }),
+    [ACTIVITY]: stream(""),
+    [`${RUN}/research-sources`]: () => jsonResponse({ ...sourcesFixture, project_scope: scope,
+      run_id: createFixture.effect.run_id, snapshots: [], gaps: [], unknown_calls: [] }),
+    [ASSISTANCE]: () => assistance("available"),
+    [SKILLS]: () => jsonResponse({ ...skillsFixture, project_scope: scope, skills: [] }) } });
+  await panel.send();
+  await panel.release(CREATE);
+  await expect.poll(() => panel.view().dispatch).toBe("completed");
+  await userEvent.type(document.querySelector("textarea")!, "Again.");
+  await userEvent.click(document.querySelector("button.send-button")!);
+  await expect.poll(() => panel.isHeld(CREATE)).toBe(true);
+
+  await panel.remount();
+  await expect.poll(() => panel.view().status).toBe("请求结果仍待确认。请稍后检查。");
+  const reopened = { ...panel.view(), message: [...document.querySelectorAll(".assistant-author-message")].at(-1)?.textContent };
+  await panel.release(CREATE);
+  await expect.poll(() => panel.view().dispatch).toBe("completed");
+  const refused = { ...panel.view(), message: [...document.querySelectorAll(".assistant-author-message")].at(-1)?.textContent };
+  await userEvent.type(document.querySelector("textarea")!, "Next.");
+
+  expect({ reopened, refused, enabled: !document.querySelector<HTMLButtonElement>("button.send-button")!.disabled })
+    .toEqual({
+      reopened: { availability: "available", dispatch: "uncertain", text: "", references: 0, exchange: true,
+        status: "请求结果仍待确认。请稍后检查。", message: "Again." },
+      refused: { availability: "available", dispatch: "completed", text: "", references: 0, exchange: true,
+        status: "本次请求未被接收。请检查当前章节和写作助手状态。", message: MESSAGE },
+      enabled: true,
+    });
 });

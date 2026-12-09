@@ -164,6 +164,16 @@ export interface AssistantRequestRecord {
   close(): void;
 }
 
+/** The late answer of the send of a module that ended: the admission, a refusal, or a sentence with no change. */
+type LateAnswer = { correlationId: string } & (
+  | { kind: "admitted"; runId: string; conversationId: string }
+  | { kind: "refused"; previous: RequestReference | undefined; run: GetAgentRunResponse | undefined; status: string }
+  | { kind: "sentence"; status: string });
+
+// The open module of each stored record of a page, by its storage and its key, from `start` to `close`. An ended
+// module gives the late answer of its send to it (#2155).
+const openModules = new WeakMap<object, Map<string, (late: LateAnswer) => boolean>>();
+
 function storageKey(scope: ProjectScope): string {
   return `prose_request:${scope.owner_user_id}:${scope.project_id}`;
 }
@@ -446,17 +456,39 @@ export function createAssistantRequestRecord({
     publish();
   };
   /**
-   * After the end of the module, another module of the Project can own the stored record. A late answer of a send
-   * changes the stored record only while it is the record of that send, and each later change of that record stays.
+   * After the end of the module, the late answer of a send goes to the open module of the Project when that module
+   * shows the record of the send (#2155). Else it changes the stored record only while it is the record of that send,
+   * and each later change of that record stays.
    */
-  const settleStored = (correlationId: string, next: (stored: RequestReference) => RequestReference | undefined) => {
+  const settleLate = (late: LateAnswer) => {
+    if (openModules.get(storage)?.get(key)?.(late) === true || late.kind === "sentence") return;
     const stored = readReference(storage.getItem(key), scope);
-    if (stored?.correlationId !== correlationId) return;
+    if (stored?.correlationId !== late.correlationId) return;
     try {
-      store(next(stored));
+      store(late.kind === "admitted" ? { ...stored, runId: late.runId, conversationId: late.conversationId }
+        : late.previous);
     } catch {
       // The next module reads the Run of the stored record again.
     }
+  };
+  /**
+   * Does for the late answer of a send of an ended module what that module does for it while it is open, when this
+   * module shows the record of that send. When the search of this module found the Run, the follow already read it,
+   * and the admission reads it no more. Gives false when this module does not show that record.
+   */
+  const adopt = (late: LateAnswer): boolean => {
+    const current = state.reference;
+    // `close` takes the module from the list, so an ended module gets no late answer.
+    if (current?.correlationId !== late.correlationId) return false;
+    if (late.kind === "sentence") change({ status: late.status });
+    else if (late.kind === "refused") keep(late.previous, { run: late.run, status: late.status });
+    else {
+      const acknowledged = { ...current, runId: late.runId, conversationId: late.conversationId };
+      record(acknowledged);
+      void followOf(acknowledged).read("admission");
+      publish();
+    }
+    return true;
   };
 
   // The rule of each answer: it changes the state only when it is of the record and of the Conversation selection that
@@ -709,7 +741,7 @@ export function createAssistantRequestRecord({
     let sentRecord: string | undefined;
     /** Shows the earlier record again with `status`, after the Server refused the command. */
     const restorePrevious = (status: string) => {
-      if (closed) settleStored(sentRecord!, () => previous);
+      if (closed) settleLate({ kind: "refused", correlationId: sentRecord!, previous, run: previousRun, status });
       else keep(previous, { run: previousRun, status });
     };
     /** `onRefused` after the status sentence. Its error goes to `reportError`. */
@@ -813,7 +845,9 @@ export function createAssistantRequestRecord({
         admitted = await command;
       } catch (error) {
         if (historicalAcknowledgementUnavailable(error)) {
-          change({ status: HISTORICAL_ACKNOWLEDGEMENT_MESSAGE });
+          const sentence = { status: HISTORICAL_ACKNOWLEDGEMENT_MESSAGE };
+          if (closed) settleLate({ kind: "sentence", correlationId: current.correlationId, ...sentence });
+          else change(sentence);
           return;
         }
         // The message and its references stay in the composer, and the author selects again or sends it.
@@ -844,7 +878,7 @@ export function createAssistantRequestRecord({
       }
       const ids = { runId: admitted.effect.run_id, conversationId: admitted.conversation_id };
       const acknowledged = { ...current, ...ids };
-      if (closed) settleStored(current.correlationId, (stored) => ({ ...stored, ...ids }));
+      if (closed) settleLate({ kind: "admitted", correlationId: current.correlationId, ...ids });
       else record(acknowledged);
       const reading = followOf(acknowledged).read("admission");
       publish();
@@ -873,6 +907,8 @@ export function createAssistantRequestRecord({
     },
     start() {
       if (closed) return;
+      const pageModules = openModules.get(storage) ?? new Map<string, (late: LateAnswer) => boolean>();
+      openModules.set(storage, pageModules.set(key, adopt));
       page.addEventListener("pagehide", hide);
       page.addEventListener("pageshow", show);
       const stored = state.reference;
@@ -925,6 +961,9 @@ export function createAssistantRequestRecord({
       follow?.follow.close();
       follow = undefined;
       admission?.cancel();
+      const pageModules = openModules.get(storage);
+      if (pageModules?.get(key) === adopt) pageModules.delete(key);
+      if (pageModules?.size === 0) openModules.delete(storage);
       page.removeEventListener("pagehide", hide);
       page.removeEventListener("pageshow", show);
     },

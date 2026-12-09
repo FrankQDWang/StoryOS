@@ -13,7 +13,7 @@ import {
 } from "./assistant-request-record.ts";
 import { RunPreviewChanges, shownPreview } from "./assistant-run-preview.tsx";
 import type { ChallengeAdmissionTimers, TimerHandle } from "./challenge-admission-wait.ts";
-import { USE_RESEARCH_MESSAGE, runResults, settledRun, type ShownRun } from "./assistant-run-outcome.ts";
+import { USE_RESEARCH_MESSAGE, rowRunWorks, runResults, settledRun, type ShownRun } from "./assistant-run-outcome.ts";
 import { ProposalLocationLinks } from "./proposal-location-links.tsx";
 import { ProjectConversationList } from "./project-conversation-list.tsx";
 import { ResearchTurn, researchDecision } from "./research-turn.tsx";
@@ -374,10 +374,9 @@ export function WritingAssistantPanel({
               {earlierHidden(current.runId)}
               <AuthorMessages message={current.message} labels={current.referenceLabels}
                 skills={current.skillNames} run={currentRun} guidance={current.guidance} />
-              {/* Before the Run read answers, the row of a Conversation tells if its newest Run is not settled. A
-                waiting Run can be settled with no result, which the row does not tell. */}
+              {/* Before the Run read answers, the row of a Conversation tells if its newest Run is not settled. */}
               {currentTerminal ? null : opening !== undefined && currentRun === undefined
-                && !["queued", "claimed", "paused"].includes(newestRow?.status ?? "")
+                && (newestRow === undefined || !rowRunWorks(newestRow.status))
                 ? <p className="assistant-status" data-assistant-result-loading="">{RESULT_LOADING_SENTENCE}</p>
                 : <p data-assistant-run-status="">{PROCESSING_WORDS}</p>}
               {/* The plan and the Subruns are below the status line while the Run works, and above the first result

@@ -730,10 +730,15 @@ describe("a send whose command answers after the end of the module", () => {
     server.serve(TREE, treeRead);
     server.serve(CHALLENGE, challenge);
     const command = server.hold(CREATE);
-    first.send();
+    // The callbacks of the send, and of the open module of `reopened`, in the order of their calls.
+    const calls: string[] = [];
+    first.send({ onAdmitted: () => calls.push("onAdmitted"), onRecorded: () => calls.push("onRecorded"),
+      onRefused: async (_, cause) => { calls.push(`onRefused ${cause}`); }, selected: { references: [{
+        name: "dialogue-style-guide", package_digest: `sha256:${"a".repeat(64)}` }],
+      unavailable: () => calls.push("unavailable") } });
     await until(() => command.state.asked);
     first.close();
-    return { first, storage, command, sent: stored(storage)! };
+    return { first, storage, command, sent: stored(storage)!, calls };
   }
   /** A later module of the Project on the same storage finds the admitted Run of the send. */
   async function later(server: Server, storage: Storage, sent: RequestReference) {
@@ -806,7 +811,9 @@ describe("a send whose command answers after the end of the module", () => {
     const left = await ended(server);
     const searched = search === "held" ? server.hold(activityOf(left.sent.snapshotId!))
       : (server.serve(activityOf(left.sent.snapshotId!), search), undefined);
-    const open = begin(server, { storage: left.storage });
+    const open = begin(server, { storage: left.storage, hooks: {
+      onNewExchange: (cause) => left.calls.push(`open onNewExchange ${cause}`),
+      onAnswer: () => left.calls.push("open onAnswer") } });
     if (searched === undefined) await until(() => open.module.snapshot().status !== "" || open.view().run !== undefined);
     else await until(() => searched.state.asked);
     await quiet();
@@ -818,7 +825,7 @@ describe("a send whose command answers after the end of the module", () => {
     "shows the earlier record in the open module after a late refusal of %s, and sends with its Conversation",
     async (_, code, sentence) => {
       const server = fakeServer();
-      const { open, command, storage, first, before } = await reopened(server);
+      const { open, command, storage, first, before, calls } = await reopened(server);
       const shown = facts(open);
       const cleared = first.cleared.length;
 
@@ -826,7 +833,7 @@ describe("a send whose command answers after the end of the module", () => {
       await until(() => command.state.answered);
       await quiet();
       const refused = { view: facts(open), stored: stored(storage), served: server.served.slice(before),
-        cleared: [first.cleared.length - cleared, open.cleared.length] };
+        cleared: [first.cleared.length - cleared, open.cleared.length], calls: [...calls] };
       server.serve(TREE, treeRead);
       server.serve(CHALLENGE, challenge);
       let body: unknown;
@@ -840,14 +847,15 @@ describe("a send whose command answers after the end of the module", () => {
 
       expect({ shown, refused, sent, conversation: (body as { create_agent_run_input: { conversation: unknown } } | undefined)?.create_agent_run_input.conversation,
         unexpected: server.unexpected }).toEqual({ shown: SENT,
-        refused: { view: EARLIER(sentence!), stored: STORED, served: [], cleared: [0, 0] }, sent: true,
+        refused: { view: EARLIER(sentence!), stored: STORED, served: [], cleared: [0, 0], calls: ["onRecorded"] },
+        sent: true,
         conversation: { kind: "existing", conversation_id: CONVERSATION }, unexpected: [] });
     });
 
   it("reads and follows the Run of a late admission in the open module, with one Run read and one Run Watch",
     async () => {
       const server = fakeServer();
-      const { open, command, storage, sent, first, before } = await reopened(server);
+      const { open, command, storage, sent, first, before, calls } = await reopened(server);
       server.serve(NEW_RUN_READ, WORKING_NEW);
       server.watched(`${NEW_RUN_READ}/watch`);
       const cleared = first.cleared.length;
@@ -857,10 +865,10 @@ describe("a send whose command answers after the end of the module", () => {
       await quiet();
 
       expect({ view: facts(open), stored: stored(storage), served: server.served,
-        cleared: [first.cleared.length - cleared, open.cleared.length],
-        unexpected: server.unexpected }).toEqual({ view: { ...SENT, runId: NEW_RUN, run: "claimed", status: "",
+        cleared: [first.cleared.length - cleared, open.cleared.length], calls, unexpected: server.unexpected }).toEqual({ view: { ...SENT, runId: NEW_RUN, run: "claimed", status: "",
         unresolved: true }, stored: { ...sent, runId: NEW_RUN, conversationId: CONVERSATION },
-      served: [...server.served.slice(0, before), NEW_RUN_READ, `${NEW_RUN_READ}/watch`], cleared: [1, 0],
+      served: [...server.served.slice(0, before), NEW_RUN_READ, `${NEW_RUN_READ}/watch`], cleared: [1, 1],
+      calls: ["onRecorded", "open onAnswer"],
       unexpected: [] });
     });
 
@@ -890,7 +898,8 @@ describe("a send whose command answers after the end of the module", () => {
 
     command.give(admitted, 202);
     await until(() => command.state.answered);
-    searched!.give(activity(id("199"), NEW_RUN));
+    // The search gives no Run of the send, so the Run ID comes only from the admission.
+    searched!.give("");
     await until(() => searched!.state.answered);
     await quiet();
 
