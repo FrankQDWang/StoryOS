@@ -41,6 +41,8 @@ export async function renderTab(workspace: EditorReadyState, locators: ProposalL
   }
   await act(async () => { root.render(createElement(View)); });
   return { host, failures,
+    /** Renders the display again with no other change: a getter in `props` gives its value of that render. */
+    async rerender() { await act(async () => { root.render(createElement(View)); }); },
     async unmount() { await act(async () => { root.unmount(); }); writing.close(); host.remove(); } };
 }
 

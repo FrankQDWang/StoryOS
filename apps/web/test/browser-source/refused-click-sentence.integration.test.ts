@@ -44,7 +44,8 @@ const unavailable = () => jsonResponse({ schema_id: "storyos.problem.v1", code: 
 
 /**
  * The fake of `decision-page-fake.ts` for the decisions and the Proposal reads. The Author Edits of the editor, and
- * their Command Challenges, go to `authorEdits`: they wait with no answer, or they get the 503 of `unavailable`.
+ * their Command Challenges, go to `authorEdits`: they wait with no answer, or they get the 503 of `unavailable`, as
+ * `control.edits` gives at each request.
  * `failRead` gives that 503 to the next read of one Proposal. `hold` keeps each decision Challenge request and each
  * command of a route until `release`.
  */
@@ -53,7 +54,7 @@ function transportFor(workspace: EditorReadyState, proposal: Proposal, plans: Pl
   const fake = server(workspace, proposal, plans, others);
   const serve = fake.fetchImpl;
   const authorEdits: string[] = [];
-  const control = { failRead: undefined as string | undefined, hold: undefined as string | undefined,
+  const control = { edits, failRead: undefined as string | undefined, hold: undefined as string | undefined,
     held: [] as (() => void)[] };
   const fetchImpl: typeof fetch = async (input, init) => {
     const url = new URL(input instanceof Request ? input.url : String(input));
@@ -61,7 +62,7 @@ function transportFor(workspace: EditorReadyState, proposal: Proposal, plans: Pl
     const challenge = url.pathname.endsWith("/anti-forgery-challenges");
     if (url.pathname.endsWith("/manuscript/author-edits") || (challenge && body.includes("author-edits"))) {
       authorEdits.push(challenge ? "challenge" : "command");
-      return edits === "503" ? unavailable() : new Promise<Response>(() => {});
+      return control.edits === "503" ? unavailable() : new Promise<Response>(() => {});
     }
     if (control.failRead !== undefined && url.pathname.endsWith(`/proposals/${control.failRead}`)) {
       control.failRead = undefined;
@@ -458,6 +459,44 @@ it("a Withdrawal click while a decision of another Proposal runs keeps the sente
   });
 });
 
+// Rule 2: an Accept or a Reject click that returns because another decision of the display runs is not a refusal
+// (block-proposal-display.tsx:561, :756). The first Proposal gets `请先保存候选文字。`. Then a Withdrawal of the second
+// Proposal waits at its Command Challenge, so that decision runs during the click.
+it.each([
+  { name: "Accept", label: "✓ 接受" },
+  { name: "Reject", label: "× 拒绝" },
+])("$name: a click while a decision of another Proposal runs keeps the sentence of the unsaved text", async ({ label }) => {
+  const test = await openTwoBlockWorkspace();
+  const { workspace } = test;
+  const first = candidateFor(workspace);
+  const second = secondRecoveryConflict(workspace);
+  // The fake decides only for its first Proposal: here the second Proposal, which gets the Withdrawal.
+  const transport = transportFor(workspace, second, [withdrawn({ kind: "resolved" })], [first], "503");
+  try {
+    await display(workspace, [first, second], transport, async (tab, calls) => {
+      await typeInParagraph(tab.host);
+      await userEvent.click(controlOf(tab.host, first, "✓ 接受"));
+      await expect.poll(() => statusText(tab.host, first)).toBe(SAVE);
+      transport.control.hold = "withdrawals";
+      await scriptClick(controlOf(tab.host, second, "撤回"));
+      await expect.poll(() => transport.control.held.length).toBe(1);
+      await scriptClick(controlOf(tab.host, first, label));
+      await pause();
+      const during = statusText(tab.host, first);
+      transport.control.hold = undefined;
+      transport.release();
+      await expect.poll(() => calls.filter((call) => call === "onDecisionEnd").length).toBe(2);
+      await quiet(transport);
+      expect({ during, after: statusText(tab.host, first), calls, commands: transport.commands.map(({ route }) => route),
+        unexpected: transport.unexpected }).toEqual({ during: SAVE, after: SAVE,
+        calls: ["onAccepted false", "onDecisionEnd", "onAccepted false", "onDecisionEnd"], commands: ["withdrawals"],
+        unexpected: [] });
+    });
+  } finally {
+    await test.close();
+  }
+});
+
 // Table 3: the sentence belongs to its Proposal.
 it("a decision on another Proposal keeps the sentence of the failed copy", async () => {
   await twoProposals([rejected({ kind: "resolved" })], async (tab, transport, first, second, calls) => {
@@ -536,3 +575,66 @@ it("a Proposal whose Acceptance has no known result shows the sentence of a refu
     await test.close();
   }
 });
+
+// Rule 1 and table 3: a read with no click that moves the Proposal to another branch of the status line shows that
+// branch as on 2e916820. A second tab of the author rejects the Proposal; a new `refreshKey` of the page then reads it
+// again (a new `refreshKey` that reports the Proposal), and each Operation is resolved
+// (proposal-decision-status.tsx:73-75).
+it("a read with no click that finds each Operation resolved shows no sentence of the failed copy, as on 2e916820",
+  async () => {
+    const test = await openJournalAppendTestWorkspace();
+    const { workspace } = test;
+    const proposal = recoveryConflict(workspace);
+    const transport = transportFor(workspace, proposal, [rejected({ kind: "resolved" })]);
+    let refreshKey = 0;
+    try {
+      await display(workspace, [proposal], transport, async (tab) => {
+        transport.control.failRead = proposal.proposal_id;
+        await userEvent.click(controlOf(tab.host, proposal, "复制"));
+        await expect.poll(() => statusText(tab.host, proposal)).toBe(`${RECOVERY}${COPY_FAILED}`);
+        await display(workspace, [proposal], transport, async (other, calls) => {
+          await scriptClick(controlOf(other.host, proposal, "× 拒绝"));
+          await expect.poll(() => calls).toContain("onDecisionEnd");
+        });
+        const reads = transport.events.filter((event) => event === "read rejected").length;
+        refreshKey = 1;
+        await tab.rerender();
+        await expect.poll(() => transport.events.filter((event) => event === "read rejected").length)
+          .toBeGreaterThan(reads);
+        await quiet(transport);
+        expect({ status: statusText(tab.host, proposal), commands: transport.commands.length,
+          unexpected: transport.unexpected }).toEqual({ status: null, commands: 1, unexpected: [] });
+      }, () => ({ get refreshKey() { return refreshKey; },
+        get reportedAt() { return new Map([[proposal.proposal_id, refreshKey]]); } }));
+    } finally {
+      await test.close();
+    }
+  });
+
+// Rule 3: a first Accept or Reject whose flow throws before it stores a record leaves the Proposal in the last branch
+// of the status line. With no lock manager, the flow throws `Protected … transport lock is unavailable`
+// (proposal-decision-flow.ts:189-191), and that text is not one of the four sentences.
+it.each([
+  { name: "Accept", label: "✓ 接受" },
+  { name: "Reject", label: "× 拒绝" },
+])("$name: an error of the flow with another text shows no sentence on the status line, as on 2e916820",
+  async ({ label }) => {
+    const test = await openJournalAppendTestWorkspace();
+    const { workspace } = test;
+    const proposal = candidateFor(workspace);
+    const transport = transportFor(workspace, proposal, []);
+    Object.defineProperty(navigator, "locks", { configurable: true, value: undefined });
+    try {
+      await display(workspace, [proposal], transport, async (tab, calls) => {
+        const from = transport.requests.length;
+        await scriptClick(controlOf(tab.host, proposal, label));
+        await expect.poll(() => calls).toContain("onDecisionEnd");
+        expect({ status: statusText(tab.host, proposal), ...await after(workspace, transport, tab, calls, from) })
+          .toEqual({ status: null, requests: [LIST(workspace), READ(workspace, proposal)], challenges: 0, commands: 0,
+            calls: ["onAccepted false", "onDecisionEnd"], stored: [], unexpected: [], failures: 0 });
+      });
+    } finally {
+      Reflect.deleteProperty(navigator, "locks");
+      await test.close();
+    }
+  });
