@@ -196,9 +196,15 @@ export function WritingAssistantPanel({
     setModel(owned ? response.model : undefined);
   };
 
-  // The number of the last assistance read. Only the answer of the last read shows, so an earlier read that answers
-  // after the read of a refusal changes nothing (#2155).
-  const assistanceRead = useRef(0);
+  // The number of the last assistance read, and of the last read whose answer shows. An answer shows only when it is
+  // newer than the shown one, so an earlier read that answers after the read of a refusal changes nothing (#2155). A
+  // read with no answer shows nothing and stops no earlier answer.
+  const assistanceRead = useRef({ last: 0, shown: 0 });
+  const showRead = (read: number, show: () => void) => {
+    if (read <= assistanceRead.current.shown) return;
+    assistanceRead.current.shown = read;
+    show();
+  };
   useEffect(() => {
     setModel(undefined);
     if (context === undefined) {
@@ -206,16 +212,17 @@ export function WritingAssistantPanel({
       return;
     }
     setKeptEffort(readKeptEffort(context.scope));
-    const read = assistanceRead.current += 1;
+    const read = assistanceRead.current.last += 1;
     void (context.reads?.take("assistance") ?? getProjectAssistance({
       baseUrl: context.baseUrl, fetchImpl: context.fetchImpl,
       projectId: context.scope.project_id,
     })).then((response) => {
-      if (read === assistanceRead.current) showAssistance(context.scope, response);
+      showRead(read, () => showAssistance(context.scope, response));
     }).catch(() => {
-      if (read === assistanceRead.current) setAvailability("unavailable");
+      showRead(read, () => setAvailability("unavailable"));
     });
-    return () => { assistanceRead.current += 1; };
+    // Each read of the earlier context shows nothing.
+    return () => { assistanceRead.current.shown = assistanceRead.current.last; };
   }, [context?.baseUrl, context?.fetchImpl, context?.scope.owner_user_id, context?.scope.project_id]);
 
   useEffect(() => {
@@ -257,14 +264,13 @@ export function WritingAssistantPanel({
    * failed read keeps the held state, unless the refusal itself says that the assistance is unavailable.
    */
   const readAssistance = async ({ baseUrl, fetchImpl, scope }: AssistantContext, refusal: unknown) => {
-    const read = assistanceRead.current += 1;
+    const read = assistanceRead.current.last += 1;
     try {
       const response = await getProjectAssistance({ baseUrl, fetchImpl, projectId: scope.project_id });
-      if (read === assistanceRead.current) showAssistance(scope, response);
+      showRead(read, () => showAssistance(scope, response));
     } catch {
-      if (read === assistanceRead.current && refusedWith(refusal, "assistance_unavailable")) {
-        setAvailability("unavailable");
-      }
+      // The refusal itself tells that the assistance is unavailable, so it is the newer answer.
+      if (refusedWith(refusal, "assistance_unavailable")) showRead(read, () => setAvailability("unavailable"));
     }
   };
 

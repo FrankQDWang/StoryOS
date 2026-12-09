@@ -426,22 +426,35 @@ it("shows the earlier exchange and the refusal sentence when a refusal comes aft
   });
 });
 
-it("shows the assistance of the read after a late refusal when the first assistance read of the panel that opened "
-  + "again answers after it", async () => {
-  // The answers in the order of the releases: the read of the refusal first, then the first read of the panel.
-  const answered = [assistance("unavailable"), assistance("available")];
-  const panel = await openedAgain(() => problem("assistance_unavailable", 422),
-    { held: [ASSISTANCE], answers: { [ASSISTANCE]: () => answered.shift() } });
-  await expect.poll(() => panel.isHeld(ASSISTANCE)).toBe(true);
-  await panel.release(CREATE);
-  await expect.poll(() => panel.isHeld(ASSISTANCE, 2)).toBe(true);
+// The first assistance read of the panel that opened again is held. The refusal reads the assistance again, and that
+// read answers first. An older answer does not replace a newer answer, and a read with no answer replaces nothing. The
+// refusal `assistance_unavailable` is itself the newer answer when its read fails.
+it.each([
+  ["a command refusal, the read of the refusal answers unavailable", "conversation_busy", "unavailable", "unavailable",
+    "本次请求未被接收。请检查当前章节和写作助手状态。", false],
+  ["a command refusal, the read of the refusal fails", "conversation_busy", "fails", "available",
+    "本次请求未被接收。请检查当前章节和写作助手状态。", true],
+  ["an `assistance_unavailable` refusal, the read of the refusal fails", "assistance_unavailable", "fails",
+    "unavailable", "写作助手当前不可用。你仍可以直接写作。", false],
+] as const)("shows the newer assistance answer after %s and the first read of the panel answers available later",
+  async (_, code, reread, availability, status, enabled) => {
+    // The answers in the order of the releases: the read of the refusal first, then the first read of the panel.
+    const answered = [reread === "fails" ? problem("unavailable", 503) : assistance("unavailable"),
+      assistance("available")];
+    const panel = await openedAgain(() => problem(code, 422),
+      { held: [ASSISTANCE], answers: { [ASSISTANCE]: () => answered.shift() } });
+    await expect.poll(() => panel.isHeld(ASSISTANCE)).toBe(true);
+    await panel.release(CREATE);
+    await expect.poll(() => panel.isHeld(ASSISTANCE, 2)).toBe(true);
 
-  await panel.release(ASSISTANCE, "last");
-  await expect.poll(() => panel.view().availability).toBe("unavailable");
-  await panel.release(ASSISTANCE, "first");
-  await expect.poll(() => answered.length).toBe(0);
-  await drained();
+    await panel.release(ASSISTANCE, "last");
+    await expect.poll(() => answered.length).toBe(1);
+    await drained();
+    await panel.release(ASSISTANCE, "first");
+    await expect.poll(() => answered.length).toBe(0);
+    await drained();
+    await userEvent.type(document.querySelector("textarea")!, "Next.");
 
-  expect({ availability: panel.view().availability, status: panel.view().status, enabled: sendEnabled() }).toEqual({
-    availability: "unavailable", status: "写作助手当前不可用。你仍可以直接写作。", enabled: false });
-});
+    expect({ availability: panel.view().availability, status: panel.view().status, enabled: sendEnabled() })
+      .toEqual({ availability, status, enabled });
+  });
