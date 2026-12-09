@@ -55,7 +55,7 @@ const STORED_PROSE = { ...run("e60", B, "B first"), decision: { ...PROSE.decisio
 const RUNNING = run("eb1", B, "B first");
 const ALL_RUNS = [STORED, ...RUNS, PROSE];
 const runRoute = (stored: StoredRun) => `GET /agent-runs/${stored.runId}`;
-const A3 = runRoute(RUNS[2]!);
+const [, , A3, C1] = RUNS.map(runRoute) as [string, string, string, string];
 const A3_SOURCES = `${A3}/research-sources`;
 const A_READ = `GET /conversations/${A}`;
 const [PROPOSAL_READ_1, PROPOSAL_READ_2] = [PROPOSAL_1, PROPOSAL_2]
@@ -247,6 +247,12 @@ async function openPanel({ conversations, answers = {}, stored: storedRun = STOR
   const button = (selector: string) => host.querySelector<HTMLButtonElement>(selector)!;
   return {
     unexpected, opened, hold, click, bodies,
+    /** Shows the panel again on the same session storage, as the next page does. */
+    reload: async () => {
+      await panelHost.reload();
+      await render();
+      await settle();
+    },
     /** The request that the session storage holds. */
     stored: () => sessionStorage.getItem(`prose_request:${OWNER}:${scope.project_id}`),
     /** Sends the next answer of the route of the Run `RUNNING` as an event of its Run Watch. */
@@ -307,6 +313,7 @@ type Panel = Awaited<ReturnType<typeof openPanel>>;
 
 const B_SHOWN = [["B first", "Answer to B first"]];
 const A_SHOWN = [["A first", "Answer to A first"], ["A second", "Answer to A second"], ["A third", "Answer to A third"]];
+const C_SHOWN = [["C first", "Answer to C first"]];
 const SERVICE_UNAVAILABLE = () => problem("project_store_unavailable", 503);
 
 it("shows the selected Conversation before its newest Run answers, and no part of the earlier one",
@@ -414,8 +421,34 @@ it("reads only the newest Run of a Conversation of three Runs after its Conversa
 });
 
 it.each([
+  ["its Conversation read", "the earlier selection", [A_READ], [A3, A3_SOURCES]],
+  ["its Conversation read", "the later selection", [A_READ], [A3, A3_SOURCES]],
+  ["the Run read of its newest Run", "the earlier selection", [A3], [A3_SOURCES]],
+  ["the Run read of its newest Run", "the later selection", [A3], [A3_SOURCES]],
+] as const)("keeps a later selection when the earlier one answers late at %s, and %s answers first",
+  async (_, first, earlier, notSent) => {
+    const panel = await openPanel({ conversations: [A, C],
+      answers: Object.fromEntries(notSent.map((route) => [route, null])) });
+    panel.hold(...earlier, C1);
+    await panel.select(A);
+    await panel.select(C);
+    const selected = panel.exchanges();
+    if (first === "the earlier selection") await panel.release(...earlier);
+    else await panel.release(C1);
+    const afterFirst = panel.exchanges();
+    if (first === "the earlier selection") await panel.release(C1);
+    else await panel.release(...earlier);
+
+    expect({ selected, afterFirst, shown: panel.exchanges(), runId: panel.shownRunId(), unexpected: panel.unexpected,
+      unused: panel.unused() }).toEqual({ selected: [["C first", LOADING]],
+      afterFirst: first === "the earlier selection" ? [["C first", LOADING]] : C_SHOWN,
+      shown: C_SHOWN, runId: RUNS[3]!.runId, unexpected: [], unused: [] });
+  });
+
+it.each([
   ["an opened Conversation", "the Proposal reads"],
   ["an opened Conversation", "the later selection"],
+  ["the reloaded request", "the Proposal reads"],
   ["the reloaded request", "the later selection"],
 ] as const)("gives no Proposal of the Run of %s to the editor after a selection, with the answers of %s first",
   async (source, first) => {
@@ -471,7 +504,34 @@ it.each([
       conversation: { kind: "new" }, earlierShown: false, unexpected: [], unused: [] });
   });
 
+// A read that fails with no answer, as the reads of a page that goes away fail in Chrome.
+const NO_ANSWER = () => { throw new TypeError("Failed to fetch"); };
+
 const pageEvent = (event: string) => act(async () => { globalThis.dispatchEvent(new PageTransitionEvent(event)); });
+
+// #2046: when the page starts to go away, Chrome fires `pagehide`, and then each open read of the page fails. A failure
+// of the open after `pagehide` changes nothing: the panel and the stored request stay on the earlier Conversation. So
+// the page that comes back from the back-forward cache and the next page show that Conversation, and the author can
+// start a new one.
+it.each([["a read that the page stopped", NO_ANSWER], ["an answer with a failure status", SERVICE_UNAVAILABLE]] as const)(
+  "keeps and shows the stored request and gives no sentence for %s after the page starts to go away",
+  async (_, answer) => {
+    const panel = await openPanel({ conversations: [A], answers: { [A3]: answer, [A3_SOURCES]: null } });
+    const stored = panel.stored();
+    panel.hold(A3);
+    await panel.select(A);
+    await pageEvent("pagehide");
+    await panel.release(A3);
+    await pageEvent("pageshow");
+    const failed = { stored: panel.stored(), status: panel.status(), shown: panel.exchanges(),
+      controls: panel.controls() };
+    await panel.reload();
+
+    const shown = { status: null, shown: B_SHOWN, controls: { send: false, newConversation: true, history: true } };
+    expect({ failed, reloaded: { stored: panel.stored(), shown: panel.exchanges() }, unexpected: panel.unexpected,
+      unused: panel.unused() }).toEqual({ failed: { stored, ...shown }, reloaded: { stored, shown: B_SHOWN },
+      unexpected: [], unused: [] });
+  });
 
 // After `pagehide` and then `pageshow`, the page is there again, and #1966 applies to a failure of a new open.
 it("removes the stored request and gives the sentence of today when an open fails after the page came back",
@@ -486,6 +546,19 @@ it("removes the stored request and gives the sentence of today when an open fail
     expect({ stored: panel.stored(), status: panel.status(), shown: panel.exchanges(), unexpected: panel.unexpected,
       unused: panel.unused() }).toEqual({ stored: null, status: OPEN_FAILED, shown: [], unexpected: [], unused: [] });
   });
+
+// When the panel goes away during an open, the answers of the open change nothing.
+it("keeps the stored request when an open read fails after the panel goes away", async () => {
+  const panel = await openPanel({ conversations: [A], answers: { [A3]: NO_ANSWER, [A3_SOURCES]: null } });
+  const stored = panel.stored();
+  panel.hold(A3);
+  await panel.select(A);
+  await panel.reload();
+  await panel.release(A3);
+
+  expect({ stored: panel.stored(), status: panel.status(), shown: panel.exchanges(), unexpected: panel.unexpected,
+    unused: panel.unused() }).toEqual({ stored, status: null, shown: B_SHOWN, unexpected: [], unused: [] });
+});
 
 const runningRead = (status: string, decision: object) => () => jsonResponse({ ...agentRunFixture, project_scope: scope,
   run_id: RUNNING.runId, conversation_id: B, status, results: [], decision });
@@ -628,6 +701,29 @@ it("takes the events of the Run Watch of an opened Conversation when the browser
       stored: panel.stored()?.includes(A), unexpected: panel.unexpected, unused: panel.unused() }).toEqual({
       working: { dispatch: "claimed", watching: 1 }, dispatch: "completed", shown: A_SHOWN, watching: 0, stored: false,
       unexpected: [], unused: [] });
+  });
+
+const WORKING_A3 = () => jsonResponse({ ...agentRunFixture, project_scope: scope, run_id: RUNS[2]!.runId,
+  conversation_id: A, results: [], status: "claimed", decision: { kind: "absent" } });
+
+// The decision in the review of the fix of round 3: a follow that starts between `pagehide` and `pageshow` starts in
+// the hidden step. It reads the Run at `pageshow`, and opens the Run Watch after that read.
+it("opens no Run Watch for the working newest Run of a Conversation that opened after `pagehide` until `pageshow`",
+  async () => {
+    let reads = 0;
+    const panel = await openPanel({ conversations: [A], rows: { [RUNS[2]!.runId]: "claimed" }, answers: {
+      [A3]: () => { reads += 1; return WORKING_A3(); }, [A3_SOURCES]: null } });
+    panel.hold(A3);
+    await panel.select(A);
+    await pageEvent("pagehide");
+    await panel.release(A3);
+    await expect.poll(panel.dispatch).toBe("claimed");
+    const hidden = { watching: panel.watching(), reads };
+    await pageEvent("pageshow");
+    await expect.poll(panel.watching).toBe(1);
+
+    expect({ hidden, reads, unexpected: panel.unexpected, unused: panel.unused() })
+      .toEqual({ hidden: { watching: 0, reads: 1 }, reads: 2, unexpected: [], unused: [] });
   });
 
 // The first answer of an opened Conversation gets the check of the last outcome, as an event does: its Proposal read
