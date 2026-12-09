@@ -213,23 +213,20 @@ it.each(["401", "403 site"] as const)("keeps the decision controls of an Accepta
 });
 
 // Rule 4 for the two kinds on one Proposal: each sentence of rule 4 shows only while its record is the latest decision
-// record of the Proposal. After a decision that resolved the Operation, the complete list no longer has the Proposal,
-// and the page shows no settled status for it (block-proposal-display.tsx:871-874).
+// record of the Proposal. The pairs whose later decision resolves the Operation are reader tests in
+// acceptance-journal.integration.test.ts: after it, the complete list no longer has the Proposal, and the page shows no
+// status for it, with or without this rule.
 const ACCEPT = { kind: "Acceptance" } as const;
 const REJECT = { kind: "Rejection" } as const;
 type Decision = (typeof ACCEPT | typeof REJECT) & { answer: Answer };
-const TWO_KINDS: [string, Decision, Decision, "applied" | "rejected" | undefined, string[]][] = [
-  ["a Rejection with 422, then an applied Acceptance", { ...REJECT, answer: "422" },
-    { ...ACCEPT, answer: acceptanceFixture.effect }, "applied", []],
+const TWO_KINDS: [string, Decision, Decision, string[]][] = [
   ["a Rejection with 422, then an Acceptance with 422", { ...REJECT, answer: "422" }, { ...ACCEPT, answer: "422" },
-    undefined, ["上次接受请求已被拒绝，候选文字仍保留。"]],
+    ["上次接受请求已被拒绝，候选文字仍保留。"]],
   ["an Acceptance with 422, then a Rejection with 422", { ...ACCEPT, answer: "422" }, { ...REJECT, answer: "422" },
-    undefined, ["此次拒绝未生效，请检查当前候选文字。"]],
-  ["an Acceptance with 422, then a resolved Rejection", { ...ACCEPT, answer: "422" },
-    { ...REJECT, answer: { kind: "resolved" } }, "rejected", []],
+    ["此次拒绝未生效，请检查当前候选文字。"]],
 ];
 
-it.each(TWO_KINDS)("shows the status of the latest decision for %s", async (_, earlier, later, resolution, statuses) => {
+it.each(TWO_KINDS)("shows the status of the latest decision for %s", async (_, earlier, later, statuses) => {
   const test = await openJournalAppendTestWorkspace();
   const proposal = candidateFor(test.workspace);
   const transport = server(test.workspace, proposal, [earlier.answer, later.answer]);
@@ -240,9 +237,9 @@ it.each(TWO_KINDS)("shows the status of the latest decision for %s", async (_, e
         : rejectDisplayedBlockProposal(rejectCall(test.workspace, proposal, transport.fetchImpl));
       await sent.catch(() => undefined);
     }
-    if (resolution !== undefined) transport.resolve(resolution);
     await mounted(test.workspace, proposal, transport.fetchImpl, async (tab) => {
-      await expect.poll(() => transport.reads.length).toBeGreaterThan(0);
+      // The editor takes input after the Journal check, which also gives the decision results.
+      await expect.poll(() => page(tab.host).editable).toBe("true");
       await expect.poll(() => page(tab.host).statuses.map(([, text]) => text)).toEqual(statuses);
       expect({ commands: transport.commands.length, unexpected: transport.unexpected, failures: tab.failures })
         .toEqual({ commands: 2, unexpected: [], failures: [] });
