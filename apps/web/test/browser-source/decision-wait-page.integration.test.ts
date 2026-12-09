@@ -36,7 +36,8 @@ type Decision = { name: string; control: string; retry: string; plan: (answer: A
   kept: string[];
   /**
    * The calls of `onAccepted` and `onDecisionEnd`, and the stored records, after the end of a decision that settled,
-   * and after the end of a decision whose command got a 503 (the flows of Accept and Reject then send it two times).
+   * and after the end of a decision whose command got a 503. Accept and Reject send the command one time after a 503,
+   * and two times only when the first send gets no answer.
    */
   ends: { settled: End; "503": End };
   /** The stored record after a command that got no answer. */
