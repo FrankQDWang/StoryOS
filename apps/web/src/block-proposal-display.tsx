@@ -708,7 +708,7 @@ export function BlockProposalDisplay({
           }
         }
         setSettlementRefresh((value) => value + 1);
-      } catch (error) {
+      } catch {
         if (opened.wait.cancelled === true) return;
         setDecisionMessages((current) => ({ ...current,
           [proposalId]: "接受结果暂不可确认。请重试同一操作。" }));
@@ -826,7 +826,7 @@ export function BlockProposalDisplay({
         setDecisionMessages((current) => ({ ...current, [proposalId]: message }));
         setSettledMessages((current) => ({ ...current, [proposalId]: message }));
         await showRejection(response);
-      } catch (error) {
+      } catch {
         if (opened.wait.cancelled === true) return;
         setDecisionMessages((current) => ({ ...current,
           [proposalId]: "拒绝结果暂不可确认。请重试同一操作。" }));
@@ -864,7 +864,7 @@ export function BlockProposalDisplay({
     const displayed = reads.find(({ proposal }) => proposal?.proposal_id === target.proposalId)?.proposal;
     const projection = projections.find((item) => item.proposalId === target.proposalId
       && item.operationId === target.operationId);
-    // A wait opens only when no decision runs: a running wait stays in the waits that the unmount cancels.
+    // A click during a decision opens no wait: nothing would close that wait.
     if (acceptingRef.current) return;
     dispatchDisplayedWithdraw({
       ...withdrawCall(target.proposalId), target, pending: pendingWithdrawals.includes(target.proposalId),

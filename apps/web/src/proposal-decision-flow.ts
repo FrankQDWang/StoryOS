@@ -31,29 +31,37 @@ export class DecisionWaitCancelled extends Error {
 }
 /**
  * Sends the Command Challenge request of a decision, and sends it again with the same key after each HTTP 429 answer
- * (#2188). A call with no `wait` waits with the timers of the page. A rejection of `fetch` goes to the caller at once
- * and unchanged: the wait does not read it (#2188 rule 5).
+ * (#2188). A call with no `wait` waits with the timers of the page. The wait reads the failure of a request only when
+ * the answer to that request had the status 429. Each other failure goes to the caller at once and unchanged (#2188
+ * rule 5).
  */
 export async function decisionChallenge<T>(wait: DecisionWait | undefined, fetchImpl: typeof fetch,
   request: (fetchImpl: typeof fetch) => Promise<T>): Promise<T> {
   const admission = wait?.admission ?? createChallengeAdmissionWait();
-  let rejection: { value: unknown } | undefined;
-  const guarded: typeof fetch = async (input, init) => {
-    try {
-      return await fetchImpl(input, init);
-    } catch (value: unknown) {
-      rejection = { value };
-      throw rejection;
-    }
+  // The status of the answer to the current request, or `undefined` before the answer and when `fetch` rejects.
+  let status: number | undefined;
+  const recorded: typeof fetch = async (input, init) => {
+    status = undefined;
+    const response = await fetchImpl(input, init);
+    status = response.status;
+    return response;
   };
+  let held: { value: unknown } | undefined;
   let answer: T | undefined;
   try {
-    answer = await admission.retry(() => {
+    answer = await admission.retry(async () => {
       wait?.waiting?.(false);
-      return request(guarded);
+      status = undefined;
+      try {
+        return await request(recorded);
+      } catch (error: unknown) {
+        if (status === 429) throw error;
+        held = { value: error };
+        throw held;
+      }
     }, () => wait?.waiting?.(true));
   } catch (error: unknown) {
-    if (rejection !== undefined && error === rejection) throw rejection.value;
+    if (held !== undefined && error === held) throw held.value;
     throw error;
   }
   if (answer === undefined) {
