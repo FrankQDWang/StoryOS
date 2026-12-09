@@ -122,7 +122,7 @@ async fn a_read_after_a_write_of_the_same_run_gives_the_current_version_and_the_
         (
             calls(&admin, &run_id).await,
             reads(&admin, &run_id).await,
-            sent(&admin, &run_id).await[2].clone(),
+            sent(&admin, &run_id).await.as_array().unwrap()[1..].to_vec(),
             outputs_record(&admin, &run_id, 2).await,
             no_public_call(&store, &admin, &scope, &run_id, &read).await,
         ),
@@ -136,21 +136,26 @@ async fn a_read_after_a_write_of_the_same_run_gives_the_current_version_and_the_
                 ]
             ]),
             vec![json!("t 1 1")],
-            json!([
-                "decision",
-                2,
-                [
-                    [
+            vec![
+                json!([
+                    "decision",
+                    1,
+                    [[
                         "call_write_memory_0",
                         boundary("call_write_memory_0", "ok", created)
-                    ],
-                    [
+                    ]],
+                    false
+                ]),
+                json!([
+                    "decision",
+                    2,
+                    [[
                         "call_read_memory_entry_0",
                         boundary("call_read_memory_entry_0", "ok", &text)
-                    ]
-                ],
-                false
-            ]),
+                    ]],
+                    false
+                ]),
+            ],
             json!([
                 [["data_only", "ok"], ["data_only", "ok"]],
                 [

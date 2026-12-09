@@ -119,6 +119,7 @@ pub(crate) async fn settle_cancelled(
                         model_attempt_id: attempt_id.to_owned(),
                     }),
                     PriorContext::Continue,
+                    /*calls*/ None,
                 )
                 .await?,
             ))));

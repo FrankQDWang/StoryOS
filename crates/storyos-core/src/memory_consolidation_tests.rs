@@ -201,7 +201,7 @@ fn a_pass_takes_the_oldest_observations_that_fit_the_request() {
     let taken = pass_observation_count(&input(&observations), agent_plan, bounds);
     let too_long = |count: usize| {
         let record = assemble_memory_consolidation_context(&input(&observations[..count]));
-        crate::later_request_too_long(agent_plan, bounds, &record, &[])
+        crate::later_request_too_long(agent_plan, bounds, &record, &[], &[])
     };
     let host_fake = crate::HOST_FAKE_TOOL_LOOP_REGISTRATION.revision;
 
@@ -275,7 +275,8 @@ fn the_expected_input_of_a_pass_counts_each_section() {
         prior_decision_id: None,
         prior_input: crate::PriorInput::Current,
         prior_response: crate::PriorResponseCalls::Other,
-        host_call_outputs: &[],
+        earlier_run_outputs: &[],
+        unexecuted_call_outputs: &[],
         decision_position: "0",
         compacted_earlier: false,
     });

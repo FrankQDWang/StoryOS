@@ -5,12 +5,13 @@
 //! output text of a request always comes from the stored ToolCall; a delivery never starts a Tool
 //! exchange.
 
-use storyos_application::{ClaimedAgentRun, CompleteAgentRunError, ToolOutput, ToolOutputOrigin};
+use storyos_application::{ClaimedAgentRun, CompleteAgentRunError};
 use storyos_core::{
     AgentRunKind, CurrentPassageAssemblyRecord, ToolCallState, ToolResultCandidate, ToolResultForm,
     ToolResultOutput,
 };
 
+use crate::agent_run_output_calls::canonical_arguments;
 use crate::agent_run_tool_authority::damaged;
 use crate::agent_run_work::{RunPhaseRow, WorkPhase, complete_unavailable};
 use crate::create_agent_run::context::{
@@ -255,6 +256,27 @@ impl RunToolResults {
         })
     }
 
+    /// The call of each function output of `record`, in item order, from the loaded ToolCalls
+    /// of the Run.
+    pub(crate) fn calls_of(
+        &self,
+        record: &CurrentPassageAssemblyRecord,
+    ) -> Result<Vec<storyos_core::CallText>, CompleteAgentRunError> {
+        (storyos_core::function_outputs(record).into_iter())
+            .map(|(source, _)| {
+                let call = (self.0.iter())
+                    .find(|call| {
+                        call.tool_call_id == source.tool_call_id && call.call_id == source.call_id
+                    })
+                    .ok_or_else(|| damaged("The ToolCall of a tool_result is missing"))?;
+                Ok(storyos_core::CallText {
+                    name: call.function_name.clone(),
+                    arguments: call.arguments.clone(),
+                })
+            })
+            .collect()
+    }
+
     fn candidates_in(
         &self,
         form: impl Fn(&StoredToolCall) -> ToolResultForm,
@@ -357,88 +379,16 @@ async fn stored_tool_calls(
         .collect()
 }
 
-/// The function outputs of `assembly`, in item order: each selected `tool_result` item and each
-/// output of a load, by the Core role rule (ADR 0089). The call of each output is the stored
-/// ToolCall that the item names. The outputs of the Decision `prior_decision_id` of the prior
-/// response answer that response; the others belong to earlier RunSteps.
-pub(crate) async fn tool_outputs(
-    client: &crate::statement_cache::Client,
-    claim: &ClaimedAgentRun,
-    assembly: &CurrentPassageAssemblyRecord,
-    prior_decision_id: Option<&str>,
-) -> Result<Vec<ToolOutput>, CompleteAgentRunError> {
-    let pairs = storyos_core::function_outputs(assembly);
-    if pairs.is_empty() {
-        return Ok(Vec::new());
-    }
-    let (tool_call_ids, call_ids): (Vec<&str>, Vec<&str>) = pairs
-        .iter()
-        .map(|(source, _)| (source.tool_call_id.as_str(), source.call_id.as_str()))
-        .unzip();
-    let mut stored: std::collections::BTreeMap<i64, tokio_postgres::Row> = client
-        .query(
-            "SELECT input.ordinal, call.function_name, call.arguments::text
-               FROM unnest($4::text[], $5::text[]) WITH ORDINALITY
-                    AS input(tool_call_id, call_id, ordinal)
-               JOIN storyos.tool_calls AS call
-                 ON call.owner_user_id = $1::text::uuid AND call.project_id = $2::text::uuid
-                AND call.run_id = $3::text::uuid AND call.tool_call_id = input.tool_call_id::uuid
-                AND call.call_id = input.call_id",
-            &[
-                &claim.project_scope.owner_user_id.as_ref(),
-                &claim.project_scope.project_id.as_ref(),
-                &claim.run_id,
-                &tool_call_ids,
-                &call_ids,
-            ],
-        )
-        .await
-        .map_err(complete_unavailable)?
-        .into_iter()
-        .map(|row| (row.get(/*idx*/ 0), row))
-        .collect();
-    let mut outputs = Vec::new();
-    for (ordinal, (source, item)) in (1_i64..).zip(pairs) {
-        if item.source_version != source.source_version() {
-            return Err(damaged("The tool_result Context item is damaged"));
-        }
-        let row = stored
-            .remove(&ordinal)
-            .ok_or_else(|| damaged("The ToolCall of a tool_result is missing"))?;
-        outputs.push(ToolOutput {
-            call_id: source.call_id.clone(),
-            name: row.get(/*idx*/ 1),
-            arguments: canonical_arguments(row.get(/*idx*/ 2))?,
-            output: item.content.clone(),
-            origin: match prior_decision_id == Some(source.decision_id.as_str()) {
-                true => ToolOutputOrigin::PriorResponse,
-                false => ToolOutputOrigin::EarlierStep,
-            },
-        });
-    }
-    Ok(outputs)
-}
-
-/// The arguments of a stored call as the request sends them. A call that failed its validation
-/// keeps its arguments text as a JSON string.
-fn canonical_arguments(stored: &str) -> Result<String, CompleteAgentRunError> {
-    let arguments: serde_json::Value = serde_json::from_str(stored)
-        .map_err(|error| CompleteAgentRunError::Unavailable(Box::new(error)))?;
-    Ok(match arguments {
-        serde_json::Value::String(text) => text,
-        arguments => storyos_core::canonical_json(&arguments),
-    })
-}
-
-/// True when the active RunStep is a `tool_result_continuation` and the input that its request
-/// sends, other than its Tool outputs, differs from the input of the function request Attempt
-/// before it. The input is all that the model reads: the selected Context text, the declared
-/// targets, the selection references, and the passage input. `author_message` is the message that
-/// the RunStep reads, with each steering input. The prior response read the input of that
-/// Attempt, so an incremental request sends a changed input again (ADR 0085).
+/// True when the request of the active RunStep continues the response of `prior_binding_id` of
+/// the same Run, and its current input differs from the input of the Attempt of that response.
+/// The input is all that the model reads: the selected Context text, the declared targets, the
+/// selection references, and the passage input. `author_message` is the message that the RunStep
+/// reads, with each Steering Input. A request that continues a response of an earlier Run, or no
+/// response, sends the current input as the input of the Run (ADR 0085, #2158).
 pub(crate) async fn continuation_input_changed(
     client: &crate::statement_cache::Client,
     claim: &ClaimedAgentRun,
+    prior_binding_id: Option<&str>,
     author_message: &str,
 ) -> Result<bool, CompleteAgentRunError> {
     let Some(row) = client
@@ -451,19 +401,18 @@ pub(crate) async fn continuation_input_changed(
                      requirement.decision_position) =
                     (run.owner_user_id, run.project_id, run.run_id, run.active_decision_position)
                 AND requirement.requirement_role = 'primary'
-               LEFT JOIN storyos.model_attempts AS attempt
+               JOIN storyos.model_attempts AS attempt
                  ON (attempt.owner_user_id, attempt.project_id, attempt.run_id) =
                     (run.owner_user_id, run.project_id, run.run_id)
-                AND attempt.attempt_role = 'decision'
-                AND attempt.decision_position = run.active_decision_position - 1
+                AND attempt.continuation_binding_id = $4::text::uuid
               WHERE run.owner_user_id = $1::text::uuid
                 AND run.project_id = $2::text::uuid
-                AND run.run_id = $3::text::uuid
-                AND requirement.payload #> '{operation_requirement,tool_results}' IS NOT NULL",
+                AND run.run_id = $3::text::uuid",
             &[
                 &claim.project_scope.owner_user_id.as_ref(),
                 &claim.project_scope.project_id.as_ref(),
                 &claim.run_id,
+                &prior_binding_id,
             ],
         )
         .await

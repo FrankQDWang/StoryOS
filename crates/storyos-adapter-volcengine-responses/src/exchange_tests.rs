@@ -5,9 +5,9 @@ use serde_json::json;
 use storyos_application::{
     CacheSetting, CacheUse, CreatePurpose, CreateRequest, CredentialReference, CredentialResolver,
     DeclaredTarget, DestinationRequest, DispatchClaim, ModelProviderAdapter, ModelResponse,
-    ModelStreamSink, ModelUsage, Observation, PreDispatchRefusal, RequestAttempt, RequestBounds,
-    RequestContextItem, RequestRoute, ResolvedCredential, ResponseReference, RetrievePurpose,
-    RetrieveRequest, StreamControl,
+    ModelStreamSink, ModelUsage, Observation, PreDispatchRefusal, RejectionCondition,
+    RequestAttempt, RequestBounds, RequestContextItem, RequestRoute, ResolvedCredential,
+    ResponseReference, RetrievePurpose, RetrieveRequest, StreamControl,
 };
 use storyos_core::{
     ContextSourceClass, ModelAdapter, NativeStreamItem, StreamItemRole, StreamItemState,
@@ -436,17 +436,40 @@ async fn only_a_continuation_maps_a_missing_prior_response_to_an_unusable_refere
     };
 
     assert_eq!(
-        [observe(Some("resp_01")).await, observe(None).await],
         [
-            Observation::Rejected {
-                reason: "continuation_unusable:http_400:InvalidParameter.PreviousResponseNotFound"
-                    .to_owned(),
-            },
-            Observation::Rejected {
-                reason: "http_400:InvalidParameter.PreviousResponseNotFound".to_owned(),
-            },
+            with_stored_text(observe(Some("resp_01")).await),
+            with_stored_text(observe(None).await),
+        ],
+        [
+            (
+                Observation::Rejected {
+                    condition: RejectionCondition::ContinuationUnusable,
+                    detail: "http_400:InvalidParameter.PreviousResponseNotFound".to_owned(),
+                },
+                Some(
+                    "continuation_unusable:http_400:InvalidParameter.PreviousResponseNotFound"
+                        .to_owned()
+                ),
+            ),
+            (
+                Observation::Rejected {
+                    condition: RejectionCondition::NoCondition,
+                    detail: "http_400:InvalidParameter.PreviousResponseNotFound".to_owned(),
+                },
+                Some("http_400:InvalidParameter.PreviousResponseNotFound".to_owned()),
+            ),
         ]
     );
+}
+
+/// The observation, and the stored text when it is a rejection.
+fn with_stored_text(observation: Observation) -> (Observation, Option<String>) {
+    let text = if let Observation::Rejected { condition, detail } = &observation {
+        Some(condition.text(detail))
+    } else {
+        None
+    };
+    (observation, text)
 }
 
 #[tokio::test]
@@ -560,12 +583,21 @@ async fn each_transport_outcome_maps_to_rejected_not_submitted_or_outcome_unknow
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         format!("http://{}/api/plan/v3", listener.local_addr().unwrap())
     };
-    let rejected = |reason: &str| Observation::Rejected {
-        reason: reason.to_owned(),
+    let rejected = |condition, detail: &str, text: &str| {
+        (
+            Observation::Rejected {
+                condition,
+                detail: detail.to_owned(),
+            },
+            Some(text.to_owned()),
+        )
     };
-    let unknown = Observation::OutcomeUnknown {
-        response_reference: None,
-    };
+    let unknown = (
+        Observation::OutcomeUnknown {
+            response_reference: None,
+        },
+        None,
+    );
     let limited = r#"{"error":{"code":"RateLimitExceeded.EndpointRPM","message":"echo: Tighten"}}"#;
     // The native body of an input above the window, as observed on 2026-10-14.
     let too_long = r#"{"error":{"code":"InvalidParameter","message":"Total tokens of image and text exceed max message tokens. Request id: 0217","param":"","type":"BadRequest"}}"#;
@@ -573,26 +605,40 @@ async fn each_transport_outcome_maps_to_rejected_not_submitted_or_outcome_unknow
 
     assert_eq!(
         [
-            exchange(Reply::Http(429, limited.to_owned())).await,
-            exchange(Reply::Http(400, too_long.to_owned())).await,
-            exchange(Reply::Http(400, invalid.to_owned())).await,
-            exchange(Reply::Http(401, r#"{"error":{"code":"a b"}}"#.to_owned())).await,
-            exchange(Reply::Http(500, "{}".to_owned())).await,
-            exchange(Reply::Http(200, "not json".to_owned())).await,
-            exchange(Reply::Drop).await,
-            exchange(Reply::Hold).await,
-            exchange_at(&closed).await.0,
+            with_stored_text(exchange(Reply::Http(429, limited.to_owned())).await),
+            with_stored_text(exchange(Reply::Http(400, too_long.to_owned())).await),
+            with_stored_text(exchange(Reply::Http(400, invalid.to_owned())).await),
+            with_stored_text(
+                exchange(Reply::Http(401, r#"{"error":{"code":"a b"}}"#.to_owned())).await
+            ),
+            with_stored_text(exchange(Reply::Http(500, "{}".to_owned())).await),
+            with_stored_text(exchange(Reply::Http(200, "not json".to_owned())).await),
+            with_stored_text(exchange(Reply::Drop).await),
+            with_stored_text(exchange(Reply::Hold).await),
+            with_stored_text(exchange_at(&closed).await.0),
         ],
         [
-            rejected("http_429:RateLimitExceeded.EndpointRPM"),
-            rejected("input_too_long:http_400:InvalidParameter"),
-            rejected("http_400:InvalidParameter"),
-            rejected("http_401"),
+            rejected(
+                RejectionCondition::NoCondition,
+                "http_429:RateLimitExceeded.EndpointRPM",
+                "http_429:RateLimitExceeded.EndpointRPM",
+            ),
+            rejected(
+                RejectionCondition::InputTooLong,
+                "http_400:InvalidParameter",
+                "input_too_long:http_400:InvalidParameter",
+            ),
+            rejected(
+                RejectionCondition::NoCondition,
+                "http_400:InvalidParameter",
+                "http_400:InvalidParameter",
+            ),
+            rejected(RejectionCondition::NoCondition, "http_401", "http_401"),
             unknown.clone(),
             unknown.clone(),
             unknown.clone(),
             unknown,
-            Observation::NotSubmitted,
+            (Observation::NotSubmitted, None),
         ]
     );
 }
@@ -698,7 +744,8 @@ async fn a_retrieve_reads_the_stored_response_once_and_maps_its_native_items() {
                 response_reference: None
             },
             Observation::Rejected {
-                reason: "http_404:InvalidParameter.ResponseNotFound".to_owned()
+                condition: RejectionCondition::NoCondition,
+                detail: "http_404:InvalidParameter.ResponseNotFound".to_owned()
             },
             Observation::OutcomeUnknown {
                 response_reference: None

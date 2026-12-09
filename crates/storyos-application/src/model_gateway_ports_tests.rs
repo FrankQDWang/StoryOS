@@ -1,5 +1,5 @@
-//! The Context items that a Create request sends, and its current input digest (ADR 0085,
-//! ADR 0089).
+//! The current input digest of a Create request (ADR 0085, ADR 0089), and the purpose of the
+//! requests of each Run kind.
 
 use storyos_core::ContextSourceClass;
 
@@ -31,19 +31,12 @@ fn digest(context: &[RequestContextItem]) -> String {
 }
 
 #[test]
-fn only_a_full_input_sends_a_skill_of_the_conversation_and_no_digest_counts_it() {
+fn no_digest_counts_a_skill_of_the_conversation() {
     let own = item(ContextSourceClass::SkillInstruction, "Own Skill.", false);
     let conversation = item(ContextSourceClass::SkillInstruction, "Earlier Skill.", true);
-    let selected = vec![own.clone(), conversation.clone()];
+    let selected = vec![own.clone(), conversation];
 
-    assert_eq!(
-        (
-            RequestContextItem::sent(selected.clone(), None),
-            RequestContextItem::sent(selected.clone(), Some("resp_1")),
-            digest(&selected) == digest(std::slice::from_ref(&own)),
-        ),
-        (selected, vec![own], true)
-    );
+    assert_eq!(digest(&selected), digest(std::slice::from_ref(&own)));
 }
 
 /// The purpose of a decision request of each Run kind. A capture with no kind of its input has
@@ -67,26 +60,5 @@ fn each_run_kind_has_the_purpose_of_its_requests() {
             ],
             None
         )
-    );
-}
-
-/// ADR 0102: only a request with a full input and no prior response sends the earlier
-/// turns. A request that continues a prior response and a qualification probe do not.
-#[test]
-fn only_a_request_with_no_prior_response_and_no_probe_sends_the_earlier_turns() {
-    let earlier = || {
-        Some(storyos_core::EarlierTurns {
-            turns: Vec::new(),
-            older_turns_left_out: true,
-        })
-    };
-
-    assert_eq!(
-        [
-            super::sent_earlier_turns(earlier(), None, /*probe*/ false),
-            super::sent_earlier_turns(earlier(), Some("resp_1"), /*probe*/ false),
-            super::sent_earlier_turns(earlier(), None, /*probe*/ true),
-        ],
-        [earlier(), None, None]
     );
 }

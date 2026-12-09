@@ -36,10 +36,12 @@ mod agent_run_control;
 mod agent_run_work;
 mod author_edit;
 mod author_edit_wire;
+mod create_request_input;
 mod embedding_gateway;
 mod model_gateway;
 mod model_gateway_ports;
 mod model_lease_renewal;
+mod model_rejection;
 mod model_stream_commit;
 mod tool_gateway;
 mod tool_gateway_ports;
@@ -190,8 +192,9 @@ pub use model_gateway_ports::{
     PriorResponseCalls, ReferenceRetrieval, ReportedBinding, RequestAttempt, RequestBounds,
     RequestContextItem, RequestRoute, ResolvedCredential, ResponseReference, RetrievePurpose,
     RetrieveRequest, StreamControl, StreamStop, ToolOutput, ToolOutputOrigin, ToolProbeRequest,
-    WirePayloadProjection, sent_earlier_turns,
+    WirePayloadProjection,
 };
+pub use model_rejection::RejectionCondition;
 pub use open_proposal_list::{
     OpenProposalList, OpenProposalListItem, OpenProposalListReader, list_open_proposals,
 };

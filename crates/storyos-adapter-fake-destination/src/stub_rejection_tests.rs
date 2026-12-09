@@ -60,11 +60,13 @@ fn later_request(tool_outputs: Vec<ToolOutput>) -> DestinationRequest {
     })
 }
 
-/// The rejection reason of the prepared request, if any.
+/// The stored text of the rejection of the prepared request, if any.
 async fn rejection(request: DestinationRequest) -> Option<String> {
     let prepared = FakeDestination.prepare(&request).await.ok().unwrap();
     match prepared.prepared {
-        FakeExchange(FakePlan::Observed(Observation::Rejected { reason })) => Some(reason),
+        FakeExchange(FakePlan::Observed(Observation::Rejected { condition, detail })) => {
+            Some(condition.text(&detail))
+        }
         FakeExchange(_) => None,
     }
 }

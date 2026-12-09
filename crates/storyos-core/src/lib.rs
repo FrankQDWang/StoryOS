@@ -31,6 +31,7 @@ mod grant_scope;
 mod host_fake_profile;
 mod host_tool;
 mod hybrid_search_manuscript;
+mod input_estimate;
 mod instruction_binding;
 mod intent_pass;
 mod load_skill;
@@ -55,6 +56,7 @@ mod read_tool_result;
 mod rebuild_expired_reference;
 mod record_character_intent;
 mod record_memory_observations;
+mod request_input;
 mod research_destination;
 mod research_source;
 mod research_synthesis;
@@ -242,6 +244,7 @@ pub use hybrid_search_manuscript::{
     HYBRID_SEARCH_MANUSCRIPT_TOOL_SPEC, HybridSearchRefusal, NO_SEARCH_BY_MEANING,
     admit_hybrid_search, hybrid_search_result,
 };
+pub use input_estimate::{CallText, InputEstimate, InputEstimateFacts, estimate_input};
 pub use instruction_binding::{
     BoundInstruction, assemble_instruction_binding, project_instruction_binding,
 };
@@ -370,6 +373,10 @@ pub use record_memory_observations::{
 pub use reject_proposal_operations::{
     RejectProposalOperations, RejectProposalOperationsConflict, RejectProposalOperationsRefusal,
     RejectProposalOperationsResult, reject_proposal_operations,
+};
+pub use request_input::{
+    REPLACED_INPUT_LABEL, RequestInput, RequestInputFacts, RequestInputItem, ToolOutputOrigin,
+    request_input,
 };
 pub use research_destination::{
     EXA_ACCOUNT_BOUNDARY, EXA_CREDENTIAL_REFERENCE, EXA_MCP_SERVER_URL, EXA_TOOL_REGISTRATION,

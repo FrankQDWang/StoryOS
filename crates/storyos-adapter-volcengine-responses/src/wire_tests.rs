@@ -1,5 +1,7 @@
 use super::*;
-use storyos_application::{DeclaredTarget, DestinationRequest, RequestAttempt, RequestContextItem};
+use storyos_application::{
+    DeclaredTarget, DestinationRequest, PriorInput, RequestAttempt, RequestContextItem,
+};
 use storyos_core::{
     AdmittedSelection, CompactionRequestFacts, CompactionTrigger, DeclaredTargetKind, TextPoint,
 };
@@ -171,7 +173,8 @@ fn the_compaction_estimate_counts_each_text_that_the_request_sends() {
         prior_decision_id: None,
         prior_input: PriorInput::Current,
         prior_response: storyos_core::PriorResponseCalls::Other,
-        host_call_outputs: &[],
+        earlier_run_outputs: &[],
+        unexecuted_call_outputs: &[],
         decision_position: "0",
         compacted_earlier: false,
     })

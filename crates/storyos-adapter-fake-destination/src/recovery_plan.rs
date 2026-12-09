@@ -1,8 +1,8 @@
 //! Scripted unknown creates and the results that their references return later.
 
 use storyos_application::{
-    CacheUse, ModelResponse, ModelUsage, Observation, ReferenceRetrieval, ReportedBinding,
-    ResponseReference, RetrievePurpose, RetrieveRequest,
+    CacheUse, ModelResponse, ModelUsage, Observation, ReferenceRetrieval, RejectionCondition,
+    ReportedBinding, ResponseReference, RetrievePurpose, RetrieveRequest,
 };
 use storyos_core::{
     ADVISORY_TEXT, RetrievalBounds, StreamItemState, ToolOperation, UnknownCreateScript,
@@ -175,10 +175,10 @@ pub(crate) fn continuation_code(author_message: &str) -> u8 {
 }
 
 /// The rejection of an incremental create whose prior reference the destination lost.
-pub(crate) fn continuation_rejection(previous_reference: &str) -> Option<&'static str> {
+pub(crate) fn continuation_rejection(previous_reference: &str) -> Option<RejectionCondition> {
     match reference_code(previous_reference) {
-        Some(EXPIRED_CONTINUATION) => Some("continuation_expired"),
-        Some(UNUSABLE_CONTINUATION) => Some("continuation_unusable"),
+        Some(EXPIRED_CONTINUATION) => Some(RejectionCondition::ContinuationExpired),
+        Some(UNUSABLE_CONTINUATION) => Some(RejectionCondition::ContinuationUnusable),
         _ => None,
     }
 }
@@ -240,7 +240,8 @@ pub(crate) fn retrieve(request: &RetrieveRequest) -> Observation {
         }),
         (Some(3 | 4), _) => unknown,
         _ => Observation::Rejected {
-            reason: "unknown_reference".to_owned(),
+            condition: RejectionCondition::NoCondition,
+            detail: "unknown_reference".to_owned(),
         },
     }
 }

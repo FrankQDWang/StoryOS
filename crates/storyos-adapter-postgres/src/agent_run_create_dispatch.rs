@@ -3,7 +3,7 @@
 use storyos_application::{
     CacheUse, ClaimedAgentRun, CompleteAgentRunError, CreatePurpose, CreateRequest, DeclaredTarget,
     DispatchClaim, ModelResponse, ModelUsage, Observation, PriorInput, PriorResponseCalls,
-    RequestAttempt, RequestContextItem,
+    RejectionCondition, RequestAttempt, RequestContextItem,
 };
 use storyos_core::{
     AgentDecisionOutcome, FinishRuleOutcome, ResponseDisposition, ResponseFacts, apply_finish_rule,
@@ -37,18 +37,6 @@ pub(crate) async fn record_create(
             )
             .await;
         }
-        // A real adapter appends the native code after the condition.
-        Observation::Rejected { reason }
-            if !probe
-                && request.previous_response_reference.is_some()
-                && matches!(
-                    reason.split(':').next(),
-                    Some("continuation_expired" | "continuation_unusable")
-                ) =>
-        {
-            return record_continuation_rejection(client, claim, run, dispatch, request, &reason)
-                .await;
-        }
         Observation::NotSubmitted => {
             return persist_create_result(
                 client,
@@ -59,15 +47,22 @@ pub(crate) async fn record_create(
             )
             .await;
         }
-        Observation::Rejected { reason } => {
-            return persist_create_result(
-                client,
-                claim,
-                run,
-                no_response(dispatch, CreateSettlement::Rejected(&reason)),
-                retained,
-            )
-            .await;
+        Observation::Rejected { condition, detail } => {
+            let reference_condition = match condition {
+                RejectionCondition::ContinuationExpired => Some("confirmed_expired"),
+                RejectionCondition::ContinuationUnusable => Some("confirmed_unusable"),
+                RejectionCondition::InputTooLong | RejectionCondition::NoCondition => None,
+            }
+            .filter(|_| !probe && request.previous_response_reference.is_some());
+            let Some(confirmed) = reference_condition else {
+                let detail = detail.as_str();
+                let result =
+                    no_response(dispatch, CreateSettlement::Rejected { condition, detail });
+                return persist_create_result(client, claim, run, result, retained).await;
+            };
+            let rejection = (confirmed, condition.text(&detail));
+            return record_continuation_rejection(client, claim, run, dispatch, request, rejection)
+                .await;
         }
     };
     let declared: Vec<_> = request
@@ -173,7 +168,9 @@ pub(crate) enum PriorContext {
     Summary,
 }
 
-/// Builds the provider-neutral Create request for the active decision.
+/// Builds the provider-neutral Create request for the active decision. `calls` is the call of
+/// each function output of `record` when the caller already loaded them with
+/// `agent_run_output_calls::output_calls`; with `None`, the request loads them.
 pub(crate) async fn create_request(
     client: &crate::statement_cache::Client,
     claim: &ClaimedAgentRun,
@@ -181,6 +178,7 @@ pub(crate) async fn create_request(
     record: &serde_json::Value,
     attempt: RequestAttempt,
     prior_context: PriorContext,
+    calls: Option<Vec<storyos_core::CallText>>,
 ) -> Result<CreateRequest, CompleteAgentRunError> {
     let assembly = storyos_core::decode_assembly_record(record).ok_or_else(|| {
         CompleteAgentRunError::Unavailable(Box::new(std::io::Error::other(
@@ -225,13 +223,15 @@ pub(crate) async fn create_request(
         ),
         (_, None) | (None, _) => None,
     };
-    let mut tool_outputs = crate::agent_run_tool_result::tool_outputs(
-        client,
-        claim,
+    let calls = match calls {
+        Some(calls) => calls,
+        None => crate::agent_run_output_calls::output_calls(client, claim, &assembly).await?,
+    };
+    let mut tool_outputs = crate::agent_run_output_calls::tool_outputs(
         &assembly,
+        calls,
         prior.as_ref().and_then(|prior| prior.decision_id()),
-    )
-    .await?;
+    );
     if let Some(prior) = &prior {
         tool_outputs.extend(prior.earlier_run_outputs(claim));
     }
@@ -244,12 +244,6 @@ pub(crate) async fn create_request(
         None => (Vec::new(), PriorResponseCalls::Other),
     };
     let input = record_input(record, assembly, &run.author_message);
-    let context = RequestContextItem::sent(input.context, previous_response_reference.as_deref());
-    let earlier_turns = storyos_application::sent_earlier_turns(
-        input.earlier_turns,
-        previous_response_reference.as_deref(),
-        probe.is_some(),
-    );
     let purpose = match (probe, run.kind) {
         (Some(probe), _) => CreatePurpose::ToolQualification(probe.request),
         (None, storyos_core::AgentRunKind::MemoryCapture) => {
@@ -266,9 +260,9 @@ pub(crate) async fn create_request(
         chapter_id: run.chapter_id.clone().unwrap_or_default(),
         passage_resolution: input.passage_resolution,
         passage_input: input.passage_input,
-        context,
+        context: input.context,
         earlier_author_messages: input.earlier_author_messages,
-        earlier_turns,
+        earlier_turns: input.earlier_turns,
         declared_targets,
         selection_references: input.selection_references,
         previous_response_reference,
@@ -280,7 +274,8 @@ pub(crate) async fn create_request(
         successor_of: None,
         tool_outputs,
         unexecuted_call_ids,
-    })
+    }
+    .with_sent_input())
 }
 
 /// The parts of the request input that the decision record of the active RunStep gives.
@@ -451,13 +446,8 @@ async fn record_continuation_rejection(
     run: &RunPhaseRow,
     dispatch: &DispatchClaim,
     request: &CreateRequest,
-    reason: &str,
+    (reference_condition, rejection): (&str, String),
 ) -> Result<WorkPhase, CompleteAgentRunError> {
-    let condition = if reason.starts_with("continuation_expired") {
-        "confirmed_expired"
-    } else {
-        "confirmed_unusable"
-    };
     client
         .execute(
             "WITH confirmed AS (
@@ -487,8 +477,8 @@ async fn record_continuation_rejection(
                 &claim.project_scope.project_id.as_ref(),
                 &dispatch.model_attempt_id,
                 &request.previous_response_reference,
-                &condition,
-                &reason,
+                &reference_condition,
+                &rejection,
                 &run.assembly_manifest_id,
             ],
         )

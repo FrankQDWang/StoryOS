@@ -97,8 +97,9 @@ async fn reads_settle_with_the_head_text_and_the_next_request_sends_each_as_a_ma
     };
     let reads = [(0, &a_text), (1, &fog_text), (2, &a_text)].map(|(i, t)| output(i, "ok", t));
     assert_eq!(outputs[1], json!(["decision", 1, reads, false]));
+    // The request after the second response sends only the outputs of its calls 3 to 6.
     let rejected = output(6, "rejected", &malformed.result_text());
-    assert_eq!(outputs[2][2][6], rejected);
+    assert_eq!(outputs[2][2][3], rejected);
     // The settled reads are `manuscript_read_result` items with the ToolCall identity, and the
     // refused reads stay `tool_result` items. Each has the trust `data_only`.
     let ids = call_ids(&admin, &run_id, Some("read_chapter")).await;
