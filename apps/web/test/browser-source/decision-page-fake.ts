@@ -109,11 +109,11 @@ export function server(workspace: EditorReadyState, proposal: Proposal, answers:
     return state.refusal !== true || first === undefined ? proposal.latest_acceptance_refusal : { kind: "present" as const,
       refusal_id: "018f0000-0000-7001-8000-000000218201", correlation_id: first.correlation,
       reason: "invalid_challenge" as const, boundary: "challenge" as const, command_schema: COMMANDS.acceptances.schema,
-      refusal_profile_revision: "storyos.acceptance-refusal.release-1.v1",
+      refusal_profile_revision: "storyos.acceptance-refusal.fixed-fields.v1",
       client_contract_revision: workspace.partition.client_contract_revision,
       security_policy_revision: workspace.partition.security_policy_revision,
       limit_profile_revision: workspace.partition.limit_profile_revision,
-      challenge_rate_policy_revision: "storyos.challenge-rate.release-1.v1", recorded_at: "2026-12-09T08:00:00.000Z" };
+      challenge_rate_policy_revision: "storyos.project-command-challenge-rate.fixed-window.v1", recorded_at: "2026-12-09T08:00:00.000Z" };
   };
   const read = () => state.resolution === undefined ? { ...proposal, latest_acceptance_refusal: refusal() }
     : { ...proposal, operation_resolution: state.resolution, reservation_state: "resolved",

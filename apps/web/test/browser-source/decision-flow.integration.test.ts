@@ -257,11 +257,11 @@ function fakeServer(workspace: EditorReadyState) {
           kind: "present", refusal_id: id(13), correlation_id: correlation,
           ...status === 409 ? { reason: "stale_writer", boundary: "writer_session" }
             : { reason: "invalid_challenge", boundary: "challenge" }, command_schema: "storyos.command.accept-proposal.request.v1",
-          refusal_profile_revision: "storyos.acceptance-refusal.release-1.v1",
+          refusal_profile_revision: "storyos.acceptance-refusal.fixed-fields.v1",
           client_contract_revision: workspace.partition.client_contract_revision,
           security_policy_revision: workspace.partition.security_policy_revision,
           limit_profile_revision: workspace.partition.limit_profile_revision,
-          challenge_rate_policy_revision: "storyos.challenge-rate.release-1.v1",
+          challenge_rate_policy_revision: "storyos.project-command-challenge-rate.fixed-window.v1",
           recorded_at: "2026-12-09T08:00:00.000Z" } } });
     }
     return refuse(request, "");
@@ -398,7 +398,7 @@ const CELLS: Cell[] = [
   { state: "none", command: ["mismatch"], sent: SENT, result: MISMATCH, stored: [FROZEN_NONCE] },
   typed("401", 401, "authentication_required", SENT),
   typed("403 site", 403, "request_site_refused", SENT),
-  typed("409", 409, "acceptance_session_ineligible", ACCEPTANCE_READS),
+  { ...typed("409", 409, "acceptance_session_ineligible", ACCEPTANCE_READS), only: "Acceptance" },
   typed("422", 422, "challenge_invalid", ACCEPTANCE_READS),
   unproven("403", 403, SENT), unproven("409 other", 409, ACCEPTANCE_READS), unproven("429", 429, SENT),
   unproven("503", 503, SENT), unproven("400", 400, SENT), unproven("502 proxy", 502, SENT),
@@ -751,11 +751,11 @@ function refusedProposal(workspace: EditorReadyState, flight: DecisionFlight) {
   return { ...proposalFixture.proposal, proposal_id: PROPOSAL, latest_acceptance_refusal: { kind: "present",
     refusal_id: id(13), correlation_id: decisionInput(flight).correlation_id, reason: "invalid_challenge",
     boundary: "challenge", command_schema: "storyos.command.accept-proposal.request.v1",
-    refusal_profile_revision: "storyos.acceptance-refusal.release-1.v1",
+    refusal_profile_revision: "storyos.acceptance-refusal.fixed-fields.v1",
     client_contract_revision: workspace.partition.client_contract_revision,
     security_policy_revision: workspace.partition.security_policy_revision,
     limit_profile_revision: workspace.partition.limit_profile_revision,
-    challenge_rate_policy_revision: "storyos.challenge-rate.release-1.v1",
+    challenge_rate_policy_revision: "storyos.project-command-challenge-rate.fixed-window.v1",
     recorded_at: "2026-12-09T08:00:00.000Z" } } as never;
 }
 

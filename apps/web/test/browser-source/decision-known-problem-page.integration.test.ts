@@ -24,7 +24,7 @@ function appliedProposal(workspace: EditorReadyState): Proposal {
   const text = "Other candidate.";
   return { ...first, proposal_id: id(104), revision_id: historyId(1, 1), operation_id: historyId(2, 1),
     operation_resolution: "applied", reservation_state: "resolved", candidate_text: text,
-    validation_receipt: { ...first.validation_receipt, validation_receipt_id: id(105) },
+    validation_receipt: { ...first.validation_receipt, validation_receipt_id: historyId(7, 1) },
     operations: first.operations.map((operation) => ({ ...operation, operation_id: historyId(2, 1),
       candidate_text: text, resolution: "applied", reservation_state: "resolved" })) };
 }
@@ -161,11 +161,7 @@ it.each(OLD_FORM)("%s: shows the retry for the stored form `known_problem` of b2
   }
 });
 
-// A pin (rule 4, "after review round 1"): at a reload the reconciliation settles a flight of the stored form of
-// b277a50e as `refused` when the Server recorded a refusal of its correlation ID. The flight goes, and the settled group
-// keeps the delivery value of the old form: no reader in apps/web/src reads `acceptance_delivery`. The load that
-// settles the flight shows the state of its earlier Journal read; the next load shows the refusal. A flight
-// `delivery_unknown` gives the same two loads on b277a50e.
+// A pin (rule 4). Two loads: the first load reads the Journal before the reconciliation settles the refusal.
 it("Acceptance: at a reload, the reconciliation settles the stored form `known_problem` of b277a50e as `refused`, and "
   + "the next load shows the refusal", async () => {
   const test = await openJournalAppendTestWorkspace();

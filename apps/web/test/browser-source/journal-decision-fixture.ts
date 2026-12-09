@@ -112,11 +112,11 @@ export async function decide(workspace: EditorReadyState, index: number, proposa
         refusal_id: historyId(8, index), correlation_id: correlationId,
         reason: "invalid_challenge", boundary: "challenge",
         command_schema: request.command_schema,
-        refusal_profile_revision: "storyos.acceptance-refusal.release-1.v1",
+        refusal_profile_revision: "storyos.acceptance-refusal.fixed-fields.v1",
         client_contract_revision: partition.client_contract_revision,
         security_policy_revision: partition.security_policy_revision,
         limit_profile_revision: partition.limit_profile_revision,
-        challenge_rate_policy_revision: "storyos.challenge-rate.release-1.v1",
+        challenge_rate_policy_revision: "storyos.project-command-challenge-rate.fixed-window.v1",
         recorded_at: "2026-09-25T08:00:00.000Z" } }
         : { kind: "settled", response: {
           schema_id: "storyos.command.accept-proposal.response.v2",
