@@ -3,7 +3,7 @@ import { expect } from "vitest";
 
 import acceptanceFixture from "../../../../generated/golden-wire/storyos-public-release-1/accept-proposal.json";
 import proposalFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-proposal.json";
-import { digestAcceptProposal, digestRejectProposalOperations, digestWithdrawProposal }
+import { digestAcceptProposal, digestRejectProposalOperations, digestWithdrawProposal, StoryOSProtocolError }
   from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import type { AcceptProposalRequest, RejectProposalOperationsRequest, WithdrawProposalRequest }
   from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
@@ -36,11 +36,12 @@ const problem = (route: Route, answer: keyof typeof PROBLEMS) => new Response(JS
   }[PROBLEMS[answer][1]] }), { status: PROBLEMS[answer][0], headers: { "content-type": "application/json" } });
 
 /**
- * One answer of the Server to a decision command: `lost` is a fetch that rejects with a `TypeError`, a key of
- * `PROBLEMS` is that typed problem, and an effect is a settled answer with that effect. `applies` marks a refusal of a
- * command whose decision an earlier attempt applied in fact: the Server state has the Operation as applied.
+ * One answer of the Server to a decision command: `lost` is a fetch that rejects with a `TypeError`, `revoked` is a
+ * fetch that rejects with a revoked `Proxy` (#2188), a key of `PROBLEMS` is that typed problem, and an effect is a
+ * settled answer with that effect. `applies` marks a refusal of a command whose decision an earlier attempt applied in
+ * fact: the Server state has the Operation as applied.
  */
-export type Answer = "lost" | keyof typeof PROBLEMS | { kind: string; reason?: string; applies?: true };
+export type Answer = "lost" | "revoked" | keyof typeof PROBLEMS | { kind: string; reason?: string; applies?: true };
 export type Route = "acceptances" | "rejections" | "withdrawals";
 /** One planned command: the route that it must have, and the answer of the Server. */
 export type Planned = [Route, Answer];
@@ -51,9 +52,11 @@ export const withdrawn = (answer: Answer): Planned => ["withdrawals", answer];
  * One planned answer to a Challenge request (#2188): a good answer, a fetch that rejects with a `TypeError`, the 429
  * of the Server with that `Retry-After` (crates/storyos-server/src/lib.rs:935-952; from 1 to 60,
  * crates/storyos-adapter-postgres/src/project_command_challenge_issue.rs:285-290), or a 429 of another hop with no
- * `Retry-After` or with that value.
+ * `Retry-After` or with that value. `saved 429` is a fetch that rejects with the HTTP 429 error of an earlier Challenge
+ * request, and `revoked` is a fetch that rejects with a revoked `Proxy`.
  */
-export type ChallengeAnswer = "ok" | "lost" | `429 ${number}` | "429 hop" | `429 hop ${string}`;
+export type ChallengeAnswer = "ok" | "lost" | `429 ${number}` | "429 hop" | `429 hop ${string}` | "saved 429"
+  | "revoked";
 function rateLimited(answer: string): Response {
   const hop = /^429 hop ?(.*)$/.exec(answer);
   const seconds = hop === null ? answer.slice(4) : hop[1]!;
@@ -125,6 +128,14 @@ export function server(workspace: EditorReadyState, proposal: Proposal, answers:
   const challengeKeys: string[] = [];
   /** Each request that the fake gets. */
   const requests: string[] = [];
+  /** The value of the last planned rejection that is not `lost`. */
+  let rejected: unknown;
+  const rejectRevoked = (): never => {
+    const { proxy, revoke } = Proxy.revocable({}, {});
+    revoke();
+    rejected = proxy;
+    throw proxy;
+  };
   // `refusal`: the Server recorded a refusal of the Command Challenge of the first Acceptance command, and the read of
   // the Proposal gives it (crates/storyos-server/src/get_proposal.rs:36).
   const state: { resolution?: "applied" | "rejected" | "withdrawn"; challenges: number; refusal?: true } =
@@ -184,6 +195,13 @@ export function server(workspace: EditorReadyState, proposal: Proposal, answers:
       challengeKeys.push(key);
       const plan = challengeAnswers.shift() ?? "ok";
       if (plan === "lost") throw new LostConnection("Failed to fetch");
+      if (plan === "saved 429") {
+        // The type file of the client declares no arguments of the constructor, so the fields come after it.
+        rejected = Object.assign(new StoryOSProtocolError(), { code: "command_http_error", status: 429,
+          message: "StoryOS command failed with HTTP 429", retryAfterSeconds: 1 });
+        throw rejected;
+      }
+      if (plan === "revoked") return rejectRevoked();
       if (plan !== "ok") return rateLimited(plan);
       state.challenges += 1;
       const nonce = challenges.get(key)?.nonce ?? (challenges.size + 1).toString(16).padStart(64, "0");
@@ -227,6 +245,7 @@ export function server(workspace: EditorReadyState, proposal: Proposal, answers:
     const answer = planned[1];
     events.push(`command ${typeof answer === "string" ? answer : answer.kind}`);
     if (answer === "lost") throw new LostConnection("Failed to fetch");
+    if (answer === "revoked") return rejectRevoked();
     if (typeof answer === "string") return problem(route, answer);
     if (answer.kind === "applied" || answer.applies === true) resolve("applied");
     if (answer.kind === "resolved") resolve(route === "withdrawals" ? "withdrawn" : "rejected");
@@ -241,12 +260,14 @@ export function server(workspace: EditorReadyState, proposal: Proposal, answers:
   const handle = async (request: Request): Promise<Response> => {
     requests.push(`${request.method} ${new URL(request.url).pathname}`);
     try { return await serve(request); } catch (error) {
+      // A planned rejection can be a revoked Proxy: the test of identity comes first.
+      if (rejected !== undefined && error === rejected) throw error;
       if (error instanceof LostConnection || error instanceof UnexpectedRequest) throw error;
       return refuse(request, `unreadable: ${error instanceof Error ? error.message : String(error)}`);
     }
   };
   const fetchImpl = nativeFetch(handle);
-  return { fetchImpl, unexpected, commands, events, state, challengeKeys, requests };
+  return { fetchImpl, unexpected, commands, events, state, challengeKeys, requests, rejected: () => rejected };
 }
 
 /**

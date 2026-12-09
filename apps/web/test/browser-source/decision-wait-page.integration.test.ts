@@ -238,3 +238,141 @@ it.each(DECISIONS)("$name: an unmount during the wait of a first call or of a re
     await test.close();
   }
 });
+
+/** The command answers of a click whose command has no answer: the flows of Accept and Reject send it two times. */
+const noAnswer = (decision: Decision, last: Answer) => decision.name === "Withdrawal" ? [decision.plan(last)]
+  : [decision.plan("lost"), decision.plan(last)];
+
+// Rule 4: an unmount before the Challenge request starts (during the flush of the editor) ends the call the same way
+// when the flow comes to the Challenge request: it sends nothing.
+it.each(DECISIONS.filter((decision) => decision.name !== "Withdrawal"))("$name: an unmount during the flush of the "
+  + "editor sends no Challenge request, keeps the flight frozen with no nonce, and ends no decision; the next load "
+  + "shows the retry", async (decision) => {
+  const test = await openJournalAppendTestWorkspace();
+  const { workspace } = test;
+  const proposal = decision.proposal(workspace);
+  const id = proposal.proposal_id;
+  const transport = server(workspace, proposal, [decision.plan(decision.settled)]);
+  const calls: string[] = [];
+  let release = () => {};
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  let flushes = 0;
+  let requests = 0;
+  try {
+    await withActEnvironment(async () => {
+      // The flush of the editor ends only after `release`.
+      const tab = await renderTab(workspace, [{ proposalId: id, runId: proposal.source.run_id,
+        decisionId: proposal.source.decision_id }], transport.fetchImpl,
+      async (settled) => { calls.push(`onAccepted ${settled}`); }, (writing) => ({
+        challengeTimers: heldTimers(), onDecisionEnd: () => { calls.push("onDecisionEnd"); },
+        writing: { ...writing, flush: async () => {
+          flushes += 1;
+          const flushed = writing.flush();
+          await held;
+          return flushed;
+        } } }));
+      await expect.poll(() => page(tab.host)).toEqual(decision.before(id));
+      const control = [...tab.host.querySelectorAll<HTMLButtonElement>(`${card(proposal)} button`)]
+        .find((button) => button.textContent === decision.control);
+      await act(async () => { control?.click(); });
+      await expect.poll(() => flushes).toBe(1);
+      requests = transport.requests.length;
+      await tab.unmount();
+    });
+    release();
+    // The flow writes the flight before the Challenge request, and holds the decision lock until it ends.
+    await expect.poll(() => stored(workspace)).toEqual([decision.stored]);
+    await navigator.locks.request(decisionLockName(workspace, id), async () => {});
+    expect({ requests: transport.requests.slice(requests), challenges: transport.challengeKeys.length,
+      commands: transport.commands.length, stored: await stored(workspace), calls })
+      .toEqual({ requests: [], challenges: 0, commands: 0, stored: [decision.stored], calls: [] });
+    await display(workspace, proposal, transport.fetchImpl, heldTimers(), calls, async (tab) => {
+      await expect.poll(() => page(tab.host)).toEqual(decision.reloaded(id));
+    });
+  } finally {
+    await test.close();
+  }
+});
+
+// Rule 4: the display reads the mark of the flow and not the value that the call threw. A command that throws a revoked
+// `Proxy` takes each catch of today, as a command whose `fetch` throws a `TypeError`. The catch of a first Accept and of
+// a first Reject reads the thrown value today (`historicalAcknowledgementUnavailable`), so they are not here.
+it.each(DECISIONS.flatMap((decision) => (["first call", "retry"] as const).map((call) => ({ ...decision, call })))
+  .filter((item) => item.name === "Withdrawal" || item.call === "retry"))(
+  "$name, $call: a command that throws a revoked Proxy gives the page and the calls of a command with no answer",
+  async (decision) => {
+  const run = async (last: Answer) => {
+    const test = await openJournalAppendTestWorkspace();
+    const { workspace } = test;
+    const proposal = decision.proposal(workspace);
+    const id = proposal.proposal_id;
+    const retry = decision.call === "retry";
+    // A retry follows a first call whose Challenge request had no answer.
+    const transport = server(workspace, proposal, noAnswer(decision, last), [], retry ? ["lost", "ok"] : ["ok"]);
+    const calls: string[] = [];
+    let shown: Page | undefined;
+    try {
+      await display(workspace, proposal, transport.fetchImpl, heldTimers(), calls, async (tab, click) => {
+        await expect.poll(() => page(tab.host)).toEqual(decision.before(id));
+        await click(card(proposal), decision.control);
+        if (retry) {
+          await expect.poll(() => statusButtons(tab.host, proposal)).toEqual([[decision.retry, false]]);
+          calls.length = 0;
+          await click(status(proposal), decision.retry);
+        }
+        await expect.poll(() => calls).toContain("onDecisionEnd");
+        await expect.poll(() => statusButtons(tab.host, proposal)).toEqual([[decision.retry, false]]);
+        shown = page(tab.host);
+        expect(tab.failures).toEqual([]);
+      });
+      return { page: shown, calls, commands: transport.commands.length, unexpected: transport.unexpected };
+    } finally {
+      await test.close();
+    }
+  };
+  const revoked = await run("revoked");
+  expect(revoked).toEqual(await run("lost"));
+  expect(revoked.calls).toContain("onDecisionEnd");
+});
+
+// Rule 4: the mark is true only for a call that ended by the cancel. A call that the unmount found with an open
+// Challenge request, whose Challenge then got a good answer and whose command then got no answer, takes the catch of
+// today.
+it.each(DECISIONS)("$name: an unmount while the Challenge request is open, a good answer, and a command with no "
+  + "answer take the catch of today", async (decision) => {
+  const test = await openJournalAppendTestWorkspace();
+  const { workspace } = test;
+  const proposal = decision.proposal(workspace);
+  const id = proposal.proposal_id;
+  const transport = server(workspace, proposal, noAnswer(decision, "lost"));
+  const calls: string[] = [];
+  const send = transport.fetchImpl;
+  let unmountNow: (() => Promise<void>) | undefined;
+  let unmounted = false;
+  // The display unmounts while the Challenge request is open: the request then gets its answer.
+  const fetchImpl: typeof fetch = async (input, init) => {
+    if (unmountNow !== undefined && String(input instanceof Request ? input.url : input)
+      .endsWith("/anti-forgery-challenges")) {
+      const unmount = unmountNow;
+      unmountNow = undefined;
+      await unmount();
+      unmounted = true;
+    }
+    return send(input, init);
+  };
+  try {
+    await display(workspace, proposal, fetchImpl, heldTimers(), calls, async (tab, click, unmount) => {
+      await expect.poll(() => page(tab.host)).toEqual(decision.before(id));
+      unmountNow = unmount;
+      await click(card(proposal), decision.control);
+      await expect.poll(() => unmounted).toBe(true);
+    });
+    await expect.poll(() => calls).toContain("onDecisionEnd");
+    expect({ calls, challenges: transport.challengeKeys.length, commands: transport.commands.length,
+      unexpected: transport.unexpected }).toEqual({
+      calls: decision.name === "Withdrawal" ? ["onDecisionEnd"] : ["onAccepted false", "onDecisionEnd"],
+      challenges: 1, commands: decision.name === "Withdrawal" ? 1 : 2, unexpected: [] });
+  } finally {
+    await test.close();
+  }
+});

@@ -4,7 +4,8 @@ import { createChallengeAdmissionWait, type ChallengeAdmissionWait, type TimerHa
   from "../../src/challenge-admission-wait.ts";
 import type { EditorReadyState } from "../../src/editor-types.ts";
 import { requestResult } from "../../src/indexed-db-request.ts";
-import { retryPendingDisplayedWithdraw, withdrawDisplayedBlockProposal } from "../../src/withdraw-block-proposal.ts";
+// A namespace import: the file loads also on 903656bb, which does not export the retry.
+import * as withdrawal from "../../src/withdraw-block-proposal.ts";
 import { REFUSED, refusedByTheFake, server, WITHDRAWAL_REFUSED, withdrawn, type ChallengeAnswer }
   from "./decision-page-fake.ts";
 import { openJournalAppendTestWorkspace } from "./local-edit-journal-append-fixture.ts";
@@ -42,11 +43,12 @@ function call(kind: "first call" | "retry", workspace: EditorReadyState, proposa
     proposalId: proposal.proposal_id, proposalRevisionId: proposal.revision_id,
     targetRevisionId: workspace.session.base_snapshot.authoritative_head_revision_id,
     ...admission === undefined ? {} : { wait: { admission, ...waiting === undefined ? {} : { waiting } } } };
-  return kind === "retry" ? retryPendingDisplayedWithdraw(options) : withdrawDisplayedBlockProposal(options);
+  return kind === "retry" ? withdrawal.retryPendingDisplayedWithdraw(options)
+    : withdrawal.withdrawDisplayedBlockProposal(options);
 }
 
 type Cell = { challenge: ChallengeAnswer[]; command?: true; cancel?: "timer" | "open"; challenges: number;
-  result: string; timers: number[]; stored: string };
+  result: string; timers: number[]; stored: string; same?: true };
 const CANCELLED = "throws The wait of the decision was cancelled";
 const CELLS: Cell[] = [
   ...(["429 1", "429 5", "429 60", "429 hop", "429 hop 0", "429 hop 61", "429 hop abc"] as const)
@@ -63,6 +65,12 @@ const CELLS: Cell[] = [
   // A pin: a good answer to an open request continues as on 903656bb.
   { challenge: ["ok"], command: true, cancel: "open", challenges: 1, result: "returns", timers: [],
     stored: "settled nonce" },
+  // Rule 5: a rejection of the `fetch` of the Challenge request goes to the caller at once and unchanged, also the
+  // error of an earlier HTTP 429 answer, first and after a wait.
+  ...([["saved 429", "throws StoryOS command failed with HTTP 429"], ["revoked", "throws a value that cannot be read"]] as const)
+    .flatMap(([answer, result]): Cell[] => [
+      { challenge: [answer], challenges: 1, result, timers: [], stored: "unresolved", same: true },
+      { challenge: ["429 5", answer], challenges: 2, result, timers: [5000], stored: "unresolved", same: true }]),
 ];
 
 for (const kind of ["first call", "retry"] as const) {
@@ -97,8 +105,18 @@ for (const kind of ["first call", "retry"] as const) {
         };
         // `waiting` is true from each 429 until the next Challenge request starts.
         const waiting: boolean[] = [];
+        let caught: unknown;
         const result = await call(kind, workspace, proposal, fetchImpl, admission, (on) => { waiting.push(on); })
-          .then(() => "returns", (error: unknown) => `throws ${error instanceof Error ? error.message : String(error)}`);
+          .then(() => "returns", (error: unknown) => {
+            caught = error;
+            // A revoked Proxy throws at each read.
+            try {
+              return `throws ${error instanceof Error ? error.message : String(error)}`;
+            } catch {
+              return "throws a value that cannot be read";
+            }
+          });
+        if (cell.same) expect(caught === transport.rejected()).toBe(true);
         const keys = transport.challengeKeys.slice(keysFrom);
         expect({ result, challenges: keys.length, keys: new Set(keys).size, commands: transport.commands.length,
           timers: timers.delays, cleared: timers.cleared.length, stored: await stored(workspace), waiting,
