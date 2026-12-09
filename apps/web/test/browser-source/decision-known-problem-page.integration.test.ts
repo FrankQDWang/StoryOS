@@ -7,7 +7,7 @@ import type { EditorReadyState } from "../../src/editor-types.ts";
 import { requestResult } from "../../src/indexed-db-request.ts";
 import { decide } from "./journal-decision-fixture.ts";
 import { openJournalAppendTestWorkspace } from "./local-edit-journal-append-fixture.ts";
-import { candidateFor, renderTab, withActEnvironment, type Proposal } from "./proposal-display-harness.ts";
+import { candidateFor, page, renderTab, withActEnvironment, type Proposal } from "./proposal-display-harness.ts";
 import { jsonResponse, withOpenProposalList } from "./scenario.ts";
 
 const id = (index: number) => `018f0000-0000-7001-8000-000000218${String(index).padStart(3, "0")}`;
@@ -66,20 +66,6 @@ async function journalRows(workspace: EditorReadyState): Promise<string> {
   const stores = ["metadata", "intents", "submission_groups", "transport_capsules", "transport_attempts"];
   const transaction = workspace.database.transaction(stores, "readonly");
   return JSON.stringify(await Promise.all(stores.map((store) => requestResult(transaction.objectStore(store).getAll()))));
-}
-
-/** What the page shows: the input of the editor, each card, the controls of the cards, and each status line. */
-function page(host: HTMLElement) {
-  return {
-    editable: host.querySelector("[data-manuscript-editor]")?.getAttribute("contenteditable") ?? null,
-    cards: [...host.querySelectorAll(".block-proposal[data-proposal-id]")].map((card) =>
-      card.getAttribute("data-proposal-id")).sort(),
-    controls: [...host.querySelectorAll(".block-proposal button")].map((button) =>
-      [button.closest(".block-proposal")?.getAttribute("data-proposal-id"), button.textContent]),
-    statuses: [...host.querySelectorAll("[data-proposal-decision]")].map((status) =>
-      [status.getAttribute("data-proposal-decision"), status.textContent,
-        [...status.querySelectorAll("button")].map((button) => button.textContent)]),
-  };
 }
 
 it("shows the problem of an Acceptance with a known problem, with no retry and no decision control, and keeps the "

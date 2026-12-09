@@ -121,30 +121,30 @@ it("retries the same protected Acceptance after an unknown delivery", async () =
     expect(sent[2]).toEqual(sent[0]);
     const settled = await readAcceptanceJournal(workspace);
     expect(settled.groups[0]?.settlement).toEqual({ kind: "settled", response });
-    expect(await acceptDisplayedBlockProposal(options)).toEqual(response);
-    await expect(acceptDisplayedBlockProposal({ ...options,
-      validationReceiptId: "018f0000-0000-7001-8000-000000000108" }))
-      .rejects.toThrow(/prior Acceptance decision is unresolved/);
-    expect(sent).toHaveLength(3);
+    // A click after the settled Acceptance is a new attempt with a new key and a new correlation ID (#2183).
+    const again = await acceptDisplayedBlockProposal(options);
+    expect({ sent: sent.length, key: sent[3]?.key !== sent[0]?.key,
+      correlation: again.correlation_id !== response.correlation_id }).toEqual({ sent: 4, key: true, correlation: true });
     denyNext = true;
     await expect(acceptDisplayedBlockProposal({ ...options,
       proposalId: "018f0000-0000-7001-8000-000000000110" }))
       .rejects.toThrow(/HTTP 403/);
-    expect((await readAcceptanceJournal(workspace)).groups[1]?.acceptance_delivery)
+    expect((await readAcceptanceJournal(workspace)).groups.find((group) =>
+      group.proposal_id === "018f0000-0000-7001-8000-000000000110")?.acceptance_delivery)
       .toEqual({ kind: "known_problem", status: 403, code: "command_http_error",
         responseBody: '{"code":"forbidden"}' });
     await expect(acceptDisplayedBlockProposal({ ...options,
       proposalId: "018f0000-0000-7001-8000-000000000110" }))
       .rejects.toThrow(/requires review/);
-    expect(sent).toHaveLength(4);
+    expect(sent).toHaveLength(5);
     denyNext = false;
     corruptNext = true;
     const unreadableProposalId = "018f0000-0000-7001-8000-000000000111";
     const unreadable = await acceptDisplayedBlockProposal({ ...options,
       proposalId: unreadableProposalId });
     expect(unreadable.receipt.proposal_id).toBe(unreadableProposalId);
-    expect(sent).toHaveLength(6);
-    expect(sent[5]).toEqual(sent[4]);
+    expect(sent).toHaveLength(7);
+    expect(sent[6]).toEqual(sent[5]);
     const recovered = await readAcceptanceJournal(workspace);
     const recoveredGroup = recovered.groups.find((group) =>
       group.proposal_id === unreadableProposalId);

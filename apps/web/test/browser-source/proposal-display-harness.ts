@@ -1,6 +1,7 @@
 import { act, createElement, useSyncExternalStore } from "react";
 import { createRoot } from "react-dom/client";
 import proposalFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-proposal.json";
+import type { AcceptProposalResponse } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { BlockProposalDisplay, type ProposalLocator } from "../../src/block-proposal-display.tsx";
 import { createEditorSessionWritingController } from "../../src/editor-session-writing.ts";
 import type { EditorReadyState } from "../../src/editor-types.ts";
@@ -18,7 +19,7 @@ export function candidateFor(workspace: EditorReadyState): Proposal {
 // One tab of the author: the display gets only the locators of this tab and reads the rest from the transport.
 // `onAccepted` is the reopen after a decision; by default it does nothing.
 export async function renderTab(workspace: EditorReadyState, locators: ProposalLocator[], fetchImpl: typeof fetch,
-  onAccepted: (settled: boolean) => Promise<void> = async () => {}) {
+  onAccepted: (settled: boolean, accepted?: AcceptProposalResponse) => Promise<void> = async () => {}) {
   const host = document.createElement("div"); document.body.append(host);
   const root = createRoot(host);
   const failures: unknown[] = [];
@@ -35,6 +36,20 @@ export async function renderTab(workspace: EditorReadyState, locators: ProposalL
   await act(async () => { root.render(createElement(View)); });
   return { host, failures,
     async unmount() { await act(async () => { root.unmount(); }); writing.close(); host.remove(); } };
+}
+
+/** What the page shows: the input of the editor, each card, the controls of the cards, and each status line. */
+export function page(host: HTMLElement) {
+  return {
+    editable: host.querySelector("[data-manuscript-editor]")?.getAttribute("contenteditable") ?? null,
+    cards: [...host.querySelectorAll(".block-proposal[data-proposal-id]")].map((card) =>
+      card.getAttribute("data-proposal-id")).sort(),
+    controls: [...host.querySelectorAll(".block-proposal button")].map((button) =>
+      [button.closest(".block-proposal")?.getAttribute("data-proposal-id"), button.textContent]),
+    statuses: [...host.querySelectorAll("[data-proposal-decision]")].map((status) =>
+      [status.getAttribute("data-proposal-decision"), status.textContent,
+        [...status.querySelectorAll("button")].map((button) => button.textContent)]),
+  };
 }
 
 export async function withActEnvironment(action: () => Promise<void>) {

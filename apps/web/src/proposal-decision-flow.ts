@@ -195,29 +195,10 @@ async function decideLocked(kind: DecisionKind, target: DecisionTarget, values: 
   const key = `${decisionPrefix(kind.command)}:${partition.journal_partition_id}:${target.proposalId}:${values.proposalRevisionId}:${values.operationIds.join(",")}`;
   let flight = await readFlight(workspace.database, key);
   if (flight !== undefined && flight.command_kind !== kind.command) throw new Error(kind.unresolved);
+  // The read validates the Journal before a new flight writes to it (#2183 rule 8).
   let journal = await readAcceptanceJournal(workspace);
+  // A click with no flight is a new attempt, also after an earlier record of the same decision (#2183).
   if (flight === undefined) {
-    const prior = journal.records.find((record) => {
-      const decision = record.author_visible_decision_ref as DecisionFlight["author_visible_decision_ref"] | undefined;
-      return record.command_kind === kind.command && decision?.proposal_id === target.proposalId
-        && decision.revision_id === values.proposalRevisionId
-        && JSON.stringify(decisionMembers(decision)) === JSON.stringify(values.operationIds);
-    });
-    if (prior !== undefined) {
-      const group = journal.groups.find((item) =>
-        (item.ordered_coverage as { intent_record_ref: string }[] | undefined)?.[0]?.intent_record_ref
-          === prior.explicit_command_record_id);
-      const settlement = group?.settlement as { kind: string; response?: DecisionResponse } | undefined;
-      const body = group?.frozen_request_body as DecisionFlight["request"] | undefined;
-      const input = body === undefined ? undefined
-        : decisionInput({ command_kind: kind.command, request: body } as DecisionCommand);
-      if (settlement?.kind === "settled" && settlement.response !== undefined
-        && input !== undefined && input.validation_receipt_id === values.validationReceiptId
-        && JSON.stringify(input.target_revisions) === JSON.stringify(values.targetRevisionIds)) {
-        return settlement.response;
-      }
-      throw new Error(kind.unresolved);
-    }
     const command = kind.frozenCommand(values, workspace, uuidV7(target.cryptoImpl));
     flight = await createFlight(workspace, {
       key,
@@ -308,8 +289,10 @@ async function decideLocked(kind: DecisionKind, target: DecisionTarget, values: 
       }
       if (error instanceof StoryOSProtocolError && error.code === "command_http_error") {
         const refusal = await kind.refusal?.(target, frozen, error);
-        const problem = attempt.ordinal === 1
-          ? parsePreAdmissionAcceptanceProblem(error.status ?? 0, error.responseBody ?? "") : undefined;
+        // `challenge_invalid` proves that the request did nothing, on each attempt (#2183). The other typed problems
+        // settle only attempt 1.
+        const parsed = parsePreAdmissionAcceptanceProblem(error.status ?? 0, error.responseBody ?? "");
+        const problem = attempt.ordinal === 1 || parsed?.code === "challenge_invalid" ? parsed : undefined;
         if (refusal !== undefined) {
           await writeFlight(workspace.database, frozen, { kind: "refused", refusal });
         } else if (problem !== undefined) {

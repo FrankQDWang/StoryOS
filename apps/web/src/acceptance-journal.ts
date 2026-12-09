@@ -322,7 +322,10 @@ export async function settledDisplayedAcceptance(workspace: EditorWorkspace,
 /** True when the latest local decision on the Proposal is an Acceptance, not a later Rejection. */
 export async function latestDisplayedDecisionIsAcceptance(workspace: EditorWorkspace,
   proposalId: string): Promise<boolean> {
-  const journal = await readAcceptanceJournal(workspace);
+  return latestDecisionIsAcceptance(await readAcceptanceJournal(workspace), proposalId);
+}
+
+function latestDecisionIsAcceptance(journal: AcceptanceJournal, proposalId: string): boolean {
   const latest = journal.records.filter((record) =>
     (record.author_visible_decision_ref as { proposal_id?: string })?.proposal_id === proposalId)
     .sort((left, right) => (right.local_intent_sequence as number) - (left.local_intent_sequence as number))[0];
@@ -344,7 +347,8 @@ export async function knownProblemDisplayedAcceptance(workspace: EditorWorkspace
     responseBody?: string } | undefined;
   const settlement = group?.settlement as AcceptanceSettlement | { kind: "unsettled" } | undefined;
   if (settlement?.kind === "pre_admission_problem") {
-    return { ...settlement.problem, terminal: true };
+    // The problem shows only while its record is also the latest decision record of the Proposal (#2183).
+    return latestDecisionIsAcceptance(journal, proposalId) ? { ...settlement.problem, terminal: true } : undefined;
   }
   if (settlement?.kind !== "unsettled" || delivery?.kind !== "known_problem"
     || typeof delivery.status !== "number" || typeof delivery.responseBody !== "string") {
@@ -448,19 +452,27 @@ export async function reconcileDisplayedAcceptance(workspace: EditorReadyState,
   return "pending";
 }
 
+/**
+ * The Rejections of the Journal. The latest Rejection record of a Proposal gives its result (#2183). A
+ * `pre_admission_problem` shows only while its record is also the latest decision record of the Proposal.
+ */
 export async function rejectionJournalState(workspace: EditorWorkspace): Promise<{
   proposalIds: string[];
   pendingIds: string[];
-  settledResults: Record<string, RejectProposalOperationsResponse["effect"]["kind"]>;
+  settledResults: Record<string, RejectProposalOperationsResponse["effect"]["kind"] | "pre_admission_problem">;
 }> {
   const journal = await readAcceptanceJournal(workspace);
   const proposalIds = new Set<string>();
   const pendingIds = new Set<string>();
-  const settledResults: Record<string, RejectProposalOperationsResponse["effect"]["kind"]> = {};
+  const settledResults: Record<string, RejectProposalOperationsResponse["effect"]["kind"] | "pre_admission_problem">
+    = {};
   for (const record of [...journal.records].sort((left, right) =>
     (left.local_intent_sequence as number) - (right.local_intent_sequence as number))) {
-    if (record.command_kind !== "rejectProposalOperations") continue;
     const id = (record.author_visible_decision_ref as { proposal_id: string }).proposal_id;
+    if (record.command_kind !== "rejectProposalOperations") {
+      if (settledResults[id] === "pre_admission_problem") delete settledResults[id];
+      continue;
+    }
     const group = journal.groups.find((item) =>
       (item.ordered_coverage as { intent_record_ref: string }[])?.[0]?.intent_record_ref
         === record.explicit_command_record_id);
@@ -468,6 +480,8 @@ export async function rejectionJournalState(workspace: EditorWorkspace): Promise
     if ((group?.settlement as { kind?: string })?.kind === "unsettled") pendingIds.add(id);
     const settlement = group?.settlement as RejectionSettlement | undefined;
     if (settlement?.kind === "settled") settledResults[id] = settlement.response.effect.kind;
+    else if (settlement?.kind === "pre_admission_problem") settledResults[id] = settlement.kind;
+    else delete settledResults[id];
   }
   return { proposalIds: [...proposalIds], pendingIds: [...pendingIds],
     settledResults };
@@ -479,18 +493,25 @@ export async function writeFlight(database: IDBDatabase, flight: DecisionFlight,
     { durability: "strict" });
   const metadata = transaction.objectStore("metadata");
   const groups = transaction.objectStore("submission_groups");
-  const groupRequest = groups.get(flight.journal_submission_group_id);
-  groupRequest.onsuccess = () => {
-    const group = groupRequest.result as Record<string, unknown> | undefined;
-    if (group === undefined) { transaction.abort(); return; }
-    if (settlement === undefined) {
-      metadata.put(flight);
-      groups.put({ ...group, acceptance_delivery: flight.problem === undefined
-        ? flight.settlement : { kind: "known_problem", ...flight.problem } });
-    } else {
-      metadata.delete(flight.key);
-      groups.put({ ...group, settlement });
-    }
+  const storedRequest = metadata.get(flight.key);
+  storedRequest.onsuccess = () => {
+    // Two attempts of one decision have one flight key (#2183 rule 7). A write applies only while the flight of the
+    // caller is the stored flight of its key: a late write changes nothing after a settlement or a later attempt.
+    const stored = storedRequest.result as DecisionFlight | undefined;
+    if (stored === undefined || stored.journal_submission_group_id !== flight.journal_submission_group_id) return;
+    const groupRequest = groups.get(flight.journal_submission_group_id);
+    groupRequest.onsuccess = () => {
+      const group = groupRequest.result as Record<string, unknown> | undefined;
+      if (group === undefined) { transaction.abort(); return; }
+      if (settlement === undefined) {
+        metadata.put(flight);
+        groups.put({ ...group, acceptance_delivery: flight.problem === undefined
+          ? flight.settlement : { kind: "known_problem", ...flight.problem } });
+      } else {
+        metadata.delete(flight.key);
+        groups.put({ ...group, settlement });
+      }
+    };
   };
   await new Promise<void>((resolve, reject) => {
     transaction.oncomplete = () => resolve();

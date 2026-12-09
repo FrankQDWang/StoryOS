@@ -5,6 +5,10 @@ import { recoveryStatus, type SessionPosture } from "./proposal-recovery-surface
 /** The Core refusal of the latest Acceptance of a Proposal Revision. `earlier` marks a refusal that the Local Edit Journal kept from an earlier page. */
 export type AcceptanceRefusalStatus = { revisionId: string; reason: AcceptProposalRefusalReason; earlier: boolean };
 
+/** The codes of an Acceptance problem that prove the request did nothing: the author can decide again (#2183). */
+export const NO_EFFECT_PROBLEM_CODES: readonly string[] = ["challenge_invalid", "authentication_required",
+  "request_site_refused"];
+
 function refusalText(refusal: AcceptanceRefusalStatus): string {
   return refusal.reason === "missing_target" ? "目标段落已不在本章中，接受未生效。拒绝会关闭此候选。"
     : `${refusal.earlier ? "上次" : "此次"}接受已被拒绝，候选文字仍保留。`;
@@ -19,8 +23,8 @@ export function ProposalDecisionStatus({
   proposal: BlockProposalInspect | undefined;
   /** The message to reload after an applied Acceptance whose reopen failed. It shows before each other status. */
   reload: string | undefined;
-  problem: { status: number; code: string; message: string } | undefined;
-  rejectionResult: "resolved" | "conflicted" | "refused" | undefined;
+  problem: { status: number; code: string; message: string; terminal: boolean } | undefined;
+  rejectionResult: "resolved" | "conflicted" | "refused" | "pre_admission_problem" | undefined;
   sessionOpen: boolean;
   sessionBlocked: boolean;
   pendingRejection: boolean;
@@ -36,12 +40,18 @@ export function ProposalDecisionStatus({
   onRetryWithdraw: () => void;
 }) {
   const posture: SessionPosture = !sessionOpen ? "closed" : sessionBlocked ? "blocked" : "current";
+  // An Acceptance problem that proves the request did nothing. It shows only while its record is the latest decision
+  // record of the Proposal, and then before the result of an earlier Rejection (#2183 rule 4).
+  const noEffect = problem !== undefined && problem.terminal && NO_EFFECT_PROBLEM_CODES.includes(problem.code);
   const message = reload ?? (pendingRejection
     ? "拒绝结果尚未确认。请重试同一操作。"
-    : rejectionResult === "conflicted" ? "正文已变化，拒绝结果请检查。"
-      : rejectionResult === "refused" ? "此次拒绝未生效，请检查当前候选文字。"
+    : rejectionResult === "conflicted" && !noEffect ? "正文已变化，拒绝结果请检查。"
+      : (rejectionResult === "refused" || rejectionResult === "pre_admission_problem") && !noEffect
+        ? "此次拒绝未生效，请检查当前候选文字。"
         : pendingWithdraw
           ? "撤回结果尚未确认。请重试同一操作。"
+          : noEffect
+            ? "上次接受请求已被拒绝，候选文字仍保留。"
           : problem !== undefined && problem.code !== "acceptance_session_ineligible"
             ? `Acceptance ${problem.code} (HTTP ${problem.status}): ${problem.message}`
             : pendingAcceptance

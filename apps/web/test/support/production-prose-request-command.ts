@@ -500,7 +500,7 @@ export async function verifyProductionProseRequest(context: BrowserContext, scen
       });
     await secondReady.locator("button[data-proposal-accept]").click();
     await page.locator(`[data-proposal-decision="${secondProposalId}"]`).getByText(
-      "Acceptance challenge_invalid (HTTP 422): The Acceptance challenge is invalid.",
+      "上次接受请求已被拒绝，候选文字仍保留。",
     ).waitFor();
     await page.locator('[data-manuscript-editor][contenteditable="true"]').waitFor();
     await page.unrouteAll({ behavior: "wait" });

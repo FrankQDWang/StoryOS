@@ -1,8 +1,10 @@
 import { expect, it } from "vitest";
 
 import {
-  acceptanceJournalProposals, readAcceptanceJournal,
+  acceptanceJournalProposals, acceptanceSessionBlocked, knownProblemDisplayedAcceptance, readAcceptanceJournal,
+  rejectionJournalState, settledDisplayedAcceptance,
 } from "../../src/acceptance-journal.ts";
+import type { EditorReadyState } from "../../src/editor-types.ts";
 import { decide, historyId } from "./journal-decision-fixture.ts";
 import { openJournalAppendTestWorkspace } from "./local-edit-journal-append-fixture.ts";
 import { requestResult } from "./scenario.ts";
@@ -57,3 +59,78 @@ it("reads the same decisions and recovery lists from a large retained history", 
     await test.close();
   }
 }, 120000);
+
+// #2183 rule 5: with two records of one decision, the record with the highest sequence decides what each reader of the
+// page gives. An earlier record changes the result only when its group is `unsettled`, and an `unsettled` group is
+// never the earlier record: its flight stops a new flight (acceptance-journal.ts:607-610).
+type Outcome = Parameters<typeof decide>[3];
+const DECIDED = historyId(0, 1);
+const READERS: [string, boolean, (workspace: EditorReadyState) => Promise<unknown>, [Outcome, Outcome, unknown][]][] = [
+  ["settledDisplayedAcceptance", false,
+    async (workspace) => (await settledDisplayedAcceptance(workspace, DECIDED))?.kind ?? "none", [
+      ["settled", "problem", "none"], ["problem", "settled", "settled"],
+      ["refused", "problem", "none"], ["problem", "refused", "refused"]]],
+  ["knownProblemDisplayedAcceptance", false, async (workspace) => {
+    const problem = await knownProblemDisplayedAcceptance(workspace, DECIDED);
+    return problem === undefined ? "none" : `${problem.code} ${problem.terminal ? "terminal" : "not terminal"}`;
+  }, [["settled", "problem", "challenge_invalid terminal"], ["problem", "settled", "none"],
+    ["problem", "known problem", "command_http_error not terminal"]]],
+  ["acceptanceSessionBlocked", false, (workspace) => acceptanceSessionBlocked(workspace, DECIDED), [
+    ["session problem", "settled", false], ["settled", "session problem", true],
+    ["session problem", "problem", false], ["problem", "session problem", true]]],
+  ["acceptanceJournalProposals", false,
+    async (workspace) => (await acceptanceJournalProposals(workspace)).unresolvedIds.includes(DECIDED), [
+      ["settled", "problem", false], ["problem", "settled", false], ["problem", "unsettled", true]]],
+  ["rejectionJournalState", true, async (workspace) => {
+    const state = await rejectionJournalState(workspace);
+    return { pending: state.pendingIds.includes(DECIDED), result: state.settledResults[DECIDED] ?? "none" };
+  }, [["settled", "problem", { pending: false, result: "pre_admission_problem" }],
+    ["problem", "settled", { pending: false, result: "resolved" }],
+    ["refused", "problem", { pending: false, result: "pre_admission_problem" }],
+    ["problem", "refused", { pending: false, result: "refused" }],
+    ["conflicted", "problem", { pending: false, result: "pre_admission_problem" }],
+    ["problem", "conflicted", { pending: false, result: "conflicted" }],
+    ["settled", "unsettled", { pending: true, result: "none" }]]],
+];
+
+it.each(READERS)("gives the result of the latest of two records of one decision in %s", async (_, rejection, read,
+  pairs) => {
+  const results: unknown[] = [];
+  for (const [earlier, later] of pairs) {
+    const test = await openJournalAppendTestWorkspace();
+    try {
+      await decide(test.workspace, 0, DECIDED, earlier, rejection, 0);
+      await decide(test.workspace, 1, DECIDED, later, rejection, 0);
+      results.push(await read(test.workspace));
+    } finally {
+      await test.close();
+    }
+  }
+  expect(results).toEqual(pairs.map(([, , expected]) => expected));
+});
+
+it("hides the problem of one kind of decision after a later record of the other kind on the Proposal (#2183)",
+  async () => {
+    // Each pair: the earlier record, the later record, and what the two readers give.
+    type Decision = "Acceptance" | "Rejection";
+    const pairs: [Outcome, Decision, Outcome, Decision, { acceptance: string; rejection: string }][] = [
+      ["problem", "Acceptance", "problem", "Rejection", { acceptance: "none", rejection: "pre_admission_problem" }],
+      ["problem", "Rejection", "problem", "Acceptance", { acceptance: "challenge_invalid", rejection: "none" }],
+      ["problem", "Acceptance", "settled", "Rejection", { acceptance: "none", rejection: "resolved" }],
+      ["problem", "Rejection", "applied", "Acceptance", { acceptance: "none", rejection: "none" }],
+    ];
+    const results: unknown[] = [];
+    for (const [earlier, earlierKind, later, laterKind] of pairs) {
+      const test = await openJournalAppendTestWorkspace();
+      try {
+        await decide(test.workspace, 0, DECIDED, earlier, earlierKind === "Rejection", 0);
+        await decide(test.workspace, 1, DECIDED, later, laterKind === "Rejection", 0);
+        const problem = await knownProblemDisplayedAcceptance(test.workspace, DECIDED);
+        results.push({ acceptance: problem?.code ?? "none",
+          rejection: (await rejectionJournalState(test.workspace)).settledResults[DECIDED] ?? "none" });
+      } finally {
+        await test.close();
+      }
+    }
+    expect(results).toEqual(pairs.map(([, , , , expected]) => expected));
+  });
