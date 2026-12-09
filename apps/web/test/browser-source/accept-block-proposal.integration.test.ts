@@ -129,22 +129,23 @@ it("retries the same protected Acceptance after an unknown delivery", async () =
     await expect(acceptDisplayedBlockProposal({ ...options,
       proposalId: "018f0000-0000-7001-8000-000000000110" }))
       .rejects.toThrow(/HTTP 403/);
+    // #2186: an HTTP error answer with no proof leaves the Acceptance `delivery_unknown`, and the next call sends the
+    // same command again.
     expect((await readAcceptanceJournal(workspace)).groups.find((group) =>
-      group.proposal_id === "018f0000-0000-7001-8000-000000000110")?.acceptance_delivery)
-      .toEqual({ kind: "known_problem", status: 403, code: "command_http_error",
-        responseBody: '{"code":"forbidden"}' });
+      group.proposal_id === "018f0000-0000-7001-8000-000000000110")?.acceptance_delivery).toBe("delivery_unknown");
     await expect(acceptDisplayedBlockProposal({ ...options,
       proposalId: "018f0000-0000-7001-8000-000000000110" }))
-      .rejects.toThrow(/requires review/);
-    expect(sent).toHaveLength(5);
+      .rejects.toThrow(/HTTP 403/);
+    expect(sent).toHaveLength(6);
+    expect(sent[5]).toEqual(sent[4]);
     denyNext = false;
     corruptNext = true;
     const unreadableProposalId = "018f0000-0000-7001-8000-000000000111";
     const unreadable = await acceptDisplayedBlockProposal({ ...options,
       proposalId: unreadableProposalId });
     expect(unreadable.receipt.proposal_id).toBe(unreadableProposalId);
-    expect(sent).toHaveLength(7);
-    expect(sent[6]).toEqual(sent[5]);
+    expect(sent).toHaveLength(8);
+    expect(sent[7]).toEqual(sent[6]);
     const recovered = await readAcceptanceJournal(workspace);
     const recoveredGroup = recovered.groups.find((group) =>
       group.proposal_id === unreadableProposalId);
@@ -181,10 +182,7 @@ it("retries the same protected Acceptance after an unknown delivery", async () =
     const ambiguousGroup = ambiguousJournal.groups.find((group) =>
       group.proposal_id === ambiguousProposalId);
     expect(ambiguousGroup?.settlement).toEqual({ kind: "unsettled" });
-    expect(ambiguousGroup?.acceptance_delivery).toEqual({
-      kind: "known_problem", status: 401, code: "command_http_error",
-      responseBody: '{"schema_id":"storyos.problem.v1","code":"authentication_required","message":"Authentication is required."}',
-    });
+    expect(ambiguousGroup?.acceptance_delivery).toBe("delivery_unknown");
     expect((await acceptanceJournalProposals(workspace)).unresolvedIds)
       .toContain(ambiguousProposalId);
   } finally {

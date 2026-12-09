@@ -24,8 +24,7 @@ export type AcceptanceFlight = {
   command_kind: "acceptProposal";
   author_visible_decision_ref: { proposal_id: string; operation_id: string; revision_id: string; operation_ids?: string[] };
   frozen_request_digest: DigestValue;
-  settlement: "frozen" | "delivery_unknown" | "known_problem";
-  problem?: { status: number; code: string; responseBody: string };
+  settlement: "frozen" | "delivery_unknown";
   proposalId: string;
   idempotencyKey: string;
   nonce?: string;
@@ -332,8 +331,9 @@ function latestDecisionIsAcceptance(journal: AcceptanceJournal, proposalId: stri
   return latest?.command_kind === "acceptProposal";
 }
 
+/** The settled problem of the latest Acceptance record of the Proposal. */
 export async function knownProblemDisplayedAcceptance(workspace: EditorWorkspace,
-  proposalId: string): Promise<(AcceptancePreAdmissionProblem & { terminal: boolean }) | undefined> {
+  proposalId: string): Promise<AcceptancePreAdmissionProblem | undefined> {
   const journal = await readAcceptanceJournal(workspace);
   const record = journal.records.filter((item) =>
     item.command_kind === "acceptProposal"
@@ -343,21 +343,10 @@ export async function knownProblemDisplayedAcceptance(workspace: EditorWorkspace
   const group = journal.groups.find((item) =>
     (item.ordered_coverage as { intent_record_ref: string }[])?.[0]?.intent_record_ref
       === record?.explicit_command_record_id);
-  const delivery = group?.acceptance_delivery as { kind?: string; status?: number; code?: string;
-    responseBody?: string } | undefined;
   const settlement = group?.settlement as AcceptanceSettlement | { kind: "unsettled" } | undefined;
-  if (settlement?.kind === "pre_admission_problem") {
-    // The problem shows only while its record is also the latest decision record of the Proposal (#2183).
-    return latestDecisionIsAcceptance(journal, proposalId) ? { ...settlement.problem, terminal: true } : undefined;
-  }
-  if (settlement?.kind !== "unsettled" || delivery?.kind !== "known_problem"
-    || typeof delivery.status !== "number" || typeof delivery.responseBody !== "string") {
-    return undefined;
-  }
-  const parsed = parsePreAdmissionAcceptanceProblem(delivery.status, delivery.responseBody);
-  return { status: delivery.status, code: String(delivery.code ?? "unknown"),
-    message: parsed?.message ?? "The Acceptance result needs review.",
-    responseBody: delivery.responseBody, terminal: false };
+  // The problem shows only while its record is also the latest decision record of the Proposal (#2183).
+  return settlement?.kind === "pre_admission_problem" && latestDecisionIsAcceptance(journal, proposalId)
+    ? settlement.problem : undefined;
 }
 
 export async function acceptanceSessionBlocked(workspace: EditorWorkspace,
@@ -505,8 +494,7 @@ export async function writeFlight(database: IDBDatabase, flight: DecisionFlight,
       if (group === undefined) { transaction.abort(); return; }
       if (settlement === undefined) {
         metadata.put(flight);
-        groups.put({ ...group, acceptance_delivery: flight.problem === undefined
-          ? flight.settlement : { kind: "known_problem", ...flight.problem } });
+        groups.put({ ...group, acceptance_delivery: flight.settlement });
       } else {
         metadata.delete(flight.key);
         groups.put({ ...group, settlement });

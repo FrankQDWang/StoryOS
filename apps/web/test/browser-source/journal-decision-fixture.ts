@@ -8,6 +8,7 @@ import {
   createFlight, parsePreAdmissionAcceptanceProblem, writeFlight, type AcceptanceSettlement, type RejectionSettlement,
 } from "../../src/acceptance-journal.ts";
 import type { EditorReadyState } from "../../src/editor-types.ts";
+import { requestResult } from "../../src/indexed-db-request.ts";
 
 export const historyId = (kind: number, index: number) =>
   `018f0000-0000-7001-8${kind}00-${String(index).padStart(12, "0")}`;
@@ -17,8 +18,8 @@ export const historyId = (kind: number, index: number) =>
  * Acceptance `settled` has a conflicted response, `applied` the applied response of the Server, `refused` a refusal, and
  * `problem` a pre-admission problem. A Rejection
  * `settled` has a resolved response, `refused` a response that refuses it because the Operation is not pending,
- * `conflicted` a response with a changed head, and `problem` a pre-admission problem. `unsettled` keeps the flight of the decision, and `known problem` keeps it with the
- * HTTP 401 problem of a later attempt, so the Acceptance stays unsettled. `session problem` is the pre-admission
+ * `conflicted` a response with a changed head, and `problem` a pre-admission problem. `unsettled` keeps the flight of the decision, and `known problem` keeps it in the
+ * stored form of b277a50e for an HTTP 401 answer with no proof (#2186 rule 4), so the Acceptance stays unsettled. `session problem` is the pre-admission
  * problem `acceptance_session_ineligible`. `decision` gives the Proposal Revision and the Operation: two records with
  * the same `decision` are two attempts of one decision (#2183).
  */
@@ -111,11 +112,11 @@ export async function decide(workspace: EditorReadyState, index: number, proposa
         refusal_id: historyId(8, index), correlation_id: correlationId,
         reason: "invalid_challenge", boundary: "challenge",
         command_schema: request.command_schema,
-        refusal_profile_revision: "storyos.acceptance-refusal.release-1.v1",
+        refusal_profile_revision: "storyos.acceptance-refusal.fixed-fields.v1",
         client_contract_revision: partition.client_contract_revision,
         security_policy_revision: partition.security_policy_revision,
         limit_profile_revision: partition.limit_profile_revision,
-        challenge_rate_policy_revision: "storyos.challenge-rate.release-1.v1",
+        challenge_rate_policy_revision: "storyos.project-command-challenge-rate.fixed-window.v1",
         recorded_at: "2026-09-25T08:00:00.000Z" } }
         : { kind: "settled", response: {
           schema_id: "storyos.command.accept-proposal.response.v2",
@@ -137,8 +138,42 @@ export async function decide(workspace: EditorReadyState, index: number, proposa
         } } as AcceptanceSettlement;
   if (settlement !== undefined) await writeFlight(workspace.database, flight, settlement);
   if (outcome === "known problem") {
-    await writeFlight(workspace.database, { ...flight, settlement: "known_problem", problem: { status: 401,
-      code: "command_http_error", responseBody: JSON.stringify({ schema_id: "storyos.problem.v1",
-        code: "authentication_required", message: "Authentication is required." }) } });
+    await writeKnownProblemOfB277a50e(workspace, { status: 401, code: "command_http_error",
+      responseBody: JSON.stringify({ schema_id: "storyos.problem.v1", code: "authentication_required",
+        message: "Authentication is required." }) }, false, flight.key);
   }
+}
+
+/**
+ * Writes the stored form of `main` b277a50e for an HTTP error answer with no proof over a stored Acceptance or
+ * Rejection flight: the flight `known_problem` with its `problem`, and the group with the delivery `known_problem`
+ * (#2186 rule 4). `key` names the flight; with no `key`, the one flight of the Journal. With `stopped`, the last attempt
+ * row of the group stays `in_flight`: the page stopped between the write of the flight and the write of the attempt
+ * row.
+ */
+export async function writeKnownProblemOfB277a50e(workspace: EditorReadyState,
+  problem: { status: number; code: string; responseBody: string }, stopped = false, key?: string) {
+  const transaction = workspace.database.transaction(["metadata", "submission_groups", "transport_attempts"],
+    "readwrite");
+  const done = new Promise<void>((resolve, reject) => {
+    transaction.oncomplete = () => resolve();
+    transaction.onabort = () => reject(transaction.error ?? new Error("The write of the stored form failed"));
+  });
+  const metadata = transaction.objectStore("metadata");
+  const flights = (await requestResult(metadata.getAll()) as Record<string, unknown>[])
+    .filter((row) => typeof row.journal_submission_group_id === "string" && (key === undefined || row.key === key));
+  if (flights.length !== 1) throw new Error(`Expected one flight, found ${flights.length}`);
+  const [flight] = flights;
+  const groupId = flight!.journal_submission_group_id as string;
+  metadata.put({ ...flight, settlement: "known_problem", problem });
+  const groups = transaction.objectStore("submission_groups");
+  const group = await requestResult(groups.get(groupId)) as Record<string, unknown>;
+  groups.put({ ...group, acceptance_delivery: { kind: "known_problem", ...problem } });
+  if (stopped) {
+    const attempts = transaction.objectStore("transport_attempts");
+    const rows = (await requestResult(attempts.index("group").getAll(groupId)) as { attempt_ordinal: number }[])
+      .sort((left, right) => left.attempt_ordinal - right.attempt_ordinal);
+    attempts.put({ ...rows.at(-1), outcome: { kind: "in_flight" } });
+  }
+  await done;
 }
