@@ -393,10 +393,10 @@ export function createAssistantRequestRecord({
   /**
    * Calls a callback or a subscriber after the step has its result. Its error goes to `reportError`, and it does not
    * undo or stop the step (rule 2 of #2150). After the end, it calls only a callback that records a fact that exists
-   * (`fact`): `clearDraft` of a Run, and `onRecorded` of a command that went (rule 6).
+   * (`"evenAfterClose"`): `clearDraft` of a Run, and `onRecorded` of a command that the client sent (rule 6).
    */
-  const notify = (callback: () => unknown, fact = false) => {
-    if (closed && !fact) return;
+  const notify = (callback: () => unknown, when: "whileOpen" | "evenAfterClose" = "whileOpen") => {
+    if (closed && when === "whileOpen") return;
     try {
       callback();
     } catch (error) {
@@ -597,7 +597,7 @@ export function createAssistantRequestRecord({
     // The drawer of a Subrun gets each Run answer now, before the outcome of its read (ADR 0112).
     notify(onAnswer);
     // The Run exists, so its references go from the composer also after a lost acknowledgement.
-    notify(() => clearDraft(current.referenceKeys ?? []), true);
+    notify(() => clearDraft(current.referenceKeys ?? []), "evenAfterClose");
   };
 
   /**
@@ -807,7 +807,7 @@ export function createAssistantRequestRecord({
       startFollow(current, "idle");
       publish();
       notify(() => onNewExchange("send"));
-      notify(() => onRecorded?.(), true);
+      notify(() => onRecorded?.(), "evenAfterClose");
       let admitted: CreateAgentRunResponse;
       try {
         admitted = await command;
@@ -849,7 +849,7 @@ export function createAssistantRequestRecord({
       const reading = followOf(acknowledged).read("admission");
       publish();
       // The Run exists, so its references go from the composer also after the end of the module.
-      notify(() => clearDraft(current.referenceKeys ?? []), true);
+      notify(() => clearDraft(current.referenceKeys ?? []), "evenAfterClose");
       notify(onAdmitted);
       await reading;
     })();
