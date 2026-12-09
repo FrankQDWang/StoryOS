@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import type { GetAgentRunResponse } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import {
-  createAssistantRequestRecord, type RequestReference, type RequestSnapshot, type SendInput,
+  createAssistantRequestRecord, resultText, type RequestReference, type RequestSnapshot, type SendInput,
 } from "../../src/assistant-request-record.ts";
 import { runWatchFake } from "../browser-source/run-watch-fake.ts";
 
@@ -63,9 +63,9 @@ const openedChange = (run: object) => ({ ...run, decision: { ...CHANGE, location
 const SOURCE = { ...proposal, project_scope: scope, proposal: { ...proposal.proposal, proposal_id: PROPOSAL,
   source: { kind: "agent_run_decision", run_id: RUN, decision_id: id("112") } } };
 /** The read of a Conversation with one Run, `runId`: a settled Run, or a working Run with no result. */
-const conversationRead = (conversationId: string, runId: string, working = false) => ({ ...conversation,
-  project_scope: scope, conversation_id: conversationId, completeness: "complete",
-  runs: [{ ...conversation.runs[0], run_id: runId, chapter_id: CHAPTER, author_message: "Earlier.",
+const conversationRead = (conversationId: string, runId: string, working = false, message = "Earlier.") => ({
+  ...conversation, project_scope: scope, conversation_id: conversationId, completeness: "complete",
+  runs: [{ ...conversation.runs[0], run_id: runId, chapter_id: CHAPTER, author_message: message,
     ...working ? { status: "claimed", decision: { kind: "absent" }, results: [] } : {} }] });
 const otherRun = runRead("completed", { run_id: OTHER_RUN, conversation_id: OTHER, decision: DONE.decision });
 const DONE_NEW = { ...DONE, run_id: NEW_RUN };
@@ -366,13 +366,33 @@ async function settled(server: Server, storage?: Storage, hooks: Hooks = {}) {
 
 /** The two reads of the open of `OTHER`. `holdOpen` holds the read `late` and serves the read before it. */
 const OPEN_READS = [["the Conversation read", OPEN(OTHER)], ["the Run read of the newest Run", OTHER_RUN_READ]];
-function holdOpen(server: Server, late: string) {
-  if (late === OTHER_RUN_READ) server.serve(OPEN(OTHER), conversationRead(OTHER, OTHER_RUN));
+function holdOpen(server: Server, late: string, working = false) {
+  if (late === OTHER_RUN_READ) server.serve(OPEN(OTHER), conversationRead(OTHER, OTHER_RUN, working));
   return server.hold(late);
 }
 const openAnswer = (late: string) => late === OTHER_RUN_READ ? otherRun : conversationRead(OTHER, OTHER_RUN);
 const SETTLED_VIEW = { runId: RUN, conversationId: CONVERSATION, run: "completed", status: "", sending: false,
   opening: undefined };
+const WORKING_OTHER = { ...otherRun, status: "claimed", decision: { kind: "absent" } };
+/** What the panel shows of the record: the view, the author message, the answer, and the lines of the open. */
+const shownOf = (record: Handle) => {
+  const { reference, run } = record.module.snapshot();
+  return { view: record.view(), message: reference?.message, answer: run === undefined ? undefined : resultText(run),
+    opened: reference?.opened };
+};
+const LATER_SHOWN = { view: { ...SETTLED_VIEW, runId: NEW_RUN }, message: "Later.", answer: "Later answer.",
+  opened: { conversationId: CONVERSATION, firstRunId: NEW_RUN, truncated: false } };
+/** Selects `OTHER` with `late` held, then selects `CONVERSATION`, whose newest Run is now `NEW_RUN`. */
+async function selectTwice(server: Server, record: Handle, late: string, { working = false } = {}) {
+  const held = holdOpen(server, late, working);
+  server.serve(OPEN(CONVERSATION), conversationRead(CONVERSATION, NEW_RUN, false, "Later."));
+  server.serve(NEW_RUN_READ, { ...DONE_NEW, decision: { ...DONE.decision, text: "Later answer." } });
+  record.module.select(OTHER);
+  await until(() => held.state.asked);
+  const first = record.module.snapshot().reference?.correlationId;
+  record.module.select(CONVERSATION);
+  return { held, first };
+}
 
 describe("the open of a Conversation", () => {
   it.each(OPEN_READS)("shows the later selection when %s of the earlier selection answers after it", async (_, late) => {
@@ -472,6 +492,63 @@ describe("the open of a Conversation", () => {
         again: [OTHER_RUN_READ, OTHER_WATCH], unexpected: [] });
     });
 
+  it.each(OPEN_READS)("changes nothing when %s of the earlier selection fails after a later selection",
+    async (_, late) => {
+      const server = fakeServer();
+      const record = await settled(server);
+      const { held, first } = await selectTwice(server, record, late!);
+      await until(() => record.module.snapshot().reference?.correlationId !== first
+        && record.module.snapshot().opening === undefined);
+      const selected = shownOf(record);
+
+      held.give({ ...NOT_FOUND, code: "project_store_unavailable" }, 503);
+      await until(() => held.state.answered);
+      await quiet();
+
+      expect({ selected, shown: shownOf(record), openFailed: record.module.snapshot().openFailed,
+        stored: stored(record.storage)?.conversationId, served: server.served, unexpected: server.unexpected })
+        .toEqual({ selected: LATER_SHOWN, shown: LATER_SHOWN, openFailed: false, stored: CONVERSATION,
+          served: [RUN_READ, ...late === OTHER_RUN_READ ? [OPEN(OTHER)] : [], late, OPEN(CONVERSATION), NEW_RUN_READ],
+          unexpected: [] });
+    });
+
+  it("opens no Run Watch for the working newest Run of an earlier selection whose Run read answers after a later one",
+    async () => {
+      const server = fakeServer();
+      const record = await settled(server);
+      const { held, first } = await selectTwice(server, record, OTHER_RUN_READ, { working: true });
+      await until(() => record.module.snapshot().reference?.correlationId !== first
+        && record.module.snapshot().opening === undefined);
+
+      held.give(WORKING_OTHER);
+      await until(() => held.state.answered);
+      await quiet();
+
+      expect({ shown: shownOf(record), watches: server.watch.watches.length, served: server.served,
+        unexpected: server.unexpected }).toEqual({ shown: LATER_SHOWN, watches: 0,
+        served: [RUN_READ, OPEN(OTHER), OTHER_RUN_READ, OPEN(CONVERSATION), NEW_RUN_READ], unexpected: [] });
+    });
+
+  it("opens the Run Watch of the working newest Run of an open only after its Run read, and reads that Run one time",
+    async () => {
+      const server = fakeServer();
+      const record = await settled(server);
+      server.serve(OPEN(OTHER), conversationRead(OTHER, OTHER_RUN, true));
+      const held = server.hold(OTHER_RUN_READ);
+      server.watched(OTHER_WATCH);
+      record.module.select(OTHER);
+      await until(() => held.state.asked);
+      await quiet();
+      const reading = { served: [...server.served], open: server.watch.open };
+
+      held.give(WORKING_OTHER);
+      await until(() => server.watch.open === 1);
+
+      expect({ reading, served: server.served, run: record.view().run, unexpected: server.unexpected }).toEqual({
+        reading: { served: [RUN_READ, OPEN(OTHER), OTHER_RUN_READ], open: 0 },
+        served: [RUN_READ, OPEN(OTHER), OTHER_RUN_READ, OTHER_WATCH], run: "claimed", unexpected: [] });
+    });
+
   it.each(OPEN_READS)("applies no answer of %s after the end of the module", async (_, late) => {
     const server = fakeServer();
     const record = await settled(server);
@@ -543,6 +620,36 @@ describe("a send", () => {
         unexpected: [] });
     });
 
+  it.each([["the Challenge", CHALLENGE], ["the command", CREATE]])(
+    "opens one Run Watch after the Run read at `pageshow` for a working Run of a send when `pagehide` comes before %s "
+    + "answers", async (_, late) => {
+      const server = fakeServer();
+      const record = begin(server);
+      server.serve(TREE, treeRead);
+      if (late === CREATE) server.serve(CHALLENGE, challenge);
+      const held = server.hold(late!);
+      if (late === CHALLENGE) server.serve(CREATE, accepted);
+      record.send();
+      await until(() => held.state.asked);
+
+      record.page("pagehide");
+      if (late === CHALLENGE) held.give(challenge);
+      else held.give(admitted, 202);
+      await until(() => stored(record.storage)?.runId === NEW_RUN);
+      await quiet();
+      const hidden = { served: server.served.length, open: server.watch.open };
+      server.serve(NEW_RUN_READ, { ...DONE_NEW, status: "claimed", decision: { kind: "absent" } });
+      server.watched(`${NEW_RUN_READ}/watch`);
+      record.page("pageshow");
+      await until(() => server.watch.open === 1);
+      await quiet();
+
+      expect({ hidden, again: server.served.slice(hidden.served), open: server.watch.open,
+        status: record.module.snapshot().status, unexpected: server.unexpected }).toEqual({
+        hidden: { served: 3, open: 0 }, again: [NEW_RUN_READ, `${NEW_RUN_READ}/watch`], open: 1, status: "",
+        unexpected: [] });
+    });
+
   it("sends no command when the module ends during the wait of a Challenge rate limit", async () => {
     const server = fakeServer();
     const record = begin(server);
@@ -577,6 +684,24 @@ describe("a send", () => {
 
     expect({ served: server.served, stored: stored(record.storage), unexpected: server.unexpected })
       .toEqual({ served: [TREE, CHALLENGE], stored: null, unexpected: [] });
+  });
+
+  it("sends no command when the tree read answers after the Challenge and after the end of the module", async () => {
+    const server = fakeServer();
+    const record = begin(server);
+    const held = server.hold(TREE);
+    server.serve(CHALLENGE, challenge);
+    record.send();
+    await until(() => held.state.asked && server.served.includes(CHALLENGE));
+    await quiet();
+
+    record.close();
+    held.give(treeRead);
+    await until(() => held.state.answered);
+    await quiet();
+
+    expect({ served: [...server.served].sort(), stored: stored(record.storage), unexpected: server.unexpected })
+      .toEqual({ served: [TREE, CHALLENGE].sort(), stored: null, unexpected: [] });
   });
 
   it("shows the record of a send to the steps of the panel in the same step as its storage write", async () => {

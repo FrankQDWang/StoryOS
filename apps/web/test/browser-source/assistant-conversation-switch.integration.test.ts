@@ -560,20 +560,6 @@ it("keeps the stored request when an open read fails after the panel goes away",
     unused: panel.unused() }).toEqual({ stored, status: null, shown: B_SHOWN, unexpected: [], unused: [] });
 });
 
-it("changes nothing when the read of a selection fails after a later selection", async () => {
-  const panel = await openPanel({ conversations: [A, C], answers: { [A_READ]: SERVICE_UNAVAILABLE, [A3]: null,
-    [A3_SOURCES]: null }, held: [A_READ] });
-  await panel.select(A);
-  await panel.select(C);
-  const selected = { shown: panel.exchanges(), runId: panel.shownRunId() };
-  await panel.release(A_READ);
-
-  expect({ selected, status: panel.status(), shown: panel.exchanges(), runId: panel.shownRunId(),
-    lines: panel.lines(), unexpected: panel.unexpected, unused: panel.unused() }).toEqual({
-    selected: { shown: C_SHOWN, runId: RUNS[3]!.runId }, status: null, shown: C_SHOWN, runId: RUNS[3]!.runId,
-    lines: [], unexpected: [], unused: [] });
-});
-
 const runningRead = (status: string, decision: object) => () => jsonResponse({ ...agentRunFixture, project_scope: scope,
   run_id: RUNNING.runId, conversation_id: B, status, results: [], decision });
 // The Run settles with a Proposal that the editor gets with no Proposal read.
@@ -717,25 +703,8 @@ it("takes the events of the Run Watch of an opened Conversation when the browser
       unexpected: [], unused: [] });
   });
 
-// The follow of an opened Conversation starts only after the Run read of the open ended, so no Run read is open
-// together with its Run Watch. A Run read of an earlier selection that answers after a later selection starts nothing.
 const WORKING_A3 = () => jsonResponse({ ...agentRunFixture, project_scope: scope, run_id: RUNS[2]!.runId,
   conversation_id: A, results: [], status: "claimed", decision: { kind: "absent" } });
-
-it("opens the Run Watch of the working newest Run of an opened Conversation only after its Run read ended, and "
-  + "reads that Run one time", async () => {
-  let reads = 0;
-  const panel = await openPanel({ conversations: [A], rows: { [RUNS[2]!.runId]: "claimed" }, answers: {
-    [A3]: () => { reads += 1; return WORKING_A3(); }, [A3_SOURCES]: null } });
-  panel.hold(A3);
-  await panel.select(A);
-  const reading = { inFlight: panel.inFlight(), watching: panel.watching(), reads };
-  await panel.release(A3);
-
-  expect({ reading, watching: panel.watching(), reads, dispatch: panel.dispatch(), unexpected: panel.unexpected,
-    unused: panel.unused() }).toEqual({ reading: { inFlight: [A3], watching: 0, reads: 0 }, watching: 1, reads: 1,
-    dispatch: "claimed", unexpected: [], unused: [] });
-});
 
 // The decision in the review of the fix of round 3: a follow that starts between `pagehide` and `pageshow` starts in
 // the hidden step. It reads the Run at `pageshow`, and opens the Run Watch after that read.
@@ -756,20 +725,6 @@ it("opens no Run Watch for the working newest Run of a Conversation that opened 
     expect({ hidden, reads, unexpected: panel.unexpected, unused: panel.unused() })
       .toEqual({ hidden: { watching: 0, reads: 1 }, reads: 2, unexpected: [], unused: [] });
   });
-
-it("opens no Run Watch for the working newest Run of an earlier selection whose Run read answers after a later "
-  + "selection", async () => {
-  const panel = await openPanel({ conversations: [A, C], rows: { [RUNS[2]!.runId]: "claimed" }, answers: {
-    [A3]: WORKING_A3, [A3_SOURCES]: null } });
-  panel.hold(A3);
-  await panel.select(A);
-  await panel.select(C);
-  await panel.release(A3);
-
-  expect({ watching: panel.watching(), shown: panel.exchanges(), runId: panel.shownRunId(),
-    unexpected: panel.unexpected, unused: panel.unused() }).toEqual({ watching: 0, shown: C_SHOWN,
-    runId: RUNS[3]!.runId, unexpected: [], unused: [] });
-});
 
 // The first answer of an opened Conversation gets the check of the last outcome, as an event does: its Proposal read
 // gives nothing to the editor after a newer answer.
