@@ -334,6 +334,18 @@ async fn load_compaction_state(
     }))
 }
 
+/// The item identifiers of the stored Model Attempt record `payload`, in item order.
+pub(crate) fn item_ids(payload: &serde_json::Value) -> Vec<String> {
+    payload
+        .get("items")
+        .and_then(serde_json::Value::as_array)
+        .cloned()
+        .unwrap_or_default()
+        .iter()
+        .filter_map(|item| item.get("item_id")?.as_str().map(str::to_owned))
+        .collect()
+}
+
 /// The prior decision Attempt of the Conversation that a compaction summarizes, with the Context
 /// Assembly Manifest that its request disclosed.
 struct ChainSource {

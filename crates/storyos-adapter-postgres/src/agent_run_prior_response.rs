@@ -20,15 +20,16 @@ pub(crate) enum PriorKey<'a> {
 }
 
 /// One function call item of the prior response.
-struct PriorCall {
-    call_id: String,
-    name: String,
-    arguments: String,
+#[derive(Debug, Eq, PartialEq)]
+pub(crate) struct PriorCall {
+    pub(crate) call_id: String,
+    pub(crate) name: String,
+    pub(crate) arguments: String,
 }
 
 impl PriorCall {
     /// The call of the stored item `item`, or `None` for an item with no call identifier.
-    fn of(item: &serde_json::Value) -> Option<Self> {
+    pub(crate) fn of(item: &serde_json::Value) -> Option<Self> {
         let field = |key: &str| item.get(key).and_then(serde_json::Value::as_str);
         Some(Self {
             call_id: field("call_id")?.to_owned(),

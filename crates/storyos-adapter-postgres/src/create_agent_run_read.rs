@@ -116,13 +116,7 @@ pub(super) async fn load_agent_run(
                         .unwrap_or_default(),
                 ),
             },
-            items: payload
-                .as_ref()
-                .and_then(|value: &serde_json::Value| value.get("items"))
-                .and_then(serde_json::Value::as_array)
-                .map(Vec::as_slice)
-                .map(parse_items)
-                .unwrap_or_default(),
+            items: payload.as_ref().map(run_read_items).unwrap_or_default(),
             usage_kind: payload
                 .as_ref()
                 .and_then(|value| value.pointer("/usage/kind"))
@@ -207,13 +201,7 @@ pub(super) async fn load_agent_run(
             selection.payload.get("decision"),
             selection.continuation_binding_id,
         );
-        model.items = selection
-            .payload
-            .get("items")
-            .and_then(serde_json::Value::as_array)
-            .map(Vec::as_slice)
-            .map(parse_items)
-            .unwrap_or_default();
+        model.items = run_read_items(&selection.payload);
         model.usage_kind = selection
             .payload
             .pointer("/usage/kind")
@@ -372,6 +360,16 @@ fn parse_evidence(
             })
         })
         .collect()
+}
+
+/// The items of the stored Model Attempt record `payload`, as the Run read gives them.
+pub(crate) fn run_read_items(payload: &serde_json::Value) -> Vec<AgentRunStreamItem> {
+    payload
+        .get("items")
+        .and_then(serde_json::Value::as_array)
+        .map(Vec::as_slice)
+        .map(parse_items)
+        .unwrap_or_default()
 }
 
 fn parse_items(values: &[serde_json::Value]) -> Vec<AgentRunStreamItem> {

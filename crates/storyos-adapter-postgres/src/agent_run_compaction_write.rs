@@ -438,10 +438,7 @@ pub(super) fn compaction_source(source: &ChainSource) -> CompactionSource {
             .iter()
             .map(|item| (text(item, "source_class"), text(item, "source_version")))
             .collect(),
-        item_ids: list(&source.payload, "items")
-            .iter()
-            .filter_map(|item| item.get("item_id")?.as_str().map(str::to_owned))
-            .collect(),
+        item_ids: super::item_ids(&source.payload),
     }
 }
 

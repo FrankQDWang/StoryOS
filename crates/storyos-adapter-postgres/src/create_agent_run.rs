@@ -32,7 +32,7 @@ mod conversation_read;
 #[path = "agent_run_earlier_turns.rs"]
 pub(crate) mod earlier_turns;
 #[path = "create_agent_run_read.rs"]
-mod read;
+pub(crate) mod read;
 #[path = "create_agent_run_read_groups.rs"]
 mod read_groups;
 #[path = "create_agent_run_write.rs"]

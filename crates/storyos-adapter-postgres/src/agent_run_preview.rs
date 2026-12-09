@@ -42,16 +42,21 @@ pub(crate) async fn load(
         .map(serde_json::from_str)
         .transpose()
         .map_err(agent_run_parse_error)?;
-    let items: Vec<NativeStreamItem> = (items.as_ref().and_then(Value::as_array).into_iter())
-        .flatten()
-        .filter_map(stored_item)
-        .collect();
+    let items = preview_items(items.as_ref());
     Ok(
         RunPreview::of_items(&items).map(|preview| RunPreviewInspect {
             answer_text: preview.answer_text,
             change_texts: preview.change_texts,
         }),
     )
+}
+
+/// The items of the stored `items` value that the Run Preview reads.
+pub(crate) fn preview_items(items: Option<&Value>) -> Vec<NativeStreamItem> {
+    (items.and_then(Value::as_array).into_iter())
+        .flatten()
+        .filter_map(stored_item)
+        .collect()
 }
 
 /// The fields of one stored item that the Run Preview reads, in their original form. `None` for

@@ -1,0 +1,479 @@
+//! The result of each Rust reader of the stored output items of a Model Attempt, for each stored
+//! form: the forms that the writer writes, the forms of older writers, and damaged forms. Each
+//! expected value is the result of the reader before its items had one reader (#2168).
+
+use serde_json::{Value, json};
+use storyos_application::AgentRunStreamItem;
+use storyos_core::{NativeStreamItem, StreamItemRole, StreamItemState};
+
+use crate::agent_run_compaction::item_ids;
+use crate::agent_run_observation::encode_items;
+use crate::agent_run_preview::preview_items;
+use crate::agent_run_prior_response::PriorCall;
+use crate::agent_run_successor::tool_item;
+use crate::create_agent_run::read::run_read_items;
+
+/// A complete assistant message as the writer stores it.
+fn message() -> Value {
+    json!({
+        "item_id": "m1", "role": "assistant", "state": "complete", "phase": "complete",
+        "text": "Tide.", "summary": null, "call_id": null, "arguments": null, "refusal": null,
+        "native_type": "message", "name": null
+    })
+}
+
+/// A complete function call as the writer stores it.
+fn call() -> Value {
+    json!({
+        "item_id": "c1", "role": "tool", "state": "complete", "phase": "complete",
+        "text": null, "summary": null, "call_id": "call-1", "arguments": "{\"q\":1}",
+        "refusal": null, "native_type": "function_call", "name": "search"
+    })
+}
+
+fn with(mut item: Value, field: &str, value: Value) -> Value {
+    item[field] = value;
+    item
+}
+
+fn without(mut item: Value, field: &str) -> Value {
+    item.as_object_mut().unwrap().remove(field);
+    item
+}
+
+fn record(items: Vec<Value>) -> Value {
+    json!({ "items": items })
+}
+
+/// The text of a model with a backslash and U+0000.
+const MODEL_TEXT: &str = "a\\b\0c";
+/// `MODEL_TEXT` in its stored, escaped form.
+const STORED_TEXT: &str = "a\\\\b\\u0000c";
+
+/// An item whose `text`, `call_id`, `arguments`, and `name` have U+0000 and a backslash, as the
+/// writer stores it.
+fn escaped_item() -> Value {
+    encode_items(&[NativeStreamItem {
+        item_id: "e1".to_owned(),
+        role: StreamItemRole::Tool,
+        state: StreamItemState::Complete,
+        text: Some(MODEL_TEXT.to_owned()),
+        summary: None,
+        call_id: Some(MODEL_TEXT.to_owned()),
+        arguments: Some(MODEL_TEXT.to_owned()),
+        refusal: None,
+        native_type: Some("function_call".to_owned()),
+        name: Some(MODEL_TEXT.to_owned()),
+    }])[0]
+        .clone()
+}
+
+fn read_item(
+    item_id: &str,
+    role: &str,
+    state: &str,
+    phase: &str,
+    text: Option<&str>,
+) -> AgentRunStreamItem {
+    AgentRunStreamItem {
+        item_id: item_id.to_owned(),
+        role: role.to_owned(),
+        state: state.to_owned(),
+        phase: phase.to_owned(),
+        text: text.map(str::to_owned),
+        summary: None,
+        call_id: None,
+        arguments: None,
+        refusal: None,
+    }
+}
+
+#[test]
+fn reader_1_the_run_read_gives_each_field_as_it_is_stored() {
+    let complete = read_item("m1", "assistant", "complete", "complete", Some("Tide."));
+    let cases: Vec<(&str, Value, Vec<AgentRunStreamItem>)> = vec![
+        (
+            "the writer form",
+            record(vec![message()]),
+            vec![complete.clone()],
+        ),
+        (
+            "a missing field",
+            record(vec![without(message(), "text")]),
+            vec![read_item("m1", "assistant", "complete", "complete", None)],
+        ),
+        (
+            "a missing item_id and role",
+            record(vec![without(without(message(), "item_id"), "role")]),
+            vec![read_item("", "", "complete", "complete", Some("Tide."))],
+        ),
+        (
+            "fields that are not strings",
+            record(vec![with(
+                with(message(), "text", json!(5)),
+                "role",
+                json!(7),
+            )]),
+            vec![read_item("m1", "", "complete", "complete", None)],
+        ),
+        (
+            "a role that is not assistant or tool",
+            record(vec![with(message(), "role", json!("hosted"))]),
+            vec![read_item(
+                "m1",
+                "hosted",
+                "complete",
+                "complete",
+                Some("Tide."),
+            )],
+        ),
+        (
+            "a state that the writer does not write",
+            record(vec![with(
+                with(message(), "state", json!("streaming")),
+                "phase",
+                json!("streaming"),
+            )]),
+            vec![read_item(
+                "m1",
+                "assistant",
+                "streaming",
+                "streaming",
+                Some("Tide."),
+            )],
+        ),
+        (
+            "an item with no phase",
+            record(vec![without(
+                with(message(), "state", json!("failed")),
+                "phase",
+            )]),
+            vec![read_item(
+                "m1",
+                "assistant",
+                "failed",
+                "failed",
+                Some("Tide."),
+            )],
+        ),
+        (
+            "a phase that is not the state",
+            record(vec![with(message(), "phase", json!("commentary"))]),
+            vec![read_item(
+                "m1",
+                "assistant",
+                "complete",
+                "commentary",
+                Some("Tide."),
+            )],
+        ),
+        (
+            "an item that is not an object",
+            record(vec![json!(7), message()]),
+            vec![read_item("", "", "", "", None), complete.clone()],
+        ),
+        ("missing items", json!({}), vec![]),
+        (
+            "items that are not an array",
+            json!({"items": message()}),
+            vec![],
+        ),
+        ("no record", Value::Null, vec![]),
+    ];
+    for (form, payload, expected) in cases {
+        assert_eq!(run_read_items(&payload), expected, "{form}");
+    }
+}
+
+#[test]
+fn reader_1_the_run_read_gives_an_escaped_text_in_its_stored_form() {
+    let items = run_read_items(&record(vec![escaped_item()]));
+    assert_eq!(items.len(), 1);
+    assert_eq!(items[0].text.as_deref(), Some(STORED_TEXT));
+    assert_eq!(items[0].call_id.as_deref(), Some(STORED_TEXT));
+    assert_eq!(items[0].arguments.as_deref(), Some(STORED_TEXT));
+}
+
+fn preview(item_id: &str, role: StreamItemRole, text: Option<&str>) -> NativeStreamItem {
+    NativeStreamItem {
+        item_id: item_id.to_owned(),
+        role,
+        state: StreamItemState::Provisional,
+        text: text.map(str::to_owned),
+        summary: None,
+        call_id: None,
+        arguments: None,
+        refusal: None,
+        native_type: Some("message".to_owned()),
+        name: None,
+    }
+}
+
+#[test]
+fn reader_2_the_run_preview_gives_the_original_text_and_drops_an_item_with_an_unknown_role() {
+    let complete = preview("m1", StreamItemRole::Assistant, Some("Tide."));
+    let cases: Vec<(&str, Value, Vec<NativeStreamItem>)> = vec![
+        (
+            "the writer form",
+            json!([message()]),
+            vec![complete.clone()],
+        ),
+        (
+            "a missing field",
+            json!([without(without(message(), "text"), "item_id")]),
+            vec![preview("", StreamItemRole::Assistant, None)],
+        ),
+        (
+            "a field that is not a string",
+            json!([with(message(), "text", json!(5))]),
+            vec![preview("m1", StreamItemRole::Assistant, None)],
+        ),
+        (
+            "a role that is not a string",
+            json!([with(message(), "role", json!(7))]),
+            vec![],
+        ),
+        (
+            "a missing role",
+            json!([without(message(), "role")]),
+            vec![],
+        ),
+        (
+            "a role that is not assistant or tool",
+            json!([with(message(), "role", json!("hosted"))]),
+            vec![],
+        ),
+        (
+            "a state that the writer does not write",
+            json!([with(message(), "state", json!("streaming"))]),
+            vec![complete.clone()],
+        ),
+        (
+            "an item with no phase",
+            json!([without(message(), "phase")]),
+            vec![complete.clone()],
+        ),
+        (
+            "an item that is not an object",
+            json!([7, message()]),
+            vec![complete.clone()],
+        ),
+        ("items that are not an array", message(), vec![]),
+        ("JSON null items", Value::Null, vec![]),
+    ];
+    for (form, items, expected) in cases {
+        assert_eq!(preview_items(Some(&items)), expected, "{form}");
+    }
+    assert_eq!(preview_items(None), vec![], "missing items");
+}
+
+#[test]
+fn reader_2_the_run_preview_undoes_the_escape_and_keeps_a_lone_backslash() {
+    let items = preview_items(Some(&json!([escaped_item()])));
+    assert_eq!(items.len(), 1);
+    assert_eq!(items[0].text.as_deref(), Some(MODEL_TEXT));
+    assert_eq!(items[0].arguments.as_deref(), Some(MODEL_TEXT));
+    assert_eq!(items[0].name.as_deref(), Some(MODEL_TEXT));
+    assert_eq!(
+        items[0].call_id, None,
+        "the Run Preview reads no call identifier"
+    );
+    // A damaged escaped form: a backslash before another character stays one backslash.
+    let damaged = with(
+        with(message(), "text", json!("a\\x\\\\y")),
+        "escaped_fields",
+        json!(["text"]),
+    );
+    assert_eq!(
+        preview_items(Some(&json!([damaged])))[0].text.as_deref(),
+        Some("a\\x\\y")
+    );
+    // An `escaped_fields` value that is not an array names no field.
+    let unnamed = with(
+        with(message(), "text", json!("a\\\\y")),
+        "escaped_fields",
+        json!("text"),
+    );
+    assert_eq!(
+        preview_items(Some(&json!([unnamed])))[0].text.as_deref(),
+        Some("a\\\\y")
+    );
+}
+
+fn prior(call_id: &str, name: &str, arguments: &str) -> Option<PriorCall> {
+    Some(PriorCall {
+        call_id: call_id.to_owned(),
+        name: name.to_owned(),
+        arguments: arguments.to_owned(),
+    })
+}
+
+#[test]
+fn reader_3_a_prior_call_needs_a_call_identifier_and_reads_no_role_or_state() {
+    let complete = prior("call-1", "search", "{\"q\":1}");
+    let cases: Vec<(&str, Value, Option<PriorCall>)> = vec![
+        ("the writer form", call(), complete),
+        (
+            "a missing call identifier",
+            without(call(), "call_id"),
+            None,
+        ),
+        (
+            "a call identifier that is not a string",
+            with(call(), "call_id", json!(7)),
+            None,
+        ),
+        (
+            "a missing name and arguments",
+            without(without(call(), "name"), "arguments"),
+            prior("call-1", "", ""),
+        ),
+        (
+            "arguments that are not a string",
+            with(call(), "arguments", json!({"q": 1})),
+            prior("call-1", "search", ""),
+        ),
+        (
+            "a role that is not assistant or tool",
+            with(call(), "role", json!("hosted")),
+            prior("call-1", "search", "{\"q\":1}"),
+        ),
+        (
+            "a state that the writer does not write",
+            with(call(), "state", json!("streaming")),
+            prior("call-1", "search", "{\"q\":1}"),
+        ),
+        (
+            "an item with no phase",
+            without(call(), "phase"),
+            prior("call-1", "search", "{\"q\":1}"),
+        ),
+        ("an item that is not an object", json!(7), None),
+    ];
+    for (form, item, expected) in cases {
+        assert_eq!(PriorCall::of(&item), expected, "{form}");
+    }
+}
+
+#[test]
+fn reader_3_a_prior_call_gives_an_escaped_text_in_its_stored_form() {
+    assert_eq!(
+        PriorCall::of(&escaped_item()),
+        prior(STORED_TEXT, STORED_TEXT, STORED_TEXT)
+    );
+}
+
+#[test]
+fn reader_4_a_tool_item_is_an_item_whose_role_is_the_string_tool() {
+    let cases: Vec<(&str, Value, bool)> = vec![
+        ("the writer form of a tool item", record(vec![call()]), true),
+        (
+            "the writer form of a message",
+            record(vec![message()]),
+            false,
+        ),
+        (
+            "a missing role",
+            record(vec![without(call(), "role")]),
+            false,
+        ),
+        (
+            "a role that is not a string",
+            record(vec![with(call(), "role", json!(7))]),
+            false,
+        ),
+        (
+            "a role that is not assistant or tool",
+            record(vec![with(call(), "role", json!("hosted"))]),
+            false,
+        ),
+        (
+            "a state that the writer does not write",
+            record(vec![with(call(), "state", json!("streaming"))]),
+            true,
+        ),
+        (
+            "an item with no phase",
+            record(vec![without(call(), "phase")]),
+            true,
+        ),
+        (
+            "an item that is not an object",
+            record(vec![json!(7)]),
+            false,
+        ),
+        ("missing items", json!({}), false),
+        (
+            "items that are not an array",
+            json!({"items": call()}),
+            false,
+        ),
+    ];
+    for (form, payload, expected) in cases {
+        assert_eq!(tool_item(&payload), expected, "{form}");
+    }
+}
+
+#[test]
+fn reader_5_the_item_identifiers_keep_each_string_in_its_stored_form() {
+    let cases: Vec<(&str, Value, Vec<&str>)> = vec![
+        (
+            "the writer form",
+            record(vec![message(), call()]),
+            vec!["m1", "c1"],
+        ),
+        (
+            "a missing item_id",
+            record(vec![without(message(), "item_id"), call()]),
+            vec!["c1"],
+        ),
+        (
+            "an item_id that is not a string",
+            record(vec![with(message(), "item_id", json!(7))]),
+            vec![],
+        ),
+        (
+            "an empty item_id",
+            record(vec![with(message(), "item_id", json!(""))]),
+            vec![""],
+        ),
+        (
+            "a role that is not assistant or tool",
+            record(vec![with(message(), "role", json!("hosted"))]),
+            vec!["m1"],
+        ),
+        (
+            "a state that the writer does not write",
+            record(vec![with(message(), "state", json!("streaming"))]),
+            vec!["m1"],
+        ),
+        (
+            "an item with no phase",
+            record(vec![without(message(), "phase")]),
+            vec!["m1"],
+        ),
+        (
+            "an item that is not an object",
+            record(vec![json!(7), call()]),
+            vec!["c1"],
+        ),
+        ("missing items", json!({}), vec![]),
+        (
+            "items that are not an array",
+            json!({"items": message()}),
+            vec![],
+        ),
+    ];
+    for (form, payload, expected) in cases {
+        assert_eq!(item_ids(&payload), expected, "{form}");
+    }
+    let escaped = encode_items(&[NativeStreamItem {
+        item_id: MODEL_TEXT.to_owned(),
+        ..preview("", StreamItemRole::Assistant, Some("Tide."))
+    }]);
+    assert_eq!(
+        item_ids(&json!({"items": escaped})),
+        vec![STORED_TEXT],
+        "an escaped item_id"
+    );
+}
