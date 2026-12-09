@@ -337,7 +337,6 @@ async fn load_compaction_state(
 /// The item identifiers of the stored Model Attempt record `payload`, in item order.
 pub(crate) fn item_ids(payload: &serde_json::Value) -> Vec<String> {
     crate::model_attempt_items::stored_items(payload)
-        .into_iter()
         .filter_map(|item| Some(item.item_id?.stored_form().to_owned()))
         .collect()
 }

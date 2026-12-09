@@ -5,18 +5,18 @@ use super::{ItemText, StoredItem, StoredRole, StoredState, encode_items, items_o
 /// The item of the model that `item` holds, or `None` when its role or state is not one that the
 /// writer writes, or when its phase is not its state.
 fn model_item(item: &StoredItem) -> Option<NativeStreamItem> {
-    let state = match item.state.as_ref()? {
-        StoredState::Known(state) => *state,
+    let state = match item.state? {
+        StoredState::Known(state) => state,
         StoredState::Other(_) => return None,
     };
     if item.phase != Some(StoredState::Known(state)) {
         return None;
     }
-    let text = |field: &Option<ItemText>| field.as_ref().map(|text| text.original().to_owned());
+    let text = |field: &Option<ItemText>| field.map(|text| text.original().into_owned());
     Some(NativeStreamItem {
         item_id: text(&item.item_id)?,
-        role: match item.role.as_ref()? {
-            StoredRole::Known(role) => *role,
+        role: match item.role? {
+            StoredRole::Known(role) => role,
             StoredRole::Other(_) => return None,
         },
         state,
@@ -32,8 +32,7 @@ fn model_item(item: &StoredItem) -> Option<NativeStreamItem> {
 
 fn round_trip(items: &[NativeStreamItem]) -> Vec<Option<NativeStreamItem>> {
     items_of(Some(&encode_items(items)))
-        .iter()
-        .map(model_item)
+        .map(|item| model_item(&item))
         .collect()
 }
 
@@ -104,22 +103,54 @@ fn the_reader_gives_each_text_field_that_the_writer_got() {
 }
 
 #[test]
+fn the_reader_gives_each_text_field_its_own_value() {
+    // Only `text` and `arguments` have U+0000, so only they are escaped. `summary` has the literal
+    // characters of an escape, and `refusal` has a lone backslash: they stay as they are.
+    let given = NativeStreamItem {
+        item_id: "item".to_owned(),
+        role: StreamItemRole::Tool,
+        state: StreamItemState::Incomplete,
+        text: Some("text\0\\".to_owned()),
+        summary: Some("summary\\u0000".to_owned()),
+        call_id: Some("call".to_owned()),
+        arguments: Some("\0arguments".to_owned()),
+        refusal: Some("refusal\\".to_owned()),
+        native_type: Some("function_call".to_owned()),
+        name: Some("name".to_owned()),
+    };
+    let record = encode_items(std::slice::from_ref(&given));
+    let stored = items_of(Some(&record)).next().unwrap();
+    assert_eq!(model_item(&stored), Some(given));
+    let stored_form = |text: Option<ItemText<'_>>| text.map(|text| text.stored_form().to_owned());
+    assert_eq!(stored_form(stored.text).as_deref(), Some("text\\u0000\\\\"));
+    assert_eq!(
+        stored_form(stored.summary).as_deref(),
+        Some("summary\\u0000")
+    );
+    assert_eq!(
+        stored_form(stored.arguments).as_deref(),
+        Some("\\u0000arguments")
+    );
+    assert_eq!(stored_form(stored.refusal).as_deref(), Some("refusal\\"));
+}
+
+#[test]
 fn the_stored_form_of_a_text_with_u0000_is_the_escaped_form() {
-    let stored = items_of(Some(&encode_items(&[item(
+    let escaped = encode_items(&[item(
         StreamItemRole::Assistant,
         StreamItemState::Complete,
         Some("a\\b\0c"),
-    )])));
-    let text = stored[0].text.as_ref().unwrap();
+    )]);
+    let text = items_of(Some(&escaped)).next().unwrap().text.unwrap();
     assert_eq!(text.original(), "a\\b\0c");
     assert_eq!(text.stored_form(), "a\\\\b\\u0000c");
-    let plain = items_of(Some(&encode_items(&[item(
+    let plain = encode_items(&[item(
         StreamItemRole::Assistant,
         StreamItemState::Complete,
         Some("a\\b"),
-    )])));
-    let text = plain[0].text.as_ref().unwrap();
-    assert_eq!((text.original(), text.stored_form()), ("a\\b", "a\\b"));
+    )]);
+    let text = items_of(Some(&plain)).next().unwrap().text.unwrap();
+    assert_eq!((&*text.original(), text.stored_form()), ("a\\b", "a\\b"));
 }
 
 #[test]

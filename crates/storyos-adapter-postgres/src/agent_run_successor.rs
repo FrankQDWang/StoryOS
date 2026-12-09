@@ -74,7 +74,6 @@ pub(crate) fn conditions(
 /// Whether the stored Model Attempt record `payload` has a committed Tool item.
 pub(crate) fn tool_item(payload: &serde_json::Value) -> bool {
     crate::model_attempt_items::stored_items(payload)
-        .iter()
         .any(|item| item.role == Some(StoredRole::Known(storyos_core::StreamItemRole::Tool)))
 }
 

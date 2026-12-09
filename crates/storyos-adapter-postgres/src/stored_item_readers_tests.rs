@@ -117,6 +117,36 @@ fn reader_1_the_run_read_gives_each_field_as_it_is_stored() {
             vec![read_item("m1", "", "complete", "complete", None)],
         ),
         (
+            "a missing state",
+            record(vec![without(message(), "state")]),
+            vec![read_item("m1", "assistant", "", "complete", Some("Tide."))],
+        ),
+        (
+            "a missing state and phase",
+            record(vec![without(without(message(), "state"), "phase")]),
+            vec![read_item("m1", "assistant", "", "", Some("Tide."))],
+        ),
+        (
+            "a state that is not a string",
+            record(vec![with(message(), "state", json!(7))]),
+            vec![read_item("m1", "assistant", "", "complete", Some("Tide."))],
+        ),
+        (
+            "a phase that is not a string",
+            record(vec![with(
+                with(message(), "state", json!("failed")),
+                "phase",
+                json!(7),
+            )]),
+            vec![read_item(
+                "m1",
+                "assistant",
+                "failed",
+                "failed",
+                Some("Tide."),
+            )],
+        ),
+        (
             "a role that is not assistant or tool",
             record(vec![with(message(), "role", json!("hosted"))]),
             vec![read_item(
@@ -407,6 +437,16 @@ fn reader_4_a_tool_item_is_an_item_whose_role_is_the_string_tool() {
             "items that are not an array",
             json!({"items": call()}),
             false,
+        ),
+        (
+            "a tool item with escaped fields",
+            record(vec![escaped_item()]),
+            true,
+        ),
+        (
+            "a message after a tool item",
+            record(vec![call(), message()]),
+            true,
         ),
     ];
     for (form, payload, expected) in cases {

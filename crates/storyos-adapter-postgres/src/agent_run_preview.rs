@@ -57,9 +57,8 @@ pub(crate) async fn load(
 /// each field. An item with an unknown role gives no item.
 pub(crate) fn preview_items(items: Option<&Value>) -> Vec<NativeStreamItem> {
     crate::model_attempt_items::items_of(items)
-        .into_iter()
         .filter_map(|item| {
-            let text = |field: Option<ItemText>| field.map(|text| text.original().to_owned());
+            let text = |field: Option<ItemText>| field.map(|text| text.original().into_owned());
             Some(NativeStreamItem {
                 role: match item.role? {
                     StoredRole::Known(role) => role,

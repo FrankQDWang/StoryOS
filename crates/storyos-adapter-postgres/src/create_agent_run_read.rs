@@ -367,7 +367,6 @@ fn parse_evidence(
 /// field in its stored form.
 pub(crate) fn run_read_items(payload: &serde_json::Value) -> Vec<AgentRunStreamItem> {
     crate::model_attempt_items::stored_items(payload)
-        .into_iter()
         .map(|item| {
             let text = |field: Option<ItemText>| field.map(|text| text.stored_form().to_owned());
             let state = item

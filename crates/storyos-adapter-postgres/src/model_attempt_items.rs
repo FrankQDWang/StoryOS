@@ -1,6 +1,8 @@
 //! The stored form of the output items of a Model Attempt: the one writer and the one reader of
 //! an item at the key `items` of the stored record.
 
+use std::borrow::Cow;
+
 use serde_json::Value;
 use storyos_core::{NativeStreamItem, StreamItemRole, StreamItemState};
 
@@ -106,105 +108,102 @@ fn storable_text(text: Option<&str>) -> Option<(String, bool)> {
 }
 
 /// The role of a stored item. An older writer wrote other roles.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub(crate) enum StoredRole {
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum StoredRole<'a> {
     Known(StreamItemRole),
-    Other(String),
+    Other(&'a str),
 }
 
 /// The state or the phase of a stored item.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub(crate) enum StoredState {
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum StoredState<'a> {
     Known(StreamItemState),
-    Other(String),
+    Other(&'a str),
 }
 
-impl StoredRole {
+impl<'a> StoredRole<'a> {
     /// The role as the record stores it.
-    pub(crate) fn stored_form(&self) -> &str {
-        match self {
-            Self::Known(role) => role_name(*role),
+    pub(crate) fn stored_form(&self) -> &'a str {
+        match *self {
+            Self::Known(role) => role_name(role),
             Self::Other(name) => name,
         }
     }
 }
 
-impl StoredState {
+impl<'a> StoredState<'a> {
     /// The state as the record stores it.
-    pub(crate) fn stored_form(&self) -> &str {
-        match self {
-            Self::Known(state) => state_name(*state),
+    pub(crate) fn stored_form(&self) -> &'a str {
+        match *self {
+            Self::Known(state) => state_name(state),
             Self::Other(name) => name,
         }
     }
 }
 
 /// One text field of a stored item.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub(crate) struct ItemText {
-    original: String,
-    stored: String,
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) struct ItemText<'a> {
+    stored: &'a str,
+    escaped: bool,
 }
 
-impl ItemText {
+impl<'a> ItemText<'a> {
     /// The text of the model, with the escape undone.
-    pub(crate) fn original(&self) -> &str {
-        &self.original
+    pub(crate) fn original(&self) -> Cow<'a, str> {
+        if self.escaped {
+            Cow::Owned(unescape(self.stored))
+        } else {
+            Cow::Borrowed(self.stored)
+        }
     }
 
     /// The text as the record stores it: the escaped form for a text with U+0000.
-    pub(crate) fn stored_form(&self) -> &str {
-        &self.stored
+    pub(crate) fn stored_form(&self) -> &'a str {
+        self.stored
     }
 }
 
 /// One stored item. A field that is missing or that does not have the type that the writer
 /// writes is `None`.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub(crate) struct StoredItem {
-    pub item_id: Option<ItemText>,
-    pub role: Option<StoredRole>,
-    pub state: Option<StoredState>,
-    pub phase: Option<StoredState>,
-    pub text: Option<ItemText>,
-    pub summary: Option<ItemText>,
-    pub call_id: Option<ItemText>,
-    pub arguments: Option<ItemText>,
-    pub refusal: Option<ItemText>,
-    pub native_type: Option<ItemText>,
-    pub name: Option<ItemText>,
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) struct StoredItem<'a> {
+    pub item_id: Option<ItemText<'a>>,
+    pub role: Option<StoredRole<'a>>,
+    pub state: Option<StoredState<'a>>,
+    pub phase: Option<StoredState<'a>>,
+    pub text: Option<ItemText<'a>>,
+    pub summary: Option<ItemText<'a>>,
+    pub call_id: Option<ItemText<'a>>,
+    pub arguments: Option<ItemText<'a>>,
+    pub refusal: Option<ItemText<'a>>,
+    pub native_type: Option<ItemText<'a>>,
+    pub name: Option<ItemText<'a>>,
 }
 
-/// The items of the stored Model Attempt record `record`. Missing items, or items that are not an
-/// array, give no item.
-pub(crate) fn stored_items(record: &Value) -> Vec<StoredItem> {
+/// The items of the stored Model Attempt record `record`, in item order. Missing items, or items
+/// that are not an array, give no item.
+pub(crate) fn stored_items(record: &Value) -> impl Iterator<Item = StoredItem<'_>> {
     items_of(record.get("items"))
 }
 
-/// The items of the stored `items` value.
-pub(crate) fn items_of(items: Option<&Value>) -> Vec<StoredItem> {
-    (items.and_then(Value::as_array).into_iter())
+/// The items of the stored `items` value, in item order.
+pub(crate) fn items_of(items: Option<&Value>) -> impl Iterator<Item = StoredItem<'_>> {
+    items
+        .and_then(Value::as_array)
+        .into_iter()
         .flatten()
         .map(stored_item)
-        .collect()
 }
 
 /// The typed item of one stored item. An item that is not an object has no field.
-pub(crate) fn stored_item(item: &Value) -> StoredItem {
+pub(crate) fn stored_item(item: &Value) -> StoredItem<'_> {
     let string = |field: &str| item.get(field).and_then(Value::as_str);
+    let escaped_fields = item.get("escaped_fields").and_then(Value::as_array);
     let text = |field: &str| {
-        let stored = string(field)?;
-        let escaped = item
-            .get("escaped_fields")
-            .and_then(Value::as_array)
-            .is_some_and(|fields| fields.iter().any(|name| name == field));
         Some(ItemText {
-            original: if escaped {
-                unescape(stored)
-            } else {
-                stored.to_owned()
-            },
-            stored: stored.to_owned(),
+            stored: string(field)?,
+            escaped: escaped_fields.is_some_and(|fields| fields.iter().any(|name| name == field)),
         })
     };
     let state = |field: &str| {
@@ -212,7 +211,7 @@ pub(crate) fn stored_item(item: &Value) -> StoredItem {
             STATES
                 .into_iter()
                 .find(|state| state_name(*state) == name)
-                .map_or_else(|| StoredState::Other(name.to_owned()), StoredState::Known)
+                .map_or(StoredState::Other(name), StoredState::Known)
         })
     };
     StoredItem {
@@ -221,7 +220,7 @@ pub(crate) fn stored_item(item: &Value) -> StoredItem {
             ROLES
                 .into_iter()
                 .find(|role| role_name(*role) == name)
-                .map_or_else(|| StoredRole::Other(name.to_owned()), StoredRole::Known)
+                .map_or(StoredRole::Other(name), StoredRole::Known)
         }),
         state: state("state"),
         phase: state("phase"),
