@@ -196,6 +196,20 @@ pub(crate) fn items_of(items: Option<&Value>) -> impl Iterator<Item = StoredItem
         .map(stored_item)
 }
 
+/// The text that a SQL reader gives for one field of a stored item. `fields` is the JSON text of
+/// the item fields that `field` reads, and `sql_text` is the text of the field from the SQL
+/// operator `->>`. A string field gives the text of the model. Another value, or fields that do
+/// not parse, give `sql_text`.
+pub(crate) fn sql_field_text(
+    fields: &str,
+    field: for<'a> fn(StoredItem<'a>) -> Option<ItemText<'a>>,
+    sql_text: String,
+) -> String {
+    (serde_json::from_str::<Value>(fields).ok())
+        .and_then(|item| field(stored_item(&item)).map(|text| text.original().into_owned()))
+        .unwrap_or(sql_text)
+}
+
 /// The typed item of one stored item. An item that is not an object has no field.
 pub(crate) fn stored_item(item: &Value) -> StoredItem<'_> {
     let string = |field: &str| item.get(field).and_then(Value::as_str);

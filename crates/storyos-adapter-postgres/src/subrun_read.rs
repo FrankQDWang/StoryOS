@@ -104,7 +104,9 @@ pub(crate) async fn read(
     // Stored form: the join compares the `call_id` of an item with the stored ToolCall `call_id`.
     let texts = client
         .query(
-            "SELECT attempt.decision_position::text, item::text,
+            "SELECT attempt.decision_position::text,
+                    jsonb_build_object('text', item->'text',
+                                       'escaped_fields', item->'escaped_fields')::text,
                     (SELECT COALESCE(min(call.call_position), 2147483647)
                        FROM jsonb_array_elements(attempt.payload->'items')
                             WITH ORDINALITY AS later(other, place)
@@ -112,7 +114,7 @@ pub(crate) async fn read(
                          ON (call.owner_user_id, call.project_id, call.model_attempt_id, call.call_id)
                           = (attempt.owner_user_id, attempt.project_id, attempt.model_attempt_id,
                              later.other->>'call_id')
-                      WHERE later.place > entry.place)::text
+                      WHERE later.place > entry.place)::text, item->>'text'
                FROM storyos.model_attempts AS attempt,
                     jsonb_array_elements(attempt.payload->'items') WITH ORDINALITY AS entry(item, place)
               WHERE attempt.owner_user_id = $1::text::uuid AND attempt.project_id = $2::text::uuid
@@ -130,9 +132,8 @@ pub(crate) async fn read(
     let texts = (texts.iter())
         .map(|row| {
             let before = position(row.get(/*idx*/ 2))?;
-            let item: serde_json::Value =
-                serde_json::from_str(row.get(/*idx*/ 1)).map_err(|_| damaged())?;
-            Ok((position(row.get(/*idx*/ 0))?, before, subrun_text(&item)))
+            let text = subrun_text(row.get(/*idx*/ 1), row.get(/*idx*/ 3));
+            Ok((position(row.get(/*idx*/ 0))?, before, text))
         })
         .collect::<Result<Vec<(u64, u64, String)>, CreateAgentRunError>>()?;
     let revisions = [
@@ -174,13 +175,10 @@ fn position(text: &str) -> Result<u64, CreateAgentRunError> {
     text.parse().map_err(agent_run_parse_error)
 }
 
-/// The text of the stored assistant item `item`, as the read gives it to the author: the text of
-/// the model. A text that is not a string gives its JSON text, as the SQL operator `->>` gives it.
-pub(crate) fn subrun_text(item: &serde_json::Value) -> String {
-    match crate::model_attempt_items::stored_item(item).text {
-        Some(text) => text.original().into_owned(),
-        None => item["text"].to_string(),
-    }
+/// The text of a stored assistant item, as the read gives it to the author: the text of the
+/// model. `fields` and `sql_text` are as `sql_field_text` reads them.
+pub(crate) fn subrun_text(fields: &str, sql_text: String) -> String {
+    crate::model_attempt_items::sql_field_text(fields, |item| item.text, sql_text)
 }
 
 fn damaged() -> CreateAgentRunError {

@@ -57,9 +57,12 @@ async fn prior_function_call(
     claim: &ClaimedAgentRun,
     run: &RunPhaseRow,
 ) -> Result<Option<(String, String)>, CompleteAgentRunError> {
-    let Some(row) = client
+    Ok(client
         .query_opt(
-            "SELECT attempt.payload->>'response_reference', item::text
+            "SELECT attempt.payload->>'response_reference',
+                    jsonb_build_object('call_id', item->'call_id',
+                                       'escaped_fields', item->'escaped_fields')::text,
+                    item->>'call_id'
                FROM storyos.model_attempts AS attempt
                JOIN storyos.agent_runs AS prior
                  ON (prior.owner_user_id, prior.project_id, prior.run_id) =
@@ -75,7 +78,7 @@ async fn prior_function_call(
                 AND attempt.conversation_id = $3::text::uuid
                 AND attempt.payload->>'tool_qualification' = $4
                 AND attempt.payload->>'response_reference' IS NOT NULL
-                AND item->>'native_type' = 'function_call' AND jsonb_typeof(item->'call_id') = 'string'
+                AND item->>'native_type' = 'function_call' AND item->>'call_id' IS NOT NULL
                 AND prior.model_registration_revision::text = $5
                 AND binding.processing_destination_identity::text = $6
               ORDER BY attempt.model_attempt_id DESC
@@ -91,18 +94,16 @@ async fn prior_function_call(
         )
         .await
         .map_err(complete_unavailable)?
-    else {
-        return Ok(None);
-    };
-    let item: serde_json::Value =
-        serde_json::from_str(row.get(/*idx*/ 1)).map_err(complete_unavailable)?;
-    Ok(probe_call_id(&item).map(|call_id| (row.get(/*idx*/ 0), call_id)))
+        .map(|row| {
+            let call_id = probe_call_id(row.get(/*idx*/ 1), row.get(/*idx*/ 2));
+            (row.get(/*idx*/ 0), call_id)
+        }))
 }
 
-/// The call ID of the stored function call item `item`, as the model gave it: the function output
-/// probe sends it to the model.
-pub(crate) fn probe_call_id(item: &serde_json::Value) -> Option<String> {
-    (crate::model_attempt_items::stored_item(item).call_id).map(|id| id.original().into_owned())
+/// The call ID of a stored function call item, as the model gave it: the function output probe
+/// sends it to the model. `fields` and `sql_text` are as `sql_field_text` reads them.
+pub(crate) fn probe_call_id(fields: &str, sql_text: String) -> String {
+    crate::model_attempt_items::sql_field_text(fields, |item| item.call_id, sql_text)
 }
 
 /// True when the decision Attempt of `payload` is a Tool qualification probe. Its response

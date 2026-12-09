@@ -2,7 +2,8 @@
 //! form: the forms that the writer writes, the forms of older writers, and damaged forms. Each
 //! expected value is the result of the reader before its items had one reader (#2168), apart from
 //! an escaped text: a reader whose value goes to the author or to the model gives the text of the
-//! model, and a reader whose value goes into `jsonb` again gives the stored form (#2174).
+//! model, and a reader whose value goes into `jsonb` again or agrees with such a value gives the
+//! stored form, as the `item_id` of the Run read (#2174).
 
 use serde_json::{Value, json};
 use storyos_application::AgentRunStreamItem;
@@ -440,16 +441,35 @@ fn reader_3_a_prior_call_gives_the_text_of_the_model() {
 }
 
 #[test]
-fn the_tool_probe_gives_the_call_identifier_of_the_model() {
+fn the_tool_probe_gives_the_call_identifier_of_the_model_and_keeps_an_identifier_that_is_not_a_string()
+ {
+    // The fields that the SQL statement gives, from the writer form of `escaped_item`.
     let item = escaped_item();
-    assert_eq!(probe_call_id(&item), Some(MODEL_TEXT.to_owned()));
-    assert_eq!(probe_call_id(&without(item, "call_id")), None);
+    let fields = json!({"call_id": item["call_id"], "escaped_fields": item["escaped_fields"]});
+    assert_eq!(
+        probe_call_id(&fields.to_string(), STORED_TEXT.to_owned()),
+        MODEL_TEXT
+    );
+    // The SQL statement gives the text of `->>` for a value that is not a string.
+    assert_eq!(probe_call_id(r#"{"call_id": 7}"#, "7".to_owned()), "7");
 }
 
 #[test]
 fn the_subrun_read_gives_the_text_of_the_model_and_keeps_a_text_that_is_not_a_string() {
-    assert_eq!(subrun_text(&escaped_item()), MODEL_TEXT);
-    assert_eq!(subrun_text(&with(message(), "text", json!(7))), "7");
+    // The fields that the SQL statement gives, from the writer form of `escaped_item`.
+    let item = escaped_item();
+    let fields = json!({"text": item["text"], "escaped_fields": item["escaped_fields"]});
+    assert_eq!(
+        subrun_text(&fields.to_string(), STORED_TEXT.to_owned()),
+        MODEL_TEXT
+    );
+    // The SQL statement gives the text of `->>` for a value that is not a string, also for a
+    // number that serde_json does not parse.
+    assert_eq!(subrun_text(r#"{"text": 7.50}"#, "7.50".to_owned()), "7.50");
+    assert_eq!(
+        subrun_text(r#"{"text": 1e400}"#, "1e400".to_owned()),
+        "1e400"
+    );
 }
 
 #[test]
