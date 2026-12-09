@@ -27,6 +27,11 @@ use crate::shared_tests::command_sequence_steer_agent_run::STEER_AGENT_RUN;
 use crate::shared_tests::command_sequence_support::{CommandCall, issued, stores};
 use crate::shared_tests::model_gateway::{Admission, RuntimeClock, assisted_chapter, claim_run};
 
+/// The call identifier, the name, and the arguments that `PriorCall::of` gives for `item`.
+pub(crate) fn prior_call(item: &Value) -> Option<(String, String, String)> {
+    super::PriorCall::of(item).map(|call| (call.call_id, call.name, call.arguments))
+}
+
 /// The adapter `inner`, which also keeps the input of each Create request in the body that the
 /// tool loop wire of the Agent Plan route builds for it.
 struct RealWire<A> {

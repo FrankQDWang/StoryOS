@@ -7,11 +7,11 @@ use storyos_application::{
 use storyos_core::NativeStreamItem;
 
 use super::PostgresProjectReader;
-use crate::agent_run_observation::merge_items;
 use crate::agent_run_work::{
     CreateAdmission, RunPhaseRow, WorkPhase, admit_create, complete_unavailable, hold_if_requested,
     load_run_phase, load_work_phase, settle_one_phase, update_run,
 };
+use crate::model_attempt_items::merge_items;
 use crate::update_project_assistance::read_assistance_record;
 
 impl ModelDispatchStore for PostgresProjectReader {

@@ -33,6 +33,8 @@ mod conversation_read;
 pub(crate) mod earlier_turns;
 #[path = "create_agent_run_read.rs"]
 mod read;
+#[cfg(test)]
+pub(crate) use read::run_read_items;
 #[path = "create_agent_run_read_groups.rs"]
 mod read_groups;
 #[path = "create_agent_run_write.rs"]

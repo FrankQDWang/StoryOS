@@ -4,7 +4,9 @@
 use serde_json::Value;
 use storyos_application::{CreateAgentRunError, ProjectScope};
 use storyos_contracts::RunPreviewInspect;
-use storyos_core::{NativeStreamItem, RunPreview, StreamItemRole, StreamItemState};
+use storyos_core::{NativeStreamItem, RunPreview, StreamItemState};
+
+use crate::model_attempt_items::{ItemText, StoredRole};
 
 use crate::create_agent_run::{agent_run_database_error, agent_run_parse_error};
 
@@ -42,10 +44,7 @@ pub(crate) async fn load(
         .map(serde_json::from_str)
         .transpose()
         .map_err(agent_run_parse_error)?;
-    let items: Vec<NativeStreamItem> = (items.as_ref().and_then(Value::as_array).into_iter())
-        .flatten()
-        .filter_map(stored_item)
-        .collect();
+    let items = preview_items(items.as_ref());
     Ok(
         RunPreview::of_items(&items).map(|preview| RunPreviewInspect {
             answer_text: preview.answer_text,
@@ -54,55 +53,29 @@ pub(crate) async fn load(
     )
 }
 
-/// The fields of one stored item that the Run Preview reads, in their original form. `None` for
-/// an item with an unknown role.
-fn stored_item(item: &Value) -> Option<NativeStreamItem> {
-    Some(NativeStreamItem {
-        item_id: stored_field(item, "item_id").unwrap_or_default(),
-        role: match item.get("role").and_then(Value::as_str) {
-            Some("assistant") => StreamItemRole::Assistant,
-            Some("tool") => StreamItemRole::Tool,
-            _ => return None,
-        },
-        state: StreamItemState::Provisional,
-        text: stored_field(item, "text"),
-        summary: None,
-        call_id: None,
-        arguments: stored_field(item, "arguments"),
-        refusal: None,
-        native_type: stored_field(item, "native_type"),
-        name: stored_field(item, "name"),
-    })
-}
-
-/// The original text of one stored item field. A field that `escaped_fields` names is in the
-/// escaped form of `agent_run_observation::storable_text`.
-fn stored_field(item: &Value, field: &str) -> Option<String> {
-    let text = item.get(field)?.as_str()?;
-    let escaped = item
-        .get("escaped_fields")
-        .and_then(Value::as_array)
-        .is_some_and(|fields| fields.iter().any(|name| name == field));
-    if !escaped {
-        return Some(text.to_owned());
-    }
-    let mut original = String::with_capacity(text.len());
-    let mut rest = text;
-    while let Some(index) = rest.find('\\') {
-        original.push_str(&rest[..index]);
-        rest = &rest[index..];
-        let (decoded, length) = if rest.starts_with("\\\\") {
-            ('\\', 2)
-        } else if rest.starts_with("\\u0000") {
-            ('\0', 6)
-        } else {
-            ('\\', 1)
-        };
-        original.push(decoded);
-        rest = &rest[length..];
-    }
-    original.push_str(rest);
-    Some(original)
+/// The items of the stored `items` value that the Run Preview reads, with the original text of
+/// each field. An item with an unknown role gives no item.
+pub(crate) fn preview_items(items: Option<&Value>) -> Vec<NativeStreamItem> {
+    crate::model_attempt_items::items_of(items)
+        .filter_map(|item| {
+            let text = |field: Option<ItemText>| field.map(|text| text.original().into_owned());
+            Some(NativeStreamItem {
+                role: match item.role? {
+                    StoredRole::Known(role) => role,
+                    StoredRole::Other(_) => return None,
+                },
+                item_id: text(item.item_id).unwrap_or_default(),
+                state: StreamItemState::Provisional,
+                text: text(item.text),
+                summary: None,
+                call_id: None,
+                arguments: text(item.arguments),
+                refusal: None,
+                native_type: text(item.native_type),
+                name: text(item.name),
+            })
+        })
+        .collect()
 }
 
 #[cfg(test)]

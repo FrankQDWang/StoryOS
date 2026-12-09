@@ -12,6 +12,7 @@ use storyos_core::{
 use uuid::Uuid;
 
 use crate::agent_run_work::{RunPhaseRow, complete_unavailable, update_run};
+use crate::model_attempt_items::StoredRole;
 
 /// The error of a successor record with no text in a required field.
 const INCOMPLETE: &str = "The successor record is incomplete";
@@ -54,13 +55,7 @@ pub(crate) fn conditions(
             // A committed Tool item is a Tool effect, and so is a ToolCall
             // whose effect no evidence settled (ADR 0033). The adapter maps each native item that
             // is not a message or a reasoning item to a Tool item.
-            let effect = unresolved_tool_call
-                || payload
-                    .get("items")
-                    .and_then(serde_json::Value::as_array)
-                    .into_iter()
-                    .flatten()
-                    .any(|item| matches!(text(item, "role"), Some("tool")));
+            let effect = unresolved_tool_call || tool_item(payload);
             Some(route_successor_conditions(
                 BudgetBounds::parse(&run.budget_bounds).unwrap_or(BudgetBounds::Unqualified),
                 if effect {
@@ -74,6 +69,12 @@ pub(crate) fn conditions(
             scripted_successor_conditions(unknown_create_script(fake_script(run)))
         }
     }
+}
+
+/// Whether the stored Model Attempt record `payload` has a committed Tool item.
+pub(crate) fn tool_item(payload: &serde_json::Value) -> bool {
+    crate::model_attempt_items::stored_items(payload)
+        .any(|item| item.role == Some(StoredRole::Known(storyos_core::StreamItemRole::Tool)))
 }
 
 /// The fake profile scripts a successor by the author message. A capture has no author message,

@@ -100,6 +100,10 @@ mod delete_structure_tests;
 #[path = "set_current_chapter_authority_tests.rs"]
 mod set_current_chapter_authority_tests;
 
+#[cfg(test)]
+#[path = "stored_item_readers_tests.rs"]
+mod stored_item_readers_tests;
+
 mod accept_proposal;
 mod acceptance_refusal;
 mod admitted_proposal_target;
@@ -194,6 +198,7 @@ mod memory_entries;
 mod memory_entry_list;
 mod memory_observation_return;
 mod memory_work_schedule;
+mod model_attempt_items;
 mod model_attempt_record;
 mod model_registration;
 mod open_block_proposal;
