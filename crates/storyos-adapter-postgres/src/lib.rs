@@ -193,6 +193,7 @@ mod memory_entries;
 mod memory_entry_list;
 mod memory_observation_return;
 mod memory_work_schedule;
+mod model_attempt_record;
 mod model_registration;
 mod open_block_proposal;
 mod open_proposal_list;

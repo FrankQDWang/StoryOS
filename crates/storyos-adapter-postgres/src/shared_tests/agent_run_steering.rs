@@ -278,8 +278,8 @@ pub(crate) async fn cancellation(
     issued(store, scope, suffix, &CANCEL_AGENT_RUN, input).await
 }
 
-/// Claims and completes the Run with `adapter`, with a bounded wait: a RunStep that opens again
-/// and again does not end the test.
+/// Claims and completes the Run with `adapter`, with a bounded wait: when the Run keeps opening
+/// new RunSteps, the test still ends.
 pub(crate) async fn settle(
     store: &PostgresProjectReader,
     admin: &Client,
