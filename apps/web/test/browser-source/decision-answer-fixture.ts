@@ -73,11 +73,13 @@ export async function rejectionAnswer(body: string, key: string, workspace: Edit
 
 /**
  * As the Server: the resolved answer to the Withdrawal command `body` with the idempotency key `key`
- * (crates/storyos-server/src/withdraw_proposal.rs:236-252 and :277-303). The effect keeps the generation and the
- * validation of the Proposal, and the three Revision lists of the Receipt are the one head that the request names.
+ * (crates/storyos-server/src/withdraw_proposal.rs:236-252 and :277-303). The effect keeps the generation of the
+ * Proposal and `revisionValidation`, the validation that the Proposal Revision stores
+ * (crates/storyos-adapter-postgres/src/withdraw_proposal.rs:75 and :161). The three Revision lists of the Receipt are
+ * the one head that the request names.
  */
 export async function withdrawalAnswer(body: string, key: string, workspace: EditorReadyState,
-  proposal: { proposal_id: string; generation: string; validation: string }) {
+  proposal: { proposal_id: string; generation: string }, revisionValidation: string) {
   const request = JSON.parse(body) as WithdrawProposalRequest;
   const input = request.withdraw_proposal_input;
   const scope = workspace.partition.project_scope;
@@ -86,7 +88,7 @@ export async function withdrawalAnswer(body: string, key: string, workspace: Edi
   return { ...withdrawalFixture, correlation_id: input.correlation_id, project_scope: scope, command_id: ids.command,
     author_command_admission_id: ids.admission,
     effect: { ...withdrawalFixture.effect, preserved_generation: proposal.generation,
-      preserved_validation: proposal.validation, withdrawal_reason: input.withdrawal_reason,
+      preserved_validation: revisionValidation, withdrawal_reason: input.withdrawal_reason,
       closure_event_refs: [`018f0000-0000-7001-8400-${key.slice(-12)}`] },
     receipt: { ...withdrawalFixture.receipt, receipt_id: ids.receipt, author_command_admission_id: ids.admission,
       project_scope: scope, command_digest: await digestWithdrawProposal(request, crypto), idempotency_key: key,

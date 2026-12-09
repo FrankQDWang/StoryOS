@@ -227,8 +227,9 @@ export function BlockProposalDisplay({
     setDecisionGeneration((value) => value + 1);
   };
   // The waits of the decision calls of this display on a 429 of the Command Challenge (#2188). Each call opens its own
-  // wait at the click, before each `await`, and closes it at its end. The end of the display cancels each wait: the
-  // call then sends nothing more and writes nothing.
+  // wait at the click, before each `await`, and closes it at its end. The end of the display cancels each wait. A call
+  // that ends by the cancel sends nothing more and writes nothing. A call whose Challenge request is open can still get
+  // a good answer and send its command.
   const waits = useRef(new Set<DecisionWait>());
   const challengeTimersRef = useRef(challengeTimers);
   challengeTimersRef.current = challengeTimers;

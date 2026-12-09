@@ -289,6 +289,7 @@ it.each(DECISIONS.filter((decision) => decision.name !== "Withdrawal"))("$name: 
     await display(workspace, proposal, transport.fetchImpl, heldTimers(), calls, async (tab) => {
       await expect.poll(() => page(tab.host)).toEqual(decision.reloaded(id));
     });
+    expect(transport.unexpected).toEqual([]);
   } finally {
     await test.close();
   }
@@ -331,7 +332,9 @@ it.each(DECISIONS.flatMap((decision) => (["first call", "retry"] as const).map((
     }
   };
   const revoked = await run("revoked");
-  expect(revoked).toEqual(await run("lost"));
+  const lost = await run("lost");
+  expect({ revoked: revoked.unexpected, lost: lost.unexpected }).toEqual({ revoked: [], lost: [] });
+  expect(revoked).toEqual(lost);
   expect(revoked.calls).toContain("onDecisionEnd");
 });
 

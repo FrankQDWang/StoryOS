@@ -250,7 +250,10 @@ export function server(workspace: EditorReadyState, proposal: Proposal, answers:
     if (answer.kind === "applied" || answer.applies === true) resolve("applied");
     if (answer.kind === "resolved") resolve(route === "withdrawals" ? "withdrawn" : "rejected");
     const effect = { kind: answer.kind, ...answer.reason === undefined ? {} : { reason: answer.reason } };
-    if (route === "withdrawals") return jsonResponse(await withdrawalAnswer(body, key, workspace, proposal));
+    // The Revision of an open Proposal stores `valid` (crates/storyos-adapter-postgres/src/open_block_proposal.rs:258).
+    // The read gives the validation of a failure over it (crates/storyos-adapter-postgres/src/get_proposal.rs:22), and
+    // the Withdrawal keeps the stored value.
+    if (route === "withdrawals") return jsonResponse(await withdrawalAnswer(body, key, workspace, proposal, "valid"));
     return jsonResponse(route === "acceptances"
       ? await acceptanceAnswer(body, key, workspace, proposal.proposal_id,
         answer.kind === "applied" ? appliedEffect(workspace, proposal, selected) : effect)
