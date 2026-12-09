@@ -4,6 +4,7 @@ import { expect, it } from "vitest";
 import proposalFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-proposal.json";
 import { rejectDisplayedBlockProposal } from "../../src/proposal-decision-flow.ts";
 import type { EditorReadyState } from "../../src/editor-types.ts";
+import { requestResult } from "../../src/indexed-db-request.ts";
 import { decide } from "./journal-decision-fixture.ts";
 import { openJournalAppendTestWorkspace } from "./local-edit-journal-append-fixture.ts";
 import { candidateFor, renderTab, withActEnvironment, type Proposal } from "./proposal-display-harness.ts";
@@ -64,11 +65,7 @@ function server(workspace: EditorReadyState, shown: Proposal[], command?: () => 
 async function journalRows(workspace: EditorReadyState): Promise<string> {
   const stores = ["metadata", "intents", "submission_groups", "transport_capsules", "transport_attempts"];
   const transaction = workspace.database.transaction(stores, "readonly");
-  return JSON.stringify(await Promise.all(stores.map((store) => new Promise((resolve, reject) => {
-    const request = transaction.objectStore(store).getAll();
-    request.onsuccess = () => resolve(request.result);
-    request.onerror = () => reject(request.error ?? new Error("read failed"));
-  }))));
+  return JSON.stringify(await Promise.all(stores.map((store) => requestResult(transaction.objectStore(store).getAll()))));
 }
 
 /** What the page shows: the input of the editor, each card, the controls of the cards, and each status line. */
