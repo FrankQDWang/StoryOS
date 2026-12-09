@@ -31,6 +31,7 @@ import { undoOwnedLatestAuthorAction } from "../../src/undo-latest-author-action
 import { updateOwnedChapter } from "../../src/update-chapter.ts";
 import { updateOwnedVolume } from "../../src/update-volume.ts";
 import { withdrawDisplayedBlockProposal } from "../../src/withdraw-block-proposal.ts";
+import { rejectionAnswer } from "./decision-answer-fixture.ts";
 import { openJournalAppendTestWorkspace } from "./local-edit-journal-append-fixture.ts";
 import { jsonResponse } from "./scenario.ts";
 
@@ -341,7 +342,9 @@ it.each(FLIGHT_TABLE_MODULES)("%s keeps a newer flight when a refusal of the old
 it("settles a Rejection after a refused Challenge, and sends the next try with a new key, Challenge, and correlation "
   + "and not its nonce again (#2183)", async () => {
   const test = await openJournalAppendTestWorkspace();
-  const server = fakeServer({ digest: digestRejectProposalOperations }, refusesFirstKey);
+  // As the Server: the accepted command gets the resolved Rejection of the golden answer.
+  const server = fakeServer({ digest: digestRejectProposalOperations, accepted: (request, key) =>
+    rejectionAnswer(JSON.stringify(request), key, test.workspace, PROPOSAL) }, refusesFirstKey);
   const reject = () => rejectDisplayedBlockProposal({ baseUrl: location.origin, fetchImpl: server.fetchImpl,
     cryptoImpl: crypto, workspace: test.workspace, proposalId: PROPOSAL, operationId: CHAPTER,
     proposalRevisionId: PROPOSAL_REVISION, targetRevisionId: REVISION });
@@ -349,8 +352,7 @@ it("settles a Rejection after a refused Challenge, and sends the next try with a
     await expect(reject()).rejects.toMatchObject({ status: 422 });
     const { groups } = await readAcceptanceJournal(test.workspace);
     expect(groups.map((group) => (group.settlement as { kind: string }).kind)).toEqual(["pre_admission_problem"]);
-    // The answer of this fake to the second command is not a Rejection answer, so only the requests count here.
-    await reject().catch(() => undefined);
+    expect(await reject()).toEqual(server.accepted[0]);
     expect({ sent: server.sent, correlations: new Set(server.correlations).size }).toEqual({ sent: [
       { step: "challenge", key: 1, nonce: null },
       { step: "command", key: 1, nonce: FIRST_NONCE },
