@@ -5,6 +5,13 @@ import type { AcceptProposalRequest, RejectProposalOperationsRequest }
   from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import type { EditorReadyState } from "../../src/editor-types.ts";
 
+/**
+ * The IDs of the Command, its Admission, and its Receipt: the Server makes them for each admitted command
+ * (crates/storyos-server/src/accept_proposal.rs:126-140), so each key has its own IDs.
+ */
+const commandIds = (key: string) => ({ command: `018f0000-0000-7001-8100-${key.slice(-12)}`,
+  admission: `018f0000-0000-7001-8200-${key.slice(-12)}`, receipt: `018f0000-0000-7001-8300-${key.slice(-12)}` });
+
 const project = (workspace: EditorReadyState) => ({ project_id: workspace.partition.project_scope.project_id,
   title: "Project A", open: { kind: "current_chapter", current_chapter_id: workspace.session.base_snapshot.chapter_id } });
 
@@ -24,12 +31,12 @@ export async function acceptanceAnswer(body: string, key: string, workspace: Edi
   const revision = effect.authoritative_revision?.revision_id;
   const commit = effect.authoritative_commit_id;
   const applied = revision !== undefined && commit !== undefined;
+  const ids = commandIds(key);
   return { schema_id: "storyos.command.accept-proposal.response.v2", correlation_id: input.correlation_id,
-    project_scope: scope, command_id: "018f0000-0000-7001-8000-000000218010",
-    author_command_admission_id: "018f0000-0000-7001-8000-000000218011",
-    receipt: { receipt_id: "018f0000-0000-7001-8000-000000218012", project_scope: scope,
+    project_scope: scope, command_id: ids.command, author_command_admission_id: ids.admission,
+    receipt: { receipt_id: ids.receipt, project_scope: scope,
       command_digest: await digestAcceptProposal(request, crypto), idempotency_key: key,
-      author_command_admission_id: "018f0000-0000-7001-8000-000000218011", proposal_id: proposalId,
+      author_command_admission_id: ids.admission, proposal_id: proposalId,
       proposal_revision_id: input.proposal_revision_id, validation_receipt_id: input.validation_receipt_id,
       selected_operation_ids: input.selected_operation_ids, prior_authoritative_revision_ids: expected,
       resulting_authoritative_revision_ids: applied ? [revision] : expected,
@@ -49,9 +56,13 @@ export async function rejectionAnswer(body: string, key: string, workspace: Edit
   const input = request.reject_proposal_operations_input;
   const scope = workspace.partition.project_scope;
   const revisions = input.expected_target_revisions;
-  return { ...rejectionFixture, correlation_id: input.correlation_id, project_scope: scope,
-    effect: effect ?? { ...rejectionFixture.effect, operation_ids: input.selected_pending_operation_ids },
-    receipt: { ...rejectionFixture.receipt, project_scope: scope, result: effect?.kind ?? rejectionFixture.receipt.result,
+  const ids = commandIds(key);
+  return { ...rejectionFixture, correlation_id: input.correlation_id, project_scope: scope, command_id: ids.command,
+    author_command_admission_id: ids.admission,
+    effect: effect ?? { ...rejectionFixture.effect, operation_ids: input.selected_pending_operation_ids,
+      rejection_reason: input.rejection_reason },
+    receipt: { ...rejectionFixture.receipt, receipt_id: ids.receipt, author_command_admission_id: ids.admission,
+      project_scope: scope, result: effect?.kind ?? rejectionFixture.receipt.result,
       command_digest: await digestRejectProposalOperations(request, crypto), idempotency_key: key,
       proposal_id: proposalId, proposal_revision_id: input.proposal_revision_id,
       selected_pending_operation_ids: input.selected_pending_operation_ids, expected_target_revisions: revisions,

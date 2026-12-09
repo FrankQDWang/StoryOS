@@ -10,6 +10,7 @@ import type { EditorReadyState } from "../../src/editor-types.ts";
 import { acceptDisplayedBlockProposal, rejectDisplayedBlockProposal, retryPendingDisplayedAcceptance,
   retryPendingDisplayedRejection } from "../../src/proposal-decision-flow.ts";
 import { acceptanceAnswer, rejectionAnswer } from "./decision-answer-fixture.ts";
+import { decide } from "./journal-decision-fixture.ts";
 import { openJournalAppendTestWorkspace } from "./local-edit-journal-append-fixture.ts";
 import { jsonResponse } from "./scenario.ts";
 
@@ -166,7 +167,8 @@ function fakeServer(workspace: EditorReadyState) {
   }
   const fetchImpl: typeof fetch = async (input, init) => {
     const path = new URL(input instanceof Request ? input.url : input).pathname;
-    const method = init?.method ?? "GET";
+    // The effective method: of `init`, then of a `Request` (#2183 review round 2).
+    const method = init?.method ?? (input instanceof Request ? input.method : "GET");
     const body = String(init?.body);
     const kind = Object.values(KINDS).find((item) => path === `${project}/proposals/${PROPOSAL}/${item.route}`);
     if (method === "POST" && path === `${project}/anti-forgery-challenges` && queue.challenge.length > 0) {
@@ -383,12 +385,12 @@ const CELLS: Cell[] = [
 
   // #2183 rule 1: with no flight, a first call is a new attempt (a new key, correlation ID, and Challenge) for each
   // settlement of each earlier record of the decision, also with another value. A retry finds no flight: the cell of
-  // `main` for one settled record, and the cells of two records, which `main` cannot make.
+  // `main` for one settled record here, and the test of two seeded records below (criterion 3).
   ...EARLIER.flatMap(([state, setup, before, only], index): Cell[] => ([
     { state, setup, fresh: true, command: ["ok"], sent: SENT, result: "returns", stored: [...before, SETTLED] },
     { state, setup, fresh: true, value: "other", command: ["ok"], sent: SENT, result: "returns",
       stored: [...before, SETTLED] },
-    ...index === 0 || setup.length > 1 ? [{ state, setup, call: "retry" as const, challenge: [], sent: "",
+    ...index === 0 ? [{ state, setup, call: "retry" as const, challenge: [], sent: "",
       result: "throws {W} recovery is not available", stored: before }] : [],
   ] satisfies Cell[]).map((cell): Cell => only === undefined ? cell : { ...cell, only })),
   { state: "other kind settled", setup: [{ kind: "other", command: ["ok"] }], change: 2, command: ["ok"], sent: SENT,
@@ -574,6 +576,26 @@ it.each(["Acceptance", "Rejection"] as const)("reads the flight of a %s retry in
   }
 });
 
+it.each([["Acceptance", "problem", "settled"], ["Acceptance", "settled", "problem"], ["Rejection", "problem", "refused"],
+  ["Rejection", "refused", "problem"]] as const)("%s, two earlier records of the decision (%s, then %s) written in the "
+  + "Journal: a retry finds no flight, throws, and sends nothing (criterion 3)", async (name, earlier, later) => {
+  const test = await openJournalAppendTestWorkspace();
+  try {
+    const { workspace } = test;
+    await decide(workspace, 0, PROPOSAL, earlier, name === "Rejection", 0);
+    await decide(workspace, 1, PROPOSAL, later, name === "Rejection", 0);
+    const server = fakeServer(workspace);
+    server.script({ challenge: [] }, KINDS[name]);
+    const result = await run(KINDS[name], workspace, server.fetchImpl, { call: "retry" }).then(() => "returns",
+      (error: unknown) => thrown(error));
+    expect({ result, records: (await readAcceptanceJournal(workspace)).records.length, sent: server.sent,
+      unexpected: server.unexpected }).toEqual({ result: `throws ${name} recovery is not available`, records: 2,
+      sent: [], unexpected: [] });
+  } finally {
+    await test.close();
+  }
+});
+
 /** The flights of the Journal of `workspace`, without the other metadata rows. */
 async function flights(workspace: EditorReadyState): Promise<DecisionFlight[]> {
   const rows = await requestResult(workspace.database.transaction("metadata", "readonly").objectStore("metadata")
@@ -640,7 +662,8 @@ it("keeps the settlement of a reconciliation that comes while the second send of
     const released = new Promise<void>((resolve) => { release = resolve; });
     const fetchImpl = function (this: unknown, input: RequestInfo | URL, init?: RequestInit) {
       if (this !== undefined) throw new TypeError("Illegal invocation");
-      if (new URL(String(input)).pathname.endsWith("/acceptances")) commands += 1;
+      const path = new URL(input instanceof Request ? input.url : String(input)).pathname;
+      if (path.endsWith("/acceptances")) commands += 1;
       if (commands !== 2) return server.fetchImpl(input, init);
       commands += 1;
       started();

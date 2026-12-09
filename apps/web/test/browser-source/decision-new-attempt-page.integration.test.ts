@@ -3,6 +3,10 @@ import { expect, it } from "vitest";
 
 import acceptanceFixture from "../../../../generated/golden-wire/storyos-public-release-1/accept-proposal.json";
 import proposalFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-proposal.json";
+import { digestAcceptProposal, digestRejectProposalOperations }
+  from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
+import type { AcceptProposalRequest, RejectProposalOperationsRequest }
+  from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import type { EditorReadyState } from "../../src/editor-types.ts";
 import { acceptDisplayedBlockProposal, rejectDisplayedBlockProposal, retryPendingDisplayedAcceptance }
   from "../../src/proposal-decision-flow.ts";
@@ -14,8 +18,18 @@ import { jsonResponse, withOpenProposalList } from "./scenario.ts";
 // #2183: after an Acceptance or a Rejection that settled with no effect, the next click is a new attempt.
 const PROBLEMS = { "422": [422, "challenge_invalid"], "401": [401, "authentication_required"],
   "403 site": [403, "request_site_refused"] } as const;
-const problem = (answer: keyof typeof PROBLEMS) => new Response(JSON.stringify({ schema_id: "storyos.problem.v1",
-  code: PROBLEMS[answer][1], message: `The ${PROBLEMS[answer][1]} problem.` }), { status: PROBLEMS[answer][0] });
+/** The words of each decision in the problems of the Server (crates/storyos-server/src/command_admission.rs:511-515). */
+const WORDS = { acceptances: "Acceptance", rejections: "Rejection" } as const;
+/**
+ * The problem body of the Server for `answer` on `route` (crates/storyos-server/src/lib.rs:854-867 and :961-971,
+ * crates/storyos-server/src/accept_proposal.rs:173-179, command_admission.rs:511-515).
+ */
+const problem = (route: "acceptances" | "rejections", answer: keyof typeof PROBLEMS) => new Response(JSON.stringify({
+  schema_id: "storyos.problem.v1", code: PROBLEMS[answer][1], message: {
+    challenge_invalid: `The ${WORDS[route]} challenge is invalid.`,
+    authentication_required: "Authentication is required.",
+    request_site_refused: "The request site is not allowed.",
+  }[PROBLEMS[answer][1]] }), { status: PROBLEMS[answer][0], headers: { "content-type": "application/json" } });
 
 /**
  * One answer of the Server to a decision command: `lost` is a fetch that rejects with a `TypeError`, a key of
@@ -47,26 +61,43 @@ function appliedEffect(workspace: EditorReadyState, proposal: Proposal) {
     blocks: [{ ...blocks[0]!, text: operation.candidate_text }] } };
 }
 
+/** The route and the command schema of each decision (crates/storyos-contracts/src/release1_accept_proposal.rs:9-16,
+ * release1_reject_proposal_operations.rs:7-17). */
+const COMMANDS = {
+  acceptances: { template: "/api/v1/projects/{project_id}/proposals/{proposal_id}/acceptances",
+    schema: "storyos.command.accept-proposal.request.v1",
+    digest: (body: string) => digestAcceptProposal(JSON.parse(body) as AcceptProposalRequest, crypto) },
+  rejections: { template: "/api/v1/projects/{project_id}/proposals/{proposal_id}/rejections",
+    schema: "storyos.command.reject-proposal-operations.request.v1",
+    digest: (body: string) => digestRejectProposalOperations(JSON.parse(body) as RejectProposalOperationsRequest,
+      crypto) },
+} as const;
+const UUID_V7 = /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+
 /**
- * As the Server: the open Proposal list of the Chapter, the read of the Proposal, and the Challenge and the decision
- * commands of the Proposal. Each other method or path goes to `unexpected`, and the fetch refuses a call with a `this`,
- * as a native `fetch` does. Each Challenge request gets a nonce of its own key. The commands take the answers of
- * `answers` in turn, each only on its route; a command on another route, or with no planned answer, goes to
- * `unexpected`. After an applied or resolved decision, the read gives the Operation as applied or rejected with
- * its reservation resolved and the Proposal closure unchanged
- * (crates/storyos-adapter-postgres/src/accept_proposal.rs:289-291, reject_proposal_operations.rs:238-240; the Proposal
- * fields come from its first Operation, get_proposal.rs:23-26), and the list no longer has the Proposal. `events` has
- * each command answer and each read in order.
+ * As the Server, for the one Proposal of the test. Each request is first a `Request` of its effective method, URL,
+ * headers, and body; the fetch refuses a call with a `this`, as a native `fetch` does. It serves only these requests,
+ * and each other request goes to `unexpected`:
+ * - `GET` of the open Proposal list of the Chapter: the Proposal until a decision resolves it.
+ * - `GET` of the Proposal: the Proposal; after an applied or resolved decision, its Operation as applied or rejected
+ *   with its reservation resolved and the closure unchanged (crates/storyos-adapter-postgres/src/accept_proposal.rs:
+ *   289-291, reject_proposal_operations.rs:238-240; the Proposal fields come from its first Operation,
+ *   get_proposal.rs:23-26). No read gives a recorded refusal: the Server records none when it cannot prove the
+ *   Challenge of the 422 (acceptance_refusal.rs:65-67).
+ * - `POST` of the Command Challenge with the route, the schema, a digest, and a UUIDv7 key of a decision command: a
+ *   64-digit hexadecimal nonce of its own key (crates/storyos-server/src/project_command_challenge.rs:60-99).
+ * - `POST` of the decision command of the next planned answer: only on its route, with the key, the nonce, and the
+ *   request digest of its Challenge, and with `application/json`.
+ * `events` has each command answer and each read in order.
  */
 function server(workspace: EditorReadyState, proposal: Proposal, answers: Planned[]) {
   const project = `/api/v1/projects/${workspace.partition.project_scope.project_id}`;
   const listPath = `${project}/chapters/${workspace.session.base_snapshot.chapter_id}/open-proposals`;
   const proposalPath = `${project}/proposals/${proposal.proposal_id}`;
   const list = { proposals: [proposal], completeness: "complete" as const };
-  const nonces = new Map<string, string>();
+  const challenges = new Map<string, { nonce: string; route: Route; digest: string }>();
   const unexpected: string[] = [];
   const events: string[] = [];
-  const revisions: { blocks: { manuscript_block_id: string; text: string }[] }[] = [];
   const commands: { route: string; key: string; nonce: string; correlation: string }[] = [];
   const state: { resolution?: "applied" | "rejected"; challenges: number } = { challenges: 0 };
   const resolve = (resolution: "applied" | "rejected") => { state.resolution = resolution; list.proposals = []; };
@@ -74,82 +105,90 @@ function server(workspace: EditorReadyState, proposal: Proposal, answers: Planne
     operation_resolution: state.resolution, reservation_state: "resolved",
     operations: proposal.operations.map((operation) => ({ ...operation, resolution: state.resolution!,
       reservation_state: "resolved" })) };
-  const served = withOpenProposalList(async (input, init) => {
-    const path = new URL(input instanceof Request ? input.url : input).pathname;
-    const method = effectiveMethod(input, init);
-    if (method === "GET" && path === proposalPath) {
+  const listed = withOpenProposalList(() => Promise.reject(new Error("Not the list")), workspace, list);
+  const refuse = (request: Request, reason: string) => {
+    unexpected.push(`${request.method} ${request.url} ${reason}`);
+    throw new Error(`Unexpected request: ${request.method} ${request.url} ${reason}`);
+  };
+  const handle = async (request: Request): Promise<Response> => {
+    const url = new URL(request.url);
+    const { method } = request;
+    if (url.origin !== location.origin || url.search !== "") return refuse(request, "");
+    if (method === "GET" && url.pathname === listPath) return listed(request);
+    if (method === "GET" && url.pathname === proposalPath) {
       events.push(`read ${state.resolution ?? "pending"}`);
       return jsonResponse({ ...proposalFixture, project_scope: workspace.partition.project_scope, proposal: read() });
     }
-    if (method === "POST" && path === `${project}/anti-forgery-challenges`) {
-      const { idempotency_key: key } = JSON.parse(String(init?.body)) as { idempotency_key: string };
+    if (method === "POST" && url.pathname === `${project}/anti-forgery-challenges`) {
+      const body = await request.json() as { method?: string; route_template?: string; command_schema?: string;
+        canonical_command_digest?: { value_hex_lowercase?: string }; idempotency_key?: string };
+      const route = (Object.keys(COMMANDS) as Route[]).find((name) => COMMANDS[name].template === body.route_template
+        && COMMANDS[name].schema === body.command_schema);
+      const key = body.idempotency_key ?? "";
+      const digest = body.canonical_command_digest?.value_hex_lowercase ?? "";
+      if (route === undefined || body.method !== "POST" || !UUID_V7.test(key) || !/^[0-9a-f]{64}$/.test(digest)) {
+        return refuse(request, "challenge");
+      }
       state.challenges += 1;
-      const nonce = nonces.get(key) ?? String.fromCharCode(96 + nonces.size + 1).repeat(64);
-      nonces.set(key, nonce);
+      const nonce = challenges.get(key)?.nonce ?? (challenges.size + 1).toString(16).padStart(64, "0");
+      challenges.set(key, { nonce, route, digest });
       return jsonResponse({ nonce, expires_at: "2026-12-09T08:05:00.000Z",
         limit_profile_revision: "storyos.foundation.absolute.v1" });
     }
-    const route = method === "POST" && path === `${proposalPath}/acceptances` ? "acceptances"
-      : method === "POST" && path === `${proposalPath}/rejections` ? "rejections" : undefined;
-    if (route !== undefined) {
-      const headers = new Headers(init?.headers);
-      const key = headers.get("idempotency-key") ?? "";
-      const body = String(init?.body);
-      const input = Object.values(JSON.parse(body) as Record<string, { correlation_id?: string }>)
-        .find((value) => typeof value === "object");
-      commands.push({ route, key, nonce: headers.get("x-storyos-anti-forgery") ?? "",
-        correlation: input?.correlation_id ?? "" });
-      const planned = answers[0];
-      if (planned?.[0] !== route) {
-        unexpected.push(`${method} ${path}`);
-        throw new Error(`Unexpected command: ${method} ${path}`);
-      }
-      if (nonces.get(key) !== headers.get("x-storyos-anti-forgery")) {
-        events.push("command 422 wrong nonce");
-        return problem("422");
-      }
-      answers.shift();
-      const answer = planned[1];
-      events.push(`command ${typeof answer === "string" ? answer : answer.kind}`);
-      if (answer === "lost") throw new TypeError("Failed to fetch");
-      if (typeof answer === "string") return problem(answer);
-      if (answer.kind === "applied" || answer.applies === true) resolve("applied");
-      if (answer.kind === "resolved") resolve("rejected");
-      const effect = { kind: answer.kind, ...answer.reason === undefined ? {} : { reason: answer.reason } };
-      if (answer.kind === "applied") revisions.push(appliedEffect(workspace, proposal).authoritative_revision);
-      return jsonResponse(route === "acceptances"
-        ? await acceptanceAnswer(body, key, workspace, proposal.proposal_id,
-          answer.kind === "applied" ? appliedEffect(workspace, proposal) : effect)
-        : await rejectionAnswer(body, key, workspace, proposal.proposal_id,
-          answer.kind === "resolved" ? undefined : effect));
+    const route = method === "POST" && url.pathname === `${proposalPath}/acceptances` ? "acceptances"
+      : method === "POST" && url.pathname === `${proposalPath}/rejections` ? "rejections" : undefined;
+    if (route === undefined) return refuse(request, "");
+    const key = request.headers.get("idempotency-key") ?? "";
+    const nonce = request.headers.get("x-storyos-anti-forgery") ?? "";
+    const body = await request.text();
+    const input = Object.values(JSON.parse(body) as Record<string, { correlation_id?: string }>)
+      .find((value) => typeof value === "object");
+    commands.push({ route, key, nonce, correlation: input?.correlation_id ?? "" });
+    const challenge = challenges.get(key);
+    const planned = answers[0];
+    if (planned?.[0] !== route) return refuse(request, "not the planned route");
+    if (challenge?.route !== route || challenge.nonce !== nonce
+      || challenge.digest !== (await COMMANDS[route].digest(body)).value_hex_lowercase
+      || request.headers.get("content-type") !== "application/json") {
+      return refuse(request, "not the Challenge of its key");
     }
-    unexpected.push(`${method} ${path}`);
-    throw new Error(`Unexpected request: ${method} ${path}`);
-  }, workspace, list);
+    answers.shift();
+    const answer = planned[1];
+    events.push(`command ${typeof answer === "string" ? answer : answer.kind}`);
+    if (answer === "lost") throw new TypeError("Failed to fetch");
+    if (typeof answer === "string") return problem(route, answer);
+    if (answer.kind === "applied" || answer.applies === true) resolve("applied");
+    if (answer.kind === "resolved") resolve("rejected");
+    const effect = { kind: answer.kind, ...answer.reason === undefined ? {} : { reason: answer.reason } };
+    return jsonResponse(route === "acceptances"
+      ? await acceptanceAnswer(body, key, workspace, proposal.proposal_id,
+        answer.kind === "applied" ? appliedEffect(workspace, proposal) : effect)
+      : await rejectionAnswer(body, key, workspace, proposal.proposal_id,
+        answer.kind === "resolved" ? undefined : effect));
+  };
   const fetchImpl = function (this: unknown, input: RequestInfo | URL, init?: RequestInit) {
     if (this !== undefined) throw new TypeError("Illegal invocation");
-    const path = new URL(input instanceof Request ? input.url : input).pathname;
-    const method = effectiveMethod(input, init);
-    if (path.endsWith("/open-proposals") && !(method === "GET" && path === listPath)) {
-      unexpected.push(`${method} ${path}`);
-      return Promise.reject(new Error(`Unexpected request: ${path}`));
-    }
-    return served(input, init);
+    return handle(new Request(input, init));
   };
-  return { fetchImpl, unexpected, commands, events, state, revisions };
+  return { fetchImpl, unexpected, commands, events, state };
 }
 
-/** The method of a request: the method of `init`, then the method of a `Request`, then `GET`, as `fetch` takes it. */
-function effectiveMethod(input: RequestInfo | URL, init?: RequestInit): string {
-  return (init?.method ?? (input instanceof Request ? input.method : "GET")).toUpperCase();
-}
-
-/** The mounted display of one Proposal, with a click on one of the controls of its card. */
+/**
+ * The mounted display of one Proposal, with a click on one of the controls of its card. `shown` gets the Chapter
+ * Blocks of each applied Acceptance that the display gives to the editor: the app shows that Revision in the editor
+ * (`stage1-view.tsx` `onAccepted`, ADR 0106).
+ */
 async function mounted(workspace: EditorReadyState, proposal: Proposal, fetchImpl: typeof fetch,
-  check: (tab: Awaited<ReturnType<typeof renderTab>>, click: (label: string) => Promise<void>) => Promise<void>) {
+  check: (tab: Awaited<ReturnType<typeof renderTab>>, click: (label: string) => Promise<void>) => Promise<void>,
+  shown: [string, string][][] = []) {
   await withActEnvironment(async () => {
     const tab = await renderTab(workspace, [{ proposalId: proposal.proposal_id, runId: proposal.source.run_id,
-      decisionId: proposal.source.decision_id }], fetchImpl);
+      decisionId: proposal.source.decision_id }], fetchImpl, async (_, accepted) => {
+      if (accepted?.effect.kind === "applied") {
+        shown.push(accepted.effect.authoritative_revision.blocks.map((block) => [block.manuscript_block_id,
+          block.text]));
+      }
+    });
     const click = async (label: string) => {
       const control = [...tab.host.querySelectorAll<HTMLButtonElement>(".block-proposal button")]
         .find((button) => button.textContent === label);
@@ -181,6 +220,7 @@ it.each(DECISIONS)("%s: keeps the decision controls after a first click that get
   const test = await openJournalAppendTestWorkspace();
   const proposal = candidateFor(test.workspace);
   const transport = server(test.workspace, proposal, [planned("422"), planned(effect)]);
+  const shown: [string, string][][] = [];
   try {
     await mounted(test.workspace, proposal, transport.fetchImpl, async (tab, click) => {
       await expect.poll(() => page(tab.host).controls.map(([, text]) => text)).toContain(label);
@@ -197,12 +237,11 @@ it.each(DECISIONS)("%s: keeps the decision controls after a first click that get
         key: second?.key !== first?.key, nonce: second?.nonce !== first?.nonce,
         correlation: second?.correlation !== first?.correlation, unexpected: transport.unexpected,
         failures: tab.failures,
-        // An applied Acceptance gives the displayed Block with the candidate text of the selected Operation.
-        revisions: transport.revisions.map(({ blocks }) => blocks.map((block) => [block.manuscript_block_id,
-          block.text])) }).toEqual({ commands: 2, challenges: 2, key: true, nonce: true, correlation: true,
-        unexpected: [], failures: [], revisions: resolution === "applied" ? [[[proposal.manuscript_block_id,
+        // The editor gets the displayed Block with the candidate text of the selected Operation.
+        shown }).toEqual({ commands: 2, challenges: 2, key: true, nonce: true, correlation: true,
+        unexpected: [], failures: [], shown: resolution === "applied" ? [[[proposal.manuscript_block_id,
           proposal.operations[0]!.candidate_text]]] : [] });
-    });
+    }, shown);
   } finally {
     await test.close();
   }
