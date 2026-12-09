@@ -71,7 +71,8 @@ const statusButtons = (host: HTMLElement, proposal: Proposal) => [...host.queryS
   `[data-proposal-decision="${proposal.proposal_id}"] button`)].map((button) => [button.textContent, button.disabled]);
 
 /**
- * The mounted display of `proposal` with `timers` as its Challenge timers. `calls` gets each call of `onAccepted`.
+ * The mounted display of `proposal` with `timers` as its Challenge timers. `calls` gets each call of `onAccepted` and
+ * of `onDecisionEnd`.
  * `check` can unmount the display before its end.
  */
 async function display(workspace: EditorReadyState, proposal: Proposal, fetchImpl: typeof fetch,
@@ -80,7 +81,7 @@ async function display(workspace: EditorReadyState, proposal: Proposal, fetchImp
   await withActEnvironment(async () => {
     const tab = await renderTab(workspace, [{ proposalId: proposal.proposal_id, runId: proposal.source.run_id,
       decisionId: proposal.source.decision_id }], fetchImpl, async (settled) => { calls.push(`onAccepted ${settled}`); },
-    { challengeTimers: timers });
+    { challengeTimers: timers, onDecisionEnd: () => { calls.push("onDecisionEnd"); } });
     let mounted = true;
     const click = async (selector: string, label: string) => {
       const control = [...tab.host.querySelectorAll<HTMLButtonElement>(`${selector} button`)]
@@ -150,17 +151,28 @@ it.each(DECISIONS.flatMap((decision) => (["settled", "503"] as const).map((outco
   }
 });
 
-it.each(DECISIONS)("$name: an unmount during the wait clears the timer, sends nothing more, keeps the stored record "
-  + "with no nonce, and does not open the Project; the next load shows the retry, which waits again with the same key",
-async (decision) => {
+/** Waits two timer turns: a call ends after the cancel of its wait. */
+const callEnds = async () => { for (const _ of [1, 2]) await new Promise((resolve) => { setTimeout(resolve, 0); }); };
+
+it.each(DECISIONS)("$name: an unmount during the wait of a first call or of a retry clears the timer, sends nothing "
+  + "more, keeps the stored record with no nonce, and ends no decision; the next load shows the retry, which waits "
+  + "again with the same key", async (decision) => {
   const test = await openJournalAppendTestWorkspace();
   const { workspace } = test;
   const proposal = decision.proposal(workspace);
   const transport = server(workspace, proposal, [decision.plan(decision.settled)], [],
-    [`429 ${SECONDS}`, `429 ${SECONDS}`, "ok"]);
-  const first = heldTimers();
+    [`429 ${SECONDS}`, `429 ${SECONDS}`, `429 ${SECONDS}`, "ok"]);
   const calls: string[] = [];
+  /** The state after an unmount during the wait of the call with `timers`. */
+  const afterUnmount = async (timers: ReturnType<typeof heldTimers>) => {
+    await callEnds();
+    return { cleared: timers.cleared.length, challenges: transport.challengeKeys.length,
+      commands: transport.commands.length, stored: await stored(workspace), calls };
+  };
+  const reloaded = (tab: Awaited<ReturnType<typeof renderTab>>) => expect.poll(() => statusButtons(tab.host, proposal))
+    .toEqual([[decision.retry, false]]);
   try {
+    const first = heldTimers();
     await display(workspace, proposal, transport.fetchImpl, first, calls, async (tab, click, unmount) => {
       await expect.poll(() => page(tab.host).controls.map(([, text]) => text)).toContain(decision.control);
       const before = page(tab.host).statuses;
@@ -168,29 +180,36 @@ async (decision) => {
       await waitsWithTheTimersOfTheDisplay(tab.host, first, before);
       await unmount();
     });
-    // Two timer turns: the call ends after the cancel.
-    for (const _ of [1, 2]) await new Promise((resolve) => { setTimeout(resolve, 0); });
-    expect({ cleared: first.cleared.length, challenges: transport.challengeKeys.length,
-      commands: transport.commands.length, stored: await stored(workspace), calls })
-      .toEqual({ cleared: 1, challenges: 1, commands: 0, stored: [decision.stored], calls: [] });
-    const second = heldTimers();
-    await display(workspace, proposal, transport.fetchImpl, second, calls, async (tab, click) => {
-      await expect.poll(() => statusButtons(tab.host, proposal)).toEqual([[decision.retry, false]]);
+    expect(await afterUnmount(first)).toEqual({ cleared: 1, challenges: 1, commands: 0, stored: [decision.stored],
+      calls: [] });
+    const retry = heldTimers();
+    await display(workspace, proposal, transport.fetchImpl, retry, calls, async (tab, click, unmount) => {
+      await reloaded(tab);
+      const before = page(tab.host).statuses;
+      await click(status(proposal), decision.retry);
+      await waitsWithTheTimersOfTheDisplay(tab.host, retry, before);
+      await unmount();
+    });
+    expect(await afterUnmount(retry)).toEqual({ cleared: 1, challenges: 2, commands: 0, stored: [decision.stored],
+      calls: [] });
+    const last = heldTimers();
+    await display(workspace, proposal, transport.fetchImpl, last, calls, async (tab, click) => {
+      await reloaded(tab);
       const before = page(tab.host).statuses;
       expect(before).toEqual([[proposal.proposal_id, `${decision.reloaded}${decision.retry}`, [decision.retry]]]);
       await click(status(proposal), decision.retry);
-      await waitsWithTheTimersOfTheDisplay(tab.host, second, before);
+      await waitsWithTheTimersOfTheDisplay(tab.host, last, before);
       await expect.poll(() => statusButtons(tab.host, proposal)).toEqual([[decision.retry, true]]);
       expect(page(tab.host)).toEqual({ editable: "false", cards: [proposal.proposal_id],
         controls: decision.kept.map((label) => [proposal.proposal_id, label]),
         statuses: [[proposal.proposal_id, `${WAIT}${decision.retry}`, [decision.retry]]] });
-      await act(async () => { second.fire(); });
+      await act(async () => { last.fire(); });
       await expect.poll(() => page(tab.host).cards).toEqual([]);
       expect(tab.failures).toEqual([]);
     });
     expect({ challenges: transport.challengeKeys.length, keys: new Set(transport.challengeKeys).size,
-      commands: transport.commands.length, timers: second.delays, unexpected: transport.unexpected })
-      .toEqual({ challenges: 3, keys: 1, commands: 1, timers: [SECONDS * 1000], unexpected: [] });
+      commands: transport.commands.length, timers: last.delays, unexpected: transport.unexpected })
+      .toEqual({ challenges: 4, keys: 1, commands: 1, timers: [SECONDS * 1000], unexpected: [] });
   } finally {
     await test.close();
   }

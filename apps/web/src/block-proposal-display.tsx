@@ -867,6 +867,8 @@ export function BlockProposalDisplay({
     const displayed = reads.find(({ proposal }) => proposal?.proposal_id === target.proposalId)?.proposal;
     const projection = projections.find((item) => item.proposalId === target.proposalId
       && item.operationId === target.operationId);
+    // A wait opens only when no decision runs: a running wait stays in the waits that the unmount cancels.
+    if (acceptingRef.current) return;
     dispatchDisplayedWithdraw({
       ...withdrawCall(target.proposalId), target, pending: pendingWithdrawals.includes(target.proposalId),
       busy: acceptingRef.current, displayedRevisionId: displayed?.revision_id,
@@ -874,6 +876,7 @@ export function BlockProposalDisplay({
     });
   };
   const retryWithdraw = (proposalId: string) => {
+    if (acceptingRef.current) return;
     dispatchDisplayedWithdrawRetry({
       ...withdrawCall(proposalId), proposalId, busy: acceptingRef.current,
     });
