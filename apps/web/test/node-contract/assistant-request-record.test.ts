@@ -1867,8 +1867,10 @@ describe("a send whose command answers after the end of the module", () => {
     // nothing in the memory and the storage. The open then ends as it does with no late answer. After an open that
     // fails while the page is hidden, the record stays with no Run ID: after an empty search, `刷新` searches and finds
     // the Run of a late admission; after a stopped search, `刷新` sends no request (#2081), and a reload searches.
+    // A Skills refusal and a command refusal are one kind of late answer (`refused`); only the cause differs.
     const LATE: [string, object, number][] = [["admission", admitted, 202],
-      ["refusal", problem("conversation_busy"), 422], ["sentence", problem("historical_acknowledgement_unavailable"), 409]];
+      ["refusal", problem("conversation_busy"), 422], ["Skills refusal", problem("skill_selection_unavailable"), 422],
+      ["sentence", problem("historical_acknowledgement_unavailable"), 409]];
     const ENDS = ["opens", "fails", "fails while the page is hidden"] as const;
     const STARTS = [["an empty search", EMPTY], ["a search that stopped on 404", () => json(problem("refused"), 404)]] as
       const;
@@ -2008,13 +2010,19 @@ describe("a send whose command answers after the end of the module", () => {
     }
     // A `刷新` while a send waits: its search is not the outcome of the send, because the command can still arrive. So
     // the record is not "not found", and no sentence names an exit while it runs. The end of the send decides: an
-    // admission gives a record with a Run ID; a refusal gives the earlier record; with no answer, a record whose follow
-    // stopped has open exits (it reads no more), and else the exits stay refused.
+    // admission gives a record with a Run ID; a refusal of the command or of the Skills gives the earlier record; with
+    // no answer or with the sentence of an unavailable acknowledgement, the record stays with no Run ID: when its follow
+    // stopped, the exits open (it reads no more), and else they stay refused. A stop before the command went keeps the
+    // earlier record, which is resolved, so no search of the send can run.
     const SEARCH_ENDS: [string, Answer | string][] = [["an empty search", EMPTY],
       ["a search that stopped on 404", () => json(problem("refused"), 404)],
       ["a search that failed with 503", () => json(problem("unavailable"), 503)]];
     const SEND_ENDS: [string, object, number][] = [["an admission", admitted, 202],
-      ["no answer", problem("unavailable"), 503], ["a refusal", problem("conversation_busy"), 422]];
+      ["no answer", problem("unavailable"), 503], ["a refusal", problem("conversation_busy"), 422],
+      ["a Skills refusal", problem("skill_selection_unavailable"), 422],
+      ["the sentence of an unavailable acknowledgement", problem("historical_acknowledgement_unavailable"), 409]];
+    const SKILLS_REFUSED = "所选技能现在不可用，消息没有发送。请重新选择技能，或直接发送。";
+    const UNAVAILABLE_ACKNOWLEDGEMENT = "原始回复无法恢复。请刷新后查看当前结果。";
     const AFTER_WAIT: { [order: string]: { view: object; refresh: number } } = {
       "an empty search, an admission": { view: { runId: NEW_RUN, run: "claimed", exitsLocked: true, status: "" },
         refresh: 0 },
@@ -2022,18 +2030,32 @@ describe("a send whose command answers after the end of the module", () => {
         refresh: 1 },
       "an empty search, a refusal": { view: { runId: RUN, run: "completed", exitsLocked: false, status: REFUSED },
         refresh: 0 },
+      "an empty search, a Skills refusal": { view: { runId: RUN, run: "completed", exitsLocked: false,
+        status: SKILLS_REFUSED }, refresh: 0 },
+      "an empty search, the sentence of an unavailable acknowledgement": { view: { runId: undefined, run: undefined,
+        exitsLocked: true, status: UNAVAILABLE_ACKNOWLEDGEMENT }, refresh: 1 },
       "a search that stopped on 404, an admission": { view: { runId: NEW_RUN, run: undefined, exitsLocked: true,
         status: UNREADABLE }, refresh: 0 },
       "a search that stopped on 404, no answer": { view: { runId: undefined, run: undefined, exitsLocked: false,
         status: UNREADABLE }, refresh: 0 },
       "a search that stopped on 404, a refusal": { view: { runId: RUN, run: "completed", exitsLocked: false,
         status: REFUSED }, refresh: 0 },
+      "a search that stopped on 404, a Skills refusal": { view: { runId: RUN, run: "completed", exitsLocked: false,
+        status: SKILLS_REFUSED }, refresh: 0 },
+      // The stop sentence is the failure of the follow, so it shows in place of the sentence of the send.
+      "a search that stopped on 404, the sentence of an unavailable acknowledgement": { view: { runId: undefined,
+        run: undefined, exitsLocked: false, status: UNREADABLE }, refresh: 0 },
       "a search that failed with 503, an admission": { view: { runId: NEW_RUN, run: "claimed", exitsLocked: true,
         status: "" }, refresh: 0 },
       "a search that failed with 503, no answer": { view: { runId: undefined, run: undefined, exitsLocked: true,
         status: UNCONFIRMED }, refresh: 1 },
       "a search that failed with 503, a refusal": { view: { runId: RUN, run: "completed", exitsLocked: false,
         status: REFUSED }, refresh: 0 },
+      "a search that failed with 503, a Skills refusal": { view: { runId: RUN, run: "completed", exitsLocked: false,
+        status: SKILLS_REFUSED }, refresh: 0 },
+      // The failure sentence of the retry shows in place of the sentence of the send.
+      "a search that failed with 503, the sentence of an unavailable acknowledgement": { view: { runId: undefined,
+        run: undefined, exitsLocked: true, status: UNCONFIRMED }, refresh: 1 },
     };
     it.each(SEARCH_ENDS.flatMap(([search, answer]) => SEND_ENDS.map(([end, body, status]) =>
       [search, end, answer, body, status] as const)))(
@@ -2058,9 +2080,9 @@ describe("a send whose command answers after the end of the module", () => {
         const { runId, run, status: shown } = record.view();
         const view = { runId, run, exitsLocked: record.module.snapshot().exitsLocked, status: shown };
         const exitSentence = seen.includes(NOT_FOUND_SENTENCE);
-        // After no answer, `刷新` searches unless the follow stopped (#2081).
+        // After an end with no Run ID, `刷新` searches unless the follow stopped (#2081).
         const before = server.served.length;
-        if (end === "no answer") {
+        if (end === "no answer" || end === "the sentence of an unavailable acknowledgement") {
           if (search !== "a search that stopped on 404") server.serve(route, EMPTY);
           record.module.refresh();
           await quiet();
@@ -2130,6 +2152,17 @@ describe("a send whose command answers after the end of the module", () => {
         await quiet();
         return { record, id: sent.correlationId, when: () => !record.module.snapshot().sending,
           trigger: () => command.give(problem("unavailable"), 503), finish: () => {} };
+      }, (action) => ({ requests: action === "a selection" ? [OPEN(OTHER), OTHER_RUN_READ] : [],
+        shows: action === "`新对话`" ? undefined : action === "a selection" ? "opened" : "record",
+        stored: action === "`新对话`" ? undefined : action === "a selection" ? "opened" : "record" })],
+      ["the end of a send with the sentence of an unavailable acknowledgement whose follow stopped", async (server) => {
+        const { record, command, search, sent } = await waiting(server);
+        server.serve(search, () => json(problem("refused"), 404));
+        record.module.refresh();
+        await until(() => server.served.includes(search));
+        await quiet();
+        return { record, id: sent.correlationId, when: () => !record.module.snapshot().sending,
+          trigger: () => command.give(problem("historical_acknowledgement_unavailable"), 409), finish: () => {} };
       }, (action) => ({ requests: action === "a selection" ? [OPEN(OTHER), OTHER_RUN_READ] : [],
         shows: action === "`新对话`" ? undefined : action === "a selection" ? "opened" : "record",
         stored: action === "`新对话`" ? undefined : action === "a selection" ? "opened" : "record" })],
