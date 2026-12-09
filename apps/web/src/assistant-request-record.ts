@@ -392,21 +392,20 @@ export function createAssistantRequestRecord({
 
   /**
    * Calls a callback or a subscriber after the step has its result. Its error goes to `reportError`, and it does not
-   * undo or stop the step (rule 2 of #2150).
+   * undo or stop the step (rule 2 of #2150). After the end, it calls only a callback that records a fact that exists
+   * (`"evenAfterClose"`): `clearDraft` of a Run, and `onRecorded` of a command that the client sent (rule 6).
    */
-  const notify = (callback: () => unknown) => {
+  const notify = (callback: () => unknown, when: "whileOpen" | "evenAfterClose" = "whileOpen") => {
+    if (closed && when === "whileOpen") return;
     try {
       callback();
     } catch (error) {
       reportError(error);
     }
   };
-  /** Gives the state to the subscribers while the module lives (rules 3 and 6 of #2150). */
+  /** Gives the state to the subscribers. After the end, `notify` calls none (rules 3 and 6 of #2150). */
   const publish = () => {
-    for (const listener of [...listeners]) {
-      if (closed) return;
-      notify(listener);
-    }
+    for (const listener of [...listeners]) notify(listener);
   };
   /** Changes the state and the snapshot (rule 5) with no publish. After the end, it changes nothing (rule 3). */
   const set = (next: Partial<State>) => {
@@ -598,7 +597,7 @@ export function createAssistantRequestRecord({
     // The drawer of a Subrun gets each Run answer now, before the outcome of its read (ADR 0112).
     notify(onAnswer);
     // The Run exists, so its references go from the composer also after a lost acknowledgement.
-    notify(() => clearDraft(current.referenceKeys ?? []));
+    notify(() => clearDraft(current.referenceKeys ?? []), "evenAfterClose");
   };
 
   /**
@@ -808,7 +807,7 @@ export function createAssistantRequestRecord({
       startFollow(current, "idle");
       publish();
       notify(() => onNewExchange("send"));
-      notify(() => onRecorded?.());
+      notify(() => onRecorded?.(), "evenAfterClose");
       let admitted: CreateAgentRunResponse;
       try {
         admitted = await command;
@@ -845,14 +844,13 @@ export function createAssistantRequestRecord({
       }
       const ids = { runId: admitted.effect.run_id, conversationId: admitted.conversation_id };
       const acknowledged = { ...current, ...ids };
-      const ended = closed;
-      if (ended) settleStored(current.correlationId, (stored) => ({ ...stored, ...ids }));
+      if (closed) settleStored(current.correlationId, (stored) => ({ ...stored, ...ids }));
       else record(acknowledged);
       const reading = followOf(acknowledged).read("admission");
       publish();
       // The Run exists, so its references go from the composer also after the end of the module.
-      notify(() => clearDraft(current.referenceKeys ?? []));
-      if (!ended) notify(onAdmitted);
+      notify(() => clearDraft(current.referenceKeys ?? []), "evenAfterClose");
+      notify(onAdmitted);
       await reading;
     })();
     publish();
