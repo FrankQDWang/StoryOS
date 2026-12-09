@@ -30,6 +30,11 @@ const UNAVAILABLE = "写作助手当前不可用。你仍可以直接写作。";
 
 const assistance = (availability: string) => jsonResponse({ ...assistanceFixture, project_scope: scope,
   assistance: { ...assistanceFixture.assistance, availability } });
+// As the Server answers: the Project and the correlation ID of the request.
+const admission = (init: RequestInit | undefined) => jsonResponse({ ...createFixture, project_scope: scope,
+  correlation_id: (JSON.parse(String(init?.body)) as CreateAgentRunRequest).create_agent_run_input.correlation_id,
+  project: { ...createFixture.project, project_id: PROJECT,
+    open: { kind: "current_chapter", current_chapter_id: CHAPTER } } }, 202);
 const problem = (code: string, status: number) => jsonResponse({ schema_id: "storyos.problem.v1", code,
   message: "The request was refused." }, status);
 
@@ -54,7 +59,7 @@ const drained = () => act(() => new Promise<void>((resolve) => {
  * replaces the answer of a later request, and the fake holds the answer of each later request of `held` until `release`.
  */
 async function openPanel({ answers = {}, held = [] }: {
-  answers?: Record<string, (init: RequestInit | undefined) => Response>;
+  answers?: Record<string, (init: RequestInit | undefined, url: URL) => Response>;
   held?: string[] } = {}) {
   const requests: string[] = [];
   const unexpected: string[] = [];
@@ -64,17 +69,13 @@ async function openPanel({ answers = {}, held = [] }: {
   const timers: Array<{ callback: () => void; timeout: number; cleared: boolean }> = [];
   let opened = false;
   const watch = runWatchFake();
-  const routes: Record<string, (init: RequestInit | undefined) => Response> = {
+  const routes: Record<string, (init: RequestInit | undefined, url: URL) => Response> = {
     [ASSISTANCE]: () => assistance("available"),
     [SKILLS]: () => jsonResponse({ ...skillsFixture, project_scope: scope, skills: [] }),
     [TREE]: () => jsonResponse({ ...treeFixture, project_scope: scope,
       snapshot: { ...treeFixture.snapshot, project_scope: scope } }),
     [CHALLENGE]: () => jsonResponse(challengeFixture),
-    // As the Server answers: the Project and the correlation ID of the request.
-    [CREATE]: (init) => jsonResponse({ ...createFixture, project_scope: scope,
-      correlation_id: (JSON.parse(String(init?.body)) as CreateAgentRunRequest).create_agent_run_input.correlation_id,
-      project: { ...createFixture.project, project_id: PROJECT,
-        open: { kind: "current_chapter", current_chapter_id: CHAPTER } } }, 202),
+    [CREATE]: admission,
     // The admitted Run of the fake stays queued.
     [RUN]: () => jsonResponse({ ...agentRunFixture, project_scope: scope, run_id: createFixture.effect.run_id }),
     [`${RUN}/watch`]: (init) => watch.answer(init),
@@ -83,8 +84,8 @@ async function openPanel({ answers = {}, held = [] }: {
   const served = (route: string) => answers[route] !== undefined && opened ? answers[route]
     : opened && (route === ASSISTANCE || route === SKILLS) ? undefined : routes[route];
   const fetchImpl: typeof fetch = async (input, init) => {
-    const path = new URL(input instanceof Request ? input.url : input).pathname;
-    const route = `${init?.method ?? "GET"} ${path}`;
+    const url = new URL(input instanceof Request ? input.url : input);
+    const route = `${init?.method ?? "GET"} ${url.pathname}`;
     requests.push(route);
     const answer = served(route);
     if (answer === undefined) {
@@ -92,7 +93,7 @@ async function openPanel({ answers = {}, held = [] }: {
       throw new TypeError(`unexpected request ${route}`);
     }
     if (opened && held.includes(route)) await new Promise<void>((resolve) => { releases.set(route, resolve); });
-    const response = answer(init);
+    const response = answer(init, url);
     const text = response.text.bind(response);
     response.text = async () => {
       const body = await text();
@@ -139,7 +140,12 @@ async function openPanel({ answers = {}, held = [] }: {
       await expect.poll(() => host.querySelector("[data-assistant-inspect]")).not.toBeNull();
       await act(async () => { host.querySelector<HTMLButtonElement>("[data-assistant-inspect]")!.click(); });
     },
-    release: async (route: string) => { await act(async () => { releases.get(route)!(); }); },
+    /** Gives the held answer of `route`. A later request of `route` is held again. */
+    release: async (route: string) => {
+      const resolve = releases.get(route)!;
+      releases.delete(route);
+      await act(async () => { resolve(); });
+    },
     /** Waits until the panel read the answer of `route` and took each step that follows it. */
     handled: async (route: string) => {
       await expect.poll(() => read.has(route)).toBe(true);
@@ -362,40 +368,45 @@ it.each([
 it("shows the earlier exchange and the refusal sentence when a refusal comes after the panel of the Project opened "
   + "again, and the author can send", async () => {
   let creates = 0;
+  // The query of each Activity search of the panel that opened again.
+  const searches: string[] = [];
   const panel = await openPanel({ held: [CREATE], answers: {
-    [CREATE]: (init) => (creates += 1) > 1 ? problem("conversation_busy", 422) : jsonResponse({ ...createFixture,
-      project_scope: scope, project: { ...createFixture.project, project_id: PROJECT,
-        open: { kind: "current_chapter", current_chapter_id: CHAPTER } },
-      correlation_id: (JSON.parse(String(init?.body)) as CreateAgentRunRequest).create_agent_run_input.correlation_id },
-    202),
+    [CREATE]: (init) => (creates += 1) > 1 ? problem("conversation_busy", 422) : admission(init),
     [RUN]: () => jsonResponse({ ...agentRunFixture, project_scope: scope, run_id: createFixture.effect.run_id,
       status: "completed" }),
-    [ACTIVITY]: stream(""),
+    [ACTIVITY]: (_, url) => {
+      searches.push(url.search);
+      return stream("")();
+    },
     [`${RUN}/research-sources`]: () => jsonResponse({ ...sourcesFixture, project_scope: scope,
       run_id: createFixture.effect.run_id, snapshots: [], gaps: [], unknown_calls: [] }),
     [ASSISTANCE]: () => assistance("available"),
     [SKILLS]: () => jsonResponse({ ...skillsFixture, project_scope: scope, skills: [] }) } });
   await panel.send();
+  await expect.poll(() => panel.isHeld(CREATE)).toBe(true);
   await panel.release(CREATE);
   await expect.poll(() => panel.view().dispatch).toBe("completed");
   await userEvent.type(document.querySelector("textarea")!, "Again.");
   await userEvent.click(document.querySelector("button.send-button")!);
   await expect.poll(() => panel.isHeld(CREATE)).toBe(true);
+  const { snapshotId } = JSON.parse(sessionStorage.getItem(`prose_request:${OWNER}:${PROJECT}`)!) as { snapshotId: string };
 
   await panel.remount();
   await expect.poll(() => panel.view().status).toBe("请求结果仍待确认。请稍后检查。");
-  const reopened = { ...panel.view(), message: [...document.querySelectorAll(".assistant-author-message")].at(-1)?.textContent };
+  const lastMessage = () => [...document.querySelectorAll(".assistant-author-message")].at(-1)?.textContent;
+  const reopened = { ...panel.view(), message: lastMessage() };
   await panel.release(CREATE);
   await expect.poll(() => panel.view().dispatch).toBe("completed");
-  const refused = { ...panel.view(), message: [...document.querySelectorAll(".assistant-author-message")].at(-1)?.textContent };
+  const refused = { ...panel.view(), message: lastMessage() };
   await userEvent.type(document.querySelector("textarea")!, "Next.");
 
-  expect({ reopened, refused, enabled: !document.querySelector<HTMLButtonElement>("button.send-button")!.disabled })
-    .toEqual({
+  expect({ reopened, refused, searches,
+    enabled: !document.querySelector<HTMLButtonElement>("button.send-button")!.disabled }).toEqual({
       reopened: { availability: "available", dispatch: "uncertain", text: "", references: 0, exchange: true,
         status: "请求结果仍待确认。请稍后检查。", message: "Again." },
       refused: { availability: "available", dispatch: "completed", text: "", references: 0, exchange: true,
         status: "本次请求未被接收。请检查当前章节和写作助手状态。", message: MESSAGE },
+      searches: [`?snapshot_id=${snapshotId}&protocol_release=storyos.public.release.1`],
       enabled: true,
     });
 });

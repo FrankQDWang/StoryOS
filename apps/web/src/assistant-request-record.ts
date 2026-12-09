@@ -477,19 +477,20 @@ export function createAssistantRequestRecord({
   };
   /**
    * Does for the late answer of a send of an ended module what that module does for it while it is open, when this
-   * module shows the record of that send. When the search of this module found the Run, the follow already read it,
-   * and the admission reads it no more. Gives false when this module does not show that record.
+   * module shows the record of that send. Gives false when this module does not show that record.
    */
   const adopt = (late: LateAnswer): boolean => {
     const current = state.reference;
     // `close` takes the module from the list, so an ended module gets no late answer.
     if (current?.correlationId !== late.correlationId) return false;
-    if (late.kind === "sentence") change({ status: late.status });
+    // The sentence is the last outcome of the send, so it replaces a failure sentence of the search.
+    if (late.kind === "sentence") change({ failure: undefined, status: late.status });
     else if (late.kind === "refused") keep(late.previous, { run: late.run, status: late.status });
-    else {
+    else if (current.runId !== late.runId || current.conversationId !== late.conversationId) {
       const acknowledged = { ...current, runId: late.runId, conversationId: late.conversationId };
       record(acknowledged);
-      void followOf(acknowledged).read("admission");
+      // A Run that the search found has its read or its retry in the follow already.
+      if (current.runId === undefined) void followOf(acknowledged).read("admission");
       publish();
     }
     return true;
@@ -918,12 +919,15 @@ export function createAssistantRequestRecord({
       if (taken) set({ reference: readReference(stored, scope) });
       const pageModules = openModules.get(storage) ?? new Map<string, (late: LateAnswer) => boolean>();
       openModules.set(storage, pageModules.set(key, adopt));
-      if (taken) publish();
-      // A subscriber can end the module.
-      if (closed) return;
       page.addEventListener("pagehide", hide);
       page.addEventListener("pageshow", show);
-      if (state.reference === undefined) return;
+      if (state.reference === undefined) {
+        // A late refusal of the first send left no record, so no Run read comes before the address.
+        storedReadDone = true;
+        if (addressed !== undefined) void open(addressed, CONVERSATION_NOT_FOUND_SENTENCE);
+        if (taken) publish();
+        return;
+      }
       const started = startFollow(state.reference, "idle");
       // A read that `pagehide` ended is neither an answer nor a failure, so the open of the address waits for the read
       // of `pageshow` (#2166). A closed or replaced follow gives "none" and ends the wait.
@@ -933,6 +937,8 @@ export function createAssistantRequestRecord({
         if (addressed !== undefined) void open(addressed, CONVERSATION_NOT_FOUND_SENTENCE);
       });
       first();
+      // The Run read starts before the subscribers get the taken record (rule 2 of #2150).
+      if (taken) publish();
     },
     openAddressed(conversationId) {
       if (addressed !== undefined) return;

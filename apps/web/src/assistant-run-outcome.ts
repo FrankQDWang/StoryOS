@@ -151,10 +151,7 @@ export function settledRun(run: ShownRun): boolean {
     || stoppedWithoutResult(run);
 }
 
-/**
- * True when the row of a Conversation tells that its Run works. A waiting Run can be settled with no result, which the
- * row does not tell. A new status of the generated type does not compile until it has its case here.
- */
+/** True when the row of a Conversation tells that its Run works. A waiting Run can be settled with no result. */
 export function rowRunWorks(status: AgentRunStatus): boolean {
   switch (status) {
     case "queued": case "claimed": case "paused": return true;
