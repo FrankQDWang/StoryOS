@@ -2,10 +2,11 @@ import { act } from "react";
 import { expect, it } from "vitest";
 import { userEvent } from "vitest/browser";
 
+import type { SuggestionReadPart } from "../../src/block-proposal-display.tsx";
 import type { EditorReadyState } from "../../src/editor-types.ts";
 import { applyImeComposition, applyTrustedInput, updateClipboardPermission }
   from "../support/browser-command-client.ts";
-import { accepted, rejected, server, withdrawn, type Planned } from "./decision-page-fake.ts";
+import { COMMANDS, accepted, rejected, server, withdrawn, type Planned, type Route } from "./decision-page-fake.ts";
 import { openJournalAppendTestWorkspace } from "./local-edit-journal-append-fixture.ts";
 import { SECOND_BLOCK, candidateFor, openTwoBlockWorkspace, page, renderTab, stored, withActEnvironment,
   type Proposal } from "./proposal-display-harness.ts";
@@ -22,6 +23,8 @@ const COPY_FAILED = "候选文字暂不能复制。请检查当前版本。";
 const COPIED = "已复制候选文字。";
 const RECOVERY = "候选文字的恢复材料冲突，正文保持不变。";
 const CONDITION = "018f0000-0000-7001-8000-000000219001";
+/** The Proposal of the fixture (`candidateFor`). */
+const PROPOSAL_ID = "018f0000-0000-7001-8000-000000000b02";
 const REF: string = "proposal_recovery_conflict_ref";
 
 /** A Proposal with the condition `proposal_recovery_conflict`: its card has Reject, Withdraw, and copy. */
@@ -42,43 +45,87 @@ function secondRecoveryConflict(workspace: EditorReadyState): Proposal {
 const unavailable = () => jsonResponse({ schema_id: "storyos.problem.v1", code: "project_store_unavailable",
   message: "The Project store is unavailable." }, 503);
 
+const AUTHOR_EDITS_TEMPLATE = "/api/v1/projects/{project_id}/manuscript/author-edits";
+
 /**
- * The fake of `decision-page-fake.ts` for the decisions and the Proposal reads. The Author Edits of the editor, and
- * their Command Challenges, go to `authorEdits`: they wait with no answer, or they get the 503 of `unavailable`, as
- * `control.edits` gives at each request.
- * `failRead` gives that 503 to the next read of one Proposal, and `failList` to the next read of the open list. `hold` keeps each decision Challenge request and each
- * command of a route until `release`.
+ * The fake of `decision-page-fake.ts` for the decisions and the Proposal reads, with a few answers in its place. Each
+ * answer matches the method and the full path. Each other request goes to the fake, which puts a request that it
+ * does not serve in `unexpected`.
+ * - The Author Edits of the editor and their Command Challenges go to `authorEdits`. As `control.edits` gives at each
+ *   request, they wait with no answer, get the 503 of `unavailable`, or wait until `release` and then get that 503.
+ * - `failList` gives that 503 to the next read of the open list, and `failRead` to the next read of one Proposal.
+ * - `holdRead` keeps the next read of one Proposal until `release`, and then gives it that 503.
+ * - `hold` keeps each Command Challenge request and each command of a decision route until `release`.
+ * Each read of the open list or of a Proposal that ends, and each report of the display of the end of its reads
+ * (`onSuggestionReads`), gets the next number of `order`. `settled` uses them.
  */
 function transportFor(workspace: EditorReadyState, proposal: Proposal, plans: Planned[], others: Proposal[] = [],
-  edits: "wait" | "503" = "wait") {
+  edits: "wait" | "503" | "hold" = "wait") {
   const fake = server(workspace, proposal, plans, others);
   const serve = fake.fetchImpl;
+  const project = `/api/v1/projects/${workspace.partition.project_scope.project_id}`;
+  const listPath = `${project}/chapters/${workspace.session.base_snapshot.chapter_id}/open-proposals`;
   const authorEdits: string[] = [];
-  const control = { edits, failList: false, failRead: undefined as string | undefined, hold: undefined as string | undefined,
-    held: [] as (() => void)[] };
-  const fetchImpl: typeof fetch = async (input, init) => {
-    const url = new URL(input instanceof Request ? input.url : String(input));
-    const body = typeof init?.body === "string" ? init.body : "";
-    const challenge = url.pathname.endsWith("/anti-forgery-challenges");
-    if (url.pathname.endsWith("/manuscript/author-edits") || (challenge && body.includes("author-edits"))) {
+  const control = { edits, failList: false, failRead: undefined as string | undefined,
+    holdRead: undefined as string | undefined, hold: undefined as Route | undefined, held: [] as (() => void)[] };
+  const order = { next: 0, inFlight: 0, ended: { list: 0, proposals: 0 }, reported: { list: 0, proposals: 0 } };
+  const held = () => new Promise<void>((resolve) => { control.held.push(resolve); });
+  const answer = async (request: Request, input: RequestInfo | URL, init: RequestInit | undefined) => {
+    const { pathname } = new URL(request.url);
+    const name = `${request.method} ${pathname}`;
+    const challenge = request.method === "POST" && pathname === `${project}/anti-forgery-challenges`;
+    const template = challenge ? (JSON.parse(await request.clone().text()) as { route_template?: string })
+      .route_template : undefined;
+    if ((request.method === "POST" && pathname === `${project}/manuscript/author-edits`)
+      || template === AUTHOR_EDITS_TEMPLATE) {
       authorEdits.push(challenge ? "challenge" : "command");
-      return control.edits === "503" ? unavailable() : new Promise<Response>(() => {});
+      if (control.edits === "wait") return new Promise<Response>(() => {});
+      if (control.edits === "hold") await held();
+      return unavailable();
     }
-    if (control.failList && url.pathname.endsWith("/open-proposals")) {
+    if (request.method === "GET" && pathname === listPath && control.failList) {
       control.failList = false;
+      fake.requests.push(name);
       return unavailable();
     }
-    if (control.failRead !== undefined && url.pathname.endsWith(`/proposals/${control.failRead}`)) {
+    if (request.method === "GET" && pathname === `${project}/proposals/${control.holdRead}`) {
+      control.holdRead = undefined;
+      fake.requests.push(name);
+      await held();
+      return unavailable();
+    }
+    if (request.method === "GET" && pathname === `${project}/proposals/${control.failRead}`) {
       control.failRead = undefined;
+      fake.requests.push(name);
       return unavailable();
     }
-    if (control.hold !== undefined && (challenge ? body.includes(control.hold)
-      : url.pathname.endsWith(`/${control.hold}`))) {
-      await new Promise<void>((resolve) => { control.held.push(resolve); });
+    if (control.hold !== undefined && (template === COMMANDS[control.hold].template
+      || (request.method === "POST" && pathname === `${project}/proposals/${proposal.proposal_id}/${control.hold}`))) {
+      await held();
     }
     return serve(input, init);
   };
-  return { ...fake, fetchImpl, authorEdits, control,
+  const fetchImpl: typeof fetch = async (input, init) => {
+    const request = new Request(input, init);
+    const { pathname } = new URL(request.url);
+    const part = request.method !== "GET" ? undefined : pathname === listPath ? "list"
+      : pathname.startsWith(`${project}/proposals/`) ? "proposals" : undefined;
+    if (part !== undefined) order.inFlight += 1;
+    try {
+      return await answer(request, input, init);
+    } finally {
+      if (part !== undefined) {
+        order.inFlight -= 1;
+        order.next += 1;
+        order.ended[part] = order.next;
+      }
+    }
+  };
+  const report = (part: SuggestionReadPart) => {
+    order.next += 1;
+    order.reported[part] = order.next;
+  };
+  return { ...fake, fetchImpl, authorEdits, control, order, report,
     release: () => { for (const resolve of control.held.splice(0)) resolve(); } };
 }
 
@@ -97,7 +144,6 @@ const controlOf = (host: HTMLElement, proposal: Proposal, label: string, place: 
 };
 /** A click of a script: it has no pointer events, so an open IME composition stays open. */
 const scriptClick = (button: HTMLButtonElement) => act(async () => { button.click(); });
-const pause = () => act(async () => { await new Promise((resolve) => { setTimeout(resolve, 50); }); });
 
 /**
  * Starts an IME composition at the end of the candidate text of `proposal`, or at the end of the first paragraph of
@@ -119,7 +165,7 @@ async function compose(host: HTMLElement, proposal?: Proposal) {
   end();
   await applyImeComposition({ text: "zhong", replacementStart: offset, replacementEnd: offset,
     selectionStart: 5, selectionEnd: 5 });
-  await pause();
+  await expect.poll(() => surface.textContent?.includes("zhong")).toBe(true);
 }
 
 /** Types one character at the end of the first paragraph of the Chapter. */
@@ -129,8 +175,9 @@ async function typeInParagraph(host: HTMLElement) {
   surface.focus();
   window.getSelection()!.setBaseAndExtent(node, node.textContent!.length, node, node.textContent!.length);
   document.dispatchEvent(new Event("selectionchange"));
+  const before = surface.textContent?.length ?? 0;
   await applyTrustedInput({ operation: "insert_text", text: "x" });
-  await pause();
+  await expect.poll(() => surface.textContent?.length).toBe(before + 1);
 }
 
 /**
@@ -146,8 +193,9 @@ async function display(workspace: EditorReadyState, proposals: Proposal[], trans
     const tab = await renderTab(workspace, proposals.map((item) => ({ proposalId: item.proposal_id,
       runId: item.source.run_id, decisionId: item.source.decision_id })), transport.fetchImpl,
     async (settled) => { calls.push(`onAccepted ${settled}`); },
-    (writing) => Object.defineProperties({ onDecisionEnd: () => { calls.push("onDecisionEnd"); } },
-      Object.getOwnPropertyDescriptors(more(writing))));
+    (writing) => Object.defineProperties({ onDecisionEnd: () => { calls.push("onDecisionEnd"); },
+      onSuggestionReads: (part: SuggestionReadPart) => { transport.report(part); } },
+    Object.getOwnPropertyDescriptors(more(writing))));
     try {
       await expect.poll(() => page(tab.host).controls.length).toBeGreaterThan(0);
       await check(tab, calls);
@@ -169,20 +217,19 @@ const LIST = (workspace: EditorReadyState) => `GET /api/v1/projects/${workspace.
 const READ = (workspace: EditorReadyState, proposal: Proposal) =>
   `GET /api/v1/projects/${workspace.partition.project_scope.project_id}/proposals/${proposal.proposal_id}`;
 
-/** Waits until no new request starts for three pauses. */
-async function quiet(transport: Transport) {
-  let seen = -1;
-  let still = 0;
-  while (still < 3) {
-    await pause();
-    still = transport.requests.length === seen ? still + 1 : 0;
-    seen = transport.requests.length;
-  }
+/**
+ * Waits until no read of the open list or of a Proposal is in flight, and the display reported the end of its reads
+ * after the last read of each kind ended. A read of the copy has no report: a test of a copy waits for its status.
+ */
+async function settled(transport: Transport) {
+  const { order } = transport;
+  await expect.poll(() => order.inFlight === 0 && order.reported.list > order.ended.list
+    && order.reported.proposals > order.ended.proposals).toBe(true);
+  await act(async () => {});
 }
 
 /** What one refused click leaves: everything but the page is as on `2e916820`. */
 async function after(workspace: EditorReadyState, transport: Transport, tab: Tab, calls: string[], from: number) {
-  await quiet(transport);
   return { requests: transport.requests.slice(from), challenges: transport.challengeKeys.length,
     commands: transport.commands.length, calls, stored: await stored(workspace), unexpected: transport.unexpected,
     failures: tab.failures.length };
@@ -206,8 +253,7 @@ it.each([
       await compose(tab.host, proposal);
       const from = transport.requests.length;
       await scriptClick(controlOf(tab.host, proposal, label));
-      await expect.poll(() => transport.requests.slice(from)).toEqual([LIST(workspace), READ(workspace, proposal)]);
-      await pause();
+      await settled(transport);
       expect({ status: statusText(tab.host, proposal), controls: page(tab.host).controls,
         editable: page(tab.host).editable, ...await after(workspace, transport, tab, calls, from) })
         .toEqual({ status: CHANGED, controls: before.controls, editable: "true",
@@ -235,8 +281,7 @@ it("Withdrawal: a click on a card that the page no longer projects shows the con
         await compose(tab.host);
         const from = transport.requests.length;
         await scriptClick(controlOf(tab.host, proposal, "撤回"));
-        await expect.poll(() => transport.requests.slice(from)).toEqual([LIST(workspace), READ(workspace, proposal)]);
-        await pause();
+        await settled(transport);
         expect({ status: statusText(tab.host, proposal), ...await after(workspace, transport, tab, calls, from) })
           .toEqual({ status: `${RECOVERY}${CHANGED}`, requests: [LIST(workspace), READ(workspace, proposal)],
             challenges: 0, commands: 0, calls: [], stored: [], unexpected: [], failures: 0 });
@@ -264,7 +309,7 @@ it.each([
       const from = transport.requests.length;
       await scriptClick(controlOf(tab.host, proposal, label));
       await expect.poll(() => calls).toContain("onDecisionEnd");
-      await pause();
+      await settled(transport);
       expect({ status: statusText(tab.host, proposal), ...await after(workspace, transport, tab, calls, from) })
         .toEqual({ status: INPUT, requests: [LIST(workspace), READ(workspace, proposal), LIST(workspace)],
           challenges: 0, commands: 0,
@@ -292,7 +337,7 @@ it.each([
       const from = transport.requests.length;
       await userEvent.click(controlOf(tab.host, proposal, label));
       await expect.poll(() => calls).toContain("onDecisionEnd");
-      await pause();
+      await settled(transport);
       expect({ status: statusText(tab.host, proposal), authorEdits: transport.authorEdits,
         ...await after(workspace, transport, tab, calls, from) })
         .toEqual({ status: SAVE, authorEdits: ["challenge"], requests: [LIST(workspace), READ(workspace, proposal)],
@@ -317,7 +362,8 @@ it("copy: a copy whose read fails shows the condition and then the sentence of t
       await userEvent.click(controlOf(tab.host, proposal, "复制"));
       await expect.poll(() => statusText(tab.host, proposal)).not.toBe(RECOVERY);
       expect({ status: statusText(tab.host, proposal), ...await after(workspace, transport, tab, calls, from) })
-        .toEqual({ status: `${RECOVERY}${COPY_FAILED}`, requests: [], challenges: 0, commands: 0, calls: [],
+        .toEqual({ status: `${RECOVERY}${COPY_FAILED}`, requests: [READ(workspace, proposal)], challenges: 0,
+          commands: 0, calls: [],
           stored: [], unexpected: [], failures: 0 });
     });
   } finally {
@@ -337,8 +383,7 @@ it("a settled sentence of a Proposal whose Operation stays open does not show on
     await display(workspace, [proposal], transport, async (tab, calls) => {
       await scriptClick(controlOf(tab.host, proposal, "✓ 接受"));
       await expect.poll(() => calls).toContain("onDecisionEnd");
-      await expect.poll(() => transport.requests.at(-1)).toBe(READ(workspace, proposal));
-      await pause();
+      await settled(transport);
       expect({ status: statusText(tab.host, proposal), commands: transport.commands.length,
         unexpected: transport.unexpected }).toEqual({ status: null, commands: 1, unexpected: [] });
     });
@@ -366,7 +411,7 @@ it("a later Rejection click that the page does not refuse removes the sentence o
       transport.control.hold = undefined;
       transport.release();
       await expect.poll(() => calls).toContain("onDecisionEnd");
-      await quiet(transport);
+      await settled(transport);
       expect({ during, after: statusText(tab.host, proposal), commands: transport.commands.length,
         unexpected: transport.unexpected }).toEqual({ during: RECOVERY, after: null, commands: 1, unexpected: [] });
     });
@@ -452,11 +497,11 @@ it("a Withdrawal click while a decision of another Proposal runs keeps the sente
     await scriptClick(controlOf(tab.host, first, "× 拒绝"));
     await expect.poll(() => transport.control.held.length).toBe(1);
     await scriptClick(controlOf(tab.host, second, "撤回"));
-    await pause();
     const during = statusText(tab.host, second);
     transport.control.hold = undefined;
     transport.release();
     await expect.poll(() => calls).toContain("onDecisionEnd");
+    await settled(transport);
     expect({ during, after: statusText(tab.host, second), commands: transport.commands.map(({ route }) => route),
       unexpected: transport.unexpected }).toEqual({ during: `${RECOVERY}${COPY_FAILED}`,
       after: `${RECOVERY}${COPY_FAILED}`, commands: ["rejections"], unexpected: [] });
@@ -485,12 +530,11 @@ it.each([
       await scriptClick(controlOf(tab.host, second, "撤回"));
       await expect.poll(() => transport.control.held.length).toBe(1);
       await scriptClick(controlOf(tab.host, first, label));
-      await pause();
       const during = statusText(tab.host, first);
       transport.control.hold = undefined;
       transport.release();
       await expect.poll(() => calls.filter((call) => call === "onDecisionEnd").length).toBe(2);
-      await quiet(transport);
+      await settled(transport);
       expect({ during, after: statusText(tab.host, first), calls, commands: transport.commands.map(({ route }) => route),
         unexpected: transport.unexpected }).toEqual({ during: SAVE, after: SAVE,
         calls: ["onAccepted false", "onDecisionEnd", "onAccepted false", "onDecisionEnd"], commands: ["withdrawals"],
@@ -506,7 +550,7 @@ it("a decision on another Proposal keeps the sentence of the failed copy", async
   await twoProposals([rejected({ kind: "resolved" })], async (tab, transport, first, second, calls) => {
     await scriptClick(controlOf(tab.host, first, "× 拒绝"));
     await expect.poll(() => calls).toContain("onDecisionEnd");
-    await pause();
+    await settled(transport);
     expect({ first: statusText(tab.host, first), second: statusText(tab.host, second),
       commands: transport.commands.map(({ route }) => route), unexpected: transport.unexpected })
       .toEqual({ first: null, second: `${RECOVERY}${COPY_FAILED}`, commands: ["rejections"], unexpected: [] });
@@ -524,8 +568,7 @@ it("a new display of the Proposal shows no sentence of a refused click of an ear
     await display(workspace, [proposal], transport, async (tab) => {
       transport.control.failRead = proposal.proposal_id;
       await userEvent.click(controlOf(tab.host, proposal, "复制"));
-      await expect.poll(() => transport.control.failRead).toBe(undefined);
-      await pause();
+      await expect.poll(() => statusText(tab.host, proposal)).not.toBe(RECOVERY);
       first = statusText(tab.host, proposal);
     });
     await display(workspace, [proposal], transport, async (tab) => {
@@ -607,7 +650,7 @@ it("a read with no click that finds each Operation resolved shows no sentence of
         await tab.rerender();
         await expect.poll(() => transport.events.filter((event) => event === "read rejected").length)
           .toBeGreaterThan(reads);
-        await quiet(transport);
+        await settled(transport);
         expect({ status: statusText(tab.host, proposal), cards: page(tab.host).cards, failList: transport.control.failList,
           commands: transport.commands.length, unexpected: transport.unexpected })
           .toEqual({ status: null, cards: [], failList: false, commands: 1, unexpected: [] });
@@ -642,6 +685,186 @@ it.each([
       });
     } finally {
       Reflect.deleteProperty(navigator, "locks");
+      await test.close();
+    }
+  });
+
+// Rule 4: the two catches read no thrown value of their own (#2190 round 1). A first Accept or Reject whose command
+// rejects two times with a revoked `Proxy` refreshes and calls `onAccepted(false)` as on 2e916820. The value then
+// reaches the message of `decisionMessages`, whose read throws while React renders, as on 2e916820 (not in #2190): the
+// test takes that one error event.
+it.each([
+  { name: "Accept", label: "✓ 接受", plan: accepted, route: "acceptances" },
+  { name: "Reject", label: "× 拒绝", plan: rejected, route: "rejections" },
+])("$name: a first command that rejects with a revoked Proxy gives the calls of 2e916820 and no unhandled rejection",
+  async ({ label, plan, route }) => {
+    const test = await openJournalAppendTestWorkspace();
+    const { workspace } = test;
+    const proposal = candidateFor(workspace);
+    const transport = transportFor(workspace, proposal, [plan("revoked"), plan("revoked")]);
+    const rejections: unknown[] = [];
+    const errors: string[] = [];
+    const onRejection = (event: PromiseRejectionEvent) => { rejections.push(event.reason); };
+    const onError = (event: ErrorEvent) => {
+      errors.push(event.message);
+      event.preventDefault();
+    };
+    window.addEventListener("unhandledrejection", onRejection);
+    window.addEventListener("error", onError);
+    try {
+      await display(workspace, [proposal], transport, async (tab, calls) => {
+        const from = transport.requests.length;
+        await scriptClick(controlOf(tab.host, proposal, label));
+        await expect.poll(() => calls).toContain("onDecisionEnd");
+        await settled(transport);
+        const command = `POST /api/v1/projects/${workspace.partition.project_scope.project_id}/proposals/`
+          + `${proposal.proposal_id}/${route}`;
+        expect({ ...await after(workspace, transport, tab, calls, from), rejections, errors }).toEqual({
+          requests: [`POST /api/v1/projects/${workspace.partition.project_scope.project_id}/anti-forgery-challenges`,
+            command, command], challenges: 1, commands: 2, calls: ["onAccepted false", "onDecisionEnd"],
+          stored: ["flight delivery_unknown nonce"], unexpected: [], failures: 0, rejections: [],
+          errors: ["Uncaught TypeError: Cannot perform 'getPrototypeOf' on a proxy that has been revoked"] });
+      });
+    } finally {
+      window.removeEventListener("unhandledrejection", onRejection);
+      window.removeEventListener("error", onError);
+      await test.close();
+    }
+  });
+
+const OTHER_PROJECT = "/api/v1/projects/018f0000-0000-7001-8000-0000002190ff";
+
+// The wrapper of the fake answers only the method and the full path of each of its routes. Each other request goes
+// to the fake, which refuses it into `unexpected`, and the planned answer stays.
+it.each([
+  { name: "a POST of the open list", plan: "failList", method: "POST", path: (project: string, chapter: string) =>
+    `${project}/chapters/${chapter}/open-proposals` },
+  { name: "the open list of another Project", plan: "failList", method: "GET", path: (_project: string,
+    chapter: string) => `${OTHER_PROJECT}/chapters/${chapter}/open-proposals` },
+  { name: "a PUT of the Proposal", plan: "failRead", method: "PUT", path: (project: string) =>
+    `${project}/proposals/${PROPOSAL_ID}` },
+  { name: "the Proposal in another Project", plan: "failRead", method: "GET", path: () =>
+    `${OTHER_PROJECT}/proposals/${PROPOSAL_ID}` },
+  { name: "a POST of the held Proposal", plan: "holdRead", method: "POST", path: (project: string) =>
+    `${project}/proposals/${PROPOSAL_ID}` },
+  { name: "the held Proposal in another Project", plan: "holdRead", method: "GET", path: () =>
+    `${OTHER_PROJECT}/proposals/${PROPOSAL_ID}` },
+  { name: "a GET of the Author Edits", plan: "edits", method: "GET", path: (project: string) =>
+    `${project}/manuscript/author-edits` },
+  { name: "the Author Edits of another Project", plan: "edits", method: "POST", path: () =>
+    `${OTHER_PROJECT}/manuscript/author-edits` },
+  { name: "the Challenge of an Author Edit of another Project", plan: "edits", method: "POST", path: () =>
+    `${OTHER_PROJECT}/anti-forgery-challenges`, body: JSON.stringify({ route_template: AUTHOR_EDITS_TEMPLATE }) },
+  { name: "the Rejection of another Proposal", plan: "hold", method: "POST", path: (project: string) =>
+    `${project}/proposals/018f0000-0000-7001-8000-0000002190fe/rejections` },
+])("the wrapper refuses $name", async ({ plan, method, path, body }) => {
+  const test = await openJournalAppendTestWorkspace();
+  const { workspace } = test;
+  const proposal = candidateFor(workspace);
+  const transport = transportFor(workspace, proposal, [], [], "503");
+  const project = `/api/v1/projects/${workspace.partition.project_scope.project_id}`;
+  try {
+    expect(proposal.proposal_id).toBe(PROPOSAL_ID);
+    if (plan === "failList") transport.control.failList = true;
+    if (plan === "failRead") transport.control.failRead = proposal.proposal_id;
+    if (plan === "holdRead") transport.control.holdRead = proposal.proposal_id;
+    if (plan === "hold") transport.control.hold = "rejections";
+    const before = { ...transport.control, held: transport.control.held.length };
+    await expect(transport.fetchImpl(`${location.origin}${path(project, workspace.session.base_snapshot.chapter_id)}`,
+      { method, ...body === undefined ? {} : { body, headers: { "content-type": "application/json" } } }))
+      .rejects.toThrow();
+    expect({ control: { ...transport.control, held: transport.control.held.length }, authorEdits: transport.authorEdits,
+      unexpected: transport.unexpected.length }).toEqual({ control: before, authorEdits: [], unexpected: 1 });
+  } finally {
+    await test.close();
+  }
+});
+
+// Rule 2 (round 1): a sentence that comes after an `await` shows only while its click is the last click on a control
+// of that Proposal. `decisionMessages` keeps its writes as on 2e916820: the late failure of a copy writes its sentence
+// there, so the copy sentence of S (proposal-decision-status.tsx:94-95) goes, and the status line shows the condition.
+it("a copy whose read fails after a later copy succeeded shows no sentence of the failed copy", async () => {
+  await updateClipboardPermission({ action: "grant" });
+  const test = await openJournalAppendTestWorkspace();
+  const { workspace } = test;
+  const proposal = recoveryConflict(workspace);
+  const transport = transportFor(workspace, proposal, []);
+  try {
+    await display(workspace, [proposal], transport, async (tab) => {
+      transport.control.holdRead = proposal.proposal_id;
+      await userEvent.click(controlOf(tab.host, proposal, "复制"));
+      await expect.poll(() => transport.control.held.length).toBe(1);
+      await userEvent.click(controlOf(tab.host, proposal, "复制"));
+      await expect.poll(() => statusText(tab.host, proposal)).toBe(`${RECOVERY}${COPIED}`);
+      transport.release();
+      await expect.poll(() => statusText(tab.host, proposal)).toBe(RECOVERY);
+      // The read of the display and the reads of the two copies.
+      expect({ requests: transport.requests.filter((name) => name === READ(workspace, proposal)).length,
+        unexpected: transport.unexpected }).toEqual({ requests: 3, unexpected: [] });
+    });
+  } finally {
+    await test.close();
+  }
+});
+
+// Rule 2 (round 1): a decision click that the page does not refuse is a later click than a copy whose read waits.
+// A copy before them that succeeded shows the copy sentence, which goes when the late failure writes its sentence to
+// `decisionMessages`.
+it("a copy whose read fails after a later Rejection click shows no sentence of the failed copy", async () => {
+  await updateClipboardPermission({ action: "grant" });
+  const test = await openJournalAppendTestWorkspace();
+  const { workspace } = test;
+  const proposal = recoveryConflict(workspace);
+  const transport = transportFor(workspace, proposal, [rejected({ kind: "resolved" })]);
+  try {
+    await display(workspace, [proposal], transport, async (tab, calls) => {
+      await userEvent.click(controlOf(tab.host, proposal, "复制"));
+      await expect.poll(() => statusText(tab.host, proposal)).toBe(`${RECOVERY}${COPIED}`);
+      transport.control.holdRead = proposal.proposal_id;
+      await userEvent.click(controlOf(tab.host, proposal, "复制"));
+      await expect.poll(() => transport.control.held.length).toBe(1);
+      transport.control.hold = "rejections";
+      await scriptClick(controlOf(tab.host, proposal, "× 拒绝"));
+      await expect.poll(() => transport.control.held.length).toBe(2);
+      transport.control.held.shift()!();
+      await expect.poll(() => statusText(tab.host, proposal)).toBe(RECOVERY);
+      transport.control.hold = undefined;
+      transport.release();
+      await expect.poll(() => calls).toContain("onDecisionEnd");
+      await settled(transport);
+      expect({ after: statusText(tab.host, proposal), commands: transport.commands.length,
+        unexpected: transport.unexpected }).toEqual({ after: null, commands: 1, unexpected: [] });
+    });
+  } finally {
+    await test.close();
+  }
+});
+
+// Rule 2 (round 1): a copy during the flush of a Rejection is a later click, so the Rejection that the flush then
+// refuses shows no `请先保存候选文字。`. `decisionMessages` gets that sentence as on 2e916820, so the copy sentence goes
+// too, and the status line shows only the condition.
+it("a Rejection whose flush ends with the text not saved after a later copy shows no sentence of the unsaved text",
+  async () => {
+    await updateClipboardPermission({ action: "grant" });
+    const test = await openJournalAppendTestWorkspace();
+    const { workspace } = test;
+    const proposal = recoveryConflict(workspace);
+    const transport = transportFor(workspace, proposal, [], [], "hold");
+    try {
+      await display(workspace, [proposal], transport, async (tab, calls) => {
+        await typeInParagraph(tab.host);
+        await scriptClick(controlOf(tab.host, proposal, "× 拒绝"));
+        await expect.poll(() => transport.control.held.length).toBeGreaterThan(0);
+        await userEvent.click(controlOf(tab.host, proposal, "复制"));
+        await expect.poll(() => statusText(tab.host, proposal)).toBe(`${RECOVERY}${COPIED}`);
+        transport.release();
+        await expect.poll(() => calls).toContain("onDecisionEnd");
+        await settled(transport);
+        expect({ status: statusText(tab.host, proposal), calls, commands: transport.commands.length,
+          unexpected: transport.unexpected }).toEqual({ status: RECOVERY, calls: ["onAccepted false", "onDecisionEnd"],
+          commands: 0, unexpected: [] });
+      });
+    } finally {
       await test.close();
     }
   });
