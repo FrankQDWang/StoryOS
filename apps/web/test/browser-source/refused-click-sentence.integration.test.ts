@@ -322,7 +322,7 @@ it("copy: a copy whose read fails shows the condition and then the sentence of t
 
 // Rule 3: a value of `decisionMessages` that is not one of the four sentences does not show in the branch of the
 // condition (proposal-decision-status.tsx:68-69). A conflicted Acceptance keeps its Operation pending.
-it("a settled sentence of a Proposal whose Operation stays pending does not show on its status line, as on "
+it("a settled sentence of a Proposal whose Operation stays open does not show on its status line, as on "
   + "2e916820", async () => {
   const test = await openJournalAppendTestWorkspace();
   const { workspace } = test;
@@ -499,8 +499,8 @@ it("a new display of the Proposal shows no sentence of a refused click of an ear
 // (proposal-decision-status.tsx:63), also one of the four sentences, before and during a click on the retry control,
 // as on 2e916820. A second tab of the author sent the Acceptance and got no answer: the first tab finds its stored
 // record at the read after its own refused click.
-it("a Proposal with a pending Acceptance shows the sentence of a refused click with the retry control, before and "
-  + "during the retry, as on 2e916820", async () => {
+it("a Proposal whose Acceptance has no known result shows the sentence of a refused click with the retry control, "
+  + "before and during the retry, as on 2e916820", async () => {
   const test = await openJournalAppendTestWorkspace();
   const { workspace } = test;
   const proposal = candidateFor(workspace);
