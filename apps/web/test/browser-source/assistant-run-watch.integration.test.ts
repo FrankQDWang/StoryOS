@@ -37,7 +37,7 @@ const CHECKING = "正在确认任务操作…";
 /** The sentence of a run control whose Run read failed. */
 const CONTROL_FAILED = "操作已确认，任务状态暂不可读取。请稍后检查。";
 /** The search found no Run of the request. */
-const STILL = "请求结果仍待确认。请稍后检查。";
+const STILL = "请求结果仍待确认。你可以再点“刷新”，或开始新对话。";
 
 const runRead = (status: GetAgentRunResponse["status"], fields: Partial<GetAgentRunResponse> = {}) =>
   ({ ...agentRunFixture, project_scope: scope, run_id: RUN, status, decision: { kind: "absent" }, ...fields });
