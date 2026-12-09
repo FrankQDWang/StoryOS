@@ -162,7 +162,8 @@ async fn checked<A: ModelProviderAdapter + Sync>(
         claim: claim.clone(),
         pairs: Mutex::new(Vec::new()),
     };
-    // The limit of `settle`: a RunStep that opens again and again does not hold the test lock.
+    // The limit of `settle`: when the Run keeps opening new RunSteps, it does not hold the test
+    // lock.
     let gateway = complete_agent_run(store, &check, &NoContractFaults, &RuntimeClock, &claim);
     tokio::time::timeout(std::time::Duration::from_secs(/*secs*/ 120), gateway)
         .await

@@ -62,6 +62,7 @@ mod research_source;
 mod research_synthesis;
 mod retrieve_original_result;
 mod run_result;
+mod run_work_phase;
 mod search_manuscript;
 mod search_memory;
 mod submit_research;
@@ -401,6 +402,10 @@ pub use revision_comparison::{
     inspect_revision_comparison,
 };
 pub use run_result::{RunCallPosition, run_results};
+pub use run_work_phase::{
+    AttemptPhase, AttemptRecordFacts, CancellationDuties, RecoverySubjects, RunWorkFacts,
+    RunWorkPhase, run_work_phase,
+};
 pub use search_manuscript::{
     MANUSCRIPT_SEARCH_MATCH_LIMIT, SEARCH_MANUSCRIPT_TOOL_SPEC, admit_manuscript_search,
     exact_matches,
