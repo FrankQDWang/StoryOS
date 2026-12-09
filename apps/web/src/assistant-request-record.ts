@@ -369,8 +369,11 @@ export function createAssistantRequestRecord({
 }): AssistantRequestRecord {
   const storage = page.sessionStorage;
   const key = storageKey(scope);
-  let state: State = { reference: readReference(storage.getItem(key), scope), run: undefined, status: "",
+  const created = storage.getItem(key);
+  let state: State = { reference: readReference(created, scope), run: undefined, status: "",
     failure: undefined, sending: false, opening: undefined, openFailed: false };
+  // True after the first change of the memory. Before it, `start` takes a stored record that a late answer changed.
+  let changed = false;
   let shown: RequestSnapshot = snapshotOf(state);
   const listeners = new Set<() => void>();
   // The number of the last Conversation selection. A later selection and the end of the module win.
@@ -420,6 +423,7 @@ export function createAssistantRequestRecord({
   /** Changes the state and the snapshot (rule 5) with no publish. After the end, it changes nothing (rule 3). */
   const set = (next: Partial<State>) => {
     if (closed) return;
+    changed = true;
     if ("reference" in next && next.reference?.correlationId !== follow?.correlationId) {
       follow?.follow.close();
       follow = undefined;
@@ -907,13 +911,20 @@ export function createAssistantRequestRecord({
     },
     start() {
       if (closed) return;
+      // Before the join, a late answer of an ended module changes only the storage (#2155). The read of the storage
+      // and the join are one step, with no `await` and no callback between them. A change of the memory wins.
+      const stored = storage.getItem(key);
+      const taken = !changed && stored !== created;
+      if (taken) set({ reference: readReference(stored, scope) });
       const pageModules = openModules.get(storage) ?? new Map<string, (late: LateAnswer) => boolean>();
       openModules.set(storage, pageModules.set(key, adopt));
+      if (taken) publish();
+      // A subscriber can end the module.
+      if (closed) return;
       page.addEventListener("pagehide", hide);
       page.addEventListener("pageshow", show);
-      const stored = state.reference;
-      if (stored === undefined) return;
-      const started = startFollow(stored, "idle");
+      if (state.reference === undefined) return;
+      const started = startFollow(state.reference, "idle");
       // A read that `pagehide` ended is neither an answer nor a failure, so the open of the address waits for the read
       // of `pageshow` (#2166). A closed or replaced follow gives "none" and ends the wait.
       const first = (): void => void started.read("share").catch(() => "failure" as const).then((outcome) => {

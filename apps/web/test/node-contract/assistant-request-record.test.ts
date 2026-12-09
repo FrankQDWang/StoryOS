@@ -200,8 +200,8 @@ afterEach(() => { for (const record of opened.splice(0)) record.close(); });
 type Hooks = { onNewExchange?: (cause: "open" | "send") => void; clearDraft?: () => void; onAnswer?: () => void;
   onOpenedProposal?: () => void };
 /** Starts a module on `server` with the record `record` in the storage. */
-function begin(server: Server, { record, storage = fakeStorage(), hooks = {}, scope = PROJECT }: {
-  record?: RequestReference; storage?: Storage; hooks?: Hooks; scope?: typeof PROJECT } = {}) {
+function begin(server: Server, { record, storage = fakeStorage(), hooks = {}, scope = PROJECT, start = true }: {
+  record?: RequestReference; storage?: Storage; hooks?: Hooks; scope?: typeof PROJECT; start?: boolean } = {}) {
   if (record !== undefined) storage.items.set(KEY, JSON.stringify(record));
   const events = new EventTarget();
   const timers = fakeTimers();
@@ -222,7 +222,7 @@ function begin(server: Server, { record, storage = fakeStorage(), hooks = {}, sc
       hooks.clearDraft?.();
     },
     reportError: (error) => reported.push(error) });
-  module.start();
+  if (start) module.start();
   // The number of the requests that went before the first `close()`.
   const closing = { served: undefined as number | undefined };
   const handle = {
@@ -803,6 +803,22 @@ describe("a send whose command answers after the end of the module", () => {
   const EARLIER = (status: string) => ({ message: "Help.", runId: RUN, conversationId: CONVERSATION, run: "completed",
     status, unresolved: false, sending: false });
   const WORKING_NEW = { ...DONE_NEW, status: "claimed", decision: { kind: "absent" } };
+  const conversationOf = (body: unknown) =>
+    (body as { create_agent_run_input: { conversation: unknown } } | undefined)?.create_agent_run_input.conversation;
+  /** Serves a send of `open` after its record, and gives the Conversation of the command. */
+  async function sendAgain(server: Server, open: Handle) {
+    server.serve(TREE, treeRead);
+    server.serve(CHALLENGE, challenge);
+    let body: unknown;
+    server.serve(CREATE, (init: RequestInit | undefined) => {
+      body = JSON.parse(String(init?.body));
+      return json(admitted, 202);
+    });
+    server.serve(NEW_RUN_READ, DONE_NEW);
+    const sent = open.send();
+    if (sent) await until(() => open.view().run === "completed" && open.view().runId === NEW_RUN);
+    return { sent, conversation: conversationOf(body) };
+  }
   /**
    * Ends a module during its send, and starts the open module of the Project on the same storage. `search` is the
    * answer of the search of the open module, or `"held"`. By default the search finds no Run.
@@ -834,19 +850,10 @@ describe("a send whose command answers after the end of the module", () => {
       await quiet();
       const refused = { view: facts(open), stored: stored(storage), served: server.served.slice(before),
         cleared: [first.cleared.length - cleared, open.cleared.length], calls: [...calls] };
-      server.serve(TREE, treeRead);
-      server.serve(CHALLENGE, challenge);
-      let body: unknown;
-      server.serve(CREATE, (init: RequestInit | undefined) => {
-        body = JSON.parse(String(init?.body));
-        return json(admitted, 202);
-      });
-      server.serve(NEW_RUN_READ, DONE_NEW);
-      const sent = open.send();
-      if (sent) await until(() => open.view().run === "completed" && open.view().runId === NEW_RUN);
+      const again = await sendAgain(server, open);
 
-      expect({ shown, refused, sent, conversation: (body as { create_agent_run_input: { conversation: unknown } } | undefined)?.create_agent_run_input.conversation,
-        unexpected: server.unexpected }).toEqual({ shown: SENT,
+      expect({ shown, refused, ...again, unexpected: server.unexpected }).toEqual({
+        shown: SENT,
         refused: { view: EARLIER(sentence!), stored: STORED, served: [], cleared: [0, 0], calls: ["onRecorded"] },
         sent: true,
         conversation: { kind: "existing", conversation_id: CONVERSATION }, unexpected: [] });
@@ -865,7 +872,8 @@ describe("a send whose command answers after the end of the module", () => {
       await quiet();
 
       expect({ view: facts(open), stored: stored(storage), served: server.served,
-        cleared: [first.cleared.length - cleared, open.cleared.length], calls, unexpected: server.unexpected }).toEqual({ view: { ...SENT, runId: NEW_RUN, run: "claimed", status: "",
+        cleared: [first.cleared.length - cleared, open.cleared.length], calls, unexpected: server.unexpected })
+        .toEqual({ view: { ...SENT, runId: NEW_RUN, run: "claimed", status: "",
         unresolved: true }, stored: { ...sent, runId: NEW_RUN, conversationId: CONVERSATION },
       served: [...server.served.slice(0, before), NEW_RUN_READ, `${NEW_RUN_READ}/watch`], cleared: [1, 1],
       calls: ["onRecorded", "open onAnswer"],
@@ -968,6 +976,90 @@ describe("a send whose command answers after the end of the module", () => {
         unexpected: server.unexpected }).toEqual({ view: shown, served: [], unexpected: [],
         stored: status === 202 ? { ...sent, runId: NEW_RUN, conversationId: CONVERSATION } : STORED });
     });
+
+  // The open module is made, and the late answer comes before its `start`.
+  describe("before the start of the open module", () => {
+    async function made(server: Server) {
+      const left = await ended(server);
+      const open = begin(server, { storage: left.storage, start: false });
+      return { ...left, open, before: server.served.length };
+    }
+
+    it("starts with the Run ID of a late admission, with one Run read and no search", async () => {
+      const server = fakeServer();
+      const { open, command, storage, sent, before } = await made(server);
+      command.give(admitted, 202);
+      await until(() => command.state.answered);
+      await quiet();
+      server.serve(NEW_RUN_READ, DONE_NEW);
+
+      open.module.start();
+      await until(() => open.view().run === "completed");
+      await quiet();
+
+      expect({ view: facts(open), stored: stored(storage), served: server.served.slice(before),
+        unexpected: server.unexpected }).toEqual({ view: { ...SENT, runId: NEW_RUN, run: "completed", status: "",
+        unresolved: false }, stored: { ...sent, runId: NEW_RUN, conversationId: CONVERSATION },
+      served: [NEW_RUN_READ], unexpected: [] });
+    });
+
+    // The limit of the window: the refusal sentence is not in the storage, so it does not show.
+    it("starts with the earlier record after a late refusal, with no refusal sentence, and sends with its "
+      + "Conversation", async () => {
+      const server = fakeServer();
+      const { open, command, before } = await made(server);
+      command.give(problem("conversation_busy"), 422);
+      await until(() => command.state.answered);
+      await quiet();
+      server.serve(RUN_READ, DONE);
+
+      open.module.start();
+      await until(() => open.view().run === "completed");
+      await quiet();
+      const shown = { view: facts(open), served: server.served.slice(before) };
+      const again = await sendAgain(server, open);
+
+      expect({ shown, ...again, unexpected: server.unexpected }).toEqual({
+        shown: { view: EARLIER(""), served: [RUN_READ] }, sent: true,
+        conversation: { kind: "existing", conversation_id: CONVERSATION }, unexpected: [] });
+    });
+
+    it("publishes the stored record, and a subscriber that ends the module at it stops the start", async () => {
+      const server = fakeServer();
+      const { open, command, before } = await made(server);
+      command.give(admitted, 202);
+      await until(() => command.state.answered);
+      await quiet();
+      const seen: (string | undefined)[] = [];
+      open.module.subscribe(() => {
+        seen.push(open.module.snapshot().reference?.runId);
+        open.close();
+      });
+
+      open.module.start();
+      await quiet();
+
+      expect({ seen, served: server.served.slice(before), unexpected: server.unexpected })
+        .toEqual({ seen: [NEW_RUN], served: [], unexpected: [] });
+    });
+
+    it("keeps its memory and does not take the stored record when the memory changed before the start", async () => {
+      const server = fakeServer();
+      const { open, command, sent, before } = await made(server);
+      open.module.setStatus("Changed.");
+      command.give(admitted, 202);
+      await until(() => command.state.answered);
+      await quiet();
+      server.serve(activityOf(sent.snapshotId!), activity(sent.correlationId, NEW_RUN));
+      server.serve(NEW_RUN_READ, DONE_NEW);
+
+      open.module.start();
+      await until(() => open.view().run === "completed");
+
+      expect({ served: server.served.slice(before), unexpected: server.unexpected })
+        .toEqual({ served: [activityOf(sent.snapshotId!), NEW_RUN_READ], unexpected: [] });
+    });
+  });
 
   it("gives nothing to the open module of another Project on the same page", async () => {
     const server = fakeServer();
