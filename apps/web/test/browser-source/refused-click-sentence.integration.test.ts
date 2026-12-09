@@ -23,8 +23,6 @@ const COPY_FAILED = "候选文字暂不能复制。请检查当前版本。";
 const COPIED = "已复制候选文字。";
 const RECOVERY = "候选文字的恢复材料冲突，正文保持不变。";
 const CONDITION = "018f0000-0000-7001-8000-000000219001";
-/** The Proposal of the fixture (`candidateFor`). */
-const PROPOSAL_ID = "018f0000-0000-7001-8000-000000000b02";
 const REF: string = "proposal_recovery_conflict_ref";
 
 /** A Proposal with the condition `proposal_recovery_conflict`: its card has Reject, Withdraw, and copy. */
@@ -53,12 +51,22 @@ const AUTHOR_EDITS_TEMPLATE = "/api/v1/projects/{project_id}/manuscript/author-e
  * does not serve in `unexpected`.
  * - The Author Edits of the editor and their Command Challenges go to `authorEdits`. As `control.edits` gives at each
  *   request, they wait with no answer, get the 503 of `unavailable`, or wait until `release` and then get that 503.
- * - `failList` gives that 503 to the next read of the open list, and `failRead` to the next read of one Proposal.
- * - `holdRead` keeps the next read of one Proposal until `release`, and then gives it that 503.
+ * - `failList` gives that 503 to the next read of the open list.
+ * - `read` gives that 503 to the next read of its Proposal, at once or (`hold`) after `release`.
  * - `hold` keeps each Command Challenge request and each command of a decision route until `release`.
  * Each read of the open list or of a Proposal that ends, and each report of the display of the end of its reads
  * (`onSuggestionReads`), gets the next number of `order`. `settled` uses them.
  */
+/** The route template of a Command Challenge request, or `undefined` when its body is not a JSON object with one. */
+async function routeTemplate(request: Request) {
+  try {
+    const body: unknown = JSON.parse(await request.clone().text());
+    return typeof body === "object" && body !== null && "route_template" in body ? body.route_template : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 function transportFor(workspace: EditorReadyState, proposal: Proposal, plans: Planned[], others: Proposal[] = [],
   edits: "wait" | "503" | "hold" = "wait") {
   const fake = server(workspace, proposal, plans, others);
@@ -66,16 +74,15 @@ function transportFor(workspace: EditorReadyState, proposal: Proposal, plans: Pl
   const project = `/api/v1/projects/${workspace.partition.project_scope.project_id}`;
   const listPath = `${project}/chapters/${workspace.session.base_snapshot.chapter_id}/open-proposals`;
   const authorEdits: string[] = [];
-  const control = { edits, failList: false, failRead: undefined as string | undefined,
-    holdRead: undefined as string | undefined, hold: undefined as Route | undefined, held: [] as (() => void)[] };
+  const control = { edits, failList: false, read: undefined as { proposalId: string; hold: boolean } | undefined,
+    hold: undefined as Route | undefined, held: [] as (() => void)[] };
   const order = { next: 0, inFlight: 0, ended: { list: 0, proposals: 0 }, reported: { list: 0, proposals: 0 } };
   const held = () => new Promise<void>((resolve) => { control.held.push(resolve); });
   const answer = async (request: Request, input: RequestInfo | URL, init: RequestInit | undefined) => {
     const { pathname } = new URL(request.url);
     const name = `${request.method} ${pathname}`;
     const challenge = request.method === "POST" && pathname === `${project}/anti-forgery-challenges`;
-    const template = challenge ? (JSON.parse(await request.clone().text()) as { route_template?: string })
-      .route_template : undefined;
+    const template = challenge ? await routeTemplate(request) : undefined;
     if ((request.method === "POST" && pathname === `${project}/manuscript/author-edits`)
       || template === AUTHOR_EDITS_TEMPLATE) {
       authorEdits.push(challenge ? "challenge" : "command");
@@ -88,15 +95,11 @@ function transportFor(workspace: EditorReadyState, proposal: Proposal, plans: Pl
       fake.requests.push(name);
       return unavailable();
     }
-    if (request.method === "GET" && pathname === `${project}/proposals/${control.holdRead}`) {
-      control.holdRead = undefined;
+    const read = control.read;
+    if (read !== undefined && request.method === "GET" && pathname === `${project}/proposals/${read.proposalId}`) {
+      control.read = undefined;
       fake.requests.push(name);
-      await held();
-      return unavailable();
-    }
-    if (request.method === "GET" && pathname === `${project}/proposals/${control.failRead}`) {
-      control.failRead = undefined;
-      fake.requests.push(name);
+      if (read.hold) await held();
       return unavailable();
     }
     if (control.hold !== undefined && (template === COMMANDS[control.hold].template
@@ -357,7 +360,7 @@ it("copy: a copy whose read fails shows the condition and then the sentence of t
   const transport = transportFor(workspace, proposal, []);
   try {
     await display(workspace, [proposal], transport, async (tab, calls) => {
-      transport.control.failRead = proposal.proposal_id;
+      transport.control.read = { proposalId: proposal.proposal_id, hold: false };
       const from = transport.requests.length;
       await userEvent.click(controlOf(tab.host, proposal, "复制"));
       await expect.poll(() => statusText(tab.host, proposal)).not.toBe(RECOVERY);
@@ -401,7 +404,7 @@ it("a later Rejection click that the page does not refuse removes the sentence o
   const transport = transportFor(workspace, proposal, [rejected({ kind: "resolved" })]);
   try {
     await display(workspace, [proposal], transport, async (tab, calls) => {
-      transport.control.failRead = proposal.proposal_id;
+      transport.control.read = { proposalId: proposal.proposal_id, hold: false };
       await userEvent.click(controlOf(tab.host, proposal, "复制"));
       await expect.poll(() => statusText(tab.host, proposal)).toBe(`${RECOVERY}${COPY_FAILED}`);
       transport.control.hold = "rejections";
@@ -431,7 +434,7 @@ it("a copy that succeeds removes the sentence of the failed copy and shows the c
     const transport = transportFor(workspace, proposal, []);
     try {
       await display(workspace, [proposal], transport, async (tab) => {
-        transport.control.failRead = proposal.proposal_id;
+        transport.control.read = { proposalId: proposal.proposal_id, hold: false };
         await userEvent.click(controlOf(tab.host, proposal, "复制"));
         await expect.poll(() => statusText(tab.host, proposal)).toBe(`${RECOVERY}${COPY_FAILED}`);
         await userEvent.click(controlOf(tab.host, proposal, "复制"));
@@ -452,7 +455,7 @@ it("a refused Withdrawal click after a failed copy shows its own sentence in the
     const transport = transportFor(workspace, proposal, []);
     try {
       await display(workspace, [proposal], transport, async (tab) => {
-        transport.control.failRead = proposal.proposal_id;
+        transport.control.read = { proposalId: proposal.proposal_id, hold: false };
         await userEvent.click(controlOf(tab.host, proposal, "复制"));
         await expect.poll(() => statusText(tab.host, proposal)).toBe(`${RECOVERY}${COPY_FAILED}`);
         await compose(tab.host);
@@ -479,7 +482,7 @@ async function twoProposals(plans: Planned[], check: (tab: Tab, transport: Trans
   const transport = transportFor(workspace, first, plans, [second]);
   try {
     await display(workspace, [first, second], transport, async (tab, calls) => {
-      transport.control.failRead = second.proposal_id;
+      transport.control.read = { proposalId: second.proposal_id, hold: false };
       await userEvent.click(controlOf(tab.host, second, "复制"));
       await expect.poll(() => statusText(tab.host, second)).toBe(`${RECOVERY}${COPY_FAILED}`);
       await check(tab, transport, first, second, calls);
@@ -566,7 +569,7 @@ it("a new display of the Proposal shows no sentence of a refused click of an ear
   try {
     let first: string | null = null;
     await display(workspace, [proposal], transport, async (tab) => {
-      transport.control.failRead = proposal.proposal_id;
+      transport.control.read = { proposalId: proposal.proposal_id, hold: false };
       await userEvent.click(controlOf(tab.host, proposal, "复制"));
       await expect.poll(() => statusText(tab.host, proposal)).not.toBe(RECOVERY);
       first = statusText(tab.host, proposal);
@@ -582,7 +585,7 @@ it("a new display of the Proposal shows no sentence of a refused click of an ear
 });
 
 // Rule 1, pin: with a pending Acceptance, the status line shows the value of `decisionMessages` with the retry control
-// (proposal-decision-status.tsx:67), also one of the four sentences, before and during a click on the retry control,
+// (proposal-decision-status.tsx:68), also one of the four sentences, before and during a click on the retry control,
 // as on 2e916820. A second tab of the author sent the Acceptance and got no answer: the first tab finds its stored
 // record at the read after its own refused click.
 it("a Proposal whose Acceptance has no known result shows the sentence of a refused click with the retry control, "
@@ -637,7 +640,7 @@ it("a read with no click that finds each Operation resolved shows no sentence of
     let refreshKey = 0;
     try {
       await display(workspace, [proposal], transport, async (tab) => {
-        transport.control.failRead = proposal.proposal_id;
+        transport.control.read = { proposalId: proposal.proposal_id, hold: false };
         await userEvent.click(controlOf(tab.host, proposal, "复制"));
         await expect.poll(() => statusText(tab.host, proposal)).toBe(`${RECOVERY}${COPY_FAILED}`);
         await display(workspace, [proposal], transport, async (other, calls) => {
@@ -733,48 +736,81 @@ it.each([
   });
 
 const OTHER_PROJECT = "/api/v1/projects/018f0000-0000-7001-8000-0000002190ff";
+const OTHER_ID = "018f0000-0000-7001-8000-0000002190fe";
+const JSON_TYPE = { "content-type": "application/json" };
+
+type Paths = { project: string; list: string; proposal: string };
 
 // The wrapper of the fake answers only the method and the full path of each of its routes. Each other request goes
-// to the fake, which refuses it into `unexpected`, and the planned answer stays.
+// to the fake, which refuses it into `unexpected` with its reason, and the planned answer stays. Criterion 6: a
+// refusal row proves that the fake refuses, so its `unexpected` has the one entry of its request.
 it.each([
-  { name: "a POST of the open list", plan: "failList", method: "POST", path: (project: string, chapter: string) =>
-    `${project}/chapters/${chapter}/open-proposals` },
-  { name: "the open list of another Project", plan: "failList", method: "GET", path: (_project: string,
-    chapter: string) => `${OTHER_PROJECT}/chapters/${chapter}/open-proposals` },
-  { name: "a PUT of the Proposal", plan: "failRead", method: "PUT", path: (project: string) =>
-    `${project}/proposals/${PROPOSAL_ID}` },
-  { name: "the Proposal in another Project", plan: "failRead", method: "GET", path: () =>
-    `${OTHER_PROJECT}/proposals/${PROPOSAL_ID}` },
-  { name: "a POST of the held Proposal", plan: "holdRead", method: "POST", path: (project: string) =>
-    `${project}/proposals/${PROPOSAL_ID}` },
-  { name: "the held Proposal in another Project", plan: "holdRead", method: "GET", path: () =>
-    `${OTHER_PROJECT}/proposals/${PROPOSAL_ID}` },
-  { name: "a GET of the Author Edits", plan: "edits", method: "GET", path: (project: string) =>
-    `${project}/manuscript/author-edits` },
-  { name: "the Author Edits of another Project", plan: "edits", method: "POST", path: () =>
-    `${OTHER_PROJECT}/manuscript/author-edits` },
-  { name: "an Edit Challenge of another Project", plan: "edits", method: "POST", path: () =>
-    `${OTHER_PROJECT}/anti-forgery-challenges`, body: JSON.stringify({ route_template: AUTHOR_EDITS_TEMPLATE }) },
-  { name: "the Rejection of another Proposal", plan: "hold", method: "POST", path: (project: string) =>
-    `${project}/proposals/018f0000-0000-7001-8000-0000002190fe/rejections` },
-])("the wrapper refuses $name", async ({ plan, method, path, body }) => {
+  { name: "a POST of the open list", plan: "list", method: "POST", path: ({ list }: Paths) => list },
+  { name: "the open list of another Project", plan: "list", method: "GET",
+    path: ({ project, list }: Paths) => list.replace(project, OTHER_PROJECT) },
+  { name: "the open list of another Chapter", plan: "list", method: "GET",
+    path: ({ project }: Paths) => `${project}/chapters/${OTHER_ID}/open-proposals` },
+  { name: "a longer path of the open list", plan: "list", method: "GET", path: ({ list }: Paths) => `${list}/x` },
+  { name: "a Proposal read with no plan", plan: "none", method: "GET",
+    path: ({ project }: Paths) => `${project}/proposals/undefined` },
+  { name: "a PUT of the planned Proposal", plan: "read", method: "PUT", path: ({ proposal }: Paths) => proposal },
+  { name: "the Proposal in another Project", plan: "read", method: "GET",
+    path: ({ project, proposal }: Paths) => proposal.replace(project, OTHER_PROJECT) },
+  { name: "a read of another Proposal", plan: "read", method: "GET",
+    path: ({ project }: Paths) => `${project}/proposals/${OTHER_ID}` },
+  { name: "a longer path of the Proposal", plan: "read", method: "GET",
+    path: ({ proposal }: Paths) => `${proposal}/x` },
+  { name: "a POST of the held Proposal", plan: "held read", method: "POST", path: ({ proposal }: Paths) => proposal },
+  { name: "a GET of the Author Edits", plan: "edits", method: "GET",
+    path: ({ project }: Paths) => `${project}/manuscript/author-edits` },
+  { name: "the Author Edits of another Project", plan: "edits", method: "POST",
+    path: () => `${OTHER_PROJECT}/manuscript/author-edits` },
+  { name: "a longer path of the Author Edits", plan: "edits", method: "POST",
+    path: ({ project }: Paths) => `${project}/manuscript/author-edits/x` },
+  { name: "an Edit Challenge of another Project", plan: "edits", method: "POST",
+    path: () => `${OTHER_PROJECT}/anti-forgery-challenges`,
+    body: JSON.stringify({ route_template: AUTHOR_EDITS_TEMPLATE }) },
+  { name: "a Challenge with an empty body", plan: "edits", method: "POST",
+    path: ({ project }: Paths) => `${project}/anti-forgery-challenges`, body: "",
+    reason: "unreadable: Failed to execute 'json' on 'Request': Unexpected end of JSON input" },
+  { name: "a Challenge whose body is not JSON", plan: "edits", method: "POST",
+    path: ({ project }: Paths) => `${project}/anti-forgery-challenges`, body: "route_template",
+    reason: "unreadable: Failed to execute 'json' on 'Request': Unexpected token 'r', \"route_template\" is not valid JSON" },
+  { name: "a Challenge of another route", plan: "edits", method: "POST",
+    path: ({ project }: Paths) => `${project}/anti-forgery-challenges`,
+    body: JSON.stringify({ route_template: "/api/v1/projects/{project_id}/chapters" }), reason: "challenge" },
+  { name: "the Rejection of another Proposal", plan: "hold", method: "POST",
+    path: ({ project }: Paths) => `${project}/proposals/${OTHER_ID}/rejections` },
+  { name: "the Rejection in another Project", plan: "hold", method: "POST",
+    path: ({ project, proposal }: Paths) => `${proposal.replace(project, OTHER_PROJECT)}/rejections` },
+  { name: "a GET of the held Rejection", plan: "hold", method: "GET",
+    path: ({ proposal }: Paths) => `${proposal}/rejections` },
+  { name: "a longer path of the Rejection", plan: "hold", method: "POST",
+    path: ({ proposal }: Paths) => `${proposal}/rejections/x` },
+  { name: "a Challenge of another decision", plan: "hold", method: "POST",
+    path: ({ project }: Paths) => `${project}/anti-forgery-challenges`,
+    body: JSON.stringify({ route_template: COMMANDS.acceptances.template }), reason: "challenge" },
+])("the wrapper refuses $name", async ({ plan, method, path, body, reason = "" }) => {
   const test = await openJournalAppendTestWorkspace();
   const { workspace } = test;
   const proposal = candidateFor(workspace);
   const transport = transportFor(workspace, proposal, [], [], "503");
   const project = `/api/v1/projects/${workspace.partition.project_scope.project_id}`;
+  const target = path({ project, list: `${project}/chapters/${workspace.session.base_snapshot.chapter_id}/open-proposals`,
+    proposal: `${project}/proposals/${proposal.proposal_id}` });
   try {
-    expect(proposal.proposal_id).toBe(PROPOSAL_ID);
-    if (plan === "failList") transport.control.failList = true;
-    if (plan === "failRead") transport.control.failRead = proposal.proposal_id;
-    if (plan === "holdRead") transport.control.holdRead = proposal.proposal_id;
+    if (plan === "list") transport.control.failList = true;
+    if (plan === "read" || plan === "held read") {
+      transport.control.read = { proposalId: proposal.proposal_id, hold: plan === "held read" };
+    }
     if (plan === "hold") transport.control.hold = "rejections";
     const before = { ...transport.control, held: transport.control.held.length };
-    await expect(transport.fetchImpl(`${location.origin}${path(project, workspace.session.base_snapshot.chapter_id)}`,
-      { method, ...body === undefined ? {} : { body, headers: { "content-type": "application/json" } } }))
-      .rejects.toThrow();
+    await expect(transport.fetchImpl(`${location.origin}${target}`,
+      { method, ...body === undefined ? {} : { body, headers: JSON_TYPE } })).rejects.toThrow();
     expect({ control: { ...transport.control, held: transport.control.held.length }, authorEdits: transport.authorEdits,
-      unexpected: transport.unexpected.length }).toEqual({ control: before, authorEdits: [], unexpected: 1 });
+      requests: transport.requests, unexpected: transport.unexpected })
+      .toEqual({ control: before, authorEdits: [], requests: [`${method} ${target}`],
+        unexpected: [`${method} ${location.origin}${target} ${reason}`] });
   } finally {
     await test.close();
   }
@@ -791,7 +827,7 @@ it("a copy whose read fails after a later copy succeeded shows no sentence of th
   const transport = transportFor(workspace, proposal, []);
   try {
     await display(workspace, [proposal], transport, async (tab) => {
-      transport.control.holdRead = proposal.proposal_id;
+      transport.control.read = { proposalId: proposal.proposal_id, hold: true };
       await userEvent.click(controlOf(tab.host, proposal, "复制"));
       await expect.poll(() => transport.control.held.length).toBe(1);
       await userEvent.click(controlOf(tab.host, proposal, "复制"));
@@ -820,7 +856,7 @@ it("a copy whose read fails after a later Rejection click shows no sentence of t
     await display(workspace, [proposal], transport, async (tab, calls) => {
       await userEvent.click(controlOf(tab.host, proposal, "复制"));
       await expect.poll(() => statusText(tab.host, proposal)).toBe(`${RECOVERY}${COPIED}`);
-      transport.control.holdRead = proposal.proposal_id;
+      transport.control.read = { proposalId: proposal.proposal_id, hold: true };
       await userEvent.click(controlOf(tab.host, proposal, "复制"));
       await expect.poll(() => transport.control.held.length).toBe(1);
       transport.control.hold = "rejections";
