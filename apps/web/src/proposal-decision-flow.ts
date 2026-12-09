@@ -21,24 +21,45 @@ export function decisionLockName(workspace: EditorReadyState, proposalId: string
 
 /**
  * The wait of one call of a decision on a 429 of its Command Challenge (#2188). `waiting` is true from the 429 until
- * the next Challenge request starts.
+ * the next Challenge request starts. The flow sets `cancelled` when the call ends by the cancel of `admission`, so the
+ * display reads that mark and not the value that the call threw (#2188 rule 4).
  */
-export type DecisionWait = { admission: ChallengeAdmissionWait; waiting?: (on: boolean) => void };
+export type DecisionWait = { admission: ChallengeAdmissionWait; waiting?: (on: boolean) => void; cancelled?: true };
 /** The display cancelled the wait of the call. The call sent nothing more and wrote nothing (#2188 rule 4). */
 export class DecisionWaitCancelled extends Error {
   constructor() { super("The wait of the decision was cancelled"); }
 }
 /**
- * Sends the Command Challenge request of a decision, and sends it again with the same key after each 429 (#2188). A
- * call with no `wait` waits with the timers of the page.
+ * Sends the Command Challenge request of a decision, and sends it again with the same key after each HTTP 429 answer
+ * (#2188). A call with no `wait` waits with the timers of the page. A rejection of `fetch` goes to the caller at once
+ * and unchanged: the wait does not read it (#2188 rule 5).
  */
-export async function decisionChallenge<T>(wait: DecisionWait | undefined, request: () => Promise<T>): Promise<T> {
+export async function decisionChallenge<T>(wait: DecisionWait | undefined, fetchImpl: typeof fetch,
+  request: (fetchImpl: typeof fetch) => Promise<T>): Promise<T> {
   const admission = wait?.admission ?? createChallengeAdmissionWait();
-  const answer = await admission.retry(() => {
-    wait?.waiting?.(false);
-    return request();
-  }, () => wait?.waiting?.(true));
-  if (answer === undefined) throw new DecisionWaitCancelled();
+  let rejection: { value: unknown } | undefined;
+  const guarded: typeof fetch = async (input, init) => {
+    try {
+      return await fetchImpl(input, init);
+    } catch (value: unknown) {
+      rejection = { value };
+      throw rejection;
+    }
+  };
+  let answer: T | undefined;
+  try {
+    answer = await admission.retry(() => {
+      wait?.waiting?.(false);
+      return request(guarded);
+    }, () => wait?.waiting?.(true));
+  } catch (error: unknown) {
+    if (rejection !== undefined && error === rejection) throw rejection.value;
+    throw error;
+  }
+  if (answer === undefined) {
+    if (wait !== undefined) wait.cancelled = true;
+    throw new DecisionWaitCancelled();
+  }
   return answer;
 }
 
@@ -281,10 +302,10 @@ async function decideLocked(kind: DecisionKind, target: DecisionTarget, values: 
   const projectId = partition.project_scope.project_id;
   if (flight.nonce === undefined) {
     const stored = flight;
-    const challenge = await decisionChallenge(target.wait, () => createProjectCommandChallenge({
+    const challenge = await decisionChallenge(target.wait, target.fetchImpl, (fetchImpl) => createProjectCommandChallenge({
       baseUrl: target.baseUrl,
       projectId,
-      fetchImpl: target.fetchImpl,
+      fetchImpl,
       request: {
         method: "POST",
         route_template: decisionRoute(kind.command),

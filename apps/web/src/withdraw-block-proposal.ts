@@ -5,8 +5,7 @@ import type { DigestValue, ProjectScope, WithdrawProposalRequest, WithdrawPropos
 import { RELEASE_1_PROTOCOL_PROFILE }
   from "../../../generated/typescript/storyos-public-release-1/release-profile.mjs";
 import type { EditorReadyState, EditorWorkspace } from "./editor-types.ts";
-import { decisionChallenge, DecisionWaitCancelled, decisionLockName, type DecisionWait }
-  from "./proposal-decision-flow.ts";
+import { decisionChallenge, decisionLockName, type DecisionWait } from "./proposal-decision-flow.ts";
 import { challengeRefused } from "./refused-command.ts";
 import { SECURITY_POLICY_REVISION, uuidV7 } from "./client-identity.ts";
 
@@ -97,10 +96,10 @@ async function sendWithdraw(options: Pick<WithdrawTarget, "baseUrl" | "fetchImpl
   let current = record;
   if (current.nonce === undefined) {
     const stored = current;
-    const challenge = await decisionChallenge(options.wait, () => createProjectCommandChallenge({
+    const challenge = await decisionChallenge(options.wait, options.fetchImpl, (fetchImpl) => createProjectCommandChallenge({
       baseUrl: options.baseUrl,
       projectId: stored.project_scope.project_id,
-      fetchImpl: options.fetchImpl,
+      fetchImpl,
       request: {
         method: "POST",
         route_template: "/api/v1/projects/{project_id}/proposals/{proposal_id}/withdrawals",
@@ -285,7 +284,6 @@ export function dispatchDisplayedWithdraw(input: DisplayedWithdrawControl & {
     return;
   }
   input.markBusy(input.target.proposalId);
-  let cancelled = false;
   void (async () => {
     try {
       const response = await withdrawDisplayedBlockProposal({
@@ -304,13 +302,12 @@ export function dispatchDisplayedWithdraw(input: DisplayedWithdrawControl & {
       input.refresh();
       await input.onAccepted();
     } catch (error) {
-      // The display is gone: nothing of the page changes (#2188 rule 4).
-      cancelled = error instanceof DecisionWaitCancelled;
-      if (cancelled) return;
+      // The call ended by the cancel of its wait: the display is gone, and nothing of the page changes (#2188 rule 4).
+      if (input.wait?.cancelled === true) return;
       input.report(input.target.proposalId, withdrawFailureMessage(error));
       input.refresh();
     } finally {
-      if (!cancelled) input.markIdle();
+      if (input.wait?.cancelled !== true) input.markIdle();
     }
   })();
 }
@@ -322,7 +319,6 @@ export function dispatchDisplayedWithdrawRetry(input: DisplayedWithdrawControl &
   const workspace = input.workspace;
   if (input.busy || workspace === undefined) return;
   input.markBusy(input.proposalId);
-  let cancelled = false;
   void (async () => {
     try {
       const response = await retryPendingDisplayedWithdraw({
@@ -338,12 +334,11 @@ export function dispatchDisplayedWithdrawRetry(input: DisplayedWithdrawControl &
       input.refresh();
       await input.onAccepted();
     } catch (error) {
-      cancelled = error instanceof DecisionWaitCancelled;
-      if (cancelled) return;
+      if (input.wait?.cancelled === true) return;
       input.report(input.proposalId, withdrawFailureMessage(error));
       input.refresh();
     } finally {
-      if (!cancelled) input.markIdle();
+      if (input.wait?.cancelled !== true) input.markIdle();
     }
   })();
 }
