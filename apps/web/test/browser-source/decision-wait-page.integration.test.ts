@@ -312,6 +312,10 @@ it.each(DECISIONS.flatMap((decision) => (["first call", "retry"] as const).map((
     const transport = server(workspace, proposal, noAnswer(decision, last), [], retry ? ["lost", "ok"] : ["ok"]);
     const calls: string[] = [];
     let shown: Page | undefined;
+    // A catch that reads a revoked Proxy throws, and its call ends with a rejection that nothing handles.
+    const rejections: string[] = [];
+    const onRejection = (event: PromiseRejectionEvent) => { rejections.push(event.type); };
+    window.addEventListener("unhandledrejection", onRejection);
     try {
       await display(workspace, proposal, transport.fetchImpl, heldTimers(), calls, async (tab, click) => {
         await expect.poll(() => page(tab.host)).toEqual(decision.before(id));
@@ -326,14 +330,18 @@ it.each(DECISIONS.flatMap((decision) => (["first call", "retry"] as const).map((
         shown = page(tab.host);
         expect(tab.failures).toEqual([]);
       });
-      return { page: shown, calls, commands: transport.commands.length, unexpected: transport.unexpected };
+      // The event of an unhandled rejection comes after the tasks of the call.
+      await new Promise((resolve) => { setTimeout(resolve, 0); });
+      return { page: shown, calls, commands: transport.commands.length, unexpected: transport.unexpected, rejections };
     } finally {
+      window.removeEventListener("unhandledrejection", onRejection);
       await test.close();
     }
   };
   const revoked = await run("revoked");
   const lost = await run("lost");
-  expect({ revoked: revoked.unexpected, lost: lost.unexpected }).toEqual({ revoked: [], lost: [] });
+  expect({ revoked: [revoked.unexpected, revoked.rejections], lost: [lost.unexpected, lost.rejections] })
+    .toEqual({ revoked: [[], []], lost: [[], []] });
   expect(revoked).toEqual(lost);
   expect(revoked.calls).toContain("onDecisionEnd");
 });
