@@ -118,7 +118,7 @@ type Step = { kind?: "other"; call?: "retry"; value?: "other"; operation?: "othe
 function frameError(): ErrorConstructor {
   const frame = document.createElement("iframe");
   document.body.append(frame);
-  const constructor = (frame.contentWindow as unknown as { Error: ErrorConstructor }).Error;
+  const constructor = (frame.contentWindow as Window & typeof globalThis).Error;
   frame.remove();
   return constructor;
 }
