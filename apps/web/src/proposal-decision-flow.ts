@@ -38,10 +38,10 @@ export class DecisionWaitCancelled extends Error {
 export async function decisionChallenge<T>(wait: DecisionWait | undefined, fetchImpl: typeof fetch,
   request: (fetchImpl: typeof fetch) => Promise<T>): Promise<T> {
   const admission = wait?.admission ?? createChallengeAdmissionWait();
-  // The status of the answer to the current request, or `undefined` before the answer and when `fetch` rejects.
+  // The status of the answer to the current request. Each request starts with `undefined`, so a request with no answer
+  // (a rejection of `fetch`, or a failure before `fetch`) has no status.
   let status: number | undefined;
   const recorded: typeof fetch = async (input, init) => {
-    status = undefined;
     const response = await fetchImpl(input, init);
     status = response.status;
     return response;
