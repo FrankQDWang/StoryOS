@@ -14,8 +14,11 @@ function refusalText(refusal: AcceptanceRefusalStatus): string {
     : `${refusal.earlier ? "上次" : "此次"}接受已被拒绝，候选文字仍保留。`;
 }
 
+/** The status while a decision waits after a 429 of its Command Challenge (#2188). */
+export const WAIT_MESSAGE = "操作有些频繁，稍等片刻会自动继续。";
+
 export function ProposalDecisionStatus({
-  proposalId, proposal, reload, problem, rejectionResult, sessionOpen, sessionBlocked,
+  proposalId, proposal, reload, waiting, problem, rejectionResult, sessionOpen, sessionBlocked,
   pendingRejection, pendingWithdraw, pendingAcceptance, decisionMessage, acceptanceRefusal,
   acceptanceChecked, retryDisabled, onRetryPending, onRetryRejection, onRetryWithdraw,
 }: {
@@ -23,6 +26,8 @@ export function ProposalDecisionStatus({
   proposal: BlockProposalInspect | undefined;
   /** The message to reload after an applied Acceptance whose reopen failed. It shows before each other status. */
   reload: string | undefined;
+  /** A decision of this Proposal waits after a 429 of its Command Challenge (#2188). It shows after `reload`. */
+  waiting: boolean;
   problem: { status: number; code: string; message: string } | undefined;
   rejectionResult: "resolved" | "conflicted" | "refused" | "pre_admission_problem" | undefined;
   sessionOpen: boolean;
@@ -43,7 +48,7 @@ export function ProposalDecisionStatus({
   // An Acceptance problem that proves the request did nothing. It shows only while its record is the latest decision
   // record of the Proposal, and then before the result of an earlier Rejection (#2183 rule 4).
   const noEffect = problem !== undefined && NO_EFFECT_PROBLEM_CODES.includes(problem.code);
-  const message = reload ?? (pendingRejection
+  const message = reload ?? (waiting ? WAIT_MESSAGE : undefined) ?? (pendingRejection
     ? "拒绝结果尚未确认。请重试同一操作。"
     : rejectionResult === "conflicted" && !noEffect ? "正文已变化，拒绝结果请检查。"
       : (rejectionResult === "refused" || rejectionResult === "pre_admission_problem") && !noEffect

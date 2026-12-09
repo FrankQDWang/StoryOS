@@ -5,6 +5,7 @@ import type { AcceptProposalRequest, AcceptProposalResponse, DigestValue, Projec
   from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { RELEASE_1_PROTOCOL_PROFILE } from "../../../generated/typescript/storyos-public-release-1/release-profile.mjs";
 import { beginAcceptanceAttempt, finishAcceptanceAttempt } from "./acceptance-transport.ts";
+import { createChallengeAdmissionWait, type ChallengeAdmissionWait } from "./challenge-admission-wait.ts";
 import { createFlight, decisionInput, decisionMembers, decisionPrefix, decisionReference, decisionRoute,
   decisionSchema, digestDecision, parsePreAdmissionAcceptanceProblem, readAcceptanceJournal, readFlight, writeFlight,
   type AcceptanceRefusal, type AcceptanceSettlement, type DecisionCommand, type DecisionFlight,
@@ -18,8 +19,31 @@ export function decisionLockName(workspace: EditorReadyState, proposalId: string
   return `storyos-decision:${workspace.partition.journal_partition_id}:${proposalId}`;
 }
 
+/**
+ * The wait of one call of a decision on a 429 of its Command Challenge (#2188). `waiting` is true from the 429 until
+ * the next Challenge request starts.
+ */
+export type DecisionWait = { admission: ChallengeAdmissionWait; waiting?: (on: boolean) => void };
+/** The display cancelled the wait of the call. The call sent nothing more and wrote nothing (#2188 rule 4). */
+export class DecisionWaitCancelled extends Error {
+  constructor() { super("The wait of the decision was cancelled"); }
+}
+/**
+ * Sends the Command Challenge request of a decision, and sends it again with the same key after each 429 (#2188). A
+ * call with no `wait` waits with the timers of the page.
+ */
+export async function decisionChallenge<T>(wait: DecisionWait | undefined, request: () => Promise<T>): Promise<T> {
+  const admission = wait?.admission ?? createChallengeAdmissionWait();
+  const answer = await admission.retry(() => {
+    wait?.waiting?.(false);
+    return request();
+  }, () => wait?.waiting?.(true));
+  if (answer === undefined) throw new DecisionWaitCancelled();
+  return answer;
+}
+
 type DecisionTarget = { baseUrl: string; fetchImpl: typeof fetch; cryptoImpl: Crypto; workspace: EditorReadyState;
-  proposalId: string };
+  proposalId: string; wait?: DecisionWait | undefined };
 type DecisionCall = DecisionTarget & { operationId: string; operationIds?: readonly string[] | undefined;
   proposalRevisionId: string };
 export type AcceptanceCall = DecisionCall & { validationReceiptId: string; authoritativeRevisionId: string };
@@ -256,18 +280,19 @@ async function decideLocked(kind: DecisionKind, target: DecisionTarget, values: 
   }
   const projectId = partition.project_scope.project_id;
   if (flight.nonce === undefined) {
-    const challenge = await createProjectCommandChallenge({
+    const stored = flight;
+    const challenge = await decisionChallenge(target.wait, () => createProjectCommandChallenge({
       baseUrl: target.baseUrl,
       projectId,
       fetchImpl: target.fetchImpl,
       request: {
         method: "POST",
         route_template: decisionRoute(kind.command),
-        command_schema: flight.request.command_schema,
-        canonical_command_digest: flight.frozen_request_digest,
-        idempotency_key: flight.idempotencyKey,
+        command_schema: stored.request.command_schema,
+        canonical_command_digest: stored.frozen_request_digest,
+        idempotency_key: stored.idempotencyKey,
       },
-    });
+    }));
     flight.nonce = challenge.nonce;
     flight.challengeExpiresAt = challenge.expires_at;
     await writeFlight(workspace.database, flight);

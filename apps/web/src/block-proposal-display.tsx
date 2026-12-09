@@ -10,8 +10,10 @@ import type { EditorReadyState } from "./editor-types.ts";
 import type { BlockProposalProjection } from "./block-proposal-decoration.ts";
 import { canonicalValue as canonical } from "./canonical-value.ts";
 import { acceptDraftCandidates, acceptedCandidateTexts, proposalOfRead } from "./selection-reference-draft.ts";
-import { acceptDisplayedBlockProposal, rejectDisplayedBlockProposal, retryPendingDisplayedAcceptance,
-  retryPendingDisplayedRejection } from "./proposal-decision-flow.ts";
+import { createChallengeAdmissionWait, type ChallengeAdmissionTimers, type ChallengeAdmissionWait }
+  from "./challenge-admission-wait.ts";
+import { acceptDisplayedBlockProposal, DecisionWaitCancelled, rejectDisplayedBlockProposal,
+  retryPendingDisplayedAcceptance, retryPendingDisplayedRejection, type DecisionWait } from "./proposal-decision-flow.ts";
 import { acceptanceJournalProposals, acceptanceSessionBlocked, hasPendingDisplayedAcceptance, rejectionJournalState,
   knownProblemDisplayedAcceptance, latestDisplayedDecisionIsAcceptance, reconcileDisplayedAcceptance,
   settledDisplayedAcceptance } from "./acceptance-journal.ts";
@@ -63,7 +65,8 @@ export type SuggestionReadPart = "list" | "proposals";
 
 export function BlockProposalDisplay({
   scope, chapterId, authoritativeRevisionId, locators, refreshKey, reportedAt, safeToProject,
-  onAccepted, onDecisionEnd, startSuggestionRead, onSuggestionList, onSuggestionReads, arriving, ...editorProps
+  onAccepted, onDecisionEnd, startSuggestionRead, onSuggestionList, onSuggestionReads, arriving, challengeTimers,
+  ...editorProps
 }: ManuscriptEditorProps & {
   scope: ProjectScope;
   chapterId: string;
@@ -81,6 +84,8 @@ export function BlockProposalDisplay({
   onAccepted: (settled: boolean, accepted?: AcceptProposalResponse) => Promise<void>;
   /** Each end of a decision of this display. A decision can change a Proposal of the Project (ADR 0105). */
   onDecisionEnd?: (() => void) | undefined;
+  /** The timers of the wait of a decision on a 429 of its Command Challenge (#2188). The default is the global timers. */
+  challengeTimers?: ChallengeAdmissionTimers | undefined;
   /** Starts a read of the open suggestions. The returned function receives the Proposals of a complete list. */
   startSuggestionRead?: (() => (proposalIds: readonly string[] | undefined) => void) | undefined;
   /**
@@ -220,6 +225,34 @@ export function BlockProposalDisplay({
     acceptingRef.current = false;
     setAccepting(undefined);
     setDecisionGeneration((value) => value + 1);
+  };
+  // The waits of the decisions of this display on a 429 of the Command Challenge (#2188), one for each Proposal. Each
+  // call has its own wait, and the end of the display cancels each wait: the call then sends nothing more and writes
+  // nothing.
+  const waits = useRef(new Map<string, ChallengeAdmissionWait>());
+  const challengeTimersRef = useRef(challengeTimers);
+  challengeTimersRef.current = challengeTimers;
+  const [waitingId, setWaitingId] = useState<string>();
+  useEffect(() => () => {
+    for (const admission of waits.current.values()) admission.cancel();
+    waits.current.clear();
+  }, []);
+  /** A new wait for one call of a decision of `proposalId`. `close` ends it when the call ends. */
+  const openWait = (proposalId: string) => {
+    const admission = createChallengeAdmissionWait(challengeTimersRef.current);
+    waits.current.set(proposalId, admission);
+    const wait: DecisionWait = { admission, waiting: (on) => {
+      setWaitingId((current) => on ? proposalId : current === proposalId ? undefined : current);
+    } };
+    return { wait, close: () => {
+      if (waits.current.get(proposalId) === admission) waits.current.delete(proposalId);
+      setWaitingId((current) => current === proposalId ? undefined : current);
+    } };
+  };
+  /** Runs one call of a decision of `proposalId` with its own wait. */
+  const withWait = async <T,>(proposalId: string, call: (wait: DecisionWait) => Promise<T>): Promise<T> => {
+    const opened = openWait(proposalId);
+    try { return await call(opened.wait); } finally { opened.close(); }
   };
 
   useEffect(() => {
@@ -539,6 +572,7 @@ export function BlockProposalDisplay({
       return;
     }
     startDecision(target.proposalId);
+    let cancelled = false;
     void (async () => {
       try {
         if (editorProps.writing?.hasIncompleteInput()) throw new Error("请先完成当前输入。");
@@ -548,7 +582,7 @@ export function BlockProposalDisplay({
           && (projection?.save_state !== "saved" || projection.unsettled_intent_count !== 0)) {
           throw new Error("请先保存候选文字。");
         }
-        const response = await acceptDisplayedBlockProposal({
+        const response = await withWait(target.proposalId, (wait) => acceptDisplayedBlockProposal({
           baseUrl: editorProps.baseUrl,
           fetchImpl: editorProps.fetchImpl,
           cryptoImpl: editorProps.cryptoImpl,
@@ -559,7 +593,8 @@ export function BlockProposalDisplay({
           proposalRevisionId: target.revisionId,
           validationReceiptId: receipt.validation_receipt_id,
           authoritativeRevisionId,
-        });
+          wait,
+        }));
         if (response.project_scope.owner_user_id !== scope.owner_user_id
           || response.project_scope.project_id !== scope.project_id
           || response.receipt.proposal_id !== target.proposalId
@@ -603,6 +638,9 @@ export function BlockProposalDisplay({
         try { if (refresh) await onAccepted(true, response); } catch { if (applied) acceptedNotShown(target.proposalId); }
         if (reopens) readAgain();
       } catch (error) {
+        // The display is gone: nothing of the page changes (#2188 rule 4).
+        cancelled = error instanceof DecisionWaitCancelled;
+        if (cancelled) return;
         setDecisionMessages((current) => ({ ...current,
           [target.proposalId]: historicalAcknowledgementUnavailable(error)
             ? HISTORICAL_ACKNOWLEDGEMENT_MESSAGE
@@ -613,7 +651,7 @@ export function BlockProposalDisplay({
         setSettlementRefresh((value) => value + 1);
         try { await onAccepted(false); } catch { /* The frozen command remains available. */ }
       } finally {
-        finishDecision();
+        if (!cancelled) finishDecision();
       }
     })();
   };
@@ -635,15 +673,17 @@ export function BlockProposalDisplay({
     const workspace = editorProps.persistWorkspace;
     if (acceptingRef.current || workspace === undefined) return;
     startDecision(proposalId);
+    let cancelled = false;
     void (async () => {
       try {
-        const response = await retryPendingDisplayedAcceptance({
+        const response = await withWait(proposalId, (wait) => retryPendingDisplayedAcceptance({
           baseUrl: editorProps.baseUrl,
           fetchImpl: editorProps.fetchImpl,
           cryptoImpl: editorProps.cryptoImpl,
           workspace,
           proposalId,
-        });
+          wait,
+        }));
         if (response.project_scope.owner_user_id !== scope.owner_user_id
           || response.project_scope.project_id !== scope.project_id
           || response.receipt.proposal_id !== proposalId) {
@@ -671,13 +711,15 @@ export function BlockProposalDisplay({
           }
         }
         setSettlementRefresh((value) => value + 1);
-      } catch {
+      } catch (error) {
+        cancelled = error instanceof DecisionWaitCancelled;
+        if (cancelled) return;
         setDecisionMessages((current) => ({ ...current,
           [proposalId]: "接受结果暂不可确认。请重试同一操作。" }));
         setSettlementRefresh((value) => value + 1);
         try { await onAccepted(false); } catch { /* The frozen command remains available. */ }
       } finally {
-        finishDecision();
+        if (!cancelled) finishDecision();
       }
     })();
   };
@@ -723,6 +765,7 @@ export function BlockProposalDisplay({
       return;
     }
     startDecision(target.proposalId);
+    let cancelled = false;
     void (async () => {
       try {
         if (editorProps.writing?.hasIncompleteInput()) throw new Error("请先完成当前输入。");
@@ -731,10 +774,10 @@ export function BlockProposalDisplay({
         if (projection?.save_state !== "saved" || projection.unsettled_intent_count !== 0) {
           throw new Error("请先保存候选文字。");
         }
-        const response = await rejectDisplayedBlockProposal({ baseUrl: editorProps.baseUrl,
-            fetchImpl: editorProps.fetchImpl, cryptoImpl: editorProps.cryptoImpl,
-            workspace, proposalId: target.proposalId, operationId: target.operationId, operationIds: target.operationIds,
-            proposalRevisionId: target.revisionId, targetRevisionId: authoritativeRevisionId });
+        const response = await withWait(target.proposalId, (wait) => rejectDisplayedBlockProposal({
+          baseUrl: editorProps.baseUrl, fetchImpl: editorProps.fetchImpl, cryptoImpl: editorProps.cryptoImpl,
+          workspace, proposalId: target.proposalId, operationId: target.operationId, operationIds: target.operationIds,
+          proposalRevisionId: target.revisionId, targetRevisionId: authoritativeRevisionId, wait }));
         if (response.project_scope.owner_user_id !== scope.owner_user_id
           || response.project_scope.project_id !== scope.project_id
           || response.receipt.proposal_id !== target.proposalId
@@ -750,6 +793,8 @@ export function BlockProposalDisplay({
         setSettledMessages((current) => ({ ...current, [target.proposalId]: message }));
         await showRejection(response);
       } catch (error) {
+        cancelled = error instanceof DecisionWaitCancelled;
+        if (cancelled) return;
         setDecisionMessages((current) => ({ ...current,
           [target.proposalId]: historicalAcknowledgementUnavailable(error)
             ? HISTORICAL_ACKNOWLEDGEMENT_MESSAGE
@@ -758,7 +803,7 @@ export function BlockProposalDisplay({
         setSettlementRefresh((value) => value + 1);
         try { await onAccepted(false); } catch { /* The frozen command remains available. */ }
       } finally {
-        finishDecision();
+        if (!cancelled) finishDecision();
       }
     })();
   };
@@ -767,12 +812,13 @@ export function BlockProposalDisplay({
     const workspace = editorProps.persistWorkspace;
     if (acceptingRef.current || workspace === undefined) return;
     startDecision(proposalId);
+    let cancelled = false;
     void (async () => {
       try {
-        const response = await retryPendingDisplayedRejection({
+        const response = await withWait(proposalId, (wait) => retryPendingDisplayedRejection({
           baseUrl: editorProps.baseUrl, fetchImpl: editorProps.fetchImpl,
-          cryptoImpl: editorProps.cryptoImpl, workspace, proposalId,
-        });
+          cryptoImpl: editorProps.cryptoImpl, workspace, proposalId, wait,
+        }));
         if (response.project_scope.owner_user_id !== scope.owner_user_id
           || response.project_scope.project_id !== scope.project_id
           || response.receipt.proposal_id !== proposalId) {
@@ -783,12 +829,14 @@ export function BlockProposalDisplay({
         setDecisionMessages((current) => ({ ...current, [proposalId]: message }));
         setSettledMessages((current) => ({ ...current, [proposalId]: message }));
         await showRejection(response);
-      } catch {
+      } catch (error) {
+        cancelled = error instanceof DecisionWaitCancelled;
+        if (cancelled) return;
         setDecisionMessages((current) => ({ ...current,
           [proposalId]: "拒绝结果暂不可确认。请重试同一操作。" }));
         setSettlementRefresh((value) => value + 1);
       } finally {
-        finishDecision();
+        if (!cancelled) finishDecision();
       }
     })();
   };
@@ -808,6 +856,11 @@ export function BlockProposalDisplay({
     // A withdrawal opens the Project with each check of the first open, as before #1875.
     onAccepted: () => onAccepted(false),
   };
+  /** The control of one Withdrawal call, with its own wait. */
+  const withdrawCall = (proposalId: string) => {
+    const opened = openWait(proposalId);
+    return { ...withdrawControl, wait: opened.wait, markIdle: () => { opened.close(); finishDecision(); } };
+  };
   const withdrawDisplayed = (target: {
     proposalId: string; operationId: string; revisionId: string; text: string;
   }) => {
@@ -815,14 +868,14 @@ export function BlockProposalDisplay({
     const projection = projections.find((item) => item.proposalId === target.proposalId
       && item.operationId === target.operationId);
     dispatchDisplayedWithdraw({
-      ...withdrawControl, target, pending: pendingWithdrawals.includes(target.proposalId),
+      ...withdrawCall(target.proposalId), target, pending: pendingWithdrawals.includes(target.proposalId),
       busy: acceptingRef.current, displayedRevisionId: displayed?.revision_id,
       eligible: projection?.withdrawEligible === true, sessionReady: sessionReady(),
     });
   };
   const retryWithdraw = (proposalId: string) => {
     dispatchDisplayedWithdrawRetry({
-      ...withdrawControl, proposalId, busy: acceptingRef.current,
+      ...withdrawCall(proposalId), proposalId, busy: acceptingRef.current,
     });
   };
 
@@ -882,6 +935,7 @@ export function BlockProposalDisplay({
             ? undefined : decisionMessages[locator.proposalId]}
           acceptanceRefusal={currentRefusal(locator.proposalId, proposal)}
           acceptanceChecked={acceptanceChecked} retryDisabled={accepting !== undefined}
+          waiting={waitingId === locator.proposalId}
           onRetryPending={() => retryPending(locator.proposalId)}
           onRetryRejection={() => retryRejection(locator.proposalId)}
           onRetryWithdraw={() => retryWithdraw(locator.proposalId)} />
