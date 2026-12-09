@@ -19,6 +19,7 @@ const proposal = fixture<{ proposal: object }>("get-proposal.json");
 
 const id = (suffix: string) => `018f0000-0000-7001-8000-000000215${suffix}`;
 const scope = { owner_user_id: id("001"), project_id: id("002") };
+const PROJECT = scope;
 const CHAPTER = id("003");
 const [RUN, OTHER_RUN, NEW_RUN] = [id("101"), id("102"), id("103")];
 const [CONVERSATION, OTHER] = [id("201"), id("202")];
@@ -199,8 +200,8 @@ afterEach(() => { for (const record of opened.splice(0)) record.close(); });
 type Hooks = { onNewExchange?: (cause: "open" | "send") => void; clearDraft?: () => void; onAnswer?: () => void;
   onOpenedProposal?: () => void };
 /** Starts a module on `server` with the record `record` in the storage. */
-function begin(server: Server, { record, storage = fakeStorage(), hooks = {} }: { record?: RequestReference;
-  storage?: Storage; hooks?: Hooks } = {}) {
+function begin(server: Server, { record, storage = fakeStorage(), hooks = {}, scope = PROJECT }: {
+  record?: RequestReference; storage?: Storage; hooks?: Hooks; scope?: typeof PROJECT } = {}) {
   if (record !== undefined) storage.items.set(KEY, JSON.stringify(record));
   const events = new EventTarget();
   const timers = fakeTimers();
@@ -781,6 +782,196 @@ describe("a send whose command answers after the end of the module", () => {
     await until(() => stored(storage)?.correlationId === STORED.correlationId);
 
     expect({ stored: stored(storage), unexpected: server.unexpected }).toEqual({ stored: STORED, unexpected: [] });
+  });
+
+  // #2155: the late answer of a send of an ended module goes to the open module of the Project when that module shows
+  // the record of the send. Else it changes only the stored record.
+  const problem = (code: string) => ({ schema_id: "storyos.problem.v1", code, message: "No." });
+  const PENDING = "请求结果仍待确认。请稍后检查。";
+  const facts = (record: Handle) => {
+    const { reference, run, status, unresolved, sending } = record.module.snapshot();
+    return { message: reference?.message, runId: reference?.runId, conversationId: reference?.conversationId,
+      run: run?.status, status, unresolved, sending };
+  };
+  const SENT = { message: "Next.", runId: undefined, conversationId: CONVERSATION, run: undefined, status: PENDING,
+    unresolved: true, sending: false };
+  const EARLIER = (status: string) => ({ message: "Help.", runId: RUN, conversationId: CONVERSATION, run: "completed",
+    status, unresolved: false, sending: false });
+  const WORKING_NEW = { ...DONE_NEW, status: "claimed", decision: { kind: "absent" } };
+  /**
+   * Ends a module during its send, and starts the open module of the Project on the same storage. `search` is the
+   * answer of the search of the open module, or `"held"`. By default the search finds no Run.
+   */
+  async function reopened(server: Server, search: object | string = activity(id("199"), NEW_RUN)) {
+    const left = await ended(server);
+    const searched = search === "held" ? server.hold(activityOf(left.sent.snapshotId!))
+      : (server.serve(activityOf(left.sent.snapshotId!), search), undefined);
+    const open = begin(server, { storage: left.storage });
+    if (searched === undefined) await until(() => open.module.snapshot().status !== "" || open.view().run !== undefined);
+    else await until(() => searched.state.asked);
+    await quiet();
+    return { ...left, open, searched, before: server.served.length };
+  }
+
+  it.each([["the command", "conversation_busy", REFUSED], ["the Skills", "skill_selection_unavailable",
+    "所选技能现在不可用，消息没有发送。请重新选择技能，或直接发送。"]])(
+    "shows the earlier record in the open module after a late refusal of %s, and sends with its Conversation",
+    async (_, code, sentence) => {
+      const server = fakeServer();
+      const { open, command, storage, first, before } = await reopened(server);
+      const shown = facts(open);
+      const cleared = first.cleared.length;
+
+      command.give(problem(code!), 422);
+      await until(() => command.state.answered);
+      await quiet();
+      const refused = { view: facts(open), stored: stored(storage), served: server.served.slice(before),
+        cleared: [first.cleared.length - cleared, open.cleared.length] };
+      server.serve(TREE, treeRead);
+      server.serve(CHALLENGE, challenge);
+      let body: unknown;
+      server.serve(CREATE, (init: RequestInit | undefined) => {
+        body = JSON.parse(String(init?.body));
+        return json(admitted, 202);
+      });
+      server.serve(NEW_RUN_READ, DONE_NEW);
+      const sent = open.send();
+      if (sent) await until(() => open.view().run === "completed" && open.view().runId === NEW_RUN);
+
+      expect({ shown, refused, sent, conversation: (body as { create_agent_run_input: { conversation: unknown } } | undefined)?.create_agent_run_input.conversation,
+        unexpected: server.unexpected }).toEqual({ shown: SENT,
+        refused: { view: EARLIER(sentence!), stored: STORED, served: [], cleared: [0, 0] }, sent: true,
+        conversation: { kind: "existing", conversation_id: CONVERSATION }, unexpected: [] });
+    });
+
+  it("reads and follows the Run of a late admission in the open module, with one Run read and one Run Watch",
+    async () => {
+      const server = fakeServer();
+      const { open, command, storage, sent, first, before } = await reopened(server);
+      server.serve(NEW_RUN_READ, WORKING_NEW);
+      server.watched(`${NEW_RUN_READ}/watch`);
+      const cleared = first.cleared.length;
+
+      command.give(admitted, 202);
+      await until(() => command.state.answered);
+      await quiet();
+
+      expect({ view: facts(open), stored: stored(storage), served: server.served,
+        cleared: [first.cleared.length - cleared, open.cleared.length],
+        unexpected: server.unexpected }).toEqual({ view: { ...SENT, runId: NEW_RUN, run: "claimed", status: "",
+        unresolved: true }, stored: { ...sent, runId: NEW_RUN, conversationId: CONVERSATION },
+      served: [...server.served.slice(0, before), NEW_RUN_READ, `${NEW_RUN_READ}/watch`], cleared: [1, 0],
+      unexpected: [] });
+    });
+
+  it("changes nothing in the open module whose own search found the Run when the admission comes late", async () => {
+    const server = fakeServer();
+    server.serve(NEW_RUN_READ, WORKING_NEW);
+    server.watched(`${NEW_RUN_READ}/watch`);
+    const left = await ended(server);
+    server.serve(activityOf(left.sent.snapshotId!), activity(left.sent.correlationId, NEW_RUN));
+    const open = begin(server, { storage: left.storage });
+    await until(() => server.watch.open === 1);
+    await quiet();
+    const before = { view: facts(open), served: [...server.served] };
+
+    left.command.give(admitted, 202);
+    await until(() => left.first.cleared.length === 1);
+    await quiet();
+
+    expect({ view: facts(open), served: server.served, open: server.watch.open, unexpected: server.unexpected })
+      .toEqual({ view: before.view, served: before.served, open: 1, unexpected: [] });
+  });
+
+  it("reads the Run one time when the admission comes during the search of the open module", async () => {
+    const server = fakeServer();
+    const { open, command, searched, before } = await reopened(server, "held");
+    server.serve(NEW_RUN_READ, DONE_NEW);
+
+    command.give(admitted, 202);
+    await until(() => command.state.answered);
+    searched!.give(activity(id("199"), NEW_RUN));
+    await until(() => searched!.state.answered);
+    await quiet();
+
+    expect({ view: facts(open), served: server.served.slice(before), unexpected: server.unexpected }).toEqual({
+      view: { ...SENT, runId: NEW_RUN, run: "completed", status: "", unresolved: false }, served: [NEW_RUN_READ],
+      unexpected: [] });
+  });
+
+  it("reads the Run of a late admission in the open module only at `pageshow` when its page is hidden", async () => {
+    const server = fakeServer();
+    const { open, command, before } = await reopened(server);
+    open.page("pagehide");
+
+    command.give(admitted, 202);
+    await until(() => command.state.answered);
+    await quiet();
+    const hidden = { runId: open.view().runId, served: server.served.slice(before) };
+    server.serve(NEW_RUN_READ, DONE_NEW);
+    open.page("pageshow");
+    await quiet();
+
+    expect({ hidden, view: facts(open), served: server.served.slice(before), unexpected: server.unexpected })
+      .toEqual({ hidden: { runId: NEW_RUN, served: [] }, view: { ...SENT, runId: NEW_RUN, run: "completed",
+        status: "", unresolved: false }, served: [NEW_RUN_READ], unexpected: [] });
+  });
+
+  it("shows the sentence of a late answer that cannot give the acknowledgement in the open module", async () => {
+    const server = fakeServer();
+    const { open, command, storage, sent, before } = await reopened(server);
+
+    command.give(problem("historical_acknowledgement_unavailable"), 409);
+    await until(() => command.state.answered);
+    await quiet();
+
+    expect({ view: facts(open), stored: stored(storage), served: server.served.slice(before),
+      unexpected: server.unexpected }).toEqual({ view: { ...SENT,
+      status: "原始回复无法恢复。请刷新后查看当前结果。" }, stored: sent, served: [], unexpected: [] });
+  });
+
+  it.each([["no answer", "", 503], ["an admission of another Conversation", { ...admitted, conversation_id: OTHER }, 202]])(
+    "changes nothing in the open module after %s of the command", async (_, answer, status) => {
+      const server = fakeServer();
+      const { open, command, storage, sent, before } = await reopened(server);
+      const shown = facts(open);
+
+      command.give(answer!, status as number);
+      await until(() => command.state.answered);
+      await quiet();
+
+      expect({ view: facts(open), stored: stored(storage), served: server.served.slice(before),
+        unexpected: server.unexpected }).toEqual({ view: shown, stored: sent, served: [], unexpected: [] });
+    });
+
+  it.each([["a refusal", problem("conversation_busy"), 422], ["an admission", admitted, 202]])(
+    "changes only the stored record at %s after the end of the open module", async (_, answer, status) => {
+      const server = fakeServer();
+      const { open, command, storage, sent, before } = await reopened(server);
+      const shown = facts(open);
+      open.close();
+
+      command.give(answer!, status as number);
+      await until(() => stored(storage)?.correlationId !== sent.correlationId || stored(storage)?.runId === NEW_RUN);
+      await quiet();
+
+      expect({ view: facts(open), stored: stored(storage), served: server.served.slice(before),
+        unexpected: server.unexpected }).toEqual({ view: shown, served: [], unexpected: [],
+        stored: status === 202 ? { ...sent, runId: NEW_RUN, conversationId: CONVERSATION } : STORED });
+    });
+
+  it("gives nothing to the open module of another Project on the same page", async () => {
+    const server = fakeServer();
+    const left = await ended(server);
+    const otherScope = { ...scope, project_id: id("299") };
+    const other = begin(server, { storage: left.storage, scope: otherScope });
+    const shown = facts(other);
+
+    left.command.give(problem("conversation_busy"), 422);
+    await until(() => stored(left.storage)?.correlationId === STORED.correlationId);
+    await quiet();
+
+    expect({ view: facts(other), unexpected: server.unexpected }).toEqual({ view: shown, unexpected: [] });
   });
 });
 
