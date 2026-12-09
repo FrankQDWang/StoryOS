@@ -41,7 +41,8 @@ export async function beginAcceptanceAttempt(workspace: EditorReadyState,
     || attempts.some((attempt, index) => attempt.attempt_ordinal !== index + 1
       || attempt.exact_transport_retry_capsule_id
         !== capsule?.exact_transport_retry_capsule_id
-      || (attempt.outcome?.kind !== "delivery_unknown"
+      // An HTTP error answer with no proof leaves the group unsettled after `response_observed` (#2186 rule 1).
+      || (attempt.outcome?.kind !== "delivery_unknown" && attempt.outcome?.kind !== "response_observed"
         && (index !== attempts.length - 1 || attempt.outcome?.kind !== "in_flight")))
     || (capsule !== undefined
       && (capsule.disposition.kind !== "available"

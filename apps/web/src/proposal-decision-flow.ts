@@ -195,6 +195,14 @@ async function decideLocked(kind: DecisionKind, target: DecisionTarget, values: 
   const key = `${decisionPrefix(kind.command)}:${partition.journal_partition_id}:${target.proposalId}:${values.proposalRevisionId}:${values.operationIds.join(",")}`;
   let flight = await readFlight(workspace.database, key);
   if (flight !== undefined && flight.command_kind !== kind.command) throw new Error(kind.unresolved);
+  // The one read of the stored form of b277a50e for an HTTP error answer with no proof: the flight `known_problem`
+  // with a `problem`. That answer proves nothing, so the flight becomes `delivery_unknown` before each other step, and
+  // its group follows it (#2186 rule 4).
+  if (flight !== undefined && ((flight.settlement as string) === "known_problem" || "problem" in flight)) {
+    const { problem: _problem, ...stored } = flight as DecisionFlight & { problem?: unknown };
+    flight = { ...stored, settlement: "delivery_unknown" };
+    await writeFlight(workspace.database, flight);
+  }
   // The read validates the Journal before a new flight writes to it (#2183 rule 8).
   let journal = await readAcceptanceJournal(workspace);
   // A click with no flight is a new attempt, also after an earlier record of the same decision (#2183).
@@ -217,9 +225,6 @@ async function decideLocked(kind: DecisionKind, target: DecisionTarget, values: 
       ...command,
     });
     journal = await readAcceptanceJournal(workspace);
-  }
-  if (flight.problem !== undefined) {
-    throw new Error(`${kind.word} response requires review (HTTP ${flight.problem.status})`);
   }
   const input = decisionInput(flight);
   const group = journal.groups.find((item) => item.journal_submission_group_id
@@ -290,7 +295,8 @@ async function decideLocked(kind: DecisionKind, target: DecisionTarget, values: 
       if (error instanceof StoryOSProtocolError && error.code === "command_http_error") {
         const refusal = await kind.refusal?.(target, frozen, error);
         // `challenge_invalid` proves that the request did nothing, on each attempt (#2183). The other typed problems
-        // settle only attempt 1.
+        // settle only attempt 1. Each other HTTP error answer proves nothing: the flight stays, and a later call sends
+        // the same command again (#2186).
         const parsed = parsePreAdmissionAcceptanceProblem(error.status ?? 0, error.responseBody ?? "");
         const problem = attempt.ordinal === 1 || parsed?.code === "challenge_invalid" ? parsed : undefined;
         if (refusal !== undefined) {
@@ -298,8 +304,7 @@ async function decideLocked(kind: DecisionKind, target: DecisionTarget, values: 
         } else if (problem !== undefined) {
           await writeFlight(workspace.database, frozen, { kind: "pre_admission_problem", problem });
         } else {
-          await writeFlight(workspace.database, { ...frozen, settlement: "known_problem",
-            problem: { status: error.status ?? 0, code: error.code, responseBody: error.responseBody ?? "" } });
+          await writeFlight(workspace.database, { ...frozen, settlement: "delivery_unknown" });
         }
         await finishAcceptanceAttempt(workspace.database, attempt.id, { kind: "response_observed" });
         throw error;

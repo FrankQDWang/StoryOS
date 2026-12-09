@@ -23,7 +23,7 @@ export function ProposalDecisionStatus({
   proposal: BlockProposalInspect | undefined;
   /** The message to reload after an applied Acceptance whose reopen failed. It shows before each other status. */
   reload: string | undefined;
-  problem: { status: number; code: string; message: string; terminal: boolean } | undefined;
+  problem: { status: number; code: string; message: string } | undefined;
   rejectionResult: "resolved" | "conflicted" | "refused" | "pre_admission_problem" | undefined;
   sessionOpen: boolean;
   sessionBlocked: boolean;
@@ -42,7 +42,7 @@ export function ProposalDecisionStatus({
   const posture: SessionPosture = !sessionOpen ? "closed" : sessionBlocked ? "blocked" : "current";
   // An Acceptance problem that proves the request did nothing. It shows only while its record is the latest decision
   // record of the Proposal, and then before the result of an earlier Rejection (#2183 rule 4).
-  const noEffect = problem !== undefined && problem.terminal && NO_EFFECT_PROBLEM_CODES.includes(problem.code);
+  const noEffect = problem !== undefined && NO_EFFECT_PROBLEM_CODES.includes(problem.code);
   const message = reload ?? (pendingRejection
     ? "拒绝结果尚未确认。请重试同一操作。"
     : rejectionResult === "conflicted" && !noEffect ? "正文已变化，拒绝结果请检查。"
@@ -52,8 +52,6 @@ export function ProposalDecisionStatus({
           ? "撤回结果尚未确认。请重试同一操作。"
           : noEffect
             ? "上次接受请求已被拒绝，候选文字仍保留。"
-          : problem !== undefined && problem.code !== "acceptance_session_ineligible"
-            ? `Acceptance ${problem.code} (HTTP ${problem.status}): ${problem.message}`
             : pendingAcceptance
               ? proposal?.operation_resolution === "applied"
                 ? "正文已变化；此次接受结果尚未确认。请重试同一操作。"

@@ -124,7 +124,7 @@ export function BlockProposalDisplay({
   // null: a later decision replaced the refusal, so the journal read does not bring it back.
   const [acceptanceRefusals, setAcceptanceRefusals] = useState<Record<string, AcceptanceRefusalStatus | null>>({});
   const [knownProblems, setKnownProblems] = useState<Record<string, {
-    status: number; code: string; message: string; terminal: boolean;
+    status: number; code: string; message: string;
   }>>({});
   const [accepting, setAccepting] = useState<string>();
   const [pendingAcceptances, setPendingAcceptances] = useState<string[]>([]);
@@ -468,7 +468,7 @@ export function BlockProposalDisplay({
       && proposal.validation_receipt.kind === "present"
       && acceptableValidation(proposal.validation_receipt.result)
       && (problem === undefined || problem.code === "acceptance_session_ineligible"
-        || (problem.terminal && NO_EFFECT_PROBLEM_CODES.includes(problem.code)))
+        || NO_EFFECT_PROBLEM_CODES.includes(problem.code))
       && !pendingAcceptance;
     const rejectEligible = controlsReady && proposal.closure === "open" && operation.resolution === "pending";
     const withdrawEligible = authorWithdrawControlReady({
@@ -866,12 +866,10 @@ export function BlockProposalDisplay({
         onCopyProposal={copyDisplayed} />
       {recoveryUnavailable ? <p role="alert">接受记录暂不可读取，请检查本地数据。</p> : null}
       {reads.map(({ locator, proposal }) => (
-        // The status of a settled decision shows only for a Proposal that the complete list has (#2105). The problem of
-        // an Acceptance that is not settled shows always.
+        // The status of a settled decision shows only for a Proposal that the complete list has (#2105).
         <ProposalDecisionStatus key={locator.proposalId} proposalId={locator.proposalId}
           proposal={proposal} reload={reloadIds.includes(locator.proposalId) ? RELOAD_MESSAGE : undefined}
-          problem={listedIds?.has(locator.proposalId) === true || knownProblems[locator.proposalId]?.terminal === false
-            ? knownProblems[locator.proposalId] : undefined}
+          problem={listedIds?.has(locator.proposalId) === true ? knownProblems[locator.proposalId] : undefined}
           rejectionResult={listedIds?.has(locator.proposalId) === true ? settledRejections[locator.proposalId]
             : undefined}
           sessionOpen={editorProps.persistWorkspace !== undefined}
