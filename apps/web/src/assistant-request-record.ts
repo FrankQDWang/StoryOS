@@ -405,6 +405,13 @@ export function createAssistantRequestRecord({
   // its state.
   let storedReadDone = state.reference === undefined;
   let addressed: string | undefined;
+  // The address opens one time: at `openAddressed` or after the first Run read, whichever comes first (#2155).
+  let addressTaken = false;
+  const openAddress = () => {
+    if (addressed === undefined || addressTaken) return;
+    addressTaken = true;
+    void open(addressed, CONVERSATION_NOT_FOUND_SENTENCE);
+  };
   let closed = false;
 
   /**
@@ -932,9 +939,14 @@ export function createAssistantRequestRecord({
       page.addEventListener("pagehide", hide);
       page.addEventListener("pageshow", show);
       if (state.reference === undefined) {
-        // A late refusal of the first send left no record, so no Run read comes before the address. An address that
-        // came before `start` with no record opened already.
-        if (!storedReadDone && addressed !== undefined) void open(addressed, CONVERSATION_NOT_FOUND_SENTENCE);
+        // A late refusal of the first send left no record, so no Run read comes before the address.
+        storedReadDone = true;
+        openAddress();
+        if (taken) publish();
+        return;
+      }
+      // The open of the address finished before `start`, and its follow reads the Run of the opened Conversation.
+      if (addressTaken && follow?.correlationId === state.reference.correlationId) {
         storedReadDone = true;
         if (taken) publish();
         return;
@@ -945,7 +957,7 @@ export function createAssistantRequestRecord({
       const first = (): void => void started.read("share").catch(() => "failure" as const).then((outcome) => {
         if (outcome === "none" && pageHidden && follow?.follow === started) return first();
         storedReadDone = true;
-        if (addressed !== undefined) void open(addressed, CONVERSATION_NOT_FOUND_SENTENCE);
+        openAddress();
       });
       first();
       // The Run read starts before the subscribers get the taken record (rule 2 of #2150).
@@ -954,7 +966,7 @@ export function createAssistantRequestRecord({
     openAddressed(conversationId) {
       if (addressed !== undefined) return;
       addressed = conversationId;
-      if (storedReadDone) void open(conversationId, CONVERSATION_NOT_FOUND_SENTENCE);
+      if (storedReadDone) openAddress();
     },
     select: (conversationId) => void open(conversationId, CONVERSATION_OPEN_FAILED_SENTENCE),
     send,

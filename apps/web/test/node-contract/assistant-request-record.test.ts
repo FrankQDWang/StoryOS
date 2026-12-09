@@ -826,8 +826,7 @@ describe("a send whose command answers after the end of the module", () => {
    * Ends a module during its send, and starts the open module of the Project on the same storage. `search` is the
    * answer of the search of the open module, or `"held"`. By default the search finds no Run.
    */
-  async function reopened(server: Server, search: Answer | object | string | undefined = undefined) {
-    search ??= activity(id("199"), NEW_RUN);
+  async function reopened(server: Server, search: Answer | object | string = activity(id("199"), NEW_RUN)) {
     const left = await ended(server);
     const searched = search === "held" ? server.hold(activityOf(left.sent.snapshotId!))
       : (server.serve(activityOf(left.sent.snapshotId!), search), undefined);
@@ -950,13 +949,16 @@ describe("a send whose command answers after the end of the module", () => {
 
     command.give(admitted, 202);
     await until(() => command.state.answered);
+    // The Run read starts while the search is still held.
+    await until(() => server.served.slice(before).includes(NEW_RUN_READ));
+    const held = !searched!.state.answered;
     searched!.give(answer === "found" ? activity(sent.correlationId, NEW_RUN) : answer!, status as number);
     await until(() => open.view().run === "completed");
     await quiet();
 
-    expect({ view: facts(open), served: server.served.slice(before), unexpected: server.unexpected }).toEqual({
-      view: { ...SENT, runId: NEW_RUN, run: "completed", status: "", unresolved: false }, served: [NEW_RUN_READ],
-      unexpected: [] });
+    expect({ held, view: facts(open), served: server.served.slice(before), unexpected: server.unexpected }).toEqual({
+      held: true, view: { ...SENT, runId: NEW_RUN, run: "completed", status: "", unresolved: false },
+      served: [NEW_RUN_READ], unexpected: [] });
   });
 
   it("reads the Run at once when the admission comes while a failed search waits for its retry", async () => {
@@ -1280,20 +1282,27 @@ describe("a send whose command answers after the end of the module", () => {
         .toEqual({ seen: [[NEW_RUN, undefined, true]], served: [NEW_RUN_READ], unexpected: [] });
     });
 
-    it("opens the Conversation of the address one time when the address comes before the start with no record",
-      async () => {
+    // The start comes while the open of the address is in progress, or after it opened the Conversation.
+    it.each([["in progress", false], ["done", true]])(
+      "opens the Conversation of the address one time when the address comes before the start with no record, and "
+      + "the open is %s at the start", async (_, done) => {
         const server = fakeServer();
-        const open = begin(server, { start: false });
+        const calls: string[] = [];
+        const open = begin(server, { start: false, hooks: { onNewExchange: (cause) => calls.push(cause) } });
         server.serve(OPEN(OTHER), conversationRead(OTHER, OTHER_RUN));
         server.serve(OTHER_RUN_READ, otherRun);
 
         open.module.openAddressed(OTHER);
+        if (done) {
+          await until(() => open.view().conversationId === OTHER);
+          await quiet();
+        }
         open.module.start();
         await until(() => open.view().conversationId === OTHER);
         await quiet();
 
-        expect({ served: server.served, unexpected: server.unexpected })
-          .toEqual({ served: [OPEN(OTHER), OTHER_RUN_READ], unexpected: [] });
+        expect({ served: server.served, calls, unexpected: server.unexpected })
+          .toEqual({ served: [OPEN(OTHER), OTHER_RUN_READ], calls: ["open"], unexpected: [] });
       });
 
     it("opens the Conversation of the address when a late refusal of the first send left no record", async () => {
