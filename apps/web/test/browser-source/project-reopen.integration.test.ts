@@ -2258,7 +2258,7 @@ it("navigates at a second location click after the first navigation switched the
   });
 
 // #2190: a click whose flush does not save the typed text shows `请先保存候选文字。` on the status line of the Proposal
-// (block-proposal-display.tsx:578-581, :771-773). The display then opens the Project again (the Project read and the list
+// (block-proposal-display.tsx:588-591, :783-785). The display then opens the Project again (the Project read and the list
 // read, and the protocol read) with the same editor, and the sentence stays.
 it.each([
   { decision: "Accept", button: "button[data-proposal-accept]" },
