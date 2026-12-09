@@ -363,18 +363,19 @@ fn parse_evidence(
         .collect()
 }
 
-/// The items of the stored Model Attempt record `payload`, as the Run read gives them: each
-/// field in its stored form.
+/// The items of the stored Model Attempt record `payload`, as the Run read gives them: each text
+/// of the model as the model gave it.
 pub(crate) fn run_read_items(payload: &serde_json::Value) -> Vec<AgentRunStreamItem> {
     crate::model_attempt_items::stored_items(payload)
         .map(|item| {
-            let text = |field: Option<ItemText>| field.map(|text| text.stored_form().to_owned());
+            let text = |field: Option<ItemText>| field.map(|text| text.original().into_owned());
             let state = item
                 .state
                 .as_ref()
                 .map_or("", StoredState::stored_form)
                 .to_owned();
             AgentRunStreamItem {
+                // Stored form, so that it agrees with `preserved_item_ids` of the same answer.
                 item_id: item
                     .item_id
                     .as_ref()

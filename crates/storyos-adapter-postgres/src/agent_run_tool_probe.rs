@@ -59,7 +59,10 @@ async fn prior_function_call(
 ) -> Result<Option<(String, String)>, CompleteAgentRunError> {
     Ok(client
         .query_opt(
-            "SELECT attempt.payload->>'response_reference', item->>'call_id'
+            concat!(
+                "SELECT attempt.payload->>'response_reference', ",
+                crate::model_attempt_items::sql_item_fields!("call_id"),
+                ", item->>'call_id'
                FROM storyos.model_attempts AS attempt
                JOIN storyos.agent_runs AS prior
                  ON (prior.owner_user_id, prior.project_id, prior.run_id) =
@@ -79,7 +82,8 @@ async fn prior_function_call(
                 AND prior.model_registration_revision::text = $5
                 AND binding.processing_destination_identity::text = $6
               ORDER BY attempt.model_attempt_id DESC
-              LIMIT 1",
+              LIMIT 1"
+            ),
             &[
                 &claim.project_scope.owner_user_id.as_ref(),
                 &claim.project_scope.project_id.as_ref(),
@@ -91,7 +95,16 @@ async fn prior_function_call(
         )
         .await
         .map_err(complete_unavailable)?
-        .map(|row| (row.get(0), row.get(1))))
+        .map(|row| {
+            let call_id = probe_call_id(row.get(/*idx*/ 1), row.get(/*idx*/ 2));
+            (row.get(/*idx*/ 0), call_id)
+        }))
+}
+
+/// The call ID of a stored function call item, as the model gave it: the function output probe
+/// sends it to the model. `fields` and `sql_text` are as `sql_field_text` reads them.
+pub(crate) fn probe_call_id(fields: &str, sql_text: String) -> String {
+    crate::model_attempt_items::sql_field_text(fields, |item| item.call_id, sql_text)
 }
 
 /// True when the decision Attempt of `payload` is a Tool qualification probe. Its response

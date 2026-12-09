@@ -29,10 +29,10 @@ struct PriorCall {
 
 impl PriorCall {
     /// The call of the stored item `item`, or `None` for an item with no call identifier.
-    /// Each text is in its stored form.
+    /// Each text is the text of the model.
     fn of(item: &serde_json::Value) -> Option<Self> {
         let item = crate::model_attempt_items::stored_item(item);
-        let text = |field: Option<ItemText>| field.map(|text| text.stored_form().to_owned());
+        let text = |field: Option<ItemText>| field.map(|text| text.original().into_owned());
         Some(Self {
             call_id: text(item.call_id)?,
             name: text(item.name).unwrap_or_default(),

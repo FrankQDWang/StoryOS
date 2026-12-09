@@ -323,6 +323,42 @@ async fn a_text_among_the_calls_of_a_subrun_is_an_entry_at_its_place() {
     );
 }
 
+/// #2174: a text entry of a Subrun is the text of the model, also when the record keeps it in
+/// its escaped form. The response of the Subrun has a text with a backslash and U+0000, and a
+/// `read_chapter` call.
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn a_text_entry_of_a_subrun_is_the_text_of_the_model() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, admin) = stores().await;
+    let model_text = "先读\\第一章\0。";
+    let text = json!({"id": "msg_01", "type": "message", "role": "assistant",
+        "status": "completed", "content": [{"type": "output_text", "text": model_text}]});
+    let mut subrun = vec![response(
+        "resp_913_read",
+        Reference::Kept,
+        &[text, read_call("call_read")],
+    )];
+    subrun.push(finish_stream("resp_913_subrun"));
+    let (scope, run_id, served) = plan_parent(&store, &admin, "913", subrun).await;
+    let claim = claim_run(&admin, scope.clone(), run_id.clone()).await;
+    (complete_agent_run(&store, &adapter(), &NoContractFaults, &RuntimeClock, &claim))
+        .await
+        .unwrap();
+    let subrun = subruns(&admin, &run_id).await.remove(0);
+    let record = record(&store, &scope, &subrun).await.unwrap();
+
+    assert_eq!(
+        (record.steps[0].clone(), served.await.unwrap().len()),
+        (
+            SubrunStep::Text {
+                text: model_text.to_owned(),
+            },
+            4,
+        )
+    );
+}
+
 /// Item 2 of #1836: the text of a response of the last RunStep is the final answer, also beside a
 /// function call that StoryOS does not execute, so it is not an entry. The Subrun reads Chapter A
 /// in each of its first 11 RunSteps, and its response of RunStep 12 has a text and a

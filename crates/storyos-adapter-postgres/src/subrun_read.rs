@@ -101,9 +101,13 @@ pub(crate) async fn read(
     // has a function call of the last RunStep. The place of a text comes from the stored items,
     // which keep the order in which the stream gave each item for the first time. The read proves
     // no order for a stream that gives its items in an order different from the terminal response.
+    // Stored form: the join compares the `call_id` of an item with the stored ToolCall `call_id`.
     let texts = client
         .query(
-            "SELECT attempt.decision_position::text, item->>'text',
+            concat!(
+            "SELECT attempt.decision_position::text, ",
+            crate::model_attempt_items::sql_item_fields!("text"),
+            ",
                     (SELECT COALESCE(min(call.call_position), 2147483647)
                        FROM jsonb_array_elements(attempt.payload->'items')
                             WITH ORDINALITY AS later(other, place)
@@ -111,7 +115,7 @@ pub(crate) async fn read(
                          ON (call.owner_user_id, call.project_id, call.model_attempt_id, call.call_id)
                           = (attempt.owner_user_id, attempt.project_id, attempt.model_attempt_id,
                              later.other->>'call_id')
-                      WHERE later.place > entry.place)::text
+                      WHERE later.place > entry.place)::text, item->>'text'
                FROM storyos.model_attempts AS attempt,
                     jsonb_array_elements(attempt.payload->'items') WITH ORDINALITY AS entry(item, place)
               WHERE attempt.owner_user_id = $1::text::uuid AND attempt.project_id = $2::text::uuid
@@ -121,7 +125,8 @@ pub(crate) async fn read(
                 AND attempt.payload->'items' @> '[{\"native_type\": \"function_call\"}]'
                 AND attempt.payload #>> '{decision,kind}' IS DISTINCT FROM 'advisory'
                 AND item->>'role' = 'assistant' AND item->>'text' <> ''
-              ORDER BY attempt.decision_position, attempt.model_attempt_id, entry.place",
+              ORDER BY attempt.decision_position, attempt.model_attempt_id, entry.place"
+            ),
             &ids,
         )
         .await
@@ -129,7 +134,8 @@ pub(crate) async fn read(
     let texts = (texts.iter())
         .map(|row| {
             let before = position(row.get(/*idx*/ 2))?;
-            Ok((position(row.get(/*idx*/ 0))?, before, row.get(/*idx*/ 1)))
+            let text = subrun_text(row.get(/*idx*/ 1), row.get(/*idx*/ 3));
+            Ok((position(row.get(/*idx*/ 0))?, before, text))
         })
         .collect::<Result<Vec<(u64, u64, String)>, CreateAgentRunError>>()?;
     let revisions = [
@@ -169,6 +175,12 @@ pub(crate) async fn read(
 
 fn position(text: &str) -> Result<u64, CreateAgentRunError> {
     text.parse().map_err(agent_run_parse_error)
+}
+
+/// The text of a stored assistant item, as the read gives it to the author: the text of the
+/// model. `fields` and `sql_text` are as `sql_field_text` reads them.
+pub(crate) fn subrun_text(fields: &str, sql_text: String) -> String {
+    crate::model_attempt_items::sql_field_text(fields, |item| item.text, sql_text)
 }
 
 fn damaged() -> CreateAgentRunError {
