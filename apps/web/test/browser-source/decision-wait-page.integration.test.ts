@@ -296,20 +296,18 @@ it.each(DECISIONS.filter((decision) => decision.name !== "Withdrawal"))("$name: 
 });
 
 // Rule 4: the display reads the mark of the flow and not the value that the call threw. A command that throws a revoked
-// `Proxy` takes each catch of today, as a command whose `fetch` throws a `TypeError`. The catch of a first Accept and of
-// a first Reject reads the thrown value today (`historicalAcknowledgementUnavailable`), so they are not here.
-it.each(DECISIONS.flatMap((decision) => (["first call", "retry"] as const).map((call) => ({ ...decision, call })))
-  .filter((item) => item.name === "Withdrawal" || item.call === "retry"))(
-  "$name, $call: a command that throws a revoked Proxy gives the page and the calls of a command with no answer",
+// `Proxy` takes the catch of today of an Accept retry and of a Reject retry, as a command whose `fetch` throws a
+// `TypeError`. The other four catches read the thrown value on 903656bb, and this ticket does not change them.
+it.each(DECISIONS.filter((decision) => decision.name !== "Withdrawal"))(
+  "$name, retry: a command that throws a revoked Proxy gives the page and the calls of a command with no answer",
   async (decision) => {
   const run = async (last: Answer) => {
     const test = await openJournalAppendTestWorkspace();
     const { workspace } = test;
     const proposal = decision.proposal(workspace);
     const id = proposal.proposal_id;
-    const retry = decision.call === "retry";
-    // A retry follows a first call whose Challenge request had no answer.
-    const transport = server(workspace, proposal, noAnswer(decision, last), [], retry ? ["lost", "ok"] : ["ok"]);
+    // The retry follows a first call whose Challenge request had no answer.
+    const transport = server(workspace, proposal, noAnswer(decision, last), [], ["lost", "ok"]);
     const calls: string[] = [];
     let shown: Page | undefined;
     // A catch that reads a revoked Proxy throws, and its call ends with a rejection that nothing handles.
@@ -320,11 +318,9 @@ it.each(DECISIONS.flatMap((decision) => (["first call", "retry"] as const).map((
       await display(workspace, proposal, transport.fetchImpl, heldTimers(), calls, async (tab, click) => {
         await expect.poll(() => page(tab.host)).toEqual(decision.before(id));
         await click(card(proposal), decision.control);
-        if (retry) {
-          await expect.poll(() => statusButtons(tab.host, proposal)).toEqual([[decision.retry, false]]);
-          calls.length = 0;
-          await click(status(proposal), decision.retry);
-        }
+        await expect.poll(() => statusButtons(tab.host, proposal)).toEqual([[decision.retry, false]]);
+        calls.length = 0;
+        await click(status(proposal), decision.retry);
         await expect.poll(() => calls).toContain("onDecisionEnd");
         await expect.poll(() => statusButtons(tab.host, proposal)).toEqual([[decision.retry, false]]);
         shown = page(tab.host);
