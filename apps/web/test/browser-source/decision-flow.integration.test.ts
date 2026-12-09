@@ -9,7 +9,7 @@ import { requestResult } from "../../src/indexed-db-request.ts";
 import type { EditorReadyState } from "../../src/editor-types.ts";
 import { acceptDisplayedBlockProposal, rejectDisplayedBlockProposal, retryPendingDisplayedAcceptance,
   retryPendingDisplayedRejection } from "../../src/proposal-decision-flow.ts";
-import { acceptanceAnswer, rejectionAnswer } from "./decision-answer-fixture.ts";
+import { acceptanceAnswer, nativeFetch, rejectionAnswer, sendsJson } from "./decision-answer-fixture.ts";
 import { decide } from "./journal-decision-fixture.ts";
 import { openJournalAppendTestWorkspace } from "./local-edit-journal-append-fixture.ts";
 import { jsonResponse } from "./scenario.ts";
@@ -113,14 +113,6 @@ function thrown(error: unknown): string {
  * current step. A read gives the recorded refusal of the last command when the step has `refusal`: the refusal that
  * the Server records for the HTTP status of that answer.
  */
-/** A `fetch` that refuses a call with a `this` (a method call), as a native `fetch` does. */
-function nativeFetch(fetchImpl: typeof fetch): typeof fetch {
-  return function (this: unknown, input: RequestInfo | URL, init?: RequestInit) {
-    if (this !== undefined) throw new TypeError("Illegal invocation");
-    return fetchImpl(input, init);
-  };
-}
-
 function fakeServer(workspace: EditorReadyState) {
   const project = `/api/v1/projects/${workspace.partition.project_scope.project_id}`;
   const sent: string[] = [];
@@ -165,32 +157,34 @@ function fakeServer(workspace: EditorReadyState) {
     return new Response(problemBody(code), { status, headers: { "content-type": "application/json",
       ...item === "429 wait" ? { "retry-after": "5" } : {} } });
   }
-  const serve: typeof fetch = async (input, init) => {
-    const path = new URL(input instanceof Request ? input.url : input).pathname;
-    // The effective method: of `init`, then of a `Request` (#2183 review round 2).
-    const method = init?.method ?? (input instanceof Request ? input.method : "GET");
-    const body = String(init?.body);
+  const refuse = (request: Request, reason: string): never => {
+    const path = new URL(request.url).pathname;
+    unexpected.push(`${request.method} ${path}${reason}`);
+    throw new Error(`Unexpected request: ${request.method} ${path}${reason}`);
+  };
+  const serve = async (request: Request): Promise<Response> => {
+    const path = new URL(request.url).pathname;
+    const { method } = request;
+    const body = await request.text();
     const kind = Object.values(KINDS).find((item) => path === `${project}/proposals/${PROPOSAL}/${item.route}`);
-    // The Challenge needs one JSON content type, as on the Server
-    // (crates/storyos-server/src/project_command_challenge.rs:14-37).
-    const json = (new Headers(init?.headers).get("content-type") ?? "").split(";")[0]!.trim() === "application/json";
-    if (method === "POST" && path === `${project}/anti-forgery-challenges` && queue.challenge.length > 0 && json) {
-      sent.push("challenge");
+    if (method === "POST" && path === `${project}/anti-forgery-challenges` && queue.challenge.length > 0
+      && sendsJson(request)) {
       const key = (JSON.parse(body) as { idempotency_key: string }).idempotency_key;
+      sent.push("challenge");
       const nonce = nonces.get(key) ?? String.fromCharCode(97 + nonces.size).repeat(64);
       nonces.set(key, nonce);
       return failed(queue.challenge.shift()!) ?? jsonResponse({ nonce, expires_at: "2026-12-09T08:05:00.000Z",
         limit_profile_revision: "storyos.foundation.absolute.v1" });
     }
-    if (method === "POST" && kind?.route === route && queue.command.length > 0) {
-      const headers = new Headers(init?.headers);
-      const key = headers.get("idempotency-key") ?? "";
-      const nonce = headers.get("x-storyos-anti-forgery");
-      if (nonce !== nonces.get(key)) unexpected.push(`command with another nonce: ${key}`);
+    if (method === "POST" && kind?.route === route && queue.command.length > 0 && sendsJson(request)) {
+      const key = request.headers.get("idempotency-key") ?? "";
+      const nonce = request.headers.get("x-storyos-anti-forgery");
+      const input = (JSON.parse(body) as { [input: string]: { correlation_id?: string } })[
+        kind === KINDS.Acceptance ? "accept_proposal_input" : "reject_proposal_operations_input"];
+      if (!nonces.has(key) || nonce !== nonces.get(key)) return refuse(request, ` with no Challenge of its key ${key}`);
       sent.push("command");
       commands.push(JSON.stringify({ key, nonce, body }));
-      correlation = (JSON.parse(body) as { [input: string]: { correlation_id?: string } })[
-        kind === KINDS.Acceptance ? "accept_proposal_input" : "reject_proposal_operations_input"]?.correlation_id ?? "";
+      correlation = input?.correlation_id ?? "";
       const item = queue.command.shift()!;
       status = item in PROBLEMS ? PROBLEMS[item as keyof typeof PROBLEMS][0] : 200;
       const problem = failed(item);
@@ -234,18 +228,19 @@ function fakeServer(workspace: EditorReadyState) {
           challenge_rate_policy_revision: "storyos.challenge-rate.release-1.v1",
           recorded_at: "2026-12-09T08:00:00.000Z" } } });
     }
-    unexpected.push(`${method} ${path}`);
-    throw new Error(`Unexpected request: ${method} ${path}`);
+    return refuse(request, "");
   };
   // A request whose body the fake cannot read also goes to `unexpected`. Only a planned rejection and the refusal of
-  // an unexpected request reject with no new record (#2183 review round 3).
-  const fetchImpl: typeof fetch = async (input, init) => {
-    try { return await serve(input, init); } catch (error) {
-      if (error === rejected || (error instanceof Error && error.message.startsWith("Unexpected request:"))) throw error;
+  // an unexpected request reject with no new record.
+  const fetchImpl = nativeFetch(async (request) => {
+    try { return await serve(request); } catch (error) {
+      // A planned rejection can be a revoked Proxy: the test of identity comes first.
+      if (error === rejected) throw error;
+      if (error instanceof Error && error.message.startsWith("Unexpected request:")) throw error;
       unexpected.push(`unreadable request: ${error instanceof Error ? error.message : String(error)}`);
       throw error;
     }
-  };
+  });
   return { fetchImpl, sent, commands, answered, unexpected, rejected: () => rejected,
     /** Gives the answers of the next step, a call of `kind`. */
     script(next: Step, kind: Kind) {
@@ -312,11 +307,10 @@ type Both = string | Record<Name, string>;
  * cell with `only` cannot occur for the other kind. `change` names the change of #2180 that the cell proves.
  */
 /**
- * `same`: the call throws the last value that the `fetch` threw, the same value and not a copy. `native`: the `fetch`
- * refuses a call with a `this`, as a native `fetch` does.
+ * `same`: the call throws the last value that the `fetch` threw, the same value and not a copy.
  */
 /** `fresh`: the command of the call has a key, a nonce, and a correlation ID that no earlier command had (#2183). */
-type Cell = Step & { state: string; setup?: Step[]; only?: Name; change?: number; same?: true; native?: true;
+type Cell = Step & { state: string; setup?: Step[]; only?: Name; change?: number; same?: true;
   fresh?: true;
   sent: Both; result: Both; stored: (Both)[] };
 
@@ -474,7 +468,6 @@ const CELLS: Cell[] = [
     result: "throws a value that cannot be read", stored: [`${UNKNOWN} | attempts connection_lost, connection_lost`] },
   { state: "none", command: ["unreadable body", "ok"], sent: `${SENT}, command`, result: "returns",
     stored: ["own | settled | delivery frozen | no flight | attempts connection_lost, response_observed"] },
-  { state: "none", command: ["ok"], native: true, sent: SENT, result: "returns", stored: [SETTLED] },
 ];
 
 const answers = (step: Step) => [step.call ?? "first call", step.value === "other" ? "other value" : "",
@@ -487,7 +480,6 @@ for (const cell of CELLS) {
   for (const name of cell.only === undefined ? ["Acceptance", "Rejection"] as const : [cell.only]) {
     const title = `${name}, stored ${cell.state}${cell.setup === undefined ? "" : ` (${cell.setup.map((step) =>
       `${step.kind === "other" ? OTHER[name] : name} ${answers(step)}`).join("; ")})`}: ${answers(cell)}`
-      + `${cell.native ? ", a native fetch" : ""}`
       + `${cell.change === undefined ? "" : ` [change ${cell.change}]`}`;
     it(title, async () => {
       const test = await openJournalAppendTestWorkspace();
@@ -506,7 +498,7 @@ for (const cell of CELLS) {
         server.script(cell, kind);
         let returned: unknown;
         let caught: unknown;
-        const result = await run(kind, workspace, cell.native ? nativeFetch(server.fetchImpl) : server.fetchImpl, cell)
+        const result = await run(kind, workspace, server.fetchImpl, cell)
           .then((value) => {
           returned = value;
           return "returns";
@@ -672,14 +664,15 @@ it("keeps the settlement of a reconciliation that comes while the second send of
     const sending = new Promise<void>((resolve) => { started = resolve; });
     let release!: () => void;
     const released = new Promise<void>((resolve) => { release = resolve; });
+    const send = server.fetchImpl;
     const fetchImpl = function (this: unknown, input: RequestInfo | URL, init?: RequestInit) {
       if (this !== undefined) throw new TypeError("Illegal invocation");
       const path = new URL(input instanceof Request ? input.url : String(input)).pathname;
       if (path.endsWith("/acceptances")) commands += 1;
-      if (commands !== 2) return server.fetchImpl(input, init);
+      if (commands !== 2) return send(input, init);
       commands += 1;
       started();
-      return released.then(() => server.fetchImpl(input, init));
+      return released.then(() => send(input, init));
     };
     server.script({ command: ["lost", "lost"] }, kind);
     const click = run(kind, workspace, fetchImpl, {}).then(() => "returns", (error: unknown) => thrown(error));
@@ -786,3 +779,53 @@ it("rejects the promise of each first call and retry with the message of its kin
     await test.close();
   }
 });
+
+// Each row is a request that the Server or a native `fetch` refuses. A native `fetch` refuses the `native` rows before
+// delivery: they reject, and the fake does not see them. Each other row rejects and goes to `unexpected` one time. No
+// row issues a nonce or uses a planned answer.
+const CHALLENGE_BODY = JSON.stringify({ idempotency_key: "018f0000-0000-7001-8000-000000000999" });
+const JSON_POST = { method: "POST", headers: { "content-type": "application/json" } };
+type Refusal = (fetchImpl: typeof fetch, urls: Record<string, string>) => Promise<unknown>;
+const FAKE_REFUSALS: [string, true | undefined, Refusal][] = [
+  ["a call with another `this`", true, (fetchImpl, urls) => fetchImpl.call({}, urls.read!)],
+  ["an aborted signal", true, (fetchImpl, urls) => fetchImpl(urls.read!, { signal: AbortSignal.abort() })],
+  ["a GET with a body", true, (fetchImpl, urls) => fetchImpl(urls.read!, { method: "GET", body: "{}" })],
+  ["a Challenge with `application/json; charset`", undefined, (fetchImpl, urls) => fetchImpl(urls.challenge!,
+    { method: "POST", headers: { "content-type": "application/json; charset" }, body: CHALLENGE_BODY })],
+  ["a Challenge with `text/plain`", undefined, (fetchImpl, urls) => fetchImpl(urls.challenge!,
+    { method: "POST", headers: { "content-type": "text/plain" }, body: CHALLENGE_BODY })],
+  ["a Challenge whose body is not JSON", undefined, (fetchImpl, urls) => fetchImpl(urls.challenge!,
+    { ...JSON_POST, body: "{" })],
+  ["a command whose body is not JSON", undefined, (fetchImpl, urls) => fetchImpl(urls.acceptances!,
+    { ...JSON_POST, body: "{" })],
+  ["a POST of the list", undefined, (fetchImpl, urls) => fetchImpl(urls.list!, { method: "POST" })],
+  ["a POST of the read", undefined, (fetchImpl, urls) => fetchImpl(urls.read!, { method: "POST" })],
+  ["a command on the route that is not planned", undefined, (fetchImpl, urls) => fetchImpl(urls.rejections!,
+    { ...JSON_POST, body: "{}" })],
+  ["a command with no Challenge", undefined, (fetchImpl, urls) => fetchImpl(urls.acceptances!,
+    { ...JSON_POST, body: "{}" })],
+];
+
+it.each(FAKE_REFUSALS)("the fake refuses each request that the Server or a native `fetch` refuses: %s",
+  async (_, native, call) => {
+    const test = await openJournalAppendTestWorkspace();
+    try {
+      const { workspace } = test;
+      const server = fakeServer(workspace);
+      server.script({ command: ["ok"] }, KINDS.Acceptance);
+      const project = `${location.origin}/api/v1/projects/${workspace.partition.project_scope.project_id}`;
+      const urls = { list: `${project}/chapters/${workspace.session.base_snapshot.chapter_id}/open-proposals`,
+        read: `${project}/proposals/${PROPOSAL}`, challenge: `${project}/anti-forgery-challenges`,
+        acceptances: `${project}/proposals/${PROPOSAL}/acceptances`,
+        rejections: `${project}/proposals/${PROPOSAL}/rejections` };
+      const fake = () => ({ sent: [...server.sent], commands: server.commands.length,
+        answered: server.answered.length });
+      const before = fake();
+      const result = await Promise.resolve().then(() => call(server.fetchImpl, urls))
+        .then(() => "returns", () => "rejects");
+      expect({ result, unexpected: server.unexpected.length, fake: fake() })
+        .toEqual({ result: "rejects", unexpected: native ? 0 : 1, fake: before });
+    } finally {
+      await test.close();
+    }
+  });

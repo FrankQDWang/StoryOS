@@ -10,7 +10,7 @@ import type { AcceptProposalRequest, RejectProposalOperationsRequest }
 import type { EditorReadyState } from "../../src/editor-types.ts";
 import { acceptDisplayedBlockProposal, rejectDisplayedBlockProposal, retryPendingDisplayedAcceptance }
   from "../../src/proposal-decision-flow.ts";
-import { acceptanceAnswer, rejectionAnswer } from "./decision-answer-fixture.ts";
+import { acceptanceAnswer, nativeFetch, rejectionAnswer, sendsJson } from "./decision-answer-fixture.ts";
 import { openJournalAppendTestWorkspace } from "./local-edit-journal-append-fixture.ts";
 import { candidateFor, page, renderTab, withActEnvironment, type Proposal } from "./proposal-display-harness.ts";
 import { jsonResponse, withOpenProposalList } from "./scenario.ts";
@@ -44,15 +44,17 @@ const accepted = (answer: Answer): Planned => ["acceptances", answer];
 const rejected = (answer: Answer): Planned => ["rejections", answer];
 
 /**
- * The applied effect of the Server for the selected Operation: the candidate text replaces the text of its Block
+ * The applied effect of the Server for the selected Operation
+ * (crates/storyos-adapter-postgres/src/accept_proposal.rs:185): the candidate text replaces the text of its Block
  * (crates/storyos-adapter-postgres/src/accept_proposal_facts.rs:90-110, split_accepted_candidate in
  * crates/storyos-core/src/accept_proposal.rs:285-305), and the body of one paragraph Block is its text
  * (crates/storyos-adapter-postgres/src/manuscript_block.rs:9-18).
  */
-function appliedEffect(workspace: EditorReadyState, proposal: Proposal) {
-  const operation = proposal.operations[0]!;
+function appliedEffect(workspace: EditorReadyState, proposal: Proposal, selected: string[]) {
+  const operation = proposal.operations.find((item) => item.operation_id === selected[0]);
   const blocks = workspace.openedProjection.blocks;
-  if (blocks.length !== 1 || blocks[0]!.block_kind !== "paragraph" || operation.candidate_text.includes("\n")
+  if (operation === undefined || selected.length !== 1
+    || blocks.length !== 1 || blocks[0]!.block_kind !== "paragraph" || operation.candidate_text.includes("\n")
     || blocks[0]!.manuscript_block_id !== operation.manuscript_block_id) {
     throw new Error("The fake applies one candidate line to one paragraph Block only");
   }
@@ -79,33 +81,9 @@ class UnexpectedRequest extends Error {}
 class LostConnection extends TypeError {}
 
 /**
- * One JSON content type, as the Server requires for the Challenge and the command: `application/json` or a type with
- * the suffix `+json`, with no empty parameter (crates/storyos-server/src/project_command_challenge.rs:14-37).
- */
-function jsonContent(request: Request): boolean {
-  const value = request.headers.get("content-type") ?? "";
-  const essence = value.split(";")[0]!.trim().toLowerCase();
-  return !value.includes(",") && !value.trimEnd().endsWith(";")
-    && (essence === "application/json" || /^application\/[^/\s]+\+json$/.test(essence));
-}
-
-/**
- * As the Server, for the one Proposal of the test. Each request is first a `Request` of its effective method, URL,
- * headers, and body; the fetch refuses a call with a `this`, as a native `fetch` does. It serves only these requests,
- * and each other request goes to `unexpected`:
- * - `GET` of the open Proposal list of the Chapter: the Proposal until a decision resolves it.
- * - `GET` of the Proposal: the Proposal; after an applied or resolved decision, its Operation as applied or rejected
- *   with its reservation resolved and the closure unchanged (crates/storyos-adapter-postgres/src/accept_proposal.rs:
- *   289-291, reject_proposal_operations.rs:238-240; the Proposal fields come from its first Operation,
- *   get_proposal.rs:23-26). No read gives a recorded refusal: the Server records none when it cannot prove the
- *   Challenge of the 422 (acceptance_refusal.rs:65-67).
- * - `POST` of the Command Challenge with a JSON content type and the route, the schema, a digest, and a UUIDv7 key of
- *   a decision command: a
- *   64-digit hexadecimal nonce of its own key (crates/storyos-server/src/project_command_challenge.rs:60-99).
- * - `POST` of the decision command of the next planned answer: only on its route, with the key, the nonce, and the
- *   request digest of its Challenge, and with `application/json`.
- * A request whose body the fake cannot read also goes to `unexpected`. `events` has each command answer and each read
- * in order.
+ * As the Server, for the one Proposal of the test. Each request that it does not serve, also one whose body it cannot
+ * read, goes to `unexpected`. The planned `lost` rejects with a `TypeError` and no record, as a native `fetch` does
+ * when the connection fails after the Server got the command.
  */
 function server(workspace: EditorReadyState, proposal: Proposal, answers: Planned[]) {
   const project = `/api/v1/projects/${workspace.partition.project_scope.project_id}`;
@@ -137,7 +115,7 @@ function server(workspace: EditorReadyState, proposal: Proposal, answers: Planne
       return jsonResponse({ ...proposalFixture, project_scope: workspace.partition.project_scope, proposal: read() });
     }
     if (method === "POST" && url.pathname === `${project}/anti-forgery-challenges`) {
-      if (!jsonContent(request)) return refuse(request, "content type");
+      if (!sendsJson(request)) return refuse(request, "content type");
       const body = await request.json() as { method?: string; route_template?: string; command_schema?: string;
         canonical_command_digest?: { value_hex_lowercase?: string }; idempotency_key?: string };
       const route = (Object.keys(COMMANDS) as Route[]).find((name) => COMMANDS[name].template === body.route_template
@@ -159,17 +137,26 @@ function server(workspace: EditorReadyState, proposal: Proposal, answers: Planne
     const key = request.headers.get("idempotency-key") ?? "";
     const nonce = request.headers.get("x-storyos-anti-forgery") ?? "";
     const body = await request.text();
-    const input = Object.values(JSON.parse(body) as Record<string, { correlation_id?: string }>)
+    const input = Object.values(JSON.parse(body) as Record<string, { correlation_id?: string;
+      selected_operation_ids?: string[]; selected_pending_operation_ids?: string[] }>)
       .find((value) => typeof value === "object");
-    commands.push({ route, key, nonce, correlation: input?.correlation_id ?? "" });
     const challenge = challenges.get(key);
     const planned = answers[0];
     if (planned?.[0] !== route) return refuse(request, "not the planned route");
     if (challenge?.route !== route || challenge.nonce !== nonce
-      || challenge.digest !== (await COMMANDS[route].digest(body)).value_hex_lowercase
-      || !jsonContent(request)) {
+      || challenge.digest !== (await COMMANDS[route].digest(body)).value_hex_lowercase || !sendsJson(request)) {
       return refuse(request, "not the Challenge of its key");
     }
+    // The Server classifies the selection by the Operations of the Proposal (crates/storyos-core/src/
+    // accept_proposal.rs:172-222; crates/storyos-adapter-postgres/src/accept_proposal.rs:120-133 and
+    // reject_proposal_operations.rs:196-212). A selection of an Operation that is not of the Proposal has no planned
+    // answer here.
+    const selected = (route === "acceptances" ? input?.selected_operation_ids : input?.selected_pending_operation_ids)
+      ?? [];
+    if (selected.length === 0 || selected.some((id) => !proposal.operations.some((item) => item.operation_id === id))) {
+      return refuse(request, "an Operation that is not of the Proposal");
+    }
+    commands.push({ route, key, nonce, correlation: input?.correlation_id ?? "" });
     answers.shift();
     const answer = planned[1];
     events.push(`command ${typeof answer === "string" ? answer : answer.kind}`);
@@ -180,27 +167,17 @@ function server(workspace: EditorReadyState, proposal: Proposal, answers: Planne
     const effect = { kind: answer.kind, ...answer.reason === undefined ? {} : { reason: answer.reason } };
     return jsonResponse(route === "acceptances"
       ? await acceptanceAnswer(body, key, workspace, proposal.proposal_id,
-        answer.kind === "applied" ? appliedEffect(workspace, proposal) : effect)
+        answer.kind === "applied" ? appliedEffect(workspace, proposal, selected) : effect)
       : await rejectionAnswer(body, key, workspace, proposal.proposal_id,
         answer.kind === "resolved" ? undefined : effect));
   };
-  // Each request that the fake does not serve, also one whose body it cannot read, goes to `unexpected`. Only the
-  // planned `lost` rejects with no record.
   const handle = async (request: Request): Promise<Response> => {
     try { return await serve(request); } catch (error) {
       if (error instanceof LostConnection || error instanceof UnexpectedRequest) throw error;
       return refuse(request, `unreadable: ${error instanceof Error ? error.message : String(error)}`);
     }
   };
-  const fetchImpl = function (this: unknown, input: RequestInfo | URL, init?: RequestInit) {
-    if (this !== undefined) throw new TypeError("Illegal invocation");
-    let request: Request;
-    try { request = new Request(input, init); } catch (error) {
-      unexpected.push(`a request that is not valid: ${error instanceof Error ? error.message : String(error)}`);
-      return Promise.reject(error);
-    }
-    return handle(request);
-  };
+  const fetchImpl = nativeFetch(handle);
   return { fetchImpl, unexpected, commands, events, state };
 }
 
@@ -313,7 +290,7 @@ it("sends one new command at a click on an Acceptance that settled with the effe
   const proposal = candidateFor(test.workspace);
   const transport = server(test.workspace, proposal,
     [accepted({ kind: "refused", reason: "stale_proposal_revision" }),
-      accepted({ kind: "conflicted", reason: "changed_head" })]);
+      accepted({ kind: "refused", reason: "stale_proposal_revision" })]);
   try {
     await acceptDisplayedBlockProposal(acceptCall(test.workspace, proposal, transport.fetchImpl));
     await mounted(test.workspace, proposal, transport.fetchImpl, async (tab, click) => {
@@ -397,3 +374,62 @@ it.each(TWO_KINDS)("shows the status of the latest decision for %s", async (_, e
     await test.close();
   }
 });
+
+// Each row is a request that the Server or a native `fetch` refuses. A native `fetch` refuses the `native` rows before
+// delivery: they reject, and the fake does not see them. Each other row rejects and goes to `unexpected` one time. No
+// row issues a nonce, uses a planned answer, or changes the Proposal. The last row is a click of the flow: it sends a
+// good Challenge, then the command two times, because the flow sends a command again one time after a send with no
+// answer.
+const REFUSED: [string, true | undefined, (fetchImpl: typeof fetch, urls: Record<string, string>,
+  workspace: EditorReadyState, proposal: Proposal) => Promise<unknown>][] = [
+  ["a call with another `this`", true, (fetchImpl, urls) => fetchImpl.call({}, urls.list!)],
+  ["an aborted signal", true, (fetchImpl, urls) => fetchImpl(urls.list!, { signal: AbortSignal.abort() })],
+  ["a GET with a body", true, (fetchImpl, urls) => fetchImpl(urls.read!, { method: "GET", body: "{}" })],
+  ["a Challenge with `application/json; charset`", undefined, (fetchImpl, urls) => fetchImpl(urls.challenge!,
+    { method: "POST", headers: { "content-type": "application/json; charset" }, body: CHALLENGE_BODY })],
+  ["a Challenge with `text/plain`", undefined, (fetchImpl, urls) => fetchImpl(urls.challenge!,
+    { method: "POST", headers: { "content-type": "text/plain" }, body: CHALLENGE_BODY })],
+  ["a Challenge whose body is not JSON", undefined, (fetchImpl, urls) => fetchImpl(urls.challenge!,
+    { method: "POST", headers: { "content-type": "application/json" }, body: "{" })],
+  ["a command whose body is not JSON", undefined, (fetchImpl, urls) => fetchImpl(urls.acceptances!,
+    { method: "POST", headers: { "content-type": "application/json" }, body: "{" })],
+  ["a POST of the list", undefined, (fetchImpl, urls) => fetchImpl(urls.list!, { method: "POST" })],
+  ["a POST of the read", undefined, (fetchImpl, urls) => fetchImpl(urls.read!, { method: "POST" })],
+  ["a command on the route that is not planned", undefined, (fetchImpl, urls) => fetchImpl(urls.rejections!,
+    { method: "POST", headers: { "content-type": "application/json" }, body: "{}" })],
+  ["a command with no Challenge", undefined, (fetchImpl, urls) => fetchImpl(urls.acceptances!,
+    { method: "POST", headers: { "content-type": "application/json" }, body: "{}" })],
+  ["an Acceptance that selects an Operation that is not of the Proposal", undefined,
+    (fetchImpl, _, workspace, proposal) => acceptDisplayedBlockProposal({ ...acceptCall(workspace, proposal, fetchImpl),
+      operationId: "018f0000-0000-7001-8000-0000000000ee" })],
+];
+const CHALLENGE_BODY = JSON.stringify({ method: "POST", route_template: COMMANDS.acceptances.template,
+  command_schema: COMMANDS.acceptances.schema, canonical_command_digest: { algorithm: "sha256",
+    profile: "storyos.command.accept-proposal.jcs.v1", value_hex_lowercase: "a".repeat(64) },
+  idempotency_key: "018f0000-0000-7001-8000-000000000999" });
+
+it.each(REFUSED)("the fake refuses each request that the Server or a native `fetch` refuses: %s",
+  async (name, native, call) => {
+    const test = await openJournalAppendTestWorkspace();
+    const proposal = candidateFor(test.workspace);
+    const planned = [accepted({ kind: "applied" })];
+    const transport = server(test.workspace, proposal, planned);
+    const project = `${location.origin}/api/v1/projects/${test.workspace.partition.project_scope.project_id}`;
+    const urls = { list: `${project}/chapters/${test.workspace.session.base_snapshot.chapter_id}/open-proposals`,
+      read: `${project}/proposals/${proposal.proposal_id}`, challenge: `${project}/anti-forgery-challenges`,
+      acceptances: `${project}/proposals/${proposal.proposal_id}/acceptances`,
+      rejections: `${project}/proposals/${proposal.proposal_id}/rejections` };
+    const fake = () => ({ planned: planned.length, resolution: transport.state.resolution,
+      commands: transport.commands.length, events: [...transport.events] });
+    try {
+      const before = fake();
+      const result = await Promise.resolve().then(() => call(transport.fetchImpl, urls, test.workspace, proposal))
+        .then(() => "returns", () => "rejects");
+      const click = name.startsWith("an Acceptance");
+      expect({ result, unexpected: transport.unexpected.length, reasons: new Set(transport.unexpected).size,
+        challenges: transport.state.challenges, fake: fake() }).toEqual({ result: "rejects",
+        unexpected: native ? 0 : click ? 2 : 1, reasons: native ? 0 : 1, challenges: click ? 1 : 0, fake: before });
+    } finally {
+      await test.close();
+    }
+  });

@@ -69,3 +69,25 @@ export async function rejectionAnswer(body: string, key: string, workspace: Edit
       prior_authoritative_revision_ids: revisions, resulting_authoritative_revision_ids: revisions },
     project: project(workspace) };
 }
+
+/**
+ * A `fetch` that refuses first what a native `fetch` refuses before delivery: a call with another `this`, a request
+ * that is not valid (such as a `GET` with a body), and an aborted signal. It rejects as a native `fetch` does, and
+ * `serve` does not get the request.
+ */
+export function nativeFetch(serve: (request: Request) => Promise<Response>): typeof fetch {
+  return function (this: unknown, input: RequestInfo | URL, init?: RequestInit) {
+    if (this !== undefined && this !== globalThis) return Promise.reject(new TypeError("Illegal invocation"));
+    let request: Request;
+    try { request = new Request(input, init); } catch (error) { return Promise.reject(error); }
+    if (request.signal.aborted) return Promise.reject(request.signal.reason);
+    return serve(request);
+  };
+}
+
+/**
+ * The content type of a Challenge or a decision command is the exact value that the Web Client sends. The Server
+ * refuses a malformed value, such as `application/json; charset`, with 415
+ * (crates/storyos-server/src/project_command_challenge.rs:14-37, project_command_challenge_tests.rs:171).
+ */
+export const sendsJson = (request: Request) => request.headers.get("content-type") === "application/json";
