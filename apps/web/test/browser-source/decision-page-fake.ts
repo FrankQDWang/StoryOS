@@ -53,10 +53,11 @@ export const withdrawn = (answer: Answer): Planned => ["withdrawals", answer];
  * of the Server with that `Retry-After` (crates/storyos-server/src/lib.rs:935-952; from 1 to 60,
  * crates/storyos-adapter-postgres/src/project_command_challenge_issue.rs:285-290), or a 429 of another hop with no
  * `Retry-After` or with that value. `saved 429` is a fetch that rejects with the HTTP 429 error of an earlier Challenge
- * request, and `revoked` is a fetch that rejects with a revoked `Proxy`.
+ * request, `body saved 429` is an HTTP 200 answer whose body read fails with that error, and `revoked` is a fetch that
+ * rejects with a revoked `Proxy`.
  */
 export type ChallengeAnswer = "ok" | "lost" | `429 ${number}` | "429 hop" | `429 hop ${string}` | "saved 429"
-  | "revoked";
+  | "body saved 429" | "revoked";
 function rateLimited(answer: string): Response {
   const hop = /^429 hop ?(.*)$/.exec(answer);
   const seconds = hop === null ? answer.slice(4) : hop[1]!;
@@ -195,11 +196,14 @@ export function server(workspace: EditorReadyState, proposal: Proposal, answers:
       challengeKeys.push(key);
       const plan = challengeAnswers.shift() ?? "ok";
       if (plan === "lost") throw new LostConnection("Failed to fetch");
-      if (plan === "saved 429") {
+      if (plan === "saved 429" || plan === "body saved 429") {
         // The type file of the client declares no arguments of the constructor, so the fields come after it.
-        rejected = Object.assign(new StoryOSProtocolError(), { code: "command_http_error", status: 429,
+        const saved = Object.assign(new StoryOSProtocolError(), { code: "command_http_error", status: 429,
           message: "StoryOS command failed with HTTP 429", retryAfterSeconds: 1 });
-        throw rejected;
+        rejected = saved;
+        if (plan === "saved 429") throw saved;
+        // Chromium gives its own `TypeError` for a failed body stream, so the read of the body itself fails with the value.
+        return Object.assign(new Response(null, { status: 200 }), { text: () => Promise.reject(saved) });
       }
       if (plan === "revoked") return rejectRevoked();
       if (plan !== "ok") return rateLimited(plan);

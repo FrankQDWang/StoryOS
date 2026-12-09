@@ -36,13 +36,14 @@ const OTHER_VALUE = id(6);
  * `empty effect` has `effect: {}` and no `receipt.result`. `number effect` has the number 5 as `effect` and no
  * `receipt.result`. `number result` has the number 1 as `receipt.result` and as the kind of `effect`. `saved 503` is a
  * fetch that throws the HTTP 503 error of an earlier command, `saved 429` is a fetch that throws the HTTP 429 error of an
- * earlier Challenge request (#2188), `revoked` is a fetch that throws a revoked `Proxy`, and
+ * earlier Challenge request (#2188), `body saved 429` is an HTTP 200 answer whose body read fails with that error,
+ * `revoked` is a fetch that throws a revoked `Proxy`, and
  * `unreadable body` is an HTTP 200 answer whose body read fails with a `TypeError`. `ok` and the answers `ok …`
  * settle with an effect (#2183). Only a historical Acceptance Receipt has `ok conflicted` (ADR 0064). The answers of
  * `SERVER_ANSWERS` are HTTP error answers with the body that the Server or a proxy gives (#2186).
  */
 type Answer = "ok" | "ok applied" | "ok invalid" | "ok conflicted" | "ok refused" | "mismatch" | "lost" | "error" | "string" | "other realm" | "not json" | "other schema" | "null"
-  | "no receipt" | "empty effect" | "number effect" | "number result" | "saved 503" | "saved 429" | "revoked" | "unreadable body"
+  | "no receipt" | "empty effect" | "number effect" | "number result" | "saved 503" | "saved 429" | "body saved 429" | "revoked" | "unreadable body"
   | "no project scope" | "no effect or result" | "no result" | "no effect" | "empty result" | keyof typeof PROBLEMS
   | keyof typeof SERVER_ANSWERS;
 const PROBLEMS = {
@@ -190,6 +191,11 @@ function fakeServer(workspace: EditorReadyState) {
       const { proxy, revoke } = Proxy.revocable({}, {});
       revoke();
       reject(proxy);
+    }
+    if (item === "body saved 429") {
+      // Chromium gives its own `TypeError` for a failed body stream, so the read of the body itself fails with the value.
+      rejected = saved429;
+      return Object.assign(new Response(null, { status: 200 }), { text: () => Promise.reject(saved429) });
     }
     if (item === "unreadable body") {
       return new Response(new ReadableStream({ start: (controller) => controller.error(new TypeError("Body read failed")) }),
@@ -527,7 +533,8 @@ const CELLS: Cell[] = [
         stored: [SETTLED] },
       // Rule 5: a rejection of the `fetch` of the Challenge request goes to the caller at once and unchanged, also
       // the error of an earlier HTTP 429 answer, first and after a wait.
-      ...([["saved 429", HTTP(429)], ["revoked", "throws a value that cannot be read"]] as const)
+      // An HTTP 200 answer whose body read fails also goes to the caller: only the status 429 starts a wait.
+      ...([["saved 429", HTTP(429)], ["body saved 429", HTTP(429)], ["revoked", "throws a value that cannot be read"]] as const)
         .flatMap(([answer, result]): Cell[] => [
           { ...start, challenge: [answer], same: true, sent: "challenge", result, stored: [NO_NONCE] },
           { ...start, challenge: ["429 limit 5", answer], same: true, sent: "challenge, challenge", result,
