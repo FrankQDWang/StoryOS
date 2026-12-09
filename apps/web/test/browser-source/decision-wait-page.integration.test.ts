@@ -33,23 +33,37 @@ type Decision = { name: string; control: string; retry: string; plan: (answer: A
   /** The page before the click, after a command 503, and after a new load of the stored record with no nonce. */
   before: (id: string) => Page; unconfirmed: (id: string) => Page; reloaded: (id: string) => Page;
   /** The card controls that stay during the wait: the copy is not a decision. */
-  kept: string[] };
+  kept: string[];
+  /**
+   * The calls of `onAccepted` and `onDecisionEnd`, and the stored records, after the end of a decision that settled,
+   * and after the end of a decision whose command got a 503 (the flows of Accept and Reject then send it two times).
+   */
+  ends: { settled: End; "503": End };
+  /** The stored record after a command that got no answer. */
+  noAnswer: string };
+type End = { calls: string[]; stored: string[] };
 /** The page of a decision whose result is not confirmed: the status with its retry button. */
 const retryPage = (id: string, editable: string, controls: string[], status: string, retry: string): Page => ({
   editable, cards: [id], controls: controls.map((label) => [id, label]), statuses: [[id, `${status}${retry}`, [retry]]] });
 const DECISIONS: Decision[] = [
   { name: "Acceptance", control: "✓ 接受", retry: "重试接受", plan: accepted, settled: { kind: "applied" },
-    proposal: candidateFor, stored: "flight frozen", kept: [],
+    proposal: candidateFor, stored: "flight frozen", kept: [], noAnswer: "flight delivery_unknown nonce",
+    ends: { settled: { calls: ["onAccepted true", "onDecisionEnd"], stored: [] },
+      "503": { calls: ["onAccepted false", "onDecisionEnd"], stored: ["flight delivery_unknown nonce"] } },
     before: (id) => ({ editable: "true", cards: [id], controls: [[id, "✓ 接受"], [id, "× 拒绝"]], statuses: [] }),
     unconfirmed: (id) => retryPage(id, "false", ["重试接受"], "接受结果暂不可确认。请刷新检查，或重试同一操作。", "重试接受"),
     reloaded: (id) => retryPage(id, "false", ["重试接受"], "接受结果尚未确认。请重试同一操作。", "重试接受") },
   { name: "Rejection", control: "× 拒绝", retry: "重试拒绝", plan: rejected, settled: { kind: "resolved" },
-    proposal: candidateFor, stored: "flight frozen", kept: [],
+    proposal: candidateFor, stored: "flight frozen", kept: [], noAnswer: "flight delivery_unknown nonce",
+    ends: { settled: { calls: ["onDecisionEnd"], stored: [] },
+      "503": { calls: ["onAccepted false", "onDecisionEnd"], stored: ["flight delivery_unknown nonce"] } },
     before: (id) => ({ editable: "true", cards: [id], controls: [[id, "✓ 接受"], [id, "× 拒绝"]], statuses: [] }),
     unconfirmed: (id) => retryPage(id, "false", ["重试拒绝"], "拒绝结果尚未确认。请重试同一操作。", "重试拒绝"),
     reloaded: (id) => retryPage(id, "false", ["重试拒绝"], "拒绝结果尚未确认。请重试同一操作。", "重试拒绝") },
   { name: "Withdrawal", control: "撤回", retry: "重试撤回", plan: withdrawn, settled: { kind: "resolved" },
-    proposal: recoveryConflict, stored: "withdrawal unresolved", kept: ["复制"],
+    proposal: recoveryConflict, stored: "withdrawal unresolved", kept: ["复制"], noAnswer: "withdrawal unresolved nonce",
+    ends: { settled: { calls: ["onAccepted false", "onDecisionEnd"], stored: ["withdrawal settled nonce"] },
+      "503": { calls: ["onDecisionEnd"], stored: ["withdrawal unresolved nonce"] } },
     before: (id) => ({ editable: "true", cards: [id], controls: [[id, "× 拒绝"], [id, "撤回"], [id, "复制"]],
       statuses: [[id, "候选文字的恢复材料冲突，正文保持不变。", []]] }),
     unconfirmed: (id) => retryPage(id, "true", ["× 拒绝", "复制"], "撤回结果尚未确认。请重试同一操作。", "重试撤回"),
@@ -168,7 +182,8 @@ async function click(decision: Decision, answer: Answer, wait: boolean, after: (
       expect(tab.failures).toEqual([]);
     });
     return { challenges: transport.challengeKeys.length, keys: new Set(transport.challengeKeys).size,
-      commands: transport.commands.length, timers: timers.delays, unexpected: transport.unexpected };
+      commands: transport.commands.length, timers: timers.delays, unexpected: transport.unexpected, calls,
+      stored: await stored(workspace) };
   } finally {
     await test.close();
   }
@@ -179,9 +194,10 @@ it.each(DECISIONS.flatMap((decision) => (["settled", "503"] as const).map((outco
   + "the wait the command answer $outcome shows the page of the same click with no 429", async (decision) => {
   const answer = decision.outcome === "settled" ? decision.settled : "503";
   const after = decision.outcome === "settled" ? () => SETTLED : decision.unconfirmed;
+  const end = decision.ends[decision.outcome];
   expect({ noWait: await click(decision, answer, false, after), wait: await click(decision, answer, true, after) })
-    .toEqual({ noWait: { challenges: 1, keys: 1, commands: 1, timers: [], unexpected: [] },
-      wait: { challenges: 2, keys: 1, commands: 1, timers: [SECONDS * 1000], unexpected: [] } });
+    .toEqual({ noWait: { challenges: 1, keys: 1, commands: 1, timers: [], unexpected: [], ...end },
+      wait: { challenges: 2, keys: 1, commands: 1, timers: [SECONDS * 1000], unexpected: [], ...end } });
 });
 
 it.each(DECISIONS)("$name: an unmount during the wait of a first call or of a retry clears the timer of the wait, "
@@ -232,8 +248,10 @@ it.each(DECISIONS)("$name: an unmount during the wait of a first call or of a re
       expect(tab.failures).toEqual([]);
     });
     expect({ challenges: transport.challengeKeys.length, keys: new Set(transport.challengeKeys).size,
-      commands: transport.commands.length, timers: last.delays, unexpected: transport.unexpected })
-      .toEqual({ challenges: 4, keys: 1, commands: 1, timers: [SECONDS * 1000], unexpected: [] });
+      commands: transport.commands.length, timers: last.delays, unexpected: transport.unexpected, calls,
+      stored: await stored(workspace) })
+      .toEqual({ challenges: 4, keys: 1, commands: 1, timers: [SECONDS * 1000], unexpected: [],
+        ...decision.ends.settled });
   } finally {
     await test.close();
   }
@@ -258,13 +276,14 @@ it.each(DECISIONS.filter((decision) => decision.name !== "Withdrawal"))("$name: 
   const held = new Promise<void>((resolve) => { release = resolve; });
   let flushes = 0;
   let requests = 0;
+  const timers = heldTimers();
   try {
     await withActEnvironment(async () => {
       // The flush of the editor ends only after `release`.
       const tab = await renderTab(workspace, [{ proposalId: id, runId: proposal.source.run_id,
         decisionId: proposal.source.decision_id }], transport.fetchImpl,
       async (settled) => { calls.push(`onAccepted ${settled}`); }, (writing) => ({
-        challengeTimers: heldTimers(), onDecisionEnd: () => { calls.push("onDecisionEnd"); },
+        challengeTimers: timers, onDecisionEnd: () => { calls.push("onDecisionEnd"); },
         writing: { ...writing, flush: async () => {
           flushes += 1;
           const flushed = writing.flush();
@@ -284,8 +303,8 @@ it.each(DECISIONS.filter((decision) => decision.name !== "Withdrawal"))("$name: 
     await expect.poll(() => stored(workspace)).toEqual([decision.stored]);
     await navigator.locks.request(decisionLockName(workspace, id), async () => {});
     expect({ requests: transport.requests.slice(requests), challenges: transport.challengeKeys.length,
-      commands: transport.commands.length, stored: await stored(workspace), calls })
-      .toEqual({ requests: [], challenges: 0, commands: 0, stored: [decision.stored], calls: [] });
+      commands: transport.commands.length, stored: await stored(workspace), calls, timers: timers.delays })
+      .toEqual({ requests: [], challenges: 0, commands: 0, stored: [decision.stored], calls: [], timers: [] });
     await display(workspace, proposal, transport.fetchImpl, heldTimers(), calls, async (tab) => {
       await expect.poll(() => page(tab.host)).toEqual(decision.reloaded(id));
     });
@@ -314,8 +333,9 @@ it.each(DECISIONS.filter((decision) => decision.name !== "Withdrawal"))(
     const rejections: string[] = [];
     const onRejection = (event: PromiseRejectionEvent) => { rejections.push(event.type); };
     window.addEventListener("unhandledrejection", onRejection);
+    const timers = heldTimers();
     try {
-      await display(workspace, proposal, transport.fetchImpl, heldTimers(), calls, async (tab, click) => {
+      await display(workspace, proposal, transport.fetchImpl, timers, calls, async (tab, click) => {
         await expect.poll(() => page(tab.host)).toEqual(decision.before(id));
         await click(card(proposal), decision.control);
         await expect.poll(() => statusButtons(tab.host, proposal)).toEqual([[decision.retry, false]]);
@@ -328,7 +348,9 @@ it.each(DECISIONS.filter((decision) => decision.name !== "Withdrawal"))(
       });
       // The event of an unhandled rejection comes after the tasks of the call.
       await new Promise((resolve) => { setTimeout(resolve, 0); });
-      return { page: shown, calls, commands: transport.commands.length, unexpected: transport.unexpected, rejections };
+      return { page: shown, calls, challenges: transport.challengeKeys.length, keys: new Set(transport.challengeKeys).size,
+        commands: transport.commands.length, timers: timers.delays, stored: await stored(workspace),
+        unexpected: transport.unexpected, rejections };
     } finally {
       window.removeEventListener("unhandledrejection", onRejection);
       await test.close();
@@ -339,7 +361,11 @@ it.each(DECISIONS.filter((decision) => decision.name !== "Withdrawal"))(
   expect({ revoked: [revoked.unexpected, revoked.rejections], lost: [lost.unexpected, lost.rejections] })
     .toEqual({ revoked: [[], []], lost: [[], []] });
   expect(revoked).toEqual(lost);
-  expect(revoked.calls).toContain("onDecisionEnd");
+  expect({ calls: revoked.calls, challenges: revoked.challenges, keys: revoked.keys, commands: revoked.commands,
+    timers: revoked.timers, stored: revoked.stored }).toEqual({
+    // The catch of a Reject retry calls no `onAccepted` (block-proposal-display.tsx, `retryRejection`).
+    calls: decision.name === "Acceptance" ? ["onAccepted false", "onDecisionEnd"] : ["onDecisionEnd"], challenges: 2,
+    keys: 1, commands: 2, timers: [], stored: [decision.noAnswer] });
 });
 
 // Rule 4: the mark is true only for a call that ended by the cancel. A call that the unmount found with an open
@@ -367,18 +393,21 @@ it.each(DECISIONS)("$name: an unmount while the Challenge request is open, a goo
     }
     return send(input, init);
   };
+  const timers = heldTimers();
   try {
-    await display(workspace, proposal, fetchImpl, heldTimers(), calls, async (tab, click, unmount) => {
+    await display(workspace, proposal, fetchImpl, timers, calls, async (tab, click, unmount) => {
       await expect.poll(() => page(tab.host)).toEqual(decision.before(id));
       unmountNow = unmount;
       await click(card(proposal), decision.control);
       await expect.poll(() => unmounted).toBe(true);
     });
     await expect.poll(() => calls).toContain("onDecisionEnd");
+    await navigator.locks.request(decisionLockName(workspace, id), async () => {});
     expect({ calls, challenges: transport.challengeKeys.length, commands: transport.commands.length,
-      unexpected: transport.unexpected }).toEqual({
+      unexpected: transport.unexpected, timers: timers.delays, stored: await stored(workspace) }).toEqual({
       calls: decision.name === "Withdrawal" ? ["onDecisionEnd"] : ["onAccepted false", "onDecisionEnd"],
-      challenges: 1, commands: decision.name === "Withdrawal" ? 1 : 2, unexpected: [] });
+      challenges: 1, commands: decision.name === "Withdrawal" ? 1 : 2, unexpected: [], timers: [],
+      stored: [decision.noAnswer] });
   } finally {
     await test.close();
   }
