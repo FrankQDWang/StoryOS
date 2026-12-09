@@ -375,8 +375,7 @@ pub(crate) fn run_read_items(payload: &serde_json::Value) -> Vec<AgentRunStreamI
                 .map_or("", StoredState::stored_form)
                 .to_owned();
             AgentRunStreamItem {
-                // Stored form: the read also gives the `preserved_item_ids` of a compaction, a
-                // `jsonb` value, which keeps the stored form.
+                // Stored form, so that it agrees with `preserved_item_ids` of the same answer.
                 item_id: item
                     .item_id
                     .as_ref()

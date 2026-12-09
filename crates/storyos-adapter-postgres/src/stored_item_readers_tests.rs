@@ -1,6 +1,8 @@
 //! The result of each Rust reader of the stored output items of a Model Attempt, for each stored
 //! form: the forms that the writer writes, the forms of older writers, and damaged forms. Each
-//! expected value is the result of the reader before its items had one reader (#2168).
+//! expected value is the result of the reader before its items had one reader (#2168), apart from
+//! an escaped text: a reader whose value goes to the author or to the model gives the text of the
+//! model, and a reader whose value goes into `jsonb` again gives the stored form (#2174).
 
 use serde_json::{Value, json};
 use storyos_application::AgentRunStreamItem;
@@ -13,6 +15,7 @@ use crate::agent_run_successor::tool_item;
 use crate::agent_run_tool_probe::probe_call_id;
 use crate::create_agent_run::run_read_items;
 use crate::model_attempt_items::encode_items;
+use crate::subrun_read::subrun_text;
 
 /// A complete assistant message as the writer stores it.
 fn message() -> Value {
@@ -438,21 +441,15 @@ fn reader_3_a_prior_call_gives_the_text_of_the_model() {
 
 #[test]
 fn the_tool_probe_gives_the_call_identifier_of_the_model() {
-    let item = encode_items(&[NativeStreamItem {
-        item_id: "e1".to_owned(),
-        role: StreamItemRole::Tool,
-        state: StreamItemState::Complete,
-        text: None,
-        summary: None,
-        call_id: Some(MODEL_TEXT.to_owned()),
-        arguments: Some("{}".to_owned()),
-        refusal: None,
-        native_type: Some("function_call".to_owned()),
-        name: Some("probe".to_owned()),
-    }])[0]
-        .clone();
+    let item = escaped_item();
     assert_eq!(probe_call_id(&item), Some(MODEL_TEXT.to_owned()));
     assert_eq!(probe_call_id(&without(item, "call_id")), None);
+}
+
+#[test]
+fn the_subrun_read_gives_the_text_of_the_model_and_keeps_a_text_that_is_not_a_string() {
+    assert_eq!(subrun_text(&escaped_item()), MODEL_TEXT);
+    assert_eq!(subrun_text(&with(message(), "text", json!(7))), "7");
 }
 
 #[test]

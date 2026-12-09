@@ -132,12 +132,7 @@ pub(crate) async fn read(
             let before = position(row.get(/*idx*/ 2))?;
             let item: serde_json::Value =
                 serde_json::from_str(row.get(/*idx*/ 1)).map_err(|_| damaged())?;
-            // The text of the model: the read gives it to the author.
-            let text = crate::model_attempt_items::stored_item(&item)
-                .text
-                .map(|text| text.original().into_owned())
-                .ok_or_else(damaged)?;
-            Ok((position(row.get(/*idx*/ 0))?, before, text))
+            Ok((position(row.get(/*idx*/ 0))?, before, subrun_text(&item)))
         })
         .collect::<Result<Vec<(u64, u64, String)>, CreateAgentRunError>>()?;
     let revisions = [
@@ -177,6 +172,15 @@ pub(crate) async fn read(
 
 fn position(text: &str) -> Result<u64, CreateAgentRunError> {
     text.parse().map_err(agent_run_parse_error)
+}
+
+/// The text of the stored assistant item `item`, as the read gives it to the author: the text of
+/// the model. A text that is not a string gives its JSON text, as the SQL operator `->>` gives it.
+pub(crate) fn subrun_text(item: &serde_json::Value) -> String {
+    match crate::model_attempt_items::stored_item(item).text {
+        Some(text) => text.original().into_owned(),
+        None => item["text"].to_string(),
+    }
 }
 
 fn damaged() -> CreateAgentRunError {
