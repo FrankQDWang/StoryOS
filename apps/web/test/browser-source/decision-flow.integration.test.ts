@@ -25,13 +25,16 @@ const OTHER_VALUE = id(6);
 
 /**
  * The answer of the fake Server to one request. `lost` is a fetch that fails, `error` is a fetch that throws another
- * error, `string` is a fetch that rejects with a string, `other schema` is an answer with another schema and no
+ * error, `string` is a fetch that rejects with a string, `other realm` is a fetch that throws an `Error` of another
+ * realm (the `Error` of a frame), `other schema` is an answer with another schema and no
  * Receipt, and a status names an HTTP error answer of `PROBLEMS`. `null`, `no receipt`, and `no project scope` are
  * HTTP 200 answers that do not have each field that the check reads: the JSON value null, an answer with no Receipt,
  * and a Receipt with no Project Scope. `no effect or result`, `no result`, and `no effect` have no `effect`, no
  * `receipt.result`, or neither. `empty result` has the empty text as `receipt.result` and as the kind of `effect`.
+ * `empty effect` has `effect: {}` and no `receipt.result`.
  */
-type Answer = "ok" | "mismatch" | "lost" | "error" | "string" | "not json" | "other schema" | "null" | "no receipt"
+type Answer = "ok" | "mismatch" | "lost" | "error" | "string" | "other realm" | "not json" | "other schema" | "null"
+  | "no receipt" | "empty effect"
   | "no project scope" | "no effect or result" | "no result" | "no effect" | "empty result" | keyof typeof PROBLEMS;
 const PROBLEMS = {
   "401": [401, "authentication_required"], "403 site": [403, "request_site_refused"],
@@ -111,6 +114,21 @@ type Step = { kind?: "other"; call?: "retry"; value?: "other"; operation?: "othe
  * current step. A read gives the recorded refusal of the last command when the step has `refusal`: the refusal that
  * the Server records for the HTTP status of that answer.
  */
+/** The `Error` constructor of a frame: an `Error` of another realm, for which `instanceof Error` is false. */
+function frameError(): ErrorConstructor {
+  const frame = document.createElement("iframe");
+  document.body.append(frame);
+  const constructor = (frame.contentWindow as unknown as { Error: ErrorConstructor }).Error;
+  frame.remove();
+  return constructor;
+}
+
+/** The text of the result of a call: the message of an `Error` of the page, or the type and text of another value. */
+function thrown(error: unknown): string {
+  return `throws ${error instanceof Error ? error.message
+    : `value ${Object.prototype.toString.call(error)} ${String(error)}`}`;
+}
+
 function fakeServer(workspace: EditorReadyState) {
   const project = `/api/v1/projects/${workspace.partition.project_scope.project_id}`;
   const sent: string[] = [];
@@ -127,6 +145,7 @@ function fakeServer(workspace: EditorReadyState) {
     if (item === "lost") throw new TypeError("Connection lost");
     if (item === "error") throw new Error("Request failed");
     if (item === "string") throw "offline";
+    if (item === "other realm") throw new (frameError())("offline");
     if (item === "null") return jsonResponse(null);
     if (item === "not json") return new Response("invalid JSON", { status: 200 });
     if (!(item in PROBLEMS)) return undefined;
@@ -168,7 +187,8 @@ function fakeServer(workspace: EditorReadyState) {
         "no effect or result": { ...answer, effect: undefined, receipt: { ...answer.receipt, result: undefined } },
         "no result": { ...answer, receipt: { ...answer.receipt, result: undefined } },
         "no effect": { ...answer, effect: undefined },
-        "empty result": { ...answer, effect: { ...answer.effect, kind: "" }, receipt: { ...answer.receipt, result: "" } } };
+        "empty result": { ...answer, effect: { ...answer.effect, kind: "" }, receipt: { ...answer.receipt, result: "" } },
+        "empty effect": { ...answer, effect: {}, receipt: { ...answer.receipt, result: undefined } } };
       answered.push(bodies[item]);
       return jsonResponse(bodies[item]);
     }
@@ -358,8 +378,8 @@ const CELLS: Cell[] = [
     sent: "", result: "throws {W} recovery is not available", stored: [FROZEN_NONCE.replace("own", "other")] },
   // The cells of review round 1.
   { state: "none", command: ["other schema"], sent: SENT, result: MISMATCH, stored: [FROZEN_NONCE] },
-  { state: "none", command: ["string", "string"], sent: `${SENT}, command`, result: "throws {W} delivery is unknown",
-    stored: [`${UNKNOWN} | attempts connection_lost, connection_lost`] },
+  { state: "none", command: ["string", "string"], change: 9, sent: `${SENT}, command`,
+    result: "throws value [object String] offline", stored: [`${UNKNOWN} | attempts connection_lost, connection_lost`] },
   { state: "none", command: ["null"], change: 10, sent: SENT, result: MISMATCH, stored: [FROZEN_NONCE] },
   { state: "none", command: ["no receipt"], change: 10, sent: SENT, result: MISMATCH, stored: [FROZEN_NONCE] },
   { state: "none", command: ["no project scope"], change: 10, sent: SENT, result: MISMATCH, stored: [FROZEN_NONCE] },
@@ -368,6 +388,10 @@ const CELLS: Cell[] = [
   { state: "none", command: ["no result"], change: 10, sent: SENT, result: MISMATCH, stored: [FROZEN_NONCE] },
   { state: "none", command: ["no effect"], change: 10, sent: SENT, result: MISMATCH, stored: [FROZEN_NONCE] },
   { state: "none", command: ["empty result"], change: 10, sent: SENT, result: "returns", stored: [SETTLED] },
+  { state: "none", command: ["empty effect"], change: 10, sent: SENT, result: MISMATCH, stored: [FROZEN_NONCE] },
+  { state: "none", command: ["other realm", "other realm"], change: 9, sent: `${SENT}, command`,
+    result: "throws value [object Error] Error: offline",
+    stored: [`${UNKNOWN} | attempts connection_lost, connection_lost`] },
 ];
 
 const answers = (step: Step) => [step.call ?? "first call", step.value === "other" ? "other value" : "",
@@ -400,7 +424,7 @@ for (const cell of CELLS) {
         const result = await run(kind, workspace, server.fetchImpl, cell).then((value) => {
           returned = value;
           return "returns";
-        }, (error: unknown) => `throws ${error instanceof Error ? error.message : String(error)}`);
+        }, (error: unknown) => thrown(error));
         const both = (value: Both) => (typeof value === "string" ? value : value[name])
           .replaceAll("{W}", name).replaceAll("{unresolved}", kind.unresolved);
         expect({ sent: server.sent.slice(from).join(", "), result, stored: await stored(workspace, kind),
@@ -446,7 +470,7 @@ it.each(["Acceptance", "Rejection"] as const)("reads the flight of a %s retry in
     let retry: Promise<string>;
     try {
       retry = run(kind, workspace, server.fetchImpl, { call: "retry" }).then(() => "returns",
-        (error: unknown) => `throws ${error instanceof Error ? error.message : String(error)}`);
+        (error: unknown) => thrown(error));
       await expect.poll(async () => (await navigator.locks.query()).pending?.some((item) => item.name === lock))
         .toBe(true);
       await writeFlight(workspace.database, flight!, { kind: "settled",

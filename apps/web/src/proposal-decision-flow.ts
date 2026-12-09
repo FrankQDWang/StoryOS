@@ -165,17 +165,15 @@ function retry(kind: DecisionKind, target: DecisionTarget): Promise<DecisionResp
   });
 }
 
-/** An unknown delivery of the command: the request went, and no answer of the Server came. */
+/**
+ * An unknown delivery of the command: the request went, and no answer of the Server came. It keeps the value that the
+ * send threw, which the caller gets as it is (change 9). The flow reads no field of that value.
+ */
 class UnknownDelivery extends Error {
   readonly sendError: unknown;
-  constructor(kind: DecisionKind, sendError: unknown) {
-    super(sendError instanceof Error ? sendError.message : `${kind.word} delivery is unknown`);
+  constructor(sendError: unknown) {
+    super("The delivery of the command is unknown");
     this.sendError = sendError;
-  }
-
-  /** The error for the caller: the error of the send, or this error when the send gave no `Error`. */
-  reported(): unknown {
-    return this.sendError instanceof Error ? this.sendError : this;
   }
 }
 
@@ -304,7 +302,7 @@ async function decideLocked(kind: DecisionKind, target: DecisionTarget, values: 
       await finishAcceptanceAttempt(workspace.database, attempt.id, { kind: "delivery_unknown",
         evidence: error instanceof StoryOSProtocolError && error.code === "command_invalid_json"
           ? "response_unreadable" : "connection_lost" });
-      throw new UnknownDelivery(kind, error);
+      throw new UnknownDelivery(error);
     }
     // An answer with no field that the check reads does not match the frozen command (change 10).
     const answer = response as Acknowledgement;
@@ -334,8 +332,8 @@ async function decideLocked(kind: DecisionKind, target: DecisionTarget, values: 
     return response;
   };
   // One resend after an unknown delivery: only an error of the call of the send function is one (change 3). After a
-  // second one the flight is `delivery_unknown`, and the caller gets the error of the send: a failed write of that
-  // state leaves the frozen flight, which a retry can send again.
+  // second one the flight is `delivery_unknown`, and the caller gets the value that the send threw: a failed write of
+  // that state leaves the frozen flight, which a retry can send again.
   try { return await submit(); } catch (error) {
     if (!(error instanceof UnknownDelivery)) throw error;
     try { return await submit(); } catch (retryError) {
@@ -343,7 +341,7 @@ async function decideLocked(kind: DecisionKind, target: DecisionTarget, values: 
       try {
         await writeFlight(workspace.database, { ...frozen, settlement: "delivery_unknown" });
       } catch { /* The frozen flight stays. */ }
-      throw retryError.reported();
+      throw retryError.sendError;
     }
   }
 }

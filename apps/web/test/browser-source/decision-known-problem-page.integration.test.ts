@@ -103,7 +103,7 @@ it("shows the problem of an Acceptance with a known problem, with no retry and n
 });
 
 it("shows the retry of a Rejection with a known problem in its status line and on its card, keeps the editor "
-  + "read-only, and sends no request and keeps the stored state at a retry", async () => {
+  + "read-only, and sends no command and keeps the stored state at a retry", async () => {
   const test = await openJournalAppendTestWorkspace();
   const shown = proposals(test.workspace);
   const [proposal] = shown;
