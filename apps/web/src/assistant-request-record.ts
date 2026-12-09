@@ -573,9 +573,10 @@ export function createAssistantRequestRecord({
         protocolRelease: "storyos.public.release.1",
       });
       // The exits close while the search runs, after its request started (rule 2 of #2150). The follow keeps the read
-      // before the next microtask, so a `刷新` of a subscriber shares it. No event of the page comes between.
+      // before the next microtask, so a `刷新` of a subscriber shares it. No event of the page comes between, but a
+      // caller can select a Conversation in the same step: then the search is not of the shown record.
       await Promise.resolve();
-      if (state.notFound) change(leaveNotFound());
+      if (state.notFound && recordOf(from) !== undefined) change(leaveNotFound());
       const body = await search;
       current = recordOf(from);
       if (signal.aborted || current === undefined) return;

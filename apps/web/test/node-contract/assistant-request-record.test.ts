@@ -1897,6 +1897,35 @@ describe("a send whose command answers after the end of the module", () => {
           unexpected: [] });
       });
 
+    // `刷新` and a selection in the same step: the search is not of the shown record, so the record stays "not found".
+    // The page cannot give this order, because two clicks are two tasks.
+    it.each(["opens", "fails", "fails while the page is hidden"] as const)(
+      "keeps the record not found at `刷新` and a selection in the same step, and the open %s", async (end) => {
+        const server = fakeServer();
+        const shown = await searched(server);
+        const search = server.hold(SEARCH_READ);
+        const opening = server.hold(OPEN(OTHER));
+        shown.module.refresh();
+        shown.module.select(OTHER);
+        await until(() => search.state.asked && opening.state.asked);
+        await quiet();
+        const during = shown.module.snapshot().exitsLocked;
+        if (end === "opens") server.serve(OTHER_RUN_READ, otherRun);
+        if (end === "fails while the page is hidden") shown.page("pagehide");
+        if (end === "opens") opening.give(conversationRead(OTHER, OTHER_RUN));
+        else opening.give(NOT_FOUND, 404);
+        await until(() => opening.state.answered);
+        await quiet();
+        search.give(EMPTY);
+        await quiet();
+
+        expect({ during, view: exits(shown), unexpected: server.unexpected }).toEqual({ during: false,
+          view: end === "opens" ? { message: "Earlier.", runId: OTHER_RUN, conversationId: OTHER, run: "completed",
+            status: "", unresolved: false, sending: false, exitsLocked: false, stored: exits(shown).stored }
+            : end === "fails" ? { ...EMPTY_PANEL, status: OPEN_FAILED } : { ...SHOWN, status: "" },
+          unexpected: [] });
+      });
+
     // A late admission after the author left the record changes no record, and the Run exists, so its sent references
     // leave the composer (#2155).
     it("takes the sent references from the composer at a late admission after the author left the record",
