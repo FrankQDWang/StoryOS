@@ -20,11 +20,8 @@ it("retries the same protected Acceptance after an unknown delivery", async () =
     const validationReceiptId = "018f0000-0000-7001-8000-000000000104";
     const authoritativeRevisionId = workspace.session.base_snapshot.authoritative_head_revision_id;
     const sent: { body: string; key: string; nonce: string }[] = [];
-    let denyNext = false;
     let corruptNext = false;
     let terminalNext = false;
-    const ambiguousProposalId = "018f0000-0000-7001-8000-000000000113";
-    let ambiguousPosts = 0;
     const fetchImpl: typeof fetch = async (input, init) => {
       const path = new URL(input instanceof Request ? input.url : input).pathname;
       if (path.endsWith("/anti-forgery-challenges")) {
@@ -37,13 +34,6 @@ it("retries the same protected Acceptance after an unknown delivery", async () =
       const key = headers.get("idempotency-key") ?? "";
       const nonce = headers.get("x-storyos-anti-forgery") ?? "";
       sent.push({ body, key, nonce });
-      if (path.split("/").at(-2) === ambiguousProposalId) {
-        ambiguousPosts += 1;
-        if (ambiguousPosts === 1) throw new TypeError("Connection lost");
-        return jsonResponse({ schema_id: "storyos.problem.v1",
-          code: "authentication_required", message: "Authentication is required." }, 401);
-      }
-      if (denyNext) return jsonResponse({ code: "forbidden" }, 403);
       if (terminalNext) return jsonResponse({ schema_id: "storyos.problem.v1",
         code: "challenge_invalid", message: "The Acceptance challenge is invalid." }, 422);
       if (corruptNext) {
@@ -125,26 +115,13 @@ it("retries the same protected Acceptance after an unknown delivery", async () =
     const again = await acceptDisplayedBlockProposal(options);
     expect({ sent: sent.length, key: sent[3]?.key !== sent[0]?.key,
       correlation: again.correlation_id !== response.correlation_id }).toEqual({ sent: 4, key: true, correlation: true });
-    denyNext = true;
-    await expect(acceptDisplayedBlockProposal({ ...options,
-      proposalId: "018f0000-0000-7001-8000-000000000110" }))
-      .rejects.toThrow(/HTTP 403/);
-    expect((await readAcceptanceJournal(workspace)).groups.find((group) =>
-      group.proposal_id === "018f0000-0000-7001-8000-000000000110")?.acceptance_delivery)
-      .toEqual({ kind: "known_problem", status: 403, code: "command_http_error",
-        responseBody: '{"code":"forbidden"}' });
-    await expect(acceptDisplayedBlockProposal({ ...options,
-      proposalId: "018f0000-0000-7001-8000-000000000110" }))
-      .rejects.toThrow(/requires review/);
-    expect(sent).toHaveLength(5);
-    denyNext = false;
     corruptNext = true;
     const unreadableProposalId = "018f0000-0000-7001-8000-000000000111";
     const unreadable = await acceptDisplayedBlockProposal({ ...options,
       proposalId: unreadableProposalId });
     expect(unreadable.receipt.proposal_id).toBe(unreadableProposalId);
-    expect(sent).toHaveLength(7);
-    expect(sent[6]).toEqual(sent[5]);
+    expect(sent).toHaveLength(6);
+    expect(sent[5]).toEqual(sent[4]);
     const recovered = await readAcceptanceJournal(workspace);
     const recoveredGroup = recovered.groups.find((group) =>
       group.proposal_id === unreadableProposalId);
@@ -174,19 +151,8 @@ it("retries the same protected Acceptance after an unknown delivery", async () =
       } });
     expect((await acceptanceJournalProposals(workspace)).unresolvedIds)
       .not.toContain(refusedProposalId);
-    await expect(acceptDisplayedBlockProposal({ ...options, proposalId: ambiguousProposalId }))
-      .rejects.toThrow(/HTTP 401/);
-    expect(ambiguousPosts).toBe(2);
-    const ambiguousJournal = await readAcceptanceJournal(workspace);
-    const ambiguousGroup = ambiguousJournal.groups.find((group) =>
-      group.proposal_id === ambiguousProposalId);
-    expect(ambiguousGroup?.settlement).toEqual({ kind: "unsettled" });
-    expect(ambiguousGroup?.acceptance_delivery).toEqual({
-      kind: "known_problem", status: 401, code: "command_http_error",
-      responseBody: '{"schema_id":"storyos.problem.v1","code":"authentication_required","message":"Authentication is required."}',
-    });
-    expect((await acceptanceJournalProposals(workspace)).unresolvedIds)
-      .toContain(ambiguousProposalId);
+    // #2186: an HTTP error answer with no proof leaves the Acceptance `delivery_unknown`. The rows "first call, command
+    // 403" and "first call, command lost, 401" of decision-flow.integration.test.ts have it.
   } finally {
     await test.close();
   }

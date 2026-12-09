@@ -368,8 +368,9 @@ it.each(["a complete list has them", "a complete list does not have them", "the 
     [item.getAttribute("data-proposal-decision"), item.textContent]);
 
   // The status of an Acceptance that is not settled shows after the end of the Journal check of each read.
+  // The stored form `known_problem` of b277a50e shows as an Acceptance that is not settled (#2186 rule 4).
   const unsettledShown = [[unsettled!.proposal_id, "接受结果尚未确认。请重试同一操作。重试接受"],
-    [known!.proposal_id, "Acceptance command_http_error (HTTP 401): Authentication is required."]];
+    [known!.proposal_id, "接受结果尚未确认。请重试同一操作。重试接受"]];
   // The settled problem `challenge_invalid` of an Acceptance shows the sentence of #2183 rule 4.
   const shown = [...moment === "a complete list has them" ? [[problem!.proposal_id, "上次接受请求已被拒绝，候选文字仍保留。"],
     [refused!.proposal_id, "此次拒绝未生效，请检查当前候选文字。"],

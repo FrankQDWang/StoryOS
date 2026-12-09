@@ -72,9 +72,10 @@ const READERS: [string, boolean, (workspace: EditorReadyState) => Promise<unknow
       ["refused", "problem", "none"], ["problem", "refused", "refused"]]],
   ["knownProblemDisplayedAcceptance", false, async (workspace) => {
     const problem = await knownProblemDisplayedAcceptance(workspace, DECIDED);
-    return problem === undefined ? "none" : `${problem.code} ${problem.terminal ? "terminal" : "not terminal"}`;
-  }, [["settled", "problem", "challenge_invalid terminal"], ["problem", "settled", "none"],
-    ["problem", "known problem", "command_http_error not terminal"]]],
+    return problem?.code ?? "none";
+    // #2186: the stored form `known_problem` of b277a50e is not a problem, and the page shows the retry for it.
+  }, [["settled", "problem", "challenge_invalid"], ["problem", "settled", "none"],
+    ["problem", "known problem", "none"]]],
   ["acceptanceSessionBlocked", false, (workspace) => acceptanceSessionBlocked(workspace, DECIDED), [
     ["session problem", "settled", false], ["settled", "session problem", true],
     ["session problem", "problem", false], ["problem", "session problem", true]]],

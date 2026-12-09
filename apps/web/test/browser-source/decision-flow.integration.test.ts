@@ -10,7 +10,7 @@ import type { EditorReadyState } from "../../src/editor-types.ts";
 import { acceptDisplayedBlockProposal, rejectDisplayedBlockProposal, retryPendingDisplayedAcceptance,
   retryPendingDisplayedRejection } from "../../src/proposal-decision-flow.ts";
 import { acceptanceAnswer, nativeFetch, rejectionAnswer, sendsJson } from "./decision-answer-fixture.ts";
-import { decide } from "./journal-decision-fixture.ts";
+import { decide, writeKnownProblemOfB277a50e } from "./journal-decision-fixture.ts";
 import { openJournalAppendTestWorkspace } from "./local-edit-journal-append-fixture.ts";
 import { jsonResponse } from "./scenario.ts";
 
@@ -36,11 +36,13 @@ const OTHER_VALUE = id(6);
  * fetch that throws the HTTP 503 error of an earlier command, `revoked` is a fetch that throws a revoked `Proxy`, and
  * `unreadable body` is an HTTP 200 answer whose body read fails with a `TypeError`. `ok` settles with the effect
  * `conflicted` for an Acceptance and `resolved` for a Rejection; `ok applied`, `ok invalid`, `ok conflicted`, and
- * `ok refused` settle with the effect that they name (#2183).
+ * `ok refused` settle with the effect that they name (#2183). The answers of `SERVER_ANSWERS` are HTTP error answers
+ * with the body that the Server or a proxy gives (#2186).
  */
 type Answer = "ok" | "ok applied" | "ok invalid" | "ok conflicted" | "ok refused" | "mismatch" | "lost" | "error" | "string" | "other realm" | "not json" | "other schema" | "null"
   | "no receipt" | "empty effect" | "number effect" | "number result" | "saved 503" | "revoked" | "unreadable body"
-  | "no project scope" | "no effect or result" | "no result" | "no effect" | "empty result" | keyof typeof PROBLEMS;
+  | "no project scope" | "no effect or result" | "no result" | "no effect" | "empty result" | keyof typeof PROBLEMS
+  | keyof typeof SERVER_ANSWERS;
 const PROBLEMS = {
   "401": [401, "authentication_required"], "403 site": [403, "request_site_refused"],
   "409": [409, "acceptance_session_ineligible"], "422": [422, "challenge_invalid"], "403": [403, "forbidden"],
@@ -49,6 +51,19 @@ const PROBLEMS = {
 } as const;
 const problemBody = (code: string) => JSON.stringify({ schema_id: "storyos.problem.v1", code,
   message: `The ${code} problem.` });
+/** The status and the body of each answer of the Server or a proxy that proves nothing, for the word of the kind. */
+const SERVER_ANSWERS: Record<"409 binding" | "400" | "502 proxy", [number, (word: string) => string, string]> = {
+  // A resend while the first send is admitted and not settled (crates/storyos-adapter-postgres/src/lib.rs:391-392,
+  // crates/storyos-adapter-postgres/src/command_sequence/settle.rs:80-82, crates/storyos-server/src/
+  // command_admission.rs:499-502, lib.rs:961-971).
+  "409 binding": [409, (word) => JSON.stringify({ schema_id: "storyos.problem.v1", code: "idempotency_binding_conflict",
+    message: `The ${word} binding conflicts.` }), "application/json"],
+  // crates/storyos-server/src/lib.rs:878-884.
+  "400": [400, () => JSON.stringify({ schema_id: "storyos.problem.v1", code: "invalid_request",
+    message: "The request is invalid." }), "application/json"],
+  // A proxy in front of the Server: no Server line.
+  "502 proxy": [502, () => "<html><body><h1>502 Bad Gateway</h1></body></html>", "text/html"],
+};
 
 type Call = { baseUrl: string; fetchImpl: typeof fetch; cryptoImpl: Crypto; workspace: EditorReadyState;
   proposalId: string; operationId: string; proposalRevisionId: string; target: string };
@@ -152,6 +167,11 @@ function fakeServer(workspace: EditorReadyState) {
     }
     if (item === "null") return jsonResponse(null);
     if (item === "not json") return new Response("invalid JSON", { status: 200 });
+    if (item in SERVER_ANSWERS) {
+      const [status, body, type] = SERVER_ANSWERS[item as keyof typeof SERVER_ANSWERS];
+      return new Response(body(route === "acceptances" ? "Acceptance" : "Rejection"),
+        { status, headers: { "content-type": type } });
+    }
     if (!(item in PROBLEMS)) return undefined;
     const [status, code] = PROBLEMS[item as keyof typeof PROBLEMS];
     return new Response(problemBody(code), { status, headers: { "content-type": "application/json",
@@ -186,7 +206,8 @@ function fakeServer(workspace: EditorReadyState) {
       commands.push(JSON.stringify({ key, nonce, body }));
       correlation = input?.correlation_id ?? "";
       const item = queue.command.shift()!;
-      status = item in PROBLEMS ? PROBLEMS[item as keyof typeof PROBLEMS][0] : 200;
+      status = item in PROBLEMS ? PROBLEMS[item as keyof typeof PROBLEMS][0]
+        : item in SERVER_ANSWERS ? SERVER_ANSWERS[item as keyof typeof SERVER_ANSWERS][0] : 200;
       const problem = failed(item);
       if (problem !== undefined) return problem;
       const answer = await kind.answer(body, key, workspace);
@@ -281,14 +302,17 @@ async function stored(workspace: EditorReadyState, kind: Kind): Promise<string[]
       const settlement = group.settlement as { kind: string; problem?: Problem };
       const delivery = group.acceptance_delivery as string | Problem;
       const flight = flights.find((item) => item.journal_submission_group_id === groupId);
-      if (flight?.problem !== undefined) expect(delivery).toEqual({ kind: "known_problem", ...flight.problem });
+      // Only the stored form of b277a50e has a `problem` (#2186 rule 4).
+      const problem = (flight as { problem?: Omit<Problem, "kind"> } | undefined)?.problem;
+      if (problem !== undefined) expect(delivery).toEqual({ kind: "known_problem", ...problem });
       const outcomes = attempts.filter((attempt) => attempt.journal_submission_group_id === groupId)
         .sort((left, right) => left.attempt_ordinal - right.attempt_ordinal)
         .map((attempt) => attempt.outcome.evidence ?? attempt.outcome.kind);
       return [group.command_kind === kind.command ? "own" : "other", settlement.kind,
         settlement.problem === undefined ? "" : problemText(settlement.problem),
         `delivery ${typeof delivery === "string" ? delivery : `known_problem ${problemText(delivery)}`}`,
-        flight === undefined ? "no flight" : `flight ${flight.settlement}${flight.nonce === undefined ? "" : " nonce"}`,
+        flight === undefined ? "no flight" : `flight ${flight.settlement}${flight.nonce === undefined ? "" : " nonce"}`
+          + `${problem === undefined ? "" : " problem"}`,
         ...outcomes.length === 0 ? [] : [`attempts ${outcomes.join(", ")}`]].filter(Boolean).join(" | ");
     });
 }
@@ -310,8 +334,9 @@ type Both = string | Record<Name, string>;
  * `same`: the call throws the last value that the `fetch` threw, the same value and not a copy.
  */
 /** `fresh`: the command of the call has a key, a nonce, and a correlation ID that no earlier command had (#2183). */
+/** `resend`: each command of the cell and of its setup has the same key, nonce, and body (#2186 rule 2). */
 type Cell = Step & { state: string; setup?: Step[]; only?: Name; change?: number; same?: true;
-  fresh?: true;
+  fresh?: true; resend?: true;
   sent: Both; result: Both; stored: (Both)[] };
 
 const SENT = "challenge, command";
@@ -319,19 +344,22 @@ const SETTLED = "own | settled | delivery frozen | no flight | attempts response
 const PROBLEM = (status: string, attempts = "response_observed", delivery = "frozen") =>
   `own | pre_admission_problem | ${status} | delivery ${delivery} | no flight | attempts ${attempts}`;
 const REFUSED = "own | refused | delivery frozen | no flight | attempts response_observed";
-const KNOWN = (status: string, attempts = "response_observed") =>
-  `own | unsettled | delivery known_problem ${status} command_http_error | flight known_problem nonce | attempts ${attempts}`;
 const HTTP = (status: number) => `throws StoryOS command failed with HTTP ${status}`;
 const FROZEN_NONCE = "own | unsettled | delivery frozen | flight frozen nonce | attempts response_unreadable";
 const UNKNOWN = "own | unsettled | delivery delivery_unknown | flight delivery_unknown nonce";
+/** An HTTP error answer with no proof leaves the flight `delivery_unknown` (#2186 rule 1). */
+const UNPROVEN = (attempts = "response_observed") => `${UNKNOWN} | attempts ${attempts}`;
 const NO_NONCE = "own | unsettled | delivery frozen | flight frozen";
 const MISMATCH = "throws {W} acknowledgement does not match the frozen command";
 /** The requests when an Acceptance reads the Proposal after an HTTP 409 or 422 answer, for a recorded refusal. */
 const ACCEPTANCE_READS = { Acceptance: `${SENT}, read`, Rejection: SENT };
 const typed = (answer: "401" | "403 site" | "409" | "422", status: number, code: string, sent: Both): Cell => ({
   state: "none", command: [answer], sent, result: HTTP(status), stored: [PROBLEM(`${status} ${code}`)] });
-const known = (answer: "403" | "409 other" | "429" | "503", status: number, sent: Both): Cell => ({
-  state: "none", command: [answer], sent, result: HTTP(status), stored: [KNOWN(`${status}`)] });
+const unproven = (answer: "403" | "409 other" | "429" | "503" | keyof typeof SERVER_ANSWERS, status: number,
+  sent: Both): Cell => ({ state: "none", command: [answer], sent, result: HTTP(status), stored: [UNPROVEN()] });
+/** The state after an HTTP error answer with no proof (#2186): a flight `delivery_unknown` with one answered attempt. */
+const NO_PROOF = { state: "error with no proof", setup: [{ command: ["403"] }] as Step[] };
+const SETTLED_AFTER = (attempts: string) => `own | settled | delivery delivery_unknown | no flight | attempts ${attempts}`;
 
 /** The earlier records of the decision for the cells of #2183 rule 1: the state, its steps, and its stored text. */
 const EARLIER: [string, Step[], Both[], Name?][] = [
@@ -357,15 +385,21 @@ const CELLS: Cell[] = [
   typed("403 site", 403, "request_site_refused", SENT),
   typed("409", 409, "acceptance_session_ineligible", ACCEPTANCE_READS),
   typed("422", 422, "challenge_invalid", ACCEPTANCE_READS),
-  known("403", 403, SENT), known("409 other", 409, ACCEPTANCE_READS), known("429", 429, SENT),
-  known("503", 503, SENT),
-  { state: "none", command: ["429 wait"], sent: SENT, result: HTTP(429), change: 5, stored: [KNOWN("429")] },
+  unproven("403", 403, SENT), unproven("409 other", 409, ACCEPTANCE_READS), unproven("429", 429, SENT),
+  unproven("503", 503, SENT), unproven("400", 400, SENT), unproven("502 proxy", 502, SENT),
+  unproven("409 binding", 409, ACCEPTANCE_READS),
+  { state: "none", command: ["429 wait"], sent: SENT, result: HTTP(429), change: 5, stored: [UNPROVEN()] },
   { state: "none", only: "Acceptance", command: ["422"], refusal: true, sent: `${SENT}, read`, result: HTTP(422),
     stored: ["own | refused | delivery frozen | no flight | attempts response_observed"] },
   { state: "none", only: "Acceptance", command: ["409"], refusal: true, sent: `${SENT}, read`, result: HTTP(409),
     stored: ["own | refused | delivery frozen | no flight | attempts response_observed"] },
+  // #2186 rule 5: a typed problem on an attempt after the first proves nothing.
   { state: "none", command: ["lost", "401"], sent: `${SENT}, command`, result: HTTP(401),
-    stored: [KNOWN("401", "connection_lost, response_observed")] },
+    stored: [UNPROVEN("connection_lost, response_observed")] },
+  { state: "none", command: ["lost", "403 site"], sent: `${SENT}, command`, result: HTTP(403),
+    stored: [UNPROVEN("connection_lost, response_observed")] },
+  { state: "none", command: ["lost", "409"], sent: { Acceptance: `${SENT}, command, read`, Rejection: `${SENT}, command` },
+    result: HTTP(409), stored: [UNPROVEN("connection_lost, response_observed")] },
   { state: "none", command: ["lost", "422"], sent: { Acceptance: `${SENT}, command, read`, Rejection: `${SENT}, command` },
     result: HTTP(422), stored: [PROBLEM("422 challenge_invalid", "connection_lost, response_observed")] },
   { state: "none", only: "Acceptance", command: ["lost", "422"], refusal: true, sent: `${SENT}, command, read`,
@@ -428,12 +462,29 @@ const CELLS: Cell[] = [
   { state: "delivery_unknown", setup: [{ command: ["lost", "lost"] }], call: "retry", challenge: [],
     command: ["lost", "lost"], sent: "command, command", result: "throws Connection lost",
     stored: [`${UNKNOWN} | attempts connection_lost, connection_lost, connection_lost, connection_lost`] },
-  { state: "known_problem", setup: [{ command: ["403"] }], call: "retry", challenge: [], sent: "",
-    result: "throws {W} response requires review (HTTP 403)", stored: [KNOWN("403")] },
-  { state: "known_problem", setup: [{ command: ["403"] }], challenge: [], sent: "",
-    result: "throws {W} response requires review (HTTP 403)", stored: [KNOWN("403")] },
-  { state: "known_problem", setup: [{ command: ["403"] }], value: "other", challenge: [], change: 6, sent: "",
-    result: "throws {W} response requires review (HTTP 403)", stored: [KNOWN("403")] },
+  // #2186 rule 2: a later call for the flight sends the stored command again, and its answer follows the present rules.
+  { ...NO_PROOF, call: "retry", challenge: [], command: ["ok"], resend: true, sent: "command", result: "returns",
+    stored: [SETTLED_AFTER("response_observed, response_observed")] },
+  { ...NO_PROOF, challenge: [], command: ["ok"], resend: true, sent: "command", result: "returns",
+    stored: [SETTLED_AFTER("response_observed, response_observed")] },
+  { ...NO_PROOF, value: "other", challenge: [], change: 6, sent: "", result: "throws {unresolved}",
+    stored: [UNPROVEN()] },
+  { ...NO_PROOF, call: "retry", challenge: [], command: ["409 binding"], resend: true,
+    sent: { Acceptance: "command, read", Rejection: "command" }, result: HTTP(409),
+    stored: [UNPROVEN("response_observed, response_observed")] },
+  { ...NO_PROOF, setup: [...NO_PROOF.setup, { call: "retry", challenge: [], command: ["409 binding"] }], call: "retry",
+    challenge: [], command: ["ok"], resend: true, sent: "command", result: "returns",
+    stored: [SETTLED_AFTER("response_observed, response_observed, response_observed")] },
+  { ...NO_PROOF, call: "retry", challenge: [], command: ["lost", "lost"], resend: true, sent: "command, command",
+    result: "throws Connection lost", stored: [UNPROVEN("response_observed, connection_lost, connection_lost")] },
+  { ...NO_PROOF, call: "retry", challenge: [], command: ["422"], resend: true,
+    sent: { Acceptance: "command, read", Rejection: "command" }, result: HTTP(422),
+    stored: [PROBLEM("422 challenge_invalid", "response_observed, response_observed", "delivery_unknown")] },
+  { ...NO_PROOF, call: "retry", challenge: [], command: ["403"], resend: true, sent: "command", result: HTTP(403),
+    stored: [UNPROVEN("response_observed, response_observed")] },
+  { ...NO_PROOF, only: "Acceptance", call: "retry", challenge: [], command: ["422"], refusal: true, resend: true,
+    sent: "command, read", result: HTTP(422),
+    stored: ["own | refused | delivery delivery_unknown | no flight | attempts response_observed, response_observed"] },
   { state: "other decision unsettled", setup: [{ kind: "other", command: ["mismatch"] }], challenge: [], change: 2,
     sent: "", result: "throws A prior Acceptance decision is unresolved",
     stored: [FROZEN_NONCE.replace("own", "other")] },
@@ -520,6 +571,10 @@ for (const cell of CELLS) {
           expect(returned).toEqual(server.answered.at(-1));
         }
         expect(new Set(server.commands.slice(commandsFrom)).size).toBeLessThanOrEqual(1);
+        if (cell.resend) {
+          expect({ sent: server.commands.length > commandsFrom, commands: new Set(server.commands).size })
+            .toEqual({ sent: true, commands: 1 });
+        }
         if (cell.fresh) {
           const identity = (command: string) => {
             const { key, nonce, body } = JSON.parse(command) as { key: string; nonce: string; body: string };
@@ -579,6 +634,44 @@ it.each(["Acceptance", "Rejection"] as const)("reads the flight of a %s retry in
     await test.close();
   }
 });
+
+const OLD_FORM: [string, boolean, Step, string, string, string][] = [
+  ["retry, command ok", false, { call: "retry", challenge: [], command: ["ok"] }, "command", "returns",
+    SETTLED_AFTER("response_observed, response_observed")],
+  ["first call with the same values, command ok", false, { challenge: [], command: ["ok"] }, "command", "returns",
+    SETTLED_AFTER("response_observed, response_observed")],
+  ["first call with another value", false, { value: "other", challenge: [] }, "", "throws {unresolved}", UNPROVEN()],
+  ["retry, command 403", false, { call: "retry", challenge: [], command: ["403"] }, "command", HTTP(403),
+    UNPROVEN("response_observed, response_observed")],
+  ["a stop between the two writes, retry, command ok", true, { call: "retry", challenge: [], command: ["ok"] },
+    "command", "returns", SETTLED_AFTER("process_crashed, response_observed")],
+];
+
+for (const name of ["Acceptance", "Rejection"] as const) {
+  it.each(OLD_FORM)(`${name}, the stored form \`known_problem\` of b277a50e (#2186 rule 4): %s`,
+    async (_, stopped, step, sent, result, after) => {
+      const test = await openJournalAppendTestWorkspace();
+      try {
+        const { workspace } = test;
+        const kind = KINDS[name];
+        const server = fakeServer(workspace);
+        server.script({ command: ["403"] }, kind);
+        await run(kind, workspace, server.fetchImpl, {}).catch(() => undefined);
+        await writeKnownProblemOfB277a50e(workspace, { status: 403, code: "command_http_error",
+          responseBody: problemBody("forbidden") }, stopped);
+        const from = server.sent.length;
+        server.script(step, kind);
+        const value = await run(kind, workspace, server.fetchImpl, step).then(() => "returns",
+          (error: unknown) => thrown(error));
+        expect({ sent: server.sent.slice(from).join(", "), result: value, stored: await stored(workspace, kind),
+          commands: new Set(server.commands).size, left: server.left(), unexpected: server.unexpected })
+          .toEqual({ sent, result: result.replaceAll("{unresolved}", kind.unresolved), stored: [after], commands: 1,
+            left: [], unexpected: [] });
+      } finally {
+        await test.close();
+      }
+    });
+}
 
 it.each([["Acceptance", "problem", "settled"], ["Acceptance", "settled", "problem"], ["Rejection", "problem", "refused"],
   ["Rejection", "refused", "problem"]] as const)("%s, two earlier records of the decision (%s, then %s) written in the "
