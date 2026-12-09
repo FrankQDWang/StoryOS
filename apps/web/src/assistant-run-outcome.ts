@@ -1,5 +1,5 @@
 import type {
-  AgentRunResultInspect, GetAgentRunResponse, ListResearchSourcesResponse, MemoryWriteActionInspect, ProjectConversationRun,
+  AgentRunResultInspect, AgentRunStatus, GetAgentRunResponse, ListResearchSourcesResponse, MemoryWriteActionInspect, ProjectConversationRun,
   ProseChangeLocationInspect, ResearchArtifactInspect, SourceGapInspect, SourceGapReason, ToolCallInspect,
 } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 
@@ -149,6 +149,14 @@ export function stoppedWithoutResult(run: ShownRun): boolean {
 export function settledRun(run: ShownRun): boolean {
   return run.status === "completed" || run.status === "refused" || run.status === "cancelled"
     || stoppedWithoutResult(run);
+}
+
+/** True when the row of a Conversation tells that its Run works. A waiting Run can be settled with no result. */
+export function rowRunWorks(status: AgentRunStatus): boolean {
+  switch (status) {
+    case "queued": case "claimed": case "paused": return true;
+    case "waiting": case "completed": case "refused": case "cancelled": return false;
+  }
 }
 
 /**

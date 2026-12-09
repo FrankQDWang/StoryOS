@@ -6,6 +6,7 @@ import assistanceFixture from "../../../../generated/golden-wire/storyos-public-
 import challengeFixture from "../../../../generated/golden-wire/storyos-public-release-1/create-project-command-challenge.json";
 import createFixture from "../../../../generated/golden-wire/storyos-public-release-1/create-agent-run.json";
 import skillsFixture from "../../../../generated/golden-wire/storyos-public-release-1/list-skills.json";
+import sourcesFixture from "../../../../generated/golden-wire/storyos-public-release-1/list-research-sources.json";
 import treeFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-manuscript-tree.json";
 import type { CreateAgentRunRequest } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { addDraftReferences } from "../../src/selection-reference-draft.ts";
@@ -29,6 +30,11 @@ const UNAVAILABLE = "写作助手当前不可用。你仍可以直接写作。";
 
 const assistance = (availability: string) => jsonResponse({ ...assistanceFixture, project_scope: scope,
   assistance: { ...assistanceFixture.assistance, availability } });
+// As the Server answers: the Project and the correlation ID of the request.
+const admission = (init: RequestInit | undefined) => jsonResponse({ ...createFixture, project_scope: scope,
+  correlation_id: (JSON.parse(String(init?.body)) as CreateAgentRunRequest).create_agent_run_input.correlation_id,
+  project: { ...createFixture.project, project_id: PROJECT,
+    open: { kind: "current_chapter", current_chapter_id: CHAPTER } } }, 202);
 const problem = (code: string, status: number) => jsonResponse({ schema_id: "storyos.problem.v1", code,
   message: "The request was refused." }, status);
 
@@ -53,27 +59,24 @@ const drained = () => act(() => new Promise<void>((resolve) => {
  * replaces the answer of a later request, and the fake holds the answer of each later request of `held` until `release`.
  */
 async function openPanel({ answers = {}, held = [] }: {
-  answers?: Record<string, (init: RequestInit | undefined) => Response>;
+  answers?: Record<string, (init: RequestInit | undefined, url: URL) => Response | undefined>;
   held?: string[] } = {}) {
   const requests: string[] = [];
   const unexpected: string[] = [];
-  const releases = new Map<string, () => void>();
+  // The held requests of each route, in the order of the requests.
+  const releases = new Map<string, Array<() => void>>();
   // The routes whose answer the panel read.
   const read = new Set<string>();
   const timers: Array<{ callback: () => void; timeout: number; cleared: boolean }> = [];
   let opened = false;
   const watch = runWatchFake();
-  const routes: Record<string, (init: RequestInit | undefined) => Response> = {
+  const routes: Record<string, (init: RequestInit | undefined, url: URL) => Response> = {
     [ASSISTANCE]: () => assistance("available"),
     [SKILLS]: () => jsonResponse({ ...skillsFixture, project_scope: scope, skills: [] }),
     [TREE]: () => jsonResponse({ ...treeFixture, project_scope: scope,
       snapshot: { ...treeFixture.snapshot, project_scope: scope } }),
     [CHALLENGE]: () => jsonResponse(challengeFixture),
-    // As the Server answers: the Project and the correlation ID of the request.
-    [CREATE]: (init) => jsonResponse({ ...createFixture, project_scope: scope,
-      correlation_id: (JSON.parse(String(init?.body)) as CreateAgentRunRequest).create_agent_run_input.correlation_id,
-      project: { ...createFixture.project, project_id: PROJECT,
-        open: { kind: "current_chapter", current_chapter_id: CHAPTER } } }, 202),
+    [CREATE]: admission,
     // The admitted Run of the fake stays queued.
     [RUN]: () => jsonResponse({ ...agentRunFixture, project_scope: scope, run_id: createFixture.effect.run_id }),
     [`${RUN}/watch`]: (init) => watch.answer(init),
@@ -82,16 +85,23 @@ async function openPanel({ answers = {}, held = [] }: {
   const served = (route: string) => answers[route] !== undefined && opened ? answers[route]
     : opened && (route === ASSISTANCE || route === SKILLS) ? undefined : routes[route];
   const fetchImpl: typeof fetch = async (input, init) => {
-    const path = new URL(input instanceof Request ? input.url : input).pathname;
-    const route = `${init?.method ?? "GET"} ${path}`;
+    const url = new URL(input instanceof Request ? input.url : input);
+    const route = `${init?.method ?? "GET"} ${url.pathname}`;
     requests.push(route);
     const answer = served(route);
     if (answer === undefined) {
       unexpected.push(route);
       throw new TypeError(`unexpected request ${route}`);
     }
-    if (opened && held.includes(route)) await new Promise<void>((resolve) => { releases.set(route, resolve); });
-    const response = answer(init);
+    if (opened && held.includes(route)) {
+      await new Promise<void>((resolve) => { releases.set(route, [...releases.get(route) ?? [], resolve]); });
+    }
+    // An answer refuses a request whose query is not the exact target of the test.
+    const response = answer(init, url);
+    if (response === undefined) {
+      unexpected.push(`${route}${url.search}`);
+      throw new TypeError(`unexpected request ${route}${url.search}`);
+    }
     const text = response.text.bind(response);
     response.text = async () => {
       const body = await text();
@@ -111,18 +121,17 @@ async function openPanel({ answers = {}, held = [] }: {
       coordinate_profile: "storyos.editor.utf16-code-unit.v1",
       start: { manuscript_block_id: BLOCK, offset: 0 }, end: { manuscript_block_id: BLOCK, offset: 4 } },
     label: { chapter: "第 1 章 渡口", part: { kind: "paragraphs", first: 1, last: 1 } } }]);
-  await act(async () => {
-    panelHost.root.render(createElement(WritingAssistantPanel, {
+  const element = createElement(WritingAssistantPanel, {
       collapsed: false,
       context: { scope, chapterId: CHAPTER, canSubmit: true, baseUrl: location.origin, fetchImpl, cryptoImpl: crypto },
       challengeTimers: {
         setTimeoutImpl: (callback, timeout) => timers.push({ callback, timeout, cleared: false }) - 1,
         clearTimeoutImpl: (timer) => { if (typeof timer === "number" && timers[timer]) timers[timer].cleared = true; },
       },
-    }));
-  });
-  const panel = host.querySelector("[data-writing-assistant]")!;
-  await expect.poll(() => [panel.getAttribute("data-assistant-availability"), requests.includes(SKILLS)])
+    });
+  await act(async () => { panelHost.root.render(element); });
+  const shown = () => host.querySelector("[data-writing-assistant]")!;
+  await expect.poll(() => [shown().getAttribute("data-assistant-availability"), requests.includes(SKILLS)])
     .toEqual(["available", true]);
   requests.length = 0;
   read.clear();
@@ -133,13 +142,18 @@ async function openPanel({ answers = {}, held = [] }: {
       await userEvent.type(host.querySelector("textarea")!, MESSAGE);
       await userEvent.click(host.querySelector("button.send-button")!);
     },
-    isHeld: (route: string) => releases.has(route),
+    isHeld: (route: string, count = 1) => (releases.get(route)?.length ?? 0) >= count,
     /** Presses `刷新` when the panel shows it. */
     refresh: async () => {
       await expect.poll(() => host.querySelector("[data-assistant-inspect]")).not.toBeNull();
       await act(async () => { host.querySelector<HTMLButtonElement>("[data-assistant-inspect]")!.click(); });
     },
-    release: async (route: string) => { await act(async () => { releases.get(route)!(); }); },
+    /** Gives the answer of the first held request of `route`, or of the last. A later request is held again. */
+    release: async (route: string, which: "first" | "last" = "first") => {
+      const queue = releases.get(route)!;
+      const resolve = which === "first" ? queue.shift()! : queue.pop()!;
+      await act(async () => { resolve(); });
+    },
     /** Waits until the panel read the answer of `route` and took each step that follows it. */
     handled: async (route: string) => {
       await expect.poll(() => read.has(route)).toBe(true);
@@ -148,9 +162,14 @@ async function openPanel({ answers = {}, held = [] }: {
     /** The Snapshot of the stored request record. */
     recorded: () => (JSON.parse(sessionStorage.getItem(`prose_request:${OWNER}:${PROJECT}`) ?? "{}") as {
       snapshotId?: string }).snapshotId,
+    /** Ends the panel and mounts it again on the same storage, as when the author opens the Project again. */
+    remount: async () => {
+      await panelHost.reload();
+      await act(async () => { panelHost.root.render(element); });
+    },
     view: () => ({
-      availability: panel.getAttribute("data-assistant-availability"),
-      dispatch: panel.getAttribute("data-assistant-dispatch"),
+      availability: shown().getAttribute("data-assistant-availability"),
+      dispatch: shown().getAttribute("data-assistant-dispatch"),
       text: host.querySelector("textarea")!.value,
       references: host.querySelectorAll("[data-selection-reference-label]").length,
       exchange: host.querySelector("[data-assistant-current-run]") !== null,
@@ -351,4 +370,97 @@ it.each([
     view: { availability: "unavailable", dispatch: "idle", text: MESSAGE, references: 1, exchange: false,
       status: UNAVAILABLE },
   });
+});
+
+// #2155: the late refusal of a send of an ended panel goes to the panel that the author opened again for the Project.
+/**
+ * The first send is admitted and completes. The command of the second send is held, and the panel ends and mounts
+ * again on the same storage, as when the author opens the Project again. `refusal` answers the second command.
+ */
+async function openedAgain(refusal: () => Response, { answers = {}, held = [] }: {
+  answers?: Record<string, (init: RequestInit | undefined, url: URL) => Response | undefined>; held?: string[] } = {}) {
+  let creates = 0;
+  const panel: Panel = await openPanel({ held: [CREATE, ...held], answers: {
+    [CREATE]: (init) => (creates += 1) > 1 ? refusal() : admission(init),
+    [RUN]: () => jsonResponse({ ...agentRunFixture, project_scope: scope, run_id: createFixture.effect.run_id,
+      status: "completed" }),
+    // Only the search of the record of the second send.
+    [ACTIVITY]: (_, url) => url.search === `?snapshot_id=${panel.recorded()}&protocol_release=storyos.public.release.1`
+      ? stream("")() : undefined,
+    [`${RUN}/research-sources`]: () => jsonResponse({ ...sourcesFixture, project_scope: scope,
+      run_id: createFixture.effect.run_id, snapshots: [], gaps: [], unknown_calls: [] }),
+    [ASSISTANCE]: () => assistance("available"),
+    [SKILLS]: () => jsonResponse({ ...skillsFixture, project_scope: scope, skills: [] }), ...answers } });
+  await panel.send();
+  await expect.poll(() => panel.isHeld(CREATE)).toBe(true);
+  await panel.release(CREATE);
+  await expect.poll(() => panel.view().dispatch).toBe("completed");
+  await userEvent.type(document.querySelector("textarea")!, "Again.");
+  await userEvent.click(document.querySelector("button.send-button")!);
+  await expect.poll(() => panel.isHeld(CREATE)).toBe(true);
+  await panel.remount();
+  await expect.poll(() => panel.view().status).toBe("请求结果仍待确认。请稍后检查。");
+  return panel;
+}
+const lastMessage = () => [...document.querySelectorAll(".assistant-author-message")].at(-1)?.textContent;
+const sendEnabled = () => !document.querySelector<HTMLButtonElement>("button.send-button")!.disabled;
+
+it("shows the earlier exchange and the refusal sentence when a refusal comes after the panel of the Project opened "
+  + "again, and the author can send", async () => {
+  const panel = await openedAgain(() => problem("conversation_busy", 422));
+  const reopened = { ...panel.view(), message: lastMessage() };
+  const asked = panel.requests.length;
+  await panel.release(CREATE);
+  await expect.poll(() => panel.view().dispatch).toBe("completed");
+  // The panel that opened again reads the assistance after the refusal, as the panel of the send does.
+  await expect.poll(() => panel.requests.slice(asked)).toEqual([ASSISTANCE]);
+  const refused = { ...panel.view(), message: lastMessage() };
+  await userEvent.type(document.querySelector("textarea")!, "Next.");
+
+  expect({ reopened, refused, enabled: sendEnabled() }).toEqual({
+    reopened: { availability: "available", dispatch: "uncertain", text: "", references: 0, exchange: true,
+      status: "请求结果仍待确认。请稍后检查。", message: "Again." },
+    refused: { availability: "available", dispatch: "completed", text: "", references: 0, exchange: true,
+      status: "本次请求未被接收。请检查当前章节和写作助手状态。", message: MESSAGE },
+    enabled: true,
+  });
+});
+
+// The first assistance read of the panel that opened again is held. The refusal reads the assistance again, and that
+// read is held too. The answer of a read shows only when no later read is open and no later read gave an answer. A
+// failed read gives no answer, apart from a failed read after an `assistance_unavailable` refusal (#2155).
+it.each([
+  ["(a) the first read answers first, then the read of a command refusal answers unavailable", "conversation_busy",
+    "first", "unavailable", "unavailable", "本次请求未被接收。请检查当前章节和写作助手状态。", false],
+  ["(b) the first read answers first, then the read of a command refusal fails", "conversation_busy", "first",
+    "fails", "available", "本次请求未被接收。请检查当前章节和写作助手状态。", true],
+  ["(c) the first read answers first, then the read of an `assistance_unavailable` refusal fails",
+    "assistance_unavailable", "first", "fails", "unavailable", "写作助手当前不可用。你仍可以直接写作。", false],
+  ["(d) the read of a command refusal answers unavailable first, then the first read", "conversation_busy", "last",
+    "unavailable", "unavailable", "本次请求未被接收。请检查当前章节和写作助手状态。", false],
+] as const)("shows the assistance by the order of the reads when %s", async (_, code, order, reread, availability,
+  status, enabled) => {
+  // The answer of each read, by the order of the start.
+  const answers = { first: assistance("available"),
+    last: reread === "fails" ? problem("unavailable", 503) : assistance("unavailable") };
+  let given: "first" | "last" = order;
+  const panel = await openedAgain(() => problem(code, 422),
+    { held: [ASSISTANCE], answers: { [ASSISTANCE]: () => answers[given] } });
+  await expect.poll(() => panel.isHeld(ASSISTANCE)).toBe(true);
+  await panel.release(CREATE);
+  await expect.poll(() => panel.isHeld(ASSISTANCE, 2)).toBe(true);
+  await userEvent.type(document.querySelector("textarea")!, "Next.");
+  const before = { availability: panel.view().availability, enabled: sendEnabled() };
+
+  await panel.release(ASSISTANCE, order);
+  await drained();
+  // While the read that started later is open, the page keeps its state.
+  const between = { availability: panel.view().availability, enabled: sendEnabled() };
+  given = order === "first" ? "last" : "first";
+  await panel.release(ASSISTANCE, "first");
+  await drained();
+
+  expect({ between, availability: panel.view().availability, status: panel.view().status, enabled: sendEnabled() })
+    .toEqual({ between: order === "first" ? before : { availability: "unavailable", enabled: false }, availability,
+      status, enabled });
 });
