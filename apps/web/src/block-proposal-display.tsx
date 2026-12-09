@@ -18,7 +18,8 @@ import { acceptanceJournalProposals, acceptanceSessionBlocked, hasPendingDisplay
 import { proposalConditionKind } from "./proposal-recovery-surface.ts";
 import { authorWithdrawControlReady, dispatchDisplayedWithdraw, dispatchDisplayedWithdrawRetry,
   pendingWithdrawIds } from "./withdraw-block-proposal.ts";
-import { ProposalDecisionStatus, type AcceptanceRefusalStatus } from "./proposal-decision-status.tsx";
+import { NO_EFFECT_PROBLEM_CODES, ProposalDecisionStatus, type AcceptanceRefusalStatus }
+  from "./proposal-decision-status.tsx";
 import {
   HISTORICAL_ACKNOWLEDGEMENT_MESSAGE, historicalAcknowledgementUnavailable,
 } from "./historical-acknowledgement.ts";
@@ -138,7 +139,7 @@ export function BlockProposalDisplay({
   const [pendingWithdrawals, setPendingWithdrawals] = useState<string[]>([]);
   const [sessionBlockedIds, setSessionBlockedIds] = useState<string[]>([]);
   const [settledRejections, setSettledRejections] = useState<Record<string,
-    "resolved" | "conflicted" | "refused">>({});
+    "resolved" | "conflicted" | "refused" | "pre_admission_problem">>({});
   const [recoveryUnavailable, setRecoveryUnavailable] = useState(false);
   const [recoveryCheck, setRecoveryCheck] = useState<{ workspace: EditorReadyState; generation: number }>();
   const refreshedAcceptance = useRef(new Set<string>());
@@ -466,7 +467,8 @@ export function BlockProposalDisplay({
       && operation.reservation_state === "unresolved"
       && proposal.validation_receipt.kind === "present"
       && acceptableValidation(proposal.validation_receipt.result)
-      && (problem === undefined || problem.code === "acceptance_session_ineligible")
+      && (problem === undefined || problem.code === "acceptance_session_ineligible"
+        || (problem.terminal && NO_EFFECT_PROBLEM_CODES.includes(problem.code)))
       && !pendingAcceptance;
     const rejectEligible = controlsReady && proposal.closure === "open" && operation.resolution === "pending";
     const withdrawEligible = authorWithdrawControlReady({
