@@ -826,7 +826,8 @@ describe("a send whose command answers after the end of the module", () => {
    * Ends a module during its send, and starts the open module of the Project on the same storage. `search` is the
    * answer of the search of the open module, or `"held"`. By default the search finds no Run.
    */
-  async function reopened(server: Server, search: Answer | object | string = activity(id("199"), NEW_RUN)) {
+  async function reopened(server: Server, search: Answer | object | string | undefined = undefined) {
+    search ??= activity(id("199"), NEW_RUN);
     const left = await ended(server);
     const searched = search === "held" ? server.hold(activityOf(left.sent.snapshotId!))
       : (server.serve(activityOf(left.sent.snapshotId!), search), undefined);
@@ -938,17 +939,18 @@ describe("a send whose command answers after the end of the module", () => {
   });
 
   // The admission ends the search, so no answer of the search stops or delays the follow of the admitted Run.
-  it.each([["no Run of the send", "", 200], ["the status 404", problem("refused"), 404],
-    ["the status 401", problem("refused"), 401], ["the status 503", problem("unavailable"), 503]])(
+  it.each([["no Run of the send", "", 200], ["the Run of the send", "found", 200],
+    ["the status 404", problem("refused"), 404], ["the status 401", problem("refused"), 401],
+    ["the status 503", problem("unavailable"), 503]])(
     "reads the Run one time when the admission comes during the search of the open module, and the search gives %s",
     async (_, answer, status) => {
     const server = fakeServer();
-    const { open, command, searched, before } = await reopened(server, "held");
+    const { open, command, searched, sent, before } = await reopened(server, "held");
     server.serve(NEW_RUN_READ, DONE_NEW);
 
     command.give(admitted, 202);
     await until(() => command.state.answered);
-    searched!.give(answer!, status as number);
+    searched!.give(answer === "found" ? activity(sent.correlationId, NEW_RUN) : answer!, status as number);
     await until(() => open.view().run === "completed");
     await quiet();
 
@@ -956,6 +958,77 @@ describe("a send whose command answers after the end of the module", () => {
       view: { ...SENT, runId: NEW_RUN, run: "completed", status: "", unresolved: false }, served: [NEW_RUN_READ],
       unexpected: [] });
   });
+
+  it("reads the Run at once when the admission comes while a failed search waits for its retry", async () => {
+    const server = fakeServer();
+    const { open, command, before } = await reopened(server, () => json(problem("unavailable"), 503));
+    const waiting = open.timers.pending.size;
+    server.serve(NEW_RUN_READ, DONE_NEW);
+
+    command.give(admitted, 202);
+    await until(() => open.view().run === "completed");
+    await quiet();
+    const read = server.served.slice(before);
+    // The read of the admitted Run replaced the retry of the search, so a timer that is still there reads nothing.
+    const timers = [...open.timers.pending.values()];
+    open.timers.pending.clear();
+    for (const timer of timers) timer.callback();
+    await quiet();
+
+    expect({ waiting, read, served: server.served.slice(before), view: facts(open), unexpected: server.unexpected })
+      .toEqual({ waiting: 1, read: [NEW_RUN_READ], served: [NEW_RUN_READ], view: { ...SENT, runId: NEW_RUN,
+        run: "completed", status: "", unresolved: false }, unexpected: [] });
+  });
+
+  it("changes nothing and reads no second time when the admission comes during the Run read that the search found",
+    async () => {
+      const server = fakeServer();
+      const left = await ended(server);
+      server.serve(activityOf(left.sent.snapshotId!), activity(left.sent.correlationId, NEW_RUN));
+      const read = server.hold(NEW_RUN_READ);
+      const open = begin(server, { storage: left.storage });
+      await until(() => read.state.asked);
+      const before = { snapshot: open.module.snapshot(), served: server.served.length };
+
+      left.command.give(admitted, 202);
+      await until(() => left.command.state.answered);
+      await quiet();
+      const same = open.module.snapshot() === before.snapshot;
+      read.give(DONE_NEW);
+      await until(() => open.view().run === "completed");
+      await quiet();
+
+      expect({ same, served: server.served.slice(before.served), unexpected: server.unexpected })
+        .toEqual({ same: true, served: [], unexpected: [] });
+    });
+
+  // The Activity shows a Run of the send only after the Server admitted its command, so a refusal comes only while the
+  // record of the send has no Run ID: no Run read, no retry of a Run read, and no Run Watch of it can be in progress.
+  it.each([["idle after an empty search", undefined, false], ["a search in progress", "held", false],
+    ["a failed search that waits for its retry", 503, false], ["a follow that stopped on 401", 401, false],
+    ["a hidden page", undefined, true]])(
+    "shows the earlier record and reads nothing more after a late refusal when the open module has %s",
+    async (_, search, hidden) => {
+      const server = fakeServer();
+      const { open, command, searched, before } = await reopened(server, search === "held" ? "held"
+        : typeof search === "number" ? () => json(problem("refused"), search) : undefined);
+      if (hidden) open.page("pagehide");
+
+      command.give(problem("conversation_busy"), 422);
+      await until(() => command.state.answered);
+      await quiet();
+      const refused = facts(open);
+      // Each later event of the earlier follow changes nothing.
+      searched?.give("");
+      if (hidden) open.page("pageshow");
+      const timers = [...open.timers.pending.values()];
+      open.timers.pending.clear();
+      for (const timer of timers) timer.callback();
+      await quiet();
+
+      expect({ refused, view: facts(open), served: server.served.slice(before), unexpected: server.unexpected })
+        .toEqual({ refused: EARLIER(REFUSED), view: EARLIER(REFUSED), served: [], unexpected: [] });
+    });
 
   it("reads the Run of a late admission in the open module only at `pageshow` when its page is hidden", async () => {
     const server = fakeServer();
