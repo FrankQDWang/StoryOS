@@ -6,6 +6,7 @@ use storyos_application::{
 use storyos_core::{AgentRunKind, AgentRunStatus, ConversationAdmission};
 
 use crate::command_sequence::unavailable;
+use crate::model_attempt_items::{ItemText, StoredRole, StoredState};
 use crate::statement_cache::Client;
 
 use super::{agent_run_database_error, agent_run_parse_error};
@@ -116,13 +117,7 @@ pub(super) async fn load_agent_run(
                         .unwrap_or_default(),
                 ),
             },
-            items: payload
-                .as_ref()
-                .and_then(|value: &serde_json::Value| value.get("items"))
-                .and_then(serde_json::Value::as_array)
-                .map(Vec::as_slice)
-                .map(parse_items)
-                .unwrap_or_default(),
+            items: payload.as_ref().map(run_read_items).unwrap_or_default(),
             usage_kind: payload
                 .as_ref()
                 .and_then(|value| value.pointer("/usage/kind"))
@@ -207,13 +202,7 @@ pub(super) async fn load_agent_run(
             selection.payload.get("decision"),
             selection.continuation_binding_id,
         );
-        model.items = selection
-            .payload
-            .get("items")
-            .and_then(serde_json::Value::as_array)
-            .map(Vec::as_slice)
-            .map(parse_items)
-            .unwrap_or_default();
+        model.items = run_read_items(&selection.payload);
         model.usage_kind = selection
             .payload
             .pointer("/usage/kind")
@@ -374,47 +363,42 @@ fn parse_evidence(
         .collect()
 }
 
-fn parse_items(values: &[serde_json::Value]) -> Vec<AgentRunStreamItem> {
-    values
-        .iter()
-        .map(|value| {
-            let state = value
-                .get("state")
-                .and_then(serde_json::Value::as_str)
-                .unwrap_or_default()
+/// The items of the stored Model Attempt record `payload`, as the Run read gives them: each
+/// field in its stored form.
+pub(crate) fn run_read_items(payload: &serde_json::Value) -> Vec<AgentRunStreamItem> {
+    crate::model_attempt_items::stored_items(payload)
+        .map(|item| {
+            let text = |field: Option<ItemText>| field.map(|text| text.stored_form().to_owned());
+            let state = item
+                .state
+                .as_ref()
+                .map_or("", StoredState::stored_form)
                 .to_owned();
             AgentRunStreamItem {
-                item_id: value
-                    .get("item_id")
-                    .and_then(serde_json::Value::as_str)
-                    .unwrap_or_default()
+                item_id: item
+                    .item_id
+                    .as_ref()
+                    .map_or("", ItemText::stored_form)
                     .to_owned(),
-                role: value
-                    .get("role")
-                    .and_then(serde_json::Value::as_str)
-                    .unwrap_or_default()
+                role: item
+                    .role
+                    .as_ref()
+                    .map_or("", StoredRole::stored_form)
                     .to_owned(),
-                phase: value
-                    .get("phase")
-                    .and_then(serde_json::Value::as_str)
-                    .unwrap_or(&state)
+                phase: item
+                    .phase
+                    .as_ref()
+                    .map_or(state.as_str(), StoredState::stored_form)
                     .to_owned(),
                 state,
-                text: optional_string(value, "text"),
-                summary: optional_string(value, "summary"),
-                call_id: optional_string(value, "call_id"),
-                arguments: optional_string(value, "arguments"),
-                refusal: optional_string(value, "refusal"),
+                text: text(item.text),
+                summary: text(item.summary),
+                call_id: text(item.call_id),
+                arguments: text(item.arguments),
+                refusal: text(item.refusal),
             }
         })
         .collect()
-}
-
-fn optional_string(value: &serde_json::Value, field: &str) -> Option<String> {
-    value
-        .get(field)
-        .and_then(serde_json::Value::as_str)
-        .map(str::to_owned)
 }
 
 fn required_string(value: &serde_json::Value, field: &str) -> Result<String, CreateAgentRunError> {

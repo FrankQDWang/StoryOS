@@ -238,8 +238,7 @@ pub(crate) async fn record(
     let mut opens_next_run_step = false;
     let (dispatch_state, decision_id, binding_id, function_requested) = match observation {
         Observation::Terminal(mut response) => {
-            payload["items"] =
-                crate::agent_run_observation::merge_items(payload["items"].take(), &response.items);
+            crate::model_attempt_items::merge_record_items(&mut payload, &response.items);
             payload["usage"] = crate::agent_run_observation::encode_usage(response.usage);
             // Only known usage settles the worst-case reservation of the successor (ADR 0033).
             payload["reservation"]["released"] =
