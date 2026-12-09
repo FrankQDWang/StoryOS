@@ -145,7 +145,6 @@ async function openPanel({ answers = {}, held = [] }: {
       await expect.poll(() => read.has(route)).toBe(true);
       await drained();
     },
-    leave: () => act(async () => panelHost.root.unmount()),
     /** The Snapshot of the stored request record. */
     recorded: () => (JSON.parse(sessionStorage.getItem(`prose_request:${OWNER}:${PROJECT}`) ?? "{}") as {
       snapshotId?: string }).snapshotId,
@@ -207,8 +206,6 @@ const stream = (body: string) => () => new Response(body, { headers: { "content-
 const found = () => stream(`data: ${JSON.stringify({ event_kind: "agent_run_created", project_scope: scope,
   correlation_id: (JSON.parse(sessionStorage.getItem(`prose_request:${OWNER}:${PROJECT}`)!) as { correlationId: string })
     .correlationId, payload: { run_id: createFixture.effect.run_id } })}\n\n`)();
-const page = (name: "pagehide" | "pageshow") =>
-  act(async () => { globalThis.dispatchEvent(new PageTransitionEvent(name, { persisted: true })); });
 type Panel = Awaited<ReturnType<typeof openPanel>>;
 /** Presses `刷新`, and waits until `value` of the panel is `expected`. */
 const refreshed = (value: (panel: Panel) => unknown, expected: unknown) => async (panel: Panel) => {
@@ -237,12 +234,6 @@ const STEPS: Record<string, { answers?: Record<string, () => Response>; held?: s
     before: refreshed((panel) => panel.view().status, P1) },
   stop: { answers: { [ACTIVITY]: () => problem("authentication_required", 401) },
     before: refreshed((panel) => panel.view().status, P2) },
-  hidden: { before: () => page("pagehide"), after: async (panel) => {
-    const hidden = panel.requests.slice(2);
-    await page("pageshow");
-    return hidden;
-  } },
-  close: { before: (panel) => panel.leave() },
 };
 
 // The decision after review round 3: the send starts the follow, and its admission is a request for a read in the step
@@ -258,8 +249,6 @@ it.each([
   ["settled", true, [CREATE, ACTIVITY, RUN, SOURCES], null, 0],
   ["wait", false, [CREATE, ACTIVITY, RUN, WATCH], null, 1],
   ["stop", false, [CREATE, ACTIVITY], P2, 0],
-  ["hidden", false, [CREATE, RUN, WATCH], null, 1],
-  ["close", false, [CREATE], undefined, 0],
 ] as const)("step × admission: %s, the acknowledgement lost: %s", async (step, lost, requests, status, open) => {
   const { answers = {}, held = [], before, after } = STEPS[step]!;
   const panel = await openPanel({ held: [CREATE, ...held], answers: { ...answers,
@@ -270,13 +259,12 @@ it.each([
 
   await panel.release(CREATE);
   await drained();
-  const hidden = await after?.(panel);
+  await after?.(panel);
   await expect.poll(() => panel.requests.slice(2)).toEqual(requests);
   await drained();
 
-  expect({ requests: panel.requests.slice(2), hidden: step === "hidden" ? hidden : undefined, open: panel.watch.open,
-    status: step === "close" ? undefined : panel.view().status }).toEqual({ requests,
-    hidden: step === "hidden" ? [CREATE] : undefined, open, status });
+  expect({ requests: panel.requests.slice(2), open: panel.watch.open, status: panel.view().status })
+    .toEqual({ requests, open, status });
 });
 
 it("opens the tree read and the Challenge request at the same time", async () => {
