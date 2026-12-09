@@ -113,6 +113,7 @@ it("shows the retry of a Rejection with a known problem in its status line and o
     operationId: proposal.operations[0]!.operation_id, proposalRevisionId: proposal.revision_id,
     targetRevisionId: test.workspace.session.base_snapshot.authoritative_head_revision_id }))
     .rejects.toThrow("HTTP 403");
+  expect(transport.unexpected).toEqual([]);
   const before = await journalRows(test.workspace);
   const retryOnly = server(test.workspace, shown);
   await withActEnvironment(async () => {

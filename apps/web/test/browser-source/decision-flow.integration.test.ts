@@ -29,10 +29,10 @@ const OTHER_VALUE = id(6);
  * Receipt, and a status names an HTTP error answer of `PROBLEMS`. `null`, `no receipt`, and `no project scope` are
  * HTTP 200 answers that do not have each field that the check reads: the JSON value null, an answer with no Receipt,
  * and a Receipt with no Project Scope. `no effect or result`, `no result`, and `no effect` have no `effect`, no
- * `receipt.result`, or neither.
+ * `receipt.result`, or neither. `empty result` has the empty text as `receipt.result` and as the kind of `effect`.
  */
 type Answer = "ok" | "mismatch" | "lost" | "error" | "string" | "not json" | "other schema" | "null" | "no receipt"
-  | "no project scope" | "no effect or result" | "no result" | "no effect" | keyof typeof PROBLEMS;
+  | "no project scope" | "no effect or result" | "no result" | "no effect" | "empty result" | keyof typeof PROBLEMS;
 const PROBLEMS = {
   "401": [401, "authentication_required"], "403 site": [403, "request_site_refused"],
   "409": [409, "acceptance_session_ineligible"], "422": [422, "challenge_invalid"], "403": [403, "forbidden"],
@@ -161,14 +161,15 @@ function fakeServer(workspace: EditorReadyState) {
       const problem = failed(item);
       if (problem !== undefined) return problem;
       const answer = await kind.answer(body, key, workspace);
-      answered.push(answer);
       const bodies: Record<string, unknown> = { ok: answer, mismatch: { ...answer, correlation_id: id(99) },
         "other schema": { ...answer, schema_id: "storyos.command.other.response.v1", receipt: undefined },
         "no receipt": { ...answer, receipt: undefined },
         "no project scope": { ...answer, receipt: { ...answer.receipt, project_scope: undefined } },
         "no effect or result": { ...answer, effect: undefined, receipt: { ...answer.receipt, result: undefined } },
         "no result": { ...answer, receipt: { ...answer.receipt, result: undefined } },
-        "no effect": { ...answer, effect: undefined } };
+        "no effect": { ...answer, effect: undefined },
+        "empty result": { ...answer, effect: { ...answer.effect, kind: "" }, receipt: { ...answer.receipt, result: "" } } };
+      answered.push(bodies[item]);
       return jsonResponse(bodies[item]);
     }
     if (method === "GET" && path === `${project}/proposals/${PROPOSAL}`) {
@@ -366,6 +367,7 @@ const CELLS: Cell[] = [
     stored: [FROZEN_NONCE] },
   { state: "none", command: ["no result"], change: 10, sent: SENT, result: MISMATCH, stored: [FROZEN_NONCE] },
   { state: "none", command: ["no effect"], change: 10, sent: SENT, result: MISMATCH, stored: [FROZEN_NONCE] },
+  { state: "none", command: ["empty result"], change: 10, sent: SENT, result: "returns", stored: [SETTLED] },
 ];
 
 const answers = (step: Step) => [step.call ?? "first call", step.value === "other" ? "other value" : "",
