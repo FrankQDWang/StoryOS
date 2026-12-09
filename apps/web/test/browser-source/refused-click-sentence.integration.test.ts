@@ -1,0 +1,537 @@
+import { act } from "react";
+import { expect, it } from "vitest";
+import { userEvent } from "vitest/browser";
+
+import type { EditorReadyState } from "../../src/editor-types.ts";
+import { applyImeComposition, applyTrustedInput, updateClipboardPermission }
+  from "../support/browser-command-client.ts";
+import { accepted, rejected, server, withdrawn, type Planned } from "./decision-page-fake.ts";
+import { openJournalAppendTestWorkspace } from "./local-edit-journal-append-fixture.ts";
+import { SECOND_BLOCK, candidateFor, openTwoBlockWorkspace, page, renderTab, stored, withActEnvironment,
+  type Proposal } from "./proposal-display-harness.ts";
+import { jsonResponse } from "./scenario.ts";
+
+// #2190: the status line of a Proposal shows the sentence of a refused decision click and of a failed copy. The
+// tests use the inputs that reach each place in the display. A real click on the page does not reach the three
+// `候选文字已变化` places and the two `请先完成当前输入。` places: the pull request body gives the reasons.
+
+const CHANGED = "候选文字已变化。请检查当前版本。";
+const INPUT = "请先完成当前输入。";
+const SAVE = "请先保存候选文字。";
+const COPY_FAILED = "候选文字暂不能复制。请检查当前版本。";
+const COPIED = "已复制候选文字。";
+const RECOVERY = "候选文字的恢复材料冲突，正文保持不变。";
+const CONDITION = "018f0000-0000-7001-8000-000000219001";
+const REF: string = "proposal_recovery_conflict_ref";
+
+/** A Proposal with the condition `proposal_recovery_conflict`: its card has Reject, Withdraw, and copy. */
+const recoveryConflict = (workspace: EditorReadyState) => ({ ...candidateFor(workspace), validation: "conflicted",
+  condition_refs: [CONDITION], source_condition: { kind: "proposal_recovery_conflict", [REF]: CONDITION } }) as Proposal;
+
+/** A second Proposal with a recovery conflict, at the second Block of a Chapter with two Blocks. */
+function secondRecoveryConflict(workspace: EditorReadyState): Proposal {
+  const proposal = recoveryConflict(workspace);
+  return { ...proposal, proposal_id: "018f0000-0000-7001-8000-000000219002",
+    revision_id: "018f0000-0000-7001-8000-000000219003", manuscript_block_id: SECOND_BLOCK,
+    source: { ...proposal.source, decision_id: "018f0000-0000-7001-8000-000000219004" },
+    operations: proposal.operations.map((operation) => ({ ...operation,
+      operation_id: "018f0000-0000-7001-8000-000000219005", manuscript_block_id: SECOND_BLOCK })) };
+}
+
+/** The problem of a Server whose Project store is unavailable (`project_reader` of `storyos-server`). */
+const unavailable = () => jsonResponse({ schema_id: "storyos.problem.v1", code: "project_store_unavailable",
+  message: "The Project store is unavailable." }, 503);
+
+/**
+ * The fake of `decision-page-fake.ts` for the decisions and the Proposal reads. The Author Edits of the editor, and
+ * their Command Challenges, go to `authorEdits`: they wait with no answer, or they get the 503 of `unavailable`.
+ * `failRead` gives that 503 to the next read of one Proposal. `hold` keeps each decision Challenge request and each
+ * command of a route until `release`.
+ */
+function transportFor(workspace: EditorReadyState, proposal: Proposal, plans: Planned[], others: Proposal[] = [],
+  edits: "wait" | "503" = "wait") {
+  const fake = server(workspace, proposal, plans, others);
+  const serve = fake.fetchImpl;
+  const authorEdits: string[] = [];
+  const control = { failRead: undefined as string | undefined, hold: undefined as string | undefined,
+    held: [] as (() => void)[] };
+  const fetchImpl: typeof fetch = async (input, init) => {
+    const url = new URL(input instanceof Request ? input.url : String(input));
+    const body = typeof init?.body === "string" ? init.body : "";
+    const challenge = url.pathname.endsWith("/anti-forgery-challenges");
+    if (url.pathname.endsWith("/manuscript/author-edits") || (challenge && body.includes("author-edits"))) {
+      authorEdits.push(challenge ? "challenge" : "command");
+      return edits === "503" ? unavailable() : new Promise<Response>(() => {});
+    }
+    if (control.failRead !== undefined && url.pathname.endsWith(`/proposals/${control.failRead}`)) {
+      control.failRead = undefined;
+      return unavailable();
+    }
+    if (control.hold !== undefined && (challenge ? body.includes(control.hold)
+      : url.pathname.endsWith(`/${control.hold}`))) {
+      await new Promise<void>((resolve) => { control.held.push(resolve); });
+    }
+    return serve(input, init);
+  };
+  return { ...fake, fetchImpl, authorEdits, control,
+    release: () => { for (const resolve of control.held.splice(0)) resolve(); } };
+}
+
+type Transport = ReturnType<typeof transportFor>;
+type Tab = Awaited<ReturnType<typeof renderTab>>;
+
+/** The text of the status line of `proposal`, or `null` with no status line. */
+const statusText = (host: HTMLElement, proposal: Proposal) =>
+  host.querySelector(`[data-proposal-decision="${proposal.proposal_id}"]`)?.textContent ?? null;
+const controlOf = (host: HTMLElement, proposal: Proposal, label: string, place: "card" | "status" = "card") => {
+  const selector = place === "card" ? `.block-proposal[data-proposal-id="${proposal.proposal_id}"] button`
+    : `[data-proposal-decision="${proposal.proposal_id}"] button`;
+  const button = [...host.querySelectorAll<HTMLButtonElement>(selector)].find((item) => item.textContent === label);
+  if (button === undefined) throw new Error(`No control ${label}: ${JSON.stringify(page(host))}`);
+  return button;
+};
+/** A click of a script: it has no pointer events, so an open IME composition stays open. */
+const scriptClick = (button: HTMLButtonElement) => act(async () => { button.click(); });
+const pause = () => act(async () => { await new Promise((resolve) => { setTimeout(resolve, 50); }); });
+
+/**
+ * Starts an IME composition at the end of the candidate text of `proposal`, or at the end of the first paragraph of
+ * the Chapter.
+ */
+async function compose(host: HTMLElement, proposal?: Proposal) {
+  const surface = host.querySelector<HTMLElement>("[data-manuscript-editor]")!;
+  const text = proposal === undefined ? surface.querySelector("p:not(.block-proposal-text)")!
+    : host.querySelector(`.block-proposal[data-proposal-id="${proposal.proposal_id}"] .block-proposal-text`)!;
+  const node = text.firstChild!;
+  const end = () => {
+    window.getSelection()!.setBaseAndExtent(node, node.textContent!.length, node, node.textContent!.length);
+    document.dispatchEvent(new Event("selectionchange"));
+  };
+  surface.focus();
+  // The composition offsets count the rendered text of the editor, which the selection text gives.
+  window.getSelection()!.setBaseAndExtent(surface, 0, node, node.textContent!.length);
+  const offset = window.getSelection()!.toString().length;
+  end();
+  await applyImeComposition({ text: "zhong", replacementStart: offset, replacementEnd: offset,
+    selectionStart: 5, selectionEnd: 5 });
+  await pause();
+}
+
+/** Types one character at the end of the first paragraph of the Chapter. */
+async function typeInParagraph(host: HTMLElement) {
+  const surface = host.querySelector<HTMLElement>("[data-manuscript-editor]")!;
+  const node = surface.querySelector("p:not(.block-proposal-text)")!.firstChild!;
+  surface.focus();
+  window.getSelection()!.setBaseAndExtent(node, node.textContent!.length, node, node.textContent!.length);
+  document.dispatchEvent(new Event("selectionchange"));
+  await applyTrustedInput({ operation: "insert_text", text: "x" });
+  await pause();
+}
+
+/**
+ * The mounted display of `proposals`. `calls` gets each call of `onAccepted` and `onDecisionEnd`. `props` are more
+ * props of the display, or a function that gives them from the writing controller.
+ */
+async function display(workspace: EditorReadyState, proposals: Proposal[], transport: Transport,
+  check: (tab: Tab, calls: string[]) => Promise<void>,
+  props: Parameters<typeof renderTab>[4] = {}) {
+  const calls: string[] = [];
+  await withActEnvironment(async () => {
+    const more = typeof props === "function" ? props : () => props;
+    const tab = await renderTab(workspace, proposals.map((item) => ({ proposalId: item.proposal_id,
+      runId: item.source.run_id, decisionId: item.source.decision_id })), transport.fetchImpl,
+    async (settled) => { calls.push(`onAccepted ${settled}`); },
+    (writing) => Object.defineProperties({ onDecisionEnd: () => { calls.push("onDecisionEnd"); } },
+      Object.getOwnPropertyDescriptors(more(writing))));
+    try {
+      await expect.poll(() => page(tab.host).controls.length).toBeGreaterThan(0);
+      await check(tab, calls);
+    } finally {
+      await tab.unmount();
+    }
+  });
+}
+
+/**
+ * `safeToProject` as the page gives it (stage1-view.tsx:1278-1282): a Proposal shows only while the text of the
+ * editor is saved. A getter, so each render of the display reads the save state of that render.
+ */
+const projectedWhenSaved = (writing: Parameters<Extract<Parameters<typeof renderTab>[4], Function>>[0]) => ({
+  get safeToProject() { return writing.snapshot().projection.save_state === "saved"; } });
+
+const LIST = (workspace: EditorReadyState) => `GET /api/v1/projects/${workspace.partition.project_scope.project_id}`
+  + `/chapters/${workspace.session.base_snapshot.chapter_id}/open-proposals`;
+const READ = (workspace: EditorReadyState, proposal: Proposal) =>
+  `GET /api/v1/projects/${workspace.partition.project_scope.project_id}/proposals/${proposal.proposal_id}`;
+
+/** Waits until no new request starts for three pauses. */
+async function quiet(transport: Transport) {
+  let seen = -1;
+  let still = 0;
+  while (still < 3) {
+    await pause();
+    still = transport.requests.length === seen ? still + 1 : 0;
+    seen = transport.requests.length;
+  }
+}
+
+/** What one refused click leaves: everything but the page is as on `2e916820`. */
+async function after(workspace: EditorReadyState, transport: Transport, tab: Tab, calls: string[], from: number) {
+  await quiet(transport);
+  return { requests: transport.requests.slice(from), challenges: transport.challengeKeys.length,
+    commands: transport.commands.length, calls, stored: await stored(workspace), unexpected: transport.unexpected,
+    failures: tab.failures.length };
+}
+
+// Table 1, rows 1 and 2, and the read of table 3: a click during an IME composition in the candidate text does not
+// agree with the displayed text (block-proposal-display.tsx:561, :757). The display then reads the open list and the
+// Proposal again (:569, :762), and the sentence stays after that read.
+it.each([
+  { name: "Acceptance", label: "✓ 接受" },
+  { name: "Rejection", label: "× 拒绝" },
+])("$name: a click whose text does not agree with the candidate shows the changed sentence on the status line, "
+  + "also after the read again, with the requests and calls of 2e916820", async ({ label }) => {
+  const test = await openJournalAppendTestWorkspace();
+  const { workspace } = test;
+  const proposal = candidateFor(workspace);
+  const transport = transportFor(workspace, proposal, []);
+  try {
+    await display(workspace, [proposal], transport, async (tab, calls) => {
+      const before = page(tab.host);
+      await compose(tab.host, proposal);
+      const from = transport.requests.length;
+      await scriptClick(controlOf(tab.host, proposal, label));
+      await expect.poll(() => transport.requests.slice(from)).toEqual([LIST(workspace), READ(workspace, proposal)]);
+      await pause();
+      expect({ status: statusText(tab.host, proposal), controls: page(tab.host).controls,
+        editable: page(tab.host).editable, ...await after(workspace, transport, tab, calls, from) })
+        .toEqual({ status: CHANGED, controls: before.controls, editable: "true",
+          requests: [LIST(workspace), READ(workspace, proposal)], challenges: 0, commands: 0, calls: [], stored: [],
+          unexpected: [], failures: 0 });
+      expect(transport.authorEdits).toEqual([]);
+    });
+  } finally {
+    await test.close();
+  }
+});
+
+// Table 1, row 3: the Withdrawal has no text check. During a composition the text of the editor is not saved, so the
+// page projects no Proposal (stage1-view.tsx:1278-1282, block-proposal-display.tsx:468-470) while the card stays, and
+// the click is not eligible (withdraw-block-proposal.ts:279-280).
+it("Withdrawal: a click on a card that the page no longer projects shows the condition and then the changed sentence",
+  async () => {
+    const test = await openJournalAppendTestWorkspace();
+    const { workspace } = test;
+    const proposal = recoveryConflict(workspace);
+    const transport = transportFor(workspace, proposal, []);
+    try {
+      await display(workspace, [proposal], transport, async (tab, calls) => {
+        expect(statusText(tab.host, proposal)).toBe(RECOVERY);
+        await compose(tab.host);
+        const from = transport.requests.length;
+        await scriptClick(controlOf(tab.host, proposal, "撤回"));
+        await expect.poll(() => transport.requests.slice(from)).toEqual([LIST(workspace), READ(workspace, proposal)]);
+        await pause();
+        expect({ status: statusText(tab.host, proposal), ...await after(workspace, transport, tab, calls, from) })
+          .toEqual({ status: `${RECOVERY}${CHANGED}`, requests: [LIST(workspace), READ(workspace, proposal)],
+            challenges: 0, commands: 0, calls: [], stored: [], unexpected: [], failures: 0 });
+      }, projectedWhenSaved);
+    } finally {
+      await test.close();
+    }
+  });
+
+// Table 1, rows 4 and 5: the display projects the Proposal during the composition (`safeToProject: true`), so the
+// click passes the check of the card and stops at the input that is not complete (block-proposal-display.tsx:576,
+// :769).
+it.each([
+  { name: "Acceptance", label: "✓ 接受" },
+  { name: "Rejection", label: "× 拒绝" },
+])("$name: a click during an IME composition shows the sentence of the input that is not complete, with the "
+  + "requests and calls of 2e916820", async ({ label }) => {
+  const test = await openJournalAppendTestWorkspace();
+  const { workspace } = test;
+  const proposal = candidateFor(workspace);
+  const transport = transportFor(workspace, proposal, []);
+  try {
+    await display(workspace, [proposal], transport, async (tab, calls) => {
+      await compose(tab.host);
+      const from = transport.requests.length;
+      await scriptClick(controlOf(tab.host, proposal, label));
+      await expect.poll(() => calls).toContain("onDecisionEnd");
+      await pause();
+      expect({ status: statusText(tab.host, proposal), ...await after(workspace, transport, tab, calls, from) })
+        .toEqual({ status: INPUT, requests: [LIST(workspace), READ(workspace, proposal), LIST(workspace)],
+          challenges: 0, commands: 0,
+          calls: ["onAccepted false", "onDecisionEnd"], stored: [], unexpected: [], failures: 0 });
+    });
+  } finally {
+    await test.close();
+  }
+});
+
+// Table 1, rows 6 and 7: the flush of the click sends the typed text, and its Author Edit gets a 503
+// (block-proposal-display.tsx:578-581, :771-773).
+it.each([
+  { name: "Acceptance", label: "✓ 接受" },
+  { name: "Rejection", label: "× 拒绝" },
+])("$name: a click whose flush does not save the text shows the sentence of the unsaved text, with the requests and "
+  + "calls of 2e916820", async ({ label }) => {
+  const test = await openJournalAppendTestWorkspace();
+  const { workspace } = test;
+  const proposal = candidateFor(workspace);
+  const transport = transportFor(workspace, proposal, [], [], "503");
+  try {
+    await display(workspace, [proposal], transport, async (tab, calls) => {
+      await typeInParagraph(tab.host);
+      const from = transport.requests.length;
+      await userEvent.click(controlOf(tab.host, proposal, label));
+      await expect.poll(() => calls).toContain("onDecisionEnd");
+      await pause();
+      expect({ status: statusText(tab.host, proposal), authorEdits: transport.authorEdits,
+        ...await after(workspace, transport, tab, calls, from) })
+        .toEqual({ status: SAVE, authorEdits: ["challenge"], requests: [LIST(workspace), READ(workspace, proposal)],
+          challenges: 0, commands: 0, calls: ["onAccepted false", "onDecisionEnd"], stored: [], unexpected: [],
+          failures: 1 });
+    });
+  } finally {
+    await test.close();
+  }
+});
+
+// Table 1, row 8: the read of the copy fails (block-proposal-display.tsx:887-895).
+it("copy: a copy whose read fails shows the condition and then the sentence of the failed copy", async () => {
+  const test = await openJournalAppendTestWorkspace();
+  const { workspace } = test;
+  const proposal = recoveryConflict(workspace);
+  const transport = transportFor(workspace, proposal, []);
+  try {
+    await display(workspace, [proposal], transport, async (tab, calls) => {
+      transport.control.failRead = proposal.proposal_id;
+      const from = transport.requests.length;
+      await userEvent.click(controlOf(tab.host, proposal, "复制"));
+      await expect.poll(() => statusText(tab.host, proposal)).not.toBe(RECOVERY);
+      expect({ status: statusText(tab.host, proposal), ...await after(workspace, transport, tab, calls, from) })
+        .toEqual({ status: `${RECOVERY}${COPY_FAILED}`, requests: [], challenges: 0, commands: 0, calls: [],
+          stored: [], unexpected: [], failures: 0 });
+    });
+  } finally {
+    await test.close();
+  }
+});
+
+// Rule 3: a value of `decisionMessages` that is not one of the four sentences does not show in the branch of the
+// condition (proposal-decision-status.tsx:68-69). A conflicted Acceptance keeps its Operation pending.
+it("a settled sentence of a Proposal whose Operation stays pending does not show on its status line, as on "
+  + "2e916820", async () => {
+  const test = await openJournalAppendTestWorkspace();
+  const { workspace } = test;
+  const proposal = candidateFor(workspace);
+  const transport = transportFor(workspace, proposal, [accepted({ kind: "conflicted" })]);
+  try {
+    await display(workspace, [proposal], transport, async (tab, calls) => {
+      await scriptClick(controlOf(tab.host, proposal, "✓ 接受"));
+      await expect.poll(() => calls).toContain("onDecisionEnd");
+      await expect.poll(() => transport.requests.at(-1)).toBe(READ(workspace, proposal));
+      await pause();
+      expect({ status: statusText(tab.host, proposal), commands: transport.commands.length,
+        unexpected: transport.unexpected }).toEqual({ status: null, commands: 1, unexpected: [] });
+    });
+  } finally {
+    await test.close();
+  }
+});
+
+// Table 3: a click that the page does not refuse removes the sentence at the click, before its command goes out. The
+// resolved Rejection then closes the Proposal.
+it("a later Rejection click that the page does not refuse removes the sentence of the failed copy", async () => {
+  const test = await openJournalAppendTestWorkspace();
+  const { workspace } = test;
+  const proposal = recoveryConflict(workspace);
+  const transport = transportFor(workspace, proposal, [rejected({ kind: "resolved" })]);
+  try {
+    await display(workspace, [proposal], transport, async (tab, calls) => {
+      transport.control.failRead = proposal.proposal_id;
+      await userEvent.click(controlOf(tab.host, proposal, "复制"));
+      await expect.poll(() => statusText(tab.host, proposal)).toBe(`${RECOVERY}${COPY_FAILED}`);
+      transport.control.hold = "rejections";
+      await scriptClick(controlOf(tab.host, proposal, "× 拒绝"));
+      await expect.poll(() => transport.control.held.length).toBe(1);
+      const during = statusText(tab.host, proposal);
+      transport.control.hold = undefined;
+      transport.release();
+      await expect.poll(() => calls).toContain("onDecisionEnd");
+      await quiet(transport);
+      expect({ during, after: statusText(tab.host, proposal), commands: transport.commands.length,
+        unexpected: transport.unexpected }).toEqual({ during: RECOVERY, after: null, commands: 1, unexpected: [] });
+    });
+  } finally {
+    await test.close();
+  }
+});
+
+// Table 3: a copy that succeeds is a click that the page does not refuse. The sentence of the copy that succeeds
+// shows as on 2e916820 (proposal-decision-status.tsx:84-85).
+it("a copy that succeeds removes the sentence of the failed copy and shows the copy sentence after the condition",
+  async () => {
+    await updateClipboardPermission({ action: "grant" });
+    const test = await openJournalAppendTestWorkspace();
+    const { workspace } = test;
+    const proposal = recoveryConflict(workspace);
+    const transport = transportFor(workspace, proposal, []);
+    try {
+      await display(workspace, [proposal], transport, async (tab) => {
+        transport.control.failRead = proposal.proposal_id;
+        await userEvent.click(controlOf(tab.host, proposal, "复制"));
+        await expect.poll(() => statusText(tab.host, proposal)).toBe(`${RECOVERY}${COPY_FAILED}`);
+        await userEvent.click(controlOf(tab.host, proposal, "复制"));
+        await expect.poll(() => statusText(tab.host, proposal)).toBe(`${RECOVERY}${COPIED}`);
+        expect(transport.unexpected).toEqual([]);
+      });
+    } finally {
+      await test.close();
+    }
+  });
+
+// Table 3: a click that the page refuses puts its own sentence in the place of the earlier one.
+it("a refused Withdrawal click after a failed copy shows its own sentence in the place of the copy sentence",
+  async () => {
+    const test = await openJournalAppendTestWorkspace();
+    const { workspace } = test;
+    const proposal = recoveryConflict(workspace);
+    const transport = transportFor(workspace, proposal, []);
+    try {
+      await display(workspace, [proposal], transport, async (tab) => {
+        transport.control.failRead = proposal.proposal_id;
+        await userEvent.click(controlOf(tab.host, proposal, "复制"));
+        await expect.poll(() => statusText(tab.host, proposal)).toBe(`${RECOVERY}${COPY_FAILED}`);
+        await compose(tab.host);
+        await scriptClick(controlOf(tab.host, proposal, "撤回"));
+        await expect.poll(() => statusText(tab.host, proposal)).toBe(`${RECOVERY}${CHANGED}`);
+        expect({ commands: transport.commands.length, unexpected: transport.unexpected })
+          .toEqual({ commands: 0, unexpected: [] });
+      }, projectedWhenSaved);
+    } finally {
+      await test.close();
+    }
+  });
+
+/**
+ * A Chapter with two Blocks: a Proposal to accept or reject at the first Block, and a second Proposal with a recovery
+ * conflict at the second Block whose copy failed. `check` gets the display after the failed copy.
+ */
+async function twoProposals(plans: Planned[], check: (tab: Tab, transport: Transport, first: Proposal,
+  second: Proposal, calls: string[]) => Promise<void>) {
+  const test = await openTwoBlockWorkspace();
+  const { workspace } = test;
+  const first = candidateFor(workspace);
+  const second = secondRecoveryConflict(workspace);
+  const transport = transportFor(workspace, first, plans, [second]);
+  try {
+    await display(workspace, [first, second], transport, async (tab, calls) => {
+      transport.control.failRead = second.proposal_id;
+      await userEvent.click(controlOf(tab.host, second, "复制"));
+      await expect.poll(() => statusText(tab.host, second)).toBe(`${RECOVERY}${COPY_FAILED}`);
+      await check(tab, transport, first, second, calls);
+    });
+  } finally {
+    await test.close();
+  }
+}
+
+// Table 3 and rule 2: a click that returns because another decision of the display runs is not a refusal
+// (block-proposal-display.tsx:869).
+it("a Withdrawal click while a decision of another Proposal runs keeps the sentence of the failed copy", async () => {
+  await twoProposals([rejected({ kind: "resolved" })], async (tab, transport, first, second, calls) => {
+    transport.control.hold = "rejections";
+    await scriptClick(controlOf(tab.host, first, "× 拒绝"));
+    await expect.poll(() => transport.control.held.length).toBe(1);
+    await scriptClick(controlOf(tab.host, second, "撤回"));
+    await pause();
+    const during = statusText(tab.host, second);
+    transport.control.hold = undefined;
+    transport.release();
+    await expect.poll(() => calls).toContain("onDecisionEnd");
+    expect({ during, after: statusText(tab.host, second), commands: transport.commands.map(({ route }) => route),
+      unexpected: transport.unexpected }).toEqual({ during: `${RECOVERY}${COPY_FAILED}`,
+      after: `${RECOVERY}${COPY_FAILED}`, commands: ["rejections"], unexpected: [] });
+  });
+});
+
+// Table 3: the sentence belongs to its Proposal.
+it("a decision on another Proposal keeps the sentence of the failed copy", async () => {
+  await twoProposals([rejected({ kind: "resolved" })], async (tab, transport, first, second, calls) => {
+    await scriptClick(controlOf(tab.host, first, "× 拒绝"));
+    await expect.poll(() => calls).toContain("onDecisionEnd");
+    await pause();
+    expect({ first: statusText(tab.host, first), second: statusText(tab.host, second),
+      commands: transport.commands.map(({ route }) => route), unexpected: transport.unexpected })
+      .toEqual({ first: null, second: `${RECOVERY}${COPY_FAILED}`, commands: ["rejections"], unexpected: [] });
+  });
+});
+
+// Table 3: the end of the display removes the sentence. A Chapter switch makes a new display (stage1-view.tsx:1256).
+it("a new display of the Proposal shows no sentence of a refused click of an earlier display", async () => {
+  const test = await openJournalAppendTestWorkspace();
+  const { workspace } = test;
+  const proposal = recoveryConflict(workspace);
+  const transport = transportFor(workspace, proposal, []);
+  try {
+    let first: string | null = null;
+    await display(workspace, [proposal], transport, async (tab) => {
+      transport.control.failRead = proposal.proposal_id;
+      await userEvent.click(controlOf(tab.host, proposal, "复制"));
+      await expect.poll(() => transport.control.failRead).toBe(undefined);
+      await pause();
+      first = statusText(tab.host, proposal);
+    });
+    await display(workspace, [proposal], transport, async (tab) => {
+      await expect.poll(() => statusText(tab.host, proposal)).toBe(RECOVERY);
+      expect({ first, unexpected: transport.unexpected }).toEqual({ first: `${RECOVERY}${COPY_FAILED}`,
+        unexpected: [] });
+    });
+  } finally {
+    await test.close();
+  }
+});
+
+// Rule 1, pin: with a pending Acceptance, the status line shows the value of `decisionMessages` with the retry control
+// (proposal-decision-status.tsx:63), also one of the four sentences, before and during a click on the retry control,
+// as on 2e916820. A second tab of the author sent the Acceptance and got no answer: the first tab finds its stored
+// record at the read after its own refused click.
+it("a Proposal with a pending Acceptance shows the sentence of a refused click with the retry control, before and "
+  + "during the retry, as on 2e916820", async () => {
+  const test = await openJournalAppendTestWorkspace();
+  const { workspace } = test;
+  const proposal = candidateFor(workspace);
+  // The flow sends the command again after a send with no answer: two sends with no answer leave the stored record.
+  const transport = transportFor(workspace, proposal, [accepted("lost"), accepted("lost"), accepted({ kind: "applied" })]);
+  try {
+    await display(workspace, [proposal], transport, async (tab) => {
+      await display(workspace, [proposal], transport, async (other, calls) => {
+        await scriptClick(controlOf(other.host, proposal, "✓ 接受"));
+        await expect.poll(() => calls).toContain("onDecisionEnd");
+      });
+      await compose(tab.host, proposal);
+      await scriptClick(controlOf(tab.host, proposal, "✓ 接受"));
+      await applyImeComposition({ operation: "cancel" });
+      const retryPage = (disabled: boolean) => ({ text: `${CHANGED}重试接受`,
+        buttons: [["重试接受", disabled]] });
+      const shown = () => ({ text: statusText(tab.host, proposal), buttons: [...tab.host.querySelectorAll<
+        HTMLButtonElement>(`[data-proposal-decision="${proposal.proposal_id}"] button`)]
+        .map((button) => [button.textContent, button.disabled]) });
+      await expect.poll(shown).toEqual(retryPage(false));
+      transport.control.hold = "acceptances";
+      await scriptClick(controlOf(tab.host, proposal, "重试接受", "status"));
+      await expect.poll(() => transport.control.held.length).toBe(1);
+      const during = shown();
+      transport.control.hold = undefined;
+      transport.release();
+      await expect.poll(() => statusText(tab.host, proposal)).toBe(null);
+      expect({ during, commands: transport.commands.length, unexpected: transport.unexpected })
+        .toEqual({ during: retryPage(true), commands: 3, unexpected: [] });
+    });
+  } finally {
+    await test.close();
+  }
+});

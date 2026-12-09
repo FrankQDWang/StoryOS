@@ -3,43 +3,11 @@ import { expect, it } from "vitest";
 import type { AcceptProposalRequest, RejectProposalOperationsRequest }
   from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import proposalFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-proposal.json";
-import { openEditorWorkspace } from "../../src/editor-session.ts";
-import { proposalTransport, renderTab, withActEnvironment, type Proposal } from "./proposal-display-harness.ts";
-import { BLOCK, SESSION, createBrowserScenario, deleteJournal, jsonResponse, requireEditorReady } from "./scenario.ts";
+import { SECOND_BLOCK, openTwoBlockWorkspace, proposalTransport, renderTab, withActEnvironment, type Proposal }
+  from "./proposal-display-harness.ts";
+import { BLOCK, jsonResponse } from "./scenario.ts";
 
-const SECOND_BLOCK = "018f0000-0000-7001-8000-0000000000b2";
 const JOINED_OPERATION = "018f0000-0000-7001-8000-000000000b09";
-
-// A Chapter with two Blocks, and the writer workspace of its editor session.
-async function openTwoBlockWorkspace() {
-  const scenario = createBrowserScenario();
-  const revision = { ...scenario.chapter.chapter.current_revision, body: "Base\nSecond", blocks: [
-    { manuscript_block_id: BLOCK, block_kind: "paragraph" as const, text: "Base" },
-    { manuscript_block_id: SECOND_BLOCK, block_kind: "paragraph" as const, text: "Second" },
-  ] };
-  scenario.chapter.chapter.current_revision = revision;
-  scenario.session.base_snapshot.materialized_revision = revision;
-  scenario.session.base_snapshot.materialized_payload_digest.value_hex_lowercase = [...new Uint8Array(
-    await crypto.subtle.digest("SHA-256", new TextEncoder().encode(revision.body)))]
-    .map((n) => n.toString(16).padStart(2, "0")).join("");
-  const fetchImpl: typeof fetch = async (input) => {
-    const path = new URL(input instanceof Request ? input.url : input).pathname;
-    if (path.endsWith("/anti-forgery-challenges")) {
-      return jsonResponse({ nonce: "a".repeat(64), expires_at: "2026-12-13T08:05:00.000Z",
-        limit_profile_revision: "storyos.foundation.absolute.v1" });
-    }
-    if (path.endsWith("/editor-sessions")) return jsonResponse(scenario.session);
-    if (path.endsWith(`/editor-sessions/${SESSION}`)) {
-      return jsonResponse({ ...scenario.session, schema_id: "storyos.query.editor-session.response.v2" });
-    }
-    throw new Error(`Unexpected request ${path}`);
-  };
-  await deleteJournal(scenario.journalName);
-  const workspace = await openEditorWorkspace({ baseUrl: location.origin, project: scenario.project,
-    chapter: scenario.chapter, profile: scenario.profile, fetchImpl });
-  requireEditorReady(workspace);
-  return { workspace, async close() { workspace.database.close(); await deleteJournal(scenario.journalName); } };
-}
 
 // ADR 0071: a grown Proposal has one Operation on each of the two Blocks and the atomic bundle policy.
 function grownProposal(workspace: Awaited<ReturnType<typeof openTwoBlockWorkspace>>["workspace"]): Proposal {

@@ -3,12 +3,11 @@ import { afterEach, expect, it, vi } from "vitest";
 
 import type { TimerHandle } from "../../src/challenge-admission-wait.ts";
 import type { EditorReadyState } from "../../src/editor-types.ts";
-import { requestResult } from "../../src/indexed-db-request.ts";
 import { decisionLockName } from "../../src/proposal-decision-flow.ts";
 import { accepted, rejected, server, withdrawn, type Answer, type ChallengeAnswer, type Planned }
   from "./decision-page-fake.ts";
 import { openJournalAppendTestWorkspace } from "./local-edit-journal-append-fixture.ts";
-import { candidateFor, page, renderTab, withActEnvironment, type Proposal } from "./proposal-display-harness.ts";
+import { candidateFor, page, renderTab, stored, withActEnvironment, type Proposal } from "./proposal-display-harness.ts";
 
 // #2188: the page of a decision whose Command Challenge gets a 429. The display gives its own timers to the wait of
 // each call, so each test sees each timer of the wait and fires it.
@@ -98,15 +97,6 @@ function heldTimers() {
 const globalWaits = vi.spyOn(globalThis, "setTimeout");
 afterEach(() => { globalWaits.mockClear(); });
 const globalWaitCount = () => globalWaits.mock.calls.filter(([, timeout]) => timeout === SECONDS * 1000).length;
-
-/** The stored decision records: each flight of the Journal and each Withdrawal record. */
-async function stored(workspace: EditorReadyState): Promise<string[]> {
-  const rows = await requestResult(workspace.database.transaction("metadata", "readonly").objectStore("metadata")
-    .getAll()) as { key?: unknown; journal_submission_group_id?: unknown; settlement?: string; nonce?: string }[];
-  const flight = (row: (typeof rows)[number]) => typeof row.journal_submission_group_id === "string";
-  return rows.filter((row) => flight(row) || (typeof row.key === "string" && row.key.startsWith("withdraw:")))
-    .map((row) => `${flight(row) ? "flight" : "withdrawal"} ${row.settlement}${row.nonce === undefined ? "" : " nonce"}`);
-}
 
 /** The status line of the Proposal, and whether each of its buttons is disabled. */
 const statusButtons = (host: HTMLElement, proposal: Proposal) => [...host.querySelectorAll<HTMLButtonElement>(

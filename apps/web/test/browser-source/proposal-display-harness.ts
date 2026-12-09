@@ -5,7 +5,10 @@ import type { AcceptProposalResponse } from "../../../../generated/typescript/st
 import { BlockProposalDisplay, type ProposalLocator } from "../../src/block-proposal-display.tsx";
 import { createEditorSessionWritingController } from "../../src/editor-session-writing.ts";
 import type { EditorReadyState } from "../../src/editor-types.ts";
-import { jsonResponse, withOpenProposalList, type OpenProposalListAnswer } from "./scenario.ts";
+import { requestResult } from "../../src/indexed-db-request.ts";
+import { openEditorWorkspace } from "../../src/editor-session.ts";
+import { BLOCK, SESSION, createBrowserScenario, deleteJournal, jsonResponse, requireEditorReady, withOpenProposalList,
+  type OpenProposalListAnswer } from "./scenario.ts";
 
 export type Proposal = typeof proposalFixture.proposal;
 
@@ -81,4 +84,46 @@ export function proposalTransport(workspace: EditorReadyState, proposal: Proposa
     return response;
   };
   return { fetchImpl, reads, listAnswers: () => listAnswers };
+}
+
+/** The stored decision records: each flight of the Journal and each Withdrawal record. */
+export async function stored(workspace: EditorReadyState): Promise<string[]> {
+  const rows = await requestResult(workspace.database.transaction("metadata", "readonly").objectStore("metadata")
+    .getAll()) as { key?: unknown; journal_submission_group_id?: unknown; settlement?: string; nonce?: string }[];
+  const flight = (row: (typeof rows)[number]) => typeof row.journal_submission_group_id === "string";
+  return rows.filter((row) => flight(row) || (typeof row.key === "string" && row.key.startsWith("withdraw:")))
+    .map((row) => `${flight(row) ? "flight" : "withdrawal"} ${row.settlement}${row.nonce === undefined ? "" : " nonce"}`);
+}
+
+export const SECOND_BLOCK = "018f0000-0000-7001-8000-0000000000b2";
+
+// A Chapter with two Blocks, and the writer workspace of its editor session.
+export async function openTwoBlockWorkspace() {
+  const scenario = createBrowserScenario();
+  const revision = { ...scenario.chapter.chapter.current_revision, body: "Base\nSecond", blocks: [
+    { manuscript_block_id: BLOCK, block_kind: "paragraph" as const, text: "Base" },
+    { manuscript_block_id: SECOND_BLOCK, block_kind: "paragraph" as const, text: "Second" },
+  ] };
+  scenario.chapter.chapter.current_revision = revision;
+  scenario.session.base_snapshot.materialized_revision = revision;
+  scenario.session.base_snapshot.materialized_payload_digest.value_hex_lowercase = [...new Uint8Array(
+    await crypto.subtle.digest("SHA-256", new TextEncoder().encode(revision.body)))]
+    .map((n) => n.toString(16).padStart(2, "0")).join("");
+  const fetchImpl: typeof fetch = async (input) => {
+    const path = new URL(input instanceof Request ? input.url : input).pathname;
+    if (path.endsWith("/anti-forgery-challenges")) {
+      return jsonResponse({ nonce: "a".repeat(64), expires_at: "2026-12-13T08:05:00.000Z",
+        limit_profile_revision: "storyos.foundation.absolute.v1" });
+    }
+    if (path.endsWith("/editor-sessions")) return jsonResponse(scenario.session);
+    if (path.endsWith(`/editor-sessions/${SESSION}`)) {
+      return jsonResponse({ ...scenario.session, schema_id: "storyos.query.editor-session.response.v2" });
+    }
+    throw new Error(`Unexpected request ${path}`);
+  };
+  await deleteJournal(scenario.journalName);
+  const workspace = await openEditorWorkspace({ baseUrl: location.origin, project: scenario.project,
+    chapter: scenario.chapter, profile: scenario.profile, fetchImpl });
+  requireEditorReady(workspace);
+  return { workspace, async close() { workspace.database.close(); await deleteJournal(scenario.journalName); } };
 }
