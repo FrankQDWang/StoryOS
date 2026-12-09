@@ -196,9 +196,9 @@ async function decideLocked(kind: DecisionKind, target: DecisionTarget, values: 
   let flight = await readFlight(workspace.database, key);
   if (flight !== undefined && flight.command_kind !== kind.command) throw new Error(kind.unresolved);
   // The one read of the stored form of b277a50e for an HTTP error answer with no proof: the flight `known_problem`
-  // with a `problem`. That answer proves nothing, so the flight becomes `delivery_unknown` before each other step, and
-  // its group follows it (#2186 rule 4).
-  if (flight !== undefined && ((flight.settlement as string) === "known_problem" || "problem" in flight)) {
+  // with a `problem` (b277a50e wrote the two together). That answer proves nothing, so the flight becomes
+  // `delivery_unknown` with no `problem` before each other step, and its group follows it (#2186 rule 4).
+  if (flight !== undefined && (flight.settlement as string) === "known_problem") {
     const { problem: _problem, ...stored } = flight as DecisionFlight & { problem?: unknown };
     flight = { ...stored, settlement: "delivery_unknown" };
     await writeFlight(workspace.database, flight);
