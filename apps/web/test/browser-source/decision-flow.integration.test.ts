@@ -393,7 +393,7 @@ it.each(["Acceptance", "Rejection"] as const)("reads the flight of a %s retry in
     await run(kind, workspace, server.fetchImpl, {}).catch(() => undefined);
     const prefix = `${name === "Acceptance" ? "acceptance" : "rejection"}:${workspace.partition.journal_partition_id}:`;
     const [flight] = await rows<DecisionFlight[]>(workspace.database.transaction("metadata", "readonly")
-      .objectStore("metadata").getAll(IDBKeyRange.bound(prefix, `${prefix}￿`)));
+      .objectStore("metadata").getAll(IDBKeyRange.bound(prefix, `${prefix}\uffff`)));
     // Another tab holds the lock of the decision and settles the decision before it gives the lock back.
     const lock = `storyos-decision:${workspace.partition.journal_partition_id}:${PROPOSAL}`;
     let release!: () => void;
@@ -415,6 +415,28 @@ it.each(["Acceptance", "Rejection"] as const)("reads the flight of a %s retry in
     expect({ result: await retry, sent: server.sent.slice(from), unexpected: server.unexpected })
       .toEqual({ result: `throws ${name} recovery is not available`, sent: [], unexpected: [] });
   } finally {
+    await test.close();
+  }
+});
+
+it("rejects the promise of each first call and retry with the message of its kind when the browser has no lock "
+  + "manager", async () => {
+  const test = await openJournalAppendTestWorkspace();
+  Object.defineProperty(navigator, "locks", { value: undefined, configurable: true });
+  try {
+    const server = fakeServer(test.workspace);
+    const results = (["Acceptance", "Rejection"] as const).flatMap((name) => [{}, { call: "retry" as const }]
+      .map((step) => {
+        let promise: Promise<unknown>;
+        try { promise = run(KINDS[name], test.workspace, server.fetchImpl, step); } catch { return `${name} throws`; }
+        return promise.then(() => `${name} returns`, (error: unknown) =>
+          `${name} rejects: ${error instanceof Error ? error.message : String(error)}`);
+      }));
+    expect({ results: await Promise.all(results), sent: server.sent, unexpected: server.unexpected }).toEqual({
+      results: ["Acceptance", "Acceptance", "Rejection", "Rejection"].map((name) =>
+        `${name} rejects: Protected ${name} transport lock is unavailable`), sent: [], unexpected: [] });
+  } finally {
+    Reflect.deleteProperty(navigator, "locks");
     await test.close();
   }
 });

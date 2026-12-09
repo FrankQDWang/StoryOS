@@ -1,13 +1,12 @@
-import { acceptProposal, createProjectCommandChallenge, digestAcceptProposal, digestRejectProposalOperations,
-  getProposal, rejectProposalOperations, StoryOSProtocolError }
+import { acceptProposal, createProjectCommandChallenge, getProposal, rejectProposalOperations, StoryOSProtocolError }
   from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import type { AcceptProposalRequest, AcceptProposalResponse, DigestValue, ProjectScope,
   RejectProposalOperationsRequest, RejectProposalOperationsResponse }
   from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { RELEASE_1_PROTOCOL_PROFILE } from "../../../generated/typescript/storyos-public-release-1/release-profile.mjs";
 import { beginAcceptanceAttempt, finishAcceptanceAttempt } from "./acceptance-transport.ts";
-import { createFlight, decisionInput, decisionMembers, decisionReference, decisionRoute,
-  parsePreAdmissionAcceptanceProblem, readAcceptanceJournal, readFlight, writeFlight,
+import { createFlight, decisionInput, decisionMembers, decisionPrefix, decisionReference, decisionRoute,
+  decisionSchema, digestDecision, parsePreAdmissionAcceptanceProblem, readAcceptanceJournal, readFlight, writeFlight,
   type AcceptanceRefusal, type AcceptanceSettlement, type DecisionFlight, type RejectionSettlement }
   from "./acceptance-journal.ts";
 import { SECURITY_POLICY_REVISION, uuidV7 } from "./client-identity.ts";
@@ -36,15 +35,15 @@ type Acknowledgement = { schema_id: string; correlation_id: string; command_id: 
     proposal_id: string; proposal_revision_id: string; idempotency_key: string; command_digest: DigestValue } };
 type Input = ReturnType<typeof decisionInput>;
 
-/** The data of one kind of decision: what the two commands need, and nothing else. */
+/**
+ * The data of one kind of decision that the Local Edit Journal does not have. The Journal gives the key prefix, the
+ * request schema, the digest, and the route of each command kind.
+ */
 type DecisionKind = {
   command: DecisionFlight["command_kind"];
-  prefix: "acceptance" | "rejection";
   word: "Acceptance" | "Rejection";
   unresolved: string;
-  schema: string;
   request(values: DecisionValues, workspace: EditorReadyState, correlationId: string): DecisionFlight["request"];
-  digest(request: DecisionFlight["request"], cryptoImpl: Crypto): Promise<DigestValue>;
   send(options: { baseUrl: string; projectId: string; proposalId: string; fetchImpl: typeof fetch;
     idempotencyKey: string; antiForgery: string; request: DecisionFlight["request"] }): Promise<DecisionResponse>;
   /** The terms of the check of an answer that only this kind has. */
@@ -57,9 +56,8 @@ type DecisionKind = {
 const clientContractRevision = () => RELEASE_1_PROTOCOL_PROFILE.release_identity.web_client_contract_revision;
 
 const ACCEPTANCE: DecisionKind = {
-  command: "acceptProposal", prefix: "acceptance", word: "Acceptance",
+  command: "acceptProposal", word: "Acceptance",
   unresolved: "A prior Acceptance decision is unresolved. Reload and inspect its result.",
-  schema: "storyos.command.accept-proposal.request.v1",
   request: (values, workspace, correlationId): AcceptProposalRequest => ({
     command_schema: "storyos.command.accept-proposal.request.v1",
     accept_proposal_input: {
@@ -73,7 +71,6 @@ const ACCEPTANCE: DecisionKind = {
       correlation_id: correlationId,
     },
   }),
-  digest: (request, cryptoImpl) => digestAcceptProposal(request as AcceptProposalRequest, cryptoImpl),
   send: (options) => acceptProposal({ ...options, request: options.request as AcceptProposalRequest }),
   answers: (response, input) => {
     const accepted = response as AcceptProposalResponse;
@@ -86,9 +83,8 @@ const ACCEPTANCE: DecisionKind = {
 };
 
 const REJECTION: DecisionKind = {
-  command: "rejectProposalOperations", prefix: "rejection", word: "Rejection",
+  command: "rejectProposalOperations", word: "Rejection",
   unresolved: "A prior Rejection decision is unresolved",
-  schema: "storyos.command.reject-proposal-operations.request.v1",
   request: (values, workspace, correlationId): RejectProposalOperationsRequest => ({
     command_schema: "storyos.command.reject-proposal-operations.request.v1",
     reject_proposal_operations_input: {
@@ -102,8 +98,6 @@ const REJECTION: DecisionKind = {
       correlation_id: correlationId,
     },
   }),
-  digest: (request, cryptoImpl) =>
-    digestRejectProposalOperations(request as RejectProposalOperationsRequest, cryptoImpl),
   send: (options) => rejectProposalOperations({ ...options,
     request: options.request as RejectProposalOperationsRequest }),
   answers: (response, input) => {
@@ -136,7 +130,8 @@ export function retryPendingDisplayedRejection(options: DecisionTarget): Promise
   return retry(REJECTION, options) as Promise<RejectProposalOperationsResponse>;
 }
 
-function locked<T>(kind: DecisionKind, target: DecisionTarget, action: () => Promise<T>): Promise<T> {
+/** An `async` function, so that each call gives a promise also when the browser has no lock manager. */
+async function locked<T>(kind: DecisionKind, target: DecisionTarget, action: () => Promise<T>): Promise<T> {
   if (globalThis.navigator?.locks === undefined) {
     throw new Error(`Protected ${kind.word} transport lock is unavailable`);
   }
@@ -150,9 +145,9 @@ function decide(kind: DecisionKind, target: DecisionTarget, values: DecisionValu
 /** Sends again the one stored decision of this kind of the Proposal. The read of the flight is inside the lock. */
 function retry(kind: DecisionKind, target: DecisionTarget): Promise<DecisionResponse> {
   return locked(kind, target, async () => {
-    const prefix = `${kind.prefix}:${target.workspace.partition.journal_partition_id}:${target.proposalId}:`;
+    const prefix = `${decisionPrefix(kind.command)}:${target.workspace.partition.journal_partition_id}:${target.proposalId}:`;
     const request = target.workspace.database.transaction("metadata", "readonly")
-      .objectStore("metadata").getAll(IDBKeyRange.bound(prefix, `${prefix}￿`));
+      .objectStore("metadata").getAll(IDBKeyRange.bound(prefix, `${prefix}\uffff`));
     const flights = await new Promise<DecisionFlight[]>((resolve, reject) => {
       request.onsuccess = () => resolve(request.result as DecisionFlight[]);
       request.onerror = () => reject(request.error ?? new Error(`${kind.word} record read failed`));
@@ -181,7 +176,7 @@ async function decideLocked(kind: DecisionKind, target: DecisionTarget, values: 
   Promise<DecisionResponse> {
   const { workspace } = target;
   const partition = workspace.partition;
-  const key = `${kind.prefix}:${partition.journal_partition_id}:${target.proposalId}:${values.proposalRevisionId}:${values.operationIds.join(",")}`;
+  const key = `${decisionPrefix(kind.command)}:${partition.journal_partition_id}:${target.proposalId}:${values.proposalRevisionId}:${values.operationIds.join(",")}`;
   let flight = await readFlight(workspace.database, key);
   if (flight !== undefined && flight.command_kind !== kind.command) throw new Error(kind.unresolved);
   let journal = await readAcceptanceJournal(workspace);
@@ -219,7 +214,8 @@ async function decideLocked(kind: DecisionKind, target: DecisionTarget, values: 
       command_kind: kind.command,
       author_visible_decision_ref: decisionReference(target.proposalId, values.proposalRevisionId,
         values.operationIds),
-      frozen_request_digest: await kind.digest(request, target.cryptoImpl),
+      frozen_request_digest: await digestDecision({ command_kind: kind.command, request } as DecisionFlight,
+        target.cryptoImpl),
       settlement: "frozen",
       proposalId: target.proposalId,
       idempotencyKey: uuidV7(target.cryptoImpl),
@@ -246,7 +242,7 @@ async function decideLocked(kind: DecisionKind, target: DecisionTarget, values: 
     || JSON.stringify(flight.project_scope) !== JSON.stringify(partition.project_scope)
     || flight.editor_session_id !== partition.editor_session_id
     || input.editor_session_id !== partition.editor_session_id
-    || flight.request.command_schema !== kind.schema
+    || flight.request.command_schema !== decisionSchema(kind.command)
     || input.proposal_revision_id !== values.proposalRevisionId
     || input.validation_receipt_id !== values.validationReceiptId
     || JSON.stringify(input.selected_operation_ids) !== JSON.stringify(values.operationIds)
@@ -255,7 +251,7 @@ async function decideLocked(kind: DecisionKind, target: DecisionTarget, values: 
     || JSON.stringify(decisionMembers(flight.author_visible_decision_ref)) !== JSON.stringify(values.operationIds)
     || flight.author_visible_decision_ref.revision_id !== values.proposalRevisionId
     || JSON.stringify(flight.frozen_request_digest)
-      !== JSON.stringify(await kind.digest(flight.request, target.cryptoImpl))) {
+      !== JSON.stringify(await digestDecision(flight, target.cryptoImpl))) {
     throw new Error(kind.unresolved);
   }
   const projectId = partition.project_scope.project_id;

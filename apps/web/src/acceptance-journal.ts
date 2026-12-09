@@ -62,7 +62,7 @@ export function decisionRoute(kind: DecisionFlight["command_kind"]): string {
   return `/api/v1/projects/{project_id}/proposals/{proposal_id}/${kind === "acceptProposal"
     ? "acceptances" : "rejections"}`;
 }
-function decisionSchema(kind: DecisionFlight["command_kind"]): string {
+export function decisionSchema(kind: DecisionFlight["command_kind"]): string {
   return kind === "acceptProposal" ? "storyos.command.accept-proposal.request.v1"
     : "storyos.command.reject-proposal-operations.request.v1";
 }
@@ -72,10 +72,10 @@ export function decisionDigestProfile(kind: DecisionFlight["command_kind"]): str
 }
 const MAX_ACCEPTANCE_RECORDS = 2400;
 
-function decisionPrefix(flight: DecisionFlight): string {
-  return flight.command_kind === "acceptProposal" ? "acceptance" : "rejection";
+export function decisionPrefix(kind: DecisionFlight["command_kind"]): "acceptance" | "rejection" {
+  return kind === "acceptProposal" ? "acceptance" : "rejection";
 }
-function digestDecision(flight: DecisionFlight, cryptoImpl: Crypto): Promise<DigestValue> {
+export function digestDecision(flight: DecisionFlight, cryptoImpl: Crypto): Promise<DigestValue> {
   return flight.command_kind === "acceptProposal"
     ? digestAcceptProposal(flight.request, cryptoImpl)
     : digestRejectProposalOperations(flight.request, cryptoImpl);
@@ -505,7 +505,7 @@ export async function createFlight(workspace: EditorReadyState,
   const requestDigest = await digestDecision(flight as DecisionFlight, workspace.cryptoImpl);
   const input = decisionInput(flight as DecisionFlight);
   if (JSON.stringify(requestDigest) !== JSON.stringify(flight.frozen_request_digest)
-    || flight.key !== `${decisionPrefix(flight as DecisionFlight)}:${flight.journal_partition_id}:${flight.proposalId}:${flight.author_visible_decision_ref.revision_id}:${decisionMembers(flight.author_visible_decision_ref).join(",")}`
+    || flight.key !== `${decisionPrefix(flight.command_kind)}:${flight.journal_partition_id}:${flight.proposalId}:${flight.author_visible_decision_ref.revision_id}:${decisionMembers(flight.author_visible_decision_ref).join(",")}`
     || flight.request.command_schema !== decisionSchema(flight.command_kind)
     || input.selected_operation_ids.length === 0
     || flight.author_visible_decision_ref.proposal_id !== flight.proposalId
@@ -551,7 +551,7 @@ async function commitFlight(workspace: EditorReadyState,
   const metadata = transaction.objectStore("metadata");
   const sequenceRequest = metadata.get("local_intent_sequence");
   const schemaRequest = metadata.get("schema");
-  const prefix = `${decisionPrefix(flight as DecisionFlight)}:${flight.journal_partition_id}:${flight.proposalId}:`;
+  const prefix = `${decisionPrefix(flight.command_kind)}:${flight.journal_partition_id}:${flight.proposalId}:`;
   const pendingRequest = metadata.getAllKeys(IDBKeyRange.bound(prefix, `${prefix}\uffff`));
   const otherPrefix = `${flight.command_kind === "acceptProposal" ? "rejection" : "acceptance"}:${flight.journal_partition_id}:${flight.proposalId}:`;
   const otherPendingRequest = metadata.getAllKeys(IDBKeyRange.bound(otherPrefix,
