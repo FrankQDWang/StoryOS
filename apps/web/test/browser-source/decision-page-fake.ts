@@ -273,7 +273,7 @@ export const REFUSED: [string, true | undefined, (fetchImpl: typeof fetch, urls:
 ];
 const CHALLENGE_BODY = JSON.stringify({ method: "POST", route_template: COMMANDS.acceptances.template,
   command_schema: COMMANDS.acceptances.schema, canonical_command_digest: { algorithm: "sha256",
-    profile: "storyos.command.accept-proposal.jcs.v1", value_hex_lowercase: "a".repeat(64) },
+    profile: "storyos.command.acceptProposal.jcs.v1", value_hex_lowercase: "a".repeat(64) },
   idempotency_key: "018f0000-0000-7001-8000-000000000999" });
 
 /**

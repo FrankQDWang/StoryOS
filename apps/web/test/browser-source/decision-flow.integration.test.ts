@@ -35,7 +35,7 @@ const OTHER_VALUE = id(6);
  * `receipt.result`. `number result` has the number 1 as `receipt.result` and as the kind of `effect`. `saved 503` is a
  * fetch that throws the HTTP 503 error of an earlier command, `revoked` is a fetch that throws a revoked `Proxy`, and
  * `unreadable body` is an HTTP 200 answer whose body read fails with a `TypeError`. `ok` settles with the effect
- * `conflicted` for an Acceptance and `resolved` for a Rejection; `ok applied`, `ok invalid`, `ok conflicted`, and
+ * `refused` (`stale_proposal_revision`) for an Acceptance and `resolved` for a Rejection; `ok applied`, `ok invalid`, `ok conflicted`, and
  * `ok refused` settle with the effect that they name (#2183). The answers of `SERVER_ANSWERS` are HTTP error answers
  * with the body that the Server or a proxy gives (#2186).
  */
@@ -93,7 +93,7 @@ const KINDS = {
       authoritativeRevisionId: head(options.workspace) }),
     retry: retryPendingDisplayedAcceptance,
     answer: (body: string, key: string, workspace: EditorReadyState) =>
-      acceptanceAnswer(body, key, workspace, PROPOSAL, { kind: "conflicted", reason: "changed_head" }),
+      acceptanceAnswer(body, key, workspace, PROPOSAL, { kind: "refused", reason: "stale_proposal_revision" }),
   },
   Rejection: {
     command: "rejectProposalOperations", route: "rejections",
