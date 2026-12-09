@@ -395,8 +395,11 @@ it("shows the earlier exchange and the refusal sentence when a refusal comes aft
   await expect.poll(() => panel.view().status).toBe("请求结果仍待确认。请稍后检查。");
   const lastMessage = () => [...document.querySelectorAll(".assistant-author-message")].at(-1)?.textContent;
   const reopened = { ...panel.view(), message: lastMessage() };
+  const asked = panel.requests.length;
   await panel.release(CREATE);
   await expect.poll(() => panel.view().dispatch).toBe("completed");
+  // The panel that opened again reads the assistance after the refusal, as the panel of the send does.
+  await expect.poll(() => panel.requests.slice(asked)).toEqual([ASSISTANCE]);
   const refused = { ...panel.view(), message: lastMessage() };
   await userEvent.type(document.querySelector("textarea")!, "Next.");
 

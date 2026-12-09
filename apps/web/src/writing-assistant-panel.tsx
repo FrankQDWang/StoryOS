@@ -131,6 +131,8 @@ export function WritingAssistantPanel({
   const followNewest = useRef(true);
   const openedProposal = useRef(onOpenedProposal);
   openedProposal.current = onOpenedProposal;
+  // The reads after a refused send, with the context of this render. `readAssistance` is below.
+  const refusedSend = useRef<(error: unknown, cause: "skills" | "command") => Promise<void>>(async () => {});
   // The request record of the Project and each check of its answers (one instance for each open Project).
   const requests = useMemo(() => context === undefined ? undefined : createAssistantRequestRecord({
     scope: context.scope, baseUrl: context.baseUrl, fetchImpl: context.fetchImpl, cryptoImpl: context.cryptoImpl,
@@ -141,6 +143,7 @@ export function WritingAssistantPanel({
       followNewest.current = true;
     },
     clearDraft: (keys) => clearDraftReferences(context.scope, keys),
+    onRefused: (error, cause) => refusedSend.current(error, cause),
     reportError: (error) => reportError(error),
   }), [context?.scope.owner_user_id, context?.scope.project_id]);
   const { reference, run, status, sending, opening, openFailed, unresolved } = useSyncExternalStore(
@@ -258,6 +261,12 @@ export function WritingAssistantPanel({
     }
   };
 
+  refusedSend.current = async (error, cause) => {
+    if (context === undefined) return;
+    if (cause === "skills") setSkillReads((count) => count + 1);
+    await readAssistance(context, error);
+  };
+
   /**
    * `onRecorded` runs after the request record is stored and its command started (rule 1 of #2150). `held` is the
    * Reasoning Effort choice that a message kept while it waited for the automatic save. Without it, the Run gets the
@@ -276,10 +285,6 @@ export function WritingAssistantPanel({
       model, chosen: held === undefined ? keptEffort : held.chosen, selected, onAdmitted, onRecorded,
       references: frozen ?? { references: entries.map((entry) => entry.reference), labels: draftLabels(entries),
         keys: entries.map((entry) => entry.key) },
-      onRefused: async (error, cause) => {
-        if (cause === "skills") setSkillReads((count) => count + 1);
-        await readAssistance(context, error);
-      },
     });
     if (started) setRefused(false);
   };

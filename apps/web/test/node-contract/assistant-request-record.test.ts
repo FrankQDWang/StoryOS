@@ -198,7 +198,7 @@ afterEach(() => { for (const record of opened.splice(0)) record.close(); });
 
 /** The steps of the panel that the module runs. A test can set them at each moment. */
 type Hooks = { onNewExchange?: (cause: "open" | "send") => void; clearDraft?: () => void; onAnswer?: () => void;
-  onOpenedProposal?: () => void };
+  onOpenedProposal?: () => void; onRefused?: (error: unknown, cause: "skills" | "command") => Promise<void> };
 /** Starts a module on `server` with the record `record` in the storage. */
 function begin(server: Server, { record, storage = fakeStorage(), hooks = {}, scope = PROJECT, start = true }: {
   record?: RequestReference; storage?: Storage; hooks?: Hooks; scope?: typeof PROJECT; start?: boolean } = {}) {
@@ -221,6 +221,7 @@ function begin(server: Server, { record, storage = fakeStorage(), hooks = {}, sc
       cleared.push(keys);
       hooks.clearDraft?.();
     },
+    onRefused: async (error, cause) => { await hooks.onRefused?.(error, cause); },
     reportError: (error) => reported.push(error) });
   if (start) module.start();
   // The number of the requests that went before the first `close()`.
@@ -241,7 +242,7 @@ function begin(server: Server, { record, storage = fakeStorage(), hooks = {}, sc
     },
     send: (fields: Partial<SendInput> = {}) => module.send({ message: "Next.", chapterId: CHAPTER, canSubmit: true,
       available: true, model: undefined, chosen: undefined, references: { references: [], labels: [], keys: [] },
-      selected: undefined, onAdmitted: () => {}, onRecorded: undefined, onRefused: async () => {}, ...fields }),
+      selected: undefined, onAdmitted: () => {}, onRecorded: undefined, ...fields }),
   };
   opened.push(handle);
   return handle;
@@ -733,8 +734,9 @@ describe("a send whose command answers after the end of the module", () => {
     const command = server.hold(CREATE);
     // The callbacks of the send, and of the open module of `reopened`, in the order of their calls.
     const calls: string[] = [];
+    first.hooks.onRefused = async (_, cause) => { calls.push(`onRefused ${cause}`); };
     first.send({ onAdmitted: () => calls.push("onAdmitted"), onRecorded: () => calls.push("onRecorded"),
-      onRefused: async (_, cause) => { calls.push(`onRefused ${cause}`); }, selected: { references: [{
+      selected: { references: [{
         name: "dialogue-style-guide", package_digest: `sha256:${"a".repeat(64)}` }],
       unavailable: () => calls.push("unavailable") } });
     await until(() => command.state.asked);
@@ -830,7 +832,8 @@ describe("a send whose command answers after the end of the module", () => {
       : (server.serve(activityOf(left.sent.snapshotId!), search), undefined);
     const open = begin(server, { storage: left.storage, hooks: {
       onNewExchange: (cause) => left.calls.push(`open onNewExchange ${cause}`),
-      onAnswer: () => left.calls.push("open onAnswer") } });
+      onAnswer: () => left.calls.push("open onAnswer"),
+      onRefused: async (_, cause) => { left.calls.push(`open onRefused ${cause}`); } } });
     if (searched === undefined) await until(() => open.module.snapshot().status !== "" || open.view().run !== undefined);
     else await until(() => searched.state.asked);
     await quiet();
@@ -856,7 +859,8 @@ describe("a send whose command answers after the end of the module", () => {
 
       expect({ shown, refused, ...again, unexpected: server.unexpected }).toEqual({
         shown: SENT,
-        refused: { view: EARLIER(sentence!), stored: STORED, served: [], cleared: [0, 0], calls: ["onRecorded"] },
+        refused: { view: EARLIER(sentence!), stored: STORED, served: [], cleared: [0, 0],
+          calls: ["onRecorded", `open onRefused ${code === "skill_selection_unavailable" ? "skills" : "command"}`] },
         sent: true,
         conversation: { kind: "existing", conversation_id: CONVERSATION }, unexpected: [] });
     });
@@ -988,7 +992,7 @@ describe("a send whose command answers after the end of the module", () => {
         status: "原始回复无法恢复。请刷新后查看当前结果。", served: [], unexpected: [] });
     });
 
-  // A search that stopped on a status other than 429 and 5xx ended the follow (ADR 0112), so `刷新` reads the Run.
+  // A search that stopped on a status other than 429 and 5xx ended the follow (ADR 0112).
   it.each([401, 404])("stores the Run ID of a late admission with no Run read after the search stopped on %s",
     async (code) => {
       const server = fakeServer();
@@ -999,9 +1003,45 @@ describe("a send whose command answers after the end of the module", () => {
       await until(() => command.state.answered);
       await quiet();
 
-      expect({ view: facts(open), stored: stored(storage), served: server.served.slice(before),
-        unexpected: server.unexpected }).toEqual({ view: { ...failed, runId: NEW_RUN },
-        stored: { ...sent, runId: NEW_RUN, conversationId: CONVERSATION }, served: [], unexpected: [] });
+      const answered = { view: facts(open), served: server.served.slice(before) };
+      // `刷新` reads nothing after the stop, as for each stopped follow. A reload reads the stored Run, with no search.
+      open.module.refresh();
+      await quiet();
+      const refreshed = server.served.slice(before);
+      open.close();
+      server.serve(NEW_RUN_READ, DONE_NEW);
+      const reloaded = begin(server, { storage });
+      await until(() => reloaded.view().run === "completed");
+
+      expect({ answered, stored: stored(storage), refreshed, reloaded: server.served.slice(before),
+        unexpected: server.unexpected }).toEqual({ answered: { view: { ...failed, runId: NEW_RUN }, served: [] },
+        stored: { ...sent, runId: NEW_RUN, conversationId: CONVERSATION }, refreshed: [], reloaded: [NEW_RUN_READ],
+        unexpected: [] });
+    });
+
+  it("gives an error of `onRefused` of the open module to `reportError`", async () => {
+    const server = fakeServer();
+    const { open, command } = await reopened(server);
+    const failure = new Error("The read failed.");
+    open.hooks.onRefused = async () => { throw failure; };
+
+    command.give(problem("conversation_busy"), 422);
+    await until(() => open.reported.length === 1);
+
+    expect({ reported: open.reported, view: facts(open) }).toEqual({ reported: [failure], view: EARLIER(REFUSED) });
+  });
+
+  it("calls no `onRefused` when a subscriber ends the open module at the earlier record of a late refusal",
+    async () => {
+      const server = fakeServer();
+      const { open, command, calls } = await reopened(server);
+      open.module.subscribe(() => open.close());
+
+      command.give(problem("conversation_busy"), 422);
+      await until(() => command.state.answered);
+      await quiet();
+
+      expect({ view: facts(open), calls }).toEqual({ view: EARLIER(REFUSED), calls: ["onRecorded"] });
     });
 
   it("accepts `新对话` and a selection in the open module after a late refusal", async () => {
@@ -1040,7 +1080,7 @@ describe("a send whose command answers after the end of the module", () => {
   it.each([["a refusal", problem("conversation_busy"), 422], ["an admission", admitted, 202]])(
     "changes only the stored record at %s after the end of the open module", async (_, answer, status) => {
       const server = fakeServer();
-      const { open, command, storage, sent, before } = await reopened(server);
+      const { open, command, storage, sent, before, calls } = await reopened(server);
       const shown = facts(open);
       open.close();
 
@@ -1048,8 +1088,8 @@ describe("a send whose command answers after the end of the module", () => {
       await until(() => stored(storage)?.correlationId !== sent.correlationId || stored(storage)?.runId === NEW_RUN);
       await quiet();
 
-      expect({ view: facts(open), stored: stored(storage), served: server.served.slice(before),
-        unexpected: server.unexpected }).toEqual({ view: shown, served: [], unexpected: [],
+      expect({ view: facts(open), stored: stored(storage), served: server.served.slice(before), calls,
+        unexpected: server.unexpected }).toEqual({ view: shown, served: [], unexpected: [], calls: ["onRecorded"],
         stored: status === 202 ? { ...sent, runId: NEW_RUN, conversationId: CONVERSATION } : STORED });
     });
 
@@ -1329,13 +1369,13 @@ async function refusalStep(server: Server, mode: Mode, place: string, code: stri
   const act = acting(mode, () => record);
   const refusals: string[] = [];
   if (place === "subscriber") subscriber(record, act, (shown) => shown.status !== "");
+  record.hooks.onRefused = async (_, cause) => {
+    refusals.push(cause);
+    if (place === "onRefused") act();
+  };
   // The Skills refusal answers one valid Skill reference; the refusal of a busy Conversation answers a send with none.
   record.send({ selected: code === "conversation_busy" ? undefined : { references: [{ name: "dialogue-style-guide",
-    package_digest: `sha256:${"a".repeat(64)}` }], unavailable: place === "unavailable" ? act : () => {} },
-    onRefused: async (_, cause) => {
-      refusals.push(cause);
-      if (place === "onRefused") act();
-    } });
+    package_digest: `sha256:${"a".repeat(64)}` }], unavailable: place === "unavailable" ? act : () => {} } });
   await until(() => refusals.length === 1 || (place !== "onRefused" && record.view().status !== ""));
   return { ...outcome(record, server), refusals };
 }
@@ -1556,7 +1596,8 @@ describe("a full browser storage", () => {
     server.serve(CHALLENGE, challenge);
     server.serve(CREATE, () => json({ schema_id: "storyos.problem.v1", code: "conversation_busy", message: "Busy." }, 422));
     const refusals: string[] = [];
-    record.send({ onRefused: async (_, cause) => { refusals.push(cause); } });
+    record.hooks.onRefused = async (_, cause) => { refusals.push(cause); };
+    record.send();
     await until(() => refusals.length === 1);
 
     expect({ view: record.view(), correlationId: record.module.snapshot().reference?.correlationId, refusals,

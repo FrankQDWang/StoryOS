@@ -126,8 +126,6 @@ export type SendInput = {
   onAdmitted: () => void;
   /** Runs in the same task as the storage write of the request record, after the command started. */
   onRecorded: (() => void) | undefined;
-  /** Runs after the Server refused the command, after the status sentence. */
-  onRefused: (error: unknown, cause: "skills" | "command") => Promise<void>;
 };
 
 /** The page of the panel: its browser storage, and the target of `pagehide` and `pageshow`. */
@@ -167,7 +165,8 @@ export interface AssistantRequestRecord {
 /** The late answer of the send of a module that ended: the admission, a refusal, or a sentence with no change. */
 type LateAnswer = { correlationId: string } & (
   | { kind: "admitted"; runId: string; conversationId: string }
-  | { kind: "refused"; previous: RequestReference | undefined; run: GetAgentRunResponse | undefined; status: string }
+  | { kind: "refused"; previous: RequestReference | undefined; run: GetAgentRunResponse | undefined; status: string;
+    error: unknown; cause: "skills" | "command" }
   | { kind: "sentence"; status: string });
 
 // The open module of each stored record of a page, by its storage and its key, from `start` to `close`. An ended
@@ -346,7 +345,7 @@ const snapshotOf = (state: State): RequestSnapshot => {
 
 export function createAssistantRequestRecord({
   scope, baseUrl, fetchImpl, cryptoImpl, timers, challengeTimers, page, onAnswer, onOpenedProposal, onNewExchange,
-  clearDraft, reportError,
+  clearDraft, onRefused, reportError,
 }: {
   scope: ProjectScope;
   baseUrl: string;
@@ -364,6 +363,11 @@ export function createAssistantRequestRecord({
   onNewExchange: (cause: "open" | "send") => void;
   /** Removes the references with these draft keys from the composer: the Host admitted their Run. */
   clearDraft: (keys: readonly string[]) => void;
+  /**
+   * Runs after the Server refused the command of a send, after the status sentence: in the module of the send, or in
+   * the open module that shows the earlier record after a late refusal (#2155).
+   */
+  onRefused: (error: unknown, cause: "skills" | "command") => Promise<void>;
   /** Gets each error of a callback or of a subscriber. The error does not undo or stop the step that called it. */
   reportError: (error: unknown) => void;
 }): AssistantRequestRecord {
@@ -475,6 +479,14 @@ export function createAssistantRequestRecord({
       // The next module reads the Run of the stored record again.
     }
   };
+  /** `onRefused` after the status sentence. Its error goes to `reportError`. */
+  const refused = async (error: unknown, cause: "skills" | "command") => {
+    try {
+      await onRefused(error, cause);
+    } catch (failure) {
+      reportError(failure);
+    }
+  };
   /**
    * Does for the late answer of a send of an ended module what that module does for it while it is open, when this
    * module shows the record of that send. Gives false when this module does not show that record.
@@ -485,7 +497,11 @@ export function createAssistantRequestRecord({
     if (current?.correlationId !== late.correlationId) return false;
     // The sentence is the last outcome of the send, so it replaces a failure sentence of the search.
     if (late.kind === "sentence") change({ failure: undefined, status: late.status });
-    else if (late.kind === "refused") keep(late.previous, { run: late.run, status: late.status });
+    else if (late.kind === "refused") {
+      keep(late.previous, { run: late.run, status: late.status });
+      // The reads of the refusal come last in the step, and a subscriber of the restored record can end the module.
+      if (!closed) void refused(late.error, late.cause);
+    }
     else if (current.runId !== late.runId || current.conversationId !== late.conversationId) {
       const acknowledged = { ...current, runId: late.runId, conversationId: late.conversationId };
       record(acknowledged);
@@ -735,7 +751,7 @@ export function createAssistantRequestRecord({
   };
 
   const send = (input: SendInput): boolean => {
-    const { message, chapterId, model, chosen, references: sent, selected, onAdmitted, onRecorded, onRefused } = input;
+    const { message, chapterId, model, chosen, references: sent, selected, onAdmitted, onRecorded } = input;
     if (closed || chapterId === undefined || !input.canSubmit || !input.available || state.sending
       || state.opening !== undefined || unresolved(state) || message.length === 0) return false;
     const admissionWait = createChallengeAdmissionWait(challengeTimers ?? timers);
@@ -745,17 +761,10 @@ export function createAssistantRequestRecord({
     let commandSent = false;
     let sentRecord: string | undefined;
     /** Shows the earlier record again with `status`, after the Server refused the command. */
-    const restorePrevious = (status: string) => {
-      if (closed) settleLate({ kind: "refused", correlationId: sentRecord!, previous, run: previousRun, status });
-      else keep(previous, { run: previousRun, status });
-    };
-    /** `onRefused` after the status sentence. Its error goes to `reportError`. */
-    const refused = async (error: unknown, cause: "skills" | "command") => {
-      try {
-        await onRefused(error, cause);
-      } catch (failure) {
-        reportError(failure);
-      }
+    const restorePrevious = (status: string, error: unknown, cause: "skills" | "command") => {
+      if (closed) {
+        settleLate({ kind: "refused", correlationId: sentRecord!, previous, run: previousRun, status, error, cause });
+      } else keep(previous, { run: previousRun, status });
     };
     // The send starts its work before the subscribers get `sending` (rule 2 of #2150).
     set({ sending: true, status: "" });
@@ -857,7 +866,7 @@ export function createAssistantRequestRecord({
         }
         // The message and its references stay in the composer, and the author selects again or sends it.
         if (skillSelectionUnavailable(error)) {
-          restorePrevious(SKILL_UNAVAILABLE_SENTENCE);
+          restorePrevious(SKILL_UNAVAILABLE_SENTENCE, error, "skills");
           // A subscriber of the restored record or `unavailable` can end the module (rule 6 of #2150).
           if (closed) return;
           notify(() => selected?.unavailable());
@@ -869,7 +878,7 @@ export function createAssistantRequestRecord({
           && error.code === "command_http_error"
           && error.status !== undefined && error.status >= 400 && error.status < 500) {
           restorePrevious(refusedWith(error, "assistance_unavailable") ? "写作助手当前不可用。你仍可以直接写作。"
-            : "本次请求未被接收。请检查当前章节和写作助手状态。");
+            : "本次请求未被接收。请检查当前章节和写作助手状态。", error, "command");
           if (closed) return;
           await refused(error, "command");
           return;
