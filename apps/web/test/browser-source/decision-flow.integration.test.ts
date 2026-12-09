@@ -3,7 +3,7 @@ import { expect, it } from "vitest";
 import acceptanceFixture from "../../../../generated/golden-wire/storyos-public-release-1/accept-proposal.json";
 import proposalFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-proposal.json";
 import { StoryOSProtocolError } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
-import { readAcceptanceJournal, reconcileDisplayedAcceptance, writeFlight, type DecisionFlight }
+import { decisionInput, readAcceptanceJournal, reconcileDisplayedAcceptance, writeFlight, type DecisionFlight }
   from "../../src/acceptance-journal.ts";
 import { requestResult } from "../../src/indexed-db-request.ts";
 import type { EditorReadyState } from "../../src/editor-types.ts";
@@ -612,6 +612,62 @@ it.each(["Acceptance", "Rejection"] as const)("%s: writes no record at a click w
   }
 });
 
+/** The Proposal read with a recorded refusal of the command of `flight`, as the Server gives it. */
+function refusedProposal(workspace: EditorReadyState, flight: DecisionFlight) {
+  return { ...proposalFixture.proposal, proposal_id: PROPOSAL, latest_acceptance_refusal: { kind: "present",
+    refusal_id: id(13), correlation_id: decisionInput(flight).correlation_id, reason: "invalid_challenge",
+    boundary: "challenge", command_schema: "storyos.command.accept-proposal.request.v1",
+    refusal_profile_revision: "storyos.acceptance-refusal.release-1.v1",
+    client_contract_revision: workspace.partition.client_contract_revision,
+    security_policy_revision: workspace.partition.security_policy_revision,
+    limit_profile_revision: workspace.partition.limit_profile_revision,
+    challenge_rate_policy_revision: "storyos.challenge-rate.release-1.v1",
+    recorded_at: "2026-12-09T08:00:00.000Z" } } as never;
+}
+
+it("keeps the settlement of a reconciliation that comes while the second send of the click waits, and a new click "
+  + "makes a new attempt (#2183 rule 7)", async () => {
+  const test = await openJournalAppendTestWorkspace();
+  try {
+    const { workspace } = test;
+    const kind = KINDS.Acceptance;
+    const server = fakeServer(workspace);
+    // The test holds the second command send of the click until the reconciliation has settled the flight.
+    let commands = 0;
+    let started!: () => void;
+    const sending = new Promise<void>((resolve) => { started = resolve; });
+    let release!: () => void;
+    const released = new Promise<void>((resolve) => { release = resolve; });
+    const fetchImpl = function (this: unknown, input: RequestInfo | URL, init?: RequestInit) {
+      if (this !== undefined) throw new TypeError("Illegal invocation");
+      if (new URL(String(input)).pathname.endsWith("/acceptances")) commands += 1;
+      if (commands !== 2) return server.fetchImpl(input, init);
+      commands += 1;
+      started();
+      return released.then(() => server.fetchImpl(input, init));
+    };
+    server.script({ command: ["lost", "lost"] }, kind);
+    const click = run(kind, workspace, fetchImpl, {}).then(() => "returns", (error: unknown) => thrown(error));
+    await sending;
+    const [flight] = await flights(workspace);
+    expect(await reconcileDisplayedAcceptance(workspace, refusedProposal(workspace, flight!),
+      workspace.session.base_snapshot.authoritative_head_revision_id)).toBe("refused");
+    release();
+    const result = await click;
+    const after = { flights: await flights(workspace), stored: await stored(workspace, kind) };
+    const from = server.sent.length;
+    server.script({ command: ["ok"] }, kind);
+    const next = await run(kind, workspace, server.fetchImpl, {}).then(() => "returns",
+      (error: unknown) => thrown(error));
+    expect({ result, ...after, next, sent: server.sent.slice(from), unexpected: server.unexpected }).toEqual({
+      result: "throws Connection lost", flights: [],
+      stored: ["own | refused | delivery frozen | no flight | attempts connection_lost, connection_lost"],
+      next: "returns", sent: ["challenge", "command"], unexpected: [] });
+  } finally {
+    await test.close();
+  }
+});
+
 it("keeps the flight of a new Acceptance attempt when a late reconciliation of the earlier attempt writes its "
   + "refusal (#2183 rule 7)", async () => {
   const test = await openJournalAppendTestWorkspace();
@@ -646,16 +702,7 @@ it("keeps the flight of a new Acceptance attempt when a late reconciliation of t
         } }) };
       };
     } });
-    const refusal = { kind: "present", refusal_id: id(13),
-      correlation_id: early!.request.accept_proposal_input.correlation_id, reason: "invalid_challenge",
-      boundary: "challenge", command_schema: "storyos.command.accept-proposal.request.v1",
-      refusal_profile_revision: "storyos.acceptance-refusal.release-1.v1",
-      client_contract_revision: workspace.partition.client_contract_revision,
-      security_policy_revision: workspace.partition.security_policy_revision,
-      limit_profile_revision: workspace.partition.limit_profile_revision,
-      challenge_rate_policy_revision: "storyos.challenge-rate.release-1.v1", recorded_at: "2026-12-09T08:00:00.000Z" };
-    const reconciled = reconcileDisplayedAcceptance({ ...workspace, database },
-      { ...proposalFixture.proposal, proposal_id: PROPOSAL, latest_acceptance_refusal: refusal } as never,
+    const reconciled = reconcileDisplayedAcceptance({ ...workspace, database }, refusedProposal(workspace, early!),
       workspace.session.base_snapshot.authoritative_head_revision_id);
     await reading;
     // The retry settles the earlier attempt, and the next click is a new attempt with the same flight key.

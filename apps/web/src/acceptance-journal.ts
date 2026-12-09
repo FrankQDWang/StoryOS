@@ -495,10 +495,10 @@ export async function writeFlight(database: IDBDatabase, flight: DecisionFlight,
   const groups = transaction.objectStore("submission_groups");
   const storedRequest = metadata.get(flight.key);
   storedRequest.onsuccess = () => {
-    // Two attempts of one decision have one flight key (#2183 rule 7). A late write of an earlier attempt changes
-    // nothing when the key holds the flight of a later attempt.
+    // Two attempts of one decision have one flight key (#2183 rule 7). A write applies only while the flight of the
+    // caller is the stored flight of its key: a late write changes nothing after a settlement or a later attempt.
     const stored = storedRequest.result as DecisionFlight | undefined;
-    if (stored !== undefined && stored.journal_submission_group_id !== flight.journal_submission_group_id) return;
+    if (stored === undefined || stored.journal_submission_group_id !== flight.journal_submission_group_id) return;
     const groupRequest = groups.get(flight.journal_submission_group_id);
     groupRequest.onsuccess = () => {
       const group = groupRequest.result as Record<string, unknown> | undefined;
