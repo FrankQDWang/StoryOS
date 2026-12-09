@@ -29,11 +29,17 @@ export type RejectionCall = DecisionCall & { targetRevisionId: string };
 type DecisionValues = { proposalRevisionId: string; operationIds: string[]; validationReceiptId?: string | undefined;
   targetRevisionIds: string[] };
 type DecisionResponse = AcceptProposalResponse | RejectProposalOperationsResponse;
-/** The fields of an answer that the two commands have. */
-type Acknowledgement = { schema_id: string; correlation_id: string; command_id: string;
-  author_command_admission_id: string; project_scope: ProjectScope; effect: { kind: string };
-  receipt: { receipt_id: string; project_scope: ProjectScope; author_command_admission_id: string; result: string;
-    proposal_id: string; proposal_revision_id: string; idempotency_key: string; command_digest: DigestValue } };
+/**
+ * The fields of an answer that the check reads. The client gives the parsed JSON with no check, so each field can be
+ * absent, and the value can be `null` or a value that is not an object: the check reads each field with `?.`.
+ */
+type Receipt = Partial<{ receipt_id: string; project_scope: Partial<ProjectScope>; author_command_admission_id: string;
+  result: string; proposal_id: string; proposal_revision_id: string; idempotency_key: string;
+  command_digest: DigestValue; validation_receipt_id: string; selected_operation_ids: string[];
+  selected_pending_operation_ids: string[]; expected_target_revisions: string[] }>;
+type Acknowledgement = Partial<{ schema_id: string; correlation_id: string; command_id: string;
+  author_command_admission_id: string; project_scope: Partial<ProjectScope>; effect: Partial<{ kind: string }>;
+  receipt: Receipt }> | null | undefined;
 type Input = ReturnType<typeof decisionInput>;
 
 /**
@@ -49,13 +55,8 @@ type DecisionKind = {
     idempotencyKey: string; antiForgery: string; request: DecisionFlight["request"] }): Promise<DecisionResponse>;
   /** The schemas of an answer. The check reads them before each other field. */
   responseSchemas: string[];
-  /** The terms of the check of an answer that only this kind has. */
-  answers(response: DecisionResponse, input: Input): boolean;
-  /**
-   * A Rejection also sends again after a TypeError of the check of an answer (an answer that is not an object, or
-   * that has no Receipt), as on `main` (R:245-254). An Acceptance gives that TypeError to the caller.
-   */
-  resendsAfterTypeError: boolean;
+  /** The terms of the check of the Receipt of an answer that only this kind has. */
+  answers(receipt: Receipt | undefined, input: Input): boolean;
   /** After an HTTP error answer, the refusal of this command that the Server recorded, if this kind has one. */
   refusal?(target: DecisionTarget, flight: DecisionFlight, error: StoryOSProtocolError):
     Promise<AcceptanceRefusal | undefined>;
@@ -81,12 +82,8 @@ const ACCEPTANCE: DecisionKind = {
   } }),
   send: (options) => acceptProposal({ ...options, request: options.request as AcceptProposalRequest }),
   responseSchemas: ["storyos.command.accept-proposal.response.v1", "storyos.command.accept-proposal.response.v2"],
-  answers: (response, input) => {
-    const accepted = response as AcceptProposalResponse;
-    return accepted.receipt.validation_receipt_id === input.validation_receipt_id
-      && JSON.stringify(accepted.receipt.selected_operation_ids) === JSON.stringify(input.selected_operation_ids);
-  },
-  resendsAfterTypeError: false,
+  answers: (receipt, input) => receipt?.validation_receipt_id === input.validation_receipt_id
+    && JSON.stringify(receipt?.selected_operation_ids) === JSON.stringify(input.selected_operation_ids),
   refusal: recordedRefusal,
 };
 
@@ -109,13 +106,9 @@ const REJECTION: DecisionKind = {
   send: (options) => rejectProposalOperations({ ...options,
     request: options.request as RejectProposalOperationsRequest }),
   responseSchemas: ["storyos.command.reject-proposal-operations.response.v1"],
-  answers: (response, input) => {
-    const rejected = response as RejectProposalOperationsResponse;
-    return JSON.stringify(rejected.receipt.selected_pending_operation_ids)
-        === JSON.stringify(input.selected_operation_ids)
-      && JSON.stringify(rejected.receipt.expected_target_revisions) === JSON.stringify(input.target_revisions);
-  },
-  resendsAfterTypeError: true,
+  answers: (receipt, input) => JSON.stringify(receipt?.selected_pending_operation_ids)
+      === JSON.stringify(input.selected_operation_ids)
+    && JSON.stringify(receipt?.expected_target_revisions) === JSON.stringify(input.target_revisions),
 };
 
 export function acceptDisplayedBlockProposal(options: AcceptanceCall): Promise<AcceptProposalResponse> {
@@ -313,23 +306,24 @@ async function decideLocked(kind: DecisionKind, target: DecisionTarget, values: 
           ? "response_unreadable" : "connection_lost" });
       throw new UnknownDelivery(kind, error);
     }
+    // An answer with no field that the check reads does not match the frozen command (change 10).
     const answer = response as Acknowledgement;
-    if (!kind.responseSchemas.includes(answer.schema_id)
-      || typeof answer.command_id !== "string" || answer.command_id.length === 0
-      || typeof answer.author_command_admission_id !== "string" || answer.author_command_admission_id.length === 0
-      || typeof answer.receipt.receipt_id !== "string" || answer.receipt.receipt_id.length === 0
-      || answer.correlation_id !== input.correlation_id
-      || answer.project_scope.owner_user_id !== frozen.project_scope.owner_user_id
-      || answer.project_scope.project_id !== frozen.project_scope.project_id
-      || answer.receipt.project_scope.owner_user_id !== frozen.project_scope.owner_user_id
-      || answer.receipt.project_scope.project_id !== frozen.project_scope.project_id
-      || answer.author_command_admission_id !== answer.receipt.author_command_admission_id
-      || answer.receipt.result !== answer.effect.kind
-      || answer.receipt.proposal_id !== frozen.proposalId
-      || answer.receipt.proposal_revision_id !== input.proposal_revision_id
-      || answer.receipt.idempotency_key !== frozen.idempotencyKey
-      || !kind.answers(response, input)
-      || JSON.stringify(answer.receipt.command_digest) !== JSON.stringify(frozen.frozen_request_digest)) {
+    const receipt = answer?.receipt;
+    if (!kind.responseSchemas.includes(answer?.schema_id ?? "")
+      || !nonEmpty(answer?.command_id) || !nonEmpty(answer?.author_command_admission_id)
+      || !nonEmpty(receipt?.receipt_id)
+      || answer?.correlation_id !== input.correlation_id
+      || answer?.project_scope?.owner_user_id !== frozen.project_scope.owner_user_id
+      || answer?.project_scope?.project_id !== frozen.project_scope.project_id
+      || receipt?.project_scope?.owner_user_id !== frozen.project_scope.owner_user_id
+      || receipt?.project_scope?.project_id !== frozen.project_scope.project_id
+      || answer?.author_command_admission_id !== receipt?.author_command_admission_id
+      || receipt?.result !== answer?.effect?.kind
+      || receipt?.proposal_id !== frozen.proposalId
+      || receipt?.proposal_revision_id !== input.proposal_revision_id
+      || receipt?.idempotency_key !== frozen.idempotencyKey
+      || !kind.answers(receipt, input)
+      || JSON.stringify(receipt?.command_digest) !== JSON.stringify(frozen.frozen_request_digest)) {
       await finishAcceptanceAttempt(workspace.database, attempt.id,
         { kind: "delivery_unknown", evidence: "response_unreadable" });
       throw new Error(`${kind.word} acknowledgement does not match the frozen command`);
@@ -339,20 +333,23 @@ async function decideLocked(kind: DecisionKind, target: DecisionTarget, values: 
     await finishAcceptanceAttempt(workspace.database, attempt.id, { kind: "response_observed" });
     return response;
   };
-  const resends = (error: unknown) => error instanceof UnknownDelivery
-    || (kind.resendsAfterTypeError && error instanceof TypeError);
-  // One resend after an unknown delivery. After a second one the flight is `delivery_unknown`, and the caller gets
-  // the error of the send: a failed write of that state leaves the frozen flight, which a retry can send again.
+  // One resend after an unknown delivery: only an error of the call of the send function is one (change 3). After a
+  // second one the flight is `delivery_unknown`, and the caller gets the error of the send: a failed write of that
+  // state leaves the frozen flight, which a retry can send again.
   try { return await submit(); } catch (error) {
-    if (!resends(error)) throw error;
+    if (!(error instanceof UnknownDelivery)) throw error;
     try { return await submit(); } catch (retryError) {
-      if (!resends(retryError)) throw retryError;
+      if (!(retryError instanceof UnknownDelivery)) throw retryError;
       try {
         await writeFlight(workspace.database, { ...frozen, settlement: "delivery_unknown" });
       } catch { /* The frozen flight stays. */ }
-      throw retryError instanceof UnknownDelivery ? retryError.reported() : retryError;
+      throw retryError.reported();
     }
   }
+}
+
+function nonEmpty(value: unknown): boolean {
+  return typeof value === "string" && value.length > 0;
 }
 
 async function recordedRefusal(target: DecisionTarget, flight: DecisionFlight,
