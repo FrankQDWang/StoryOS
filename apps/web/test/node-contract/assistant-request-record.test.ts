@@ -2525,6 +2525,14 @@ describe("a send whose command answers after the end of the module", () => {
           at.record.module.refresh();
           return {};
         }, (row) => ({ requests: READ(row), view: READ_SETTLED })],
+        // Between the click and the answer, the sentence of the stop stays. The exits of a Run that is not settled stay
+        // locked, and the search of a record with no Run ID locks them in its step. The panel shows `正在处理…` while the
+        // exits are locked (writing-assistant-panel.tsx:417-420).
+        ["between `刷新` and its answer", [...ROWS], async (server, at, row) => {
+          server.hold(firstOf(row));
+          at.record.module.refresh();
+          return {};
+        }, (row, status) => ({ requests: [firstOf(row)], view: { ...STOP(row, status), exitsLocked: true } })],
         ["`刷新` two times in one task", [...ROWS], async (server, at, row) => {
           found(server, row, at);
           at.record.module.refresh();
@@ -2554,13 +2562,24 @@ describe("a send whose command answers after the end of the module", () => {
           return { hidden };
         }, (row, status) => ({ hidden: { requests: [], view: STOP(row, status) }, requests: READ(row),
           view: READ_SETTLED })],
-        // The open of a selection has the mark of the follow (#2177), so `刷新` sends no request, and the stop stays.
+        // The open of a selection has the mark of the follow (#2177), so `刷新` sends no request, and the stop stays:
+        // after the open fails while the page is hidden, neither `pageshow` nor a late admission reads.
         ["`刷新` while a selection opens", ["no Run ID"], async (server, at) => {
-          server.hold(OPEN(OTHER));
+          const opening = server.hold(OPEN(OTHER));
           at.record.module.select(OTHER);
           at.record.module.refresh();
-          return {};
-        }, (row, status) => ({ requests: [OPEN(OTHER)], view: { ...STOP(row, status), opening: OTHER } })],
+          await quiet();
+          const during = view(at.record);
+          at.record.page("pagehide");
+          opening.give(NOT_FOUND, 404);
+          await until(() => opening.state.answered);
+          await quiet();
+          at.record.page("pageshow");
+          at.command.give(admitted, 202);
+          await until(() => at.command.state.answered);
+          return { during };
+        }, (row, status) => ({ during: { ...STOP(row, status), opening: OTHER }, requests: [OPEN(OTHER)],
+          view: { ...STOP(row, status), runId: NEW_RUN, exitsLocked: true } })],
         // A late admission of a record with a Run ID changes nothing. One with no Run ID gives the Run ID, and its read
         // ends the search of `刷新`.
         ["`刷新`, then a late admission", [...ROWS], async (server, at, row) => {
@@ -2630,6 +2649,53 @@ describe("a send whose command answers after the end of the module", () => {
           expect({ before, ...observed, requests: server.served.slice(at.before), view: view(at.record),
             unexpected: server.unexpected }).toEqual({ before: STOP(row, status), ...expected,
             unexpected: [] });
+        });
+
+      // The old follow and the kept mark. A step of the stopped follow that `pagehide` ended answers after the `刷新`. A
+      // follow in the step `end` calls no callback of the module: `step` ends the turn, clears the timers, and aborts
+      // the request (run-watch.ts:144-153), each answer tests `live()` first (:170, :185, :197, :207, :212-213), and
+      // `close` removes the page events (:227-233). So the answer gives nothing to the record, also with the same mark.
+      const LATE_OF: [string, (row: Row, sent: RequestReference) => [object | string, number]][] = [
+        ["a settled Run", (row, sent) => [row === "no Run ID" ? activity(sent.correlationId, NEW_RUN)
+          : row === "a Run that works" ? `data: ${JSON.stringify(DONE_NEW)}\n\n` : DONE_NEW, 200]],
+        ["a stop", () => [NOT_FOUND, 404]],
+        ["no answer", () => [problem("unavailable"), 503]],
+      ];
+      it.each(LATE_OF.flatMap(([late, answer]) => ROWS.map((row) => [late, row, answer] as const)))(
+        "gives nothing of the stopped follow to the record after `刷新` when an ended step of it answers late with %s: "
+        + "%s", async (_, row, answer) => {
+          const server = fakeServer();
+          const left = await ended(server);
+          const step = row === "no Run ID" ? SENT_SEARCH : row === "a Run that works" ? NEW_WATCH : NEW_RUN_READ;
+          if (row !== "no Run ID") server.serve(SENT_SEARCH, activity(left.sent.correlationId, NEW_RUN));
+          if (row === "a Run that works") server.serve(NEW_RUN_READ, WORKING_NEW, WORKING_NEW);
+          const old = server.hold(step);
+          server.serve(step, refusal(404));
+          const record = begin(server, { storage: left.storage });
+          await until(() => old.state.asked);
+          record.page("pagehide");
+          record.page("pageshow");
+          await until(() => record.module.snapshot().status === UNREADABLE);
+          await quiet();
+          const before = server.served.length;
+          const read = server.hold(firstOf(row));
+          record.module.refresh();
+          await until(() => read.state.asked);
+          old.give(...answer(row, left.sent));
+          await until(() => old.state.answered);
+          await quiet();
+          // A second `刷新` shares the read in progress: the new follow did not stop.
+          record.module.refresh();
+          await quiet();
+          const during = { view: view(record), timers: record.timers.pending.size };
+          if (row === "no Run ID") server.serve(NEW_RUN_READ, DONE_NEW);
+          read.give(row === "no Run ID" ? activity(left.sent.correlationId, NEW_RUN) : DONE_NEW);
+          await quiet();
+
+          expect({ during, requests: server.served.slice(before), view: view(record), unexpected: server.unexpected })
+            .toEqual({ during: { view: { ...STOP(row, 404), exitsLocked: true }, timers: 0 }, requests: READ(row),
+              view: READ_SETTLED,
+              unexpected: [] });
         });
 
       // The column "`刷新` while a send waits for its answer". With no Run ID: the search of the record of the send

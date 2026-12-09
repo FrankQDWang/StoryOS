@@ -1032,7 +1032,7 @@ export function createAssistantRequestRecord({
       // Only `刷新` starts a stopped follow again: a new follow with the mark of the stopped one, so its first read is
       // the read of `刷新` (#2182).
       const kept = follow;
-      if (!closed && kept?.stopped === true && state.reference !== undefined && shows(kept.from)) {
+      if (kept?.stopped === true && state.reference !== undefined && shows(kept.from)) {
         startFollow(state.reference, "idle", kept.from);
       }
       void followOf(state.reference).read(state.notFound ? "fresh" : "share");

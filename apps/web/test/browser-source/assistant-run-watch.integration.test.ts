@@ -659,20 +659,39 @@ async function arrive(row: Row, arrival: Arrival, { server, panel, held, next }:
   }
 }
 
-// #2182: the case of the author. A Run read stops on 404 `resource_unavailable`, and the panel shows P3. A click on
-// `刷新` sends one Run read, and its answer shows the Run and opens the Run Watch.
-it("sends one Run read at a click on `刷新` after a Run read stopped on 404, shows the Run, and opens the Run Watch",
-  async () => {
-    const server = fakeServer({ [RUN_READ]: [problem(404, "resource_unavailable"), ok(PREVIEW)] });
-    const { state, shown, check } = await mount(server);
+// #2182: the case of the author. A step of the follow stops on 404 `resource_unavailable`, and the panel shows P3. A
+// click on `刷新` sends one read. Until its answer, P3 stays and the panel shows `正在处理…` while the exits are locked
+// (writing-assistant-panel.tsx:417-420): a Run that is not settled locks them, and a search locks them in its step. The
+// answer shows the Run and opens the Run Watch.
+const STOP_404 = problem(404, "resource_unavailable");
+it.each([
+  ["the Run read", (read: Answer) => ({ [RUN_READ]: [STOP_404, read] }), false, "R", true, "R"],
+  ["the open of the Run Watch", (read: Answer) => ({ [RUN_READ]: [ok(WORKING), read], [WATCH]: [STOP_404] }), false,
+    "RW", true, "R"],
+  ["the search", (read: Answer) => ({ [ACTIVITY]: [STOP_404, read] }), true, "A", false, "A"],
+] as const)("reads again at a click on `刷新` after %s stopped on 404, keeps P3 until the answer, and opens the Run Watch",
+  async (_, queues, search, stopped, working, first) => {
+    const read = gate();
+    let asked = false;
+    const server = fakeServer(queues((init) => {
+      asked = true;
+      return read.answer(init);
+    }));
+    const { state, shown, check } = await mount(server, { search });
     await until(() => state().status.includes(P3));
-    const stopped = { requests: server.letters(), status: state().status.join(" "), shown: shown() };
+    const atStop = { requests: server.letters(), status: state().status.join(" "), working: state().working };
     await check();
+    await until(() => asked);
+    const during = { requests: server.letters().slice(stopped.length), status: state().status.join(" "),
+      working: state().working };
+    if (first === "A") server.queues[RUN_READ] = [ok(PREVIEW)];
+    read.give(first === "A" ? activity(ACTIVITY_BODY) : ok(PREVIEW));
     await until(() => server.watch.open === 1);
 
-    expect({ stopped, requests: server.letters(), status: state().status.join(" "), shown: shown(),
-      unexpected: server.unexpected }).toEqual({ stopped: { requests: "R", status: P3, shown: "working" },
-      requests: "RRW", status: "", shown: SEARCHED, unexpected: [] });
+    expect({ atStop, during, requests: server.letters().slice(stopped.length), status: state().status.join(" "),
+      shown: shown(), unexpected: server.unexpected }).toEqual({ atStop: { requests: stopped, status: P3, working },
+      during: { requests: first, status: P3, working: true }, requests: first === "A" ? "ARW" : "RW", status: "",
+      shown: SEARCHED, unexpected: [] });
   });
 
 // Each step of the follow and each arrival that can come in it: the requests, the status line, the shown Run, and the
