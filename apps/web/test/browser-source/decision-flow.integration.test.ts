@@ -31,10 +31,11 @@ const OTHER_VALUE = id(6);
  * HTTP 200 answers that do not have each field that the check reads: the JSON value null, an answer with no Receipt,
  * and a Receipt with no Project Scope. `no effect or result`, `no result`, and `no effect` have no `effect`, no
  * `receipt.result`, or neither. `empty result` has the empty text as `receipt.result` and as the kind of `effect`.
- * `empty effect` has `effect: {}` and no `receipt.result`.
+ * `empty effect` has `effect: {}` and no `receipt.result`. `number effect` has the number 5 as `effect` and no
+ * `receipt.result`. `number result` has the number 1 as `receipt.result` and as the kind of `effect`.
  */
 type Answer = "ok" | "mismatch" | "lost" | "error" | "string" | "other realm" | "not json" | "other schema" | "null"
-  | "no receipt" | "empty effect"
+  | "no receipt" | "empty effect" | "number effect" | "number result"
   | "no project scope" | "no effect or result" | "no result" | "no effect" | "empty result" | keyof typeof PROBLEMS;
 const PROBLEMS = {
   "401": [401, "authentication_required"], "403 site": [403, "request_site_refused"],
@@ -188,7 +189,9 @@ function fakeServer(workspace: EditorReadyState) {
         "no result": { ...answer, receipt: { ...answer.receipt, result: undefined } },
         "no effect": { ...answer, effect: undefined },
         "empty result": { ...answer, effect: { ...answer.effect, kind: "" }, receipt: { ...answer.receipt, result: "" } },
-        "empty effect": { ...answer, effect: {}, receipt: { ...answer.receipt, result: undefined } } };
+        "empty effect": { ...answer, effect: {}, receipt: { ...answer.receipt, result: undefined } },
+        "number effect": { ...answer, effect: 5, receipt: { ...answer.receipt, result: undefined } },
+        "number result": { ...answer, effect: { ...answer.effect, kind: 1 }, receipt: { ...answer.receipt, result: 1 } } };
       answered.push(bodies[item]);
       return jsonResponse(bodies[item]);
     }
@@ -392,6 +395,8 @@ const CELLS: Cell[] = [
   { state: "none", command: ["other realm", "other realm"], change: 9, sent: `${SENT}, command`,
     result: "throws value [object Error] Error: offline",
     stored: [`${UNKNOWN} | attempts connection_lost, connection_lost`] },
+  { state: "none", command: ["number effect"], change: 10, sent: SENT, result: MISMATCH, stored: [FROZEN_NONCE] },
+  { state: "none", command: ["number result"], change: 10, sent: SENT, result: MISMATCH, stored: [FROZEN_NONCE] },
 ];
 
 const answers = (step: Step) => [step.call ?? "first call", step.value === "other" ? "other value" : "",
