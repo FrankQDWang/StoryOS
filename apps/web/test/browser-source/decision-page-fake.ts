@@ -3,29 +3,29 @@ import { expect } from "vitest";
 
 import acceptanceFixture from "../../../../generated/golden-wire/storyos-public-release-1/accept-proposal.json";
 import proposalFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-proposal.json";
-import { digestAcceptProposal, digestRejectProposalOperations }
+import { digestAcceptProposal, digestRejectProposalOperations, digestWithdrawProposal }
   from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
-import type { AcceptProposalRequest, RejectProposalOperationsRequest }
+import type { AcceptProposalRequest, RejectProposalOperationsRequest, WithdrawProposalRequest }
   from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import type { EditorReadyState } from "../../src/editor-types.ts";
 import { acceptDisplayedBlockProposal } from "../../src/proposal-decision-flow.ts";
-import { acceptanceAnswer, nativeFetch, rejectionAnswer, sendsJson } from "./decision-answer-fixture.ts";
+import { acceptanceAnswer, nativeFetch, rejectionAnswer, sendsJson, withdrawalAnswer } from "./decision-answer-fixture.ts";
 import { openJournalAppendTestWorkspace } from "./local-edit-journal-append-fixture.ts";
 import { candidateFor, page, renderTab, withActEnvironment, type Proposal } from "./proposal-display-harness.ts";
 import { jsonResponse, withOpenProposalList } from "./scenario.ts";
 
-// The fake Server of the page tests of the decisions (#2183, #2186): one Proposal that the decisions change, and other
-// Proposals that only the list and the reads give.
+// The fake Server of the page tests of the decisions (#2183, #2186, #2188): one Proposal that the decisions change, and
+// other Proposals that only the list and the reads give.
 const PROBLEMS = { "422": [422, "challenge_invalid"], "401": [401, "authentication_required"],
   "403 site": [403, "request_site_refused"], "503": [503, "project_store_unavailable"],
   "409 binding": [409, "idempotency_binding_conflict"] } as const;
 /** The words of each decision in the problems of the Server (crates/storyos-server/src/command_admission.rs:496-523). */
-const WORDS = { acceptances: "Acceptance", rejections: "Rejection" } as const;
+const WORDS = { acceptances: "Acceptance", rejections: "Rejection", withdrawals: "Withdrawal" } as const;
 /**
  * The problem body of the Server for `answer` on `route` (crates/storyos-server/src/lib.rs:854-867 and :961-971,
  * crates/storyos-server/src/accept_proposal.rs:173-179, command_admission.rs:496-523).
  */
-const problem = (route: "acceptances" | "rejections", answer: keyof typeof PROBLEMS) => new Response(JSON.stringify({
+const problem = (route: Route, answer: keyof typeof PROBLEMS) => new Response(JSON.stringify({
   schema_id: "storyos.problem.v1", code: PROBLEMS[answer][1], message: {
     challenge_invalid: `The ${WORDS[route]} challenge is invalid.`,
     authentication_required: "Authentication is required.",
@@ -40,11 +40,27 @@ const problem = (route: "acceptances" | "rejections", answer: keyof typeof PROBL
  * command whose decision an earlier attempt applied in fact: the Server state has the Operation as applied.
  */
 export type Answer = "lost" | keyof typeof PROBLEMS | { kind: string; reason?: string; applies?: true };
-export type Route = "acceptances" | "rejections";
+export type Route = "acceptances" | "rejections" | "withdrawals";
 /** One planned command: the route that it must have, and the answer of the Server. */
 export type Planned = [Route, Answer];
 export const accepted = (answer: Answer): Planned => ["acceptances", answer];
 export const rejected = (answer: Answer): Planned => ["rejections", answer];
+export const withdrawn = (answer: Answer): Planned => ["withdrawals", answer];
+/**
+ * One planned answer to a Challenge request (#2188): a good answer, a fetch that rejects with a `TypeError`, the 429
+ * of the Server with that `Retry-After` (crates/storyos-server/src/lib.rs:935-952; from 1 to 60,
+ * crates/storyos-adapter-postgres/src/project_command_challenge_issue.rs:285-290), or a 429 of another hop with no
+ * `Retry-After` or with that value.
+ */
+export type ChallengeAnswer = "ok" | "lost" | `429 ${number}` | "429 hop" | `429 hop ${string}`;
+function rateLimited(answer: string): Response {
+  const hop = /^429 hop ?(.*)$/.exec(answer);
+  const seconds = hop === null ? answer.slice(4) : hop[1]!;
+  return new Response(JSON.stringify(hop === null ? { schema_id: "storyos.problem.v1",
+    code: "challenge_rate_limited", message: "The command challenge rate limit is exceeded." }
+    : { schema_id: "storyos.problem.v1", code: "rate_limited", message: "The rate_limited problem." }),
+  { status: 429, headers: { "content-type": "application/json", ...seconds === "" ? {} : { "retry-after": seconds } } });
+}
 
 /**
  * The applied effect of the Server for the selected Operation
@@ -67,7 +83,7 @@ function appliedEffect(workspace: EditorReadyState, proposal: Proposal, selected
 }
 
 /** The route and the command schema of each decision (crates/storyos-contracts/src/release1_accept_proposal.rs:9-16,
- * release1_reject_proposal_operations.rs:7-17). */
+ * release1_reject_proposal_operations.rs:7-17, release1_withdraw_proposal.rs:8-17). */
 export const COMMANDS = {
   acceptances: { template: "/api/v1/projects/{project_id}/proposals/{proposal_id}/acceptances",
     schema: "storyos.command.accept-proposal.request.v1",
@@ -76,6 +92,9 @@ export const COMMANDS = {
     schema: "storyos.command.reject-proposal-operations.request.v1",
     digest: (body: string) => digestRejectProposalOperations(JSON.parse(body) as RejectProposalOperationsRequest,
       crypto) },
+  withdrawals: { template: "/api/v1/projects/{project_id}/proposals/{proposal_id}/withdrawals",
+    schema: "storyos.command.withdraw-proposal.request.v1",
+    digest: (body: string) => digestWithdrawProposal(JSON.parse(body) as WithdrawProposalRequest, crypto) },
 } as const;
 const UUID_V7 = /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 /** A request that the fake does not serve. */
@@ -88,7 +107,8 @@ class LostConnection extends TypeError {}
  * read, goes to `unexpected`. The planned `lost` rejects with a `TypeError` and no record, as a native `fetch` does
  * when the connection fails after the Server got the command.
  */
-export function server(workspace: EditorReadyState, proposal: Proposal, answers: Planned[], others: Proposal[] = []) {
+export function server(workspace: EditorReadyState, proposal: Proposal, answers: Planned[], others: Proposal[] = [],
+  challengeAnswers: ChallengeAnswer[] = []) {
   const project = `/api/v1/projects/${workspace.partition.project_scope.project_id}`;
   const listPath = `${project}/chapters/${workspace.session.base_snapshot.chapter_id}/open-proposals`;
   const proposalPath = `${project}/proposals/${proposal.proposal_id}`;
@@ -100,10 +120,16 @@ export function server(workspace: EditorReadyState, proposal: Proposal, answers:
   const unexpected: string[] = [];
   const events: string[] = [];
   const commands: { route: string; key: string; nonce: string; correlation: string }[] = [];
+  /** The key of each Challenge request that the fake answers. */
+  const challengeKeys: string[] = [];
   // `refusal`: the Server recorded a refusal of the Command Challenge of the first Acceptance command, and the read of
   // the Proposal gives it (crates/storyos-server/src/get_proposal.rs:36).
-  const state: { resolution?: "applied" | "rejected"; challenges: number; refusal?: true } = { challenges: 0 };
-  const resolve = (resolution: "applied" | "rejected") => { state.resolution = resolution; list.proposals = open; };
+  const state: { resolution?: "applied" | "rejected" | "withdrawn"; challenges: number; refusal?: true } =
+    { challenges: 0 };
+  const resolve = (resolution: "applied" | "rejected" | "withdrawn") => {
+    state.resolution = resolution;
+    list.proposals = open;
+  };
   const refusal = () => {
     const first = commands.find((command) => command.route === "acceptances");
     return state.refusal !== true || first === undefined ? proposal.latest_acceptance_refusal : { kind: "present" as const,
@@ -115,7 +141,10 @@ export function server(workspace: EditorReadyState, proposal: Proposal, answers:
       limit_profile_revision: workspace.partition.limit_profile_revision,
       challenge_rate_policy_revision: "storyos.project-command-challenge-rate.fixed-window.v1", recorded_at: "2026-12-09T08:00:00.000Z" };
   };
+  // A resolved Withdrawal closes the Proposal and keeps its Operations
+  // (crates/storyos-adapter-postgres/src/withdraw_proposal.rs:143-146).
   const read = () => state.resolution === undefined ? { ...proposal, latest_acceptance_refusal: refusal() }
+    : state.resolution === "withdrawn" ? { ...proposal, closure: "withdrawn", latest_acceptance_refusal: refusal() }
     : { ...proposal, operation_resolution: state.resolution, reservation_state: "resolved",
       latest_acceptance_refusal: refusal(),
       operations: proposal.operations.map((operation) => ({ ...operation, resolution: state.resolution!,
@@ -149,14 +178,18 @@ export function server(workspace: EditorReadyState, proposal: Proposal, answers:
       if (route === undefined || body.method !== "POST" || !UUID_V7.test(key) || !/^[0-9a-f]{64}$/.test(digest)) {
         return refuse(request, "challenge");
       }
+      challengeKeys.push(key);
+      const plan = challengeAnswers.shift() ?? "ok";
+      if (plan === "lost") throw new LostConnection("Failed to fetch");
+      if (plan !== "ok") return rateLimited(plan);
       state.challenges += 1;
       const nonce = challenges.get(key)?.nonce ?? (challenges.size + 1).toString(16).padStart(64, "0");
       challenges.set(key, { nonce, route, digest });
       return jsonResponse({ nonce, expires_at: "2026-12-09T08:05:00.000Z",
         limit_profile_revision: "storyos.foundation.absolute.v1" });
     }
-    const route = method === "POST" && url.pathname === `${proposalPath}/acceptances` ? "acceptances"
-      : method === "POST" && url.pathname === `${proposalPath}/rejections` ? "rejections" : undefined;
+    const route = (Object.keys(COMMANDS) as Route[]).find((name) => method === "POST"
+      && url.pathname === `${proposalPath}/${name}`);
     if (route === undefined) return refuse(request, "");
     const key = request.headers.get("idempotency-key") ?? "";
     const nonce = request.headers.get("x-storyos-anti-forgery") ?? "";
@@ -175,10 +208,16 @@ export function server(workspace: EditorReadyState, proposal: Proposal, answers:
     // accept_proposal.rs:172-222; crates/storyos-adapter-postgres/src/accept_proposal.rs:120-133 and
     // reject_proposal_operations.rs:196-212). A selection of an Operation that is not of the Proposal has no planned
     // answer here.
+    // A Withdrawal selects no Operation: it closes the Proposal.
     const selected = (route === "acceptances" ? input?.selected_operation_ids : input?.selected_pending_operation_ids)
       ?? [];
-    if (selected.length === 0 || selected.some((id) => !proposal.operations.some((item) => item.operation_id === id))) {
+    if (route !== "withdrawals" && (selected.length === 0
+      || selected.some((id) => !proposal.operations.some((item) => item.operation_id === id)))) {
       return refuse(request, "an Operation that is not of the Proposal");
+    }
+    // The fake gives a Withdrawal only the resolved effect.
+    if (route === "withdrawals" && typeof planned[1] !== "string" && planned[1].kind !== "resolved") {
+      return refuse(request, "a Withdrawal answer that the fake does not give");
     }
     commands.push({ route, key, nonce, correlation: input?.correlation_id ?? "" });
     answers.shift();
@@ -187,8 +226,9 @@ export function server(workspace: EditorReadyState, proposal: Proposal, answers:
     if (answer === "lost") throw new LostConnection("Failed to fetch");
     if (typeof answer === "string") return problem(route, answer);
     if (answer.kind === "applied" || answer.applies === true) resolve("applied");
-    if (answer.kind === "resolved") resolve("rejected");
+    if (answer.kind === "resolved") resolve(route === "withdrawals" ? "withdrawn" : "rejected");
     const effect = { kind: answer.kind, ...answer.reason === undefined ? {} : { reason: answer.reason } };
+    if (route === "withdrawals") return jsonResponse(await withdrawalAnswer(body, key, workspace, proposal));
     return jsonResponse(route === "acceptances"
       ? await acceptanceAnswer(body, key, workspace, proposal.proposal_id,
         answer.kind === "applied" ? appliedEffect(workspace, proposal, selected) : effect)
@@ -202,7 +242,7 @@ export function server(workspace: EditorReadyState, proposal: Proposal, answers:
     }
   };
   const fetchImpl = nativeFetch(handle);
-  return { fetchImpl, unexpected, commands, events, state };
+  return { fetchImpl, unexpected, commands, events, state, challengeKeys };
 }
 
 /**
@@ -276,15 +316,24 @@ const CHALLENGE_BODY = JSON.stringify({ method: "POST", route_template: COMMANDS
     profile: "storyos.command.acceptProposal.jcs.v1", value_hex_lowercase: "a".repeat(64) },
   idempotency_key: "018f0000-0000-7001-8000-000000000999" });
 
+/** The rows of the Withdrawal route (#2188), for a fake with a planned Withdrawal. */
+export const WITHDRAWAL_REFUSED: typeof REFUSED = [
+  ["a Withdrawal with no Challenge", undefined, (fetchImpl, urls) => fetchImpl(urls.withdrawals!,
+    { method: "POST", headers: { "content-type": "application/json" }, body: "{}" })],
+  ["a Withdrawal on the path of another Proposal", undefined, (fetchImpl, urls) => fetchImpl(
+    urls.withdrawals!.replace(/proposals\/[^/]+\//, "proposals/018f0000-0000-7001-8000-0000000000ef/"),
+    { method: "POST", headers: { "content-type": "application/json" }, body: "{}" })],
+];
+
 /**
  * Sends one row of `REFUSED` to a new fake, and expects that the fake refuses it and changes nothing. `others` are the
- * other Proposals that the fake serves.
+ * other Proposals that the fake serves, and `planned` is its planned command.
  */
 export async function refusedByTheFake(name: string, native: true | undefined, call: (typeof REFUSED)[number][2],
-  others: (workspace: EditorReadyState) => Proposal[] = () => []) {
+  others: (workspace: EditorReadyState) => Proposal[] = () => [],
+  planned: Planned[] = [accepted({ kind: "applied" })]) {
   const test = await openJournalAppendTestWorkspace();
   const proposal = candidateFor(test.workspace);
-  const planned = [accepted({ kind: "applied" })];
   const transport = server(test.workspace, proposal, planned, others(test.workspace));
   const project = `${location.origin}/api/v1/projects/${test.workspace.partition.project_scope.project_id}`;
   const urls = { list: `${project}/chapters/${test.workspace.session.base_snapshot.chapter_id}/open-proposals`,
@@ -292,7 +341,8 @@ export async function refusedByTheFake(name: string, native: true | undefined, c
     other: `${project}/proposals/${others(test.workspace)[0]?.proposal_id ?? "none"}`,
     challenge: `${project}/anti-forgery-challenges`,
     acceptances: `${project}/proposals/${proposal.proposal_id}/acceptances`,
-    rejections: `${project}/proposals/${proposal.proposal_id}/rejections` };
+    rejections: `${project}/proposals/${proposal.proposal_id}/rejections`,
+    withdrawals: `${project}/proposals/${proposal.proposal_id}/withdrawals` };
   const fake = () => ({ planned: planned.length, resolution: transport.state.resolution,
     commands: transport.commands.length, events: [...transport.events] });
   try {
