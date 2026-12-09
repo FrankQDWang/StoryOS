@@ -135,12 +135,13 @@ it("Rejection: after an HTTP error answer with no proof, shows the retry after t
   }
 });
 
-// A pin: the rules of #2186 give no change here. A settled problem of the latest Acceptance record and a pending
-// Acceptance are true together when the Acceptance check of the page fails: then each read Proposal is a pending
-// Acceptance (block-proposal-display.tsx, the `catch` of the check). The Proposal has no flight, so the page has no
-// retry for it. Here the check fails because the refresh of the Project for another applied Acceptance fails.
-it("Acceptance: shows no retry for a settled `challenge_invalid` problem while the failed Acceptance check gives a "
-  + "pending Acceptance", async () => {
+// A pin: the rules of #2186 give no change here. A settled problem of the latest Acceptance record and an Acceptance
+// with no confirmed result are true together when the Acceptance check of the page fails: then each read Proposal
+// gets `pendingAcceptance` (block-proposal-display.tsx, the `catch` of the check). The Proposal has no flight, so the
+// page has no retry for it. Here the check fails because the refresh of the Project for another applied Acceptance
+// fails.
+it("Acceptance: shows no retry for a settled `challenge_invalid` problem while the failed Acceptance check gives an "
+  + "Acceptance with no confirmed result", async () => {
   const test = await openJournalAppendTestWorkspace();
   const proposal = candidateFor(test.workspace);
   // The fixture writes the flight of index 1 for this Revision and Operation, and the read has the Operation applied.
@@ -163,7 +164,7 @@ it("Acceptance: shows no retry for a settled `challenge_invalid` problem while t
       });
       try {
         await expect.poll(() => refreshes).toContain(true);
-        // A pending Acceptance takes the decision controls from the card of the Proposal.
+        // `pendingAcceptance` takes the decision controls from the card of the Proposal.
         await expect.poll(() => page(tab.host).controls.filter(([card]) => card === proposal.proposal_id))
           .toEqual([]);
         const shown = page(tab.host);
