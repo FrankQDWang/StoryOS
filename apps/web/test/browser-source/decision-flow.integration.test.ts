@@ -7,6 +7,7 @@ import { digestAcceptProposal, digestRejectProposalOperations }
 import type { AcceptProposalRequest, RejectProposalOperationsRequest }
   from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { readAcceptanceJournal, writeFlight, type DecisionFlight } from "../../src/acceptance-journal.ts";
+import { requestResult } from "../../src/indexed-db-request.ts";
 import type { EditorReadyState } from "../../src/editor-types.ts";
 import { acceptDisplayedBlockProposal, rejectDisplayedBlockProposal, retryPendingDisplayedAcceptance,
   retryPendingDisplayedRejection } from "../../src/proposal-decision-flow.ts";
@@ -24,9 +25,11 @@ const OTHER_VALUE = id(6);
 
 /**
  * The answer of the fake Server to one request. `lost` is a fetch that fails, `error` is a fetch that throws another
- * error, and a status names an HTTP error answer of `PROBLEMS`.
+ * error, `string` is a fetch that rejects with a string, `null` is the JSON value null, `no receipt` is an answer with
+ * another schema and no Receipt, and a status names an HTTP error answer of `PROBLEMS`.
  */
-type Answer = "ok" | "mismatch" | "lost" | "error" | "not json" | keyof typeof PROBLEMS;
+type Answer = "ok" | "mismatch" | "lost" | "error" | "string" | "not json" | "null" | "no receipt"
+  | keyof typeof PROBLEMS;
 const PROBLEMS = {
   "401": [401, "authentication_required"], "403 site": [403, "request_site_refused"],
   "409": [409, "acceptance_session_ineligible"], "422": [422, "challenge_invalid"], "403": [403, "forbidden"],
@@ -76,13 +79,17 @@ const KINDS = {
       const request = JSON.parse(body) as RejectProposalOperationsRequest;
       const input = request.reject_proposal_operations_input;
       const scope = workspace.partition.project_scope;
+      // As the Server: the three Revision lists of the Receipt are the one head that the request names.
+      const revisions = input.expected_target_revisions;
       return { ...rejectionFixture, correlation_id: input.correlation_id, project_scope: scope,
         effect: { ...rejectionFixture.effect, operation_ids: input.selected_pending_operation_ids },
         receipt: { ...rejectionFixture.receipt, project_scope: scope,
           command_digest: await digestRejectProposalOperations(request, crypto), idempotency_key: key,
           proposal_id: PROPOSAL, proposal_revision_id: input.proposal_revision_id,
-          selected_pending_operation_ids: input.selected_pending_operation_ids,
-          expected_target_revisions: input.expected_target_revisions } };
+          selected_pending_operation_ids: input.selected_pending_operation_ids, expected_target_revisions: revisions,
+          prior_authoritative_revision_ids: revisions, resulting_authoritative_revision_ids: revisions },
+        project: { project_id: scope.project_id, title: "Project A",
+          open: { kind: "current_chapter", current_chapter_id: workspace.session.base_snapshot.chapter_id } } };
     },
   },
 };
@@ -95,10 +102,11 @@ type Step = { kind?: "other"; call?: "retry"; value?: "other"; operation?: "othe
   command?: Answer[]; refusal?: true };
 
 /**
- * As the Server, for the one Proposal of the test: the Challenge route of the Project, the command route of each kind,
- * and the read of the Proposal. Each other request goes to `unexpected`. A Challenge gives one nonce for each key, and
- * a command must have the nonce of its key. The answers come in order from the queues of the current step. A read
- * gives the recorded refusal of the last command when the step has `refusal`.
+ * As the Server, for the one Proposal of the test: the Challenge route of the Project, the command route of the kind
+ * of the current step, and the read of the Proposal. Each other request goes to `unexpected`. A Challenge gives one
+ * nonce for each key, and a command must have the nonce of its key. The answers come in order from the queues of the
+ * current step. A read gives the recorded refusal of the last command when the step has `refusal`: the refusal that
+ * the Server records for the HTTP status of that answer.
  */
 function fakeServer(workspace: EditorReadyState) {
   const project = `/api/v1/projects/${workspace.partition.project_scope.project_id}`;
@@ -108,13 +116,17 @@ function fakeServer(workspace: EditorReadyState) {
   const unexpected: string[] = [];
   const nonces = new Map<string, string>();
   let step: Step = {};
+  let route = "";
   let correlation = "";
+  let status = 0;
   const queue = { challenge: [] as Answer[], command: [] as Answer[] };
   function failed(item: Answer): Response | undefined {
     if (item === "lost") throw new TypeError("Connection lost");
     if (item === "error") throw new Error("Request failed");
+    if (item === "string") throw "offline";
+    if (item === "null") return jsonResponse(null);
     if (item === "not json") return new Response("invalid JSON", { status: 200 });
-    if (item === "ok" || item === "mismatch") return undefined;
+    if (item === "ok" || item === "mismatch" || item === "no receipt") return undefined;
     const [status, code] = PROBLEMS[item];
     return new Response(problemBody(code), { status, headers: { "content-type": "application/json",
       ...item === "429 wait" ? { "retry-after": "5" } : {} } });
@@ -132,7 +144,7 @@ function fakeServer(workspace: EditorReadyState) {
       return failed(queue.challenge.shift()!) ?? jsonResponse({ nonce, expires_at: "2026-12-09T08:05:00.000Z",
         limit_profile_revision: "storyos.foundation.absolute.v1" });
     }
-    if (method === "POST" && kind !== undefined && queue.command.length > 0) {
+    if (method === "POST" && kind?.route === route && queue.command.length > 0) {
       const headers = new Headers(init?.headers);
       const key = headers.get("idempotency-key") ?? "";
       const nonce = headers.get("x-storyos-anti-forgery");
@@ -142,19 +154,22 @@ function fakeServer(workspace: EditorReadyState) {
       correlation = (JSON.parse(body) as { [input: string]: { correlation_id?: string } })[
         kind === KINDS.Acceptance ? "accept_proposal_input" : "reject_proposal_operations_input"]?.correlation_id ?? "";
       const item = queue.command.shift()!;
+      status = item in PROBLEMS ? PROBLEMS[item as keyof typeof PROBLEMS][0] : 200;
       const problem = failed(item);
       if (problem !== undefined) return problem;
       const answer = await kind.answer(body, key, workspace);
       answered.push(answer);
-      return jsonResponse(item === "ok" ? answer : { ...answer, correlation_id: id(99) });
+      return jsonResponse(item === "ok" ? answer : item === "mismatch" ? { ...answer, correlation_id: id(99) }
+        : { ...answer, schema_id: "storyos.command.other.response.v1", receipt: undefined });
     }
     if (method === "GET" && path === `${project}/proposals/${PROPOSAL}`) {
       sent.push("read");
       const scope = workspace.partition.project_scope;
       return jsonResponse({ ...proposalFixture, project_scope: scope, proposal: { ...proposalFixture.proposal,
         proposal_id: PROPOSAL, latest_acceptance_refusal: step.refusal !== true ? { kind: "absent" } : {
-          kind: "present", refusal_id: id(13), correlation_id: correlation, reason: "invalid_challenge",
-          boundary: "challenge", command_schema: "storyos.command.accept-proposal.request.v1",
+          kind: "present", refusal_id: id(13), correlation_id: correlation,
+          ...status === 409 ? { reason: "stale_writer", boundary: "writer_session" }
+            : { reason: "invalid_challenge", boundary: "challenge" }, command_schema: "storyos.command.accept-proposal.request.v1",
           refusal_profile_revision: "storyos.acceptance-refusal.release-1.v1",
           client_contract_revision: workspace.partition.client_contract_revision,
           security_policy_revision: workspace.partition.security_policy_revision,
@@ -166,19 +181,14 @@ function fakeServer(workspace: EditorReadyState) {
     throw new Error(`Unexpected request: ${method} ${path}`);
   };
   return { fetchImpl, sent, commands, answered, unexpected,
-    script(next: Step) {
+    /** Gives the answers of the next step, a call of `kind`. */
+    script(next: Step, kind: Kind) {
       step = next;
+      route = kind.route;
       queue.challenge = [...next.challenge ?? ["ok"]];
       queue.command = [...next.command ?? []];
     },
     left: () => [...queue.challenge.filter((item, index) => index > 0 || item !== "ok"), ...queue.command] };
-}
-
-function rows<T>(request: IDBRequest): Promise<T> {
-  return new Promise<T>((resolve, reject) => {
-    request.onsuccess = () => resolve(request.result as T);
-    request.onerror = () => reject(request.error ?? new Error("read failed"));
-  });
 }
 
 type Attempt = { journal_submission_group_id: string; attempt_ordinal: number;
@@ -192,8 +202,9 @@ type Problem = { kind: string; status: number; code: string; responseBody: strin
 async function stored(workspace: EditorReadyState, kind: Kind): Promise<string[]> {
   const journal = await readAcceptanceJournal(workspace);
   const transaction = workspace.database.transaction(["metadata", "transport_attempts"], "readonly");
-  const [metadata, attempts] = await Promise.all([rows<DecisionFlight[]>(transaction.objectStore("metadata").getAll()),
-    rows<Attempt[]>(transaction.objectStore("transport_attempts").getAll())]);
+  const [metadata, attempts] = await Promise.all([
+    requestResult(transaction.objectStore("metadata").getAll()) as Promise<DecisionFlight[]>,
+    requestResult(transaction.objectStore("transport_attempts").getAll()) as Promise<Attempt[]>]);
   const flights = metadata.filter((row) => typeof row.journal_submission_group_id === "string");
   const problemText = (problem: Problem) => {
     const known = Object.values(PROBLEMS).some(([status, code]) => status === problem.status
@@ -247,25 +258,32 @@ const FROZEN_NONCE = "own | unsettled | delivery frozen | flight frozen nonce | 
 const UNKNOWN = "own | unsettled | delivery delivery_unknown | flight delivery_unknown nonce";
 const NO_NONCE = "own | unsettled | delivery frozen | flight frozen";
 const MISMATCH = "throws {W} acknowledgement does not match the frozen command";
-const typed = (answer: "401" | "403 site" | "409" | "422", status: number, code: string, read: boolean): Cell => ({
-  state: "none", command: [answer], sent: read ? { Acceptance: `${SENT}, read`, Rejection: SENT } : SENT,
-  result: HTTP(status), stored: [PROBLEM(`${status} ${code}`)] });
-const known = (answer: "403" | "409 other" | "429" | "503", status: number): Cell => ({
-  state: "none", command: [answer], sent: status === 409 ? { Acceptance: `${SENT}, read`, Rejection: SENT } : SENT,
-  result: HTTP(status), stored: [KNOWN(`${status}`)] });
+/** The requests when an Acceptance reads the Proposal after an HTTP 409 or 422 answer, for a recorded refusal. */
+const ACCEPTANCE_READS = { Acceptance: `${SENT}, read`, Rejection: SENT };
+const typed = (answer: "401" | "403 site" | "409" | "422", status: number, code: string, sent: Both): Cell => ({
+  state: "none", command: [answer], sent, result: HTTP(status), stored: [PROBLEM(`${status} ${code}`)] });
+const known = (answer: "403" | "409 other" | "429" | "503", status: number, sent: Both): Cell => ({
+  state: "none", command: [answer], sent, result: HTTP(status), stored: [KNOWN(`${status}`)] });
+/**
+ * The TypeError of the check of an answer that is the JSON value null. The attempt stays `in_flight`; the next attempt
+ * of the group marks it `process_crashed`.
+ */
+const NULL_ANSWER = "throws Cannot read properties of null (reading 'schema_id')";
 
 const CELLS: Cell[] = [
   { state: "none", command: ["ok"], sent: SENT, result: "returns", stored: [SETTLED] },
   { state: "none", command: ["mismatch"], sent: SENT, result: MISMATCH, stored: [FROZEN_NONCE] },
-  typed("401", 401, "authentication_required", false),
-  typed("403 site", 403, "request_site_refused", false),
-  typed("409", 409, "acceptance_session_ineligible", true),
-  typed("422", 422, "challenge_invalid", true),
-  known("403", 403), known("409 other", 409), known("429", 429), known("503", 503),
+  { state: "none", command: ["no receipt"], sent: SENT, result: MISMATCH, stored: [FROZEN_NONCE] },
+  typed("401", 401, "authentication_required", SENT),
+  typed("403 site", 403, "request_site_refused", SENT),
+  typed("409", 409, "acceptance_session_ineligible", ACCEPTANCE_READS),
+  typed("422", 422, "challenge_invalid", ACCEPTANCE_READS),
+  known("403", 403, SENT), known("409 other", 409, ACCEPTANCE_READS), known("429", 429, SENT),
+  known("503", 503, SENT),
   { state: "none", command: ["429 wait"], sent: SENT, result: HTTP(429), change: 5, stored: [KNOWN("429")] },
   { state: "none", only: "Acceptance", command: ["422"], refusal: true, sent: `${SENT}, read`, result: HTTP(422),
     stored: ["own | refused | delivery frozen | no flight | attempts response_observed"] },
-  { state: "none", only: "Acceptance", command: ["409 other"], refusal: true, sent: `${SENT}, read`, result: HTTP(409),
+  { state: "none", only: "Acceptance", command: ["409"], refusal: true, sent: `${SENT}, read`, result: HTTP(409),
     stored: ["own | refused | delivery frozen | no flight | attempts response_observed"] },
   { state: "none", command: ["lost", "401"], sent: `${SENT}, command`, result: HTTP(401),
     stored: [KNOWN("401", "connection_lost, response_observed")] },
@@ -284,6 +302,14 @@ const CELLS: Cell[] = [
     stored: ["own | settled | delivery frozen | no flight | attempts connection_lost, response_observed"] },
   { state: "none", command: ["error", "error"], change: 3, sent: `${SENT}, command`, result: "throws Request failed",
     stored: [`${UNKNOWN} | attempts connection_lost, connection_lost`] },
+  { state: "none", command: ["string", "string"], sent: `${SENT}, command`, result: "throws {W} delivery is unknown",
+    stored: [`${UNKNOWN} | attempts connection_lost, connection_lost`] },
+  { state: "none", only: "Acceptance", command: ["null"], sent: SENT, result: NULL_ANSWER,
+    stored: ["own | unsettled | delivery frozen | flight frozen nonce | attempts in_flight"] },
+  { state: "none", only: "Rejection", command: ["null", "null"], sent: `${SENT}, command`, result: NULL_ANSWER,
+    stored: [`${UNKNOWN} | attempts process_crashed, in_flight`] },
+  { state: "none", only: "Rejection", command: ["null", "503"], sent: `${SENT}, command`, result: HTTP(503),
+    stored: [KNOWN("503", "process_crashed, response_observed")] },
   { state: "none", challenge: ["429"], sent: "challenge", result: HTTP(429), stored: [NO_NONCE] },
   { state: "none", challenge: ["lost"], sent: "challenge", result: "throws Connection lost", stored: [NO_NONCE] },
   { state: "none", call: "retry", sent: "", result: "throws {W} recovery is not available", stored: [] },
@@ -354,14 +380,14 @@ for (const cell of CELLS) {
         const kind = KINDS[name];
         const server = fakeServer(workspace);
         for (const step of cell.setup ?? []) {
-          server.script(step);
-          await run(KINDS[step.kind === "other" ? OTHER[name] : name], workspace, server.fetchImpl, step)
-            .catch(() => undefined);
+          const stepKind = KINDS[step.kind === "other" ? OTHER[name] : name];
+          server.script(step, stepKind);
+          await run(stepKind, workspace, server.fetchImpl, step).catch(() => undefined);
           expect(server.left()).toEqual([]);
         }
         const from = server.sent.length;
         const commandsFrom = server.commands.length;
-        server.script(cell);
+        server.script(cell, kind);
         let returned: unknown;
         const result = await run(kind, workspace, server.fetchImpl, cell).then((value) => {
           returned = value;
@@ -373,7 +399,12 @@ for (const cell of CELLS) {
           left: server.left(), unexpected: server.unexpected })
           .toEqual({ sent: both(cell.sent), result: both(cell.result), stored: cell.stored.map(both), left: [],
             unexpected: [] });
-        if (returned !== undefined) expect(returned).toEqual(server.answered.at(-1));
+        // A call that returns gives the last answer that the Server sent: the answer to this call, or the stored
+        // answer of the settled decision that it replays.
+        if (result === "returns") {
+          expect(server.answered.at(-1)).toBeDefined();
+          expect(returned).toEqual(server.answered.at(-1));
+        }
         expect(new Set(server.commands.slice(commandsFrom)).size).toBeLessThanOrEqual(1);
       } finally {
         await test.close();
@@ -389,11 +420,11 @@ it.each(["Acceptance", "Rejection"] as const)("reads the flight of a %s retry in
     const { workspace } = test;
     const kind = KINDS[name];
     const server = fakeServer(workspace);
-    server.script({ command: ["lost", "lost"] });
+    server.script({ command: ["lost", "lost"] }, kind);
     await run(kind, workspace, server.fetchImpl, {}).catch(() => undefined);
     const prefix = `${name === "Acceptance" ? "acceptance" : "rejection"}:${workspace.partition.journal_partition_id}:`;
-    const [flight] = await rows<DecisionFlight[]>(workspace.database.transaction("metadata", "readonly")
-      .objectStore("metadata").getAll(IDBKeyRange.bound(prefix, `${prefix}\uffff`)));
+    const [flight] = await requestResult(workspace.database.transaction("metadata", "readonly")
+      .objectStore("metadata").getAll(IDBKeyRange.bound(prefix, `${prefix}\uffff`))) as DecisionFlight[];
     // Another tab holds the lock of the decision and settles the decision before it gives the lock back.
     const lock = `storyos-decision:${workspace.partition.journal_partition_id}:${PROPOSAL}`;
     let release!: () => void;
@@ -403,15 +434,20 @@ it.each(["Acceptance", "Rejection"] as const)("reads the flight of a %s retry in
     const other = navigator.locks.request(lock, async () => { taken(); await held; });
     await holding;
     const from = server.sent.length;
-    server.script({ challenge: [] });
-    const retry = run(kind, workspace, server.fetchImpl, { call: "retry" }).then(() => "returns",
-      (error: unknown) => `throws ${error instanceof Error ? error.message : String(error)}`);
-    await expect.poll(async () => (await navigator.locks.query()).pending?.some((item) => item.name === lock))
-      .toBe(true);
-    await writeFlight(workspace.database, flight!, { kind: "settled",
-      response: await kind.answer(JSON.stringify(flight!.request), flight!.idempotencyKey, workspace) } as never);
-    release();
-    await other;
+    server.script({ challenge: [] }, kind);
+    let retry: Promise<string>;
+    try {
+      retry = run(kind, workspace, server.fetchImpl, { call: "retry" }).then(() => "returns",
+        (error: unknown) => `throws ${error instanceof Error ? error.message : String(error)}`);
+      await expect.poll(async () => (await navigator.locks.query()).pending?.some((item) => item.name === lock))
+        .toBe(true);
+      await writeFlight(workspace.database, flight!, { kind: "settled",
+        response: await kind.answer(JSON.stringify(flight!.request), flight!.idempotencyKey, workspace) } as never);
+    } finally {
+      // The next test uses the same lock name, so the lock goes back also after a failure.
+      release();
+      await other;
+    }
     expect({ result: await retry, sent: server.sent.slice(from), unexpected: server.unexpected })
       .toEqual({ result: `throws ${name} recovery is not available`, sent: [], unexpected: [] });
   } finally {

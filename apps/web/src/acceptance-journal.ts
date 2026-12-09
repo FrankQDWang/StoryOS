@@ -37,6 +37,12 @@ export type RejectionFlight = Omit<AcceptanceFlight, "command_kind" | "request">
   request: RejectProposalOperationsRequest;
 };
 export type DecisionFlight = AcceptanceFlight | RejectionFlight;
+/** The command kind of a decision with its request body. */
+export type DecisionCommand = Pick<AcceptanceFlight, "command_kind" | "request">
+  | Pick<RejectionFlight, "command_kind" | "request">;
+/** A flight that `createFlight` gets: the Journal gives its sequence. */
+export type NewDecisionFlight = Omit<AcceptanceFlight, "local_intent_sequence">
+  | Omit<RejectionFlight, "local_intent_sequence">;
 type DecisionInput = {
   proposal_revision_id: string;
   selected_operation_ids: string[];
@@ -48,7 +54,7 @@ type DecisionInput = {
   security_policy_revision: string;
   correlation_id: string;
 };
-export function decisionInput(flight: DecisionFlight): DecisionInput {
+export function decisionInput(flight: DecisionCommand): DecisionInput {
   if (flight.command_kind === "acceptProposal") {
     const input = flight.request.accept_proposal_input;
     return { ...input, target_revisions: [input.expected_authoritative_revision_id],
@@ -75,7 +81,7 @@ const MAX_ACCEPTANCE_RECORDS = 2400;
 export function decisionPrefix(kind: DecisionFlight["command_kind"]): "acceptance" | "rejection" {
   return kind === "acceptProposal" ? "acceptance" : "rejection";
 }
-export function digestDecision(flight: DecisionFlight, cryptoImpl: Crypto): Promise<DigestValue> {
+export function digestDecision(flight: DecisionCommand, cryptoImpl: Crypto): Promise<DigestValue> {
   return flight.command_kind === "acceptProposal"
     ? digestAcceptProposal(flight.request, cryptoImpl)
     : digestRejectProposalOperations(flight.request, cryptoImpl);
@@ -497,8 +503,7 @@ export async function createFlight(workspace: EditorReadyState,
   flight: Omit<AcceptanceFlight, "local_intent_sequence">): Promise<AcceptanceFlight>;
 export async function createFlight(workspace: EditorReadyState,
   flight: Omit<RejectionFlight, "local_intent_sequence">): Promise<RejectionFlight>;
-export async function createFlight(workspace: EditorReadyState,
-  flight: Omit<DecisionFlight, "local_intent_sequence">): Promise<DecisionFlight>;
+export async function createFlight(workspace: EditorReadyState, flight: NewDecisionFlight): Promise<DecisionFlight>;
 export async function createFlight(workspace: EditorReadyState,
   flight: Omit<DecisionFlight, "local_intent_sequence">): Promise<DecisionFlight> {
   const database = workspace.database;

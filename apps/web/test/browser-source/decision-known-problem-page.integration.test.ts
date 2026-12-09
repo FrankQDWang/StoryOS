@@ -22,12 +22,15 @@ function proposals(workspace: EditorReadyState): [Proposal, Proposal] {
 
 /**
  * As the Server: the open Proposal list of the Chapter, the read of each Proposal, and the Challenge and the Rejection
- * of the first Proposal, which `command` answers. Each other request goes to `unexpected`.
+ * of the first Proposal, which `command` answers. Each other request goes to `unexpected`. `requests` has each request
+ * as its method and path.
  */
 function server(workspace: EditorReadyState, shown: Proposal[], command?: () => Response) {
   const project = `/api/v1/projects/${workspace.partition.project_scope.project_id}`;
+  const list = `${project}/chapters/${workspace.session.base_snapshot.chapter_id}/open-proposals`;
   const unexpected: string[] = [];
-  const fetchImpl = withOpenProposalList(async (input, init) => {
+  const requests: string[] = [];
+  const served = withOpenProposalList(async (input, init) => {
     const path = new URL(input instanceof Request ? input.url : input).pathname;
     const method = init?.method ?? "GET";
     const read = shown.find((proposal) => path === `${project}/proposals/${proposal.proposal_id}`);
@@ -44,7 +47,17 @@ function server(workspace: EditorReadyState, shown: Proposal[], command?: () => 
     unexpected.push(`${method} ${path}`);
     throw new Error(`Unexpected request: ${method} ${path}`);
   }, workspace, { proposals: shown, completeness: "complete" });
-  return { fetchImpl, unexpected };
+  const fetchImpl: typeof fetch = async (input, init) => {
+    const path = new URL(input instanceof Request ? input.url : input).pathname;
+    const method = init?.method ?? "GET";
+    requests.push(`${method} ${path}`);
+    if (path.endsWith("/open-proposals") && !(method === "GET" && path === list)) {
+      unexpected.push(`${method} ${path}`);
+      throw new Error(`Unexpected request: ${method} ${path}`);
+    }
+    return served(input, init);
+  };
+  return { fetchImpl, unexpected, requests, list, project };
 }
 
 /** Each row of each store of the decisions, as text. */
@@ -116,9 +129,13 @@ it("shows the retry of a Rejection with a known problem in its status line and o
       await expect.poll(() => page(tab.host)).toEqual(expected);
       const retry = () => tab.host.querySelector<HTMLButtonElement>(
         `[data-proposal-decision="${proposal.proposal_id}"] button`)!;
+      const from = retryOnly.requests.length;
       await act(async () => { retry().click(); });
       await expect.poll(() => retry().disabled).toBe(false);
       await expect.poll(() => page(tab.host)).toEqual(expected);
+      // The retry sends no command. Its refresh of the decisions reads the open Proposal list and each Proposal again.
+      const reads = [`GET ${retryOnly.list}`, ...shown.map((item) => `GET ${retryOnly.project}/proposals/${item.proposal_id}`)];
+      await expect.poll(() => retryOnly.requests.slice(from).sort()).toEqual(reads.sort());
       expect({ rows: await journalRows(test.workspace), unexpected: retryOnly.unexpected, failures: tab.failures })
         .toEqual({ rows: before, unexpected: [], failures: [] });
     } finally {
