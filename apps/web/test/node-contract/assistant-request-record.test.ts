@@ -366,17 +366,22 @@ async function settled(server: Server, storage?: Storage, hooks: Hooks = {}) {
 
 /** The two reads of the open of `OTHER`. `holdOpen` holds the read `late` and serves the read before it. */
 const OPEN_READS = [["the Conversation read", OPEN(OTHER)], ["the Run read of the newest Run", OTHER_RUN_READ]];
-function holdOpen(server: Server, late: string) {
-  if (late === OTHER_RUN_READ) server.serve(OPEN(OTHER), conversationRead(OTHER, OTHER_RUN));
+function holdOpen(server: Server, late: string, working = false) {
+  if (late === OTHER_RUN_READ) server.serve(OPEN(OTHER), conversationRead(OTHER, OTHER_RUN, working));
   return server.hold(late);
 }
 const openAnswer = (late: string) => late === OTHER_RUN_READ ? otherRun : conversationRead(OTHER, OTHER_RUN);
 const SETTLED_VIEW = { runId: RUN, conversationId: CONVERSATION, run: "completed", status: "", sending: false,
   opening: undefined };
 const WORKING_OTHER = { ...otherRun, status: "claimed", decision: { kind: "absent" } };
+/** What the panel shows of the record: the view, the author message, and the Run of the answer. */
+const shownOf = (record: Handle) => ({ view: record.view(), message: record.module.snapshot().reference?.message,
+  answer: record.module.snapshot().run?.run_id });
+const LATER_SHOWN = { view: SETTLED_VIEW, message: "Earlier.", answer: RUN };
 /** Selects `OTHER` with `late` held, then selects `CONVERSATION`, whose Run read is `later`. */
-async function selectTwice(server: Server, record: Handle, late: string, later: () => void = () => {}) {
-  const held = holdOpen(server, late);
+async function selectTwice(server: Server, record: Handle, late: string, later: () => void = () => {},
+  working = false) {
+  const held = holdOpen(server, late, working);
   server.serve(OPEN(CONVERSATION), conversationRead(CONVERSATION, RUN));
   later();
   record.module.select(OTHER);
@@ -491,21 +496,25 @@ describe("the open of a Conversation", () => {
       const { held, first } = await selectTwice(server, record, late!, () => server.serve(RUN_READ, DONE));
       await until(() => record.module.snapshot().reference?.correlationId !== first
         && record.module.snapshot().opening === undefined);
+      const selected = shownOf(record);
 
       held.give({ ...NOT_FOUND, code: "project_store_unavailable" }, 503);
       await until(() => held.state.answered);
       await quiet();
 
-      expect({ view: record.view(), openFailed: record.module.snapshot().openFailed,
-        stored: stored(record.storage)?.conversationId, unexpected: server.unexpected }).toEqual({
-        view: SETTLED_VIEW, openFailed: false, stored: CONVERSATION, unexpected: [] });
+      expect({ selected, shown: shownOf(record), openFailed: record.module.snapshot().openFailed,
+        stored: stored(record.storage)?.conversationId, served: server.served, unexpected: server.unexpected })
+        .toEqual({ selected: LATER_SHOWN, shown: LATER_SHOWN, openFailed: false, stored: CONVERSATION,
+          served: [RUN_READ, ...late === OTHER_RUN_READ ? [OPEN(OTHER)] : [], late, OPEN(CONVERSATION), RUN_READ],
+          unexpected: [] });
     });
 
   it("opens no Run Watch for the working newest Run of an earlier selection whose Run read answers after a later one",
     async () => {
       const server = fakeServer();
       const record = await settled(server);
-      const { held, first } = await selectTwice(server, record, OTHER_RUN_READ, () => server.serve(RUN_READ, DONE));
+      const { held, first } = await selectTwice(server, record, OTHER_RUN_READ, () => server.serve(RUN_READ, DONE),
+        true);
       await until(() => record.module.snapshot().reference?.correlationId !== first
         && record.module.snapshot().opening === undefined);
 
@@ -513,8 +522,9 @@ describe("the open of a Conversation", () => {
       await until(() => held.state.answered);
       await quiet();
 
-      expect({ view: record.view(), watches: server.watch.watches.length, unexpected: server.unexpected })
-        .toEqual({ view: SETTLED_VIEW, watches: 0, unexpected: [] });
+      expect({ shown: shownOf(record), watches: server.watch.watches.length, served: server.served,
+        unexpected: server.unexpected }).toEqual({ shown: LATER_SHOWN, watches: 0,
+        served: [RUN_READ, OPEN(OTHER), OTHER_RUN_READ, OPEN(CONVERSATION), RUN_READ], unexpected: [] });
     });
 
   it("opens the Run Watch of the working newest Run of an open only after its Run read, and reads that Run one time",
@@ -633,8 +643,9 @@ describe("a send", () => {
       await quiet();
 
       expect({ hidden, again: server.served.slice(hidden.served), open: server.watch.open,
-        unexpected: server.unexpected }).toEqual({ hidden: { served: 3, open: 0 },
-        again: [NEW_RUN_READ, `${NEW_RUN_READ}/watch`], open: 1, unexpected: [] });
+        status: record.module.snapshot().status, unexpected: server.unexpected }).toEqual({
+        hidden: { served: 3, open: 0 }, again: [NEW_RUN_READ, `${NEW_RUN_READ}/watch`], open: 1, status: "",
+        unexpected: [] });
     });
 
   it("sends no command when the module ends during the wait of a Challenge rate limit", async () => {
