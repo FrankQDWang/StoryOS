@@ -440,11 +440,13 @@ export function BlockProposalDisplay({
       setPendingAcceptances([...new Set([...journalPendingIds.filter((id) =>
         !pendingRejections.includes(id)),
         ...values.filter((value) => value !== undefined)])]);
-      if (refused) setJournalRefresh((value) => value + 1);
     }).catch(() => {
       if (active) setPendingAcceptances(reads.map(({ locator }) => locator.proposalId));
     }).finally(() => {
       if (active) setAcceptanceCheck(checked);
+      // Also after a later run replaced this run: the write of the refusal is in the Journal, and a later run of this
+      // check finds no flight to settle.
+      if (refused) setJournalRefresh((value) => value + 1);
     });
     return () => { active = false; };
   }, [reads, editorProps.persistWorkspace, recoveryChecked, decisionGeneration, proposalIdsKey(effectiveLocators),
