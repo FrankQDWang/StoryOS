@@ -157,9 +157,7 @@ export function BlockProposalDisplay({
   const [recoveredProposalIds, setRecoveredProposalIds] = useState<string[]>([]);
   const [openList, setOpenList] = useState<OpenProposalList>({ kind: "reading" });
   const [journalPendingIds, setJournalPendingIds] = useState<string[]>([]);
-  // The Acceptance check of a load found that an Acceptance that the Journal check listed is settled: the Journal check
-  // reads the Journal again, so the page shows the result on that load (#2192). Only the Journal check depends on it,
-  // so no read of the Server starts.
+  // A new read of the Journal that starts no read of the Server: only the Journal check depends on it (#2192).
   const [journalRefresh, setJournalRefresh] = useState(0);
   const [pendingRejections, setPendingRejections] = useState<string[]>([]);
   const [pendingWithdrawals, setPendingWithdrawals] = useState<string[]>([]);
@@ -389,8 +387,7 @@ export function BlockProposalDisplay({
     const blockedIds: string[] = [];
     // The Acceptances that the Journal check found not settled. A Proposal with a Rejection that waits is not one.
     const listedAcceptances = journalPendingIds.filter((id) => !pendingRejections.includes(id));
-    let journalChanged = false;
-    void Promise.all(reads.map(async ({ locator, proposal }) => {
+    void Promise.allSettled(reads.map(async ({ locator, proposal }) => {
       if (await acceptanceSessionBlocked(workspace, locator.proposalId)) {
         blockedIds.push(locator.proposalId);
       }
@@ -427,11 +424,6 @@ export function BlockProposalDisplay({
       // The open of this view read the Chapter. Only when that read came before the Server applied the Acceptance,
       // the view opens the Project again (#1876).
       const result = await reconcileDisplayedAcceptance(workspace, proposal, authoritativeRevisionId);
-      // `refused`: this check settled the flight. `none` for a listed Acceptance: another tab settled it after the
-      // Journal check of this load.
-      if (result === "refused" || (result === "none" && listedAcceptances.includes(proposal.proposal_id))) {
-        journalChanged = true;
-      }
       if (active && !acceptingRef.current && result === "applied_not_shown"
         && !refreshedAcceptance.current.has(proposal.proposal_id)) {
         refreshedAcceptance.current.add(proposal.proposal_id);
@@ -441,17 +433,25 @@ export function BlockProposalDisplay({
       }
       return result === "pending" || result === "applied" || result === "applied_not_shown"
         ? proposal.proposal_id : undefined;
-    })).then((values) => {
+    })).then((answers) => {
       if (!active) return;
+      // A listed Acceptance with no Acceptance that waits was settled after the Journal check: by this check or by
+      // another tab. The Journal check reads the Journal again, so the page shows the result on this load (#2192).
+      if (reads.some(({ locator }, index) => {
+        const answer = answers[index];
+        return answer?.status === "fulfilled" && answer.value === undefined
+          && listedAcceptances.includes(locator.proposalId);
+      })) setJournalRefresh((value) => value + 1);
+      const values = answers.flatMap((answer) => answer.status === "fulfilled" ? [answer.value] : []);
+      if (values.length < answers.length) {
+        setPendingAcceptances(reads.map(({ locator }) => locator.proposalId));
+        return;
+      }
       setSessionBlockedIds([...new Set(blockedIds)]);
       setPendingAcceptances([...new Set([...listedAcceptances,
         ...values.filter((value) => value !== undefined)])]);
-    }).catch(() => {
-      if (active) setPendingAcceptances(reads.map(({ locator }) => locator.proposalId));
     }).finally(() => {
       if (active) setAcceptanceCheck(checked);
-      // A later run that replaced this run finds no flight, and gives `none` for the listed Acceptance.
-      if (active && journalChanged) setJournalRefresh((value) => value + 1);
     });
     return () => { active = false; };
   }, [reads, editorProps.persistWorkspace, recoveryChecked, decisionGeneration, proposalIdsKey(effectiveLocators),
