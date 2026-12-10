@@ -157,8 +157,9 @@ export function BlockProposalDisplay({
   const [recoveredProposalIds, setRecoveredProposalIds] = useState<string[]>([]);
   const [openList, setOpenList] = useState<OpenProposalList>({ kind: "reading" });
   const [journalPendingIds, setJournalPendingIds] = useState<string[]>([]);
-  // The Acceptance check of a load settled a recorded refusal: the Journal check reads the Journal again, so the page
-  // shows the result on that load (#2192). Only the Journal check depends on it, so no read of the Server starts.
+  // The Acceptance check of a load found that an Acceptance that the Journal check listed is settled: the Journal check
+  // reads the Journal again, so the page shows the result on that load (#2192). Only the Journal check depends on it,
+  // so no read of the Server starts.
   const [journalRefresh, setJournalRefresh] = useState(0);
   const [pendingRejections, setPendingRejections] = useState<string[]>([]);
   const [pendingWithdrawals, setPendingWithdrawals] = useState<string[]>([]);
@@ -386,7 +387,9 @@ export function BlockProposalDisplay({
       return () => { active = false; };
     }
     const blockedIds: string[] = [];
-    let refused = false;
+    // The Acceptances that the Journal check found not settled. A Proposal with a Rejection that waits is not one.
+    const listedAcceptances = journalPendingIds.filter((id) => !pendingRejections.includes(id));
+    let journalChanged = false;
     void Promise.all(reads.map(async ({ locator, proposal }) => {
       if (await acceptanceSessionBlocked(workspace, locator.proposalId)) {
         blockedIds.push(locator.proposalId);
@@ -424,7 +427,11 @@ export function BlockProposalDisplay({
       // The open of this view read the Chapter. Only when that read came before the Server applied the Acceptance,
       // the view opens the Project again (#1876).
       const result = await reconcileDisplayedAcceptance(workspace, proposal, authoritativeRevisionId);
-      if (result === "refused") refused = true;
+      // `refused`: this check settled the flight. `none` for a listed Acceptance: another tab settled it after the
+      // Journal check of this load.
+      if (result === "refused" || (result === "none" && listedAcceptances.includes(proposal.proposal_id))) {
+        journalChanged = true;
+      }
       if (active && !acceptingRef.current && result === "applied_not_shown"
         && !refreshedAcceptance.current.has(proposal.proposal_id)) {
         refreshedAcceptance.current.add(proposal.proposal_id);
@@ -437,16 +444,14 @@ export function BlockProposalDisplay({
     })).then((values) => {
       if (!active) return;
       setSessionBlockedIds([...new Set(blockedIds)]);
-      setPendingAcceptances([...new Set([...journalPendingIds.filter((id) =>
-        !pendingRejections.includes(id)),
+      setPendingAcceptances([...new Set([...listedAcceptances,
         ...values.filter((value) => value !== undefined)])]);
     }).catch(() => {
       if (active) setPendingAcceptances(reads.map(({ locator }) => locator.proposalId));
     }).finally(() => {
       if (active) setAcceptanceCheck(checked);
-      // Also after a later run replaced this run: the write of the refusal is in the Journal, and a later run of this
-      // check finds no flight to settle.
-      if (refused) setJournalRefresh((value) => value + 1);
+      // A later run that replaced this run finds no flight, and gives `none` for the listed Acceptance.
+      if (active && journalChanged) setJournalRefresh((value) => value + 1);
     });
     return () => { active = false; };
   }, [reads, editorProps.persistWorkspace, recoveryChecked, decisionGeneration, proposalIdsKey(effectiveLocators),
