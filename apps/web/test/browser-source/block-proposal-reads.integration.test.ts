@@ -2,9 +2,11 @@ import { act, createElement, useSyncExternalStore } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vitest";
 import proposalFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-proposal.json";
+import type { ProposalSourceInspect } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { BlockProposalDisplay, type ProposalLocator } from "../../src/block-proposal-display.tsx";
 import { createEditorSessionWritingController } from "../../src/editor-session-writing.ts";
-import { ProposalReadCache, type ProposalRead, type ProposalReadRun } from "../../src/proposal-read-cache.ts";
+import { ProposalReadCache, proposalLocatorOf, type ProposalRead, type ProposalReadRun }
+  from "../../src/proposal-read-cache.ts";
 import type { EditorReadyState } from "../../src/editor-types.ts";
 import { decide, historyId } from "./journal-decision-fixture.ts";
 import { openJournalAppendTestWorkspace } from "./local-edit-journal-append-fixture.ts";
@@ -915,6 +917,15 @@ function testCache() {
   return { run, requests, end };
 }
 const FIXTURE = proposalFixture.proposal as Proposal;
+
+it("gives the locator of the golden Proposal from its ID and its source", () => {
+  // The fixture has the JSON types, so the test gives its source with the type of the client, and compares the two.
+  const source: ProposalSourceInspect = { kind: "agent_run_decision", run_id: FIXTURE.source.run_id,
+    decision_id: FIXTURE.source.decision_id };
+  expect({ source, locator: proposalLocatorOf(FIXTURE.proposal_id, source) }).toEqual({ source: FIXTURE.source,
+    locator: { proposalId: "018f0000-0000-7001-8000-000000000b02", runId: "018f0000-0000-7001-8000-000000000a34",
+      decisionId: "018f0000-0000-7001-8000-000000000b07" } });
+});
 
 it("serves each locator of a Proposal with one open read, and an answer of another source stops", async () => {
   const { run, requests, end } = testCache();
