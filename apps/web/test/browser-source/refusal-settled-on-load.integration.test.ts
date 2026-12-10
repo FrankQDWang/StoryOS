@@ -198,7 +198,7 @@ it("Acceptance: two tabs that load at one time both show the result of the refus
 // only.
 const PINS: [string, (proposal: Proposal) => object, string[], { reads: number; writes: number }, string[]][] = [
   ["none", (proposal) => decisionPage(proposal, []), [], { reads: 8, writes: 0 }, []],
-  ["pending", (proposal) => retryPage(proposal, UNCONFIRMED), [], { reads: 8, writes: 0 },
+  ["unconfirmed", (proposal) => retryPage(proposal, UNCONFIRMED), [], { reads: 8, writes: 0 },
     ["flight delivery_unknown nonce"]],
   ["applied", appliedPage, [], { reads: 8, writes: 0 }, ["flight delivery_unknown nonce"]],
   ["applied_not_shown", appliedPage, ["onDecisionEnd", "onAccepted true"], { reads: 8, writes: 0 },
