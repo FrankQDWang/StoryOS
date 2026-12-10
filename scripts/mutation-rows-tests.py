@@ -38,7 +38,7 @@ def report(name):
 
 class ListReaderTests(unittest.TestCase):
     def test_reads_a_list_of_rows(self):
-        rows = [row(), row(name="no change", expect="pass", reason="The step changes nothing.")]
+        rows = [row(), row(name="no step", replace=""), row(name="no change", expect="pass", reason="No change.")]
         self.assertEqual(rows_module.read_rows(json.dumps(rows)), rows)
 
     def test_refuses_a_list_or_a_row_that_is_not_complete(self):
@@ -47,6 +47,8 @@ class ListReaderTests(unittest.TestCase):
                  "an object": ("{}", "not a list of rows"),
                  "a row that is not an object": ("[1]", "row 1 is not an object"),
                  "no test": ([row(test="")], 'row 1 "no sentence" has no text in \\[\'test\'\\]'),
+                 "no text to replace": ([row(find="")], "has no text in \\['find'\\]"),
+                 "the same text": ([row(replace="A;")], "the new text is the text to replace"),
                  "an unknown field": ([row(extra="x")], "unknown fields \\['extra'\\]"),
                  "expect fail": ([row(expect="fail", reason="x")], 'can only be "pass"'),
                  "expect pass with no reason": ([row(expect="pass")], 'can only be "pass", with a "reason"'),

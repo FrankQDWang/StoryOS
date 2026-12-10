@@ -37,7 +37,8 @@ def label(index, row):
 
 
 def read_rows(text):
-    """The rows of a list file. Each row has the FIELDS as strings, and `expect` "pass" only with a `reason`."""
+    """The rows of a list file. Each row has the FIELDS as strings (only `replace` can be empty), and `expect` "pass"
+    only with a `reason`."""
     try:
         rows = json.loads(text)
     except json.JSONDecodeError as error:
@@ -48,12 +49,15 @@ def read_rows(text):
     for index, row in enumerate(rows, 1):
         if not isinstance(row, dict):
             raise RowError(f"{label(index, row)} is not an object")
-        absent = [field for field in FIELDS if not isinstance(row.get(field), str) or not row[field]]
+        absent = [field for field in FIELDS
+                  if not isinstance(row.get(field), str) or (field != "replace" and not row[field])]
         unknown = sorted(set(row) - set(FIELDS) - set(OPTIONAL))
         if absent or unknown:
             raise RowError(f"{label(index, row)} has no text in {absent} or unknown fields {unknown}")
         if "expect" in row and (row["expect"] != "pass" or not isinstance(row.get("reason"), str) or not row["reason"]):
             raise RowError(f'{label(index, row)}: "expect" can only be "pass", with a "reason"')
+        if row["find"] == row["replace"]:
+            raise RowError(f"{label(index, row)}: the new text is the text to replace")
         if "reason" in row and "expect" not in row:
             raise RowError(f'{label(index, row)} has a "reason" and no "expect"')
         if not row["test_file"].startswith(f"{WEB}/"):
