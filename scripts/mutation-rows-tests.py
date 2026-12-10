@@ -34,6 +34,11 @@ SAME_NAME_FILE = "apps/web/test/node-contract/same-name.test.ts"
 RECORDED_RUNS = {"same-name": ("node-contract", SAME_NAME_FILE)}
 TEST = "shows one plain sentence and no decision for a refused request: disclosure_outside_grant"
 COMMIT, TREE = "a" * 40, "b" * 40
+STATUS = ("--no-optional-locks", "status", "--porcelain")
+
+
+def clean_git(*arguments):
+    return "" if arguments == STATUS else COMMIT
 
 
 def row(**fields):
@@ -49,7 +54,8 @@ class ListReaderTests(unittest.TestCase):
     def test_reads_a_list_of_rows(self):
         rows = [row(), row(name="no step", replace=""), row(name="no change", expect="pass", reason="No change."),
                 row(name="no change", test="another test"), row(file="generated/typescript/a/client.mjs"),
-                row(file="./apps/web/src/a.ts", test_file=f"./{TEST_FILE}")]
+                row(file="apps/web/vite.config.ts"), row(file="generated/route-catalog/a.json"),
+                row(file="apps/web/testx/a.ts"), row(file="./apps/web/src/a.ts", test_file=f"./{TEST_FILE}")]
         self.assertEqual(rows_module.read_rows(json.dumps(rows)), rows)
 
     def test_refuses_a_list_or_a_row_that_is_not_complete(self):
@@ -67,8 +73,7 @@ class ListReaderTests(unittest.TestCase):
                  "a test outside apps/web": ([row(test_file="crates/a/tests/b.rs")], "test file is not"),
                  "a test file as the file": ([row(file=TEST_FILE)], "not a relative path of a product file"),
                  "a test fixture as the file": ([row(file="generated/golden-wire/a/get-protocol-profile.json")],
-                                                "not a relative path of a product file"),
-                 "a file with a similar name": ([row(file="apps/web/srcx/a.ts")], "not a relative path of a product")}
+                                                "not a relative path of a product file")}
         for name, (value, refusal) in cases.items():
             text = value if isinstance(value, str) else json.dumps(value)
             with self.subTest(name), self.assertRaisesRegex(rows_module.RowError, refusal):
@@ -188,7 +193,7 @@ class RunTests(unittest.TestCase):
 
             out, err = io.StringIO(), io.StringIO()
             with mock.patch.object(rows_module, "WORK", work), \
-                    mock.patch.object(rows_module, "git", lambda *arguments: "" if arguments[0] == "status" else COMMIT), \
+                    mock.patch.object(rows_module, "git", clean_git), \
                     mock.patch.object(rows_module, "make_copy", make_copy), \
                     mock.patch.object(rows_module, "run_vitest", run_vitest), \
                     contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
@@ -246,9 +251,11 @@ class RunTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             list_file = Path(directory) / "rows.json"
             list_file.write_text(json.dumps([row()]))
-            with mock.patch.object(rows_module, "git", lambda *arguments: " M a.py\n?? rows.json\n"), \
-                    contextlib.redirect_stderr(err):
+            git = mock.Mock(return_value=" M a.py\n?? rows.json\n")
+            with mock.patch.object(rows_module, "git", git), contextlib.redirect_stderr(err):
                 self.assertEqual(rows_module.main([str(list_file)]), 1)
+        # The status takes no optional lock of the index, so that a Git command of the author does not fail.
+        git.assert_called_once_with(*STATUS)
         self.assertEqual(err.getvalue(), "mutation-rows: the working tree has changes: commit them, "
                                          "then run the command again:\n M a.py\n?? rows.json\n\n")
 
@@ -284,21 +291,62 @@ class ProcessTests(unittest.TestCase):
                     break
                 time.sleep(0.1)
             self.assertIn(state.stdout.strip()[:1], ("", "Z"))
+            self.assertEqual(process.returncode, -signal.SIGKILL)
 
-    def test_a_ctrl_c_during_the_removal_does_not_stop_it(self):
-        with tempfile.TemporaryDirectory() as directory:
-            work = Path(directory) / "work"
-            (work / "copy").mkdir(parents=True)
-            removal = rows_module.shutil.rmtree
+    def test_a_sigterm_during_the_start_of_a_run_stops_the_run(self):
+        # The signal comes after the child process starts and before `start` gives it back.
+        processes = []
 
-            def interrupted_removal(path):
-                os.kill(os.getpid(), signal.SIGINT)
-                removal(path)
+        def start(*arguments):
+            processes.append(rows_module.__dict__["start_real"](*arguments))
+            os.kill(os.getpid(), signal.SIGTERM)
+            return processes[0]
 
-            with mock.patch.object(rows_module.shutil, "rmtree", interrupted_removal):
-                rows_module.remove(work)
-            self.assertFalse(work.exists())
-            self.assertIs(signal.getsignal(signal.SIGINT), signal.default_int_handler)
+        handler = signal.signal(signal.SIGTERM, rows_module.stopped)
+        try:
+            with tempfile.TemporaryDirectory() as directory, \
+                    mock.patch.dict(rows_module.__dict__, start_real=rows_module.start), \
+                    mock.patch.object(rows_module, "start", start), self.assertRaises(rows_module.Stopped):
+                rows_module.run_vitest(["sleep", "30"], directory, Path(directory) / "log", directory)
+            self.assertEqual(processes[0].poll(), -signal.SIGTERM)
+        finally:
+            signal.signal(signal.SIGTERM, handler)
+            if processes and processes[0].poll() is None:
+                os.killpg(processes[0].pid, signal.SIGKILL)
+                processes[0].wait()
+
+    def test_a_signal_at_the_entry_of_the_removal_arrives_after_it(self):
+        # The signal comes just after the first change of the signals in `remove`, of each kind.
+        for number, error in ((signal.SIGTERM, rows_module.Stopped), (signal.SIGINT, KeyboardInterrupt)):
+            with self.subTest(signal.Signals(number).name), tempfile.TemporaryDirectory() as directory:
+                work = Path(directory) / "work"
+                (work / "copy").mkdir(parents=True)
+                sent = []
+
+                class Signals:
+                    def __getattr__(self, name):
+                        value = getattr(signal, name)
+                        if name not in ("signal", "pthread_sigmask"):
+                            return value
+
+                        def change(*arguments):
+                            changed = value(*arguments)
+                            if not sent:
+                                sent.append(number)
+                                os.kill(os.getpid(), number)
+                            return changed
+                        return change
+
+                handlers = {other: signal.getsignal(other) for other in (signal.SIGINT, signal.SIGTERM)}
+                signal.signal(signal.SIGTERM, rows_module.stopped)
+                try:
+                    with mock.patch.object(rows_module, "signal", Signals()), self.assertRaises(error):
+                        rows_module.remove(work)
+                finally:
+                    for other, handler in handlers.items():
+                        signal.signal(other, handler)
+                self.assertEqual((sent, work.exists()), ([number], False))
+                self.assertFalse({signal.SIGINT, signal.SIGTERM} & signal.pthread_sigmask(signal.SIG_BLOCK, []))
 
     def test_a_sigterm_during_a_run_stops_the_run_and_removes_the_copy(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -319,12 +367,13 @@ class ProcessTests(unittest.TestCase):
             handler = signal.getsignal(signal.SIGTERM)
             try:
                 with mock.patch.object(rows_module, "WORK", work), \
-                        mock.patch.object(rows_module, "git", lambda *arguments: "" if arguments[0] == "status" else COMMIT), \
+                        mock.patch.object(rows_module, "git", clean_git), \
                         mock.patch.object(rows_module, "make_copy", make_copy), \
                         mock.patch.dict(rows_module.__dict__, run_vitest_real=rows_module.run_vitest), \
                         mock.patch.object(rows_module, "run_vitest", run_vitest), \
                         contextlib.redirect_stderr(err):
                     self.assertEqual(rows_module.main([str(list_file)]), 143)
+                self.assertIs(signal.getsignal(signal.SIGTERM), handler)
             finally:
                 signal.signal(signal.SIGTERM, handler)
             self.assertEqual((len(runs), list(work.iterdir())), (1, []))

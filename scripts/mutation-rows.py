@@ -7,6 +7,7 @@ runs the test alone on the head, then runs it alone again with the change in the
 list file, and the Mutation Evidence Line. It writes no file of the working tree, and it removes the copy at the end.
 """
 
+import contextlib
 import json
 import os
 from pathlib import Path, PurePosixPath
@@ -21,7 +22,7 @@ from datetime import datetime, timezone
 ROOT = Path(__file__).resolve().parent.parent
 WORK = ROOT / "target/mutation-rows"
 WEB = "apps/web"
-PRODUCT = ("apps/web/src", "generated/typescript")
+NOT_PRODUCT = ("apps/web/test", "generated/golden-wire")
 CACHES = {".vite", ".vite-temp", ".vitest"}
 FIELDS = ("name", "file", "find", "replace", "project", "test_file", "test")
 OPTIONAL = ("expect", "reason")
@@ -50,10 +51,25 @@ def label(index, row):
         else f"row {index}"
 
 
+def relative(path):
+    """True when `path` is a relative path of the repository with no `..` part."""
+    return not PurePosixPath(path).is_absolute() and ".." not in PurePosixPath(path).parts
+
+
 def inside(path, prefix):
-    """True when `path` is relative, has no `..` part, and is in the directory `prefix` of the repository."""
+    """True when the relative `path` is in the directory `prefix` of the repository."""
     path, prefix = PurePosixPath(path), PurePosixPath(prefix)
-    return not path.is_absolute() and ".." not in path.parts and path.parts[:len(prefix.parts)] == prefix.parts
+    return path.parts[:len(prefix.parts)] == prefix.parts
+
+
+@contextlib.contextmanager
+def signals_held():
+    """Holds back SIGINT and SIGTERM. A signal that comes in the block arrives at its exit."""
+    previous = signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGINT, signal.SIGTERM})
+    try:
+        yield
+    finally:
+        signal.pthread_sigmask(signal.SIG_SETMASK, previous)
 
 
 def read_rows(text):
@@ -79,10 +95,10 @@ def read_rows(text):
             raise RowError(f'{label(index, row)} has a "reason" and no "expect"')
         if row["find"] == row["replace"]:
             raise RowError(f"{label(index, row)}: the new text is the text to replace")
-        if not any(inside(row["file"], prefix) for prefix in PRODUCT):
-            raise RowError(f"{label(index, row)}: the file is not a relative path of a product file under "
-                           f"{' or '.join(PRODUCT)} with no '..' part")
-        if not inside(row["test_file"], WEB):
+        if not relative(row["file"]) or any(inside(row["file"], prefix) for prefix in NOT_PRODUCT):
+            raise RowError(f"{label(index, row)}: the file is not a relative path of a product file with no '..' "
+                           f"part, out of {' and '.join(NOT_PRODUCT)}")
+        if not relative(row["test_file"]) or not inside(row["test_file"], WEB):
             raise RowError(f"{label(index, row)}: the test file is not a relative path under {WEB} with no '..' part")
     return rows
 
@@ -185,9 +201,10 @@ def make_copy(commit, copy):
 
 def start(command, cwd, output, temporary):
     """Starts a process in its own process group, with its own temporary directory: the browser profile of a
-    Vitest run is then in the copy too."""
+    Vitest run is then in the copy too. The process does not hold back the signals that the command holds back."""
     return subprocess.Popen(command, cwd=cwd, stdout=output, stderr=subprocess.STDOUT, start_new_session=True,
-                            env={**os.environ, "TMPDIR": str(temporary)})
+                            env={**os.environ, "TMPDIR": str(temporary)},
+                            preexec_fn=lambda: signal.pthread_sigmask(signal.SIG_UNBLOCK, {signal.SIGINT, signal.SIGTERM}))
 
 
 def stop(process):
@@ -205,10 +222,14 @@ def stop(process):
 
 
 def run_vitest(command, cwd, log, temporary):
-    """The exit status of one Vitest run, or None when it did not end in RUN_TIME_LIMIT_SECONDS and was stopped."""
-    with log.open("w") as output:
+    """The exit status of one Vitest run, or None when it did not end in RUN_TIME_LIMIT_SECONDS and was stopped.
+
+    A signal during the start arrives in the `try`, where the command stops the run."""
+    with log.open("w") as output, contextlib.ExitStack() as held:
+        held.enter_context(signals_held())
         process = start(command, cwd, output, temporary)
         try:
+            held.close()
             return process.wait(timeout=RUN_TIME_LIMIT_SECONDS)
         except subprocess.TimeoutExpired:
             stop(process)
@@ -260,27 +281,30 @@ def run_row(copy, work, index, row):
 
 
 def remove(work):
-    """Removes the directory of the run. A Ctrl-C or a SIGTERM during the removal does not stop it."""
-    previous = {number: signal.signal(number, signal.SIG_IGN) for number in (signal.SIGINT, signal.SIGTERM)}
-    try:
+    """Removes the directory of the run. A Ctrl-C or a SIGTERM during the removal arrives after it."""
+    with signals_held():
         shutil.rmtree(work)
-    finally:
-        for number, handler in previous.items():
-            signal.signal(number, handler)
 
 
 def main(arguments):
     if len(arguments) != 1:
         print("usage: scripts/mutation-rows.py <list file>", file=sys.stderr)
         return 2
-    signal.signal(signal.SIGTERM, stopped)
+    previous = signal.signal(signal.SIGTERM, stopped)
+    try:
+        return run(arguments)
+    finally:
+        signal.signal(signal.SIGTERM, previous)
+
+
+def run(arguments):
     try:
         try:
             list_text = Path(arguments[0]).read_text()
         except OSError as error:
             raise RowError(f"the list file {arguments[0]} cannot be read: {error.strerror}") from None
         rows = read_rows(list_text)
-        changes = git("status", "--porcelain")
+        changes = git("--no-optional-locks", "status", "--porcelain")
         if changes:
             raise RowError(f"the working tree has changes: commit them, then run the command again:\n{changes}")
         commit = git("rev-parse", "--verify", "HEAD^{commit}").strip()
