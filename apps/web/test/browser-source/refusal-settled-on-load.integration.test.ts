@@ -83,13 +83,12 @@ const settlements = async (workspace: EditorReadyState) => (await readAcceptance
 
 /**
  * A load that settles the recorded refusal, in a tab that ends after the load: it waits until the Journal has the
- * refusal, and then one second more for the end of the checks. It does not read the page, which this ticket changes.
+ * refusal. It does not read the page, which this ticket changes.
  */
 async function settlingLoad(workspace: EditorReadyState, proposal: Proposal, fetchImpl: typeof fetch) {
   const tab = await load(workspace, proposal, fetchImpl);
   try {
     await expect.poll(() => settlements(workspace), { timeout: 5000 }).toEqual(["refused"]);
-    await pause(1000);
   } finally {
     await tab.unmount();
   }
@@ -189,6 +188,63 @@ it("Acceptance: two tabs that load at one time both show the result of the refus
     expect({ stored: await stored(test.workspace), settlements: await settlements(test.workspace) })
       .toEqual({ stored: [], settlements: ["refused"] });
   } finally {
+    await test.close();
+  }
+});
+
+// The tab gets the locator of a new report of another Proposal, whose Operation the Server applied, while the write of
+// the refusal waits. So a later run of the Acceptance check replaces the run that writes. The new locator reads the open
+// list again and reads the other Proposal. The later run finds no flight. The run that wrote still starts one more read of
+// the Journal (block-proposal-display.tsx, the `finally` of the Acceptance check).
+it("Acceptance: a run that a later run replaced during the write of the refusal still shows the result", async () => {
+  const test = await openJournalAppendTestWorkspace();
+  const proposal = candidateFor(test.workspace);
+  const other = { ...proposal, proposal_id: "018f0000-0000-7001-8000-000000219202", operation_resolution: "applied",
+    reservation_state: "resolved", operations: proposal.operations.map((operation) => ({ ...operation,
+      resolution: "applied", reservation_state: "resolved" })) };
+  const transport = server(test.workspace, proposal, [accepted("lost"), accepted("lost")], [other]);
+  const database = test.workspace.database;
+  const original = database.transaction.bind(database);
+  const locator = (item: Proposal) => ({ proposalId: item.proposal_id, runId: item.source.run_id,
+    decisionId: item.source.decision_id });
+  let locators = [locator(proposal)];
+  let reportedAt = new Map<string, number>();
+  let step: "write" | "replace" | "done" = "write";
+  let replace = async () => {};
+  try {
+    await lostAcceptance(test.workspace, proposal, transport.fetchImpl);
+    transport.state.refusal = true;
+    Object.assign(database, { transaction: (stores: string | string[], mode?: IDBTransactionMode,
+      options?: IDBTransactionOptions) => {
+      if (step === "replace") step = "done";
+      if (step === "write" && mode === "readwrite") {
+        // A transaction on the same store comes first: it holds the write until the later run starts a transaction.
+        step = "replace";
+        const hold = original("metadata", "readwrite");
+        const keep = () => { hold.objectStore("metadata").get("hold").onsuccess = () => { if (step === "replace") keep(); }; };
+        keep();
+        locators = [locator(proposal), locator(other)];
+        reportedAt = new Map([[other.proposal_id, Number.MAX_SAFE_INTEGER]]);
+        void replace();
+      }
+      return original(stores, mode, options);
+    } });
+    const from = transport.requests.length;
+    await withActEnvironment(async () => {
+      const tab = await renderTab(test.workspace, locators, transport.fetchImpl, async () => {},
+        { get locators() { return locators; }, get reportedAt() { return reportedAt; } });
+      replace = tab.rerender;
+      try {
+        await settles(tab.host, resultPage(proposal));
+        expect({ step, requests: transport.requests.slice(from), failures: tab.failures,
+          unexpected: transport.unexpected }).toEqual({ step: "done", requests: [...loadRequests(test.workspace,
+          proposal), ...loadRequests(test.workspace, other)], failures: [], unexpected: [] });
+      } finally {
+        await tab.unmount();
+      }
+    });
+  } finally {
+    Reflect.deleteProperty(database, "transaction");
     await test.close();
   }
 });
