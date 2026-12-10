@@ -177,12 +177,17 @@ it("Acceptance: at a reload, the reconciliation settles the stored form `known_p
     const refusedPage = { editable: "true", cards: [proposal.proposal_id],
       controls: [[proposal.proposal_id, "✓ 接受"], [proposal.proposal_id, "× 拒绝"]],
       statuses: [[proposal.proposal_id, "上次接受请求已被拒绝，候选文字仍保留。", []]] };
+    const project = `/api/v1/projects/${test.workspace.partition.project_scope.project_id}`;
+    const loadRequests = [`GET ${project}/chapters/${test.workspace.session.base_snapshot.chapter_id}/open-proposals`,
+      `GET ${project}/proposals/${proposal.proposal_id}`].sort();
     for (let load = 0; load < 2; load += 1) {
+      const from = transport.requests.length;
       await mounted(test.workspace, proposal, transport.fetchImpl, async (tab) => {
         await expect.poll(async () => (await readAcceptanceJournal(test.workspace)).groups
           .map((group) => (group.settlement as { kind: string }).kind)).toEqual(["refused"]);
         await expect.poll(() => page(tab.host), { timeout: 5000 }).toEqual(refusedPage);
-        expect(tab.failures).toEqual([]);
+        expect({ requests: transport.requests.slice(from).sort(), failures: tab.failures })
+          .toEqual({ requests: loadRequests, failures: [] });
       });
     }
     const journal = await readAcceptanceJournal(test.workspace);
