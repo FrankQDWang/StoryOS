@@ -21,7 +21,7 @@ from datetime import datetime, timezone
 ROOT = Path(__file__).resolve().parent.parent
 WORK = ROOT / "target/mutation-rows"
 WEB = "apps/web"
-PRODUCT = ("apps/web/src/", "generated/")
+PRODUCT = ("apps/web/src", "generated/typescript")
 CACHES = {".vite", ".vite-temp", ".vitest"}
 FIELDS = ("name", "file", "find", "replace", "project", "test_file", "test")
 OPTIONAL = ("expect", "reason")
@@ -37,15 +37,23 @@ class RowError(Exception):
     """A row that the command cannot run. The message names the row."""
 
 
+class Stopped(Exception):
+    """SIGTERM came to the command."""
+
+
+def stopped(_signal, _frame):
+    raise Stopped
+
+
 def label(index, row):
     return f'row {index} "{row["name"]}"' if isinstance(row, dict) and isinstance(row.get("name"), str) \
         else f"row {index}"
 
 
 def inside(path, prefix):
-    """True when the relative POSIX `path` has no `..` and starts with `prefix`."""
-    parts = PurePosixPath(path).parts
-    return not PurePosixPath(path).is_absolute() and ".." not in parts and path.startswith(prefix)
+    """True when `path` is relative, has no `..` part, and is in the directory `prefix` of the repository."""
+    path, prefix = PurePosixPath(path), PurePosixPath(prefix)
+    return not path.is_absolute() and ".." not in path.parts and path.parts[:len(prefix.parts)] == prefix.parts
 
 
 def read_rows(text):
@@ -72,9 +80,10 @@ def read_rows(text):
         if row["find"] == row["replace"]:
             raise RowError(f"{label(index, row)}: the new text is the text to replace")
         if not any(inside(row["file"], prefix) for prefix in PRODUCT):
-            raise RowError(f"{label(index, row)}: the file is not a product file under {' or '.join(PRODUCT)}")
-        if not inside(row["test_file"], f"{WEB}/"):
-            raise RowError(f"{label(index, row)}: the test file is not under {WEB}/")
+            raise RowError(f"{label(index, row)}: the file is not a relative path of a product file under "
+                           f"{' or '.join(PRODUCT)} with no '..' part")
+        if not inside(row["test_file"], WEB):
+            raise RowError(f"{label(index, row)}: the test file is not a relative path under {WEB} with no '..' part")
     return rows
 
 
@@ -174,31 +183,39 @@ def make_copy(commit, copy):
     link_packages(web_packages, copy / WEB / "node_modules")
 
 
-def run_vitest(command, cwd, log, temporary):
-    """The exit status of one Vitest run, or None when it did not end in RUN_TIME_LIMIT_SECONDS and was stopped.
+def start(command, cwd, output, temporary):
+    """Starts a process in its own process group, with its own temporary directory: the browser profile of a
+    Vitest run is then in the copy too."""
+    return subprocess.Popen(command, cwd=cwd, stdout=output, stderr=subprocess.STDOUT, start_new_session=True,
+                            env={**os.environ, "TMPDIR": str(temporary)})
 
-    The run gets its own temporary directory, so that the browser profile is in the copy too."""
+
+def stop(process):
+    """Stops the process group of a run: SIGTERM, so that Vitest closes its browser, then SIGKILL for each process
+    of the group that stays, also a worker of a Vitest that ended."""
+    for kill, wait in ((signal.SIGTERM, STOP_TIME_LIMIT_SECONDS), (signal.SIGKILL, None)):
+        try:
+            os.killpg(process.pid, kill)
+        except ProcessLookupError:
+            pass
+        try:
+            process.wait(timeout=wait)
+        except subprocess.TimeoutExpired:
+            pass
+
+
+def run_vitest(command, cwd, log, temporary):
+    """The exit status of one Vitest run, or None when it did not end in RUN_TIME_LIMIT_SECONDS and was stopped."""
     with log.open("w") as output:
-        process = subprocess.Popen(command, cwd=cwd, stdout=output, stderr=subprocess.STDOUT,
-                                   env={**os.environ, "TMPDIR": str(temporary)})
+        process = start(command, cwd, output, temporary)
         try:
             return process.wait(timeout=RUN_TIME_LIMIT_SECONDS)
         except subprocess.TimeoutExpired:
             stop(process)
             return None
-        except KeyboardInterrupt:
+        except BaseException:
             stop(process)
             raise
-
-
-def stop(process):
-    """Stops a Vitest run, so that it closes its browser, and kills it when it does not end."""
-    process.terminate()
-    try:
-        process.wait(timeout=STOP_TIME_LIMIT_SECONDS)
-    except subprocess.TimeoutExpired:
-        process.kill()
-        process.wait()
 
 
 def run_test(copy, work, step, index, row):
@@ -243,23 +260,29 @@ def run_row(copy, work, index, row):
 
 
 def remove(work):
-    """Removes the directory of the run. A Ctrl-C during the removal does not stop it."""
-    previous = signal.signal(signal.SIGINT, signal.SIG_IGN)
+    """Removes the directory of the run. A Ctrl-C or a SIGTERM during the removal does not stop it."""
+    previous = {number: signal.signal(number, signal.SIG_IGN) for number in (signal.SIGINT, signal.SIGTERM)}
     try:
         shutil.rmtree(work)
     finally:
-        signal.signal(signal.SIGINT, previous)
+        for number, handler in previous.items():
+            signal.signal(number, handler)
 
 
 def main(arguments):
     if len(arguments) != 1:
         print("usage: scripts/mutation-rows.py <list file>", file=sys.stderr)
         return 2
+    signal.signal(signal.SIGTERM, stopped)
     try:
-        list_text = Path(arguments[0]).read_text()
+        try:
+            list_text = Path(arguments[0]).read_text()
+        except OSError as error:
+            raise RowError(f"the list file {arguments[0]} cannot be read: {error.strerror}") from None
         rows = read_rows(list_text)
-        if git("status", "--porcelain"):
-            raise RowError("the working tree has changes: commit them, then run the command again")
+        changes = git("status", "--porcelain")
+        if changes:
+            raise RowError(f"the working tree has changes: commit them, then run the command again:\n{changes}")
         commit = git("rev-parse", "--verify", "HEAD^{commit}").strip()
         tree = git("rev-parse", "--verify", f"{commit}^{{tree}}").strip()
         WORK.mkdir(parents=True, exist_ok=True)
@@ -276,6 +299,9 @@ def main(arguments):
     except KeyboardInterrupt:
         print("mutation-rows: stopped; the copy is removed", file=sys.stderr)
         return 130
+    except Stopped:
+        print("mutation-rows: stopped by SIGTERM; the copy is removed", file=sys.stderr)
+        return 143
     time = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     text, passed = markdown(rows, results, list_text, commit, tree, time)
     print(text, end="")
