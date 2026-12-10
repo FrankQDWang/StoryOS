@@ -1,0 +1,61 @@
+{
+ "numTotalTestSuites": 1,
+ "numPassedTestSuites": 0,
+ "numFailedTestSuites": 1,
+ "numPendingTestSuites": 0,
+ "numTotalTests": 2,
+ "numPassedTests": 0,
+ "numFailedTests": 1,
+ "numPendingTests": 1,
+ "numTodoTests": 0,
+ "snapshot": {
+  "added": 0,
+  "failure": false,
+  "filesAdded": 0,
+  "filesRemoved": 0,
+  "filesRemovedList": [],
+  "filesUnmatched": 0,
+  "filesUpdated": 0,
+  "matched": 0,
+  "total": 0,
+  "unchecked": 0,
+  "uncheckedKeysByFile": [],
+  "unmatched": 0,
+  "updated": 0,
+  "didUpdate": false
+ },
+ "startTime": 1796910690515,
+ "success": false,
+ "testResults": [
+  {
+   "assertionResults": [
+    {
+     "ancestorTitles": [],
+     "fullName": "shows one plain sentence and no decision for a refused request: disclosure_outside_grant",
+     "status": "failed",
+     "title": "shows one plain sentence and no decision for a refused request: disclosure_outside_grant",
+     "duration": 122.09999990463257,
+     "failureMessages": [
+      "AssertionError: expected { …(2) } to deeply equal { …(2) }\n    at http://localhost:63315/work/copy/apps/web/test/browser-source/assistant-disclosure-refusal.integration.test.ts?import&browserv=1796910691133:53:8\n    at async http://localhost:63315/@fs/work/checkout/node_modules/.pnpm/@vitest+runner@4.1.11/node_modules/@vitest/runner/dist/chunk-artifact.js?v=e8f32ff5:1903:20"
+     ],
+     "meta": {},
+     "tags": []
+    },
+    {
+     "ancestorTitles": [],
+     "fullName": "shows one plain sentence and no decision for a refused request: conversation_too_long",
+     "status": "skipped",
+     "title": "shows one plain sentence and no decision for a refused request: conversation_too_long",
+     "failureMessages": [],
+     "meta": {},
+     "tags": []
+    }
+   ],
+   "startTime": 1796910691227,
+   "endTime": 1796910691349.1,
+   "status": "failed",
+   "message": "",
+   "name": "/work/copy/apps/web/test/browser-source/assistant-disclosure-refusal.integration.test.ts"
+  }
+ ]
+}
