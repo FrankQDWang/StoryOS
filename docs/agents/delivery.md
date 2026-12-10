@@ -57,7 +57,7 @@ The executor reads the current ticket, the current parent, the native dependenci
 
 To claim, assign the issue and post the [Claim](#claim). When the coordinator changes the parent or the ticket, it tells the executor. The executor reads the changed body and posts a new Claim before it continues.
 
-Before the first change, the executor compares each sentence of the ticket about the present code with the code, sends each difference to the coordinator, and waits for the answer. The coordinator puts each correction and each decision in the ticket body first, then sends the message. The executor reads the ticket body again before it opens the pull request, before each review round, and before the final report.
+Before the first change, the executor compares each sentence of the ticket about the present code with the code. When it finds a difference, it sends it to the coordinator and waits for the answer. The coordinator puts each correction and each decision in the ticket body first, then sends the message. The executor reads the ticket body again before it opens the pull request, before each review round, and before the final report.
 
 Ask the coordinator only for a real decision. A product, contract, number, or waiver question goes to the author through the coordinator. After a question, the executor pushes no part that the question is about and starts no review round before the answer.
 
@@ -65,7 +65,7 @@ Ask the coordinator only for a real decision. A product, contract, number, or wa
 
 - Use the `tdd` skill at the approved public seams.
 - Commit on the ticket branch.
-- Wait for `make check`, `make check-full`, and `make review` in the turn that starts the command: the end of a turn can stop the Codex jobs of the session. Wait in steps of at most 2 minutes: a coordinator message arrives only between steps.
+- Wait for `make check`, `make check-full`, and `make review` in the turn that starts the command: the end of a turn can stop the Codex jobs of the session. Wait in steps of at most 2 minutes.
 - When the counted lines will exceed the [change size](../../CODING_STANDARDS.md#change-size) limit, stop and report to the coordinator, which splits the ticket.
 
 ### 5. Open the pull request
