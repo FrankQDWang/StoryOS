@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, expect, it } from "vitest";
+import { userEvent } from "vitest/browser";
 import agentRunFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-agent-run.json";
 import assistanceFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-project-assistance.json";
 import conversationFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-project-conversation.json";
@@ -2254,4 +2255,51 @@ it("navigates at a second location click after the first navigation switched the
     await expect.poll(() => ({ alert: alert(), switches: server.count(SWITCH), authorEdits: server.count(AUTHOR_EDITS),
       inFlight: server.inFlight() })).toEqual({ alert: "请先完成当前输入。", switches: 5, authorEdits: 1, inFlight: [] });
     expect(server.log.unexpected).toEqual([]);
+  });
+
+// #2190: a click whose flush does not save the typed text shows `请先保存候选文字。` on the status line of the Proposal
+// (block-proposal-display.tsx:598-604, :796-801). The display then opens the Project again (the Project read and the list
+// read, and the protocol read) with the same editor, and the sentence stays.
+it.each([
+  { decision: "Accept", button: "button[data-proposal-accept]" },
+  { decision: "Reject", button: "button[data-proposal-reject]" },
+])("$decision: a click whose Author Edit gets a 503 shows the sentence of the unsaved text, also after the reopen",
+  async ({ button }) => {
+    const server = fakeServer({ reads: [...OPEN_READS, PROPOSAL_READ, SESSION_READ],
+      commands: [SESSION_CREATE, AUTHOR_EDITS], unavailable: [AUTHOR_EDITS], proposals: true });
+    // The idle timer of the Author Edit waits, so typed input stays in the Journal until the flush of the click.
+    const timers: ChallengeAdmissionTimers = {
+      setTimeoutImpl: (callback, timeout) => timeout === AUTHOR_EDIT_BATCH_IDLE_MS ? -1
+        : globalThis.setTimeout(callback, timeout),
+      clearTimeoutImpl: (timer) => { if (timer !== -1) globalThis.clearTimeout(timer); },
+    };
+    const workspace = await openWorkspace(server, "", timers);
+    const control = () => workspace.root.querySelector<HTMLButtonElement>(
+      `.block-proposal[data-proposal-id="${PROPOSAL.proposal_id}"] ${button}`);
+    const status = () => workspace.root.querySelector(`[data-proposal-decision="${PROPOSAL.proposal_id}"]`)
+      ?.textContent ?? null;
+    const editor = () => workspace.root.querySelector<HTMLElement>("[data-manuscript-editor]");
+    await expect.poll(() => control()?.disabled).toBe(false);
+    await expect.poll(server.inFlight).toEqual([]);
+    const before = editor();
+    focusManuscriptEnd(before!, window);
+    await applyTrustedInput({ operation: "insert_text", text: "x" });
+    await applyTrustedInput({ operation: "backspace" });
+    const from = server.log.started.length;
+    // The fake holds the reads of the open, so the status line before the open shows.
+    server.holdAfter(AUTHOR_EDITS, [PROTOCOL, PROJECT_READ, LIST]);
+
+    await userEvent.click(control()!);
+    await expect.poll(server.inFlight).toEqual([LIST, PROJECT_READ, PROTOCOL].sort());
+    const during = status();
+    server.release();
+    // The requests from the click to the end of the open: the Author Edit and its outcome read, the open, and the reads
+    // of the editor part. No decision command goes out.
+    const requests = () => server.log.started.slice(from)
+      .map((name) => name.startsWith(authorEditOutcomeRead("")) ? authorEditOutcomeRead("key") : name).sort();
+    await settledRequests(server, requests, [CHALLENGE, AUTHOR_EDITS, authorEditOutcomeRead("key"), PROTOCOL, PROJECT_READ,
+      LIST, openProposalsRead(CHAPTER), PROPOSAL_READ, TREE, STATISTICS, chapterRead(CHAPTER), SESSION_READ,
+      openProposalsRead(CHAPTER), ACTIVITY_READ].sort());
+    expect({ during, after: status(), sameEditor: editor() === before, unexpected: server.log.unexpected })
+      .toEqual({ during: "请先保存候选文字。", after: "请先保存候选文字。", sameEditor: true, unexpected: [] });
   });

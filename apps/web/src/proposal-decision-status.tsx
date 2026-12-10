@@ -19,7 +19,7 @@ export const WAIT_MESSAGE = "操作有些频繁，稍等片刻会自动继续。
 
 export function ProposalDecisionStatus({
   proposalId, proposal, reload, waiting, problem, rejectionResult, sessionOpen, sessionBlocked,
-  pendingRejection, pendingWithdraw, pendingAcceptance, decisionMessage, acceptanceRefusal,
+  pendingRejection, pendingWithdraw, pendingAcceptance, decisionMessage, acceptanceRefusal, refusedClick,
   acceptanceChecked, retryDisabled, onRetryPending, onRetryRejection, onRetryWithdraw,
 }: {
   proposalId: string;
@@ -38,6 +38,11 @@ export function ProposalDecisionStatus({
   decisionMessage: string | undefined;
   /** Only a refusal of the current Proposal Revision. */
   acceptanceRefusal: AcceptanceRefusalStatus | undefined;
+  /**
+   * The sentence of a refused click on Accept, Reject, or Withdraw, or of a failed copy (#2190). It shows after the
+   * status of the condition or of the refusal, or alone.
+   */
+  refusedClick: string | undefined;
   acceptanceChecked: boolean;
   retryDisabled: boolean;
   onRetryPending: () => void;
@@ -65,8 +70,9 @@ export function ProposalDecisionStatus({
                 ? !acceptanceChecked ? "正在同步正文。"
                   : decisionMessage?.includes("请刷新") ? decisionMessage : undefined
                 : proposal === undefined ? decisionMessage
-                  : recoveryStatus(proposal, posture)
-                    ?? (acceptanceRefusal === undefined ? undefined : refusalText(acceptanceRefusal)));
+                  : [recoveryStatus(proposal, posture)
+                    ?? (acceptanceRefusal === undefined ? undefined : refusalText(acceptanceRefusal)), refusedClick]
+                    .filter((part) => part !== undefined).join("") || undefined);
   if (message === undefined) return null;
   return (
     <p data-proposal-decision={proposalId} role="status">
