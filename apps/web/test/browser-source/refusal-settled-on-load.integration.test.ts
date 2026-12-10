@@ -602,7 +602,7 @@ it("Acceptance: a tab whose read of the Proposal failed after another tab settle
 // The check of the other Proposal fails: at a read of the hold after its request on `metadata` with the key range of
 // its flights (acceptance-journal.ts, the read of `reconcileDisplayedAcceptance`), the test aborts the transaction of
 // that request. The hold ends at the error of that request. Then the Proposal reads its flight and writes the refusal.
-it("Acceptance: a check of another Proposal that fails while the write of the refusal waits does not stop the result",
+it("Acceptance: a check of another Proposal that fails while the check of the Proposal is open does not stop the result",
   async () => {
   const test = await openJournalAppendTestWorkspace();
   const proposal = candidateFor(test.workspace);
