@@ -89,19 +89,28 @@ function heldRead(fetchImpl: typeof fetch, workspace: EditorReadyState, proposal
 const flightPrefix = (workspace: EditorReadyState, proposal: Proposal) =>
   `acceptance:${workspace.partition.journal_partition_id}:${proposal.proposal_id}:`;
 
-/** True for the key range of the flights of `proposal` (acceptance-journal.ts, the reads of the flights). */
+/**
+ * True only for the key range of the flights of `proposal`: `IDBKeyRange.bound(prefix, prefix + "\uffff")` with two
+ * closed ends (acceptance-journal.ts, the reads of the flights).
+ */
 const isFlightRange = (range: IDBKeyRange | undefined, workspace: EditorReadyState, proposal: Proposal) =>
-  range?.lower === flightPrefix(workspace, proposal);
+  range !== undefined && range.lower === flightPrefix(workspace, proposal)
+  && range.upper === `${flightPrefix(workspace, proposal)}\uffff` && !range.lowerOpen && !range.upperOpen;
 
-/** True for the transaction of `readAcceptanceJournal`, the read of the Journal records. */
+/** The stores of the transaction of `readAcceptanceJournal`, the read of the Journal records, in sorted order. */
+const JOURNAL_RECORD_STORES = ["intents", "submission_groups", "transport_attempts", "transport_capsules"];
+
+/** True only for a `readonly` transaction on the four stores of the read of the Journal records. */
 const readsJournalRecords = (mode: IDBTransactionMode, stores: string[]) =>
-  mode === "readonly" && stores.includes("intents");
+  mode === "readonly" && stores.length === JOURNAL_RECORD_STORES.length
+  && [...stores].sort().every((store, index) => store === JOURNAL_RECORD_STORES[index]);
 
 /**
  * Watches the Journal database. `start` runs before each new transaction, with its mode and its stores. `request` runs
  * at each `getAll` and `getAllKeys` request on the store `metadata` with a key range, and it can throw to fail the
- * request. `abort` aborts the transaction of the request later. `done` runs at the end of each such request
- * (`request` or `failed`) and at the end of each `readwrite` transaction.
+ * request. For a `getAll` request, `abort` aborts its transaction later; for a `getAllKeys` request it does nothing.
+ * `done` runs at the success of each such request (`request`), at the error of a `getAll` request (`failed`), and at
+ * the end of each `readwrite` transaction (`write`).
  */
 function watchJournal(workspace: EditorReadyState, start: (mode: IDBTransactionMode, stores: string[]) => void,
   request: (method: "getAll" | "getAllKeys", range: IDBKeyRange, abort: () => void) => void,
@@ -349,8 +358,8 @@ it("Acceptance: two tabs that read the flight before a write both show the resul
     const held = [heldRead(transport.fetchImpl, test.workspace, proposal),
       heldRead(transport.fetchImpl, test.workspace, proposal)];
     const journal = watchJournal(test.workspace, (mode) => { if (mode === "readwrite") order.push("write"); },
-      (_method, range) => {
-        if (!isFlightRange(range, test.workspace, proposal)) return;
+      (method, range) => {
+        if (method !== "getAll" || !isFlightRange(range, test.workspace, proposal)) return;
         order.push("read");
         if (order.length === 1) held[1]!.release();
         if (order.length === 2) end();
