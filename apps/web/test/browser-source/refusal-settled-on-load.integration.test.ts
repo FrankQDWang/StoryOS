@@ -230,14 +230,22 @@ const settlements = async (workspace: EditorReadyState) => (await readAcceptance
   .map((group) => (group.settlement as { kind: string }).kind);
 
 /**
- * A load that settles the recorded refusal, in a tab that ends after the load: it waits until the Journal has the
- * refusal. It does not read the page, which this ticket changes.
+ * A load that settles the recorded refusal, in a tab that ends after the load. It does not read the page, which this
+ * ticket changes. It waits until the transactions of the load are the 15 reads and the 1 write of the test of rule 2:
+ * an unmount does not stop a check in work, so a read of the Acceptance check that is not started at the unmount
+ * comes later, in the count of the next load (#2199). `settlements` makes a transaction, so it comes after the count.
  */
 async function settlingLoad(workspace: EditorReadyState, proposal: Proposal, fetchImpl: typeof fetch) {
+  const journal = journalTransactions(workspace);
   const tab = await load(workspace, proposal, fetchImpl);
   try {
-    await expect.poll(() => settlements(workspace), { timeout: 5000 }).toEqual(["refused"]);
-    expect(tab.sorted()).toEqual(loadRequests(workspace, proposal).sort());
+    try {
+      await expect.poll(() => journal.counts(), { timeout: 5000 }).toEqual({ reads: 15, writes: 1 });
+    } finally {
+      journal.restore();
+    }
+    expect({ settlements: await settlements(workspace), requests: tab.sorted() })
+      .toEqual({ settlements: ["refused"], requests: loadRequests(workspace, proposal).sort() });
   } finally {
     await tab.unmount();
   }
