@@ -161,9 +161,9 @@ it.each(OLD_FORM)("%s: shows the retry for the stored form `known_problem` of b2
   }
 });
 
-// A pin (rule 4). Two loads: the first load reads the Journal before the reconciliation settles the refusal.
+// #2192: the load on which the reconciliation settles the refusal shows it on that load. The next load shows it too.
 it("Acceptance: at a reload, the reconciliation settles the stored form `known_problem` of b277a50e as `refused`, and "
-  + "the next load shows the refusal", async () => {
+  + "that load shows the refusal", async () => {
   const test = await openJournalAppendTestWorkspace();
   const proposal = candidateFor(test.workspace);
   const transport = server(test.workspace, proposal, [accepted("503")]);
@@ -174,16 +174,17 @@ it("Acceptance: at a reload, the reconciliation settles the stored form `known_p
       responseBody: JSON.stringify({ schema_id: "storyos.problem.v1", code: "project_store_unavailable",
         message: "The Project store is unavailable." }) });
     transport.state.refusal = true;
-    await mounted(test.workspace, proposal, transport.fetchImpl, async () => {
-      await expect.poll(async () => (await readAcceptanceJournal(test.workspace)).groups
-        .map((group) => (group.settlement as { kind: string }).kind)).toEqual(["refused"]);
-    });
-    await mounted(test.workspace, proposal, transport.fetchImpl, async (tab) => {
-      await expect.poll(() => page(tab.host)).toEqual({ editable: "true", cards: [proposal.proposal_id],
-        controls: [[proposal.proposal_id, "✓ 接受"], [proposal.proposal_id, "× 拒绝"]],
-        statuses: [[proposal.proposal_id, "上次接受请求已被拒绝，候选文字仍保留。", []]] });
-      expect(tab.failures).toEqual([]);
-    });
+    const refusedPage = { editable: "true", cards: [proposal.proposal_id],
+      controls: [[proposal.proposal_id, "✓ 接受"], [proposal.proposal_id, "× 拒绝"]],
+      statuses: [[proposal.proposal_id, "上次接受请求已被拒绝，候选文字仍保留。", []]] };
+    for (let load = 0; load < 2; load += 1) {
+      await mounted(test.workspace, proposal, transport.fetchImpl, async (tab) => {
+        await expect.poll(async () => (await readAcceptanceJournal(test.workspace)).groups
+          .map((group) => (group.settlement as { kind: string }).kind)).toEqual(["refused"]);
+        await expect.poll(() => page(tab.host), { timeout: 5000 }).toEqual(refusedPage);
+        expect(tab.failures).toEqual([]);
+      });
+    }
     const journal = await readAcceptanceJournal(test.workspace);
     expect({ settlements: journal.groups.map((group) => (group.settlement as { kind: string }).kind),
       flights: (await requestResult(test.workspace.database.transaction("metadata", "readonly").objectStore("metadata")

@@ -1,0 +1,271 @@
+import { act } from "react";
+import { expect, it } from "vitest";
+
+import { readAcceptanceJournal } from "../../src/acceptance-journal.ts";
+import type { EditorReadyState } from "../../src/editor-types.ts";
+import { acceptDisplayedBlockProposal } from "../../src/proposal-decision-flow.ts";
+import { acceptCall, accepted, server } from "./decision-page-fake.ts";
+import { openJournalAppendTestWorkspace } from "./local-edit-journal-append-fixture.ts";
+import { candidateFor, page, renderTab, stored, withActEnvironment, type Proposal }
+  from "./proposal-display-harness.ts";
+
+// #2192: on the load on which the check of the Journal settles an Acceptance, the page shows the result on that load.
+// Each wait of these tests is outside `act`, and each test ends its loads only after the checks of the load end.
+
+const REFUSED = "上次接受请求已被拒绝，候选文字仍保留。";
+const UNCONFIRMED = "接受结果尚未确认。请重试同一操作。";
+/** The Chapter Head that the open of a tab shows when it is not the expected Head of the Acceptance. */
+const OTHER_HEAD = "018f0000-0000-7001-8000-000000219201";
+
+const pause = (ms: number) => new Promise((resolve) => { setTimeout(resolve, ms); });
+const decisionPage = (proposal: Proposal, statuses: [string, string, string[]][]) => ({ editable: "true",
+  cards: [proposal.proposal_id], controls: [[proposal.proposal_id, "✓ 接受"], [proposal.proposal_id, "× 拒绝"]],
+  statuses });
+/** The page of the second load of `e20c0a5f` after a recorded refusal. */
+const resultPage = (proposal: Proposal) => decisionPage(proposal, [[proposal.proposal_id, REFUSED, []]]);
+const retryPage = (proposal: Proposal, status: string) => ({ editable: "false", cards: [proposal.proposal_id],
+  controls: [[proposal.proposal_id, "重试接受"]], statuses: [[proposal.proposal_id, `${status}重试接受`, ["重试接受"]]] });
+/** The page of a load that finds an applied Acceptance (not in #2192). */
+const appliedPage = (proposal: Proposal) => ({ editable: "false", cards: [], controls: [],
+  statuses: [[proposal.proposal_id, "正文已变化；此次接受结果尚未确认。请重试同一操作。重试接受", ["重试接受"]]] });
+
+/** The requests of one load: the open list of the Chapter and the read of the Proposal. */
+const loadRequests = (workspace: EditorReadyState, proposal: Proposal) => {
+  const project = `/api/v1/projects/${workspace.partition.project_scope.project_id}`;
+  return [`GET ${project}/chapters/${workspace.session.base_snapshot.chapter_id}/open-proposals`,
+    `GET ${project}/proposals/${proposal.proposal_id}`];
+};
+
+/**
+ * Counts the transactions of the Journal database: a read is a `readonly` transaction, and a write is a `readwrite`
+ * transaction.
+ */
+function journalTransactions(workspace: EditorReadyState) {
+  const database = workspace.database;
+  const original = database.transaction.bind(database);
+  const modes: string[] = [];
+  Object.assign(database, { transaction: (stores: string | string[], mode?: IDBTransactionMode,
+    options?: IDBTransactionOptions) => {
+    modes.push(mode ?? "readonly");
+    return original(stores, mode, options);
+  } });
+  return {
+    counts: () => ({ reads: modes.filter((mode) => mode === "readonly").length,
+      writes: modes.filter((mode) => mode === "readwrite").length }),
+    restore: () => { Reflect.deleteProperty(database, "transaction"); },
+  };
+}
+
+/** One load of the Chapter: a new tab that records each call of `onAccepted` and `onDecisionEnd`. */
+async function load(workspace: EditorReadyState, proposal: Proposal, fetchImpl: typeof fetch, props: object = {}) {
+  const calls: string[] = [];
+  const tab = await renderTab(workspace, [{ proposalId: proposal.proposal_id, runId: proposal.source.run_id,
+    decisionId: proposal.source.decision_id }], fetchImpl, async (settled) => { calls.push(`onAccepted ${settled}`); },
+  { onDecisionEnd: () => { calls.push("onDecisionEnd"); }, ...props });
+  return { ...tab, calls };
+}
+
+/** Waits until the page is `expected`, and then one second more: the page stays `expected`. */
+async function settles(host: HTMLElement, expected: object) {
+  await expect.poll(() => page(host), { timeout: 5000 }).toEqual(expected);
+  await pause(1000);
+  expect(page(host)).toEqual(expected);
+}
+
+/** An Acceptance with no answer: the flow sends the command two times, and the flight stays `delivery_unknown`. */
+async function lostAcceptance(workspace: EditorReadyState, proposal: Proposal, fetchImpl: typeof fetch) {
+  await expect(acceptDisplayedBlockProposal(acceptCall(workspace, proposal, fetchImpl))).rejects.toThrow();
+  expect(await stored(workspace)).toEqual(["flight delivery_unknown nonce"]);
+}
+
+const settlements = async (workspace: EditorReadyState) => (await readAcceptanceJournal(workspace)).groups
+  .map((group) => (group.settlement as { kind: string }).kind);
+
+/**
+ * A load that settles the recorded refusal, in a tab that ends after the load: it waits until the Journal has the
+ * refusal, and then one second more for the end of the checks. It does not read the page, which this ticket changes.
+ */
+async function settlingLoad(workspace: EditorReadyState, proposal: Proposal, fetchImpl: typeof fetch) {
+  const tab = await load(workspace, proposal, fetchImpl);
+  try {
+    await expect.poll(() => settlements(workspace), { timeout: 5000 }).toEqual(["refused"]);
+    await pause(1000);
+  } finally {
+    await tab.unmount();
+  }
+}
+
+it("Acceptance: the load that settles a recorded refusal shows the result on that load, with no click", async () => {
+  const test = await openJournalAppendTestWorkspace();
+  const proposal = candidateFor(test.workspace);
+  const transport = server(test.workspace, proposal, [accepted("lost"), accepted("lost")]);
+  try {
+    await lostAcceptance(test.workspace, proposal, transport.fetchImpl);
+    transport.state.refusal = true;
+    const from = transport.requests.length;
+    await withActEnvironment(async () => {
+      const tab = await load(test.workspace, proposal, transport.fetchImpl);
+      try {
+        await settles(tab.host, resultPage(proposal));
+        // Also between the two runs of the second check, when the page shows the result that is not confirmed.
+        expect({ requests: transport.requests.slice(from), calls: tab.calls, failures: tab.failures,
+          unexpected: transport.unexpected }).toEqual({ requests: loadRequests(test.workspace, proposal), calls: [],
+          failures: [], unexpected: [] });
+      } finally {
+        await tab.unmount();
+      }
+    });
+    expect({ stored: await stored(test.workspace), settlements: await settlements(test.workspace) })
+      .toEqual({ stored: [], settlements: ["refused"] });
+  } finally {
+    await test.close();
+  }
+});
+
+// Rule 2. A load that settles nothing has 8 reads (the pins below): 1 of the open of the editor, 3 of the Journal check,
+// and 4 of the Acceptance check. This load has one more run of each check: 8 + 3 + 4 = 15 reads, and the 1 write of
+// the refusal.
+it("Acceptance: the load that settles a recorded refusal writes the Journal one time and its reads end", async () => {
+  const test = await openJournalAppendTestWorkspace();
+  const proposal = candidateFor(test.workspace);
+  const transport = server(test.workspace, proposal, [accepted("lost"), accepted("lost")]);
+  try {
+    await lostAcceptance(test.workspace, proposal, transport.fetchImpl);
+    transport.state.refusal = true;
+    const journal = journalTransactions(test.workspace);
+    try {
+      await withActEnvironment(async () => {
+        const tab = await load(test.workspace, proposal, transport.fetchImpl);
+        try {
+          await settles(tab.host, resultPage(proposal));
+          const counts = journal.counts();
+          await pause(1000);
+          expect({ counts, later: journal.counts(), unexpected: transport.unexpected })
+            .toEqual({ counts: { reads: 15, writes: 1 }, later: counts, unexpected: [] });
+        } finally {
+          await tab.unmount();
+        }
+      });
+    } finally {
+      journal.restore();
+    }
+  } finally {
+    await test.close();
+  }
+});
+
+// Two tabs load at one time: each reads the flight before the other writes it. The write of the later tab finds no
+// flight and changes nothing (acceptance-journal.ts, `writeFlight`), and its check still gives `refused`.
+it("Acceptance: two tabs that load at one time both show the result of the refusal, and the later write changes "
+  + "nothing", async () => {
+  const test = await openJournalAppendTestWorkspace();
+  const proposal = candidateFor(test.workspace);
+  const transport = server(test.workspace, proposal, [accepted("lost"), accepted("lost")]);
+  try {
+    await lostAcceptance(test.workspace, proposal, transport.fetchImpl);
+    transport.state.refusal = true;
+    const from = transport.requests.length;
+    const journal = journalTransactions(test.workspace);
+    try {
+      await withActEnvironment(async () => {
+        const tabs = [await load(test.workspace, proposal, transport.fetchImpl),
+          await load(test.workspace, proposal, transport.fetchImpl)];
+        try {
+          for (const tab of tabs) await settles(tab.host, resultPage(proposal));
+          const counts = journal.counts();
+          await pause(1000);
+          expect({ writes: counts.writes, later: journal.counts(), requests: transport.requests.slice(from).sort(),
+            calls: tabs.map((tab) => tab.calls), failures: tabs.map((tab) => tab.failures),
+            unexpected: transport.unexpected }).toEqual({ writes: 2, later: counts,
+            requests: [...loadRequests(test.workspace, proposal), ...loadRequests(test.workspace, proposal)].sort(),
+            calls: [[], []], failures: [[], []], unexpected: [] });
+        } finally {
+          for (const tab of tabs) await tab.unmount();
+        }
+      });
+    } finally {
+      journal.restore();
+    }
+    expect({ stored: await stored(test.workspace), settlements: await settlements(test.workspace) })
+      .toEqual({ stored: [], settlements: ["refused"] });
+  } finally {
+    await test.close();
+  }
+});
+
+// Rule 4: pins. A load whose check settles nothing has the page, the requests, and the Journal transactions of
+// `e20c0a5f`. The open list of the fake keeps a Proposal with an applied Operation, so the `applied` rows pin the page
+// only.
+const PINS: [string, (proposal: Proposal) => object, string[], { reads: number; writes: number }, string[]][] = [
+  ["none", (proposal) => decisionPage(proposal, []), [], { reads: 8, writes: 0 }, []],
+  ["pending", (proposal) => retryPage(proposal, UNCONFIRMED), [], { reads: 8, writes: 0 },
+    ["flight delivery_unknown nonce"]],
+  ["applied", appliedPage, [], { reads: 8, writes: 0 }, ["flight delivery_unknown nonce"]],
+  ["applied_not_shown", appliedPage, ["onDecisionEnd", "onAccepted true"], { reads: 8, writes: 0 },
+    ["flight delivery_unknown nonce"]],
+  ["settled already", resultPage, [], { reads: 8, writes: 0 }, []],
+];
+it.each(PINS)("Acceptance pin: the load of %s", async (row, expected, calls, counts, flights) => {
+  const test = await openJournalAppendTestWorkspace();
+  const proposal = candidateFor(test.workspace);
+  const transport = server(test.workspace, proposal, [accepted("lost"), accepted("lost")]);
+  try {
+    if (row !== "none") await lostAcceptance(test.workspace, proposal, transport.fetchImpl);
+    if (row === "applied" || row === "applied_not_shown") transport.state.resolution = "applied";
+    await withActEnvironment(async () => {
+      if (row === "settled already") {
+        transport.state.refusal = true;
+        await settlingLoad(test.workspace, proposal, transport.fetchImpl);
+      }
+      const from = transport.requests.length;
+      const journal = journalTransactions(test.workspace);
+      try {
+        const tab = await load(test.workspace, proposal, transport.fetchImpl,
+          row === "applied" ? { authoritativeRevisionId: OTHER_HEAD } : {});
+        try {
+          await settles(tab.host, expected(proposal));
+          expect({ requests: transport.requests.slice(from), calls: tab.calls, counts: journal.counts(),
+            failures: tab.failures, unexpected: transport.unexpected }).toEqual({
+            requests: loadRequests(test.workspace, proposal), calls, counts, failures: [], unexpected: [] });
+        } finally {
+          await tab.unmount();
+        }
+      } finally {
+        journal.restore();
+      }
+    });
+    expect(await stored(test.workspace)).toEqual(flights);
+  } finally {
+    await test.close();
+  }
+});
+
+// A pin: tab A shows the retry of a flight, the load of tab B settles the flight, and the author clicks the retry in
+// tab A. The retry finds no flight, and the end of the decision runs the check of the Journal again.
+it("Acceptance pin: a retry click in a tab whose flight another tab settled shows the result", async () => {
+  const test = await openJournalAppendTestWorkspace();
+  const proposal = candidateFor(test.workspace);
+  const transport = server(test.workspace, proposal, [accepted("lost"), accepted("lost")]);
+  try {
+    await lostAcceptance(test.workspace, proposal, transport.fetchImpl);
+    await withActEnvironment(async () => {
+      const first = await load(test.workspace, proposal, transport.fetchImpl);
+      try {
+        await settles(first.host, retryPage(proposal, UNCONFIRMED));
+        transport.state.refusal = true;
+        await settlingLoad(test.workspace, proposal, transport.fetchImpl);
+        const from = transport.requests.length;
+        const control = first.host.querySelector<HTMLButtonElement>("[data-proposal-decision] button");
+        await act(async () => { control?.click(); });
+        await settles(first.host, resultPage(proposal));
+        expect({ requests: transport.requests.slice(from), calls: first.calls, failures: first.failures,
+          unexpected: transport.unexpected }).toEqual({ requests: loadRequests(test.workspace, proposal),
+          calls: ["onAccepted false", "onDecisionEnd"], failures: [], unexpected: [] });
+      } finally {
+        await first.unmount();
+      }
+    });
+  } finally {
+    await test.close();
+  }
+});
