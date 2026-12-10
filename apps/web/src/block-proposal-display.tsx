@@ -157,6 +157,9 @@ export function BlockProposalDisplay({
   const [recoveredProposalIds, setRecoveredProposalIds] = useState<string[]>([]);
   const [openList, setOpenList] = useState<OpenProposalList>({ kind: "reading" });
   const [journalPendingIds, setJournalPendingIds] = useState<string[]>([]);
+  // The Acceptance check of a load settled a recorded refusal: the Journal check reads the Journal again, so the page
+  // shows the result on that load (#2192). Only the Journal check depends on it, so no read of the Server starts.
+  const [journalRefresh, setJournalRefresh] = useState(0);
   const [pendingRejections, setPendingRejections] = useState<string[]>([]);
   const [pendingWithdrawals, setPendingWithdrawals] = useState<string[]>([]);
   const [sessionBlockedIds, setSessionBlockedIds] = useState<string[]>([]);
@@ -294,7 +297,7 @@ export function BlockProposalDisplay({
       if (active) setRecoveryCheck({ workspace, generation });
     });
     return () => { active = false; };
-  }, [editorProps.persistWorkspace, settlementRefresh, settlements, decisionGeneration]);
+  }, [editorProps.persistWorkspace, settlementRefresh, settlements, decisionGeneration, journalRefresh]);
 
   const startSuggestionReadRef = useRef(startSuggestionRead);
   startSuggestionReadRef.current = startSuggestionRead;
@@ -383,6 +386,7 @@ export function BlockProposalDisplay({
       return () => { active = false; };
     }
     const blockedIds: string[] = [];
+    let refused = false;
     void Promise.all(reads.map(async ({ locator, proposal }) => {
       if (await acceptanceSessionBlocked(workspace, locator.proposalId)) {
         blockedIds.push(locator.proposalId);
@@ -420,6 +424,7 @@ export function BlockProposalDisplay({
       // The open of this view read the Chapter. Only when that read came before the Server applied the Acceptance,
       // the view opens the Project again (#1876).
       const result = await reconcileDisplayedAcceptance(workspace, proposal, authoritativeRevisionId);
+      if (result === "refused") refused = true;
       if (active && !acceptingRef.current && result === "applied_not_shown"
         && !refreshedAcceptance.current.has(proposal.proposal_id)) {
         refreshedAcceptance.current.add(proposal.proposal_id);
@@ -435,6 +440,7 @@ export function BlockProposalDisplay({
       setPendingAcceptances([...new Set([...journalPendingIds.filter((id) =>
         !pendingRejections.includes(id)),
         ...values.filter((value) => value !== undefined)])]);
+      if (refused) setJournalRefresh((value) => value + 1);
     }).catch(() => {
       if (active) setPendingAcceptances(reads.map(({ locator }) => locator.proposalId));
     }).finally(() => {
