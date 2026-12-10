@@ -210,6 +210,9 @@ def main(arguments):
     except RowError as error:
         print(f"mutation-rows: {error}", file=sys.stderr)
         return 1
+    except KeyboardInterrupt:
+        print("mutation-rows: stopped; the copy is removed", file=sys.stderr)
+        return 130
     time = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     text, passed = markdown(rows, results, list_text, commit, tree, time)
     print(text, end="")
