@@ -86,8 +86,16 @@ function heldRead(fetchImpl: typeof fetch, workspace: EditorReadyState, proposal
 }
 
 /** The lower end of the key range of the flights of `proposal` in the store `metadata` of the Journal. */
-const flightRange = (workspace: EditorReadyState, proposal: Proposal) =>
+const flightPrefix = (workspace: EditorReadyState, proposal: Proposal) =>
   `acceptance:${workspace.partition.journal_partition_id}:${proposal.proposal_id}:`;
+
+/** True for the key range of the flights of `proposal` (acceptance-journal.ts, the reads of the flights). */
+const isFlightRange = (range: IDBKeyRange | undefined, workspace: EditorReadyState, proposal: Proposal) =>
+  range?.lower === flightPrefix(workspace, proposal);
+
+/** True for the transaction of `readAcceptanceJournal`, the read of the Journal records. */
+const readsJournalRecords = (mode: IDBTransactionMode, stores: string[]) =>
+  mode === "readonly" && stores.includes("intents");
 
 /**
  * Watches the Journal database. `start` runs before each new transaction, with its mode and its stores. `request` runs
@@ -96,8 +104,8 @@ const flightRange = (workspace: EditorReadyState, proposal: Proposal) =>
  * (`request` or `failed`) and at the end of each `readwrite` transaction.
  */
 function watchJournal(workspace: EditorReadyState, start: (mode: IDBTransactionMode, stores: string[]) => void,
-  request: (method: "getAll" | "getAllKeys", lower: unknown, abort: () => void) => void,
-  done: (event: "request" | "failed" | "write", lower?: unknown) => void = () => {}) {
+  request: (method: "getAll" | "getAllKeys", range: IDBKeyRange, abort: () => void) => void,
+  done: (event: "request" | "failed" | "write", range?: IDBKeyRange) => void = () => {}) {
   const database = workspace.database;
   const original = database.transaction.bind(database);
   Object.assign(database, { transaction: (stores: string | string[], mode?: IDBTransactionMode,
@@ -114,17 +122,17 @@ function watchJournal(workspace: EditorReadyState, start: (mode: IDBTransactionM
       return Object.assign(store, {
         getAll: (query?: IDBValidKey | IDBKeyRange | null, count?: number) => {
           if (!(query instanceof IDBKeyRange)) return getAll(query, count);
-          request("getAll", query.lower, () => { transaction.abort(); });
+          request("getAll", query, () => { transaction.abort(); });
           const made = getAll(query, count);
-          made.addEventListener("success", () => { done("request", query.lower); });
-          made.addEventListener("error", () => { done("failed", query.lower); });
+          made.addEventListener("success", () => { done("request", query); });
+          made.addEventListener("error", () => { done("failed", query); });
           return made;
         },
         getAllKeys: (query?: IDBValidKey | IDBKeyRange | null, count?: number) => {
           if (!(query instanceof IDBKeyRange)) return getAllKeys(query, count);
-          request("getAllKeys", query.lower, () => {});
+          request("getAllKeys", query, () => {});
           const made = getAllKeys(query, count);
-          made.addEventListener("success", () => { done("request", query.lower); });
+          made.addEventListener("success", () => { done("request", query); });
           return made;
         },
       });
@@ -226,6 +234,45 @@ async function settlingLoad(workspace: EditorReadyState, proposal: Proposal, fet
   }
 }
 
+/** Each order of `items`. */
+const orders = (items: string[]): string[][] => items.length === 0 ? [[]]
+  : items.flatMap((item, index) => orders(items.filter((_, other) => other !== index)).map((rest) => [item, ...rest]));
+
+// The helpers that find the steps of the order tests accept only the exact step. The range of the product is
+// `IDBKeyRange.bound(prefix, prefix + "\uffff")` with two closed ends (acceptance-journal.ts, the reads of the flights).
+// The read of the Journal records is a `readonly` transaction on four stores (acceptance-journal.ts,
+// `readAcceptanceJournal`); `readJournalSnapshot` (local-edit-journal.ts) also has `intents`, in six stores.
+it("Acceptance: the helpers of the order tests accept only the flight range and the read of the Journal records",
+  async () => {
+  const test = await openJournalAppendTestWorkspace();
+  try {
+    const proposal = candidateFor(test.workspace);
+    const prefix = `acceptance:${test.workspace.partition.journal_partition_id}:${proposal.proposal_id}:`;
+    const ranges: [string, IDBKeyRange][] = [
+      ["the range of the product", IDBKeyRange.bound(prefix, `${prefix}\uffff`)],
+      ["no upper end", IDBKeyRange.lowerBound(prefix)],
+      ["another upper end", IDBKeyRange.bound(prefix, `${prefix}z`)],
+      ["an open lower end", IDBKeyRange.bound(prefix, `${prefix}\uffff`, true, false)],
+      ["an open upper end", IDBKeyRange.bound(prefix, `${prefix}\uffff`, false, true)],
+    ];
+    const records = ["intents", "submission_groups", "transport_capsules", "transport_attempts"];
+    const transactions: [string, IDBTransactionMode, string[]][] = [
+      ...orders(records).map((stores): [string, IDBTransactionMode, string[]] => [stores.join(","), "readonly", stores]),
+      ["readJournalSnapshot", "readonly", ["metadata", "payload_chains", ...records]],
+      ["the four stores, readwrite", "readwrite", records],
+    ];
+    expect({
+      ranges: ranges.map(([name, range]) => [name, isFlightRange(range, test.workspace, proposal)]),
+      transactions: transactions.map(([name, mode, stores]) => [name, readsJournalRecords(mode, stores)]),
+    }).toEqual({
+      ranges: ranges.map(([name], index) => [name, index === 0]),
+      transactions: transactions.map(([name], index) => [name, index < 24]),
+    });
+  } finally {
+    await test.close();
+  }
+});
+
 it("Acceptance: the load that settles a recorded refusal shows the result on that load, with no click", async () => {
   const test = await openJournalAppendTestWorkspace();
   const proposal = candidateFor(test.workspace);
@@ -302,13 +349,13 @@ it("Acceptance: two tabs that read the flight before a write both show the resul
     const held = [heldRead(transport.fetchImpl, test.workspace, proposal),
       heldRead(transport.fetchImpl, test.workspace, proposal)];
     const journal = watchJournal(test.workspace, (mode) => { if (mode === "readwrite") order.push("write"); },
-      (_method, lower) => {
-        if (lower !== flightRange(test.workspace, proposal)) return;
+      (_method, range) => {
+        if (!isFlightRange(range, test.workspace, proposal)) return;
         order.push("read");
         if (order.length === 1) held[1]!.release();
         if (order.length === 2) end();
-      }, (event, lower) => {
-        if (event === "request" && lower === flightRange(test.workspace, proposal)) order.push("read done");
+      }, (event, range) => {
+        if (event === "request" && isFlightRange(range, test.workspace, proposal)) order.push("read done");
       });
     try {
       await withActEnvironment(async () => {
@@ -362,7 +409,7 @@ it("Acceptance: a tab whose Acceptance another tab settled between its two check
     await lostAcceptance(test.workspace, proposal, transport.fetchImpl);
     transport.state.refusal = true;
     const journal = watchJournal(test.workspace, (mode) => { if (mode === "readwrite") order.push("write"); },
-      (method, lower) => { if (lower === flightRange(test.workspace, proposal)) order.push(method); });
+      (method, range) => { if (isFlightRange(range, test.workspace, proposal)) order.push(method); });
     try {
       await withActEnvironment(async () => {
         // The mount creates the reads of the Journal check of tab B before the write of tab A, so they come first.
@@ -420,7 +467,7 @@ it("Acceptance: a run that a later run replaced during the write of the refusal 
     await lostAcceptance(test.workspace, proposal, transport.fetchImpl);
     transport.state.refusal = true;
     const journal = watchJournal(test.workspace, (mode, stores) => {
-      if (step === "replace" && mode === "readonly" && stores.includes("intents")) {
+      if (step === "replace" && readsJournalRecords(mode, stores)) {
         order.push("the later run reads the Journal");
         step = "done";
         end();
@@ -434,7 +481,7 @@ it("Acceptance: a run that a later run replaced during the write of the refusal 
       locators = [locatorOf(proposal), locatorOf(other)];
       reportedAt = new Map([[other.proposal_id, Number.MAX_SAFE_INTEGER]]);
       void replace();
-    }, (method, lower) => { if (lower === flightRange(test.workspace, proposal)) order.push(method); },
+    }, (method, range) => { if (isFlightRange(range, test.workspace, proposal)) order.push(method); },
     (event) => { if (event === "write") order.push("write done"); });
     try {
       const from = transport.requests.length;
@@ -495,8 +542,8 @@ it("Acceptance: a replaced run whose write comes after the later run read the fl
     await lostAcceptance(test.workspace, proposal, transport.fetchImpl);
     transport.state.refusal = true;
     const journal = watchJournal(test.workspace, (mode) => { if (mode === "readwrite") order.push("write"); },
-      (method, lower) => {
-        if (lower !== flightRange(test.workspace, proposal)) return;
+      (method, range) => {
+        if (!isFlightRange(range, test.workspace, proposal)) return;
         order.push(method);
         if (method === "getAll" && refreshKey === 0) {
           refreshKey = 1;
@@ -556,7 +603,7 @@ it("Acceptance: a tab whose read of the Proposal failed after another tab settle
     await lostAcceptance(test.workspace, proposal, transport.fetchImpl);
     transport.state.refusal = true;
     const journal = watchJournal(test.workspace, (mode) => { if (mode === "readwrite") order.push("write"); },
-      (method, lower) => { if (lower === flightRange(test.workspace, proposal)) order.push(method); });
+      (method, range) => { if (isFlightRange(range, test.workspace, proposal)) order.push(method); });
     try {
       await withActEnvironment(async () => {
         const second = await load(test.workspace, proposal, held.fetchImpl);
@@ -617,12 +664,12 @@ it("Acceptance: a check of another Proposal that fails while the check of the Pr
     await lostAcceptance(test.workspace, proposal, transport.fetchImpl);
     transport.state.refusal = true;
     const journal = watchJournal(test.workspace, (mode) => { if (mode === "readwrite") order.push("write"); },
-      (_method, lower, abort) => {
-        if (lower === flightRange(test.workspace, proposal)) order.push("read");
-        if (lower === flightRange(test.workspace, other) && !aborted) abortOther = abort;
-      }, (event, lower) => {
-        if (event === "request" && lower === flightRange(test.workspace, proposal)) order.push("read done");
-        if (event !== "failed" || lower !== flightRange(test.workspace, other)) return;
+      (_method, range, abort) => {
+        if (isFlightRange(range, test.workspace, proposal)) order.push("read");
+        if (isFlightRange(range, test.workspace, other) && !aborted) abortOther = abort;
+      }, (event, range) => {
+        if (event === "request" && isFlightRange(range, test.workspace, proposal)) order.push("read done");
+        if (event !== "failed" || !isFlightRange(range, test.workspace, other)) return;
         order.push("failed");
         end();
       });
@@ -750,13 +797,13 @@ it("Acceptance pin: a failed check shows its page while another check is open", 
   const transport = server(test.workspace, proposal, [], [other]);
   const seen: string[] = [];
   let end = () => {};
-  const journal = watchJournal(test.workspace, () => {}, (_method, lower) => {
-    if (lower === flightRange(test.workspace, proposal)) seen.push("read");
-    if (lower !== flightRange(test.workspace, other) || seen.includes("failed")) return;
+  const journal = watchJournal(test.workspace, () => {}, (_method, range) => {
+    if (isFlightRange(range, test.workspace, proposal)) seen.push("read");
+    if (!isFlightRange(range, test.workspace, other) || seen.includes("failed")) return;
     seen.push("failed");
     throw new Error("The test fails the read of the flights of the other Proposal.");
-  }, (event, lower) => {
-    if (event === "request" && lower === flightRange(test.workspace, proposal)) seen.push("read done");
+  }, (event, range) => {
+    if (event === "request" && isFlightRange(range, test.workspace, proposal)) seen.push("read done");
   });
   const held = heldRead(transport.fetchImpl, test.workspace, proposal);
   try {
