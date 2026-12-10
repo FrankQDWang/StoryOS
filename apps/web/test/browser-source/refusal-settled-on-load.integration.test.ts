@@ -14,6 +14,11 @@ import { candidateFor, page, renderTab, stored, withActEnvironment, type Proposa
 
 const REFUSED = "上次接受请求已被拒绝，候选文字仍保留。";
 const UNCONFIRMED = "接受结果尚未确认。请重试同一操作。";
+/** The page of a failed check of the Acceptances (the `catch` of the check): each read Proposal shows the retry. */
+const failedCheckPage = (proposal: Proposal, other: Proposal) => ({ editable: "false", cards: [proposal.proposal_id],
+  controls: [[proposal.proposal_id, "重试接受"], [proposal.proposal_id, "× 拒绝"]],
+  statuses: [[proposal.proposal_id, `${UNCONFIRMED}重试接受`, ["重试接受"]],
+    [other.proposal_id, "正文已变化；此次接受结果尚未确认。请重试同一操作。重试接受", ["重试接受"]]] });
 /** The page of a load whose read of the Proposal failed with an answer that stops, after the refusal: no card. */
 const failedReadPage = (proposal: Proposal) => ({ editable: "true", cards: [], controls: [],
   statuses: [[proposal.proposal_id, REFUSED, []]] });
@@ -568,6 +573,51 @@ it("Acceptance pin: the load of a Rejection that waits", async () => {
     }
     expect(await stored(test.workspace)).toEqual(["flight delivery_unknown nonce"]);
   } finally {
+    await test.close();
+  }
+});
+
+// A pin: a failed check shows its page at the failure, as on `e20c0a5f`, also while the check of another Proposal is
+// open. The test holds the read of the flight of the Proposal, and the check of the other Proposal fails at its read of
+// its flights (acceptance-journal.ts, the read of `reconcileDisplayedAcceptance`).
+it("Acceptance pin: a failed check shows its page while another check is open", async () => {
+  const test = await openJournalAppendTestWorkspace();
+  const proposal = candidateFor(test.workspace);
+  const other = appliedOther(proposal);
+  const transport = server(test.workspace, proposal, [], [other]);
+  const seen: string[] = [];
+  let end = () => {};
+  const journal = watchJournal(test.workspace, () => {}, (lower) => {
+    if (lower === flightRange(test.workspace, proposal)) seen.push("read");
+    if (lower !== flightRange(test.workspace, other) || seen.includes("failed")) return;
+    seen.push("failed");
+    throw new Error("The test fails the read of the flights of the other Proposal.");
+  });
+  try {
+    const held = heldRead(transport.fetchImpl, proposal);
+    await withActEnvironment(async () => {
+      const tab = await load(test.workspace, proposal, held.fetchImpl, { locators: [locatorOf(proposal),
+        locatorOf(other)], reportedAt: new Map([[other.proposal_id, Number.MAX_SAFE_INTEGER]]) });
+      try {
+        await expect.poll(held.requested).toBe(true);
+        end = holdMetadata(journal.original);
+        held.release();
+        await expect.poll(() => page(tab.host), { timeout: 5000 }).toEqual(failedCheckPage(proposal, other));
+        // The read of the flight of the Proposal waits behind the test transaction: its check is open.
+        expect(seen).toEqual(["read", "failed"]);
+        end();
+        await settles(tab.host, failedCheckPage(proposal, other));
+        expect({ requests: tab.sorted(), calls: tab.calls, failures: tab.failures,
+          unexpected: transport.unexpected }).toEqual({ requests: [...loadRequests(test.workspace, proposal),
+          ...loadRequests(test.workspace, other).slice(1)].sort(), calls: [], failures: [], unexpected: [] });
+      } finally {
+        end();
+        await tab.unmount();
+      }
+    });
+  } finally {
+    end();
+    journal.restore();
     await test.close();
   }
 });
