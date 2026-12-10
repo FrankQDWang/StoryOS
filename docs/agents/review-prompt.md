@@ -53,9 +53,12 @@ Do not change files. Write the answer in English that obeys ASD-STE100.
   so their absence is not a finding. The merge gate owns the Check Evidence Line, so its absence is
   not a finding.
 - A blocking finding is one of these:
-  - A behavior defect. The finding names the input that shows it. An input is an action of the author,
-    an answer that a contract permits, a stored record, an event of the browser or of the system, or a
-    call that product code makes.
+  - A behavior defect. The finding names the input that shows it. An input is one of these:
+    - an action of the author;
+    - a request, an answer, or a configuration value that a contract permits;
+    - a stored record;
+    - an event of the browser or of the system;
+    - a call that product code makes.
   - A broken contract, repository rule, or acceptance criterion.
   - A risk of data loss or a security risk.
   - A missing required test or missing required evidence.
