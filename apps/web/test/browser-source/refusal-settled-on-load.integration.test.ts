@@ -54,17 +54,29 @@ const notFound = () => new Response(JSON.stringify({ schema_id: "storyos.problem
   message: "The requested resource is unavailable." }),
 { status: 404, headers: { "content-type": "application/json" } });
 
+/** True only for the exact request `GET` of the URL of the read of `proposal`, with no query. */
+const readsProposal = (workspace: EditorReadyState, proposal: Proposal, input: RequestInfo | URL,
+  init?: RequestInit) => {
+  const request = input instanceof Request ? input : undefined;
+  return (init?.method ?? request?.method ?? "GET") === "GET"
+    && new URL(request?.url ?? input.toString(), location.origin).href === new URL(
+      `/api/v1/projects/${workspace.partition.project_scope.project_id}/proposals/${proposal.proposal_id}`,
+      location.origin).href;
+};
+
 /**
- * A fetch that holds the read of `proposal` until `release`. `release` with an answer gives that answer to the read.
- * The other requests go to `fetchImpl`.
+ * A fetch that holds each read of `proposal` until `release`. `release` with an answer gives that answer to the read.
+ * `onRequest` runs at each read. Each other request goes to `fetchImpl`.
  */
-function heldRead(fetchImpl: typeof fetch, proposal: Proposal) {
+function heldRead(fetchImpl: typeof fetch, workspace: EditorReadyState, proposal: Proposal,
+  onRequest: () => void = () => {}) {
   let requested = false;
   let release: (answer?: () => Response) => void = () => {};
   const released = new Promise<(() => Response) | undefined>((resolve) => { release = resolve; });
   const held: typeof fetch = async (input, init) => {
-    if (requestName(input, init).endsWith(`/proposals/${proposal.proposal_id}`)) {
+    if (readsProposal(workspace, proposal, input, init)) {
       requested = true;
+      onRequest();
       const answer = await released;
       if (answer !== undefined) return answer();
     }
@@ -78,34 +90,42 @@ const flightRange = (workspace: EditorReadyState, proposal: Proposal) =>
   `acceptance:${workspace.partition.journal_partition_id}:${proposal.proposal_id}:`;
 
 /**
- * Watches the Journal database. `start` runs before each new transaction. `request` runs at each `getAll` and
- * `getAllKeys` request on the store `metadata` with a key range, and it can throw to fail the request.
+ * Watches the Journal database. `start` runs before each new transaction, with its mode and its stores. `request` runs
+ * at each `getAll` and `getAllKeys` request on the store `metadata` with a key range, and it can throw to fail the
+ * request. `abort` aborts the transaction of the request later. `done` runs at the end of each such request
+ * (`request` or `failed`) and at the end of each `readwrite` transaction.
  */
-function watchJournal(workspace: EditorReadyState, start: (mode: IDBTransactionMode) => void,
-  request: (lower: unknown) => void) {
+function watchJournal(workspace: EditorReadyState, start: (mode: IDBTransactionMode, stores: string[]) => void,
+  request: (method: "getAll" | "getAllKeys", lower: unknown, abort: () => void) => void,
+  done: (event: "request" | "failed" | "write", lower?: unknown) => void = () => {}) {
   const database = workspace.database;
   const original = database.transaction.bind(database);
   Object.assign(database, { transaction: (stores: string | string[], mode?: IDBTransactionMode,
     options?: IDBTransactionOptions) => {
-    start(mode ?? "readonly");
+    start(mode ?? "readonly", typeof stores === "string" ? [stores] : [...stores]);
     const transaction = original(stores, mode, options);
+    if (mode === "readwrite") transaction.addEventListener("complete", () => { done("write"); });
     const objectStore = transaction.objectStore.bind(transaction);
     Object.assign(transaction, { objectStore: (name: string) => {
       const store = objectStore(name);
       if (name !== "metadata") return store;
       const getAll = store.getAll.bind(store);
       const getAllKeys = store.getAllKeys.bind(store);
-      const seen = (query?: IDBValidKey | IDBKeyRange | null) => {
-        if (query instanceof IDBKeyRange) request(query.lower);
-      };
       return Object.assign(store, {
         getAll: (query?: IDBValidKey | IDBKeyRange | null, count?: number) => {
-          seen(query);
-          return getAll(query, count);
+          if (!(query instanceof IDBKeyRange)) return getAll(query, count);
+          request("getAll", query.lower, () => { transaction.abort(); });
+          const made = getAll(query, count);
+          made.addEventListener("success", () => { done("request", query.lower); });
+          made.addEventListener("error", () => { done("failed", query.lower); });
+          return made;
         },
         getAllKeys: (query?: IDBValidKey | IDBKeyRange | null, count?: number) => {
-          seen(query);
-          return getAllKeys(query, count);
+          if (!(query instanceof IDBKeyRange)) return getAllKeys(query, count);
+          request("getAllKeys", query.lower, () => {});
+          const made = getAllKeys(query, count);
+          made.addEventListener("success", () => { done("request", query.lower); });
+          return made;
         },
       });
     } });
@@ -116,12 +136,17 @@ function watchJournal(workspace: EditorReadyState, start: (mode: IDBTransactionM
 
 /**
  * A test `readwrite` transaction on `metadata`: each transaction on `metadata` that starts later waits until the
- * returned function ends it. A test calls it also when it fails.
+ * returned function ends it. A test calls it also when it fails. `onTurn` runs at each read of the hold.
  */
-function holdMetadata(original: IDBDatabase["transaction"]) {
+function holdMetadata(original: IDBDatabase["transaction"], onTurn: () => void = () => {}) {
   let holding = true;
   const hold = original("metadata", "readwrite");
-  const keep = () => { hold.objectStore("metadata").get("hold").onsuccess = () => { if (holding) keep(); }; };
+  const keep = () => {
+    hold.objectStore("metadata").get("hold").onsuccess = () => {
+      onTurn();
+      if (holding) keep();
+    };
+  };
   keep();
   return () => { holding = false; };
 }
@@ -261,9 +286,10 @@ it("Acceptance: the load that settles a recorded refusal writes the Journal one 
 });
 
 // Two tabs load at one time, and each reads the flight before the other writes it. A test transaction on `metadata`
-// holds the reads of the flight (the requests on `metadata` with the key range of the flights of the Proposal) until
-// both tabs made them. The later write finds no flight and changes nothing (acceptance-journal.ts, `writeFlight`),
-// and its check still gives `refused`.
+// holds the reads of the flight (the requests on `metadata` with the key range of the flights of the Proposal). The
+// read of the Proposal of tab B goes on only when tab A requests the flight, and the hold ends when tab B requests it.
+// The later write finds no flight and changes nothing (acceptance-journal.ts, `writeFlight`), and its check still
+// gives `refused`.
 it("Acceptance: two tabs that read the flight before a write both show the result of the refusal", async () => {
   const test = await openJournalAppendTestWorkspace();
   const proposal = candidateFor(test.workspace);
@@ -273,14 +299,18 @@ it("Acceptance: two tabs that read the flight before a write both show the resul
   try {
     await lostAcceptance(test.workspace, proposal, transport.fetchImpl);
     transport.state.refusal = true;
+    const held = [heldRead(transport.fetchImpl, test.workspace, proposal),
+      heldRead(transport.fetchImpl, test.workspace, proposal)];
     const journal = watchJournal(test.workspace, (mode) => { if (mode === "readwrite") order.push("write"); },
-      (lower) => {
+      (_method, lower) => {
         if (lower !== flightRange(test.workspace, proposal)) return;
         order.push("read");
+        if (order.length === 1) held[1]!.release();
         if (order.length === 2) end();
+      }, (event, lower) => {
+        if (event === "request" && lower === flightRange(test.workspace, proposal)) order.push("read done");
       });
     try {
-      const held = [heldRead(transport.fetchImpl, proposal), heldRead(transport.fetchImpl, proposal)];
       await withActEnvironment(async () => {
         const tabs = [await load(test.workspace, proposal, held[0]!.fetchImpl),
           await load(test.workspace, proposal, held[1]!.fetchImpl)];
@@ -288,16 +318,22 @@ it("Acceptance: two tabs that read the flight before a write both show the resul
           // The checks of the Proposals start only after the reads of the Proposal.
           await expect.poll(() => held.every((item) => item.requested())).toBe(true);
           end = holdMetadata(journal.original);
-          for (const item of held) item.release();
+          held[0]!.release();
           for (const tab of tabs) await settles(tab.host, resultPage(proposal));
           // The second write is that of the later tab, which finds no flight. Each tab then reads again and finds none.
-          expect({ order, requests: tabs.map((tab) => tab.sorted()), calls: tabs.map((tab) => tab.calls),
+          // The hold forces the order up to the second write. After it, each tab reads the flight one more time, in
+          // an order that the test does not force.
+          expect({ order: [...order.slice(0, 6), ...order.slice(6).sort()], requests: tabs.map((tab) => tab.sorted()),
+            calls: tabs.map((tab) => tab.calls),
             failures: tabs.map((tab) => tab.failures), unexpected: transport.unexpected }).toEqual({
-            order: ["read", "read", "write", "write", "read", "read"],
+            // Both tabs request the flight before a read of the flight ends, so both read it before a write.
+            order: ["read", "read", "read done", "write", "read done", "write", "read", "read", "read done",
+              "read done"],
             requests: [loadRequests(test.workspace, proposal).sort(), loadRequests(test.workspace, proposal).sort()],
             calls: [[], []], failures: [[], []], unexpected: [] });
         } finally {
           end();
+          for (const item of held) item.release();
           for (const tab of tabs) await tab.unmount();
         }
       });
@@ -313,46 +349,60 @@ it("Acceptance: two tabs that read the flight before a write both show the resul
 });
 
 // The third order of two tabs. The Journal check of tab B lists the Acceptance at the mount, and the read of the
-// Proposal of tab B waits. The load of tab A settles the Acceptance. Then the Acceptance check of tab B finds no
-// flight.
+// Proposal of tab B waits. The load of tab A settles the Acceptance. Then the read of tab B goes on, and its Acceptance
+// check finds no flight. The order list has the requests on `metadata` with the key range of the flights.
 it("Acceptance: a tab whose Acceptance another tab settled between its two checks shows the result", async () => {
   const test = await openJournalAppendTestWorkspace();
   const proposal = candidateFor(test.workspace);
   const transport = server(test.workspace, proposal, [accepted("lost"), accepted("lost")]);
+  const order: string[] = [];
+  const held = heldRead(transport.fetchImpl, test.workspace, proposal,
+    () => { order.push("tab B reads the Proposal"); });
   try {
     await lostAcceptance(test.workspace, proposal, transport.fetchImpl);
     transport.state.refusal = true;
-    const held = heldRead(transport.fetchImpl, proposal);
-    await withActEnvironment(async () => {
-      // The mount creates the reads of the Journal check of tab B before the write of tab A, so they come first.
-      const second = await load(test.workspace, proposal, held.fetchImpl);
-      try {
-        await expect.poll(held.requested).toBe(true);
-        const first = await load(test.workspace, proposal, transport.fetchImpl);
+    const journal = watchJournal(test.workspace, (mode) => { if (mode === "readwrite") order.push("write"); },
+      (method, lower) => { if (lower === flightRange(test.workspace, proposal)) order.push(method); });
+    try {
+      await withActEnvironment(async () => {
+        // The mount creates the reads of the Journal check of tab B before the write of tab A, so they come first.
+        const second = await load(test.workspace, proposal, held.fetchImpl);
         try {
-          await settles(first.host, resultPage(proposal));
-          expect(first.sorted()).toEqual(loadRequests(test.workspace, proposal).sort());
+          await expect.poll(held.requested).toBe(true);
+          const first = await load(test.workspace, proposal, transport.fetchImpl);
+          try {
+            await settles(first.host, resultPage(proposal));
+            expect(first.sorted()).toEqual(loadRequests(test.workspace, proposal).sort());
+          } finally {
+            await first.unmount();
+          }
+          held.release();
+          await settles(second.host, resultPage(proposal));
+          expect({ order, requests: second.sorted(), calls: second.calls, failures: second.failures,
+            unexpected: transport.unexpected }).toEqual({
+            order: ["tab B reads the Proposal", "getAll", "write", "getAll", "getAll", "getAll"],
+            requests: loadRequests(test.workspace, proposal).sort(), calls: [], failures: [], unexpected: [] });
         } finally {
-          await first.unmount();
+          held.release();
+          await second.unmount();
         }
-        held.release();
-        await settles(second.host, resultPage(proposal));
-        expect({ requests: second.sorted(), calls: second.calls, failures: second.failures,
-          unexpected: transport.unexpected }).toEqual({ requests: loadRequests(test.workspace, proposal).sort(),
-          calls: [], failures: [], unexpected: [] });
-      } finally {
-        await second.unmount();
-      }
-    });
+      });
+    } finally {
+      journal.restore();
+    }
   } finally {
+    held.release();
     await test.close();
   }
 });
 
-// The tab gets the locator of a new report of another Proposal, whose Operation the Server applied, while the write of
-// the refusal waits. So a later run of the Acceptance check replaces the run that writes. The new locator reads the open
-// list again and reads the other Proposal. The later run finds no flight, gives `none` for the listed Acceptance, and
-// starts one more read of the Journal (block-proposal-display.tsx, the `finally` of the Acceptance check).
+// The tab gets the locator of a new report of another Proposal, whose Operation the Server applied, while the write
+// of the refusal waits. So a later run of the Acceptance check replaces the run that writes. The new locator reads the
+// open list again and reads the other Proposal; that read goes on at a read of the hold. The hold of the write ends at
+// the first read of the later run: its read of the records of the Journal (a `readonly` transaction on `intents`,
+// `submission_groups`, `transport_capsules`, and `transport_attempts`), which waits behind the write because both have
+// `submission_groups`. The later run then reads the flight after the write, finds none, and starts one more read of
+// the Journal (block-proposal-display.tsx, the tail `Promise.allSettled` of the Acceptance check).
 it("Acceptance: a run that a later run replaced during the write of the refusal still shows the result", async () => {
   const test = await openJournalAppendTestWorkspace();
   const proposal = candidateFor(test.workspace);
@@ -363,128 +413,116 @@ it("Acceptance: a run that a later run replaced during the write of the refusal 
   let step: "write" | "replace" | "done" = "write";
   let replace = async () => {};
   let end = () => {};
+  const order: string[] = [];
+  // The later run starts only after the read of the other Proposal, which goes on at a read of the hold.
+  const held = heldRead(transport.fetchImpl, test.workspace, other);
   try {
     await lostAcceptance(test.workspace, proposal, transport.fetchImpl);
     transport.state.refusal = true;
-    const journal = watchJournal(test.workspace, (mode) => {
-      if (step === "replace") {
+    const journal = watchJournal(test.workspace, (mode, stores) => {
+      if (step === "replace" && mode === "readonly" && stores.includes("intents")) {
+        order.push("the later run reads the Journal");
         step = "done";
         end();
       }
-      if (step === "write" && mode === "readwrite") {
-        // A transaction on the same store comes first: it holds the write until the later run starts a transaction.
-        step = "replace";
-        end = holdMetadata(journal.original);
-        locators = [locatorOf(proposal), locatorOf(other)];
-        reportedAt = new Map([[other.proposal_id, Number.MAX_SAFE_INTEGER]]);
-        void replace();
-      }
-    }, () => {});
-    const from = transport.requests.length;
-    await withActEnvironment(async () => {
-      const tab = await renderTab(test.workspace, locators, transport.fetchImpl, async () => {},
-        { get locators() { return locators; }, get reportedAt() { return reportedAt; } });
-      replace = tab.rerender;
-      try {
-        await settles(tab.host, resultPage(proposal));
-        expect({ step, requests: transport.requests.slice(from), failures: tab.failures,
-          unexpected: transport.unexpected }).toEqual({ step: "done", requests: [...loadRequests(test.workspace,
-          proposal), ...loadRequests(test.workspace, other)], failures: [], unexpected: [] });
-      } finally {
-        end();
-        await tab.unmount();
-      }
-    });
+      if (mode !== "readwrite") return;
+      order.push("write");
+      if (step !== "write") return;
+      // A transaction on the same store comes first: it holds the write until the later run reads the Journal.
+      step = "replace";
+      end = holdMetadata(journal.original, () => { held.release(); });
+      locators = [locatorOf(proposal), locatorOf(other)];
+      reportedAt = new Map([[other.proposal_id, Number.MAX_SAFE_INTEGER]]);
+      void replace();
+    }, (method, lower) => { if (lower === flightRange(test.workspace, proposal)) order.push(method); },
+    (event) => { if (event === "write") order.push("write done"); });
+    try {
+      const from = transport.requests.length;
+      await withActEnvironment(async () => {
+        const tab = await renderTab(test.workspace, locators, held.fetchImpl, async () => {},
+          { get locators() { return locators; }, get reportedAt() { return reportedAt; } });
+        replace = tab.rerender;
+        try {
+          await settles(tab.host, resultPage(proposal));
+          expect({ order, requests: transport.requests.slice(from), failures: tab.failures,
+            unexpected: transport.unexpected }).toEqual({
+            order: ["getAll", "write", "the later run reads the Journal", "write done", "getAll", "getAll"],
+            requests: [...loadRequests(test.workspace, proposal), ...loadRequests(test.workspace, other)],
+            failures: [], unexpected: [] });
+        } finally {
+          end();
+          held.release();
+          await tab.unmount();
+        }
+      });
+    } finally {
+      journal.restore();
+    }
   } finally {
     end();
-    Reflect.deleteProperty(test.workspace.database, "transaction");
+    held.release();
     await test.close();
   }
 });
 
-// Tab B lists the Acceptance, and its read of the Proposal waits. The load of tab A settles the Acceptance. Then the
-// read of tab B fails with an answer that stops: the check of tab B finds that no Acceptance waits
-// (`hasPendingDisplayedAcceptance`). A new load with the same failed read gives the same page.
-it("Acceptance: a tab whose read of the Proposal failed after another tab settled the Acceptance shows the result",
-  async () => {
+// The order of C1 inside one tab. The run of the first read of the Proposal requests its flight, and a test
+// transaction holds that read. Then a new report reads the Proposal again, and that read fails with an answer that
+// stops. The later run reads the keys of the flight (`hasPendingDisplayedAcceptance`), and the hold ends at that
+// request. So both runs read the flight before the replaced run writes the refusal, and only the replaced run starts
+// the new read of the Journal.
+it("Acceptance: a replaced run whose write comes after the later run read the flight shows the result", async () => {
   const test = await openJournalAppendTestWorkspace();
   const proposal = candidateFor(test.workspace);
   const transport = server(test.workspace, proposal, [accepted("lost"), accepted("lost")]);
-  try {
-    await lostAcceptance(test.workspace, proposal, transport.fetchImpl);
-    transport.state.refusal = true;
-    const held = heldRead(transport.fetchImpl, proposal);
-    const failing = heldRead(transport.fetchImpl, proposal);
-    failing.release(notFound);
-    await withActEnvironment(async () => {
-      const second = await load(test.workspace, proposal, held.fetchImpl);
-      try {
-        await expect.poll(held.requested).toBe(true);
-        const first = await load(test.workspace, proposal, transport.fetchImpl);
-        try {
-          await settles(first.host, resultPage(proposal));
-          expect(first.sorted()).toEqual(loadRequests(test.workspace, proposal).sort());
-        } finally {
-          await first.unmount();
-        }
-        held.release(notFound);
-        await settles(second.host, failedReadPage(proposal));
-        const third = await load(test.workspace, proposal, failing.fetchImpl);
-        try {
-          await settles(third.host, failedReadPage(proposal));
-          expect({ requests: [second.sorted(), third.sorted()], calls: [second.calls, third.calls],
-            failures: [second.failures, third.failures], unexpected: transport.unexpected }).toEqual({
-            requests: [loadRequests(test.workspace, proposal).sort(), loadRequests(test.workspace, proposal).sort()],
-            calls: [[], []], failures: [[], []], unexpected: [] });
-        } finally {
-          await third.unmount();
-        }
-      } finally {
-        await second.unmount();
-      }
-    });
-  } finally {
-    await test.close();
-  }
-});
-
-// The load reads two Proposals. The check of the other Proposal fails: the test throws at its request on `metadata`
-// with the key range of its flights (acceptance-journal.ts, the read of `reconcileDisplayedAcceptance`). A test
-// transaction holds the write of the refusal until that failure, so the write ends after it.
-it("Acceptance: a check of another Proposal that fails while the write of the refusal waits does not stop the result",
-  async () => {
-  const test = await openJournalAppendTestWorkspace();
-  const proposal = candidateFor(test.workspace);
-  const other = appliedOther(proposal);
-  const transport = server(test.workspace, proposal, [accepted("lost"), accepted("lost")], [other]);
-  let failed = false;
-  let written = false;
+  const order: string[] = [];
+  let refreshKey = 0;
+  let reportedAt = new Map<string, number>();
+  let replace = async () => {};
   let end = () => {};
+  const held = heldRead(transport.fetchImpl, test.workspace, proposal, () => { order.push("read of the Proposal"); });
+  let reads = 0;
+  const requests: string[] = [];
+  // The second read of the Proposal fails with the 404 of the Server. Each other request goes to the fake.
+  const fetchImpl: typeof fetch = (input, init) => {
+    requests.push(requestName(input, init));
+    if (readsProposal(test.workspace, proposal, input, init) && (reads += 1) === 2) {
+      order.push("404");
+      return Promise.resolve(notFound());
+    }
+    return held.fetchImpl(input, init);
+  };
   try {
     await lostAcceptance(test.workspace, proposal, transport.fetchImpl);
     transport.state.refusal = true;
-    const journal = watchJournal(test.workspace, (mode) => {
-      if (mode !== "readwrite" || written) return;
-      written = true;
-      if (!failed) end = holdMetadata(journal.original);
-    }, (lower) => {
-      if (lower !== flightRange(test.workspace, other) || failed) return;
-      failed = true;
-      end();
-      throw new Error("The test fails the read of the flights of the other Proposal.");
-    });
+    const journal = watchJournal(test.workspace, (mode) => { if (mode === "readwrite") order.push("write"); },
+      (method, lower) => {
+        if (lower !== flightRange(test.workspace, proposal)) return;
+        order.push(method);
+        if (method === "getAll" && refreshKey === 0) {
+          refreshKey = 1;
+          reportedAt = new Map([[proposal.proposal_id, 1]]);
+          void replace();
+        }
+        if (method === "getAllKeys") end();
+      });
     try {
       await withActEnvironment(async () => {
-        const tab = await load(test.workspace, proposal, transport.fetchImpl, { locators: [locatorOf(proposal),
-          locatorOf(other)], reportedAt: new Map([[other.proposal_id, Number.MAX_SAFE_INTEGER]]) });
+        const tab = await renderTab(test.workspace, [locatorOf(proposal)], fetchImpl, async () => {},
+          { get refreshKey() { return refreshKey; }, get reportedAt() { return reportedAt; } });
+        replace = tab.rerender;
         try {
-          await settles(tab.host, resultPage(proposal));
-          expect({ failed, written, requests: tab.sorted(), calls: tab.calls, failures: tab.failures,
-            unexpected: transport.unexpected }).toEqual({ failed: true, written: true, requests: [
-              ...loadRequests(test.workspace, proposal), ...loadRequests(test.workspace, other).slice(1)].sort(),
-            calls: [], failures: [], unexpected: [] });
+          await expect.poll(held.requested).toBe(true);
+          end = holdMetadata(journal.original);
+          held.release();
+          await settles(tab.host, failedReadPage(proposal));
+          expect({ order, requests, failures: tab.failures,
+            unexpected: transport.unexpected }).toEqual({
+            order: ["read of the Proposal", "getAll", "404", "getAllKeys", "write", "getAllKeys"],
+            requests: [...loadRequests(test.workspace, proposal), ...loadRequests(test.workspace, proposal)],
+            failures: [], unexpected: [] });
         } finally {
           end();
+          held.release();
           await tab.unmount();
         }
       });
@@ -495,6 +533,131 @@ it("Acceptance: a check of another Proposal that fails while the write of the re
       .toEqual({ stored: [], settlements: ["refused"] });
   } finally {
     end();
+    held.release();
+    await test.close();
+  }
+});
+
+// Tab B lists the Acceptance, and its read of the Proposal waits. The load of tab A settles the Acceptance. Then the
+// read of tab B fails with an answer that stops: the check of tab B finds that no Acceptance waits
+// (`hasPendingDisplayedAcceptance`). A new load with the same failed read gives the same page. The order list has the
+// requests on `metadata` with the key range of the flights.
+it("Acceptance: a tab whose read of the Proposal failed after another tab settled the Acceptance shows the result",
+  async () => {
+  const test = await openJournalAppendTestWorkspace();
+  const proposal = candidateFor(test.workspace);
+  const transport = server(test.workspace, proposal, [accepted("lost"), accepted("lost")]);
+  const order: string[] = [];
+  const held = heldRead(transport.fetchImpl, test.workspace, proposal,
+    () => { order.push("tab B reads the Proposal"); });
+  const failing = heldRead(transport.fetchImpl, test.workspace, proposal);
+  failing.release(notFound);
+  try {
+    await lostAcceptance(test.workspace, proposal, transport.fetchImpl);
+    transport.state.refusal = true;
+    const journal = watchJournal(test.workspace, (mode) => { if (mode === "readwrite") order.push("write"); },
+      (method, lower) => { if (lower === flightRange(test.workspace, proposal)) order.push(method); });
+    try {
+      await withActEnvironment(async () => {
+        const second = await load(test.workspace, proposal, held.fetchImpl);
+        try {
+          await expect.poll(held.requested).toBe(true);
+          const first = await load(test.workspace, proposal, transport.fetchImpl);
+          try {
+            await settles(first.host, resultPage(proposal));
+            expect(first.sorted()).toEqual(loadRequests(test.workspace, proposal).sort());
+          } finally {
+            await first.unmount();
+          }
+          held.release(notFound);
+          await settles(second.host, failedReadPage(proposal));
+          const atSecond = [...order];
+          const third = await load(test.workspace, proposal, failing.fetchImpl);
+          try {
+            await settles(third.host, failedReadPage(proposal));
+            expect({ order: atSecond, requests: [second.sorted(), third.sorted()],
+              calls: [second.calls, third.calls], failures: [second.failures, third.failures],
+              unexpected: transport.unexpected }).toEqual({
+              order: ["tab B reads the Proposal", "getAll", "write", "getAll", "getAllKeys", "getAllKeys"],
+              requests: [loadRequests(test.workspace, proposal).sort(), loadRequests(test.workspace, proposal).sort()],
+              calls: [[], []], failures: [[], []], unexpected: [] });
+          } finally {
+            await third.unmount();
+          }
+        } finally {
+          held.release(notFound);
+          await second.unmount();
+        }
+      });
+    } finally {
+      journal.restore();
+    }
+  } finally {
+    held.release(notFound);
+    await test.close();
+  }
+});
+
+// The load reads two Proposals. A test transaction holds the read of the flight of the Proposal, so its check is open.
+// The check of the other Proposal fails: at a read of the hold after its request on `metadata` with the key range of
+// its flights (acceptance-journal.ts, the read of `reconcileDisplayedAcceptance`), the test aborts the transaction of
+// that request. The hold ends at the error of that request. Then the Proposal reads its flight and writes the refusal.
+it("Acceptance: a check of another Proposal that fails while the write of the refusal waits does not stop the result",
+  async () => {
+  const test = await openJournalAppendTestWorkspace();
+  const proposal = candidateFor(test.workspace);
+  const other = appliedOther(proposal);
+  const transport = server(test.workspace, proposal, [accepted("lost"), accepted("lost")], [other]);
+  const order: string[] = [];
+  let end = () => {};
+  let abortOther: (() => void) | undefined;
+  let aborted = false;
+  const held = heldRead(transport.fetchImpl, test.workspace, proposal);
+  try {
+    await lostAcceptance(test.workspace, proposal, transport.fetchImpl);
+    transport.state.refusal = true;
+    const journal = watchJournal(test.workspace, (mode) => { if (mode === "readwrite") order.push("write"); },
+      (_method, lower, abort) => {
+        if (lower === flightRange(test.workspace, proposal)) order.push("read");
+        if (lower === flightRange(test.workspace, other) && !aborted) abortOther = abort;
+      }, (event, lower) => {
+        if (event === "request" && lower === flightRange(test.workspace, proposal)) order.push("read done");
+        if (event !== "failed" || lower !== flightRange(test.workspace, other)) return;
+        order.push("failed");
+        end();
+      });
+    try {
+      await withActEnvironment(async () => {
+        const tab = await load(test.workspace, proposal, held.fetchImpl, { locators: [locatorOf(proposal),
+          locatorOf(other)], reportedAt: new Map([[other.proposal_id, Number.MAX_SAFE_INTEGER]]) });
+        try {
+          await expect.poll(held.requested).toBe(true);
+          end = holdMetadata(journal.original, () => {
+            if (abortOther === undefined || aborted) return;
+            aborted = true;
+            abortOther();
+          });
+          held.release();
+          await settles(tab.host, resultPage(proposal));
+          expect({ order, requests: tab.sorted(), calls: tab.calls, failures: tab.failures,
+            unexpected: transport.unexpected }).toEqual({
+            order: ["read", "failed", "read done", "write", "read", "read done"],
+            requests: [...loadRequests(test.workspace, proposal), ...loadRequests(test.workspace, other).slice(1)].sort(),
+            calls: [], failures: [], unexpected: [] });
+        } finally {
+          end();
+          held.release();
+          await tab.unmount();
+        }
+      });
+    } finally {
+      journal.restore();
+    }
+    expect({ stored: await stored(test.workspace), settlements: await settlements(test.workspace) })
+      .toEqual({ stored: [], settlements: ["refused"] });
+  } finally {
+    end();
+    held.release();
     await test.close();
   }
 });
@@ -587,14 +750,16 @@ it("Acceptance pin: a failed check shows its page while another check is open", 
   const transport = server(test.workspace, proposal, [], [other]);
   const seen: string[] = [];
   let end = () => {};
-  const journal = watchJournal(test.workspace, () => {}, (lower) => {
+  const journal = watchJournal(test.workspace, () => {}, (_method, lower) => {
     if (lower === flightRange(test.workspace, proposal)) seen.push("read");
     if (lower !== flightRange(test.workspace, other) || seen.includes("failed")) return;
     seen.push("failed");
     throw new Error("The test fails the read of the flights of the other Proposal.");
+  }, (event, lower) => {
+    if (event === "request" && lower === flightRange(test.workspace, proposal)) seen.push("read done");
   });
+  const held = heldRead(transport.fetchImpl, test.workspace, proposal);
   try {
-    const held = heldRead(transport.fetchImpl, proposal);
     await withActEnvironment(async () => {
       const tab = await load(test.workspace, proposal, held.fetchImpl, { locators: [locatorOf(proposal),
         locatorOf(other)], reportedAt: new Map([[other.proposal_id, Number.MAX_SAFE_INTEGER]]) });
@@ -607,16 +772,19 @@ it("Acceptance pin: a failed check shows its page while another check is open", 
         expect(seen).toEqual(["read", "failed"]);
         end();
         await settles(tab.host, failedCheckPage(proposal, other));
-        expect({ requests: tab.sorted(), calls: tab.calls, failures: tab.failures,
-          unexpected: transport.unexpected }).toEqual({ requests: [...loadRequests(test.workspace, proposal),
-          ...loadRequests(test.workspace, other).slice(1)].sort(), calls: [], failures: [], unexpected: [] });
+        expect({ seen, requests: tab.sorted(), calls: tab.calls, failures: tab.failures,
+          unexpected: transport.unexpected }).toEqual({ seen: ["read", "failed", "read done"],
+          requests: [...loadRequests(test.workspace, proposal), ...loadRequests(test.workspace, other).slice(1)].sort(),
+          calls: [], failures: [], unexpected: [] });
       } finally {
         end();
+        held.release();
         await tab.unmount();
       }
     });
   } finally {
     end();
+    held.release();
     journal.restore();
     await test.close();
   }
