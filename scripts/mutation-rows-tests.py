@@ -1,16 +1,19 @@
 #!/usr/bin/env python3
 """Tests of scripts/mutation-rows.py (issue 2197), with no browser and no Vitest.
 
-The JSON reports under scripts/fixtures/mutation-rows/ are recorded Vitest runs of
-apps/web/test/browser-source/assistant-disclosure-refusal.integration.test.ts, with the paths of the host replaced.
+The JSON reports under scripts/fixtures/mutation-rows/ are recorded Vitest runs, with the paths of the host replaced:
+same-name.json of a node-contract file with two tests named "gives one" and one test named "gives two", the others of
+apps/web/test/browser-source/assistant-disclosure-refusal.integration.test.ts.
 make check and make check-full run these tests after the make check-fast steps."""
 
 import contextlib
 import importlib.util
 import io
 import json
+import os
 from pathlib import Path
 import re
+import signal
 import tempfile
 import unittest
 from unittest import mock
@@ -22,7 +25,9 @@ SPEC.loader.exec_module(rows_module)
 
 FIXTURES = SCRIPTS / "fixtures/mutation-rows"
 TEST_FILE = "apps/web/test/browser-source/assistant-disclosure-refusal.integration.test.ts"
-RECORDED_FILE = Path("/work/copy") / TEST_FILE
+RECORDED_COPY = "/work/copy"
+RECORDED_FILE = Path(RECORDED_COPY) / TEST_FILE
+SAME_NAME_FILE = "apps/web/test/node-contract/same-name.test.ts"
 TEST = "shows one plain sentence and no decision for a refused request: disclosure_outside_grant"
 COMMIT, TREE = "a" * 40, "b" * 40
 
@@ -38,7 +43,8 @@ def report(name):
 
 class ListReaderTests(unittest.TestCase):
     def test_reads_a_list_of_rows(self):
-        rows = [row(), row(name="no step", replace=""), row(name="no change", expect="pass", reason="No change.")]
+        rows = [row(), row(name="no step", replace=""), row(name="no change", expect="pass", reason="No change."),
+                row(name="no change", test="another test"), row(file="generated/typescript/a/client.mjs")]
         self.assertEqual(rows_module.read_rows(json.dumps(rows)), rows)
 
     def test_refuses_a_list_or_a_row_that_is_not_complete(self):
@@ -54,7 +60,10 @@ class ListReaderTests(unittest.TestCase):
                  "expect pass with no reason": ([row(expect="pass")], 'can only be "pass", with a "reason"'),
                  "a reason with no expect": ([row(reason="x")], 'has a "reason" and no "expect"'),
                  "a test outside apps/web": ([row(test_file="crates/a/tests/b.rs")], "not under apps/web/"),
-                 "two rows with one name": ([row(), row()], 'row 2 "no sentence": another row has the same name')}
+                 "a test file as the file": ([row(file=TEST_FILE)], "not a product file"),
+                 "an absolute file": ([row(file=f"{os.getcwd()}/apps/web/src/a.ts")], "not a product file"),
+                 "a file out of the product": ([row(file="apps/web/src/../test/a.ts")], "not a product file"),
+                 "a test file out of apps/web": ([row(test_file="apps/web/../x.test.ts")], "not under apps/web/")}
         for name, (value, refusal) in cases.items():
             text = value if isinstance(value, str) else json.dumps(value)
             with self.subTest(name), self.assertRaisesRegex(rows_module.RowError, refusal):
@@ -65,12 +74,12 @@ class ReplaceTests(unittest.TestCase):
     def test_replaces_a_text_that_is_in_the_file_one_time(self):
         self.assertEqual(rows_module.mutate("x A; y", 1, row()), "x B; y")
 
-    def test_refuses_a_text_that_is_not_in_the_file_exactly_one_time(self):
-        for text, count in (("x y", 0), ("A; A;", 2)):
-            with self.subTest(count), self.assertRaisesRegex(
-                    rows_module.RowError, f'^row 3 "no sentence": the text to replace is in '
-                                          f"apps/web/src/assistant-request-record.ts {count} times, not one time$"):
-                rows_module.mutate(text, 3, row())
+    def test_refuses_a_text_that_does_not_start_at_exactly_one_position(self):
+        for text, find, count in (("x y", "A;", 0), ("A; A;", "A;", 2), ("a === b", "==", 2)):
+            with self.subTest(text), self.assertRaisesRegex(
+                    rows_module.RowError, f'^row 3 "no sentence": the text to replace starts at {count} positions in '
+                                          "apps/web/src/assistant-request-record.ts, not at one position$"):
+                rows_module.mutate(text, 3, row(find=find))
 
 
 class NamePatternTests(unittest.TestCase):
@@ -92,12 +101,15 @@ class ReportReaderTests(unittest.TestCase):
                           "message": "AssertionError: expected { …(2) } to deeply equal { …(2) }"})
 
     def test_refuses_a_run_that_is_not_exactly_the_one_test(self):
-        cases = {"two tests": ("two-tests", "2 tests ran"),
-                 "no test": ("no-test", f'the test "{TEST}" did not run \\(2 skipped \\(2\\)\\)$'),
-                 "a file that does not load": ("load-error", f'the test "{TEST}" did not run \\(no tests \\(0\\)\\)$')}
-        for name, (fixture, refusal) in cases.items():
+        same_name = row(test_file=SAME_NAME_FILE, test="gives one")
+        cases = {"two tests with the same name": ("same-name", same_name, Path(RECORDED_COPY) / SAME_NAME_FILE,
+                                                  "2 tests ran \\(\\['gives one', 'gives one'\\]\\)"),
+                 "no test": ("no-test", row(), RECORDED_FILE, f'the test "{TEST}" did not run \\(2 skipped \\(2\\)\\)$'),
+                 "a file that does not load": ("load-error", row(), RECORDED_FILE,
+                                               f'the test "{TEST}" did not run \\(no tests \\(0\\)\\)$')}
+        for name, (fixture, test_row, test_file, refusal) in cases.items():
             with self.subTest(name), self.assertRaisesRegex(rows_module.RowError, f'^row 2 "no sentence": {refusal}'):
-                rows_module.test_result(report(fixture), RECORDED_FILE, 2, row())
+                rows_module.test_result(report(fixture), test_file, 2, test_row)
 
     def test_refuses_a_run_of_another_file(self):
         with self.assertRaisesRegex(rows_module.RowError, f"not only {TEST_FILE}"):
@@ -106,7 +118,8 @@ class ReportReaderTests(unittest.TestCase):
 
 class OutputTests(unittest.TestCase):
     def test_gives_the_table_the_list_file_and_the_evidence_line(self):
-        rows = [row(), row(name="a | b", expect="pass", reason="No change.")]
+        long_test = "keeps the full name of a test " * 7
+        rows = [row(), row(name="a | b", test=long_test, expect="pass", reason="No change.")]
         failed = {"status": "failed", "counts": "1 failed | 1 skipped (2)", "message": "Error: " + "a|b " * 50}
         passed = {"status": "passed", "counts": "1 passed | 1 skipped (2)", "message": ""}
         text, result = rows_module.markdown(rows, [(passed, failed), (passed, passed)], "[\n]\n", COMMIT, TREE,
@@ -114,9 +127,10 @@ class OutputTests(unittest.TestCase):
         message = "Error: " + "a\\|b " * 38 + "…"
         self.assertEqual((text, result), (
             "| Row | File | Test | On the head | Under the mutation | Expected |\n|---|---|---|---|---|---|\n"
-            f"| no sentence | `apps/web/src/assistant-request-record.ts` | {TEST} | passed: 1 passed \\| 1 skipped (2) "
+            f"| 1. no sentence | `apps/web/src/assistant-request-record.ts` | {TEST} | passed: 1 passed \\| 1 skipped (2) "
             f"| failed: 1 failed \\| 1 skipped (2): {message} | fail |\n"
-            f"| a \\| b | `apps/web/src/assistant-request-record.ts` | {TEST} | passed: 1 passed \\| 1 skipped (2) "
+            f"| 2. a \\| b | `apps/web/src/assistant-request-record.ts` | {long_test.strip()} | "
+            "passed: 1 passed \\| 1 skipped (2) "
             "| passed: 1 passed \\| 1 skipped (2) | pass |\n\n"
             "<details>\n<summary>The list file</summary>\n\n```json\n[\n]\n```\n\n</details>\n\n"
             f"Mutation Evidence Line: commit={COMMIT} tree={TREE} rows=2 failed=1 passed=1 result=PASS "
@@ -131,38 +145,69 @@ class OutputTests(unittest.TestCase):
 
 
 class RunTests(unittest.TestCase):
-    """The command with a recorded report in place of each Vitest run: an error names the row, and no table."""
+    """The command with a recorded JSON report in place of each Vitest run.
 
-    def run_command(self, rows, fixture):
+    The fake Vitest run keeps the results whose full names the `-t` pattern of the command matches, as Vitest does,
+    and writes the report to the `--outputFile` of the command."""
+
+    def run_command(self, test_row, fixture, product_text="x A; y"):
         with tempfile.TemporaryDirectory() as directory:
             work, list_file = Path(directory) / "mutation-rows", Path(directory) / "rows.json"
-            list_file.write_text(json.dumps(rows))
+            list_file.write_text(json.dumps([test_row]))
 
             def make_copy(_commit, copy):
                 (copy / "apps/web/src").mkdir(parents=True)
-                (copy / rows[0]["file"]).write_text("A; A;" if fixture is None else "x A; y")
+                (copy / test_row["file"]).write_text(product_text)
 
-            def run_test(_copy, _work, _step, index, test_row):
-                return rows_module.test_result(report(fixture), RECORDED_FILE, index, test_row)
+            def run_vitest(command, cwd, log, _temporary):
+                pattern = re.compile(command[command.index("-t") + 1])
+                recorded = json.dumps(report(fixture)).replace(RECORDED_COPY, str(cwd.parent.parent))
+                data = json.loads(recorded)
+                for suite in data["testResults"]:
+                    suite["assertionResults"] = [test if pattern.search(test["fullName"]) else {**test, "status": "skipped"}
+                                                 for test in suite["assertionResults"]]
+                statuses = [test["status"] for suite in data["testResults"] for test in suite["assertionResults"]]
+                data.update(numPassedTests=statuses.count("passed"), numFailedTests=statuses.count("failed"),
+                            numPendingTests=statuses.count("skipped"), success="failed" not in statuses)
+                Path(command[-1].removeprefix("--outputFile=")).write_text(json.dumps(data))
+                log.write_text("Vitest output\n")
+                return 0 if data["success"] else 1
 
             out, err = io.StringIO(), io.StringIO()
             with mock.patch.object(rows_module, "WORK", work), \
                     mock.patch.object(rows_module, "git", lambda *arguments: "" if arguments[0] == "status" else COMMIT), \
                     mock.patch.object(rows_module, "make_copy", make_copy), \
-                    mock.patch.object(rows_module, "run_test", run_test), \
+                    mock.patch.object(rows_module, "run_vitest", run_vitest), \
                     contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
                 status = rows_module.main([str(list_file)])
             return status, out.getvalue(), err.getvalue(), list(work.iterdir())
 
     def test_an_error_names_the_row_and_gives_no_table(self):
-        cases = {"a text that is in the file two times": (None, "the text to replace is in"),
-                 "a test name that matches two tests": ("two-tests", "2 tests ran"),
-                 "a test name that matches no test": ("no-test", "the test .* did not run")}
-        for name, (fixture, refusal) in cases.items():
+        cases = {"a text that is in the file two times": (row(), "passed", "A; A;", "the text to replace starts at 2"),
+                 "a test name that matches two tests": (row(test_file=SAME_NAME_FILE, test="gives one"), "same-name",
+                                                        "x A; y", "2 tests ran"),
+                 "a test name that matches no test": (row(test=TEST[:30]), "passed", "x A; y", "the test .* did not run")}
+        for name, (test_row, fixture, product_text, refusal) in cases.items():
             with self.subTest(name):
-                status, out, err, left = self.run_command([row()], fixture)
+                status, out, err, left = self.run_command(test_row, fixture, product_text)
                 self.assertEqual((status, out, left), (1, "", []))
-                self.assertRegex(err, f'^mutation-rows: row 1 "no sentence": {refusal}')
+                self.assertRegex(err, f'(?m)^mutation-rows: row 1 "no sentence": {refusal}')
+
+    def test_gives_the_table_for_the_head_and_the_mutation(self):
+        status, out, err, left = self.run_command(row(expect="pass", reason="No change."), "passed")
+        self.assertEqual((status, left), (0, []))
+        self.assertIn("| passed: 1 passed \\| 1 skipped (2) | passed: 1 passed \\| 1 skipped (2) | pass |\n", out)
+        self.assertEqual(err, 'mutation-rows: row 1 "no sentence": the test alone on the head\n'
+                              'mutation-rows: row 1 "no sentence": the test alone under the mutation\n')
+
+    def test_a_run_that_does_not_end_is_an_error_that_names_the_row(self):
+        with mock.patch.object(rows_module, "run_vitest", lambda *_arguments: None), \
+                tempfile.TemporaryDirectory() as directory, contextlib.redirect_stderr(io.StringIO()):
+            work = Path(directory)
+            (work / "copy/apps/web").mkdir(parents=True)
+            (work / "1-on the head.log").write_text("")
+            with self.assertRaisesRegex(rows_module.RowError, '^row 1 "no sentence": Vitest did not end in 300 s'):
+                rows_module.run_test(work / "copy", work, "on the head", 1, row())
 
     def test_refuses_a_working_tree_with_changes(self):
         err = io.StringIO()
@@ -174,6 +219,33 @@ class RunTests(unittest.TestCase):
                 self.assertEqual(rows_module.main([str(list_file)]), 1)
         self.assertEqual(err.getvalue(), "mutation-rows: the working tree has changes: commit them, "
                                          "then run the command again\n")
+
+
+class ProcessTests(unittest.TestCase):
+    """Real child processes and signals, with short times."""
+
+    def test_stops_a_run_that_does_not_end_and_gives_it_its_own_temporary_directory(self):
+        with tempfile.TemporaryDirectory() as directory, \
+                mock.patch.object(rows_module, "RUN_TIME_LIMIT_SECONDS", 0.5):
+            log = Path(directory) / "log"
+            self.assertEqual(rows_module.run_vitest(["sh", "-c", 'echo "$TMPDIR"; exec sleep 30'], directory, log,
+                                                    Path(directory) / "tmp"), None)
+            self.assertEqual(log.read_text(), f"{directory}/tmp\n")
+
+    def test_a_ctrl_c_during_the_removal_does_not_stop_it(self):
+        with tempfile.TemporaryDirectory() as directory:
+            work = Path(directory) / "work"
+            (work / "copy").mkdir(parents=True)
+            removal = rows_module.shutil.rmtree
+
+            def interrupted_removal(path):
+                os.kill(os.getpid(), signal.SIGINT)
+                removal(path)
+
+            with mock.patch.object(rows_module.shutil, "rmtree", interrupted_removal):
+                rows_module.remove(work)
+            self.assertFalse(work.exists())
+            self.assertIs(signal.getsignal(signal.SIGINT), signal.default_int_handler)
 
 
 if __name__ == "__main__":

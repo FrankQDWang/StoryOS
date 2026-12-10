@@ -3,10 +3,10 @@
  "numPassedTestSuites": 1,
  "numFailedTestSuites": 0,
  "numPendingTestSuites": 0,
- "numTotalTests": 2,
+ "numTotalTests": 3,
  "numPassedTests": 2,
  "numFailedTests": 0,
- "numPendingTests": 0,
+ "numPendingTests": 1,
  "numTodoTests": 0,
  "snapshot": {
   "added": 0,
@@ -24,37 +24,46 @@
   "updated": 0,
   "didUpdate": false
  },
- "startTime": 1796910681502,
+ "startTime": 1796911588493,
  "success": true,
  "testResults": [
   {
    "assertionResults": [
     {
      "ancestorTitles": [],
-     "fullName": "shows one plain sentence and no decision for a refused request: disclosure_outside_grant",
+     "fullName": "gives one",
      "status": "passed",
-     "title": "shows one plain sentence and no decision for a refused request: disclosure_outside_grant",
-     "duration": 29.700000047683716,
+     "title": "gives one",
+     "duration": 0.5897499999999951,
      "failureMessages": [],
      "meta": {},
      "tags": []
     },
     {
      "ancestorTitles": [],
-     "fullName": "shows one plain sentence and no decision for a refused request: conversation_too_long",
+     "fullName": "gives one",
      "status": "passed",
-     "title": "shows one plain sentence and no decision for a refused request: conversation_too_long",
-     "duration": 2.4000000953674316,
+     "title": "gives one",
+     "duration": 0.06208300000000122,
+     "failureMessages": [],
+     "meta": {},
+     "tags": []
+    },
+    {
+     "ancestorTitles": [],
+     "fullName": "gives two",
+     "status": "skipped",
+     "title": "gives two",
      "failureMessages": [],
      "meta": {},
      "tags": []
     }
    ],
-   "startTime": 1796910682159,
-   "endTime": 1796910682191.4,
+   "startTime": 1796911588573,
+   "endTime": 1796911588573.5898,
    "status": "passed",
    "message": "",
-   "name": "/work/copy/apps/web/test/browser-source/assistant-disclosure-refusal.integration.test.ts"
+   "name": "/work/copy/apps/web/test/node-contract/same-name.test.ts"
   }
  ]
 }

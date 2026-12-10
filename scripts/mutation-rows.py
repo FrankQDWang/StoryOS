@@ -8,9 +8,11 @@ list file, and the Mutation Evidence Line. It writes no file of the working tree
 """
 
 import json
-from pathlib import Path
+import os
+from pathlib import Path, PurePosixPath
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -19,11 +21,15 @@ from datetime import datetime, timezone
 ROOT = Path(__file__).resolve().parent.parent
 WORK = ROOT / "target/mutation-rows"
 WEB = "apps/web"
+PRODUCT = ("apps/web/src/", "generated/")
 CACHES = {".vite", ".vite-temp", ".vitest"}
 FIELDS = ("name", "file", "find", "replace", "project", "test_file", "test")
 OPTIONAL = ("expect", "reason")
 MESSAGE_LIMIT = 160
 LOG_LINES = 30
+# One run of one test takes seconds. A run that does not end in this time does not end.
+RUN_TIME_LIMIT_SECONDS = 300
+STOP_TIME_LIMIT_SECONDS = 10
 ANSI = re.compile(r"\x1b\[[0-9;]*m")
 
 
@@ -36,16 +42,21 @@ def label(index, row):
         else f"row {index}"
 
 
+def inside(path, prefix):
+    """True when the relative POSIX `path` has no `..` and starts with `prefix`."""
+    parts = PurePosixPath(path).parts
+    return not PurePosixPath(path).is_absolute() and ".." not in parts and path.startswith(prefix)
+
+
 def read_rows(text):
     """The rows of a list file. Each row has the FIELDS as strings (only `replace` can be empty), and `expect` "pass"
-    only with a `reason`."""
+    only with a `reason`. The file is a product file of the head, and the test file is a file of `apps/web`."""
     try:
         rows = json.loads(text)
     except json.JSONDecodeError as error:
         raise RowError(f"the list file is not JSON: {error}") from None
     if not isinstance(rows, list) or not rows:
         raise RowError("the list file is not a list of rows")
-    names = set()
     for index, row in enumerate(rows, 1):
         if not isinstance(row, dict):
             raise RowError(f"{label(index, row)} is not an object")
@@ -56,24 +67,25 @@ def read_rows(text):
             raise RowError(f"{label(index, row)} has no text in {absent} or unknown fields {unknown}")
         if "expect" in row and (row["expect"] != "pass" or not isinstance(row.get("reason"), str) or not row["reason"]):
             raise RowError(f'{label(index, row)}: "expect" can only be "pass", with a "reason"')
-        if row["find"] == row["replace"]:
-            raise RowError(f"{label(index, row)}: the new text is the text to replace")
         if "reason" in row and "expect" not in row:
             raise RowError(f'{label(index, row)} has a "reason" and no "expect"')
-        if not row["test_file"].startswith(f"{WEB}/"):
+        if row["find"] == row["replace"]:
+            raise RowError(f"{label(index, row)}: the new text is the text to replace")
+        if not any(inside(row["file"], prefix) for prefix in PRODUCT):
+            raise RowError(f"{label(index, row)}: the file is not a product file under {' or '.join(PRODUCT)}")
+        if not inside(row["test_file"], f"{WEB}/"):
             raise RowError(f"{label(index, row)}: the test file is not under {WEB}/")
-        if row["name"] in names:
-            raise RowError(f"{label(index, row)}: another row has the same name")
-        names.add(row["name"])
     return rows
 
 
 def mutate(text, index, row):
-    """The product file text with the change of the row. The text to replace is in the file exactly one time."""
-    count = text.count(row["find"])
-    if count != 1:
-        raise RowError(f'{label(index, row)}: the text to replace is in {row["file"]} {count} times, not one time')
-    return text.replace(row["find"], row["replace"])
+    """The product file text with the change of the row. The text to replace starts at exactly one position."""
+    find = row["find"]
+    starts = [position for position in range(len(text)) if text.startswith(find, position)]
+    if len(starts) != 1:
+        raise RowError(f'{label(index, row)}: the text to replace starts at {len(starts)} positions in '
+                       f'{row["file"]}, not at one position')
+    return text[:starts[0]] + row["replace"] + text[starts[0] + len(find):]
 
 
 def name_pattern(name):
@@ -108,20 +120,24 @@ def test_result(report, test_file, index, row):
 
 
 def cell(text):
-    """One table cell: one line, at most MESSAGE_LIMIT characters before the escape of `|`."""
+    """One table cell: one line, with `|` escaped."""
+    return " ".join(text.split()).replace("|", "\\|")
+
+
+def message(text):
+    """The first failure line, cut to MESSAGE_LIMIT characters."""
     text = " ".join(text.split())
-    text = text if len(text) <= MESSAGE_LIMIT else text[:MESSAGE_LIMIT - 1] + "…"
-    return text.replace("|", "\\|")
+    return cell(text if len(text) <= MESSAGE_LIMIT else text[:MESSAGE_LIMIT - 1] + "…")
 
 
 def markdown(rows, results, list_text, commit, tree, time):
     """The pull request body part: the table, the list file in a closed block, and the Mutation Evidence Line."""
     lines = ["| Row | File | Test | On the head | Under the mutation | Expected |", "|---|---|---|---|---|---|"]
-    for row, (head, mutation) in zip(rows, results):
+    for index, (row, (head, mutation)) in enumerate(zip(rows, results), 1):
         under = f'{mutation["status"]}: {cell(mutation["counts"])}'
         if mutation["status"] == "failed":
-            under += f': {cell(mutation["message"])}'
-        lines.append(f'| {cell(row["name"])} | `{row["file"]}` | {cell(row["test"])} | '
+            under += f': {message(mutation["message"])}'
+        lines.append(f'| {index}. {cell(row["name"])} | `{row["file"]}` | {cell(row["test"])} | '
                      f'{head["status"]}: {cell(head["counts"])} | {under} | {row.get("expect", "fail")} |')
     failed = sum(mutation["status"] == "failed" for _, mutation in results)
     expected = all((mutation["status"] == "passed") == (row.get("expect") == "pass")
@@ -138,6 +154,14 @@ def git(*arguments):
     return subprocess.run(["git", *arguments], cwd=ROOT, check=True, capture_output=True, text=True).stdout
 
 
+def link_packages(source, target):
+    """A directory `target` with one link to each entry of `source`, but no link to a cache."""
+    target.mkdir()
+    for entry in source.iterdir():
+        if entry.name not in CACHES:
+            (target / entry.name).symlink_to(entry)
+
+
 def make_copy(commit, copy):
     """The files of `commit`, with links to the installed packages of the checkout and no link to their caches."""
     packages, web_packages = ROOT / "node_modules", ROOT / WEB / "node_modules"
@@ -146,24 +170,49 @@ def make_copy(commit, copy):
     copy.mkdir()
     archive = subprocess.run(["git", "archive", "--format=tar", commit], cwd=ROOT, check=True, capture_output=True)
     subprocess.run(["tar", "-x", "-C", str(copy)], input=archive.stdout, check=True)
-    (copy / "node_modules").symlink_to(packages)
-    (copy / WEB / "node_modules").mkdir()
-    for entry in web_packages.iterdir():
-        if entry.name not in CACHES:
-            (copy / WEB / "node_modules" / entry.name).symlink_to(entry)
+    link_packages(packages, copy / "node_modules")
+    link_packages(web_packages, copy / WEB / "node_modules")
+
+
+def run_vitest(command, cwd, log, temporary):
+    """The exit status of one Vitest run, or None when it did not end in RUN_TIME_LIMIT_SECONDS and was stopped.
+
+    The run gets its own temporary directory, so that the browser profile is in the copy too."""
+    with log.open("w") as output:
+        process = subprocess.Popen(command, cwd=cwd, stdout=output, stderr=subprocess.STDOUT,
+                                   env={**os.environ, "TMPDIR": str(temporary)})
+        try:
+            return process.wait(timeout=RUN_TIME_LIMIT_SECONDS)
+        except subprocess.TimeoutExpired:
+            stop(process)
+            return None
+        except KeyboardInterrupt:
+            stop(process)
+            raise
+
+
+def stop(process):
+    """Stops a Vitest run, so that it closes its browser, and kills it when it does not end."""
+    process.terminate()
+    try:
+        process.wait(timeout=STOP_TIME_LIMIT_SECONDS)
+    except subprocess.TimeoutExpired:
+        process.kill()
+        process.wait()
 
 
 def run_test(copy, work, step, index, row):
     """Runs the test of the row alone in the copy, and gives its result from the JSON report of Vitest."""
-    web = copy / WEB
     report, log = work / f"{index}-{step}.json", work / f"{index}-{step}.log"
     command = ["./node_modules/.bin/vitest", "run", "--project", row["project"],
                str(Path(row["test_file"]).relative_to(WEB)), "-t", name_pattern(row["test"]),
                "--reporter=default", "--reporter=json", f"--outputFile={report}"]
     print(f"mutation-rows: {label(index, row)}: the test alone {step}", file=sys.stderr)
-    with log.open("w") as output:
-        status = subprocess.run(command, cwd=web, stdout=output, stderr=subprocess.STDOUT).returncode
+    status = run_vitest(command, copy / WEB, log, work / "tmp")
     tail = "\n".join(ANSI.sub("", log.read_text(errors="replace")).splitlines()[-LOG_LINES:])
+    if status is None:
+        raise RowError(f"{label(index, row)}: Vitest did not end in {RUN_TIME_LIMIT_SECONDS} s {step}, "
+                       f"and the command stopped it:\n{tail}")
     if not report.is_file():
         raise RowError(f"{label(index, row)}: Vitest wrote no report {step} (exit status {status}):\n{tail}")
     try:
@@ -178,7 +227,7 @@ def run_test(copy, work, step, index, row):
 
 def run_row(copy, work, index, row):
     path = copy / row["file"]
-    if not path.is_file():
+    if not path.is_file() or copy.resolve() not in path.resolve().parents:
         raise RowError(f'{label(index, row)}: the head has no file {row["file"]}')
     original = path.read_text()
     mutated = mutate(original, index, row)
@@ -193,6 +242,15 @@ def run_row(copy, work, index, row):
     return head, mutation
 
 
+def remove(work):
+    """Removes the directory of the run. A Ctrl-C during the removal does not stop it."""
+    previous = signal.signal(signal.SIGINT, signal.SIG_IGN)
+    try:
+        shutil.rmtree(work)
+    finally:
+        signal.signal(signal.SIGINT, previous)
+
+
 def main(arguments):
     if len(arguments) != 1:
         print("usage: scripts/mutation-rows.py <list file>", file=sys.stderr)
@@ -202,14 +260,16 @@ def main(arguments):
         rows = read_rows(list_text)
         if git("status", "--porcelain"):
             raise RowError("the working tree has changes: commit them, then run the command again")
-        commit, tree = git("rev-parse", "HEAD").strip(), git("rev-parse", "HEAD^{tree}").strip()
+        commit = git("rev-parse", "--verify", "HEAD^{commit}").strip()
+        tree = git("rev-parse", "--verify", f"{commit}^{{tree}}").strip()
         WORK.mkdir(parents=True, exist_ok=True)
         work = Path(tempfile.mkdtemp(dir=WORK))
         try:
+            (work / "tmp").mkdir()
             make_copy(commit, work / "copy")
             results = [run_row(work / "copy", work, index, row) for index, row in enumerate(rows, 1)]
         finally:
-            shutil.rmtree(work)
+            remove(work)
     except RowError as error:
         print(f"mutation-rows: {error}", file=sys.stderr)
         return 1
