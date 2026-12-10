@@ -2,9 +2,11 @@ import { act, createElement, useSyncExternalStore } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vitest";
 import proposalFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-proposal.json";
+import type { ProposalSourceInspect } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { BlockProposalDisplay, type ProposalLocator } from "../../src/block-proposal-display.tsx";
 import { createEditorSessionWritingController } from "../../src/editor-session-writing.ts";
-import { ProposalReadCache, type ProposalRead } from "../../src/proposal-read-cache.ts";
+import { ProposalReadCache, proposalLocatorOf, type ProposalRead, type ProposalReadRun }
+  from "../../src/proposal-read-cache.ts";
 import type { EditorReadyState } from "../../src/editor-types.ts";
 import { decide, historyId } from "./journal-decision-fixture.ts";
 import { openJournalAppendTestWorkspace } from "./local-edit-journal-append-fixture.ts";
@@ -893,49 +895,63 @@ it.each(["the next list does not have it while a wait runs", "the next list does
     later: moment === "the editor part goes away while a wait runs" ? [] : [server.list, read], unexpected: [] });
 });
 
-/** A cache whose requests end at `end`, in order. `readAgain` reads the last locator again, as the display does. */
+/**
+ * A cache whose requests end at `end`, in order. `run` gives the values of one run of the display. `readAgain` gives
+ * the last values again, as one more run of the effect of the display does.
+ */
 function testCache() {
   const [ends, requests]: [((read: ProposalRead) => void)[], ProposalLocator[]] = [[], []];
+  let last: ProposalReadRun | undefined;
   const cache: ProposalReadCache = new ProposalReadCache([], (locator) => {
     requests.push(locator);
     return new Promise((resolve) => { ends.push(resolve); });
-  }, () => { void cache.read(requests.at(-1)!); });
+  }, () => { void cache.readsFor(last!); });
+  const run = (locators: ProposalLocator[], values: Partial<ProposalReadRun> = {}) => {
+    last = { full: [0], refreshKey: 0, reportedAt: new Map(), heads: undefined, locators, ...values };
+    return cache.readsFor(last);
+  };
   const end = async (read: { proposal?: Proposal; failure?: "again" }) => { // The fixture has the JSON types.
     ends.shift()!({ locator: requests[0]!, ...read } as ProposalRead);
     await act(async () => { await nextTask(); });
   };
-  return { cache, requests, end };
+  return { run, requests, end };
 }
 const FIXTURE = proposalFixture.proposal as Proposal;
 
+it("gives the locator of the golden Proposal from its ID and its source", () => {
+  // The fixture has the JSON types, so the test gives its source with the type of the client, and compares the two.
+  const source: ProposalSourceInspect = { kind: "agent_run_decision", run_id: FIXTURE.source.run_id,
+    decision_id: FIXTURE.source.decision_id };
+  expect({ source, locator: proposalLocatorOf(FIXTURE.proposal_id, source) }).toEqual({ source: FIXTURE.source,
+    locator: { proposalId: "018f0000-0000-7001-8000-000000000b02", runId: "018f0000-0000-7001-8000-000000000a34",
+      decisionId: "018f0000-0000-7001-8000-000000000b07" } });
+});
+
 it("serves each locator of a Proposal with one open read, and an answer of another source stops", async () => {
-  const { cache, requests, end } = testCache();
-  const reads = [{ proposalId: FIXTURE.proposal_id, runId: "", decisionId: "" }, locatorOf(FIXTURE),
-    { ...locatorOf(FIXTURE), runId: id(9, 2) }].map((locator) => cache.read(locator));
+  const { run, requests, end } = testCache();
+  const reads = run([{ proposalId: FIXTURE.proposal_id, runId: "", decisionId: "" }, locatorOf(FIXTURE),
+    { ...locatorOf(FIXTURE), runId: id(9, 2) }]);
   await end({ proposal: FIXTURE });
-  expect({ requests: requests.length, failures: (await Promise.all(reads)).map((read) => read.failure) })
+  expect({ requests: requests.length, failures: (await reads).map((read) => read.failure) })
     .toEqual({ requests: 1, failures: [undefined, undefined, "stop"] });
 });
 
 it("applies a settled Author Edit and a report of one render together: the report replaces the open read", () => {
-  const { cache, requests } = testCache();
-  cache.refreshFor([0], 0, new Map());
-  void cache.read(locatorOf(FIXTURE));
-  cache.refreshFor([1], 1, new Map([[FIXTURE.proposal_id, 1]]));
-  void cache.read(locatorOf(FIXTURE));
+  const { run, requests } = testCache();
+  void run([locatorOf(FIXTURE)], { full: [0], refreshKey: 0 });
+  void run([locatorOf(FIXTURE)], { full: [1], refreshKey: 1, reportedAt: new Map([[FIXTURE.proposal_id, 1]]) });
   expect(requests).toEqual([locatorOf(FIXTURE), locatorOf(FIXTURE)]);
 });
 
 it("sets the wait back to 1 s after an answer that is not current", async () => {
   fakeTimers();
-  const { cache, requests, end } = testCache();
+  const { run, requests, end } = testCache();
   const head = (revision: string) => [`${FIXTURE.proposal_id}@${revision}`];
-  cache.compareHeads(head(id(2, 1)));
-  void cache.read(locatorOf(FIXTURE));
+  void run([locatorOf(FIXTURE)], { heads: head(id(2, 1)) });
   await end({ failure: "again" });
   await advance(1_000);
   // The list gives a new head while the read is open. Its answer has the earlier revision, so the cache reads again.
-  cache.compareHeads(head(id(2, 2)));
+  void run([locatorOf(FIXTURE)], { heads: head(id(2, 2)) });
   await end({ proposal: { ...FIXTURE, revision_id: id(2, 1) } });
   await end({ failure: "again" });
   await advance(999);

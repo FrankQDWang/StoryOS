@@ -7,6 +7,7 @@ import { setOwnedCurrentChapter, SkippedCurrentChapterError, UnknownCurrentChapt
   from "./set-current-chapter.ts";
 import type { ProjectReadyState, ControlledProjectState } from "./editor-types.ts";
 import type { ProposalLocator } from "./block-proposal-display.tsx";
+import { proposalLocatorOf } from "./proposal-read-cache.ts";
 
 export type ProposalFocus = { proposalId: string; operationId: string; revisionId: string; blockId: string };
 export type ProposalDestination = { chapterId: string; focus?: ProposalFocus };
@@ -70,9 +71,8 @@ export function navigateProposal(options: {
         if (!latest()) return;
         const proposal = response.proposal;
         if (!matchesDestination(response, scope, destination)) throw new Error("候选位置已变化，请检查本次结果。");
-        if (proposal.source.kind === "agent_run_decision") options.onLocator({
-          proposalId: proposal.proposal_id, runId: proposal.source.run_id, decisionId: proposal.source.decision_id,
-        });
+        const locator = proposalLocatorOf(proposal.proposal_id, proposal.source);
+        if (locator !== undefined) options.onLocator(locator);
       }
       const opened = await openSelectedChapter({ baseUrl, fetchImpl, projectId: scope.project_id,
         chapterId: destination.chapterId, expectedScope: scope });

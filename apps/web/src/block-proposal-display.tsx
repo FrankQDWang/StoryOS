@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 
-import { getProposal, listChapterOpenProposals } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
+import { getProposal } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import type {
   AcceptProposalResponse, BlockProposalInspect, ProjectScope, RejectProposalOperationsResponse,
 } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
@@ -27,38 +27,13 @@ import {
 } from "./historical-acknowledgement.ts";
 import { currentRead, ProposalReadCache, readProposal, type ProposalLocator, type ProposalRead }
   from "./proposal-read-cache.ts";
+import { readOpenProposalList, type OpenProposalList } from "./open-proposal-list.ts";
 
 export type { ProposalLocator } from "./proposal-read-cache.ts";
 
 const ignoreChanges = () => () => {};
 /** U9 of #2105: an applied Acceptance whose reopen failed. */
 const RELOAD_MESSAGE = "接受结果已记录。请刷新查看当前正文。";
-
-// The Server list is the source of the open Proposals of a Chapter. A failed or truncated list leaves Proposal heads unknown.
-type OpenProposalList = { kind: "reading" } | { kind: "failed" }
-  | {
-    kind: "listed"; complete: boolean; locators: ProposalLocator[];
-    /** The Proposal and its Revision of each entry, as `{proposal_id}@{revision_id}`. */
-    heads: string[];
-  };
-
-export async function readOpenProposalList(scope: ProjectScope, chapterId: string, baseUrl: string,
-  fetchImpl: typeof fetch): Promise<OpenProposalList> {
-  try {
-    const response = await listChapterOpenProposals({ baseUrl, fetchImpl, projectId: scope.project_id, chapterId });
-    if (response.project_scope.owner_user_id !== scope.owner_user_id
-      || response.project_scope.project_id !== scope.project_id || response.chapter_id !== chapterId) {
-      return { kind: "failed" };
-    }
-    return { kind: "listed", complete: response.completeness === "complete",
-      locators: response.proposals.map(({ proposal_id, source }) => source.kind === "agent_run_decision"
-        ? { proposalId: proposal_id, runId: source.run_id, decisionId: source.decision_id }
-        : { proposalId: proposal_id, runId: "", decisionId: "" }),
-      heads: response.proposals.map(({ proposal_id, revision_id }) => `${proposal_id}@${revision_id}`) };
-  } catch {
-    return { kind: "failed" };
-  }
-}
 
 /** A part of a refresh of the open suggestions: the list read or the Proposal reads. */
 export type SuggestionReadPart = "list" | "proposals";
@@ -349,14 +324,13 @@ export function BlockProposalDisplay({
         editorProps.fetchImpl), () => setReadAgainCount((value) => value + 1));
       proposalReads.current = cache;
     }
-    const reading = cache;
-    reading.refreshFor([settlementRefresh, settlements], refreshKey, reportedAt ?? new Map<string, number>());
-    reading.retain(new Set(effectiveLocators.map((locator) => locator.proposalId)));
-    // A failed list gives no heads. A truncated list gives the heads that it has.
-    if (openList.kind !== "reading") reading.compareHeads(openList.kind === "listed" ? openList.heads : []);
     proposalReadStarts.current += 1;
     const readStart = proposalReadStarts.current;
-    void Promise.all(effectiveLocators.map((locator) => reading.read(locator))).then((result) => {
+    // A failed list gives no heads. A truncated list gives the heads that it has.
+    void cache.readsFor({ full: [settlementRefresh, settlements], refreshKey,
+      reportedAt: reportedAt ?? new Map<string, number>(), locators: effectiveLocators,
+      heads: openList.kind === "reading" ? undefined : openList.kind === "listed" ? openList.heads : [],
+    }).then((result) => {
       // Navigation can reorder the same locators. If the result does not change, no new Acceptance check is necessary.
       const unordered = (items: readonly ProposalRead[]) => canonical([...items].sort((left, right) =>
         left.locator.proposalId.localeCompare(right.locator.proposalId)));
