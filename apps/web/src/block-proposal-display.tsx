@@ -157,7 +157,7 @@ export function BlockProposalDisplay({
   const [recoveredProposalIds, setRecoveredProposalIds] = useState<string[]>([]);
   const [openList, setOpenList] = useState<OpenProposalList>({ kind: "reading" });
   const [journalPendingIds, setJournalPendingIds] = useState<string[]>([]);
-  // A new read of the Journal that starts no read of the Server: only the Journal check depends on it (#2192).
+  // A new read of the Journal: the counter directly starts only the Journal check (#2192).
   const [journalRefresh, setJournalRefresh] = useState(0);
   const [pendingRejections, setPendingRejections] = useState<string[]>([]);
   const [pendingWithdrawals, setPendingWithdrawals] = useState<string[]>([]);
@@ -446,9 +446,10 @@ export function BlockProposalDisplay({
     });
     // After all checks of the run ended, also after a failed check: a listed Acceptance with no Acceptance that waits
     // was settled after the Journal check, by this check or by another tab. The Journal check reads the Journal again,
-    // so the page shows the result on this load (#2192).
+    // so the page shows the result on this load (#2192). Also a replaced run: a later run can have read the flight
+    // before the write of this run.
     void Promise.allSettled(checks).then((answers) => {
-      if (active && reads.some(({ locator }, index) => {
+      if (reads.some(({ locator }, index) => {
         const answer = answers[index];
         return answer?.status === "fulfilled" && answer.value === undefined
           && listedAcceptances.includes(locator.proposalId);
