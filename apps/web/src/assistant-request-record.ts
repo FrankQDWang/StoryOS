@@ -21,7 +21,7 @@ import { chosenEffort } from "./reasoning-effort-choice.ts";
 import {
   readConversationRows, readNewestRun, type ConversationRows, type OpenedConversation,
 } from "./project-conversation-read.ts";
-import type { ProposalLocator } from "./proposal-read-cache.ts";
+import { proposalLocatorOf, type ProposalLocator } from "./proposal-read-cache.ts";
 import { refusedWith } from "./refused-command.ts";
 import {
   ENDED_FOLLOW, RESULT_UNCONFIRMED_SENTENCE, failureOf, followRequest, hearing,
@@ -625,9 +625,7 @@ export function createAssistantRequestRecord({
             revisedSources.delete(source);
             return { source: undefined };
           }
-          const { source: origin } = response.proposal;
-          return { source: origin.kind !== "agent_run_decision" ? undefined
-            : { proposalId: response.proposal.proposal_id, runId: origin.run_id, decisionId: origin.decision_id } };
+          return { source: proposalLocatorOf(response.proposal.proposal_id, response.proposal.source) };
         }, (error: unknown) => {
           revisedSources.delete(source);
           return { error };

@@ -1,11 +1,30 @@
 import { getProposal } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
-import type { BlockProposalInspect, ProjectScope } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
+import type {
+  BlockProposalInspect, OpenProposalSource, ProjectScope, ProposalSourceInspect,
+} from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { failureOf, retryWaits } from "./run-watch.ts";
 
 export type ProposalLocator = {
   proposalId: string;
   runId: string;
   decisionId: string;
+};
+
+/** The locator of a Proposal and its source, or `undefined` for a source that is not a decision of a Run. */
+export function proposalLocatorOf(proposalId: string, source: OpenProposalSource | ProposalSourceInspect)
+  : ProposalLocator | undefined {
+  return source.kind === "agent_run_decision"
+    ? { proposalId, runId: source.run_id, decisionId: source.decision_id } : undefined;
+}
+
+/** The values of one run of the display: the causes of a refresh, the locators, and the heads of the list. */
+export type ProposalReadRun = {
+  full: readonly unknown[];
+  refreshKey: number;
+  reportedAt: ReadonlyMap<string, number>;
+  locators: readonly ProposalLocator[];
+  /** `undefined` while the list has no answer, and `[]` for a failed list. */
+  heads: readonly string[] | undefined;
 };
 
 /**
@@ -39,9 +58,8 @@ export async function readProposal(scope: ProjectScope, locator: ProposalLocator
       || proposal.proposal_id !== locator.proposalId || !sourceFits(proposal, locator)) {
       return { locator, failure: "stop" };
     }
-    return { locator: locator.runId === "" && proposal.source.kind === "agent_run_decision" ? {
-      proposalId: locator.proposalId, runId: proposal.source.run_id, decisionId: proposal.source.decision_id,
-    } : locator, proposal };
+    return { locator: locator.runId === "" ? proposalLocatorOf(locator.proposalId, proposal.source) ?? locator : locator,
+      proposal };
   } catch (error) {
     return { locator, failure: failureOf(error).again ? "again" : "stop" };
   }
@@ -74,7 +92,7 @@ export class ProposalReadCache {
   private readonly request: (locator: ProposalLocator) => Promise<ProposalRead>;
   private readonly readAgain: () => void;
 
-  /** `readAgain` is called when the cache removes a read after an outcome: the display then calls `read`. */
+  /** `readAgain` is called when the cache removes a read after an outcome: the display then calls `readsFor`. */
   constructor(identity: readonly unknown[], request: (locator: ProposalLocator) => Promise<ProposalRead>,
     readAgain: () => void) {
     this.identity = identity;
@@ -88,11 +106,23 @@ export class ProposalReadCache {
   }
 
   /**
+   * The reads of one run of the display, in the order of `run.locators`. The refresh, the retain, and the comparison of
+   * the heads come before the reads: each removes reads that must start again, and the heads give the start head of a
+   * new read.
+   */
+  readsFor(run: ProposalReadRun): Promise<ProposalRead[]> {
+    this.refreshFor(run.full, run.refreshKey, run.reportedAt);
+    this.retain(new Set(run.locators.map((locator) => locator.proposalId)));
+    if (run.heads !== undefined) this.compareHeads(run.heads);
+    return Promise.all(run.locators.map((locator) => this.read(locator)));
+  }
+
+  /**
    * Applies the two causes of a refresh. A change of `full` (a settled Author Edit, a decision, an Author Undo) reads
    * again each read with an outcome. A new `refreshKey` reads again each Proposal that its reports name, also after an
    * open read, and each failed read.
    */
-  refreshFor(full: readonly unknown[], refreshKey: number, reportedAt: ReadonlyMap<string, number>) {
+  private refreshFor(full: readonly unknown[], refreshKey: number, reportedAt: ReadonlyMap<string, number>) {
     const earlier = this.refreshed;
     this.refreshed = { full, refreshKey };
     if (earlier === undefined) return;
@@ -106,7 +136,7 @@ export class ProposalReadCache {
   }
 
   /** Takes the heads of a list answer, and removes each read that is not current, so the display reads it again. */
-  compareHeads(heads: readonly string[]) {
+  private compareHeads(heads: readonly string[]) {
     this.heads = new Map(heads.map((head) => {
       const [proposalId = "", revisionId = ""] = head.split("@");
       return [proposalId, revisionId];
@@ -121,7 +151,7 @@ export class ProposalReadCache {
    * Removes the read and the waits of each Proposal that `proposalIds` does not have. The answer of its read then
    * changes nothing, and its next failure waits 1 s.
    */
-  retain(proposalIds: ReadonlySet<string>) {
+  private retain(proposalIds: ReadonlySet<string>) {
     for (const proposalId of [...this.entries.keys(), ...this.waits.keys()]) {
       if (!proposalIds.has(proposalId)) {
         this.entries.delete(proposalId);
@@ -130,7 +160,7 @@ export class ProposalReadCache {
     }
   }
 
-  read(locator: ProposalLocator): Promise<ProposalRead> {
+  private read(locator: ProposalLocator): Promise<ProposalRead> {
     // One read of a Proposal serves each locator of that Proposal. Its answer is checked against the locator that asks:
     // an answer of another source is a failure that stops. A failure goes to the wait or to the next refresh.
     const earlier = this.entries.get(locator.proposalId);
