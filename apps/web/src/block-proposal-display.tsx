@@ -157,6 +157,8 @@ export function BlockProposalDisplay({
   const [recoveredProposalIds, setRecoveredProposalIds] = useState<string[]>([]);
   const [openList, setOpenList] = useState<OpenProposalList>({ kind: "reading" });
   const [journalPendingIds, setJournalPendingIds] = useState<string[]>([]);
+  // A new read of the Journal: the counter directly starts only the Journal check (#2192).
+  const [journalRefresh, setJournalRefresh] = useState(0);
   const [pendingRejections, setPendingRejections] = useState<string[]>([]);
   const [pendingWithdrawals, setPendingWithdrawals] = useState<string[]>([]);
   const [sessionBlockedIds, setSessionBlockedIds] = useState<string[]>([]);
@@ -294,7 +296,7 @@ export function BlockProposalDisplay({
       if (active) setRecoveryCheck({ workspace, generation });
     });
     return () => { active = false; };
-  }, [editorProps.persistWorkspace, settlementRefresh, settlements, decisionGeneration]);
+  }, [editorProps.persistWorkspace, settlementRefresh, settlements, decisionGeneration, journalRefresh]);
 
   const startSuggestionReadRef = useRef(startSuggestionRead);
   startSuggestionReadRef.current = startSuggestionRead;
@@ -383,7 +385,9 @@ export function BlockProposalDisplay({
       return () => { active = false; };
     }
     const blockedIds: string[] = [];
-    void Promise.all(reads.map(async ({ locator, proposal }) => {
+    // The Acceptances that the Journal check found not settled. A Proposal with a Rejection that waits is not one.
+    const listedAcceptances = journalPendingIds.filter((id) => !pendingRejections.includes(id));
+    const checks = reads.map(async ({ locator, proposal }) => {
       if (await acceptanceSessionBlocked(workspace, locator.proposalId)) {
         blockedIds.push(locator.proposalId);
       }
@@ -429,16 +433,27 @@ export function BlockProposalDisplay({
       }
       return result === "pending" || result === "applied" || result === "applied_not_shown"
         ? proposal.proposal_id : undefined;
-    })).then((values) => {
+    });
+    void Promise.all(checks).then((values) => {
       if (!active) return;
       setSessionBlockedIds([...new Set(blockedIds)]);
-      setPendingAcceptances([...new Set([...journalPendingIds.filter((id) =>
-        !pendingRejections.includes(id)),
+      setPendingAcceptances([...new Set([...listedAcceptances,
         ...values.filter((value) => value !== undefined)])]);
     }).catch(() => {
       if (active) setPendingAcceptances(reads.map(({ locator }) => locator.proposalId));
     }).finally(() => {
       if (active) setAcceptanceCheck(checked);
+    });
+    // After all checks of the run ended, also after a failed check: a listed Acceptance with no Acceptance that waits
+    // was settled after the Journal check, by this check or by another tab. The Journal check reads the Journal again,
+    // so the page shows the result on this load (#2192). Also a replaced run: a later run can have read the flight
+    // before the write of this run.
+    void Promise.allSettled(checks).then((answers) => {
+      if (reads.some(({ locator }, index) => {
+        const answer = answers[index];
+        return answer?.status === "fulfilled" && answer.value === undefined
+          && listedAcceptances.includes(locator.proposalId);
+      })) setJournalRefresh((value) => value + 1);
     });
     return () => { active = false; };
   }, [reads, editorProps.persistWorkspace, recoveryChecked, decisionGeneration, proposalIdsKey(effectiveLocators),
