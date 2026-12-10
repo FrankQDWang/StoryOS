@@ -53,7 +53,12 @@ Do not change files. Write the answer in English that obeys ASD-STE100.
   so their absence is not a finding. The merge gate owns the Check Evidence Line, so its absence is
   not a finding.
 - A blocking finding is one of these:
-  - A behavior defect.
+  - A behavior defect. The finding names the input that shows it. An input is one of these:
+    - an action of the author;
+    - a request, an answer, or a configuration value that a contract permits;
+    - a stored record;
+    - an event of the browser or of the system;
+    - a call that product code makes.
   - A broken contract, repository rule, or acceptance criterion.
   - A risk of data loss or a security risk.
   - A missing required test or missing required evidence.
@@ -74,6 +79,8 @@ Do not change files. Write the answer in English that obeys ASD-STE100.
   - A finding about a fake Server of a Web test that the pull request does not change, about a part
     of a fake that no request of its tests reaches, or about a rule of the Server that a fake does not
     keep ("Tests" in `CODING_STANDARDS.md`).
+  - A behavior defect that no input of the blocking class "A behavior defect" shows: only a value or a
+    call that a test or the reviewer makes shows it.
 - Round 1: sweep the full scoped diff and report every blocking finding in this answer.
 - A round after round 1 does not sweep the full scoped diff. It obeys these rules:
   - Give one evidence line for each blocking finding of the earlier rounds: fixed, not fixed, or
