@@ -262,8 +262,8 @@ it("Acceptance: a tab whose Acceptance another tab settled between its two check
 
 // The tab gets the locator of a new report of another Proposal, whose Operation the Server applied, while the write of
 // the refusal waits. So a later run of the Acceptance check replaces the run that writes. The new locator reads the open
-// list again and reads the other Proposal. The later run finds no flight. The run that wrote still starts one more read of
-// the Journal (block-proposal-display.tsx, the `finally` of the Acceptance check).
+// list again and reads the other Proposal. The later run finds no flight, gives `none` for the listed Acceptance, and
+// starts one more read of the Journal (block-proposal-display.tsx, the `finally` of the Acceptance check).
 it("Acceptance: a run that a later run replaced during the write of the refusal still shows the result", async () => {
   const test = await openJournalAppendTestWorkspace();
   const proposal = candidateFor(test.workspace);
