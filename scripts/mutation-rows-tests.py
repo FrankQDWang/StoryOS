@@ -93,8 +93,8 @@ class ReportReaderTests(unittest.TestCase):
 
     def test_refuses_a_run_that_is_not_exactly_the_one_test(self):
         cases = {"two tests": ("two-tests", "2 tests ran"),
-                 "no test": ("no-test", "0 tests ran"),
-                 "a file that does not load": ("load-error", "0 tests ran")}
+                 "no test": ("no-test", f'the test "{TEST}" did not run \\(2 skipped \\(2\\)\\)$'),
+                 "a file that does not load": ("load-error", f'the test "{TEST}" did not run \\(no tests \\(0\\)\\)$')}
         for name, (fixture, refusal) in cases.items():
             with self.subTest(name), self.assertRaisesRegex(rows_module.RowError, f'^row 2 "no sentence": {refusal}'):
                 rows_module.test_result(report(fixture), RECORDED_FILE, 2, row())
@@ -157,7 +157,7 @@ class RunTests(unittest.TestCase):
     def test_an_error_names_the_row_and_gives_no_table(self):
         cases = {"a text that is in the file two times": (None, "the text to replace is in"),
                  "a test name that matches two tests": ("two-tests", "2 tests ran"),
-                 "a test name that matches no test": ("no-test", "0 tests ran")}
+                 "a test name that matches no test": ("no-test", "the test .* did not run")}
         for name, (fixture, refusal) in cases.items():
             with self.subTest(name):
                 status, out, err, left = self.run_command([row()], fixture)

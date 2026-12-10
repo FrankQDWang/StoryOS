@@ -85,7 +85,8 @@ def counts(report):
     """The counts of a JSON report, in the words of the Vitest summary line."""
     parts = [(report["numFailedTests"], "failed"), (report["numPassedTests"], "passed"),
              (report["numPendingTests"], "skipped"), (report["numTodoTests"], "todo")]
-    return " | ".join(f"{number} {word}" for number, word in parts if number) + f" ({report['numTotalTests']})"
+    return (" | ".join(f"{number} {word}" for number, word in parts if number) or "no tests") \
+        + f" ({report['numTotalTests']})"
 
 
 def test_result(report, test_file, index, row):
@@ -96,9 +97,11 @@ def test_result(report, test_file, index, row):
     if files != [str(test_file)]:
         raise RowError(f'{label(index, row)}: the run has the test files {files}, not only {row["test_file"]}')
     ran = [test for test in report["testResults"][0]["assertionResults"] if test["status"] in ("passed", "failed")]
+    if not ran:
+        raise RowError(f'{label(index, row)}: the test "{row["test"]}" did not run ({counts(report)})')
     if len(ran) != 1 or ran[0]["fullName"] != row["test"]:
         raise RowError(f'{label(index, row)}: {len(ran)} tests ran ({[test["fullName"] for test in ran]}), '
-                       f'not only the test "{row["test"]}" ({counts(report)})')
+                       f'not only the test "{row["test"]}"')
     messages = ran[0]["failureMessages"]
     first = ANSI.sub("", messages[0]).strip().splitlines()[0] if messages and messages[0].strip() else ""
     return {"status": ran[0]["status"], "counts": counts(report), "message": first}
