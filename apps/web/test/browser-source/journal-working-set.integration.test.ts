@@ -18,16 +18,24 @@ import {
   requireDigestValue, requireEditorReady, requireRequestBody, requestResult,
 } from "./scenario.ts";
 
+const P = `/api/v1/projects/${PROJECT}`;
+const CHALLENGE = `POST ${P}/anti-forgery-challenges`;
+const SESSION_CREATE = `POST ${P}/editor-sessions`;
+const SESSION_READ = `GET ${P}/editor-sessions/${SESSION}`;
+const AUTHOR_EDITS = `POST ${P}/manuscript/author-edits`;
+
+/** Serves the exact requests of the tests below, and records each other request in `unexpected` and throws. */
 function appliedAuthorEditTransport(scenario: ReturnType<typeof createBrowserScenario>,
   currentBody: () => string, actions = { sequence: 0 }) {
+  const unexpected: string[] = [];
   let position = 0;
   let commandDigest: DigestValue | undefined;
   let session: GetEditorSessionResponse = {
     ...scenario.session, schema_id: "storyos.query.editor-session.response.v2",
   };
   const fetchImpl: typeof fetch = async (input, init) => {
-    const path = new URL(input instanceof Request ? input.url : input).pathname;
-    if (path.endsWith("/anti-forgery-challenges")) {
+    const route = `${init?.method ?? "GET"} ${new URL(input instanceof Request ? input.url : input).pathname}`;
+    if (route === CHALLENGE) {
       commandDigest = requireDigestValue(
         requireRequestBody(init).canonical_command_digest, "command digest",
       );
@@ -35,9 +43,9 @@ function appliedAuthorEditTransport(scenario: ReturnType<typeof createBrowserSce
         expires_at: "2026-08-13T08:05:00.000Z",
         limit_profile_revision: "storyos.foundation.absolute.v1" });
     }
-    if (path.endsWith("/editor-sessions")) return jsonResponse(scenario.session);
-    if (path.endsWith(`/editor-sessions/${SESSION}`)) return jsonResponse(session);
-    if (path.endsWith("/manuscript/author-edits")) {
+    if (route === SESSION_CREATE) return jsonResponse(scenario.session);
+    if (route === SESSION_READ) return jsonResponse(session);
+    if (route === AUTHOR_EDITS) {
       const body = currentBody();
       const request = requireRequestBody(init);
       const idempotencyKey = requestHeaders(init).get("idempotency-key");
@@ -66,9 +74,10 @@ function appliedAuthorEditTransport(scenario: ReturnType<typeof createBrowserSce
       return jsonResponse({ ...response, effect: { ...response.effect, author_action_sequence: action },
         receipt: { ...response.receipt, author_action_sequence: action } });
     }
-    throw new Error(`unexpected request ${path}`);
+    unexpected.push(route);
+    throw new Error(`unexpected request ${route}`);
   };
-  return { fetchImpl, session: () => session };
+  return { fetchImpl, session: () => session, unexpected };
 }
 
 type Row = Record<string, unknown>;
@@ -144,7 +153,7 @@ async function typeRun(workspace: EditorWorkspace, text: { body: string }, run: 
 it("retires each saved and collected group before the next input", async () => {
   const scenario = createBrowserScenario();
   const text = { body: "Base" };
-  const { fetchImpl } = appliedAuthorEditTransport(scenario, () => text.body);
+  const { fetchImpl, unexpected } = appliedAuthorEditTransport(scenario, () => text.body);
   await deleteJournal(scenario.journalName);
   const workspace = await openWorkspace(scenario, fetchImpl);
   const seen = emptyRows();
@@ -172,6 +181,7 @@ it("retires each saved and collected group before the next input", async () => {
       records: [...seen.records.keys()], chains: [...seen.chains.keys()],
       groups: [...seen.groups.keys()], fences: [...seen.fences.keys()],
     }));
+    expect(unexpected).toEqual([]);
   } finally {
     workspace.database.close();
     sessionStorage.removeItem(`active_session:${OWNER}:${PROJECT}`);
@@ -223,7 +233,7 @@ it("refuses input when a full working set cannot retire its prefix", async () =>
   let firstUncollected: JournalSnapshot | undefined;
   let firstCollected: JournalSnapshot | undefined;
   const transport = appliedAuthorEditTransport(scenario, () => text.body);
-  const { fetchImpl } = transport;
+  const { fetchImpl, unexpected } = transport;
   await deleteJournal(scenario.journalName);
   let workspace: EditorState = await openWorkspace(scenario, fetchImpl);
   /** Refuses the next input on `target` with `reason`, and keeps its working set. */
@@ -317,6 +327,7 @@ it("refuses input when a full working set cannot retire its prefix", async () =>
     expect([continued.records.length, continued.workingBoundary?.last_sequence]).toEqual([1, 2400]);
     expect((await retainedHistory(reopened)).records.filter((record) => record.author_edit_unit !== undefined))
       .toHaveLength(240);
+    expect(unexpected).toEqual([]);
   } finally {
     if (workspace.kind === "editor-ready") workspace.database.close();
     sessionStorage.removeItem(`active_session:${OWNER}:${PROJECT}`);
@@ -327,7 +338,7 @@ it("refuses input when a full working set cannot retire its prefix", async () =>
 it("retires settled single-input groups and an applied group that the collection did not take", async () => {
   const scenario = createBrowserScenario();
   const text = { body: "Base" };
-  const { fetchImpl } = appliedAuthorEditTransport(scenario, () => text.body);
+  const { fetchImpl, unexpected } = appliedAuthorEditTransport(scenario, () => text.body);
   await deleteJournal(scenario.journalName);
   const workspace = await openWorkspace(scenario, fetchImpl);
   const sizes = [...Array.from({ length: 120 }, () => 1), ...Array.from({ length: 9 }, () => 240), 120];
@@ -361,6 +372,7 @@ it("retires settled single-input groups and an applied group that the collection
       records: [...seen.records.keys()], chains: [...seen.chains.keys()],
       groups: [...seen.groups.keys()], fences: [...seen.fences.keys()],
     }));
+    expect(unexpected).toEqual([]);
   } finally {
     workspace.database.close();
     sessionStorage.removeItem(`active_session:${OWNER}:${PROJECT}`);
@@ -393,18 +405,17 @@ function candidateTransport(scenario: ReturnType<typeof createBrowserScenario>, 
   const actions = { sequence: 0 };
   const applied = appliedAuthorEditTransport(scenario, currentBody, actions);
   const targets: string[] = [];
-  const unexpected: string[] = [];
-  const project = `/api/v1/projects/${PROJECT}`;
-  const delegated = [`POST ${project}/anti-forgery-challenges`, `POST ${project}/editor-sessions`,
-    `GET ${project}/editor-sessions/${SESSION}`];
+  // One record for the requests of the two fakes.
+  const { unexpected } = applied;
+  const delegated = [CHALLENGE, SESSION_CREATE, SESSION_READ];
   let sequence = 0;
   let edits = 0;
   const fetchImpl: typeof fetch = async (input, init) => {
     const path = new URL(input instanceof Request ? input.url : input).pathname;
     const route = `${init?.method ?? "GET"} ${path}`;
-    if (route === `POST ${project}/manuscript/author-edits`) edits += 1;
+    if (route === AUTHOR_EDITS) edits += 1;
     if (delegated.includes(route)) return applied.fetchImpl(input, init);
-    if (route !== `POST ${project}/manuscript/author-edits`) {
+    if (route !== AUTHOR_EDITS) {
       unexpected.push(route);
       throw new Error(`unexpected fetch ${route}`);
     }
