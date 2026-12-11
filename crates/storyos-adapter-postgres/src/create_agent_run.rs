@@ -457,7 +457,7 @@ async fn project_instruction_binding(
     let current =
         crate::update_project_instruction::read_current_revision(client, &envelope.project_scope)
             .await
-            .map_err(|error| unavailable(format!("{error:?}")))?;
+            .map_err(unavailable)?;
     Ok(current
         .map(|revision| storyos_core::BoundInstruction {
             revision_id: revision.instruction_revision_id,
