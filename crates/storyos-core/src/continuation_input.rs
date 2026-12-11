@@ -143,6 +143,39 @@ pub fn continuation_boundary_matches(
         && current.compatibility == prior.compatibility
 }
 
+/// The role of a Model Attempt that can hold the response of a RunStep.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ResponseAttemptRole {
+    Decision,
+    /// The one successor of an unknown decision Attempt (ADR 0088).
+    Successor,
+}
+
+/// The stored facts of one decision or successor Model Attempt of the Conversation.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ResponseAttemptFacts {
+    pub role: ResponseAttemptRole,
+    /// The Attempt has a Model Continuation Binding: it settled a complete response.
+    pub bound: bool,
+    /// The Attempt is of the Run of the request.
+    pub own_run: bool,
+    pub run_completed: bool,
+    pub last_run_step: bool,
+}
+
+/// The first of `attempts`, newest first, that holds the latest response of the Conversation for
+/// a request (ADR 0088). A decision Attempt holds its response. A bound successor holds the
+/// response in place of its predecessor in its own Run. In a later Run it holds it only when it
+/// settled the last response of a completed Run.
+pub fn latest_response_attempt(attempts: &[ResponseAttemptFacts]) -> Option<usize> {
+    attempts.iter().position(|attempt| match attempt.role {
+        ResponseAttemptRole::Decision => true,
+        ResponseAttemptRole::Successor => {
+            attempt.bound && (attempt.own_run || (attempt.run_completed && attempt.last_run_step))
+        }
+    })
+}
+
 #[cfg(test)]
 #[path = "continuation_input_tests.rs"]
 mod tests;

@@ -1,6 +1,6 @@
 use super::{
-    ContinuationIdentity, ContinuationInputMapping, ContinuationMappingInput,
-    map_continuation_input,
+    ContinuationIdentity, ContinuationInputMapping, ContinuationMappingInput, ResponseAttemptFacts,
+    ResponseAttemptRole, latest_response_attempt, map_continuation_input,
 };
 use crate::{HOST_FAKE_MAPPING_REVISION, ToolExposure};
 
@@ -121,4 +121,60 @@ fn an_unusable_prior_reference_sends_the_full_input() {
             ContinuationInputMapping::Full,
         ]
     );
+}
+
+/// ADR 0088: the successor holds the latest response in place of its predecessor in its own Run,
+/// and in a later Run only when it settled the last response of a completed Run.
+#[test]
+fn a_successor_holds_the_latest_response_only_when_it_settled_the_last_response() {
+    let successor = |bound, own_run, run_completed, last_run_step| ResponseAttemptFacts {
+        role: ResponseAttemptRole::Successor,
+        bound,
+        own_run,
+        run_completed,
+        last_run_step,
+    };
+    let predecessor = ResponseAttemptFacts {
+        role: ResponseAttemptRole::Decision,
+        bound: false,
+        own_run: false,
+        run_completed: true,
+        last_run_step: true,
+    };
+    let cases = [
+        ("own Run", successor(true, true, false, false), Some(0)),
+        (
+            "completed Run, last RunStep",
+            successor(true, false, true, true),
+            Some(0),
+        ),
+        (
+            "no complete response",
+            successor(false, false, true, true),
+            Some(1),
+        ),
+        (
+            "own Run, no complete response",
+            successor(false, true, false, true),
+            Some(1),
+        ),
+        (
+            "Run did not complete",
+            successor(true, false, false, true),
+            Some(1),
+        ),
+        (
+            "not the last RunStep",
+            successor(true, false, true, false),
+            Some(1),
+        ),
+    ];
+    for (case, newest, expected) in cases {
+        assert_eq!(
+            latest_response_attempt(&[newest, predecessor]),
+            expected,
+            "{case}"
+        );
+    }
+    assert_eq!(latest_response_attempt(&[]), None);
 }

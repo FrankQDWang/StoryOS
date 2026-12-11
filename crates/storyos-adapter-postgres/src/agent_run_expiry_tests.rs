@@ -11,17 +11,18 @@ use storyos_application::{
 use storyos_core::ModelAdapter;
 
 use crate::PostgresProjectReader;
+use crate::shared_tests::agent_run_compaction_summary::streamed;
 use crate::shared_tests::agent_run_finish_rule::conversation_of;
 use crate::shared_tests::agent_run_retrieval::{
     adapter, broken_stream, complete_plan, plan, plan_run, stored,
 };
 use crate::shared_tests::agent_run_steering::Creates;
-use crate::shared_tests::agent_run_tool_exposure::finish_stream;
+use crate::shared_tests::agent_run_tool_exposure::{finish_stream, sse};
 use crate::shared_tests::author_edit::AUTHOR_EDIT_TEST_LOCK;
 use crate::shared_tests::command_sequence_support::stores;
 use crate::shared_tests::json_row::json_of;
 use crate::shared_tests::model_gateway::{Admission, RuntimeClock, claim_run};
-use crate::shared_tests::research_source::calls_stream;
+use crate::shared_tests::research_source::{calls_stream, calls_stream_in};
 
 /// The status and the refusal of the Run, the role of each Model Attempt of the Run in the order of
 /// its creation and whether it has a continuation binding, and the prior response that each
@@ -45,7 +46,7 @@ async fn outcome(admin: &Client, run_id: &str) -> Value {
     .await
 }
 
-/// Admits a Run with `message` in the Conversation of `first` on the Agent Plan route.
+/// Admits a Run in the Conversation of `first` on the Agent Plan route.
 async fn next_run(
     store: &PostgresProjectReader,
     (scope, chapter_id): (&ProjectScope, &str),
@@ -239,4 +240,51 @@ async fn a_successor_of_a_run_that_did_not_complete_keeps_the_refusal_of_an_unkn
         )
     );
     assert_eq!(served.await.unwrap().len(), 4);
+}
+
+/// The successor gives a text with no function call at RunStep 0, so the Run continues from it to
+/// RunStep 1. The response of RunStep 1 is cut, and the Run completes with no binding for its last
+/// response. The successor did not settle the last response, so the next Run names no prior
+/// response.
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn a_successor_before_the_last_run_step_gives_the_next_run_no_prior_response() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, admin) = stores().await;
+    let replies = vec![
+        broken_stream("resp_49d"),
+        stored("resp_49d", "in_progress"),
+        sse(&streamed("resp_49ds", "Mara waits.")),
+        stored("resp_49d", "in_progress"),
+        calls_stream_in("resp_49d1", &[], "incomplete"),
+        finish_stream("resp_490"),
+    ];
+    let (scope, chapter_id, first, served) = plan_run(&store, &admin, "49d", replies).await;
+    complete_plan(&store, &admin, &scope, &first).await;
+    let second = next_run(&store, (&scope, &chapter_id), "49d", "490").await;
+    complete_plan(&store, &admin, &scope, &second).await;
+
+    assert_eq!(
+        (
+            outcome(&admin, &first).await,
+            outcome(&admin, &second).await
+        ),
+        (
+            json!([
+                "completed",
+                null,
+                [
+                    ["decision", false],
+                    ["retrieval", false],
+                    ["successor", true],
+                    ["late_retrieval", false],
+                    ["decision", false]
+                ],
+                // RunStep 1 continues from the successor in its own Run.
+                [null, "resp_49ds"]
+            ]),
+            json!(["completed", null, [["decision", true]], [null]]),
+        )
+    );
+    assert_eq!(served.await.unwrap().len(), 6);
 }

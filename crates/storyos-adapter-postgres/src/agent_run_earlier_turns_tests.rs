@@ -16,7 +16,7 @@ use crate::shared_tests::agent_run_retrieval::{
 use crate::shared_tests::agent_run_steering::{
     AuthorAction, AuthorAt, Moment, cancellation, queued, settle, steering,
 };
-use crate::shared_tests::agent_run_tool_exposure::finish_stream;
+use crate::shared_tests::agent_run_tool_exposure::{answer_stream, finish_stream};
 use crate::shared_tests::author_edit::AUTHOR_EDIT_TEST_LOCK;
 use crate::shared_tests::command_sequence_support::stores;
 use crate::shared_tests::create_volume_authority::{NamedEdit, apply_named_edit};
@@ -60,6 +60,25 @@ async fn continued(admin: &Client, run_id: &str) -> Value {
         &[&run_id],
     )
     .await
+}
+
+/// The text of the input messages of the decision request of RunStep 0 of the Run on the Agent
+/// Plan route.
+async fn input_text(admin: &Client, run_id: &str) -> String {
+    let row = admin
+        .query_one(
+            "SELECT string_agg(content->>'text', '\n')
+               FROM storyos.model_attempts,
+                    LATERAL jsonb_array_elements(
+                      (payload #>> '{wire,serialized_payload}')::jsonb->'input') AS item,
+                    LATERAL jsonb_array_elements(item->'content') AS content
+              WHERE run_id = $1::text::uuid AND attempt_role = 'decision'
+                AND decision_position = 0",
+            &[&run_id],
+        )
+        .await
+        .unwrap();
+    row.get(0)
 }
 
 /// For each decision Context Assembly of the Run in RunStep order: its position and the Run and
@@ -431,7 +450,7 @@ async fn a_final_answer_on_a_successor_attempt_is_an_earlier_turn() {
         calls_stream("resp_491", &[("call_notes", "look_up_notes", "{}")]),
         broken_stream("resp_491c"),
         stored("resp_491c", "in_progress"),
-        finish_stream("resp_491s"),
+        answer_stream("resp_491s", "Mara is forty."),
         stored("resp_491c", "completed"),
         finish_stream("resp_492"),
         finish_stream("resp_495"),
@@ -458,6 +477,8 @@ async fn a_final_answer_on_a_successor_attempt_is_an_earlier_turn() {
         [&second, "author"],
         [&second, "answer"]
     ]);
+    let turns_text = "[turn 1]\nAuthor:\nHelp with this passage.\n\nAssistant:\nMara is forty.\n\n\
+                      [turn 2]\nAuthor:\nMake Mara older.\n\nAssistant:\nKeep it.";
 
     let settled = "SELECT jsonb_agg(jsonb_build_array(status, settlement->>'capability')
                                     ORDER BY run_id)::text
@@ -471,6 +492,7 @@ async fn a_final_answer_on_a_successor_attempt_is_an_earlier_turn() {
             continued(&admin, &second).await,
             continued(&admin, &full).await,
             recorded(&admin, &full).await,
+            input_text(&admin, &full).await.contains(turns_text),
         ),
         (
             // The request names the response of the successor and gives its `finish` call the
@@ -479,6 +501,8 @@ async fn a_final_answer_on_a_successor_attempt_is_an_earlier_turn() {
             // The full input names no prior response, so it sends the earlier turns.
             json!([[null, null]]),
             json!([[0, &earlier]]),
+            // The first turn has the answer of the successor.
+            true,
         )
     );
     assert_eq!(served.await.unwrap().len(), 7);
