@@ -45,16 +45,17 @@ export async function retainLocalRecovery(workspace: EditorWorkspace, groupId: s
   await completed;
 }
 
-/** A Journal row with no index of the working set. */
-function withoutWorkingIndex(row: object) {
+/** A Journal row with no index of the working set. A row that is not in the store stays undefined. */
+function withoutWorkingIndex(row: object | undefined) {
+  if (row === undefined) return undefined;
   const { working_set_partition_id: _working, ...retained } = row as { working_set_partition_id?: unknown };
   return retained;
 }
 
 /**
- * Tells if a retained row binds its source (#1775). A row of a group in a working set has the check of the Journal of
- * its Editor Session, so it gives true here. A row of a group that left each working set must equal the group, the
- * records, and the chains that the retirement kept, and the patch of its last record must have the digest of its text.
+ * Tells if a retained row binds its source (#1775). The row must equal the group, the records, and the chains of the
+ * Journal, which do not change after the group needs reconfirmation, and the patch of its last record must have the
+ * digest of its text.
  */
 async function retainedRowBindsItsSource(workspace: EditorWorkspace, item: LocalRecoveryMaterial): Promise<boolean> {
   const transaction = workspace.database.transaction(["submission_groups", "intents", "payload_chains"]);
@@ -63,13 +64,13 @@ async function retainedRowBindsItsSource(workspace: EditorWorkspace, item: Local
     Promise.all(item.group.ordered_coverage.map((coverage) => result(transaction.objectStore("intents")
       .get([item.group.journal_partition_id, coverage.local_intent_sequence])))),
     Promise.all(item.chains.map((chain) => result(transaction.objectStore("payload_chains").get(chain.payload_chain_id)))),
-  ]) as [{ working_set_partition_id?: string } | undefined, unknown[], unknown[]];
-  if (group?.working_set_partition_id !== undefined) return true;
+  ]) as [object | undefined, (object | undefined)[], (object | undefined)[]];
   const last = item.records.find((record) => record.local_intent_sequence === item.group.covered_sequence_range.last);
   const patch = item.chains.find((chain) => chain.payload_chain_id === last?.payload_chain_ref)?.ordered_patch_refs
     .find((ref) => ref.completed_intent_record_id === last?.completed_intent_record_id);
-  return group !== undefined && equal(withoutWorkingIndex(item.group), group)
-    && equal(item.records.map(withoutWorkingIndex), records) && equal(item.chains.map(withoutWorkingIndex), chains)
+  return group !== undefined && equal(withoutWorkingIndex(item.group), withoutWorkingIndex(group))
+    && equal(item.records.map(withoutWorkingIndex), records.map(withoutWorkingIndex))
+    && equal(item.chains.map(withoutWorkingIndex), chains.map(withoutWorkingIndex))
     && patch !== undefined && flattenChapterBody(item.blocks) === item.text
     && equal(await digestJournalValue(item.text, workspace.cryptoImpl), patch.resulting_payload_digest);
 }

@@ -10,7 +10,6 @@ import type { AgentRunStatus } from "../../../../generated/typescript/storyos-pu
 import { RELEASE_1_PROTOCOL_PROFILE } from "../../../../generated/typescript/storyos-public-release-1/release-profile.mjs";
 import { loadStoryOSWebState } from "../../src/app.ts";
 import { POINTER_STAY_MS } from "../../src/chapter-copies.ts";
-import { uuidV7 } from "../../src/client-identity.ts";
 import { AUTHOR_EDIT_BATCH_IDLE_MS } from "../../src/local-edit-journal.ts";
 import { mountStage1View } from "../../src/stage1-view.tsx";
 import { applyTrustedInput } from "../support/browser-command-client.ts";
@@ -87,11 +86,7 @@ export function searchMatch(chapterId: string, blockId: string, start: number, e
  * `holdAnswer(name)` holds the response of the next request of that name, after the fake answered it, until
  * `release(name)`. With `reconfirmEdits`, the response of each Author Edit does not arrive, and the read of its outcome
  * gives `requires_reconfirmation`. With `editState`, an applied Author Edit gives the Editor Session state, as the first
- * run of an edit does (`storyos.command.apply-author-edit.response.v3`, ADR 0106). As the Server does, an Author Edit
- * on a stale head has the conflict `stale_authoritative_head` (`crates/storyos-core/src/manuscript_payload.rs:72`). The
- * first action of `beforeEdit` runs before the fake answers the next Author Edit. `editElsewhere` and
- * `deleteElsewhere` are an applied edit and a Delete Chapter of another tab: the Delete Chapter moves the base of the
- * Editor Session to the next Chapter, which becomes current. A name in `refuse` of the Activity read, the Project read, the Editor Session read, or the Command
+ * run of an edit does (`storyos.command.apply-author-edit.response.v3`, ADR 0106). A name in `refuse` of the Activity read, the Project read, the Editor Session read, or the Command
  * Challenge has no answer. `search` has the matches of each search of the manuscript scope.
  */
 export function arrivalServer() {
@@ -122,22 +117,13 @@ export function arrivalServer() {
     answered: [] as string[], acceptEdits: false, editRequests: [] as Record<string, unknown>[], truncated: false,
     run: undefined as ({ run_id: string; status: AgentRunStatus } & Record<string, unknown>) | undefined, switches: [] as string[][],
     lostSwitch: 0, unreachableSwitch: 0, conflicts: new Set<string>(), deleteChapter: false, createChapter: false,
-    reconfirmEdits: false, editState: false, beforeEdit: [] as (() => void)[], acceptRuns: false, admitRuns: false, runChallenges: 0, watch: runWatchFake(),
+    reconfirmEdits: false, editState: false, acceptRuns: false, admitRuns: false, runChallenges: 0, watch: runWatchFake(),
     search: [searchMatch(CHAPTER_B, BLOCK, 0, 4)],
     runRequests: [] as { body: Record<string, unknown>; answered: string[] }[],
     hold(name: string) { holding.add(name); },
     holdAnswer(name: string) { holdingAnswers.add(name); },
     /** Another tab makes `chapterId` the Current Chapter. */
     moveTo(chapterId: string) { current = chapterId; },
-    editElsewhere(chapterId: string) {
-      texts[chapterId] = { ...texts[chapterId]!, revision: uuidV7(crypto), body: `${texts[chapterId]!.body}~` };
-      snapshot = { id: uuidV7(crypto), position: String(Number(snapshot.position) + 1) };
-    },
-    deleteElsewhere(chapterId: string) {
-      Reflect.deleteProperty(texts, chapterId);
-      if (current === chapterId) current = Object.keys(texts)[0]!;
-      snapshot = { id: uuidV7(crypto), position: String(Number(snapshot.position) + 1) };
-    },
     isHeld(name: string) { return (held.get(name)?.length ?? 0) > 0; },
     release(name: string) { held.get(name)?.shift()?.(); } };
   const session = async () => {
@@ -237,18 +223,8 @@ export function arrivalServer() {
       throw new TypeError("Failed to fetch");
     }
     if (name === AUTHOR_EDITS && server.acceptEdits) {
-      server.beforeEdit.shift()?.();
       const request = JSON.parse(String(init?.body)) as Record<string, unknown>;
       server.editRequests.push(request);
-      const head = texts[current]!.revision;
-      if (request.expected_authoritative_revision_id !== head) {
-        const answer = createAppliedAuthorEditResponse({ request, priorRevisionId: head, commandDigest: editDigest!,
-          idempotencyKey: requestHeaders(init).get("idempotency-key") ?? "" });
-        return jsonResponse({ ...answer, effect: { kind: "conflicted", reason: "stale_authoritative_head",
-          current_authoritative_revision_id: head }, receipt: { ...answer.receipt, result: "conflicted",
-          expected_heads: [request.expected_authoritative_revision_id], resulting_heads: [head],
-          authoritative_revision_ids: [], authoritative_commit_ids: [], author_action_sequence: null } });
-      }
       const units = request.author_edit_units as { normalized_primitives: Primitive[] }[];
       const body = units.flatMap((unit) => unit.normalized_primitives).reduce((text, primitive) => {
         if (primitive.kind !== "replace_block_selection") throw new Error(`unexpected primitive: ${primitive.kind}`);

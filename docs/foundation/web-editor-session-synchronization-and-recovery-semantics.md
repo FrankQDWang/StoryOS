@@ -2030,12 +2030,12 @@ blocks to `retained_for_manual_reentry`. Missing records mean no author action;
 unsupported or inconsistent records cannot unlock the source. Commit the record
 with strict durability and an unchanged partition, base, group, and intent set.
 Preserve the original records. This format adds no database store or version
-upgrade. Each Journal input read reads the record of a group in the working set.
-After the group leaves the working set, the open-work check reads only one key,
-and the recovery list reads the record in each Editor Session. It checks the record
-against the retained group, records, and chains, and the text against the digest of
-the patch of the last record. Readers must retain unknown-version records without treating them as
-permission to continue.
+upgrade. Each Journal input read reads and checks the record of a group in its
+working set. The open-work check reads one key and no record. The recovery list
+checks each other record against the group, the records, and the chains in the
+Journal, and the text against the digest of the patch of the last record.
+Readers must retain unknown-version records without treating them as permission
+to continue.
 
 A retained source is excluded from the active pending projection and new chain
 selection. It remains available across reload and later Editor Sessions through
