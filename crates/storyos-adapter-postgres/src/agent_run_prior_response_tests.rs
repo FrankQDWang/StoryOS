@@ -806,7 +806,7 @@ async fn a_request_answers_no_function_call_that_only_the_stream_has() {
         ]
     };
     let moved = json!([
-        ["decision", [], ["fc_stream"]],
+        ["decision", ["msg_01"], ["fc_stream"]],
         ["decision", ["fc_finish"], []]
     ]);
     let cases = [
@@ -851,9 +851,10 @@ async fn a_request_answers_no_function_call_that_only_the_stream_has() {
                 "decision"
             ]),
             json!([[null, []], ["resp_023s", []]]),
+            // The decision Attempt of the unknown create keeps its stream item `msg_01`.
             json!([
-                ["decision", [], []],
-                ["successor", [], ["fc_stream"]],
+                ["decision", ["msg_01"], []],
+                ["successor", ["msg_01"], ["fc_stream"]],
                 ["decision", ["fc_finish"], []]
             ]),
         ),
@@ -869,12 +870,12 @@ async fn a_request_answers_no_function_call_that_only_the_stream_has() {
             &[&run_id],
         )
         .await;
-        // For each decision and successor Attempt: the item IDs of the function calls of its
-        // items, and the item IDs of its unconfirmed stream items.
+        // For each decision and successor Attempt: the item IDs of its items, and the item IDs of
+        // its unconfirmed stream items.
         let stored_items: Value = crate::shared_tests::json_row::json_of(
             &admin,
             "SELECT jsonb_agg(jsonb_build_array(attempt_role,
-                      jsonb_path_query_array(payload, '$.items[*] ? (@.role == \"tool\").item_id'),
+                      jsonb_path_query_array(payload, '$.items[*].item_id'),
                       jsonb_path_query_array(payload, '$.unconfirmed_stream_items[*].item_id'))
                     ORDER BY model_attempt_id)::text
                FROM storyos.model_attempts
@@ -894,4 +895,71 @@ async fn a_request_answers_no_function_call_that_only_the_stream_has() {
         );
         assert_eq!(served.await.unwrap().len(), count, "{case}");
     }
+}
+
+/// #2176: at the last RunStep the stream breaks after a call item with no call identifier, and the
+/// original-result retrieval reads a response with that call and a text. The finish rule of the
+/// recovery keeps the call out of the items of the answer, but the response has the call, so its
+/// stream item stays in the items and does not move to `unconfirmed_stream_items`.
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn a_call_that_the_retrieved_response_has_stays_in_the_items() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, admin) = stores().await;
+    let call = json!({"id": "fc_stream", "type": "function_call", "status": "completed",
+        "name": "web_search", "arguments": "{\"query\":\"inn\"}"});
+    let message = json!({"id": "msg_01", "type": "message", "role": "assistant",
+        "status": "completed", "content": [{"type": "output_text", "text": "Mara waits."}]});
+    let mut replies: Vec<String> = (0..23)
+        .map(|step| {
+            sse(
+                &crate::shared_tests::agent_run_compaction_summary::streamed(
+                    &format!("resp_026_{step}"),
+                    "Mara waits.",
+                ),
+            )
+        })
+        .collect();
+    replies.push(sse(&[
+        json!({"type": "response.created",
+               "response": {"id": "resp_026", "status": "in_progress", "output": []}}),
+        json!({"type": "response.output_item.done", "output_index": 0, "item": call}),
+    ]));
+    let body = json!({"id": "resp_026", "status": "completed", "output": [call, message],
+        "usage": {"input_tokens": 40, "output_tokens": 12}})
+    .to_string();
+    replies.push(format!(
+        "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\n\
+         connection: close\r\n\r\n{body}",
+        body.len()
+    ));
+    let count = replies.len();
+    let (scope, _, run_id, served) = plan_run(&store, &admin, "026", replies).await;
+    complete_plan(&store, &admin, &scope, &run_id).await;
+    let last: Value = crate::shared_tests::json_row::json_of(
+        &admin,
+        "SELECT jsonb_build_array(run.status,
+                  (SELECT jsonb_agg(attempt_role ORDER BY model_attempt_id)
+                     FROM storyos.model_attempts WHERE run_id = run.run_id
+                      AND decision_position = 23),
+                  jsonb_path_query_array(attempt.payload, '$.items[*].item_id'),
+                  jsonb_path_query_array(attempt.payload, '$.unconfirmed_stream_items[*].item_id'))::text
+           FROM storyos.model_attempts AS attempt
+           JOIN storyos.agent_runs AS run ON run.run_id = attempt.run_id
+          WHERE attempt.run_id = $1::text::uuid AND attempt.attempt_role = 'decision'
+            AND attempt.decision_position = 23",
+        &[&run_id],
+    )
+    .await;
+
+    assert_eq!(
+        last,
+        json!([
+            "completed",
+            ["decision", "retrieval"],
+            ["fc_stream", "msg_01"],
+            []
+        ])
+    );
+    assert_eq!(served.await.unwrap().len(), count);
 }

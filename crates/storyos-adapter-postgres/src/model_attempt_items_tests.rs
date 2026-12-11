@@ -208,48 +208,77 @@ fn item_of(
     }
 }
 
-/// #2176: the settlement keeps in `items` only the items that the terminal response has. A
-/// terminal item replaces the stream item of its item ID, as the merge does, and each other stream
-/// item moves to `unconfirmed_stream_items`.
+/// #2176: the settlement keeps in `items` only the items that the response has. A response item
+/// replaces the stream item of its original item ID, as the merge does, and each other stream item
+/// moves to `unconfirmed_stream_items`. An item that the finish rule of a recovery keeps out of
+/// the merged items still confirms its stream item.
 #[test]
 fn the_settlement_moves_each_stream_item_that_the_terminal_response_does_not_have() {
     use StreamItemRole::{Assistant, Tool};
     use StreamItemState::{Complete, Provisional};
+    let streamed_call = item_of("fc_stream", Tool, Provisional, "call");
     let stream = encode_items(&[
-        item_of("fc_stream", Tool, Provisional, "call"),
+        streamed_call.clone(),
         item_of("msg_01", Assistant, Provisional, "Mara"),
     ]);
     let text = item_of("msg_01", Assistant, Complete, "Mara waits.");
     let call = item_of("fc_stream", Tool, Complete, "call");
+    // Two original item IDs with the same escaped form: U+0000, and the six characters `\u0000`.
+    let escaped_call = item_of("x\0", Tool, Provisional, "call");
+    let message = item_of("x\\u0000", Assistant, Complete, "Mara waits.");
     let cases = [
         // The same item IDs: the stored items are the items of the merge, and no item moves.
         (
             "same item IDs",
+            stream.clone(),
+            vec![call.clone(), text.clone()],
             vec![call.clone(), text.clone()],
             merge_items(stream.clone(), &[call.clone(), text.clone()]),
             None,
         ),
         (
             "a call only in the stream",
+            stream.clone(),
+            vec![text.clone()],
             vec![text.clone()],
             encode_items(std::slice::from_ref(&text)),
-            Some(encode_items(&[item_of(
-                "fc_stream",
-                Tool,
-                Provisional,
-                "call",
-            )])),
+            Some(encode_items(std::slice::from_ref(&streamed_call))),
         ),
-        ("no terminal item", vec![], json!([]), Some(stream.clone())),
+        (
+            "no response item",
+            stream.clone(),
+            vec![],
+            vec![],
+            json!([]),
+            Some(stream.clone()),
+        ),
+        // The finish rule of a recovery kept the call out of the merged items: the response has
+        // it, so its stream item stays, as before.
+        (
+            "a call that a recovery keeps out of the items",
+            stream.clone(),
+            vec![text.clone()],
+            vec![call.clone(), text.clone()],
+            merge_items(stream.clone(), std::slice::from_ref(&text)),
+            None,
+        ),
+        (
+            "item IDs with the same escaped form",
+            encode_items(std::slice::from_ref(&escaped_call)),
+            vec![message.clone()],
+            vec![message.clone()],
+            encode_items(std::slice::from_ref(&message)),
+            Some(encode_items(std::slice::from_ref(&escaped_call))),
+        ),
     ];
-    for (case, terminal, items, unconfirmed) in cases {
-        let mut record = json!({"items": stream.clone()});
+    for (case, stored, items, response, expected, unconfirmed) in cases {
+        let mut record = json!({"items": stored});
 
-        settle_record_items(&mut record, &terminal);
+        settle_record_items(&mut record, &items, &response);
 
         assert_eq!(
             (&record["items"], record.get("unconfirmed_stream_items")),
-            (&items, unconfirmed.as_ref()),
+            (&expected, unconfirmed.as_ref()),
             "{case}"
         );
     }

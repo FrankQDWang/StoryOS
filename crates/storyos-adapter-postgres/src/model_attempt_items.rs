@@ -36,6 +36,7 @@ fn state_name(state: StreamItemState) -> &'static str {
 }
 
 /// Keeps the committed stream items in order. An item with a known item ID replaces that item.
+/// The original item IDs are compared, because two IDs can have the same escaped form.
 pub(crate) fn merge_items(committed: Value, events: &[NativeStreamItem]) -> Value {
     let mut items = match committed {
         Value::Array(items) => items,
@@ -43,16 +44,23 @@ pub(crate) fn merge_items(committed: Value, events: &[NativeStreamItem]) -> Valu
             Vec::new()
         }
     };
-    for event in events.iter().map(encode_item) {
+    for event in events {
         match items
             .iter_mut()
-            .find(|item| item["item_id"] == event["item_id"])
+            .find(|item| has_item_id(item, &event.item_id))
         {
-            Some(item) => *item = event,
-            None => items.push(event),
+            Some(item) => *item = encode_item(event),
+            None => items.push(encode_item(event)),
         }
     }
     Value::Array(items)
+}
+
+/// Whether the original item ID of the stored item `item` is `item_id`.
+fn has_item_id(item: &Value, item_id: &str) -> bool {
+    stored_item(item)
+        .item_id
+        .is_some_and(|stored| stored.original() == item_id)
 }
 
 /// Merges `events` into the items of the stored Model Attempt record `record`.
@@ -60,18 +68,19 @@ pub(crate) fn merge_record_items(record: &mut Value, events: &[NativeStreamItem]
     record["items"] = merge_items(record["items"].take(), events);
 }
 
-/// Settles the items of the stored Model Attempt record `record` with the items of the terminal
-/// response, or of the retrieved response (#2176). Each terminal item replaces the stream item of
-/// its item ID, as `merge_items` does. A stream item that the terminal response does not have
-/// moves to `unconfirmed_stream_items`: it stays as evidence, and a reader of `items` does not
-/// read it. So a request answers only the calls that the terminal response confirms.
-pub(crate) fn settle_record_items(record: &mut Value, terminal: &[NativeStreamItem]) {
-    let terminal_ids: Vec<Value> = terminal
-        .iter()
-        .map(|item| encode_item(item)["item_id"].take())
-        .collect();
+/// Settles the items of the stored Model Attempt record `record` with the terminal response, or
+/// the retrieved response (#2176). `items` merge into the stream items, as `merge_items` does.
+/// `response` is each item of the response: also an item that the finish rule of a recovery keeps
+/// out of `items`. A stream item that `response` does not have moves to
+/// `unconfirmed_stream_items`: it stays as evidence, and a reader of `items` does not read it. So
+/// a request answers only the calls that the response confirms.
+pub(crate) fn settle_record_items(
+    record: &mut Value,
+    items: &[NativeStreamItem],
+    response: &[NativeStreamItem],
+) {
     let (confirmed, unconfirmed): (Vec<Value>, Vec<Value>) =
-        match merge_items(record["items"].take(), terminal) {
+        match merge_items(record["items"].take(), items) {
             Value::Array(items) => items,
             Value::Null
             | Value::Bool(_)
@@ -80,7 +89,11 @@ pub(crate) fn settle_record_items(record: &mut Value, terminal: &[NativeStreamIt
             | Value::Object(_) => Vec::new(),
         }
         .into_iter()
-        .partition(|item| terminal_ids.contains(&item["item_id"]));
+        .partition(|item| {
+            response
+                .iter()
+                .any(|confirmed| has_item_id(item, &confirmed.item_id))
+        });
     record["items"] = Value::Array(confirmed);
     if !unconfirmed.is_empty() {
         record["unconfirmed_stream_items"] = Value::Array(unconfirmed);

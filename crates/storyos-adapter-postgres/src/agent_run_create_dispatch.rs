@@ -136,6 +136,7 @@ fn response_result<'a>(
     CreateResult {
         attempt_id: &dispatch.model_attempt_id,
         items: &response.items,
+        response_items: &response.items,
         outcome: AgentDecisionOutcome::NoDecision,
         usage: response.usage,
         cache_use: response.cache_use,
@@ -151,6 +152,7 @@ fn no_response<'a>(
     CreateResult {
         attempt_id: &dispatch.model_attempt_id,
         items: &[],
+        response_items: &[],
         outcome: AgentDecisionOutcome::NoDecision,
         usage: ModelUsage::Unknown,
         cache_use: CacheUse::Unknown,

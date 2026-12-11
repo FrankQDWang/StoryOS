@@ -513,3 +513,54 @@ async fn a_later_run_step_counts_only_the_outputs_of_its_prior_response_in_the_e
         );
     }
 }
+
+/// #2176: the stream of a summary has a message that its terminal response does not have. The
+/// settlement keeps in `items` only the message of the response, and the other message moves to
+/// `unconfirmed_stream_items`.
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn a_summary_stream_item_that_the_response_does_not_have_leaves_the_items() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, admin) = stores().await;
+    let draft = serde_json::json!({"id": "msg_draft", "type": "message", "role": "assistant",
+        "status": "completed", "content": [{"type": "output_text", "text": "A draft."}]});
+    let mut summary = streamed("resp_summary", "The author keeps the rain scene.");
+    summary.insert(
+        1,
+        serde_json::json!({"type": "response.output_item.done", "output_index": 0,
+                           "item": draft}),
+    );
+    let run_id = compact_on_agent_plan(
+        &store,
+        &admin,
+        ["024", "025"],
+        [
+            near_threshold().to_vec(),
+            vec![
+                summary,
+                finish_events("resp_later"),
+                streamed("resp_later_closing", ADVICE),
+            ],
+        ]
+        .concat(),
+    )
+    .await;
+    let items: serde_json::Value = crate::shared_tests::json_row::json_of(
+        &admin,
+        "SELECT jsonb_build_array(
+                  jsonb_path_query_array(payload, '$.items[*].item_id'),
+                  jsonb_path_query_array(payload, '$.unconfirmed_stream_items[*].item_id'))::text
+           FROM storyos.model_attempts
+          WHERE run_id = $1::text::uuid AND attempt_role = 'compaction'",
+        &[&run_id],
+    )
+    .await;
+
+    assert_eq!(
+        (compaction_facts(&admin, &run_id).await[3].clone(), items),
+        (
+            Some("installed".to_owned()),
+            serde_json::json!([["msg_01"], ["msg_draft"]])
+        )
+    );
+}

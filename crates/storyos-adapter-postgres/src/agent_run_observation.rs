@@ -14,6 +14,9 @@ use crate::open_block_proposal::ProseOpening;
 pub(crate) struct CreateResult<'a> {
     pub attempt_id: &'a str,
     pub items: &'a [NativeStreamItem],
+    /// Each item of the response: also an item that the finish rule of a recovery keeps out of
+    /// `items`. A stream item that the response does not have leaves the items (#2176).
+    pub response_items: &'a [NativeStreamItem],
     pub outcome: AgentDecisionOutcome,
     pub usage: ModelUsage,
     pub cache_use: CacheUse,
@@ -74,7 +77,11 @@ pub(crate) async fn persist_create_result(
         | CreateSettlement::ToolCallsPending
         | CreateSettlement::NextRunStep
         | CreateSettlement::NoResult => {
-            crate::model_attempt_items::settle_record_items(&mut payload, result.items);
+            crate::model_attempt_items::settle_record_items(
+                &mut payload,
+                result.items,
+                result.response_items,
+            );
         }
     }
     payload["decision"] = match (&result.outcome, decision_id.as_deref()) {
