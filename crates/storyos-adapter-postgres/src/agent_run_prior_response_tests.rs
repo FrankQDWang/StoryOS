@@ -19,9 +19,11 @@ use storyos_core::{
 };
 
 use crate::shared_tests::agent_run_finish_rule::tool_loop_run;
+use crate::shared_tests::agent_run_retrieval::{broken_stream, complete_plan, plan_run, stored};
 use crate::shared_tests::agent_run_steering::{
     AuthorAction, AuthorAt, Creates, Moment, queued, settle, steering,
 };
+use crate::shared_tests::agent_run_tool_exposure::{finish_stream, sse};
 use crate::shared_tests::author_edit::AUTHOR_EDIT_TEST_LOCK;
 use crate::shared_tests::command_sequence_steer_agent_run::STEER_AGENT_RUN;
 use crate::shared_tests::command_sequence_support::{CommandCall, issued, stores};
@@ -762,7 +764,7 @@ fn stream_only_call(reference: &str, terminal: &[Value]) -> String {
         json!({"type": "response.output_item.done", "output_index": 0, "item": call}),
     ];
     events.extend_from_slice(terminal);
-    crate::shared_tests::agent_run_tool_exposure::sse(&events)
+    sse(&events)
 }
 
 /// For each decision request of the Run on the Agent Plan route, in RunStep order: the prior
@@ -784,36 +786,40 @@ async fn answered_calls(admin: &crate::statement_cache::Client, run_id: &str) ->
     .await
 }
 
-/// Issue 2176: the stream has a function call item, and the terminal response has only text.
-/// Core validates only the terminal items, the text opens the next RunStep, and the next request
-/// answers the call that only the stream has. A second case: the stream breaks after the call
-/// item, and the original-result retrieval reads a response with only text. The item of the cut
-/// stream stays beside the retrieved items, and the next request answers it.
+/// Issue 2176: a function call item is only in the stream, and the response that settles the
+/// Attempt has only text. The settlement moves the item to `unconfirmed_stream_items`, and the next
+/// request answers no call of it. The settling response is the terminal response, the response of
+/// the original-result retrieval after the stream broke, or the response of a successor.
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
-async fn a_request_answers_a_function_call_that_only_the_stream_has() {
-    use crate::shared_tests::agent_run_retrieval::{complete_plan, plan_run, stored};
-    use crate::shared_tests::agent_run_tool_exposure::finish_stream;
+async fn a_request_answers_no_function_call_that_only_the_stream_has() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
-    let message = json!({"id": "msg_01", "type": "message", "role": "assistant",
-        "status": "completed", "content": [{"type": "output_text", "text": "Mara waits."}]});
-    let terminal = [
-        json!({"type": "response.output_item.done", "output_index": 1, "item": message}),
-        json!({"type": "response.completed", "response": {
-            "id": "resp_021", "status": "completed", "output": [message],
-            "usage": {"input_tokens": 40, "output_tokens": 4}}}),
-    ];
+    let terminal = |reference: &str| {
+        let message = json!({"id": "msg_01", "type": "message", "role": "assistant",
+            "status": "completed", "content": [{"type": "output_text", "text": "Mara waits."}]});
+        [
+            json!({"type": "response.output_item.done", "output_index": 1, "item": message}),
+            json!({"type": "response.completed", "response": {
+                "id": reference, "status": "completed", "output": [message],
+                "usage": {"input_tokens": 40, "output_tokens": 4}}}),
+        ]
+    };
+    let moved = json!([
+        ["decision", [], ["fc_stream"]],
+        ["decision", ["fc_finish"], []]
+    ]);
     let cases = [
         (
             "terminal response",
             "021",
             vec![
-                stream_only_call("resp_021", &terminal),
+                stream_only_call("resp_021", &terminal("resp_021")),
                 finish_stream("resp_0211"),
             ],
-            json!([[null, []], ["resp_021", ["call_stream"]]]),
             json!(["decision", "decision"]),
+            json!([[null, []], ["resp_021", []]]),
+            moved.clone(),
         ),
         (
             "retrieval",
@@ -823,29 +829,56 @@ async fn a_request_answers_a_function_call_that_only_the_stream_has() {
                 stored("resp_022", "completed"),
                 finish_stream("resp_0221"),
             ],
-            json!([[null, []], ["resp_022", ["call_stream"]]]),
             json!(["decision", "retrieval", "decision"]),
+            json!([[null, []], ["resp_022", []]]),
+            moved,
+        ),
+        (
+            "successor",
+            "023",
+            vec![
+                broken_stream("resp_023"),
+                stored("resp_023", "in_progress"),
+                stream_only_call("resp_023s", &terminal("resp_023s")),
+                stored("resp_023", "completed"),
+                finish_stream("resp_0231"),
+            ],
+            json!([
+                "decision",
+                "retrieval",
+                "successor",
+                "late_retrieval",
+                "decision"
+            ]),
+            json!([[null, []], ["resp_023s", []]]),
+            json!([
+                ["decision", [], []],
+                ["successor", [], ["fc_stream"]],
+                ["decision", ["fc_finish"], []]
+            ]),
         ),
     ];
-    for (case, prefix, replies, expected, roles) in cases {
+    for (case, prefix, replies, roles, answered, items) in cases {
         let count = replies.len();
         let (scope, _, run_id, served) = plan_run(&store, &admin, prefix, replies).await;
         complete_plan(&store, &admin, &scope, &run_id).await;
-        let stored_calls: Value = crate::shared_tests::json_row::json_of(
-            &admin,
-            "SELECT COALESCE(jsonb_agg(jsonb_build_array(decision_position,
-                      jsonb_path_query_array(payload, '$.items[*] ? (@.role == \"tool\")')
-                        ->0->'item_id')
-                      ORDER BY decision_position), '[]')::text
-               FROM storyos.model_attempts
-              WHERE run_id = $1::text::uuid AND attempt_role = 'decision'",
-            &[&run_id],
-        )
-        .await;
         let attempt_roles: Value = crate::shared_tests::json_row::json_of(
             &admin,
             "SELECT jsonb_agg(attempt_role ORDER BY model_attempt_id)::text
                FROM storyos.model_attempts WHERE run_id = $1::text::uuid",
+            &[&run_id],
+        )
+        .await;
+        // For each decision and successor Attempt: the item IDs of the function calls of its
+        // items, and the item IDs of its unconfirmed stream items.
+        let stored_items: Value = crate::shared_tests::json_row::json_of(
+            &admin,
+            "SELECT jsonb_agg(jsonb_build_array(attempt_role,
+                      jsonb_path_query_array(payload, '$.items[*] ? (@.role == \"tool\").item_id'),
+                      jsonb_path_query_array(payload, '$.unconfirmed_stream_items[*].item_id'))
+                    ORDER BY model_attempt_id)::text
+               FROM storyos.model_attempts
+              WHERE run_id = $1::text::uuid AND attempt_role IN ('decision', 'successor')",
             &[&run_id],
         )
         .await;
@@ -854,9 +887,9 @@ async fn a_request_answers_a_function_call_that_only_the_stream_has() {
             (
                 attempt_roles,
                 answered_calls(&admin, &run_id).await,
-                stored_calls
+                stored_items
             ),
-            (roles, expected, json!([[0, "fc_stream"], [1, "fc_finish"]])),
+            (roles, answered, items),
             "{case}"
         );
         assert_eq!(served.await.unwrap().len(), count, "{case}");

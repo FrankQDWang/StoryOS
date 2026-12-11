@@ -1,6 +1,11 @@
 use storyos_core::{NativeStreamItem, StreamItemRole, StreamItemState};
 
-use super::{ItemText, StoredItem, StoredRole, StoredState, encode_items, items_of};
+use serde_json::json;
+
+use super::{
+    ItemText, StoredItem, StoredRole, StoredState, encode_items, items_of, merge_items,
+    settle_record_items,
+};
 
 /// The item of the model that `item` holds, or `None` when its role or state is not one that the
 /// writer writes, or when its phase is not its state.
@@ -188,4 +193,64 @@ fn the_writer_keeps_the_bytes_of_the_stored_form() {
         encode_items(&[plain]).to_string(),
         r#"[{"arguments":null,"call_id":null,"item_id":"m1","name":null,"native_type":null,"phase":"provisional","refusal":null,"role":"assistant","state":"provisional","summary":null,"text":"Tide."}]"#
     );
+}
+
+/// The item `item_id` with `role`, `state`, and `text`.
+fn item_of(
+    item_id: &str,
+    role: StreamItemRole,
+    state: StreamItemState,
+    text: &str,
+) -> NativeStreamItem {
+    NativeStreamItem {
+        item_id: item_id.to_owned(),
+        ..item(role, state, Some(text))
+    }
+}
+
+/// #2176: the settlement keeps in `items` only the items that the terminal response has. A
+/// terminal item replaces the stream item of its item ID, as the merge does, and each other stream
+/// item moves to `unconfirmed_stream_items`.
+#[test]
+fn the_settlement_moves_each_stream_item_that_the_terminal_response_does_not_have() {
+    use StreamItemRole::{Assistant, Tool};
+    use StreamItemState::{Complete, Provisional};
+    let stream = encode_items(&[
+        item_of("fc_stream", Tool, Provisional, "call"),
+        item_of("msg_01", Assistant, Provisional, "Mara"),
+    ]);
+    let text = item_of("msg_01", Assistant, Complete, "Mara waits.");
+    let call = item_of("fc_stream", Tool, Complete, "call");
+    let cases = [
+        // The same item IDs: the stored items are the items of the merge, and no item moves.
+        (
+            "same item IDs",
+            vec![call.clone(), text.clone()],
+            merge_items(stream.clone(), &[call.clone(), text.clone()]),
+            None,
+        ),
+        (
+            "a call only in the stream",
+            vec![text.clone()],
+            encode_items(std::slice::from_ref(&text)),
+            Some(encode_items(&[item_of(
+                "fc_stream",
+                Tool,
+                Provisional,
+                "call",
+            )])),
+        ),
+        ("no terminal item", vec![], json!([]), Some(stream.clone())),
+    ];
+    for (case, terminal, items, unconfirmed) in cases {
+        let mut record = json!({"items": stream.clone()});
+
+        settle_record_items(&mut record, &terminal);
+
+        assert_eq!(
+            (&record["items"], record.get("unconfirmed_stream_items")),
+            (&items, unconfirmed.as_ref()),
+            "{case}"
+        );
+    }
 }

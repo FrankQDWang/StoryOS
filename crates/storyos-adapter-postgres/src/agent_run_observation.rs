@@ -64,7 +64,19 @@ pub(crate) async fn persist_create_result(
         ),
     };
     let mut payload = retained_payload;
-    crate::model_attempt_items::merge_record_items(&mut payload, result.items);
+    match result.settlement {
+        // No response came back, so no stream item is settled.
+        CreateSettlement::NotSubmitted | CreateSettlement::Rejected { .. } => {
+            crate::model_attempt_items::merge_record_items(&mut payload, result.items);
+        }
+        CreateSettlement::Response
+        | CreateSettlement::FunctionRequested
+        | CreateSettlement::ToolCallsPending
+        | CreateSettlement::NextRunStep
+        | CreateSettlement::NoResult => {
+            crate::model_attempt_items::settle_record_items(&mut payload, result.items);
+        }
+    }
     payload["decision"] = match (&result.outcome, decision_id.as_deref()) {
         (
             AgentDecisionOutcome::Decision {
