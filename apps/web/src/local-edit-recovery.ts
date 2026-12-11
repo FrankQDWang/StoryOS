@@ -1,5 +1,6 @@
 import type { EditorWorkspace, JournalSnapshot, JournalSubmissionGroup } from "./editor-types.ts";
-import { hasCurrentSubmissionShape, readJournalSnapshot, validateJournalSnapshot } from "./local-edit-journal.ts";
+import { digestJournalValue, hasCurrentSubmissionShape, readJournalSnapshot, validateJournalSnapshot } from "./local-edit-journal.ts";
+import { flattenChapterBody } from "./manuscript-doc.ts";
 import { MAX_WORKING_JOURNAL_ITEMS } from "./journal-working-set.ts";
 import { hasVersion5Request } from "./journal-version-5-upgrade.ts";
 import { earlierJournalKey, readRecoveryDispositions, recoveryKey, recoveryPrefix, recoveryMaterial, recoveryRequest as result, RECOVERY_PAGE_SIZE, type EarlierJournalText, type LocalRecoveryMaterial } from "./local-recovery-record.ts";
@@ -29,7 +30,7 @@ export async function retainLocalRecovery(workspace: EditorWorkspace, groupId: s
   const [currentGroups, currentRecords, dispositions, partition, base] = await Promise.all([
     result(transaction.objectStore("submission_groups").index("working_partition").getAll(workspace.partition.journal_partition_id, MAX_WORKING_JOURNAL_ITEMS + 1)),
     result(transaction.objectStore("intents").index("working_partition").getAll(workspace.partition.journal_partition_id, MAX_WORKING_JOURNAL_ITEMS + 1)),
-    readRecoveryDispositions(transaction, workspace),
+    readRecoveryDispositions(transaction, workspace, snapshot.groups),
     result(transaction.objectStore("partitions").get(workspace.partition.journal_partition_id)),
     result(transaction.objectStore("metadata").get(`active_base:${workspace.partition.journal_partition_id}`)),
   ]);
@@ -42,6 +43,19 @@ export async function retainLocalRecovery(workspace: EditorWorkspace, groupId: s
   }
   transaction.objectStore("metadata").put({ key: recoveryKey(material), value: material });
   await completed;
+}
+
+/**
+ * Tells if the text and the blocks of a retained row are the ones that its own records and chains give: the patch of
+ * the last record of the group has the digest of the text. The Journal checks a row of a group in its working set
+ * against the working set. A row of a group that left it has this check (#1775).
+ */
+async function retainedRowMatchesItsChain(item: LocalRecoveryMaterial, cryptoImpl: Crypto): Promise<boolean> {
+  const last = item.records.find((record) => record.local_intent_sequence === item.group.covered_sequence_range.last);
+  const patch = item.chains.find((chain) => chain.payload_chain_id === last?.payload_chain_ref)?.ordered_patch_refs
+    .find((ref) => ref.completed_intent_record_id === last?.completed_intent_record_id);
+  return patch !== undefined && flattenChapterBody(item.blocks) === item.text
+    && equal(await digestJournalValue(item.text, cryptoImpl), patch.resulting_payload_digest);
 }
 
 /** Read retained local material across this Project's Editor Sessions. */
@@ -63,8 +77,18 @@ export async function readLocalRecovery(workspace: EditorWorkspace, after?: Reco
     }
     // A retained record with a shape of a removed path stays in the store, and the page shows no text of it (ADR 0099).
     // The other records of the page stay available.
-    retained.push(...page.filter((item) => item.disposition === "retained_from_earlier_journal"
-      || hasCurrentSubmissionShape(item.group, item.records)));
+    const shown = page.filter((item) => item.disposition === "retained_from_earlier_journal"
+      || hasCurrentSubmissionShape(item.group, item.records));
+    for (const item of shown) {
+      if (item.disposition === "retained_for_manual_reentry"
+        && item.group.journal_partition_id === workspace.partition.journal_partition_id
+        && !snapshot.localRecovery?.some((checked) =>
+          checked.group.journal_submission_group_id === item.group.journal_submission_group_id)
+        && !await retainedRowMatchesItsChain(item, workspace.cryptoImpl)) {
+        throw new Error("Local recovery record is corrupt");
+      }
+    }
+    retained.push(...shown);
     if (page.length < limit) break;
     cursor = page.at(-1);
   }

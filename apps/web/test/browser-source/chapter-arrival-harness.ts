@@ -10,6 +10,7 @@ import type { AgentRunStatus } from "../../../../generated/typescript/storyos-pu
 import { RELEASE_1_PROTOCOL_PROFILE } from "../../../../generated/typescript/storyos-public-release-1/release-profile.mjs";
 import { loadStoryOSWebState } from "../../src/app.ts";
 import { POINTER_STAY_MS } from "../../src/chapter-copies.ts";
+import { uuidV7 } from "../../src/client-identity.ts";
 import { AUTHOR_EDIT_BATCH_IDLE_MS } from "../../src/local-edit-journal.ts";
 import { mountStage1View } from "../../src/stage1-view.tsx";
 import { applyTrustedInput } from "../support/browser-command-client.ts";
@@ -85,7 +86,12 @@ export function searchMatch(chapterId: string, blockId: string, start: number, e
  * removal of Chapter C applies.
  * `holdAnswer(name)` holds the response of the next request of that name, after the fake answered it, until
  * `release(name)`. With `reconfirmEdits`, the response of each Author Edit does not arrive, and the read of its outcome
- * gives `requires_reconfirmation`. A name in `refuse` of the Activity read, the Project read, the Editor Session read, or the Command
+ * gives `requires_reconfirmation`. With `editState`, an applied Author Edit gives the Editor Session state, as the first
+ * run of an edit does (`storyos.command.apply-author-edit.response.v3`, ADR 0106). As the Server does, an Author Edit
+ * on a stale head has the conflict `stale_authoritative_head` (`crates/storyos-core/src/manuscript_payload.rs:72`). The
+ * first action of `beforeEdit` runs before the fake answers the next Author Edit. `editElsewhere` and
+ * `deleteElsewhere` are an applied edit and a Delete Chapter of another tab: the Delete Chapter moves the base of the
+ * Editor Session to the next Chapter, which becomes current. A name in `refuse` of the Activity read, the Project read, the Editor Session read, or the Command
  * Challenge has no answer. `search` has the matches of each search of the manuscript scope.
  */
 export function arrivalServer() {
@@ -116,13 +122,22 @@ export function arrivalServer() {
     answered: [] as string[], acceptEdits: false, editRequests: [] as Record<string, unknown>[], truncated: false,
     run: undefined as ({ run_id: string; status: AgentRunStatus } & Record<string, unknown>) | undefined, switches: [] as string[][],
     lostSwitch: 0, unreachableSwitch: 0, conflicts: new Set<string>(), deleteChapter: false, createChapter: false,
-    reconfirmEdits: false, acceptRuns: false, admitRuns: false, runChallenges: 0, watch: runWatchFake(),
+    reconfirmEdits: false, editState: false, beforeEdit: [] as (() => void)[], acceptRuns: false, admitRuns: false, runChallenges: 0, watch: runWatchFake(),
     search: [searchMatch(CHAPTER_B, BLOCK, 0, 4)],
     runRequests: [] as { body: Record<string, unknown>; answered: string[] }[],
     hold(name: string) { holding.add(name); },
     holdAnswer(name: string) { holdingAnswers.add(name); },
     /** Another tab makes `chapterId` the Current Chapter. */
     moveTo(chapterId: string) { current = chapterId; },
+    editElsewhere(chapterId: string) {
+      texts[chapterId] = { ...texts[chapterId]!, revision: uuidV7(crypto), body: `${texts[chapterId]!.body}~` };
+      snapshot = { id: uuidV7(crypto), position: String(Number(snapshot.position) + 1) };
+    },
+    deleteElsewhere(chapterId: string) {
+      Reflect.deleteProperty(texts, chapterId);
+      if (current === chapterId) current = Object.keys(texts)[0]!;
+      snapshot = { id: uuidV7(crypto), position: String(Number(snapshot.position) + 1) };
+    },
     isHeld(name: string) { return (held.get(name)?.length ?? 0) > 0; },
     release(name: string) { held.get(name)?.shift()?.(); } };
   const session = async () => {
@@ -222,8 +237,18 @@ export function arrivalServer() {
       throw new TypeError("Failed to fetch");
     }
     if (name === AUTHOR_EDITS && server.acceptEdits) {
+      server.beforeEdit.shift()?.();
       const request = JSON.parse(String(init?.body)) as Record<string, unknown>;
       server.editRequests.push(request);
+      const head = texts[current]!.revision;
+      if (request.expected_authoritative_revision_id !== head) {
+        const answer = createAppliedAuthorEditResponse({ request, priorRevisionId: head, commandDigest: editDigest!,
+          idempotencyKey: requestHeaders(init).get("idempotency-key") ?? "" });
+        return jsonResponse({ ...answer, effect: { kind: "conflicted", reason: "stale_authoritative_head",
+          current_authoritative_revision_id: head }, receipt: { ...answer.receipt, result: "conflicted",
+          expected_heads: [request.expected_authoritative_revision_id], resulting_heads: [head],
+          authoritative_revision_ids: [], authoritative_commit_ids: [], author_action_sequence: null } });
+      }
       const units = request.author_edit_units as { normalized_primitives: Primitive[] }[];
       const body = units.flatMap((unit) => unit.normalized_primitives).reduce((text, primitive) => {
         if (primitive.kind !== "replace_block_selection") throw new Error(`unexpected primitive: ${primitive.kind}`);
@@ -234,10 +259,14 @@ export function arrivalServer() {
       texts[current] = { ...texts[current]!, revision, body };
       const position = Number(snapshot.position) + 1;
       snapshot = { id: `018f0000-0000-7001-8000-00000000095${position}`, position: String(position) };
-      return jsonResponse(createAppliedAuthorEditResponse({ request, body, priorRevisionId: prior,
+      const applied = createAppliedAuthorEditResponse({ request, body, priorRevisionId: prior,
         authoritativeRevisionId: revision, projectActivityPosition: snapshot.position,
         commandDigest: editDigest!,
-        idempotencyKey: requestHeaders(init).get("idempotency-key") ?? "" }));
+        idempotencyKey: requestHeaders(init).get("idempotency-key") ?? "" });
+      if (!server.editState) return jsonResponse(applied);
+      const { schema_id: _schema, correlation_id: _correlation, project_scope: _scope, ...state } = await session();
+      return jsonResponse({ ...applied, schema_id: "storyos.command.apply-author-edit.response.v3",
+        editor_session_state: { ...state, author_undo_frontier_sequence: snapshot.position } });
     }
     if ([...reconfirmKeys].some((key) => name === `GET ${P}/manuscript/author-edit-outcomes/${key}`)) {
       return jsonResponse({ schema_id: "storyos.query.apply-author-edit-outcome.response.v1",
@@ -444,7 +473,7 @@ export async function openWorkspace(prepare: (server: ReturnType<typeof arrivalS
     }
     return live.length > 0;
   };
-  const view = mountStage1View(loaded.root, { ...loaded, writingTimers: {
+  const writingTimers: Parameters<typeof mountStage1View>[1]["writingTimers"] = {
     setTimeoutImpl: (callback, timeout) => timeout === POINTER_STAY_MS
       ? -stays.push({ callback, cleared: false, fired: false })
       : timeout === 7_000 ? -1_000 - waits.push(callback)
@@ -456,9 +485,24 @@ export async function openWorkspace(prepare: (server: ReturnType<typeof arrivalS
       else if (timer <= -100_000) idles[-timer - 100_001]!.cleared = true;
       else if (timer > -1_000) stays[-timer - 1]!.cleared = true;
     },
-  } });
+  };
+  let view = mountStage1View(loaded.root, { ...loaded, writingTimers });
   unmounts.push(() => view.unmount());
-  const root = loaded.root;
+  let root = loaded.root;
+  let lastLoad = loaded;
+  /** Loads the page again in the same tab, with the same Journal and Editor Session. */
+  const reload = async () => {
+    view.unmount();
+    closeTrackedDatabases(openDatabases);
+    document.body.innerHTML = '<main id="app"></main>';
+    const again = await loadStoryOSWebState({ documentImpl: document,
+      locationImpl: { origin: location.origin, pathname: `/projects/${PROJECT}` },
+      fetchImpl, indexedDBImpl: indexedDB, cryptoImpl: crypto });
+    view = mountStage1View(again.root, { ...again, writingTimers });
+    root = again.root;
+    lastLoad = again;
+    await expect.poll(() => root.querySelector("[data-save-state]")).not.toBeNull();
+  };
   const button = (chapterId: string) =>
     root.querySelector<HTMLButtonElement>(`.tree-panel button[data-chapter-id="${chapterId}"]`)!;
   await expect.poll(() => root.querySelector(`.tree-panel button[data-chapter-id="${CHAPTER_C}"]`)).not.toBeNull();
@@ -550,7 +594,11 @@ export async function openWorkspace(prepare: (server: ReturnType<typeof arrivalS
   };
   return { server, root, button, editor, shown, ready, fact, pointer, stay, stays, stayTimers, copy, notice, noticeTexts,
     saveState, failure, activity, footer,
-    typeAtEnd, waits, stopIdle, runIdle, journal: scenario.journalName };
+    typeAtEnd, waits, stopIdle, runIdle, reload, page: () => root,
+    /** The Editor Session of the last load of the page. */
+    workspace: () => { if (lastLoad.state.kind !== "project-ready" || lastLoad.state.editor.kind !== "editor-ready") {
+      throw new Error("The editor is not ready"); } return lastLoad.state.editor; },
+    journal: scenario.journalName };
 }
 
 

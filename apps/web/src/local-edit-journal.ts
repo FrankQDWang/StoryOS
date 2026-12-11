@@ -412,7 +412,6 @@ export async function readJournalSnapshot(workspace: EditorWorkspace): Promise<J
       "transport_capsules", "transport_attempts"],
     "readonly",
   );
-  const localRecoveryPromise = readRecoveryDispositions(transaction, workspace);
   const explicitAcceptancePromise = readUnsettledAcceptanceJournal(workspace, transaction);
   void explicitAcceptancePromise.catch(() => {});
   const partitionId = workspace.partition.journal_partition_id;
@@ -431,7 +430,8 @@ export async function readJournalSnapshot(workspace: EditorWorkspace): Promise<J
         .getAll(partitionId, MAX_WORKING_JOURNAL_ITEMS + 1)),
       requestResult(transaction.objectStore("metadata").get(`collection_fences:${partitionId}`)),
     ]);
-  const localRecovery = await localRecoveryPromise;
+  const localRecovery = await readRecoveryDispositions(transaction, workspace,
+    (groupsValue as JournalSubmissionGroup[]).slice(0, MAX_WORKING_JOURNAL_ITEMS));
   const workingBoundary = await readJournalWorkingBoundary(transaction, workspace);
   const explicitAcceptance = await explicitAcceptancePromise;
   const schema = schemaValue as { version?: unknown } | undefined;
@@ -1274,7 +1274,7 @@ async function persistAuthorEditUnit(
     // Keep the latest persist through renderer reload. Chrome can drop a non-strict write.
     { durability: "strict" },
   );
-  const recoveryPromise = readRecoveryDispositions(transaction, workspace);
+  const recoveryPromise = readRecoveryDispositions(transaction, workspace, snapshot.groups);
   const metadata = transaction.objectStore("metadata");
   const intents = transaction.objectStore("intents");
   const chainStore = transaction.objectStore("payload_chains");

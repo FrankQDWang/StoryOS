@@ -5,7 +5,6 @@ import { LocalRecoveryPanel } from "../../src/local-recovery-panel.tsx";
 import { openEditorWorkspace, appendAuthorEdit, rebuildPendingProjection, submitOnePendingAuthorEdit } from "../../src/editor-session.ts";
 import { candidateTextsFromJournal, readJournalSnapshot, validateJournalSnapshot } from "../../src/local-edit-journal.ts";
 import { readLocalRecovery } from "../../src/local-edit-recovery.ts";
-import { validateRecoveryDispositions } from "../../src/local-recovery-record.ts";
 import { BLOCK, OWNER, PROJECT, SESSION, createBrowserScenario, deleteJournal, jsonResponse, requireEditorReady } from "./scenario.ts";
 
 it.each(["multi_block", "candidate"] as const)("keeps complete %s recovery visible through Copy, explicit continuation and reload", async (kind) => {
@@ -85,27 +84,4 @@ it.each(["multi_block", "candidate"] as const)("keeps complete %s recovery visib
     Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: previousAct });
     sessionStorage.removeItem(`active_session:${OWNER}:${PROJECT}`); await deleteJournal(scenario.journalName);
   }
-});
-
-// A retained record whose group left the working set with the collected prefix (#1775). The record keeps the group.
-const leftMaterial = { format_version: 1, disposition: "retained_for_manual_reentry",
-  group: { journal_submission_group_id: "018f0000-0000-7001-8000-000000000901",
-    covered_sequence_range: { first: 1, last: 1 }, ordered_coverage: [{ local_intent_sequence: 1 }],
-    settlement: { kind: "outcome_query_requires_reconfirmation" } } };
-it.each([
-  ["the group left before the boundary", {}, true],
-  ["no boundary", { workingBoundary: undefined }, false],
-  ["the group is after the boundary", { workingBoundary: { last_sequence: 0 } }, false],
-  ["a record of the group is in the working set", { records: [{ local_intent_sequence: 1 }] }, false],
-  ["the group is kept two times", { localRecovery: [leftMaterial, leftMaterial] }, false],
-  ["another disposition", { localRecovery: [{ ...leftMaterial, disposition: "awaiting_author_choice" }] }, false],
-  ["another settlement", { localRecovery: [{ ...leftMaterial,
-    group: { ...leftMaterial.group, settlement: { kind: "applied_receipt_settled" } } }] }, false],
-] as const)("accepts a retained record whose group is not in the working set only when %s", (_name, change, valid) => {
-  const snapshot = { localRecovery: [leftMaterial], groups: [], records: [], payloadChains: [],
-    workingBoundary: { last_sequence: 1 },
-    bodyBySequence: new Map(), blocksBySequence: new Map(), ...change };
-  const validate = () => validateRecoveryDispositions(snapshot as never);
-  if (valid) expect(validate).not.toThrow();
-  else expect(validate).toThrow("Local recovery record is corrupt");
 });

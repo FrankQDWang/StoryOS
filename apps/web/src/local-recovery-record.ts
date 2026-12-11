@@ -1,5 +1,4 @@
 import type { EditorWorkspace, JournalSnapshot, JournalSubmissionGroup, ValidatedJournalSnapshot } from "./editor-types.ts";
-import { MAX_WORKING_JOURNAL_ITEMS } from "./journal-working-set.ts";
 const equal = (left: unknown, right: unknown) => JSON.stringify(left) === JSON.stringify(right);
 export const recoveryRequest = (request: IDBRequest): Promise<unknown> => new Promise((resolve, reject) => {
   request.onsuccess = () => resolve(request.result);
@@ -38,32 +37,23 @@ export const earlierJournalKey = (text: EarlierJournalText) => recoveryPrefix + 
   + (text.journal_submission_group_id ? `:${text.journal_submission_group_id}` : "")
   + (text.proposal_target ? `:${text.proposal_target.proposal_id}:${text.proposal_target.operation_id}` : "");
 
-export async function readRecoveryDispositions(transaction: IDBTransaction, workspace: EditorWorkspace): Promise<LocalRecoveryMaterial[]> {
+/**
+ * Reads the retained rows of the groups of `groups` that need reconfirmation, by key. The row of a group that left the
+ * working set stays in the store, and only `readLocalRecovery` reads it (#1775).
+ */
+export async function readRecoveryDispositions(transaction: IDBTransaction, workspace: EditorWorkspace,
+  groups: readonly JournalSubmissionGroup[]): Promise<LocalRecoveryMaterial[]> {
   const prefix = recoveryPrefix + workspace.partition.journal_partition_id + ":";
-  const rows = await recoveryRequest(transaction.objectStore("metadata").getAll(
-    IDBKeyRange.bound(prefix, prefix + "\uffff"), MAX_WORKING_JOURNAL_ITEMS + 1,
-  )) as { value: LocalRecoveryMaterial }[];
-  if (rows.length > MAX_WORKING_JOURNAL_ITEMS) throw new Error("Local recovery limit failed");
-  // A text of a version 5 Journal has no group. Only the local recovery panel reads it.
-  return rows.map((row) => row.value).filter((value) =>
-    (value as { disposition?: unknown }).disposition !== "retained_from_earlier_journal");
+  const ids = groups.filter((group) => group.settlement?.kind === "outcome_query_requires_reconfirmation")
+    .map((group) => group.journal_submission_group_id).sort();
+  const rows = await Promise.all(ids.map((id) => recoveryRequest(transaction.objectStore("metadata").get(prefix + id))));
+  return (rows as ({ value: LocalRecoveryMaterial } | undefined)[]).flatMap((row) => row === undefined ? [] : [row.value]);
 }
 
 export function validateRecoveryDispositions(snapshot: ValidatedJournalSnapshot): void {
   const seen = new Set<string>();
   for (const material of snapshot.localRecovery ?? []) {
     const group = snapshot.groups.find((item) => item.journal_submission_group_id === material.group?.journal_submission_group_id);
-    // The group and its records left the working set with the collected prefix, and the record keeps them.
-    const left = group === undefined && material.group !== undefined && snapshot.workingBoundary !== undefined
-      && material.group.covered_sequence_range.last <= snapshot.workingBoundary.last_sequence
-      && !snapshot.records.some((record) => material.group.ordered_coverage.some((item) =>
-        item.local_intent_sequence === record.local_intent_sequence));
-    if (left && material.format_version === 1 && material.disposition === "retained_for_manual_reentry"
-      && material.group.settlement.kind === "outcome_query_requires_reconfirmation"
-      && !seen.has(material.group.journal_submission_group_id)) {
-      seen.add(material.group.journal_submission_group_id);
-      continue;
-    }
     const records = snapshot.records.filter((record) => group?.ordered_coverage.some((item) => item.local_intent_sequence === record.local_intent_sequence));
     const chains = snapshot.payloadChains.filter((chain) => records.some((record) => record.payload_chain_ref === chain.payload_chain_id));
     const last = group?.covered_sequence_range.last;
