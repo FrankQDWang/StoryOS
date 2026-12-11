@@ -28,9 +28,14 @@ pub(crate) fn sse(events: &[serde_json::Value]) -> String {
 /// A stream that reports `reference` and ends with one complete `finish` call whose answer is
 /// `ADVISORY` (ADR 0111).
 pub(crate) fn finish_stream(reference: &str) -> String {
+    answer_stream(reference, ADVISORY)
+}
+
+/// As `finish_stream`, with `answer` as the answer of the `finish` call.
+pub(crate) fn answer_stream(reference: &str, answer: &str) -> String {
     let call = json!({"id": "fc_finish", "type": "function_call", "status": "completed",
         "call_id": format!("call_finish_{reference}"), "name": "finish",
-        "arguments": json!({"answer": ADVISORY}).to_string()});
+        "arguments": json!({"answer": answer}).to_string()});
     sse(&[
         json!({"type": "response.created",
                "response": {"id": reference, "status": "in_progress", "output": []}}),

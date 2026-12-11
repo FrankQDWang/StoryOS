@@ -315,26 +315,42 @@ async fn run_has_decision_attempt(
     Ok(row.get(0))
 }
 
+/// The latest Attempt of an earlier Run of the Conversation: the last decision Attempt, or its
+/// successor when Core gives the successor the latest response (ADR 0088).
 async fn load_latest_attempt(
     client: &crate::statement_cache::Client,
     claim: &ClaimedAgentRun,
     conversation_id: &str,
 ) -> Result<Option<LatestAttempt>, CompleteAgentRunError> {
-    let row = client
-        .query_opt(
-            "SELECT attempt.model_attempt_id::text, attempt.continuation_binding_id::text,
+    let rows = client
+        .query(
+            "WITH latest AS (
+               SELECT attempt.run_id, attempt.decision_position
+                 FROM storyos.model_attempts AS attempt
+                WHERE attempt.owner_user_id = $1::text::uuid
+                  AND attempt.project_id = $2::text::uuid
+                  AND attempt.conversation_id = $3::text::uuid
+                  AND attempt.attempt_role = 'decision'
+                  AND attempt.run_id <> $4::text::uuid
+                ORDER BY attempt.run_id DESC, attempt.decision_position DESC
+                LIMIT 1)
+             SELECT attempt.attempt_role, attempt.continuation_binding_id IS NOT NULL,
+                    false, run.status = 'completed',
+                    attempt.decision_position = run.active_decision_position,
+                    attempt.dispatch_state = 'settled'
+                    AND NOT attempt.payload ?| array['rejection', 'submission'],
+                    attempt.model_attempt_id::text, attempt.continuation_binding_id::text,
                     attempt.dispatch_state, attempt.payload::text, run.run_id::text, run.status
-               FROM storyos.model_attempts AS attempt
+               FROM latest
+               JOIN storyos.model_attempts AS attempt
+                 ON (attempt.owner_user_id, attempt.project_id, attempt.run_id,
+                     attempt.decision_position) =
+                    ($1::text::uuid, $2::text::uuid, latest.run_id, latest.decision_position)
                JOIN storyos.agent_runs AS run
                  ON (run.owner_user_id, run.project_id, run.run_id) =
                     (attempt.owner_user_id, attempt.project_id, attempt.run_id)
-              WHERE attempt.owner_user_id = $1::text::uuid
-                AND attempt.project_id = $2::text::uuid
-                AND attempt.conversation_id = $3::text::uuid
-                AND attempt.attempt_role = 'decision'
-                AND run.run_id <> $4::text::uuid
-              ORDER BY run.run_id DESC, attempt.decision_position DESC
-              LIMIT 1",
+              WHERE attempt.attempt_role IN ('decision', 'successor')
+              ORDER BY attempt.attempt_role = 'successor' DESC",
             &[
                 &claim.project_scope.owner_user_id.as_ref(),
                 &claim.project_scope.project_id.as_ref(),
@@ -344,16 +360,20 @@ async fn load_latest_attempt(
         )
         .await
         .map_err(complete_unavailable)?;
-    let Some(row) = row else {
+    let facts = rows
+        .iter()
+        .map(crate::agent_run_continuation::response_attempt_facts)
+        .collect::<Result<Vec<_>, _>>()?;
+    let Some(row) = storyos_core::latest_response_attempt(&facts).map(|index| &rows[index]) else {
         return Ok(None);
     };
     Ok(Some(LatestAttempt {
-        attempt_id: row.get(0),
-        binding_id: row.get(1),
-        dispatch_state: row.get(2),
-        payload: row.get(3),
-        run_id: row.get(4),
-        run_status: row.get(5),
+        attempt_id: row.get(6),
+        binding_id: row.get(7),
+        dispatch_state: row.get(8),
+        payload: row.get(9),
+        run_id: row.get(10),
+        run_status: row.get(11),
     }))
 }
 
@@ -382,3 +402,7 @@ fn block_labels(reason: ExpiryRebuildBlock) -> (&'static str, &'static str) {
         ),
     }
 }
+
+#[cfg(test)]
+#[path = "agent_run_expiry_tests.rs"]
+mod tests;

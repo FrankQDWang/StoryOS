@@ -3,25 +3,25 @@ use serde_json::{Value, json};
 use storyos_adapter_fake_destination::FakeDestination;
 use storyos_application::{
     AgentRunReadSelection, AgentRunReadStore, DestinationRequest, EditorSessionStore,
-    ModelProviderAdapter, ModelStreamSink, NoContractFaults, Observation, PreDispatchRefusal,
-    PreparedRequest, ProjectScope, complete_agent_run,
+    ModelProviderAdapter, ModelStreamSink, Observation, PreDispatchRefusal, PreparedRequest,
+    ProjectScope,
 };
-use storyos_core::{
-    ADVISORY_TEXT, AgentRunStatus, ContextSourceClass, DeploymentDestination, RESEARCH_TOOL_OFFER,
-};
+use storyos_core::{ADVISORY_TEXT, AgentRunStatus, ContextSourceClass, RESEARCH_TOOL_OFFER};
 
 use crate::PostgresProjectReader;
 use crate::shared_tests::agent_run_finish_rule::{complete, conversation_of};
-use crate::shared_tests::agent_run_retrieval::{adapter, broken_stream, destination, stored};
+use crate::shared_tests::agent_run_retrieval::{
+    broken_stream, complete_plan, input_text, plan, plan_run, stored,
+};
 use crate::shared_tests::agent_run_steering::{
     AuthorAction, AuthorAt, Moment, cancellation, queued, settle, steering,
 };
-use crate::shared_tests::agent_run_tool_exposure::finish_stream;
+use crate::shared_tests::agent_run_tool_exposure::{answer_stream, finish_stream};
 use crate::shared_tests::author_edit::AUTHOR_EDIT_TEST_LOCK;
 use crate::shared_tests::command_sequence_support::stores;
 use crate::shared_tests::create_volume_authority::{NamedEdit, apply_named_edit};
 use crate::shared_tests::json_row::json_of;
-use crate::shared_tests::model_gateway::{Admission, RuntimeClock, claim_run, queued_run};
+use crate::shared_tests::model_gateway::Admission;
 use crate::shared_tests::research_source::calls_stream;
 use crate::shared_tests::set_current_chapter_authority::open_session_request;
 
@@ -39,6 +39,24 @@ async fn sent(admin: &Client, run_id: &str) -> Value {
                FROM storyos.model_attempts,
                     LATERAL (SELECT (payload #>> '{wire,serialized_payload}')::jsonb) AS w(wire)
               WHERE run_id = $1::text::uuid AND attempt_role IN ('decision', 'rejected_create')",
+        &[&run_id],
+    )
+    .await
+}
+
+/// For each decision request of the Run on the Agent Plan route in the order of its creation: the
+/// prior response that it names, and the call of each function output that it sends.
+async fn continued(admin: &Client, run_id: &str) -> Value {
+    json_of(
+        admin,
+        "SELECT COALESCE(jsonb_agg(jsonb_build_array(wire->'previous_response_id',
+                      (SELECT jsonb_agg(item->'call_id') FROM jsonb_array_elements(wire->'input')
+                           AS item
+                        WHERE item->>'type' = 'function_call_output'))
+                      ORDER BY model_attempt_id), '[]')::text
+               FROM storyos.model_attempts,
+                    LATERAL (SELECT (payload #>> '{wire,serialized_payload}')::jsonb) AS w(wire)
+              WHERE run_id = $1::text::uuid AND attempt_role = 'decision'",
         &[&run_id],
     )
     .await
@@ -309,52 +327,6 @@ async fn a_new_transport_and_a_rebuilt_full_input_send_the_earlier_turns() {
     );
 }
 
-/// The Agent Plan route of the tests that read its requests.
-fn plan() -> DeploymentDestination {
-    DeploymentDestination::VolcengineAgentPlan {
-        qualification_authorization: None,
-    }
-}
-
-/// A queued Run of the author on the Agent Plan route, whose destination serves `replies` in order.
-async fn plan_run(
-    store: &PostgresProjectReader,
-    admin: &Client,
-    prefix: &str,
-    replies: Vec<String>,
-) -> (
-    ProjectScope,
-    String,
-    String,
-    tokio::task::JoinHandle<Vec<String>>,
-) {
-    let (base, served) = destination(replies).await;
-    let (scope, chapter_id, run_id) = queued_run(store, prefix, plan()).await;
-    admin
-        .execute(
-            "UPDATE storyos.processing_destination_identity_evidence_revisions
-                SET endpoint = $2
-              WHERE project_id = $1::text::uuid AND evidence_kind = 'volcengine_agent_plan_boundary'",
-            &[&scope.project_id.as_ref(), &base],
-        )
-        .await
-        .unwrap();
-    (scope, chapter_id, run_id, served)
-}
-
-/// Claims the Run and completes it on the Agent Plan route.
-async fn complete_plan(
-    store: &PostgresProjectReader,
-    admin: &Client,
-    scope: &ProjectScope,
-    run_id: &str,
-) {
-    let claim = claim_run(admin, scope.clone(), run_id.to_owned()).await;
-    complete_agent_run(store, &adapter(), &NoContractFaults, &RuntimeClock, &claim)
-        .await
-        .unwrap();
-}
-
 /// Admits a Run with `message` on the Agent Plan route in the Conversation of `first`, makes the
 /// last selected item of its record `count` tokens long, and completes the Run. The window after
 /// the output bound is 1,048,576 - 32,768 = 1,015,808 tokens. Returns the status, the refusal,
@@ -445,8 +417,9 @@ async fn a_full_input_with_the_earlier_turns_above_the_window_refuses_before_the
     );
 }
 
-/// ADR 0102: the final answer of a completed Run is an earlier turn also when the
-/// successor Model Attempt of an unknown continuation request holds its `finish` call.
+/// ADR 0088 and ADR 0102: the successor Model Attempt of an unknown continuation request holds
+/// the `finish` call of a completed Run. The next Run continues from the response of the
+/// successor, and a later full input sends that final answer as an earlier turn.
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
 async fn a_final_answer_on_a_successor_attempt_is_an_earlier_turn() {
@@ -458,46 +431,62 @@ async fn a_final_answer_on_a_successor_attempt_is_an_earlier_turn() {
         calls_stream("resp_491", &[("call_notes", "look_up_notes", "{}")]),
         broken_stream("resp_491c"),
         stored("resp_491c", "in_progress"),
-        finish_stream("resp_491s"),
+        answer_stream("resp_491s", "Mara is forty."),
         stored("resp_491c", "completed"),
+        finish_stream("resp_492"),
+        finish_stream("resp_495"),
     ];
     let (scope, chapter_id, first, served) = plan_run(&store, &admin, "491", replies).await;
     complete_plan(&store, &admin, &scope, &first).await;
-    // After the unknown create, the next Run refuses before the dispatch
-    // (`expiry_rebuild_unknown_create`) with no Model Attempt, and its record holds the earlier
-    // turns.
-    let second = Admission {
-        destination: plan(),
-        message: "Make Mara older.",
-        conversation: conversation_of("491"),
-        ..Default::default()
+    let mut runs = Vec::new();
+    for (message, prefix) in [("Make Mara older.", "492"), (FULL, "495")] {
+        let run_id = Admission {
+            destination: plan(),
+            message,
+            conversation: conversation_of("491"),
+            ..Default::default()
+        }
+        .admit(&store, &scope, &chapter_id, prefix)
+        .await;
+        complete_plan(&store, &admin, &scope, &run_id).await;
+        runs.push(run_id);
     }
-    .admit(&store, &scope, &chapter_id, "492")
-    .await;
-    complete_plan(&store, &admin, &scope, &second).await;
-    let earlier = json!([[&first, "author"], [&first, "answer"]]);
-    let refusal = json_of(
-        &admin,
-        "SELECT jsonb_build_array(status, settlement->>'capability',
-                (SELECT count(*) FROM storyos.model_attempts AS attempt
-                  WHERE attempt.run_id = run.run_id))::text
-           FROM storyos.agent_runs AS run WHERE run_id = $1::text::uuid",
-        &[&second],
-    )
-    .await;
+    let [second, full] = <[String; 2]>::try_from(runs).unwrap();
+    let earlier = json!([
+        [&first, "author"],
+        [&first, "answer"],
+        [&second, "author"],
+        [&second, "answer"]
+    ]);
+    let turns_text = "[turn 1]\nAuthor:\nHelp with this passage.\n\nAssistant:\nMara is forty.\n\n\
+                      [turn 2]\nAuthor:\nMake Mara older.\n\nAssistant:\nKeep it.";
 
+    let settled = "SELECT jsonb_agg(jsonb_build_array(status, settlement->>'capability')
+                                    ORDER BY run_id)::text
+                     FROM storyos.agent_runs WHERE run_id IN ($1::text::uuid, $2::text::uuid)";
+    assert_eq!(
+        json_of(&admin, settled, &[&second, &full]).await,
+        json!([["completed", null], ["completed", null]])
+    );
     assert_eq!(
         (
-            refusal,
-            recorded(&admin, &second).await,
-            served.await.unwrap().len()
+            continued(&admin, &second).await,
+            continued(&admin, &full).await,
+            recorded(&admin, &full).await,
+            input_text(&admin, &full).await.contains(turns_text),
         ),
         (
-            json!(["refused", "expiry_rebuild_unknown_create", 0]),
+            // The request names the response of the successor and gives its `finish` call the
+            // output of an earlier Run (ADR 0111).
+            json!([["resp_491s", ["call_finish_resp_491s"]]]),
+            // The full input names no prior response, so it sends the earlier turns.
+            json!([[null, null]]),
             json!([[0, &earlier]]),
-            5
+            // The first turn has the answer of the successor.
+            true,
         )
     );
+    assert_eq!(served.await.unwrap().len(), 7);
 }
 
 /// ADR 0102: a prior binding with no response reference sends the full input, so the

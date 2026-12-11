@@ -4,8 +4,8 @@ use storyos_application::{
 };
 use storyos_core::{
     ContinuationIdentity, ContinuationInputMapping, ContinuationMappingInput,
-    HOST_FAKE_MAPPING_REVISION, ModelRegistration, ToolExposure,
-    continuation_mapping_can_represent, map_continuation_input, model_registration,
+    HOST_FAKE_MAPPING_REVISION, ModelRegistration, ResponseAttemptFacts, ResponseAttemptRole,
+    ToolExposure, continuation_mapping_can_represent, map_continuation_input, model_registration,
 };
 
 pub(crate) struct ContinuationWire {
@@ -241,10 +241,35 @@ async fn load_prior_binding(
     claim: &ClaimedAgentRun,
     conversation_id: &str,
 ) -> Result<Option<LoadedPrior>, CompleteAgentRunError> {
-    let row = client
-        .query_opt(
+    // The facts of the candidates newest first: the bound Attempts of the Run of the request, and
+    // the Attempts of the last RunStep of the latest completed Run. Core selects (ADR 0102).
+    let rows = client
+        .query(
             concat!(
-                "SELECT attempt.continuation_binding_id::text, attempt.payload::text
+                "WITH latest_completed AS (
+               SELECT run.run_id, run.active_decision_position
+                 FROM storyos.agent_runs AS run
+                WHERE run.owner_user_id = $1::text::uuid AND run.project_id = $2::text::uuid
+                  AND run.conversation_id = $3::text::uuid AND run.status = 'completed'
+                  AND run.run_id <> $4::text::uuid
+                ORDER BY run.run_id DESC LIMIT 1)
+             SELECT attempt.attempt_role,
+                    attempt.continuation_binding_id IS NOT NULL
+                    AND attempt.dispatch_state = 'settled'
+                    -- A function request response has calls with no output outside its Run, but
+                    -- the response with the `finish` call that ended its Run gets an output for
+                    -- each call in the next Run (ADR 0111).
+                    AND (run.run_id = $4::text::uuid
+                         OR attempt.payload #>> '{decision,kind}' IS DISTINCT FROM 'tool_request'
+                         OR EXISTS (SELECT 1 FROM (",
+                crate::agent_run_final_answer::counted_finish_rows!("run"),
+                ") AS counted
+                                     WHERE counted.model_attempt_id = attempt.model_attempt_id)),
+                    run.run_id = $4::text::uuid, run.status = 'completed',
+                    attempt.decision_position = run.active_decision_position,
+                    attempt.dispatch_state = 'settled'
+                    AND NOT attempt.payload ?| array['rejection', 'submission'],
+                    attempt.model_attempt_id::text
                FROM storyos.model_attempts AS attempt
                JOIN storyos.agent_runs AS run
                  ON (run.owner_user_id, run.project_id, run.run_id) =
@@ -252,22 +277,14 @@ async fn load_prior_binding(
               WHERE attempt.owner_user_id = $1::text::uuid
                 AND attempt.project_id = $2::text::uuid
                 AND attempt.conversation_id = $3::text::uuid
-                -- A successor response continues only inside its own Run.
-                AND (attempt.attempt_role = 'decision'
-                     OR (attempt.attempt_role = 'successor' AND run.run_id = $4::text::uuid))
-                AND attempt.continuation_binding_id IS NOT NULL
-                AND attempt.dispatch_state = 'settled'
-                AND ((run.status = 'completed' AND run.run_id <> $4::text::uuid
-                      -- A function request response has calls with no output outside its Run,
-                      -- but the response with the `finish` call that ended its Run gets an
-                      -- output for each call in the next Run (ADR 0111).
-                      AND (attempt.payload #>> '{decision,kind}' IS DISTINCT FROM 'tool_request'
-                           OR EXISTS (SELECT 1 FROM (",
-                crate::agent_run_final_answer::counted_finish_rows!("run"),
-                ") AS counted
-                                       WHERE counted.model_attempt_id = attempt.model_attempt_id)))
-                     OR run.run_id = $4::text::uuid)
-              ORDER BY run.run_id DESC, attempt.decision_position DESC LIMIT 1"
+                AND attempt.attempt_role IN ('decision', 'successor')
+                AND ((run.run_id = $4::text::uuid
+                      AND attempt.continuation_binding_id IS NOT NULL
+                      AND attempt.dispatch_state = 'settled')
+                     OR (run.run_id, attempt.decision_position) IN (
+                          SELECT run_id, active_decision_position FROM latest_completed))
+              ORDER BY run.run_id DESC, attempt.decision_position DESC,
+                       attempt.attempt_role = 'successor' DESC"
             ),
             &[
                 &claim.project_scope.owner_user_id.as_ref(),
@@ -278,18 +295,40 @@ async fn load_prior_binding(
         )
         .await
         .map_err(|error| CompleteAgentRunError::Unavailable(Box::new(error)))?;
-    let Some(row) = row else {
+    let facts = rows
+        .iter()
+        .map(response_attempt_facts)
+        .collect::<Result<Vec<_>, _>>()?;
+    let Some(row) = storyos_core::prior_response_attempt(&facts).map(|index| &rows[index]) else {
         return Ok(None);
     };
-    let binding_id: String = row.get(0);
-    let payload: serde_json::Value = serde_json::from_str(&row.get::<_, String>(1))
+    let attempt_id: &str = row.get(/*idx*/ 6);
+    let row = client
+        .query_one(
+            "SELECT continuation_binding_id::text, (payload->'produced_binding')::text
+               FROM storyos.model_attempts
+              WHERE owner_user_id = $1::text::uuid AND project_id = $2::text::uuid
+                AND model_attempt_id = $3::text::uuid",
+            &[
+                &claim.project_scope.owner_user_id.as_ref(),
+                &claim.project_scope.project_id.as_ref(),
+                &attempt_id,
+            ],
+        )
+        .await
         .map_err(|error| CompleteAgentRunError::Unavailable(Box::new(error)))?;
-    let Some(identity) = payload.get("produced_binding").and_then(parse_identity) else {
+    let binding_id: String = row.get(/*idx*/ 0);
+    let Some(produced) = row.get::<_, Option<&str>>(/*idx*/ 1) else {
+        return Ok(None);
+    };
+    let produced: serde_json::Value = serde_json::from_str(produced)
+        .map_err(|error| CompleteAgentRunError::Unavailable(Box::new(error)))?;
+    let Some(identity) = parse_identity(&produced) else {
         return Ok(None);
     };
     let confirmed_unusable = matches!(
-        payload
-            .pointer("/produced_binding/reference_condition")
+        produced
+            .get("reference_condition")
             .and_then(serde_json::Value::as_str),
         Some("confirmed_expired" | "confirmed_unusable")
     );
@@ -298,6 +337,31 @@ async fn load_prior_binding(
         identity,
         confirmed_unusable,
     }))
+}
+
+/// The Core facts of a stored decision or successor Attempt. The row starts with its role,
+/// whether it is bound, of the Run of the request, of a completed Run, at the last RunStep, and
+/// whether it responded.
+pub(crate) fn response_attempt_facts(
+    row: &tokio_postgres::Row,
+) -> Result<ResponseAttemptFacts, CompleteAgentRunError> {
+    let role = match row.get::<_, &str>(/*idx*/ 0) {
+        "decision" => ResponseAttemptRole::Decision,
+        "successor" => ResponseAttemptRole::Successor,
+        _ => {
+            return Err(crate::agent_run_work::complete_unavailable(
+                std::io::Error::other("The role of a response Attempt is unknown"),
+            ));
+        }
+    };
+    Ok(ResponseAttemptFacts {
+        role,
+        bound: row.get(/*idx*/ 1),
+        own_run: row.get(/*idx*/ 2),
+        run_completed: row.get(/*idx*/ 3),
+        last_run_step: row.get(/*idx*/ 4),
+        responded: row.get(/*idx*/ 5),
+    })
 }
 
 fn identity_value(identity: &ContinuationIdentity) -> serde_json::Value {

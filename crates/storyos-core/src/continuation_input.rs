@@ -143,6 +143,60 @@ pub fn continuation_boundary_matches(
         && current.compatibility == prior.compatibility
 }
 
+/// The role of a Model Attempt that can hold the response of a RunStep.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ResponseAttemptRole {
+    Decision,
+    /// The one successor of an unknown decision Attempt (ADR 0088).
+    Successor,
+}
+
+/// The stored facts of one decision or successor Model Attempt of the Conversation.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ResponseAttemptFacts {
+    pub role: ResponseAttemptRole,
+    /// The Attempt has a Model Continuation Binding: it settled a complete response.
+    pub bound: bool,
+    /// The Attempt is of the Run of the request.
+    pub own_run: bool,
+    pub run_completed: bool,
+    pub last_run_step: bool,
+    /// The Attempt settled a model response that the Host received: no rejection and no
+    /// request that was not sent.
+    pub responded: bool,
+}
+
+/// Whether the Attempt holds the response of its RunStep (ADR 0088). A decision Attempt holds its
+/// response. A successor that responded holds the response in place of its predecessor in its own
+/// Run, and in a later Run only when it settled the last response of a completed Run.
+fn holds_step_response(attempt: &ResponseAttemptFacts) -> bool {
+    match attempt.role {
+        ResponseAttemptRole::Decision => true,
+        ResponseAttemptRole::Successor => {
+            attempt.responded
+                && (attempt.own_run || (attempt.run_completed && attempt.last_run_step))
+        }
+    }
+}
+
+/// The first of `attempts`, newest first, that holds the response of its RunStep: the latest
+/// Attempt of the Conversation for the check before the dispatch.
+pub fn latest_response_attempt(attempts: &[ResponseAttemptFacts]) -> Option<usize> {
+    attempts.iter().position(holds_step_response)
+}
+
+/// The Attempt whose response a request continues from, of `attempts` newest first. In its own
+/// Run a request continues from the latest bound response. Across Runs it continues only from the
+/// last response of the latest completed Run, so when that response has no binding the request has
+/// no prior response and sends the earlier turns (ADR 0102).
+pub fn prior_response_attempt(attempts: &[ResponseAttemptFacts]) -> Option<usize> {
+    let index = attempts.iter().position(|attempt| match attempt.own_run {
+        true => attempt.bound,
+        false => attempt.run_completed && attempt.last_run_step && holds_step_response(attempt),
+    })?;
+    attempts[index].bound.then_some(index)
+}
+
 #[cfg(test)]
 #[path = "continuation_input_tests.rs"]
 mod tests;
