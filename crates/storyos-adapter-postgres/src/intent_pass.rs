@@ -406,7 +406,7 @@ pub(crate) async fn mark_due_when_needed(
 
 #[cfg(test)]
 #[path = "intent_pass_tests.rs"]
-mod tests;
+pub(crate) mod tests;
 
 #[cfg(test)]
 #[path = "intent_pass_start_tests.rs"]

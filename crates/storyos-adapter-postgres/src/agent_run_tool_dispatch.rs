@@ -80,7 +80,8 @@ impl ToolDispatchStore for PostgresProjectReader {
                     }
                     crate::agent_run_host_tool::execute(client, claim, &row, spec).await?;
                     // The settled output call of a background Run completed its Run (ADR 0094,
-                    // ADR 0101).
+                    // ADR 0101). Each other unresolved ToolCall of the Run gets its result in the
+                    // same transaction (#1814).
                     if matches!(
                         spec.operation,
                         storyos_core::ToolOperation::RecordMemoryObservations
@@ -88,6 +89,7 @@ impl ToolDispatchStore for PostgresProjectReader {
                             | storyos_core::ToolOperation::RecordCharacterIntent
                     ) && load_run_phase(client, claim).await?.settled()
                     {
+                        settle_after_completion(client, claim).await?;
                         return Ok(None);
                     }
                     continue;
@@ -361,6 +363,20 @@ impl PostgresProjectReader {
     }
 }
 
+/// Refuses each unresolved ToolCall of the completed Run with `run_completed`. Each one is
+/// `pending`: a Host ToolCall goes after the other ToolCalls of its response, so the output call
+/// ran after each of them had settled. No request sends these results, because the Run is
+/// complete.
+async fn settle_after_completion(
+    client: &crate::statement_cache::Client,
+    claim: &ClaimedAgentRun,
+) -> Result<(), CompleteAgentRunError> {
+    while let Some(row) = next_unresolved(client, claim).await? {
+        refuse(client, claim, &row, ToolCallState::Refused, "run_completed").await?;
+    }
+    Ok(())
+}
+
 async fn record_exchange(
     client: &crate::statement_cache::Client,
     claim: &ClaimedAgentRun,
@@ -419,3 +435,7 @@ pub(crate) fn settled_attempt(row: &ToolCallRow, settlement: &str, outcome: Valu
 #[cfg(test)]
 #[path = "agent_run_tool_dispatch_tests.rs"]
 pub(crate) mod tests;
+
+#[cfg(test)]
+#[path = "agent_run_tool_dispatch_completion_tests.rs"]
+mod completion_tests;

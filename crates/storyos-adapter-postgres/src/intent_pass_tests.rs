@@ -24,7 +24,7 @@ use crate::shared_tests::memory_entries::{archived_rows, write_versions};
 use crate::shared_tests::model_gateway::RuntimeClock;
 
 /// A consolidation create of the character `title` with `text`.
-pub(super) fn character(title: &str, text: &str) -> Value {
+pub(crate) fn character(title: &str, text: &str) -> Value {
     json!({
         "action": "create", "entry": null, "entries": null, "type": "character", "title": title,
         "description": "船夫。", "text": text, "observations": [1], "reason": null
@@ -46,7 +46,7 @@ pub(super) fn with_calls(text: &str, calls: &[Value]) -> String {
 }
 
 /// Settles one capture and one consolidation pass of `operations` in the Project of `scope`.
-pub(super) async fn consolidate(
+pub(crate) async fn consolidate(
     store: &PostgresProjectReader,
     admin: &Client,
     scope: &ProjectScope,
@@ -60,7 +60,7 @@ pub(super) async fn consolidate(
 
 /// Makes each due row of the schedule not due, except the intent pass row of the Project, so that
 /// the claim can take only that row. The due time of that row stays as the settlement wrote it.
-pub(super) async fn claim(
+pub(crate) async fn claim(
     store: &PostgresProjectReader,
     admin: &Client,
     scope: &ProjectScope,
@@ -102,7 +102,7 @@ pub(super) async fn make_due(admin: &Client, scope: &ProjectScope) {
 
 /// Moves the start of each pass of the Project and the due time of its intent pass row back by
 /// more than the interval of the rate, as if that time went by.
-pub(super) async fn age(admin: &Client, scope: &ProjectScope) {
+pub(crate) async fn age(admin: &Client, scope: &ProjectScope) {
     for table in [
         "intent_passes SET started_at = started_at",
         "memory_work_schedules SET due_at = due_at",
@@ -275,7 +275,7 @@ async fn changed_at(
 
 /// A Project with a Chapter that has text, a second empty Chapter, an entry of the author of
 /// another type, and the source of its completed Run of the author.
-async fn source_project(
+pub(crate) async fn source_project(
     store: &PostgresProjectReader,
     admin: &Client,
     lead: &str,
