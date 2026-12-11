@@ -1,6 +1,5 @@
 import type { EditorWorkspace, JournalSnapshot, JournalSubmissionGroup } from "./editor-types.ts";
 import { digestJournalValue, hasCurrentSubmissionShape, readJournalSnapshot, validateJournalSnapshot } from "./local-edit-journal.ts";
-import { flattenChapterBody } from "./manuscript-doc.ts";
 import { MAX_WORKING_JOURNAL_ITEMS } from "./journal-working-set.ts";
 import { hasVersion5Request } from "./journal-version-5-upgrade.ts";
 import { earlierJournalKey, readRecoveryDispositions, recoveryKey, recoveryPrefix, recoveryMaterial, recoveryRequest as result, RECOVERY_PAGE_SIZE, type EarlierJournalText, type LocalRecoveryMaterial } from "./local-recovery-record.ts";
@@ -55,7 +54,7 @@ function withoutWorkingIndex(row: object | undefined) {
 /**
  * Tells if a retained row binds its source (#1775). The row must equal the group, the records, and the chains of the
  * Journal, which do not change after the group needs reconfirmation, and the patch of its last record must have the
- * digest of its text.
+ * digest of its text. The list makes the blocks from the text, so the stored blocks are not checked.
  */
 async function retainedRowBindsItsSource(workspace: EditorWorkspace, item: LocalRecoveryMaterial): Promise<boolean> {
   const transaction = workspace.database.transaction(["submission_groups", "intents", "payload_chains"]);
@@ -74,7 +73,7 @@ async function retainedRowBindsItsSource(workspace: EditorWorkspace, item: Local
   return group !== undefined && equal(withoutWorkingIndex(item.group), withoutWorkingIndex(group))
     && equal(item.records.map(withoutWorkingIndex), records.map(withoutWorkingIndex))
     && equal(item.chains.map(withoutWorkingIndex), chains.map(withoutWorkingIndex))
-    && patch !== undefined && flattenChapterBody(item.blocks) === item.text
+    && patch !== undefined
     && equal(await digestJournalValue(item.text, workspace.cryptoImpl), patch.resulting_payload_digest);
 }
 
@@ -106,7 +105,10 @@ export async function readLocalRecovery(workspace: EditorWorkspace, after?: Reco
         throw new Error("Local recovery record is corrupt");
       }
     }
-    retained.push(...shown);
+    // The digest of a patch binds only the text, and the base of a chain can move after the group leaves the working
+    // set. Thus the list gives one paragraph of the bound text, and no stored block (#1775).
+    retained.push(...shown.map((item) => item.disposition === "retained_from_earlier_journal" ? item
+      : { ...item, blocks: [{ manuscript_block_id: "journal-checkpoint", block_kind: "paragraph" as const, text: item.text }] }));
     if (page.length < limit) break;
     cursor = page.at(-1);
   }

@@ -222,6 +222,10 @@ async function retainedRecoveryRow(workspace: EditorWorkspace, partitionId: stri
   return row;
 }
 
+/** A row as the recovery list gives it: its blocks are one paragraph of its text (#1775). */
+const listedRow = (row: { value: { text: string } }) => ({ ...row.value,
+  blocks: [{ manuscript_block_id: "journal-checkpoint", block_kind: "paragraph", text: row.value.text }] });
+
 it("skips a retained recovery record of a Draft retry of an earlier client and keeps the other records", async () => {
   const test = await openJournalAppendTestWorkspace();
   try {
@@ -231,7 +235,7 @@ it("skips a retained recovery record of a Draft retry of an earlier client and k
     const draft = await retainedRecoveryRow(test.workspace, "018f0000-0000-7001-8000-000000172401",
       (body) => ({ ...body, retry_source: { kind: "draft_retry" } }));
     const current = await retainedRecoveryRow(test.workspace, "018f0000-0000-7001-8000-000000172402", (body) => body);
-    expect(await readLocalRecovery(test.workspace)).toEqual([current.value]);
+    expect(await readLocalRecovery(test.workspace)).toEqual([listedRow(current)]);
     expect(await requestResult(metadata().get(draft.key))).toEqual(draft);
   } finally { await test.close(); }
 });
@@ -253,7 +257,7 @@ it("reads a full page of local recovery after a retained Draft retry record of a
     }
 
     const page = await readLocalRecovery(test.workspace);
-    expect(page).toEqual(currents.map((row) => row.value));
+    expect(page).toEqual(currents.map(listedRow));
     expect(await readLocalRecovery(test.workspace, page.at(-1))).toEqual([]);
     expect(await requestResult(metadata().get(draft.key))).toEqual(draft);
   } finally { await test.close(); }

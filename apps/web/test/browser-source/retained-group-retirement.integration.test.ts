@@ -66,14 +66,18 @@ async function readers(workspace: EditorWorkspace) {
     working: snapshot.groups.some((group) => group.journal_submission_group_id === kept) };
 }
 
-/** Writes each change of the retained row in turn, runs `read`, and writes the row back. Gives each failure of `read`. */
-async function withChangedRows(workspace: EditorWorkspace, read: () => Promise<unknown>) {
-  const failures: string[] = [];
-  for (const change of changes) failures.push(await withChangedRow(workspace, change, read));
-  return failures;
+/** Writes each change of the retained row in turn, runs `read`, and writes the row back. Gives each result of `read`. */
+async function withChangedRows(workspace: EditorWorkspace, read: () => Promise<unknown>, list = changes) {
+  const results: unknown[] = [];
+  for (const change of list) results.push(await withChangedRow(workspace, change, read));
+  return results;
 }
 
-/** Writes `change` of the retained row, runs `read`, and writes the row back. Gives the failure of `read`. */
+/** The rows as the recovery list gives them: one paragraph of the bound text, and no stored block. */
+const listed = (rows: LocalRecoveryMaterial[] | undefined) => (rows ?? []).map((row) =>
+  ({ ...row, blocks: [{ manuscript_block_id: "journal-checkpoint", block_kind: "paragraph", text: row.text }] }));
+
+/** Writes `change` of the retained row, runs `read`, and writes the row back. Gives the result or the failure of `read`. */
 async function withChangedRow(workspace: EditorWorkspace, change: (row: LocalRecoveryMaterial) => LocalRecoveryMaterial,
   read: () => Promise<unknown>) {
   const store = () => workspace.database.transaction("metadata", "readwrite").objectStore("metadata");
@@ -82,7 +86,7 @@ async function withChangedRow(workspace: EditorWorkspace, change: (row: LocalRec
     { key: string; value: LocalRecoveryMaterial }[];
   await requestResult(store().put({ key: row!.key, value: change(row!.value) }));
   try {
-    return await read().then(() => "no failure", (error: Error) => error.message);
+    return await read().then((value) => value, (error: Error) => error.message);
   } finally {
     await requestResult(store().put(row!));
   }
@@ -122,8 +126,12 @@ const otherCheckpoint = (row: LocalRecoveryMaterial) => ({ ...row, chains: row.c
   checkpoint_ref: { ...chain.checkpoint_ref, materialized_payload_digest: row.records[0]!.payload_digest } })) });
 // The chain of the group is in the row two times.
 const twoChains = (row: LocalRecoveryMaterial) => ({ ...row, chains: [...row.chains, ...row.chains] });
-const changes = [shorterText, otherBlocks, shorterTextAndBlocks, otherLastRecord, otherReason, otherRecordTime,
-  otherCheckpoint, twoChains];
+const changes = [shorterText, shorterTextAndBlocks, otherLastRecord, otherReason, otherRecordTime, otherCheckpoint,
+  twoChains];
+// Only the blocks change: their text, or the kind of a block.
+const headingBlocks = (row: LocalRecoveryMaterial) =>
+  ({ ...row, blocks: row.blocks.map((block) => ({ ...block, block_kind: "heading" as const })) });
+const blockChanges = [otherBlocks, headingBlocks];
 
 /** The same Journal in another Editor Session, with its own empty partition. */
 const otherSession = (workspace: EditorWorkspace): EditorWorkspace => ({ ...workspace,
@@ -148,6 +156,9 @@ it("retires a group whose local recovery the author kept with the collected grou
   const beforeInSecond = await readLocalRecovery(otherSession(workspace.workspace()));
   // The copy has the value of the row that the Journal read checked, under the key of another group.
   const copied = await withCopiedRow(workspace.workspace(), () => readLocalRecovery(workspace.workspace()));
+  const blocksBefore = await withChangedRows(workspace.workspace(), () => readers(workspace.workspace()), blockChanges);
+  const blocksBeforeInSecond = await withChangedRows(workspace.workspace(),
+    () => readLocalRecovery(otherSession(workspace.workspace())), blockChanges);
   const damagedBeforeInSecond = await withChangedRows(workspace.workspace(),
     () => readLocalRecovery(otherSession(workspace.workspace())));
 
@@ -160,6 +171,8 @@ it("retires a group whose local recovery the author kept with the collected grou
   const second = otherSession(workspace.workspace());
   const afterInSecond = await readLocalRecovery(second);
   const damagedAfterInSecond = await withChangedRows(workspace.workspace(), () => readLocalRecovery(second));
+  const blocksAfter = await withChangedRows(workspace.workspace(), async () =>
+    [await readLocalRecovery(workspace.workspace()), await readLocalRecovery(second)], blockChanges);
 
   // The kept group leaves with the first collected group, at the first input of the second batch.
   expect({ afterFirst, journal }).toEqual({ afterFirst: [2, 1],
@@ -168,12 +181,18 @@ it("retires a group whose local recovery the author kept with the collected grou
   // Each reader gives the kept text before and after the group left. The Journal reads the row of a group in its
   // working set; `readLocalRecovery` reads each row. A changed row is refused before and after.
   expect(before).toMatchObject({ working: true, read: [{ disposition: "retained_for_manual_reentry", text: "Base!" }] });
-  expect(before.validated).toEqual(before.read);
+  expect(before.read).toEqual(listed(before.validated));
   expect(after).toEqual({ validated: [], read: before.read, working: false });
   expect([beforeInSecond, afterInSecond]).toEqual([before.read, before.read]);
   const corrupt = changes.map(() => "Local recovery record is corrupt");
   expect({ damagedBefore, damagedBeforeInSecond, damagedAfter, damagedAfterInSecond }).toEqual({
     damagedBefore: corrupt, damagedBeforeInSecond: corrupt, damagedAfter: corrupt, damagedAfterInSecond: corrupt });
+  // The Journal read checks the blocks of a row of its working set. The list gives no stored block, so a changed block
+  // reaches no reader.
+  expect({ blocksBefore, blocksBeforeInSecond, blocksAfter }).toEqual({
+    blocksBefore: blockChanges.map(() => "Local recovery record is corrupt"),
+    blocksBeforeInSecond: blockChanges.map(() => before.read),
+    blocksAfter: blockChanges.map(() => [before.read, before.read]) });
 }, 60_000);
 
 it("reads no retained row of a group that left the working set at each read of the Journal", async () => {
