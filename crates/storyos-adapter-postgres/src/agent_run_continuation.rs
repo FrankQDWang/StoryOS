@@ -252,9 +252,9 @@ async fn load_prior_binding(
               WHERE attempt.owner_user_id = $1::text::uuid
                 AND attempt.project_id = $2::text::uuid
                 AND attempt.conversation_id = $3::text::uuid
-                -- A successor response continues only inside its own Run.
-                AND (attempt.attempt_role = 'decision'
-                     OR (attempt.attempt_role = 'successor' AND run.run_id = $4::text::uuid))
+                -- A successor response continues inside its own Run, and after its Run
+                -- completed (ADR 0088).
+                AND attempt.attempt_role IN ('decision', 'successor')
                 AND attempt.continuation_binding_id IS NOT NULL
                 AND attempt.dispatch_state = 'settled'
                 AND ((run.status = 'completed' AND run.run_id <> $4::text::uuid

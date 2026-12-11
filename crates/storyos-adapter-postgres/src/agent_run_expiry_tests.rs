@@ -1,0 +1,242 @@
+//! The check before the dispatch of the next Run of a Conversation, after the successor Model
+//! Attempt of an unknown create (ADR 0088).
+
+use crate::statement_cache::Client;
+use serde_json::{Value, json};
+use storyos_adapter_volcengine_responses::AgentPlanExchange;
+use storyos_application::{
+    DestinationRequest, ModelProviderAdapter, ModelStreamSink, NoContractFaults, Observation,
+    PreDispatchRefusal, PreparedRequest, ProjectScope, complete_agent_run,
+};
+use storyos_core::ModelAdapter;
+
+use crate::PostgresProjectReader;
+use crate::shared_tests::agent_run_finish_rule::conversation_of;
+use crate::shared_tests::agent_run_retrieval::{
+    adapter, broken_stream, complete_plan, plan, plan_run, stored,
+};
+use crate::shared_tests::agent_run_steering::Creates;
+use crate::shared_tests::agent_run_tool_exposure::finish_stream;
+use crate::shared_tests::author_edit::AUTHOR_EDIT_TEST_LOCK;
+use crate::shared_tests::command_sequence_support::stores;
+use crate::shared_tests::json_row::json_of;
+use crate::shared_tests::model_gateway::{Admission, RuntimeClock, claim_run};
+use crate::shared_tests::research_source::calls_stream;
+
+/// The status and the refusal of the Run, the role of each Model Attempt of the Run in the order of
+/// its creation and whether it has a continuation binding, and the prior response that each
+/// decision request names.
+async fn outcome(admin: &Client, run_id: &str) -> Value {
+    json_of(
+        admin,
+        "SELECT jsonb_build_array(status, settlement->>'capability',
+                (SELECT COALESCE(jsonb_agg(jsonb_build_array(attempt.attempt_role,
+                                             attempt.continuation_binding_id IS NOT NULL)
+                                           ORDER BY attempt.model_attempt_id), '[]')
+                   FROM storyos.model_attempts AS attempt WHERE attempt.run_id = run.run_id),
+                (SELECT COALESCE(jsonb_agg((attempt.payload #>> '{wire,serialized_payload}')::jsonb
+                                             ->'previous_response_id'
+                                           ORDER BY attempt.model_attempt_id), '[]')
+                   FROM storyos.model_attempts AS attempt
+                  WHERE attempt.run_id = run.run_id AND attempt.attempt_role = 'decision'))::text
+           FROM storyos.agent_runs AS run WHERE run_id = $1::text::uuid",
+        &[&run_id],
+    )
+    .await
+}
+
+/// Admits a Run with `message` in the Conversation of `first` on the Agent Plan route.
+async fn next_run(
+    store: &PostgresProjectReader,
+    (scope, chapter_id): (&ProjectScope, &str),
+    first: &str,
+    prefix: &str,
+) -> String {
+    Admission {
+        destination: plan(),
+        message: "Make Mara older.",
+        conversation: conversation_of(first),
+        ..Default::default()
+    }
+    .admit(store, scope, chapter_id, prefix)
+    .await
+}
+
+/// The answer of the route to a request that it rejects.
+fn bad_request() -> String {
+    let body = r#"{"error":{"code":"InvalidParameter","message":"The request is not valid."}}"#;
+    format!(
+        "HTTP/1.1 400 Bad Request\r\ncontent-type: application/json\r\ncontent-length: {}\r\n\
+         connection: close\r\n\r\n{body}",
+        body.len()
+    )
+}
+
+/// The Agent Plan adapter, which refuses the Create request `refused` (counted from 1) before
+/// its dispatch.
+struct RefuseCreate {
+    refused: usize,
+    creates: Creates,
+}
+
+impl ModelProviderAdapter for RefuseCreate {
+    const ADAPTERS: &'static [ModelAdapter] = &[ModelAdapter::VolcengineAgentPlanResponses];
+    type Prepared = AgentPlanExchange;
+
+    async fn prepare(
+        &self,
+        request: &DestinationRequest,
+    ) -> Result<PreparedRequest<AgentPlanExchange>, PreDispatchRefusal> {
+        if self.creates.count(request) == Some(self.refused) {
+            return Err(PreDispatchRefusal::UnsupportedRequest);
+        }
+        adapter().prepare(request).await
+    }
+
+    async fn exchange(
+        &self,
+        prepared: AgentPlanExchange,
+        sink: &mut impl ModelStreamSink,
+    ) -> Observation {
+        adapter().exchange(prepared, sink).await
+    }
+}
+
+/// Each of two Runs loses the create of its first request, and its successor holds the `finish`
+/// call. Each next Run continues from the response of the successor of the Run before it.
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn each_next_run_continues_from_the_successor_that_completed_the_run_before_it() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, admin) = stores().await;
+    let replies = vec![
+        broken_stream("resp_496"),
+        stored("resp_496", "in_progress"),
+        finish_stream("resp_496s"),
+        stored("resp_496", "completed"),
+        broken_stream("resp_497"),
+        stored("resp_497", "in_progress"),
+        finish_stream("resp_497s"),
+        stored("resp_497", "completed"),
+        finish_stream("resp_498"),
+    ];
+    let (scope, chapter_id, first, served) = plan_run(&store, &admin, "496", replies).await;
+    complete_plan(&store, &admin, &scope, &first).await;
+    let project = (&scope, chapter_id.as_str());
+    let second = next_run(&store, project, "496", "497").await;
+    complete_plan(&store, &admin, &scope, &second).await;
+    let third = next_run(&store, project, "496", "498").await;
+    complete_plan(&store, &admin, &scope, &third).await;
+
+    assert_eq!(
+        (
+            outcome(&admin, &second).await,
+            outcome(&admin, &third).await
+        ),
+        (
+            // The lost create, its retrieval, its successor, and the late retrieval.
+            json!([
+                "completed",
+                null,
+                [
+                    ["decision", false],
+                    ["retrieval", false],
+                    ["successor", true],
+                    ["late_retrieval", false]
+                ],
+                ["resp_496s"]
+            ]),
+            json!(["completed", null, [["decision", true]], ["resp_497s"]]),
+        )
+    );
+    assert_eq!(served.await.unwrap().len(), 9);
+}
+
+/// The successor of a completed Run gives no complete response, so the latest response of the
+/// Conversation stays unknown, and the next Run refuses before the dispatch.
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn a_successor_with_no_complete_response_keeps_the_refusal_of_an_unknown_create() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, admin) = stores().await;
+    let replies = vec![
+        broken_stream("resp_499"),
+        stored("resp_499", "in_progress"),
+        bad_request(),
+        stored("resp_499", "in_progress"),
+    ];
+    let (scope, chapter_id, first, served) = plan_run(&store, &admin, "499", replies).await;
+    complete_plan(&store, &admin, &scope, &first).await;
+    let second = next_run(&store, (&scope, &chapter_id), "499", "49a").await;
+    complete_plan(&store, &admin, &scope, &second).await;
+
+    assert_eq!(
+        (
+            outcome(&admin, &first).await,
+            outcome(&admin, &second).await
+        ),
+        (
+            json!([
+                "completed",
+                null,
+                [
+                    ["decision", false],
+                    ["retrieval", false],
+                    ["successor", false],
+                    ["late_retrieval", false]
+                ],
+                [null]
+            ]),
+            json!(["refused", "expiry_rebuild_unknown_create", [], []]),
+        )
+    );
+    assert_eq!(served.await.unwrap().len(), 4);
+}
+
+/// The successor gives a complete function request, and the Run refuses before the request of
+/// its next RunStep. The Run did not complete, so the next Run refuses before the dispatch.
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn a_successor_of_a_run_that_did_not_complete_keeps_the_refusal_of_an_unknown_create() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, admin) = stores().await;
+    let replies = vec![
+        broken_stream("resp_49b"),
+        stored("resp_49b", "in_progress"),
+        calls_stream("resp_49bs", &[("call_notes", "look_up_notes", "{}")]),
+        stored("resp_49b", "in_progress"),
+    ];
+    let (scope, chapter_id, first, served) = plan_run(&store, &admin, "49b", replies).await;
+    let claim = claim_run(&admin, scope.clone(), first.clone()).await;
+    let refusing = RefuseCreate {
+        refused: 3,
+        creates: Creates::default(),
+    };
+    complete_agent_run(&store, &refusing, &NoContractFaults, &RuntimeClock, &claim)
+        .await
+        .unwrap();
+    let second = next_run(&store, (&scope, &chapter_id), "49b", "49c").await;
+    complete_plan(&store, &admin, &scope, &second).await;
+
+    assert_eq!(
+        (
+            outcome(&admin, &first).await,
+            outcome(&admin, &second).await
+        ),
+        (
+            json!([
+                "refused",
+                "destination_request_unsupported",
+                [
+                    ["decision", false],
+                    ["retrieval", false],
+                    ["successor", true],
+                    ["late_retrieval", false]
+                ],
+                [null]
+            ]),
+            json!(["refused", "expiry_rebuild_unknown_create", [], []]),
+        )
+    );
+    assert_eq!(served.await.unwrap().len(), 4);
+}

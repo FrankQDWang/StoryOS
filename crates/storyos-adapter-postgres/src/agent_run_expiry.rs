@@ -331,9 +331,15 @@ async fn load_latest_attempt(
               WHERE attempt.owner_user_id = $1::text::uuid
                 AND attempt.project_id = $2::text::uuid
                 AND attempt.conversation_id = $3::text::uuid
-                AND attempt.attempt_role = 'decision'
+                -- The successor that settled the last response of a completed Run holds the
+                -- latest response of that Run (ADR 0088).
+                AND (attempt.attempt_role = 'decision'
+                     OR (attempt.attempt_role = 'successor'
+                         AND attempt.continuation_binding_id IS NOT NULL
+                         AND run.status = 'completed'))
                 AND run.run_id <> $4::text::uuid
-              ORDER BY run.run_id DESC, attempt.decision_position DESC
+              ORDER BY run.run_id DESC, attempt.decision_position DESC,
+                       attempt.attempt_role = 'successor' DESC
               LIMIT 1",
             &[
                 &claim.project_scope.owner_user_id.as_ref(),
@@ -382,3 +388,7 @@ fn block_labels(reason: ExpiryRebuildBlock) -> (&'static str, &'static str) {
         ),
     }
 }
+
+#[cfg(test)]
+#[path = "agent_run_expiry_tests.rs"]
+mod tests;

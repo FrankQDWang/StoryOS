@@ -1,11 +1,15 @@
 //! The shared test support from `agent_run_retrieval_tests.rs`.
 
-use crate::shared_tests::model_gateway::queued_run_offering;
+use crate::PostgresProjectReader;
+use crate::shared_tests::model_gateway::{
+    RuntimeClock, claim_run, queued_run, queued_run_offering,
+};
 use crate::statement_cache::Client;
 use storyos_adapter_volcengine_responses::{AgentPlanExchange, AgentPlanResponses};
 use storyos_application::{
     CredentialReference, CredentialResolver, DestinationRequest, ModelProviderAdapter,
-    ModelStreamSink, Observation, PreDispatchRefusal, PreparedRequest, ResolvedCredential,
+    ModelStreamSink, NoContractFaults, Observation, PreDispatchRefusal, PreparedRequest,
+    ProjectScope, ResolvedCredential, complete_agent_run,
 };
 use storyos_core::{DeploymentDestination, ModelAdapter, RESEARCH_TOOL_OFFER, ResearchToolOffer};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -204,4 +208,50 @@ pub(crate) async fn recovery(admin: &Client, run_id: &str) -> [Option<String>; 7
         .await
         .unwrap();
     [0, 1, 2, 3, 4, 5, 6].map(|index| row.get(index))
+}
+
+/// The Agent Plan route of the tests that read its requests.
+pub(crate) fn plan() -> DeploymentDestination {
+    DeploymentDestination::VolcengineAgentPlan {
+        qualification_authorization: None,
+    }
+}
+
+/// A queued Run of the author on the Agent Plan route, whose destination serves `replies` in order.
+pub(crate) async fn plan_run(
+    store: &PostgresProjectReader,
+    admin: &Client,
+    prefix: &str,
+    replies: Vec<String>,
+) -> (
+    ProjectScope,
+    String,
+    String,
+    tokio::task::JoinHandle<Vec<String>>,
+) {
+    let (base, served) = destination(replies).await;
+    let (scope, chapter_id, run_id) = queued_run(store, prefix, plan()).await;
+    admin
+        .execute(
+            "UPDATE storyos.processing_destination_identity_evidence_revisions
+                SET endpoint = $2
+              WHERE project_id = $1::text::uuid AND evidence_kind = 'volcengine_agent_plan_boundary'",
+            &[&scope.project_id.as_ref(), &base],
+        )
+        .await
+        .unwrap();
+    (scope, chapter_id, run_id, served)
+}
+
+/// Claims the Run and completes it on the Agent Plan route.
+pub(crate) async fn complete_plan(
+    store: &PostgresProjectReader,
+    admin: &Client,
+    scope: &ProjectScope,
+    run_id: &str,
+) {
+    let claim = claim_run(admin, scope.clone(), run_id.to_owned()).await;
+    complete_agent_run(store, &adapter(), &NoContractFaults, &RuntimeClock, &claim)
+        .await
+        .unwrap();
 }
