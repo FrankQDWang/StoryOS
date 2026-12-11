@@ -154,7 +154,8 @@ const CHALLENGE_ROUTES: Record<string, string> = {
  * revision. `renameElsewhere` is a rename of the Project in another tab. `switchElsewhere` is a switch to Chapter A in
  * another tab, so the Session base follows the switch. `failNext(names)` answers the next request of each given name
  * with a 503 problem. `omitFromNextList()` gives the next list read with no Project, as after a deletion in another
- * tab. `releaseOnly(names)` releases only the held requests of the given names. With `proposalResult`,
+ * tab. `releaseOnly(names)` releases only the held requests of the given names. `requestsEnded(count)` resolves when
+ * `count` requests started and no request is in flight. With `proposalResult`,
  * the Run of the Conversation has a Proposal result with a change in Chapter A. With `locationB`, it also has a
  * Proposal result with a change in Chapter B, which the open suggestions of Chapter B list. With `third`, the Project also has
  * Chapter C. After `earlierChapterB(true)`, a Chapter B read gives the text of an earlier Revision. With
@@ -197,6 +198,8 @@ function fakeServer({ reads, commands = [], proposals = false, acceptance = "ref
   const failing = new Set<string>();
   let omitList = false;
   const held: { name: string; resolve: () => void }[] = [];
+  // Each wait for the end of the requests up to a count.
+  const endWaits: { count: number; resolve: () => void }[] = [];
   // The Idempotency-Key of each Author Edit that went out.
   const authorEditKeys: string[] = [];
   let creations = 0;
@@ -522,6 +525,12 @@ function fakeServer({ reads, commands = [], proposals = false, acceptance = "ref
     } finally {
       log.active.set(name, log.active.get(name)! - 1);
       log.events.push(`end ${name}`);
+      if ([...log.active.values()].every((count) => count === 0)) {
+        for (const wait of endWaits.filter(({ count }) => log.started.length >= count)) {
+          endWaits.splice(endWaits.indexOf(wait), 1);
+          wait.resolve();
+        }
+      }
       if (armed?.trigger === name) {
         holding = new Set(armed.names);
         armed = undefined;
@@ -559,10 +568,15 @@ function fakeServer({ reads, commands = [], proposals = false, acceptance = "ref
     },
     inFlight: () => [...log.active].filter(([, count]) => count > 0).map(([name]) => name).sort(),
     count: (name: string) => log.started.filter((entry) => entry === name).length,
+    /** Resolves when `count` requests started and no request is in flight. */
+    requestsEnded: (count: number) => new Promise<void>((resolve) => { endWaits.push({ count, resolve }); }),
   };
 }
 
 const openDatabases = new Set<IDBDatabase>();
+// The end of each transaction that the page started on the Journal, in order.
+const journalTransactions: Promise<void>[] = [];
+let journalTransactionStarted = () => {};
 // Each Journal connection that the page closed.
 const closedDatabases = new Set<IDBDatabase>();
 const unmounts: (() => void)[] = [];
@@ -575,6 +589,15 @@ beforeEach(() => {
     request.addEventListener("success", () => {
       const database = request.result;
       trackDatabase(database, openDatabases);
+      const transaction = database.transaction.bind(database);
+      database.transaction = (...args: Parameters<IDBDatabase["transaction"]>) => {
+        const started = transaction(...args);
+        journalTransactions.push(new Promise((resolve) => {
+          for (const end of ["complete", "abort"]) started.addEventListener(end, () => { resolve(); });
+        }));
+        journalTransactionStarted();
+        return started;
+      };
       const close = database.close.bind(database);
       database.close = () => { closedDatabases.add(database); close(); };
     });
@@ -588,10 +611,19 @@ afterEach(async () => {
   history.replaceState(null, "", location.pathname);
   closeTrackedDatabases(openDatabases);
   closedDatabases.clear();
+  journalTransactions.length = 0;
   document.body.replaceChildren();
   sessionStorage.clear();
   await deleteJournal(createBrowserScenario().journalName);
 });
+
+/** Resolves when the page started `count` Journal transactions from the transaction `from`, and each of them ended. */
+async function journalTransactionsEnded(from: number, count: number) {
+  while (journalTransactions.length < from + count) {
+    await new Promise<void>((resolve) => { journalTransactionStarted = resolve; });
+  }
+  await Promise.all(journalTransactions.slice(from, from + count));
+}
 
 /** Opens the workspace at the address with the query `search`, for example the Conversation of the address. */
 async function openWorkspace(server: ReturnType<typeof fakeServer>, search = "",
@@ -2044,12 +2076,15 @@ const canonicalCards = (root: HTMLElement) => screenState(root).cards.map((card)
 it.each([
   // After the Acceptance, the other Proposal of the same block has a changed base.
   { decision: "acceptance", command: ACCEPTANCE, button: "accept", revision: ACCEPTED_REVISION,
-    reads: [...OPEN_READS, PROPOSAL_READ, OTHER_READ, SESSION_READ],
+    reads: [...OPEN_READS, PROPOSAL_READ, OTHER_READ, SESSION_READ], requests: 11, transactions: 32,
     card: `${OTHER.proposal_id}:${OTHER.candidate_text}${CHANGED_BASE}✓ 接受× 拒绝` },
   { decision: "rejection", command: REJECTION, button: "reject", revision: REVISION,
-    reads: [...OPEN_READS, PROPOSAL_READ, OTHER_READ], card: `${OTHER.proposal_id}:${OTHER.candidate_text}✓ 接受× 拒绝` },
+    // The Journal check of a rejection has 16 or 24 transactions, by the order of the list read and the Proposal reads,
+    // so the row has no count and polls the screen (#2139).
+    reads: [...OPEN_READS, PROPOSAL_READ, OTHER_READ], requests: 5, transactions: undefined,
+    card: `${OTHER.proposal_id}:${OTHER.candidate_text}✓ 接受× 拒绝` },
 ])("shows the same screen after the $decision with no read that repeats a read of the action", async ({ command,
-  button, revision, reads, card }) => {
+  button, revision, reads, requests, transactions, card }) => {
   const server = fakeServer({ reads, commands: [SESSION_CREATE, command], proposals: true, acceptance: "applied",
     other: true, statistics: true });
   const workspace = await openWorkspace(server);
@@ -2058,16 +2093,21 @@ it.each([
   await expect.poll(() => control()?.disabled).toBe(false);
   await expect.poll(() => screenState(workspace.root).statistics).toBe("ready");
 
+  await expect.poll(server.inFlight).toEqual([]);
+  const from = { requests: server.log.started.length, transactions: journalTransactions.length };
+
   control()!.click();
 
-  // The card of the other Proposal shows its text before its status and its buttons, so the test waits for the
-  // complete screen (#2039).
+  // The card of the other Proposal shows its status and its buttons only after its read and the Journal check that
+  // follows it. Under load, each of the two can come later than a poll (#2139).
+  await server.requestsEnded(from.requests + requests);
+  if (transactions !== undefined) await journalTransactionsEnded(from.transactions, transactions);
   const expected = { title: "Chapter A", save: "saved", revision, cards: [card], chapters: ["Chapter A", "Chapter B"],
     statistics: "ready", count: CHAPTER_COUNTS[CHAPTER] };
   await expect.poll(() => screenState(workspace.root)).toEqual(expected);
-  await expect.poll(server.inFlight).toEqual([]);
-  expect({ screen: screenState(workspace.root), unexpected: server.log.unexpected })
-    .toEqual({ screen: expected, unexpected: [] });
+  expect({ screen: screenState(workspace.root), requests: server.log.started.length - from.requests,
+    transactions: transactions && journalTransactions.length - from.transactions, unexpected: server.log.unexpected })
+    .toEqual({ screen: expected, requests, transactions, unexpected: [] });
 });
 
 /** The number of tree reads and statistics reads from the request `from`. */
