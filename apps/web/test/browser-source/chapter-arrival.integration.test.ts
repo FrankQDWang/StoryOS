@@ -14,6 +14,10 @@ import {
 
 useArrivalWorkspace();
 
+/** The read of the outcome of the Author Edit that the network refused. */
+const outcomeRead = (server: { editKeys: Set<string> }) =>
+  `GET ${P}/manuscript/author-edit-outcomes/${[...server.editKeys].join()}`;
+
 /** Each title that the editor part showed, in order. The observer sees each change of the page. */
 function watchTitles(root: HTMLElement) {
   const titles: string[] = [];
@@ -222,7 +226,8 @@ it.each([
     focusManuscriptEnd(workspace.editor(), window);
     await applyTrustedInput({ operation: "insert_text", text: "!" });
     await expect.poll(workspace.runIdle).toBe(true);
-    await expect.poll(() => workspace.server.requests.includes(AUTHOR_EDITS)).toBe(true);
+    // The save reads the outcome of the refused Author Edit one time, and the quiet step reads it after that read.
+    await expect.poll(() => workspace.server.requests.includes(outcomeRead(workspace.server))).toBe(true);
   }
   const watch = watchTitles(workspace.root);
   const before = workspace.server.requests.length;
@@ -234,7 +239,7 @@ it.each([
   // The display of the earlier Chapter stayed, so it reads its open suggestions no second time.
   expect({ titles: watch.titles, steps: workspace.server.requests.slice(before) }).toEqual({
     titles: ["Chapter B", "Chapter A"], steps: steps.map((step) => step !== "outcome" ? step
-      : `GET ${P}/manuscript/author-edit-outcomes/${[...workspace.server.editKeys].join()}`) });
+      : outcomeRead(workspace.server)) });
 });
 
 it("keeps the earlier editor during an IME composition, and the quiet step refuses as today", async () => {
@@ -495,11 +500,12 @@ it.each([
     workspace.stopIdle();
     await workspace.typeAtEnd("!");
     await expect.poll(workspace.runIdle).toBe(true);
-    await expect.poll(() => workspace.server.requests.includes(AUTHOR_EDITS)).toBe(true);
+    // The save reads the outcome of the refused Author Edit one time, and the quiet step reads it after that read.
+    await expect.poll(() => workspace.server.requests.includes(outcomeRead(workspace.server))).toBe(true);
   }
   if (refuse !== undefined) workspace.server.refuse.add(refuse);
   const held = hold !== "outcome" ? hold
-    : `GET ${P}/manuscript/author-edit-outcomes/${[...workspace.server.editKeys].join()}`;
+    : outcomeRead(workspace.server);
   workspace.server.hold(held);
   const before = workspace.server.requests.length;
 
