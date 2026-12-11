@@ -209,9 +209,9 @@ fn item_of(
 }
 
 /// #2176: the settlement keeps in `items` only the items that the response has. A response item
-/// replaces the stream item of its original item ID, as the merge does, and each other stream item
-/// moves to `unconfirmed_stream_items`. An item that the finish rule of a recovery keeps out of
-/// the merged items still confirms its stream item.
+/// replaces the stream item of its original item ID, and each other stream item moves to
+/// `unconfirmed_stream_items`. An item that the finish rule of a recovery keeps out of the items
+/// of the record still replaces its stream item.
 #[test]
 fn the_settlement_moves_each_stream_item_that_the_terminal_response_does_not_have() {
     use StreamItemRole::{Assistant, Tool};
@@ -233,7 +233,7 @@ fn the_settlement_moves_each_stream_item_that_the_terminal_response_does_not_hav
             stream.clone(),
             vec![call.clone(), text.clone()],
             vec![call.clone(), text.clone()],
-            merge_items(stream.clone(), &[call.clone(), text.clone()]),
+            encode_items(&[call.clone(), text.clone()]),
             None,
         ),
         (
@@ -252,14 +252,14 @@ fn the_settlement_moves_each_stream_item_that_the_terminal_response_does_not_hav
             json!([]),
             Some(stream.clone()),
         ),
-        // The finish rule of a recovery kept the call out of the merged items: the response has
-        // it, so its stream item stays, as before.
+        // The finish rule of a recovery kept the call out of the items of the record: the
+        // response has it, so the response call replaces its provisional stream item.
         (
             "a call that a recovery keeps out of the items",
             stream.clone(),
             vec![text.clone()],
             vec![call.clone(), text.clone()],
-            merge_items(stream.clone(), std::slice::from_ref(&text)),
+            encode_items(&[call.clone(), text.clone()]),
             None,
         ),
         (
@@ -282,4 +282,12 @@ fn the_settlement_moves_each_stream_item_that_the_terminal_response_does_not_hav
             "{case}"
         );
     }
+    // The stream writer does not change: it compares the stored form, as before.
+    assert_eq!(
+        merge_items(
+            encode_items(std::slice::from_ref(&escaped_call)),
+            std::slice::from_ref(&message)
+        ),
+        encode_items(std::slice::from_ref(&message))
+    );
 }
