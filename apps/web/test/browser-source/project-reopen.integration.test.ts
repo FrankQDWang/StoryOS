@@ -1646,40 +1646,37 @@ it.each([["no other open Proposal", false], ["two other open Proposals of the Ch
     await expect.poll(() => [workspace.root.querySelector("[data-authoritative-revision-id]")
       ?.getAttribute("data-authoritative-revision-id"), editor()?.getAttribute("contenteditable")])
       .toEqual([ACCEPTED_REVISION, "true"]);
+    // The activity read starts after a read of the Journal, so the test waits until the fake holds each view read.
+    await expect.poll(server.held).toBe(VIEW_READS.length);
     const startedAtInput = server.log.started.slice(before);
-    const heldAtInput = server.held();
+    const editableAtInput = editor()?.getAttribute("contenteditable");
     focusManuscriptEnd(editor()!, window);
     await applyTrustedInput({ operation: "insert_text", text: "雨" });
     await expect.poll(() => editor()?.textContent?.endsWith("雨")).toBe(true);
     // The key is accepted when the Journal has its record.
-    const typed = () => new Promise<number>((resolve, reject) => {
-      const open = indexedDB.open(server.scenario.journalName);
-      open.onerror = () => reject(open.error);
-      open.onsuccess = () => {
-        const rows = open.result.transaction("intents").objectStore("intents").getAll();
-        rows.onsuccess = () => {
-          open.result.close();
-          resolve((rows.result as { input_origin?: string }[]).filter((row) => row.input_origin === "typing").length);
-        };
-        rows.onerror = () => reject(rows.error);
-      };
-    });
+    const typed = async () => {
+      const journal = await requestResult(indexedDB.open(server.scenario.journalName)) as IDBDatabase;
+      try {
+        const rows = await requestResult(journal.transaction("intents").objectStore("intents").getAll());
+        return (rows as { input_origin?: string }[]).filter((row) => row.input_origin === "typing").length;
+      } finally { journal.close(); }
+    };
     await expect.poll(typed).toBe(1);
     const records = await typed();
     // The view reads end. With other open Proposals, the display then reads each of them, and the editor takes a key
     // while those reads wait.
-    for (let index = 0; index < VIEW_READS.length; index += 1) server.release();
+    server.release();
     const later = others ? [ANOTHER_READ, OTHER_READ].sort() : [];
     await expect.poll(() => sorted(server.log.started.slice(before + startedAtInput.length))).toEqual(later);
     await expect.poll(server.held).toBe(later.length);
     await applyTrustedInput({ operation: "insert_text", text: "夜" });
     await expect.poll(() => editor()?.textContent?.endsWith("雨夜")).toBe(true);
-    for (const _read of later) server.release();
+    server.release();
     await expect.poll(server.inFlight).toEqual([]);
     expect({ steps: startedAtInput.slice(0, 2), heldAtInput: startedAtInput.slice(2).sort(),
-      heldCount: heldAtInput, records, authorEdits: server.log.started.filter((name) => name === AUTHOR_EDITS).length,
+      editableAtInput, records, authorEdits: server.log.started.filter((name) => name === AUTHOR_EDITS).length,
       editable: editor()?.getAttribute("contenteditable"), unexpected: server.log.unexpected }).toEqual({
-      steps: [CHALLENGE, ACCEPTANCE], heldAtInput: [...VIEW_READS].sort(), heldCount: VIEW_READS.length, records: 1,
+      steps: [CHALLENGE, ACCEPTANCE], heldAtInput: [...VIEW_READS].sort(), editableAtInput: "true", records: 1,
       authorEdits: 0, editable: "true", unexpected: [] });
   });
 
