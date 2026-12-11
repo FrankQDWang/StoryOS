@@ -113,9 +113,9 @@ When a Project has observations that wait, a consolidation pass sends one model
 request. Its only Tool is the strict function `apply_memory_operations` with a
 required Tool choice, so the request has no read or search Tool. Its input is
 the current entries, the observations, and the marks of the entries that the
-author deleted. Its reply is a call of that function, and the arguments of the
-call are a list of typed operations: create, update, delete, merge, and a
-conflict flag. The Host
+author deleted. Its reply is a call of that function, and the `operations`
+field of its arguments is a list of typed operations: create, update, delete,
+merge, and a conflict flag. The Host
 validates each operation and applies the list in one transaction. A pass whose
 input is older than the current entries applies nothing, and a failed pass
 exposes no partial result. Unchanged input may produce a no-op. Failed work can

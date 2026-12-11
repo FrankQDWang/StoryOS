@@ -130,7 +130,7 @@ ToolArtifact
 AppViewArtifact
 ```
 
-The [Memory contract](fiction-memory-and-research-provenance-semantics.md#2-durable-information-spaces-and-memory-entries) owns the identity, versions, origin, and deletion of a `MemoryEntry`.
+The [Memory contract](fiction-memory-and-research-provenance-semantics.md#2-durable-information-spaces-and-memory-entries) owns the identity, versions, origin, merge, and deletion of a `MemoryEntry`. Sections 4 to 6 and 11 and the invariants 7, 9, 10, 11, and 16 of this document do not apply to a `MemoryEntry`.
 
 Domain growth normally adds a closed subtype inside a family instead of adding a new top-level lifecycle model.
 
@@ -339,7 +339,7 @@ A content or provenance change creates an Artifact Revision. A state transition 
 
 ### 6.2 Common retention state
 
-All Artifacts except Memory Entries share one independent retention axis:
+All Artifacts share one independent retention axis:
 
 | State | Meaning |
 |---|---|
