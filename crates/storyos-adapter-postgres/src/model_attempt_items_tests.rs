@@ -230,6 +230,12 @@ fn the_settlement_moves_each_stream_item_that_the_terminal_response_does_not_hav
     // Two items with the same item ID: an item with no ID at output index 0, and the ID `0`.
     let first = item_of("0", Assistant, Complete, "Mara");
     let last = item_of("0", Assistant, Complete, "Mara waits.");
+    // A recovery keeps the Tool item `tool` out of the items of the record, and the text item
+    // `answer` has the same stored item ID.
+    let answer = item_of("a", Assistant, Complete, "Mara waits.");
+    let tool = item_of("a", Tool, Complete, "call");
+    let escaped_answer = item_of("x\0", Assistant, Complete, "Mara waits.");
+    let escaped_tool = item_of("x\\u0000", Tool, Complete, "call");
     let cases = [
         // The same item IDs: the stored items are the items of the merge, and no item moves.
         (
@@ -298,6 +304,42 @@ fn the_settlement_moves_each_stream_item_that_the_terminal_response_does_not_hav
             vec![first.clone(), last.clone()],
             vec![first.clone(), last.clone()],
             encode_items(std::slice::from_ref(&last)),
+            None,
+        ),
+        // The merge of before: the item of `items` stays.
+        (
+            "a recovery, a repeated item ID",
+            encode_items(&[item_of("a", Assistant, Provisional, "Mara")]),
+            vec![answer.clone()],
+            vec![answer.clone(), tool.clone()],
+            encode_items(std::slice::from_ref(&answer)),
+            None,
+        ),
+        // The merge of before: the item of `items` stays.
+        (
+            "a recovery, a repeated item ID, the Tool item first",
+            encode_items(&[item_of("a", Assistant, Provisional, "Mara")]),
+            vec![answer.clone()],
+            vec![tool.clone(), answer.clone()],
+            encode_items(std::slice::from_ref(&answer)),
+            None,
+        ),
+        // The merge of before: the item of `items` stays.
+        (
+            "a recovery, two item IDs with the same escaped form",
+            encode_items(&[item_of("x\\u0000", Tool, Provisional, "call")]),
+            vec![escaped_answer.clone()],
+            vec![escaped_answer.clone(), escaped_tool.clone()],
+            encode_items(std::slice::from_ref(&escaped_answer)),
+            None,
+        ),
+        // The merge of before: the item of `items` stays.
+        (
+            "a recovery, two item IDs with the same escaped form, the Tool item first",
+            encode_items(&[item_of("x\\u0000", Tool, Provisional, "call")]),
+            vec![escaped_answer.clone()],
+            vec![escaped_tool.clone(), escaped_answer.clone()],
+            encode_items(std::slice::from_ref(&escaped_answer)),
             None,
         ),
     ];

@@ -62,6 +62,11 @@ fn has_item_id(item: &Value, item_id: &str) -> bool {
         .is_some_and(|stored| stored.original() == item_id)
 }
 
+/// The item ID of `item` in its stored form, which `merge_items` compares.
+fn stored_item_id(item: &NativeStreamItem) -> Option<String> {
+    storable_text(Some(&item.item_id)).map(|(text, _)| text)
+}
+
 /// Merges `events` into the items of the stored Model Attempt record `record`.
 pub(crate) fn merge_record_items(record: &mut Value, events: &[NativeStreamItem]) {
     record["items"] = merge_items(record["items"].take(), events);
@@ -73,7 +78,8 @@ pub(crate) fn merge_record_items(record: &mut Value, events: &[NativeStreamItem]
 /// A stream item whose original item ID `response` does not have moves to
 /// `unconfirmed_stream_items`: it stays as evidence, and a reader of `items` does not read it. So
 /// a request answers only the calls that the response confirms. The other stream items merge, as
-/// before, with `items` and with each response item that replaces one of them.
+/// before, with `items` and with each response item outside `items` that replaces one of them and
+/// has no item of `items` with the same stored item ID.
 pub(crate) fn settle_record_items(
     record: &mut Value,
     items: &[NativeStreamItem],
@@ -94,7 +100,11 @@ pub(crate) fn settle_record_items(
     let events: Vec<NativeStreamItem> = response
         .iter()
         .filter(|item| {
-            items.contains(item) || kept.iter().any(|stored| has_item_id(stored, &item.item_id))
+            items.contains(item)
+                || (kept.iter().any(|stored| has_item_id(stored, &item.item_id))
+                    && !items
+                        .iter()
+                        .any(|other| stored_item_id(other) == stored_item_id(item)))
         })
         .cloned()
         .collect();
