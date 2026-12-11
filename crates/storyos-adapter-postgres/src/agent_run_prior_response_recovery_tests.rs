@@ -8,9 +8,9 @@ use crate::shared_tests::command_sequence_support::stores;
 
 /// #2176: at the last RunStep the stream commits a provisional call with part of its arguments and
 /// no call identifier, and then it breaks. The original-result retrieval reads a response with that
-/// call and a text. The finish rule of the recovery keeps the call out of the items of the record,
-/// but the response has the call: the response call replaces the stream call, and nothing moves to
-/// `unconfirmed_stream_items`.
+/// call and a text. The finish rule of the recovery keeps the call out of the items for the Agent
+/// Decision, but the response has the call: the complete response call replaces the stream call in
+/// the record, and nothing moves to `unconfirmed_stream_items`.
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
 async fn the_retrieved_response_replaces_a_stream_call_that_the_finish_rule_keeps_out() {

@@ -226,6 +226,10 @@ fn the_settlement_moves_each_stream_item_that_the_terminal_response_does_not_hav
     // Two original item IDs with the same escaped form: U+0000, and the six characters `\u0000`.
     let escaped_call = item_of("x\0", Tool, Provisional, "call");
     let message = item_of("x\\u0000", Assistant, Complete, "Mara waits.");
+    let escaped_message = item_of("x\0", Assistant, Complete, "Mara");
+    // Two items with the same item ID: an item with no ID at output index 0, and the ID `0`.
+    let first = item_of("0", Assistant, Complete, "Mara");
+    let last = item_of("0", Assistant, Complete, "Mara waits.");
     let cases = [
         // The same item IDs: the stored items are the items of the merge, and no item moves.
         (
@@ -269,6 +273,32 @@ fn the_settlement_moves_each_stream_item_that_the_terminal_response_does_not_hav
             vec![message.clone()],
             encode_items(std::slice::from_ref(&message)),
             Some(encode_items(std::slice::from_ref(&escaped_call))),
+        ),
+        // The stream and the response have the same two items: the stored items are the items
+        // of the merge of before, so the last item of the same stored form stays.
+        (
+            "the same two item IDs with the same escaped form",
+            encode_items(std::slice::from_ref(&message)),
+            vec![escaped_message.clone(), message.clone()],
+            vec![escaped_message.clone(), message.clone()],
+            encode_items(std::slice::from_ref(&message)),
+            None,
+        ),
+        (
+            "a repeated item ID that the stream has",
+            encode_items(std::slice::from_ref(&first)),
+            vec![first.clone(), last.clone()],
+            vec![first.clone(), last.clone()],
+            encode_items(std::slice::from_ref(&last)),
+            None,
+        ),
+        (
+            "a repeated item ID that the stream does not have",
+            json!([]),
+            vec![first.clone(), last.clone()],
+            vec![first.clone(), last.clone()],
+            encode_items(std::slice::from_ref(&last)),
+            None,
         ),
     ];
     for (case, stored, items, response, expected, unconfirmed) in cases {
