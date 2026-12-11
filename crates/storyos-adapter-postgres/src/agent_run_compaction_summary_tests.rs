@@ -394,15 +394,12 @@ async fn a_source_restricted_after_the_install_check_keeps_the_summary_unsent() 
 async fn a_chain_below_the_threshold_continues_with_no_compaction() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
-    // The first response reports 52 tokens, far below the threshold of 812,646 tokens.
+    // The first response reports 44 tokens, far below the threshold of 812,646 tokens.
     let run_id = compact_on_agent_plan(
         &store,
         &admin,
         ["ecb", "ecc"],
-        vec![
-            streamed("resp_decision", ADVICE),
-            streamed("resp_next", ADVICE),
-        ],
+        vec![finish_events("resp_decision"), finish_events("resp_next")],
     )
     .await;
 
