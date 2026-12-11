@@ -130,7 +130,7 @@ ToolArtifact
 AppViewArtifact
 ```
 
-The [Memory contract](fiction-memory-and-research-provenance-semantics.md#2-durable-information-spaces-and-memory-entries) owns the identity, versions, origin, merge, and deletion of a `MemoryEntry`. Sections 4 to 6 and 11 and the invariants 7, 9, 10, 11, and 16 of this document do not apply to a `MemoryEntry`.
+The [Memory contract](fiction-memory-and-research-provenance-semantics.md#2-durable-information-spaces-and-memory-entries) owns the identity, versions, origin, source references, merge, conflict flag, and deletion of a `MemoryEntry`. A rule of this document about each Artifact applies to a `MemoryEntry` only where the Memory contract gives the same rule.
 
 Domain growth normally adds a closed subtype inside a family instead of adding a new top-level lifecycle model.
 
