@@ -2,7 +2,7 @@
 import { expect, it } from "vitest";
 
 import type { EditorWorkspace } from "../../src/editor-types.ts";
-import { readJournalSnapshot, validateJournalSnapshot } from "../../src/local-edit-journal.ts";
+import { journalHasOpenWork, readJournalSnapshot, validateJournalSnapshot } from "../../src/local-edit-journal.ts";
 import { readLocalRecovery, type LocalRecoveryMaterial } from "../../src/local-edit-recovery.ts";
 import { MAX_WORKING_JOURNAL_ITEMS } from "../../src/journal-working-set.ts";
 import { recoveryPrefix } from "../../src/local-recovery-record.ts";
@@ -100,7 +100,14 @@ const otherLastRecord = (row: LocalRecoveryMaterial) => ({ ...row, records: row.
 // Only the reason of the group changes, so the text agrees with its chain.
 const otherReason = (row: LocalRecoveryMaterial) => ({ ...row, group: { ...row.group,
   settlement: { ...row.group.settlement, reconfirmation_reason: "binding_changed" } } }) as LocalRecoveryMaterial;
-const changes = [shorterText, otherBlocks, shorterTextAndBlocks, otherLastRecord, otherReason];
+// Only the time of the first record changes.
+const otherRecordTime = (row: LocalRecoveryMaterial) => ({ ...row, records: row.records.map((record, index) =>
+  index === 0 ? { ...record, created_at: new Date(0).toISOString() } : record) });
+// Only the checkpoint digest of the chain changes; the patches stay.
+const otherCheckpoint = (row: LocalRecoveryMaterial) => ({ ...row, chains: row.chains.map((chain) => ({ ...chain,
+  checkpoint_ref: { ...chain.checkpoint_ref, materialized_payload_digest: row.records[0]!.payload_digest } })) });
+const changes = [shorterText, otherBlocks, shorterTextAndBlocks, otherLastRecord, otherReason, otherRecordTime,
+  otherCheckpoint];
 
 /** The same Journal in another Editor Session, with its own empty partition. */
 const otherSession = (workspace: EditorWorkspace): EditorWorkspace => ({ ...workspace,
@@ -113,6 +120,8 @@ it("retires a group whose local recovery the author kept with the collected grou
   await expect.poll(workspace.saveState, { timeout: 10_000 }).toBe("needs_attention");
   await expect.poll(() => workspace.page().querySelector("[data-local-recovery-continue]")).not.toBeNull();
   const kept = recoveryTexts(workspace);
+  // Before the author keeps the text, the group is open work (ADR 0107).
+  const openBeforeChoice = await journalHasOpenWork(workspace.workspace());
   Object.assign(workspace.server, { reconfirmEdits: false, acceptEdits: true, editState: true });
   workspace.page().querySelector<HTMLButtonElement>("[data-local-recovery-continue]")!.click();
   await expect.poll(() => [workspace.page().querySelector("[data-local-recovery-continue]"), workspace.saveState(),
@@ -137,7 +146,7 @@ it("retires a group whose local recovery the author kept with the collected grou
   // The kept group leaves with the first collected group, at the first input of the second batch.
   expect({ afterFirst, journal }).toEqual({ afterFirst: [2, 1],
     journal: { records: 3, groups: 1, uncollected: [], left: ["1-1:outcome_query_requires_reconfirmation", "2-4:applied_receipt_settled"] } });
-  expect(kept).toEqual(["Base!"]);
+  expect([kept, openBeforeChoice]).toEqual([["Base!"], true]);
   // Each reader gives the kept text before and after the group left. The Journal reads the row of a group in its
   // working set; `readLocalRecovery` reads each row. A changed row is refused before and after.
   expect(before).toMatchObject({ working: true, read: [{ disposition: "retained_for_manual_reentry", text: "Base!" }] });
