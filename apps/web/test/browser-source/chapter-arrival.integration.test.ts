@@ -18,6 +18,24 @@ useArrivalWorkspace();
 const outcomeRead = (server: { editKeys: Set<string> }) =>
   `GET ${P}/manuscript/author-edit-outcomes/${[...server.editKeys].join()}`;
 
+/**
+ * Types "!" at the end of the editor, and waits until the network refused its Author Edit and the Journal has the
+ * failed read of its outcome. The quiet step of a switch reads the outcome again, after that read.
+ */
+async function saveRefused(workspace: Workspace) {
+  workspace.server.refuse.add(AUTHOR_EDITS);
+  workspace.stopIdle();
+  await workspace.typeAtEnd("!");
+  await expect.poll(workspace.runIdle).toBe(true);
+  await expect.poll(async () => {
+    const journal = await journalRecords(workspace.journal) as Record<string, { reconciliation?: { kind: string };
+      outcome?: { kind: string } }[]>;
+    return { read: workspace.server.requests.filter((name) => name === outcomeRead(workspace.server)).length,
+      groups: journal.submission_groups!.map((group) => group.reconciliation?.kind),
+      reads: journal.outcome_query_attempts!.map((attempt) => attempt.outcome?.kind) };
+  }).toEqual({ read: 1, groups: ["outcome_query_unresolved"], reads: ["query_unavailable"] });
+}
+
 /** Each title that the editor part showed, in order. The observer sees each change of the page. */
 function watchTitles(root: HTMLElement) {
   const titles: string[] = [];
@@ -220,15 +238,8 @@ it.each([
   refuse, body, alert, steps }) => {
   const workspace = await openWorkspace();
   await workspace.copy(CHAPTER_B);
-  workspace.server.refuse.add(refuse);
-  if (refuse === AUTHOR_EDITS) {
-    workspace.stopIdle();
-    focusManuscriptEnd(workspace.editor(), window);
-    await applyTrustedInput({ operation: "insert_text", text: "!" });
-    await expect.poll(workspace.runIdle).toBe(true);
-    // The save reads the outcome of the refused Author Edit one time, and the quiet step reads it after that read.
-    await expect.poll(() => workspace.server.requests.includes(outcomeRead(workspace.server))).toBe(true);
-  }
+  if (refuse === AUTHOR_EDITS) await saveRefused(workspace);
+  else workspace.server.refuse.add(refuse);
   const watch = watchTitles(workspace.root);
   const before = workspace.server.requests.length;
 
@@ -495,14 +506,7 @@ it.each([
     server.effect = effect;
   });
   await workspace.copy(CHAPTER_B);
-  if (hold === "outcome") {
-    workspace.server.refuse.add(AUTHOR_EDITS);
-    workspace.stopIdle();
-    await workspace.typeAtEnd("!");
-    await expect.poll(workspace.runIdle).toBe(true);
-    // The save reads the outcome of the refused Author Edit one time, and the quiet step reads it after that read.
-    await expect.poll(() => workspace.server.requests.includes(outcomeRead(workspace.server))).toBe(true);
-  }
+  if (hold === "outcome") await saveRefused(workspace);
   if (refuse !== undefined) workspace.server.refuse.add(refuse);
   const held = hold !== "outcome" ? hold
     : outcomeRead(workspace.server);
