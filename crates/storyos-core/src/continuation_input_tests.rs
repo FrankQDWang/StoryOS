@@ -123,8 +123,8 @@ fn an_unusable_prior_reference_sends_the_full_input() {
     );
 }
 
-/// ADR 0088: the successor holds the latest response in place of its predecessor in its own Run,
-/// and in a later Run only when it settled the last response of a completed Run.
+/// ADR 0088: a successor that responded holds the latest response in place of its predecessor in
+/// its own Run, and in a later Run only when it settled the last response of a completed Run.
 #[test]
 fn a_successor_holds_the_latest_response_only_when_it_settled_the_last_response() {
     let successor = ResponseAttemptFacts {
@@ -133,10 +133,12 @@ fn a_successor_holds_the_latest_response_only_when_it_settled_the_last_response(
         own_run: false,
         run_completed: true,
         last_run_step: true,
+        responded: true,
     };
     let predecessor = ResponseAttemptFacts {
         role: ResponseAttemptRole::Decision,
         bound: false,
+        responded: false,
         ..successor
     };
     let cases = [
@@ -152,17 +154,27 @@ fn a_successor_holds_the_latest_response_only_when_it_settled_the_last_response(
             Some(0),
         ),
         (
-            "no complete response",
+            "a response with no binding",
             ResponseAttemptFacts {
                 bound: false,
+                ..successor
+            },
+            Some(0),
+        ),
+        (
+            "no response",
+            ResponseAttemptFacts {
+                bound: false,
+                responded: false,
                 ..successor
             },
             Some(1),
         ),
         (
-            "own Run, no complete response",
+            "own Run, no response",
             ResponseAttemptFacts {
                 bound: false,
+                responded: false,
                 own_run: true,
                 run_completed: false,
                 ..successor
@@ -207,6 +219,7 @@ fn a_request_continues_across_runs_only_from_the_last_response_of_the_latest_com
         own_run: false,
         run_completed: true,
         last_run_step: true,
+        responded: true,
     };
     let successor = ResponseAttemptFacts {
         role: ResponseAttemptRole::Successor,
@@ -226,7 +239,12 @@ fn a_request_continues_across_runs_only_from_the_last_response_of_the_latest_com
         last_run_step: false,
         ..decision
     };
-    let cases: [(&str, &[ResponseAttemptFacts], Option<usize>); 9] = [
+    let unknown = ResponseAttemptFacts {
+        bound: false,
+        responded: false,
+        ..decision
+    };
+    let cases: [(&str, &[ResponseAttemptFacts], Option<usize>); 10] = [
         ("own Run, bound decision", &[own, decision], Some(0)),
         (
             "own Run, bound successor",
@@ -240,16 +258,32 @@ fn a_request_continues_across_runs_only_from_the_last_response_of_the_latest_com
             Some(0),
         ),
         ("bound last response, decision", &[decision], Some(0)),
-        ("bound last response, successor", &[successor, cut], Some(0)),
+        (
+            "bound last response, successor",
+            &[successor, unknown],
+            Some(0),
+        ),
         ("cut last response, decision", &[cut], None),
         (
-            "cut last response, successor",
+            "a successor response with no binding",
             &[
                 ResponseAttemptFacts {
                     bound: false,
                     ..successor
                 },
-                cut,
+                unknown,
+            ],
+            None,
+        ),
+        (
+            "a successor with no response",
+            &[
+                ResponseAttemptFacts {
+                    bound: false,
+                    responded: false,
+                    ..successor
+                },
+                unknown,
             ],
             None,
         ),

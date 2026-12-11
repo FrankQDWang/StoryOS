@@ -337,6 +337,8 @@ async fn load_latest_attempt(
              SELECT attempt.attempt_role, attempt.continuation_binding_id IS NOT NULL,
                     false, run.status = 'completed',
                     attempt.decision_position = run.active_decision_position,
+                    attempt.dispatch_state = 'settled'
+                    AND NOT attempt.payload ?| array['rejection', 'submission'],
                     attempt.model_attempt_id::text, attempt.continuation_binding_id::text,
                     attempt.dispatch_state, attempt.payload::text, run.run_id::text, run.status
                FROM latest
@@ -366,12 +368,12 @@ async fn load_latest_attempt(
         return Ok(None);
     };
     Ok(Some(LatestAttempt {
-        attempt_id: row.get(5),
-        binding_id: row.get(6),
-        dispatch_state: row.get(7),
-        payload: row.get(8),
-        run_id: row.get(9),
-        run_status: row.get(10),
+        attempt_id: row.get(6),
+        binding_id: row.get(7),
+        dispatch_state: row.get(8),
+        payload: row.get(9),
+        run_id: row.get(10),
+        run_status: row.get(11),
     }))
 }
 

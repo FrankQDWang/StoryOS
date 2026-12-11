@@ -161,16 +161,20 @@ pub struct ResponseAttemptFacts {
     pub own_run: bool,
     pub run_completed: bool,
     pub last_run_step: bool,
+    /// The Attempt settled a model response that the Host received: no rejection and no
+    /// request that was not sent.
+    pub responded: bool,
 }
 
 /// Whether the Attempt holds the response of its RunStep (ADR 0088). A decision Attempt holds its
-/// response. A bound successor holds the response in place of its predecessor in its own Run, and
-/// in a later Run only when it settled the last response of a completed Run.
+/// response. A successor that responded holds the response in place of its predecessor in its own
+/// Run, and in a later Run only when it settled the last response of a completed Run.
 fn holds_step_response(attempt: &ResponseAttemptFacts) -> bool {
     match attempt.role {
         ResponseAttemptRole::Decision => true,
         ResponseAttemptRole::Successor => {
-            attempt.bound && (attempt.own_run || (attempt.run_completed && attempt.last_run_step))
+            attempt.responded
+                && (attempt.own_run || (attempt.run_completed && attempt.last_run_step))
         }
     }
 }

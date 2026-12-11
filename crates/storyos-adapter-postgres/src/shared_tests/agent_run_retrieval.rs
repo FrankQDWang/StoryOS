@@ -272,5 +272,5 @@ pub(crate) async fn input_text(admin: &Client, run_id: &str) -> String {
         )
         .await
         .unwrap();
-    row.get(0)
+    row.get::<_, Option<String>>(/*idx*/ 0).unwrap_or_default()
 }

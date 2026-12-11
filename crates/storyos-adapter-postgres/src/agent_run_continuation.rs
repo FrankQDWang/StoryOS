@@ -267,6 +267,8 @@ async fn load_prior_binding(
                                      WHERE counted.model_attempt_id = attempt.model_attempt_id)),
                     run.run_id = $4::text::uuid, run.status = 'completed',
                     attempt.decision_position = run.active_decision_position,
+                    attempt.dispatch_state = 'settled'
+                    AND NOT attempt.payload ?| array['rejection', 'submission'],
                     attempt.model_attempt_id::text
                FROM storyos.model_attempts AS attempt
                JOIN storyos.agent_runs AS run
@@ -300,10 +302,11 @@ async fn load_prior_binding(
     let Some(row) = storyos_core::prior_response_attempt(&facts).map(|index| &rows[index]) else {
         return Ok(None);
     };
-    let attempt_id: &str = row.get(/*idx*/ 5);
+    let attempt_id: &str = row.get(/*idx*/ 6);
     let row = client
         .query_one(
-            "SELECT continuation_binding_id::text, payload::text FROM storyos.model_attempts
+            "SELECT continuation_binding_id::text, (payload->'produced_binding')::text
+               FROM storyos.model_attempts
               WHERE owner_user_id = $1::text::uuid AND project_id = $2::text::uuid
                 AND model_attempt_id = $3::text::uuid",
             &[
@@ -315,14 +318,17 @@ async fn load_prior_binding(
         .await
         .map_err(|error| CompleteAgentRunError::Unavailable(Box::new(error)))?;
     let binding_id: String = row.get(/*idx*/ 0);
-    let payload: serde_json::Value = serde_json::from_str(row.get::<_, &str>(/*idx*/ 1))
+    let Some(produced) = row.get::<_, Option<&str>>(/*idx*/ 1) else {
+        return Ok(None);
+    };
+    let produced: serde_json::Value = serde_json::from_str(produced)
         .map_err(|error| CompleteAgentRunError::Unavailable(Box::new(error)))?;
-    let Some(identity) = payload.get("produced_binding").and_then(parse_identity) else {
+    let Some(identity) = parse_identity(&produced) else {
         return Ok(None);
     };
     let confirmed_unusable = matches!(
-        payload
-            .pointer("/produced_binding/reference_condition")
+        produced
+            .get("reference_condition")
             .and_then(serde_json::Value::as_str),
         Some("confirmed_expired" | "confirmed_unusable")
     );
@@ -334,7 +340,8 @@ async fn load_prior_binding(
 }
 
 /// The Core facts of a stored decision or successor Attempt. The row starts with its role,
-/// whether it is bound, of the Run of the request, of a completed Run, and at the last RunStep.
+/// whether it is bound, of the Run of the request, of a completed Run, at the last RunStep, and
+/// whether it responded.
 pub(crate) fn response_attempt_facts(
     row: &tokio_postgres::Row,
 ) -> Result<ResponseAttemptFacts, CompleteAgentRunError> {
@@ -353,6 +360,7 @@ pub(crate) fn response_attempt_facts(
         own_run: row.get(/*idx*/ 2),
         run_completed: row.get(/*idx*/ 3),
         last_run_step: row.get(/*idx*/ 4),
+        responded: row.get(/*idx*/ 5),
     })
 }
 

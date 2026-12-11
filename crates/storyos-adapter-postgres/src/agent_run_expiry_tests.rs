@@ -419,3 +419,89 @@ async fn a_bound_response_of_an_earlier_run_step_gives_the_next_run_no_prior_res
     );
     assert_eq!(served.await.unwrap().len(), 3);
 }
+
+/// A complete response with one refusal item and no Tool call.
+fn refusal_stream(reference: &str) -> String {
+    let message = json!({"id": "msg_01", "type": "message", "role": "assistant",
+        "status": "completed", "content": [{"type": "refusal", "refusal": "No."}]});
+    sse(&[
+        json!({"type": "response.created",
+               "response": {"id": reference, "status": "in_progress", "output": []}}),
+        json!({"type": "response.output_item.done", "output_index": 0, "item": message}),
+        json!({"type": "response.completed", "response": {
+            "id": reference, "status": "completed", "output": [message],
+            "usage": {"input_tokens": 40, "output_tokens": 4}}}),
+    ])
+}
+
+/// ADR 0088 and ADR 0102: the successor of the last response of a completed Run responded with no
+/// binding, so the unknown create has its response. The next Run names no prior response and
+/// sends the earlier turn. One successor gets a cut response at RunStep 0. The other gets a
+/// response with only a refusal item at the last RunStep, after 23 text RunSteps.
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn a_successor_response_with_no_binding_gives_the_next_run_the_full_input() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, admin) = stores().await;
+    let texts = |prefix: &str| {
+        (0..23)
+            .map(|step| sse(&streamed(&format!("resp_{prefix}_{step}"), "Mara waits.")))
+            .collect::<Vec<_>>()
+    };
+    let cases = [
+        (
+            "cut",
+            ["019", "01a"],
+            vec![],
+            calls_stream_in("resp_019s", &[], "incomplete"),
+        ),
+        (
+            "refusal",
+            ["01b", "01c"],
+            texts("01b"),
+            refusal_stream("resp_01bs"),
+        ),
+    ];
+    for (case, [first_prefix, next_prefix], mut replies, successor) in cases {
+        let last = format!("resp_{first_prefix}");
+        replies.extend([
+            broken_stream(&last),
+            stored(&last, "in_progress"),
+            successor,
+            stored(&last, "in_progress"),
+            finish_stream(&format!("resp_{next_prefix}")),
+        ]);
+        let count = replies.len();
+        let (scope, chapter_id, first, served) =
+            plan_run(&store, &admin, first_prefix, replies).await;
+        complete_plan(&store, &admin, &scope, &first).await;
+        let next = next_run(&store, (&scope, &chapter_id), first_prefix, next_prefix).await;
+        complete_plan(&store, &admin, &scope, &next).await;
+        let first_outcome = outcome(&admin, &first).await;
+        let first_attempts = first_outcome[2].as_array().unwrap();
+
+        assert_eq!(
+            (
+                &first_outcome[0],
+                &first_attempts[first_attempts.len() - 4..],
+                outcome(&admin, &next).await,
+                input_text(&admin, &next)
+                    .await
+                    .contains("Author:\nHelp with this passage."),
+            ),
+            (
+                &json!("completed"),
+                &[
+                    json!(["decision", false]),
+                    json!(["retrieval", false]),
+                    json!(["successor", false]),
+                    json!(["late_retrieval", false]),
+                ][..],
+                json!(["completed", null, [["decision", true]], [null]]),
+                true,
+            ),
+            "{case}"
+        );
+        assert_eq!(served.await.unwrap().len(), count, "{case}");
+    }
+}
