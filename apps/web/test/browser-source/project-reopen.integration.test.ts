@@ -200,6 +200,13 @@ function fakeServer({ reads, commands = [], proposals = false, acceptance = "ref
   const held: { name: string; resolve: () => void }[] = [];
   // Each wait for the end of the requests up to a count.
   const endWaits: { count: number; resolve: () => void }[] = [];
+  const resolveEndWaits = () => {
+    if ([...log.active.values()].some((count) => count > 0)) return;
+    for (const wait of endWaits.filter(({ count }) => log.started.length >= count)) {
+      endWaits.splice(endWaits.indexOf(wait), 1);
+      wait.resolve();
+    }
+  };
   // The Idempotency-Key of each Author Edit that went out.
   const authorEditKeys: string[] = [];
   let creations = 0;
@@ -525,12 +532,7 @@ function fakeServer({ reads, commands = [], proposals = false, acceptance = "ref
     } finally {
       log.active.set(name, log.active.get(name)! - 1);
       log.events.push(`end ${name}`);
-      if ([...log.active.values()].every((count) => count === 0)) {
-        for (const wait of endWaits.filter(({ count }) => log.started.length >= count)) {
-          endWaits.splice(endWaits.indexOf(wait), 1);
-          wait.resolve();
-        }
-      }
+      resolveEndWaits();
       if (armed?.trigger === name) {
         holding = new Set(armed.names);
         armed = undefined;
@@ -569,7 +571,10 @@ function fakeServer({ reads, commands = [], proposals = false, acceptance = "ref
     inFlight: () => [...log.active].filter(([, count]) => count > 0).map(([name]) => name).sort(),
     count: (name: string) => log.started.filter((entry) => entry === name).length,
     /** Resolves when `count` requests started and no request is in flight. */
-    requestsEnded: (count: number) => new Promise<void>((resolve) => { endWaits.push({ count, resolve }); }),
+    requestsEnded: (count: number) => new Promise<void>((resolve) => {
+      endWaits.push({ count, resolve });
+      resolveEndWaits();
+    }),
   };
 }
 
@@ -2088,12 +2093,14 @@ it.each([
   const server = fakeServer({ reads, commands: [SESSION_CREATE, command], proposals: true, acceptance: "applied",
     other: true, statistics: true });
   const workspace = await openWorkspace(server);
+  // The open has 14 requests and 23 Journal transactions. A transaction of the open after the mark `from` would come
+  // into the count of the action (#2139).
+  await server.requestsEnded(14);
+  await journalTransactionsEnded(0, 23);
   const control = () => workspace.root.querySelector<HTMLButtonElement>(
     `.block-proposal[data-proposal-id="${PROPOSAL.proposal_id}"] button[data-proposal-${button}]`);
   await expect.poll(() => control()?.disabled).toBe(false);
   await expect.poll(() => screenState(workspace.root).statistics).toBe("ready");
-
-  await expect.poll(server.inFlight).toEqual([]);
   const from = { requests: server.log.started.length, transactions: journalTransactions.length };
 
   control()!.click();
@@ -2105,9 +2112,9 @@ it.each([
   const expected = { title: "Chapter A", save: "saved", revision, cards: [card], chapters: ["Chapter A", "Chapter B"],
     statistics: "ready", count: CHAPTER_COUNTS[CHAPTER] };
   await expect.poll(() => screenState(workspace.root)).toEqual(expected);
-  expect({ screen: screenState(workspace.root), requests: server.log.started.length - from.requests,
+  expect({ open: from, screen: screenState(workspace.root), requests: server.log.started.length - from.requests,
     transactions: transactions && journalTransactions.length - from.transactions, unexpected: server.log.unexpected })
-    .toEqual({ screen: expected, requests, transactions, unexpected: [] });
+    .toEqual({ open: { requests: 14, transactions: 23 }, screen: expected, requests, transactions, unexpected: [] });
 });
 
 /** The number of tree reads and statistics reads from the request `from`. */
