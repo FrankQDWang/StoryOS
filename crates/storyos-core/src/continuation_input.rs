@@ -163,17 +163,34 @@ pub struct ResponseAttemptFacts {
     pub last_run_step: bool,
 }
 
-/// The first of `attempts`, newest first, that holds the latest response of the Conversation for
-/// a request (ADR 0088). A decision Attempt holds its response. A bound successor holds the
-/// response in place of its predecessor in its own Run. In a later Run it holds it only when it
-/// settled the last response of a completed Run.
-pub fn latest_response_attempt(attempts: &[ResponseAttemptFacts]) -> Option<usize> {
-    attempts.iter().position(|attempt| match attempt.role {
+/// Whether the Attempt holds the response of its RunStep (ADR 0088). A decision Attempt holds its
+/// response. A bound successor holds the response in place of its predecessor in its own Run, and
+/// in a later Run only when it settled the last response of a completed Run.
+fn holds_step_response(attempt: &ResponseAttemptFacts) -> bool {
+    match attempt.role {
         ResponseAttemptRole::Decision => true,
         ResponseAttemptRole::Successor => {
             attempt.bound && (attempt.own_run || (attempt.run_completed && attempt.last_run_step))
         }
-    })
+    }
+}
+
+/// The first of `attempts`, newest first, that holds the response of its RunStep: the latest
+/// Attempt of the Conversation for the check before the dispatch.
+pub fn latest_response_attempt(attempts: &[ResponseAttemptFacts]) -> Option<usize> {
+    attempts.iter().position(holds_step_response)
+}
+
+/// The Attempt whose response a request continues from, of `attempts` newest first. In its own
+/// Run a request continues from the latest bound response. Across Runs it continues only from the
+/// last response of the latest completed Run, so when that response has no binding the request has
+/// no prior response and sends the earlier turns (ADR 0102).
+pub fn prior_response_attempt(attempts: &[ResponseAttemptFacts]) -> Option<usize> {
+    let index = attempts.iter().position(|attempt| match attempt.own_run {
+        true => attempt.bound,
+        false => attempt.run_completed && attempt.last_run_step && holds_step_response(attempt),
+    })?;
+    attempts[index].bound.then_some(index)
 }
 
 #[cfg(test)]

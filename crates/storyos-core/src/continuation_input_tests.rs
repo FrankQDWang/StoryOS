@@ -1,6 +1,6 @@
 use super::{
     ContinuationIdentity, ContinuationInputMapping, ContinuationMappingInput, ResponseAttemptFacts,
-    ResponseAttemptRole, latest_response_attempt, map_continuation_input,
+    ResponseAttemptRole, latest_response_attempt, map_continuation_input, prior_response_attempt,
 };
 use crate::{HOST_FAKE_MAPPING_REVISION, ToolExposure};
 
@@ -127,45 +127,62 @@ fn an_unusable_prior_reference_sends_the_full_input() {
 /// and in a later Run only when it settled the last response of a completed Run.
 #[test]
 fn a_successor_holds_the_latest_response_only_when_it_settled_the_last_response() {
-    let successor = |bound, own_run, run_completed, last_run_step| ResponseAttemptFacts {
+    let successor = ResponseAttemptFacts {
         role: ResponseAttemptRole::Successor,
-        bound,
-        own_run,
-        run_completed,
-        last_run_step,
-    };
-    let predecessor = ResponseAttemptFacts {
-        role: ResponseAttemptRole::Decision,
-        bound: false,
+        bound: true,
         own_run: false,
         run_completed: true,
         last_run_step: true,
     };
+    let predecessor = ResponseAttemptFacts {
+        role: ResponseAttemptRole::Decision,
+        bound: false,
+        ..successor
+    };
     let cases = [
-        ("own Run", successor(true, true, false, false), Some(0)),
+        ("completed Run, last RunStep", successor, Some(0)),
         (
-            "completed Run, last RunStep",
-            successor(true, false, true, true),
+            "own Run, not the last RunStep",
+            ResponseAttemptFacts {
+                own_run: true,
+                run_completed: false,
+                last_run_step: false,
+                ..successor
+            },
             Some(0),
         ),
         (
             "no complete response",
-            successor(false, false, true, true),
+            ResponseAttemptFacts {
+                bound: false,
+                ..successor
+            },
             Some(1),
         ),
         (
             "own Run, no complete response",
-            successor(false, true, false, true),
+            ResponseAttemptFacts {
+                bound: false,
+                own_run: true,
+                run_completed: false,
+                ..successor
+            },
             Some(1),
         ),
         (
             "Run did not complete",
-            successor(true, false, false, true),
+            ResponseAttemptFacts {
+                run_completed: false,
+                ..successor
+            },
             Some(1),
         ),
         (
             "not the last RunStep",
-            successor(true, false, true, false),
+            ResponseAttemptFacts {
+                last_run_step: false,
+                ..successor
+            },
             Some(1),
         ),
     ];
@@ -177,4 +194,81 @@ fn a_successor_holds_the_latest_response_only_when_it_settled_the_last_response(
         );
     }
     assert_eq!(latest_response_attempt(&[]), None);
+}
+
+/// ADR 0102: in its own Run a request continues from the latest bound response. Across Runs it
+/// continues only from the last response of the latest completed Run, for each role, and has no
+/// prior response when that response has no binding.
+#[test]
+fn a_request_continues_across_runs_only_from_the_last_response_of_the_latest_completed_run() {
+    let decision = ResponseAttemptFacts {
+        role: ResponseAttemptRole::Decision,
+        bound: true,
+        own_run: false,
+        run_completed: true,
+        last_run_step: true,
+    };
+    let successor = ResponseAttemptFacts {
+        role: ResponseAttemptRole::Successor,
+        ..decision
+    };
+    let cut = ResponseAttemptFacts {
+        bound: false,
+        ..decision
+    };
+    let earlier_step = ResponseAttemptFacts {
+        last_run_step: false,
+        ..decision
+    };
+    let own = ResponseAttemptFacts {
+        own_run: true,
+        run_completed: false,
+        last_run_step: false,
+        ..decision
+    };
+    let cases: [(&str, &[ResponseAttemptFacts], Option<usize>); 9] = [
+        ("own Run, bound decision", &[own, decision], Some(0)),
+        (
+            "own Run, bound successor",
+            &[
+                ResponseAttemptFacts {
+                    role: ResponseAttemptRole::Successor,
+                    ..own
+                },
+                decision,
+            ],
+            Some(0),
+        ),
+        ("bound last response, decision", &[decision], Some(0)),
+        ("bound last response, successor", &[successor, cut], Some(0)),
+        ("cut last response, decision", &[cut], None),
+        (
+            "cut last response, successor",
+            &[
+                ResponseAttemptFacts {
+                    bound: false,
+                    ..successor
+                },
+                cut,
+            ],
+            None,
+        ),
+        (
+            "a bound response of an earlier RunStep before a cut last response",
+            &[cut, earlier_step],
+            None,
+        ),
+        (
+            "a Run that did not complete",
+            &[ResponseAttemptFacts {
+                run_completed: false,
+                ..decision
+            }],
+            None,
+        ),
+        ("no Run", &[], None),
+    ];
+    for (case, attempts, expected) in cases {
+        assert_eq!(prior_response_attempt(attempts), expected, "{case}");
+    }
 }

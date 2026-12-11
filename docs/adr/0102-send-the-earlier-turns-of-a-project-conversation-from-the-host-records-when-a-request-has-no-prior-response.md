@@ -11,4 +11,5 @@ The model got the earlier turns of a Project Conversation only from the Provider
 
 ## Consequences
 
+- A later Run continues only from the last response of the latest completed Run, also when a successor (ADR 0088) gave it. When that response has no binding, the request has no prior response.
 - A Provider that keeps no conversation on its server also needs each step inside one turn with Tool calls, with its private data in the exact form that it returned (for example a `thinking` block with its `signature` in the Anthropic Messages API). The Host keeps no such data. The author first selects such a Provider (ADR 0096), a probe of its route follows, and then the form of that Host record and the adapter of that Provider are decided together.

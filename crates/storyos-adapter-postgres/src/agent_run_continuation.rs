@@ -241,45 +241,48 @@ async fn load_prior_binding(
     claim: &ClaimedAgentRun,
     conversation_id: &str,
 ) -> Result<Option<LoadedPrior>, CompleteAgentRunError> {
-    // The candidates newest first, down to the newest decision Attempt: Core takes the first
-    // that holds the latest response (ADR 0088).
+    // The facts of the candidates newest first: the bound Attempts of the Run of the request, and
+    // the Attempts of the last RunStep of the latest completed Run. Core selects (ADR 0102).
     let rows = client
         .query(
             concat!(
-                "WITH candidate AS (
-               SELECT attempt.attempt_role, attempt.continuation_binding_id IS NOT NULL AS bound,
-                      run.run_id = $4::text::uuid AS own_run,
-                      run.status = 'completed' AS run_completed,
-                      attempt.decision_position = run.active_decision_position AS last_run_step,
-                      attempt.continuation_binding_id::text AS binding_id,
-                      attempt.payload::text AS payload, run.run_id, attempt.decision_position
-                 FROM storyos.model_attempts AS attempt
-                 JOIN storyos.agent_runs AS run
-                   ON (run.owner_user_id, run.project_id, run.run_id) =
-                      (attempt.owner_user_id, attempt.project_id, attempt.run_id)
-                WHERE attempt.owner_user_id = $1::text::uuid
-                  AND attempt.project_id = $2::text::uuid
-                  AND attempt.conversation_id = $3::text::uuid
-                  AND attempt.attempt_role IN ('decision', 'successor')
-                  AND attempt.continuation_binding_id IS NOT NULL
-                  AND attempt.dispatch_state = 'settled'
-                  AND ((run.status = 'completed' AND run.run_id <> $4::text::uuid
-                        -- A function request response has calls with no output outside its Run,
-                        -- but the response with the `finish` call that ended its Run gets an
-                        -- output for each call in the next Run (ADR 0111).
-                        AND (attempt.payload #>> '{decision,kind}' IS DISTINCT FROM 'tool_request'
-                             OR EXISTS (SELECT 1 FROM (",
+                "WITH latest_completed AS (
+               SELECT run.run_id, run.active_decision_position
+                 FROM storyos.agent_runs AS run
+                WHERE run.owner_user_id = $1::text::uuid AND run.project_id = $2::text::uuid
+                  AND run.conversation_id = $3::text::uuid AND run.status = 'completed'
+                  AND run.run_id <> $4::text::uuid
+                ORDER BY run.run_id DESC LIMIT 1)
+             SELECT attempt.attempt_role,
+                    attempt.continuation_binding_id IS NOT NULL
+                    AND attempt.dispatch_state = 'settled'
+                    -- A function request response has calls with no output outside its Run, but
+                    -- the response with the `finish` call that ended its Run gets an output for
+                    -- each call in the next Run (ADR 0111).
+                    AND (run.run_id = $4::text::uuid
+                         OR attempt.payload #>> '{decision,kind}' IS DISTINCT FROM 'tool_request'
+                         OR EXISTS (SELECT 1 FROM (",
                 crate::agent_run_final_answer::counted_finish_rows!("run"),
                 ") AS counted
-                                         WHERE counted.model_attempt_id = attempt.model_attempt_id)))
-                       OR run.run_id = $4::text::uuid))
-             SELECT attempt_role, bound, own_run, run_completed, last_run_step, binding_id, payload
-               FROM candidate
-              WHERE (run_id, decision_position) >= ALL (
-                      SELECT run_id, decision_position FROM candidate
-                       WHERE attempt_role = 'decision'
-                       ORDER BY run_id DESC, decision_position DESC LIMIT 1)
-              ORDER BY run_id DESC, decision_position DESC, attempt_role = 'successor' DESC"
+                                     WHERE counted.model_attempt_id = attempt.model_attempt_id)),
+                    run.run_id = $4::text::uuid, run.status = 'completed',
+                    attempt.decision_position = run.active_decision_position,
+                    attempt.model_attempt_id::text
+               FROM storyos.model_attempts AS attempt
+               JOIN storyos.agent_runs AS run
+                 ON (run.owner_user_id, run.project_id, run.run_id) =
+                    (attempt.owner_user_id, attempt.project_id, attempt.run_id)
+              WHERE attempt.owner_user_id = $1::text::uuid
+                AND attempt.project_id = $2::text::uuid
+                AND attempt.conversation_id = $3::text::uuid
+                AND attempt.attempt_role IN ('decision', 'successor')
+                AND ((run.run_id = $4::text::uuid
+                      AND attempt.continuation_binding_id IS NOT NULL
+                      AND attempt.dispatch_state = 'settled')
+                     OR (run.run_id, attempt.decision_position) IN (
+                          SELECT run_id, active_decision_position FROM latest_completed))
+              ORDER BY run.run_id DESC, attempt.decision_position DESC,
+                       attempt.attempt_role = 'successor' DESC"
             ),
             &[
                 &claim.project_scope.owner_user_id.as_ref(),
@@ -294,11 +297,25 @@ async fn load_prior_binding(
         .iter()
         .map(response_attempt_facts)
         .collect::<Result<Vec<_>, _>>()?;
-    let Some(row) = storyos_core::latest_response_attempt(&facts).map(|index| &rows[index]) else {
+    let Some(row) = storyos_core::prior_response_attempt(&facts).map(|index| &rows[index]) else {
         return Ok(None);
     };
-    let binding_id: String = row.get(5);
-    let payload: serde_json::Value = serde_json::from_str(&row.get::<_, String>(6))
+    let attempt_id: &str = row.get(/*idx*/ 5);
+    let row = client
+        .query_one(
+            "SELECT continuation_binding_id::text, payload::text FROM storyos.model_attempts
+              WHERE owner_user_id = $1::text::uuid AND project_id = $2::text::uuid
+                AND model_attempt_id = $3::text::uuid",
+            &[
+                &claim.project_scope.owner_user_id.as_ref(),
+                &claim.project_scope.project_id.as_ref(),
+                &attempt_id,
+            ],
+        )
+        .await
+        .map_err(|error| CompleteAgentRunError::Unavailable(Box::new(error)))?;
+    let binding_id: String = row.get(/*idx*/ 0);
+    let payload: serde_json::Value = serde_json::from_str(row.get::<_, &str>(/*idx*/ 1))
         .map_err(|error| CompleteAgentRunError::Unavailable(Box::new(error)))?;
     let Some(identity) = payload.get("produced_binding").and_then(parse_identity) else {
         return Ok(None);

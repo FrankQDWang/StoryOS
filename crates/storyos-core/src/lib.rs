@@ -169,6 +169,7 @@ pub use continuation_input::{
     ContinuationIdentity, ContinuationInputMapping, ContinuationMappingInput, PriorInput,
     PriorResponseCalls, ResponseAttemptFacts, ResponseAttemptRole, continuation_boundary_matches,
     continuation_mapping_can_represent, latest_response_attempt, map_continuation_input,
+    prior_response_attempt,
 };
 pub use create_admission::{
     CreateAdmission, CreateAdmissionFacts, RouteFacts, admit_create, admit_route,

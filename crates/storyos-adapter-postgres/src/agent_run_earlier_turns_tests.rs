@@ -11,7 +11,7 @@ use storyos_core::{ADVISORY_TEXT, AgentRunStatus, ContextSourceClass, RESEARCH_T
 use crate::PostgresProjectReader;
 use crate::shared_tests::agent_run_finish_rule::{complete, conversation_of};
 use crate::shared_tests::agent_run_retrieval::{
-    broken_stream, complete_plan, plan, plan_run, stored,
+    broken_stream, complete_plan, input_text, plan, plan_run, stored,
 };
 use crate::shared_tests::agent_run_steering::{
     AuthorAction, AuthorAt, Moment, cancellation, queued, settle, steering,
@@ -60,25 +60,6 @@ async fn continued(admin: &Client, run_id: &str) -> Value {
         &[&run_id],
     )
     .await
-}
-
-/// The text of the input messages of the decision request of RunStep 0 of the Run on the Agent
-/// Plan route.
-async fn input_text(admin: &Client, run_id: &str) -> String {
-    let row = admin
-        .query_one(
-            "SELECT string_agg(content->>'text', '\n')
-               FROM storyos.model_attempts,
-                    LATERAL jsonb_array_elements(
-                      (payload #>> '{wire,serialized_payload}')::jsonb->'input') AS item,
-                    LATERAL jsonb_array_elements(item->'content') AS content
-              WHERE run_id = $1::text::uuid AND attempt_role = 'decision'
-                AND decision_position = 0",
-            &[&run_id],
-        )
-        .await
-        .unwrap();
-    row.get(0)
 }
 
 /// For each decision Context Assembly of the Run in RunStep order: its position and the Run and

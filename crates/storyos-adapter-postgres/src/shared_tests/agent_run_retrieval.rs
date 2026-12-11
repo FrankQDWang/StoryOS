@@ -255,3 +255,22 @@ pub(crate) async fn complete_plan(
         .await
         .unwrap();
 }
+
+/// The text of the input messages of the decision request of RunStep 0 of the Run on the Agent
+/// Plan route.
+pub(crate) async fn input_text(admin: &Client, run_id: &str) -> String {
+    let row = admin
+        .query_one(
+            "SELECT string_agg(content->>'text', '\n')
+               FROM storyos.model_attempts,
+                    LATERAL jsonb_array_elements(
+                      (payload #>> '{wire,serialized_payload}')::jsonb->'input') AS item,
+                    LATERAL jsonb_array_elements(item->'content') AS content
+              WHERE run_id = $1::text::uuid AND attempt_role = 'decision'
+                AND decision_position = 0",
+            &[&run_id],
+        )
+        .await
+        .unwrap();
+    row.get(0)
+}

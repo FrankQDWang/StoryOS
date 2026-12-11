@@ -14,7 +14,7 @@ use crate::PostgresProjectReader;
 use crate::shared_tests::agent_run_compaction_summary::streamed;
 use crate::shared_tests::agent_run_finish_rule::conversation_of;
 use crate::shared_tests::agent_run_retrieval::{
-    adapter, broken_stream, complete_plan, plan, plan_run, stored,
+    adapter, broken_stream, complete_plan, input_text, plan, plan_run, stored,
 };
 use crate::shared_tests::agent_run_steering::Creates;
 use crate::shared_tests::agent_run_tool_exposure::{finish_stream, sse};
@@ -49,13 +49,23 @@ async fn outcome(admin: &Client, run_id: &str) -> Value {
 /// Admits a Run in the Conversation of `first` on the Agent Plan route.
 async fn next_run(
     store: &PostgresProjectReader,
-    (scope, chapter_id): (&ProjectScope, &str),
+    project: (&ProjectScope, &str),
     first: &str,
+    prefix: &str,
+) -> String {
+    message_run(store, project, (first, "Make Mara older."), prefix).await
+}
+
+/// Admits a Run with `message` in the Conversation of `first` on the Agent Plan route.
+async fn message_run(
+    store: &PostgresProjectReader,
+    (scope, chapter_id): (&ProjectScope, &str),
+    (first, message): (&str, &str),
     prefix: &str,
 ) -> String {
     Admission {
         destination: plan(),
-        message: "Make Mara older.",
+        message,
         conversation: conversation_of(first),
         ..Default::default()
     }
@@ -287,4 +297,125 @@ async fn a_successor_before_the_last_run_step_gives_the_next_run_no_prior_respon
         )
     );
     assert_eq!(served.await.unwrap().len(), 6);
+}
+
+/// ADR 0102, for each role: Run 1 completes with a bound last response, the only response of
+/// Run 2 is cut and Run 2 completes. Run 3 names no prior response and sends the earlier turns, with
+/// the message of Run 2.
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn after_a_cut_last_response_the_next_run_sends_the_full_input() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, admin) = stores().await;
+    let cut = |reference| calls_stream_in(reference, &[], "incomplete");
+    let cases = [
+        (
+            "decision",
+            ["011", "012", "013"],
+            "resp_011",
+            vec![
+                finish_stream("resp_011"),
+                cut("resp_012"),
+                finish_stream("resp_013"),
+            ],
+            json!([["decision", true]]),
+        ),
+        (
+            "successor",
+            ["014", "015", "016"],
+            "resp_014s",
+            vec![
+                broken_stream("resp_014"),
+                stored("resp_014", "in_progress"),
+                finish_stream("resp_014s"),
+                stored("resp_014", "completed"),
+                cut("resp_015"),
+                finish_stream("resp_016"),
+            ],
+            json!([
+                ["decision", false],
+                ["retrieval", false],
+                ["successor", true],
+                ["late_retrieval", false]
+            ]),
+        ),
+    ];
+    for (case, [first_prefix, second_prefix, third_prefix], last, replies, first_attempts) in cases
+    {
+        let count = replies.len();
+        let (scope, chapter_id, first, served) =
+            plan_run(&store, &admin, first_prefix, replies).await;
+        complete_plan(&store, &admin, &scope, &first).await;
+        let project = (&scope, chapter_id.as_str());
+        let second = message_run(
+            &store,
+            project,
+            (first_prefix, "Name the inn."),
+            second_prefix,
+        );
+        let second = second.await;
+        complete_plan(&store, &admin, &scope, &second).await;
+        let third = next_run(&store, project, first_prefix, third_prefix).await;
+        complete_plan(&store, &admin, &scope, &third).await;
+
+        assert_eq!(
+            (
+                outcome(&admin, &first).await[2].clone(),
+                outcome(&admin, &second).await,
+                outcome(&admin, &third).await,
+                input_text(&admin, &third)
+                    .await
+                    .contains("Author:\nName the inn."),
+            ),
+            (
+                first_attempts,
+                // Run 2 continues from the last response of Run 1, and its response is cut.
+                json!(["completed", null, [["decision", false]], [last]]),
+                json!(["completed", null, [["decision", true]], [null]]),
+                true,
+            ),
+            "{case}"
+        );
+        assert_eq!(served.await.unwrap().len(), count, "{case}");
+    }
+}
+
+/// ADR 0102: the text of RunStep 0 is bound when RunStep 1 opens, and the response of RunStep 1 is
+/// cut. The bound response of the earlier RunStep is not the last response, so the next Run names
+/// no prior response and sends the earlier turn.
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn a_bound_response_of_an_earlier_run_step_gives_the_next_run_no_prior_response() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, admin) = stores().await;
+    let replies = vec![
+        sse(&streamed("resp_017", "Mara waits.")),
+        calls_stream_in("resp_0171", &[], "incomplete"),
+        finish_stream("resp_018"),
+    ];
+    let (scope, chapter_id, first, served) = plan_run(&store, &admin, "017", replies).await;
+    complete_plan(&store, &admin, &scope, &first).await;
+    let second = next_run(&store, (&scope, &chapter_id), "017", "018").await;
+    complete_plan(&store, &admin, &scope, &second).await;
+
+    assert_eq!(
+        (
+            outcome(&admin, &first).await,
+            outcome(&admin, &second).await,
+            input_text(&admin, &second)
+                .await
+                .contains("Author:\nHelp with this passage."),
+        ),
+        (
+            json!([
+                "completed",
+                null,
+                [["decision", true], ["decision", false]],
+                [null, "resp_017"]
+            ]),
+            json!(["completed", null, [["decision", true]], [null]]),
+            true,
+        )
+    );
+    assert_eq!(served.await.unwrap().len(), 3);
 }
