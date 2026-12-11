@@ -98,7 +98,14 @@ const shorterTextAndBlocks = (row: LocalRecoveryMaterial) => ({ ...shorterText(r
 // The last record names a record that the chain has no patch of.
 const otherLastRecord = (row: LocalRecoveryMaterial) => ({ ...row, records: row.records.map((record, index) =>
   index === row.records.length - 1 ? { ...record, completed_intent_record_id: uuidV7(crypto) } : record) });
-const changes = [shorterText, otherBlocks, shorterTextAndBlocks, otherLastRecord];
+// Only the reason of the group changes, so the text agrees with its chain.
+const otherReason = (row: LocalRecoveryMaterial) => ({ ...row, group: { ...row.group,
+  settlement: { ...row.group.settlement, reconfirmation_reason: "binding_changed" } } }) as LocalRecoveryMaterial;
+const changes = [shorterText, otherBlocks, shorterTextAndBlocks, otherLastRecord, otherReason];
+
+/** The same Journal in another Editor Session, with its own empty partition. */
+const otherSession = (workspace: EditorWorkspace): EditorWorkspace => ({ ...workspace,
+  partition: { ...workspace.partition, journal_partition_id: uuidV7(crypto), editor_session_id: uuidV7(crypto) } });
 
 it("retires a group whose local recovery the author kept with the collected group after it", async () => {
   const workspace = await openWorkspace((server) => { server.reconfirmEdits = true; });
@@ -120,6 +127,9 @@ it("retires a group whose local recovery the author kept with the collected grou
   await expect.poll(() => recoveryTexts(workspace)).toEqual(kept);
   const after = await readers(workspace.workspace());
   const damagedAfter = await withChangedRows(workspace.workspace(), () => readLocalRecovery(workspace.workspace()));
+  const second = otherSession(workspace.workspace());
+  const inSecond = await readLocalRecovery(second);
+  const damagedInSecond = await withChangedRows(workspace.workspace(), () => readLocalRecovery(second));
 
   // The kept group leaves with the first collected group, at the first input of the second batch.
   expect({ afterFirst, journal }).toEqual({ afterFirst: [2, 1],
@@ -130,9 +140,11 @@ it("retires a group whose local recovery the author kept with the collected grou
   expect(before).toMatchObject({ working: true, read: [{ disposition: "retained_for_manual_reentry", text: "Base!" }] });
   expect(before.validated).toEqual(before.read);
   expect(after).toEqual({ validated: [], read: before.read, working: false });
-  expect({ damagedBefore, damagedAfter }).toEqual({
+  expect(inSecond).toEqual(before.read);
+  expect({ damagedBefore, damagedAfter, damagedInSecond }).toEqual({
     damagedBefore: changes.map(() => "Local recovery record is corrupt"),
-    damagedAfter: changes.map(() => "Local recovery record is corrupt") });
+    damagedAfter: changes.map(() => "Local recovery record is corrupt"),
+    damagedInSecond: changes.map(() => "Local recovery record is corrupt") });
 }, 60_000);
 
 it("reads no retained row of a group that left the working set at each read of the Journal", async () => {

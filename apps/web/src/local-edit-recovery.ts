@@ -45,17 +45,33 @@ export async function retainLocalRecovery(workspace: EditorWorkspace, groupId: s
   await completed;
 }
 
+/** A Journal row with no index of the working set. */
+function withoutWorkingIndex(row: object) {
+  const { working_set_partition_id: _working, ...retained } = row as { working_set_partition_id?: unknown };
+  return retained;
+}
+
 /**
- * Tells if the text and the blocks of a retained row are the ones that its own records and chains give: the patch of
- * the last record of the group has the digest of the text. The Journal checks a row of a group in its working set
- * against the working set. A row of a group that left it has this check (#1775).
+ * Tells if a retained row binds its source (#1775). A row of a group in a working set has the check of the Journal of
+ * its Editor Session, so it gives true here. A row of a group that left each working set must equal the group, the
+ * records, and the chains that the retirement kept, and the patch of its last record must have the digest of its text.
  */
-async function retainedRowMatchesItsChain(item: LocalRecoveryMaterial, cryptoImpl: Crypto): Promise<boolean> {
+async function retainedRowBindsItsSource(workspace: EditorWorkspace, item: LocalRecoveryMaterial): Promise<boolean> {
+  const transaction = workspace.database.transaction(["submission_groups", "intents", "payload_chains"]);
+  const [group, records, chains] = await Promise.all([
+    result(transaction.objectStore("submission_groups").get(item.group.journal_submission_group_id)),
+    Promise.all(item.group.ordered_coverage.map((coverage) => result(transaction.objectStore("intents")
+      .get([item.group.journal_partition_id, coverage.local_intent_sequence])))),
+    Promise.all(item.chains.map((chain) => result(transaction.objectStore("payload_chains").get(chain.payload_chain_id)))),
+  ]) as [{ working_set_partition_id?: string } | undefined, unknown[], unknown[]];
+  if (group?.working_set_partition_id !== undefined) return true;
   const last = item.records.find((record) => record.local_intent_sequence === item.group.covered_sequence_range.last);
   const patch = item.chains.find((chain) => chain.payload_chain_id === last?.payload_chain_ref)?.ordered_patch_refs
     .find((ref) => ref.completed_intent_record_id === last?.completed_intent_record_id);
-  return patch !== undefined && flattenChapterBody(item.blocks) === item.text
-    && equal(await digestJournalValue(item.text, cryptoImpl), patch.resulting_payload_digest);
+  return group !== undefined && equal(withoutWorkingIndex(item.group), group)
+    && equal(item.records.map(withoutWorkingIndex), records) && equal(item.chains.map(withoutWorkingIndex), chains)
+    && patch !== undefined && flattenChapterBody(item.blocks) === item.text
+    && equal(await digestJournalValue(item.text, workspace.cryptoImpl), patch.resulting_payload_digest);
 }
 
 /** Read retained local material across this Project's Editor Sessions. */
@@ -80,11 +96,9 @@ export async function readLocalRecovery(workspace: EditorWorkspace, after?: Reco
     const shown = page.filter((item) => item.disposition === "retained_from_earlier_journal"
       || hasCurrentSubmissionShape(item.group, item.records));
     for (const item of shown) {
-      if (item.disposition === "retained_for_manual_reentry"
-        && item.group.journal_partition_id === workspace.partition.journal_partition_id
-        && !snapshot.localRecovery?.some((checked) =>
+      if (item.disposition === "retained_for_manual_reentry" && !snapshot.localRecovery?.some((checked) =>
           checked.group.journal_submission_group_id === item.group.journal_submission_group_id)
-        && !await retainedRowMatchesItsChain(item, workspace.cryptoImpl)) {
+        && !await retainedRowBindsItsSource(workspace, item)) {
         throw new Error("Local recovery record is corrupt");
       }
     }

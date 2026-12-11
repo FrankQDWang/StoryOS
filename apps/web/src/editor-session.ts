@@ -594,8 +594,10 @@ async function partitionHasDecisionWork(workspace: EditorWorkspace): Promise<boo
   const metadata = workspace.database.transaction("metadata", "readonly").objectStore("metadata");
   const rows = (prefix: string) => requestResult(metadata.getAll(IDBKeyRange.bound(
     `${prefix}${partitionId}:`, `${prefix}${partitionId}:\uffff`)));
+  // The check needs only one key of a retained recovery row, so it reads no row (#1775).
   const [acceptances, rejections, withdrawals, retained] = await Promise.all([rows("acceptance:"),
-    rows("rejection:"), rows("withdraw:"), rows(recoveryPrefix)]) as [unknown[], unknown[],
+    rows("rejection:"), rows("withdraw:"), requestResult(metadata.getAllKeys(IDBKeyRange.bound(
+      `${recoveryPrefix}${partitionId}:`, `${recoveryPrefix}${partitionId}:\uffff`), 1))]) as [unknown[], unknown[],
     { settlement?: unknown }[], unknown[]];
   return acceptances.length + rejections.length + retained.length > 0
     || withdrawals.some((row) => row.settlement === "unresolved");
