@@ -207,7 +207,8 @@ async function retainedRecoveryRow(workspace: EditorWorkspace, partitionId: stri
     row as T & { working_set_partition_id?: string }; return rest as T; };
   const moved = JSON.parse(copy) as typeof source;
   const group = retired({ ...moved.group, frozen_request_body: request(moved.group.frozen_request_body),
-    settlement: { kind: "outcome_query_requires_reconfirmation" } }) as JournalSubmissionGroup;
+    settlement: { kind: "outcome_query_requires_reconfirmation", command_id: createJournalUuid(crypto),
+      author_command_admission_id: createJournalUuid(crypto), reconfirmation_reason: "admission_expired" } }) as JournalSubmissionGroup;
   const row = { key: `${recoveryPrefix}${partitionId}:${group.journal_submission_group_id}`,
     value: { ...moved, disposition: "retained_for_manual_reentry", group, records: moved.records.map(retired),
       chains: moved.chains.map(retired) } };

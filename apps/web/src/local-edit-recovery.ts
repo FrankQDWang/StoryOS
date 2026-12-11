@@ -59,12 +59,15 @@ function withoutWorkingIndex(row: object | undefined) {
  */
 async function retainedRowBindsItsSource(workspace: EditorWorkspace, item: LocalRecoveryMaterial): Promise<boolean> {
   const transaction = workspace.database.transaction(["submission_groups", "intents", "payload_chains"]);
-  const [group, records, chains] = await Promise.all([
+  const [group, records] = await Promise.all([
     result(transaction.objectStore("submission_groups").get(item.group.journal_submission_group_id)),
     Promise.all(item.group.ordered_coverage.map((coverage) => result(transaction.objectStore("intents")
       .get([item.group.journal_partition_id, coverage.local_intent_sequence])))),
-    Promise.all(item.chains.map((chain) => result(transaction.objectStore("payload_chains").get(chain.payload_chain_id)))),
-  ]) as [object | undefined, (object | undefined)[], (object | undefined)[]];
+  ]) as [object | undefined, ({ payload_chain_ref: string } | undefined)[]];
+  // As the Journal does, the chains are the chains of the records, in the order of their identities.
+  const chainIds = [...new Set(records.map((record) => record?.payload_chain_ref))].sort();
+  const chains = await Promise.all(chainIds.map((id) => id === undefined ? undefined
+    : result(transaction.objectStore("payload_chains").get(id)))) as (object | undefined)[];
   const last = item.records.find((record) => record.local_intent_sequence === item.group.covered_sequence_range.last);
   const patch = item.chains.find((chain) => chain.payload_chain_id === last?.payload_chain_ref)?.ordered_patch_refs
     .find((ref) => ref.completed_intent_record_id === last?.completed_intent_record_id);
@@ -83,11 +86,11 @@ export async function readLocalRecovery(workspace: EditorWorkspace, after?: Reco
     const limit = RECOVERY_PAGE_SIZE - retained.length;
     const rows = await result(workspace.database.transaction("metadata").objectStore("metadata").getAll(
       IDBKeyRange.bound(cursor ? itemKey(cursor) : recoveryPrefix, recoveryPrefix + "\uffff", cursor !== undefined), limit,
-    )) as { value: RecoveryItem }[];
+    )) as { key: string; value: RecoveryItem }[];
     const page = rows.map((row) => row.value);
-    if (page.some((item) => item.format_version !== 1 || (item.disposition === "retained_from_earlier_journal"
+    if (rows.some(({ key, value: item }) => item.format_version !== 1 || (item.disposition === "retained_from_earlier_journal"
       ? typeof item.text !== "string" || !equal(item.project_scope, workspace.partition.project_scope)
-      : item.disposition !== "retained_for_manual_reentry"
+      : item.disposition !== "retained_for_manual_reentry" || key !== recoveryKey(item)
         || item.group.settlement.kind !== "outcome_query_requires_reconfirmation"
         || !equal(item.group.project_scope, workspace.partition.project_scope)))) {
       throw new Error("Local recovery record is corrupt");
@@ -97,8 +100,8 @@ export async function readLocalRecovery(workspace: EditorWorkspace, after?: Reco
     const shown = page.filter((item) => item.disposition === "retained_from_earlier_journal"
       || hasCurrentSubmissionShape(item.group, item.records));
     for (const item of shown) {
-      if (item.disposition === "retained_for_manual_reentry" && !snapshot.localRecovery?.some((checked) =>
-          checked.group.journal_submission_group_id === item.group.journal_submission_group_id)
+      if (item.disposition === "retained_for_manual_reentry"
+        && !snapshot.localRecovery?.some((checked) => equal(checked, item))
         && !await retainedRowBindsItsSource(workspace, item)) {
         throw new Error("Local recovery record is corrupt");
       }

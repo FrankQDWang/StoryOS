@@ -88,6 +88,20 @@ async function withChangedRow(workspace: EditorWorkspace, change: (row: LocalRec
   }
 }
 
+/** Writes a copy of the retained row under the key of another group, runs `read`, and removes the copy. */
+async function withCopiedRow(workspace: EditorWorkspace, read: () => Promise<unknown>) {
+  const store = () => workspace.database.transaction("metadata", "readwrite").objectStore("metadata");
+  const prefix = `${recoveryPrefix}${workspace.partition.journal_partition_id}:`;
+  const [row] = await requestResult(store().getAll(IDBKeyRange.bound(prefix, `${prefix}\uffff`))) as { value: unknown }[];
+  const key = `${prefix}${uuidV7(crypto)}`;
+  await requestResult(store().put({ key, value: row!.value }));
+  try {
+    return await read().then(() => "no failure", (error: Error) => error.message);
+  } finally {
+    await requestResult(store().delete(key));
+  }
+}
+
 const shorterText = (row: LocalRecoveryMaterial) => ({ ...row, text: row.text.slice(0, -1) });
 const otherBlocks = (row: LocalRecoveryMaterial) =>
   ({ ...row, blocks: row.blocks.map((block) => ({ ...block, text: `${block.text}?` })) });
@@ -106,8 +120,10 @@ const otherRecordTime = (row: LocalRecoveryMaterial) => ({ ...row, records: row.
 // Only the checkpoint digest of the chain changes; the patches stay.
 const otherCheckpoint = (row: LocalRecoveryMaterial) => ({ ...row, chains: row.chains.map((chain) => ({ ...chain,
   checkpoint_ref: { ...chain.checkpoint_ref, materialized_payload_digest: row.records[0]!.payload_digest } })) });
+// The chain of the group is in the row two times.
+const twoChains = (row: LocalRecoveryMaterial) => ({ ...row, chains: [...row.chains, ...row.chains] });
 const changes = [shorterText, otherBlocks, shorterTextAndBlocks, otherLastRecord, otherReason, otherRecordTime,
-  otherCheckpoint];
+  otherCheckpoint, twoChains];
 
 /** The same Journal in another Editor Session, with its own empty partition. */
 const otherSession = (workspace: EditorWorkspace): EditorWorkspace => ({ ...workspace,
@@ -130,6 +146,8 @@ it("retires a group whose local recovery the author kept with the collected grou
   const damagedBefore = await withChangedRows(workspace.workspace(), () => readers(workspace.workspace()));
   // A second Editor Session reads the row while the group is in the working set of the first.
   const beforeInSecond = await readLocalRecovery(otherSession(workspace.workspace()));
+  // The copy has the value of the row that the Journal read checked, under the key of another group.
+  const copied = await withCopiedRow(workspace.workspace(), () => readLocalRecovery(workspace.workspace()));
   const damagedBeforeInSecond = await withChangedRows(workspace.workspace(),
     () => readLocalRecovery(otherSession(workspace.workspace())));
 
@@ -146,7 +164,7 @@ it("retires a group whose local recovery the author kept with the collected grou
   // The kept group leaves with the first collected group, at the first input of the second batch.
   expect({ afterFirst, journal }).toEqual({ afterFirst: [2, 1],
     journal: { records: 3, groups: 1, uncollected: [], left: ["1-1:outcome_query_requires_reconfirmation", "2-4:applied_receipt_settled"] } });
-  expect([kept, openBeforeChoice]).toEqual([["Base!"], true]);
+  expect([kept, openBeforeChoice, copied]).toEqual([["Base!"], true, "Local recovery record is corrupt"]);
   // Each reader gives the kept text before and after the group left. The Journal reads the row of a group in its
   // working set; `readLocalRecovery` reads each row. A changed row is refused before and after.
   expect(before).toMatchObject({ working: true, read: [{ disposition: "retained_for_manual_reentry", text: "Base!" }] });
