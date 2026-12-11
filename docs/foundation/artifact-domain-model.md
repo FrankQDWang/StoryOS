@@ -124,10 +124,13 @@ Proposal
 Candidate
 Draft
 ResearchArtifact
+MemoryEntry
 AnalysisReport
 ToolArtifact
 AppViewArtifact
 ```
+
+The [Memory contract](fiction-memory-and-research-provenance-semantics.md#2-durable-information-spaces-and-memory-entries) owns the identity, versions, origin, source references, merge, conflict flag, and deletion of a `MemoryEntry`. A rule of this document about each Artifact applies to a `MemoryEntry` only where the Memory contract gives the same rule.
 
 Domain growth normally adds a closed subtype inside a family instead of adding a new top-level lifecycle model.
 
@@ -454,7 +457,7 @@ validated_at
 validator_version
 ```
 
-Changing Proposal content or a relevant target never mutates the historical Receipt. New Proposal content creates a new `pending` Revision that validates against its own base. A changed referenced target can project the old Revision as `conflicted`. Acceptance rechecks the current Receipt, permission, Anchors, digests, and preconditions, and resolves the current target, to prevent time-of-check/time-of-use gaps ([ADR 0064](../adr/0064-accept-a-proposal-on-an-earlier-base-by-replacing-its-target-text.md)). Extension-provided checks are advisory only.
+Changing Proposal content or a relevant target never mutates the historical Receipt. New Proposal content creates a new `pending` Revision that validates against its own base. A changed referenced target can project the old Revision as `conflicted`. Acceptance rechecks the current Receipt, permission, digests, and preconditions, and resolves the current target, to prevent time-of-check/time-of-use gaps ([ADR 0064](../adr/0064-accept-a-proposal-on-an-earlier-base-by-replacing-its-target-text.md)). Extension-provided checks are advisory only.
 
 ## 8. Authority-changing commands
 
@@ -474,8 +477,8 @@ conservative commit unit is one completed semantic intent; bounded idle
 coalescing is allowed only before Admission issuance while every pre-issuance
 input that the Admission contract will bind and every manuscript semantic
 field remain equal. The final body and digest receive one Admission and are
-never merged afterward. Core recomputes ownership from durable Heads, Proposal
-Anchors, and reservations. It returns one result for the command: authoritative
+never merged afterward. Core recomputes ownership from durable Heads and
+reservations. It returns one result for the command: authoritative
 applied, Proposal revised, refused, conflicted, or no
 effect. The client cannot select an authoritative or Proposal write route, and one
 mixed-ownership input is never split.

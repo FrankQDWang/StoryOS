@@ -530,6 +530,7 @@ Each selected item uses exactly one mode:
 | Deterministic Excerpt | Select complete domain units or locator-bound ranges and record every omitted boundary |
 | Derived Summary | Create a new lossy, source-bearing Projection with explicit generator and loss evidence |
 | Reference Only | Reveal bounded catalog information and a qualified locator without the payload |
+| Tool Result Stub | After a compaction, the Tool, its arguments, the citable sources, and the identity of the call replace a Tool result that an earlier request sent. The stub has no text of the result and at most 2,000 counted tokens. When these facts are larger than this limit, the stub cuts the arguments or leaves out source lines, and it says so. The stored result stays, and the model reads it again with `read_tool_result`, also before it cites a source that the stub left out. The record of the stub has its source class, its source version, its mode, its token count, and its content, and no separate Projection Loss Indicator. The list of each lossy Projection below does not apply to a stub |
 
 Unrecorded truncation, unqualified Provider-default summarization, and
 replacement of original source evidence are forbidden. Optional Tool output

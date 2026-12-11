@@ -110,9 +110,12 @@ per-item memory confirmation requests.
 ## 4. Consolidation and selective recall
 
 When a Project has observations that wait, a consolidation pass sends one model
-request with no tools. Its input is the current entries, the observations, and
-the marks of the entries that the author deleted. Its reply is a list of typed
-operations: create, update, delete, merge, and a conflict flag. The Host
+request. Its only Tool is the strict function `apply_memory_operations` with a
+required Tool choice, so the request has no read or search Tool. Its input is
+the current entries, the observations, and the marks of the entries that the
+author deleted. Its reply is a call of that function. The `operations` field
+of its arguments is a list of typed operations: create, update, delete, merge,
+and a conflict flag. The Host
 validates each operation and applies the list in one transaction. A pass whose
 input is older than the current entries applies nothing, and a failed pass
 exposes no partial result. Unchanged input may produce a no-op. Failed work can
@@ -121,8 +124,10 @@ editor.
 
 Pruning is a named duty of the pass. It removes an entry that later material
 contradicts, joins duplicates, removes first the background entries that no Run
-read for a long time, and keeps the Memory Index in its bound. A Project has
-one entry for each character and one entry for each pair of characters.
+read for a long time, and keeps the Memory Index in its bound. For each
+character, a Project has at most two entries of the type character: the part of
+the author and the part of the background work of its [Character File](../adr/0101-deliver-stage-11-with-a-character-file-in-agent-memory-character-intents-as-context-and-a-character-section-of-the-settings-page.md).
+A Project has one entry for each pair of characters.
 Input budgets and the Host limits bound the set; a successful model output
 does not certify semantic correctness. Any use counter records an observed read, not
 proof that the model attended to the material.

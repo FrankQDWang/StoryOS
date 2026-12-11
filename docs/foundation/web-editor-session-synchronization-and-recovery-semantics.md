@@ -1311,7 +1311,7 @@ may be coalesced only while:
 - every admission-preparation input named by Author Command Admission
   sections 3 and 5 is present and equal;
 - every shared `ApplyAuthorEdit` binding—Project Scope, chapter, retry source,
-  target, ownership observation, Authoritative and Proposal Head, Anchor,
+  target, ownership observation, Authoritative and Proposal Head,
   reservation, editor-contract revision, and author-visible undo-group
   binding—is equal;
 - none of the candidate records belongs to a frozen group; and
@@ -1539,7 +1539,7 @@ The Server-side automatic branch requires equality of Project Scope, protected C
 Session binding/generation, client/security contracts, Editor Session,
 action class, request contract, final digest/profile and covered
 fields, targets/Heads/Revisions, idempotency and nonce records, complete
-`ApplyAuthorEdit` intent/selections/retry source/ownership/Anchors/reservations,
+`ApplyAuthorEdit` intent/selections/retry source/ownership/reservations,
 editor contract, undo group, and complete persisted Admission `command_payload`.
 Equality of a subset is failure.
 
@@ -1860,7 +1860,7 @@ Browser integration and the deterministic oracle cover:
   `RetypeBlock`/explicit-command group flush boundary; and no post-Admission
   merge;
 - exact Protected Web Client, Client Session, Editor Session,
-  Project Scope, request, digest, Head/Anchor, nonce/idempotency,
+  Project Scope, request, digest, Head, nonce/idempotency,
   capsule, and challenge-expiry substitutions;
 - pre-admission refusal, unexpected `Accepted`, `Committed`,
   `RequiresReconfirmation`, post-admission `outcome_unknown`, validated
