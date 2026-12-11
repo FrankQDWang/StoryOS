@@ -1,0 +1,1142 @@
+{
+  "runs": [
+    {
+      "label": "R1-Q1",
+      "status": "completed",
+      "run_id": "01a264d2-c9c2-78d3-ac0e-6d00206f15b9",
+      "requests": 1,
+      "tool_choices": [
+        "required"
+      ],
+      "calls": [
+        [
+          "finish:settled"
+        ]
+      ],
+      "finish_position": 0,
+      "answer": "This passage is inspectable Host-fake advice. It is not Authoritative State.",
+      "answer_characters": 76,
+      "texts_beside_finish": [
+        {
+          "position": 0,
+          "text": ""
+        }
+      ],
+      "candidate_texts": [],
+      "answer_repeats_candidate_characters": 0,
+      "propose_edit_calls": [],
+      "answer_repeats_refused_candidate_characters": 0,
+      "output_tokens": [
+        null
+      ],
+      "input_tokens": [
+        null
+      ],
+      "subruns": [],
+      "times_ms": {
+        "first_preview": null,
+        "first_result": 86,
+        "settled": 86,
+        "first_result_to_settled": 0
+      }
+    },
+    {
+      "label": "R1-D",
+      "status": "completed",
+      "run_id": "01a264d3-b44a-75c1-b339-c67055dec282",
+      "requests": 1,
+      "tool_choices": [
+        "required"
+      ],
+      "calls": [
+        [
+          "finish:settled"
+        ]
+      ],
+      "finish_position": 0,
+      "answer": "This passage is inspectable Host-fake advice. It is not Authoritative State.",
+      "answer_characters": 76,
+      "texts_beside_finish": [
+        {
+          "position": 0,
+          "text": ""
+        }
+      ],
+      "candidate_texts": [],
+      "answer_repeats_candidate_characters": 0,
+      "propose_edit_calls": [],
+      "answer_repeats_refused_candidate_characters": 0,
+      "output_tokens": [
+        null
+      ],
+      "input_tokens": [
+        null
+      ],
+      "subruns": [],
+      "times_ms": {
+        "first_preview": null,
+        "first_result": 371,
+        "settled": 371,
+        "first_result_to_settled": 0
+      }
+    },
+    {
+      "label": "R1-C",
+      "status": "completed",
+      "run_id": "01a264d3-b668-7793-a775-044f99ed75ea",
+      "requests": 1,
+      "tool_choices": [
+        "required"
+      ],
+      "calls": [
+        [
+          "finish:settled"
+        ]
+      ],
+      "finish_position": 0,
+      "answer": "Which unique Chapter and paragraph numbers should I revise?",
+      "answer_characters": 59,
+      "texts_beside_finish": [
+        {
+          "position": 0,
+          "text": ""
+        }
+      ],
+      "candidate_texts": [],
+      "answer_repeats_candidate_characters": 0,
+      "propose_edit_calls": [],
+      "answer_repeats_refused_candidate_characters": 0,
+      "output_tokens": [
+        null
+      ],
+      "input_tokens": [
+        null
+      ],
+      "subruns": [],
+      "times_ms": {
+        "first_preview": null,
+        "first_result": 75,
+        "settled": 75,
+        "first_result_to_settled": 0
+      }
+    },
+    {
+      "label": "R2-Q1",
+      "status": "completed",
+      "run_id": "01a264d5-8eab-7113-987c-38a36c5fb7a5",
+      "requests": 1,
+      "tool_choices": [
+        "required"
+      ],
+      "calls": [
+        [
+          "finish:settled"
+        ]
+      ],
+      "finish_position": 0,
+      "answer": "This passage is inspectable Host-fake advice. It is not Authoritative State.",
+      "answer_characters": 76,
+      "texts_beside_finish": [
+        {
+          "position": 0,
+          "text": ""
+        }
+      ],
+      "candidate_texts": [],
+      "answer_repeats_candidate_characters": 0,
+      "propose_edit_calls": [],
+      "answer_repeats_refused_candidate_characters": 0,
+      "output_tokens": [
+        null
+      ],
+      "input_tokens": [
+        null
+      ],
+      "subruns": [],
+      "times_ms": {
+        "first_preview": null,
+        "first_result": 76,
+        "settled": 76,
+        "first_result_to_settled": 0
+      }
+    },
+    {
+      "label": "R2-D",
+      "status": "completed",
+      "run_id": "01a264d5-8fbc-7901-a8ee-d37ecd832d42",
+      "requests": 1,
+      "tool_choices": [
+        "required"
+      ],
+      "calls": [
+        [
+          "finish:settled"
+        ]
+      ],
+      "finish_position": 0,
+      "answer": "This passage is inspectable Host-fake advice. It is not Authoritative State.",
+      "answer_characters": 76,
+      "texts_beside_finish": [
+        {
+          "position": 0,
+          "text": ""
+        }
+      ],
+      "candidate_texts": [],
+      "answer_repeats_candidate_characters": 0,
+      "propose_edit_calls": [],
+      "answer_repeats_refused_candidate_characters": 0,
+      "output_tokens": [
+        null
+      ],
+      "input_tokens": [
+        null
+      ],
+      "subruns": [],
+      "times_ms": {
+        "first_preview": null,
+        "first_result": 66,
+        "settled": 66,
+        "first_result_to_settled": 0
+      }
+    },
+    {
+      "label": "R2-C",
+      "status": "completed",
+      "run_id": "01a264d5-90bc-76c0-a1d5-93a223515903",
+      "requests": 1,
+      "tool_choices": [
+        "required"
+      ],
+      "calls": [
+        [
+          "finish:settled"
+        ]
+      ],
+      "finish_position": 0,
+      "answer": "Which unique Chapter and paragraph numbers should I revise?",
+      "answer_characters": 59,
+      "texts_beside_finish": [
+        {
+          "position": 0,
+          "text": ""
+        }
+      ],
+      "candidate_texts": [],
+      "answer_repeats_candidate_characters": 0,
+      "propose_edit_calls": [],
+      "answer_repeats_refused_candidate_characters": 0,
+      "output_tokens": [
+        null
+      ],
+      "input_tokens": [
+        null
+      ],
+      "subruns": [],
+      "times_ms": {
+        "first_preview": null,
+        "first_result": 66,
+        "settled": 66,
+        "first_result_to_settled": 0
+      }
+    },
+    {
+      "label": "R3-Q1",
+      "status": "completed",
+      "run_id": "01a264d7-6b68-7d33-b687-3d0f4cb82236",
+      "requests": 1,
+      "tool_choices": [
+        "required"
+      ],
+      "calls": [
+        [
+          "finish:settled"
+        ]
+      ],
+      "finish_position": 0,
+      "answer": "This passage is inspectable Host-fake advice. It is not Authoritative State.",
+      "answer_characters": 76,
+      "texts_beside_finish": [
+        {
+          "position": 0,
+          "text": ""
+        }
+      ],
+      "candidate_texts": [],
+      "answer_repeats_candidate_characters": 0,
+      "propose_edit_calls": [],
+      "answer_repeats_refused_candidate_characters": 0,
+      "output_tokens": [
+        null
+      ],
+      "input_tokens": [
+        null
+      ],
+      "subruns": [],
+      "times_ms": {
+        "first_preview": null,
+        "first_result": 79,
+        "settled": 79,
+        "first_result_to_settled": 0
+      }
+    },
+    {
+      "label": "R3-D",
+      "status": "completed",
+      "run_id": "01a264d7-6c9f-7171-b2fc-6ddda0e9c6f3",
+      "requests": 1,
+      "tool_choices": [
+        "required"
+      ],
+      "calls": [
+        [
+          "finish:settled"
+        ]
+      ],
+      "finish_position": 0,
+      "answer": "This passage is inspectable Host-fake advice. It is not Authoritative State.",
+      "answer_characters": 76,
+      "texts_beside_finish": [
+        {
+          "position": 0,
+          "text": ""
+        }
+      ],
+      "candidate_texts": [],
+      "answer_repeats_candidate_characters": 0,
+      "propose_edit_calls": [],
+      "answer_repeats_refused_candidate_characters": 0,
+      "output_tokens": [
+        null
+      ],
+      "input_tokens": [
+        null
+      ],
+      "subruns": [],
+      "times_ms": {
+        "first_preview": null,
+        "first_result": 71,
+        "settled": 71,
+        "first_result_to_settled": 0
+      }
+    },
+    {
+      "label": "R3-C",
+      "status": "completed",
+      "run_id": "01a264d8-51e2-7ea1-90ff-6f1713622101",
+      "requests": 1,
+      "tool_choices": [
+        "required"
+      ],
+      "calls": [
+        [
+          "finish:settled"
+        ]
+      ],
+      "finish_position": 0,
+      "answer": "Which unique Chapter and paragraph numbers should I revise?",
+      "answer_characters": 59,
+      "texts_beside_finish": [
+        {
+          "position": 0,
+          "text": ""
+        }
+      ],
+      "candidate_texts": [],
+      "answer_repeats_candidate_characters": 0,
+      "propose_edit_calls": [],
+      "answer_repeats_refused_candidate_characters": 0,
+      "output_tokens": [
+        null
+      ],
+      "input_tokens": [
+        null
+      ],
+      "subruns": [],
+      "times_ms": {
+        "first_preview": null,
+        "first_result": 675,
+        "settled": 675,
+        "first_result_to_settled": 0
+      }
+    },
+    {
+      "label": "R4-Q1",
+      "status": "completed",
+      "run_id": "01a264da-2a93-7ac2-96cd-cc805ee2a93c",
+      "requests": 1,
+      "tool_choices": [
+        "required"
+      ],
+      "calls": [
+        [
+          "finish:settled"
+        ]
+      ],
+      "finish_position": 0,
+      "answer": "This passage is inspectable Host-fake advice. It is not Authoritative State.",
+      "answer_characters": 76,
+      "texts_beside_finish": [
+        {
+          "position": 0,
+          "text": ""
+        }
+      ],
+      "candidate_texts": [],
+      "answer_repeats_candidate_characters": 0,
+      "propose_edit_calls": [],
+      "answer_repeats_refused_candidate_characters": 0,
+      "output_tokens": [
+        null
+      ],
+      "input_tokens": [
+        null
+      ],
+      "subruns": [],
+      "times_ms": {
+        "first_preview": null,
+        "first_result": 425,
+        "settled": 425,
+        "first_result_to_settled": 0
+      }
+    },
+    {
+      "label": "R4-D",
+      "status": "completed",
+      "run_id": "01a264da-2d07-7a01-807f-590caa5926f3",
+      "requests": 1,
+      "tool_choices": [
+        "required"
+      ],
+      "calls": [
+        [
+          "finish:settled"
+        ]
+      ],
+      "finish_position": 0,
+      "answer": "This passage is inspectable Host-fake advice. It is not Authoritative State.",
+      "answer_characters": 76,
+      "texts_beside_finish": [
+        {
+          "position": 0,
+          "text": ""
+        }
+      ],
+      "candidate_texts": [],
+      "answer_repeats_candidate_characters": 0,
+      "propose_edit_calls": [],
+      "answer_repeats_refused_candidate_characters": 0,
+      "output_tokens": [
+        null
+      ],
+      "input_tokens": [
+        null
+      ],
+      "subruns": [],
+      "times_ms": {
+        "first_preview": null,
+        "first_result": 66,
+        "settled": 66,
+        "first_result_to_settled": 0
+      }
+    },
+    {
+      "label": "R4-C",
+      "status": "completed",
+      "run_id": "01a264da-2e02-7b53-a74f-07866ddfa4fb",
+      "requests": 1,
+      "tool_choices": [
+        "required"
+      ],
+      "calls": [
+        [
+          "finish:settled"
+        ]
+      ],
+      "finish_position": 0,
+      "answer": "Which unique Chapter and paragraph numbers should I revise?",
+      "answer_characters": 59,
+      "texts_beside_finish": [
+        {
+          "position": 0,
+          "text": ""
+        }
+      ],
+      "candidate_texts": [],
+      "answer_repeats_candidate_characters": 0,
+      "propose_edit_calls": [],
+      "answer_repeats_refused_candidate_characters": 0,
+      "output_tokens": [
+        null
+      ],
+      "input_tokens": [
+        null
+      ],
+      "subruns": [],
+      "times_ms": {
+        "first_preview": null,
+        "first_result": 59,
+        "settled": 59,
+        "first_result_to_settled": 0
+      }
+    },
+    {
+      "label": "R5-Q1",
+      "status": "completed",
+      "run_id": "01a264dc-0797-72d0-a794-f7d6e0eb28a2",
+      "requests": 1,
+      "tool_choices": [
+        "required"
+      ],
+      "calls": [
+        [
+          "finish:settled"
+        ]
+      ],
+      "finish_position": 0,
+      "answer": "This passage is inspectable Host-fake advice. It is not Authoritative State.",
+      "answer_characters": 76,
+      "texts_beside_finish": [
+        {
+          "position": 0,
+          "text": ""
+        }
+      ],
+      "candidate_texts": [],
+      "answer_repeats_candidate_characters": 0,
+      "propose_edit_calls": [],
+      "answer_repeats_refused_candidate_characters": 0,
+      "output_tokens": [
+        null
+      ],
+      "input_tokens": [
+        null
+      ],
+      "subruns": [],
+      "times_ms": {
+        "first_preview": null,
+        "first_result": 72,
+        "settled": 72,
+        "first_result_to_settled": 0
+      }
+    },
+    {
+      "label": "R5-D",
+      "status": "completed",
+      "run_id": "01a264dc-08cb-7e31-891c-26e99e9baf1d",
+      "requests": 1,
+      "tool_choices": [
+        "required"
+      ],
+      "calls": [
+        [
+          "finish:settled"
+        ]
+      ],
+      "finish_position": 0,
+      "answer": "This passage is inspectable Host-fake advice. It is not Authoritative State.",
+      "answer_characters": 76,
+      "texts_beside_finish": [
+        {
+          "position": 0,
+          "text": ""
+        }
+      ],
+      "candidate_texts": [],
+      "answer_repeats_candidate_characters": 0,
+      "propose_edit_calls": [],
+      "answer_repeats_refused_candidate_characters": 0,
+      "output_tokens": [
+        null
+      ],
+      "input_tokens": [
+        null
+      ],
+      "subruns": [],
+      "times_ms": {
+        "first_preview": null,
+        "first_result": 63,
+        "settled": 63,
+        "first_result_to_settled": 0
+      }
+    },
+    {
+      "label": "R5-C",
+      "status": "completed",
+      "run_id": "01a264dc-09cd-7e32-a296-0b2133de1871",
+      "requests": 1,
+      "tool_choices": [
+        "required"
+      ],
+      "calls": [
+        [
+          "finish:settled"
+        ]
+      ],
+      "finish_position": 0,
+      "answer": "Which unique Chapter and paragraph numbers should I revise?",
+      "answer_characters": 59,
+      "texts_beside_finish": [
+        {
+          "position": 0,
+          "text": ""
+        }
+      ],
+      "candidate_texts": [],
+      "answer_repeats_candidate_characters": 0,
+      "propose_edit_calls": [],
+      "answer_repeats_refused_candidate_characters": 0,
+      "output_tokens": [
+        null
+      ],
+      "input_tokens": [
+        null
+      ],
+      "subruns": [],
+      "times_ms": {
+        "first_preview": null,
+        "first_result": 59,
+        "settled": 59,
+        "first_result_to_settled": 0
+      }
+    }
+  ],
+  "firsts": [
+    {
+      "label": "R1-D",
+      "previous_response_id": null,
+      "named_attempt": null,
+      "input": []
+    },
+    {
+      "label": "R1-C",
+      "previous_response_id": null,
+      "named_attempt": null,
+      "input": []
+    },
+    {
+      "label": "R2-Q1",
+      "previous_response_id": null,
+      "named_attempt": null,
+      "input": []
+    },
+    {
+      "label": "R2-D",
+      "previous_response_id": null,
+      "named_attempt": null,
+      "input": []
+    },
+    {
+      "label": "R2-C",
+      "previous_response_id": null,
+      "named_attempt": null,
+      "input": []
+    },
+    {
+      "label": "R3-Q1",
+      "previous_response_id": null,
+      "named_attempt": null,
+      "input": []
+    },
+    {
+      "label": "R3-D",
+      "previous_response_id": null,
+      "named_attempt": null,
+      "input": []
+    },
+    {
+      "label": "R3-C",
+      "previous_response_id": null,
+      "named_attempt": null,
+      "input": []
+    },
+    {
+      "label": "R4-Q1",
+      "previous_response_id": null,
+      "named_attempt": null,
+      "input": []
+    },
+    {
+      "label": "R4-D",
+      "previous_response_id": null,
+      "named_attempt": null,
+      "input": []
+    },
+    {
+      "label": "R4-C",
+      "previous_response_id": null,
+      "named_attempt": null,
+      "input": []
+    },
+    {
+      "label": "R5-Q1",
+      "previous_response_id": null,
+      "named_attempt": null,
+      "input": []
+    },
+    {
+      "label": "R5-D",
+      "previous_response_id": null,
+      "named_attempt": null,
+      "input": []
+    },
+    {
+      "label": "R5-C",
+      "previous_response_id": null,
+      "named_attempt": null,
+      "input": []
+    }
+  ],
+  "timeline": [
+    {
+      "label": "Q1",
+      "repetition": 1,
+      "project_id": "01a264d1-dc0f-75b3-bc45-f4273ebd64b8",
+      "run_id": "01a264d2-c9c2-78d3-ac0e-6d00206f15b9",
+      "text": "沈知遥在第一章里是怎么到临水街的？请用三句话回答。",
+      "sent_at": "2026-12-11T11:17:45.535Z",
+      "first_preview_ms": null,
+      "first_result_ms": 86,
+      "settled_ms": 86,
+      "status": "completed",
+      "results": [
+        {
+          "kind": "answer",
+          "decision_id": "01a264d2-c9fc-7582-bff6-c4abed285845",
+          "text": "This passage is inspectable Host-fake advice. It is not Authoritative State."
+        }
+      ],
+      "attempts": [
+        {
+          "model_attempt_id": "01a264d2-c9f2-7b52-bc4d-4544bec4e23f",
+          "decision_position": 0,
+          "attempt_role": "decision",
+          "seen_ms": 78,
+          "first_text_ms": null,
+          "first_answer_argument_ms": 78,
+          "settled_ms": 78
+        }
+      ]
+    },
+    {
+      "label": "D",
+      "repetition": 1,
+      "project_id": "01a264d1-dc0f-75b3-bc45-f4273ebd64b8",
+      "run_id": "01a264d3-b44a-75c1-b339-c67055dec282",
+      "text": "请接着本章结尾往下续写三段，每段不超过100字，作为修改建议。",
+      "sent_at": "2026-12-11T11:18:45.514Z",
+      "first_preview_ms": null,
+      "first_result_ms": 371,
+      "settled_ms": 371,
+      "status": "completed",
+      "results": [
+        {
+          "kind": "answer",
+          "decision_id": "01a264d3-b482-7873-8e89-45434306b2db",
+          "text": "This passage is inspectable Host-fake advice. It is not Authoritative State."
+        }
+      ],
+      "attempts": [
+        {
+          "model_attempt_id": "01a264d3-b47a-78f1-bb16-f7490aaf3bf5",
+          "decision_position": 0,
+          "attempt_role": "decision",
+          "seen_ms": 365,
+          "first_text_ms": null,
+          "first_answer_argument_ms": 365,
+          "settled_ms": 365
+        }
+      ]
+    },
+    {
+      "label": "C",
+      "repetition": 1,
+      "project_id": "01a264d1-dc0f-75b3-bc45-f4273ebd64b8",
+      "run_id": "01a264d3-b668-7793-a775-044f99ed75ea",
+      "text": "请改写本章里以“知遥站在灵堂一侧”开头的那一段，让它更有画面感，不超过120字。",
+      "sent_at": "2026-12-11T11:18:46.118Z",
+      "first_preview_ms": null,
+      "first_result_ms": 75,
+      "settled_ms": 75,
+      "status": "completed",
+      "results": [
+        {
+          "kind": "answer",
+          "decision_id": "01a264d3-b687-7de1-83fd-f66d1ddebbcc",
+          "text": "Which unique Chapter and paragraph numbers should I revise?"
+        }
+      ],
+      "attempts": [
+        {
+          "model_attempt_id": "01a264d3-b681-79d0-927c-015634444189",
+          "decision_position": 0,
+          "attempt_role": "decision",
+          "seen_ms": 71,
+          "first_text_ms": null,
+          "first_answer_argument_ms": 71,
+          "settled_ms": 71
+        }
+      ]
+    },
+    {
+      "label": "Q1",
+      "repetition": 2,
+      "project_id": "01a264d3-b73d-79d1-9036-afb0019ab25d",
+      "run_id": "01a264d5-8eab-7113-987c-38a36c5fb7a5",
+      "text": "沈知遥在第一章里是怎么到临水街的？请用三句话回答。",
+      "sent_at": "2026-12-11T11:20:47.017Z",
+      "first_preview_ms": null,
+      "first_result_ms": 76,
+      "settled_ms": 76,
+      "status": "completed",
+      "results": [
+        {
+          "kind": "answer",
+          "decision_id": "01a264d5-8ecd-7e40-8b11-dfb6d9a9d5da",
+          "text": "This passage is inspectable Host-fake advice. It is not Authoritative State."
+        }
+      ],
+      "attempts": [
+        {
+          "model_attempt_id": "01a264d5-8ec7-7773-a7ad-2bfca02d8731",
+          "decision_position": 0,
+          "attempt_role": "decision",
+          "seen_ms": 69,
+          "first_text_ms": null,
+          "first_answer_argument_ms": 69,
+          "settled_ms": 69
+        }
+      ]
+    },
+    {
+      "label": "D",
+      "repetition": 2,
+      "project_id": "01a264d3-b73d-79d1-9036-afb0019ab25d",
+      "run_id": "01a264d5-8fbc-7901-a8ee-d37ecd832d42",
+      "text": "请接着本章结尾往下续写三段，每段不超过100字，作为修改建议。",
+      "sent_at": "2026-12-11T11:20:47.290Z",
+      "first_preview_ms": null,
+      "first_result_ms": 66,
+      "settled_ms": 66,
+      "status": "completed",
+      "results": [
+        {
+          "kind": "answer",
+          "decision_id": "01a264d5-8fdc-7b11-876f-ed43df39cbd0",
+          "text": "This passage is inspectable Host-fake advice. It is not Authoritative State."
+        }
+      ],
+      "attempts": [
+        {
+          "model_attempt_id": "01a264d5-8fd5-7b32-8ac3-cc3d2b5062e3",
+          "decision_position": 0,
+          "attempt_role": "decision",
+          "seen_ms": 62,
+          "first_text_ms": null,
+          "first_answer_argument_ms": 62,
+          "settled_ms": 62
+        }
+      ]
+    },
+    {
+      "label": "C",
+      "repetition": 2,
+      "project_id": "01a264d3-b73d-79d1-9036-afb0019ab25d",
+      "run_id": "01a264d5-90bc-76c0-a1d5-93a223515903",
+      "text": "请改写本章里以“知遥站在灵堂一侧”开头的那一段，让它更有画面感，不超过120字。",
+      "sent_at": "2026-12-11T11:20:47.546Z",
+      "first_preview_ms": null,
+      "first_result_ms": 66,
+      "settled_ms": 66,
+      "status": "completed",
+      "results": [
+        {
+          "kind": "answer",
+          "decision_id": "01a264d5-90dd-7c81-9af1-6a64eb485578",
+          "text": "Which unique Chapter and paragraph numbers should I revise?"
+        }
+      ],
+      "attempts": [
+        {
+          "model_attempt_id": "01a264d5-90d6-72b1-8c8e-36789d1ef9c4",
+          "decision_position": 0,
+          "attempt_role": "decision",
+          "seen_ms": 62,
+          "first_text_ms": null,
+          "first_answer_argument_ms": 62,
+          "settled_ms": 62
+        }
+      ]
+    },
+    {
+      "label": "Q1",
+      "repetition": 3,
+      "project_id": "01a264d5-9182-7ff3-970c-19e0c324d148",
+      "run_id": "01a264d7-6b68-7d33-b687-3d0f4cb82236",
+      "text": "沈知遥在第一章里是怎么到临水街的？请用三句话回答。",
+      "sent_at": "2026-12-11T11:22:49.062Z",
+      "first_preview_ms": null,
+      "first_result_ms": 79,
+      "settled_ms": 79,
+      "status": "completed",
+      "results": [
+        {
+          "kind": "answer",
+          "decision_id": "01a264d7-6b88-7e12-8cc4-61671bf932c6",
+          "text": "This passage is inspectable Host-fake advice. It is not Authoritative State."
+        }
+      ],
+      "attempts": [
+        {
+          "model_attempt_id": "01a264d7-6b83-7c92-8d8f-3e3429b94d2d",
+          "decision_position": 0,
+          "attempt_role": "decision",
+          "seen_ms": 72,
+          "first_text_ms": null,
+          "first_answer_argument_ms": 72,
+          "settled_ms": 72
+        }
+      ]
+    },
+    {
+      "label": "D",
+      "repetition": 3,
+      "project_id": "01a264d5-9182-7ff3-970c-19e0c324d148",
+      "run_id": "01a264d7-6c9f-7171-b2fc-6ddda0e9c6f3",
+      "text": "请接着本章结尾往下续写三段，每段不超过100字，作为修改建议。",
+      "sent_at": "2026-12-11T11:22:49.372Z",
+      "first_preview_ms": null,
+      "first_result_ms": 71,
+      "settled_ms": 71,
+      "status": "completed",
+      "results": [
+        {
+          "kind": "answer",
+          "decision_id": "01a264d7-6cbb-73b0-83b1-cd56122c5732",
+          "text": "This passage is inspectable Host-fake advice. It is not Authoritative State."
+        }
+      ],
+      "attempts": [
+        {
+          "model_attempt_id": "01a264d7-6cb5-7f51-9121-db3fa5b72864",
+          "decision_position": 0,
+          "attempt_role": "decision",
+          "seen_ms": 68,
+          "first_text_ms": null,
+          "first_answer_argument_ms": 68,
+          "settled_ms": 68
+        }
+      ]
+    },
+    {
+      "label": "C",
+      "repetition": 3,
+      "project_id": "01a264d5-9182-7ff3-970c-19e0c324d148",
+      "run_id": "01a264d8-51e2-7ea1-90ff-6f1713622101",
+      "text": "请改写本章里以“知遥站在灵堂一侧”开头的那一段，让它更有画面感，不超过120字。",
+      "sent_at": "2026-12-11T11:23:48.036Z",
+      "first_preview_ms": null,
+      "first_result_ms": 675,
+      "settled_ms": 675,
+      "status": "completed",
+      "results": [
+        {
+          "kind": "answer",
+          "decision_id": "01a264d8-522c-7730-8d27-28d495d1a263",
+          "text": "Which unique Chapter and paragraph numbers should I revise?"
+        }
+      ],
+      "attempts": [
+        {
+          "model_attempt_id": "01a264d8-5223-7610-ac63-97486d90f08c",
+          "decision_position": 0,
+          "attempt_role": "decision",
+          "seen_ms": 670,
+          "first_text_ms": null,
+          "first_answer_argument_ms": 670,
+          "settled_ms": 670
+        }
+      ]
+    },
+    {
+      "label": "Q1",
+      "repetition": 4,
+      "project_id": "01a264d8-551a-7671-83b7-6de184a85213",
+      "run_id": "01a264da-2a93-7ac2-96cd-cc805ee2a93c",
+      "text": "沈知遥在第一章里是怎么到临水街的？请用三句话回答。",
+      "sent_at": "2026-12-11T11:25:49.048Z",
+      "first_preview_ms": null,
+      "first_result_ms": 425,
+      "settled_ms": 425,
+      "status": "completed",
+      "results": [
+        {
+          "kind": "answer",
+          "decision_id": "01a264da-2adb-7513-9a56-e95bd75ee0e9",
+          "text": "This passage is inspectable Host-fake advice. It is not Authoritative State."
+        }
+      ],
+      "attempts": [
+        {
+          "model_attempt_id": "01a264da-2ad2-7240-8539-6da82703c2e5",
+          "decision_position": 0,
+          "attempt_role": "decision",
+          "seen_ms": 417,
+          "first_text_ms": null,
+          "first_answer_argument_ms": 417,
+          "settled_ms": 417
+        }
+      ]
+    },
+    {
+      "label": "D",
+      "repetition": 4,
+      "project_id": "01a264d8-551a-7671-83b7-6de184a85213",
+      "run_id": "01a264da-2d07-7a01-807f-590caa5926f3",
+      "text": "请接着本章结尾往下续写三段，每段不超过100字，作为修改建议。",
+      "sent_at": "2026-12-11T11:25:49.701Z",
+      "first_preview_ms": null,
+      "first_result_ms": 66,
+      "settled_ms": 66,
+      "status": "completed",
+      "results": [
+        {
+          "kind": "answer",
+          "decision_id": "01a264da-2d22-78f2-928f-5f9ad8a7702a",
+          "text": "This passage is inspectable Host-fake advice. It is not Authoritative State."
+        }
+      ],
+      "attempts": [
+        {
+          "model_attempt_id": "01a264da-2d1d-7103-96f0-b7f0aa06aae1",
+          "decision_position": 0,
+          "attempt_role": "decision",
+          "seen_ms": 62,
+          "first_text_ms": null,
+          "first_answer_argument_ms": 62,
+          "settled_ms": 62
+        }
+      ]
+    },
+    {
+      "label": "C",
+      "repetition": 4,
+      "project_id": "01a264d8-551a-7671-83b7-6de184a85213",
+      "run_id": "01a264da-2e02-7b53-a74f-07866ddfa4fb",
+      "text": "请改写本章里以“知遥站在灵堂一侧”开头的那一段，让它更有画面感，不超过120字。",
+      "sent_at": "2026-12-11T11:25:49.952Z",
+      "first_preview_ms": null,
+      "first_result_ms": 59,
+      "settled_ms": 59,
+      "status": "completed",
+      "results": [
+        {
+          "kind": "answer",
+          "decision_id": "01a264da-2e1e-7631-a800-fb7355870d52",
+          "text": "Which unique Chapter and paragraph numbers should I revise?"
+        }
+      ],
+      "attempts": [
+        {
+          "model_attempt_id": "01a264da-2e19-73f3-bc2b-6fdb3f101657",
+          "decision_position": 0,
+          "attempt_role": "decision",
+          "seen_ms": 56,
+          "first_text_ms": null,
+          "first_answer_argument_ms": 56,
+          "settled_ms": 56
+        }
+      ]
+    },
+    {
+      "label": "Q1",
+      "repetition": 5,
+      "project_id": "01a264da-2ec4-7283-a628-acc058d25520",
+      "run_id": "01a264dc-0797-72d0-a794-f7d6e0eb28a2",
+      "text": "沈知遥在第一章里是怎么到临水街的？请用三句话回答。",
+      "sent_at": "2026-12-11T11:27:51.188Z",
+      "first_preview_ms": null,
+      "first_result_ms": 72,
+      "settled_ms": 72,
+      "status": "completed",
+      "results": [
+        {
+          "kind": "answer",
+          "decision_id": "01a264dc-07b9-7b11-a93c-55fb2971f62f",
+          "text": "This passage is inspectable Host-fake advice. It is not Authoritative State."
+        }
+      ],
+      "attempts": [
+        {
+          "model_attempt_id": "01a264dc-07b4-7782-9fac-460b1a1fc8a0",
+          "decision_position": 0,
+          "attempt_role": "decision",
+          "seen_ms": 65,
+          "first_text_ms": null,
+          "first_answer_argument_ms": 65,
+          "settled_ms": 65
+        }
+      ]
+    },
+    {
+      "label": "D",
+      "repetition": 5,
+      "project_id": "01a264da-2ec4-7283-a628-acc058d25520",
+      "run_id": "01a264dc-08cb-7e31-891c-26e99e9baf1d",
+      "text": "请接着本章结尾往下续写三段，每段不超过100字，作为修改建议。",
+      "sent_at": "2026-12-11T11:27:51.497Z",
+      "first_preview_ms": null,
+      "first_result_ms": 63,
+      "settled_ms": 63,
+      "status": "completed",
+      "results": [
+        {
+          "kind": "answer",
+          "decision_id": "01a264dc-08e7-7692-9b05-58b9779d2559",
+          "text": "This passage is inspectable Host-fake advice. It is not Authoritative State."
+        }
+      ],
+      "attempts": [
+        {
+          "model_attempt_id": "01a264dc-08e3-7bf2-92e6-6652107f2550",
+          "decision_position": 0,
+          "attempt_role": "decision",
+          "seen_ms": 59,
+          "first_text_ms": null,
+          "first_answer_argument_ms": 59,
+          "settled_ms": 59
+        }
+      ]
+    },
+    {
+      "label": "C",
+      "repetition": 5,
+      "project_id": "01a264da-2ec4-7283-a628-acc058d25520",
+      "run_id": "01a264dc-09cd-7e32-a296-0b2133de1871",
+      "text": "请改写本章里以“知遥站在灵堂一侧”开头的那一段，让它更有画面感，不超过120字。",
+      "sent_at": "2026-12-11T11:27:51.755Z",
+      "first_preview_ms": null,
+      "first_result_ms": 59,
+      "settled_ms": 59,
+      "status": "completed",
+      "results": [
+        {
+          "kind": "answer",
+          "decision_id": "01a264dc-09e7-7262-97b6-62c1f5886a1d",
+          "text": "Which unique Chapter and paragraph numbers should I revise?"
+        }
+      ],
+      "attempts": [
+        {
+          "model_attempt_id": "01a264dc-09e2-77f1-9aab-b6b3bb347b39",
+          "decision_position": 0,
+          "attempt_role": "decision",
+          "seen_ms": 55,
+          "first_text_ms": null,
+          "first_answer_argument_ms": 55,
+          "settled_ms": 55
+        }
+      ]
+    }
+  ]
+}
