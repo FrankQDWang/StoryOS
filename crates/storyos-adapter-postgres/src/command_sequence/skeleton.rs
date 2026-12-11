@@ -25,8 +25,8 @@ pub(super) trait FirstUse: Sync {
     const PROJECT_READ: ProjectRead;
     type Output: Send;
     type Error: CommandError;
-    /// The refusal of a serialization failure, a unique violation, or a deadlock of the first use,
-    /// including its commit. `None` keeps such a failure a store fault.
+    /// The refusal of a serialization failure, a unique violation, or a deadlock from the mark of
+    /// the Challenge use to the commit. `None` keeps such a failure a store fault.
     const REFUSAL_ON_CONTENTION: Option<fn() -> Self::Error> = None;
 
     fn write(
@@ -80,7 +80,9 @@ pub(super) async fn consume_challenge<F: FirstUse>(
                     transaction
                         .mark_consumed(&envelope.challenge_binding)
                         .await
-                        .map_err(challenge_problem)?;
+                        .map_err(|error| {
+                            refused_on_contention::<F>(challenge_problem(error).into())
+                        })?;
                     // A boxed first use keeps the future of each command small on the stack.
                     Box::pin(first_use.write(&transaction.client, envelope, project)).await
                 }
@@ -97,11 +99,17 @@ pub(super) async fn consume_challenge<F: FirstUse>(
                     Err(error)
                 }
             }
-            .map_err(|error| match F::REFUSAL_ON_CONTENTION {
-                Some(refusal) if error.sequence_error().is_some_and(contended) => refusal(),
-                Some(_) | None => error,
-            })
+            .map_err(refused_on_contention::<F>)
         }
+    }
+}
+
+/// The contention refusal of `F` when `error` is a serialization failure, a unique violation, or
+/// a deadlock, and `error` in each other case.
+fn refused_on_contention<F: FirstUse>(error: F::Error) -> F::Error {
+    match F::REFUSAL_ON_CONTENTION {
+        Some(refusal) if error.sequence_error().is_some_and(contended) => refusal(),
+        Some(_) | None => error,
     }
 }
 
