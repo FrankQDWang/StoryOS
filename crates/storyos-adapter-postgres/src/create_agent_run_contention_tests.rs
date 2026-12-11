@@ -131,15 +131,13 @@ async fn a_serialization_failure_at_the_challenge_use_takes_the_contention_refus
     let (runtime_url, mut admin) = connect_admin().await;
     let store = PostgresProjectReader::new(runtime_url.clone());
     prepare_project(&mut admin, &store, PROJECT, CHAPTER, "cb0").await;
-    let mut issues = Vec::new();
-    for suffix in ["cb11", "cb21", "cb31"] {
-        let issue = issue_run(PROJECT, suffix);
-        issue_project_command_challenge(&store, &issue)
+    let [below, run_start, above] =
+        ["cb11", "cb21", "cb31"].map(|suffix| issue_run(PROJECT, suffix));
+    for issue in [&below, &run_start, &above] {
+        issue_project_command_challenge(&store, issue)
             .await
             .unwrap();
-        issues.push(issue);
     }
-    let [below, run_start, above] = issues.try_into().ok().expect("three issues");
     let [kind, below_key] = challenge_key(&below);
     let [_, above_key] = challenge_key(&above);
 
