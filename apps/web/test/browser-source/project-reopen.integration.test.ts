@@ -1614,6 +1614,75 @@ it("shows an applied acceptance whose response has the Editor Session state with
     shown: { revision: ACCEPTED_REVISION, editable: "true" } });
 });
 
+// #1958 step 1: each request from the click on Accept to the first accepted key, for an Acceptance that the response
+// settles as applied, with no other open Proposal of the Chapter and with two other open Proposals of the Chapter. The
+// fake holds each read that starts after the command, so the key shows if the editor waits for one of them.
+it.each([["no other open Proposal", false], ["two other open Proposals of the Chapter", true]] as const)(
+  "accepts the first key after an applied acceptance while each read after the command waits: %s",
+  async (_name, others) => {
+    const server = fakeServer({ reads: [...OPEN_READS, PROPOSAL_READ, OTHER_READ, ANOTHER_READ],
+      commands: [SESSION_CREATE, ACCEPTANCE], proposals: true, acceptance: "applied", responseState: true,
+      other: others, another: others });
+    // The idle timer of the Author Edit waits, so the typed key stays in the Journal.
+    const timers: ChallengeAdmissionTimers = {
+      setTimeoutImpl: (callback, timeout) => timeout === AUTHOR_EDIT_BATCH_IDLE_MS ? -1
+        : globalThis.setTimeout(callback, timeout),
+      clearTimeoutImpl: (timer) => { if (timer !== -1) globalThis.clearTimeout(timer); },
+    };
+    const workspace = await openWorkspace(server, "", timers);
+    const accept = () => workspace.root.querySelector<HTMLButtonElement>(
+      `.block-proposal[data-proposal-id="${PROPOSAL.proposal_id}"] button[data-proposal-accept]`);
+    await expect.poll(() => accept()?.disabled).toBe(false);
+    await expect.poll(server.inFlight).toEqual([]);
+    const before = server.log.started.length;
+    const reads = [...VIEW_READS, PROPOSAL_READ, OTHER_READ, ANOTHER_READ, PROJECT_READ, LIST, PROTOCOL, SESSION_READ,
+      chapterRead(CHAPTER)];
+    server.holdAfter(ACCEPTANCE, reads);
+
+    accept()!.click();
+
+    const editor = () => workspace.root.querySelector<HTMLElement>("[data-manuscript-editor]");
+    // The editor of the accepted Revision accepts input.
+    await expect.poll(() => [workspace.root.querySelector("[data-authoritative-revision-id]")
+      ?.getAttribute("data-authoritative-revision-id"), editor()?.getAttribute("contenteditable")])
+      .toEqual([ACCEPTED_REVISION, "true"]);
+    const startedAtInput = server.log.started.slice(before);
+    const heldAtInput = server.held();
+    focusManuscriptEnd(editor()!, window);
+    await applyTrustedInput({ operation: "insert_text", text: "雨" });
+    await expect.poll(() => editor()?.textContent?.endsWith("雨")).toBe(true);
+    // The key is accepted when the Journal has its record.
+    const typed = () => new Promise<number>((resolve, reject) => {
+      const open = indexedDB.open(server.scenario.journalName);
+      open.onerror = () => reject(open.error);
+      open.onsuccess = () => {
+        const rows = open.result.transaction("intents").objectStore("intents").getAll();
+        rows.onsuccess = () => {
+          open.result.close();
+          resolve((rows.result as { input_origin?: string }[]).filter((row) => row.input_origin === "typing").length);
+        };
+        rows.onerror = () => reject(rows.error);
+      };
+    });
+    await expect.poll(typed).toBe(1);
+    const records = await typed();
+    // The view reads end. With other open Proposals, the display then reads each of them, and the editor takes a key
+    // while those reads wait.
+    for (let index = 0; index < VIEW_READS.length; index += 1) server.release();
+    const later = others ? [ANOTHER_READ, OTHER_READ].sort() : [];
+    await expect.poll(() => sorted(server.log.started.slice(before + startedAtInput.length))).toEqual(later);
+    await expect.poll(server.held).toBe(later.length);
+    await applyTrustedInput({ operation: "insert_text", text: "夜" });
+    await expect.poll(() => editor()?.textContent?.endsWith("雨夜")).toBe(true);
+    for (const _read of later) server.release();
+    await expect.poll(server.inFlight).toEqual([]);
+    expect({ steps: startedAtInput.slice(0, 2), heldAtInput: startedAtInput.slice(2).sort(),
+      heldCount: heldAtInput, records, authorEdits: server.log.started.filter((name) => name === AUTHOR_EDITS).length,
+      editable: editor()?.getAttribute("contenteditable"), unexpected: server.log.unexpected }).toEqual({
+      steps: [CHALLENGE, ACCEPTANCE], heldAtInput: [...VIEW_READS].sort(), heldCount: VIEW_READS.length, records: 1,
+      authorEdits: 0, editable: "true", unexpected: [] });
+  });
+
 // Another tab renamed the Project before the Acceptance (#1967). The response has the new title and no Project revision.
 it("shows the title of a Project rename in another tab after an applied acceptance whose response has the Editor "
   + "Session state, and the next rename names the current revision", async () => {
