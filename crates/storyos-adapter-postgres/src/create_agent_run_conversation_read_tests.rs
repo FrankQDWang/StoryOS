@@ -166,7 +166,7 @@ async fn the_read_of_a_conversation_gives_each_kind_of_shown_data_as_the_run_rea
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
     let (scope, chapter_id, first) =
-        queued_run_offering(&store, "e40", HostFakeToolLoop, None).await;
+        queued_run_offering(&store, "f10", HostFakeToolLoop, None).await;
     complete_run(&store, &admin, &scope, &first).await;
     let conversation_id = conversation(&admin, &first).await;
     let (_, block) = head(&admin, &chapter_id).await;
@@ -174,11 +174,11 @@ async fn the_read_of_a_conversation_gives_each_kind_of_shown_data_as_the_run_rea
     let selected = (set(vec![skill.clone()]), vec![skill.reference()]);
     let proposal = format!("{REVISE} SCRIPT:propose_block {block}");
     let admissions = [
-        ("e41", proposal.as_str(), Default::default()),
-        ("e42", "Help with this passage.", selected),
-        ("e43", "SCRIPT:search_manuscript Lin", Default::default()),
-        ("e44", UPDATE_PLAN_SCRIPT, Default::default()),
-        ("e45", START_SUBRUN_SCRIPT, Default::default()),
+        ("f11", proposal.as_str(), Default::default()),
+        ("f12", "Help with this passage.", selected),
+        ("f13", "SCRIPT:search_manuscript Lin", Default::default()),
+        ("f14", UPDATE_PLAN_SCRIPT, Default::default()),
+        ("f15", START_SUBRUN_SCRIPT, Default::default()),
     ];
     let mut runs = vec![first];
     for (prefix, message, skills) in admissions {
