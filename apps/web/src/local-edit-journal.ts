@@ -950,6 +950,11 @@ function closedJournalGroup(snapshot: ValidatedJournalSnapshot, base: EditorBase
     if (group.payload_collection !== undefined || group.reconciliation !== undefined) return false;
     // A collected applied group after it in the prefix installs a later base (kind 2 of #1758).
     if (settlement.kind === "applied_receipt_settled") return true;
+    // The retained record keeps the text after the author chose to continue (#1775).
+    if (settlement.kind === "outcome_query_requires_reconfirmation") {
+      return (snapshot.localRecovery ?? []).some((item) =>
+        item.group.journal_submission_group_id === group.journal_submission_group_id);
+    }
     if (settlement.kind !== "zero_authority_receipt_settled") return false;
     // The projection keeps the records that follow a group active in each Chapter, and it resolves a group of
     // another Chapter only when it applied. Thus such a group stays, so the save state does not change.

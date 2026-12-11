@@ -10,8 +10,6 @@ import { uuidV7 as createJournalUuid } from "../../src/client-identity.ts";
 import { readJournalSnapshot, rebuildPendingProjection }
   from "../../src/local-edit-journal.ts";
 import type { CandidateSelectionEdit } from "../../src/local-edit-journal.ts";
-import { retainLocalRecovery } from "../../src/local-edit-recovery.ts";
-import { recoveryPrefix } from "../../src/local-recovery-record.ts";
 import {
   BLOCK, OWNER, PROJECT, SESSION, chapterRevision, createAppliedAuthorEditResponse,
   createBrowserScenario, deleteJournal, jsonResponse, requestHeaders,
@@ -215,9 +213,6 @@ function withFirstSettlement(prefix: JournalSnapshot,
   return { ...prefix, groups: [{ ...first!, settlement: settle(first!.settlement) as never }, ...rest] };
 }
 
-const reconfirmation = (applied: Record<string, unknown>) => ({ kind: "outcome_query_requires_reconfirmation",
-  command_id: applied.command_id, author_command_admission_id: applied.author_command_admission_id,
-  reconfirmation_reason: "direct_edit_intent_unrecoverable" });
 const refused = (applied: Record<string, unknown>) => {
   const receipt = applied.receipt as Record<string, unknown>;
   return { kind: "zero_authority_receipt_settled", command_id: applied.command_id,
@@ -254,19 +249,13 @@ it("refuses input when a full working set cannot retire its prefix", async () =>
       await collectEligibleJournalPayload(workspace);
       if (batch === 0) {
         firstCollected = await readJournalSnapshot(workspace);
-        // A first group that is not closed stops the prefix, so the working set fills to its limit (ADR 0036).
-        // Behavior of today, owned by #1775: a kept reconfirmation group cannot leave, and input continues behind it.
-        await replacePrefix(workspace, withFirstSettlement(firstUncollected!, reconfirmation));
+        // A collected first group with no working fence stops the prefix, so the working set fills to its limit.
         await writeFences(workspace, []);
-        await retainLocalRecovery(workspace, firstUncollected!.groups[0]!.journal_submission_group_id);
       }
     }
     expect(await rebuildPendingProjection(workspace)).toMatchObject({ save_state: "saved" });
     await refusesInput(workspace, "Local Edit Journal schema or partition is incompatible");
     // A refused group also stops the prefix.
-    const firstGroupId = firstUncollected!.groups[0]!.journal_submission_group_id;
-    await requestResult(workspace.database.transaction("metadata", "readwrite").objectStore("metadata")
-      .delete(`${recoveryPrefix}${workspace.partition.journal_partition_id}:${firstGroupId}`));
     await replacePrefix(workspace, withFirstSettlement(firstUncollected!, refused));
     expect(await rebuildPendingProjection(workspace)).toMatchObject({ save_state: "needs_attention" });
     await refusesInput(workspace, "Local Edit Journal limit failed");

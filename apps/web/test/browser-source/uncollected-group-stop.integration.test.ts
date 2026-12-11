@@ -14,6 +14,9 @@ import { RELEASE_1_PROTOCOL_PROFILE } from "../../../../generated/typescript/sto
 import { loadStoryOSWebState } from "../../src/app.ts";
 import type { ChallengeAdmissionTimers } from "../../src/challenge-admission-wait.ts";
 import { uuidV7 } from "../../src/client-identity.ts";
+import type { EditorWorkspace } from "../../src/editor-types.ts";
+import { readJournalSnapshot, validateJournalSnapshot } from "../../src/local-edit-journal.ts";
+import { readLocalRecovery } from "../../src/local-edit-recovery.ts";
 import { mountStage1View } from "../../src/stage1-view.tsx";
 import { applyTrustedInput } from "../support/browser-command-client.ts";
 import {
@@ -50,8 +53,14 @@ const REVISION_B = "018f0000-0000-7001-8000-000000000805";
  * "no_effect": the first Author Edit has the effect `no_effect` (`content_unchanged`).
  * "changed_no_effect": the same, also when the group changed the text. The real Server does not give it.
  * "challenge_wait": the first Author Edit Challenge has a rate limit, so the input of the wait follows the first group.
+ * "reconfirm": the response of the first Author Edit does not arrive, and the read of its outcome gives
+ * `requires_reconfirmation`.
+ * "rejected": as "reconfirm", and the read of the outcome gives `rejected`.
+ * "refused": the first Author Edit has the effect `refused`.
+ * "follower_refused": as "challenge_wait", and the second Author Edit, of the input of the wait, has the effect `refused`.
  */
-type Mode = "no_effect" | "changed_no_effect" | "challenge_wait";
+type Mode = "no_effect" | "changed_no_effect" | "challenge_wait" | "reconfirm" | "rejected" | "refused"
+  | "follower_refused";
 
 type Timer = { callback: () => void; timeout: number; cleared: boolean };
 
@@ -88,6 +97,7 @@ function writingServer(scenario: ReturnType<typeof createBrowserScenario>, mode:
   let body = session.base_snapshot.materialized_revision.body;
   let position = 0;
   let challenges = 0;
+  let lostKey: string | undefined;
   const effects: string[] = [];
   let digest: DigestValue | undefined;
   let chapterDigest: DigestValue | undefined;
@@ -182,7 +192,7 @@ function writingServer(scenario: ReturnType<typeof createBrowserScenario>, mode:
       if (request.command_schema === AUTHOR_EDIT_SCHEMA) {
         challenges += 1;
         digest = requireDigestValue(request.canonical_command_digest, "command digest");
-        if (challenges === 1 && mode === "challenge_wait") {
+        if (challenges === 1 && (mode === "challenge_wait" || mode === "follower_refused")) {
           return new Response(JSON.stringify({ schema_id: "storyos.problem.v1",
             code: "challenge_rate_limited", message: "The command challenge rate limit is exceeded." }),
           { status: 429, headers: { "content-type": "application/json", "retry-after": "7" } });
@@ -199,17 +209,33 @@ function writingServer(scenario: ReturnType<typeof createBrowserScenario>, mode:
       return jsonResponse({ ...session, editor_session: { ...session.editor_session, editor_session_id: sessionId } });
     }
     if (route === `GET ${project}/activity`) return emptyActivityStream();
+    if (lostKey !== undefined && route === `GET ${project}/manuscript/author-edit-outcomes/${lostKey}`) {
+      return jsonResponse({ schema_id: "storyos.query.apply-author-edit-outcome.response.v1",
+        correlation_id: uuidV7(crypto), project_scope: scope,
+        outcome: mode === "rejected" ? { outcome_kind: "rejected", reason: "challenge_expired_unconsumed" }
+          : { outcome_kind: "requires_reconfirmation", command_id: uuidV7(crypto),
+            author_command_admission_id: uuidV7(crypto), reconfirmation_reason: "direct_edit_intent_unrecoverable" } });
+    }
     if (route === `POST ${project}/manuscript/author-edits` && digest !== undefined) {
       const idempotencyKey = requestHeaders(init).get("idempotency-key") ?? "";
+      if ((mode === "reconfirm" || mode === "rejected") && effects.length === 0) {
+        effects.push("lost");
+        lostKey = idempotencyKey;
+        throw new TypeError("Failed to fetch");
+      }
       const request = requireRequestBody(init);
       const head = session.base_snapshot.authoritative_head_revision_id;
       const applied = createAppliedAuthorEditResponse({ request, commandDigest: digest, idempotencyKey,
         commandId: uuidV7(crypto), authorCommandAdmissionId: uuidV7(crypto), receiptId: uuidV7(crypto),
         priorRevisionId: head, projectActivityPosition: String(position + 1), body });
-      if ((mode === "no_effect" || mode === "changed_no_effect") && effects.length === 0) {
-        effects.push("no_effect");
-        return jsonResponse({ ...applied, effect: { kind: "no_effect", reason: "content_unchanged" },
-          receipt: { ...applied.receipt, result: "no_effect", prior_heads: [head], resulting_heads: [head],
+      const effect = (mode === "no_effect" || mode === "changed_no_effect") && effects.length === 0
+        ? { kind: "no_effect", reason: "content_unchanged" }
+        : mode === "refused" && effects.length === 0 || mode === "follower_refused" && effects.length === 1
+          ? { kind: "refused", reason: "target_mismatch" } : undefined;
+      if (effect !== undefined) {
+        effects.push(effect.kind);
+        return jsonResponse({ ...applied, effect,
+          receipt: { ...applied.receipt, result: effect.kind, prior_heads: [head], resulting_heads: [head],
             proposal_revision_ids: [], authoritative_revision_ids: [], authoritative_commit_ids: [],
             author_action_sequence: null } });
       }
@@ -309,6 +335,7 @@ function harness(mode: Mode) {
   // A reload keeps the same clock, so the inputs after it are later than the inputs before it.
   const clock = { time: Date.now() };
   let view: ReturnType<typeof mountStage1View> | undefined;
+  let workspace: EditorWorkspace | undefined;
   let openSpy: { mockRestore: () => void } | undefined;
   const mount = async (timers: Timer[]) => {
     // A Chapter switch opens the Journal again in the view. The cleanup closes each connection, so the deletion is not blocked.
@@ -325,6 +352,7 @@ function harness(mode: Mode) {
     view = mountStage1View(loaded.root, { ...loaded, writingTimers: injectedTimers(timers, clock) });
     if (loaded.state.kind === "project-ready" && loaded.state.editor.kind === "editor-ready") {
       trackDatabase(loaded.state.editor.database, openDatabases);
+      workspace = loaded.state.editor;
     }
     await expect.poll(() => loaded.root.querySelector("[data-save-state]") !== null, { timeout: 10_000 }).toBe(true);
     return loaded.root;
@@ -392,7 +420,8 @@ function harness(mode: Mode) {
     }
     return { afterFirst, inputs };
   };
-  return { scenario, server, mount, unmount, cleanup, view: editorState, status, settle, typeToStop };
+  return { scenario, server, mount, unmount, cleanup, view: editorState, status, settle, typeToStop,
+    workspace: () => workspace! };
 }
 
 it("lets input continue after one group with no effect and 2,400 more inputs, and after a reload", async () => {
@@ -576,6 +605,134 @@ it("keeps a group with no effect of another Chapter when its final text is not t
     expect({ view: view(root), working: journal?.working, uncollected: journal?.uncollected }).toEqual({
       view: { alert: null, saveState: "saved", editable: true }, working: { records: 401, chains: 3, groups: 3 },
       uncollected: ["1-1:no_effect"] });
+    expect(server.unexpected).toEqual([]);
+  } finally {
+    await cleanup();
+  }
+}, 60_000);
+
+// Issue 1775.
+it("retires a group whose local recovery the author kept with the collected group after it", async () => {
+  const { scenario, server, mount, unmount, cleanup, view, settle, typeToStop, workspace } = harness("reconfirm");
+  await cleanup();
+  const recoveryText = (root: HTMLElement) =>
+    [...root.querySelectorAll("[data-local-recovery-text]")].map((item) => item.textContent);
+  // The result of each reader of the retained record, and if the group of the record is in the working set.
+  const readers = async () => {
+    const snapshot = await validateJournalSnapshot(workspace(), await readJournalSnapshot(workspace()));
+    const kept = snapshot.localRecovery?.[0]?.group.journal_submission_group_id;
+    return { validated: snapshot.localRecovery, read: await readLocalRecovery(workspace()),
+      working: snapshot.groups.some((group) => group.journal_submission_group_id === kept) };
+  };
+  try {
+    const timers: Timer[] = [];
+    let root = await mount(timers);
+    focusManuscriptEnd(manuscriptEditor(root, window), window);
+    // The response of the Author Edit does not arrive, and the read of its outcome gives `requires_reconfirmation`.
+    await applyTrustedInput({ operation: "insert_text", text: "!" });
+    await expect.poll(async () => Object.values(await journalCounts(scenario.journalName))[0]?.all.records).toBe(1);
+    await settle(root, timers);
+    expect(view(root).saveState).toBe("needs_attention");
+    await expect.poll(() => root.querySelector("[data-local-recovery-continue]") !== null, { timeout: 10_000 }).toBe(true);
+    const kept = recoveryText(root);
+    root.querySelector<HTMLButtonElement>("[data-local-recovery-continue]")!.click();
+    await expect.poll(() => root.querySelector("[data-local-recovery-continue]") === null
+      && view(root).saveState === "saved" && view(root).editable === true, { timeout: 10_000 }).toBe(true);
+    const before = await readers();
+    focusManuscriptEnd(manuscriptEditor(root, window), window);
+    const typed = await typeToStop(root, timers, 2, 200);
+    const journal = Object.values(await journalCounts(scenario.journalName))[0];
+    const rows = await journalRows(scenario.journalName);
+    // The kept group leaves with the first collected group, before the first input of the second batch.
+    expect(typed.afterFirst.map((counts) => counts.records)).toEqual([2, 1]);
+    expect({ view: view(root), working: journal?.working, uncollected: journal?.uncollected }).toEqual({
+      view: { alert: null, saveState: "saved", editable: true }, working: { records: 200, chains: 1, groups: 1 },
+      uncollected: [] });
+    expect(rows.submission_groups.retained.map((row) => (row.settlement as { kind: string }).kind))
+      .toContain("outcome_query_requires_reconfirmation");
+    // The kept text stays in the view after the group left, and after a reload.
+    expect(recoveryText(root)).toEqual(kept);
+    unmount();
+    root = await mount([]);
+    await expect.poll(() => recoveryText(root), { timeout: 10_000 }).toEqual(kept);
+    expect(kept).toHaveLength(1);
+    expect(before).toMatchObject({ working: true, read: [{ disposition: "retained_for_manual_reentry", text: kept[0] }] });
+    expect(before.validated).toHaveLength(1);
+    expect(await readers()).toEqual({ ...before, working: false });
+    expect(server.effects.slice(0, 1)).toEqual(["lost"]);
+    expect(server.unexpected).toEqual([]);
+  } finally {
+    await cleanup();
+  }
+}, 60_000);
+
+// Case 2 of #1775: a group of Chapter A that is not closed stops the save. In another Editor Session, the author
+// deletes Chapter A, and the Server moves the base of this Editor Session to Chapter B. The reload keeps the partition.
+it.each([["refused", "refused"], ["rejected", "outcome_query_rejected_no_admission"],
+  ["reconfirm", "outcome_query_requires_reconfirmation"]] as const)(
+"keeps a %s group of another Chapter in the working set when input continues", async (mode, settlement) => {
+  const { scenario, server, mount, unmount, cleanup, view, settle, typeToStop } = harness(mode);
+  await cleanup();
+  try {
+    const timers: Timer[] = [];
+    let root = await mount(timers);
+    focusManuscriptEnd(manuscriptEditor(root, window), window);
+    await applyTrustedInput({ operation: "insert_text", text: "x" });
+    await expect.poll(async () => Object.values(await journalCounts(scenario.journalName))[0]?.all.records).toBe(1);
+    await settle(root, timers);
+    expect(view(root).saveState).toBe("needs_attention");
+    await server.openChapterB();
+    unmount();
+    const reloadTimers: Timer[] = [];
+    root = await mount(reloadTimers);
+    await expect.poll(() => manuscriptBody(manuscriptEditor(root, window)), { timeout: 10_000 }).toBe("B");
+    focusManuscriptEnd(manuscriptEditor(root, window), window);
+    const typed = await typeToStop(root, reloadTimers, 2, 200);
+    const journal = Object.values(await journalCounts(scenario.journalName))[0];
+    // Behavior of today: the group is not closed, so nothing leaves, and input in Chapter B continues behind it.
+    expect(typed.afterFirst.map((counts) => counts.records)).toEqual([2, 202]);
+    expect({ view: view(root), working: journal?.working, uncollected: journal?.uncollected }).toEqual({
+      view: { alert: null, saveState: "saved", editable: true }, working: { records: 401, chains: 3, groups: 3 },
+      uncollected: [`1-1:${settlement}`] });
+    expect(server.unexpected).toEqual([]);
+  } finally {
+    await cleanup();
+  }
+}, 60_000);
+
+// Case 3 of #1775: the input of a Challenge wait follows the first group, and its own group is refused. Then the
+// same deletion of Chapter A in another Editor Session moves the base to Chapter B.
+it("stops input after a reload when a refused follower group is of another Chapter", async () => {
+  const { scenario, server, mount, unmount, cleanup, view, status, settle } = harness("follower_refused");
+  await cleanup();
+  try {
+    const timers: Timer[] = [];
+    let root = await mount(timers);
+    focusManuscriptEnd(manuscriptEditor(root, window), window);
+    await applyTrustedInput({ operation: "insert_text", text: "!?" });
+    await expect.poll(() => timers.some((timer) => timer.timeout === 250)).toBe(true);
+    fire(timers, 250);
+    await expect.poll(() => timers.some((timer) => timer.timeout === 7_000)).toBe(true);
+    await applyTrustedInput({ operation: "insert_text", text: "x" });
+    fire(timers, 7_000);
+    await settle(root, timers);
+    expect({ effects: server.effects, view: view(root).saveState }).toEqual({
+      effects: ["authoritative_applied", "refused"], view: "needs_attention" });
+    await server.openChapterB();
+    unmount();
+    root = await mount([]);
+    // Behavior of today: the record that follows stays active, so the editor shows its text of Chapter A on the base of
+    // Chapter B. The first input stops at once, so the working set does not grow.
+    const opened = { body: manuscriptBody(manuscriptEditor(root, window)), view: view(root), status: status(root) };
+    focusManuscriptEnd(manuscriptEditor(root, window), window);
+    await applyTrustedInput({ operation: "insert_text", text: "y" });
+    await expect.poll(() => view(root).saveState, { timeout: 10_000 }).toBe("needs_attention");
+    expect({ opened, view: view(root), status: status(root),
+      journal: Object.values(await journalCounts(scenario.journalName))[0] }).toMatchObject({
+      opened: { body: "Base!?x", view: { saveState: "saving", editable: true }, status: { unsettled: "1" } },
+      view: { saveState: "needs_attention", editable: false },
+      status: { label: "需要处理", failure: "One pending Author Edit is required" },
+      journal: { all: { records: 2, groups: 2 }, uncollected: ["1-1:applied_receipt_settled", "2-2:refused"] } });
     expect(server.unexpected).toEqual([]);
   } finally {
     await cleanup();

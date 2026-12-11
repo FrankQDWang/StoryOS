@@ -91,14 +91,16 @@ the Journal partition of the stored Session has no open work, the load opens a
 new Editor Session, as a new tab does. The check uses the rule of the working
 set (ADR 0036). Open work is a record that no closed group covers, a group that
 has no payload collection and is not closed, a decision flight, an unresolved
-Withdrawal, or a retained recovery row. A closed group has no outcome query and
-no reconciliation, and it is one of these:
+Withdrawal, or a retained recovery row. A closed group has no open outcome query
+and no reconciliation, and it is one of these:
 
 - an applied Author Edit;
 - a zero-authority Author Edit with no effect, when the Journal proves that its
   text is the text of the base;
 - a zero-authority Author Edit that revised a Proposal, when no later record
-  targets that Proposal Revision.
+  targets that Proposal Revision;
+- an Author Edit that needs reconfirmation, after the author kept its text in a
+  retained recovery row.
 
 A zero-authority group of another Chapter that a record follows is open work. A
 conflicted or refused Author Edit is open work, because the Server does not

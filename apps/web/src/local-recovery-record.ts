@@ -53,6 +53,17 @@ export function validateRecoveryDispositions(snapshot: ValidatedJournalSnapshot)
   const seen = new Set<string>();
   for (const material of snapshot.localRecovery ?? []) {
     const group = snapshot.groups.find((item) => item.journal_submission_group_id === material.group?.journal_submission_group_id);
+    // The group and its records left the working set with the collected prefix, and the record keeps them.
+    const left = group === undefined && material.group !== undefined && snapshot.workingBoundary !== undefined
+      && material.group.covered_sequence_range.last <= snapshot.workingBoundary.last_sequence
+      && !snapshot.records.some((record) => material.group.ordered_coverage.some((item) =>
+        item.local_intent_sequence === record.local_intent_sequence));
+    if (left && material.format_version === 1 && material.disposition === "retained_for_manual_reentry"
+      && material.group.settlement.kind === "outcome_query_requires_reconfirmation"
+      && !seen.has(material.group.journal_submission_group_id)) {
+      seen.add(material.group.journal_submission_group_id);
+      continue;
+    }
     const records = snapshot.records.filter((record) => group?.ordered_coverage.some((item) => item.local_intent_sequence === record.local_intent_sequence));
     const chains = snapshot.payloadChains.filter((chain) => records.some((record) => record.payload_chain_ref === chain.payload_chain_id));
     const last = group?.covered_sequence_range.last;
