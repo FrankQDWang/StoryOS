@@ -153,7 +153,9 @@ function followedBase(
   const { group } = before;
   if (group === undefined || group.settlement.kind === "unsettled") return "waiting";
   if (group.settlement.kind === "applied_receipt_settled") return { base: group.settlement.installed_base_snapshot };
-  return proposalSuccessors([group]).size === 1
+  // A no_effect group and a revised Proposal Revision keep the head that the group expected (#2227).
+  const kept = group.settlement.kind === "zero_authority_receipt_settled" && group.settlement.effect.kind === "no_effect";
+  return kept || proposalSuccessors([group]).size === 1
     ? { revisedHead: group.frozen_request_body.expected_authoritative_revision_id } : "unbound";
 }
 
@@ -871,14 +873,8 @@ function noEffectProof(group: JournalSubmissionGroup, snapshot: ValidatedJournal
 }
 
 /**
- * True when the checkpoint of `chain` has the text of the head `head` of the request of `group`. The checkpoint of a
- * run of records that follows a group has the text after that group, but it keeps the head before the wait (#2227).
- * For such a run the group before it gives the head, by the rule of `followedBase`: the validation of the snapshot
- * binds the request to the head of the base that the group installed, so the text of that base must be the checkpoint.
- * A revised Proposal Revision leaves the Chapter text as it is, and a candidate run has a chain of its own, so after a
- * revised group the group before it gives the base.
- * When the record before the run left the working set, it left with the collected group that the working boundary
- * names, which applied and converged with its durable successor (ADR 0036).
+ * True when the checkpoint of `chain` has the text of `head`. The checkpoint of a run that follows a group keeps the head
+ * before the wait, so the group that gave the base of the run, by the rule of `followedBase`, gives the text (#2227).
  */
 function checkpointHasHead(
   group: JournalSubmissionGroup,
@@ -896,8 +892,9 @@ function checkpointHasHead(
     if ("base" in followed) {
       return checkpointMaterialization(followed.base) === chain.checkpoint_ref.materialized_payload;
     }
-    const revised = groupBeforeRun(record, snapshot)!.group!;
-    record = snapshot.records.find((item) => item.local_intent_sequence === revised.covered_sequence_range.first);
+    // The group kept the Chapter text, so the group before it gave the base.
+    const kept = groupBeforeRun(record, snapshot)!.group!;
+    record = snapshot.records.find((item) => item.local_intent_sequence === kept.covered_sequence_range.first);
   }
   return false;
 }

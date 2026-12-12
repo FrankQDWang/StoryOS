@@ -1,59 +1,75 @@
 // Issue 2227: the author types during a wait for a Challenge rate limit, and the input of the wait changes nothing. The
 // follower group of the wait goes to the Server after the first group applied, and the Server gives `no_effect`.
-import { expect, it } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
-import { AUTHOR_EDIT_BATCH_IDLE_MS, readJournalSnapshot } from "../../src/local-edit-journal.ts";
+import { readJournalSnapshot } from "../../src/local-edit-journal.ts";
 import { applyTrustedInput } from "../support/browser-command-client.ts";
 import { openWorkspace, useArrivalWorkspace } from "./chapter-arrival-harness.ts";
 import { CHAPTER } from "./scenario.ts";
 
 useArrivalWorkspace();
 
+// The controlled clock gives each input its time, so the batches do not depend on the speed of the host.
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(Date.parse("2026-08-15T08:00:00.000Z"));
+});
+afterEach(() => { vi.useRealTimers(); });
+
 type Workspace = Awaited<ReturnType<typeof openWorkspace>>;
+/** One batch of input during the wait: `text`, and then a Backspace for each character when `removed`. */
+type Batch = { text: string; removed?: boolean };
 
 const writer = (server: Workspace["server"]) => { Object.assign(server, { sessionBases: true, acceptEdits: true }); };
-const settles = (workspace: Workspace) => expect.poll(() =>
-  ["saved", "needs_attention"].includes(workspace.saveState() ?? ""), { timeout: 10_000 }).toBe(true);
 const screen = (workspace: Workspace) => ({ ...workspace.ready(), state: workspace.saveState(),
   failure: workspace.failure() });
 /** Chapter A with the text `body`, saved and editable, with no failure. */
 const shown = (body: string) => ({ title: "Chapter A", body, editable: true, state: "saved", failure: "" });
+/** A time after the batch idle time, so the next input starts a new batch. */
+const pause = () => { vi.setSystemTime(Date.now() + 1_000); };
 
-/**
- * The steps of the issue: the first Challenge has a rate limit, the author types "!?", and during the wait types "x"
- * and removes it again. The wait ends, the first group applies, and the follower group gets `no_effect`. Each text of
- * `batches` is a follower batch of its own before "x", after a pause longer than the batch idle time.
- */
-async function noEffectFollower(batches: string[] = []) {
-  const workspace = await openWorkspace(writer);
-  workspace.server.limited = true;
-  await workspace.typeAtEnd("!?", CHAPTER);
-  await expect.poll(() => workspace.waits.length, { timeout: 10_000 }).toBe(1);
-  for (const text of batches) {
-    await workspace.typeAtEnd(text, CHAPTER);
-    await new Promise((resolve) => setTimeout(resolve, AUTHOR_EDIT_BATCH_IDLE_MS + 150));
-  }
-  await workspace.typeAtEnd("x", CHAPTER);
-  await applyTrustedInput({ operation: "backspace" });
-  await expect.poll(async () => (await readJournalSnapshot(workspace.workspace())).records.length, { timeout: 10_000 })
-    .toBe(3 + batches.length);
-  workspace.waits[0]!();
-  await expect.poll(() => workspace.server.editRequests.length, { timeout: 10_000 }).toBe(2 + batches.length);
-  await settles(workspace);
-  return workspace;
+/** Runs the idle timers of the batches until the Server has `count` Author Edits and the tab settles. */
+async function submitted(workspace: Workspace, count: number) {
+  await expect.poll(() => { workspace.runIdle(); return workspace.server.editRequests.length; }, { timeout: 10_000 })
+    .toBe(count);
+  await expect.poll(() => {
+    workspace.runIdle();
+    return ["saved", "needs_attention"].includes(workspace.saveState() ?? "");
+  }, { timeout: 10_000 }).toBe(true);
 }
 
 /**
- * Types "y", and then "z" in a second batch, at the end of Chapter A. After each batch the Server has its request, and
- * the screen is given when the tab is saved. The second batch comes after the group of the first batch applied.
+ * The steps of the issue: the first Challenge has a rate limit, and the author types "!?". During the wait the author
+ * types each batch of `batches`, and the wait ends. The first group applies, and each batch is a follower group.
  */
+async function waitInput(batches: Batch[]) {
+  const workspace = await openWorkspace(writer);
+  workspace.stopIdle();
+  workspace.server.limited = true;
+  await workspace.typeAtEnd("!?", CHAPTER);
+  await expect.poll(() => { workspace.runIdle(); return workspace.waits.length; }, { timeout: 10_000 }).toBe(1);
+  let records = 1;
+  for (const { text, removed } of batches) {
+    pause();
+    await workspace.typeAtEnd(text, CHAPTER);
+    if (removed === true) await applyTrustedInput({ operation: "backspace" });
+    records += removed === true ? 2 : 1;
+    await expect.poll(async () => (await readJournalSnapshot(workspace.workspace())).records.length,
+      { timeout: 10_000 }).toBe(records);
+  }
+  workspace.waits[0]!();
+  await submitted(workspace, 1 + batches.length);
+  return workspace;
+}
+
+/** Types "y", and then "z" in a second batch, at the end of Chapter A, and gives the screen after each batch. */
 async function typeTwoBatches(workspace: Workspace) {
   const screens = [];
   for (const text of ["y", "z"]) {
+    pause();
     const requests = workspace.server.editRequests.length + 1;
     await workspace.typeAtEnd(text, CHAPTER);
-    await expect.poll(() => workspace.server.editRequests.length, { timeout: 10_000 }).toBe(requests);
-    await settles(workspace);
+    await submitted(workspace, requests);
     screens.push(screen(workspace));
   }
   return screens;
@@ -62,7 +78,7 @@ async function typeTwoBatches(workspace: Workspace) {
 // "Not known" 1 of the issue: the source of the proof for a follower.
 it("gives a no_effect follower the text of the result of the group that it follows and the head of the base before it",
   async () => {
-    const workspace = await noEffectFollower();
+    const workspace = await waitInput([{ text: "x", removed: true }]);
     const journal = await readJournalSnapshot(workspace.workspace());
     const [first, follower] = journal.groups;
     const recordAt = (sequence: number) => journal.records.find((record) => record.local_intent_sequence === sequence)!;
@@ -91,47 +107,41 @@ it("gives a no_effect follower the text of the result of the group that it follo
     expect(firstReceipt!.resulting_heads).not.toEqual(chain.checkpoint_ref.source_heads);
   }, 60_000);
 
-it("accepts input after a no_effect follower group of a Challenge wait, with no attention", async () => {
-  const workspace = await noEffectFollower();
-  const settled = screen(workspace);
-  const typed = await typeTwoBatches(workspace);
+// Each sequence of batches during the wait ends with a saved tab that accepts input, also after a reload. The later
+// sequences come from the review of PR 2244.
+const sequences: { name: string; batches: Batch[]; effects: string[]; body: string }[] = [
+  { name: "a no_effect follower group", batches: [{ text: "x", removed: true }],
+    effects: ["applied", "no_effect"], body: "Base!?" },
+  { name: "a no_effect batch after another follower batch", batches: [{ text: "w" }, { text: "x", removed: true }],
+    effects: ["applied", "applied", "no_effect"], body: "Base!?w" },
+  { name: "a follower batch after a no_effect batch", batches: [{ text: "x", removed: true }, { text: "w" }],
+    effects: ["applied", "no_effect", "applied"], body: "Base!?w" },
+  { name: "two no_effect follower batches", batches: [{ text: "x", removed: true }, { text: "w", removed: true }],
+    effects: ["applied", "no_effect", "no_effect"], body: "Base!?" },
+];
 
-  expect({ settled, typed }).toEqual({ settled: shown("Base!?"), typed: [shown("Base!?y"), shown("Base!?yz")] });
-}, 60_000);
+const effects = async (workspace: Workspace) => (await readJournalSnapshot(workspace.workspace())).groups.map((group) =>
+  group.settlement.kind === "zero_authority_receipt_settled" ? group.settlement.effect.kind
+    : group.settlement.kind === "applied_receipt_settled" ? "applied" : group.settlement.kind);
 
-it("accepts input after a reload that follows a no_effect follower group of a Challenge wait", async () => {
-  const workspace = await noEffectFollower();
-  await workspace.reload();
-  await expect.poll(() => workspace.ready().title).toBe("Chapter A");
-  await settles(workspace);
-  const reloaded = screen(workspace);
-  const typed = await typeTwoBatches(workspace);
-
-  expect({ reloaded, typed }).toEqual({ reloaded: shown("Base!?"), typed: [shown("Base!?y"), shown("Base!?yz")] });
-}, 60_000);
-
-// The review of PR 2244: each follower batch names the first group, but it follows the group just before it.
-it("accepts input after a no_effect follower batch that comes after another follower batch of a Challenge wait",
-  async () => {
-    const workspace = await noEffectFollower(["w"]);
-    const settled = screen(workspace);
-    const groups = (await readJournalSnapshot(workspace.workspace())).groups.map((group) =>
-      [group.covered_sequence_range, group.settlement.kind]);
+for (const { name, batches, effects: expected, body } of sequences) {
+  it(`accepts input after ${name} of a Challenge wait, with no attention`, async () => {
+    const workspace = await waitInput(batches);
+    const settled = { screen: screen(workspace), effects: await effects(workspace) };
     const typed = await typeTwoBatches(workspace);
 
-    expect({ groups, settled, typed }).toEqual({
-      groups: [[{ first: 1, last: 1 }, "applied_receipt_settled"], [{ first: 2, last: 2 }, "applied_receipt_settled"],
-        [{ first: 3, last: 4 }, "zero_authority_receipt_settled"]],
-      settled: shown("Base!?w"), typed: [shown("Base!?wy"), shown("Base!?wyz")] });
+    expect({ settled, typed }).toEqual({ settled: { screen: shown(body), effects: expected },
+      typed: [shown(`${body}y`), shown(`${body}yz`)] });
   }, 60_000);
 
-it("accepts input after a reload that follows a no_effect follower batch after another follower batch", async () => {
-  const workspace = await noEffectFollower(["w"]);
-  await workspace.reload();
-  await expect.poll(() => workspace.ready().title).toBe("Chapter A");
-  await settles(workspace);
-  const reloaded = screen(workspace);
-  const typed = await typeTwoBatches(workspace);
+  it(`accepts input after a reload that follows ${name} of a Challenge wait`, async () => {
+    const workspace = await waitInput(batches);
+    await workspace.reload();
+    await expect.poll(() => workspace.ready().title).toBe("Chapter A");
+    await submitted(workspace, 1 + batches.length);
+    const reloaded = screen(workspace);
+    const typed = await typeTwoBatches(workspace);
 
-  expect({ reloaded, typed }).toEqual({ reloaded: shown("Base!?w"), typed: [shown("Base!?wy"), shown("Base!?wyz")] });
-}, 60_000);
+    expect({ reloaded, typed }).toEqual({ reloaded: shown(body), typed: [shown(`${body}y`), shown(`${body}yz`)] });
+  }, 60_000);
+}
