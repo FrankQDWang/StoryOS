@@ -43,8 +43,10 @@ export async function closeRemovedChapterWork(workspace: EditorWorkspace,
   };
   // One row for the text of each removed Chapter, and one for each of its candidates with a known text.
   const rows = new Map(removed.map((chapterId) => [`${chapterId}::`, row(chapterId)]));
+  // A record that an earlier closure closed has its text in a row of that closure.
   for (const record of snapshot.records) {
-    if (!removed.includes(record.chapter_object_id)) continue;
+    if (!removed.includes(record.chapter_object_id)
+      || closedByRemoval(snapshot, record.chapter_object_id, record.local_intent_sequence)) continue;
     const target = record.proposal_target;
     const next = row(record.chapter_object_id, record);
     const key = `${record.chapter_object_id}:${target?.proposal_id ?? ""}:${target?.operation_id ?? ""}`;

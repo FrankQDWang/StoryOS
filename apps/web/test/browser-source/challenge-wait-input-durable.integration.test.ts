@@ -71,6 +71,8 @@ async function sha256Hex(body: string) {
  */
 async function openWaitEditor(options: {
   firstResult: "applied" | "conflicted";
+  /** The index of one more Author Edit that is conflicted, from 1. */
+  conflictedEdit?: number;
   times: number[];
   rateLimit?: boolean;
   authorEditGate?: Promise<void>;
@@ -110,7 +112,7 @@ async function openWaitEditor(options: {
       await options.authorEditGate;
       const index = authorEdits.length;
       const id = (lead: string) => `018f0000-0000-7001-8000-00000000${lead}${String(index).padStart(2, "0")}`;
-      if (index === 1 && options.firstResult === "conflicted") {
+      if ((index === 1 && options.firstResult === "conflicted") || index === options.conflictedEdit) {
         const current = "018f0000-0000-7001-8000-000000000064";
         return jsonResponse({ schema_id: "storyos.command.apply-author-edit.response.v2",
           correlation_id: request.correlation_id, project_scope: scenario.project.project_scope,
@@ -408,7 +410,7 @@ async function putActiveBase(workspace: EditorWorkspace) {
 }
 
 it("closes the proposal_revised follower groups of a wait when the Server removed their Chapter", async () => {
-  const editor = await openWaitEditor({ firstResult: "applied", times: WAIT_TIMES });
+  const editor = await openWaitEditor({ firstResult: "applied", times: WAIT_TIMES, conflictedEdit: 6 });
   try {
     const { flushed } = await typeCandidateDuringWait(editor);
     editor.timers.find((timer) => timer.timeout === 7_000)!.callback();
@@ -446,6 +448,39 @@ it("closes the proposal_revised follower groups of a wait when the Server remove
       .toEqual({ save: "saved", unsettled: 0, candidates: 0, open: false,
         recovery: [[CHAPTER, PROPOSAL, "Candidate!xz"]] });
 
+    // An Author Undo restores the Chapter, and the author types in it again. The closure closed only the records that
+    // it read, so the new input is saved.
+    await putActiveBase(editor.workspace);
+    const restored = editor.controller(editor.workspace);
+    restored.capture(typed("Basey", "w"), "typing");
+    for (let round = 0; round < 4 && restored.snapshot().projection.save_state !== "saved"; round += 1) {
+      for (const timer of editor.timers.filter((item) => item.timeout === 250 && !item.cleared)) {
+        timer.cleared = true;
+        timer.callback();
+      }
+      await restored.whenIdle();
+    }
+    expect({ failures: editor.failures, projection: restored.snapshot().projection, authorEdits: editor.authorEdits.length })
+      .toEqual({ failures: [], projection: expect.objectContaining({ body: "Baseyw", save_state: "saved" }),
+        authorEdits: 5 });
+
+    // The author edits the candidate again and gets a conflict, and another Editor Session deletes the Chapter again.
+    // The second closure keeps the text of the first closure.
+    restored.capture(candidateTyped("Candidate!xz", "q"), "typing");
+    for (let round = 0; round < 4 && editor.authorEdits.length < 6; round += 1) {
+      for (const timer of editor.timers.filter((item) => item.timeout === 250 && !item.cleared)) {
+        timer.cleared = true;
+        timer.callback();
+      }
+      await restored.whenIdle();
+    }
+    restored.close();
+    await putActiveBase(moved);
+    await closeRemovedChapterWork(moved, () => tree([OTHER_CHAPTER]));
+    expect((await readLocalRecovery(moved)).map((item) => item.disposition === "retained_from_removed_chapter"
+      ? [item.closed_through_sequence, item.proposal_target?.proposal_id, item.text] : item.disposition))
+      .toEqual([[4, PROPOSAL, "Candidate!xz"], [6, PROPOSAL, "Candidate!xzq"]]);
+
     // The rows of removed Chapters stay after their records leave, and more of them than the working set limit do not
     // stop a read of the Journal or of the recovery list.
     const transaction = moved.database.transaction("metadata", "readwrite");
@@ -462,23 +497,6 @@ it("closes the proposal_revised follower groups of a wait when the Server remove
     });
     expect({ save: (await rebuildPendingProjection(moved)).save_state, open: await journalHasOpenWork(moved),
       page: (await readLocalRecovery(moved)).length }).toEqual({ save: "saved", open: false, page: RECOVERY_PAGE_SIZE });
-
-    // An Author Undo restores the Chapter, and the author types in it again. The closure closed only the records that
-    // it read, so the new input is saved.
-    await putActiveBase(editor.workspace);
-    const restored = editor.controller(editor.workspace);
-    restored.capture(typed("Basey", "w"), "typing");
-    for (let round = 0; round < 4 && restored.snapshot().projection.save_state !== "saved"; round += 1) {
-      for (const timer of editor.timers.filter((item) => item.timeout === 250 && !item.cleared)) {
-        timer.cleared = true;
-        timer.callback();
-      }
-      await restored.whenIdle();
-    }
-    expect({ failures: editor.failures, projection: restored.snapshot().projection, authorEdits: editor.authorEdits.length })
-      .toEqual({ failures: [], projection: expect.objectContaining({ body: "Baseyw", save_state: "saved" }),
-        authorEdits: 5 });
-    restored.close();
   } finally {
     await editor.close();
   }

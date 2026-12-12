@@ -58,8 +58,9 @@ export const earlierJournalKey = (text: EarlierJournalText) => recoveryPrefix + 
   + (text.proposal_target ? `:${text.proposal_target.proposal_id}:${text.proposal_target.operation_id}` : "");
 
 const removedChapterPrefix = (partitionId: string) => `${recoveryPrefix}${partitionId}:removed_chapter:`;
+// Each closure of a Chapter has its own rows, so a later closure keeps the text of an earlier one.
 export const removedChapterKey = (text: RemovedChapterText) => removedChapterPrefix(text.journal_partition_id)
-  + text.chapter_id + (text.proposal_target ? `:${text.proposal_target.proposal_id}:${text.proposal_target.operation_id}` : "");
+  + text.chapter_id + `:${text.closed_through_sequence}` + (text.proposal_target ? `:${text.proposal_target.proposal_id}:${text.proposal_target.operation_id}` : "");
 
 /**
  * For each Chapter of `chapterIds` whose open Author Edit work the partition closed because the Server removed it, the
