@@ -46,7 +46,7 @@ async fn proposals(admin: &Client, scope: &ProjectScope) -> Value {
     serde_json::from_str(row.get(/*idx*/ 0)).unwrap()
 }
 
-/// The Author Undo cases of ADR 0116 (decisions 8, 15, and 16 of #2215). Each case gives the
+/// The Author Undo cases of ADR 0116 (decisions 8 and 16 of #2215). Each case gives the
 /// outcome of the Undo, the Chapter after it, and each Proposal of the Project.
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
@@ -224,11 +224,10 @@ async fn author_undo_of_an_acceptance_with_a_removal() {
             // The Reversal Proposal is placed on the Block of its own Operation, and its
             // Acceptance gives that Block its prior text.
             let reversal = newest_proposal(&admin, &fixture.scope).await;
+            reversed.push(placement(&store, &fixture, &reversal).await);
             let each = Selection::Each;
             let applied = accept(&store, &admin, &fixture, &reversal, each, suffix + 4).await;
-            let blocks = chapter(&store, &fixture).await;
-            decided.push(("placement_gone", applied, true, blocks.len()));
-            reversed.push(blocks);
+            decided.push((case, applied, true, chapter(&store, &fixture).await));
         }
         if case.starts_with("two") {
             // The author decides each Operation: the Derived Proposal, then the rest of the
@@ -246,7 +245,7 @@ async fn author_undo_of_an_acceptance_with_a_removal() {
                 suffix + 5,
             )
             .await;
-            decided.push((case, first, rest, chapter(&store, &fixture).await.len()));
+            decided.push((case, first, rest, chapter(&store, &fixture).await));
         }
         if case == "derived" {
             // The removal of the Derived Proposal is no candidate to edit, and its Acceptance
@@ -394,17 +393,36 @@ async fn author_undo_of_an_acceptance_with_a_removal() {
             true
         ))
     );
+    // After the Undo of the removal and of a replacement, the author accepts each Operation
+    // again: the Chapter has the accepted text of each Block, and the removed Block is gone.
+    let (first, second) = (PROSE_CHANGE_TEXT, SECOND_PROSE_CHANGE_TEXT);
+    let replaced = |count: usize| {
+        let mut blocks = texts(&[(0, first), (1, second), (2, second), (3, second)]);
+        blocks.truncate(count);
+        blocks
+    };
     assert_eq!(
         decided,
         [
-            ("placement_gone", true, true, 3),
-            ("two_undos", true, true, 3),
-            ("two_undos_replacements", true, true, 4)
+            (
+                "placement_gone",
+                true,
+                true,
+                texts(&[(1, SENTENCES[1]), (2, "Later."), (3, "Later.")])
+            ),
+            ("two_undos", true, true, replaced(3)),
+            ("two_undos_replacements", true, true, replaced(4)),
         ]
     );
+    // The Reversal Proposal is placed on Block 1 with its text before the Acceptance.
     assert_eq!(
         reversed,
-        [texts(&[(1, SENTENCES[1]), (2, "Later."), (3, "Later.")])]
+        [(
+            Some(1),
+            SENTENCES[1].to_owned(),
+            Some("valid".to_owned()),
+            true
+        )]
     );
 }
 
@@ -439,9 +457,37 @@ async fn newest_proposal(admin: &Client, scope: &ProjectScope) -> String {
         .get(/*idx*/ 0)
 }
 
+/// The placement of a Proposal as `getProposal` gives it: the index of its Block, its candidate
+/// text, the result of its Validation Receipt, and whether the Block, the candidate text, and the
+/// comparison are those of its first Operation.
+async fn placement(
+    store: &crate::PostgresProjectReader,
+    fixture: &crate::shared_tests::agent_run_propose_edit_revise::Fixture,
+    proposal_id: &str,
+) -> (Option<usize>, String, Option<String>, bool) {
+    let record = store
+        .read_proposal(&fixture.scope, proposal_id)
+        .await
+        .unwrap()
+        .unwrap();
+    let first = (record.operations.iter())
+        .min_by_key(|operation| operation.operation_id.clone())
+        .unwrap();
+    let own = first.manuscript_block_id == record.manuscript_block_id
+        && first.candidate_text == record.candidate_text
+        && (record.revision_comparison.as_ref())
+            .is_some_and(|comparison| comparison.operation_id == first.operation_id);
+    (
+        super::removal_tests::index(fixture, &record.manuscript_block_id),
+        record.candidate_text,
+        record.validation_receipt_result,
+        own,
+    )
+}
+
 /// A Derived Proposal of an ordered Proposal keeps the order only among its own Operations, so
-/// the author can accept it. Its placement is the Block of its first Operation, and its candidate
-/// text is the candidate of that Operation.
+/// the author can accept it, and an Operation before its predecessor is refused. Its placement is
+/// the Block of its first Operation, and its candidate text is the candidate of that Operation.
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
 async fn a_derived_proposal_of_an_ordered_proposal_can_be_accepted() {
@@ -451,6 +497,7 @@ async fn a_derived_proposal_of_an_ordered_proposal_can_be_accepted() {
     for (lead, script, case, suffix) in [
         (0xb08, "", "replacement", 0x31a0),
         (0xb28, REMOVE_LAST, "removal", 0x31b0),
+        (0x708, REMOVE_LAST, "two_copied", 0x3114),
     ] {
         let script = format!(" Keep them in order.{script}");
         let (mut fixture, run_id, proposal_id) = proposed(&store, &admin, lead, &script).await;
@@ -458,10 +505,14 @@ async fn a_derived_proposal_of_an_ordered_proposal_can_be_accepted() {
         // The first Acceptance applies the Operations before the last one of the Derived
         // Proposal, and a closed lineage of the Proposal derives a new Proposal (as
         // `a_drifted_acceptance_undo_places_a_derived_or_a_reversal_proposal`).
-        let last = if case == "replacement" { 1 } else { 3 };
-        let (before, one) = (Selection::Before(last), Selection::One(last));
+        // Row `two_copied`: the Derived Proposal copies Operations 2 and 3.
+        let (before, later) = match case {
+            "replacement" => (Selection::Before(1), Selection::One(1)),
+            "removal" => (Selection::Before(3), Selection::One(3)),
+            _ => (Selection::Before(2), Selection::Undecided),
+        };
         assert!(accept(&store, &admin, &fixture, &proposal_id, before, suffix).await);
-        assert!(accept(&store, &admin, &fixture, &proposal_id, one, suffix + 1).await);
+        assert!(accept(&store, &admin, &fixture, &proposal_id, later, suffix + 1).await);
         let head = chapter_head(&admin, &fixture.chapter_id).await;
         let closed = format!(
             "UPDATE storyos.proposal_revisions SET closure = 'withdrawn'
@@ -470,17 +521,15 @@ async fn a_derived_proposal_of_an_ordered_proposal_can_be_accepted() {
         run_without_foreign_keys(&admin, &closed).await;
         undo_on(&store, &admin, &fixture, &head, suffix + 2).await;
         let derived = newest_proposal(&admin, &fixture.scope).await;
-        let record = store
-            .read_proposal(&fixture.scope, &derived)
-            .await
-            .unwrap()
-            .unwrap();
         let operations = read(&store, &fixture, &derived).await.1;
-        let placement = (
-            super::removal_tests::index(&fixture, &record.manuscript_block_id),
-            record.candidate_text,
-            record.operation_id == record.operations[0].operation_id,
-        );
+        let placement = placement(&store, &fixture, &derived).await;
+        // The second copied Operation needs the first one.
+        let out_of_order = if case == "two_copied" {
+            let one = Selection::One(1);
+            Some(accept(&store, &admin, &fixture, &derived, one, suffix + 3).await)
+        } else {
+            None
+        };
         let applied = accept(
             &store,
             &admin,
@@ -494,6 +543,7 @@ async fn a_derived_proposal_of_an_ordered_proposal_can_be_accepted() {
             case,
             operations,
             placement,
+            out_of_order,
             applied,
             chapter(&store, &fixture).await,
         ));
@@ -501,12 +551,15 @@ async fn a_derived_proposal_of_an_ordered_proposal_can_be_accepted() {
 
     let (first, second) = (PROSE_CHANGE_TEXT, SECOND_PROSE_CHANGE_TEXT);
     let pending = "pending".to_owned();
-    let (one, three) = (Some(1), Some(3));
+    let passed = Some("valid".to_owned());
+    let (one, two, three) = (Some(1), Some(2), Some(3));
+    let removal = (Removal, three, String::new(), pending.clone());
     let expected = [
         (
             "replacement",
             vec![(Replacement, one, second.to_owned(), pending.clone())],
-            (one, second.to_owned(), true),
+            (one, second.to_owned(), passed.clone(), true),
+            None,
             true,
             texts(&[
                 (0, first),
@@ -517,8 +570,17 @@ async fn a_derived_proposal_of_an_ordered_proposal_can_be_accepted() {
         ),
         (
             "removal",
-            vec![(Removal, three, String::new(), pending)],
-            (three, String::new(), true),
+            vec![removal.clone()],
+            (three, String::new(), passed.clone(), true),
+            None,
+            true,
+            texts(&[(0, first), (1, second), (2, second)]),
+        ),
+        (
+            "two_copied",
+            vec![(Replacement, two, second.to_owned(), pending), removal],
+            (two, second.to_owned(), passed, true),
+            Some(false),
             true,
             texts(&[(0, first), (1, second), (2, second)]),
         ),
