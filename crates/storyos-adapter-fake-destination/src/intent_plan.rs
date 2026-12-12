@@ -16,13 +16,12 @@ use crate::create_plan::{FakeCreate, also_calls, complete, evidence_item};
 pub(crate) const FAKE_INTENT_ARGUMENTS: &str =
     r#"{"intent":"我明天一早去渡口，看看那条船还在不在。","questions":["我以前去过河对岸吗？"]}"#;
 
-/// The scripted response of the RunStep of `request`. Each RunStep has one call, so the number of
-/// the Tool outputs of the request is the number of the RunStep before it.
+/// The scripted response of the RunStep of `request`, by the position of the RunStep.
 pub(crate) fn plan(request: &CreateRequest) -> FakeCreate {
     let file = (request.context.iter())
         .find(|item| item.source_class == ContextSourceClass::CharacterFile)
         .map_or("", |item| item.content.as_str());
-    let step = request.tool_outputs.len();
+    let step = usize::try_from(request.run_step.decision_position).unwrap_or(usize::MAX);
     let scripted = file
         .lines()
         .filter(|line| line.starts_with("SCRIPT:intent"))

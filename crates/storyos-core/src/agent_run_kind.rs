@@ -199,7 +199,7 @@ impl AgentRunKind {
     }
 
     /// The state and the refusal of each other pending ToolCall of a Run of the kind after a
-    /// settled call of `operation` completed the Run. Only the output call of a background Run
+    /// settled call of `operation` completed the Run. Only the output call of a Background Run
     /// completes its Run, and each other pending ToolCall of that Run gets no effect (ADR 0094).
     pub fn refusal_after_completion(
         self,

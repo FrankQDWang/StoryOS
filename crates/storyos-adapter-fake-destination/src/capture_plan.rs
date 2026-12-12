@@ -11,15 +11,14 @@ use storyos_core::{
 
 use crate::create_plan::{FakeCreate, also_calls, evidence_item};
 
-/// The scripted call of the RunStep of `request`. Each RunStep has one call, so the number of
-/// the Tool outputs of the request is the number of the RunStep before it.
+/// The scripted call of the RunStep of `request`, by the position of the RunStep.
 pub(crate) fn plan(request: &CreateRequest) -> FakeCreate {
     let input = request
         .context
         .iter()
         .find(|item| item.source_class == ContextSourceClass::MemoryCaptureInput)
         .map_or("", |item| item.content.as_str());
-    let step = request.tool_outputs.len();
+    let step = usize::try_from(request.run_step.decision_position).unwrap_or(usize::MAX);
     let (name, arguments) = input
         .lines()
         .filter_map(|line| line.strip_prefix("SCRIPT:capture "))

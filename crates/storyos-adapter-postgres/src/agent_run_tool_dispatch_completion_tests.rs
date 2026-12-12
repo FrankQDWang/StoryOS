@@ -1,4 +1,4 @@
-//! #1814: the output call of a background Run completes its Run, and the Host refuses each other
+//! #1814: the output call of a Background Run completes its Run, and the Host refuses each other
 //! pending ToolCall of the Run with `run_completed` in the same transaction. The output call that
 //! completed the Run keeps its effect, and the other call has none.
 
