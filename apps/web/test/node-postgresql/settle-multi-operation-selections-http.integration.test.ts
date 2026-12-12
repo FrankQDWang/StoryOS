@@ -1211,8 +1211,10 @@ test.each(["pending", "rejected"])("AI revises only the secondary candidate with
     await settleOnce();
     const after = await getProposal({ baseUrl: started.baseUrl, projectId, proposalId, fetchImpl });
     assert.notEqual(after.proposal.revision_id, before.proposal.revision_id);
+    // The revised Operation has the explanation of its latest Decision, the revision (ADR 0116).
     assert.deepEqual(after.proposal.operations, before.proposal.operations.map((current) => current.operation_id === operation.operation_id
-      ? { ...current, candidate_text: `${operation.candidate_text} Keep the voice consistent.` } : current));
+      ? { ...current, candidate_text: `${operation.candidate_text} Keep the voice consistent.`,
+        explanation: "Revise the selected candidate under the new author instruction." } : current));
     assert.equal(after.proposal.candidate_text, before.proposal.candidate_text);
     assert.equal(after.proposal.manuscript_block_id, before.proposal.manuscript_block_id);
     assert.deepEqual(after.proposal.source, before.proposal.source);
