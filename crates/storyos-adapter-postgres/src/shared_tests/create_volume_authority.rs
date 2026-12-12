@@ -1,6 +1,7 @@
 //! The shared test support from `create_volume_authority_tests.rs`.
 
 use crate::PostgresProjectReader;
+use crate::shared_tests::command_sequence_secondary_operation::chapter_blocks;
 use storyos_application::{
     ApplyAuthorEditCommand, AuthorCommandAdmissionIds, EditorClientBinding, EditorSessionId,
     IssueProjectCommandChallenge, ProjectCommandChallengeBinding, ProjectScope,
@@ -59,6 +60,22 @@ pub(crate) async fn adjusted_edit_command(
         text,
         proposal_target,
     } = edit;
+    // A candidate edit changes the candidate text as one text. An authoritative edit changes
+    // the first Block of the Chapter.
+    let primitive = if proposal_target.is_some() {
+        AuthorEditPrimitive::ReplaceSelection {
+            from: 0,
+            to: 0,
+            text: text.to_owned(),
+        }
+    } else {
+        AuthorEditPrimitive::ReplaceBlockSelection {
+            manuscript_block_id: chapter_blocks(store, scope, chapter_id).await.remove(0).0,
+            from: 0,
+            to: 0,
+            text: text.to_owned(),
+        }
+    };
     let mut command = ApplyAuthorEditCommand {
         project_scope: scope.clone(),
         client_binding: EditorClientBinding {
@@ -111,11 +128,7 @@ pub(crate) async fn adjusted_edit_command(
         completed_intent_record_id: format!("018f0000-0000-7001-8000-00000005{suffix}"),
         local_intent_sequence,
         author_edit_units: vec![AuthorEditUnit {
-            normalized_primitives: vec![AuthorEditPrimitive::ReplaceSelection {
-                from: 0,
-                to: 0,
-                text: text.to_owned(),
-            }],
+            normalized_primitives: vec![primitive],
             selection_snapshot: SelectionSnapshot {
                 coordinate_profile: storyos_core::UTF16_COORDINATE_PROFILE.to_owned(),
                 from: 0,

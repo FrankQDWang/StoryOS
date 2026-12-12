@@ -410,7 +410,10 @@ test("a long shared prefix keeps an exact comparison after a candidate edit and 
         expected_proposal_head_revision_ids: [], target_refs: session.base_snapshot.target_refs,
         observed_ownership_partition: "authoritative", editor_contract_revision: "storyos.editor-contract.release-1.v3",
         undo_group_id: id(`${ns}2`), completed_intent_record_id: id(`${ns}3`), local_intent_sequence: "1",
-        author_edit_units: [{ normalized_primitives: [{ kind: "replace_selection", from, to, text }],
+        // A candidate edit changes the candidate text as one text. An authoritative edit changes the first Block.
+        author_edit_units: [{ normalized_primitives: [fields.proposal_target ? { kind: "replace_selection", from, to, text }
+          : { kind: "replace_block_selection", manuscript_block_id: session.base_snapshot.materialized_revision.blocks[0]!.manuscript_block_id,
+            from, to, text }],
           selection_snapshot: { coordinate_profile: "storyos.editor.utf16-code-unit.v1", from, to } }],
         ...fields,
       };

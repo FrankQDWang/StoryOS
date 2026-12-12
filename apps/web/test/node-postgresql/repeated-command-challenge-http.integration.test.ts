@@ -84,7 +84,9 @@ test("A repeated Author Edit Challenge request across a rate policy revision ret
         route_template: "/api/v1/projects/{project_id}/manuscript/author-edits", command_schema: request.command_schema,
         canonical_command_digest: await digestApplyAuthorEdit(request), idempotency_key: key } });
 
-    const request = await authorEditRequest(started, context, { kind: "replace_selection", from: 0, to: 0, text: "Hello" },
+    const blockId = session.base_snapshot.materialized_revision.blocks[0]!.manuscript_block_id;
+    const request = await authorEditRequest(started, context,
+      { kind: "replace_block_selection", manuscript_block_id: blockId, from: 0, to: 0, text: "Hello" },
       { kind: "authoritative" }, "1", "b604");
     const key = id("b60045");
     const issued = await challengeFor(request, key);
@@ -100,7 +102,8 @@ test("A repeated Author Edit Challenge request across a rate policy revision ret
     assert.deepEqual(await applyAuthorEdit(edit), replayed);
     assert.deepEqual(await state(), { issued: 1, admissions: 1, consumed: 1 });
 
-    const expiredRequest = await authorEditRequest(started, context, { kind: "replace_selection", from: 5, to: 5, text: "!" },
+    const expiredRequest = await authorEditRequest(started, context,
+      { kind: "replace_block_selection", manuscript_block_id: blockId, from: 5, to: 5, text: "!" },
       { kind: "authoritative" }, "2", "b605");
     const expiredKey = id("b60055");
     const expiredIssued = await challengeFor(expiredRequest, expiredKey);

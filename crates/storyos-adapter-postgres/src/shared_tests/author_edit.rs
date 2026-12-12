@@ -12,6 +12,9 @@ pub(crate) const CHAPTER: &str = "018f0000-0000-7001-8000-000000000003";
 
 pub(crate) const REVISION: &str = "018f0000-0000-7001-8000-000000000005";
 
+/// The one Block of `CHAPTER` in the fixture database.
+pub(crate) const BLOCK: &str = "018f0000-0000-7001-8000-0000000000b1";
+
 pub(crate) static AUTHOR_EDIT_TEST_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 pub(crate) fn binding(
@@ -83,7 +86,8 @@ pub(crate) fn author_command(
         local_intent_sequence: suffix.parse().unwrap(),
         author_edit_units: vec![
             AuthorEditUnit {
-                normalized_primitives: vec![AuthorEditPrimitive::ReplaceSelection {
+                normalized_primitives: vec![AuthorEditPrimitive::ReplaceBlockSelection {
+                    manuscript_block_id: BLOCK.to_owned(),
                     from: 15,
                     to: 15,
                     text: "x".to_owned(),
@@ -95,7 +99,8 @@ pub(crate) fn author_command(
                 },
             },
             AuthorEditUnit {
-                normalized_primitives: vec![AuthorEditPrimitive::ReplaceSelection {
+                normalized_primitives: vec![AuthorEditPrimitive::ReplaceBlockSelection {
+                    manuscript_block_id: BLOCK.to_owned(),
                     from: 15,
                     to: 16,
                     text: "!".to_owned(),
@@ -113,26 +118,7 @@ pub(crate) fn author_command(
 }
 
 pub(crate) fn bind_canonical_payload(command: &mut ApplyAuthorEditCommand) {
-    let author_edit_units = command
-        .author_edit_units
-        .iter()
-        .map(|unit| {
-            let [storyos_core::AuthorEditPrimitive::ReplaceSelection { from, to, text }] =
-                unit.normalized_primitives.as_slice()
-            else {
-                panic!("test Author Edit unit must contain one ReplaceSelection")
-            };
-            serde_json::json!({
-                "normalized_primitives": [{"kind": "replace_selection", "from": from,
-                    "to": to, "text": text}],
-                "selection_snapshot": {
-                    "coordinate_profile": unit.selection_snapshot.coordinate_profile,
-                    "from": unit.selection_snapshot.from,
-                    "to": unit.selection_snapshot.to,
-                }
-            })
-        })
-        .collect::<Vec<_>>();
+    let author_edit_units = serde_json::to_value(&command.author_edit_units).unwrap();
     let payload = serde_json::json!({
         "command_schema": command.challenge_binding.command_schema,
         "client_contract_revision": command.client_binding.client_contract_revision,

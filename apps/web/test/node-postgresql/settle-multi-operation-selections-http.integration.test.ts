@@ -91,7 +91,9 @@ async function seedTwoBlocks(
     completed_intent_record_id: id(`${ns}5`),
     local_intent_sequence: currentSession ? "3" : "1",
     author_edit_units: [{
-      normalized_primitives: [{ kind: "replace_selection", from: 0, to: 0, text: singleText ?? "Hello World" }],
+      normalized_primitives: [{ kind: "replace_block_selection",
+        manuscript_block_id: session.base_snapshot.materialized_revision.blocks[0]!.manuscript_block_id, from: 0, to: 0,
+        text: singleText ?? "Hello World" }],
       selection_snapshot: {
         coordinate_profile: "storyos.editor.utf16-code-unit.v1", from: 0, to: 0,
       },

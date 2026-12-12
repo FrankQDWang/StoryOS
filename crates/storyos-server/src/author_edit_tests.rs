@@ -20,7 +20,8 @@ fn request() -> contracts::ApplyAuthorEditRequest {
         completed_intent_record_id: "018f0000-0000-7001-8000-000000000032".to_owned(),
         local_intent_sequence: "1".to_owned(),
         author_edit_units: vec![contracts::AuthorEditUnit {
-            normalized_primitives: vec![contracts::AuthorEditPrimitive::ReplaceSelection {
+            normalized_primitives: vec![contracts::AuthorEditPrimitive::ReplaceBlockSelection {
+                manuscript_block_id: "018f0000-0000-7001-8000-000000000044".to_owned(),
                 from: 4,
                 to: 4,
                 text: "!".to_owned(),
@@ -53,6 +54,13 @@ fn request_validation_refuses_a_structural_primitive_on_a_proposal_target() {
         revision_id: "018f0000-0000-7001-8000-000000000043".to_owned(),
         manuscript_block_id: "018f0000-0000-7001-8000-000000000044".to_owned(),
     });
+    // A candidate edit changes the candidate text as one text.
+    request.author_edit_units[0].normalized_primitives =
+        vec![contracts::AuthorEditPrimitive::ReplaceSelection {
+            from: 4,
+            to: 4,
+            text: "!".to_owned(),
+        }];
     assert!(validate_request(&request).is_ok());
 
     request.author_edit_units[0].normalized_primitives =
