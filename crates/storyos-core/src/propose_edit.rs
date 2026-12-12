@@ -156,9 +156,11 @@ impl ProposeEditRefusal {
             Self::Validation(Rule::RepeatedBlock) => {
                 ("repeated_block", "it changes one block more than one time")
             }
+            // The open set has each Block of the last Revision of each Chapter that the Run got
+            // (ADR 0117), so a Block outside it is one that the model did not read.
             Self::Validation(Rule::UndeclaredBlock) => (
-                "undeclared_block",
-                "it names a block that is not a target block of this request",
+                "unread_block",
+                "it names a block that is not in the last text of its Chapter that this Run got",
             ),
             Self::Validation(Rule::EmptyCandidate) => (
                 "empty_candidate",
@@ -208,6 +210,11 @@ impl ProposeEditRefusal {
                 "The Host refused this call because this Run already has \
                  {MAX_REFUSED_PROPOSE_EDIT_CALLS} refused propose_edit calls, so call finish and \
                  tell the author in the final answer that you could not make the change."
+            ),
+            Self::Validation(ProseChangeRefusal::UndeclaredBlock) => format!(
+                "The Host refused this call because {}, so no Proposal opened. Read that Chapter \
+                 with read_chapter first, and then name its blocks.",
+                self.parts().1
             ),
             Self::Validation(_)
             | Self::NulCharacter

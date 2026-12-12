@@ -253,6 +253,7 @@ pub(crate) async fn open_selected_proposal(
     decision_id: &str,
     text: &str,
     produced: Option<&[ProseChangeCandidate]>,
+    targets: Vec<crate::admitted_proposal_target::AdmittedTarget>,
 ) -> Result<ProseOpening, CompleteAgentRunError> {
     if let Some((record, target)) =
         crate::candidate_revision_target::admitted(client, claim, produced).await?
@@ -269,11 +270,11 @@ pub(crate) async fn open_selected_proposal(
         crate::open_block_proposal::open_selected_prose_change(
             client,
             claim,
-            run.chapter()?,
             decision_id,
             text,
             &run.author_message,
             produced,
+            targets,
         )
         .await
     }

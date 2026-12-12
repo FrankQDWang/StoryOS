@@ -192,3 +192,22 @@ fn an_empty_candidate_text_is_a_removal_of_a_chapter_block_only() {
         ]
     );
 }
+
+/// ADR 0117: a Block that is not in the last text of its Chapter that the Run got gets the
+/// refusal `unread_block`, and its result tells the model to read the Chapter first.
+#[test]
+fn a_block_that_the_run_did_not_get_tells_the_model_to_read_its_chapter() {
+    let declared = [declared("block-1", DeclaredTargetKind::ChapterBlock)];
+    let unread = refusal(&declared, &["block-9"]).unwrap();
+
+    assert_eq!(
+        (unread.label(), unread.result_text()),
+        (
+            "unread_block",
+            "The Host refused this call because it names a block that is not in the last text of \
+             its Chapter that this Run got, so no Proposal opened. Read that Chapter with \
+             read_chapter first, and then name its blocks."
+                .to_owned()
+        )
+    );
+}

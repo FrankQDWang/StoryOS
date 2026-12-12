@@ -350,7 +350,15 @@ pub fn admit_passage_ranking(
             count - kept
         )
     };
-    bounded_result(&parts, header, more, call_id)
+    let (mut result, kept) = bounded_result(&parts, header, more, call_id);
+    result.shown_chapters = crate::ShownChapter::each_once(
+        ranked[..kept].iter().map(|place| place.chapter),
+        |chapter| crate::ShownChapter {
+            chapter_id: chapters[chapter].chapter_id.clone(),
+            revision_id: chapters[chapter].revision_id.clone(),
+        },
+    );
+    result
 }
 
 #[cfg(test)]

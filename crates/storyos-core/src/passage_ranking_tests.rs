@@ -1,6 +1,8 @@
 use super::*;
 use crate::assemble_context::count_context_item_tokens;
-use crate::{CONTEXT_ITEM_TOKEN_LIMIT, PASSAGE_CHARACTER_LIMIT, ToolResultProjection};
+use crate::{
+    CONTEXT_ITEM_TOKEN_LIMIT, PASSAGE_CHARACTER_LIMIT, ShownChapter, ToolResultProjection,
+};
 
 fn terms(values: &[&str]) -> PassageTerms {
     let values: Vec<String> = values.iter().map(|value| (*value).to_owned()).collect();
@@ -335,5 +337,33 @@ fn the_result_keeps_whole_passages_while_its_item_fits_the_limit() {
             count_context_item_tokens(&projected.text) <= CONTEXT_ITEM_TOKEN_LIMIT,
         ),
         (true, true, true, true, true, true, true, true)
+    );
+}
+
+/// ADR 0117: the result names, once each and in rank order, the Chapters of the passages that it
+/// shows, with their revisions. A passage that the item limit cuts off adds no Chapter.
+#[test]
+fn the_result_names_the_chapter_revision_of_each_passage_that_it_shows() {
+    let fills = "<".repeat(usize::try_from(CONTEXT_ITEM_TOKEN_LIMIT).unwrap());
+    let chapters = [
+        chapter("一", &["潮水退去。", "风很大。"]),
+        chapter("二", &["林雪。"]),
+        chapter("三", &[&fills]),
+    ];
+    let shown = |title: &str| ShownChapter {
+        chapter_id: format!("chapter-{title}"),
+        revision_id: format!("revision-{title}"),
+    };
+    let result = |ranked: &[PassagePlace]| {
+        admit_passage_ranking(&chapters, ranked, &terms(&[]), None, "call-1").shown_chapters
+    };
+
+    assert_eq!(
+        (
+            result(&[place(1, 0), place(0, 1), place(0, 0)]),
+            result(&[place(2, 0), place(1, 0)]),
+            result(&[]),
+        ),
+        (vec![shown("二"), shown("一")], vec![shown("三")], vec![])
     );
 }

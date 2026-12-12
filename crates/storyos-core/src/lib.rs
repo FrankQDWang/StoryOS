@@ -339,7 +339,7 @@ pub use project_export::{
 };
 pub use read_chapter::{
     BlockRange, ChapterReadRefusal, READ_CHAPTER_TOOL_SPEC, ReadableBlock, ReadableChapter,
-    admit_chapter_read, block_id_mark,
+    ShownChapter, admit_chapter_read, block_id_mark,
 };
 pub use read_memory_entry::{
     MEMORY_READ_NOT_FOUND, MemoryEntryRead, MemoryFlagSource, MemoryReadFlag,

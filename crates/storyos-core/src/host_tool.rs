@@ -160,5 +160,6 @@ pub fn host_tool_result(text: &str) -> ToolResultText {
             crate::project_archive::hex_sha256(text.as_bytes())
         ),
         bytes: text.len(),
+        shown_chapters: Vec::new(),
     }
 }

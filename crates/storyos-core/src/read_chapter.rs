@@ -124,6 +124,39 @@ pub struct ReadableChapter {
     pub blocks: Vec<ReadableBlock>,
 }
 
+/// A Chapter and the Chapter Revision whose Block text one manuscript tool result shows. The
+/// Host takes the base of a change of that Chapter from the last one that the Run got (ADR 0117).
+#[derive(Clone, Debug, Eq, PartialEq, serde::Deserialize, serde::Serialize)]
+pub struct ShownChapter {
+    pub chapter_id: String,
+    pub revision_id: String,
+}
+
+impl ShownChapter {
+    pub(crate) fn of(chapter: &ReadableChapter) -> Self {
+        Self {
+            chapter_id: chapter.chapter_id.clone(),
+            revision_id: chapter.revision_id.clone(),
+        }
+    }
+
+    /// The Chapters of `chapters` with the indexes `indexes`, once each, in the order of their
+    /// first index.
+    pub(crate) fn each_once(
+        indexes: impl IntoIterator<Item = usize>,
+        chapter: impl Fn(usize) -> Self,
+    ) -> Vec<Self> {
+        let mut shown: Vec<Self> = Vec::new();
+        for index in indexes {
+            let next = chapter(index);
+            if !shown.contains(&next) {
+                shown.push(next);
+            }
+        }
+        shown
+    }
+}
+
 /// One Block of the authoritative head of a live Chapter.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ReadableBlock {
@@ -213,23 +246,21 @@ pub fn admit_chapter_read(
         )
     };
     let blocks: Vec<String> = (start..end).map(block).collect();
-    Ok(bounded_result(
-        &blocks,
-        header,
-        |kept| continues(start + kept + 1),
-        call_id,
-    ))
+    let (mut result, _) =
+        bounded_result(&blocks, header, |kept| continues(start + kept + 1), call_id);
+    result.shown_chapters = vec![ShownChapter::of(read)];
+    Ok(result)
 }
 
 /// The result of the native call `call_id` with the first parts of `parts` that fit in the item
-/// limit (`kept_prefix`). The text is `head` of the kept count, the kept parts, and, when the
-/// result does not keep each part, `tail` of the kept count.
+/// limit (`kept_prefix`), and the kept count. The text is `head` of the kept count, the kept
+/// parts, and, when the result does not keep each part, `tail` of the kept count.
 pub(crate) fn bounded_result(
     parts: &[String],
     head: impl Fn(usize) -> String,
     tail: impl Fn(usize) -> String,
     call_id: &str,
-) -> ToolResultText {
+) -> (ToolResultText, usize) {
     let count = parts.len();
     let costs: Vec<u64> = parts.iter().map(|part| text_cost(part)).collect();
     let kept = kept_prefix(
@@ -244,7 +275,8 @@ pub(crate) fn bounded_result(
         true => tail(kept),
         false => String::new(),
     };
-    crate::host_tool_result(&format!("{}{}{tail}", head(kept), parts[..kept].concat()))
+    let text = format!("{}{}{tail}", head(kept), parts[..kept].concat());
+    (crate::host_tool_result(&text), kept)
 }
 
 /// The counted tokens of `text` in a `tool_result` item, after its escape. The token count is

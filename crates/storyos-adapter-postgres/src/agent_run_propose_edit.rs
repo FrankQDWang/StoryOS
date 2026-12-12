@@ -53,6 +53,7 @@ pub(crate) async fn screen(
         .map_err(complete_unavailable)?
         .get(/*idx*/ 0);
     let steered = crate::agent_run_steering::last_read_position(client, claim, &active).await?;
+    let open = crate::open_blocks::open_locations(client, claim, declared.to_vec()).await?;
     let row = client
         .query_one(
             "SELECT count(*) FILTER (WHERE call.state = 'refused'),
@@ -78,7 +79,7 @@ pub(crate) async fn screen(
     Ok(storyos_core::screen_proposed_edits(
         batch,
         &response.items,
-        declared,
+        &open,
         history,
     ))
 }
@@ -114,7 +115,8 @@ pub(crate) async fn execute(
             .iter()
             .map(DeclaredTarget::location)
             .collect();
-    let refusal = match edit.validate(&declared) {
+    let open_set = crate::open_blocks::open_locations(client, claim, declared).await?;
+    let refusal = match edit.validate(&open_set) {
         Err(refusal) => Some(refusal),
         Ok(candidates) => {
             open(
@@ -124,6 +126,7 @@ pub(crate) async fn execute(
                 (&attempt_id, &decision_id),
                 edit,
                 &candidates,
+                &open_set,
             )
             .await?
         }
@@ -136,6 +139,7 @@ pub(crate) async fn execute(
         digest: format!("sha256:{}", storyos_core::hex_sha256(text.as_bytes())),
         bytes: text.len(),
         text,
+        shown_chapters: Vec::new(),
     };
     let state = match refusal {
         Some(_) => ToolCallState::Refused,
@@ -147,8 +151,8 @@ pub(crate) async fn execute(
 
 /// Opens the Proposal of the validated `candidates` and keeps its record on the Model Attempt
 /// `attempt.0` of the Decision `attempt.1`. `StaleCandidate` when the referenced candidate
-/// changed after the request read it, `ChangedHead` when a target Chapter head changed after it,
-/// and `NotOpened` when no other block opened.
+/// changed after the request read it, `ChangedHead` when a target Chapter head changed after its
+/// base, and `NotOpened` when no other block opened.
 async fn open(
     client: &crate::statement_cache::Client,
     claim: &ClaimedAgentRun,
@@ -156,6 +160,7 @@ async fn open(
     (attempt_id, decision_id): (&str, &str),
     edit: &ProposedEdit,
     candidates: &[storyos_core::ProseChangeCandidate],
+    open: &[DeclaredLocation],
 ) -> Result<Option<ProposeEditRefusal>, CompleteAgentRunError> {
     let opening = open_selected_proposal(
         client,
@@ -164,6 +169,7 @@ async fn open(
         decision_id,
         &edit.summary,
         Some(candidates),
+        opening_targets(candidates, open),
     )
     .await?;
     let Some(proposal_id) = opening.proposal_id else {
@@ -205,6 +211,41 @@ async fn open(
         .await
         .map_err(complete_unavailable)?;
     Ok(None)
+}
+
+/// The targets of the changes `candidates`, one group for each Chapter, in the order of the open
+/// set `open`: the Block order of each Chapter.
+fn opening_targets(
+    candidates: &[storyos_core::ProseChangeCandidate],
+    open: &[DeclaredLocation],
+) -> Vec<crate::admitted_proposal_target::AdmittedTarget> {
+    let index = |chapter_id: &str, block_id: &str| {
+        open.iter()
+            .position(|target| target.chapter_id == chapter_id && target.block_id == block_id)
+    };
+    let chapter_index = |chapter_id: &str| {
+        open.iter()
+            .position(|target| target.chapter_id == chapter_id)
+    };
+    let mut ordered: Vec<&storyos_core::ProseChangeCandidate> = candidates.iter().collect();
+    ordered.sort_by_key(|candidate| {
+        (
+            chapter_index(&candidate.chapter_id),
+            index(&candidate.chapter_id, &candidate.manuscript_block_id),
+        )
+    });
+    ordered
+        .into_iter()
+        .map(
+            |candidate| crate::admitted_proposal_target::AdmittedTarget {
+                chapter_id: candidate.chapter_id.clone(),
+                collection: false,
+                block_id: candidate.manuscript_block_id.clone(),
+                revision_id: candidate.base_authoritative_revision_id.clone(),
+                block_text: String::new(),
+            },
+        )
+        .collect()
 }
 
 /// The row of the record of the last `propose_edit` call of the Run `run_id` that made a
