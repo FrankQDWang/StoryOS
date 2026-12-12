@@ -133,7 +133,7 @@ async fn one_paragraph_whose_text_is_a_manuscript_payload_reads_back_as_that_tex
 
     // The author writes the text into the one paragraph, with another Block ID and with the
     // Block ID of that paragraph.
-    for (case, lead) in [("edit, other ID", 0x8a0), ("edit, same ID", 0x8a8)] {
+    for (case, lead) in [("edit, other ID", 0x828), ("edit, same ID", 0x888)] {
         let mut fixture = one_paragraph(&store, &admin, lead).await;
         let block = fixture.block(0).to_owned();
         let text = payload_text(if case == "edit, other ID" {
@@ -151,7 +151,7 @@ async fn one_paragraph_whose_text_is_a_manuscript_payload_reads_back_as_that_tex
     }
 
     // A Block Join leaves one paragraph whose text is the text.
-    let lead = 0x8b0;
+    let lead = 0x988;
     let mut fixture = Fixture::chapter(&store, &admin, lead, TOOL_LOOP).await;
     let text = payload_text(OTHER_BLOCK);
     let (left, right) = text.split_at(text.len() / 2);
@@ -195,7 +195,7 @@ async fn one_paragraph_whose_text_is_a_manuscript_payload_reads_back_as_that_tex
 
     // The Acceptance of the removal of the last Block leaves one paragraph whose text is the
     // text.
-    let lead = 0x8d0;
+    let lead = 0x9c8;
     let mut fixture = Fixture::chapter(&store, &admin, lead, TOOL_LOOP).await;
     let text = payload_text(OTHER_BLOCK);
     let mut primitives = join_all(&fixture);
