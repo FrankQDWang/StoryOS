@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import type { EditorReadyState, ProjectActivityEvent } from "./editor-types.ts";
 import {
   consumeOwnedProjectActivity,
+  type ActivityTabPosition,
   type ProjectActivitySyncResult,
 } from "./project-activity-sync.ts";
 
@@ -22,7 +23,7 @@ export function ProjectActivityStatus({
   fetchImpl: typeof fetch;
   revisionKey: string;
   onUnavailable: () => void;
-  /** Receives the events of each consumed result. */
+  /** Receives the new events of each consumed result, one time each. */
   onEvents?: ((events: readonly ProjectActivityEvent[]) => void) | undefined;
   /** True after a failed read stopped the editor, also when a later read has an answer. */
   stopped: boolean;
@@ -32,16 +33,21 @@ export function ProjectActivityStatus({
   const onEventsRef = useRef(onEvents);
   onEventsRef.current = onEvents;
   const [result, setResult] = useState<ProjectActivitySyncResult>();
+  // The place of this tab in the stream. It moves only when the tab gives the events.
+  const tab = useRef<ActivityTabPosition>(undefined);
   useEffect(() => {
     if (workspace === undefined) return;
     const controller = new AbortController();
     void consumeOwnedProjectActivity(workspace, {
-      baseUrl, fetchImpl, signal: controller.signal,
+      baseUrl, fetchImpl, signal: controller.signal, tab: tab.current,
     }).then((next) => {
       if (controller.signal.aborted) return;
       setResult(next);
       if (next.kind === "unavailable") onUnavailableRef.current();
-      else onEventsRef.current?.(next.ingest.events);
+      else {
+        tab.current = next.tab;
+        onEventsRef.current?.(next.events);
+      }
     }).catch(() => {
       if (!controller.signal.aborted) onUnavailableRef.current();
     });

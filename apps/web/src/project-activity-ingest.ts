@@ -32,9 +32,25 @@ function emptyIngest(workspace: EditorWorkspace): ProjectActivityIngest {
   return {
     replay_generation: "1",
     processed_through_stream_sequence: workspace.session.base_snapshot.project_activity_position,
-    events: [],
     held: [],
   };
+}
+
+/** The stored record has the position and the held events only. A record of the earlier form also has each event. */
+type StoredIngest = ProjectActivityIngest & { events?: unknown };
+
+function storedIngest(stored: unknown, workspace: EditorWorkspace): ProjectActivityIngest {
+  const value = (stored as { value?: StoredIngest } | undefined)?.value;
+  return value === undefined ? emptyIngest(workspace) : {
+    replay_generation: value.replay_generation,
+    processed_through_stream_sequence: value.processed_through_stream_sequence,
+    held: value.held,
+  };
+}
+
+function earlierForm(stored: unknown): boolean {
+  const value = (stored as { value?: StoredIngest } | undefined)?.value;
+  return value !== undefined && Object.hasOwn(value, "events");
 }
 
 function isJsonObject(value: unknown): value is Record<string, unknown> {
@@ -115,70 +131,66 @@ function validatedEvent(frameValue: unknown, workspace: EditorWorkspace): Projec
   return event;
 }
 
+const bySequence = (left: ProjectActivityEvent, right: ProjectActivityEvent) => {
+  const delta = BigInt(left.stream_sequence) - BigInt(right.stream_sequence);
+  return delta < 0n ? -1 : delta > 0n ? 1 : 0;
+};
+
+/**
+ * Applies the frames of one read to the stored position. An event at or before the position is a replay: the position
+ * skips it, with no compare. The result has the events of the read and of the applied held events after `after`, in
+ * sequence order, up to the new position.
+ */
 function applyFrames(
   state: ProjectActivityIngest,
   frames: readonly unknown[],
   workspace: EditorWorkspace,
-): ProjectActivityIngest {
-  const next = {
-    replay_generation: state.replay_generation,
-    processed_through_stream_sequence: state.processed_through_stream_sequence,
-    events: [...state.events],
-    held: [...state.held],
-  };
-  if (!boundedU64(next.replay_generation)) {
+  after: string,
+): { next: ProjectActivityIngest; events: ProjectActivityEvent[] } {
+  if (!boundedU64(state.replay_generation)) {
     throw new Error("Project Activity replay generation mismatch");
   }
-  const known = [...next.events, ...next.held];
-  const knownByEventId = new Map<string, ProjectActivityEvent>();
-  const knownByStreamSequence = new Map<string, ProjectActivityEvent>();
-  // Keep the first Event for each key so Map lookup matches Array.find.
-  for (const event of known) {
-    if (!knownByEventId.has(event.event_id)) {
-      knownByEventId.set(event.event_id, event);
-    }
-    if (!knownByStreamSequence.has(event.stream_sequence)) {
-      knownByStreamSequence.set(event.stream_sequence, event);
-    }
-  }
+  const position = BigInt(state.processed_through_stream_sequence);
+  const heldByEventId = new Map(state.held.map((event) => [event.event_id, event]));
+  const heldBySequence = new Map(state.held.map((event) => [event.stream_sequence, event]));
+  const replayed = new Map<string, ProjectActivityEvent>();
   for (const frame of frames) {
     const event = validatedEvent(frame, workspace);
-    const knownById = knownByEventId.get(event.event_id);
+    if (BigInt(event.stream_sequence) <= position) {
+      if (!replayed.has(event.stream_sequence)) replayed.set(event.stream_sequence, event);
+      continue;
+    }
+    const knownById = heldByEventId.get(event.event_id);
     if (knownById) {
       if (JSON.stringify(knownById) !== JSON.stringify(event)) {
         throw new Error("Project Activity Event conflict");
       }
       continue;
     }
-    const knownBySequence = knownByStreamSequence.get(event.stream_sequence);
-    if (knownBySequence) {
+    if (heldBySequence.has(event.stream_sequence)) {
       throw new Error("Project Activity Event conflict");
     }
-    if (BigInt(event.stream_sequence) <= BigInt(next.processed_through_stream_sequence)) {
-      continue;
-    }
-    next.held.push(event);
-    known.push(event);
-    knownByEventId.set(event.event_id, event);
-    knownByStreamSequence.set(event.stream_sequence, event);
+    heldByEventId.set(event.event_id, event);
+    heldBySequence.set(event.stream_sequence, event);
   }
-  next.held.sort((left, right) => {
-    const delta = BigInt(left.stream_sequence) - BigInt(right.stream_sequence);
-    return delta < 0n ? -1 : delta > 0n ? 1 : 0;
-  });
-  while (next.held[0]
-    && BigInt(next.held[0].stream_sequence)
-      === BigInt(next.processed_through_stream_sequence) + 1n) {
-    const event = next.held.shift()!;
-    next.events.push(event);
-    next.processed_through_stream_sequence = event.stream_sequence;
+  const held = [...heldBySequence.values()].sort(bySequence);
+  const applied: ProjectActivityEvent[] = [];
+  let through = position;
+  while (held[0] && BigInt(held[0].stream_sequence) === through + 1n) {
+    const event = held.shift()!;
+    applied.push(event);
+    through += 1n;
   }
-  if (BigInt(next.processed_through_stream_sequence)
-    < BigInt(state.processed_through_stream_sequence)
-    || next.events.length < state.events.length) {
-    throw new Error("Project Activity ingest refused a weaker snapshot");
-  }
-  return next;
+  const events = [...[...replayed.values()].sort(bySequence), ...applied]
+    .filter((event) => BigInt(event.stream_sequence) > BigInt(after));
+  return {
+    next: {
+      replay_generation: state.replay_generation,
+      processed_through_stream_sequence: through.toString(),
+      held,
+    },
+    events,
+  };
 }
 
 export function validatedCanonicalSnapshot(
@@ -236,7 +248,6 @@ function ingestAfterSnapshot(
   return {
     replay_generation: snapshot.replay_generation,
     processed_through_stream_sequence: snapshot.project_activity_position,
-    events: [],
     held: [],
   };
 }
@@ -245,11 +256,9 @@ export async function readProjectActivityIngest(
   workspace: EditorWorkspace,
 ): Promise<ProjectActivityIngest> {
   const transaction = workspace.database.transaction(["metadata"], "readonly");
-  const stored = await requestResult(
+  return storedIngest(await requestResult(
     transaction.objectStore("metadata").get(ingestKey(workspace.partition.project_scope)),
-  );
-  const record = stored as { value?: ProjectActivityIngest } | undefined;
-  return record?.value ?? emptyIngest(workspace);
+  ), workspace);
 }
 
 /** Stage canonical ingest state in the caller's journal installation transaction. */
@@ -260,11 +269,11 @@ export async function stageProjectActivitySnapshot(
 ): Promise<ProjectActivityIngest> {
   const key = ingestKey(workspace.partition.project_scope);
   const metadata = transaction.objectStore("metadata");
-  const stored = await requestResult(metadata.get(key)) as { value?: ProjectActivityIngest } | undefined;
+  const stored = await requestResult(metadata.get(key));
   if (snapshot.expires_at !== null && Date.parse(snapshot.expires_at) <= Date.now()) {
     throw new Error("Canonical Snapshot has expired");
   }
-  const next = ingestAfterSnapshot(stored?.value ?? emptyIngest(workspace), snapshot);
+  const next = ingestAfterSnapshot(storedIngest(stored, workspace), snapshot);
   metadata.put({ key, value: next });
   return next;
 }
@@ -314,10 +323,16 @@ export async function resyncProjectActivityFromSnapshot(workspace: EditorWorkspa
   return { snapshot, ingest: next };
 }
 
+/**
+ * Applies the frames of one read. It writes the record only when the position or the held events change, or when the
+ * stored record has the earlier form. `after` is the position up to which the caller has the events; the default is
+ * the stored position.
+ */
 export async function ingestProjectActivityFrames(
   workspace: EditorWorkspace,
   frames: readonly unknown[],
-): Promise<ProjectActivityIngest> {
+  after?: string,
+): Promise<{ ingest: ProjectActivityIngest; events: ProjectActivityEvent[]; advanced: boolean }> {
   const key = ingestKey(workspace.partition.project_scope);
   const partitionId = workspace.partition.journal_partition_id;
   const transaction = workspace.database.transaction(
@@ -331,14 +346,16 @@ export async function ingestProjectActivityFrames(
     requestResult(metadata.get(key)),
   ]);
   const schema = schemaValue as { version?: unknown } | undefined;
-  const stored = storedValue as { value?: ProjectActivityIngest } | undefined;
   if (schema?.version !== JOURNAL_DATABASE_VERSION
     || JSON.stringify(partition) !== JSON.stringify(workspace.partition)) {
     throw new Error("Local Edit Journal schema is incompatible");
   }
-  const current = stored?.value ?? emptyIngest(workspace);
-  const next = applyFrames(current, frames, workspace);
-  metadata.put({ key, value: next });
+  const current = storedIngest(storedValue, workspace);
+  const { next, events } = applyFrames(current, frames, workspace,
+    after ?? current.processed_through_stream_sequence);
+  const advanced = next.processed_through_stream_sequence !== current.processed_through_stream_sequence
+    || next.held.length !== current.held.length;
+  if (advanced || earlierForm(storedValue)) metadata.put({ key, value: next });
   await transactionResult(transaction);
-  return next;
+  return { ingest: next, events, advanced };
 }

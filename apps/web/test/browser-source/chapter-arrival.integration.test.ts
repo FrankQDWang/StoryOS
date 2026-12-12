@@ -430,9 +430,8 @@ it("removes the fact of no open suggestion from each copy at a Proposal change, 
   copies.activity([{ event_id: "018f0000-0000-7001-8000-000000000455", event_kind: "agent_run_created" }]);
   const firstRun = facts();
   listed(CHAPTER_B, []);
-  // A Run event that the copies saw before is no new change, and an event of another kind is no change.
-  copies.activity([{ event_id: "018f0000-0000-7001-8000-000000000455", event_kind: "agent_run_created" },
-    { event_id: "018f0000-0000-7001-8000-000000000460", event_kind: "authoritative_author_edit_applied" }]);
+  // An event of another kind is no change.
+  copies.activity([{ event_id: "018f0000-0000-7001-8000-000000000460", event_kind: "authoritative_author_edit_applied" }]);
   const seen = facts();
   listed(CHAPTER_C, []);
   // A list of one Chapter that is not its last list is a change for each copy. The same list again is no change.
