@@ -3,8 +3,8 @@ import { afterAll, expect, it } from "vitest";
 import type {
   DigestValue,
   GetEditorSessionResponse,
+  GetManuscriptTreeResponse,
 } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
-import { getManuscriptTree } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import treeFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-manuscript-tree.json";
 import { createEditorSessionWritingController } from "../../src/editor-session-writing.ts";
 import { openEditorWorkspace } from "../../src/editor-session.ts";
@@ -389,12 +389,11 @@ it("keeps candidate input of a wait in the Journal with needs_attention when the
   }
 });
 
-/** Reads a manuscript tree that lists the given Chapters, in one Volume. */
-function tree(chapterIds: string[]) {
-  return getManuscriptTree({ baseUrl: location.origin, projectId: PROJECT, fetchImpl: async () => jsonResponse({
-    ...treeFixture, volumes: [{ volume_id: "018f0000-0000-7001-8000-000000000c05", title: "Volume", order: "1",
-      chapters: chapterIds.map((chapter_id, index) => ({ chapter_id, title: `Chapter ${index}`, order: String(index + 1) })) }],
-  }) });
+/** A manuscript tree that lists the given Chapters, in one Volume. The test gives it with no request. */
+async function tree(chapterIds: string[]): Promise<GetManuscriptTreeResponse> {
+  return { ...treeFixture, snapshot: { ...treeFixture.snapshot, snapshot_kind: "canonical" },
+    volumes: [{ volume_id: "018f0000-0000-7001-8000-000000000c05", title: "Volume", order: "1",
+      chapters: chapterIds.map((chapter_id, index) => ({ chapter_id, title: `Chapter ${index}`, order: String(index + 1) })) }] };
 }
 
 /** Installs the base of `workspace` as the active base of its partition, as a catch-up does. */
