@@ -152,9 +152,14 @@ export async function verifyProductionRemovalProposal(context: BrowserContext, o
   await expect.poll(() => shownBlocks(page)).toEqual([OPENING, `${FIRST} More.`]);
   await page.locator(SAVED).waitFor();
   await expect.poll(chapterBlocks).toEqual([OPENING, `${FIRST} More.`]);
-  const edit = sent.indexOf("POST /api/v1/projects/{project}/chapters/{chapter}/manuscript/author-edits");
-  console.log(`REMOVAL_SEQUENCE ${JSON.stringify({ accepted, edit, sent })}`);
-  expect({ accepted, edit }).toEqual({ accepted: -1, edit: -1 });
+  const project = "/api/v1/projects/{project}";
+  const edit = sent.indexOf(`POST ${project}/manuscript/author-edits`);
+  // The reads of the reopen run in parallel, so their order is free.
+  expect({ decision: sent.slice(0, 2), reopen: sent.slice(2, accepted).sort(), key: sent.slice(accepted, edit + 1) })
+    .toEqual({ decision: [`POST ${project}/anti-forgery-challenges`, `POST ${project}/proposals/{id}/acceptances`],
+      reopen: [`GET ${project}/activity`, `GET ${project}/chapters/{chapter}/open-proposals`,
+        `GET ${project}/manuscript/statistics`, `GET ${project}/manuscript/tree`, `GET ${project}/proposals/{id}`],
+      key: [`POST ${project}/anti-forgery-challenges`, `POST ${project}/manuscript/author-edits`] });
 
   // The second page saves another Block on its earlier base and catches up with the Chapter without the removed Block,
   // with no sentence. A save of the Block that page 1 changed would set that Block (ADR 0107).
