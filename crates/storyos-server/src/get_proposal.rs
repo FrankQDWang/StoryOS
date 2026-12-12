@@ -87,6 +87,7 @@ pub(super) async fn get_proposal(
                     manuscript_block_id: operation.manuscript_block_id,
                     resolution: operation.resolution,
                     reservation_state: operation.reservation_state,
+                    explanation: operation.explanation,
                 })
                 .collect(),
             bundle_policy: record.bundle_policy,

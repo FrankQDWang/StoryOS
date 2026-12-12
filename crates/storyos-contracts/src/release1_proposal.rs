@@ -165,6 +165,7 @@ pub struct ProposalOperationInspect {
     pub manuscript_block_id: String,
     pub resolution: String,
     pub reservation_state: String,
+    pub explanation: String,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]

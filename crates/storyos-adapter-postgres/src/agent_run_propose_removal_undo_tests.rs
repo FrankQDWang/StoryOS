@@ -10,7 +10,8 @@ use storyos_core::{
 };
 
 use super::removal_tests::{
-    REMOVE_LAST, Selection, accept, acceptance, chapter, chapter_head, proposed, read, texts,
+    REMOVE_LAST, Selection, TOOL_LOOP, accept, acceptance, chapter, chapter_head, proposal_of,
+    proposed, read, texts,
 };
 use crate::shared_tests::agent_run_propose_edit::REVISE;
 use crate::shared_tests::agent_run_propose_edit_revise::{CandidateChange, SENTENCES};
@@ -723,6 +724,122 @@ async fn a_reversal_proposal_is_placed_on_its_own_operation() {
                 true,
                 reversed("Earlier.")
             ),
+        ]
+    );
+}
+
+/// The explanation of each Operation, in the order of the Operation IDs.
+async fn explanations(
+    store: &crate::PostgresProjectReader,
+    fixture: &crate::shared_tests::agent_run_propose_edit_revise::Fixture,
+    proposal_id: &str,
+) -> Vec<String> {
+    let record = store
+        .read_proposal(&fixture.scope, proposal_id)
+        .await
+        .unwrap()
+        .unwrap();
+    let mut operations = record.operations;
+    operations.sort_by(|left, right| left.operation_id.cmp(&right.operation_id));
+    operations
+        .into_iter()
+        .map(|operation| operation.explanation)
+        .collect()
+}
+
+/// `getProposal` gives the explanation of the latest settled Decision that records each Operation:
+/// the call that opened it, the growth that joined it, or the revision. A Derived copy has the
+/// explanation of its source Operation, and a Reversal Proposal has none. A Decision with no
+/// locations, as before the locations were recorded, gives none.
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn get_proposal_gives_the_explanation_of_each_operation() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, admin) = stores().await;
+    let mut observed = Vec::new();
+    // A removal opened by a call.
+    let (fixture, _, proposal_id) = proposed(&store, &admin, 0x788, REMOVE_LAST).await;
+    observed.push(("call", explanations(&store, &fixture, &proposal_id).await));
+    // A removal that a growth joins to a revised candidate.
+    let fixture = crate::shared_tests::agent_run_propose_edit_revise::Fixture::new(
+        &store, &admin, 0x7a8, TOOL_LOOP,
+    )
+    .await;
+    let mut references = fixture.candidates(&admin).await;
+    references.insert(0, fixture.chapter_text(1, 2));
+    let message = format!("{REVISE} SCRIPT:grow_mixed");
+    fixture.run(&store, &admin, 2, &message, references).await;
+    let proposal_id = proposal_of(&admin, &fixture.source_run).await;
+    observed.push(("growth", explanations(&store, &fixture, &proposal_id).await));
+    // A Derived copy of the removal.
+    let (mut fixture, run_id, proposal_id) = proposed(&store, &admin, 0x7b8, REMOVE_LAST).await;
+    fixture.source_run = run_id;
+    assert!(
+        accept(
+            &store,
+            &admin,
+            &fixture,
+            &proposal_id,
+            Selection::Removals,
+            0x3115
+        )
+        .await
+    );
+    let head = chapter_head(&admin, &fixture.chapter_id).await;
+    let closed = format!(
+        "UPDATE storyos.proposal_revisions SET closure = 'withdrawn'
+          WHERE proposal_id = '{proposal_id}'::uuid"
+    );
+    run_without_foreign_keys(&admin, &closed).await;
+    undo_on(&store, &admin, &fixture, &head, 0x3116).await;
+    let derived = newest_proposal(&admin, &fixture.scope).await;
+    observed.push(("derived", explanations(&store, &fixture, &derived).await));
+    // A Reversal Proposal of a replacement.
+    let (mut fixture, run_id, proposal_id) = proposed(&store, &admin, 0x7c8, "").await;
+    fixture.source_run = run_id;
+    assert!(
+        accept(
+            &store,
+            &admin,
+            &fixture,
+            &proposal_id,
+            Selection::One(0),
+            0x3121
+        )
+        .await
+    );
+    let head = chapter_head(&admin, &fixture.chapter_id).await;
+    let later = [(fixture.block(0).to_owned(), "Later.".to_owned())];
+    let head = advance_chapter_head(&admin, &head, &later).await;
+    undo_on(&store, &admin, &fixture, &head, 0x3122).await;
+    let reversal = newest_proposal(&admin, &fixture.scope).await;
+    observed.push(("reversal", explanations(&store, &fixture, &reversal).await));
+    // A Decision with no locations.
+    let (fixture, run_id, proposal_id) = proposed(&store, &admin, 0x818, REMOVE_LAST).await;
+    let older = format!(
+        "UPDATE storyos.model_attempts SET payload = payload #- '{{proposed_edit,locations}}'
+          WHERE run_id = '{run_id}'::uuid"
+    );
+    run_without_foreign_keys(&admin, &older).await;
+    observed.push(("older", explanations(&store, &fixture, &proposal_id).await));
+
+    let first = "Preserve the narrator voice in the first passage.".to_owned();
+    let second = "Keep the second passage consistent with the narrator voice.".to_owned();
+    let call = vec![first, second.clone(), second.clone(), second.clone()];
+    // The revised Operation has the explanation of its latest Decision, the revision.
+    let revised = "Revise the selected candidate under the new author instruction.";
+    let joined = "Join this block to the revised passage.";
+    assert_eq!(
+        observed,
+        [
+            ("call", call),
+            (
+                "growth",
+                vec![revised.to_owned(), joined.to_owned(), joined.to_owned()]
+            ),
+            ("derived", vec![second]),
+            ("reversal", vec![String::new()]),
+            ("older", vec![String::new(); 4]),
         ]
     );
 }

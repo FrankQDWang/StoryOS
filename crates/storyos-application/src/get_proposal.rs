@@ -39,6 +39,9 @@ pub struct ProposalOperationRecord {
     pub manuscript_block_id: String,
     pub resolution: String,
     pub reservation_state: String,
+    /// The explanation of the latest settled Decision that records this Operation. A Reversal
+    /// Proposal has none.
+    pub explanation: String,
 }
 
 /// Reads one current Block Proposal under an already authenticated exact Project Scope.

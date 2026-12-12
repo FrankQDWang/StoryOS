@@ -166,13 +166,38 @@ async fn read_operations(
 ) -> Result<Vec<ProposalOperationRecord>, ProjectReadError> {
     let rows = client
         .query(
-            "SELECT operation_id::text, manuscript_block_id::text, resolution, reservation_state, candidate_text,
-                    operation_kind
-               FROM storyos.proposal_operations
-              WHERE owner_user_id = $1::text::uuid
-                AND project_id = $2::text::uuid
-                AND proposal_id = $3::text::uuid
-              ORDER BY operation_id",
+            "SELECT operation.operation_id::text, operation.manuscript_block_id::text, operation.resolution,
+                    operation.reservation_state, operation.candidate_text, operation.operation_kind,
+                    CASE WHEN proposal.kind = 'reversal' THEN '' ELSE COALESCE((
+                      -- The latest settled Decision that records the Operation: the call that opened it,
+                      -- a growth that joined it, or a revision. A Derived copy has the same Operation ID.
+                      SELECT location ->> 'explanation'
+                        FROM storyos.model_attempts AS attempt,
+                             jsonb_array_elements(attempt.payload #> '{proposed_edit,locations}') AS location
+                       WHERE (attempt.owner_user_id, attempt.project_id) =
+                             (operation.owner_user_id, operation.project_id)
+                         AND attempt.decision_id IS NOT NULL
+                         AND attempt.run_id IN (
+                           SELECT holder_proposal.source_run_id
+                             FROM storyos.proposal_operations AS holder
+                             JOIN storyos.proposals AS holder_proposal USING (owner_user_id, project_id, proposal_id)
+                            WHERE (holder.owner_user_id, holder.project_id, holder.operation_id) =
+                                  (operation.owner_user_id, operation.project_id, operation.operation_id)
+                           UNION
+                           SELECT generation.run_id
+                             FROM storyos.proposal_operations AS holder
+                             JOIN storyos.proposal_generations AS generation USING (owner_user_id, project_id, proposal_id)
+                            WHERE (holder.owner_user_id, holder.project_id, holder.operation_id) =
+                                  (operation.owner_user_id, operation.project_id, operation.operation_id))
+                         AND location #>> '{outcome,operation_id}' = operation.operation_id::text
+                       ORDER BY attempt.model_attempt_id DESC
+                       LIMIT 1), '') END
+               FROM storyos.proposal_operations AS operation
+               JOIN storyos.proposals AS proposal USING (owner_user_id, project_id, proposal_id)
+              WHERE operation.owner_user_id = $1::text::uuid
+                AND operation.project_id = $2::text::uuid
+                AND operation.proposal_id = $3::text::uuid
+              ORDER BY operation.operation_id",
             &[
                 &scope.owner_user_id.as_ref(),
                 &scope.project_id.as_ref(),
@@ -195,6 +220,7 @@ async fn read_operations(
                 manuscript_block_id: row.get(1),
                 resolution: row.get(2),
                 reservation_state: row.get(3),
+                explanation: row.get(/*idx*/ 6),
             })
         })
         .collect()
