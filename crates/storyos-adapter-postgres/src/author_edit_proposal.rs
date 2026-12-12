@@ -92,8 +92,8 @@ pub(super) async fn load_chapter_proposal_heads(
                 && row.get::<_, Option<String>>(7).as_deref() == Some("pending")
                 && row.get::<_, Option<String>>(8).as_deref() == Some("unresolved")
                 && kind == "block_edit"
-                // A removal Operation has no candidate to edit (ADR 0116).
-                && row.get::<_, String>(9) == ProposalOperationKind::Replacement.code()
+                && ProposalOperationKind::from_code(row.get(9))
+                    .is_some_and(ProposalOperationKind::has_candidate)
         });
         if explicit_target {
             let candidate_text: String = row.get(2);

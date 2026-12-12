@@ -673,9 +673,7 @@ test.each(["chapter", "collection"])("a %s reply that changes only the last targ
   } finally { await stopRealServer(started.server); }
 });
 
-// ADR 0116: the empty candidate text of the last Block opens a removal Operation beside the replacement of the first
-// Block with a line feed. getProposal gives the kind of each Operation, and their Acceptance splits the first Block and
-// removes the last one in one Revision.
+// ADR 0116: getProposal gives the kind of each Operation, and one Acceptance splits a Block and removes another.
 test("a call that removes one Block and splits another opens one Proposal that removes the Block on Acceptance", async () => {
   const started = await startServer();
   try {

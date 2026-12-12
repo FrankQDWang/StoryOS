@@ -153,7 +153,7 @@ The exhaustive settlement of one Acceptance Attempt as Applied, Invalid, Conflic
 _Avoid_: Success boolean, exception text, accepted Proposal state, unknown as failure
 
 **Replacing Acceptance**:
-An applied Acceptance of a Proposal Revision whose base is behind the Chapter Head. The candidate replaces the current text of each selected target, and a selected Removal Operation removes its target. Thus author text that changed in that target after the Proposal base is replaced, and Author Undo of the Acceptance restores it. The Acceptance Receipt records the Chapter Head that the Acceptance applied to and its target resolution `block_replacement`. When a target Block is not on the Chapter Head, the Acceptance is refused with `missing_target` ([ADR 0064](../adr/0064-accept-a-proposal-on-an-earlier-base-by-replacing-its-target-text.md)).
+An applied Acceptance of a Proposal Revision whose base is behind the Chapter Head. The candidate replaces the current text of each selected target, and a selected Removal Operation removes its target. Thus author text that changed in that target after the Proposal base is replaced, and an Author Undo that compensates the Acceptance restores it. The Acceptance Receipt records the Chapter Head that the Acceptance applied to and its target resolution `block_replacement`. When a target Block is not on the Chapter Head, the Acceptance is refused with `missing_target` ([ADR 0064](../adr/0064-accept-a-proposal-on-an-earlier-base-by-replacing-its-target-text.md)).
 _Avoid_: Rebase, merge, Replan, silent anchor repair
 
 **Receipt**:

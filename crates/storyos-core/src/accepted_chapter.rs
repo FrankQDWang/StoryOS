@@ -26,6 +26,12 @@ impl ProposalOperationKind {
             .find(|kind| kind.code() == code)
     }
 
+    /// Whether the author can edit the candidate of the Operation: a removal has no candidate
+    /// (ADR 0116).
+    pub fn has_candidate(self) -> bool {
+        self == Self::Replacement
+    }
+
     /// The kind of a `propose_edit` change of a Chapter block: the empty text removes the block.
     pub fn of_proposed_text(candidate_text: &str) -> Self {
         if candidate_text.is_empty() {
