@@ -248,6 +248,17 @@ fn a_growth_moves_the_chapter_references_of_the_joined_blocks_to_their_candidate
                 ],
                 &below,
             ),
+            // A removal has no candidate, so the Chapter reference of its block stays (ADR 0116).
+            reference_joined_candidates(
+                vec![
+                    candidate("proposal-1", "operation-1", "b1", /*end_offset*/ 2),
+                    chapter(&["b2"])
+                ],
+                &[
+                    grown("operation-1", "b1", "雨夜"),
+                    grown("operation-2", "b2", "")
+                ],
+            ),
         ],
         [
             vec![
@@ -267,6 +278,10 @@ fn a_growth_moves_the_chapter_references_of_the_joined_blocks_to_their_candidate
             vec![
                 candidate("proposal-1", "operation-1", "b1", /*end_offset*/ 2),
                 joined("operation-2", "b2", "船夫😀")
+            ],
+            vec![
+                candidate("proposal-1", "operation-1", "b1", /*end_offset*/ 2),
+                chapter(&["b2"])
             ],
         ]
     );

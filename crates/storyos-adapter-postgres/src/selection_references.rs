@@ -67,6 +67,16 @@ pub(crate) async fn assemble(
                 ..
             } => {
                 let target = reference.candidate_target().expect("candidate reference");
+                // A removal Operation has no candidate, so the request skips it (ADR 0116).
+                if crate::candidate_revision_target::is_removal(
+                    client,
+                    command.project_scope,
+                    &target,
+                )
+                .await?
+                {
+                    continue;
+                }
                 crate::candidate_revision_target::load(
                     client,
                     command.project_scope,

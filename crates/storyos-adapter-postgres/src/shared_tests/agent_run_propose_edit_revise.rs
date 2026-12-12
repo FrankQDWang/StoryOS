@@ -218,11 +218,6 @@ impl Fixture {
         )
     }
 
-    /// Makes `head` the Chapter head that the Author Edits of the fixture expect.
-    pub(crate) fn expect_head(&mut self, head: String) {
-        self.head = head;
-    }
-
     /// The id of Block `index` of the fixture head.
     pub(crate) fn block(&self, index: usize) -> &str {
         &self.blocks[index]

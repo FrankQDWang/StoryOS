@@ -7,6 +7,30 @@ pub(crate) struct CandidateTarget {
     pub text: String,
 }
 
+/// Whether `target` names a removal Operation (ADR 0116).
+pub(crate) async fn is_removal(
+    client: &crate::statement_cache::Client,
+    scope: &ProjectScope,
+    target: &ProposalCandidateTarget,
+) -> Result<bool, CreateAgentRunError> {
+    let row = client
+        .query_opt(
+            "SELECT 1 FROM storyos.proposal_operations
+              WHERE owner_user_id=$1::text::uuid AND project_id=$2::text::uuid
+                AND proposal_id=$3::text::uuid AND operation_id=$4::text::uuid
+                AND operation_kind='removal'",
+            &[
+                &scope.owner_user_id.as_ref(),
+                &scope.project_id.as_ref(),
+                &target.proposal_id,
+                &target.operation_id,
+            ],
+        )
+        .await
+        .map_err(super::create_agent_run::agent_run_database_error)?;
+    Ok(row.is_some())
+}
+
 pub(crate) async fn load(
     client: &crate::statement_cache::Client,
     scope: &ProjectScope,

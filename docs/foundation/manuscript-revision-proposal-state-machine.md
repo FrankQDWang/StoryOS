@@ -355,8 +355,8 @@ Any of the following conflicts:
 
 Core never silently maps, rebases, merges, or revalidates the old Revision
 against a changed Head. Acceptance does not map the old Revision either. It
-resolves each target on the current Chapter Head and replaces the target text
-(section 7.5).
+resolves each target on the current Chapter Head and replaces the target text,
+or removes the target Block for a Removal Operation (section 7.5, ADR 0116).
 
 ## 7. Command contracts
 
@@ -1405,8 +1405,9 @@ available.
 6. Proposal generation, validation, closure, and per-Operation resolution never
    collapse into one status.
 7. A referenced target Revision change never changes the old Proposal
-   Revision. Acceptance after such a change replaces the target text and
-   records the Chapter Head that it applied to and its target resolution.
+   Revision. Acceptance after such a change replaces the target text, or
+   removes the target Block for a Removal Operation, and records the Chapter
+   Head that it applied to and its target resolution.
 8. Tiptap state and document-wide positions are projections, never durable
    Proposal identity or authority.
 9. One Author Edit is classified and committed as a whole.

@@ -1,6 +1,6 @@
 # Accept a Proposal on an Earlier Base by Replacing Its Target Text
 
-Acceptance needed the Proposal base to be the Chapter Head, so an author edit after the Proposal opened gave a conflict, and the author needed a separate Replan step or lost the candidate work. An Acceptance no longer requires the Proposal base to be the Chapter Head: the candidate text replaces the current text of its target Block on the Chapter Head, and an Author Undo that compensates the Acceptance restores the replaced author text. For a Proposal on an earlier base with no Proposal Recovery Conflict, the author wants only three actions (accept, reject, and edit the candidate text), and a full replacement gives the candidate that the author saw.
+Acceptance needed the Proposal base to be the Chapter Head, so an author edit after the Proposal opened gave a conflict, and the author needed a separate Replan step or lost the candidate work. An Acceptance no longer requires the Proposal base to be the Chapter Head: the candidate text of a replacement Operation replaces the current text of its target Block on the Chapter Head (a removal Operation removes its target Block, [ADR 0116](0116-let-a-proposal-operation-remove-its-block.md)), and an Author Undo that compensates the Acceptance restores the replaced author text. For a Proposal on an earlier base with no Proposal Recovery Conflict, the author wants only three actions (accept, reject, and edit the candidate text), and a full replacement gives the candidate that the author saw.
 
 ## Considered options
 

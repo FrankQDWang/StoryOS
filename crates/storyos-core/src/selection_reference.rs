@@ -241,13 +241,19 @@ pub struct GrownCandidate<'a> {
 /// their new Operations (ADR 0071). A grown candidate that a reference already names is the
 /// revised candidate. Each joined candidate gets one reference to all of its text, in the place of
 /// the first Chapter reference that covers its block. A Chapter reference that covers a joined block
-/// stays only when it also covers a block that did not grow.
+/// stays only when it also covers a block that did not grow. A removal has no candidate, so the
+/// Chapter reference of its block stays (ADR 0116).
 pub fn reference_joined_candidates(
     references: Vec<AdmittedSelection>,
     grown: &[GrownCandidate<'_>],
 ) -> Vec<AdmittedSelection> {
+    let grown: Vec<&GrownCandidate<'_>> = grown
+        .iter()
+        .filter(|candidate| !candidate.candidate_text.is_empty())
+        .collect();
     let joined: Vec<&GrownCandidate<'_>> = grown
         .iter()
+        .copied()
         .filter(|candidate| {
             !references.iter().any(|admitted| {
                 admitted.reference.candidate_target().is_some_and(|target| {

@@ -46,10 +46,24 @@ fn produce_fake_prose_changes(
         candidates
             .iter_mut()
             .for_each(|candidate| candidate.candidate_text.clear());
-    } else if author_message.ends_with("SCRIPT:remove_last_location")
+    } else if (author_message.ends_with("SCRIPT:remove_last_location")
+        || author_message.ends_with("SCRIPT:split_first_remove_last"))
         && let Some(last) = candidates.last_mut()
     {
         last.candidate_text.clear();
+    }
+    if author_message.ends_with("SCRIPT:split_first_remove_last")
+        && let Some(first) = candidates.first_mut()
+    {
+        first.candidate_text.push_str("\nThe river rose.");
+    }
+    if let Some(last) = candidates.last_mut() {
+        if author_message.ends_with("SCRIPT:remove_unexplained") {
+            last.candidate_text.clear();
+            last.explanation.clear();
+        } else if author_message.ends_with("SCRIPT:line_feed_last_location") {
+            last.candidate_text = "\n".to_owned();
+        }
     }
     if author_message.ends_with("SCRIPT:reverse_locations") {
         candidates.reverse();
@@ -108,6 +122,9 @@ pub(crate) fn produce_fake_candidate_revision(
         } else {
             format!("{candidate} Keep the voice consistent.")
         };
+        if author_message.ends_with("SCRIPT:empty_revision") {
+            change.candidate_text.clear();
+        }
         change.explanation =
             "Revise the selected candidate under the new author instruction.".to_owned();
     }
