@@ -166,13 +166,64 @@ async fn read_operations(
 ) -> Result<Vec<ProposalOperationRecord>, ProjectReadError> {
     let rows = client
         .query(
-            "SELECT operation_id::text, manuscript_block_id::text, resolution, reservation_state, candidate_text,
-                    operation_kind
-               FROM storyos.proposal_operations
-              WHERE owner_user_id = $1::text::uuid
-                AND project_id = $2::text::uuid
-                AND proposal_id = $3::text::uuid
-              ORDER BY operation_id",
+            "WITH RECURSIVE holder AS (
+               -- Each Proposal with an Operation of this Proposal: this one, and its source or its Derived copies.
+               SELECT DISTINCT other.proposal_id
+                 FROM storyos.proposal_operations AS own
+                 JOIN storyos.proposal_operations AS other USING (owner_user_id, project_id, operation_id)
+                WHERE own.owner_user_id = $1::text::uuid AND own.project_id = $2::text::uuid
+                  AND own.proposal_id = $3::text::uuid
+             ), chain AS (
+               -- The Revisions of each holder, from its head through its parents.
+               SELECT head.proposal_id, head.current_revision_id AS revision_id, 0 AS depth
+                 FROM storyos.proposal_heads AS head
+                WHERE head.owner_user_id = $1::text::uuid AND head.project_id = $2::text::uuid
+                  AND head.proposal_id IN (SELECT proposal_id FROM holder)
+               UNION ALL
+               SELECT revision.proposal_id, revision.parent_revision_id, chain.depth + 1
+                 FROM chain
+                 JOIN storyos.proposal_revisions AS revision
+                   ON revision.owner_user_id = $1::text::uuid AND revision.project_id = $2::text::uuid
+                  AND (revision.proposal_id, revision.revision_id) = (chain.proposal_id, chain.revision_id)
+                WHERE revision.parent_revision_id IS NOT NULL
+             ), run AS (
+               SELECT proposal.source_run_id AS run_id FROM storyos.proposals AS proposal
+                WHERE proposal.owner_user_id = $1::text::uuid AND proposal.project_id = $2::text::uuid
+                  AND proposal.proposal_id IN (SELECT proposal_id FROM holder)
+               UNION
+               SELECT generation.run_id FROM storyos.proposal_generations AS generation
+                WHERE generation.owner_user_id = $1::text::uuid AND generation.project_id = $2::text::uuid
+                  AND generation.proposal_id IN (SELECT proposal_id FROM holder)
+             ), location AS (
+               -- Each location of a settled Decision of these Runs, in both stored forms.
+               SELECT item #>> '{outcome,operation_id}' AS operation_id,
+                      item #>> '{outcome,revision_id}' AS revision_id, item ->> 'explanation' AS explanation,
+                      attempt.decision_position, attempt.model_attempt_id, item_index
+                 FROM storyos.model_attempts AS attempt,
+                      jsonb_array_elements(COALESCE(attempt.payload #> '{decision,locations}', '[]'::jsonb)
+                                           || COALESCE(attempt.payload #> '{proposed_edit,locations}', '[]'::jsonb))
+                        WITH ORDINALITY AS located(item, item_index)
+                WHERE attempt.owner_user_id = $1::text::uuid AND attempt.project_id = $2::text::uuid
+                  AND attempt.run_id IN (SELECT run_id FROM run)
+                  AND attempt.dispatch_state = 'settled' AND attempt.decision_id IS NOT NULL
+                  AND (attempt.payload ? 'proposed_edit' OR attempt.payload #> '{decision,locations}' IS NOT NULL)
+             ), latest AS (
+               -- The Decision of the Revision nearest the head: of this Proposal first, then of the other holders.
+               -- In one Revision, the later Decision of its Run and the later location of its payload.
+               SELECT DISTINCT ON (location.operation_id) location.operation_id, location.explanation
+                 FROM location JOIN chain ON chain.revision_id::text = location.revision_id
+                ORDER BY location.operation_id, chain.proposal_id <> $3::text::uuid, chain.depth, chain.proposal_id,
+                         location.decision_position DESC, location.item_index DESC, location.model_attempt_id DESC
+             )
+             SELECT operation.operation_id::text, operation.manuscript_block_id::text, operation.resolution,
+                    operation.reservation_state, operation.candidate_text, operation.operation_kind,
+                    COALESCE(latest.explanation, '')
+               FROM storyos.proposal_operations AS operation
+               LEFT JOIN latest ON latest.operation_id = operation.operation_id::text
+              WHERE operation.owner_user_id = $1::text::uuid
+                AND operation.project_id = $2::text::uuid
+                AND operation.proposal_id = $3::text::uuid
+              ORDER BY operation.operation_id",
             &[
                 &scope.owner_user_id.as_ref(),
                 &scope.project_id.as_ref(),
@@ -195,6 +246,7 @@ async fn read_operations(
                 manuscript_block_id: row.get(1),
                 resolution: row.get(2),
                 reservation_state: row.get(3),
+                explanation: row.get(/*idx*/ 6),
             })
         })
         .collect()

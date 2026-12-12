@@ -1,6 +1,6 @@
 import { Node as TiptapNode, type Editor } from "@tiptap/core";
 import { Fragment, Mark, type Node as ProseMirrorNode } from "@tiptap/pm/model";
-import type { Transaction } from "@tiptap/pm/state";
+import { TextSelection, type Transaction } from "@tiptap/pm/state";
 
 import { contiguousUtf16Replace } from "./manuscript-doc.ts";
 import { proposalChangeMarks } from "./proposal-change-marks.ts";
@@ -29,6 +29,9 @@ export type BlockProposalProjection = {
   pendingOperationIds?: string[];
   /** Each decision on one part of an `atomic` Proposal selects all of its pending Operations (ADR 0071). */
   atomicBundle?: boolean;
+  /** The Operation removes its Block (ADR 0116): the card has the sentence and the explanation, and no candidate. */
+  removal?: boolean;
+  explanation?: string;
   focused?: boolean;
 };
 
@@ -37,7 +40,7 @@ const PROPOSAL_ATTRIBUTES = [
   "sourceDecisionId", "eligible", "retryPending", "expectedHeads",
   "rejectEligible", "retryRejection", "earlierBase", "withdrawEligible",
   "copyEligible", "conditionKind", "validity", "sessionEligible",
-  "candidateEditable", "focused", "pendingOperationIds", "atomicBundle",
+  "candidateEditable", "focused", "pendingOperationIds", "atomicBundle", "removal", "explanation",
 ] as const;
 
 function candidateNodes(doc: ProseMirrorNode): ProseMirrorNode[] {
@@ -151,6 +154,8 @@ export function projectBlockProposals(editor: Editor, proposals: readonly BlockP
         expectedHeads: proposal.expectedHeads,
         pendingOperationIds: proposal.pendingOperationIds ?? [],
         atomicBundle: proposal.atomicBundle ?? false,
+        removal: proposal.removal ?? false,
+        explanation: proposal.explanation ?? "",
         focused: proposal.focused ?? false,
       };
       next.push(candidateType.create(attrs, text.length ? schema.text(text) : undefined));
@@ -162,10 +167,42 @@ export function projectBlockProposals(editor: Editor, proposals: readonly BlockP
   const transaction = editor.state.tr;
   // A replacement of the full document moves the caret to the end. An attribute change must not move it.
   if (sameShape(doc, wanted)) changeMarkup(transaction, doc, wanted, -1);
-  else transaction.replaceWith(0, doc.content.size, wanted.content);
+  else {
+    const { anchor, head } = editor.state.selection;
+    const [from, to] = [blockPlace(doc, anchor), blockPlace(doc, head)];
+    transaction.replaceWith(0, doc.content.size, wanted.content);
+    // The caret stays at its offset in its Block or candidate.
+    const [mappedFrom, mappedTo] = [placeOf(transaction.doc, from), placeOf(transaction.doc, to)];
+    if (mappedFrom !== undefined && mappedTo !== undefined) {
+      transaction.setSelection(TextSelection.create(transaction.doc, mappedFrom, mappedTo));
+    }
+  }
   transaction.setMeta("storyos.hydrate", true);
   transaction.setMeta("addToHistory", false);
   editor.view.dispatch(transaction);
+}
+
+/** The identity of a top-level node: the ID of a manuscript Block, or the Proposal Operation of a candidate. */
+function nodeKey(node: ProseMirrorNode): string {
+  return node.type.name === "blockProposal" ? `candidate:${node.attrs.proposalId}:${node.attrs.operationId}`
+    : `block:${node.attrs.id}`;
+}
+
+/** The top-level node of `position` and the offset in its text, or none for a position between nodes. */
+function blockPlace(doc: ProseMirrorNode, position: number): { key: string; offset: number } | undefined {
+  const resolved = doc.resolve(position);
+  return resolved.depth < 1 ? undefined : { key: nodeKey(resolved.node(1)), offset: position - resolved.start(1) };
+}
+
+/** The position of `place` in `doc`, or none when its node is not in `doc`. */
+function placeOf(doc: ProseMirrorNode, place: { key: string; offset: number } | undefined): number | undefined {
+  let found: number | undefined;
+  doc.forEach((node, position) => {
+    if (found === undefined && place !== undefined && nodeKey(node) === place.key) {
+      found = position + 1 + Math.min(place.offset, node.content.size);
+    }
+  });
+  return found;
 }
 
 function sameShape(current: ProseMirrorNode, wanted: ProseMirrorNode): boolean {
@@ -211,8 +248,9 @@ export const blockProposalDecoration = TiptapNode.create({
     const withdrawEligible = node.attrs.withdrawEligible === true;
     const copyEligible = node.attrs.copyEligible === true;
     const all = node.attrs.atomicBundle === true ? { "data-proposal-all": "" } : {};
+    const removal = node.attrs.removal === true;
     return ["div", {
-      class: "block-proposal",
+      class: removal ? "block-proposal block-proposal-removal" : "block-proposal",
       "data-proposal-focused": node.attrs.focused === true ? "true" : "false",
       "data-proposal-id": node.attrs.proposalId,
       "data-proposal-operation-id": node.attrs.operationId,
@@ -225,13 +263,16 @@ export const blockProposalDecoration = TiptapNode.create({
       "data-proposal-condition": node.attrs.conditionKind ?? "absent",
       "data-proposal-session": node.attrs.sessionEligible === true ? "eligible" : "ineligible",
       role: "group",
-      "aria-label": eligible || rejectEligible ? "候选文字，尚未成为正文"
+      "aria-label": removal ? "建议删除这一段" : eligible || rejectEligible ? "候选文字，尚未成为正文"
         : "候选文字，暂不可操作",
       ...(node.attrs.candidateEditable === true ? {} : { contenteditable: "false" }),
     }, ["p", { class: "block-proposal-text" }, 0],
+    ...(removal ? [["p", { class: "block-proposal-removal-sentence", contenteditable: "false" }, "建议删除这一段"],
+      ...(node.attrs.explanation ? [["p", { class: "block-proposal-explanation", contenteditable: "false" },
+        node.attrs.explanation]] : [])] : []),
     ...(node.attrs.earlierBase === true ? [["p", { class: "block-proposal-earlier-base",
       "data-proposal-earlier-base": node.attrs.proposalId, contenteditable: "false" },
-    "正文已变化。接受会用候选文字替换目标的当前文字。"]] : []),
+    removal ? "正文已变化。接受会删除这一段的当前文字。" : "正文已变化。接受会用候选文字替换目标的当前文字。"]] : []),
     ["div", { class: "proposal-actions", contenteditable: "false" },
     ...(eligible || retryPending ? [["button", {
       type: "button",

@@ -10,7 +10,8 @@ use storyos_core::{
 };
 
 use super::removal_tests::{
-    REMOVE_LAST, Selection, accept, acceptance, chapter, chapter_head, proposed, read, texts,
+    REMOVE_LAST, Selection, TOOL_LOOP, accept, acceptance, chapter, chapter_head, proposal_of,
+    proposed, read, texts,
 };
 use crate::shared_tests::agent_run_propose_edit::REVISE;
 use crate::shared_tests::agent_run_propose_edit_revise::{CandidateChange, SENTENCES};
@@ -723,6 +724,171 @@ async fn a_reversal_proposal_is_placed_on_its_own_operation() {
                 true,
                 reversed("Earlier.")
             ),
+        ]
+    );
+}
+
+/// The explanation of each Operation, in the order of the Operation IDs.
+async fn explanations(
+    store: &crate::PostgresProjectReader,
+    fixture: &crate::shared_tests::agent_run_propose_edit_revise::Fixture,
+    proposal_id: &str,
+) -> Vec<String> {
+    let record = storyos_application::open_proposal(store, &fixture.scope, proposal_id)
+        .await
+        .unwrap()
+        .unwrap();
+    let mut operations = record.operations;
+    operations.sort_by(|left, right| left.operation_id.cmp(&right.operation_id));
+    operations
+        .into_iter()
+        .map(|operation| operation.explanation)
+        .collect()
+}
+
+/// `getProposal` gives the explanation of the latest settled Decision that records each Operation:
+/// the call that opened it, the growth that joined it, or the revision, by the order of the
+/// Proposal Revisions and not of the Model Attempt IDs, and in one Revision by the later Decision
+/// of its Run. A Derived copy has the explanation of its source Operation, and a Reversal Proposal
+/// has none. The earlier stored form
+/// `decision.locations` gives its explanation, and a Decision with no locations gives none.
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn get_proposal_gives_the_explanation_of_each_operation() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, admin) = stores().await;
+    let mut observed = Vec::new();
+    // A removal opened by a call.
+    let (fixture, call_run, proposal_id) = proposed(&store, &admin, 0x788, REMOVE_LAST).await;
+    observed.push(("call", explanations(&store, &fixture, &proposal_id).await));
+    // A later Decision of the same Run records the same Revision. Its attempt has the smaller ID.
+    let later_decision = format!(
+        "INSERT INTO storyos.model_attempts
+           SELECT owner_user_id, project_id, run_id, '00000000-0000-7000-8000-0000000000aa',
+                  destination_attempt_id, outbound_disclosure_event_id, destination_context_manifest_id,
+                  outbound_disclosure_manifest_id, wire_payload_projection_id, model_invocation_id, conversation_id, decision_id,
+                  continuation_binding_id, dispatch_state,
+                  jsonb_set(payload, '{{proposed_edit,locations}}',
+                    (SELECT jsonb_agg(jsonb_set(item, '{{explanation}}', '\"Later decision.\"'))
+                       FROM jsonb_array_elements(payload #> '{{proposed_edit,locations}}') AS item)),
+                  attempt_role, decision_position + 1000
+             FROM storyos.model_attempts
+            WHERE run_id = '{call_run}'::uuid AND payload #> '{{proposed_edit,locations}}' IS NOT NULL
+            ORDER BY decision_position DESC LIMIT 1"
+    );
+    run_without_foreign_keys(&admin, &later_decision).await;
+    observed.push((
+        "later Decision",
+        explanations(&store, &fixture, &proposal_id).await,
+    ));
+    // A removal that a growth joins to a revised candidate.
+    let fixture = crate::shared_tests::agent_run_propose_edit_revise::Fixture::new(
+        &store, &admin, 0x7a8, TOOL_LOOP,
+    )
+    .await;
+    let mut references = fixture.candidates(&admin).await;
+    references.insert(0, fixture.chapter_text(1, 2));
+    let message = format!("{REVISE} SCRIPT:grow_mixed");
+    let revision_run = fixture.run(&store, &admin, 2, &message, references).await;
+    let proposal_id = proposal_of(&admin, &fixture.source_run).await;
+    observed.push(("growth", explanations(&store, &fixture, &proposal_id).await));
+    // The same, when the attempt of the revision has the smallest ID.
+    let smallest = format!(
+        "UPDATE storyos.model_attempts SET model_attempt_id = '00000000-0000-7000-8000-000000000001'
+          WHERE run_id = '{revision_run}'::uuid AND payload ? 'proposed_edit'"
+    );
+    run_without_foreign_keys(&admin, &smallest).await;
+    observed.push((
+        "growth, smallest ID",
+        explanations(&store, &fixture, &proposal_id).await,
+    ));
+    // A Derived copy of the removal.
+    let (mut fixture, run_id, proposal_id) = proposed(&store, &admin, 0x7b8, REMOVE_LAST).await;
+    fixture.source_run = run_id;
+    assert!(
+        accept(
+            &store,
+            &admin,
+            &fixture,
+            &proposal_id,
+            Selection::Removals,
+            0x3115
+        )
+        .await
+    );
+    let head = chapter_head(&admin, &fixture.chapter_id).await;
+    let closed = format!(
+        "UPDATE storyos.proposal_revisions SET closure = 'withdrawn'
+          WHERE proposal_id = '{proposal_id}'::uuid"
+    );
+    run_without_foreign_keys(&admin, &closed).await;
+    undo_on(&store, &admin, &fixture, &head, 0x3116).await;
+    let derived = newest_proposal(&admin, &fixture.scope).await;
+    observed.push(("derived", explanations(&store, &fixture, &derived).await));
+    // A Reversal Proposal of a replacement.
+    let (mut fixture, run_id, proposal_id) = proposed(&store, &admin, 0x7c8, "").await;
+    fixture.source_run = run_id;
+    assert!(
+        accept(
+            &store,
+            &admin,
+            &fixture,
+            &proposal_id,
+            Selection::One(0),
+            0x3121
+        )
+        .await
+    );
+    let head = chapter_head(&admin, &fixture.chapter_id).await;
+    let later = [(fixture.block(0).to_owned(), "Later.".to_owned())];
+    let head = advance_chapter_head(&admin, &head, &later).await;
+    undo_on(&store, &admin, &fixture, &head, 0x3122).await;
+    let reversal = newest_proposal(&admin, &fixture.scope).await;
+    observed.push(("reversal", explanations(&store, &fixture, &reversal).await));
+    // The earlier stored form, and then a Decision with no locations.
+    let (fixture, run_id, proposal_id) = proposed(&store, &admin, 0x818, REMOVE_LAST).await;
+    let earlier_form = format!(
+        "UPDATE storyos.model_attempts
+            SET payload = jsonb_set(payload, '{{decision}}', COALESCE(payload -> 'decision', '{{}}')
+                  || jsonb_build_object('locations', payload #> '{{proposed_edit,locations}}'))
+                  #- '{{proposed_edit,locations}}'
+          WHERE run_id = '{run_id}'::uuid AND payload #> '{{proposed_edit,locations}}' IS NOT NULL"
+    );
+    run_without_foreign_keys(&admin, &earlier_form).await;
+    observed.push((
+        "earlier form",
+        explanations(&store, &fixture, &proposal_id).await,
+    ));
+    let none = format!(
+        "UPDATE storyos.model_attempts SET payload = payload #- '{{decision,locations}}'
+          WHERE run_id = '{run_id}'::uuid"
+    );
+    run_without_foreign_keys(&admin, &none).await;
+    observed.push(("older", explanations(&store, &fixture, &proposal_id).await));
+
+    let first = "Preserve the narrator voice in the first passage.".to_owned();
+    let second = "Keep the second passage consistent with the narrator voice.".to_owned();
+    let call = vec![first, second.clone(), second.clone(), second.clone()];
+    // The revised Operation has the explanation of its latest Decision, the revision.
+    let revised = "Revise the selected candidate under the new author instruction.";
+    let joined = "Join this block to the revised passage.";
+    assert_eq!(
+        observed,
+        [
+            ("call", call.clone()),
+            ("later Decision", vec!["Later decision.".to_owned(); 4]),
+            (
+                "growth",
+                vec![revised.to_owned(), joined.to_owned(), joined.to_owned()]
+            ),
+            (
+                "growth, smallest ID",
+                vec![revised.to_owned(), joined.to_owned(), joined.to_owned()]
+            ),
+            ("derived", vec![second]),
+            ("reversal", vec![String::new()]),
+            ("earlier form", call),
+            ("older", vec![String::new(); 4]),
         ]
     );
 }

@@ -320,6 +320,9 @@
         "candidate_text": {
           "type": "string"
         },
+        "explanation": {
+          "type": "string"
+        },
         "manuscript_block_id": {
           "format": "uuid",
           "type": "string"
@@ -344,7 +347,8 @@
         "operation_id",
         "manuscript_block_id",
         "resolution",
-        "reservation_state"
+        "reservation_state",
+        "explanation"
       ],
       "type": "object"
     },

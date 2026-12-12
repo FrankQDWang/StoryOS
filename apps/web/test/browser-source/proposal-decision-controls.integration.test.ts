@@ -8,6 +8,7 @@ import rejectionFixture from "../../../../generated/golden-wire/storyos-public-r
 import withdrawalFixture from "../../../../generated/golden-wire/storyos-public-release-1/withdraw-proposal.json";
 import type { EditorReadyState } from "../../src/editor-types.ts";
 import { openJournalAppendTestWorkspace } from "./local-edit-journal-append-fixture.ts";
+import { rejected, server } from "./decision-page-fake.ts";
 import { candidateFor, proposalTransport, renderTab, withActEnvironment, type Proposal }
   from "./proposal-display-harness.ts";
 import { chapterRevision, jsonResponse, withOpenProposalList, type OpenProposalListAnswer } from "./scenario.ts";
@@ -621,5 +622,117 @@ it.each([{ decision: "a resolved Rejection retry", command: "rejections", lost: 
       expect(requests.slice(from)).toEqual([...lost > 0 ? [] : [`POST ${project}/anti-forgery-challenges`],
         `POST ${server.read.slice(4)}/${command}`, server.list, server.read]);
     } finally { await tab.unmount(); await test.close(); }
+  });
+});
+
+const REMOVAL_EXPLANATION = "这一段重复了上一段的内容。";
+const REMOVAL_NOTE = "正文已变化。接受会删除这一段的当前文字。";
+
+// The Proposal of the test workspace with its one Operation as a removal of the Block (ADR 0116).
+function removalFor(workspace: EditorReadyState): Proposal {
+  const proposal = candidateFor(workspace);
+  return { ...proposal, candidate_text: "", operations: proposal.operations.map((operation) =>
+    ({ ...operation, operation_kind: "removal", candidate_text: "", explanation: REMOVAL_EXPLANATION })) } as Proposal;
+}
+
+// The removal card and the mark of its Block: the struck paragraphs, the text of the card, its controls, and the look.
+function removalView(shown: Awaited<ReturnType<typeof display>>) {
+  const editor = shown.tab.host.querySelector("[data-manuscript-editor]")!;
+  const first = editor.querySelector(":scope > p")!;
+  const candidate = shown.card()?.querySelector(".block-proposal-text");
+  return { ...shown.controls(),
+    look: { strike: getComputedStyle(first).textDecorationLine,
+      grey: getComputedStyle(first).color !== getComputedStyle(editor).color,
+      candidate: candidate === null || candidate === undefined ? null : getComputedStyle(candidate).display },
+    struck: [...shown.tab.host.querySelectorAll("[data-manuscript-editor] > p.block-proposal-removal-target")]
+      .map((paragraph) => paragraph.textContent),
+    card: [...shown.card()?.querySelectorAll("p") ?? []].map((paragraph) => paragraph.textContent),
+    buttons: [...shown.card()?.querySelectorAll("button") ?? []].map((button) => button.textContent),
+    failures: shown.tab.failures };
+}
+
+it("shows a removal Operation as its struck Block and a card with the sentence, the explanation, Accept, and Reject", async () => {
+  const test = await openJournalAppendTestWorkspace();
+  const removal = removalFor(test.workspace);
+  const replacement = candidateFor(test.workspace);
+  const styles = Object.assign(document.createElement("link"), { rel: "stylesheet", href: "/src/writing-workspace.css" });
+  const loaded = new Promise((resolve, reject) => { styles.onload = resolve; styles.onerror = reject; });
+  document.head.append(styles);
+  await loaded;
+  const removalCard = { struck: ["Base"], card: ["", "建议删除这一段", REMOVAL_EXPLANATION],
+    buttons: ["✓ 接受", "× 拒绝"], editable: false, note: null,
+    look: { strike: "line-through", grey: true, candidate: "none" } };
+  await withActEnvironment(async () => {
+    try {
+      for (const [name, proposal, expected] of [
+        ["removal", removal, removalCard],
+        // The note of an earlier base on a removal says that Accept removes the current text (ADR 0064).
+        ["removal on an earlier base", { ...removal, base_authoritative_revision_id: EARLIER_BASE },
+          { ...removalCard, card: [...removalCard.card, REMOVAL_NOTE], note: REMOVAL_NOTE }],
+        // A replacement keeps its candidate, shows no explanation, and stays editable.
+        ["replacement", replacement, { struck: [], card: [replacement.candidate_text], buttons: ["✓ 接受", "× 拒绝"],
+          editable: true, note: null, look: { strike: "none", grey: false, candidate: "block" } }],
+      ] as const) {
+        const shown = await display(test.workspace, proposal);
+        try {
+          await expect.poll(() => shown.card()?.getAttribute("data-proposal-eligibility")).toBe("eligible");
+          const { struck, card, buttons, editable, note, look, failures } = removalView(shown);
+          expect([name, { struck, card, buttons, editable, note, look, failures }])
+            .toEqual([name, { ...expected, failures: [] }]);
+        } finally {
+          await shown.tab.unmount();
+        }
+      }
+    } finally {
+      styles.remove(); await test.close();
+    }
+  });
+});
+
+it("keeps Reject of a removal whose target left the Chapter after the Acceptance of the other Operation", async () => {
+  const test = await openJournalAppendTestWorkspace();
+  const base = candidateFor(test.workspace);
+  const first = base.operations[0]!;
+  const proposal = { ...base, operation_resolution: "applied", operations: [
+    { ...first, resolution: "applied", reservation_state: "resolved" },
+    { ...first, operation_id: "018f0000-0000-7001-8000-0000000221a1",
+      manuscript_block_id: "018f0000-0000-7001-8000-0000000221a2", operation_kind: "removal", candidate_text: "",
+      explanation: REMOVAL_EXPLANATION },
+  ] } as Proposal;
+  await withActEnvironment(async () => {
+    const shown = await display(test.workspace, proposal);
+    const surface = () => shown.tab.host.querySelector(`[data-proposal-unavailable="${proposal.proposal_id}"]`);
+    try {
+      await expect.poll(() => surface()?.querySelector("button[data-proposal-reject]")?.textContent).toBe("× 拒绝");
+      expect({ text: surface()?.firstChild?.textContent, failures: shown.tab.failures })
+        .toEqual({ text: "候选文字暂不可用，请检查当前章节和正文。", failures: [] });
+    } finally {
+      await shown.tab.unmount(); await test.close();
+    }
+  });
+});
+
+it("removes the strike-through and the card of a removal Operation after its Rejection", async () => {
+  const test = await openJournalAppendTestWorkspace();
+  const removal = removalFor(test.workspace);
+  // The fake Server resolves and releases the rejected Operation, and the next read gives it.
+  const transport = server(test.workspace, removal, [rejected({ kind: "resolved" })]);
+  await withActEnvironment(async () => {
+    const tab = await renderTab(test.workspace, [{ proposalId: removal.proposal_id, runId: removal.source.run_id,
+      decisionId: removal.source.decision_id }], transport.fetchImpl);
+    const card = () => tab.host.querySelector<HTMLElement>(`.block-proposal[data-proposal-id="${removal.proposal_id}"]`);
+    const struck = () => [...tab.host.querySelectorAll("[data-manuscript-editor] > p.block-proposal-removal-target")]
+      .map((paragraph) => paragraph.textContent);
+    try {
+      await expect.poll(() => card()?.querySelectorAll("button[data-proposal-reject]").length).toBe(1);
+      expect(struck()).toEqual(["Base"]);
+      await act(async () => { card()?.querySelector<HTMLButtonElement>("button[data-proposal-reject]")?.click(); });
+      await expect.poll(card).toBeNull();
+      expect({ struck: struck(), commands: transport.commands.map(({ route }) => route),
+        unexpected: transport.unexpected, failures: tab.failures })
+        .toEqual({ struck: [], commands: ["rejections"], unexpected: [], failures: [] });
+    } finally {
+      await tab.unmount(); await test.close();
+    }
   });
 });

@@ -50,6 +50,11 @@ it("revises real cross-Chapter locations through the composer and central editor
 }, 120_000);
 
 
+it("removes a paragraph by Acceptance, brings it back by Author Undo, and catches up a second page", async () => {
+  await expect(verifyProductionHost({ scenario: "removal_proposal" }))
+    .resolves.toEqual({ kind: "production_host_verified" });
+}, 120_000);
+
 it("uses the approved composer and controls the retained Run through the production host", async () => {
   await expect(verifyProductionHost({ scenario: "composer_controls" }))
     .resolves.toEqual({ kind: "production_host_verified" });

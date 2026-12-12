@@ -25,6 +25,7 @@ import { verifyProductionCapturedMemory } from "./production-captured-memory.ts"
 import { verifyProductionComposerControls } from "./production-composer-controls.ts";
 
 import { verifyProductionMultiProposal } from "./production-multi-proposal-command.ts";
+import { verifyProductionRemovalProposal } from "./production-removal-proposal-command.ts";
 import { verifyProductionSelectionReference } from "./production-selection-reference-command.ts";
 import { verifyProductionResearchJourney } from "./production-research-journey-command.ts";
 import { verifyProductionSkillJourney } from "./production-skill-journey-command.ts";
@@ -215,6 +216,9 @@ export const storyOSBrowserCommands = {
       } else if (request.scenario === "multi_proposal") {
         if (process.env.STORYOS_DEV_SERVER === undefined) throw new Error("Packaged Server required");
         await verifyProductionMultiProposal(context.context, process.env.STORYOS_DEV_SERVER);
+      } else if (request.scenario === "removal_proposal") {
+        if (process.env.STORYOS_DEV_SERVER === undefined) throw new Error("Packaged Server required");
+        await verifyProductionRemovalProposal(context.context, process.env.STORYOS_DEV_SERVER);
       } else if (request.scenario === "selection_reference") {
         if (process.env.STORYOS_DEV_SERVER === undefined) throw new Error("Packaged Server required");
         await verifyProductionSelectionReference(context.context, process.env.STORYOS_DEV_SERVER);

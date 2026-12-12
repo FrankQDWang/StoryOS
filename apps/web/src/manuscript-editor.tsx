@@ -29,6 +29,7 @@ import {
   type BlockProposalProjection,
 } from "./block-proposal-decoration.ts";
 
+import type { BlockCaret } from "./accepted-removal-caret.ts";
 import type { ProposalFocus } from "./proposal-navigation.ts";
 import { AddReferenceControl, type EditorReferenceSource } from "./selection-reference-control.tsx";
 import {
@@ -90,6 +91,12 @@ export interface ManuscriptEditorProps {
   arrival?: ArrivalSink | undefined;
   /** The selection that the editor takes, with the focus, when it starts: the caret of the hand-over. */
   initialSelection?: EditorSelection | undefined;
+  /**
+   * The caret of the reopen after an accepted removal (ADR 0116), one time only: the editor takes it from the holder at
+   * its mount and clears the holder. It puts the caret, with the focus, when it first accepts input after its
+   * suggestions show. A pointer down, or a key in another control, before that cancels it.
+   */
+  acceptedCaret?: { current: BlockCaret | undefined } | undefined;
 }
 
 const ignoreChanges = () => () => {};
@@ -125,6 +132,7 @@ export function ManuscriptEditor({
   referenceSource,
   arrival,
   initialSelection,
+  acceptedCaret,
 }: ManuscriptEditorProps) {
   const observedBlocksRef = useRef<ManuscriptParagraph[]>(blocks.map((block) => ({ ...block })));
   const capturedInputRef = useRef(0);
@@ -321,6 +329,34 @@ export function ManuscriptEditor({
     else editor.view.dom.focus({ preventScroll: true });
   }, [editor]);
 
+  // The caret of an accepted removal waits until the editor accepts input. An act of the author elsewhere cancels it.
+  const acceptedCaretRef = useRef<BlockCaret | undefined>(undefined);
+  useEffect(() => {
+    if (editor === null) return;
+    if (acceptedCaret?.current !== undefined) {
+      acceptedCaretRef.current = acceptedCaret.current;
+      acceptedCaret.current = undefined;
+      // A location link from before the Acceptance does not move the caret again. Each click of a link gives a new
+      // focus (proposal-location-links.tsx).
+      placedFocusRef.current = focusProposal;
+    }
+    if (acceptedCaretRef.current === undefined) return;
+    const cancel = (event: Event) => {
+      // While the editor is read-only the focus is on the page body, so a key there goes to no control.
+      if (event.type === "keydown" && (event.target === document.body
+        || (event.target instanceof Node && editor.view.dom.contains(event.target)))) return;
+      acceptedCaretRef.current = undefined;
+      stop();
+    };
+    const stop = () => {
+      document.removeEventListener("pointerdown", cancel, true);
+      document.removeEventListener("keydown", cancel, true);
+    };
+    document.addEventListener("pointerdown", cancel, true);
+    document.addEventListener("keydown", cancel, true);
+    return stop;
+  }, [editor]);
+
   useEffect(() => {
     if (referenceSource === undefined) return;
     const tracked = trackedReferencesRef.current;
@@ -344,6 +380,18 @@ export function ManuscriptEditor({
     if (editor === null || editor.view.composing || composingRef.current) return;
     projectBlockProposals(editor, proposals);
     if (!editable) { focusedProposalRef.current = undefined; return; }
+    const caret = acceptedCaretRef.current;
+    acceptedCaretRef.current = undefined;
+    const focusFree = document.activeElement === null || document.activeElement === document.body
+      || editor.view.dom.contains(document.activeElement);
+    if (caret !== undefined && focusFree) {
+      editor.state.doc.forEach((node, position) => {
+        if (node.type.name === "blockProposal" || node.attrs.id !== caret.blockId) return;
+        editor.view.dispatch(editor.state.tr.setSelection(
+          TextSelection.create(editor.state.doc, position + 1 + Math.min(caret.offset, node.content.size))));
+        editor.view.focus();
+      });
+    }
     if (focusProposal === undefined || focusProposal === placedFocusRef.current) return;
     editor.state.doc.descendants((node, position) => {
       if (node.type.name !== "blockProposal" || node.attrs.proposalId !== focusProposal.proposalId
@@ -351,7 +399,14 @@ export function ManuscriptEditor({
         || node.attrs.blockId !== focusProposal.blockId) return;
       const identity = `${focusProposal.proposalId}:${focusProposal.operationId}:${focusProposal.revisionId}`;
       if (focusedProposalRef.current !== identity) {
-        editor.commands.setTextSelection(position + 1);
+        // A removal card has no candidate text, so the caret goes to the start of its target Block.
+        let target: number | undefined;
+        if (node.attrs.removal === true) {
+          editor.state.doc.forEach((block, start) => {
+            if (block.type.name !== "blockProposal" && block.attrs.id === node.attrs.blockId) target = start + 1;
+          });
+        }
+        editor.commands.setTextSelection(target ?? position + 1);
         editor.view.focus();
         focusedProposalRef.current = identity;
       }

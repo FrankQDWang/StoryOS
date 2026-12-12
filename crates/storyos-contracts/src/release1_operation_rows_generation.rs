@@ -76,6 +76,7 @@ pub(super) const GET_PROPOSAL_ROW: OperationRow = OperationRow {
         "operations": [
           {
             "candidate_text": "Guard the narrator voice in this passage.",
+            "explanation": "Preserve the narrator voice in the first passage.",
             "manuscript_block_id": "018f0000-0000-7001-8000-000000000b05",
             "operation_id": "018f0000-0000-7001-8000-000000000b04",
             "operation_kind": "replacement",

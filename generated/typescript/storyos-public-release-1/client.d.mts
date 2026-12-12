@@ -619,7 +619,7 @@ export type OptionalAcceptanceRefusalInspect = { "kind": "absent" } | { "kind": 
 
 export type ProposalOperationKind = "replacement" | "removal";
 
-export type ProposalOperationInspect = { operation_kind: ProposalOperationKind, candidate_text: string, operation_id: string, manuscript_block_id: string, resolution: string, reservation_state: string, };
+export type ProposalOperationInspect = { operation_kind: ProposalOperationKind, candidate_text: string, operation_id: string, manuscript_block_id: string, resolution: string, reservation_state: string, explanation: string, };
 
 export type ReplacementSpanInspect = { base_from: number, base_to: number, candidate_from: number, candidate_to: number, base_text: string, candidate_text: string, };
 

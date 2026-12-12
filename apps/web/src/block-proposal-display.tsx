@@ -55,8 +55,11 @@ export function BlockProposalDisplay({
   reportedAt?: ReadonlyMap<string, number> | undefined;
   safeToProject: boolean;
   /** Opens the Project again after a decision. `settled` is true when the decision has a settled response. */
-  /** `accepted` is the response of a settled Acceptance of this display. */
-  onAccepted: (settled: boolean, accepted?: AcceptProposalResponse) => Promise<void>;
+  /**
+   * `accepted` is the response of a settled Acceptance of this display, and `removed` gives the target Blocks of its
+   * accepted removal Operations (ADR 0116).
+   */
+  onAccepted: (settled: boolean, accepted?: AcceptProposalResponse, removed?: readonly string[]) => Promise<void>;
   /** Each end of a decision of this display. A decision can change a Proposal of the Project (ADR 0105). */
   onDecisionEnd?: (() => void) | undefined;
   /** The timers of the wait of a decision on a 429 of its Command Challenge (#2188). The default is the global timers. */
@@ -443,6 +446,8 @@ export function BlockProposalDisplay({
   // A Proposal whose target Block is not in the Chapter Head has no candidate projection. The author can only reject it.
   const absentTargets: { proposalId: string; operationId: string; blockId: string; text: string;
     rejectEligible: boolean; retryRejection: boolean }[] = [];
+  // An Operation whose target left the Chapter keeps its surface and Reject, also when the first Operation is applied.
+  const absentTarget = (proposalId: string) => absentTargets.some((item) => item.proposalId === proposalId);
   // The complete Server list decides which Proposals the editor shows. A locator only causes an earlier read.
   const listedIds = openList.kind === "listed" && openList.complete
     ? new Set(openList.locators.map((item) => item.proposalId)) : undefined;
@@ -522,14 +527,17 @@ export function BlockProposalDisplay({
         && editorProps.focusProposal.revisionId === proposal.revision_id,
       pendingOperationIds: proposal.operations.filter((item) => item.resolution === "pending").map((item) => item.operation_id).sort(),
       atomicBundle: proposal.bundle_policy === "atomic",
+      ...(operation.operation_kind === "removal"
+        ? { removal: true, explanation: operation.explanation } : {}),
       revisionId: proposal.revision_id,
       blockId: operation.manuscript_block_id,
       sourceRunId: proposal.source.kind === "agent_run_decision" ? proposal.source.run_id : "",
       sourceDecisionId: proposal.source.kind === "agent_run_decision" ? proposal.source.decision_id : "",
       text: localText ?? operation.candidate_text,
       eligible,
+      // A removal has no candidate to edit (decision 13 of #2215).
       candidateEditable: editReady && proposal.closure === "open" && operation.resolution === "pending"
-        && condition !== "proposal_recovery_conflict"
+        && operation.operation_kind !== "removal" && condition !== "proposal_recovery_conflict"
         && proposal.generation === "ready" && proposal.validation !== "invalid"
         && !pendingAcceptance,
       retryPending: pendingAcceptance && knownProblems[proposal.proposal_id] === undefined
@@ -537,6 +545,7 @@ export function BlockProposalDisplay({
       rejectEligible,
       retryRejection: pendingRejections.includes(proposal.proposal_id)
         && accepting !== proposal.proposal_id,
+      // The note of a removal says that Accept removes the current text of its Block (ADR 0064).
       earlierBase: eligible && !baseMatches,
       withdrawEligible,
       copyEligible: operation.candidate_text.length > 0
@@ -645,7 +654,8 @@ export function BlockProposalDisplay({
           setSettlementRefresh((value) => value + 1);
         };
         if (!reopens) readAgain();
-        try { if (refresh) await onAccepted(true, response); } catch { if (applied) acceptedNotShown(target.proposalId); }
+        try { if (refresh) await onAccepted(true, response, acceptedRemovals(target.proposalId, response.receipt)); }
+        catch { if (applied) acceptedNotShown(target.proposalId); }
         if (reopens) readAgain();
       } catch (error) {
         // The call ended by the cancel of its wait: the display is gone, and nothing of the page changes (#2188 rule 4).
@@ -678,6 +688,13 @@ export function BlockProposalDisplay({
       projectId: scope.project_id, proposalId }).catch(() => undefined);
     return acceptedCandidateTexts(proposalOfRead(current, scope, proposalId), receipt);
   };
+
+  /** The target Blocks of the accepted removal Operations of a Receipt, from the shown Proposal. */
+  const acceptedRemovals = (proposalId: string, receipt: { selected_operation_ids: readonly string[] }) =>
+    (reads.find(({ proposal }) => proposal?.proposal_id === proposalId)?.proposal?.operations ?? [])
+      .filter((operation) => operation.operation_kind === "removal"
+        && receipt.selected_operation_ids.includes(operation.operation_id))
+      .map((operation) => operation.manuscript_block_id);
 
   const retryPending = (proposalId: string) => {
     const workspace = editorProps.persistWorkspace;
@@ -712,7 +729,8 @@ export function BlockProposalDisplay({
         }
         // Also when the reopen fails, the accepted Operations do not show from the reads before the Acceptance.
         // A failed reopen of a result that is not applied goes to the handler below, as on `main`.
-        try { if (refresh) await onAccepted(true, response); } catch (error) {
+        try { if (refresh) await onAccepted(true, response, acceptedRemovals(proposalId, response.receipt)); }
+        catch (error) {
           if (response.effect.kind !== "applied") throw error;
           acceptedNotShown(proposalId);
         } finally {
@@ -968,7 +986,8 @@ export function BlockProposalDisplay({
         .map((proposalId) => (
           <p key={proposalId} data-proposal-decision={proposalId} role="status">{RELOAD_MESSAGE}</p>))}
       {unavailable.filter(({ locator, proposal }) => proposal?.operation_resolution !== "applied"
-        || !acceptanceChecked || pendingAcceptances.includes(locator.proposalId)).map(({ locator, proposal }) => (
+        || !acceptanceChecked || pendingAcceptances.includes(locator.proposalId) || absentTarget(locator.proposalId))
+        .map(({ locator, proposal }) => (
         <p className="block-proposal-unavailable" data-proposal-unavailable={locator.proposalId}
           data-proposal-revision-id={proposal?.revision_id ?? ""}
           data-proposal-operation-id={proposal?.operation_id ?? ""}
@@ -976,7 +995,7 @@ export function BlockProposalDisplay({
           data-proposal-source-decision-id={proposal?.source.kind === "agent_run_decision" ? proposal.source.decision_id : locator.decisionId}
           data-proposal-eligibility="unavailable"
           key={locator.proposalId}>
-          {proposal?.operation_resolution === "applied"
+          {proposal?.operation_resolution === "applied" && !absentTarget(locator.proposalId)
             ? !acceptanceChecked ? "正在同步正文。"
               : pendingAcceptances.includes(locator.proposalId)
                 ? "正文已变化；此次接受结果尚未确认。" : "已接受，正文已更新。"

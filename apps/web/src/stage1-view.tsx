@@ -26,6 +26,7 @@ import {
   selectedChapterSurface,
 } from "./chapter-navigation.ts";
 import { ArrivalNoticeSlot, type ArrivalNotice, type UnsavedArrival } from "./arrival-notice.tsx";
+import { acceptedRemovalCaret, reopenWithCaret, type BlockCaret } from "./accepted-removal-caret.ts";
 import { createArrivalInput, type ArrivalInput, type EditorSelection } from "./arrival-input.ts";
 import { chapterText, createChapterCopies, editorParagraphs, type ChapterCopies } from "./chapter-copies.ts";
 import { deleteOwnedChapter } from "./delete-chapter.ts";
@@ -144,8 +145,8 @@ interface ProjectEditorViewProps extends ProjectReadyViewProps {
   placeStore: { current: SearchPlace | undefined };
 }
 
-/** A caret for the editor of one Chapter. */
-type ChapterCaret = { chapterId: string; selection: EditorSelection };
+/** A caret for the editor of one Chapter: a selection, or the caret of an accepted removal (ADR 0116). */
+type ChapterCaret = { chapterId: string; selection?: EditorSelection; accepted?: BlockCaret };
 
 /** A selection that waits until the switch or the hand-over of Arrival Input ended, with its search match. */
 type WaitingSelection = { chapterId: string; contents: boolean; place?: SearchPlace | undefined };
@@ -416,8 +417,10 @@ function ProjectEditorView({
     const given = caretStore.current;
     if (given?.chapterId !== state.chapter.chapter.chapter_id) return undefined;
     caretStore.current = undefined;
-    return given.selection;
+    return given;
   });
+  // The caret of an accepted removal goes to one editor only: the first editor of its Chapter takes it and clears it.
+  const [acceptedCaret] = useState(() => ({ current: caret?.accepted }));
   useSyncExternalStore(handOver?.subscribe ?? noChanges, () => handOver?.version());
   // The search match that this editor selects, and the search match of the latest selection of this part. A switch
   // goes to the Chapter of that match, and it gives the match to the next editor part.
@@ -1283,7 +1286,7 @@ function ProjectEditorView({
             && JSON.stringify(pending.blocks) === JSON.stringify(savedRevision.blocks))}
         onDecisionEnd={copies.proposalsChanged}
         challengeTimers={writingTimers}
-        onAccepted={async (settled, accepted) => {
+        onAccepted={async (settled, accepted, removed) => {
           // An applied Acceptance whose response has the Editor Session state shows its Revision with no read of the
           // Editor Session (ADR 0106), and with a list read only for a Project title that is not the title on
           // the screen (#1967). A decision with no settled response opens the Project with each check of the first open.
@@ -1292,8 +1295,15 @@ function ProjectEditorView({
             : { title: state.project.project.title, revision: state.revision };
           const installed = accepted === undefined ? undefined : await acceptedProjectState(state, accepted,
             { baseUrl, fetchImpl, shown });
-          onReopened(installed ?? await (settled ? reopen() : openControlledProject({ baseUrl,
-            projectId: state.project.project.project_id, fetchImpl, cryptoImpl })));
+          // The editor of the new base takes the caret as after a Block Join of a removed Block (ADR 0116).
+          const removalCaret = accepted?.effect.kind !== "applied" ? undefined
+            : acceptedRemovalCaret(editorBlocks, accepted.effect.authoritative_revision.blocks, removed ?? []);
+          const given = removalCaret === undefined ? undefined
+            : { chapterId: selectedChapter.chapter.chapter_id, accepted: removalCaret };
+          await reopenWithCaret(caretStore, given, async () => {
+            onReopened(installed ?? await (settled ? reopen() : openControlledProject({ baseUrl,
+              projectId: state.project.project.project_id, fetchImpl, cryptoImpl })));
+          });
         }}
         onUndoCurrentChapter={(chapterId) => {
           // An Undo of a chapter switch moves the editor back to the earlier Current Chapter.
@@ -1302,7 +1312,9 @@ function ProjectEditorView({
         }}
         blocks={editorBlocks}
         arrival={handOver}
-        initialSelection={handOver?.selection() ?? caret}
+        initialSelection={handOver?.selection() ?? caret?.selection}
+        acceptedCaret={handOver === undefined && selectedChapter.chapter.chapter_id === caret?.chapterId
+          ? acceptedCaret : undefined}
         onSuggestionList={handOver === undefined ? undefined : decideHandOver}
         // A Selection Reference needs saved text, so none is available while the hand-over waits.
         referenceSource={handOver !== undefined ? undefined : {

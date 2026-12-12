@@ -29,7 +29,7 @@ use crate::shared_tests::memory_entries::{archived_files, canonical};
 use crate::shared_tests::model_gateway::{Admission, queued_run_offering};
 use crate::statement_cache::Client;
 
-const TOOL_LOOP: DeploymentDestination = DeploymentDestination::HostFakeToolLoop;
+pub(super) const TOOL_LOOP: DeploymentDestination = DeploymentDestination::HostFakeToolLoop;
 pub(super) const REMOVE_LAST: &str = " SCRIPT:remove_last_location";
 
 /// The Proposal of the Run.
@@ -57,7 +57,7 @@ async fn working_texts(admin: &Client, run_id: &str) -> Vec<Value> {
         .collect()
 }
 
-async fn proposal_of(admin: &Client, run_id: &str) -> String {
+pub(super) async fn proposal_of(admin: &Client, run_id: &str) -> String {
     admin
         .query_one(
             "SELECT proposal_id::text FROM storyos.proposals WHERE source_run_id = $1::text::uuid",
