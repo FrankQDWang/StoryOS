@@ -1,5 +1,5 @@
 import type { GetManuscriptTreeResponse } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
-import type { EditorWorkspace, JournalIntentRecord } from "./editor-types.ts";
+import type { EditorWorkspace, JournalIntentRecord, ValidatedJournalSnapshot } from "./editor-types.ts";
 import { MAX_WORKING_JOURNAL_ITEMS } from "./journal-working-set.ts";
 import { chaptersWithOpenWork, readJournalSnapshot, validateJournalSnapshot } from "./local-edit-journal.ts";
 import { recoveryRequest as result, removedChapterKey, type RemovedChapterText } from "./local-recovery-record.ts";
@@ -11,18 +11,18 @@ const equal = (left: unknown, right: unknown) => JSON.stringify(left) === JSON.s
  * not the Chapter of the base asks the Server for the manuscript tree, which lists each Chapter that is not removed.
  * The work existed before the read, so a Chapter that the tree does not list was removed. For each such Chapter, the
  * partition gets one recovery row for each target with the text after its last record, and the rows close the work.
- * A Chapter with a group whose outcome is not known keeps its work.
+ * A Chapter with a group whose outcome is not known keeps its work. The value tells if the check wrote rows.
  */
 export async function closeRemovedChapterWork(workspace: EditorWorkspace,
-  readTree: () => Promise<GetManuscriptTreeResponse>): Promise<void> {
-  const snapshot = await validateJournalSnapshot(workspace, await readJournalSnapshot(workspace));
+  readTree: () => Promise<GetManuscriptTreeResponse>, read?: ValidatedJournalSnapshot): Promise<boolean> {
+  const snapshot = read ?? await validateJournalSnapshot(workspace, await readJournalSnapshot(workspace));
   const open = [...chaptersWithOpenWork(snapshot, workspace.session.base_snapshot)]
     .filter(([chapterId, unknown]) => !unknown && chapterId !== workspace.session.base_snapshot.chapter_id);
-  if (open.length === 0) return;
+  if (open.length === 0) return false;
   const listed = new Set((await readTree()).volumes.flatMap((volume) =>
     volume.chapters.map((chapter) => chapter.chapter_id)));
   const removed = open.map(([chapterId]) => chapterId).filter((chapterId) => !listed.has(chapterId));
-  if (removed.length === 0) return;
+  if (removed.length === 0) return false;
   const row = (chapterId: string, record?: JournalIntentRecord): RemovedChapterText => {
     const target = record?.proposal_target;
     const text = record && snapshot.bodyBySequence.get(record.local_intent_sequence);
@@ -58,8 +58,9 @@ export async function closeRemovedChapterWork(workspace: EditorWorkspace,
   // The rows close only the work that this check read.
   if (!equal(records, snapshot.records) || !equal(groups, snapshot.groups)) {
     transaction.abort();
-    return completed.catch(() => {});
+    return completed.then(() => false, () => false);
   }
   for (const value of rows.values()) transaction.objectStore("metadata").put({ key: removedChapterKey(value), value });
   await completed;
+  return true;
 }

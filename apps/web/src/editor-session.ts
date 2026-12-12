@@ -834,10 +834,11 @@ async function finishEditorWorkspace(started: Promise<EditorSessionStart>, {
     }
     globalThis.sessionStorage?.setItem(activeSessionKey, session.editor_session.editor_session_id);
     releaseEarlierEditorSessions(session.editor_session.editor_session_id);
+    const snapshot = await validateJournalSnapshot(workspace, await readJournalSnapshot(workspace));
     // Without the tree, the work of a removed Chapter stays open until the next open.
-    await closeRemovedChapterWork(workspace, () => getManuscriptTree({ baseUrl, projectId: scope.project_id,
-      fetchImpl })).catch(() => {});
-    const pending = await rebuildPendingProjection(workspace);
+    const closed = await closeRemovedChapterWork(workspace, () => getManuscriptTree({ baseUrl,
+      projectId: scope.project_id, fetchImpl }), snapshot).catch(() => false);
+    const pending = await rebuildPendingProjection(workspace, closed ? undefined : snapshot);
     return { editor: { kind: "editor-ready", ...workspace, openedProjection: pending }, chapter };
   } catch (error) {
     database.close();

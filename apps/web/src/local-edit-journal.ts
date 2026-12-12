@@ -945,10 +945,11 @@ function pendingProjectionFromSnapshot(
   };
 }
 
+/** The pending projection of the Journal, or of `read` when the caller has a current validated snapshot. */
 export async function rebuildPendingProjection(
-  workspace: EditorWorkspace,
+  workspace: EditorWorkspace, read?: ValidatedJournalSnapshot,
 ): Promise<PendingEditProjection> {
-  const snapshot = await validateJournalSnapshot(workspace, await readJournalSnapshot(workspace));
+  const snapshot = read ?? await validateJournalSnapshot(workspace, await readJournalSnapshot(workspace));
   return pendingProjectionFromSnapshot(workspace, snapshot);
 }
 
