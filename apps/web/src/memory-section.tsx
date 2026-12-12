@@ -14,6 +14,9 @@ const GROUP_NAMES: Record<MemoryEntryTypeInspect, string> = {
 };
 const ORIGIN_LINES = { author_request: "你让助手记住的", conversation: "来自对话" } as const;
 export const EMPTY_SENTENCE = "助手还没有记住任何内容。";
+// The ticket #2223 gives the sentence that tells where the entries come from: the background Memory work of each
+// Conversation and Chapter, and `write_memory` in each Run of the author.
+export const SOURCE_SENTENCE = "助手会在与你的对话和书稿中记下人物和事实；你也可以在对话中告诉助手要记住什么。";
 const SOURCE_UNAVAILABLE = "来源已不可用";
 const READ_FAILED_SENTENCE = "无法读取记忆，请稍后再试。";
 // The ticket #1629 gives the three control words and the two sentences. The author approved them on 2026-11-17.
@@ -59,6 +62,7 @@ export function MemorySection({ scope, memory }: SettingsSectionProps) {
   return (
     <section className="settings-section memory-section" aria-labelledby="memory-heading" data-memory-section="">
       <h2 id="memory-heading">记忆</h2>
+      <p data-memory-source="">{SOURCE_SENTENCE}</p>
       {entries === undefined ? null : entries === "failed" ? <ReadFailed memory={memory} />
         : shown.length === 0 ? (
           <p data-memory-empty="">{entries.length === 0 ? EMPTY_SENTENCE : ONLY_CHARACTERS_SENTENCE}</p>
