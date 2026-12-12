@@ -120,8 +120,9 @@ export async function verifyProductionMultiProposal(context: BrowserContext, ori
     // its Chapter and Block: the first two Blocks of Chapter A, then the first Block of Chapter B.
     const blocksOf = async (chapterId: string) => (await getChapter({ ...options, chapterId })).chapter.current_revision
       .blocks.map((block) => block.manuscript_block_id);
+    const runLocations = run.decision.kind === 'prose_change' ? run.decision.locations ?? [] : [];
     const at = (chapterId: string, blockId: string | undefined) => {
-      const found = run.decision.locations!.find((location) => location.chapter_id === chapterId
+      const found = runLocations.find((location) => location.chapter_id === chapterId
         && location.manuscript_block_id === blockId);
       assert.ok(found, `no location for ${chapterId} ${blockId}`);
       return found;
