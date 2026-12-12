@@ -131,7 +131,7 @@ async fn the_next_run_step_reads_the_chapter_head_after_an_author_edit_of_anothe
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
     let tool_loop = DeploymentDestination::HostFakeToolLoop;
-    let fixture = Fixture::new(&store, &admin, 0x2c0, tool_loop.clone()).await;
+    let fixture = Fixture::new(&store, &admin, 0x100, tool_loop.clone()).await;
     let reference = fixture.chapter_text(1, 2);
     let run_id = Admission {
         destination: tool_loop,
@@ -139,7 +139,7 @@ async fn the_next_run_step_reads_the_chapter_head_after_an_author_edit_of_anothe
         references: Some(vec![reference.clone()]),
         ..Default::default()
     }
-    .admit(&store, &fixture.scope, &fixture.chapter_id, "2c2")
+    .admit(&store, &fixture.scope, &fixture.chapter_id, "102")
     .await;
     let edit = fixture
         .chapter_edit(&store, 2, vec![prefix(&fixture, 0)])
@@ -219,7 +219,7 @@ async fn a_changed_start_or_end_block_moves_the_range_and_the_next_run_step_send
     let mut observed = Vec::new();
     let mut expected = Vec::new();
     for (lead, run_prefix, change) in [
-        (0x2c8, "2ca", "start"),
+        (0x108, "10a", "start"),
         (0x1c0, "1c2", "end"),
         (0x1c8, "1ca", "both"),
         (0x1b0, "1b2", "accepted_end"),

@@ -313,7 +313,7 @@ async fn a_read_of_a_run_that_lost_its_lease_writes_no_read_row() {
     point_mcp(&admin, &scope, &mcp_base).await;
     let cancel = Fault::Cancel {
         store: &store,
-        call: Box::new(cancellation(&store, &scope, 0xc210, &run_id).await),
+        call: Box::new(cancellation(&store, &scope, 0x1400, &run_id).await),
     };
     let observer = FaultAt::new(ContractFaultPoint::ToolDispatchClaimed, 1, cancel);
     let claim = claim_run(&admin, scope.clone(), run_id.clone()).await;

@@ -253,7 +253,7 @@ async fn the_record_of_a_subrun_answers_only_for_a_subrun_of_the_project() {
         .await
         .unwrap()
         .get(/*idx*/ 0);
-    let (other, _) = parent(&store, &admin, "92e", "92f").await;
+    let (other, _) = parent(&store, &admin, "92e", "130").await;
 
     assert_eq!(
         (

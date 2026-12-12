@@ -73,14 +73,14 @@ async fn an_activity_replay_refuses_a_missing_null_or_malformed_required_field()
         replay_with_activity_payload(
             &store,
             &admin,
-            &update_project_call(&store, /*base*/ 0xa100).await,
+            &update_project_call(&store, /*base*/ 0x1260).await,
             "jsonb_set(payload, '{title}', 'null'::jsonb)",
         )
         .await,
         replay_with_activity_payload(
             &store,
             &admin,
-            &create_volume_call(&store, /*base*/ 0xa110).await,
+            &create_volume_call(&store, /*base*/ 0x1270).await,
             "payload - 'volume_id'",
         )
         .await,

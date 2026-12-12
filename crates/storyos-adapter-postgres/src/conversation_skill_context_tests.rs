@@ -254,7 +254,7 @@ async fn only_an_earlier_run_of_the_conversation_with_a_selection_gives_a_skill(
     }
     .admit(&store, &scope, &chapter_id, "c9b")
     .await;
-    let cancel = cancellation(&store, &scope, 0xc900, &cancelled).await;
+    let cancel = cancellation(&store, &scope, 0x1410, &cancelled).await;
     store
         .cancel_agent_run(&cancel.envelope, &cancel.input)
         .await

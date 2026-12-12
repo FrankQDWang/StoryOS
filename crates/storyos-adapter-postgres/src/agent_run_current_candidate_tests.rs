@@ -325,7 +325,7 @@ async fn a_steering_reference_to_a_candidate_that_the_author_edited_moves_to_its
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
     let tool_loop = DeploymentDestination::HostFakeToolLoop;
-    let fixture = Fixture::new(&store, &admin, 0x8e0, tool_loop.clone()).await;
+    let fixture = Fixture::new(&store, &admin, 0x110, tool_loop.clone()).await;
     let scope = &fixture.scope;
     let reference = fixture.candidates(&admin).await.remove(0);
     let run_id = fixture
@@ -334,7 +334,7 @@ async fn a_steering_reference_to_a_candidate_that_the_author_edited_moves_to_its
     let input = steering(
         &store,
         scope,
-        0x8ee0,
+        0x1440,
         &run_id,
         REVISE,
         Some(vec![reference.clone()]),
