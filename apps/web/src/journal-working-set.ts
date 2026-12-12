@@ -100,8 +100,9 @@ const CLOSED_BOUNDARY_SETTLEMENTS: readonly string[] = ["zero_authority_receipt_
 
 /** A closed group at the boundary has a settlement of `CLOSED_BOUNDARY_SETTLEMENTS`, no collection, and no reconciliation. */
 function closedProofMatches(group: Partial<JournalSubmissionGroup>) {
+  const kind: unknown = group.settlement?.kind;
   return group.payload_collection === undefined && group.reconciliation === undefined
-    && CLOSED_BOUNDARY_SETTLEMENTS.includes(String(group.settlement?.kind));
+    && typeof kind === "string" && CLOSED_BOUNDARY_SETTLEMENTS.includes(kind);
 }
 
 function collectionProofMatches(group: Partial<JournalSubmissionGroup>, fence: unknown) {

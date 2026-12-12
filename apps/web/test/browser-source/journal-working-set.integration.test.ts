@@ -720,13 +720,14 @@ it("reads a closed boundary again after a reload, and refuses a closed boundary 
       [boundary, { ...revised, payload_collection: { kind: "collected", collection_fence_id: createJournalUuid() } }],
       [boundary, { ...revised, reconciliation: { kind: "conflict_reconciliation" } }],
       [boundary, { ...revised, settlement: { ...revised.settlement, kind: "invalid_settlement" } }],
+      [boundary, { ...revised, settlement: { ...revised.settlement, kind: ["zero_authority_receipt_settled"] } }],
       [boundary, { ...revised, working_set_partition_id: partitionId }],
     ] as const) {
       await write("metadata", { key, value: stored });
       await write("submission_groups", group);
       refused.push(await readJournalSnapshot(workspace).then(() => "read", (error: Error) => error.message));
     }
-    expect(refused).toEqual(Array.from({ length: 10 }, () => "Journal working boundary is corrupt"));
+    expect(refused).toEqual(Array.from({ length: 11 }, () => "Journal working boundary is corrupt"));
     await write("metadata", { key, value: boundary });
     await write("submission_groups", revised);
     expect(await readJournalSnapshot(workspace)).toEqual(closed);
