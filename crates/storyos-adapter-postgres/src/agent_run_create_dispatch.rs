@@ -359,7 +359,7 @@ pub(crate) async fn declared_targets(
                 block_text: target.block_text,
             })
             .collect();
-    declared.extend(crate::candidate_revision_target::declared(client, claim).await?);
+    crate::candidate_revision_target::declare(client, claim, &mut declared).await?;
     crate::joinable_blocks::mark(client, claim, &mut declared).await?;
     Ok(declared)
 }

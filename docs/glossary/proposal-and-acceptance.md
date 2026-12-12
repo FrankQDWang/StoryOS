@@ -13,7 +13,7 @@ A stable, independently resolvable domain change within a Proposal; dynamically 
 _Avoid_: Diff hunk, visual change marker
 
 **Removal Operation**:
-A Proposal Operation that removes its Chapter block. A `propose_edit` change of a Chapter block with the exact empty candidate text opens it. Its Acceptance removes the Block from the Chapter in the same Revision and Receipt; when no Block of the Chapter stays, the first Block stays with empty text. Author Undo of an Acceptance of a Proposal with an applied removal is unavailable ([ADR 0116](../adr/0116-let-a-proposal-operation-remove-its-block.md)).
+A Proposal Operation that removes its Chapter block. A `propose_edit` change of a Chapter block with the exact empty candidate text opens it. Its Acceptance removes the Block from the Chapter in the same Revision and Receipt; when no Block of the Chapter stays, the first Block stays with empty text. Author Undo of that Acceptance brings the Block back while the Chapter Head restores the Revision of the Acceptance; after another Head move it is unavailable ([ADR 0116](../adr/0116-let-a-proposal-operation-remove-its-block.md)).
 _Avoid_: Delete hunk, empty replacement
 
 **Proposal Growth**:
@@ -97,7 +97,7 @@ The condition in which Author Undo can compensate an Applied Acceptance. The Acc
 _Avoid_: Non-overlapping guess, inverse patch on a later Head, storage rollback
 
 **Undo Acceptance**:
-The typed Core handler reached only through `UndoLatestAuthorAction` when the exact Author Undo Frontier is an Acceptance. It appends compensating Authoritative Revisions only against a Safe Compensation Head and, when retained source content and a safe Proposal lineage allow it, a new Proposal Revision containing the previously applied content against the compensated base. Proposal lineage drift may derive a new Proposal but never blocks otherwise safe authoritative compensation; target Head drift instead requires a Reversal Proposal or unavailable outcome. It receives no second Admission or independently retryable command identity.
+The typed Core handler reached only through `UndoLatestAuthorAction` when the exact Author Undo Frontier is an Acceptance. It appends compensating Authoritative Revisions only against a Safe Compensation Head and, when retained source content and a safe Proposal lineage allow it, a new Proposal Revision containing the previously applied content against the compensated base. Proposal lineage drift may derive a new Proposal but never blocks otherwise safe authoritative compensation; target Head drift instead requires a Reversal Proposal or unavailable outcome. A derived Proposal or a Reversal Proposal is placed on the Block of its first Operation, and an Operation of the source Proposal that it does not copy is not its predecessor. It receives no second Admission or independently retryable command identity.
 _Avoid_: Second undo command, history deletion, editor-only undo
 
 **Acceptance Reapplication**:

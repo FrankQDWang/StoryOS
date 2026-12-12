@@ -27,10 +27,13 @@
 //! With no script of this list, `SCRIPT:remove_locations` gives the empty candidate text to each
 //! changed target, and `SCRIPT:remove_last_location` to the last one: the removal of the block
 //! (ADR 0116). `SCRIPT:split_first_remove_last` also adds a second line to the first one.
+//! `SCRIPT:remove_first_location` gives the empty text to the first one only.
 //! `SCRIPT:remove_unexplained` removes the last one and clears its explanation.
 //! `SCRIPT:line_feed_last_location` gives the last one only a line feed. `SCRIPT:empty_revision`
-//! gives the empty text to a candidate revision.
-//! `SCRIPT:grow_removal` removes each joinable block of a growth.
+//! gives the empty text to a candidate revision, and to each changed target as
+//! `SCRIPT:remove_locations`.
+//! `SCRIPT:grow_removal` removes each joinable block of a growth. `SCRIPT:grow_mixed` removes the
+//! first one and changes the others.
 //!
 //! `SCRIPT:propose_block <block identity>` at the end of a message of each intent gets one call
 //! that changes the named Block with a `finish` call beside it, in the first request only.

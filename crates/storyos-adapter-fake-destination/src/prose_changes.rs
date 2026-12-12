@@ -42,10 +42,16 @@ fn produce_fake_prose_changes(
         }
     }
     // The empty candidate text removes the block (ADR 0116).
-    if author_message.ends_with("SCRIPT:remove_locations") {
+    if author_message.ends_with("SCRIPT:remove_locations")
+        || author_message.ends_with("SCRIPT:empty_revision")
+    {
         candidates
             .iter_mut()
             .for_each(|candidate| candidate.candidate_text.clear());
+    } else if author_message.ends_with("SCRIPT:remove_first_location")
+        && let Some(first) = candidates.first_mut()
+    {
+        first.candidate_text.clear();
     } else if (author_message.ends_with("SCRIPT:remove_last_location")
         || author_message.ends_with("SCRIPT:split_first_remove_last"))
         && let Some(last) = candidates.last_mut()
@@ -133,6 +139,7 @@ pub(crate) fn produce_fake_candidate_revision(
 
 /// The other changes of a fake Proposal Growth reply (ADR 0071). `SCRIPT:grow_proposal` changes
 /// each joinable block, and `SCRIPT:grow_removal` removes each joinable block (ADR 0116).
+/// `SCRIPT:grow_mixed` removes the first joinable block and changes the others.
 /// `SCRIPT:grow_gap` leaves out the joinable blocks next to the candidate.
 /// `SCRIPT:grow_unjoinable` changes the first Chapter block that is not joinable.
 fn produce_fake_growth(
@@ -146,9 +153,11 @@ fn produce_fake_growth(
         DeclaredTargetKind::ChapterBlock | DeclaredTargetKind::PendingCandidate => false,
     };
     let removal = author_message.ends_with("SCRIPT:grow_removal");
+    let mixed = author_message.ends_with("SCRIPT:grow_mixed");
     let joined: Vec<&DeclaredTarget> = if author_message.ends_with("SCRIPT:grow_proposal")
         || author_message.ends_with("SCRIPT:grow_gap")
         || removal
+        || mixed
     {
         targets.iter().filter(joinable).collect()
     } else if author_message.ends_with("SCRIPT:grow_unjoinable") {
@@ -162,11 +171,12 @@ fn produce_fake_growth(
     };
     joined
         .into_iter()
-        .map(|target| ProseChangeCandidate {
+        .enumerate()
+        .map(|(index, target)| ProseChangeCandidate {
             chapter_id: target.chapter_id.clone(),
             manuscript_block_id: target.block_id.clone(),
             base_authoritative_revision_id: target.base_revision_id.clone(),
-            candidate_text: if removal {
+            candidate_text: if removal || (mixed && index == 0) {
                 String::new()
             } else {
                 format!("{} Join the scene.", target.block_text)

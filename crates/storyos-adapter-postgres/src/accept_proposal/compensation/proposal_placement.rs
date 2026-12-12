@@ -61,13 +61,15 @@ pub(super) async fn evidence_usable(
     )
     .await
     .map_err(database_error)?;
+    // A Block that the Acceptance removed is not on a Head that restores it (ADR 0116).
     Ok(facts.block_ids.iter().all(|block_id| {
         prior_blocks
             .iter()
             .any(|block| &block.manuscript_block_id == block_id)
-            && current_blocks
-                .iter()
-                .any(|block| &block.manuscript_block_id == block_id)
+            && (facts.removed_block_ids.contains(block_id)
+                || current_blocks
+                    .iter()
+                    .any(|block| &block.manuscript_block_id == block_id))
     }))
 }
 
@@ -109,6 +111,41 @@ pub(super) async fn place_proposal(
     let owner = command.project_scope.owner_user_id.as_ref();
     let project = command.project_scope.project_id.as_ref();
     let revision_id = Uuid::now_v7().to_string();
+    // A new Proposal is placed on the Block of its first Operation, with the candidate of that
+    // Operation, as `open_block_proposal` places a Proposal on its first target.
+    let (placement_operation, placement_block_id, placement_candidate) =
+        if matches!(mode, LinkMode::Reopen) {
+            (
+                None,
+                facts.manuscript_block_id.clone(),
+                facts.candidate_text.clone(),
+            )
+        } else {
+            let row = client
+                .query_one(
+                    "SELECT operation_id::text, manuscript_block_id::text, candidate_text
+                       FROM storyos.proposal_operations
+                      WHERE owner_user_id = $1::text::uuid
+                        AND project_id = $2::text::uuid
+                        AND proposal_id = $3::text::uuid
+                        AND operation_id = ANY($4::text[]::uuid[])
+                      ORDER BY operation_id
+                      LIMIT 1",
+                    &[
+                        &owner,
+                        &project,
+                        &facts.proposal_id,
+                        &facts.selected_operation_ids,
+                    ],
+                )
+                .await
+                .map_err(database_error)?;
+            (
+                Some(row.get::<_, String>(/*idx*/ 0)),
+                row.get(/*idx*/ 1),
+                row.get(/*idx*/ 2),
+            )
+        };
     let (proposal_id, parent, kind_override, candidate_override) = match &mode {
         LinkMode::Reopen => (
             facts.proposal_id.clone(),
@@ -120,7 +157,7 @@ pub(super) async fn place_proposal(
         LinkMode::Reversal { blocks } => {
             let text = blocks
                 .iter()
-                .find(|block| block.manuscript_block_id == facts.manuscript_block_id)
+                .find(|block| block.manuscript_block_id == placement_block_id)
                 .map(|block| block.text.clone())
                 .ok_or(ProjectCommandError::BindingConflict)?;
             (
@@ -138,7 +175,7 @@ pub(super) async fn place_proposal(
                    (owner_user_id, project_id, proposal_id, kind, chapter_id, manuscript_block_id,
                     source_run_id, source_decision_id, bundle_policy)
                  SELECT owner_user_id, project_id, $4::text::uuid, COALESCE($5, kind),
-                        chapter_id, manuscript_block_id, source_run_id, source_decision_id,
+                        chapter_id, $6::text::uuid, source_run_id, source_decision_id,
                         bundle_policy
                    FROM storyos.proposals
                   WHERE owner_user_id = $1::text::uuid
@@ -150,6 +187,7 @@ pub(super) async fn place_proposal(
                     &facts.proposal_id,
                     &proposal_id,
                     &kind_override,
+                    &placement_block_id,
                 ],
             )
             .await
@@ -160,7 +198,7 @@ pub(super) async fn place_proposal(
     }
     let candidate = candidate_override
         .clone()
-        .unwrap_or_else(|| facts.candidate_text.clone());
+        .unwrap_or_else(|| placement_candidate.clone());
     let inserted = client
         .execute(
             "INSERT INTO storyos.proposal_revisions
@@ -168,9 +206,17 @@ pub(super) async fn place_proposal(
                 closure, candidate_text, base_authoritative_revision_id, parent_revision_id,
                 candidate_blocks)
              SELECT $1::text::uuid, $2::text::uuid, $3::text::uuid, $4::text::uuid, 'ready',
-                    'valid', 'open', COALESCE($5, source.candidate_text), $6::text::uuid,
-                    $7::text::uuid, CASE WHEN $5 IS NULL THEN source.candidate_blocks ELSE NULL END
+                    'valid', 'open', COALESCE($5, operation.candidate_text, source.candidate_text),
+                    $6::text::uuid, $7::text::uuid,
+                    CASE WHEN $5 IS NOT NULL THEN NULL
+                         WHEN operation.operation_id IS NOT NULL THEN operation.candidate_blocks
+                         ELSE source.candidate_blocks END
                FROM storyos.proposal_revisions AS source
+               LEFT JOIN storyos.proposal_operations AS operation
+                 ON (operation.owner_user_id, operation.project_id, operation.proposal_id,
+                     operation.operation_id) =
+                    (source.owner_user_id, source.project_id, source.proposal_id,
+                     $10::text::uuid)
               WHERE source.owner_user_id = $1::text::uuid
                 AND source.project_id = $2::text::uuid
                 AND source.proposal_id = $8::text::uuid
@@ -185,6 +231,7 @@ pub(super) async fn place_proposal(
                 &parent,
                 &facts.proposal_id,
                 &facts.proposal_revision_id,
+                &placement_operation,
             ],
         )
         .await
@@ -250,10 +297,13 @@ pub(super) async fn place_proposal(
                 "INSERT INTO storyos.proposal_operations
                    (owner_user_id, project_id, proposal_id, operation_id, manuscript_block_id,
                     resolution, reservation_state, candidate_text, predecessor_operation_ids,
-                    candidate_blocks)
+                    candidate_blocks, operation_kind)
                  SELECT owner_user_id, project_id, $4::text::uuid, operation_id, manuscript_block_id,
-                        'pending', 'unresolved', candidate_text, predecessor_operation_ids,
-                        candidate_blocks
+                        'pending', 'unresolved', candidate_text,
+                        -- A predecessor outside the copy stays applied in the source Proposal.
+                        ARRAY(SELECT predecessor FROM unnest(predecessor_operation_ids) AS predecessor
+                               WHERE predecessor = ANY($5::text[]::uuid[])),
+                        candidate_blocks, operation_kind
                    FROM storyos.proposal_operations
                   WHERE owner_user_id = $1::text::uuid
                     AND project_id = $2::text::uuid
@@ -315,7 +365,7 @@ pub(super) async fn place_proposal(
                 &proposal_id,
                 &revision_id,
                 &base_revision_id,
-                &facts.manuscript_block_id,
+                &placement_block_id,
                 &candidate,
             ],
         )

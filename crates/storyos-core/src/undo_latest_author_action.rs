@@ -34,9 +34,12 @@ pub enum AuthorUndoFrontierKind {
         /// The Acceptance split its candidate into new Blocks (ADR 0106). A Reversal Proposal changes
         /// the text of Blocks and cannot remove them.
         split_added_blocks: bool,
-        /// The Proposal has a removal Operation that this or an earlier Acceptance applied
-        /// (ADR 0116). Author Undo does not restore a removed Block yet.
-        removal_applied: bool,
+        /// The Acceptance removed Blocks (ADR 0116). A Reversal Proposal cannot add them again.
+        removed_blocks: bool,
+        /// The Acceptance removed a Block, and the ordered member Blocks of the prior Revision are
+        /// not the ordered Blocks of its payload, so the compensation cannot restore each Block
+        /// with its Block ID and its place.
+        prior_members_mismatch: bool,
     },
     ReversibleStructureTransition,
     Barrier,
@@ -103,25 +106,25 @@ pub fn undo_latest_author_action(
             resulting_revision_id,
             prior_evidence_usable,
             split_added_blocks,
-            removal_applied,
+            removed_blocks,
+            prior_members_mismatch,
         } => {
             if command.current_head_revision_id != command.expected_head_revision_id {
                 return TransitionOutcome::Conflicted(
                     UndoLatestAuthorActionConflict::WrongTargetHead,
                 );
             }
-            if *removal_applied {
-                return TransitionOutcome::Refused(
-                    UndoLatestAuthorActionUnavailable::SourceUnavailable,
-                );
-            }
             let restores_acceptance =
                 command.current_head_lineage_revision_id == *resulting_revision_id;
-            if restores_acceptance && *prior_evidence_usable {
+            if restores_acceptance && *prior_evidence_usable && !*prior_members_mismatch {
                 TransitionOutcome::Applied(UndoLatestAuthorActionApplied::Compensated {
                     source_sequence: frontier.sequence,
                 })
-            } else if !restores_acceptance && *prior_evidence_usable && !*split_added_blocks {
+            } else if !restores_acceptance
+                && *prior_evidence_usable
+                && !*split_added_blocks
+                && !*removed_blocks
+            {
                 TransitionOutcome::Applied(UndoLatestAuthorActionApplied::ReversalRequired {
                     source_sequence: frontier.sequence,
                 })

@@ -218,6 +218,11 @@ impl Fixture {
         )
     }
 
+    /// Makes `head` the Chapter head that the Author Edits of the fixture expect.
+    pub(crate) fn expect_head(&mut self, head: String) {
+        self.head = head;
+    }
+
     /// The id of Block `index` of the fixture head.
     pub(crate) fn block(&self, index: usize) -> &str {
         &self.blocks[index]
@@ -315,8 +320,9 @@ impl Fixture {
         let row = admin
             .query_one(
                 "SELECT manuscript_block_id::text, candidate_text FROM storyos.proposal_operations
-                  WHERE operation_id = $1::text::uuid",
-                &[&target.operation_id],
+                  WHERE operation_id = $1::text::uuid
+                  ORDER BY proposal_id = $2::text::uuid DESC LIMIT 1",
+                &[&target.operation_id, &target.proposal_id],
             )
             .await
             .unwrap();
