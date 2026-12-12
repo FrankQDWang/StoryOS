@@ -1,0 +1,16 @@
+[
+  {
+    "at": "2026-12-12T05:31:27.20827+00:00",
+    "model_attempt_id": "01a268bc-1866-7c50-abe8-563798aa33a1",
+    "response_reference": "resp_021797053487322f26f2bf9e9f172bf9415d854b9ed58d64d224b",
+    "dispatch_state": "settled",
+    "rejection": null,
+    "decision": "tool_request",
+    "mapping": "storyos.volcengine-agent-plan.responses.create.v18",
+    "registration": "018f0000-0000-7001-8000-00000000fa33",
+    "input_tokens": 5769,
+    "output_tokens": 134,
+    "file": "wire/P1-A-M1.json",
+    "effort": "medium"
+  }
+]

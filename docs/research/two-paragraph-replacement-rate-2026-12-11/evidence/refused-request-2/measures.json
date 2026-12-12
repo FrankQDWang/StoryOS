@@ -1,0 +1,65 @@
+{
+  "runs": [
+    {
+      "label": "P1-A",
+      "status": "refused",
+      "run_id": "01a268b7-a184-7aa0-92f6-d25b4025f35f",
+      "requests": 1,
+      "tool_choices": [
+        "required"
+      ],
+      "calls": [
+        []
+      ],
+      "finish_position": null,
+      "answer": null,
+      "answer_characters": null,
+      "texts_beside_finish": [],
+      "candidate_texts": [],
+      "answer_repeats_candidate_characters": null,
+      "propose_edit_calls": [],
+      "propose_edit_items": [],
+      "answer_repeats_refused_candidate_characters": null,
+      "output_tokens": [
+        null
+      ],
+      "input_tokens": [
+        null
+      ],
+      "acceptance": null,
+      "subruns": [],
+      "times_ms": {
+        "first_preview": null,
+        "first_result": null,
+        "settled": 242,
+        "first_result_to_settled": null
+      }
+    }
+  ],
+  "timeline": [
+    {
+      "label": "A",
+      "repetition": 1,
+      "project_id": "01a268b7-a083-7ae1-85b3-917c681e8066",
+      "run_id": "01a268b7-a184-7aa0-92f6-d25b4025f35f",
+      "text": "把本章正文整段换成下面两段，原样照写，不要别的改动。第一段：雨还在下。第二段：门外有人敲门。",
+      "sent_at": "2026-12-12T05:26:34.625Z",
+      "first_preview_ms": null,
+      "first_result_ms": null,
+      "settled_ms": 242,
+      "status": "refused",
+      "results": [],
+      "attempts": [
+        {
+          "model_attempt_id": "01a268b7-a1b1-71f1-b65a-7438bd5d68d4",
+          "decision_position": 0,
+          "attempt_role": "decision",
+          "seen_ms": 66,
+          "first_text_ms": null,
+          "first_answer_argument_ms": null,
+          "settled_ms": 238
+        }
+      ]
+    }
+  ]
+}

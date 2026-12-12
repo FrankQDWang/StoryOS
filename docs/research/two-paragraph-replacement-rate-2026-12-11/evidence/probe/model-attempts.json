@@ -1,0 +1,44 @@
+[
+  {
+    "model_attempt_id": "01a268bc-1866-7c50-abe8-563798aa33a1",
+    "run_id": "01a268bc-1836-7fa3-9ac1-b3fa65c33d05",
+    "run_kind": "author",
+    "model_registration_revision": "018f0000-0000-7001-8000-00000000fa33",
+    "decision_position": 0,
+    "attempt_role": "decision",
+    "dispatch_state": "settled",
+    "mapping_revision": "storyos.volcengine-agent-plan.responses.create.v18",
+    "response_reference": "resp_021797053487322f26f2bf9e9f172bf9415d854b9ed58d64d224b",
+    "usage": {
+      "kind": "reported",
+      "input_tokens": 5769,
+      "output_tokens": 134
+    },
+    "rejection": null,
+    "decision": {
+      "kind": "tool_request",
+      "call_ids": [
+        "call_zbf7t6c7kq0q4lt0rwruhr2h"
+      ],
+      "selected": true,
+      "decision_id": "01a268bc-2709-7071-8e1b-748af92cdb87",
+      "authoritative": false,
+      "advances_continuation": false
+    },
+    "items": [
+      {
+        "name": "propose_edit",
+        "role": "tool",
+        "text": null,
+        "phase": "complete",
+        "state": "complete",
+        "call_id": "call_zbf7t6c7kq0q4lt0rwruhr2h",
+        "item_id": "fc_02179705348931800000000000000000000ffffac19290d32fa79",
+        "refusal": null,
+        "summary": null,
+        "arguments": "{\"changes\": [{\"block_id\": \"01a268bc-1759-7f00-aa28-b5e865db5efb\", \"candidate_text\": \"雨还在下。\\n门外有人敲门。\", \"explanation\": \"按要求将本章正文整段替换为指定的两段，原样照写，不做其他改动。\"}], \"summary\": \"将第一章正文整段替换为作者指定的两段文字。\"}",
+        "native_type": "function_call"
+      }
+    ]
+  }
+]

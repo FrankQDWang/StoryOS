@@ -1,0 +1,59 @@
+{
+  "author_message": "把本章正文整段换成下面两段，原样照写，不要别的改动。第一段：雨还在下。第二段：门外有人敲门。",
+  "chapter_id": "01a268b4-ad6f-70a2-9073-136fe9ea8f19",
+  "context": [
+    {
+      "content": "把本章正文整段换成下面两段，原样照写，不要别的改动。第一段：雨还在下。第二段：门外有人敲门。",
+      "source_class": "author_instruction"
+    },
+    {
+      "content": "傍晚的临水街很安静，茶馆的灯一盏一盏亮起来。\n沈知遥把最后一壶茶端给窗边的客人。\n她回到柜台后面，开始数今天的铜钱。",
+      "source_class": "working_target"
+    },
+    {
+      "content": "{\"description\":\"核对前后矛盾：把当前章节（或你选中的文字）与前面的章节和记忆逐项对照，列出人物、时间、地点、物件、情节上的矛盾及出处。只报告，不改稿。\",\"name\":\"conflict-check\"}\n{\"description\":\"局部去机器腔：只挑出本章最明显的几处（默认最多 5 处）机器腔，逐段给出改法，其余文字不动。每处改动都是一条可单独接受、修改或拒绝的建议。\",\"name\":\"local-revision\"}\n{\"description\":\"先对齐再动笔：写新场景之前，先用几行说清这场戏要做什么、谁的视角、冲突、转折和结尾，等你确认后再写。只在你要求先对思路时使用。\",\"name\":\"scene-brief\"}",
+      "source_class": "skill_catalog"
+    },
+    {
+      "content": "{\"volume\":\"第一卷\"}\n[1,58,\"第一章 雨夜\",\"current\"]",
+      "source_class": "chapter_list"
+    }
+  ],
+  "declared_targets": [
+    {
+      "block_id": "01a268b4-ad73-75b2-a2e3-d49d1dade7f4",
+      "kind": "chapter_block"
+    },
+    {
+      "block_id": "018f0000-0000-7001-8000-81da5ca5000c",
+      "kind": "chapter_block"
+    },
+    {
+      "block_id": "018f0000-0000-7001-8000-81da5ca5000d",
+      "kind": "chapter_block"
+    }
+  ],
+  "mapping_revision": "storyos.host-fake.mapping.v2",
+  "reasoning": {
+    "effort": "medium"
+  },
+  "tool_choice": "required",
+  "tool_outputs": [],
+  "tools": [
+    "web_search",
+    "web_fetch",
+    "propose_edit",
+    "submit_research",
+    "read_tool_result",
+    "load_skill",
+    "read_skill_resource",
+    "read_chapter",
+    "search_manuscript",
+    "write_memory",
+    "read_memory_entry",
+    "search_memory",
+    "update_plan",
+    "start_subrun",
+    "finish"
+  ]
+}

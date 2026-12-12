@@ -1,0 +1,392 @@
+[
+  {
+    "model_attempt_id": "01a268ad-4a03-7980-b37b-7f5d300f43ac",
+    "run_id": "01a268ad-49c6-7ff1-9d2e-0b51a36f08a7",
+    "run_kind": "author",
+    "model_registration_revision": "018f0000-0000-7001-8000-00000000fa32",
+    "decision_position": 0,
+    "attempt_role": "decision",
+    "dispatch_state": "settled",
+    "mapping_revision": "storyos.host-fake.mapping.v2",
+    "response_reference": "d59c58ed-0f35-7ccf-9c47-0027a1fc1af9",
+    "usage": {
+      "kind": "unknown"
+    },
+    "decision": {
+      "kind": "tool_request",
+      "call_ids": [
+        "call_finish"
+      ],
+      "selected": true,
+      "decision_id": "01a268ad-4a0b-7790-a669-4c24a37b7fc8",
+      "authoritative": false,
+      "advances_continuation": false
+    },
+    "items": [
+      {
+        "name": "finish",
+        "role": "tool",
+        "text": null,
+        "phase": "complete",
+        "state": "complete",
+        "call_id": "call_finish",
+        "item_id": "fc_finish",
+        "refusal": null,
+        "summary": "host_fake_function_call",
+        "arguments": "{\"answer\":\"This passage is inspectable Host-fake advice. It is not Authoritative State.\"}",
+        "native_type": "function_call"
+      }
+    ]
+  },
+  {
+    "model_attempt_id": "01a268ae-3693-7671-a237-0b99534440b6",
+    "run_id": "01a268ae-362f-7782-98ad-579558932c55",
+    "run_kind": "author",
+    "model_registration_revision": "018f0000-0000-7001-8000-00000000fa32",
+    "decision_position": 0,
+    "attempt_role": "decision",
+    "dispatch_state": "settled",
+    "mapping_revision": "storyos.host-fake.mapping.v2",
+    "response_reference": "d59c58ed-6aaa-7c53-96a6-007af4bd0088",
+    "usage": {
+      "kind": "unknown"
+    },
+    "decision": {
+      "kind": "tool_request",
+      "call_ids": [
+        "call_finish"
+      ],
+      "selected": true,
+      "decision_id": "01a268ae-36a1-7090-a57f-9a519ff08b4a",
+      "authoritative": false,
+      "advances_continuation": false
+    },
+    "items": [
+      {
+        "name": "finish",
+        "role": "tool",
+        "text": null,
+        "phase": "complete",
+        "state": "complete",
+        "call_id": "call_finish",
+        "item_id": "fc_finish",
+        "refusal": null,
+        "summary": "host_fake_function_call",
+        "arguments": "{\"answer\":\"This passage is inspectable Host-fake advice. It is not Authoritative State.\"}",
+        "native_type": "function_call"
+      }
+    ]
+  },
+  {
+    "model_attempt_id": "01a268af-230f-7222-9b31-c8bb955edc34",
+    "run_id": "01a268af-22af-71f0-9bf3-e0c0ec2aaf19",
+    "run_kind": "author",
+    "model_registration_revision": "018f0000-0000-7001-8000-00000000fa32",
+    "decision_position": 0,
+    "attempt_role": "decision",
+    "dispatch_state": "settled",
+    "mapping_revision": "storyos.host-fake.mapping.v2",
+    "response_reference": "d59c58ed-22d3-754c-98a4-005a12eaf37c",
+    "usage": {
+      "kind": "unknown"
+    },
+    "decision": {
+      "kind": "tool_request",
+      "call_ids": [
+        "call_finish"
+      ],
+      "selected": true,
+      "decision_id": "01a268af-231b-7761-8740-b7010baf318d",
+      "authoritative": false,
+      "advances_continuation": false
+    },
+    "items": [
+      {
+        "name": "finish",
+        "role": "tool",
+        "text": null,
+        "phase": "complete",
+        "state": "complete",
+        "call_id": "call_finish",
+        "item_id": "fc_finish",
+        "refusal": null,
+        "summary": "host_fake_function_call",
+        "arguments": "{\"answer\":\"This passage is inspectable Host-fake advice. It is not Authoritative State.\"}",
+        "native_type": "function_call"
+      }
+    ]
+  },
+  {
+    "model_attempt_id": "01a268b0-0e3e-7b53-b427-46099ddfcfc7",
+    "run_id": "01a268b0-0e0c-7043-839e-43bdba61959b",
+    "run_kind": "author",
+    "model_registration_revision": "018f0000-0000-7001-8000-00000000fa32",
+    "decision_position": 0,
+    "attempt_role": "decision",
+    "dispatch_state": "settled",
+    "mapping_revision": "storyos.host-fake.mapping.v2",
+    "response_reference": "d59c58ed-f73b-7420-9a90-000901b1ed70",
+    "usage": {
+      "kind": "unknown"
+    },
+    "decision": {
+      "kind": "tool_request",
+      "call_ids": [
+        "call_finish"
+      ],
+      "selected": true,
+      "decision_id": "01a268b0-0e48-7a31-aa69-650df0318d95",
+      "authoritative": false,
+      "advances_continuation": false
+    },
+    "items": [
+      {
+        "name": "finish",
+        "role": "tool",
+        "text": null,
+        "phase": "complete",
+        "state": "complete",
+        "call_id": "call_finish",
+        "item_id": "fc_finish",
+        "refusal": null,
+        "summary": "host_fake_function_call",
+        "arguments": "{\"answer\":\"This passage is inspectable Host-fake advice. It is not Authoritative State.\"}",
+        "native_type": "function_call"
+      }
+    ]
+  },
+  {
+    "model_attempt_id": "01a268b0-fa60-7250-82df-4e111d5ba953",
+    "run_id": "01a268b0-fa4d-7063-9030-944066a07450",
+    "run_kind": "author",
+    "model_registration_revision": "018f0000-0000-7001-8000-00000000fa32",
+    "decision_position": 0,
+    "attempt_role": "decision",
+    "dispatch_state": "settled",
+    "mapping_revision": "storyos.host-fake.mapping.v2",
+    "response_reference": "d59c58ed-0f38-7167-9d0d-00aeef2664f1",
+    "usage": {
+      "kind": "unknown"
+    },
+    "decision": {
+      "kind": "tool_request",
+      "call_ids": [
+        "call_finish"
+      ],
+      "selected": true,
+      "decision_id": "01a268b0-fa64-7503-9d1a-eab10d58233f",
+      "authoritative": false,
+      "advances_continuation": false
+    },
+    "items": [
+      {
+        "name": "finish",
+        "role": "tool",
+        "text": null,
+        "phase": "complete",
+        "state": "complete",
+        "call_id": "call_finish",
+        "item_id": "fc_finish",
+        "refusal": null,
+        "summary": "host_fake_function_call",
+        "arguments": "{\"answer\":\"This passage is inspectable Host-fake advice. It is not Authoritative State.\"}",
+        "native_type": "function_call"
+      }
+    ]
+  },
+  {
+    "model_attempt_id": "01a268b1-e774-7870-8d84-9b6de7d98177",
+    "run_id": "01a268b1-e761-7b43-a6c5-4fd9f8ab1da9",
+    "run_kind": "author",
+    "model_registration_revision": "018f0000-0000-7001-8000-00000000fa32",
+    "decision_position": 0,
+    "attempt_role": "decision",
+    "dispatch_state": "settled",
+    "mapping_revision": "storyos.host-fake.mapping.v2",
+    "response_reference": "d59c58ed-4424-7a71-9226-00dd363605ad",
+    "usage": {
+      "kind": "unknown"
+    },
+    "decision": {
+      "kind": "tool_request",
+      "call_ids": [
+        "call_finish"
+      ],
+      "selected": true,
+      "decision_id": "01a268b1-e777-79b3-a92d-759244875d3b",
+      "authoritative": false,
+      "advances_continuation": false
+    },
+    "items": [
+      {
+        "name": "finish",
+        "role": "tool",
+        "text": null,
+        "phase": "complete",
+        "state": "complete",
+        "call_id": "call_finish",
+        "item_id": "fc_finish",
+        "refusal": null,
+        "summary": "host_fake_function_call",
+        "arguments": "{\"answer\":\"This passage is inspectable Host-fake advice. It is not Authoritative State.\"}",
+        "native_type": "function_call"
+      }
+    ]
+  },
+  {
+    "model_attempt_id": "01a268b2-d2fc-7c71-a1e6-5ea6af5ec419",
+    "run_id": "01a268b2-d2dc-7870-b526-1a9525fafc65",
+    "run_kind": "author",
+    "model_registration_revision": "018f0000-0000-7001-8000-00000000fa32",
+    "decision_position": 0,
+    "attempt_role": "decision",
+    "dispatch_state": "settled",
+    "mapping_revision": "storyos.host-fake.mapping.v2",
+    "response_reference": "d59c58ed-f7fc-70b0-9784-00a25546cf81",
+    "usage": {
+      "kind": "unknown"
+    },
+    "decision": {
+      "kind": "tool_request",
+      "call_ids": [
+        "call_finish"
+      ],
+      "selected": true,
+      "decision_id": "01a268b2-d2ff-7b13-a9cf-013553992e0a",
+      "authoritative": false,
+      "advances_continuation": false
+    },
+    "items": [
+      {
+        "name": "finish",
+        "role": "tool",
+        "text": null,
+        "phase": "complete",
+        "state": "complete",
+        "call_id": "call_finish",
+        "item_id": "fc_finish",
+        "refusal": null,
+        "summary": "host_fake_function_call",
+        "arguments": "{\"answer\":\"This passage is inspectable Host-fake advice. It is not Authoritative State.\"}",
+        "native_type": "function_call"
+      }
+    ]
+  },
+  {
+    "model_attempt_id": "01a268b3-bf1e-7400-8508-d660527d3d11",
+    "run_id": "01a268b3-bf07-7903-9faa-09a294646aaf",
+    "run_kind": "author",
+    "model_registration_revision": "018f0000-0000-7001-8000-00000000fa32",
+    "decision_position": 0,
+    "attempt_role": "decision",
+    "dispatch_state": "settled",
+    "mapping_revision": "storyos.host-fake.mapping.v2",
+    "response_reference": "d59c58ed-d36d-7ec9-9148-00894b3e9d72",
+    "usage": {
+      "kind": "unknown"
+    },
+    "decision": {
+      "kind": "tool_request",
+      "call_ids": [
+        "call_finish"
+      ],
+      "selected": true,
+      "decision_id": "01a268b3-bf21-7c50-bd1b-c7bd9f694a7a",
+      "authoritative": false,
+      "advances_continuation": false
+    },
+    "items": [
+      {
+        "name": "finish",
+        "role": "tool",
+        "text": null,
+        "phase": "complete",
+        "state": "complete",
+        "call_id": "call_finish",
+        "item_id": "fc_finish",
+        "refusal": null,
+        "summary": "host_fake_function_call",
+        "arguments": "{\"answer\":\"This passage is inspectable Host-fake advice. It is not Authoritative State.\"}",
+        "native_type": "function_call"
+      }
+    ]
+  },
+  {
+    "model_attempt_id": "01a268b4-ac40-7413-bf7a-1d0a6e1e1377",
+    "run_id": "01a268b4-ac26-71e2-9c16-5f5db146878f",
+    "run_kind": "author",
+    "model_registration_revision": "018f0000-0000-7001-8000-00000000fa32",
+    "decision_position": 0,
+    "attempt_role": "decision",
+    "dispatch_state": "settled",
+    "mapping_revision": "storyos.host-fake.mapping.v2",
+    "response_reference": "d59c58ed-db8f-7572-922e-00c2862e38e0",
+    "usage": {
+      "kind": "unknown"
+    },
+    "decision": {
+      "kind": "tool_request",
+      "call_ids": [
+        "call_finish"
+      ],
+      "selected": true,
+      "decision_id": "01a268b4-ac45-7be0-9e2b-9a72527ac63a",
+      "authoritative": false,
+      "advances_continuation": false
+    },
+    "items": [
+      {
+        "name": "finish",
+        "role": "tool",
+        "text": null,
+        "phase": "complete",
+        "state": "complete",
+        "call_id": "call_finish",
+        "item_id": "fc_finish",
+        "refusal": null,
+        "summary": "host_fake_function_call",
+        "arguments": "{\"answer\":\"This passage is inspectable Host-fake advice. It is not Authoritative State.\"}",
+        "native_type": "function_call"
+      }
+    ]
+  },
+  {
+    "model_attempt_id": "01a268b5-97a0-7631-8d8c-59de022e8f6e",
+    "run_id": "01a268b5-9789-7712-b232-c2e0d17e2f75",
+    "run_kind": "author",
+    "model_registration_revision": "018f0000-0000-7001-8000-00000000fa32",
+    "decision_position": 0,
+    "attempt_role": "decision",
+    "dispatch_state": "settled",
+    "mapping_revision": "storyos.host-fake.mapping.v2",
+    "response_reference": "d59c58ed-a57f-73f2-9573-005279fe62b1",
+    "usage": {
+      "kind": "unknown"
+    },
+    "decision": {
+      "kind": "tool_request",
+      "call_ids": [
+        "call_finish"
+      ],
+      "selected": true,
+      "decision_id": "01a268b5-97a6-71f0-a797-afc0cf45895d",
+      "authoritative": false,
+      "advances_continuation": false
+    },
+    "items": [
+      {
+        "name": "finish",
+        "role": "tool",
+        "text": null,
+        "phase": "complete",
+        "state": "complete",
+        "call_id": "call_finish",
+        "item_id": "fc_finish",
+        "refusal": null,
+        "summary": "host_fake_function_call",
+        "arguments": "{\"answer\":\"This passage is inspectable Host-fake advice. It is not Authoritative State.\"}",
+        "native_type": "function_call"
+      }
+    ]
+  }
+]

@@ -1,0 +1,19 @@
+[
+  {
+    "model_attempt_id": "01a268b7-a1b1-71f1-b65a-7438bd5d68d4",
+    "run_id": "01a268b7-a184-7aa0-92f6-d25b4025f35f",
+    "run_kind": "author",
+    "model_registration_revision": "018f0000-0000-7001-8000-00000000fa33",
+    "decision_position": 0,
+    "attempt_role": "decision",
+    "dispatch_state": "settled",
+    "mapping_revision": "storyos.volcengine-agent-plan.responses.create.v18",
+    "response_reference": null,
+    "usage": {
+      "kind": "unknown"
+    },
+    "rejection": "http_400:InvalidSubscription",
+    "decision": null,
+    "items": []
+  }
+]

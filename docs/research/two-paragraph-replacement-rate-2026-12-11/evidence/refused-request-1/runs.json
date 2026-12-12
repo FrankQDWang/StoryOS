@@ -1,0 +1,30 @@
+[
+  {
+    "owner_user_id": "018f0000-0000-7001-8000-000000000001",
+    "project_id": "01a268b6-1bf2-7662-9d89-e75d6887d0a9",
+    "run_id": "01a268b6-1cf1-7e91-a8a4-2bf922e35f14",
+    "project_agent_id": "01a268b6-1cf1-7e91-a8a4-2c078743ad5c",
+    "conversation_id": "01a268b6-1cf1-7e91-a8a4-2bef768da986",
+    "memory_settings_revision": "01a268b6-1cf9-71b0-9506-b1f9b1d36325",
+    "grant_id": "01a268b6-1c34-7ef1-ac11-d8ac940beccc",
+    "project_model_use_binding_revision": "01a268b6-1c34-7ef1-ac11-d8b7aebe88e2",
+    "chapter_id": "01a268b6-1c4d-7ce1-aa90-7dc4aee04c32",
+    "author_message": "把本章正文整段换成下面两段，原样照写，不要别的改动。第一段：雨还在下。第二段：门外有人敲门。",
+    "status": "refused",
+    "receipt_id": "01a268b6-1cf1-7e91-a8a4-2c334ae692b6",
+    "claim_generation": 1,
+    "fence_token": 1,
+    "lease_expires_at": null,
+    "wakeup_pending": false,
+    "settlement": {
+      "kind": "execution_refused",
+      "capability": "destination_refused"
+    },
+    "predecessor_run_id": null,
+    "active_decision_position": 0,
+    "model_registration_revision": "018f0000-0000-7001-8000-00000000fa33",
+    "project_instruction_revision_id": null,
+    "run_kind": "author",
+    "reasoning_effort": "medium"
+  }
+]

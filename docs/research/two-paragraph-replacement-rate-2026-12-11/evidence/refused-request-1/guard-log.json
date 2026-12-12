@@ -1,0 +1,16 @@
+[
+  {
+    "at": "2026-12-12T05:24:55.162667+00:00",
+    "kind": "run",
+    "ref": "01a268b6-1cf1-7e91-a8a4-2bf922e35f14",
+    "role": "author",
+    "position": null
+  },
+  {
+    "at": "2026-12-12T05:24:55.206767+00:00",
+    "kind": "model",
+    "ref": "01a268b6-1d24-73f1-8cda-26f3dfb18aac",
+    "role": "decision",
+    "position": 0
+  }
+]
