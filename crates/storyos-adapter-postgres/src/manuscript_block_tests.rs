@@ -58,6 +58,38 @@ fn paragraph(id: &str, text: &str) -> ManuscriptBlock {
 }
 
 #[test]
+fn one_paragraph_reads_back_as_its_text_through_canonical_bytes() {
+    let payload_text = |blocks: &[ManuscriptBlock]| {
+        let encoded = persist_canonical_bytes(blocks);
+        assert!(parse_versioned_payload(&encoded).is_some());
+        encoded
+    };
+    let two = [paragraph(SECOND_BLOCK, "a"), paragraph(THIRD_BLOCK, "b")];
+    let texts = [
+        "Hello".to_owned(),
+        String::new(),
+        payload_text(&two),
+        payload_text(&[ManuscriptBlock {
+            block_kind: ManuscriptBlockKind::Heading,
+            ..paragraph(EXISTING_BLOCK, "Inner")
+        }]),
+    ];
+    let mut stored = Vec::new();
+    for text in &texts {
+        let blocks = vec![paragraph(EXISTING_BLOCK, text)];
+        let encoded = persist_canonical_bytes(&blocks);
+        assert_eq!(
+            blocks_from_stored_payload(&encoded, &[EXISTING_BLOCK.to_owned()]),
+            blocks
+        );
+        stored.push(encoded == *text);
+    }
+
+    // A text that the reader cannot take as a versioned payload stays the raw text.
+    assert_eq!(stored, [true, true, false, false]);
+}
+
+#[test]
 fn legacy_payload_with_one_member_upgrades_that_block() {
     assert_eq!(
         blocks_from_stored_payload(

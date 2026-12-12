@@ -281,3 +281,7 @@ mod removal_tests;
 #[cfg(test)]
 #[path = "agent_run_propose_removal_undo_tests.rs"]
 mod removal_undo_tests;
+
+#[cfg(test)]
+#[path = "manuscript_one_paragraph_payload_tests.rs"]
+mod one_paragraph_payload_tests;
