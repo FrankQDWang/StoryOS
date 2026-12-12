@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 
 import type { EditorReadyState, ProjectActivityEvent } from "./editor-types.ts";
 import {
+  activityStartingPlace,
   consumeOwnedProjectActivity,
   type ActivityTabPosition,
   type ProjectActivitySyncResult,
@@ -40,9 +41,12 @@ export function ProjectActivityStatus({
   useEffect(() => {
     if (workspace === undefined) return;
     const controller = new AbortController();
-    void consumeOwnedProjectActivity(workspace, {
-      baseUrl, fetchImpl, signal: controller.signal, tab: place.current,
-    }).then((next) => {
+    // The tab takes its starting place before its first request, and keeps it also when a switch stops that read.
+    const placed = place.current !== undefined ? Promise.resolve(place.current)
+      : activityStartingPlace(workspace).then((start) => place.current ??= start);
+    void placed.then((tab) => consumeOwnedProjectActivity(workspace, {
+      baseUrl, fetchImpl, signal: controller.signal, tab,
+    })).then((next) => {
       if (controller.signal.aborted) return;
       setResult(next);
       if (next.kind === "unavailable") onUnavailableRef.current();

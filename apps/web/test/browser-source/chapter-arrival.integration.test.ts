@@ -405,6 +405,31 @@ it("gives the copies a Run event that another tab stored first, after a Chapter 
   expect(stays).toBe(1);
 });
 
+// The tab takes its place before the first Activity read. A switch stops that read, and the next editor part still reads
+// from that place (#2208).
+it("gives the copies a Run event that another tab stored while a Chapter switch stopped the first read", async () => {
+  const workspace = await openWorkspace((server) => { server.hold(ACTIVITY); });
+  await workspace.copy(CHAPTER_B);
+  await expect.poll(() => workspace.server.isHeld(ACTIVITY)).toBe(true);
+  const run = await runEvent();
+  workspace.server.activity = [run];
+  await storeAsOtherTab(workspace.journal, run);
+
+  workspace.button(CHAPTER_C).click();
+  await expect.poll(workspace.ready).toEqual({ title: "Chapter C", body: "Gamma", editable: true, alert: undefined });
+  await expect.poll(() => workspace.root.querySelector("[data-activity-last-event-id]")
+    ?.getAttribute("data-activity-last-event-id")).toBe("cursor-1");
+  workspace.server.release(ACTIVITY);
+  await expect.poll(() => workspace.server.answered.filter((name) => name === ACTIVITY).length).toBe(2);
+  const before = workspace.server.requests.length;
+  workspace.pointer(CHAPTER_B, true);
+  const stays = workspace.stay();
+  workspace.pointer(CHAPTER_B, false);
+
+  await expect.poll(() => workspace.server.requests.slice(before)).toEqual([openProposals(CHAPTER_B)]);
+  expect(stays).toBe(1);
+});
+
 it("keeps the fact of no open suggestion from the settled display of the Chapter that the tab leaves", async () => {
   const workspace = await openWorkspace();
   workspace.button(CHAPTER_B).click();

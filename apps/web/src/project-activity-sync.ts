@@ -115,7 +115,7 @@ export async function storedActivityStreamCursor(
 }
 
 /** The place of a tab at its first read: the stored cursor and the stored position, before the request. */
-async function startingPlace(workspace: EditorWorkspace): Promise<ActivityTabPosition> {
+export async function activityStartingPlace(workspace: EditorWorkspace): Promise<ActivityTabPosition> {
   const transaction = workspace.database.transaction(["metadata"], "readonly");
   const metadata = transaction.objectStore("metadata");
   const [cursor, ingest] = await Promise.all([
@@ -230,7 +230,7 @@ export async function consumeOwnedProjectActivity(workspace: EditorWorkspace, {
   tab?: ActivityTabPosition | undefined;
 }): Promise<ProjectActivitySyncResult> {
   const scope = workspace.partition.project_scope;
-  const place = tab ?? await startingPlace(workspace);
+  const place = tab ?? await activityStartingPlace(workspace);
   const cursor = place.cursor;
   try {
     const body = await activityStream({
