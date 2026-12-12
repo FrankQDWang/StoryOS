@@ -511,13 +511,25 @@ pub(crate) async fn record(
         .unwrap_or_else(|| "[]".to_owned());
     let stored: serde_json::Value = serde_json::from_str(&stored)
         .map_err(|error| CompleteAgentRunError::Unavailable(Box::new(error)))?;
+    // A terminal response settles the stream items (#2176). With no response, the stream items
+    // stay.
+    let mut settled = serde_json::json!({"items": stored});
+    match &observation {
+        Observation::Terminal(_) => {
+            crate::model_attempt_items::settle_record_items(&mut settled, &items, &items);
+        }
+        Observation::OutcomeUnknown { .. }
+        | Observation::NotSubmitted
+        | Observation::Rejected { .. } => {
+            crate::model_attempt_items::merge_record_items(&mut settled, &items);
+        }
+    }
     let row = client
         .query_one(
             "UPDATE storyos.model_attempts
                 SET dispatch_state = 'settled',
-                    payload = payload
-                      || jsonb_build_object('items', $4::text::jsonb, 'usage', $5::text::jsonb,
-                                            'observation', $6::text)
+                    payload = payload || $4::text::jsonb
+                      || jsonb_build_object('usage', $5::text::jsonb, 'observation', $6::text)
                       || CASE WHEN $7::text IS NULL THEN '{}'::jsonb
                               ELSE jsonb_build_object('response_reference', $7::text) END
               WHERE owner_user_id = $1::text::uuid AND project_id = $2::text::uuid
@@ -527,7 +539,7 @@ pub(crate) async fn record(
                 &claim.project_scope.owner_user_id.as_ref(),
                 &claim.project_scope.project_id.as_ref(),
                 &dispatch.model_attempt_id,
-                &crate::model_attempt_items::merge_items(stored, &items).to_string(),
+                &settled.to_string(),
                 &crate::agent_run_observation::encode_usage(usage).to_string(),
                 &observation_kind(&observation),
                 &reference,

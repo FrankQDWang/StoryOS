@@ -55,9 +55,63 @@ pub(crate) fn merge_items(committed: Value, events: &[NativeStreamItem]) -> Valu
     Value::Array(items)
 }
 
+/// Whether the original item ID of the stored item `item` is `item_id`.
+fn has_item_id(item: &Value, item_id: &str) -> bool {
+    stored_item(item)
+        .item_id
+        .is_some_and(|stored| stored.original() == item_id)
+}
+
+/// The item ID of `item` in its stored form, which `merge_items` compares.
+fn stored_item_id(item: &NativeStreamItem) -> Option<String> {
+    storable_text(Some(&item.item_id)).map(|(text, _)| text)
+}
+
 /// Merges `events` into the items of the stored Model Attempt record `record`.
 pub(crate) fn merge_record_items(record: &mut Value, events: &[NativeStreamItem]) {
     record["items"] = merge_items(record["items"].take(), events);
+}
+
+/// Settles the items of the stored Model Attempt record `record` with the terminal response, or
+/// the retrieved response (#2176). `response` is each item of the response, and `items` is the
+/// part of it that the record takes: a recovery keeps some calls out of it by its finish rule.
+/// A stream item whose original item ID `response` does not have moves to
+/// `unconfirmed_stream_items`: it stays as evidence, and a reader of `items` does not read it. So
+/// a request answers only the calls that the response confirms. The other stream items merge, as
+/// before, with `items` and with each response item outside `items` that replaces one of them and
+/// has no item of `items` with the same stored item ID.
+pub(crate) fn settle_record_items(
+    record: &mut Value,
+    items: &[NativeStreamItem],
+    response: &[NativeStreamItem],
+) {
+    let (kept, unconfirmed): (Vec<Value>, Vec<Value>) = match record["items"].take() {
+        Value::Array(items) => items,
+        Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_) | Value::Object(_) => {
+            Vec::new()
+        }
+    }
+    .into_iter()
+    .partition(|stored| {
+        response
+            .iter()
+            .any(|item| has_item_id(stored, &item.item_id))
+    });
+    let events: Vec<NativeStreamItem> = response
+        .iter()
+        .filter(|item| {
+            items.contains(item)
+                || (kept.iter().any(|stored| has_item_id(stored, &item.item_id))
+                    && !items
+                        .iter()
+                        .any(|other| stored_item_id(other) == stored_item_id(item)))
+        })
+        .cloned()
+        .collect();
+    record["items"] = merge_items(Value::Array(kept), &events);
+    if !unconfirmed.is_empty() {
+        record["unconfirmed_stream_items"] = Value::Array(unconfirmed);
+    }
 }
 
 pub(crate) fn encode_items(items: &[NativeStreamItem]) -> Value {

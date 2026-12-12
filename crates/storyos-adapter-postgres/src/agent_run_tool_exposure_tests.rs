@@ -253,20 +253,9 @@ async fn a_retrieved_call_of_an_unexposed_name_is_a_refused_call_and_the_run_con
                 Some("complete_selected".to_owned()),
                 Some("web_search".to_owned()),
             ),
-            // The provisional item of the lost stream stays before the retrieved call.
+            // The provisional item of the lost stream is not in the retrieved response, so it
+            // leaves the items (#2176).
             Some(json!([{
-                "item_id": "msg_01",
-                "role": "assistant",
-                "state": "provisional",
-                "phase": "provisional",
-                "text": "{\"kind\"",
-                "summary": null,
-                "call_id": null,
-                "arguments": null,
-                "refusal": null,
-                "native_type": null,
-                "name": null
-            }, {
                 "item_id": "fc_01",
                 "role": "tool",
                 "state": "complete",
