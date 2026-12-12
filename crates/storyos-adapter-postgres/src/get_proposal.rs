@@ -166,7 +166,8 @@ async fn read_operations(
 ) -> Result<Vec<ProposalOperationRecord>, ProjectReadError> {
     let rows = client
         .query(
-            "SELECT operation_id::text, manuscript_block_id::text, resolution, reservation_state, candidate_text
+            "SELECT operation_id::text, manuscript_block_id::text, resolution, reservation_state, candidate_text,
+                    operation_kind
                FROM storyos.proposal_operations
               WHERE owner_user_id = $1::text::uuid
                 AND project_id = $2::text::uuid
@@ -183,6 +184,12 @@ async fn read_operations(
     rows.into_iter()
         .map(|row| {
             Ok(ProposalOperationRecord {
+                kind: storyos_core::ProposalOperationKind::from_code(row.get(/*idx*/ 5))
+                    .ok_or_else(|| {
+                        ProjectReadError::unavailable(std::io::Error::other(
+                            "the Proposal Operation has an unknown kind",
+                        ))
+                    })?,
                 candidate_text: row.get(/*idx*/ 4),
                 operation_id: row.get(0),
                 manuscript_block_id: row.get(1),

@@ -306,9 +306,10 @@ async fn persist_applied_proposal(
             .execute(
                 "INSERT INTO storyos.proposal_operations
                    (owner_user_id, project_id, proposal_id, operation_id, manuscript_block_id,
-                    resolution, reservation_state, candidate_text, predecessor_operation_ids)
+                    resolution, reservation_state, candidate_text, predecessor_operation_ids,
+                    operation_kind)
                  VALUES ($1::text::uuid, $2::text::uuid, $3::text::uuid, $4::text::uuid,
-                         $5::text::uuid, 'pending', 'unresolved', $6, $7::text[]::uuid[])",
+                         $5::text::uuid, 'pending', 'unresolved', $6, $7::text[]::uuid[], $8)",
                 &[
                     &owner,
                     &project,
@@ -317,6 +318,8 @@ async fn persist_applied_proposal(
                     &target.block_id,
                     &operation_candidate,
                     &predecessors,
+                    &storyos_core::ProposalOperationKind::of_proposed_text(operation_candidate)
+                        .code(),
                 ],
             )
             .await

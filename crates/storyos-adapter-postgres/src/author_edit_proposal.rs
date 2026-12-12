@@ -1,6 +1,6 @@
 use crate::statement_cache::Client;
 use storyos_application::{ApplyAuthorEditCommand, AuthorEditError};
-use storyos_core::{AuthorEditPrimitive, CurrentOwnershipFacts};
+use storyos_core::{AuthorEditPrimitive, CurrentOwnershipFacts, ProposalOperationKind};
 
 use super::author_edit::author_edit_database_error;
 
@@ -49,7 +49,7 @@ pub(super) async fn load_chapter_proposal_heads(
                     operation.candidate_text, operation.manuscript_block_id::text,
                     revision.base_authoritative_revision_id::text, proposal.kind,
                     operation.operation_id::text, operation.resolution,
-                    operation.reservation_state
+                    operation.reservation_state, operation.operation_kind
                FROM storyos.proposals AS proposal
                JOIN storyos.proposal_heads AS head
                  ON (head.owner_user_id, head.project_id, head.proposal_id) =
@@ -92,6 +92,8 @@ pub(super) async fn load_chapter_proposal_heads(
                 && row.get::<_, Option<String>>(7).as_deref() == Some("pending")
                 && row.get::<_, Option<String>>(8).as_deref() == Some("unresolved")
                 && kind == "block_edit"
+                && ProposalOperationKind::from_code(row.get(9))
+                    .is_some_and(ProposalOperationKind::has_candidate)
         });
         if explicit_target {
             let candidate_text: String = row.get(2);

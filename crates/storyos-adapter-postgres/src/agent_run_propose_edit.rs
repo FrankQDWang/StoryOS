@@ -273,3 +273,7 @@ pub(crate) mod tests;
 #[cfg(test)]
 #[path = "agent_run_propose_edit_revise_tests.rs"]
 pub(crate) mod revise_tests;
+
+#[cfg(test)]
+#[path = "agent_run_propose_removal_tests.rs"]
+mod removal_tests;

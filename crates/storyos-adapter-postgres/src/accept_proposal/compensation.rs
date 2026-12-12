@@ -62,6 +62,7 @@ impl CompensationAdapter for AcceptanceCompensation {
             current_head_revision_id,
             prior_evidence_usable: false,
             split_added_blocks,
+            removal_applied: false,
             facts: None,
         };
         enrich(client, command, loaded).await.map(Some)
@@ -72,6 +73,7 @@ impl CompensationAdapter for AcceptanceCompensation {
             resulting_revision_id: evidence.resulting_revision_id.clone(),
             prior_evidence_usable: evidence.prior_evidence_usable,
             split_added_blocks: evidence.split_added_blocks,
+            removal_applied: evidence.removal_applied,
         }
     }
 
@@ -189,6 +191,8 @@ pub(crate) struct LoadedAcceptance {
     /// The resulting Revision has a Block that the prior Revision does not have: the split of the
     /// accepted candidate added it (ADR 0106).
     split_added_blocks: bool,
+    /// The Proposal has a removal Operation that this or an earlier Acceptance applied (ADR 0116).
+    removal_applied: bool,
     prior_payload_present: bool,
     facts: Option<AcceptanceFacts>,
 }
@@ -230,7 +234,12 @@ async fn enrich(
                              ARRAY[]::text[]),
                     current_envelope.payload_digest,
                     convert_from(current_payload.canonical_bytes, 'UTF8'),
-                    prior_envelope.payload_digest
+                    prior_envelope.payload_digest,
+                    EXISTS (SELECT 1 FROM storyos.proposal_operations AS operation
+                             WHERE (operation.owner_user_id, operation.project_id, operation.proposal_id) =
+                                   (acceptance.owner_user_id, acceptance.project_id, acceptance.proposal_id)
+                               AND operation.operation_kind = 'removal'
+                               AND operation.resolution = 'applied')
                FROM storyos.author_action_entries AS action
                JOIN storyos.domain_receipts AS receipt
                  ON (receipt.owner_user_id, receipt.project_id, receipt.receipt_id) =
@@ -301,6 +310,7 @@ async fn enrich(
     let current_envelope = row.get::<_, Option<String>>(/*idx*/ 8);
     let current_payload = row.get::<_, Option<String>>(/*idx*/ 9);
     let prior_envelope = row.get::<_, Option<String>>(/*idx*/ 10);
+    loaded.removal_applied = row.get(/*idx*/ 11);
     loaded.prior_evidence_usable = evidence_usable(
         client,
         command,

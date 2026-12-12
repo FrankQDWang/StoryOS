@@ -141,3 +141,54 @@ fn a_text_with_u0000_is_refused_and_other_control_characters_stay() {
         ]
     );
 }
+
+/// The empty candidate text of a Chapter block or a joinable block removes that block (ADR 0116).
+/// A pending candidate has no removal, and the other rules stay.
+#[test]
+fn an_empty_candidate_text_is_a_removal_of_a_chapter_block_only() {
+    let declared = [
+        declared("block-1", DeclaredTargetKind::ChapterBlock),
+        declared("block-2", DeclaredTargetKind::ChapterBlock),
+        declared("candidate", DeclaredTargetKind::PendingCandidate),
+        declared("below-1", DeclaredTargetKind::JoinableBlock { distance: 1 }),
+    ];
+    let removing = |changes: &[(&str, &str)]| {
+        ProposedEdit {
+            summary: "Shorter.".to_owned(),
+            changes: changes
+                .iter()
+                .map(|(block, text)| BlockChange {
+                    block_id: (*block).to_owned(),
+                    candidate_text: (*text).to_owned(),
+                    explanation: "Shorter.".to_owned(),
+                })
+                .collect(),
+        }
+        .validate(&declared)
+        .err()
+    };
+    let rule = |rule| Some(ProposeEditRefusal::Validation(rule));
+
+    assert_eq!(
+        [
+            removing(&[("block-1", ""), ("block-2", "")]),
+            removing(&[("block-1", ""), ("block-2", "Rain.")]),
+            removing(&[("block-1", ""), ("block-1", "")]),
+            removing(&[("block-1", ""), ("block-1", "Rain.")]),
+            removing(&[("other", "")]),
+            removing(&[("candidate", "")]),
+            removing(&[("candidate", "Rain."), ("below-1", "")]),
+            removing(&[("block-1", "\n")]),
+        ],
+        [
+            None,
+            None,
+            rule(ProseChangeRefusal::RepeatedBlock),
+            rule(ProseChangeRefusal::RepeatedBlock),
+            rule(ProseChangeRefusal::UndeclaredBlock),
+            rule(ProseChangeRefusal::EmptyCandidate),
+            None,
+            None,
+        ]
+    );
+}

@@ -24,6 +24,7 @@
         "candidate_text": "Guard the narrator voice in this passage.",
         "manuscript_block_id": "018f0000-0000-7001-8000-000000000b05",
         "operation_id": "018f0000-0000-7001-8000-000000000b04",
+        "operation_kind": "replacement",
         "reservation_state": "unresolved",
         "resolution": "pending"
       }

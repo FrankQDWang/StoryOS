@@ -673,6 +673,44 @@ test.each(["chapter", "collection"])("a %s reply that changes only the last targ
   } finally { await stopRealServer(started.server); }
 });
 
+// ADR 0116: getProposal gives the kind of each Operation, and one Acceptance splits a Block and removes another.
+test("a call that removes one Block and splits another opens one Proposal that removes the Block on Acceptance", async () => {
+  const started = await startServer();
+  try {
+    await drainLeftoverWork();
+    const ns = randomBytes(3).toString("hex");
+    const prepared = await prepare(started.baseUrl, id(`${ns}11`), "Removal reply", `${ns}2`);
+    const seeded = await seedTwoBlocks(started.baseUrl, prepared.fetchImpl, prepared.projectId, `${ns}3`);
+    const run = await admitPassages(started.baseUrl, prepared.fetchImpl, prepared.projectId, prepared.chapterId,
+      "Revise these passages: keep the voice. SCRIPT:split_first_remove_last", id(`${ns}41`));
+    const opened = await getProposal({ baseUrl: started.baseUrl, projectId: prepared.projectId,
+      fetchImpl: prepared.fetchImpl, proposalId: openedProposal(run) });
+    const [first, last] = opened.proposal.operations;
+    if (!first || !last) throw new Error("expected two Operations");
+    const request = acceptRequest(opened, [first.operation_id, last.operation_id], seeded.revisionId,
+      seeded.session.editor_session.editor_session_id, id(`${ns}51`));
+    const accepted = await challenged(started.baseUrl, prepared.fetchImpl, prepared.projectId, "POST",
+      "/api/v1/projects/{project_id}/proposals/{proposal_id}/acceptances", request.command_schema,
+      await digestAcceptProposal(request), id(`${ns}52`), (antiForgery) => acceptProposal({
+        baseUrl: started.baseUrl, projectId: prepared.projectId, proposalId: opened.proposal.proposal_id,
+        fetchImpl: prepared.fetchImpl, idempotencyKey: id(`${ns}52`), antiForgery, request }));
+    const after = await getChapter({ baseUrl: started.baseUrl, projectId: prepared.projectId,
+      chapterId: prepared.chapterId, fetchImpl: prepared.fetchImpl });
+    const blocks = after.chapter.current_revision.blocks;
+
+    assert.deepEqual(opened.proposal.operations.map(({ operation_kind, manuscript_block_id, candidate_text }) =>
+      ({ operation_kind, manuscript_block_id, candidate_text })), [
+      { operation_kind: "replacement", manuscript_block_id: first.manuscript_block_id,
+        candidate_text: `${PROSE}\nThe river rose.` },
+      { operation_kind: "removal", manuscript_block_id: seeded.secondBlockId, candidate_text: "" },
+    ]);
+    assert.equal(accepted.effect.kind, "applied");
+    assert.deepEqual(blocks.map(({ text }) => text), [PROSE, "The river rose."]);
+    assert.equal(blocks[0]!.manuscript_block_id, first.manuscript_block_id);
+    assert.ok(!blocks.some((block) => block.manuscript_block_id === seeded.secondBlockId));
+  } finally { await stopRealServer(started.server); }
+});
+
 // Each `propose_edit` call that the Host refuses, with the refusal label of its ToolCall. An incomplete call item is
 // not a function request, so it gives no ToolCall. No output can answer it, so its response does not advance the
 // continuation, and the Run ends with no Decision (ADR 0091).
@@ -680,6 +718,7 @@ test.each([
   ["duplicate_location", "advisory", "refused:repeated_block"],
   ["empty_locations", "advisory", "refused:no_change"],
   ["malformed_locations", "advisory", "refused:empty_explanation"],
+  ["remove_unexplained", "advisory", "refused:empty_explanation"],
   ["undeclared_location", "advisory", "refused:undeclared_block"],
   ["oversized_explanation", "advisory", "refused:oversized_text"],
   ["incomplete", "absent", null],
