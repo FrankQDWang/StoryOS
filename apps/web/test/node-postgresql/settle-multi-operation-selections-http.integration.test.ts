@@ -301,11 +301,13 @@ test("ordinary clarification keeps the Conversation and resolves fresh targets w
     const conversation = { kind: "existing", conversation_id: question.conversation_id } as const;
     const first = await admitPassages(started.baseUrl, fetchImpl, projectId, chapterId,
       "Rewrite the first paragraph of chapter 2", id(`${ns}82`), undefined, true, undefined, conversation);
-    assert.deepEqual(first.context.passage_targets, [target.targets[1]]);
+    // Named paragraphs are context: the targets keep each open Block of the Current Chapter first (ADR 0117).
+    assert.deepEqual(first.context.passage_targets, [target.targets[0], target.targets[1]]);
     if (first.decision.kind !== "prose_change" || first.decision.continuation.kind !== "present") throw new Error("expected resolved Decision");
     const second = await admitPassages(started.baseUrl, fetchImpl, projectId, chapterId,
       "Rewrite paragraph 2 of this chapter", id(`${ns}83`), undefined, true, undefined, conversation);
-    assert.deepEqual(second.context.passage_targets, [{ ...target.targets[0], manuscript_block_ids: [target.targets[0]!.manuscript_block_ids[1]] }]);
+    // The first Run holds each Block of the Current Chapter, so its target has no open Block.
+    assert.deepEqual(second.context.passage_targets, [{ ...target.targets[0], manuscript_block_ids: [] }]);
     // The first RunStep of the Run continues from the decision of the prior Run (ADR 0091).
     const secondStep = await inspectFirstRunStep(started.baseUrl, { projectId, fetchImpl }, second.run_id);
     if (secondStep.model_attempt.kind !== "present") throw new Error("expected actual Attempt");

@@ -1,6 +1,6 @@
 # Make the Exact Selection References of a Message the Working Target
 
-A request worked on the Current Chapter, and a click in a pending Proposal candidate made that candidate the Working Target by the caret, which the author did not ask for and which went stale after a resolve. The author adds exact text ranges of Chapter text or of a pending candidate to a message or a steering input, and these Selection References with the Current Chapter are the Working Target of the Run. The model must get the exact selected text, so a reference holds an exact range and not only paragraphs, and the Host reads that text from the base Revision or the candidate revision and not from the client.
+A request worked on the Current Chapter, and a click in a pending Proposal candidate made that candidate the Working Target by the caret, which the author did not ask for and which went stale after a resolve. The author adds exact text ranges of Chapter text or of a pending candidate to a message or a steering input, and these Selection References with the Current Chapter are the Working Target of the Run. Since ADR 0117, a reference is context only: it does not choose the Blocks that the model can change, and the section `Target blocks` of the request lists only the Blocks of the Current Chapter. The model must get the exact selected text, so a reference holds an exact range and not only paragraphs, and the Host reads that text from the base Revision or the candidate revision and not from the client.
 
 ## Considered options
 
