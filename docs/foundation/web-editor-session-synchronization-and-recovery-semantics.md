@@ -89,7 +89,7 @@ At a load, the stored Editor Session of a tab can have a base that is not the
 Chapter that the Server reads now, because another Editor Session wrote. When
 the Journal partition of the stored Session has no open work, the load opens a
 new Editor Session, as a new tab does. The check uses the rule of the working
-set (ADR 0036). Open work is a record that no closed group covers, a group that
+set (ADR 0036, ADR 0118). Open work is a record that no closed group covers, a group that
 has no payload collection and is not closed, a decision flight, an unresolved
 Withdrawal, or a retained recovery row. A closed group has no outcome query and
 no reconciliation, and it is one of these:
@@ -101,6 +101,7 @@ no reconciliation, and it is one of these:
   targets that Proposal Revision.
 
 A zero-authority group of another Chapter that a record follows is open work. A
+group is also open work while a later record that no group covers follows it. A
 conflicted or refused Author Edit is open work, because the Server does not
 have its text. A Delete Chapter that leaves a Current Chapter moves the Server
 base of each Editor Session on the removed Chapter to a later Snapshot. When the Server base of the stored Session

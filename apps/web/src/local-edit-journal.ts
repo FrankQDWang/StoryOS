@@ -1021,6 +1021,12 @@ function closedJournalGroup(snapshot: ValidatedJournalSnapshot, base: EditorBase
     // A group that the author kept for manual re-entry stays: its recovery row needs it.
     if (settlement.kind !== "unsettled" && !kept.has(group.covered_sequence_range.first)
       && closedByRemoval(snapshot, group.frozen_request_body.chapter_id, group.covered_sequence_range.last)) return true;
+    // A later record that no group covers and that follows the group binds what the group gives (#2233).
+    if (later.some((record) => record.follows_submission_group !== undefined
+      && !snapshot.covered.has(record.local_intent_sequence)
+      && groupBeforeRun(record, snapshot)?.group?.journal_submission_group_id === group.journal_submission_group_id)) {
+      return false;
+    }
     // A collected applied group after it in the prefix installs a later base (kind 2 of #1758).
     if (settlement.kind === "applied_receipt_settled") return true;
     if (settlement.kind !== "zero_authority_receipt_settled") return false;

@@ -22,7 +22,7 @@ function metadataValue(value: unknown): unknown {
 }
 
 /**
- * The end of the prefix that left the working set (ADR 0036). It names the last group of the prefix: a collected group
+ * The end of the prefix that left the working set (ADR 0036, ADR 0118). It names the last group of the prefix: a collected group
  * with its collection fence, or a closed group that has no collection and did not apply. The retained row of a closed
  * group is its proof.
  */
@@ -92,14 +92,16 @@ export async function readJournalWorkingBoundary(
 }
 
 /**
- * A closed group at the boundary settled with no effect on the Chapter, has no collection, and has no open
- * reconciliation (ADR 0036). An applied group ends the prefix only when it is collected, because the base that it
- * installs comes from the collection.
+ * The settlements of a closed group that can end the prefix (ADR 0118). An applied group ends the prefix only when it
+ * is collected, because the base that it installs comes from the collection.
  */
+const CLOSED_BOUNDARY_SETTLEMENTS: readonly string[] = ["zero_authority_receipt_settled",
+  "outcome_query_rejected_no_admission", "outcome_query_requires_reconfirmation"];
+
+/** A closed group at the boundary has a settlement of `CLOSED_BOUNDARY_SETTLEMENTS`, no collection, and no reconciliation. */
 function closedProofMatches(group: Partial<JournalSubmissionGroup>) {
   return group.payload_collection === undefined && group.reconciliation === undefined
-    && typeof group.settlement?.kind === "string"
-    && !["unsettled", "applied_receipt_settled"].includes(group.settlement.kind);
+    && CLOSED_BOUNDARY_SETTLEMENTS.includes(String(group.settlement?.kind));
 }
 
 function collectionProofMatches(group: Partial<JournalSubmissionGroup>, fence: unknown) {
@@ -139,7 +141,7 @@ export type ClosedJournalGroup = (group: JournalSubmissionGroup, later: readonly
 
 /**
  * Moves the prefix of collected and closed groups out of the working set before each input, and returns true when it
- * moved (ADR 0036). The prefix ends at a group, because the working boundary names that group. A record that no group
+ * moved (ADR 0036, ADR 0118). The prefix ends at a group, because the working boundary names that group. A record that no group
  * covers leaves with the prefix when `closedRecord` is true for it.
  */
 export async function retireCollectedJournalPrefix(
