@@ -42,10 +42,16 @@ fn produce_fake_prose_changes(
         }
     }
     // The empty candidate text removes the block (ADR 0116).
-    if author_message.ends_with("SCRIPT:remove_locations") {
+    if author_message.ends_with("SCRIPT:remove_locations")
+        || author_message.ends_with("SCRIPT:empty_revision")
+    {
         candidates
             .iter_mut()
             .for_each(|candidate| candidate.candidate_text.clear());
+    } else if author_message.ends_with("SCRIPT:remove_first_location")
+        && let Some(first) = candidates.first_mut()
+    {
+        first.candidate_text.clear();
     } else if (author_message.ends_with("SCRIPT:remove_last_location")
         || author_message.ends_with("SCRIPT:split_first_remove_last"))
         && let Some(last) = candidates.last_mut()

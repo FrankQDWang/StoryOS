@@ -16,7 +16,8 @@ fn acceptance(resulting: &str, prior_evidence_usable: bool) -> UndoLatestAuthorA
             resulting_revision_id: resulting.to_owned(),
             prior_evidence_usable,
             split_added_blocks: false,
-            removal_applied: false,
+            removed_blocks: false,
+            placement_present: true,
         },
     });
     command
@@ -192,26 +193,43 @@ fn a_drifted_acceptance_head_after_a_split_is_unavailable() {
     );
 }
 
+/// ADR 0116, decisions 8 and 15: an Acceptance that removed a Block, and a Proposal whose
+/// placement Block left the Chapter, compensate on the Revision of the Acceptance, and a Reversal
+/// Proposal is not available for them.
 #[test]
-fn an_acceptance_of_a_proposal_with_an_applied_removal_is_unavailable() {
-    let mut restoring = acceptance(HEAD, /*prior_evidence_usable*/ true);
-    if let Some(AuthorUndoFrontier {
-        kind:
-            AuthorUndoFrontierKind::ReversibleAcceptance {
-                removal_applied, ..
-            },
-        ..
-    }) = &mut restoring.current_author_undo_frontier
-    {
-        *removal_applied = true;
+fn a_removal_or_a_missing_placement_block_needs_the_revision_of_the_acceptance() {
+    let mut outcomes = Vec::new();
+    for (removed, present) in [(true, true), (false, false)] {
+        let mut restoring = acceptance(HEAD, /*prior_evidence_usable*/ true);
+        if let Some(AuthorUndoFrontier {
+            kind:
+                AuthorUndoFrontierKind::ReversibleAcceptance {
+                    removed_blocks,
+                    placement_present,
+                    ..
+                },
+            ..
+        }) = &mut restoring.current_author_undo_frontier
+        {
+            (*removed_blocks, *placement_present) = (removed, present);
+        }
+        let mut drifted = restoring.clone();
+        drifted.current_head_lineage_revision_id = OTHER.to_owned();
+        outcomes.extend([&restoring, &drifted].map(undo_latest_author_action));
     }
-    let mut drifted = restoring.clone();
-    drifted.current_head_lineage_revision_id = OTHER.to_owned();
+    let compensated = TransitionOutcome::Applied(UndoLatestAuthorActionApplied::Compensated {
+        source_sequence: 1,
+    });
+    let unavailable =
+        TransitionOutcome::Refused(UndoLatestAuthorActionUnavailable::SourceUnavailable);
     assert_eq!(
-        [&restoring, &drifted].map(undo_latest_author_action),
-        [(); 2].map(|()| TransitionOutcome::Refused(
-            UndoLatestAuthorActionUnavailable::SourceUnavailable
-        ))
+        outcomes,
+        [
+            compensated.clone(),
+            unavailable.clone(),
+            compensated,
+            unavailable
+        ]
     );
 }
 

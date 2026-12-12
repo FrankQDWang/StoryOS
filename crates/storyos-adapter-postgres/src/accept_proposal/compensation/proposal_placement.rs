@@ -61,13 +61,15 @@ pub(super) async fn evidence_usable(
     )
     .await
     .map_err(database_error)?;
+    // A Block that the Acceptance removed is not on a Head that restores it (ADR 0116).
     Ok(facts.block_ids.iter().all(|block_id| {
         prior_blocks
             .iter()
             .any(|block| &block.manuscript_block_id == block_id)
-            && current_blocks
-                .iter()
-                .any(|block| &block.manuscript_block_id == block_id)
+            && (facts.removed_block_ids.contains(block_id)
+                || current_blocks
+                    .iter()
+                    .any(|block| &block.manuscript_block_id == block_id))
     }))
 }
 
@@ -250,10 +252,10 @@ pub(super) async fn place_proposal(
                 "INSERT INTO storyos.proposal_operations
                    (owner_user_id, project_id, proposal_id, operation_id, manuscript_block_id,
                     resolution, reservation_state, candidate_text, predecessor_operation_ids,
-                    candidate_blocks)
+                    candidate_blocks, operation_kind)
                  SELECT owner_user_id, project_id, $4::text::uuid, operation_id, manuscript_block_id,
                         'pending', 'unresolved', candidate_text, predecessor_operation_ids,
-                        candidate_blocks
+                        candidate_blocks, operation_kind
                    FROM storyos.proposal_operations
                   WHERE owner_user_id = $1::text::uuid
                     AND project_id = $2::text::uuid

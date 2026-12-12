@@ -62,7 +62,7 @@ impl CompensationAdapter for AcceptanceCompensation {
             current_head_revision_id,
             prior_evidence_usable: false,
             split_added_blocks,
-            removal_applied: false,
+            placement_present: false,
             facts: None,
         };
         enrich(client, command, loaded).await.map(Some)
@@ -73,7 +73,9 @@ impl CompensationAdapter for AcceptanceCompensation {
             resulting_revision_id: evidence.resulting_revision_id.clone(),
             prior_evidence_usable: evidence.prior_evidence_usable,
             split_added_blocks: evidence.split_added_blocks,
-            removal_applied: evidence.removal_applied,
+            removed_blocks: (evidence.facts.as_ref())
+                .is_some_and(|facts| !facts.removed_block_ids.is_empty()),
+            placement_present: evidence.placement_present,
         }
     }
 
@@ -191,8 +193,9 @@ pub(crate) struct LoadedAcceptance {
     /// The resulting Revision has a Block that the prior Revision does not have: the split of the
     /// accepted candidate added it (ADR 0106).
     split_added_blocks: bool,
-    /// The Proposal has a removal Operation that this or an earlier Acceptance applied (ADR 0116).
-    removal_applied: bool,
+    /// The Block of the Proposal is in the prior Revision of the Acceptance and in the current
+    /// Head (ADR 0116).
+    placement_present: bool,
     prior_payload_present: bool,
     facts: Option<AcceptanceFacts>,
 }
@@ -206,6 +209,8 @@ struct AcceptanceFacts {
     lineage_drifted: bool,
     selected_operation_ids: Vec<String>,
     block_ids: Vec<String>,
+    /// The Blocks of the selected removal Operations (ADR 0116).
+    removed_block_ids: Vec<String>,
 }
 
 async fn enrich(
@@ -232,14 +237,23 @@ async fn enrich(
                                  AND operation.proposal_id = acceptance.proposal_id
                                  AND operation.operation_id = ANY (acceptance.selected_operation_ids)),
                              ARRAY[]::text[]),
+                    COALESCE((SELECT array_agg(operation.manuscript_block_id::text)
+                                FROM storyos.proposal_operations AS operation
+                               WHERE operation.owner_user_id = acceptance.owner_user_id
+                                 AND operation.project_id = acceptance.project_id
+                                 AND operation.proposal_id = acceptance.proposal_id
+                                 AND operation.operation_id = ANY (acceptance.selected_operation_ids)
+                                 AND operation.operation_kind = 'removal'),
+                             ARRAY[]::text[]),
                     current_envelope.payload_digest,
                     convert_from(current_payload.canonical_bytes, 'UTF8'),
                     prior_envelope.payload_digest,
-                    EXISTS (SELECT 1 FROM storyos.proposal_operations AS operation
-                             WHERE (operation.owner_user_id, operation.project_id, operation.proposal_id) =
-                                   (acceptance.owner_user_id, acceptance.project_id, acceptance.proposal_id)
-                               AND operation.operation_kind = 'removal'
-                               AND operation.resolution = 'applied')
+                    NOT EXISTS (SELECT 1 FROM unnest(ARRAY[$4::text::uuid, $5::text::uuid]) AS at(revision_id)
+                      WHERE NOT EXISTS (SELECT 1 FROM storyos.manuscript_revision_members AS member
+                        WHERE (member.owner_user_id, member.project_id, member.manuscript_object_id,
+                               member.revision_id, member.manuscript_block_id) =
+                              (proposal.owner_user_id, proposal.project_id, proposal.chapter_id,
+                               at.revision_id, proposal.manuscript_block_id)))
                FROM storyos.author_action_entries AS action
                JOIN storyos.domain_receipts AS receipt
                  ON (receipt.owner_user_id, receipt.project_id, receipt.receipt_id) =
@@ -306,11 +320,12 @@ async fn enrich(
         lineage_drifted: row.get(/*idx*/ 5),
         selected_operation_ids: row.get(/*idx*/ 6),
         block_ids: row.get(/*idx*/ 7),
+        removed_block_ids: row.get(/*idx*/ 8),
     };
-    let current_envelope = row.get::<_, Option<String>>(/*idx*/ 8);
-    let current_payload = row.get::<_, Option<String>>(/*idx*/ 9);
-    let prior_envelope = row.get::<_, Option<String>>(/*idx*/ 10);
-    loaded.removal_applied = row.get(/*idx*/ 11);
+    let current_envelope = row.get::<_, Option<String>>(/*idx*/ 9);
+    let current_payload = row.get::<_, Option<String>>(/*idx*/ 10);
+    let prior_envelope = row.get::<_, Option<String>>(/*idx*/ 11);
+    loaded.placement_present = row.get(/*idx*/ 12);
     loaded.prior_evidence_usable = evidence_usable(
         client,
         command,

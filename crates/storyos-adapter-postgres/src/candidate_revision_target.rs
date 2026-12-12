@@ -1,6 +1,7 @@
 use storyos_application::{CreateAgentRunError, ProjectScope};
 use storyos_core::{
-    OpenBlockProposal, ProposalCandidateTarget, ProposalOperationKind, open_block_proposal,
+    DeclaredTargetKind, OpenBlockProposal, ProposalCandidateTarget, ProposalOperationKind,
+    open_block_proposal,
 };
 
 pub(crate) struct CandidateTarget {
@@ -150,20 +151,26 @@ pub(crate) async fn admitted(
     Ok(target.map(|target| (record, target)))
 }
 
-/// The referenced pending candidates as declared targets, with their candidate text.
-pub(crate) async fn declared(
+/// Adds the referenced pending candidates to `declared` as declared targets, with their candidate
+/// text.
+pub(crate) async fn declare(
     client: &crate::statement_cache::Client,
     claim: &storyos_application::ClaimedAgentRun,
-) -> Result<Vec<storyos_application::DeclaredTarget>, storyos_application::CompleteAgentRunError> {
+    declared: &mut Vec<storyos_application::DeclaredTarget>,
+) -> Result<(), storyos_application::CompleteAgentRunError> {
     let Some(record) = active_record(client, claim).await? else {
-        return Ok(Vec::new());
+        return Ok(());
     };
+    // A record of before a43f7b49 names its candidate in `candidate_target`, and its one admitted
+    // target is the Block of that candidate (ADR 0116).
+    if record.operation_requirement.candidate_target.is_some() {
+        (declared.iter_mut()).for_each(|target| target.kind = DeclaredTargetKind::PendingCandidate);
+    }
     let references = record
         .operation_requirement
         .selection_references
         .as_deref()
         .unwrap_or_default();
-    let mut declared = Vec::new();
     for (chapter_id, target, text) in crate::selection_references::candidate_targets(references) {
         let Some(row) = client
             .query_opt(
@@ -193,11 +200,11 @@ pub(crate) async fn declared(
             block_id: row.get(/*idx*/ 0),
             base_revision_id: row.get(/*idx*/ 1),
             collection: false,
-            kind: storyos_core::DeclaredTargetKind::PendingCandidate,
+            kind: DeclaredTargetKind::PendingCandidate,
             block_text: text.to_owned(),
         });
     }
-    Ok(declared)
+    Ok(())
 }
 
 /// The primary Context Assembly record of the active decision of the Run.
