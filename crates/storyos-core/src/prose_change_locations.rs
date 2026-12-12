@@ -40,7 +40,7 @@ pub enum ProseChangeRefusal {
     /// A change of a pending candidate is not the only change, or the other changes do not grow
     /// its Proposal over one run of joinable blocks.
     Shape,
-    /// The declared targets repeat a block or are more than the limit.
+    /// The declared targets repeat a block.
     Targets,
     RepeatedBlock,
     /// The change names a block that is not a declared target, or not with its declared base.
@@ -86,9 +86,9 @@ pub fn prose_change_refusal(
     if !candidate_changes_are_one_revision_or_growth(&changed_kinds) {
         return Some(ProseChangeRefusal::Shape);
     }
-    if targets.len() > crate::assemble_context::CONTEXT_ITEM_TOKEN_LIMIT as usize + 1
-        || declared.len() != targets.len()
-    {
+    // The request bounds the count of its targets. The open set of ADR 0117 also has each Block
+    // of each Chapter that the Run got, so here only a repeated target refuses.
+    if declared.len() != targets.len() {
         return Some(ProseChangeRefusal::Targets);
     }
     if actual.len() != candidates.len() {

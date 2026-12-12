@@ -86,7 +86,7 @@ pub fn search_memory(entries: &[CurrentMemoryEntry], query: &str, call_id: &str)
         )
     };
     // A memory search result has no head line. The cost of an empty text is 0.
-    bounded_result(&parts, |_| String::new(), more, call_id)
+    bounded_result(&parts, |_| String::new(), more, call_id).0
 }
 
 #[cfg(test)]

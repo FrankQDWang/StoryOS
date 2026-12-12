@@ -202,6 +202,7 @@ mod model_attempt_items;
 mod model_attempt_record;
 mod model_registration;
 mod open_block_proposal;
+mod open_blocks;
 mod open_proposal_list;
 mod ordinary_passage_targets;
 mod passage_collection;

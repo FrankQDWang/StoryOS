@@ -116,7 +116,12 @@ pub fn admit_manuscript_search(
             count - kept
         )
     };
-    bounded_result(&parts, header, more, call_id)
+    let (mut result, kept) = bounded_result(&parts, header, more, call_id);
+    result.shown_chapters = crate::ShownChapter::each_once(
+        hits[..kept].iter().map(|&(chapter, _, _)| chapter),
+        |chapter| crate::ShownChapter::of(&chapters[chapter]),
+    );
+    result
 }
 
 #[cfg(test)]

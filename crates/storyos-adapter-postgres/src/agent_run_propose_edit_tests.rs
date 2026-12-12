@@ -115,6 +115,12 @@ async fn a_valid_call_opens_one_proposal_and_the_run_shows_it() {
     );
 }
 
+/// The result of a call that names a Block that the Run did not get (ADR 0117).
+const UNREAD_BLOCK: &str = "The Host refused this call because it names a block that is not in \
+                            the last text of its Chapter that this Run got, so no Proposal \
+                            opened. Read that Chapter with read_chapter first, and then name its \
+                            blocks.";
+
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
 async fn a_refused_call_gives_its_reason_and_the_limits_keep_one_proposal_for_each_run() {
@@ -124,10 +130,7 @@ async fn a_refused_call_gives_its_reason_and_the_limits_keep_one_proposal_for_ea
         let text = format!("The Host refused this call because {reason}, so no Proposal opened.");
         json!([position, "refused", label, text])
     };
-    let undeclared = |position| {
-        let reason = "it names a block that is not a target block of this request";
-        refused(position, "undeclared_block", reason)
-    };
+    let undeclared = |position| json!([position, "refused", "unread_block", UNREAD_BLOCK]);
     let limit = |position: u64| {
         let text = "The Host refused this call because this Run already has 3 refused \
                     propose_edit calls, so call finish and tell the author in the final answer \
@@ -414,13 +417,7 @@ impl ModelProviderAdapter for ReviseScript {
 async fn a_successor_call_or_a_later_refusal_keeps_the_proposal_of_the_decision_of_the_call() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
-    let undeclared = json!([
-        0,
-        "refused",
-        "undeclared_block",
-        "The Host refused this call because it names a block that is not a target block of \
-         this request, so no Proposal opened."
-    ]);
+    let undeclared = json!([0, "refused", "unread_block", UNREAD_BLOCK]);
     let lost = "SCRIPT:successor-once";
     // The successor of the first RunStep, the successor of a continuation RunStep, and a
     // refusal of the destination after the call.
