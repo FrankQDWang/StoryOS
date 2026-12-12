@@ -1648,6 +1648,7 @@ label.
 | `ProposalConflict` on a preserved Proposal | accept, reject pending Operations, candidate edit, copy, and the same note (ADR 0064) |
 | `ProposalRecoveryConflict` on a preserved Proposal | reject pending Operations, withdraw, copy; no accept and no candidate edit |
 | `superseded` Proposal | immutable history/copy only; no accept, reject, or withdraw |
+| Removal Operation of an ordinary Proposal | its target Block in grey with a strike-through; a card with the sentence 建议删除这一段, the explanation of the Operation, accept, and reject; no candidate text, candidate edit, or copy; no note of an earlier base; a location link marks the card and puts the caret at the start of the target Block. After an applied Acceptance, the editor takes the caret of a Block Join of the removed Block when it accepts input, unless the author acted before (ADR 0116) |
 
 All state-changing controls create one durable
 `ExplicitEditorCommandRecord`/group. Copy remains read-only.

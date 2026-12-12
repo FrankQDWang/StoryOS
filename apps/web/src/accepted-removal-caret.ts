@@ -1,19 +1,24 @@
-import type { EditorSelection } from "./arrival-input.ts";
-
 type Block = { manuscript_block_id: string; text: string };
 
+/** A caret in one manuscript Block: its ID and an offset in its text. */
+export type BlockCaret = { blockId: string; offset: number };
+
 /**
- * The caret after an applied Acceptance that removed Blocks (ADR 0116): as after a Block Join, at the end of the kept
- * Block before the first removed Block, or at the start of the Chapter when no Block is before it. An Acceptance that
- * removed no Block gives none. `before` and `after` are the Blocks of the editor before and after the Acceptance.
+ * The caret after an applied Acceptance that removed the Blocks `removed` (ADR 0116), as after a Block Join: at the
+ * end of the Block before the first removed Block, also when the Acceptance split that Block into new Blocks, or at the
+ * start of the first Block when no Block is before it. A removed Block that stays, the only Block of its Chapter with
+ * empty text, is the first Block and takes the caret at its start. `before` and `after` are the Blocks before and
+ * after the Acceptance.
  */
-export function acceptedRemovalCaret(before: readonly Block[], after: readonly Block[]): EditorSelection | undefined {
-  const kept = new Set(after.map((block) => block.manuscript_block_id));
-  const first = before.findIndex((block) => !kept.has(block.manuscript_block_id));
-  if (first < 0) return undefined;
-  const previous = before.slice(0, first).at(-1)?.manuscript_block_id;
-  const index = after.findIndex((block) => block.manuscript_block_id === previous);
-  // Each Block of the document has one position before its text and one after it.
-  const end = index < 0 ? 1 : after.slice(0, index + 1).reduce((size, block) => size + block.text.length + 2, 0) - 1;
-  return { anchor: end, head: end };
+export function acceptedRemovalCaret(before: readonly Block[], after: readonly Block[],
+  removed: readonly string[]): BlockCaret | undefined {
+  const first = before.findIndex((block) => removed.includes(block.manuscript_block_id));
+  if (first < 0 || after.length === 0) return undefined;
+  const earlier = new Set(before.map((block) => block.manuscript_block_id));
+  const previous = before.slice(0, first).reverse().find((block) => !removed.includes(block.manuscript_block_id));
+  let index = after.findIndex((block) => block.manuscript_block_id === previous?.manuscript_block_id);
+  if (index < 0) return { blockId: after[0]!.manuscript_block_id, offset: 0 };
+  // The new Blocks of a split follow the Block that keeps its ID.
+  while (index + 1 < after.length && !earlier.has(after[index + 1]!.manuscript_block_id)) index += 1;
+  return { blockId: after[index]!.manuscript_block_id, offset: after[index]!.text.length };
 }

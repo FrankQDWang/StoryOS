@@ -106,10 +106,17 @@ export async function verifyProductionRemovalProposal(context: BrowserContext, o
     await expect(card.locator("button")).toHaveText(["✓ 接受", "× 拒绝"]);
     await expect(struck).toHaveText([SECOND]);
     expect(await shownBlocks(page)).toEqual([OPENING, FIRST, SECOND]);
+    // The look at the browser: the struck Block is grey, and the card has no candidate area.
+    await expect(struck).toHaveCSS("text-decoration-line", "line-through");
+    const color = (paragraph: Element) => getComputedStyle(paragraph).color;
+    const kept = page.locator("[data-manuscript-editor] > p").first();
+    expect(await struck.evaluate(color)).not.toBe(await kept.evaluate(color));
+    await expect(card.locator(".block-proposal-text")).toBeHidden();
   };
-  const accept = async () => {
+  const accept = async (record?: () => void) => {
     await queryStoryOSPostgres(`UPDATE storyos.project_command_challenge_rate_windows SET issued_count=0
       WHERE project_id='${projectId}'::uuid`);
+    record?.();
     const accepted = page.waitForResponse((response) => response.request().method() === "POST"
       && response.url().endsWith("/acceptances"));
     await card.locator("button[data-proposal-accept]").click();
@@ -133,18 +140,21 @@ export async function verifyProductionRemovalProposal(context: BrowserContext, o
   await expect.poll(chapterBlocks).toEqual([OPENING, FIRST, SECOND]);
   await open();
 
-  // After the second Acceptance, the first key sends its Author Edit and no request goes before it.
-  await accept();
-  await page.waitForLoadState("networkidle");
+  // From the click of the second Acceptance through the first key, which sends its own Author Edit at the caret.
   const sent: string[] = [];
-  page.on("request", (sentRequest) => {
-    if (sentRequest.method() !== "GET") sent.push(new URL(sentRequest.url()).pathname.split("/").slice(-2).join("/"));
-  });
+  await accept(() => page.on("request", (sentRequest) => {
+    sent.push(`${sentRequest.method()} ${new URL(sentRequest.url()).pathname.replace(projectId, "{project}")
+      .replace(chapterId, "{chapter}").replace(/[0-9a-f]{8}-[0-9a-f-]{27}/g, "{id}")}`);
+  }));
+  await page.waitForLoadState("networkidle");
+  const accepted = sent.length;
   await page.keyboard.insertText(" More.");
   await expect.poll(() => shownBlocks(page)).toEqual([OPENING, `${FIRST} More.`]);
   await page.locator(SAVED).waitFor();
   await expect.poll(chapterBlocks).toEqual([OPENING, `${FIRST} More.`]);
-  expect(sent.filter((path) => !path.endsWith("anti-forgery-challenges"))[0]).toBe("manuscript/author-edits");
+  const edit = sent.indexOf("POST /api/v1/projects/{project}/chapters/{chapter}/manuscript/author-edits");
+  console.log(`REMOVAL_SEQUENCE ${JSON.stringify({ accepted, edit, sent })}`);
+  expect({ accepted, edit }).toEqual({ accepted: -1, edit: -1 });
 
   // The second page saves another Block on its earlier base and catches up with the Chapter without the removed Block,
   // with no sentence. A save of the Block that page 1 changed would set that Block (ADR 0107).

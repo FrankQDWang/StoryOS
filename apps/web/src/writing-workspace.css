@@ -292,6 +292,25 @@ input:focus-visible {
   display: none;
 }
 
+/* A removal card has no candidate area, so the card has the line and the focus mark of a candidate. */
+.manuscript-editor .block-proposal-removal {
+  position: relative;
+}
+
+.manuscript-editor .block-proposal-removal::before {
+  content: "";
+  position: absolute;
+  left: -33px;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: #aaa59b;
+}
+
+.manuscript-editor .block-proposal-removal[data-proposal-focused="true"]::before {
+  background: #5d5951;
+}
+
 .manuscript-editor .block-proposal-removal-sentence,
 .manuscript-editor .block-proposal-explanation {
   margin: 0;

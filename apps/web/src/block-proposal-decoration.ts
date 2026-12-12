@@ -1,6 +1,6 @@
 import { Node as TiptapNode, type Editor } from "@tiptap/core";
 import { Fragment, Mark, type Node as ProseMirrorNode } from "@tiptap/pm/model";
-import type { Transaction } from "@tiptap/pm/state";
+import { TextSelection, type Transaction } from "@tiptap/pm/state";
 
 import { contiguousUtf16Replace } from "./manuscript-doc.ts";
 import { proposalChangeMarks } from "./proposal-change-marks.ts";
@@ -167,10 +167,42 @@ export function projectBlockProposals(editor: Editor, proposals: readonly BlockP
   const transaction = editor.state.tr;
   // A replacement of the full document moves the caret to the end. An attribute change must not move it.
   if (sameShape(doc, wanted)) changeMarkup(transaction, doc, wanted, -1);
-  else transaction.replaceWith(0, doc.content.size, wanted.content);
+  else {
+    const { anchor, head } = editor.state.selection;
+    const [from, to] = [blockPlace(doc, anchor), blockPlace(doc, head)];
+    transaction.replaceWith(0, doc.content.size, wanted.content);
+    // The caret stays at its offset in its Block or candidate.
+    const [mappedFrom, mappedTo] = [placeOf(transaction.doc, from), placeOf(transaction.doc, to)];
+    if (mappedFrom !== undefined && mappedTo !== undefined) {
+      transaction.setSelection(TextSelection.create(transaction.doc, mappedFrom, mappedTo));
+    }
+  }
   transaction.setMeta("storyos.hydrate", true);
   transaction.setMeta("addToHistory", false);
   editor.view.dispatch(transaction);
+}
+
+/** The identity of a top-level node: the ID of a manuscript Block, or the Proposal Operation of a candidate. */
+function nodeKey(node: ProseMirrorNode): string {
+  return node.type.name === "blockProposal" ? `candidate:${node.attrs.proposalId}:${node.attrs.operationId}`
+    : `block:${node.attrs.id}`;
+}
+
+/** The top-level node of `position` and the offset in its text, or none for a position between nodes. */
+function blockPlace(doc: ProseMirrorNode, position: number): { key: string; offset: number } | undefined {
+  const resolved = doc.resolve(position);
+  return resolved.depth < 1 ? undefined : { key: nodeKey(resolved.node(1)), offset: position - resolved.start(1) };
+}
+
+/** The position of `place` in `doc`, or none when its node is not in `doc`. */
+function placeOf(doc: ProseMirrorNode, place: { key: string; offset: number } | undefined): number | undefined {
+  let found: number | undefined;
+  doc.forEach((node, position) => {
+    if (found === undefined && place !== undefined && nodeKey(node) === place.key) {
+      found = position + 1 + Math.min(place.offset, node.content.size);
+    }
+  });
+  return found;
 }
 
 function sameShape(current: ProseMirrorNode, wanted: ProseMirrorNode): boolean {
