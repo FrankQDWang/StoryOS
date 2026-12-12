@@ -132,6 +132,22 @@ const LIVE_CHAPTER_BLOCKS_SELECT_FROM_WHERE: &str = "SELECT volume.manuscript_ob
                      AND removal.volume_id = volume.manuscript_object_id
                 )";
 
+/// The live Chapter `fact` as the manuscript Host Tools read it: its head revision and each Block
+/// with its ID.
+pub(crate) fn readable_chapter(fact: ManuscriptSearchChapterFact) -> storyos_core::ReadableChapter {
+    storyos_core::ReadableChapter {
+        chapter_id: fact.chapter_id.as_ref().to_owned(),
+        title: fact.title,
+        revision_id: fact.head_revision_id,
+        blocks: (fact.blocks.into_iter())
+            .map(|block| storyos_core::ReadableBlock {
+                block_id: block.manuscript_block_id,
+                text: block.text,
+            })
+            .collect(),
+    }
+}
+
 pub(crate) async fn read_live_chapter_blocks(
     client: &impl GenericClient,
     scope: &ProjectScope,

@@ -8,8 +8,8 @@ use crate::assemble_context::count_context_item_tokens;
 use crate::shared_tests::exposure_facts;
 use crate::{
     AGENT_PLAN_REGISTRATION, CONTEXT_ITEM_TOKEN_LIMIT, ContextSourceClass,
-    HOST_FAKE_TOOL_LOOP_REGISTRATION, IntakeRefusal, ReadableChapter, ToolExposure, ToolIntake,
-    ToolResultProjection,
+    HOST_FAKE_TOOL_LOOP_REGISTRATION, IntakeRefusal, ReadableBlock, ReadableChapter, ToolExposure,
+    ToolIntake, ToolResultProjection,
 };
 
 fn chapter(title: &str, blocks: &[&str]) -> ReadableChapter {
@@ -17,7 +17,12 @@ fn chapter(title: &str, blocks: &[&str]) -> ReadableChapter {
         chapter_id: format!("chapter-{title}"),
         title: title.to_owned(),
         revision_id: format!("revision-{title}"),
-        blocks: blocks.iter().map(|text| (*text).to_owned()).collect(),
+        blocks: (blocks.iter().enumerate())
+            .map(|(index, text)| ReadableBlock {
+                block_id: format!("b{}", index + 1),
+                text: (*text).to_owned(),
+            })
+            .collect(),
     }
 }
 
@@ -146,11 +151,11 @@ fn a_search_gives_each_block_with_a_match_below_the_line_of_its_chapter() {
     assert_eq!(
         search(&chapters, "Lin"),
         "{\"blocks\":3,\"blocks_returned\":3,\"complete\":true,\"matches\":4,\"query\":\"Lin\"}\n\
-         {\"chapter\":1,\"chapter_id\":\"chapter-Harbor\",\"title\":\"Harbor\"}\n\
-         [block 1: 2 matches]\nLin <ran>. Lin & \"Mei\".\n\
-         [block 3: 1 match]\nLin\n\
-         {\"chapter\":3,\"chapter_id\":\"chapter-Fog\",\"title\":\"Fog\"}\n\
-         [block 3: 1 match]\nThen Lin."
+         {\"chapter\":1,\"chapter_id\":\"chapter-Harbor\",\"revision_id\":\"revision-Harbor\",\"title\":\"Harbor\"}\n\
+         [block 1: 2 matches] [block_id: b1]\nLin <ran>. Lin & \"Mei\".\n\
+         [block 3: 1 match] [block_id: b3]\nLin\n\
+         {\"chapter\":3,\"chapter_id\":\"chapter-Fog\",\"revision_id\":\"revision-Fog\",\"title\":\"Fog\"}\n\
+         [block 3: 1 match] [block_id: b3]\nThen Lin."
     );
 }
 
@@ -195,7 +200,7 @@ fn the_search_stops_at_the_match_limit_of_the_author_search() {
             "{\"blocks\":2,\"blocks_returned\":2,\"complete\":false,\"matches\":500,\"query\":\"x\"}",
         ]
     );
-    assert!(search(&above, "x").ends_with("\n[block 2: 1 match]\nxx"));
+    assert!(search(&above, "x").ends_with("\n[block 2: 1 match] [block_id: b2]\nxx"));
 }
 
 /// ADR 0052: the item of a result, with its boundary and its escape, is at
@@ -207,15 +212,15 @@ fn the_result_keeps_whole_blocks_while_its_item_fits_the_limit() {
     let header = |returned: usize| {
         format!(
             "{{\"blocks\":2,\"blocks_returned\":{returned},\"complete\":true,\"matches\":2,\
-             \"query\":\"Lin\"}}\n{{\"chapter\":1,\"chapter_id\":\"chapter-Long\",\"title\":\
-             \"Long\"}}"
+             \"query\":\"Lin\"}}\n{{\"chapter\":1,\"chapter_id\":\"chapter-Long\",\"revision_id\":\
+             \"revision-Long\",\"title\":\"Long\"}}"
         )
     };
     // Each `<` costs four counted tokens after the escape.
     let filler = |tokens: u64| "<".repeat(usize::try_from(tokens / 4).unwrap());
     let result = |first: &str, second: &str| search(&[chapter("Long", &[first, second])], "Lin");
     let two = item_tokens(&format!(
-        "{}\n[block 1: 1 match]\nLin\n[block 2: 1 match]\nLin",
+        "{}\n[block 1: 1 match] [block_id: b1]\nLin\n[block 2: 1 match] [block_id: b2]\nLin",
         header(2)
     ));
     let first = format!("Lin{}", filler(16_000));
@@ -226,7 +231,10 @@ fn the_result_keeps_whole_blocks_while_its_item_fits_the_limit() {
     let cut = result(&first, &above);
     let more = "\n[This result does not have the other 1 Blocks with a match. Search for a more \
                 exact term to find them.]";
-    let one = item_tokens(&format!("{}\n[block 1: 1 match]\nLin", header(1)));
+    let one = item_tokens(&format!(
+        "{}\n[block 1: 1 match] [block_id: b1]\nLin",
+        header(1)
+    ));
     let fills = format!("Lin{}", filler(CONTEXT_ITEM_TOKEN_LIMIT - one));
     let alone = result(&fills, "Lin");
     let projected =
@@ -236,14 +244,21 @@ fn the_result_keeps_whole_blocks_while_its_item_fits_the_limit() {
         (
             exact
                 == format!(
-                    "{}\n[block 1: 1 match]\n{first}\n[block 2: 1 match]\n{at_limit}",
+                    "{}\n[block 1: 1 match] [block_id: b1]\n{first}\n[block 2: 1 match] [block_id: b2]\n{at_limit}",
                     header(2)
                 ),
             item_tokens(&exact) <= CONTEXT_ITEM_TOKEN_LIMIT,
             item_tokens(&exact) + 4 > CONTEXT_ITEM_TOKEN_LIMIT,
-            cut == format!("{}\n[block 1: 1 match]\n{first}{more}", header(1)),
+            cut == format!(
+                "{}\n[block 1: 1 match] [block_id: b1]\n{first}{more}",
+                header(1)
+            ),
             item_tokens(&cut) <= CONTEXT_ITEM_TOKEN_LIMIT,
-            alone == format!("{}\n[block 1: 1 match]\n{fills}{more}", header(1)),
+            alone
+                == format!(
+                    "{}\n[block 1: 1 match] [block_id: b1]\n{fills}{more}",
+                    header(1)
+                ),
             projected.kept_result_tokens.is_some(),
             count_context_item_tokens(&projected.text) <= CONTEXT_ITEM_TOKEN_LIMIT,
         ),

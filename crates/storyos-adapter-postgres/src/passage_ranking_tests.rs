@@ -46,10 +46,11 @@ async fn rank(
     .map(|result| result.text)
 }
 
-/// The lines with the numbers of the Blocks of each passage of `text`, in rank order.
+/// The number part of the line of each Block of each passage of `text`, in rank order.
 fn places(text: &str) -> Vec<&str> {
     text.lines()
         .filter(|line| line.starts_with("[block"))
+        .map(|line| &line[..=line.find(']').unwrap()])
         .collect()
 }
 
@@ -111,8 +112,9 @@ async fn apply(
 
 /// A passage with no vector returns when it holds a term. After the index work, the result joins
 /// the exact-term list and the vector list: the passage in the two lists goes first, and each
-/// result has the line of its Chapter, the numbers of its Blocks, and its current text. With no
-/// question vector, the result is the exact-term list.
+/// result has the line of its Chapter with its head revision, and each of its Blocks with its
+/// number, its Block ID, and its current text. With no question vector, the result is the
+/// exact-term list.
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
 async fn the_result_joins_the_exact_term_list_and_the_vector_list_of_the_current_passages() {
@@ -129,17 +131,25 @@ async fn the_result_joins_the_exact_term_list_and_the_vector_list_of_the_current
     let nothing = rank(&store, &chapter.scope, &[], None).await;
 
     let line = format!(
-        "{{\"chapter\":1,\"chapter_id\":\"{}\",\"title\":\"{}\"}}",
+        "{{\"chapter\":1,\"chapter_id\":\"{}\",\"revision_id\":\"{}\",\"title\":\"{}\"}}",
         chapter.chapter_id,
+        chapter.head,
         title(&admin, &chapter.chapter_id).await
     );
+    let block = |number: usize| {
+        format!(
+            "[block {number}] [block_id: {}]",
+            chapter.blocks[number - 1]
+        )
+    };
     let boats = BOATS.repeat(60);
     assert_eq!(
         before.as_deref(),
         Some(
             format!(
-                "{{\"passages\":1,\"passages_returned\":1,\"terms\":[\"渔船\"]}}\n{line}\n\
-                 [block 5]\n{boats}"
+                "{{\"passages\":1,\"passages_returned\":1,\"terms\":[\"渔船\"]}}\n{line}\n{}\n\
+                 {boats}",
+                block(5)
             )
             .as_str()
         )
@@ -147,10 +157,14 @@ async fn the_result_joins_the_exact_term_list_and_the_vector_list_of_the_current
     assert_eq!(
         joined,
         Some(format!(
-            "{{\"passages\":3,\"passages_returned\":3,\"terms\":[\"渔船\"]}}\n{line}\n\
-             [block 5]\n{boats}\n{line}\n[blocks 1-2]\n{}\n{}\n{line}\n[block 4]\n{}",
+            "{{\"passages\":3,\"passages_returned\":3,\"terms\":[\"渔船\"]}}\n{line}\n{}\n\
+             {boats}\n{line}\n{}\n{}\n{}\n{}\n{line}\n{}\n{}",
+            block(5),
+            block(1),
             TIDE.repeat(30),
+            block(2),
             SHORE.repeat(30),
+            block(4),
             WIND.repeat(20)
         ))
     );
@@ -223,8 +237,8 @@ async fn a_stale_vector_row_does_not_return_from_the_vector_list() {
     assert_eq!(
         (places(&all)[0], every),
         (
-            "[blocks 1-2]",
-            vec!["[block 4]", "[block 5]", "[blocks 1-2]"]
+            "[block 1]",
+            vec!["[block 1]", "[block 2]", "[block 4]", "[block 5]"]
         )
     );
     let mut kept = places(&changed);
@@ -294,12 +308,13 @@ async fn the_result_is_one_consistent_state_of_the_manuscript() {
 
     let held = held.unwrap();
     let boats = BOATS.repeat(60);
+    let block = format!("[block 5] [block_id: {}]", chapter.blocks[4]);
     assert_eq!(
         (
-            held.contains(&format!("[block 5]\n{boats}")),
+            held.contains(&format!("{block}\n{boats}")),
             held.contains("夜里"),
             places(&after).contains(&"[block 5]"),
-            edited.ends_with(&format!("[block 5]\n夜里，{boats}")),
+            edited.ends_with(&format!("{block}\n夜里，{boats}")),
         ),
         (true, false, false, true)
     );
@@ -353,6 +368,7 @@ async fn a_read_in_one_project_scope_returns_nothing_of_another_project() {
         .len();
     client.batch_execute("ROLLBACK").await.unwrap();
 
+    // The three passages of the own Project have four Blocks.
     assert_eq!(
         (
             places(&result).len(),
@@ -362,7 +378,7 @@ async fn a_read_in_one_project_scope_returns_nothing_of_another_project() {
             hidden,
             unscoped,
         ),
-        (3, true, false, false, None, 0)
+        (4, true, false, false, None, 0)
     );
 }
 

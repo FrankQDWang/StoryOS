@@ -4,7 +4,7 @@ use super::*;
 use crate::shared_tests::exposure_facts;
 use crate::{
     AGENT_PLAN_REGISTRATION, ContextSourceClass, ExposureFacts, HOST_FAKE_TOOL_LOOP_REGISTRATION,
-    LocatedPassage, PASSAGE_TERM_LIMIT, PASSAGE_TERM_MAX_CHARS, ToolExposure,
+    LocatedPassage, PASSAGE_TERM_LIMIT, PASSAGE_TERM_MAX_CHARS, ReadableBlock, ToolExposure,
 };
 
 fn names(revision: &str, hybrid_search: bool) -> Vec<&'static str> {
@@ -219,10 +219,16 @@ fn the_result_joins_the_vector_list_or_says_that_the_search_by_meaning_was_not_a
     let chapter = ChapterPassages {
         chapter_id: "chapter-1".to_owned(),
         title: "渡口".to_owned(),
+        revision_id: "revision-1".to_owned(),
         passages: (["风很大。", "林雪在渡口等船。"].iter().enumerate())
             .map(|(index, text)| LocatedPassage {
                 first_block: index + 1,
                 last_block: index + 1,
+                blocks: vec![ReadableBlock {
+                    block_id: format!("b{}", index + 1),
+                    text: (*text).to_owned(),
+                }],
+                part: false,
                 text: (*text).to_owned(),
                 digest: format!("sha256:{index}"),
             })
@@ -256,12 +262,15 @@ fn the_result_joins_the_vector_list_or_says_that_the_search_by_meaning_was_not_a
         (
             format!(
                 "{NO_SEARCH_BY_MEANING}\n{{\"passages\":1,\"passages_returned\":1,\"terms\":[\"林雪\"]}}\n\
-                 {{\"chapter\":1,\"chapter_id\":\"chapter-1\",\"title\":\"渡口\"}}\n[block 2]\n\
-                 林雪在渡口等船。"
+                 {{\"chapter\":1,\"chapter_id\":\"chapter-1\",\"revision_id\":\"revision-1\",\
+                 \"title\":\"渡口\"}}\n[block 2] [block_id: b2]\n林雪在渡口等船。"
             ),
             true,
             ContextSourceClass::ManuscriptSearchResult,
-            (vec!["[block 1]".to_owned(), "[block 2]".to_owned()], false),
+            (
+                vec!["[block 1] [block_id: b1]".to_owned(), "[block 2] [block_id: b2]".to_owned()],
+                false
+            ),
         )
     );
 }

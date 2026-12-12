@@ -1,7 +1,8 @@
 use serde_json::json;
 
 use super::{
-    BlockRange, ChapterReadRefusal, READ_CHAPTER_TOOL_SPEC, ReadableChapter, admit_chapter_read,
+    BlockRange, ChapterReadRefusal, READ_CHAPTER_TOOL_SPEC, ReadableBlock, ReadableChapter,
+    admit_chapter_read,
 };
 use crate::assemble_context::count_context_item_tokens;
 use crate::shared_tests::exposure_facts;
@@ -16,7 +17,12 @@ fn chapter(title: &str, blocks: &[&str]) -> ReadableChapter {
         chapter_id: format!("chapter-{title}"),
         title: title.to_owned(),
         revision_id: format!("revision-{title}"),
-        blocks: blocks.iter().map(|text| (*text).to_owned()).collect(),
+        blocks: (blocks.iter().enumerate())
+            .map(|(index, text)| ReadableBlock {
+                block_id: format!("b{}", index + 1),
+                text: (*text).to_owned(),
+            })
+            .collect(),
     }
 }
 
@@ -146,7 +152,7 @@ fn a_read_gives_the_header_and_each_block_in_order() {
             Ok(host_tool_result(
                 "{\"blocks\":3,\"chapter\":1,\"chapter_id\":\"chapter-Harbor\",\"first_block\":1,\
                  \"last_block\":3,\"revision_id\":\"revision-Harbor\",\"title\":\"Harbor\"}\n\
-                 [block 1]\nRain <fell>.\n[block 2]\n\n[block 3]\nThe \"end\" & after."
+                 [block 1] [block_id: b1]\nRain <fell>.\n[block 2] [block_id: b2]\n\n[block 3] [block_id: b3]\nThe \"end\" & after."
             )),
             Ok(host_tool_result(
                 "{\"blocks\":0,\"chapter\":2,\"chapter_id\":\"chapter-Empty\",\"first_block\":1,\
@@ -183,11 +189,17 @@ fn a_range_gives_its_blocks_and_the_header_names_them() {
             read(Some(2), Some(2)),
         ],
         [
-            format!("{}\n[block 2]\nTwo.\n[block 3]\nThree.", header(2, 3)),
-            format!("{}\n[block 3]\nThree.\n[block 4]\nFour.", header(3, 4)),
-            format!("{}\n[block 1]\nOne.", header(1, 1)),
-            format!("{}\n[block 4]\nFour.", header(4, 4)),
-            format!("{}\n[block 2]\nTwo.", header(2, 2)),
+            format!(
+                "{}\n[block 2] [block_id: b2]\nTwo.\n[block 3] [block_id: b3]\nThree.",
+                header(2, 3)
+            ),
+            format!(
+                "{}\n[block 3] [block_id: b3]\nThree.\n[block 4] [block_id: b4]\nFour.",
+                header(3, 4)
+            ),
+            format!("{}\n[block 1] [block_id: b1]\nOne.", header(1, 1)),
+            format!("{}\n[block 4] [block_id: b4]\nFour.", header(4, 4)),
+            format!("{}\n[block 2] [block_id: b2]\nTwo.", header(2, 2)),
         ]
     );
 }
@@ -296,7 +308,10 @@ fn the_result_keeps_whole_blocks_while_its_item_fits_the_limit() {
             .unwrap()
     };
     // Two Blocks that fill the item exactly: the second Block is 4 tokens shorter than the space.
-    let two = item_tokens(&format!("{}\n[block 1]\n\n[block 2]\n", header(2, 1, 2)));
+    let two = item_tokens(&format!(
+        "{}\n[block 1] [block_id: b1]\n\n[block 2] [block_id: b2]\n",
+        header(2, 1, 2)
+    ));
     let first = filler(16_000);
     let room = CONTEXT_ITEM_TOKEN_LIMIT - two - 16_000;
     let at_limit = filler(room - room % 4);
@@ -306,7 +321,7 @@ fn the_result_keeps_whole_blocks_while_its_item_fits_the_limit() {
     let cut = read(&[&first, &above], None);
     // A first Block that fits alone but not with the line after it: the result has the first
     // Block and the line, and the bounded projection cuts it (#1605 round 1).
-    let one = item_tokens(&format!("{}\n[block 1]\n", header(2, 1, 1)));
+    let one = item_tokens(&format!("{}\n[block 1] [block_id: b1]\n", header(2, 1, 1)));
     let fills = filler(CONTEXT_ITEM_TOKEN_LIMIT - one);
     let alone = read(&[&fills, "Rain."], None);
     let notice = |next: usize| {
@@ -326,19 +341,35 @@ fn the_result_keeps_whole_blocks_while_its_item_fits_the_limit() {
         (
             exact
                 == format!(
-                    "{}\n[block 1]\n{first}\n[block 2]\n{at_limit}",
+                    "{}\n[block 1] [block_id: b1]\n{first}\n[block 2] [block_id: b2]\n{at_limit}",
                     header(2, 1, 2)
                 ),
             item_tokens(&exact) <= CONTEXT_ITEM_TOKEN_LIMIT,
             item_tokens(&exact) + 4 > CONTEXT_ITEM_TOKEN_LIMIT,
-            cut == format!("{}\n[block 1]\n{first}{}", header(2, 1, 1), notice(2)),
-            alone == format!("{}\n[block 1]\n{fills}{}", header(2, 1, 1), notice(2)),
-            item_tokens(&format!("{}\n[block 1]\n{fills}", header(2, 1, 1)))
-                <= CONTEXT_ITEM_TOKEN_LIMIT,
+            cut == format!(
+                "{}\n[block 1] [block_id: b1]\n{first}{}",
+                header(2, 1, 1),
+                notice(2)
+            ),
+            alone
+                == format!(
+                    "{}\n[block 1] [block_id: b1]\n{fills}{}",
+                    header(2, 1, 1),
+                    notice(2)
+                ),
+            item_tokens(&format!(
+                "{}\n[block 1] [block_id: b1]\n{fills}",
+                header(2, 1, 1)
+            )) <= CONTEXT_ITEM_TOKEN_LIMIT,
             projected.kept_result_tokens.is_some(),
             count_context_item_tokens(&projected.text) <= CONTEXT_ITEM_TOKEN_LIMIT,
-            rest == format!("{}\n[block 2]\n{above}", header(2, 2, 2)),
-            from_one == format!("{}\n[block 1]\n{first}{}", header(3, 1, 1), notice(2)),
+            rest == format!("{}\n[block 2] [block_id: b2]\n{above}", header(2, 2, 2)),
+            from_one
+                == format!(
+                    "{}\n[block 1] [block_id: b1]\n{first}{}",
+                    header(3, 1, 1),
+                    notice(2)
+                ),
         ),
         (true, true, true, true, true, true, true, true, true, true)
     );

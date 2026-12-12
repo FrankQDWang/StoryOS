@@ -2,8 +2,8 @@ use serde_json::{Value, json};
 
 use super::*;
 use crate::{
-    BlockRange, HYBRID_SEARCH_MANUSCRIPT_TOOL_SPEC, LOAD_SKILL_TOOL_SPEC, ReadableChapter,
-    admit_chapter_read, admit_manuscript_search,
+    BlockRange, HYBRID_SEARCH_MANUSCRIPT_TOOL_SPEC, LOAD_SKILL_TOOL_SPEC, ReadableBlock,
+    ReadableChapter, admit_chapter_read, admit_manuscript_search,
 };
 
 fn chapter(id: &str, title: &str) -> ReadableChapter {
@@ -11,7 +11,14 @@ fn chapter(id: &str, title: &str) -> ReadableChapter {
         chapter_id: id.to_owned(),
         title: title.to_owned(),
         revision_id: format!("{id}-head"),
-        blocks: vec!["Lin ran.".to_owned(), "The bell.".to_owned()],
+        blocks: ["Lin ran.", "The bell."]
+            .iter()
+            .enumerate()
+            .map(|(index, text)| ReadableBlock {
+                block_id: format!("{id}-b{}", index + 1),
+                text: (*text).to_owned(),
+            })
+            .collect(),
     }
 }
 
