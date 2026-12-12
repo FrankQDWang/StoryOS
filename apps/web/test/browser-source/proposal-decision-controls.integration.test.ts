@@ -623,3 +623,73 @@ it.each([{ decision: "a resolved Rejection retry", command: "rejections", lost: 
     } finally { await tab.unmount(); await test.close(); }
   });
 });
+
+const REMOVAL_EXPLANATION = "这一段重复了上一段的内容。";
+
+// The Proposal of the test workspace with its one Operation as a removal of the Block (ADR 0116).
+function removalFor(workspace: EditorReadyState): Proposal {
+  const proposal = candidateFor(workspace);
+  return { ...proposal, candidate_text: "", operations: proposal.operations.map((operation) =>
+    ({ ...operation, operation_kind: "removal", candidate_text: "", explanation: REMOVAL_EXPLANATION })) } as Proposal;
+}
+
+// The removal card and the mark of its Block: the struck paragraphs, the text of the card, and its controls.
+function removalView(shown: Awaited<ReturnType<typeof display>>) {
+  return { ...shown.controls(),
+    struck: [...shown.tab.host.querySelectorAll("[data-manuscript-editor] > p.block-proposal-removal-target")]
+      .map((paragraph) => paragraph.textContent),
+    card: [...shown.card()?.querySelectorAll("p") ?? []].map((paragraph) => paragraph.textContent),
+    buttons: [...shown.card()?.querySelectorAll("button") ?? []].map((button) => button.textContent),
+    failures: shown.tab.failures };
+}
+
+it("shows a removal Operation as its struck Block and a card with the sentence, the explanation, Accept, and Reject", async () => {
+  const test = await openJournalAppendTestWorkspace();
+  const removal = removalFor(test.workspace);
+  const replacement = candidateFor(test.workspace);
+  await withActEnvironment(async () => {
+    for (const [proposal, expected] of [
+      [removal, { struck: ["Base"], card: ["", "建议删除这一段", REMOVAL_EXPLANATION],
+        buttons: ["✓ 接受", "× 拒绝"], editable: false }],
+      // A replacement keeps its candidate, shows no explanation, and stays editable.
+      [replacement, { struck: [], card: [replacement.candidate_text], buttons: ["✓ 接受", "× 拒绝"], editable: true }],
+    ] as const) {
+      const shown = await display(test.workspace, proposal);
+      try {
+        await expect.poll(() => shown.card()?.getAttribute("data-proposal-eligibility")).toBe("eligible");
+        const { struck, card, buttons, editable, failures } = removalView(shown);
+        expect({ struck, card, buttons, editable, failures }).toEqual({ ...expected, failures: [] });
+      } finally {
+        await shown.tab.unmount();
+      }
+    }
+    await test.close();
+  });
+});
+
+it("removes the strike-through and the card of a removal Operation after its Rejection", async () => {
+  const test = await openJournalAppendTestWorkspace();
+  const removal = removalFor(test.workspace);
+  await withActEnvironment(async () => {
+    const rejection = answerRejection(test.workspace, removal);
+    // The next read of the Proposal gives the rejected Operation.
+    const shown = await display(test.workspace, removal, async (input, init) => {
+      const response = await rejection(input, init);
+      if (response.ok && new URL(input instanceof Request ? input.url : input).pathname.endsWith("/rejections")) {
+        Object.assign(removal, { operation_resolution: "rejected",
+          operations: removal.operations.map((operation) => ({ ...operation, resolution: "rejected" })) });
+      }
+      return response;
+    });
+    try {
+      await expect.poll(() => shown.controls().reject).toBe(1);
+      expect(removalView(shown).struck).toEqual(["Base"]);
+      await act(async () => { shown.card()?.querySelector<HTMLButtonElement>("button[data-proposal-reject]")?.click(); });
+      await expect.poll(() => shown.card()).toBeNull();
+      expect({ struck: removalView(shown).struck, rejections: shown.sent.filter(({ path }) => path.endsWith("/rejections"))
+        .length, failures: shown.tab.failures }).toEqual({ struck: [], rejections: 1, failures: [] });
+    } finally {
+      await shown.tab.unmount(); await test.close();
+    }
+  });
+});

@@ -40,9 +40,23 @@ function tick(id: string, paired: boolean): HTMLElement {
   return element;
 }
 
+/** The strike-through of the Block of each removal Operation (ADR 0116). */
+function removalDecorations(doc: ProseMirrorNode): Decoration[] {
+  const decorations: Decoration[] = [];
+  let target: { node: ProseMirrorNode; offset: number } | undefined;
+  doc.forEach((node, offset) => {
+    if (node.type.name !== "blockProposal") target = { node, offset };
+    else if (node.attrs.removal === true && target !== undefined && target.node.attrs.id === node.attrs.blockId) {
+      decorations.push(Decoration.node(target.offset, target.offset + target.node.nodeSize,
+        { class: "block-proposal-removal-target" }));
+    }
+  });
+  return decorations;
+}
+
 function changeDecorations(doc: ProseMirrorNode, candidates: readonly CandidateMarks[],
   pair: Pair | undefined): DecorationSet {
-  const decorations: Decoration[] = [];
+  const decorations: Decoration[] = removalDecorations(doc);
   candidates.forEach((marks, candidateIndex) => {
     marks.runs.forEach((run, runIndex) => {
       if (!run.changed) return;

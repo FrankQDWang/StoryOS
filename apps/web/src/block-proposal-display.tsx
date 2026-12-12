@@ -522,14 +522,17 @@ export function BlockProposalDisplay({
         && editorProps.focusProposal.revisionId === proposal.revision_id,
       pendingOperationIds: proposal.operations.filter((item) => item.resolution === "pending").map((item) => item.operation_id).sort(),
       atomicBundle: proposal.bundle_policy === "atomic",
+      ...(operation.operation_kind === "removal"
+        ? { removal: true, explanation: operation.explanation } : {}),
       revisionId: proposal.revision_id,
       blockId: operation.manuscript_block_id,
       sourceRunId: proposal.source.kind === "agent_run_decision" ? proposal.source.run_id : "",
       sourceDecisionId: proposal.source.kind === "agent_run_decision" ? proposal.source.decision_id : "",
       text: localText ?? operation.candidate_text,
       eligible,
+      // A removal has no candidate to edit (decision 13 of #2215).
       candidateEditable: editReady && proposal.closure === "open" && operation.resolution === "pending"
-        && condition !== "proposal_recovery_conflict"
+        && operation.operation_kind !== "removal" && condition !== "proposal_recovery_conflict"
         && proposal.generation === "ready" && proposal.validation !== "invalid"
         && !pendingAcceptance,
       retryPending: pendingAcceptance && knownProblems[proposal.proposal_id] === undefined

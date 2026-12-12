@@ -29,6 +29,9 @@ export type BlockProposalProjection = {
   pendingOperationIds?: string[];
   /** Each decision on one part of an `atomic` Proposal selects all of its pending Operations (ADR 0071). */
   atomicBundle?: boolean;
+  /** The Operation removes its Block (ADR 0116): the card has the sentence and the explanation, and no candidate. */
+  removal?: boolean;
+  explanation?: string;
   focused?: boolean;
 };
 
@@ -37,7 +40,7 @@ const PROPOSAL_ATTRIBUTES = [
   "sourceDecisionId", "eligible", "retryPending", "expectedHeads",
   "rejectEligible", "retryRejection", "earlierBase", "withdrawEligible",
   "copyEligible", "conditionKind", "validity", "sessionEligible",
-  "candidateEditable", "focused", "pendingOperationIds", "atomicBundle",
+  "candidateEditable", "focused", "pendingOperationIds", "atomicBundle", "removal", "explanation",
 ] as const;
 
 function candidateNodes(doc: ProseMirrorNode): ProseMirrorNode[] {
@@ -151,6 +154,8 @@ export function projectBlockProposals(editor: Editor, proposals: readonly BlockP
         expectedHeads: proposal.expectedHeads,
         pendingOperationIds: proposal.pendingOperationIds ?? [],
         atomicBundle: proposal.atomicBundle ?? false,
+        removal: proposal.removal ?? false,
+        explanation: proposal.explanation ?? "",
         focused: proposal.focused ?? false,
       };
       next.push(candidateType.create(attrs, text.length ? schema.text(text) : undefined));
@@ -211,8 +216,9 @@ export const blockProposalDecoration = TiptapNode.create({
     const withdrawEligible = node.attrs.withdrawEligible === true;
     const copyEligible = node.attrs.copyEligible === true;
     const all = node.attrs.atomicBundle === true ? { "data-proposal-all": "" } : {};
+    const removal = node.attrs.removal === true;
     return ["div", {
-      class: "block-proposal",
+      class: removal ? "block-proposal block-proposal-removal" : "block-proposal",
       "data-proposal-focused": node.attrs.focused === true ? "true" : "false",
       "data-proposal-id": node.attrs.proposalId,
       "data-proposal-operation-id": node.attrs.operationId,
@@ -225,10 +231,13 @@ export const blockProposalDecoration = TiptapNode.create({
       "data-proposal-condition": node.attrs.conditionKind ?? "absent",
       "data-proposal-session": node.attrs.sessionEligible === true ? "eligible" : "ineligible",
       role: "group",
-      "aria-label": eligible || rejectEligible ? "候选文字，尚未成为正文"
+      "aria-label": removal ? "建议删除这一段" : eligible || rejectEligible ? "候选文字，尚未成为正文"
         : "候选文字，暂不可操作",
       ...(node.attrs.candidateEditable === true ? {} : { contenteditable: "false" }),
     }, ["p", { class: "block-proposal-text" }, 0],
+    ...(removal ? [["p", { class: "block-proposal-removal-sentence", contenteditable: "false" }, "建议删除这一段"],
+      ...(node.attrs.explanation ? [["p", { class: "block-proposal-explanation", contenteditable: "false" },
+        node.attrs.explanation]] : [])] : []),
     ...(node.attrs.earlierBase === true ? [["p", { class: "block-proposal-earlier-base",
       "data-proposal-earlier-base": node.attrs.proposalId, contenteditable: "false" },
     "正文已变化。接受会用候选文字替换目标的当前文字。"]] : []),

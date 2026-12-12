@@ -282,6 +282,27 @@ input:focus-visible {
   outline: 3px solid rgba(52, 50, 46, 0.12);
 }
 
+/* A removal Operation: its Block stays in grey with a strike-through, and its card has no candidate (ADR 0116). */
+.manuscript-editor .block-proposal-removal-target {
+  color: var(--muted);
+  text-decoration: line-through;
+}
+
+.manuscript-editor .block-proposal-removal .block-proposal-text {
+  display: none;
+}
+
+.manuscript-editor .block-proposal-removal-sentence,
+.manuscript-editor .block-proposal-explanation {
+  margin: 0;
+  font-size: 14px;
+}
+
+.manuscript-editor .block-proposal-explanation {
+  margin-top: 4px;
+  color: var(--muted);
+}
+
 .manuscript-editor .block-proposal-earlier-base {
   margin: 6px 0 0;
   color: var(--muted);
