@@ -146,7 +146,7 @@ async fn the_host_refuses_each_call_after_the_output_call_of_a_capture() {
                     "settled",
                     "observations_recorded",
                     null,
-                    [[0, "character", "林舟", "撑船的人。", "pending"]]
+                    [[1, "character", "林舟", "撑船的人。", "waiting"]]
                 ])
             ),
             "{name}"
@@ -205,7 +205,7 @@ async fn the_host_refuses_a_second_output_call_of_a_consolidation_pass() {
 async fn the_host_refuses_a_second_output_call_of_an_intent_pass() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
-    let (scope, _, source) = source_project(&store, &admin, "3f4", 0x3f40).await;
+    let (scope, _, source) = source_project(&store, &admin, "3f4", 0x3fa0).await;
     consolidate(
         &store,
         &admin,
