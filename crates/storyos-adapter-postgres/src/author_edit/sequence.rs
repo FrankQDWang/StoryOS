@@ -359,17 +359,13 @@ impl ProjectCommand for AuthorEdit<'_> {
         let command = self.command;
         let record = self.record();
         let profile = match applied {
-            AuthorEditApplied::AuthoritativeApplied { body } => {
-                let (payload, members) = match plan.successor_blocks {
-                    Some(blocks) => (
-                        crate::manuscript_block::persist_canonical_bytes(&blocks),
-                        RevisionMembers::Blocks(blocks),
-                    ),
-                    None => (
-                        body,
-                        RevisionMembers::CopyFrom(plan.current_revision_id.clone()),
-                    ),
-                };
+            AuthorEditApplied::AuthoritativeApplied { .. } => {
+                // Only the Block path applies an authoritative edit, and it gives the Blocks.
+                let blocks = plan
+                    .successor_blocks
+                    .ok_or(ProjectCommandError::BindingConflict)?;
+                let payload = crate::manuscript_block::persist_canonical_bytes(&blocks);
+                let members = RevisionMembers::Blocks(blocks);
                 AuthorEditWrite::Revision(Box::new(RevisionWrite {
                     effect: AuthorEditEffect {
                         record,
