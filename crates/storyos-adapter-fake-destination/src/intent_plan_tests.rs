@@ -1,5 +1,6 @@
 use storyos_application::{
     CreatePurpose, CreateRequest, DestinationRequest, ModelProviderAdapter, RequestContextItem,
+    ToolOutput, ToolOutputOrigin,
 };
 use storyos_core::{AgentRunKind, CharacterFile, ContextSourceClass, ExposureFacts, ToolExposure};
 
@@ -69,4 +70,62 @@ async fn the_fake_gives_its_fixed_reply_to_a_request_of_the_pass() {
     );
     let no_call = calls(intent_pass("林舟是船夫。\nSCRIPT:intent-no-call")).await;
     assert!(!no_call.is_empty() && no_call.iter().all(|(name, _)| name.is_none()));
+}
+
+/// A RunStep with two calls gives the next request two Tool outputs. The fake takes the script
+/// line of the position of the RunStep, not of the count of the Tool outputs.
+#[test]
+fn the_fake_takes_the_script_line_of_the_run_step() {
+    let second_step = |mut request: CreateRequest, kind: AgentRunKind| {
+        request.run_step = kind.run_step_place(/*decision_position*/ 1);
+        request.tool_outputs = (0..2)
+            .map(|position| ToolOutput {
+                call_id: format!("call_{position}"),
+                name: "read_memory_entry".to_owned(),
+                arguments: "{}".to_owned(),
+                output: "ok".to_owned(),
+                origin: ToolOutputOrigin::EarlierStep,
+            })
+            .collect();
+        request
+    };
+    let intent = second_step(
+        intent_pass(concat!(
+            "林舟是船夫。\n",
+            r#"SCRIPT:intent {"intent":"一","questions":[]}"#,
+            "\n",
+            r#"SCRIPT:intent {"intent":"二","questions":[]}"#
+        )),
+        AgentRunKind::IntentPass,
+    );
+    let capture = second_step(
+        CreateRequest {
+            context: vec![RequestContextItem {
+                source_class: ContextSourceClass::MemoryCaptureInput,
+                content: concat!(
+                    "林舟在雨夜撑船。\n",
+                    r#"SCRIPT:capture read_memory_entry {"entry":1}"#,
+                    "\n",
+                    r#"SCRIPT:capture record_memory_observations {"observations":["二"]}"#
+                )
+                .to_owned(),
+                full_input_only: false,
+            }],
+            ..intent.clone()
+        },
+        AgentRunKind::MemoryCapture,
+    );
+    let arguments =
+        |planned: crate::create_plan::FakeCreate| planned.items[0].arguments.clone().unwrap();
+
+    assert_eq!(
+        [
+            arguments(crate::intent_plan::plan(&intent)),
+            arguments(crate::capture_plan::plan(&capture))
+        ],
+        [
+            r#"{"intent":"二","questions":[]}"#,
+            r#"{"observations":["二"]}"#
+        ]
+    );
 }

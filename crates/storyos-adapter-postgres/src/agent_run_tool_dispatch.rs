@@ -81,13 +81,12 @@ impl ToolDispatchStore for PostgresProjectReader {
                     crate::agent_run_host_tool::execute(client, claim, &row, spec).await?;
                     // The settled output call of a background Run completed its Run (ADR 0094,
                     // ADR 0101).
-                    if matches!(
-                        spec.operation,
-                        storyos_core::ToolOperation::RecordMemoryObservations
-                            | storyos_core::ToolOperation::ApplyMemoryOperations
-                            | storyos_core::ToolOperation::RecordCharacterIntent
-                    ) && load_run_phase(client, claim).await?.settled()
+                    if let Some((state, code)) = run.kind.refusal_after_completion(spec.operation)
+                        && load_run_phase(client, claim).await?.settled()
                     {
+                        while let Some(pending) = next_unresolved(client, claim).await? {
+                            refuse(client, claim, &pending, state, code).await?;
+                        }
                         return Ok(None);
                     }
                     continue;
@@ -419,3 +418,7 @@ pub(crate) fn settled_attempt(row: &ToolCallRow, settlement: &str, outcome: Valu
 #[cfg(test)]
 #[path = "agent_run_tool_dispatch_tests.rs"]
 pub(crate) mod tests;
+
+#[cfg(test)]
+#[path = "agent_run_tool_dispatch_completion_tests.rs"]
+mod completion_tests;

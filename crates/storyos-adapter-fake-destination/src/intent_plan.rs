@@ -1,7 +1,8 @@
 //! The intent pass script of the fake model (ADR 0101). The Character File holds the
 //! script: each line `SCRIPT:intent <JSON arguments>` is the one `record_character_intent` call of
 //! one RunStep, in line order, and a line `SCRIPT:intent-no-call` makes the response of its RunStep
-//! a text with no call. Each RunStep after the script lines, and each RunStep of a file with no
+//! a text with no call. Each line `SCRIPT:also <function name> <JSON arguments>` adds one more
+//! call after the call of each RunStep. Each RunStep after the script lines, and each RunStep of a file with no
 //! script line, gives the fixed reply.
 
 use storyos_application::CreateRequest;
@@ -9,19 +10,18 @@ use storyos_core::{
     ContextSourceClass, NativeStreamItem, StreamItemRole, StreamItemState, ToolOperation,
 };
 
-use crate::create_plan::{FakeCreate, complete, evidence_item};
+use crate::create_plan::{FakeCreate, also_calls, complete, evidence_item};
 
 /// The fixed arguments of the fake reply.
 pub(crate) const FAKE_INTENT_ARGUMENTS: &str =
     r#"{"intent":"我明天一早去渡口，看看那条船还在不在。","questions":["我以前去过河对岸吗？"]}"#;
 
-/// The scripted response of the RunStep of `request`. Each RunStep has one call, so the number of
-/// the Tool outputs of the request is the number of the RunStep before it.
+/// The scripted response of the RunStep of `request`, by the position of the RunStep.
 pub(crate) fn plan(request: &CreateRequest) -> FakeCreate {
     let file = (request.context.iter())
         .find(|item| item.source_class == ContextSourceClass::CharacterFile)
         .map_or("", |item| item.content.as_str());
-    let step = request.tool_outputs.len();
+    let step = usize::try_from(request.run_step.decision_position).unwrap_or(usize::MAX);
     let scripted = file
         .lines()
         .filter(|line| line.starts_with("SCRIPT:intent"))
@@ -34,7 +34,7 @@ pub(crate) fn plan(request: &CreateRequest) -> FakeCreate {
         None => FAKE_INTENT_ARGUMENTS,
     };
     FakeCreate {
-        items: vec![NativeStreamItem {
+        items: [NativeStreamItem {
             item_id: format!("fc_intent_{step}"),
             call_id: Some(format!("call_intent_{step}")),
             arguments: Some(arguments.to_owned()),
@@ -49,6 +49,9 @@ pub(crate) fn plan(request: &CreateRequest) -> FakeCreate {
                 StreamItemState::Complete,
                 "host_fake_function_call",
             )
-        }],
+        }]
+        .into_iter()
+        .chain(also_calls(file.lines(), step))
+        .collect(),
     }
 }

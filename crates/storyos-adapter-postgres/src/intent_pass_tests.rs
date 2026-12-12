@@ -24,7 +24,7 @@ use crate::shared_tests::memory_entries::{archived_rows, write_versions};
 use crate::shared_tests::model_gateway::RuntimeClock;
 
 /// A consolidation create of the character `title` with `text`.
-pub(super) fn character(title: &str, text: &str) -> Value {
+pub(crate) fn character(title: &str, text: &str) -> Value {
     json!({
         "action": "create", "entry": null, "entries": null, "type": "character", "title": title,
         "description": "船夫。", "text": text, "observations": [1], "reason": null
@@ -46,7 +46,7 @@ pub(super) fn with_calls(text: &str, calls: &[Value]) -> String {
 }
 
 /// Settles one capture and one consolidation pass of `operations` in the Project of `scope`.
-pub(super) async fn consolidate(
+pub(crate) async fn consolidate(
     store: &PostgresProjectReader,
     admin: &Client,
     scope: &ProjectScope,
@@ -147,7 +147,7 @@ pub(super) async fn results(admin: &Client, run_id: &str) -> Value {
 }
 
 /// Claims the intent pass row, then completes the Run of the pass that it starts. Returns the Run.
-pub(super) async fn run_intent(
+pub(crate) async fn run_intent(
     store: &PostgresProjectReader,
     admin: &Client,
     scope: &ProjectScope,
@@ -275,7 +275,7 @@ async fn changed_at(
 
 /// A Project with a Chapter that has text, a second empty Chapter, an entry of the author of
 /// another type, and the source of its completed Run of the author.
-async fn source_project(
+pub(crate) async fn source_project(
     store: &PostgresProjectReader,
     admin: &Client,
     lead: &str,

@@ -19,3 +19,4 @@ The author wants Agent Memory to hold the writing habits of the author and the f
 ## Consequences
 
 - After a change or a removal of the Project Instruction, the earlier turns of the same Project Conversation can still hold the earlier text at the destination, and the Host adds no sentence for it.
+- When an output call completes a Background Run, the Host refuses each other pending ToolCall of that Run with `run_completed` in the same transaction.

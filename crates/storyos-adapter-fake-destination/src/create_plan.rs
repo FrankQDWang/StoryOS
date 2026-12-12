@@ -121,6 +121,30 @@ pub(crate) fn evidence_item(
     }
 }
 
+/// The calls that a background pass adds after the scripted call of the RunStep `step`: one for
+/// each line `SCRIPT:also <function name> <JSON arguments>` of its script, in line order.
+pub(crate) fn also_calls<'a>(
+    script: impl Iterator<Item = &'a str>,
+    step: usize,
+) -> Vec<NativeStreamItem> {
+    script
+        .filter_map(|line| line.strip_prefix("SCRIPT:also ")?.split_once(' '))
+        .enumerate()
+        .map(|(position, (name, arguments))| NativeStreamItem {
+            item_id: format!("fc_also_{step}_{position}"),
+            call_id: Some(format!("call_also_{step}_{position}")),
+            arguments: Some(arguments.to_owned()),
+            native_type: Some(storyos_core::FUNCTION_CALL_NATIVE_TYPE.to_owned()),
+            name: Some(name.to_owned()),
+            ..evidence_item(
+                StreamItemRole::Tool,
+                StreamItemState::Complete,
+                "host_fake_function_call",
+            )
+        })
+        .collect()
+}
+
 /// The scripted outcome of a model response: a stream state, a partial tool call, or a
 /// refusal.
 pub(crate) fn response_outcome(author_message: &str) -> Option<FakeCreate> {
