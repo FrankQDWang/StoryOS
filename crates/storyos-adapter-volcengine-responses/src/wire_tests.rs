@@ -222,7 +222,12 @@ fn the_compaction_estimate_counts_each_text_that_the_request_sends() {
         storyos_core::count_stored_text(&request_text(request)).character_count
     };
 
-    assert_eq!(counted(&request) - counted(&framing), estimate);
+    // Only the text of the Block of the Current Chapter counts. The candidate is not listed
+    // (ADR 0117).
+    assert_eq!(
+        (target_texts, counted(&request) - counted(&framing)),
+        (vec![chapter.block_text.clone()], estimate)
+    );
 }
 
 /// The Exposure of the research Tool Registration and the Host Tools on the current Agent Plan
