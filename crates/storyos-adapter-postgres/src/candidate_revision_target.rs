@@ -7,8 +7,8 @@ pub(crate) struct CandidateTarget {
     pub text: String,
 }
 
-/// Whether `target` of the Chapter `chapter_id` names a removal Operation on the current
-/// Revision of its Proposal (ADR 0116).
+/// Whether `target` of the Chapter `chapter_id` names a removal Operation on a Revision of its
+/// Proposal (ADR 0116). A later Revision keeps the Operation, so an earlier one also names it.
 pub(crate) async fn is_removal(
     client: &crate::statement_cache::Client,
     scope: &ProjectScope,
@@ -18,12 +18,13 @@ pub(crate) async fn is_removal(
     let row = client
         .query_opt(
             "SELECT 1 FROM storyos.proposals AS proposal
-               JOIN storyos.proposal_heads AS head USING (owner_user_id, project_id, proposal_id)
+               JOIN storyos.proposal_revisions AS revision
+                 USING (owner_user_id, project_id, proposal_id)
                JOIN storyos.proposal_operations AS operation
                  USING (owner_user_id, project_id, proposal_id)
               WHERE proposal.owner_user_id=$1::text::uuid AND proposal.project_id=$2::text::uuid
                 AND proposal.chapter_id=$3::text::uuid AND proposal.proposal_id=$4::text::uuid
-                AND operation.operation_id=$5::text::uuid AND head.current_revision_id=$6::text::uuid
+                AND operation.operation_id=$5::text::uuid AND revision.revision_id=$6::text::uuid
                 AND operation.operation_kind='removal'",
             &[
                 &scope.owner_user_id.as_ref(),
@@ -66,8 +67,6 @@ pub(crate) async fn load(
             AND revision.generation = 'ready'
             AND operation.resolution='pending' AND operation.reservation_state='unresolved'
             AND operation.candidate_blocks IS NULL AND revision.candidate_blocks IS NULL
-            -- A removal Operation is never a candidate that a Run revises (ADR 0116).
-            AND operation.operation_kind = 'replacement'
             AND NOT EXISTS (SELECT 1 FROM storyos.chapter_removal_decisions AS removal
               WHERE removal.owner_user_id=proposal.owner_user_id AND removal.project_id=proposal.project_id
                 AND removal.chapter_id=proposal.chapter_id)

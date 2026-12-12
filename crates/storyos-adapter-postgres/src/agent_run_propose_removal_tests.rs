@@ -746,20 +746,11 @@ async fn a_removal_operation_is_no_candidate_that_the_author_or_a_run_revises() 
     unmatched["proposal_id"] = json!("018f0000-0000-7001-8000-000000000d41");
     let unmatched: SelectionReference = serde_json::from_value(unmatched).unwrap();
     let mut edits = Vec::new();
-    for (sequence, reference) in [(2, &removal), (3, &unmatched)] {
-        let edit = fixture
-            .candidate_edit(
-                &store,
-                &admin,
-                reference,
-                sequence,
-                CandidateChange::Prefix("Still, "),
-            )
-            .await;
-        edits.push(format!(
-            "{:?}",
-            store.apply_author_edit(&edit).await.unwrap().effect
-        ));
+    for (sequence, reference) in [(2, &removal), (3, &unmatched), (4, &references[0])] {
+        let prefix = CandidateChange::Prefix("Still, ");
+        let edit = (fixture.candidate_edit(&store, &admin, reference, sequence, prefix)).await;
+        let effect = store.apply_author_edit(&edit).await.unwrap().effect;
+        edits.push(format!("{effect:?}"));
     }
     // A request with a Chapter selection and the removal keeps only the Chapter selection, at
     // the creation of the Run and after steering.
@@ -810,7 +801,10 @@ async fn a_removal_operation_is_no_candidate_that_the_author_or_a_run_revises() 
     }
 
     // The same outcome as a target that matches no Operation.
-    assert_eq!(edits, vec!["Refused { reason: TargetMismatch }"; 2]);
+    assert_eq!(edits[..2], ["Refused { reason: TargetMismatch }"; 2]);
+    // The edit of the replacement moves the Proposal to a new Revision, so each reference to the
+    // removal names the Revision before.
+    assert!(edits[2].starts_with("ProposalRevised"), "{}", edits[2]);
     assert_eq!(
         (
             settled(&store, &fixture.scope, &blocked).await.0,
