@@ -26,6 +26,7 @@ import {
   selectedChapterSurface,
 } from "./chapter-navigation.ts";
 import { ArrivalNoticeSlot, type ArrivalNotice, type UnsavedArrival } from "./arrival-notice.tsx";
+import { acceptedRemovalCaret } from "./accepted-removal-caret.ts";
 import { createArrivalInput, type ArrivalInput, type EditorSelection } from "./arrival-input.ts";
 import { chapterText, createChapterCopies, editorParagraphs, type ChapterCopies } from "./chapter-copies.ts";
 import { deleteOwnedChapter } from "./delete-chapter.ts";
@@ -1292,6 +1293,12 @@ function ProjectEditorView({
             : { title: state.project.project.title, revision: state.revision };
           const installed = accepted === undefined ? undefined : await acceptedProjectState(state, accepted,
             { baseUrl, fetchImpl, shown });
+          // The editor of the new base starts with the caret as after a Block Join of a removed Block (ADR 0116).
+          const removalCaret = accepted?.effect.kind !== "applied" ? undefined
+            : acceptedRemovalCaret(editorBlocks, accepted.effect.authoritative_revision.blocks);
+          if (removalCaret !== undefined) {
+            caretStore.current = { chapterId: selectedChapter.chapter.chapter_id, selection: removalCaret };
+          }
           onReopened(installed ?? await (settled ? reopen() : openControlledProject({ baseUrl,
             projectId: state.project.project.project_id, fetchImpl, cryptoImpl })));
         }}
