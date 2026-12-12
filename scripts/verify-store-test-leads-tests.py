@@ -1,0 +1,135 @@
+#!/usr/bin/env python3
+"""Tests of scripts/verify-store-test-leads.py (issue 2234), on source directories that the tests write.
+
+make check and make check-full run these tests after the make check-fast steps."""
+
+import importlib.util
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+
+SCRIPT = Path(__file__).resolve().parent / "verify-store-test-leads.py"
+SPEC = importlib.util.spec_from_file_location("verify_store_test_leads", SCRIPT)
+leads = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(leads)
+
+
+def test(name: str, body: str) -> str:
+    return f"""
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn {name}() {{
+{body}
+}}
+"""
+
+
+def collisions(files: dict[str, str], fixture: str | None = None) -> list[str]:
+    with tempfile.TemporaryDirectory() as directory:
+        source = Path(directory) / "src"
+        for name, text in files.items():
+            (source / name).parent.mkdir(parents=True, exist_ok=True)
+            (source / name).write_text(text, encoding="utf-8")
+        if fixture is not None:
+            (Path(directory) / "tests").mkdir()
+            (Path(directory) / "tests/fixture.sql").write_text(fixture, encoding="utf-8")
+        return leads.check(source)[0]
+
+
+class CollisionTests(unittest.TestCase):
+    def test_a_lead_and_a_prefix_inside_its_range_collide(self):
+        # The collision of PR 2232: the lead 0x3f0 claims the prefixes 3f0 to 3f7.
+        found = collisions({
+            "a_tests.rs": test("resolved", "    Fixture::new(&store, &admin, 0x3f0, tool_loop).await;"),
+            "b_tests.rs": test("capture", '    let (scope, _, source) = project(&store, &admin, "3f1").await;'),
+        })
+        self.assertEqual(found, [
+            "a_tests.rs::resolved and b_tests.rs::capture claim the suffixes 3f10 to 3f1f: "
+            '`0x3f0` (a_tests.rs:5) and `"3f1"` (b_tests.rs:5)'
+        ])
+
+    def test_free_leads_pass(self):
+        self.assertEqual(collisions({
+            "a_tests.rs": test("one", '    Fixture::new(&store, &admin, 0x3f0, l).await;\n    admit("3f2", 0x3f71).await;'),
+            "b_tests.rs": test("two", '    project("3f8").await;\n    Fixture::new(&store, &admin, 0x400, l).await;'),
+        }), [])
+
+    def test_each_form_claims_its_suffixes(self):
+        cases = [
+            ("0x8a0", "0x8a00", True),  # PR 2228: a lead and a 4-hex number in its range
+            ("0x8a0", "0x8a80", False),
+            ('"c900"', "0xc900", True),
+            ('"c900"', "0xc901", False),
+            ('"resp_f80"', "0xf80a", True),
+            ('"resp_f80_subrun"', '"f80b"', True),
+            ('"f80"', '"f81"', False),
+            ("0x3fe0_u16", '"3fe"', True),
+        ]
+        for one, other, collide in cases:
+            with self.subTest(one=one, other=other):
+                found = collisions({
+                    "a_tests.rs": test("one", f"    call({one}).await;"),
+                    "b_tests.rs": test("two", f"    call({other}).await;"),
+                })
+                self.assertEqual(bool(found), collide, found)
+
+    def test_a_base_claims_the_offsets_that_its_test_adds(self):
+        # The collision of issue 2234: `suffix + 10` makes 0x3115 from the base 0x3114.
+        base = "    for suffix in [0x3114] {\n        undo(suffix + 10).await;\n    }"
+        self.assertEqual(collisions({
+            "a_tests.rs": test("two_copied", base),
+            "b_tests.rs": test("explanations", "    undo(0x3115).await;"),
+        }), [
+            "a_tests.rs::two_copied and b_tests.rs::explanations claim the suffixes 3115 to 3115: "
+            "`0x3114` (a_tests.rs:5) and `0x3115` (b_tests.rs:5)"
+        ])
+        # A constant larger than 0x40 is not a step of a suffix.
+        self.assertEqual(collisions({
+            "a_tests.rs": test("one", "    call(0x3114, position + 1000).await;"),
+            "b_tests.rs": test("two", "    call(0x3115).await;"),
+        }), [])
+
+    def test_comments_and_one_test_and_braces_do_not_collide(self):
+        self.assertEqual(collisions({
+            "a_tests.rs": test("one", '    // `0x3f0` of another test\n    call("{", 0x3f0).await;\n    call(0x3f00).await;'),
+            "b_tests.rs": "/// The prefix `3f1`.\n" + test("two", '    let text = "}"; call(0x400).await; // 0x3f1'),
+        }), [])
+
+    def test_code_outside_a_test_collides_only_with_another_file(self):
+        helper = 'async fn admit() { run("e7e").await; }\n'
+        self.assertEqual(collisions({"a_tests.rs": helper + test("one", "    call(0xe7e0).await;")}), [])
+        self.assertEqual(collisions({
+            "a_tests.rs": helper,
+            "b_tests.rs": test("two", "    call(0xe7e0).await;"),
+        }), [
+            "a_tests.rs::the code outside a test and b_tests.rs::two claim the suffixes e7e0 to e7e0: "
+            '`"e7e"` (a_tests.rs:1) and `0xe7e0` (b_tests.rs:5)'
+        ])
+
+    def test_a_fixture_database_id_collides(self):
+        fixture = "INSERT INTO storyos.projects VALUES ('018f0000-0000-7001-8000-000000000101');\n"
+        found = collisions({"a_tests.rs": test("one", '    project("010").await;')}, fixture)
+        self.assertEqual(found, [
+            "a_tests.rs::one and tests/fixture.sql::the fixture database claim the suffixes 0101 to 0101: "
+            '`"010"` (a_tests.rs:5) and `018f0000-0000-7001-8000-000000000101`'
+        ])
+
+    def test_main_fails_with_the_collision_and_free_leads(self):
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory)
+            (source / "a_tests.rs").write_text(test("one", "    call(0x100).await;"), encoding="utf-8")
+            (source / "b_tests.rs").write_text(test("two", '    call("101").await;'), encoding="utf-8")
+            failed = subprocess.run([sys.executable, SCRIPT, source], capture_output=True, text=True)
+            (source / "b_tests.rs").write_text(test("two", '    call("108").await;'), encoding="utf-8")
+            passed = subprocess.run([sys.executable, SCRIPT, source], capture_output=True, text=True)
+        self.assertEqual(failed.returncode, 1)
+        self.assertIn("a_tests.rs::one and b_tests.rs::two claim the suffixes 1010 to 101f", failed.stderr)
+        self.assertIn("Free Fixture leads: 0x108, 0x110, ", failed.stderr)
+        self.assertEqual((passed.returncode, passed.stdout), (
+            0, "verified the test ID suffixes of the store tests: 144 claimed, no collision\n"))
+
+
+if __name__ == "__main__":
+    unittest.main()
