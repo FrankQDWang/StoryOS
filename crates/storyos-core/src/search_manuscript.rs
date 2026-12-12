@@ -6,7 +6,7 @@
 
 use serde_json::json;
 
-use crate::read_chapter::bounded_result;
+use crate::read_chapter::{block_line, bounded_result};
 use crate::{ReadableChapter, TOOL_RESULT_TEXT_MAX_BYTES, ToolOperation, ToolResultText, ToolSpec};
 
 /// The count of matches at which a search stops. The author search and the Tool have this one
@@ -53,9 +53,9 @@ pub fn admit_manuscript_search(
     let mut found = 0;
     let mut complete = true;
     'chapters: for (chapter, read) in chapters.iter().enumerate() {
-        for (block, text) in read.blocks.iter().enumerate() {
+        for (block, readable) in read.blocks.iter().enumerate() {
             let mut count = 0;
-            for _ in exact_matches(text, query) {
+            for _ in exact_matches(&readable.text, query) {
                 found += 1;
                 count += 1;
                 // The search stops at the match limit, and it is then not complete.
@@ -94,6 +94,7 @@ pub fn admit_manuscript_search(
                         "chapter": chapter + 1,
                         "title": read.title,
                         "chapter_id": read.chapter_id,
+                        "revision_id": read.revision_id,
                     }))
                 ),
                 false => String::new(),
@@ -102,11 +103,9 @@ pub fn admit_manuscript_search(
                 1 => "1 match".to_owned(),
                 count => format!("{count} matches"),
             };
-            format!(
-                "{chapter_line}\n[block {}: {matches}]\n{}",
-                block + 1,
-                read.blocks[block]
-            )
+            let readable = &read.blocks[block];
+            let line = block_line(block + 1, Some(&matches), &readable.block_id);
+            format!("{chapter_line}\n{line}\n{}", readable.text)
         })
         .collect();
     let count = parts.len();

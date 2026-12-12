@@ -20,8 +20,45 @@ use storyos_core::{
     TransitionOutcome, UTF16_COORDINATE_PROFILE,
 };
 
+/// One revision of a Chapter as a read shows it: its ID and the Block ID of each of its Blocks, in
+/// Block order.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct ReadRevision {
+    pub(crate) revision_id: String,
+    pub(crate) block_ids: Vec<String>,
+}
+
+/// The revision `revision_id` with the Block IDs of its members.
+pub(crate) async fn read_revision(admin: &Client, revision_id: &str) -> ReadRevision {
+    let block_ids = (admin
+        .query(
+            "SELECT manuscript_block_id::text FROM storyos.manuscript_revision_members
+              WHERE revision_id = $1::text::uuid
+              ORDER BY block_order",
+            &[&revision_id],
+        )
+        .await
+        .unwrap()
+        .iter())
+    .map(|row| row.get(/*idx*/ 0))
+    .collect();
+    ReadRevision {
+        revision_id: revision_id.to_owned(),
+        block_ids,
+    }
+}
+
+/// The head of the Chapter `chapter_id` as a read shows it.
+pub(crate) async fn read_head(admin: &Client, chapter_id: &str) -> ReadRevision {
+    read_revision(admin, &head(admin, chapter_id).await.0).await
+}
+
 /// The expected result of a read of the Chapter `number`: the header line and each Block.
-pub(crate) fn read_text(number: i64, chapter: (&str, &str, &str), blocks: &[&str]) -> String {
+pub(crate) fn read_text(
+    number: i64,
+    chapter: (&str, &str, &ReadRevision),
+    blocks: &[&str],
+) -> String {
     range_text(number, chapter, (blocks.len(), 1), blocks)
 }
 
@@ -29,7 +66,7 @@ pub(crate) fn read_text(number: i64, chapter: (&str, &str, &str), blocks: &[&str
 /// `count` Blocks, from the Block `first`.
 pub(crate) fn range_text(
     number: i64,
-    (title, chapter_id, revision_id): (&str, &str, &str),
+    (title, chapter_id, revision): (&str, &str, &ReadRevision),
     (count, first): (usize, usize),
     blocks: &[&str],
 ) -> String {
@@ -39,11 +76,15 @@ pub(crate) fn range_text(
         "chapter_id": chapter_id,
         "first_block": first,
         "last_block": first + blocks.len() - 1,
-        "revision_id": revision_id,
+        "revision_id": revision.revision_id,
         "title": title,
     });
     let blocks: String = (blocks.iter().enumerate())
-        .map(|(index, text)| format!("\n[block {}]\n{text}", first + index))
+        .map(|(index, text)| {
+            let number = first + index;
+            let block_id = &revision.block_ids[number - 1];
+            format!("\n[block {number}] [block_id: {block_id}]\n{text}")
+        })
         .collect();
     format!("{header}{blocks}")
 }

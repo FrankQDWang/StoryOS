@@ -120,8 +120,28 @@ pub struct ReadableChapter {
     pub title: String,
     /// The head revision of the Chapter that the read gave.
     pub revision_id: String,
-    /// The text of each Block of the head, in Block order.
-    pub blocks: Vec<String>,
+    /// Each Block of the head, in Block order.
+    pub blocks: Vec<ReadableBlock>,
+}
+
+/// One Block of the authoritative head of a live Chapter.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ReadableBlock {
+    pub block_id: String,
+    pub text: String,
+}
+
+/// The mark of the Block ID `block_id` in each manuscript text that the model gets: the Working
+/// text of the request and the results of the manuscript Host Tools.
+pub fn block_id_mark(block_id: &str) -> String {
+    format!("[block_id: {block_id}]")
+}
+
+/// The line of the Block with the number `number` in a result of a manuscript Host Tool: the
+/// number, the words `note` after it, and the mark of the Block ID.
+pub(crate) fn block_line(number: usize, note: Option<&str>, block_id: &str) -> String {
+    let note = note.map_or_else(String::new, |note| format!(": {note}"));
+    format!("[block {number}{note}] {}", block_id_mark(block_id))
 }
 
 /// The numbers of the first and the last Block that a call names. `None` is the first or the last
@@ -178,7 +198,14 @@ pub fn admit_chapter_read(
             "last_block": start + kept,
         }))
     };
-    let block = |index: usize| format!("\n[block {}]\n{}", index + 1, read.blocks[index]);
+    let block = |index: usize| {
+        let block = &read.blocks[index];
+        format!(
+            "\n{}\n{}",
+            block_line(index + 1, None, &block.block_id),
+            block.text
+        )
+    };
     let continues = |next: usize| {
         format!(
             "\n[The Chapter continues at block {next}. This result does not have block {next} or \

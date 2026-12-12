@@ -323,8 +323,8 @@ pub use passage_cut::{
 pub use passage_ranking::{
     ChapterPassages, LocatedPassage, NearestPassage, PASSAGE_FUSION_CONSTANT, PASSAGE_LIST_LIMIT,
     PASSAGE_RESULT_LIMIT, PASSAGE_TERM_LIMIT, PASSAGE_TERM_MAX_CHARS, PassagePlace, PassageTerms,
-    PassageTermsRefusal, RankingBlock, RankingChapter, admit_passage_ranking, current_passages,
-    exact_term_list, fuse_passage_lists, vector_list,
+    PassageTermsRefusal, admit_passage_ranking, current_passages, exact_term_list,
+    fuse_passage_lists, vector_list,
 };
 pub use project_archive::{
     ARCHIVE_ENTRY_DIGEST_PROFILE, ARCHIVE_ROOT_DIGEST_PROFILE, ARCHIVE_SERIALIZATION_PROFILE,
@@ -338,7 +338,8 @@ pub use project_export::{
     export_project_archive,
 };
 pub use read_chapter::{
-    BlockRange, ChapterReadRefusal, READ_CHAPTER_TOOL_SPEC, ReadableChapter, admit_chapter_read,
+    BlockRange, ChapterReadRefusal, READ_CHAPTER_TOOL_SPEC, ReadableBlock, ReadableChapter,
+    admit_chapter_read, block_id_mark,
 };
 pub use read_memory_entry::{
     MEMORY_READ_NOT_FOUND, MemoryEntryRead, MemoryFlagSource, MemoryReadFlag,

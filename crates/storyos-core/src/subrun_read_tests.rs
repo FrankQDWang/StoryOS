@@ -4,9 +4,9 @@ use super::{SubrunState, SubrunStep, subrun_state, subrun_steps};
 use crate::{
     AgentRunStatus, BlockRange, ChapterPassages, CurrentMemoryEntry,
     HYBRID_SEARCH_MANUSCRIPT_TOOL_SPEC, LocatedPassage, MemoryEntryRead, MemoryEntryType,
-    PassageTerms, READ_CHAPTER_TOOL_SPEC, READ_MEMORY_ENTRY_TOOL_SPEC, ReadableChapter,
-    SEARCH_MANUSCRIPT_TOOL_SPEC, SEARCH_MEMORY_TOOL_SPEC, StoredManuscriptCall, SubrunEnd,
-    ToolCallState,
+    PassageTerms, READ_CHAPTER_TOOL_SPEC, READ_MEMORY_ENTRY_TOOL_SPEC, ReadableBlock,
+    ReadableChapter, SEARCH_MANUSCRIPT_TOOL_SPEC, SEARCH_MEMORY_TOOL_SPEC, StoredManuscriptCall,
+    SubrunEnd, ToolCallState,
 };
 
 /// Item 1 of #1836: a Subrun that did not end is `working`, a cancelled Subrun is `stopped`, a
@@ -59,10 +59,14 @@ fn the_entries_give_the_counts_of_the_stored_results_and_no_read_text() {
         chapter_id: "chapter-1".to_owned(),
         title: "渡口".to_owned(),
         revision_id: "revision-1".to_owned(),
-        blocks: vec![
-            "林舟在渡口。林舟不上船。".to_owned(),
-            "风很大，林舟走了。".to_owned(),
-        ],
+        blocks: ["林舟在渡口。林舟不上船。", "风很大，林舟走了。"]
+            .iter()
+            .enumerate()
+            .map(|(index, text)| ReadableBlock {
+                block_id: format!("b{}", index + 1),
+                text: (*text).to_owned(),
+            })
+            .collect(),
     };
     let chapters = std::slice::from_ref(&chapter);
     let whole = BlockRange {
@@ -76,9 +80,15 @@ fn the_entries_give_the_counts_of_the_stored_results_and_no_read_text() {
     let passages = ChapterPassages {
         chapter_id: "chapter-1".to_owned(),
         title: "渡口".to_owned(),
+        revision_id: "revision-1".to_owned(),
         passages: vec![LocatedPassage {
             first_block: 2,
             last_block: 2,
+            blocks: vec![ReadableBlock {
+                block_id: "b2".to_owned(),
+                text: "林雪在渡口等船。".to_owned(),
+            }],
+            part: false,
             text: "林雪在渡口等船。".to_owned(),
             digest: "sha256:0".to_owned(),
         }],

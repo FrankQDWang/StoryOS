@@ -405,7 +405,8 @@ async fn an_edit_of_a_chapter_does_not_change_a_capture() {
         .unwrap()
         .get(/*idx*/ 0);
     // The start had "Lin ran."; the read gives the current authoritative text.
-    assert!(read.ends_with("\n[block 1]\nWei ran."));
+    let last_block = read.rsplit("\n[block ").next().unwrap();
+    assert!(last_block.starts_with("1] [block_id: ") && last_block.ends_with("]\nWei ran."));
     assert_eq!(
         settlement(&admin, &started.run_id).await,
         json!(["completed", "settled", "no_observation", null, []])
