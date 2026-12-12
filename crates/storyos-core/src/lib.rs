@@ -686,23 +686,17 @@ pub fn apply_author_edit(command: &ApplyAuthorEdit) -> ApplyAuthorEditOutcome {
         return TransitionOutcome::Conflicted(AuthorEditConflict::OwnershipChanged);
     }
     if current_partition == "authoritative" {
-        return apply_author_edit_body(command, AuthorEditAppliedKind::Authoritative);
+        // An authoritative edit names its Block (`apply_versioned_author_edit`). A
+        // `replace_selection` changes only a candidate text.
+        return TransitionOutcome::Refused(AuthorEditRefusal::UnsupportedIntentShape);
     }
     if command.expected_proposal_head_revision_ids.is_empty() {
         return TransitionOutcome::Conflicted(AuthorEditConflict::OwnershipChanged);
     }
-    apply_author_edit_body(command, AuthorEditAppliedKind::Proposal)
+    apply_author_edit_body(command)
 }
 
-enum AuthorEditAppliedKind {
-    Authoritative,
-    Proposal,
-}
-
-fn apply_author_edit_body(
-    command: &ApplyAuthorEdit,
-    kind: AuthorEditAppliedKind,
-) -> ApplyAuthorEditOutcome {
+fn apply_author_edit_body(command: &ApplyAuthorEdit) -> ApplyAuthorEditOutcome {
     if command.target_refs != [format!("manuscript:{}", command.chapter_id)] {
         return TransitionOutcome::Refused(AuthorEditRefusal::TargetMismatch);
     }
@@ -729,16 +723,9 @@ fn apply_author_edit_body(
     if body == command.current_body {
         TransitionOutcome::NoEffect(AuthorEditNoEffect::ContentUnchanged)
     } else {
-        match kind {
-            AuthorEditAppliedKind::Authoritative => {
-                TransitionOutcome::Applied(AuthorEditApplied::AuthoritativeApplied { body })
-            }
-            AuthorEditAppliedKind::Proposal => {
-                TransitionOutcome::Applied(AuthorEditApplied::ProposalRevised {
-                    candidate_text: body,
-                })
-            }
-        }
+        TransitionOutcome::Applied(AuthorEditApplied::ProposalRevised {
+            candidate_text: body,
+        })
     }
 }
 

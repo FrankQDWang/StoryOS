@@ -1,6 +1,7 @@
 //! A Chapter with one paragraph whose text is a versioned manuscript payload reads back as that
 //! text with its Block ID, after each command that writes the stored text of the Chapter.
 
+use storyos_application::ApplyAuthorEditCommand;
 use storyos_core::{AuthorEditPrimitive, AuthorEditUnit, SelectionSnapshot};
 
 use super::removal_tests::{REMOVE_LAST, Selection, accept, chapter_head, proposal_of};
@@ -55,17 +56,16 @@ fn replace(fixture: &Fixture, block: usize, to: u32, text: &str) -> AuthorEditPr
     }
 }
 
-/// Applies one Author Edit with one unit of `primitives` and the selection `from..to` to the
-/// Chapter of `fixture`, and makes the new head the head that the fixture expects. The Editor
-/// Session of `lead + 7` sends it with the local intent sequence `sequence`.
-async fn edit(
+/// The Author Edit with one unit of `primitives` and the selection `from..to` on the Chapter head
+/// of `fixture`. The Editor Session of `lead + 7` sends it with the local intent sequence
+/// `sequence`.
+async fn edit_command(
     store: &PostgresProjectReader,
-    admin: &Client,
-    (fixture, lead): (&mut Fixture, u16),
+    (fixture, lead): (&Fixture, u16),
     sequence: u64,
     primitives: Vec<AuthorEditPrimitive>,
     (from, to): (u32, u32),
-) {
+) -> ApplyAuthorEditCommand {
     let (editor_session_id, head) = fixture.writer();
     let edit = NamedEdit {
         editor_session_id: editor_session_id.as_ref(),
@@ -76,7 +76,7 @@ async fn edit(
         text: "",
         proposal_target: None,
     };
-    let command = adjusted_edit_command(store, &fixture.scope, edit, |command| {
+    adjusted_edit_command(store, &fixture.scope, edit, |command| {
         command.challenge_binding.challenge_rate_policy_revision =
             storyos_application::ChallengeRateClass::AuthorEdit
                 .policy_revision()
@@ -90,7 +90,20 @@ async fn edit(
             },
         }];
     })
-    .await;
+    .await
+}
+
+/// Applies the Author Edit of `edit_command`, and makes the new head the head that the fixture
+/// expects.
+async fn edit(
+    store: &PostgresProjectReader,
+    admin: &Client,
+    (fixture, lead): (&mut Fixture, u16),
+    sequence: u64,
+    primitives: Vec<AuthorEditPrimitive>,
+    selection: (u32, u32),
+) {
+    let command = edit_command(store, (fixture, lead), sequence, primitives, selection).await;
     let before = chapter_head(admin, &fixture.chapter_id).await;
     store.apply_author_edit(&command).await.unwrap();
     let after = chapter_head(admin, &fixture.chapter_id).await;
@@ -120,7 +133,7 @@ async fn one_paragraph_whose_text_is_a_manuscript_payload_reads_back_as_that_tex
 
     // The author writes the text into the one paragraph, with another Block ID and with the
     // Block ID of that paragraph.
-    for (case, lead) in [("edit, other ID", 0x8a0), ("edit, same ID", 0x8a8)] {
+    for (case, lead) in [("edit, other ID", 0x828), ("edit, same ID", 0x888)] {
         let mut fixture = one_paragraph(&store, &admin, lead).await;
         let block = fixture.block(0).to_owned();
         let text = payload_text(if case == "edit, other ID" {
@@ -138,7 +151,7 @@ async fn one_paragraph_whose_text_is_a_manuscript_payload_reads_back_as_that_tex
     }
 
     // A Block Join leaves one paragraph whose text is the text.
-    let lead = 0x8b0;
+    let lead = 0x988;
     let mut fixture = Fixture::chapter(&store, &admin, lead, TOOL_LOOP).await;
     let text = payload_text(OTHER_BLOCK);
     let (left, right) = text.split_at(text.len() / 2);
@@ -182,7 +195,7 @@ async fn one_paragraph_whose_text_is_a_manuscript_payload_reads_back_as_that_tex
 
     // The Acceptance of the removal of the last Block leaves one paragraph whose text is the
     // text.
-    let lead = 0x8d0;
+    let lead = 0x9c8;
     let mut fixture = Fixture::chapter(&store, &admin, lead, TOOL_LOOP).await;
     let text = payload_text(OTHER_BLOCK);
     let mut primitives = join_all(&fixture);
@@ -200,6 +213,42 @@ async fn one_paragraph_whose_text_is_a_manuscript_payload_reads_back_as_that_tex
         chapter_blocks(&store, &fixture.scope, &fixture.chapter_id).await,
     ));
     wanted.push(("removal", vec![(fixture.block(0).to_owned(), text)]));
+
+    assert_eq!(observed, wanted);
+}
+
+/// An authoritative `replace_selection` has no Block identity. The Author Edit is refused, and the
+/// Chapter keeps its text: with four Blocks and with one paragraph.
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn an_authoritative_replace_selection_is_refused_and_keeps_the_chapter() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, admin) = stores().await;
+    let mut observed = Vec::new();
+    let mut wanted = Vec::new();
+    for (case, lead) in [("four Blocks", 0x8c8), ("one paragraph", 0x8d8)] {
+        let fixture = if case == "four Blocks" {
+            Fixture::chapter(&store, &admin, lead, TOOL_LOOP).await
+        } else {
+            one_paragraph(&store, &admin, lead).await
+        };
+        let sequence = if case == "four Blocks" { 2 } else { 3 };
+        let before = chapter_blocks(&store, &fixture.scope, &fixture.chapter_id).await;
+        let primitives = vec![AuthorEditPrimitive::ReplaceSelection {
+            from: 0,
+            to: 0,
+            text: "X".to_owned(),
+        }];
+        let command = edit_command(&store, (&fixture, lead), sequence, primitives, (0, 0)).await;
+        let effect = match store.apply_author_edit(&command).await {
+            Ok(settled) => format!("{:?}", settled.effect),
+            Err(error) => format!("error: {error:?}"),
+        };
+        let after = chapter_blocks(&store, &fixture.scope, &fixture.chapter_id).await;
+        observed.push((case, effect, after));
+        let refused = "Refused { reason: UnsupportedIntentShape }".to_owned();
+        wanted.push((case, refused, before));
+    }
 
     assert_eq!(observed, wanted);
 }
