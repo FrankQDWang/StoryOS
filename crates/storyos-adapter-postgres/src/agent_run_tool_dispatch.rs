@@ -80,16 +80,13 @@ impl ToolDispatchStore for PostgresProjectReader {
                     }
                     crate::agent_run_host_tool::execute(client, claim, &row, spec).await?;
                     // The settled output call of a background Run completed its Run (ADR 0094,
-                    // ADR 0101). Each other unresolved ToolCall of the Run gets its result in the
-                    // same transaction (#1814).
-                    if matches!(
-                        spec.operation,
-                        storyos_core::ToolOperation::RecordMemoryObservations
-                            | storyos_core::ToolOperation::ApplyMemoryOperations
-                            | storyos_core::ToolOperation::RecordCharacterIntent
-                    ) && load_run_phase(client, claim).await?.settled()
+                    // ADR 0101).
+                    if let Some((state, code)) = run.kind.refusal_after_completion(spec.operation)
+                        && load_run_phase(client, claim).await?.settled()
                     {
-                        settle_after_completion(client, claim).await?;
+                        while let Some(pending) = next_unresolved(client, claim).await? {
+                            refuse(client, claim, &pending, state, code).await?;
+                        }
                         return Ok(None);
                     }
                     continue;
@@ -361,20 +358,6 @@ impl PostgresProjectReader {
             }
         }
     }
-}
-
-/// Refuses each unresolved ToolCall of the completed Run with `run_completed`. Each one is
-/// `pending`: a Host ToolCall goes after the other ToolCalls of its response, so the output call
-/// ran after each of them had settled. No request sends these results, because the Run is
-/// complete.
-async fn settle_after_completion(
-    client: &crate::statement_cache::Client,
-    claim: &ClaimedAgentRun,
-) -> Result<(), CompleteAgentRunError> {
-    while let Some(row) = next_unresolved(client, claim).await? {
-        refuse(client, claim, &row, ToolCallState::Refused, "run_completed").await?;
-    }
-    Ok(())
 }
 
 async fn record_exchange(

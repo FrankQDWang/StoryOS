@@ -60,7 +60,7 @@ pub(crate) async fn consolidate(
 
 /// Makes each due row of the schedule not due, except the intent pass row of the Project, so that
 /// the claim can take only that row. The due time of that row stays as the settlement wrote it.
-pub(crate) async fn claim(
+pub(super) async fn claim(
     store: &PostgresProjectReader,
     admin: &Client,
     scope: &ProjectScope,
@@ -102,7 +102,7 @@ pub(super) async fn make_due(admin: &Client, scope: &ProjectScope) {
 
 /// Moves the start of each pass of the Project and the due time of its intent pass row back by
 /// more than the interval of the rate, as if that time went by.
-pub(crate) async fn age(admin: &Client, scope: &ProjectScope) {
+pub(super) async fn age(admin: &Client, scope: &ProjectScope) {
     for table in [
         "intent_passes SET started_at = started_at",
         "memory_work_schedules SET due_at = due_at",
@@ -147,7 +147,7 @@ pub(super) async fn results(admin: &Client, run_id: &str) -> Value {
 }
 
 /// Claims the intent pass row, then completes the Run of the pass that it starts. Returns the Run.
-pub(super) async fn run_intent(
+pub(crate) async fn run_intent(
     store: &PostgresProjectReader,
     admin: &Client,
     scope: &ProjectScope,

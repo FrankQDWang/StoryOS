@@ -1,6 +1,8 @@
 //! The kind of an AgentRun (ADR 0094).
 
-use crate::{FinishRuleLimit, RunStepLimit, RunStepPlace, ToolChoice, ToolOperation};
+use crate::{
+    FinishRuleLimit, RunStepLimit, RunStepPlace, ToolCallState, ToolChoice, ToolOperation,
+};
 
 /// The most RunSteps of one capture. It is an initial value, and S7-D7 can change it. A Run of
 /// the author keeps `MAX_RUN_STEPS` (ADR 0091).
@@ -194,6 +196,17 @@ impl AgentRunKind {
     /// of the last RunStep gets no execution.
     pub fn executes_call(self, limit: RunStepLimit, operation: ToolOperation) -> bool {
         limit.executes_calls() || self.last_step_operation() == Some(operation)
+    }
+
+    /// The state and the refusal of each other pending ToolCall of a Run of the kind after a
+    /// settled call of `operation` completed the Run. Only the output call of a background Run
+    /// completes its Run, and each other pending ToolCall of that Run gets no effect (ADR 0094).
+    pub fn refusal_after_completion(
+        self,
+        operation: ToolOperation,
+    ) -> Option<(ToolCallState, &'static str)> {
+        (self.last_step_operation() == Some(operation))
+            .then_some((ToolCallState::Refused, "run_completed"))
     }
 
     /// Whether a response of a RunStep at `limit` keeps its calls for the Tool Gateway.
