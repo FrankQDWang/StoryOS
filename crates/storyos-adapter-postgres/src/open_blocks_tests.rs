@@ -390,3 +390,58 @@ async fn a_read_with_no_shown_record_leaves_only_the_chapters_of_the_requests_op
         (vec![opened(1)], both, rows(&fixture.chapter_a, &a, &a_head))
     );
 }
+
+/// The passage targets of the request record of the first RunStep of the Run.
+async fn first_passage_targets(admin: &Client, run_id: &str) -> Value {
+    crate::shared_tests::json_row::json_of(
+        admin,
+        "SELECT COALESCE(payload -> 'operation_requirement' -> 'passage_targets', 'null')::text
+           FROM storyos.operation_requirements
+          WHERE run_id = $1::text::uuid AND decision_position = 0
+            AND requirement_role = 'primary'",
+        &[&run_id],
+    )
+    .await
+}
+
+/// A message that names paragraphs adds them to the context and does not narrow the targets
+/// (#2242): the request keeps each open Block of the Current Chapter first, and a named paragraph
+/// of another Chapter adds that Chapter to the Working text.
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn a_message_that_names_paragraphs_keeps_each_block_of_the_current_chapter() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, admin) = stores().await;
+    let fixture = Fixture::new(&store, &admin, "db2", 0xdb30).await;
+    let a = fixture.blocks(&admin, &fixture.chapter_a).await;
+    let fog = fixture.blocks(&admin, &fixture.fog).await;
+    let other = fixture
+        .run(&store, "db5", "Rewrite the first paragraph of chapter 2")
+        .await;
+    complete(&store, &admin, &fixture.scope, &other).await;
+    let current = fixture
+        .run(&store, "db6", "Rewrite paragraph 2 of this chapter")
+        .await;
+    let a_head = read_head(&admin, &fixture.chapter_a).await.revision_id;
+    let fog_head = read_head(&admin, &fixture.fog).await.revision_id;
+    let target = |chapter_id: &str, revision_id: &str, blocks: &[String]| {
+        json!({"chapter_id": chapter_id, "base_authoritative_revision_id": revision_id,
+               "manuscript_block_ids": blocks})
+    };
+
+    // The first Run opens Proposals on each Block of Chapter A and on the first Block of Fog, so
+    // the Current Chapter of the second Run has no open Block.
+    assert_eq!(
+        (
+            first_passage_targets(&admin, &other).await,
+            first_passage_targets(&admin, &current).await,
+        ),
+        (
+            json!([
+                target(&fixture.chapter_a, &a_head, &a),
+                target(&fixture.fog, &fog_head, &fog[..1])
+            ]),
+            json!([target(&fixture.chapter_a, &a_head, &[])]),
+        )
+    );
+}

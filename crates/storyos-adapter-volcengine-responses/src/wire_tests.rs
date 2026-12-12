@@ -52,8 +52,10 @@ fn pending_candidate(chapter: &DeclaredTarget) -> DeclaredTarget {
     }
 }
 
+/// The references are context: the section `Target blocks` lists only the Blocks of the Current
+/// Chapter, and not the referenced candidate (ADR 0117).
 #[test]
-fn the_model_reads_the_exact_references_and_the_pending_candidate_target() {
+fn the_model_reads_the_exact_references_and_the_target_blocks_of_the_current_chapter() {
     let DestinationRequest::Create(request) = crate::tests::create(
         crate::tests::route("http://127.0.0.1:9"),
         RequestAttempt::New,
@@ -75,14 +77,15 @@ fn the_model_reads_the_exact_references_and_the_pending_candidate_target() {
              block_id {block} character 4 to block_id {block} character 13 (UTF-16 code units):\n\
              rain fell\n\n[reference 2] Pending Proposal candidate text of block_id block-2, from \
              character 4 to character 8 (UTF-16 code units):\nwind\n\n\
-             Target blocks:\n[block_id: {block}]\nThe rain fell hard on the old roof.\n\n\
-             [block_id: block-2] (pending Proposal candidate)\nThe wind stopped.",
+             Target blocks:\n[block_id: {block}]\nThe rain fell hard on the old roof.",
             chapter_id = chapter.chapter_id,
             block = chapter.block_id,
         )
     );
 }
 
+/// A joinable Block of the Current Chapter keeps its mark. The candidate and a Block of another
+/// Chapter are not listed (ADR 0117).
 #[test]
 fn a_joinable_block_is_marked_in_the_target_blocks() {
     let DestinationRequest::Create(request) = crate::tests::create(
@@ -96,8 +99,13 @@ fn a_joinable_block_is_marked_in_the_target_blocks() {
         kind: DeclaredTargetKind::JoinableBlock { distance: -1 },
         ..chapter.clone()
     };
+    let other = DeclaredTarget {
+        chapter_id: "chapter-fog".to_owned(),
+        block_id: "block-fog".to_owned(),
+        ..chapter.clone()
+    };
     let request = CreateRequest {
-        declared_targets: vec![joinable, pending_candidate(&chapter)],
+        declared_targets: vec![joinable, pending_candidate(&chapter), other],
         ..request
     };
 
@@ -107,8 +115,7 @@ fn a_joinable_block_is_marked_in_the_target_blocks() {
             .map(|(_, targets)| targets.to_owned()),
         Some(format!(
             "[block_id: {}] (joinable with the pending Proposal candidate)\n\
-             The rain fell hard on the old roof.\n\n\
-             [block_id: block-2] (pending Proposal candidate)\nThe wind stopped.",
+             The rain fell hard on the old roof.",
             chapter.block_id
         ))
     );
@@ -158,9 +165,13 @@ fn the_compaction_estimate_counts_each_text_that_the_request_sends() {
             .unwrap_or_default(),
         ..request
     };
+    // The same filter as `declared_target_texts` of the PostgreSQL compaction.
     let target_texts = request
         .declared_targets
         .iter()
+        .filter(|target| {
+            storyos_core::listed_target(&target.chapter_id, target.kind, &request.chapter_id)
+        })
         .map(|target| target.block_text.clone())
         .collect::<Vec<_>>();
     let estimate = CompactionTrigger::from_facts(&CompactionRequestFacts {
@@ -448,8 +459,7 @@ fn an_incremental_continuation_with_a_changed_input_sends_the_current_input_befo
                      under \"Author request\" is the same as in the earlier input, the author \
                      sent no new message and made no new selection.\n\n\
                      Author request:\nTighten this paragraph.\n\n\
-                     Working text:\nThe rain fell hard.\n\nTarget blocks:\n[block_id: block-2] \
-                     (pending Proposal candidate)\nThe wind stopped."
+                     Working text:\nThe rain fell hard."
                 }]},
                 result.clone(),
             ]),
