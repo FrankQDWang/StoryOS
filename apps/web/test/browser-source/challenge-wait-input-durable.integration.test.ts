@@ -3,15 +3,23 @@ import { afterAll, expect, it } from "vitest";
 import type {
   DigestValue,
   GetEditorSessionResponse,
+  GetManuscriptTreeResponse,
 } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
+import treeFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-manuscript-tree.json";
 import { createEditorSessionWritingController } from "../../src/editor-session-writing.ts";
 import { openEditorWorkspace } from "../../src/editor-session.ts";
-import type { ReplaceSelectionEdit } from "../../src/editor-types.ts";
+import type { EditorWorkspace, ReplaceSelectionEdit } from "../../src/editor-types.ts";
 import type { CandidateSelectionEdit } from "../../src/local-edit-journal.ts";
-import { candidateTextsFromJournal, readJournalSnapshot, rebuildPendingProjection } from "../../src/local-edit-journal.ts";
+import { candidateTextsFromJournal, journalHasOpenWork, readJournalSnapshot, rebuildPendingProjection }
+  from "../../src/local-edit-journal.ts";
+import { MAX_WORKING_JOURNAL_ITEMS } from "../../src/journal-working-set.ts";
+import { readLocalRecovery, type RemovedChapterText } from "../../src/local-edit-recovery.ts";
+import { RECOVERY_PAGE_SIZE, removedChapterKey } from "../../src/local-recovery-record.ts";
+import { closeRemovedChapterWork } from "../../src/removed-chapter-work.ts";
 import { FIRST_APPEND_EDIT, SECOND_APPEND_EDIT } from "./local-edit-journal-append-fixture.ts";
 import {
   BLOCK,
+  CHAPTER,
   OWNER,
   PROJECT,
   REVISION,
@@ -38,6 +46,7 @@ type Timer = { callback: () => void; timeout: number; cleared: boolean };
 const PROPOSAL = "018f0000-0000-7001-8000-000000000c01";
 const OPERATION = "018f0000-0000-7001-8000-000000000c02";
 const CANDIDATE_REVISION = "018f0000-0000-7001-8000-000000000c03";
+const OTHER_CHAPTER = "018f0000-0000-7001-8000-000000000c04";
 
 /** Candidate typing on the Revision that the editor shows. */
 function candidateTyped(priorText: string, text: string): CandidateSelectionEdit {
@@ -62,6 +71,8 @@ async function sha256Hex(body: string) {
  */
 async function openWaitEditor(options: {
   firstResult: "applied" | "conflicted";
+  /** The index of one more Author Edit that is conflicted, from 1. */
+  conflictedEdit?: number;
   times: number[];
   rateLimit?: boolean;
   authorEditGate?: Promise<void>;
@@ -101,7 +112,7 @@ async function openWaitEditor(options: {
       await options.authorEditGate;
       const index = authorEdits.length;
       const id = (lead: string) => `018f0000-0000-7001-8000-00000000${lead}${String(index).padStart(2, "0")}`;
-      if (index === 1 && options.firstResult === "conflicted") {
+      if ((index === 1 && options.firstResult === "conflicted") || index === options.conflictedEdit) {
         const current = "018f0000-0000-7001-8000-000000000064";
         return jsonResponse({ schema_id: "storyos.command.apply-author-edit.response.v2",
           correlation_id: request.correlation_id, project_scope: scenario.project.project_scope,
@@ -375,6 +386,117 @@ it("keeps candidate input of a wait in the Journal with needs_attention when the
       .toEqual({ projection: expect.objectContaining({ body: "Basey", save_state: "needs_attention" }),
         authorEdits: 1, challenges: 2 });
     recovered.close();
+  } finally {
+    await editor.close();
+  }
+});
+
+/** A manuscript tree that lists the given Chapters, in one Volume. The test gives it with no request. */
+async function tree(chapterIds: string[]): Promise<GetManuscriptTreeResponse> {
+  return { ...treeFixture, snapshot: { ...treeFixture.snapshot, snapshot_kind: "canonical" },
+    volumes: [{ volume_id: "018f0000-0000-7001-8000-000000000c05", title: "Volume", order: "1",
+      chapters: chapterIds.map((chapter_id, index) => ({ chapter_id, title: `Chapter ${index}`, order: String(index + 1) })) }] };
+}
+
+/** Installs the base of `workspace` as the active base of its partition, as a catch-up does. */
+async function putActiveBase(workspace: EditorWorkspace) {
+  const transaction = workspace.database.transaction("metadata", "readwrite");
+  transaction.objectStore("metadata").put({ key: `active_base:${workspace.partition.journal_partition_id}`,
+    value: workspace.session.base_snapshot });
+  await new Promise<void>((resolve, reject) => {
+    transaction.oncomplete = () => resolve();
+    transaction.onabort = () => reject(transaction.error);
+  });
+}
+
+it("closes the proposal_revised follower groups of a wait when the Server removed their Chapter", async () => {
+  const editor = await openWaitEditor({ firstResult: "applied", times: WAIT_TIMES, conflictedEdit: 6 });
+  try {
+    const { flushed } = await typeCandidateDuringWait(editor);
+    editor.timers.find((timer) => timer.timeout === 7_000)!.callback();
+    await flushed;
+    for (let round = 0; round < 8 && editor.writing.snapshot().projection.save_state !== "saved"; round += 1) {
+      await editor.fireIdle();
+    }
+    editor.writing.close();
+    // The Server deleted the Chapter and moved the Editor Session to Chapter B (issue 2211).
+    const base = editor.workspace.session.base_snapshot;
+    const moved = { ...editor.workspace, session: { ...editor.workspace.session,
+      base_snapshot: { ...base, chapter_id: OTHER_CHAPTER } } };
+    await putActiveBase(moved);
+    const read = () => Promise.all([rebuildPendingProjection(moved), candidateTextsFromJournal(moved),
+      readJournalSnapshot(moved), readLocalRecovery(moved)]);
+    const [openProjection, openCandidates, { groups }] = await read();
+    expect({ save: openProjection.save_state, unsettled: openProjection.unsettled_intent_count,
+      candidates: [...openCandidates.keys()],
+      groups: groups.map((group) => group.settlement.kind === "zero_authority_receipt_settled"
+        ? group.settlement.effect.kind : group.settlement.kind) })
+      .toEqual({ save: "saving", unsettled: 2, candidates: [`${PROPOSAL}:${OPERATION}`],
+        groups: ["proposal_revised", "proposal_revised", "applied_receipt_settled", "proposal_revised"] });
+
+    // A tree that lists the Chapter is an ordinary switch and changes nothing.
+    await closeRemovedChapterWork(moved, () => tree([CHAPTER, OTHER_CHAPTER]));
+    expect((await read())[3]).toEqual([]);
+
+    await closeRemovedChapterWork(moved, () => tree([OTHER_CHAPTER]));
+    const [projection, candidates, , recovery] = await read();
+    expect({ save: projection.save_state, unsettled: projection.unsettled_intent_count, candidates: candidates.size,
+      open: await journalHasOpenWork(moved),
+      recovery: recovery.map((item) => item.disposition === "retained_from_removed_chapter"
+        ? [item.chapter_id, item.proposal_target?.proposal_id, item.text] : item.disposition) })
+      // The Server collected the Chapter text "Basey", so only the candidate text shows.
+      .toEqual({ save: "saved", unsettled: 0, candidates: 0, open: false,
+        recovery: [[CHAPTER, PROPOSAL, "Candidate!xz"]] });
+
+    // An Author Undo restores the Chapter, and the author types in it again. The closure closed only the records that
+    // it read, so the new input is saved.
+    await putActiveBase(editor.workspace);
+    const restored = editor.controller(editor.workspace);
+    restored.capture(typed("Basey", "w"), "typing");
+    for (let round = 0; round < 4 && restored.snapshot().projection.save_state !== "saved"; round += 1) {
+      for (const timer of editor.timers.filter((item) => item.timeout === 250 && !item.cleared)) {
+        timer.cleared = true;
+        timer.callback();
+      }
+      await restored.whenIdle();
+    }
+    expect({ failures: editor.failures, projection: restored.snapshot().projection, authorEdits: editor.authorEdits.length })
+      .toEqual({ failures: [], projection: expect.objectContaining({ body: "Baseyw", save_state: "saved" }),
+        authorEdits: 5 });
+
+    // The author edits the candidate again and gets a conflict, and another Editor Session deletes the Chapter again.
+    // The second closure keeps the text of the first closure.
+    restored.capture(candidateTyped("Candidate!xz", "q"), "typing");
+    for (let round = 0; round < 4 && editor.authorEdits.length < 6; round += 1) {
+      for (const timer of editor.timers.filter((item) => item.timeout === 250 && !item.cleared)) {
+        timer.cleared = true;
+        timer.callback();
+      }
+      await restored.whenIdle();
+    }
+    restored.close();
+    await putActiveBase(moved);
+    await closeRemovedChapterWork(moved, () => tree([OTHER_CHAPTER]));
+    expect((await readLocalRecovery(moved)).map((item) => item.disposition === "retained_from_removed_chapter"
+      ? [item.closed_through_sequence, item.proposal_target?.proposal_id, item.text] : item.disposition))
+      .toEqual([[4, PROPOSAL, "Candidate!xz"], [6, PROPOSAL, "Candidate!xzq"]]);
+
+    // The rows of removed Chapters stay after their records leave, and more of them than the working set limit do not
+    // stop a read of the Journal or of the recovery list.
+    const transaction = moved.database.transaction("metadata", "readwrite");
+    for (let index = 0; index <= MAX_WORKING_JOURNAL_ITEMS; index += 1) {
+      const row: RemovedChapterText = { disposition: "retained_from_removed_chapter", format_version: 1,
+        project_scope: moved.partition.project_scope, journal_partition_id: moved.partition.journal_partition_id,
+        chapter_id: `018f0000-0000-7001-8000-${String(index).padStart(12, "0")}`, text: String(index),
+        closed_through_sequence: 1 };
+      transaction.objectStore("metadata").put({ key: removedChapterKey(row), value: row });
+    }
+    await new Promise<void>((resolve, reject) => {
+      transaction.oncomplete = () => resolve();
+      transaction.onabort = () => reject(transaction.error);
+    });
+    expect({ save: (await rebuildPendingProjection(moved)).save_state, open: await journalHasOpenWork(moved),
+      page: (await readLocalRecovery(moved)).length }).toEqual({ save: "saved", open: false, page: RECOVERY_PAGE_SIZE });
   } finally {
     await editor.close();
   }

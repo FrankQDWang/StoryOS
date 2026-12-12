@@ -118,10 +118,12 @@ export type ClosedJournalGroup = (group: JournalSubmissionGroup, later: readonly
 
 /**
  * Moves the prefix of collected and closed groups out of the working set before each input, and returns true when it
- * moved (ADR 0036). The prefix ends at a collected group, because the working boundary needs that group.
+ * moved (ADR 0036). The prefix ends at a collected group, because the working boundary needs that group. A record that
+ * no group covers leaves with the prefix when `closedRecord` is true for it.
  */
 export async function retireCollectedJournalPrefix(
   workspace: EditorWorkspace, snapshot: ValidatedJournalSnapshot, closed: ClosedJournalGroup,
+  closedRecord: (record: JournalIntentRecord) => boolean = () => false,
 ): Promise<boolean> {
   const fences = new Map(snapshot.fences.map((fence) => [
     fence !== null && typeof fence === "object" ? Reflect.get(fence, "collection_fence_id") : undefined,
@@ -136,13 +138,22 @@ export async function retireCollectedJournalPrefix(
   }
   const chainLast = new Map<string, number>();
   for (const [position, record] of snapshot.records.entries()) chainLast.set(record.payload_chain_ref, position);
-  const scanned: { group: JournalSubmissionGroup; end: number; ids: Set<string>; collected: boolean;
+  const scanned: { group?: JournalSubmissionGroup; end: number; ids: Set<string>; collected: boolean;
     chainEnd: number }[] = [];
   let position = 0;
   for (let index = 0; position < snapshot.records.length;) {
     const group = snapshot.groups[index];
     const record = snapshot.records[position]!;
-    if (group?.covered_sequence_range.first !== record.local_intent_sequence) break;
+    if (group?.covered_sequence_range.first !== record.local_intent_sequence) {
+      if ((group !== undefined && group.covered_sequence_range.first < record.local_intent_sequence)
+        || !closedRecord(record)) break;
+      const chains = chainsById.get(record.payload_chain_ref) ?? [];
+      if (chains.length !== 1 || chains[0]!.payload_collection !== undefined) break;
+      position += 1;
+      scanned.push({ end: position, ids: new Set([record.payload_chain_ref]), collected: false,
+        chainEnd: chainLast.get(record.payload_chain_ref)! + 1 });
+      continue;
+    }
     const records = snapshot.records.slice(position, position + group.ordered_coverage.length);
     const ids = new Set(records.map((item) => item.payload_chain_ref));
     if (!equal(records.map((item) => item.local_intent_sequence),
@@ -177,11 +188,11 @@ export async function retireCollectedJournalPrefix(
     const end = scanned[count - 1]?.end ?? 0;
     const later = snapshot.records.slice(end);
     open = scanned.slice(0, count).findIndex((entry) => entry.chainEnd > end
-      || (!entry.collected && !closed(entry.group, later)));
+      || (!entry.collected && entry.group !== undefined && !closed(entry.group, later)));
     if (open >= 0) count = collectedEnd(open);
   }
   const retiring = scanned.slice(0, count);
-  const prefix = retiring.map((entry) => entry.group);
+  const prefix = retiring.flatMap((entry) => entry.group === undefined ? [] : [entry.group]);
   const recordCount = retiring.at(-1)?.end ?? 0;
   const chainIds = new Set(retiring.flatMap((entry) => [...entry.ids]));
   if (prefix.length === 0) return false;
@@ -228,7 +239,7 @@ export async function retireCollectedJournalPrefix(
       }
     }
     const retiredFences = new Set(retiring.flatMap((entry) =>
-      entry.collected ? [entry.group.payload_collection!.collection_fence_id] : []));
+      entry.collected ? [entry.group!.payload_collection!.collection_fence_id] : []));
     for (const id of retiredFences) {
       metadata.add({ key: `retained_collection_fence:${id}`, value: fences.get(id) });
     }

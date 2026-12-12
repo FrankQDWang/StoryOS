@@ -31,6 +31,25 @@ export interface EarlierJournalText {
   text: string;
 }
 
+/**
+ * The text of the open Author Edit work of a Chapter that the Server removed (issue 2211): the text after the last record
+ * of the Chapter, or of one candidate when it has `proposal_target`. The row closes that work in its partition. Each
+ * removed Chapter has a row without `proposal_target`. That row has no `text` when the Journal does not keep the text of
+ * the last record of the Chapter (the Server collected its payload) or the author kept the group of that record, and
+ * the recovery list does not show it. The rows close only the records of the Chapter up to `closed_through_sequence`, so
+ * the input of a Chapter that an Author Undo restores stays open.
+ */
+export interface RemovedChapterText {
+  disposition: "retained_from_removed_chapter";
+  format_version: 1;
+  project_scope: JournalSubmissionGroup["project_scope"];
+  journal_partition_id: string;
+  chapter_id: string;
+  proposal_target?: { proposal_id: string; operation_id: string };
+  text?: string;
+  closed_through_sequence: number;
+}
+
 export const RECOVERY_PAGE_SIZE = 20;
 export const recoveryPrefix = "local_retained_recovery:";
 export const recoveryKey = (material: LocalRecoveryMaterial) => recoveryPrefix + material.group.journal_partition_id + ":" + material.group.journal_submission_group_id;
@@ -38,10 +57,48 @@ export const earlierJournalKey = (text: EarlierJournalText) => recoveryPrefix + 
   + (text.journal_submission_group_id ? `:${text.journal_submission_group_id}` : "")
   + (text.proposal_target ? `:${text.proposal_target.proposal_id}:${text.proposal_target.operation_id}` : "");
 
+const removedChapterPrefix = (partitionId: string) => `${recoveryPrefix}${partitionId}:removed_chapter:`;
+// Each closure of a Chapter has its own rows, so a later closure keeps the text of an earlier one.
+export const removedChapterKey = (text: RemovedChapterText) => removedChapterPrefix(text.journal_partition_id)
+  + text.chapter_id + `:${text.closed_through_sequence}` + (text.proposal_target ? `:${text.proposal_target.proposal_id}:${text.proposal_target.operation_id}` : "");
+
+/**
+ * For each Chapter of `chapterIds` whose open Author Edit work the partition closed because the Server removed it, the
+ * last closed sequence. The rows of other removed Chapters stay in the store for the recovery list, and this read does
+ * not count them.
+ */
+export async function readRemovedChapters(transaction: IDBTransaction, workspace: EditorWorkspace,
+  chapterIds: string[]): Promise<Record<string, number>> {
+  const prefix = removedChapterPrefix(workspace.partition.journal_partition_id);
+  const chapters = [...new Set(chapterIds)].sort();
+  const rowsOfChapters = await Promise.all(chapters.map((chapterId) => recoveryRequest(transaction.objectStore("metadata")
+    .getAll(IDBKeyRange.bound(prefix + chapterId, prefix + chapterId + "\uffff"), MAX_WORKING_JOURNAL_ITEMS + 1),
+  ) as Promise<{ value: Partial<RemovedChapterText> }[]>));
+  if (rowsOfChapters.some((rows, index) => rows.length > MAX_WORKING_JOURNAL_ITEMS || rows.some(({ value }) =>
+    value.format_version !== 1 || value.disposition !== "retained_from_removed_chapter"
+    || value.chapter_id !== chapters[index]
+    || !Number.isSafeInteger(value.closed_through_sequence) || value.closed_through_sequence! < 1
+    || typeof (value.text ?? (value.proposal_target ? undefined : "")) !== "string"
+    || value.journal_partition_id !== workspace.partition.journal_partition_id
+    || !equal(value.project_scope, workspace.partition.project_scope)))) {
+    throw new Error("Local recovery record is corrupt");
+  }
+  return Object.fromEntries(chapters.flatMap((chapterId, index) => rowsOfChapters[index]!.length === 0 ? []
+    : [[chapterId, Math.max(...rowsOfChapters[index]!.map(({ value }) => value.closed_through_sequence!))]]));
+}
+
+/** Tells if the closure of the removed Chapter `chapterId` closed its record `sequence`. */
+export function closedByRemoval(snapshot: Pick<JournalSnapshot, "removedChapters">, chapterId: string,
+  sequence: number): boolean {
+  return Object.hasOwn(snapshot.removedChapters ?? {}, chapterId) && snapshot.removedChapters![chapterId]! >= sequence;
+}
+
 export async function readRecoveryDispositions(transaction: IDBTransaction, workspace: EditorWorkspace): Promise<LocalRecoveryMaterial[]> {
   const prefix = recoveryPrefix + workspace.partition.journal_partition_id + ":";
+  // The keys of the rows of removed Chapters come after the keys of groups and of a version 5 Journal.
   const rows = await recoveryRequest(transaction.objectStore("metadata").getAll(
-    IDBKeyRange.bound(prefix, prefix + "\uffff"), MAX_WORKING_JOURNAL_ITEMS + 1,
+    IDBKeyRange.bound(prefix, removedChapterPrefix(workspace.partition.journal_partition_id), false, true),
+    MAX_WORKING_JOURNAL_ITEMS + 1,
   )) as { value: LocalRecoveryMaterial }[];
   if (rows.length > MAX_WORKING_JOURNAL_ITEMS) throw new Error("Local recovery limit failed");
   // A text of a version 5 Journal has no group. Only the local recovery panel reads it.

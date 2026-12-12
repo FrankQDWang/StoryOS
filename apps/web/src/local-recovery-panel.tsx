@@ -1,8 +1,8 @@
-import { earlierJournalKey, RECOVERY_PAGE_SIZE } from "./local-recovery-record.ts";
+import { earlierJournalKey, RECOVERY_PAGE_SIZE, removedChapterKey } from "./local-recovery-record.ts";
 import { useEffect, useState } from "react";
 import type { EditorWorkspace } from "./editor-types.ts";
-import { readLocalRecovery, retainLocalRecovery, type EarlierJournalText, type LocalRecoveryMaterial }
-  from "./local-edit-recovery.ts";
+import { readLocalRecovery, retainLocalRecovery, type EarlierJournalText, type LocalRecoveryMaterial,
+  type RemovedChapterText } from "./local-edit-recovery.ts";
 
 const reasons = {
   admission_expired: "原写入请求已过期",
@@ -10,12 +10,15 @@ const reasons = {
   direct_edit_intent_unrecoverable: "服务器无法恢复原写入请求",
 };
 
+/** The reason of the text of a Chapter that another tab removed (issue 2211). */
+export const REMOVED_CHAPTER_SENTENCE = "所在章节已被删除";
+
 export function LocalRecoveryPanel({ workspace, refreshKey, onContinue }: {
   workspace: EditorWorkspace;
   refreshKey: string;
   onContinue: () => Promise<void>;
 }) {
-  const [materials, setMaterials] = useState<(LocalRecoveryMaterial | EarlierJournalText)[]>([]);
+  const [materials, setMaterials] = useState<(LocalRecoveryMaterial | EarlierJournalText | RemovedChapterText)[]>([]);
   const [failure, setFailure] = useState<string>();
   const [busy, setBusy] = useState(false);
   useEffect(() => {
@@ -34,16 +37,23 @@ export function LocalRecoveryPanel({ workspace, refreshKey, onContinue }: {
     {materials.map((material) => {
       const copy = <>
         <div className="editor-recovery-copy"><span>完整内容</span>
-          <pre data-local-recovery-text="">{material.text}</pre>
+          <pre data-local-recovery-text="">{material.text ?? ""}</pre>
         </div>
         <button type="button" data-local-recovery-copy="" onClick={() => {
-          void navigator.clipboard.writeText(material.text).catch(() => setFailure("复制失败，请选择上方完整内容复制"));
+          void navigator.clipboard.writeText(material.text ?? "").catch(() => setFailure("复制失败，请选择上方完整内容复制"));
         }}>复制完整内容</button>
       </>;
       // The text of a partition that the upgrade of a version 5 Journal did not change (ADR 0107).
       if (material.disposition === "retained_from_earlier_journal") {
         return <article key={earlierJournalKey(material)}>
           <p>{material.proposal_target ? "候选修改" : "正文修改"}</p>
+          {copy}
+          <p>已保留供手动重新输入；原修改未标记为已保存。</p>
+        </article>;
+      }
+      if (material.disposition === "retained_from_removed_chapter") {
+        return <article key={removedChapterKey(material)}>
+          <p>{material.proposal_target ? "候选修改" : "正文修改"} · {REMOVED_CHAPTER_SENTENCE}</p>
           {copy}
           <p>已保留供手动重新输入；原修改未标记为已保存。</p>
         </article>;
