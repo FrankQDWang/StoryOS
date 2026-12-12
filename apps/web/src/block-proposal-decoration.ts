@@ -272,7 +272,7 @@ export const blockProposalDecoration = TiptapNode.create({
         node.attrs.explanation]] : [])] : []),
     ...(node.attrs.earlierBase === true ? [["p", { class: "block-proposal-earlier-base",
       "data-proposal-earlier-base": node.attrs.proposalId, contenteditable: "false" },
-    "正文已变化。接受会用候选文字替换目标的当前文字。"]] : []),
+    removal ? "正文已变化。接受会删除这一段的当前文字。" : "正文已变化。接受会用候选文字替换目标的当前文字。"]] : []),
     ["div", { class: "proposal-actions", contenteditable: "false" },
     ...(eligible || retryPending ? [["button", {
       type: "button",

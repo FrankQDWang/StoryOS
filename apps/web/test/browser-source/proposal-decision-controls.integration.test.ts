@@ -626,6 +626,7 @@ it.each([{ decision: "a resolved Rejection retry", command: "rejections", lost: 
 });
 
 const REMOVAL_EXPLANATION = "这一段重复了上一段的内容。";
+const REMOVAL_NOTE = "正文已变化。接受会删除这一段的当前文字。";
 
 // The Proposal of the test workspace with its one Operation as a removal of the Block (ADR 0116).
 function removalFor(workspace: EditorReadyState): Proposal {
@@ -662,26 +663,29 @@ it("shows a removal Operation as its struck Block and a card with the sentence, 
     buttons: ["✓ 接受", "× 拒绝"], editable: false, note: null,
     look: { strike: "line-through", grey: true, candidate: "none" } };
   await withActEnvironment(async () => {
-    for (const [name, proposal, expected] of [
-      ["removal", removal, removalCard],
-      // The note of an earlier base says that Accept replaces the current text, so a removal has none.
-      ["removal on an earlier base", { ...removal, base_authoritative_revision_id: EARLIER_BASE }, removalCard],
-      // A replacement keeps its candidate, shows no explanation, and stays editable.
-      ["replacement", replacement, { struck: [], card: [replacement.candidate_text], buttons: ["✓ 接受", "× 拒绝"],
-        editable: true, note: null, look: { strike: "none", grey: false, candidate: "block" } }],
-    ] as const) {
-      const shown = await display(test.workspace, proposal);
-      try {
-        await expect.poll(() => shown.card()?.getAttribute("data-proposal-eligibility")).toBe("eligible");
-        const { struck, card, buttons, editable, note, look, failures } = removalView(shown);
-        expect([name, { struck, card, buttons, editable, note, look, failures }])
-          .toEqual([name, { ...expected, failures: [] }]);
-      } finally {
-        await shown.tab.unmount();
+    try {
+      for (const [name, proposal, expected] of [
+        ["removal", removal, removalCard],
+        // The note of an earlier base on a removal says that Accept removes the current text (ADR 0064).
+        ["removal on an earlier base", { ...removal, base_authoritative_revision_id: EARLIER_BASE },
+          { ...removalCard, card: [...removalCard.card, REMOVAL_NOTE], note: REMOVAL_NOTE }],
+        // A replacement keeps its candidate, shows no explanation, and stays editable.
+        ["replacement", replacement, { struck: [], card: [replacement.candidate_text], buttons: ["✓ 接受", "× 拒绝"],
+          editable: true, note: null, look: { strike: "none", grey: false, candidate: "block" } }],
+      ] as const) {
+        const shown = await display(test.workspace, proposal);
+        try {
+          await expect.poll(() => shown.card()?.getAttribute("data-proposal-eligibility")).toBe("eligible");
+          const { struck, card, buttons, editable, note, look, failures } = removalView(shown);
+          expect([name, { struck, card, buttons, editable, note, look, failures }])
+            .toEqual([name, { ...expected, failures: [] }]);
+        } finally {
+          await shown.tab.unmount();
+        }
       }
+    } finally {
+      styles.remove(); await test.close();
     }
-    styles.remove();
-    await test.close();
   });
 });
 

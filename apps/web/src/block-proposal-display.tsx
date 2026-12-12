@@ -545,8 +545,8 @@ export function BlockProposalDisplay({
       rejectEligible,
       retryRejection: pendingRejections.includes(proposal.proposal_id)
         && accepting !== proposal.proposal_id,
-      // The note says that Accept replaces the current text, so a removal has none.
-      earlierBase: eligible && !baseMatches && operation.operation_kind !== "removal",
+      // The note of a removal says that Accept removes the current text of its Block (ADR 0064).
+      earlierBase: eligible && !baseMatches,
       withdrawEligible,
       copyEligible: operation.candidate_text.length > 0
         && (condition !== "absent" || proposal.validation === "invalid" || !sessionOpen || sessionBlocked),
