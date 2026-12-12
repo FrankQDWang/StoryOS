@@ -56,6 +56,7 @@ async fn author_undo_of_an_acceptance_with_a_removal() {
     let mut observed = Vec::new();
     let mut readers = Vec::new();
     let mut decided = Vec::new();
+    let mut reversed = Vec::new();
     for (lead, script, case, suffix) in [
         (0x520, REMOVE_LAST, "own", 0x3130),
         (0x528, " SCRIPT:remove_locations", "all", 0x3138),
@@ -219,6 +220,16 @@ async fn author_undo_of_an_acceptance_with_a_removal() {
                 chapter(&store, &fixture).await == accepted,
             ));
         }
+        if case == "placement_gone" {
+            // The Reversal Proposal is placed on the Block of its own Operation, and its
+            // Acceptance gives that Block its prior text.
+            let reversal = newest_proposal(&admin, &fixture.scope).await;
+            let each = Selection::Each;
+            let applied = accept(&store, &admin, &fixture, &reversal, each, suffix + 4).await;
+            let blocks = chapter(&store, &fixture).await;
+            decided.push(("placement_gone", applied, true, blocks.len()));
+            reversed.push(blocks);
+        }
         if case.starts_with("two") {
             // The author decides each Operation: the Derived Proposal, then the rest of the
             // Proposal that opened again. Both Acceptances apply.
@@ -301,9 +312,12 @@ async fn author_undo_of_an_acceptance_with_a_removal() {
         ),
         (
             "placement_gone",
-            unavailable,
+            applied,
             later(1),
-            json!([edit("open", json!([[x, a], [r, a], [r, p], [r, p]]))]),
+            json!([
+                edit("open", json!([[x, a], [r, a], [r, p], [r, p]])),
+                ["reversal", "open", [[r, p]]]
+            ]),
         ),
         (
             "derived",
@@ -383,9 +397,14 @@ async fn author_undo_of_an_acceptance_with_a_removal() {
     assert_eq!(
         decided,
         [
+            ("placement_gone", true, true, 3),
             ("two_undos", true, true, 3),
             ("two_undos_replacements", true, true, 4)
         ]
+    );
+    assert_eq!(
+        reversed,
+        [texts(&[(1, SENTENCES[1]), (2, "Later."), (3, "Later.")])]
     );
 }
 
@@ -507,21 +526,22 @@ async fn a_derived_proposal_of_an_ordered_proposal_can_be_accepted() {
     assert_eq!(observed, expected);
 }
 
-/// Decision 15 for a Proposal with replacements only: when the placement Block of the Proposal
-/// left the prior Revision of the Acceptance or the current Head, Author Undo that needs a
-/// Reversal Proposal is unavailable. The Chapter keeps its text, and the Proposal keeps its state.
+/// When the placement Block of a Proposal with replacements only left the prior Revision of the
+/// Acceptance or the current Head, Author Undo places the Reversal Proposal on the Block of its
+/// own Operation, and its Acceptance gives that Block its prior text. Before #2216 the Undo
+/// failed with `BindingConflict`.
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
-async fn a_reversal_proposal_needs_the_placement_block_also_for_replacements() {
+async fn a_reversal_proposal_is_placed_on_its_own_operation() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
     let mut observed = Vec::new();
     for (lead, case, suffix) in [(0xb38, "head", 0x31c0), (0xb40, "prior", 0x31c8)] {
         let (mut fixture, run_id, proposal_id) = proposed(&store, &admin, lead, "").await;
         fixture.source_run = run_id;
-        let later = |from: usize| {
-            (from..SENTENCES.len())
-                .map(|index| (fixture.block(index).to_owned(), "Later.".to_owned()))
+        let without_block_0 = |text: &str| {
+            (1..SENTENCES.len())
+                .map(|index| (fixture.block(index).to_owned(), text.to_owned()))
                 .collect::<Vec<_>>()
         };
         // Operation 0 is on the placement Block 0.
@@ -539,12 +559,12 @@ async fn a_reversal_proposal_needs_the_placement_block_also_for_replacements() {
         if case == "prior" {
             // The placement Block leaves before the second Acceptance.
             let head = chapter_head(&admin, &fixture.chapter_id).await;
-            advance_chapter_head(&admin, &head, &later(1)).await;
+            advance_chapter_head(&admin, &head, &without_block_0("Earlier.")).await;
         }
         let one = Selection::One(1);
         assert!(accept(&store, &admin, &fixture, &proposal_id, one, suffix + 1).await);
         let head = chapter_head(&admin, &fixture.chapter_id).await;
-        let head = advance_chapter_head(&admin, &head, &later(1)).await;
+        let head = advance_chapter_head(&admin, &head, &without_block_0("Later.")).await;
         let session = fixture.writer().0;
         let call = undo_call(
             &store,
@@ -558,28 +578,38 @@ async fn a_reversal_proposal_needs_the_placement_block_also_for_replacements() {
             TransitionOutcome::Applied(_) => "Applied".to_owned(),
             other => format!("{other:?}"),
         };
+        let undone = proposals(&admin, &fixture.scope).await;
+        let reversal = newest_proposal(&admin, &fixture.scope).await;
+        let each = Selection::Each;
+        let applied = accept(&store, &admin, &fixture, &reversal, each, suffix + 3).await;
         observed.push((
             case,
             outcome,
+            undone,
+            applied,
             chapter(&store, &fixture).await,
-            proposals(&admin, &fixture.scope).await,
         ));
     }
 
-    let later = texts(&[1, 2, 3].map(|index| (index, "Later.")));
+    // The Reversal gives Block 1 its text before the second Acceptance.
+    let reversed = |text| texts(&[(1, text), (2, "Later."), (3, "Later.")]);
     let (r, p, a) = ("replacement", "pending", "applied");
-    let unchanged = json!([["block_edit", "open", [[r, a], [r, a], [r, p], [r, p]]]]);
-    let unavailable = "Refused(SourceUnavailable)".to_owned();
+    let undone = json!([
+        ["block_edit", "open", [[r, a], [r, a], [r, p], [r, p]]],
+        ["reversal", "open", [[r, p]]]
+    ]);
+    let applied = "Applied".to_owned();
     assert_eq!(
         observed,
         [
             (
                 "head",
-                unavailable.clone(),
-                later.clone(),
-                unchanged.clone()
+                applied.clone(),
+                undone.clone(),
+                true,
+                reversed(SENTENCES[1])
             ),
-            ("prior", unavailable, later, unchanged),
+            ("prior", applied, undone, true, reversed("Earlier.")),
         ]
     );
 }

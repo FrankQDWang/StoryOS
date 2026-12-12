@@ -36,9 +36,6 @@ pub enum AuthorUndoFrontierKind {
         split_added_blocks: bool,
         /// The Acceptance removed Blocks (ADR 0116). A Reversal Proposal cannot add them again.
         removed_blocks: bool,
-        /// The Block that the Proposal is placed on is in the prior Revision of the Acceptance and
-        /// in the current Head. A Reversal Proposal is placed on that Block (ADR 0116).
-        placement_present: bool,
     },
     ReversibleStructureTransition,
     Barrier,
@@ -106,7 +103,6 @@ pub fn undo_latest_author_action(
             prior_evidence_usable,
             split_added_blocks,
             removed_blocks,
-            placement_present,
         } => {
             if command.current_head_revision_id != command.expected_head_revision_id {
                 return TransitionOutcome::Conflicted(
@@ -123,7 +119,6 @@ pub fn undo_latest_author_action(
                 && *prior_evidence_usable
                 && !*split_added_blocks
                 && !*removed_blocks
-                && *placement_present
             {
                 TransitionOutcome::Applied(UndoLatestAuthorActionApplied::ReversalRequired {
                     source_sequence: frontier.sequence,

@@ -17,7 +17,6 @@ fn acceptance(resulting: &str, prior_evidence_usable: bool) -> UndoLatestAuthorA
             prior_evidence_usable,
             split_added_blocks: false,
             removed_blocks: false,
-            placement_present: true,
         },
     });
     command
@@ -193,25 +192,19 @@ fn a_drifted_acceptance_head_after_a_split_is_unavailable() {
     );
 }
 
-/// ADR 0116, decisions 8 and 15: an Acceptance that removed a Block, and a Proposal whose
-/// placement Block left the Chapter, compensate on the Revision of the Acceptance, and a Reversal
-/// Proposal is not available for them.
+/// ADR 0116, decision 8: an Acceptance that removed a Block compensates on the Revision of the
+/// Acceptance, and a Reversal Proposal is not available for it.
 #[test]
-fn a_removal_or_a_missing_placement_block_needs_the_revision_of_the_acceptance() {
+fn a_removal_needs_the_revision_of_the_acceptance() {
     let mut outcomes = Vec::new();
-    for (removed, present) in [(true, true), (false, false)] {
+    for removed in [true, false] {
         let mut restoring = acceptance(HEAD, /*prior_evidence_usable*/ true);
         if let Some(AuthorUndoFrontier {
-            kind:
-                AuthorUndoFrontierKind::ReversibleAcceptance {
-                    removed_blocks,
-                    placement_present,
-                    ..
-                },
+            kind: AuthorUndoFrontierKind::ReversibleAcceptance { removed_blocks, .. },
             ..
         }) = &mut restoring.current_author_undo_frontier
         {
-            (*removed_blocks, *placement_present) = (removed, present);
+            *removed_blocks = removed;
         }
         let mut drifted = restoring.clone();
         drifted.current_head_lineage_revision_id = OTHER.to_owned();
@@ -222,14 +215,12 @@ fn a_removal_or_a_missing_placement_block_needs_the_revision_of_the_acceptance()
     });
     let unavailable =
         TransitionOutcome::Refused(UndoLatestAuthorActionUnavailable::SourceUnavailable);
+    let reversal = TransitionOutcome::Applied(UndoLatestAuthorActionApplied::ReversalRequired {
+        source_sequence: 1,
+    });
     assert_eq!(
         outcomes,
-        [
-            compensated.clone(),
-            unavailable.clone(),
-            compensated,
-            unavailable
-        ]
+        [compensated.clone(), unavailable, compensated, reversal]
     );
 }
 

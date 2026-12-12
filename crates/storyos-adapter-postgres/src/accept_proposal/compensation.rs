@@ -62,7 +62,6 @@ impl CompensationAdapter for AcceptanceCompensation {
             current_head_revision_id,
             prior_evidence_usable: false,
             split_added_blocks,
-            placement_present: false,
             facts: None,
         };
         enrich(client, command, loaded).await.map(Some)
@@ -75,7 +74,6 @@ impl CompensationAdapter for AcceptanceCompensation {
             split_added_blocks: evidence.split_added_blocks,
             removed_blocks: (evidence.facts.as_ref())
                 .is_some_and(|facts| !facts.removed_block_ids.is_empty()),
-            placement_present: evidence.placement_present,
         }
     }
 
@@ -193,9 +191,6 @@ pub(crate) struct LoadedAcceptance {
     /// The resulting Revision has a Block that the prior Revision does not have: the split of the
     /// accepted candidate added it (ADR 0106).
     split_added_blocks: bool,
-    /// The Block of the Proposal is in the prior Revision of the Acceptance and in the current
-    /// Head (ADR 0116).
-    placement_present: bool,
     prior_payload_present: bool,
     facts: Option<AcceptanceFacts>,
 }
@@ -247,13 +242,7 @@ async fn enrich(
                              ARRAY[]::text[]),
                     current_envelope.payload_digest,
                     convert_from(current_payload.canonical_bytes, 'UTF8'),
-                    prior_envelope.payload_digest,
-                    NOT EXISTS (SELECT 1 FROM unnest(ARRAY[$4::text::uuid, $5::text::uuid]) AS at(revision_id)
-                      WHERE NOT EXISTS (SELECT 1 FROM storyos.manuscript_revision_members AS member
-                        WHERE (member.owner_user_id, member.project_id, member.manuscript_object_id,
-                               member.revision_id, member.manuscript_block_id) =
-                              (proposal.owner_user_id, proposal.project_id, proposal.chapter_id,
-                               at.revision_id, proposal.manuscript_block_id)))
+                    prior_envelope.payload_digest
                FROM storyos.author_action_entries AS action
                JOIN storyos.domain_receipts AS receipt
                  ON (receipt.owner_user_id, receipt.project_id, receipt.receipt_id) =
@@ -325,7 +314,6 @@ async fn enrich(
     let current_envelope = row.get::<_, Option<String>>(/*idx*/ 9);
     let current_payload = row.get::<_, Option<String>>(/*idx*/ 10);
     let prior_envelope = row.get::<_, Option<String>>(/*idx*/ 11);
-    loaded.placement_present = row.get(/*idx*/ 12);
     loaded.prior_evidence_usable = evidence_usable(
         client,
         command,
