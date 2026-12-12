@@ -10,6 +10,7 @@ import type { AgentRunStatus } from "../../../../generated/typescript/storyos-pu
 import { RELEASE_1_PROTOCOL_PROFILE } from "../../../../generated/typescript/storyos-public-release-1/release-profile.mjs";
 import { loadStoryOSWebState } from "../../src/app.ts";
 import { POINTER_STAY_MS } from "../../src/chapter-copies.ts";
+import { uuidV7 } from "../../src/client-identity.ts";
 import { AUTHOR_EDIT_BATCH_IDLE_MS } from "../../src/local-edit-journal.ts";
 import { mountStage1View } from "../../src/stage1-view.tsx";
 import { applyTrustedInput } from "../support/browser-command-client.ts";
@@ -87,6 +88,16 @@ export function searchMatch(chapterId: string, blockId: string, start: number, e
  * `release(name)`. With `reconfirmEdits`, the response of each Author Edit does not arrive, and the read of its outcome
  * gives `requires_reconfirmation`. A name in `refuse` of the Activity read, the Project read, the Editor Session read, or the Command
  * Challenge has no answer. `search` has the matches of each search of the manuscript scope.
+ * With `sessionBases`, the fake keeps one base and one identity for each Editor Session, as the Server does: a creation
+ * gives a new identity on the Current Chapter, and an applied Author Edit moves only the base of its own Editor Session
+ * (`crates/storyos-adapter-postgres/src/command_sequence/authoritative_revision.rs:352`). An Author Edit applies to the
+ * Chapter of its request, and an Author Edit on a stale head has the conflict `stale_authoritative_head` with no Editor
+ * Session state (`crates/storyos-core/src/manuscript_payload.rs:72`). `editElsewhere` is an applied edit of another
+ * Editor Session. `deleteElsewhere` is a Delete Chapter of another Editor Session: when the Chapter is current, the
+ * next Chapter becomes current, and each base on the Chapter moves to the Current Chapter
+ * (`crates/storyos-adapter-postgres/src/command_sequence/structural.rs:38`). `outcomes` is the answer of the outcome
+ * read of an Author Edit that the network refused: no answer, `still_unknown` with the Challenge, or `rejected` after
+ * the Challenge expired unconsumed.
  */
 export function arrivalServer() {
   const scenario = createBrowserScenario();
@@ -117,12 +128,31 @@ export function arrivalServer() {
     run: undefined as ({ run_id: string; status: AgentRunStatus } & Record<string, unknown>) | undefined, switches: [] as string[][],
     lostSwitch: 0, unreachableSwitch: 0, conflicts: new Set<string>(), deleteChapter: false, createChapter: false,
     reconfirmEdits: false, acceptRuns: false, admitRuns: false, runChallenges: 0, watch: runWatchFake(),
+    sessionBases: false, outcomes: "unreachable" as "unreachable" | "challenge_issued" | "rejected",
     search: [searchMatch(CHAPTER_B, BLOCK, 0, 4)],
     runRequests: [] as { body: Record<string, unknown>; answered: string[] }[],
     hold(name: string) { holding.add(name); },
     holdAnswer(name: string) { holdingAnswers.add(name); },
     /** Another tab makes `chapterId` the Current Chapter. */
     moveTo(chapterId: string) { current = chapterId; },
+    editElsewhere(chapterId: string) {
+      texts[chapterId] = { ...texts[chapterId]!, revision: uuidV7(crypto), body: `${texts[chapterId]!.body}~` };
+      snapshot = { id: uuidV7(crypto), position: String(Number(snapshot.position) + 1) };
+    },
+    deleteElsewhere(chapterId: string) {
+      const order = Object.keys(texts);
+      Reflect.deleteProperty(texts, chapterId);
+      if (current === chapterId) current = order[order.indexOf(chapterId) + 1] ?? Object.keys(texts)[0]!;
+      snapshot = { id: uuidV7(crypto), position: String(Number(snapshot.position) + 1) };
+      for (const [id, base] of bases) {
+        if (base.chapter === chapterId) {
+          bases.set(id, { ...base, chapter: current, text: { ...texts[current]! }, snapshot: uuidV7(crypto),
+            position: snapshot.position });
+        }
+      }
+    },
+    /** The identity of each Editor Session, in the order of creation. */
+    sessionIds: () => [...bases.keys()],
     isHeld(name: string) { return (held.get(name)?.length ?? 0) > 0; },
     release(name: string) { held.get(name)?.shift()?.(); } };
   const session = async () => {
@@ -133,6 +163,18 @@ export function arrivalServer() {
         value_hex_lowercase: await sha256(text.body) } };
     return { ...scenario.session, ...(server.undo ? { author_undo_frontier_sequence: "1" } : {}),
       base_snapshot: { ...base, snapshot_id: snapshot.id, project_activity_position: snapshot.position } };
+  };
+  const bases = new Map<string, { chapter: string; text: Text; snapshot: string; position: string; frontier?: string }>();
+  /** The state of the Editor Session `id` of `sessionBases`. */
+  const stateOf = async (id: string) => {
+    const base = bases.get(id)!;
+    return { ...scenario.session, editor_session: { ...scenario.session.editor_session, editor_session_id: id },
+      ...(base.frontier === undefined ? {} : { author_undo_frontier_sequence: base.frontier }),
+      base_snapshot: { ...scenario.session.base_snapshot, snapshot_id: base.snapshot, chapter_id: base.chapter,
+        project_activity_position: base.position, authoritative_head_revision_id: base.text.revision,
+        target_refs: [`manuscript:${base.chapter}`], materialized_revision: revisionOf(base.text),
+        materialized_payload_digest: { ...scenario.session.base_snapshot.materialized_payload_digest,
+          value_hex_lowercase: await sha256(base.text.body) } } };
   };
   // With `emptyAfterSwitch`, the Project becomes empty after the response of the switch.
   let empty = false;
@@ -194,6 +236,16 @@ export function arrivalServer() {
       return jsonResponse({ nonce: "a".repeat(64), expires_at: "2026-09-12T00:00:00.000Z",
         limit_profile_revision: "storyos.foundation.absolute.v1" });
     }
+    if (name === `POST ${P}/editor-sessions` && server.sessionBases) {
+      const id = uuidV7(crypto);
+      bases.set(id, { chapter: current, text: { ...texts[current]! }, snapshot: uuidV7(crypto),
+        position: snapshot.position });
+      return jsonResponse(await stateOf(id));
+    }
+    const sessionRead = [...bases.keys()].find((id) => name === `GET ${P}/editor-sessions/${id}`);
+    if (sessionRead !== undefined) {
+      return jsonResponse({ ...await stateOf(sessionRead), schema_id: "storyos.query.editor-session.response.v2" });
+    }
     if (name === `POST ${P}/editor-sessions`) return jsonResponse(await session());
     if (name === UNDO && server.undo) {
       return jsonResponse({ schema_id: "storyos.problem.v1", code: "resource_unavailable", message: "Not found." }, 404);
@@ -219,7 +271,59 @@ export function arrivalServer() {
       throw new TypeError("Failed to fetch");
     }
     if ([...editKeys].some((key) => name === `GET ${P}/manuscript/author-edit-outcomes/${key}`)) {
-      throw new TypeError("Failed to fetch");
+      if (server.outcomes === "unreachable") throw new TypeError("Failed to fetch");
+      return jsonResponse({ schema_id: "storyos.query.apply-author-edit-outcome.response.v1",
+        correlation_id: "018f0000-0000-7001-8000-000000199404", project_scope: scope,
+        outcome: server.outcomes === "rejected" ? { outcome_kind: "rejected", reason: "challenge_expired_unconsumed" }
+          : { outcome_kind: "still_unknown", observation: { observation_kind: "challenge_issued",
+            expires_at: "2026-09-12T00:00:00.000Z" } } });
+    }
+    if (name === AUTHOR_EDITS && server.acceptEdits && server.sessionBases) {
+      const request = JSON.parse(String(init?.body)) as Record<string, unknown> & { chapter_id: string;
+        editor_session_id: string; expected_authoritative_revision_id: string };
+      server.editRequests.push(request);
+      const idempotencyKey = requestHeaders(init).get("idempotency-key") ?? "";
+      const head = texts[request.chapter_id]!.revision;
+      if (request.expected_authoritative_revision_id !== head) {
+        const answer = createAppliedAuthorEditResponse({ request, priorRevisionId: head, commandDigest: editDigest!,
+          idempotencyKey });
+        return jsonResponse({ ...answer, schema_id: "storyos.command.apply-author-edit.response.v3",
+          editor_session_state: null,
+          effect: { kind: "conflicted", reason: "stale_authoritative_head", current_authoritative_revision_id: head },
+          receipt: { ...answer.receipt, result: "conflicted", expected_heads: [request.expected_authoritative_revision_id],
+            prior_heads: [head], resulting_heads: [head], authoritative_revision_ids: [], authoritative_commit_ids: [],
+            author_action_sequence: null } });
+      }
+      const units = request.author_edit_units as { normalized_primitives: Primitive[] }[];
+      const body = units.flatMap((unit) => unit.normalized_primitives).reduce((text, primitive) => {
+        if (primitive.kind !== "replace_block_selection") throw new Error(`unexpected primitive: ${primitive.kind}`);
+        return `${text.slice(0, primitive.from)}${primitive.text}${text.slice(primitive.to)}`;
+      }, texts[request.chapter_id]!.body);
+      // As the Server does, an edit that leaves the text as it is has no effect (`manuscript_payload.rs:117`).
+      if (body === texts[request.chapter_id]!.body) {
+        const answer = createAppliedAuthorEditResponse({ request, priorRevisionId: head, commandDigest: editDigest!,
+          idempotencyKey });
+        return jsonResponse({ ...answer, schema_id: "storyos.command.apply-author-edit.response.v3",
+          editor_session_state: null, effect: { kind: "no_effect", reason: "content_unchanged" },
+          receipt: { ...answer.receipt, result: "no_effect", resulting_heads: [head], authoritative_revision_ids: [],
+            authoritative_commit_ids: [], author_action_sequence: null } });
+      }
+      const revision = uuidV7(crypto);
+      texts[request.chapter_id] = { ...texts[request.chapter_id]!, revision, body };
+      snapshot = { id: uuidV7(crypto), position: String(Number(snapshot.position) + 1) };
+      const own = bases.get(request.editor_session_id)!;
+      const moved = own.chapter === request.chapter_id && own.text.revision === head;
+      if (moved) {
+        bases.set(request.editor_session_id, { chapter: own.chapter, text: { ...texts[request.chapter_id]! },
+          snapshot: snapshot.id, position: snapshot.position, frontier: snapshot.position });
+      }
+      const applied = createAppliedAuthorEditResponse({ request, body, priorRevisionId: head,
+        authoritativeRevisionId: revision, projectActivityPosition: snapshot.position, commandDigest: editDigest!,
+        idempotencyKey });
+      const { schema_id: _schema, correlation_id: _correlation, project_scope: _scope, ...state }
+        = await stateOf(request.editor_session_id);
+      return jsonResponse({ ...applied, schema_id: "storyos.command.apply-author-edit.response.v3",
+        editor_session_state: moved ? state : null });
     }
     if (name === AUTHOR_EDITS && server.acceptEdits) {
       const request = JSON.parse(String(init?.body)) as Record<string, unknown>;
@@ -444,7 +548,7 @@ export async function openWorkspace(prepare: (server: ReturnType<typeof arrivalS
     }
     return live.length > 0;
   };
-  const view = mountStage1View(loaded.root, { ...loaded, writingTimers: {
+  const writingTimers: Parameters<typeof mountStage1View>[1]["writingTimers"] = {
     setTimeoutImpl: (callback, timeout) => timeout === POINTER_STAY_MS
       ? -stays.push({ callback, cleared: false, fired: false })
       : timeout === 7_000 ? -1_000 - waits.push(callback)
@@ -456,9 +560,23 @@ export async function openWorkspace(prepare: (server: ReturnType<typeof arrivalS
       else if (timer <= -100_000) idles[-timer - 100_001]!.cleared = true;
       else if (timer > -1_000) stays[-timer - 1]!.cleared = true;
     },
-  } });
+  };
+  let view = mountStage1View(loaded.root, { ...loaded, writingTimers });
   unmounts.push(() => view.unmount());
-  const root = loaded.root;
+  let root = loaded.root;
+  let lastLoad = loaded;
+  /** Loads the page again in the same tab, with the same Journal and the same stored Editor Session. */
+  const reload = async () => {
+    view.unmount();
+    closeTrackedDatabases(openDatabases);
+    document.body.innerHTML = '<main id="app"></main>';
+    lastLoad = await loadStoryOSWebState({ documentImpl: document,
+      locationImpl: { origin: location.origin, pathname: `/projects/${PROJECT}` },
+      fetchImpl, indexedDBImpl: indexedDB, cryptoImpl: crypto });
+    view = mountStage1View(lastLoad.root, { ...lastLoad, writingTimers });
+    root = lastLoad.root;
+    await expect.poll(() => root.querySelector("[data-save-state]")).not.toBeNull();
+  };
   const button = (chapterId: string) =>
     root.querySelector<HTMLButtonElement>(`.tree-panel button[data-chapter-id="${chapterId}"]`)!;
   await expect.poll(() => root.querySelector(`.tree-panel button[data-chapter-id="${CHAPTER_C}"]`)).not.toBeNull();
@@ -550,7 +668,15 @@ export async function openWorkspace(prepare: (server: ReturnType<typeof arrivalS
   };
   return { server, root, button, editor, shown, ready, fact, pointer, stay, stays, stayTimers, copy, notice, noticeTexts,
     saveState, failure, activity, footer,
-    typeAtEnd, waits, stopIdle, runIdle, journal: scenario.journalName };
+    typeAtEnd, waits, stopIdle, runIdle, reload, page: () => root,
+    /** The workspace of the Editor Session of the last load of the page. */
+    workspace: () => {
+      if (lastLoad.state.kind !== "project-ready" || lastLoad.state.editor.kind !== "editor-ready") {
+        throw new Error("The editor is not ready");
+      }
+      return lastLoad.state.editor;
+    },
+    journal: scenario.journalName };
 }
 
 
