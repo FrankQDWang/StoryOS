@@ -81,7 +81,8 @@ test.each([
         completed_intent_record_id: id(`${ns}${suffix}5`),
         local_intent_sequence: String(++intentSequence),
         author_edit_units: [{
-          normalized_primitives: [{ kind: "replace_selection", from: position, to: position, text }],
+          normalized_primitives: [{ kind: "replace_block_selection",
+            manuscript_block_id: session.base_snapshot.materialized_revision.blocks[0]!.manuscript_block_id, from: position, to: position, text }],
           selection_snapshot: { coordinate_profile: "storyos.editor.utf16-code-unit.v1", from: position, to: position },
         }],
       };

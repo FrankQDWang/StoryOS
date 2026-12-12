@@ -92,7 +92,8 @@ async function authorEdit(story: TestStory,
     expected_proposal_head_revision_ids: [], target_refs: session.base_snapshot.target_refs,
     observed_ownership_partition: "authoritative", editor_contract_revision: "storyos.editor-contract.release-1.v3",
     undo_group_id: story.key(), completed_intent_record_id: story.key(), local_intent_sequence: "1",
-    author_edit_units: [{ normalized_primitives: [{ kind: "replace_selection", from: 0, to: 0, text: "Smoke" }],
+    author_edit_units: [{ normalized_primitives: [{ kind: "replace_block_selection",
+      manuscript_block_id: session.base_snapshot.materialized_revision.blocks[0]!.manuscript_block_id, from: 0, to: 0, text: "Smoke" }],
       selection_snapshot: { coordinate_profile: "storyos.editor.utf16-code-unit.v1", from: 0, to: 0 } }],
   } };
 }

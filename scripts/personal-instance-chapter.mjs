@@ -73,7 +73,12 @@ async function write(baseUrl, fetchImpl, text) {
   if (snapshot.chapter_id !== chapter.effect.chapter_id) {
     throw new Error("the Editor Session did not open the new Chapter");
   }
-  const from = snapshot.materialized_revision.body.length;
+  // The new Chapter has one empty Block. The edit puts the text into it.
+  const [block] = snapshot.materialized_revision.blocks;
+  if (block === undefined) {
+    throw new Error("the new Chapter has no Block");
+  }
+  const from = block.text.length;
   await challenged(command, "POST", "/api/v1/projects/{project_id}/manuscript/author-edits", {
     command_schema: "storyos.command.apply-author-edit.request.v2", ...BINDING, correlation_id: key("0009"),
     editor_session_id: session.editor_session.editor_session_id,
@@ -87,7 +92,8 @@ async function write(baseUrl, fetchImpl, text) {
     completed_intent_record_id: key("000b"),
     local_intent_sequence: "1",
     author_edit_units: [{
-      normalized_primitives: [{ kind: "replace_selection", from, to: from, text }],
+      normalized_primitives: [{ kind: "replace_block_selection", manuscript_block_id: block.manuscript_block_id, from,
+        to: from, text }],
       selection_snapshot: { coordinate_profile: "storyos.editor.utf16-code-unit.v1", from, to: from },
     }],
   }, digestApplyAuthorEdit, key("000c"), applyAuthorEdit);

@@ -171,8 +171,10 @@ async fn edit_command(
                     let unit = &mut command.author_edit_units[0];
                     unit.selection_snapshot.from = 999;
                     unit.selection_snapshot.to = 999;
-                    if let storyos_core::AuthorEditPrimitive::ReplaceSelection {
-                        from, to, ..
+                    if let storyos_core::AuthorEditPrimitive::ReplaceBlockSelection {
+                        from,
+                        to,
+                        ..
                     } = &mut unit.normalized_primitives[0]
                     {
                         (*from, *to) = (999, 999);

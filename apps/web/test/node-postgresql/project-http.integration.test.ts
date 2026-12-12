@@ -360,12 +360,14 @@ test("each Editor Session settles its own Author Edit and exact retries return o
       completed_intent_record_id: "018f0000-0000-7001-8000-000000000026",
       local_intent_sequence: "1",
       author_edit_units: [{
-        normalized_primitives: [{ kind: "replace_selection", from: 15, to: 15, text: "x" }],
+        normalized_primitives: [{ kind: "replace_block_selection",
+          manuscript_block_id: currentSession.base_snapshot.materialized_revision.blocks[0]!.manuscript_block_id, from: 15, to: 15, text: "x" }],
         selection_snapshot: {
           coordinate_profile: "storyos.editor.utf16-code-unit.v1", from: 15, to: 15,
         },
       }, {
-        normalized_primitives: [{ kind: "replace_selection", from: 15, to: 16, text: "!" }],
+        normalized_primitives: [{ kind: "replace_block_selection",
+          manuscript_block_id: currentSession.base_snapshot.materialized_revision.blocks[0]!.manuscript_block_id, from: 15, to: 16, text: "!" }],
         selection_snapshot: {
           coordinate_profile: "storyos.editor.utf16-code-unit.v1", from: 15, to: 16,
         },
@@ -419,7 +421,8 @@ test("each Editor Session settles its own Author Edit and exact retries return o
         suffix: "082",
         author_edit_units: [{
           normalized_primitives: [{
-            kind: "replace_selection", from: 15, to: 15, text: "x".repeat(1048576),
+            kind: "replace_block_selection", manuscript_block_id: currentSession.base_snapshot.materialized_revision.blocks[0]!.manuscript_block_id,
+            from: 15, to: 15, text: "x".repeat(1048576),
           }],
           selection_snapshot: {
             coordinate_profile: "storyos.editor.utf16-code-unit.v1", from: 15, to: 15,
@@ -786,7 +789,8 @@ test("each Editor Session settles its own Author Edit and exact retries return o
           completed_intent_record_id: "018f0000-0000-7001-8000-000000000045",
           local_intent_sequence: "3",
           author_edit_units: [{
-            normalized_primitives: [{ kind: "replace_selection", from: 16, to: 16, text: "" }],
+            normalized_primitives: [{ kind: "replace_block_selection",
+              manuscript_block_id: currentSession.base_snapshot.materialized_revision.blocks[0]!.manuscript_block_id, from: 16, to: 16, text: "" }],
             selection_snapshot: {
               coordinate_profile: "storyos.editor.utf16-code-unit.v1", from: 16, to: 16,
             },
@@ -804,7 +808,8 @@ test("each Editor Session settles its own Author Edit and exact retries return o
           completed_intent_record_id: "018f0000-0000-7001-8000-000000000048",
           local_intent_sequence: "4",
           author_edit_units: [{
-            normalized_primitives: [{ kind: "replace_selection", from: 16, to: 16, text: "?" }],
+            normalized_primitives: [{ kind: "replace_block_selection",
+              manuscript_block_id: currentSession.base_snapshot.materialized_revision.blocks[0]!.manuscript_block_id, from: 16, to: 16, text: "?" }],
             selection_snapshot: {
               coordinate_profile: "storyos.editor.utf16-code-unit.v1", from: 16, to: 15,
             },
@@ -911,7 +916,8 @@ test("each Editor Session settles its own Author Edit and exact retries return o
       completed_intent_record_id: `018f0000-0000-7001-8000-0000000000${ns}2`,
       local_intent_sequence: sequence,
       author_edit_units: [{
-        normalized_primitives: [{ kind: "replace_selection", from: 0, to: 0, text: "y" }],
+        normalized_primitives: [{ kind: "replace_block_selection",
+          manuscript_block_id: otherSession.base_snapshot.materialized_revision.blocks[0]!.manuscript_block_id, from: 0, to: 0, text: "y" }],
         selection_snapshot: { coordinate_profile: "storyos.editor.utf16-code-unit.v1", from: 0, to: 0 },
       }],
     });

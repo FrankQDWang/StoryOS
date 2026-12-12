@@ -122,7 +122,23 @@ async fn revision_member_block_id(
         .get(0)
 }
 
-fn set_unique_command_identity(command: &mut ApplyAuthorEditCommand, chapter_id: &str) {
+/// Gives `command` new request identities, the Chapter `chapter_id`, and its Block `block_id`.
+fn set_unique_command_identity(
+    command: &mut ApplyAuthorEditCommand,
+    chapter_id: &str,
+    block_id: &str,
+) {
+    for unit in &mut command.author_edit_units {
+        for primitive in &mut unit.normalized_primitives {
+            if let AuthorEditPrimitive::ReplaceBlockSelection {
+                manuscript_block_id,
+                ..
+            } = primitive
+            {
+                *manuscript_block_id = block_id.to_owned();
+            }
+        }
+    }
     command.correlation_id = Uuid::now_v7().to_string();
     command.ids.command_id = Uuid::now_v7().to_string();
     command.ids.author_command_admission_id = Uuid::now_v7().to_string();
@@ -144,33 +160,33 @@ fn prepare_follow_up(
         panic!("counter test command must contain two units")
     };
     match &mut insert.normalized_primitives[0] {
-        AuthorEditPrimitive::ReplaceSelection { from, to, text } => {
+        AuthorEditPrimitive::ReplaceBlockSelection { from, to, text, .. } => {
             *from = position;
             *to = position;
             *text = "x".to_owned();
         }
-        AuthorEditPrimitive::ReplaceBlockSelection { .. }
+        AuthorEditPrimitive::ReplaceSelection { .. }
         | AuthorEditPrimitive::SplitBlock { .. }
         | AuthorEditPrimitive::JoinBlocks { .. }
         | AuthorEditPrimitive::MoveBlock { .. }
         | AuthorEditPrimitive::RetypeBlock { .. } => {
-            panic!("counter test command must use ReplaceSelection")
+            panic!("counter test command must use ReplaceBlockSelection")
         }
     }
     insert.selection_snapshot.from = position;
     insert.selection_snapshot.to = position;
     match &mut replace.normalized_primitives[0] {
-        AuthorEditPrimitive::ReplaceSelection { from, to, text } => {
+        AuthorEditPrimitive::ReplaceBlockSelection { from, to, text, .. } => {
             *from = position;
             *to = position + 1;
             *text = replacement.to_owned();
         }
-        AuthorEditPrimitive::ReplaceBlockSelection { .. }
+        AuthorEditPrimitive::ReplaceSelection { .. }
         | AuthorEditPrimitive::SplitBlock { .. }
         | AuthorEditPrimitive::JoinBlocks { .. }
         | AuthorEditPrimitive::MoveBlock { .. }
         | AuthorEditPrimitive::RetypeBlock { .. } => {
-            panic!("counter test command must use ReplaceSelection")
+            panic!("counter test command must use ReplaceBlockSelection")
         }
     }
     replace.selection_snapshot.from = position;
@@ -327,6 +343,15 @@ async fn author_edit_counters_cover_missing_existing_and_limit_rows() {
     .await
     .unwrap();
 
+    // The Editor Session gives the Chapter its one Block.
+    let block_id = revision_member_block_id(
+        &admin,
+        &owner_user_id,
+        &project_id,
+        &chapter_id,
+        &initial_revision_id,
+    )
+    .await;
     let missing = admin
         .query_one(
             "SELECT NOT EXISTS (
@@ -346,7 +371,7 @@ async fn author_edit_counters_cover_missing_existing_and_limit_rows() {
         "sha256:counter-first",
         "91",
     );
-    set_unique_command_identity(&mut first_command, &chapter_id);
+    set_unique_command_identity(&mut first_command, &chapter_id, &block_id);
     first_command.expected_authoritative_revision_id = initial_revision_id.clone();
     bind_canonical_payload(&mut first_command);
     issue_command_challenge(&store, &first_command, "counter-first-nonce").await;
@@ -427,7 +452,7 @@ async fn author_edit_counters_cover_missing_existing_and_limit_rows() {
         "sha256:counter-existing",
         "92",
     );
-    set_unique_command_identity(&mut existing_command, &chapter_id);
+    set_unique_command_identity(&mut existing_command, &chapter_id, &block_id);
     prepare_follow_up(
         &mut existing_command,
         &first_ids.revision_id,
@@ -500,7 +525,7 @@ async fn author_edit_counters_cover_missing_existing_and_limit_rows() {
         "sha256:counter-limit",
         "93",
     );
-    set_unique_command_identity(&mut limit_command, &chapter_id);
+    set_unique_command_identity(&mut limit_command, &chapter_id, &block_id);
     prepare_follow_up(
         &mut limit_command,
         &existing_ids.revision_id,

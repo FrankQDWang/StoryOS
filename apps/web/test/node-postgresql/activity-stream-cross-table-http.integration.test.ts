@@ -127,7 +127,8 @@ test("activityStream delivers a payload-table Event then an Author Edit in posit
       completed_intent_record_id: EDIT_INTENT,
       local_intent_sequence: "1",
       author_edit_units: [{
-        normalized_primitives: [{ kind: "replace_selection", from, to: from, text: "#" }],
+        normalized_primitives: [{ kind: "replace_block_selection",
+          manuscript_block_id: writer.base_snapshot.materialized_revision.blocks[0]!.manuscript_block_id, from, to: from, text: "#" }],
         selection_snapshot: {
           coordinate_profile: "storyos.editor.utf16-code-unit.v1", from, to: from,
         },
