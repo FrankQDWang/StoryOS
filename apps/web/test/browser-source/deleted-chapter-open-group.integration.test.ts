@@ -77,14 +77,14 @@ async function deleteReloadAndType(workspace: Workspace, texts = 1) {
 
 /**
  * The state after the deletion, the reload, and two batches: the groups `groups` of Chapter A are closed, their text is
- * in the recovery list, and they leave the working set with the first collected group after them.
+ * in the recovery list, and they leave the working set at the first input after the reload (#2233).
  */
 const closes = (text: string, groups: string[]) => {
   const first = groups.length > 1 ? Number(groups.at(-1)!.split("-")[1]!.split(":")[0]) : 1;
   const range = (offset: number) => `${first + offset}-${first + offset + 2}:other:applied_receipt_settled`;
   return {
     opened: { screen: shown("Chapter B", "Beta", "saved", "", [text]), journal: one(first, ...groups) },
-    batches: [{ screen: shown("Chapter B", "Betaxyz", "saved", "", [text]), journal: one(first + 3, ...groups, range(1)) },
+    batches: [{ screen: shown("Chapter B", "Betaxyz", "saved", "", [text]), journal: one(3, range(1)) },
       { screen: shown("Chapter B", "Betaxyzuvw", "saved", "", [text]), journal: one(3, range(4)) }] };
 };
 
@@ -238,12 +238,9 @@ it("closes a no_effect follower group of a Challenge wait with its group", async
   const after = await deleteReloadAndType(workspace);
   const groups = ["1-1:A:applied_receipt_settled", "2-3:A:no_effect"];
   const closed = closes("Base!?", groups);
-  // The first group leaves the working set before its follower. The follower then closes with the group after it.
+  // The first group and its closed follower leave the working set at the first input after the reload (#2233).
   expect({ settled, ...after }).toEqual({
-    settled: { screen: shown("Chapter A", "Base!?"), journal: one(3, ...groups) },
-    ...closed,
-    batches: [{ ...closed.batches[0]!, journal: one(5, groups[1]!, "4-6:other:applied_receipt_settled") },
-      closed.batches[1]] });
+    settled: { screen: shown("Chapter A", "Base!?"), journal: one(3, ...groups) }, ...closed });
 }, 60_000);
 
 it("closes a conflicted follower group of a Challenge wait when the deletion comes before the catch-up",
@@ -317,7 +314,8 @@ it("closes a follower that no group covers when its conflicted group is in a rem
   expect({ caughtUp, opened, batches }).toEqual({
     caughtUp: { screen: closed, journal: one(2, "1-1:A:conflicted") },
     opened: { screen: closed, journal: one(2, "1-1:A:conflicted") },
-    batches: [{ screen: { ...closed, body: "Betayz" },
-      journal: one(4, "1-1:A:conflicted", "3-4:other:applied_receipt_settled") },
+    // The closed group leaves at the first input after the reload (#2233). The record that no group covers cannot end
+    // the prefix, so it leaves with the collected group after it.
+    batches: [{ screen: { ...closed, body: "Betayz" }, journal: one(3, "3-4:other:applied_receipt_settled") },
     { screen: { ...closed, body: "Betayzuvw" }, journal: one(3, "5-7:other:applied_receipt_settled") }] });
 }, 60_000);

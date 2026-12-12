@@ -429,8 +429,8 @@ it("lets input continue after one group with no effect and 2,400 more inputs, an
     const ready = { alert: null, saveState: "saved", editable: true };
     expect(step1).toMatchObject({ effects: ["no_effect"], view: ready,
       journal: { working: { records: 2, chains: 1, groups: 1 }, uncollected: ["1-2:no_effect"] } });
-    // The group with no effect leaves with the first collected group, before the first input of the second batch.
-    expect(step2.afterFirst.map((counts) => counts.records)).toEqual([3, ...Array.from({ length: 12 }, () => 1)]);
+    // The closed group with no effect leaves at the first input after it (#2233).
+    expect(step2.afterFirst.map((counts) => counts.records)).toEqual(Array.from({ length: 13 }, () => 1));
     expect(step2).toMatchObject({ inputs: 2600, effects: 14, view: ready, status: { unsettled: "0" },
       journal: { working: { records: 200, chains: 1, groups: 1 }, boundary: 2402, uncollected: [] } });
     // The retained history has each row that left the working set, with its content before it left.
@@ -482,7 +482,7 @@ it("saves 240 inputs with no pause after a group with no effect", async () => {
     expect({ inputs: typed.inputs, view: view(root), unsettled: status(root).unsettled, working: journal?.working,
       uncollected: journal?.uncollected }).toEqual({ inputs: 240,
       view: { alert: null, saveState: "saved", editable: true }, unsettled: "0",
-      working: { records: 242, chains: 2, groups: 2 }, uncollected: ["1-2:no_effect"] });
+      working: { records: 240, chains: 1, groups: 1 }, uncollected: [] });
     expect(server.unexpected).toEqual([]);
   } finally {
     await cleanup();
@@ -538,8 +538,8 @@ it("lets input continue in another Chapter after a group with no effect", async 
     focusManuscriptEnd(manuscriptEditor(root, window), window);
     const typed = await typeToStop(root, timers, 13, 200);
     const journal = Object.values(await journalCounts(scenario.journalName))[0];
-    // The group of Chapter A is closed by the checkpoint of its chain, and it leaves with the first collected group.
-    expect(typed.afterFirst.map((counts) => counts.records)).toEqual([3, ...Array.from({ length: 12 }, () => 1)]);
+    // The group of Chapter A is closed by the checkpoint of its chain, and it leaves at the first input after it (#2233).
+    expect(typed.afterFirst.map((counts) => counts.records)).toEqual(Array.from({ length: 13 }, () => 1));
     expect({ inputs: typed.inputs, view: view(root), unsettled: status(root).unsettled, working: journal?.working,
       uncollected: journal?.uncollected }).toEqual({ inputs: 2600,
       view: { alert: null, saveState: "saved", editable: true }, unsettled: "0",

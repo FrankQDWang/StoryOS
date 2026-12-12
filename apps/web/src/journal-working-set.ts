@@ -21,12 +21,16 @@ function metadataValue(value: unknown): unknown {
   return value === undefined ? undefined : objectValue(value).value;
 }
 
-export interface JournalWorkingBoundary {
+/**
+ * The end of the prefix that left the working set (ADR 0036). It names the last group of the prefix: a collected group
+ * with its collection fence, or a closed group that has no collection and did not apply. The retained row of a closed
+ * group is its proof.
+ */
+export type JournalWorkingBoundary = {
   last_sequence: number;
   completed_intent_record_id: string;
   journal_submission_group_id: string;
-  collection_fence_id: string;
-}
+} & ({ collection_fence_id: string } | { closed_group: true });
 
 /** Creates the working-set index of each store of a new Journal. */
 export function createJournalWorkingIndexes(transaction: IDBTransaction) {
@@ -41,30 +45,36 @@ export async function readJournalWorkingBoundary(
   const stored = await result(metadata.get(`working_boundary:${partitionId}`));
   if (stored === undefined) return undefined;
   const candidate = objectValue(metadataValue(stored));
-  const boundary = candidate as Partial<JournalWorkingBoundary>;
+  const boundary = candidate as Partial<{ last_sequence: number; completed_intent_record_id: string;
+    journal_submission_group_id: string; collection_fence_id: string; closed_group: true }>;
+  const fenceId = boundary.collection_fence_id;
+  const closedGroup = Object.hasOwn(boundary, "closed_group");
   if (typeof boundary.last_sequence !== "number"
     || !Number.isSafeInteger(boundary.last_sequence) || boundary.last_sequence < 1
     || typeof boundary.completed_intent_record_id !== "string"
     || typeof boundary.journal_submission_group_id !== "string"
-    || typeof boundary.collection_fence_id !== "string") {
+    || (closedGroup ? boundary.closed_group !== true || fenceId !== undefined : typeof fenceId !== "string")) {
     throw new Error("Journal working boundary is corrupt");
   }
   const [recordValue, groupValue, retainedFence] = await Promise.all([
     result(transaction.objectStore("intents").get([partitionId, boundary.last_sequence])),
     result(transaction.objectStore("submission_groups").get(boundary.journal_submission_group_id)),
-    result(metadata.get(`retained_collection_fence:${boundary.collection_fence_id}`)),
+    fenceId === undefined ? undefined : result(metadata.get(`retained_collection_fence:${fenceId}`)),
   ]);
   const record = objectValue(recordValue);
   const group = objectValue(groupValue) as Partial<JournalSubmissionGroup>;
+  // A closed group leaves with its payload, so only the record of a collected group has no payload.
+  const proven = fenceId === undefined ? closedProofMatches(group)
+    : record.author_edit_unit === undefined && group.payload_collection?.collection_fence_id === fenceId
+      && collectionProofMatches(group, metadataValue(retainedFence));
   if (record?.completed_intent_record_id !== boundary.completed_intent_record_id
-    || record?.author_edit_unit !== undefined || record?.working_set_partition_id !== undefined
+    || !proven || record?.working_set_partition_id !== undefined
     || group?.working_set_partition_id !== undefined
     || group?.covered_sequence_range?.last !== boundary.last_sequence
     || group?.journal_submission_group_id !== boundary.journal_submission_group_id
     || record?.journal_partition_id !== partitionId
     || record?.editor_session_id !== workspace.partition.editor_session_id
     || !equal(record?.project_scope, workspace.partition.project_scope)
-    || group?.payload_collection?.collection_fence_id !== boundary.collection_fence_id
     || group?.journal_partition_id !== partitionId
     || group?.editor_session_id !== workspace.partition.editor_session_id
     || !equal(group?.project_scope, workspace.partition.project_scope)
@@ -72,13 +82,24 @@ export async function readJournalWorkingBoundary(
       local_intent_sequence: boundary.last_sequence,
       intent_record_ref: boundary.completed_intent_record_id,
       payload_digest: record?.payload_digest,
-    }) || !collectionProofMatches(group, metadataValue(retainedFence))) {
+    })) {
     throw new Error("Journal working boundary is corrupt");
   }
   return { last_sequence: boundary.last_sequence,
     completed_intent_record_id: boundary.completed_intent_record_id,
     journal_submission_group_id: boundary.journal_submission_group_id,
-    collection_fence_id: boundary.collection_fence_id };
+    ...(fenceId === undefined ? { closed_group: true } : { collection_fence_id: fenceId }) };
+}
+
+/**
+ * A closed group at the boundary settled with no effect on the Chapter, has no collection, and has no open
+ * reconciliation (ADR 0036). An applied group ends the prefix only when it is collected, because the base that it
+ * installs comes from the collection.
+ */
+function closedProofMatches(group: Partial<JournalSubmissionGroup>) {
+  return group.payload_collection === undefined && group.reconciliation === undefined
+    && typeof group.settlement?.kind === "string"
+    && !["unsettled", "applied_receipt_settled"].includes(group.settlement.kind);
 }
 
 function collectionProofMatches(group: Partial<JournalSubmissionGroup>, fence: unknown) {
@@ -118,8 +139,8 @@ export type ClosedJournalGroup = (group: JournalSubmissionGroup, later: readonly
 
 /**
  * Moves the prefix of collected and closed groups out of the working set before each input, and returns true when it
- * moved (ADR 0036). The prefix ends at a collected group, because the working boundary needs that group. A record that
- * no group covers leaves with the prefix when `closedRecord` is true for it.
+ * moved (ADR 0036). The prefix ends at a group, because the working boundary names that group. A record that no group
+ * covers leaves with the prefix when `closedRecord` is true for it.
  */
 export async function retireCollectedJournalPrefix(
   workspace: EditorWorkspace, snapshot: ValidatedJournalSnapshot, closed: ClosedJournalGroup,
@@ -138,8 +159,12 @@ export async function retireCollectedJournalPrefix(
   }
   const chainLast = new Map<string, number>();
   for (const [position, record] of snapshot.records.entries()) chainLast.set(record.payload_chain_ref, position);
+  // `ends`: the entry can end the prefix. A collected group can. A closed group that did not apply can when no applied
+  // group without a collection comes after the last collected group before it, because the base that an applied group
+  // installs comes from a collected group after it.
   const scanned: { group?: JournalSubmissionGroup; end: number; ids: Set<string>; collected: boolean;
-    chainEnd: number }[] = [];
+    ends: boolean; chainEnd: number }[] = [];
+  let appliedOpen = false;
   let position = 0;
   for (let index = 0; position < snapshot.records.length;) {
     const group = snapshot.groups[index];
@@ -150,7 +175,7 @@ export async function retireCollectedJournalPrefix(
       const chains = chainsById.get(record.payload_chain_ref) ?? [];
       if (chains.length !== 1 || chains[0]!.payload_collection !== undefined) break;
       position += 1;
-      scanned.push({ end: position, ids: new Set([record.payload_chain_ref]), collected: false,
+      scanned.push({ end: position, ids: new Set([record.payload_chain_ref]), collected: false, ends: false,
         chainEnd: chainLast.get(record.payload_chain_ref)! + 1 });
       continue;
     }
@@ -172,24 +197,25 @@ export async function retireCollectedJournalPrefix(
       || chains.length !== ids.size) break;
     // A chain can continue from an earlier group of the prefix, as the chain rule before #1758 wrote it.
     const chainEnd = Math.max(...[...ids].map((id) => chainLast.get(id)! + 1));
-    scanned.push({ group, end, ids, collected, chainEnd });
+    appliedOpen = !collected && (appliedOpen || group.settlement.kind === "applied_receipt_settled");
+    scanned.push({ group, end, ids, collected, chainEnd, ends: collected || !appliedOpen });
     position = end;
   }
-  // The prefix ends after the last collected group before `end`.
-  const collectedEnd = (end: number) => {
+  // The prefix ends after the last entry before `end` that can end it.
+  const groupEnd = (end: number) => {
     let last = end;
-    while (last > 0 && !scanned[last - 1]!.collected) last -= 1;
+    while (last > 0 && !scanned[last - 1]!.ends) last -= 1;
     return last;
   };
   // Each closed group must also be closed against the records after the prefix that leaves, and each chain of the
   // prefix must end inside it.
-  let count = collectedEnd(scanned.length);
+  let count = groupEnd(scanned.length);
   for (let open = 0; open >= 0;) {
     const end = scanned[count - 1]?.end ?? 0;
     const later = snapshot.records.slice(end);
     open = scanned.slice(0, count).findIndex((entry) => entry.chainEnd > end
       || (!entry.collected && entry.group !== undefined && !closed(entry.group, later)));
-    if (open >= 0) count = collectedEnd(open);
+    if (open >= 0) count = groupEnd(open);
   }
   const retiring = scanned.slice(0, count);
   const prefix = retiring.flatMap((entry) => entry.group === undefined ? [] : [entry.group]);
@@ -249,11 +275,12 @@ export async function retireCollectedJournalPrefix(
     });
     const last = snapshot.records[recordCount - 1]!;
     const lastGroup = prefix.at(-1)!;
+    const fenceId = retiring.at(-1)!.collected ? lastGroup.payload_collection!.collection_fence_id : undefined;
     metadata.put({ key: `working_boundary:${partitionId}`, value: {
       last_sequence: last.local_intent_sequence,
       completed_intent_record_id: last.completed_intent_record_id,
       journal_submission_group_id: lastGroup.journal_submission_group_id,
-      collection_fence_id: lastGroup.payload_collection!.collection_fence_id,
+      ...(fenceId === undefined ? { closed_group: true } : { collection_fence_id: fenceId }),
     } satisfies JournalWorkingBoundary });
     await completed;
     return true;

@@ -396,10 +396,11 @@ function candidateEdit(revision: string, priorText: string, text: string,
 /**
  * The applied transport for the exact requests of the tests below. The candidate Author Edit number n of the current
  * Revision gives `proposal_revised` with `REVISIONS[n]`. With `firstNoEffect`, the first Author Edit gives `no_effect`
- * (`content_unchanged`), and the head does not change. The fake records each other request and throws.
+ * (`content_unchanged`), and the head does not change. With `hold`, each candidate Author Edit waits for it before the
+ * answer. The fake records each other request and throws.
  */
 function candidateTransport(scenario: ReturnType<typeof createBrowserScenario>, currentBody: () => string,
-  { firstNoEffect = false } = {}) {
+  { firstNoEffect = false, hold }: { firstNoEffect?: boolean; hold?: () => Promise<void> } = {}) {
   // The Server gives each applied or revised Author Edit the next Author Action Sequence. Only an applied edit moves
   // the Project Activity position.
   const actions = { sequence: 0 };
@@ -439,6 +440,7 @@ function candidateTransport(scenario: ReturnType<typeof createBrowserScenario>, 
       unexpected.push(`${route} ${target.revision_id}`);
       throw new Error(`unexpected candidate target ${target.revision_id}`);
     }
+    await hold?.();
     targets.push(target.revision_id);
     sequence += 1;
     const revision = REVISIONS[sequence]!;
@@ -452,7 +454,7 @@ function candidateTransport(scenario: ReturnType<typeof createBrowserScenario>, 
   return { fetchImpl, targets, unexpected };
 }
 
-it("retires a group that revised a Proposal with the next collected group", async () => {
+it("retires a group that revised a Proposal at the next input, with a closed boundary", async () => {
   const scenario = createBrowserScenario();
   const text = { body: "Base" };
   const { fetchImpl, targets, unexpected } = candidateTransport(scenario, () => text.body);
@@ -463,15 +465,21 @@ it("retires a group that revised a Proposal with the next collected group", asyn
   try {
     await appendAuthorEdit(workspace, candidateEdit(REVISIONS[0], "Candidate", "!"));
     expect(await submit()).toMatchObject({ save_state: "saved", unsettled_intent_count: 0 });
+    const revised = await readJournalSnapshot(workspace);
+    remember(seen, revised);
+    // The closed group leaves at the next input. The boundary names it and has no collection fence (#2233).
     await typeRun(workspace, text, 1, 1);
+    expect((await readJournalSnapshot(workspace)).workingBoundary).toEqual({ last_sequence: 1,
+      completed_intent_record_id: revised.records[0]!.completed_intent_record_id,
+      journal_submission_group_id: revised.groups[0]!.journal_submission_group_id, closed_group: true });
     expect(await submit()).toMatchObject({ save_state: "saved", unsettled_intent_count: 0 });
     // The Proposal Revision moves the Author Action Sequence, and only the applied edit moves the Activity position.
-    expect((await readJournalSnapshot(workspace)).groups[1]?.settlement).toMatchObject({
+    expect((await readJournalSnapshot(workspace)).groups[0]?.settlement).toMatchObject({
       kind: "applied_receipt_settled", project_activity_position: "1", author_action_sequence: "2" });
     await collectEligibleJournalPayload(workspace);
     const saved = await readJournalSnapshot(workspace);
     remember(seen, saved);
-    expect(saved.groups.map((group) => group.payload_collection?.kind)).toEqual([undefined, "collected"]);
+    expect(saved.groups.map((group) => group.payload_collection?.kind)).toEqual(["collected"]);
 
     await typeRun(workspace, text, 2, 1);
     const continued = await readJournalSnapshot(workspace);
@@ -495,28 +503,31 @@ it("retires a group that revised a Proposal with the next collected group", asyn
 it("keeps a group that revised a Proposal while a later record targets the Revision that it revised", async () => {
   const scenario = createBrowserScenario();
   const text = { body: "Base" };
-  const { fetchImpl, targets, unexpected } = candidateTransport(scenario, () => text.body);
+  let arrived!: () => void;
+  let release!: () => void;
+  const reached = new Promise<void>((resolve) => { arrived = resolve; });
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  const { fetchImpl, targets, unexpected } = candidateTransport(scenario, () => text.body,
+    { hold: async () => { arrived(); await held; } });
   await deleteJournal(scenario.journalName);
   const workspace = await openWorkspace(scenario, fetchImpl);
   const submit = () => submitOnePendingAuthorEdit({ workspace, baseUrl: location.origin, fetchImpl, cryptoImpl: crypto });
   try {
     await appendAuthorEdit(workspace, candidateEdit(REVISIONS[0], "Candidate", "!"));
-    await submit();
-    await typeRun(workspace, text, 1, 1);
-    await submit();
-    // A later record still targets the Revision that the first group revised. The test collects the applied group
-    // while that record is not settled, which the writing controller does not do (it collects at the save state
-    // `saved`). The Server would give `conflicted` for that record, so the test does not submit it.
+    // A record that the author types while the group is in flight still targets the Revision that the group revises.
+    // The Server would give `conflicted` for that record, so the test does not submit it.
+    const submitting = submit();
+    await reached;
     const undoGroupId = createJournalUuid();
     await appendAuthorEdit(workspace, candidateEdit(REVISIONS[0], "Candidate!", "?",
       { undoGroupId, createdAt: "2026-08-15T09:00:00.000Z" }));
-    await collectEligibleJournalPayload(workspace);
-    const before = await readJournalSnapshot(workspace);
-    expect(before.groups.map((group) => group.payload_collection?.kind)).toEqual([undefined, "collected"]);
+    release();
+    await submitting;
     await appendAuthorEdit(workspace, candidateEdit(REVISIONS[0], "Candidate!?", ".",
       { undoGroupId, createdAt: "2026-08-15T09:00:00.100Z" }));
     const kept = await readJournalSnapshot(workspace);
-    expect([kept.records.length, kept.groups.length, kept.workingBoundary]).toEqual([4, 2, undefined]);
+    expect([kept.records.length, kept.groups.map((group) => group.settlement.kind === "zero_authority_receipt_settled"
+      && group.settlement.effect.kind), kept.workingBoundary]).toEqual([3, ["proposal_revised"], undefined]);
     expect(targets).toEqual([REVISIONS[0]]);
     expect(unexpected).toEqual([]);
   } finally {
@@ -541,29 +552,39 @@ it("retires a group with no effect whose chain the next group continues, as a pa
     await appendAuthorEdit(workspace, { from: 4, to: 5, text: "", resultingBody: "Base", inputOrigin: "typing",
       undoGroupId, createdAt: "2026-08-15T08:00:00.001Z" });
     expect(await submit()).toMatchObject({ save_state: "saved", unsettled_intent_count: 0 });
+    const noEffect = await readJournalSnapshot(workspace);
+    // The closed group leaves at the next input (#2233).
     await typeRun(workspace, text, 1, 1);
     expect(await submit()).toMatchObject({ save_state: "saved", unsettled_intent_count: 0 });
-    // Before #1758, the input after a group with no effect continued its chain. The test writes that shape: the record
+    // Before #1758, the input after a group with no effect continued its chain, and the group stayed until a collected
+    // group came after it. The test writes that shape: the group is in the working set with no boundary, and the record
     // of the applied group moves into the chain of the first group. The code before #1758 writes it with no change.
-    const written = await readJournalSnapshot(workspace);
+    const applied = await readJournalSnapshot(workspace);
+    const written = { ...applied, records: [...noEffect.records, ...applied.records],
+      payloadChains: [...noEffect.payloadChains, ...applied.payloadChains], groups: [...noEffect.groups, ...applied.groups] };
     const [first, second] = written.payloadChains;
-    if (second !== undefined) {
-      const transaction = workspace.database.transaction(["intents", "payload_chains"], "readwrite");
+    {
+      const transaction = workspace.database.transaction(["intents", "payload_chains", "submission_groups", "metadata"],
+        "readwrite");
       const completed = new Promise<void>((resolve, reject) => {
         transaction.oncomplete = () => resolve();
         transaction.onabort = () => reject(transaction.error);
       });
+      for (const record of noEffect.records) transaction.objectStore("intents").put(record);
+      transaction.objectStore("submission_groups").put(noEffect.groups[0]!);
+      transaction.objectStore("metadata").delete(`working_boundary:${workspace.partition.journal_partition_id}`);
       transaction.objectStore("intents").put({ ...written.records[2]!, payload_chain_ref: first!.payload_chain_id });
       transaction.objectStore("payload_chains").put({ ...first!,
-        ordered_patch_refs: [...first!.ordered_patch_refs, ...second.ordered_patch_refs] });
-      transaction.objectStore("payload_chains").delete(second.payload_chain_id);
+        ordered_patch_refs: [...first!.ordered_patch_refs, ...second!.ordered_patch_refs] });
+      transaction.objectStore("payload_chains").delete(second!.payload_chain_id);
       await completed;
     }
     await collectEligibleJournalPayload(workspace);
     const shared = await readJournalSnapshot(workspace);
     expect([shared.payloadChains.length, shared.groups.map((group) => group.payload_collection?.kind)])
       .toEqual([1, [undefined, undefined]]);
-    // A collected group after them ends the prefix. Both earlier groups and their one chain leave before the next input.
+    // A collected group after them ends the prefix, because an applied group ends it only when it is collected. Both
+    // earlier groups and their one chain leave before the next input.
     await typeRun(workspace, text, 2, 1);
     expect(await submit()).toMatchObject({ save_state: "saved", unsettled_intent_count: 0 });
     await collectEligibleJournalPayload(workspace);
@@ -579,8 +600,9 @@ it("retires a group with no effect whose chain the next group continues, as a pa
   }
 });
 
-// Issue 2233 probe: a working set of candidate groups only, with no collected group, does not retire.
-it("probe 2233: refuses the next input after 2,400 candidate records with no Chapter edit", async () => {
+// Issue 2233: a working set of closed candidate groups with no collected group retires, and the boundary names the last
+// closed group.
+it("continues the input after 2,400 candidate records with no Chapter edit, and retires each closed group", async () => {
   const scenario = createBrowserScenario();
   const actions = { sequence: 0 };
   const applied = appliedAuthorEditTransport(scenario, () => "Base", actions);
@@ -613,22 +635,40 @@ it("probe 2233: refuses the next input after 2,400 candidate records with no Cha
     candidate += "a";
     return value;
   };
+  const seen = emptyRows();
+  const afterFirstInputs: unknown[] = [];
   try {
     for (let batch = 0; batch < 10; batch++) {
       const undoGroupId = createJournalUuid();
-      for (let offset = 0; offset < 240; offset++) await appendAuthorEdit(workspace, edit(batch, offset, undoGroupId));
+      for (let offset = 0; offset < 240; offset++) {
+        await appendAuthorEdit(workspace, edit(batch, offset, undoGroupId));
+        if (offset === 0 && batch > 0) {
+          const afterFirst = await readJournalSnapshot(workspace);
+          afterFirstInputs.push([afterFirst.records.length, afterFirst.workingBoundary?.last_sequence,
+            afterFirst.workingBoundary !== undefined && "closed_group" in afterFirst.workingBoundary]);
+        }
+      }
       expect(await submitOnePendingAuthorEdit({ workspace, baseUrl: location.origin, fetchImpl, cryptoImpl: crypto }))
         .toMatchObject({ save_state: "saved", unsettled_intent_count: 0 });
       await collectEligibleJournalPayload(workspace);
+      remember(seen, await readJournalSnapshot(workspace));
     }
+    // Each closed candidate group leaves at the first input after it, so the working set does not fill.
+    expect(afterFirstInputs).toEqual(Array.from({ length: 9 }, (_value, index) => [1, 240 * (index + 1), true]));
     const full = await readJournalSnapshot(workspace);
-    expect([full.records.length, full.groups.length, full.workingBoundary,
-      full.groups.map((group) => [group.settlement.kind === "zero_authority_receipt_settled"
-        && group.settlement.effect.kind, group.payload_collection?.kind ?? null])])
-      .toEqual([2400, 10, undefined, Array.from({ length: 10 }, () => ["proposal_revised", null])]);
-    await expect(appendAuthorEdit(workspace, edit(10, 0, createJournalUuid())))
-      .rejects.toThrow("Local Edit Journal schema or partition is incompatible");
-    expect(await readJournalSnapshot(workspace)).toEqual(full);
+    expect([full.records.length, full.groups.map((group) => [group.settlement.kind === "zero_authority_receipt_settled"
+      && group.settlement.effect.kind, group.payload_collection?.kind ?? null])])
+      .toEqual([240, [["proposal_revised", null]]]);
+    await appendAuthorEdit(workspace, edit(10, 0, createJournalUuid()));
+    const continued = await readJournalSnapshot(workspace);
+    expect([continued.records.length, continued.groups.length, continued.workingBoundary, seen.records.size])
+      .toEqual([1, 0, { last_sequence: 2400, completed_intent_record_id: full.records.at(-1)!.completed_intent_record_id,
+      journal_submission_group_id: full.groups.at(-1)!.journal_submission_group_id, closed_group: true }, 2400]);
+    // The closed groups leave with their payloads and get no retained collection fence.
+    expect(await retainedHistory(workspace)).toEqual(expectedHistory(seen, {
+      records: [...seen.records.keys()], chains: [...seen.chains.keys()],
+      groups: [...seen.groups.keys()], fences: [],
+    }));
     expect(applied.unexpected).toEqual([]);
   } finally {
     workspace.database.close();
@@ -636,3 +676,66 @@ it("probe 2233: refuses the next input after 2,400 candidate records with no Cha
     await deleteJournal(scenario.journalName);
   }
 }, 360000);
+
+it("reads a closed boundary again after a reload, and refuses a closed boundary that its group does not prove", async () => {
+  const scenario = createBrowserScenario();
+  const text = { body: "Base" };
+  const { fetchImpl, unexpected } = candidateTransport(scenario, () => text.body);
+  await deleteJournal(scenario.journalName);
+  let workspace = await openWorkspace(scenario, fetchImpl);
+  const submit = () => submitOnePendingAuthorEdit({ workspace, baseUrl: location.origin, fetchImpl, cryptoImpl: crypto });
+  try {
+    await appendAuthorEdit(workspace, candidateEdit(REVISIONS[0], "Candidate", "!"));
+    expect(await submit()).toMatchObject({ save_state: "saved", unsettled_intent_count: 0 });
+    // The row of the group after it leaves the working set.
+    const revised = { ...(await readJournalSnapshot(workspace)).groups[0]! };
+    Reflect.deleteProperty(revised, "working_set_partition_id");
+    await typeRun(workspace, text, 1, 1);
+    const closed = await readJournalSnapshot(workspace);
+    const boundary = { last_sequence: 1, completed_intent_record_id: revised.ordered_coverage[0]!.intent_record_ref,
+      journal_submission_group_id: revised.journal_submission_group_id, closed_group: true };
+    expect([closed.records.length, closed.groups.length, closed.workingBoundary]).toEqual([1, 0, boundary]);
+
+    // A reload reads the same working set and boundary, and the input continues.
+    workspace.database.close();
+    workspace = await openWorkspace(scenario, fetchImpl);
+    expect(await readJournalSnapshot(workspace)).toEqual(closed);
+    const partitionId = workspace.partition.journal_partition_id;
+    const write = async (store: string, value: unknown) => {
+      const transaction = workspace.database.transaction(store, "readwrite");
+      await requestResult(transaction.objectStore(store).put(value));
+    };
+    const key = `working_boundary:${partitionId}`;
+    const { closed_group: _closed, ...common } = boundary;
+    const refused: unknown[] = [];
+    for (const [stored, group] of [
+      [{ ...boundary, collection_fence_id: createJournalUuid() }, revised],
+      [{ ...common, closed_group: false }, revised],
+      [common, revised],
+      [{ ...boundary, last_sequence: 2 }, revised],
+      [boundary, { ...revised, settlement: { kind: "unsettled" } }],
+      // An applied group ends the prefix only when it is collected.
+      [boundary, { ...revised, settlement: { ...revised.settlement, kind: "applied_receipt_settled" } }],
+      [boundary, { ...revised, payload_collection: { kind: "collected", collection_fence_id: createJournalUuid() } }],
+      [boundary, { ...revised, reconciliation: { kind: "conflict_reconciliation" } }],
+      [boundary, { ...revised, working_set_partition_id: partitionId }],
+    ] as const) {
+      await write("metadata", { key, value: stored });
+      await write("submission_groups", group);
+      refused.push(await readJournalSnapshot(workspace).then(() => "read", (error: Error) => error.message));
+    }
+    expect(refused).toEqual(Array.from({ length: 9 }, () => "Journal working boundary is corrupt"));
+    await write("metadata", { key, value: boundary });
+    await write("submission_groups", revised);
+    expect(await readJournalSnapshot(workspace)).toEqual(closed);
+    expect(await submit()).toMatchObject({ save_state: "saved", unsettled_intent_count: 0 });
+    await collectEligibleJournalPayload(workspace);
+    await typeRun(workspace, text, 2, 1);
+    expect((await readJournalSnapshot(workspace)).workingBoundary?.last_sequence).toBe(2);
+    expect(unexpected).toEqual([]);
+  } finally {
+    workspace.database.close();
+    sessionStorage.removeItem(`active_session:${OWNER}:${PROJECT}`);
+    await deleteJournal(scenario.journalName);
+  }
+});
