@@ -2,7 +2,8 @@ import type { GetManuscriptTreeResponse } from "../../../generated/typescript/st
 import type { EditorWorkspace, JournalIntentRecord, ValidatedJournalSnapshot } from "./editor-types.ts";
 import { MAX_WORKING_JOURNAL_ITEMS } from "./journal-working-set.ts";
 import { chaptersWithOpenWork, readJournalSnapshot, validateJournalSnapshot } from "./local-edit-journal.ts";
-import { recoveryRequest as result, removedChapterKey, type RemovedChapterText } from "./local-recovery-record.ts";
+import { recoveryRequest as result, removedChapterKey, retainedRecoverySequences, type RemovedChapterText }
+  from "./local-recovery-record.ts";
 
 const equal = (left: unknown, right: unknown) => JSON.stringify(left) === JSON.stringify(right);
 
@@ -17,15 +18,19 @@ export async function closeRemovedChapterWork(workspace: EditorWorkspace,
   readTree: () => Promise<GetManuscriptTreeResponse>, read?: ValidatedJournalSnapshot): Promise<boolean> {
   const snapshot = read ?? await validateJournalSnapshot(workspace, await readJournalSnapshot(workspace));
   const open = [...chaptersWithOpenWork(snapshot, workspace.session.base_snapshot)]
-    .filter(([chapterId, unknown]) => !unknown && chapterId !== workspace.session.base_snapshot.chapter_id);
+    .filter(([chapterId, unknown]) => !unknown && chapterId !== workspace.session.base_snapshot.chapter_id
+      && !snapshot.removedChapterIds?.includes(chapterId));
   if (open.length === 0) return false;
   const listed = new Set((await readTree()).volumes.flatMap((volume) =>
     volume.chapters.map((chapter) => chapter.chapter_id)));
   const removed = open.map(([chapterId]) => chapterId).filter((chapterId) => !listed.has(chapterId));
   if (removed.length === 0) return false;
+  // The recovery list already shows the text of a group that the author kept.
+  const kept = retainedRecoverySequences(snapshot);
   const row = (chapterId: string, record?: JournalIntentRecord): RemovedChapterText => {
     const target = record?.proposal_target;
-    const text = record && snapshot.bodyBySequence.get(record.local_intent_sequence);
+    const text = record && !kept.has(record.local_intent_sequence)
+      ? snapshot.bodyBySequence.get(record.local_intent_sequence) : undefined;
     return { disposition: "retained_from_removed_chapter", format_version: 1,
       project_scope: workspace.partition.project_scope, journal_partition_id: workspace.partition.journal_partition_id,
       chapter_id: chapterId,

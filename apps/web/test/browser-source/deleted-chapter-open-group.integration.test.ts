@@ -200,6 +200,28 @@ it("closes an outcome_query_requires_reconfirmation group that the author did no
     .toBe(`正文修改 · ${REMOVED_CHAPTER_SENTENCE}`);
 }, 60_000);
 
+it("keeps an outcome_query_requires_reconfirmation group that the author kept when its Chapter is removed", async () => {
+  const workspace = await openWorkspace((server) => {
+    writer(server);
+    server.reconfirmEdits = true;
+  });
+  await workspace.typeAtEnd("!");
+  await expect.poll(workspace.saveState, { timeout: 10_000 }).toBe("needs_attention");
+  workspace.server.reconfirmEdits = false;
+  await state(workspace);
+  (workspace.page().querySelector("[data-local-recovery-continue]") as HTMLButtonElement).click();
+  await expect.poll(() => workspace.page().querySelector("[data-local-recovery-continue]")).toBeNull();
+  const after = await deleteReloadAndType(workspace);
+  // The recovery list shows the kept text one time. The kept group stays, and no group after it leaves.
+  const kept = "1-1:A:outcome_query_requires_reconfirmation";
+  expect(after).toEqual({
+    opened: { screen: shown("Chapter B", "Beta", "saved", "", ["Base!"]), journal: one(1, kept) },
+    batches: [{ screen: shown("Chapter B", "Betaxyz", "saved", "", ["Base!"]),
+      journal: one(4, kept, "2-4:other:applied_receipt_settled") },
+    { screen: shown("Chapter B", "Betaxyzuvw", "saved", "", ["Base!"]),
+      journal: one(7, kept, "2-4:other:applied_receipt_settled", "5-7:other:applied_receipt_settled") }] });
+}, 60_000);
+
 it("closes a no_effect follower group of a Challenge wait with its group", async () => {
   const workspace = await openWorkspace(writer);
   // The first Challenge has a rate limit. During the wait, the author types "x" and removes it again.
@@ -258,3 +280,41 @@ it("closes a conflicted follower group of a Challenge wait when the deletion com
       typed: { screen: { ...closed, body: "Betayz" }, journal: one(4, ...groups, "3-4:other:applied_receipt_settled") },
       creations: 1 });
   }, 60_000);
+
+it("closes a follower that no group covers when its conflicted group is in a removed Chapter", async () => {
+  const workspace = await openWorkspace(writer);
+  const sessionRead = `GET ${P}/editor-sessions/${workspace.server.sessionIds()[0]}`;
+  workspace.server.limited = true;
+  await workspace.typeAtEnd("!?");
+  await expect.poll(() => workspace.waits.length, { timeout: 10_000 }).toBe(1);
+  await workspace.typeAtEnd("x");
+  await expect.poll(async () => (await journal(workspace)).partitions[0]!.records, { timeout: 10_000 }).toBe(2);
+  // Another Editor Session saves an edit of Chapter A, so the first group is conflicted, and no group covers "x".
+  workspace.server.editElsewhere(CHAPTER);
+  workspace.server.hold(sessionRead);
+  workspace.server.hold(`GET ${P}`);
+  workspace.waits[0]!();
+  await expect.poll(() => workspace.server.isHeld(sessionRead) && workspace.server.isHeld(`GET ${P}`),
+    { timeout: 10_000 }).toBe(true);
+  workspace.server.deleteElsewhere(CHAPTER);
+  workspace.server.release(`GET ${P}`);
+  workspace.server.release(sessionRead);
+  await expect.poll(() => workspace.ready().title, { timeout: 10_000 }).toBe("Chapter B");
+  await settles(workspace);
+  const caughtUp = await state(workspace);
+  await workspace.reload();
+  const opened = await state(workspace);
+  const batches = [];
+  for (const batch of ["yz", "uvw"]) {
+    for (const text of batch) await workspace.typeAtEnd(text);
+    await settles(workspace);
+    batches.push(await state(workspace));
+  }
+  const closed = shown("Chapter B", "Beta", "saved", "", ["Base!?x"]);
+  expect({ caughtUp, opened, batches }).toEqual({
+    caughtUp: { screen: closed, journal: one(2, "1-1:A:conflicted") },
+    opened: { screen: closed, journal: one(2, "1-1:A:conflicted") },
+    batches: [{ screen: { ...closed, body: "Betayz" },
+      journal: one(4, "1-1:A:conflicted", "3-4:other:applied_receipt_settled") },
+    { screen: { ...closed, body: "Betayzuvw" }, journal: one(3, "5-7:other:applied_receipt_settled") }] });
+}, 60_000);

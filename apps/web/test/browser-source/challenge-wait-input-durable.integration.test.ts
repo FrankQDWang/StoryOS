@@ -12,7 +12,9 @@ import type { EditorWorkspace, ReplaceSelectionEdit } from "../../src/editor-typ
 import type { CandidateSelectionEdit } from "../../src/local-edit-journal.ts";
 import { candidateTextsFromJournal, journalHasOpenWork, readJournalSnapshot, rebuildPendingProjection }
   from "../../src/local-edit-journal.ts";
-import { readLocalRecovery } from "../../src/local-edit-recovery.ts";
+import { MAX_WORKING_JOURNAL_ITEMS } from "../../src/journal-working-set.ts";
+import { readLocalRecovery, type RemovedChapterText } from "../../src/local-edit-recovery.ts";
+import { RECOVERY_PAGE_SIZE, removedChapterKey } from "../../src/local-recovery-record.ts";
 import { closeRemovedChapterWork } from "../../src/removed-chapter-work.ts";
 import { FIRST_APPEND_EDIT, SECOND_APPEND_EDIT } from "./local-edit-journal-append-fixture.ts";
 import {
@@ -444,6 +446,22 @@ it("closes the proposal_revised follower groups of a wait when the Server remove
       // The Server collected the Chapter text "Basey", so only the candidate text shows.
       .toEqual({ save: "saved", unsettled: 0, candidates: 0, open: false,
         recovery: [[CHAPTER, PROPOSAL, "Candidate!xz"]] });
+
+    // The rows of removed Chapters stay after their records leave, and more of them than the working set limit do not
+    // stop a read of the Journal or of the recovery list.
+    const transaction = moved.database.transaction("metadata", "readwrite");
+    for (let index = 0; index <= MAX_WORKING_JOURNAL_ITEMS; index += 1) {
+      const row: RemovedChapterText = { disposition: "retained_from_removed_chapter", format_version: 1,
+        project_scope: moved.partition.project_scope, journal_partition_id: moved.partition.journal_partition_id,
+        chapter_id: `018f0000-0000-7001-8000-${String(index).padStart(12, "0")}`, text: String(index) };
+      transaction.objectStore("metadata").put({ key: removedChapterKey(row), value: row });
+    }
+    await new Promise<void>((resolve, reject) => {
+      transaction.oncomplete = () => resolve();
+      transaction.onabort = () => reject(transaction.error);
+    });
+    expect({ save: (await rebuildPendingProjection(moved)).save_state, open: await journalHasOpenWork(moved),
+      page: (await readLocalRecovery(moved)).length }).toEqual({ save: "saved", open: false, page: RECOVERY_PAGE_SIZE });
   } finally {
     await editor.close();
   }

@@ -414,7 +414,6 @@ export async function readJournalSnapshot(workspace: EditorWorkspace): Promise<J
     "readonly",
   );
   const localRecoveryPromise = readRecoveryDispositions(transaction, workspace);
-  const removedChapterIdsPromise = readRemovedChapterIds(transaction, workspace);
   const explicitAcceptancePromise = readUnsettledAcceptanceJournal(workspace, transaction);
   void explicitAcceptancePromise.catch(() => {});
   const partitionId = workspace.partition.journal_partition_id;
@@ -433,6 +432,9 @@ export async function readJournalSnapshot(workspace: EditorWorkspace): Promise<J
         .getAll(partitionId, MAX_WORKING_JOURNAL_ITEMS + 1)),
       requestResult(transaction.objectStore("metadata").get(`collection_fences:${partitionId}`)),
     ]);
+  // Only the Chapters of the working records need the rows of a removed Chapter.
+  const removedChapterIdsPromise = readRemovedChapterIds(transaction, workspace,
+    (recordsValue as JournalIntentRecord[]).map((record) => record.chapter_object_id));
   const localRecovery = await localRecoveryPromise;
   const removedChapterIds = await removedChapterIdsPromise;
   const workingBoundary = await readJournalWorkingBoundary(transaction, workspace);
@@ -604,10 +606,22 @@ async function validateCoverage(
   records: JournalIntentRecord[],
   groups: JournalSubmissionGroup[],
   workingBoundary: JournalSnapshot["workingBoundary"],
+  removedChapterIds: string[] = [],
 ) {
   const covered = new Set<number>();
   let coveredRecordCount = 0;
+  // A record of a removed Chapter that no group covers is closed. It can come before a later group.
+  const grouped = new Set(groups.flatMap((group) =>
+    (group.ordered_coverage ?? []).map((item) => item.local_intent_sequence)));
+  const passClosed = () => {
+    for (let record = records[coveredRecordCount]; record !== undefined && !grouped.has(record.local_intent_sequence)
+      && removedChapterIds.includes(record.chapter_object_id); record = records[coveredRecordCount]) {
+      covered.add(record.local_intent_sequence);
+      coveredRecordCount += 1;
+    }
+  };
   for (const group of groups) {
+    passClosed();
     const first = group.covered_sequence_range?.first;
     const last = group.covered_sequence_range?.last;
     const coverage = group.ordered_coverage ?? [];
@@ -710,6 +724,7 @@ async function validateCoverage(
     }
     coveredRecordCount += coverage.length;
   }
+  passClosed();
   return covered;
 }
 
@@ -754,7 +769,8 @@ export async function validateJournalSnapshot(
   const { bodyBySequence, blocksBySequence } = await validatePayloadChains(
     workspace, records, payloadChains,
   );
-  const covered = await validateCoverage(workspace, records, groups, snapshot.workingBoundary);
+  const covered = await validateCoverage(workspace, records, groups, snapshot.workingBoundary,
+    snapshot.removedChapterIds);
   const pendingRecords = records.filter((record) => !covered.has(record.local_intent_sequence)
     && record.follows_submission_group === undefined);
   // Each run of records that follow a group is one later group.
@@ -772,10 +788,6 @@ export async function validateJournalSnapshot(
         && !mayAppendJournalSubmissionRecord(runFirst, followers[index - 1]!, record);
     })) {
     throw new Error("Local Edit Journal is corrupt");
-  }
-  // The records that follow a group of a removed Chapter are closed with it, so no group covers them.
-  for (const record of followers) {
-    if (snapshot.removedChapterIds?.includes(record.chapter_object_id)) covered.add(record.local_intent_sequence);
   }
   const validated = { ...snapshot, bodyBySequence, blocksBySequence, covered };
   validateRecoveryDispositions(validated);
@@ -958,10 +970,12 @@ export async function rebuildPendingProjection(
  * (ADR 0036). No later work needs such a group: its records are resolved, and no record after the prefix binds it.
  */
 function closedJournalGroup(snapshot: ValidatedJournalSnapshot, base: EditorBaseSnapshot): ClosedJournalGroup {
+  const kept = retainedRecoverySequences(snapshot);
   return (group, later) => {
     const settlement = group.settlement;
     if (group.payload_collection !== undefined || group.reconciliation !== undefined) return false;
-    if (settlement.kind !== "unsettled"
+    // A group that the author kept for manual re-entry stays: its recovery row needs it.
+    if (settlement.kind !== "unsettled" && !kept.has(group.covered_sequence_range.first)
       && snapshot.removedChapterIds?.includes(group.frozen_request_body.chapter_id)) return true;
     // A collected applied group after it in the prefix installs a later base (kind 2 of #1758).
     if (settlement.kind === "applied_receipt_settled") return true;
