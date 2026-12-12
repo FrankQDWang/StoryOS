@@ -117,7 +117,7 @@ fn refused(position: u64, label: &str, reason: &str) -> Value {
     json!([position, "refused", label, text])
 }
 
-const HELD: &str = "a target block changed or another Proposal holds it";
+const HELD: &str = "a block changed or another Proposal holds it";
 
 const UNREAD: &str =
     "it names a block that is not in the last text of its Chapter that this Run got";
