@@ -15,9 +15,12 @@ export type FollowTimers = {
 /** P1 of #2075: the panel tries again by itself. */
 export const RESULT_UNCONFIRMED_SENTENCE = "无法确认请求结果，请稍后检查。";
 /** P2 of #2075: the Server refused the session with the status 401 (ADR 0112). */
-export const SESSION_EXPIRED_SENTENCE = "登录状态已过期，请刷新页面。";
-/** P3 of #2075: the Server cannot give the Run. */
-export const RESULT_UNREADABLE_SENTENCE = "请求结果暂不可读取，请稍后检查。";
+export const SESSION_EXPIRED_SENTENCE = "登录状态已过期，请重新加载页面。";
+/**
+ * P3 of #2075: the Server cannot give the Run. The follow stops, and a reload of the page reads the Run again. The
+ * sentence names no `新对话`, because a Run that is not settled keeps that exit locked (#2177).
+ */
+export const RESULT_UNREADABLE_SENTENCE = "请求结果暂不可读取，请重新加载页面。";
 
 /** The time with no byte after which the panel closes a Run Watch and does the recovery (ADR 0112). */
 const SILENCE_MS = 40_000;
@@ -71,13 +74,13 @@ export function hearing(fetchImpl: typeof fetch, heard: () => void): typeof fetc
   };
 }
 
-/** The outcome of a Run read for `刷新` and a run control: an answer, a failure, or no read of a Run. */
+/** The outcome of a Run read for the first read of a record and a run control: an answer, a failure, or no read. */
 export type ReadOutcome = "answer" | "failure" | "none";
 
 /**
- * A request for a Run read. `share` (`刷新`) gets the outcome of an open read. `fresh` (a run control) gets a read
- * that started after the request. `admission` (the admitted send) asks for no read when the follow has an applied
- * answer, and else is `share`. The follow opens a Run Watch only after an applied answer.
+ * A request for a Run read. `share` (the first read of a record) gets the outcome of an open read. `fresh` (a run
+ * control) gets a read that started after the request. `admission` (the admitted send) asks for no read when the
+ * follow has an applied answer, and else is `share`. The follow opens a Run Watch only after an applied answer.
  */
 export type ReadRequest = "share" | "fresh" | "admission";
 

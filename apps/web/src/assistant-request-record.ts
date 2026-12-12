@@ -31,8 +31,8 @@ import { SKILL_UNAVAILABLE_SENTENCE, skillSelectionUnavailable } from "./skill-s
 
 const CONVERSATION_NOT_FOUND_SENTENCE = "找不到这段对话。";
 const CONVERSATION_OPEN_FAILED_SENTENCE = "无法打开这段对话，请稍后再试。";
-/** The follow found no Run of the request, and waits for `刷新` with no request. */
-const RESULT_PENDING_SENTENCE = "请求结果仍待确认。你可以再点“刷新”，或开始新对话。";
+/** The follow found no Run of the request, and sends no request until a reload of the page. */
+const RESULT_PENDING_SENTENCE = "请求结果仍待确认。你可以重新加载页面，或开始新对话。";
 /** The sentence of a send that stopped before its command went. */
 const SEND_FAILED_SENTENCE = "无法提交请求，请稍后再试。";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -153,8 +153,6 @@ export interface AssistantRequestRecord {
   send(input: SendInput): boolean;
   /** `新对话`: the next message starts a new Conversation. */
   newConversation(): void;
-  /** `刷新`: reads the Run of the record. */
-  refresh(): void;
   /** Starts a run control or a wait for the save in the Conversation selection of now. */
   runControl(): RunControl;
   /** Keeps the labels and the references of a retained Steering Input in the record. */
@@ -580,7 +578,7 @@ export function createAssistantRequestRecord({
         protocolRelease: "storyos.public.release.1",
       });
       // The exits close in the step that starts the search, so a call after it is refused. The subscribers get that
-      // after the follow keeps the read, so a `刷新` of a subscriber shares it (rule 2 of #2150).
+      // after the follow keeps the read (rule 2 of #2150).
       const left = state.notFound;
       if (left) set(leaveNotFound());
       await Promise.resolve();
@@ -1024,14 +1022,6 @@ export function createAssistantRequestRecord({
       // from the memory and the storage, and the state is the state of a reload with no record (#2177).
       if (unresolved(state)) keep(undefined, { run: undefined, status: "", failure: undefined, openFailed: false });
       else keep({ ...reference, conversationChoice: "new" }, { status: "" });
-    },
-    // A record that the search did not find has no search in progress, so `刷新` starts one (#2177).
-    refresh: () => {
-      // Only `刷新` starts a stopped follow again: a new follow of the shown record, whose first read is the read of
-      // `刷新` (#2182). While a selection opens, the stopped follow does not have the mark of the record, and it stays.
-      const kept = follow;
-      if (kept?.stopped === true && state.reference !== undefined && shows(kept.from)) startFollow(state.reference, "idle");
-      void followOf(state.reference).read(state.notFound ? "fresh" : "share");
     },
     runControl() {
       const from = mark();
