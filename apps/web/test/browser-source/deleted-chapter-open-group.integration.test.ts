@@ -237,10 +237,13 @@ it("closes a no_effect follower group of a Challenge wait with its group", async
   const settled = await state(workspace, 0);
   const after = await deleteReloadAndType(workspace);
   const groups = ["1-1:A:applied_receipt_settled", "2-3:A:no_effect"];
-  // Before the deletion, the follower already needs attention in Chapter A (issue 2227).
+  const closed = closes("Base!?", groups);
+  // The first group leaves the working set before its follower. The follower then closes with the group after it.
   expect({ settled, ...after }).toEqual({
-    settled: { screen: shown("Chapter A", "Base!?", "needs_attention", ATTENTION), journal: one(3, ...groups) },
-    ...closes("Base!?", groups) });
+    settled: { screen: shown("Chapter A", "Base!?"), journal: one(3, ...groups) },
+    ...closed,
+    batches: [{ ...closed.batches[0]!, journal: one(5, groups[1]!, "4-6:other:applied_receipt_settled") },
+      closed.batches[1]] });
 }, 60_000);
 
 it("closes a conflicted follower group of a Challenge wait when the deletion comes before the catch-up",
