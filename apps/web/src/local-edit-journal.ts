@@ -860,11 +860,11 @@ function noEffectProof(group: JournalSubmissionGroup, snapshot: ValidatedJournal
 
 /**
  * True when the checkpoint of `chain` has the text of the head `head` of the request of `group`. The checkpoint of a
- * group that follows an earlier group has the text after the earlier group, but it keeps the head before it (#2227).
- * For such a group the earlier group gives the head: it applied, and the base that it installed has the text of the
- * checkpoint. The validation of the snapshot binds the request of the group to the head of that base. When the earlier
- * group left the working set, the working boundary names it, because it left as a collected group, which applied and
- * converged with its durable successor (ADR 0036).
+ * run of records that follows a group has the text after that group, but it keeps the head before the wait (#2227).
+ * For such a run the group before it gives the head, by the rule of `followedBase`: the validation of the snapshot
+ * binds the request to the head of the base that the group installed, so the text of that base must be the checkpoint.
+ * When the record before the run left the working set, it left with the collected group that the working boundary
+ * names, which applied and converged with its durable successor (ADR 0036).
  */
 function checkpointHasHead(
   group: JournalSubmissionGroup,
@@ -873,17 +873,11 @@ function checkpointHasHead(
   head: string,
 ): boolean {
   if (JSON.stringify(chain.checkpoint_ref.source_heads) === JSON.stringify([head])) return true;
-  const followed = snapshot.records.find((record) =>
-    record.local_intent_sequence === group.covered_sequence_range.first)?.follows_submission_group;
-  if (followed === undefined) return false;
-  const earlier = snapshot.groups.find((item) =>
-    item.journal_submission_group_id === followed.journal_submission_group_id);
-  if (earlier === undefined) {
-    return snapshot.workingBoundary?.journal_submission_group_id === followed.journal_submission_group_id;
-  }
-  return earlier.settlement.kind === "applied_receipt_settled"
-    && checkpointMaterialization(earlier.settlement.installed_base_snapshot)
-      === chain.checkpoint_ref.materialized_payload;
+  const first = snapshot.records.find((record) => record.local_intent_sequence === group.covered_sequence_range.first);
+  const followed = first === undefined ? "own" : followedBase(first, snapshot);
+  if (followed === "retired") return true;
+  return typeof followed === "object" && "base" in followed
+    && checkpointMaterialization(followed.base) === chain.checkpoint_ref.materialized_payload;
 }
 
 /** True when the final text of a proven `no_effect` group is the checkpoint of its payload chain. */
