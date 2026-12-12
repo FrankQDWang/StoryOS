@@ -148,16 +148,28 @@ function followedBase(
   snapshot: Pick<JournalSnapshot, "records" | "groups" | "workingBoundary">,
 ): { base: EditorBaseSnapshot } | { revisedHead: string } | "own" | "waiting" | "unbound" | "retired" {
   if (record.follows_submission_group === undefined) return "own";
-  const runFirst = snapshot.records.find((item) => item.payload_chain_ref === record.payload_chain_ref)!;
-  const prior = snapshot.records.filter((item) =>
-    item.local_intent_sequence < runFirst.local_intent_sequence).at(-1);
-  if (prior === undefined) return snapshot.workingBoundary === undefined ? "unbound" : "retired";
-  const group = snapshot.groups.find((item) => item.ordered_coverage?.some((coverage) =>
-    coverage.local_intent_sequence === prior.local_intent_sequence));
+  const before = groupBeforeRun(record, snapshot);
+  if (before === undefined) return snapshot.workingBoundary === undefined ? "unbound" : "retired";
+  const { group } = before;
   if (group === undefined || group.settlement.kind === "unsettled") return "waiting";
   if (group.settlement.kind === "applied_receipt_settled") return { base: group.settlement.installed_base_snapshot };
   return proposalSuccessors([group]).size === 1
     ? { revisedHead: group.frozen_request_body.expected_authoritative_revision_id } : "unbound";
+}
+
+/**
+ * The group of the record just before the run of `record`, or undefined when that record left the working set. A run is
+ * the records of one payload chain.
+ */
+function groupBeforeRun(
+  record: JournalIntentRecord,
+  snapshot: Pick<JournalSnapshot, "records" | "groups">,
+): { group: JournalSubmissionGroup | undefined } | undefined {
+  const runFirst = snapshot.records.find((item) => item.payload_chain_ref === record.payload_chain_ref)!;
+  const prior = snapshot.records.filter((item) =>
+    item.local_intent_sequence < runFirst.local_intent_sequence).at(-1);
+  return prior && { group: snapshot.groups.find((item) => item.ordered_coverage?.some((coverage) =>
+    coverage.local_intent_sequence === prior.local_intent_sequence)) };
 }
 
 /**
@@ -863,6 +875,8 @@ function noEffectProof(group: JournalSubmissionGroup, snapshot: ValidatedJournal
  * run of records that follows a group has the text after that group, but it keeps the head before the wait (#2227).
  * For such a run the group before it gives the head, by the rule of `followedBase`: the validation of the snapshot
  * binds the request to the head of the base that the group installed, so the text of that base must be the checkpoint.
+ * A revised Proposal Revision leaves the Chapter text as it is, and a candidate run has a chain of its own, so after a
+ * revised group the group before it gives the base.
  * When the record before the run left the working set, it left with the collected group that the working boundary
  * names, which applied and converged with its durable successor (ADR 0036).
  */
@@ -873,11 +887,19 @@ function checkpointHasHead(
   head: string,
 ): boolean {
   if (JSON.stringify(chain.checkpoint_ref.source_heads) === JSON.stringify([head])) return true;
-  const first = snapshot.records.find((record) => record.local_intent_sequence === group.covered_sequence_range.first);
-  const followed = first === undefined ? "own" : followedBase(first, snapshot);
-  if (followed === "retired") return true;
-  return typeof followed === "object" && "base" in followed
-    && checkpointMaterialization(followed.base) === chain.checkpoint_ref.materialized_payload;
+  let record = snapshot.records.find((item) => item.local_intent_sequence === group.covered_sequence_range.first);
+  // Each step goes to an earlier group, so the loop ends.
+  while (record !== undefined) {
+    const followed = followedBase(record, snapshot);
+    if (followed === "retired") return true;
+    if (typeof followed !== "object") return false;
+    if ("base" in followed) {
+      return checkpointMaterialization(followed.base) === chain.checkpoint_ref.materialized_payload;
+    }
+    const revised = groupBeforeRun(record, snapshot)!.group!;
+    record = snapshot.records.find((item) => item.local_intent_sequence === revised.covered_sequence_range.first);
+  }
+  return false;
 }
 
 /** True when the final text of a proven `no_effect` group is the checkpoint of its payload chain. */
