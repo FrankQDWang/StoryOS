@@ -22,12 +22,7 @@ pub(crate) async fn readable_chapters(
     .await
     .map_err(|error| CompleteAgentRunError::Unavailable(Box::new(error)))?
     .into_iter()
-    .map(|fact| ReadableChapter {
-        chapter_id: fact.chapter_id.as_ref().to_owned(),
-        title: fact.title,
-        revision_id: fact.head_revision_id,
-        blocks: fact.blocks.into_iter().map(|block| block.text).collect(),
-    })
+    .map(crate::manuscript_search::readable_chapter)
     .collect())
 }
 

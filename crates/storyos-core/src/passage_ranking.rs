@@ -8,8 +8,10 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::json;
 
-use crate::read_chapter::bounded_result;
-use crate::{PassageBlock, ToolResultText, cut_passages, exact_matches};
+use crate::read_chapter::{block_line, bounded_result};
+use crate::{
+    PassageBlock, ReadableBlock, ReadableChapter, ToolResultText, cut_passages, exact_matches,
+};
 
 /// The number of passages in the result. The coordinator set the initial values on 2026-11-16
 /// from the record of S7-C1; S7-C3c records the values of its live run.
@@ -26,27 +28,16 @@ pub const PASSAGE_TERM_MAX_CHARS: usize = 64;
 const NO_PASSAGE: &str =
     "No passage of the manuscript holds a term or is near the question, and this is not a failure.";
 
-/// One Block of the authoritative head of a live Chapter, in Block order.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct RankingBlock {
-    pub block_id: String,
-    pub text: String,
-}
-
-/// One live Chapter of the Project, in manuscript order.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct RankingChapter {
-    pub chapter_id: String,
-    pub title: String,
-    pub blocks: Vec<RankingBlock>,
-}
-
 /// One passage of the current cut, with the numbers of its first Block and of its last Block in
 /// the Chapter, from 1.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct LocatedPassage {
     pub first_block: usize,
     pub last_block: usize,
+    /// Each Block of the passage, in Block order, with its text in the passage.
+    pub blocks: Vec<ReadableBlock>,
+    /// The passage is one part of a Block above the passage limit, and not the whole Block.
+    pub part: bool,
     pub text: String,
     pub digest: String,
 }
@@ -56,6 +47,8 @@ pub struct LocatedPassage {
 pub struct ChapterPassages {
     pub chapter_id: String,
     pub title: String,
+    /// The head revision of the Chapter that the passages come from.
+    pub revision_id: String,
     pub passages: Vec<LocatedPassage>,
 }
 
@@ -117,7 +110,7 @@ impl PassageTerms {
 
 /// The current cut of each live Chapter, with the number of the first Block and of the last Block
 /// of each passage.
-pub fn current_passages(chapters: &[RankingChapter]) -> Vec<ChapterPassages> {
+pub fn current_passages(chapters: &[ReadableChapter]) -> Vec<ChapterPassages> {
     chapters
         .iter()
         .map(|chapter| {
@@ -134,16 +127,39 @@ pub fn current_passages(chapters: &[RankingChapter]) -> Vec<ChapterPassages> {
             };
             let passages = cut_passages(&blocks)
                 .into_iter()
-                .map(|passage| LocatedPassage {
-                    first_block: number(&passage.first_block_id),
-                    last_block: number(&passage.last_block_id),
-                    text: passage.text,
-                    digest: passage.digest,
+                .map(|passage| {
+                    let (first, last) = (
+                        number(&passage.first_block_id),
+                        number(&passage.last_block_id),
+                    );
+                    // The Blocks of a passage are whole Blocks that follow each other, or one Block
+                    // above the limit, which gives each of its parts a passage.
+                    let whole = (chapter.blocks.get(first.saturating_sub(1)..last))
+                        .map(<[ReadableBlock]>::to_vec)
+                        .unwrap_or_default();
+                    let part =
+                        first == last && whole.iter().any(|block| block.text != passage.text);
+                    let blocks = match part {
+                        true => vec![ReadableBlock {
+                            block_id: passage.first_block_id,
+                            text: passage.text.clone(),
+                        }],
+                        false => whole,
+                    };
+                    LocatedPassage {
+                        first_block: first,
+                        last_block: last,
+                        blocks,
+                        part,
+                        text: passage.text,
+                        digest: passage.digest,
+                    }
                 })
                 .collect();
             ChapterPassages {
                 chapter_id: chapter.chapter_id.clone(),
                 title: chapter.title.clone(),
+                revision_id: chapter.revision_id.clone(),
                 passages,
             }
         })
@@ -306,16 +322,24 @@ pub fn admit_passage_ranking(
         .map(|place| {
             let chapter = &chapters[place.chapter];
             let passage = &chapter.passages[place.passage];
-            let blocks = match passage.first_block == passage.last_block {
-                true => format!("[block {}]", passage.first_block),
-                false => format!("[blocks {}-{}]", passage.first_block, passage.last_block),
-            };
+            let note = passage.part.then_some("a part of the Block");
+            let blocks: String = (passage.blocks.iter().enumerate())
+                .map(|(offset, block)| {
+                    let number = passage.first_block + offset;
+                    format!(
+                        "\n{}\n{}",
+                        block_line(number, note, &block.block_id),
+                        block.text
+                    )
+                })
+                .collect();
             let line = crate::project_archive::canonical_json(&json!({
                 "chapter": place.chapter + 1,
                 "title": chapter.title,
                 "chapter_id": chapter.chapter_id,
+                "revision_id": chapter.revision_id,
             }));
-            format!("\n{line}\n{blocks}\n{}", passage.text)
+            format!("\n{line}{blocks}")
         })
         .collect();
     let count = parts.len();

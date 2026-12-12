@@ -9,11 +9,11 @@ use storyos_application::{ConversationSelection, EditorSessionId};
 use crate::shared_tests::agent_run_finish_rule::complete;
 use crate::shared_tests::agent_run_load_skill::calls;
 use crate::shared_tests::agent_run_read_chapter::{
-    boundary, call_ids, finish, no_public_call, outputs_record, project, read_text, sent,
-    write_blocks,
+    ReadRevision, boundary, call_ids, finish, no_public_call, outputs_record, project, read_head,
+    read_text, sent, write_blocks,
 };
 use crate::shared_tests::author_edit::AUTHOR_EDIT_TEST_LOCK;
-use crate::shared_tests::chapter_list_context::{admitted, head, replace_text, select};
+use crate::shared_tests::chapter_list_context::{admitted, replace_text, select};
 use crate::shared_tests::command_sequence_support::stores;
 
 const NO_MATCH: &str = "No Block of the manuscript has this exact text, and this is not a failure.";
@@ -34,17 +34,29 @@ fn header(
     })
 }
 
-/// The line of the Chapter `number` before its returned Blocks.
-fn chapter_line(number: i64, title: &str, chapter_id: &str) -> Value {
-    json!({"chapter": number, "chapter_id": chapter_id, "title": title})
+/// The line of the Chapter `number` at the revision `revision` before its returned Blocks.
+fn chapter_line(number: i64, title: &str, chapter_id: &str, revision: &ReadRevision) -> Value {
+    json!({
+        "chapter": number,
+        "chapter_id": chapter_id,
+        "revision_id": revision.revision_id,
+        "title": title,
+    })
+}
+
+/// The line of the Block `number` of the revision `revision` with `matches`.
+fn block_line(revision: &ReadRevision, number: usize, matches: &str) -> String {
+    let block_id = &revision.block_ids[number - 1];
+    format!("[block {number}: {matches}] [block_id: {block_id}]")
 }
 
 /// The result of a search of `query` that has one match in the first Block `text` of Chapter 1.
-fn one_match(query: &str, chapter_id: &str, text: &str) -> String {
+fn one_match(query: &str, chapter_id: &str, revision: &ReadRevision, text: &str) -> String {
     format!(
-        "{}\n{}\n[block 1: 1 match]\n{text}",
+        "{}\n{}\n{}\n{text}",
         header(query, (1, true), (1, 1)),
-        chapter_line(1, "Chapter A", chapter_id)
+        chapter_line(1, "Chapter A", chapter_id, revision),
+        block_line(revision, 1, "1 match")
     )
 }
 
@@ -81,16 +93,20 @@ async fn searches_settle_with_the_head_text_and_the_next_request_sends_each_as_a
     let run_id = admitted(&store, &scope, &fog, "192", message, new).await;
     complete(&store, &admin, &scope, &run_id).await;
 
+    let a_head = read_head(&admin, &chapter_a).await;
+    let fog_head = read_head(&admin, &fog).await;
     let lin = format!(
-        "{}\n{}\n[block 1: 2 matches]\n{}\n[block 3: 1 match]\n{}\n{}\n[block 1: 1 match]\n{}",
+        "{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}",
         header("Lin", (4, true), (3, 3)),
-        chapter_line(1, "Chapter A", &chapter_a),
+        chapter_line(1, "Chapter A", &chapter_a, &a_head),
+        block_line(&a_head, 1, "2 matches"),
         a_blocks[0],
+        block_line(&a_head, 3, "1 match"),
         a_blocks[2],
-        chapter_line(2, "Fog", &fog),
+        chapter_line(2, "Fog", &fog, &fog_head),
+        block_line(&fog_head, 1, "1 match"),
         fog_blocks[0]
     );
-    let fog_head = head(&admin, &fog).await.0;
     let read = read_text(2, ("Fog", &fog, &fog_head), &fog_blocks);
     // The Host executes the calls in call order. Each has no Destination Attempt and no Outbound
     // Disclosure Event.
@@ -154,6 +170,7 @@ async fn a_later_search_finds_the_new_head_and_the_earlier_result_stays() {
     let first = admitted(&store, &scope, &chapter_a, "194", message, new.clone()).await;
     complete(&store, &admin, &scope, &first).await;
     let before = calls(&admin, &first).await;
+    let first_head = read_head(&admin, &chapter_a).await;
     // An Author Edit removes the one match.
     let edit = (session.as_str(), 2, "1a23");
     let edit = replace_text(&store, &admin, &scope, edit, &chapter_a, (3, "Wei")).await;
@@ -170,7 +187,10 @@ async fn a_later_search_finds_the_new_head_and_the_earlier_result_stays() {
         (
             json!([
                 "completed",
-                [settled(&one_match("Lin", &chapter_a, "Lin ran.")), finish()]
+                [
+                    settled(&one_match("Lin", &chapter_a, &first_head, "Lin ran.")),
+                    finish()
+                ]
             ]),
             before,
             json!(["completed", [settled(&no_match("Lin")), finish()]]),
@@ -194,11 +214,13 @@ async fn a_search_above_the_match_limit_gives_its_whole_blocks_that_fit_the_item
     let run_id = admitted(&store, &scope, &chapter_a, "197", message, new).await;
     complete(&store, &admin, &scope, &run_id).await;
 
+    let revision = read_head(&admin, &chapter_a).await;
     let text = format!(
-        "{}\n{}\n[block 1: 1 match]\n{first}\n[This result does not have the other 1 Blocks with \
-         a match. Search for a more exact term to find them.]",
+        "{}\n{}\n{}\n{first}\n[This result does not have the other 1 Blocks with a match. Search \
+         for a more exact term to find them.]",
         header("Lin", (500, false), (2, 1)),
-        chapter_line(1, "Chapter A", &chapter_a)
+        chapter_line(1, "Chapter A", &chapter_a, &revision),
+        block_line(&revision, 1, "1 match")
     );
     let output = sent(&admin, &run_id).await[1][2][0][1].clone();
     let ids = call_ids(&admin, &run_id, None).await;
@@ -230,7 +252,12 @@ async fn a_full_input_after_an_expired_reference_sends_each_search_output_again(
     let run_id = admitted(&store, &scope, &chapter_a, "199", message, new).await;
     complete(&store, &admin, &scope, &run_id).await;
 
-    let text = one_match("Lin", &chapter_a, "Lin ran.");
+    let text = one_match(
+        "Lin",
+        &chapter_a,
+        &read_head(&admin, &chapter_a).await,
+        "Lin ran.",
+    );
     let search = json!([
         "call_search_manuscript_0",
         boundary("call_search_manuscript_0", "ok", &text)
@@ -270,14 +297,15 @@ async fn a_search_finds_only_the_text_of_the_project_of_its_run() {
         let new = ConversationSelection::New;
         let run_id = admitted(&store, &scope, &chapter_a, prefix, message, new).await;
         complete(&store, &admin, &scope, &run_id).await;
+        let revision = read_head(&admin, &chapter_a).await;
         let mei = match text.contains("Mei") {
-            true => one_match("Mei", &chapter_a, text),
+            true => one_match("Mei", &chapter_a, &revision, text),
             false => no_match("Mei"),
         };
         let want = json!([
             "completed",
             [
-                settled(&one_match("Lin", &chapter_a, text)),
+                settled(&one_match("Lin", &chapter_a, &revision, text)),
                 settled(&mei),
                 finish()
             ]

@@ -1,6 +1,6 @@
 use super::*;
 use crate::assemble_context::count_context_item_tokens;
-use crate::{CONTEXT_ITEM_TOKEN_LIMIT, ToolResultProjection};
+use crate::{CONTEXT_ITEM_TOKEN_LIMIT, PASSAGE_CHARACTER_LIMIT, ToolResultProjection};
 
 fn terms(values: &[&str]) -> PassageTerms {
     let values: Vec<String> = values.iter().map(|value| (*value).to_owned()).collect();
@@ -16,14 +16,24 @@ fn chapter(title: &str, texts: &[&str]) -> ChapterPassages {
     ChapterPassages {
         chapter_id: format!("chapter-{title}"),
         title: title.to_owned(),
+        revision_id: format!("revision-{title}"),
         passages: (texts.iter().enumerate())
             .map(|(index, text)| LocatedPassage {
                 first_block: index + 1,
                 last_block: index + 1,
+                blocks: vec![block(&format!("b{}", index + 1), text)],
+                part: false,
                 text: (*text).to_owned(),
                 digest: format!("sha256:{title}-{index}"),
             })
             .collect(),
+    }
+}
+
+fn block(block_id: &str, text: &str) -> ReadableBlock {
+    ReadableBlock {
+        block_id: block_id.to_owned(),
+        text: text.to_owned(),
     }
 }
 
@@ -65,22 +75,21 @@ fn the_terms_have_no_repeated_term_and_stay_in_their_bounds() {
     );
 }
 
-/// The numbers of the Blocks of a passage come from the current cut: a scene separator has a
-/// number and is in no passage.
+/// The numbers and the Blocks of a passage come from the current cut: a scene separator has a
+/// number and is in no passage, and each part of a Block above the passage limit is a part.
 #[test]
-fn each_passage_has_the_numbers_of_its_first_and_last_block() {
-    let block = |id: &str, text: &str| RankingBlock {
-        block_id: id.to_owned(),
-        text: text.to_owned(),
-    };
-    let chapters = [RankingChapter {
+fn each_passage_has_its_blocks_and_the_numbers_of_its_first_and_last_block() {
+    let long = "长".repeat(PASSAGE_CHARACTER_LIMIT + 1);
+    let chapters = [ReadableChapter {
         chapter_id: "chapter-1".to_owned(),
         title: "渡口".to_owned(),
+        revision_id: "revision-1".to_owned(),
         blocks: vec![
             block("b1", "潮水退去。"),
             block("b2", "灯塔亮了。"),
             block("b3", "＊＊＊"),
             block("b4", "林雪回到渡口。"),
+            block("b5", &long),
         ],
     }];
 
@@ -95,9 +104,33 @@ fn each_passage_has_the_numbers_of_its_first_and_last_block() {
             )
         })
         .collect();
+    let blocks: Vec<(Vec<ReadableBlock>, bool)> = (passages[0].passages.iter())
+        .map(|passage| (passage.blocks.clone(), passage.part))
+        .collect();
+    let (head, tail) = long.split_at(PASSAGE_CHARACTER_LIMIT * "长".len());
     assert_eq!(
-        shape,
-        [(1, 2, "潮水退去。\n灯塔亮了。"), (4, 4, "林雪回到渡口。")]
+        (passages[0].revision_id.as_str(), shape),
+        (
+            "revision-1",
+            vec![
+                (1, 2, "潮水退去。\n灯塔亮了。"),
+                (4, 4, "林雪回到渡口。"),
+                (5, 5, head),
+                (5, 5, tail)
+            ]
+        )
+    );
+    assert_eq!(
+        blocks,
+        [
+            (
+                vec![block("b1", "潮水退去。"), block("b2", "灯塔亮了。")],
+                false
+            ),
+            (vec![block("b4", "林雪回到渡口。")], false),
+            (vec![block("b5", head)], true),
+            (vec![block("b5", tail)], true),
+        ]
     );
     assert_eq!(
         passages[0].passages[1].digest,
@@ -217,22 +250,32 @@ fn two_exactly_equal_scores_go_in_manuscript_order() {
     assert_eq!(fuse_passage_lists([&exact, &vector])[..2], [first, second]);
 }
 
-/// One header line, then each passage with the line of its Chapter, the numbers of its Blocks,
-/// and its current text. No rank and no score is in the text.
+/// One header line, then each passage with the line of its Chapter and its Revision, and each
+/// Block of the passage with its number, its Block ID, and its current text. A part of a long
+/// Block says that it is a part. No rank and no score is in the text.
 #[test]
-fn the_result_has_one_header_and_the_chapter_line_blocks_and_text_of_each_passage() {
-    let mut chapters = [chapter("一", &["潮水退去。"]), chapter("二", &["林雪。"])];
-    chapters[0].passages[0].last_block = 3;
-    let ranked = [place(1, 0), place(0, 0)];
+fn the_result_has_one_header_and_the_chapter_line_and_blocks_of_each_passage() {
+    let mut chapters = [
+        chapter("一", &["潮水退去。\n灯塔亮了。"]),
+        chapter("二", &["林雪。", "长长"]),
+    ];
+    chapters[0].passages[0].last_block = 2;
+    chapters[0].passages[0].blocks = vec![block("b1", "潮水退去。"), block("b2", "灯塔亮了。")];
+    chapters[1].passages[1].part = true;
+    let ranked = [place(1, 0), place(0, 0), place(1, 1)];
 
     let result = admit_passage_ranking(&chapters, &ranked, &terms(&["林雪"]), None, "call-1");
     let empty = admit_passage_ranking(&chapters, &[], &terms(&[]), None, "call-1");
 
     assert_eq!(
         result.text,
-        "{\"passages\":2,\"passages_returned\":2,\"terms\":[\"林雪\"]}\n\
-         {\"chapter\":2,\"chapter_id\":\"chapter-二\",\"title\":\"二\"}\n[block 1]\n林雪。\n\
-         {\"chapter\":1,\"chapter_id\":\"chapter-一\",\"title\":\"一\"}\n[blocks 1-3]\n潮水退去。"
+        "{\"passages\":3,\"passages_returned\":3,\"terms\":[\"林雪\"]}\n\
+         {\"chapter\":2,\"chapter_id\":\"chapter-二\",\"revision_id\":\"revision-二\",\
+         \"title\":\"二\"}\n[block 1] [block_id: b1]\n林雪。\n\
+         {\"chapter\":1,\"chapter_id\":\"chapter-一\",\"revision_id\":\"revision-一\",\
+         \"title\":\"一\"}\n[block 1] [block_id: b1]\n潮水退去。\n[block 2] [block_id: b2]\n灯塔亮了。\n\
+         {\"chapter\":2,\"chapter_id\":\"chapter-二\",\"revision_id\":\"revision-二\",\
+         \"title\":\"二\"}\n[block 2: a part of the Block] [block_id: b2]\n长长"
     );
     assert_eq!(
         empty.text,
@@ -249,11 +292,12 @@ fn the_result_keeps_whole_passages_while_its_item_fits_the_limit() {
     let header = |returned: usize| {
         format!(
             "{{\"passages\":2,\"passages_returned\":{returned},\"terms\":[]}}\n\
-             {{\"chapter\":1,\"chapter_id\":\"chapter-一\",\"title\":\"一\"}}\n[block 1]\n"
+             {{\"chapter\":1,\"chapter_id\":\"chapter-一\",\"revision_id\":\"revision-一\",\
+             \"title\":\"一\"}}\n[block 1] [block_id: b1]\n"
         )
     };
-    let second_line =
-        "\n{\"chapter\":1,\"chapter_id\":\"chapter-一\",\"title\":\"一\"}\n[block 2]\n";
+    let second_line = "\n{\"chapter\":1,\"chapter_id\":\"chapter-一\",\"revision_id\":\"revision-一\",\
+         \"title\":\"一\"}\n[block 2] [block_id: b2]\n";
     // Each `<` costs four counted tokens after the escape.
     let filler = |tokens: u64| "<".repeat(usize::try_from(tokens / 4).unwrap());
     let result = |first: &str, second: &str| {

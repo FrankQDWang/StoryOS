@@ -3,7 +3,7 @@
 use storyos_application::{CreateRequest, RequestBounds, ToolOutput, ToolOutputOrigin};
 use storyos_core::{
     ContextSourceClass, DeclaredTargetKind, REPLACED_INPUT_LABEL, RequestInputItem,
-    SelectionReference,
+    SelectionReference, block_id_mark,
 };
 
 /// The first Host instructions (ADR 0091): the role and the steps. The paragraph of the limit of
@@ -673,15 +673,17 @@ fn request_text(request: &CreateRequest) -> String {
             .iter()
             .map(|target| match target.kind {
                 DeclaredTargetKind::ChapterBlock => {
-                    format!("[block_id: {}]\n{}", target.block_id, target.block_text)
+                    format!("{}\n{}", block_id_mark(&target.block_id), target.block_text)
                 }
                 DeclaredTargetKind::JoinableBlock { .. } => format!(
-                    "[block_id: {}] (joinable with the pending Proposal candidate)\n{}",
-                    target.block_id, target.block_text
+                    "{} (joinable with the pending Proposal candidate)\n{}",
+                    block_id_mark(&target.block_id),
+                    target.block_text
                 ),
                 DeclaredTargetKind::PendingCandidate => format!(
-                    "[block_id: {}] (pending Proposal candidate)\n{}",
-                    target.block_id, target.block_text
+                    "{} (pending Proposal candidate)\n{}",
+                    block_id_mark(&target.block_id),
+                    target.block_text
                 ),
             })
             .collect::<Vec<_>>()

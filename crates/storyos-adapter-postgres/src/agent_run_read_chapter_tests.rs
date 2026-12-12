@@ -11,12 +11,12 @@ use storyos_core::{CallValidationRefusal, ChapterReadRefusal, IntakeRefusal};
 use crate::shared_tests::agent_run_finish_rule::complete;
 use crate::shared_tests::agent_run_load_skill::calls;
 use crate::shared_tests::agent_run_read_chapter::{
-    boundary, call_ids, finish, no_public_call, outputs_record, project, range_text, read_text,
-    sent, write_blocks,
+    ReadRevision, boundary, call_ids, finish, no_public_call, outputs_record, project, range_text,
+    read_head, read_text, sent, write_blocks,
 };
 use crate::shared_tests::agent_run_steering::{AuthorAction, AuthorAt, Moment, queued, settle};
 use crate::shared_tests::author_edit::AUTHOR_EDIT_TEST_LOCK;
-use crate::shared_tests::chapter_list_context::{admitted, head, rename};
+use crate::shared_tests::chapter_list_context::{admitted, rename};
 use crate::shared_tests::command_sequence_structure::{
     DELETE_CHAPTER, UPDATE_CHAPTER, update_chapter,
 };
@@ -40,7 +40,7 @@ async fn reads_settle_with_the_head_text_and_the_next_request_sends_each_as_a_ma
     // the count, and a value that is not an integer.
     let message = "SCRIPT:read_chapter 1,2,1;2,0,3,\"2\"";
     let run_id = admitted(&store, &scope, &chapter_a, "172", message, new).await;
-    let fog_head = head(&admin, &fog).await.0;
+    let fog_head = read_head(&admin, &fog).await;
     let input = DeleteChapterInput {
         chapter_id: ChapterId::new(fog.as_str()),
         expected_tree_revision: 4,
@@ -52,7 +52,7 @@ async fn reads_settle_with_the_head_text_and_the_next_request_sends_each_as_a_ma
         .await
         .unwrap();
 
-    let a_head = head(&admin, &chapter_a).await.0;
+    let a_head = read_head(&admin, &chapter_a).await;
     let a_text = read_text(1, ("Chapter A", &chapter_a, &a_head), &sentences);
     let fog_text = read_text(2, ("Fog", &fog, &fog_head), &[""]);
     let not_found = ChapterReadRefusal::NotFound;
@@ -127,7 +127,7 @@ async fn a_later_read_gives_the_new_head_and_the_chapter_that_has_the_number_now
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
     let (scope, chapter_a, fog, session) = project(&store, &admin, "173", 0x1820, &["Rain."]).await;
-    let first_head = head(&admin, &chapter_a).await.0;
+    let first_head = read_head(&admin, &chapter_a).await;
     let new = ConversationSelection::New;
     let run_id = admitted(
         &store,
@@ -160,12 +160,12 @@ async fn a_later_read_gives_the_new_head_and_the_chapter_that_has_the_number_now
         .await
         .unwrap();
 
-    let new_head = head(&admin, &chapter_a).await.0;
-    let fog_head = head(&admin, &fog).await.0;
+    let new_head = read_head(&admin, &chapter_a).await;
+    let fog_head = read_head(&admin, &fog).await;
     assert_ne!(new_head, first_head);
     // The earlier results keep their text. The later read of the number 1 gives Fog, and the
     // later read of Chapter A gives the text and the revision of its new head.
-    let a = |number, revision: &str, text: &str| {
+    let a = |number, revision: &ReadRevision, text: &str| {
         settled(&read_text(
             number,
             ("Chapter A", &chapter_a, revision),
@@ -215,8 +215,8 @@ async fn a_chapter_above_the_item_limit_gives_its_whole_blocks_that_fit_and_a_ra
 
     // The result has the first Block and one line that says where the Chapter continues, and its
     // output fits in the item limit. The second read gives the rest from block 2.
-    let revision = head(&admin, &chapter_a).await.0;
-    let a = ("Chapter A", chapter_a.as_str(), revision.as_str());
+    let revision = read_head(&admin, &chapter_a).await;
+    let a = ("Chapter A", chapter_a.as_str(), &revision);
     let text = format!(
         "{}\n[The Chapter continues at block 2. This result does not have block 2 or the blocks \
          after it. Read them with first_block 2.]",
@@ -253,7 +253,7 @@ async fn a_full_input_after_an_expired_reference_sends_each_read_output_again() 
     let run_id = admitted(&store, &scope, &chapter_a, "178", message, new).await;
     complete(&store, &admin, &scope, &run_id).await;
 
-    let revision = head(&admin, &chapter_a).await.0;
+    let revision = read_head(&admin, &chapter_a).await;
     let text = read_text(1, ("Chapter A", &chapter_a, &revision), &["Rain."]);
     let read = json!([
         "call_read_chapter_0",
@@ -295,7 +295,7 @@ async fn the_same_number_reads_the_chapter_of_the_project_of_each_run() {
         let message = "SCRIPT:read_chapter 1";
         let run_id = admitted(&store, &scope, &chapter_id, &prefix, message, new).await;
         complete(&store, &admin, &scope, &run_id).await;
-        let revision = head(&admin, &chapter_id).await.0;
+        let revision = read_head(&admin, &chapter_id).await;
         let text = read_text(1, (title, &chapter_id, &revision), &[""]);
         results.push((calls(&admin, &run_id).await[1][0].clone(), settled(&text)));
     }
@@ -320,8 +320,8 @@ async fn a_range_gives_its_blocks_and_a_range_outside_the_chapter_is_refused() {
     let run_id = admitted(&store, &scope, &chapter_a, "2a2", message, new).await;
     complete(&store, &admin, &scope, &run_id).await;
 
-    let revision = head(&admin, &chapter_a).await.0;
-    let a = ("Chapter A", chapter_a.as_str(), revision.as_str());
+    let revision = read_head(&admin, &chapter_a).await;
+    let a = ("Chapter A", chapter_a.as_str(), &revision);
     let invalid = ChapterReadRefusal::BlockRangeInvalid { blocks: 4 };
     let refused = json!([
         "read_chapter",
@@ -355,7 +355,7 @@ async fn a_later_range_names_the_blocks_of_the_new_head() {
     let (store, admin) = stores().await;
     let (scope, chapter_a, _, session) =
         project(&store, &admin, "2a3", 0x4b20, &["Rain.", "Wind."]).await;
-    let first_head = head(&admin, &chapter_a).await.0;
+    let first_head = read_head(&admin, &chapter_a).await;
     let new = ConversationSelection::New;
     let message = "SCRIPT:read_chapter 1:2-2;1:2-2";
     let run_id = admitted(&store, &scope, &chapter_a, "2a4", message, new).await;
@@ -373,8 +373,8 @@ async fn a_later_range_names_the_blocks_of_the_new_head() {
 
     // The same range names block 2 of each head: the second header has the new count and the
     // new revision.
-    let new_head = head(&admin, &chapter_a).await.0;
-    let at = |revision: &str, count, text: &str| {
+    let new_head = read_head(&admin, &chapter_a).await;
+    let at = |revision: &ReadRevision, count, text: &str| {
         let a = ("Chapter A", chapter_a.as_str(), revision);
         settled(&range_text(1, a, (count, 2), &[text]))
     };
