@@ -15,6 +15,7 @@ import { queryStoryOSPostgres, runStoryOSWorker, sessionFetch } from "./node-int
 const repositoryRoot = fileURLToPath(new URL("../../../..", import.meta.url));
 const EDITABLE = '[data-manuscript-editor][contenteditable="true"]';
 const SAVED = '[data-save-state="saved"][data-unsettled-intent-count="0"]';
+const OPENING = "Opening paragraph.";
 const FIRST = "First paragraph stays.";
 const SECOND = "Second paragraph goes.";
 
@@ -26,7 +27,8 @@ function shownBlocks(page: Page): Promise<string[]> {
 /**
  * A removal Operation through the production host (ADR 0116): its Block shows struck with a card, an Acceptance
  * removes the Block, Author Undo brings the Block and the card back, the first key after an Acceptance sends only its
- * own Author Edit, and a second page gets the Chapter without the Block at its next save (ADR 0107).
+ * own Author Edit at the caret of a Block Join, and a second page gets the Chapter without the Block at its next save
+ * of another Block (ADR 0107).
  */
 export async function verifyProductionRemovalProposal(context: BrowserContext, origin: string) {
   const page = await context.newPage();
@@ -56,10 +58,12 @@ export async function verifyProductionRemovalProposal(context: BrowserContext, o
   const chapterBlocks = async () => (await getChapter({ ...options, chapterId })).chapter.current_revision.blocks
     .map((block) => block.text);
   await page.locator(EDITABLE).click();
+  await page.keyboard.insertText(OPENING);
+  await page.keyboard.press("Enter");
   await page.keyboard.insertText(FIRST);
   await page.keyboard.press("Enter");
   await page.keyboard.insertText(SECOND);
-  await expect.poll(chapterBlocks).toEqual([FIRST, SECOND]);
+  await expect.poll(chapterBlocks).toEqual([OPENING, FIRST, SECOND]);
   await page.locator(SAVED).waitFor();
 
   let admitted: CreateAgentRunResponse | undefined;
@@ -70,7 +74,7 @@ export async function verifyProductionRemovalProposal(context: BrowserContext, o
     await route.fulfill({ response });
   });
   await page.locator('[data-assistant-availability="available"]').waitFor();
-  await page.locator('[name="assistant-message"]').fill("Rewrite paragraph 2 of this chapter SCRIPT:remove_locations");
+  await page.locator('[name="assistant-message"]').fill("Rewrite paragraph 3 of this chapter SCRIPT:remove_locations");
   await page.locator(".composer button.send-button").click();
   await expect.poll(() => admitted?.effect.kind).toBe("admitted");
   assert.ok(admitted?.effect.kind === "admitted");
@@ -101,7 +105,7 @@ export async function verifyProductionRemovalProposal(context: BrowserContext, o
     await expect(card).toHaveAttribute("contenteditable", "false");
     await expect(card.locator("button")).toHaveText(["✓ 接受", "× 拒绝"]);
     await expect(struck).toHaveText([SECOND]);
-    expect(await shownBlocks(page)).toEqual([FIRST, SECOND]);
+    expect(await shownBlocks(page)).toEqual([OPENING, FIRST, SECOND]);
   };
   const accept = async () => {
     await queryStoryOSPostgres(`UPDATE storyos.project_command_challenge_rate_windows SET issued_count=0
@@ -111,9 +115,9 @@ export async function verifyProductionRemovalProposal(context: BrowserContext, o
     await card.locator("button[data-proposal-accept]").click();
     assert.equal((await accepted).status(), 200);
     await expect(card).toHaveCount(0);
-    await expect.poll(() => shownBlocks(page)).toEqual([FIRST]);
+    await expect.poll(() => shownBlocks(page)).toEqual([OPENING, FIRST]);
     await expect(struck).toHaveCount(0);
-    await expect.poll(chapterBlocks).toEqual([FIRST]);
+    await expect.poll(chapterBlocks).toEqual([OPENING, FIRST]);
   };
 
   await open();
@@ -126,7 +130,7 @@ export async function verifyProductionRemovalProposal(context: BrowserContext, o
     && response.url().endsWith("/author-actions/undo"));
   await page.keyboard.press("ControlOrMeta+Z");
   assert.equal((await undone).status(), 200);
-  await expect.poll(chapterBlocks).toEqual([FIRST, SECOND]);
+  await expect.poll(chapterBlocks).toEqual([OPENING, FIRST, SECOND]);
   await open();
 
   // After the second Acceptance, the first key sends its Author Edit and no request goes before it.
@@ -137,12 +141,13 @@ export async function verifyProductionRemovalProposal(context: BrowserContext, o
     if (sentRequest.method() !== "GET") sent.push(new URL(sentRequest.url()).pathname.split("/").slice(-2).join("/"));
   });
   await page.keyboard.insertText(" More.");
-  await expect.poll(() => shownBlocks(page)).toEqual([`${FIRST} More.`]);
+  await expect.poll(() => shownBlocks(page)).toEqual([OPENING, `${FIRST} More.`]);
   await page.locator(SAVED).waitFor();
-  await expect.poll(chapterBlocks).toEqual([`${FIRST} More.`]);
+  await expect.poll(chapterBlocks).toEqual([OPENING, `${FIRST} More.`]);
   expect(sent.filter((path) => !path.endsWith("anti-forgery-challenges"))[0]).toBe("manuscript/author-edits");
 
-  // The second page saves on its earlier base and catches up with the Chapter without the Block, with no sentence.
+  // The second page saves another Block on its earlier base and catches up with the Chapter without the removed Block,
+  // with no sentence. A save of the Block that page 1 changed would set that Block (ADR 0107).
   await second.bringToFront();
   await second.locator(EDITABLE).focus();
   await second.locator(EDITABLE).evaluate((element) => {
@@ -153,11 +158,14 @@ export async function verifyProductionRemovalProposal(context: BrowserContext, o
     window.getSelection()?.addRange(range);
   });
   await second.keyboard.insertText("Now. ");
-  await expect.poll(() => shownBlocks(second)).toEqual([`Now. ${FIRST} More.`]);
-  await second.locator(SAVED).waitFor();
+  await second.waitForFunction((expected) => {
+    const shown = [...document.querySelectorAll("[data-manuscript-editor] > p")].map((block) => block.textContent);
+    return document.querySelector('[data-save-state="saved"][data-unsettled-intent-count="0"]') !== null
+      && JSON.stringify(shown) === expected;
+  }, JSON.stringify([`Now. ${OPENING}`, `${FIRST} More.`]));
   await expect(second.locator('.editor-panel [role="alert"]')).toHaveCount(0);
   await expect(second.locator(".block-proposal")).toHaveCount(0);
-  await expect.poll(chapterBlocks).toEqual([`Now. ${FIRST} More.`]);
+  await expect.poll(chapterBlocks).toEqual([`Now. ${OPENING}`, `${FIRST} More.`]);
   await second.close();
   await page.close();
 }
