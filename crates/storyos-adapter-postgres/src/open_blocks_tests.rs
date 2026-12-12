@@ -117,6 +117,8 @@ fn refused(position: u64, label: &str, reason: &str) -> Value {
     json!([position, "refused", label, text])
 }
 
+const HELD: &str = "a target block changed or another Proposal holds it";
+
 const UNREAD: &str =
     "it names a block that is not in the last text of its Chapter that this Run got";
 
@@ -284,7 +286,6 @@ async fn a_held_block_of_a_read_chapter_gives_not_opened() {
     let second = fixture.run(&store, "d8b", &message).await;
     complete(&store, &admin, &fixture.scope, &second).await;
 
-    let held = "a target block changed or another Proposal holds it";
     assert_eq!(
         (
             propose_edit_calls(&admin, &first).await,
@@ -293,7 +294,36 @@ async fn a_held_block_of_a_read_chapter_gives_not_opened() {
         ),
         (
             vec![opened(1)],
-            vec![refused(1, "not_opened", held)],
+            vec![refused(1, "not_opened", HELD)],
+            vec![]
+        )
+    );
+}
+
+/// Criterion 4 in the Current Chapter: the request leaves a held Block out of its targets, but
+/// the Run got the Revision of the Chapter, so the Block is open and the opening refuses it.
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn a_held_block_of_the_current_chapter_gives_not_opened() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, admin) = stores().await;
+    let fixture = Fixture::new(&store, &admin, "d8d", 0xd8e0).await;
+    let a = fixture.blocks(&admin, &fixture.chapter_a).await;
+    let message = format!("SCRIPT:propose_block {}", a[0]);
+    let first = fixture.run(&store, "d8f", &message).await;
+    complete(&store, &admin, &fixture.scope, &first).await;
+    let second = fixture.run(&store, "d80", &message).await;
+    complete(&store, &admin, &fixture.scope, &second).await;
+
+    assert_eq!(
+        (
+            propose_edit_calls(&admin, &first).await,
+            propose_edit_calls(&admin, &second).await,
+            opened_operations(&admin, &second).await,
+        ),
+        (
+            vec![opened(0)],
+            vec![refused(0, "not_opened", HELD)],
             vec![]
         )
     );
