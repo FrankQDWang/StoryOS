@@ -83,7 +83,7 @@ pub enum IntentRefusal {
     IntentEmpty,
     IntentTooLong,
     TooManyQuestions,
-    /// The question is empty or has a line break.
+    /// The question is empty or has a control character.
     QuestionInvalid {
         position: usize,
     },
@@ -116,7 +116,8 @@ impl IntentRefusal {
                 format!("the list has more than {CHARACTER_QUESTIONS_MAX} questions")
             }
             Self::QuestionInvalid { position } => format!(
-                "the question {position} is empty or has a line break. A question is one sentence"
+                "the question {position} is empty or has a control character. A question is one \
+                 sentence"
             ),
             Self::QuestionTooLong { position } => format!(
                 "the question {position} is too long. A question has at most \

@@ -96,7 +96,8 @@ async fn the_tool_loop_mapping_sends_the_finish_rule_and_the_tool_choice_of_each
 }
 
 #[tokio::test]
-async fn the_one_proposal_rule_is_between_the_growth_rule_and_the_reference_rule() {
+async fn the_rules_of_propose_edit_give_the_open_blocks_then_the_growth_one_proposal_and_references()
+ {
     let DestinationRequest::Create(request) =
         create(route("http://127.0.0.1:9"), RequestAttempt::New)
     else {
@@ -107,28 +108,32 @@ async fn the_one_proposal_rule_is_between_the_growth_rule_and_the_reference_rule
     let paragraphs: Vec<&str> = instructions.split("\n\n").collect();
 
     // ADR 0071 and ADR 0062, in the words of the `propose_edit` call.
-    let growth = "A target block that is marked as a pending Proposal candidate holds candidate \
-         text that the author has not accepted, and a change of that block replaces the \
-         candidate text. One propose_edit call changes only Chapter target blocks, or exactly one \
-         pending Proposal candidate block. A target block that is marked as joinable is next to \
-         the Proposal of the pending candidate: one propose_edit call can change the candidate \
-         together with joinable blocks, and then they join that Proposal. Then the call changes \
-         no other block, and it changes the joinable blocks next to the candidate first, with no \
-         gap.";
+    let open = "You can change each block of the manuscript that no other Proposal holds: a block of \
+         the Working text, or a block of a Chapter that you read in this work. Name each block \
+         by its block_id. The section Target blocks gives the blocks of the current Chapter. \
+         Before you change a block of another Chapter, read that Chapter.";
+    let growth = "A reference to a pending Proposal candidate shows candidate text that the author has \
+         not accepted, and a change of its block replaces the candidate text. One propose_edit \
+         call changes only Chapter blocks, or exactly one pending Proposal candidate block. A \
+         target block that is marked as joinable is next to the Proposal of the pending \
+         candidate: one propose_edit call can change the candidate together with joinable \
+         blocks, and then they join that Proposal. Then the call changes no other block, and it \
+         changes the joinable blocks next to the candidate first, with no gap.";
     // The Host refuses each later call after the Run opened its Proposal.
     let one_proposal = "StoryOS accepts one propose_edit call for the author request. Put the \
          changes that answer the request into that one call. After StoryOS accepts the call, the \
          Proposal waits for the decision of the author, and StoryOS refuses each later \
          propose_edit call until you get a new message of the author.";
-    let references = "Author references show the exact text that the author selected for this \
-         request. Use the author request to decide if you change the referenced text with \
-         propose_edit or only use it. A change replaces all of a block: keep the text outside \
-         the references unchanged unless the author request says otherwise. A change of a \
-         Chapter target block with an empty candidate_text removes that block.";
-    let growth_at = paragraphs.iter().position(|paragraph| *paragraph == growth);
+    let references = "Author references show the exact text that the author selected for this request. They \
+         are context: they do not limit the blocks that you can change. Use the author request \
+         to decide if you change the referenced text with propose_edit or only use it. A change \
+         replaces all of a block: keep the text outside the references unchanged unless the \
+         author request says otherwise. A change of a Chapter block with an empty candidate_text \
+         removes that block, and line feeds in a candidate_text add paragraphs after the block.";
+    let open_at = paragraphs.iter().position(|paragraph| *paragraph == open);
     assert_eq!(
-        growth_at.map(|at| &paragraphs[at..at + 3]),
-        Some(&[growth, one_proposal, references][..]),
+        open_at.map(|at| &paragraphs[at..at + 4]),
+        Some(&[open, growth, one_proposal, references][..]),
         "{instructions}"
     );
 }
@@ -291,7 +296,7 @@ async fn the_mapping_declares_the_answer_of_finish_and_the_short_answer_after_a_
             paragraphs.contains(&answer),
         ),
         (
-            "storyos.volcengine-agent-plan.responses.create.v19",
+            "storyos.volcengine-agent-plan.responses.create.v20",
             &json!(
                 "Ends your work on the request and gives your complete final answer. Only this \
                  answer is given: the text that you write outside it is not."
@@ -366,7 +371,7 @@ async fn the_current_mapping_declares_read_tool_result_and_says_what_a_stub_is()
             &current_body["tools"][2],
         ),
         (
-            "storyos.volcengine-agent-plan.responses.create.v19",
+            "storyos.volcengine-agent-plan.responses.create.v20",
             &json!(format!(
                 "{TOOL_LOOP_INSTRUCTIONS}\n\n{}\n\n{TOOL_LOOP_RULES_INSTRUCTIONS}\n\nDefault rules for prose. Use these rules when you \
                  write or change prose of the novel. They are defaults for the style of the prose. When the author request, the \
@@ -638,9 +643,11 @@ async fn the_writing_rules_are_one_block_before_the_paragraphs_of_the_items() {
     );
 }
 
-/// ADR 0116: the declaration of `propose_edit` says that an empty text removes a Chapter block.
+/// ADR 0116 and ADR 0117: the declaration of `propose_edit` says which blocks a call can change,
+/// that a call names a block by its block_id, and the one edit form: the complete new text, an
+/// empty text that removes a Chapter block, and line feeds that add paragraphs.
 #[tokio::test]
-async fn the_mapping_declares_that_an_empty_candidate_text_removes_a_chapter_block() {
+async fn the_mapping_declares_the_open_blocks_and_the_one_edit_form_of_propose_edit() {
     let DestinationRequest::Create(request) =
         create(route("http://127.0.0.1:9"), RequestAttempt::New)
     else {
@@ -655,21 +662,31 @@ async fn the_mapping_declares_that_an_empty_candidate_text_removes_a_chapter_blo
         .find(|tool| tool["name"] == "propose_edit")
         .unwrap();
 
+    let changes = &propose_edit["parameters"]["properties"]["changes"];
+    let item = &changes["items"]["properties"];
+
     assert_eq!(
         (
             &propose_edit["description"],
-            &propose_edit["parameters"]["properties"]["changes"]["items"]["properties"]["candidate_text"],
+            &changes["description"],
+            &item["block_id"]["description"],
+            &item["candidate_text"],
         ),
         (
             &json!(
-                "Proposes a change of the target blocks of the request. StoryOS validates the \
-                 change and opens a Proposal that waits for the decision of the author. Give the \
-                 complete new text of each changed block. An empty text removes a Chapter block."
+                "Proposes a change of blocks of the manuscript. You can change each block that \
+                 no other Proposal holds: a block of the Working text or of a Chapter that you \
+                 read in this work. Name each block by its block_id. StoryOS validates the change \
+                 and opens a Proposal that waits for the decision of the author. Give the complete \
+                 new text of each changed block: an empty text removes a Chapter block, and line \
+                 feeds add paragraphs after the block."
             ),
+            &json!("One item for each changed block."),
+            &json!("The block_id of one block that you change."),
             &json!({
                 "type": "string",
                 "description": "The complete new text of the block. An empty text removes a \
-                                Chapter block.",
+                                Chapter block, and line feeds add paragraphs after the block.",
             }),
         )
     );
