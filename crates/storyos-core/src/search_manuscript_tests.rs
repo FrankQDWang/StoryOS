@@ -8,8 +8,8 @@ use crate::assemble_context::count_context_item_tokens;
 use crate::shared_tests::exposure_facts;
 use crate::{
     AGENT_PLAN_REGISTRATION, CONTEXT_ITEM_TOKEN_LIMIT, ContextSourceClass,
-    HOST_FAKE_TOOL_LOOP_REGISTRATION, IntakeRefusal, ReadableBlock, ReadableChapter, ToolExposure,
-    ToolIntake, ToolResultProjection,
+    HOST_FAKE_TOOL_LOOP_REGISTRATION, IntakeRefusal, ReadableBlock, ReadableChapter, ShownChapter,
+    ToolExposure, ToolIntake, ToolResultProjection,
 };
 
 fn chapter(title: &str, blocks: &[&str]) -> ReadableChapter {
@@ -278,6 +278,43 @@ fn the_result_of_search_manuscript_has_the_manuscript_search_class() {
         (
             ContextSourceClass::ManuscriptSearchResult,
             crate::ToolResultOutput::HostTool(ContextSourceClass::ManuscriptSearchResult),
+        )
+    );
+}
+
+fn shown(title: &str) -> ShownChapter {
+    ShownChapter {
+        chapter_id: format!("chapter-{title}"),
+        revision_id: format!("revision-{title}"),
+    }
+}
+
+/// ADR 0117: the result names, once each and in result order, the Chapters of the Blocks that
+/// it shows. A Chapter whose Blocks the item limit cuts off is not in the list.
+#[test]
+fn the_result_names_the_chapter_revision_of_each_block_that_it_shows() {
+    let chapters = [
+        chapter("Harbor", &["Lin ran.", "Lin met Mei."]),
+        chapter("Quay", &["No one."]),
+        chapter("Fog", &["Then Lin."]),
+    ];
+    // Each `<` costs four counted tokens after the escape, so the first Block fills the item.
+    let fills = format!(
+        "Lin{}",
+        "<".repeat(usize::try_from(CONTEXT_ITEM_TOKEN_LIMIT).unwrap())
+    );
+    let cut = [chapter("Harbor", &[&fills]), chapter("Fog", &["Then Lin."])];
+
+    assert_eq!(
+        (
+            admit_manuscript_search(&chapters, "Lin", "call-1").shown_chapters,
+            admit_manuscript_search(&cut, "Lin", "call-1").shown_chapters,
+            admit_manuscript_search(&chapters, "Wei", "call-1").shown_chapters,
+        ),
+        (
+            vec![shown("Harbor"), shown("Fog")],
+            vec![shown("Harbor")],
+            vec![]
         )
     );
 }

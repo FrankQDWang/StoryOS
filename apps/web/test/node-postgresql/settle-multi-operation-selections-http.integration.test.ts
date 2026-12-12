@@ -721,7 +721,7 @@ test.each([
   ["empty_locations", "advisory", "refused:no_change"],
   ["malformed_locations", "advisory", "refused:empty_explanation"],
   ["remove_unexplained", "advisory", "refused:empty_explanation"],
-  ["undeclared_location", "advisory", "refused:undeclared_block"],
+  ["undeclared_location", "advisory", "refused:unread_block"],
   ["oversized_explanation", "advisory", "refused:oversized_text"],
   ["incomplete", "absent", null],
 ])("a %s reply opens no Proposal", async (script, decision, calls) => {

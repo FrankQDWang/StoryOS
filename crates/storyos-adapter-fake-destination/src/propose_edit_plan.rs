@@ -35,8 +35,9 @@
 //! `SCRIPT:grow_removal` removes each joinable block of a growth. `SCRIPT:grow_mixed` removes the
 //! first one and changes the others.
 //!
-//! `SCRIPT:propose_block <block identity>` at the end of a message of each intent gets one call
-//! that changes the named Block with a `finish` call beside it, in the first request only.
+//! `SCRIPT:propose_block <block identity> [<block identity>...]` at the end of a message of each
+//! intent gets one call that changes each named Block with a `finish` call beside it, while the
+//! request has no `propose_edit` result. A read script before it runs first (ADR 0117).
 //!
 //! `SCRIPT:finish_later` in a message with no other script, or before the growth script, puts no
 //! `finish` call beside the call of the case with no script. The next request then gets only
@@ -72,16 +73,18 @@ pub(crate) fn calls(
         .iter()
         .filter(|output| output.name == name)
         .count();
-    if let Some((_, block_id)) = message.rsplit_once("SCRIPT:propose_block ") {
-        let change = ProseChangeCandidate {
-            chapter_id: request.chapter_id.clone(),
-            manuscript_block_id: block_id.trim().to_owned(),
-            base_authoritative_revision_id: String::new(),
-            candidate_text: PROSE_CHANGE_TEXT.to_owned(),
-            explanation: "Preserve the narrator voice in the named Block.".to_owned(),
-        };
+    if let Some((_, block_ids)) = message.rsplit_once("SCRIPT:propose_block ") {
+        let changes: Vec<ProseChangeCandidate> = (block_ids.split_whitespace())
+            .map(|block_id| ProseChangeCandidate {
+                chapter_id: request.chapter_id.clone(),
+                manuscript_block_id: block_id.to_owned(),
+                base_authoritative_revision_id: String::new(),
+                candidate_text: PROSE_CHANGE_TEXT.to_owned(),
+                explanation: "Preserve the narrator voice in the named Block.".to_owned(),
+            })
+            .collect();
         let summary = "Kept the narrator voice.";
-        let proposed = call(name, "_0_0".to_owned(), arguments(&[change], summary));
+        let proposed = call(name, "_0_0".to_owned(), arguments(&changes, summary));
         return exposed.then(|| {
             (
                 (results == 0).then_some(proposed).into_iter().collect(),

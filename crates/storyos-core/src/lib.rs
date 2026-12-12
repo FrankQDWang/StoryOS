@@ -339,7 +339,7 @@ pub use project_export::{
 };
 pub use read_chapter::{
     BlockRange, ChapterReadRefusal, READ_CHAPTER_TOOL_SPEC, ReadableBlock, ReadableChapter,
-    admit_chapter_read, block_id_mark,
+    ShownChapter, admit_chapter_read, block_id_mark,
 };
 pub use read_memory_entry::{
     MEMORY_READ_NOT_FOUND, MemoryEntryRead, MemoryFlagSource, MemoryReadFlag,
@@ -817,6 +817,11 @@ mod prose_change_locations;
 pub use prose_change_locations::{
     DeclaredLocation, DeclaredTargetKind, ProseChangeCandidate, ProseChangeRefusal,
     prose_change_refusal,
+};
+mod open_set;
+pub use open_set::{
+    GotChapterBlocks, GotChapters, in_open_set_order, last_got_revisions, open_set,
+    request_chapters,
 };
 mod propose_edit;
 mod propose_edit_preview;

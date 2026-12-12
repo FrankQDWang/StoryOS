@@ -368,6 +368,9 @@ pub struct ToolResultText {
     pub text: String,
     pub digest: String,
     pub bytes: usize,
+    /// Each Chapter whose Block text a manuscript Host Tool result shows, with the Chapter
+    /// Revision that it shows, in result order. Empty for each other result.
+    pub shown_chapters: Vec<crate::ShownChapter>,
 }
 
 /// What one observation records.
@@ -465,6 +468,7 @@ pub fn settle_tool_call(spec: &ToolSpec, observation: &ToolObservation) -> ToolC
                     text,
                     digest,
                     bytes,
+                    shown_chapters: Vec::new(),
                 }),
             )
         }

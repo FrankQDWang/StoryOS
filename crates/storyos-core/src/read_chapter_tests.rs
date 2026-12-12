@@ -2,14 +2,14 @@ use serde_json::json;
 
 use super::{
     BlockRange, ChapterReadRefusal, READ_CHAPTER_TOOL_SPEC, ReadableBlock, ReadableChapter,
-    admit_chapter_read,
+    ShownChapter, admit_chapter_read,
 };
 use crate::assemble_context::count_context_item_tokens;
 use crate::shared_tests::exposure_facts;
 use crate::{
     AGENT_PLAN_REGISTRATION, CONTEXT_ITEM_TOKEN_LIMIT, ContextSourceClass,
     HOST_FAKE_TOOL_LOOP_REGISTRATION, IntakeRefusal, ToolExposure, ToolIntake,
-    ToolResultProjection, host_tool_result,
+    ToolResultProjection, ToolResultText, host_tool_result,
 };
 
 fn chapter(title: &str, blocks: &[&str]) -> ReadableChapter {
@@ -134,8 +134,20 @@ fn the_intake_takes_one_integer_and_a_range_of_integers_or_null() {
     );
 }
 
+/// The result `text` of a read of the Chapter `title`, which names that Chapter at its revision as
+/// the Chapter that it shows (ADR 0117).
+fn read_result(text: &str, title: &str) -> ToolResultText {
+    ToolResultText {
+        shown_chapters: vec![ShownChapter {
+            chapter_id: format!("chapter-{title}"),
+            revision_id: format!("revision-{title}"),
+        }],
+        ..host_tool_result(text)
+    }
+}
+
 /// The result is one canonical JSON header line and then each Block with its position. A Chapter
-/// with no Block gives the header only.
+/// with no Block gives the header only. The result names the Chapter and its revision.
 #[test]
 fn a_read_gives_the_header_and_each_block_in_order() {
     let chapters = [
@@ -149,14 +161,16 @@ fn a_read_gives_the_header_and_each_block_in_order() {
             admit_chapter_read(&chapters, 2, whole, "call-1"),
         ],
         [
-            Ok(host_tool_result(
+            Ok(read_result(
                 "{\"blocks\":3,\"chapter\":1,\"chapter_id\":\"chapter-Harbor\",\"first_block\":1,\
                  \"last_block\":3,\"revision_id\":\"revision-Harbor\",\"title\":\"Harbor\"}\n\
-                 [block 1] [block_id: b1]\nRain <fell>.\n[block 2] [block_id: b2]\n\n[block 3] [block_id: b3]\nThe \"end\" & after."
+                 [block 1] [block_id: b1]\nRain <fell>.\n[block 2] [block_id: b2]\n\n[block 3] [block_id: b3]\nThe \"end\" & after.",
+                "Harbor"
             )),
-            Ok(host_tool_result(
+            Ok(read_result(
                 "{\"blocks\":0,\"chapter\":2,\"chapter_id\":\"chapter-Empty\",\"first_block\":1,\
-                 \"last_block\":0,\"revision_id\":\"revision-Empty\",\"title\":\"Empty\"}"
+                 \"last_block\":0,\"revision_id\":\"revision-Empty\",\"title\":\"Empty\"}",
+                "Empty"
             )),
         ]
     );

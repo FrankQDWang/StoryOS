@@ -2,7 +2,7 @@ use storyos_application::{ClaimedAgentRun, CompleteAgentRunError};
 use storyos_core::{OpenBlockProposal, open_block_proposal};
 use uuid::Uuid;
 
-use crate::admitted_proposal_target::{load_admitted_targets, load_current_target};
+use crate::admitted_proposal_target::{AdmittedTarget, load_current_target};
 use crate::agent_run_work::complete_unavailable;
 
 pub(crate) struct ProseOpening {
@@ -13,13 +13,12 @@ pub(crate) struct ProseOpening {
 pub(crate) async fn open_selected_prose_change(
     client: &crate::statement_cache::Client,
     claim: &ClaimedAgentRun,
-    chapter_id: &str,
     decision_id: &str,
     candidate_text: &str,
     author_message: &str,
     produced: Option<&[storyos_core::ProseChangeCandidate]>,
+    targets: Vec<AdmittedTarget>,
 ) -> Result<ProseOpening, CompleteAgentRunError> {
-    let targets = load_admitted_targets(client, claim, chapter_id).await?;
     let mut opening = ProseOpening {
         proposal_id: None,
         locations: produced.map(|_| Vec::new()),

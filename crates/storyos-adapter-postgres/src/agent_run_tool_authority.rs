@@ -313,6 +313,10 @@ pub(crate) async fn resolve(
         )
         .await
         .map_err(complete_unavailable)?;
+    if let Some(result) = resolution.result {
+        crate::open_blocks::record_shown(client, claim, &row.tool_call_id, &result.shown_chapters)
+            .await?;
+    }
     append_event(
         client,
         claim,
