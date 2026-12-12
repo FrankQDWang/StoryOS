@@ -308,6 +308,9 @@ export function ManuscriptEditor({
     else editor.view.dom.tabIndex = -1;
   }, [editable, editor, arrival]);
 
+  // An editor that starts read-only, as after the reopen of an Acceptance, takes the focus of its first caret when it
+  // accepts input, if the focus did not go to another element in the meantime.
+  const focusWhenEditable = useRef(false);
   // The editor of a hand-over starts with the caret of the Arriving Chapter.
   useEffect(() => {
     if (editor === null || initialSelection === undefined) return;
@@ -319,7 +322,14 @@ export function ManuscriptEditor({
     // ProseMirror focuses only an editable view, and a read-only Arriving Chapter keeps the focus too (#1934).
     if (editor.isEditable) editor.view.focus();
     else editor.view.dom.focus({ preventScroll: true });
+    focusWhenEditable.current = !editor.view.hasFocus();
   }, [editor]);
+
+  useEffect(() => {
+    if (editor === null || !editable || !focusWhenEditable.current) return;
+    focusWhenEditable.current = false;
+    if (document.activeElement === null || document.activeElement === document.body) editor.view.focus();
+  }, [editor, editable]);
 
   useEffect(() => {
     if (referenceSource === undefined) return;

@@ -63,3 +63,32 @@ it("keeps the match of a search result in view when the Proposal focus of an ear
     expect({ selected: getSelection()!.toString(), inView: inView(getSelection()!.getRangeAt(0)) })
       .toEqual({ selected: "星辰", inView: true });
   });
+
+it.each([{ elsewhere: false }, { elsewhere: true }])(
+  "gives the focus at the first caret to an editor that starts read-only when it accepts input (another focus $elsewhere)",
+  async ({ elsewhere }) => {
+    const blocks = [{ manuscript_block_id: BLOCKS[0]!, text: "One." }, { manuscript_block_id: BLOCKS[2]!, text: "Two." }];
+    const host = document.createElement("div");
+    const other = document.createElement("input");
+    document.body.append(host, other);
+    const root = createRoot(host);
+    mounted = { root, host };
+    const show = (editable: boolean) => withActEnvironment(async () => {
+      await act(async () => {
+        root.render(createElement(ManuscriptEditor, { blocks, editable, initialSelection: { anchor: 5, head: 5 } }));
+      });
+    });
+    try {
+      await show(false);
+      expect(document.activeElement).toBe(document.body);
+      if (elsewhere) other.focus();
+      await show(true);
+      const editor = host.querySelector("[data-manuscript-editor]");
+      const selection = getSelection()!;
+      expect({ focused: document.activeElement === editor, other: document.activeElement === other,
+        at: elsewhere ? null : [selection.anchorNode?.textContent, selection.anchorOffset] })
+        .toEqual({ focused: !elsewhere, other: elsewhere, at: elsewhere ? null : ["One.", 4] });
+    } finally {
+      other.remove();
+    }
+  });
