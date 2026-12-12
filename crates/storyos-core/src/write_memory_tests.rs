@@ -5,7 +5,10 @@ use super::{
     MEMORY_TEXT_MAX_CHARS, MEMORY_TITLE_MAX_CHARS, MemoryVersionWrite, MemoryWrite,
     MemoryWriteRefusal, MemoryWriter, WRITE_MEMORY_TOOL_SPEC, decide_memory_write,
 };
-use crate::{IntakeRefusal, MemoryEntryType, ToolIntake};
+use crate::{
+    CHARACTER_INTENT_MAX_CHARS, IntakeRefusal, MemoryEntryType, MemoryIndexEntry, ProjectionMode,
+    ToolIntake, memory_index_text,
+};
 
 fn entry(number: u64, entry_type: MemoryEntryType, title: &str) -> CurrentMemoryEntry {
     CurrentMemoryEntry {
@@ -256,6 +259,47 @@ fn the_index_bound_of_a_write_counts_the_conflict_flags() {
     assert_eq!(
         (decide(fits, false).is_ok(), decide(fits, true)),
         (true, Err(MemoryWriteRefusal::IndexFull))
+    );
+}
+
+/// The Index bound of a write counts no intent (ADR 0101, section 4; #1821). An intent belongs to
+/// the entry of the background work of a character. The largest set of such entries that lets a
+/// create fit with no intent has a Memory Index above the limit when each entry has an intent of
+/// the maximum length, and the create is still admitted.
+#[test]
+fn the_index_bound_of_a_write_counts_no_intent() {
+    let others = |count: u64| -> Vec<CurrentMemoryEntry> {
+        (1..=count)
+            .map(|number| CurrentMemoryEntry {
+                description: "长".repeat(MEMORY_DESCRIPTION_MAX_CHARS),
+                author_part: false,
+                ..entry(number, MemoryEntryType::Character, &format!("角色{number}"))
+            })
+            .collect()
+    };
+    let new = create("other", "新条目", "x");
+    let decide =
+        |count: u64| decide_memory_write(MemoryWriter::Author, &new, &others(count), count + 1);
+    let fits = (1..300)
+        .take_while(|&count| decide(count).is_ok())
+        .last()
+        .expect("one entry fits");
+    let intent = "想".repeat(CHARACTER_INTENT_MAX_CHARS);
+    let with_intents: Vec<MemoryIndexEntry> = (others(fits).into_iter())
+        .map(|entry| MemoryIndexEntry {
+            number: entry.number,
+            entry_type: entry.entry_type,
+            title: entry.title,
+            description: entry.description,
+            flagged: entry.flagged,
+            author_part: entry.author_part,
+            intent: Some(intent.clone()),
+        })
+        .collect();
+
+    assert_eq!(
+        (decide(fits).is_ok(), memory_index_text(&with_intents).1),
+        (true, ProjectionMode::DeterministicExcerpt)
     );
 }
 

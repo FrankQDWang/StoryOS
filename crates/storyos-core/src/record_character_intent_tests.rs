@@ -91,3 +91,19 @@ fn the_intake_takes_the_intent_and_the_questions() {
         ]
     );
 }
+
+/// A question with a tab is refused, and the result names the cause: a control character, and not
+/// only a line break (#1821).
+#[test]
+fn the_result_of_a_question_with_a_tab_names_a_control_character() {
+    let refusal = validate_character_intent("想去渡口。", &["船在哪里？\t谁的船？".to_owned()])
+        .expect_err("a tab is a control character");
+    assert_eq!(
+        refusal.result(),
+        crate::host_tool_result(
+            "The Host refused this call because the question 1 is empty or has a control \
+             character. A question is one sentence. It recorded no intent. Correct the call and \
+             call record_character_intent again."
+        )
+    );
+}

@@ -97,14 +97,14 @@ pub fn propose_edit_parameters() -> Value {
             "summary": text("One sentence that tells the author what the change does."),
             "changes": {
                 "type": "array",
-                "description": "One item for each changed target block of the request.",
+                "description": "One item for each changed block.",
                 "items": {
                     "type": "object",
                     "properties": {
-                        "block_id": text("The identity of one target block of the request."),
+                        "block_id": text("The block_id of one block that you change."),
                         "candidate_text": text(
                             "The complete new text of the block. An empty text removes a \
-                             Chapter block.",
+                             Chapter block, and line feeds add paragraphs after the block.",
                         ),
                         "explanation": text("Why the change answers the author request."),
                     },
@@ -129,7 +129,7 @@ pub enum ProposeEditRefusal {
     AfterProposal,
     /// The validation refused `MAX_REFUSED_PROPOSE_EDIT_CALLS` calls of the Run.
     Limit,
-    /// A target block changed or a Proposal holds it, so the opening opened no Proposal.
+    /// A block changed or a Proposal holds it, so the opening opened no Proposal.
     NotOpened,
     /// The referenced candidate changed after the request read it. The next RunStep reads the
     /// current candidate when it is still pending (ADR 0085).
@@ -184,10 +184,7 @@ impl ProposeEditRefusal {
                 "this Run already opened a Proposal that waits for the decision of the author",
             ),
             Self::Limit => ("refusal_limit", ""),
-            Self::NotOpened => (
-                "not_opened",
-                "a target block changed or another Proposal holds it",
-            ),
+            Self::NotOpened => ("not_opened", "a block changed or another Proposal holds it"),
             Self::StaleCandidate => (
                 "stale_candidate",
                 "the candidate changed after this request read it",
