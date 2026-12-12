@@ -39,8 +39,8 @@ pub struct ProposalOperationRecord {
     pub manuscript_block_id: String,
     pub resolution: String,
     pub reservation_state: String,
-    /// The explanation of the latest settled Decision that records this Operation. A Reversal
-    /// Proposal has none.
+    /// The explanation of the latest settled Decision that records this Operation, by the order of
+    /// the Proposal Revisions. `open_proposal` gives none for a Reversal Proposal.
     pub explanation: String,
 }
 
@@ -59,7 +59,15 @@ pub async fn open_proposal(
     proposal_id: &str,
 ) -> Result<Option<BlockProposalRecord>, ProjectReadError> {
     match reader.read_proposal(scope, proposal_id).await? {
-        Some(record) if &record.project_scope == scope && record.proposal_id == proposal_id => {
+        Some(mut record) if &record.project_scope == scope && record.proposal_id == proposal_id => {
+            // A Reversal Proposal undoes an Acceptance, so the explanation of the source Decision is
+            // not its reason.
+            if record.kind == "reversal" {
+                record
+                    .operations
+                    .iter_mut()
+                    .for_each(|operation| operation.explanation.clear());
+            }
             Ok(Some(record))
         }
         Some(_) | None => Ok(None),

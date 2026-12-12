@@ -734,8 +734,7 @@ async fn explanations(
     fixture: &crate::shared_tests::agent_run_propose_edit_revise::Fixture,
     proposal_id: &str,
 ) -> Vec<String> {
-    let record = store
-        .read_proposal(&fixture.scope, proposal_id)
+    let record = storyos_application::open_proposal(store, &fixture.scope, proposal_id)
         .await
         .unwrap()
         .unwrap();
@@ -748,9 +747,10 @@ async fn explanations(
 }
 
 /// `getProposal` gives the explanation of the latest settled Decision that records each Operation:
-/// the call that opened it, the growth that joined it, or the revision. A Derived copy has the
-/// explanation of its source Operation, and a Reversal Proposal has none. A Decision with no
-/// locations, as before the locations were recorded, gives none.
+/// the call that opened it, the growth that joined it, or the revision, by the order of the
+/// Proposal Revisions and not of the Model Attempt IDs. A Derived copy has the explanation of its
+/// source Operation, and a Reversal Proposal has none. The earlier stored form
+/// `decision.locations` gives its explanation, and a Decision with no locations gives none.
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
 async fn get_proposal_gives_the_explanation_of_each_operation() {
@@ -768,9 +768,19 @@ async fn get_proposal_gives_the_explanation_of_each_operation() {
     let mut references = fixture.candidates(&admin).await;
     references.insert(0, fixture.chapter_text(1, 2));
     let message = format!("{REVISE} SCRIPT:grow_mixed");
-    fixture.run(&store, &admin, 2, &message, references).await;
+    let revision_run = fixture.run(&store, &admin, 2, &message, references).await;
     let proposal_id = proposal_of(&admin, &fixture.source_run).await;
     observed.push(("growth", explanations(&store, &fixture, &proposal_id).await));
+    // The same, when the attempt of the revision has the smallest ID.
+    let smallest = format!(
+        "UPDATE storyos.model_attempts SET model_attempt_id = '00000000-0000-7000-8000-000000000001'
+          WHERE run_id = '{revision_run}'::uuid AND payload ? 'proposed_edit'"
+    );
+    run_without_foreign_keys(&admin, &smallest).await;
+    observed.push((
+        "growth, smallest ID",
+        explanations(&store, &fixture, &proposal_id).await,
+    ));
     // A Derived copy of the removal.
     let (mut fixture, run_id, proposal_id) = proposed(&store, &admin, 0x7b8, REMOVE_LAST).await;
     fixture.source_run = run_id;
@@ -814,13 +824,25 @@ async fn get_proposal_gives_the_explanation_of_each_operation() {
     undo_on(&store, &admin, &fixture, &head, 0x3122).await;
     let reversal = newest_proposal(&admin, &fixture.scope).await;
     observed.push(("reversal", explanations(&store, &fixture, &reversal).await));
-    // A Decision with no locations.
+    // The earlier stored form, and then a Decision with no locations.
     let (fixture, run_id, proposal_id) = proposed(&store, &admin, 0x818, REMOVE_LAST).await;
-    let older = format!(
-        "UPDATE storyos.model_attempts SET payload = payload #- '{{proposed_edit,locations}}'
+    let earlier_form = format!(
+        "UPDATE storyos.model_attempts
+            SET payload = jsonb_set(payload, '{{decision}}', COALESCE(payload -> 'decision', '{{}}')
+                  || jsonb_build_object('locations', payload #> '{{proposed_edit,locations}}'))
+                  #- '{{proposed_edit,locations}}'
+          WHERE run_id = '{run_id}'::uuid AND payload #> '{{proposed_edit,locations}}' IS NOT NULL"
+    );
+    run_without_foreign_keys(&admin, &earlier_form).await;
+    observed.push((
+        "earlier form",
+        explanations(&store, &fixture, &proposal_id).await,
+    ));
+    let none = format!(
+        "UPDATE storyos.model_attempts SET payload = payload #- '{{decision,locations}}'
           WHERE run_id = '{run_id}'::uuid"
     );
-    run_without_foreign_keys(&admin, &older).await;
+    run_without_foreign_keys(&admin, &none).await;
     observed.push(("older", explanations(&store, &fixture, &proposal_id).await));
 
     let first = "Preserve the narrator voice in the first passage.".to_owned();
@@ -832,13 +854,18 @@ async fn get_proposal_gives_the_explanation_of_each_operation() {
     assert_eq!(
         observed,
         [
-            ("call", call),
+            ("call", call.clone()),
             (
                 "growth",
                 vec![revised.to_owned(), joined.to_owned(), joined.to_owned()]
             ),
+            (
+                "growth, smallest ID",
+                vec![revised.to_owned(), joined.to_owned(), joined.to_owned()]
+            ),
             ("derived", vec![second]),
             ("reversal", vec![String::new()]),
+            ("earlier form", call),
             ("older", vec![String::new(); 4]),
         ]
     );

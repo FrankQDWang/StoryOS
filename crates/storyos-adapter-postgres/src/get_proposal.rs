@@ -166,34 +166,57 @@ async fn read_operations(
 ) -> Result<Vec<ProposalOperationRecord>, ProjectReadError> {
     let rows = client
         .query(
-            "SELECT operation.operation_id::text, operation.manuscript_block_id::text, operation.resolution,
+            "WITH RECURSIVE holder AS (
+               -- Each Proposal with an Operation of this Proposal: this one, and its source or its Derived copies.
+               SELECT DISTINCT other.proposal_id
+                 FROM storyos.proposal_operations AS own
+                 JOIN storyos.proposal_operations AS other USING (owner_user_id, project_id, operation_id)
+                WHERE own.owner_user_id = $1::text::uuid AND own.project_id = $2::text::uuid
+                  AND own.proposal_id = $3::text::uuid
+             ), chain AS (
+               -- The Revisions of each holder, from its head through its parents.
+               SELECT head.proposal_id, head.current_revision_id AS revision_id, 0 AS depth
+                 FROM storyos.proposal_heads AS head
+                WHERE head.owner_user_id = $1::text::uuid AND head.project_id = $2::text::uuid
+                  AND head.proposal_id IN (SELECT proposal_id FROM holder)
+               UNION ALL
+               SELECT revision.proposal_id, revision.parent_revision_id, chain.depth + 1
+                 FROM chain
+                 JOIN storyos.proposal_revisions AS revision
+                   ON revision.owner_user_id = $1::text::uuid AND revision.project_id = $2::text::uuid
+                  AND (revision.proposal_id, revision.revision_id) = (chain.proposal_id, chain.revision_id)
+                WHERE revision.parent_revision_id IS NOT NULL
+             ), run AS (
+               SELECT proposal.source_run_id AS run_id FROM storyos.proposals AS proposal
+                WHERE proposal.owner_user_id = $1::text::uuid AND proposal.project_id = $2::text::uuid
+                  AND proposal.proposal_id IN (SELECT proposal_id FROM holder)
+               UNION
+               SELECT generation.run_id FROM storyos.proposal_generations AS generation
+                WHERE generation.owner_user_id = $1::text::uuid AND generation.project_id = $2::text::uuid
+                  AND generation.proposal_id IN (SELECT proposal_id FROM holder)
+             ), location AS (
+               -- Each location of a settled Decision of these Runs, in both stored forms.
+               SELECT item #>> '{outcome,operation_id}' AS operation_id,
+                      item #>> '{outcome,revision_id}' AS revision_id, item ->> 'explanation' AS explanation
+                 FROM storyos.model_attempts AS attempt,
+                      jsonb_array_elements(COALESCE(attempt.payload #> '{decision,locations}', '[]'::jsonb)
+                                           || COALESCE(attempt.payload #> '{proposed_edit,locations}', '[]'::jsonb))
+                        AS item
+                WHERE attempt.owner_user_id = $1::text::uuid AND attempt.project_id = $2::text::uuid
+                  AND attempt.run_id IN (SELECT run_id FROM run)
+                  AND attempt.dispatch_state = 'settled' AND attempt.decision_id IS NOT NULL
+                  AND (attempt.payload ? 'proposed_edit' OR attempt.payload #> '{decision,locations}' IS NOT NULL)
+             ), latest AS (
+               -- The Decision of the Revision nearest the head: of this Proposal first, then of the other holders.
+               SELECT DISTINCT ON (location.operation_id) location.operation_id, location.explanation
+                 FROM location JOIN chain ON chain.revision_id::text = location.revision_id
+                ORDER BY location.operation_id, chain.proposal_id <> $3::text::uuid, chain.depth, chain.proposal_id
+             )
+             SELECT operation.operation_id::text, operation.manuscript_block_id::text, operation.resolution,
                     operation.reservation_state, operation.candidate_text, operation.operation_kind,
-                    CASE WHEN proposal.kind = 'reversal' THEN '' ELSE COALESCE((
-                      -- The latest settled Decision that records the Operation: the call that opened it,
-                      -- a growth that joined it, or a revision. A Derived copy has the same Operation ID.
-                      SELECT location ->> 'explanation'
-                        FROM storyos.model_attempts AS attempt,
-                             jsonb_array_elements(attempt.payload #> '{proposed_edit,locations}') AS location
-                       WHERE (attempt.owner_user_id, attempt.project_id) =
-                             (operation.owner_user_id, operation.project_id)
-                         AND attempt.decision_id IS NOT NULL
-                         AND attempt.run_id IN (
-                           SELECT holder_proposal.source_run_id
-                             FROM storyos.proposal_operations AS holder
-                             JOIN storyos.proposals AS holder_proposal USING (owner_user_id, project_id, proposal_id)
-                            WHERE (holder.owner_user_id, holder.project_id, holder.operation_id) =
-                                  (operation.owner_user_id, operation.project_id, operation.operation_id)
-                           UNION
-                           SELECT generation.run_id
-                             FROM storyos.proposal_operations AS holder
-                             JOIN storyos.proposal_generations AS generation USING (owner_user_id, project_id, proposal_id)
-                            WHERE (holder.owner_user_id, holder.project_id, holder.operation_id) =
-                                  (operation.owner_user_id, operation.project_id, operation.operation_id))
-                         AND location #>> '{outcome,operation_id}' = operation.operation_id::text
-                       ORDER BY attempt.model_attempt_id DESC
-                       LIMIT 1), '') END
+                    COALESCE(latest.explanation, '')
                FROM storyos.proposal_operations AS operation
-               JOIN storyos.proposals AS proposal USING (owner_user_id, project_id, proposal_id)
+               LEFT JOIN latest ON latest.operation_id = operation.operation_id::text
               WHERE operation.owner_user_id = $1::text::uuid
                 AND operation.project_id = $2::text::uuid
                 AND operation.proposal_id = $3::text::uuid
