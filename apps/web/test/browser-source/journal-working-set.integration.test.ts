@@ -578,3 +578,61 @@ it("retires a group with no effect whose chain the next group continues, as a pa
     await deleteJournal(scenario.journalName);
   }
 });
+
+// Issue 2233 probe: a working set of candidate groups only, with no collected group, does not retire.
+it("probe 2233: refuses the next input after 2,400 candidate records with no Chapter edit", async () => {
+  const scenario = createBrowserScenario();
+  const actions = { sequence: 0 };
+  const applied = appliedAuthorEditTransport(scenario, () => "Base", actions);
+  const revision = (index: number) => `018f0000-0000-7001-8000-${(0xd00 + index).toString(16).padStart(12, "0")}`;
+  let current = 0;
+  const fetchImpl: typeof fetch = async (input, init) => {
+    const route = `${init?.method ?? "GET"} ${new URL(input instanceof Request ? input.url : input).pathname}`;
+    if (route !== AUTHOR_EDITS) return applied.fetchImpl(input, init);
+    const request = requireRequestBody(init);
+    const target = request.proposal_target as { revision_id: string } | undefined;
+    if (target?.revision_id !== revision(current)) throw new Error(`unexpected target ${target?.revision_id}`);
+    current += 1;
+    const head = request.expected_authoritative_revision_id as string;
+    const answer = createAppliedAuthorEditResponse({ request,
+      commandDigest: await digestApplyAuthorEdit(request as never),
+      idempotencyKey: requestHeaders(init).get("idempotency-key")!, commandId: createJournalUuid(),
+      authorCommandAdmissionId: createJournalUuid(), receiptId: createJournalUuid(), priorRevisionId: head });
+    const action = String(++actions.sequence);
+    return jsonResponse({ ...answer, effect: { kind: "proposal_revised", proposal_revision_id: revision(current),
+      author_action_sequence: action }, receipt: { ...answer.receipt, result: "proposal_revised",
+      prior_heads: [head], resulting_heads: [head], proposal_revision_ids: [revision(current)],
+      authoritative_revision_ids: [], authoritative_commit_ids: [], author_action_sequence: action } });
+  };
+  await deleteJournal(scenario.journalName);
+  const workspace = await openWorkspace(scenario, fetchImpl);
+  let candidate = "Candidate";
+  const edit = (batch: number, offset: number, undoGroupId: string) => {
+    const value = { ...candidateEdit(revision(batch), candidate, "a", { undoGroupId,
+      createdAt: new Date(Date.UTC(2026, 7, 15, 8) + batch * 10000 + offset).toISOString() }) };
+    candidate += "a";
+    return value;
+  };
+  try {
+    for (let batch = 0; batch < 10; batch++) {
+      const undoGroupId = createJournalUuid();
+      for (let offset = 0; offset < 240; offset++) await appendAuthorEdit(workspace, edit(batch, offset, undoGroupId));
+      expect(await submitOnePendingAuthorEdit({ workspace, baseUrl: location.origin, fetchImpl, cryptoImpl: crypto }))
+        .toMatchObject({ save_state: "saved", unsettled_intent_count: 0 });
+      await collectEligibleJournalPayload(workspace);
+    }
+    const full = await readJournalSnapshot(workspace);
+    expect([full.records.length, full.groups.length, full.workingBoundary,
+      full.groups.map((group) => [group.settlement.kind === "zero_authority_receipt_settled"
+        && group.settlement.effect.kind, group.payload_collection?.kind ?? null])])
+      .toEqual([2400, 10, undefined, Array.from({ length: 10 }, () => ["proposal_revised", null])]);
+    await expect(appendAuthorEdit(workspace, edit(10, 0, createJournalUuid())))
+      .rejects.toThrow("Local Edit Journal schema or partition is incompatible");
+    expect(await readJournalSnapshot(workspace)).toEqual(full);
+    expect(applied.unexpected).toEqual([]);
+  } finally {
+    workspace.database.close();
+    sessionStorage.removeItem(`active_session:${OWNER}:${PROJECT}`);
+    await deleteJournal(scenario.journalName);
+  }
+}, 360000);
