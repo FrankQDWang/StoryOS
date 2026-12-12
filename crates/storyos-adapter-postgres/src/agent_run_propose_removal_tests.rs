@@ -613,14 +613,8 @@ async fn author_undo_of_an_acceptance_of_a_proposal_with_a_removal_is_unavailabl
         }
         let before = state(&fixture, &proposal_id).await;
         let session = fixture.writer().0;
-        let call = undo_call(
-            &store,
-            &admin,
-            &fixture.scope,
-            session.as_ref(),
-            &head,
-            suffix + 2,
-        );
+        let scope = &fixture.scope;
+        let call = undo_call(&store, &admin, scope, session.as_ref(), &head, suffix + 2);
         let outcome = match undo(&store, &call.await).await.unwrap().outcome {
             TransitionOutcome::Applied(_) => "Applied".to_owned(),
             other => format!("{other:?}"),
@@ -653,24 +647,11 @@ async fn the_empty_text_of_a_candidate_is_no_removal() {
         proposed(&store, &admin, 0x568, " SCRIPT:line_feed_last_location").await;
     fixture.source_run = run_id;
     let references = fixture.candidates(&admin).await;
-    let revised = fixture
-        .admit(
-            &store,
-            2,
-            &format!("{REVISE} SCRIPT:empty_revision"),
-            vec![references[1].clone()],
-        )
-        .await;
+    let message = format!("{REVISE} SCRIPT:empty_revision");
+    let revised = (fixture.admit(&store, 2, &message, vec![references[1].clone()])).await;
     complete(&store, &admin, &fixture.scope, &revised).await;
-    let edit = fixture
-        .candidate_edit(
-            &store,
-            &admin,
-            &references[0],
-            3,
-            CandidateChange::RemoveAll,
-        )
-        .await;
+    let emptied = CandidateChange::RemoveAll;
+    let edit = (fixture.candidate_edit(&store, &admin, &references[0], 3, emptied)).await;
     store.apply_author_edit(&edit).await.unwrap();
     let kinds: Vec<_> = read(&store, &fixture, &proposal_id)
         .await
@@ -709,18 +690,9 @@ async fn the_empty_text_of_a_candidate_is_no_removal() {
         ),
         (
             refused,
-            vec![
-                (ProposalOperationKind::Replacement, String::new()),
-                (
-                    ProposalOperationKind::Replacement,
-                    SECOND_PROSE_CHANGE_TEXT.to_owned()
-                ),
-                (
-                    ProposalOperationKind::Replacement,
-                    SECOND_PROSE_CHANGE_TEXT.to_owned()
-                ),
-                (ProposalOperationKind::Replacement, "\n".to_owned()),
-            ],
+            ["", SECOND_PROSE_CHANGE_TEXT, SECOND_PROSE_CHANGE_TEXT, "\n"]
+                .map(|text| (ProposalOperationKind::Replacement, text.to_owned()))
+                .to_vec(),
             true,
             vec!["", SECOND_PROSE_CHANGE_TEXT, SECOND_PROSE_CHANGE_TEXT, ""],
             (0..4).map(Some).collect::<Vec<_>>(),

@@ -2,8 +2,8 @@
 //! row of one Project that the code of before ADR 0107 wrote, through its HTTP test of a retained
 //! stale-writer refusal: an Author Edit Admission with a writer generation, two writer takeovers
 //! with their Admissions, Receipts, and Activity, and a `stale_writer` Acceptance refusal. The
-//! writer table and the writer column go, and each other row of the past, its Activity replay, and
-//! its Proposal read stay.
+//! writer table and the writer column go, and each other row of the past and its Activity replay
+//! stay. After the later migrations, its Proposal reads back, each Operation as a replacement.
 
 use serde_json::{Map, Value};
 use storyos_application::{
@@ -143,7 +143,6 @@ async fn migration_0003_drops_the_writer_and_keeps_the_rows_of_the_past_and_thei
         (
             history(&admin, &tables).await,
             store.list_project_activity(&lookup, 0).await.unwrap(),
-            store.read_proposal(&scope, proposal_id).await.unwrap(),
         )
     };
     let before = read().await;
@@ -155,7 +154,6 @@ async fn migration_0003_drops_the_writer_and_keeps_the_rows_of_the_past_and_thei
             .count(),
         2
     );
-    assert!(before.2.is_some());
 
     let migration = crate::storage_activation::EMBEDDED_SOURCES
         .iter()
@@ -182,6 +180,26 @@ async fn migration_0003_drops_the_writer_and_keeps_the_rows_of_the_past_and_thei
         (true, true)
     );
     assert_eq!(read().await, before);
+    // The current Proposal read needs the columns of the later migrations (ADR 0116).
+    let later = crate::storage_activation::EMBEDDED_SOURCES
+        .iter()
+        .skip_while(|source| !source.path.ends_with(MIGRATION))
+        .skip(1);
+    for source in later {
+        let sql = format!("BEGIN;\n{}\nCOMMIT;", source.sql);
+        admin.batch_execute(&sql).await.unwrap();
+    }
+    let proposal = store.read_proposal(&scope, proposal_id).await.unwrap();
+    let operations: Vec<_> = (proposal.unwrap().operations.into_iter())
+        .map(|operation| (operation.operation_id, operation.kind))
+        .collect();
+    assert_eq!(
+        operations,
+        kinds("proposal_operations", "operation_id")
+            .into_iter()
+            .map(|id| (id, storyos_core::ProposalOperationKind::Replacement))
+            .collect::<Vec<_>>()
+    );
     // Each retained refusal reason, `stale_writer` also, still decodes.
     for reason in kinds("acceptance_refusals", "reason") {
         crate::acceptance_refusal::parse_reason(&reason).unwrap();
