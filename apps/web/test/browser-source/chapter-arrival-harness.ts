@@ -67,7 +67,7 @@ export function searchMatch(chapterId: string, blockId: string, start: number, e
  * A fake Server with Chapters A (current), B, and C. It serves only the requests of these tests, records each request
  * with no filter, and throws on each other request. `hold(name)` holds the next request of that name until
  * `release(name)`, which releases the earliest held request of that name. `refuse` answers each request of the given names with a refusal. A switch settles a new Snapshot,
- * which the Editor Session base and the switch response name. `activity` is the frame of the Activity read. With
+ * which the Editor Session base and the switch response name. `activity` has the events of the Activity stream. With
  * `assistance`, the writing assistant is available. With `undo`, the Editor Session has an Author Action to undo, and
  * the Server refuses the Undo. `lists` gives, for a Chapter, the Revision of the one open Proposal `PROPOSAL` in its
  * list. The Server does not find the Proposal itself. `effect` is the effect of each switch, which then changes nothing.
@@ -122,7 +122,7 @@ export function arrivalServer() {
   // The response of each applied switch, by its idempotency key.
   const switchReplies = new Map<string, unknown>();
   const server = { requests: [] as string[], unexpected: [] as string[], texts, refuse: new Set<string>(),
-    activity: undefined as unknown, assistance: false, undo: false, editKeys, lists: {} as Record<string, string>,
+    activity: [] as { stream_sequence: string }[], assistance: false, undo: false, editKeys, lists: {} as Record<string, string>,
     effect: undefined as unknown, limited: false, emptyAfterSwitch: false,
     answered: [] as string[], acceptEdits: false, editRequests: [] as Record<string, unknown>[], truncated: false,
     run: undefined as ({ run_id: string; status: AgentRunStatus } & Record<string, unknown>) | undefined, switches: [] as string[][],
@@ -256,8 +256,13 @@ export function arrivalServer() {
     }
     if (name === ACTIVITY && server.refuse.has(name)) throw new TypeError("Failed to fetch");
     if (name === ACTIVITY) {
-      return new Response(server.activity === undefined ? ""
-        : `id: cursor-1\nevent: storyos.project-activity\ndata: ${JSON.stringify(server.activity)}\n\n`,
+      // As the Server does, the read gives each event after the position of its cursor, or after the Snapshot
+      // (`crates/storyos-server/src/snapshot.rs:73-83`). The cursor of an event is `cursor-<sequence>`.
+      const cursor = new Headers(init?.headers).get("last-event-id");
+      const after = cursor === null ? 0 : Number(cursor.slice("cursor-".length));
+      return new Response(server.activity.filter((event) => Number(event.stream_sequence) > after).map((event) =>
+        `id: cursor-${event.stream_sequence}\nevent: storyos.project-activity\ndata: ${JSON.stringify(event)}\n\n`)
+        .join(""),
       { status: 200, headers: { "content-type": "text/event-stream" } });
     }
     if (name === SEARCH && (JSON.parse(String(init?.body)) as { selection?: string }).selection === "manuscript") {

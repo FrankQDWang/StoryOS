@@ -2,7 +2,9 @@ import { useEffect, useRef, useState } from "react";
 
 import type { EditorReadyState, ProjectActivityEvent } from "./editor-types.ts";
 import {
+  activityStartingPlace,
   consumeOwnedProjectActivity,
+  type ActivityTabPosition,
   type ProjectActivitySyncResult,
 } from "./project-activity-sync.ts";
 
@@ -15,6 +17,7 @@ export function ProjectActivityStatus({
   revisionKey,
   onUnavailable,
   onEvents,
+  place,
   stopped,
 }: {
   workspace: EditorReadyState | undefined;
@@ -22,8 +25,11 @@ export function ProjectActivityStatus({
   fetchImpl: typeof fetch;
   revisionKey: string;
   onUnavailable: () => void;
-  /** Receives the events of each consumed result. */
+  /** Receives the new events of each consumed result, one time each. */
   onEvents?: ((events: readonly ProjectActivityEvent[]) => void) | undefined;
+  /** The place of this tab in the stream. It stays through the change of the editor part, and moves only when the
+   * tab gives the events. */
+  place: { current: ActivityTabPosition | undefined };
   /** True after a failed read stopped the editor, also when a later read has an answer. */
   stopped: boolean;
 }) {
@@ -35,13 +41,19 @@ export function ProjectActivityStatus({
   useEffect(() => {
     if (workspace === undefined) return;
     const controller = new AbortController();
-    void consumeOwnedProjectActivity(workspace, {
-      baseUrl, fetchImpl, signal: controller.signal,
-    }).then((next) => {
+    // The tab takes its starting place before its first request, and keeps it also when a switch stops that read.
+    const placed = place.current !== undefined ? Promise.resolve(place.current)
+      : activityStartingPlace(workspace).then((start) => place.current ??= start);
+    void placed.then((tab) => consumeOwnedProjectActivity(workspace, {
+      baseUrl, fetchImpl, signal: controller.signal, tab,
+    })).then((next) => {
       if (controller.signal.aborted) return;
       setResult(next);
       if (next.kind === "unavailable") onUnavailableRef.current();
-      else onEventsRef.current?.(next.ingest.events);
+      else {
+        place.current = next.tab;
+        onEventsRef.current?.(next.events);
+      }
     }).catch(() => {
       if (!controller.signal.aborted) onUnavailableRef.current();
     });

@@ -178,23 +178,27 @@ it("resumes a retained cursor and resynchronizes from an authorized Snapshot aft
     const first = await consumeOwnedProjectActivity(workspace, {
       baseUrl: location.origin, fetchImpl,
     });
+    const firstTab = { cursor: { snapshot_id: EDITOR_SNAPSHOT, last_event_id: "cursor-gen1-a" }, position: "1" };
     expect(first).toEqual({
       kind: "replayed",
       last_event_id: "cursor-gen1-a",
       ingest: {
         replay_generation: "1",
         processed_through_stream_sequence: "1",
-        events: [eventA],
         held: [],
       },
+      events: [eventA],
+      tab: firstTab,
     });
     const duplicate = await consumeOwnedProjectActivity(workspace, {
-      baseUrl: location.origin, fetchImpl,
+      baseUrl: location.origin, fetchImpl, tab: firstTab,
     });
     expect(duplicate).toEqual({
       kind: "idle",
       last_event_id: "cursor-gen1-a",
       ingest: first.kind === "replayed" ? first.ingest : undefined,
+      events: [],
+      tab: firstTab,
     });
     const retainedJournal = await readJournalSnapshot(workspace);
     expired = true;
@@ -214,9 +218,10 @@ it("resumes a retained cursor and resynchronizes from an authorized Snapshot aft
       ingest: {
         replay_generation: "2",
         processed_through_stream_sequence: "6",
-        events: [eventB],
         held: [],
       },
+      events: [eventB],
+      tab: { cursor: { snapshot_id: CANONICAL_SNAPSHOT, last_event_id: "cursor-gen2-b" }, position: "6" },
     });
     expect(await readProjectActivityIngest(workspace)).toEqual(resynced.kind === "resynchronized"
       ? resynced.ingest : undefined);
@@ -388,11 +393,14 @@ it("ingests assistance, Run, and Memory Activity without disabling manual writin
     });
     requireEditorReady(workspace);
     trackDatabase(workspace.database, openDatabases);
-    const first = await consumeOwnedProjectActivity(workspace, { baseUrl: location.origin, fetchImpl });
-    const second = await consumeOwnedProjectActivity(workspace, { baseUrl: location.origin, fetchImpl });
-    const third = await consumeOwnedProjectActivity(workspace, { baseUrl: location.origin, fetchImpl });
-    expect([first.kind, second.kind, third.kind]).toEqual(["replayed", "replayed", "replayed"]);
-    expect((await readProjectActivityIngest(workspace)).events).toEqual([assistance, run, memory]);
+    const reads = [];
+    for (let read = 0; read < 3; read += 1) {
+      reads.push(await consumeOwnedProjectActivity(workspace, { baseUrl: location.origin, fetchImpl }));
+    }
+    expect(reads.map((read) => [read.kind, "events" in read ? read.events : undefined])).toEqual([
+      ["replayed", [assistance]], ["replayed", [run]], ["replayed", [memory]]]);
+    const stored = await readProjectActivityIngest(workspace);
+    expect(stored.processed_through_stream_sequence).toBe("3");
     await expect(consumeOwnedProjectActivity(workspace, {
       baseUrl: location.origin, fetchImpl,
     })).rejects.toThrow("Project Activity Event is invalid");
@@ -400,7 +408,7 @@ it("ingests assistance, Run, and Memory Activity without disabling manual writin
       baseUrl: location.origin, fetchImpl,
     })).rejects.toThrow("Project Activity Event is invalid");
     expect(cursors).toEqual([null, "cursor-1", "cursor-2", "cursor-3", "cursor-3"]);
-    expect((await readProjectActivityIngest(workspace)).events).toEqual([assistance, run, memory]);
+    expect(await readProjectActivityIngest(workspace)).toEqual(stored);
     const before = await readJournalSnapshot(workspace);
     const projected = await appendAuthorEdit(workspace, {
       from: 4, to: 4, text: "!", resultingBody: "Base!",
