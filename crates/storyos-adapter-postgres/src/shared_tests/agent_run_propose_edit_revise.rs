@@ -327,12 +327,11 @@ impl Fixture {
             .await
             .unwrap();
         let manuscript_block_id = row.get(/*idx*/ 0);
+        let all = row.get::<_, &str>(/*idx*/ 1).encode_utf16().count() as u32;
         let (to, text) = match change {
             CandidateChange::Prefix(text) => (0, text),
-            CandidateChange::RemoveAll => (
-                row.get::<_, &str>(/*idx*/ 1).encode_utf16().count() as u32,
-                "",
-            ),
+            CandidateChange::RemoveAll => (all, ""),
+            CandidateChange::ReplaceAll(text) => (all, text),
         };
         let prefix = format!("{:03x}", self.lead + 7);
         let (editor_session_id, _) = self.writer();
@@ -378,6 +377,8 @@ pub(crate) enum CandidateChange<'a> {
     Prefix(&'a str),
     /// Removes all of the candidate text.
     RemoveAll,
+    /// Puts the text in place of all of the candidate text.
+    ReplaceAll(&'a str),
 }
 
 /// The Blocks of the Authoritative Revision `revision_id` in order.
