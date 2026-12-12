@@ -122,6 +122,59 @@ impl Fixture {
                 })
                 self.assertEqual(bool(found), collide, found)
 
+    def test_a_base_claims_what_the_functions_make_from_it(self):
+        # The shapes of round 2 of PR 2235: `seed_long_tree`, `damaged_evidence`, `undo_call`, and
+        # `MeasuredReorder` of the store tests.
+        helpers = """
+pub(crate) async fn seed_long_tree(store: &Store, first_suffix: u16) {
+    for index in 0..12 { suffix(first_suffix + 0x30 + index as u16); }
+}
+async fn export_call<E: ExportInput>(store: &Store, base: u16) -> Call { issued(store, base + 9).await }
+async fn damaged_evidence<E: ExportInput>(first_base: u16) {
+    for (base, settled) in [(first_base, false), (first_base + 0x10, true)] {
+        let call = export_call::<E>(&store, base).await;
+    }
+}
+pub(crate) async fn undo_call(store: &Store, case: Case, base: u16) {
+    issued(store, base + 9).await;
+    two_chapter_writer(store, base).await;
+}
+async fn two_chapter_writer(store: &Store, base: u16) { issued(store, base + 4).await; }
+struct Measured { project_suffix: u16, count: usize }
+async fn measure(store: &Store, case: Measured) { seed_volume(store, case.project_suffix).await; }
+async fn seed_volume(store: &Store, project_suffix: u16) { issued(store, project_suffix + 2).await; }
+pub(crate) async fn admit(store: &Store, base: u16, offset: u16) { issued(store, base + offset).await; }
+fn outside_helper() { export_call::<E>(&store, 0x2400); }
+"""
+        cases = [
+            # Chained additions.
+            ("seed_long_tree(&store, 0xc000)", "0xc031", True),
+            ("seed_long_tree(&store, 0xc000)", "0xc03f", True),
+            ("seed_long_tree(&store, 0xc000)", "0xc040", False),
+            # A name that a function binds from an addition holds the base plus the addition.
+            ("damaged_evidence::<E>(0xe640)", "0xe659", True),
+            ("damaged_evidence::<E>(0xe640)", "0xe65a", False),
+            # A parameter that a function gives on holds the base: 9 is the largest step, not 9 + 4.
+            ("undo_call(&store, case, 0x2580)", "0x2589", True),
+            ("undo_call(&store, case, 0x2580)", "0x258a", False),
+            # A struct with a `u16` field carries the base.
+            ("measure(&store, Measured { project_suffix: 0x6500, count: 5 })", "0x6502", True),
+            ("measure(&store, Measured { project_suffix: 0x6500, count: 5 })", "0x6503", False),
+            # A reference is not a base, so `admit` of another module gives no step.
+            ("for suffix in [0x3120] { admit(&store, &scope, &run).await; issued(suffix); }", "0x3124", False),
+            # A number outside a test gets the step of the function that it is an argument of.
+            ("call(0x1000)", "0x2409", True),
+            ("call(0x1000)", "0x240a", False),
+        ]
+        for body, other, collide in cases:
+            with self.subTest(body=body, other=other):
+                found = collisions({
+                    "shared.rs": helpers,
+                    "a_tests.rs": test("one", f"    {body}.await;"),
+                    "b_tests.rs": test("two", f"    call({other}).await;"),
+                })
+                self.assertEqual(bool(found), collide, found)
+
     def test_a_name_step_claims_the_16_block(self):
         # A loop index or a range of the test, or a name that a function adds to its parameter.
         cases = [
