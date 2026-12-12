@@ -32,7 +32,8 @@ test("an earlier crossing edit or Draft retry gets invalid_request_shape and cha
     const candidate = opened.revised.candidate_text;
     const blockId = opened.revised.manuscript_block_id;
     const fresh = async (ns: string) => await authorEditRequest(started, opened,
-      { kind: "replace_selection", from: 0, to: 0, text: "" }, { kind: "acknowledged", proposal: opened.revised },
+      { kind: "replace_block_selection", manuscript_block_id: blockId, from: 0, to: 0, text: "" },
+      { kind: "acknowledged", proposal: opened.revised },
       "2", ns) as EarlierClientRequest;
     const crossing = await fresh("be21");
     crossing.author_edit_units = [{ normalized_primitives: [{ kind: "replace_structured_selection",

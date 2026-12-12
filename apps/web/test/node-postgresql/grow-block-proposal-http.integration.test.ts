@@ -30,7 +30,8 @@ async function seedChapter(started: Started, ns: string, count: number) {
       antiForgery, request: sessionRequest }));
   const context = { prepared, session };
   const sentences = SENTENCES.slice(0, count);
-  let written = await sendAuthorEdit(started, context, { kind: "replace_selection", from: 0, to: 0,
+  let written = await sendAuthorEdit(started, context, { kind: "replace_block_selection",
+    manuscript_block_id: session.base_snapshot.materialized_revision.blocks[0]!.manuscript_block_id, from: 0, to: 0,
     text: sentences.join("") }, { kind: "authoritative" }, "1", `${ns}40`);
   for (const [index, sentence] of sentences.slice(0, -1).entries()) {
     if (written.effect.kind !== "authoritative_applied") throw new Error("expected written prose");

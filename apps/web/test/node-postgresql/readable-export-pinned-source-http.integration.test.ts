@@ -258,7 +258,8 @@ test("an admitted human-readable export settles the pinned manuscript after late
     completed_intent_record_id: "018f0000-0000-7001-8000-00000000d1a2",
     local_intent_sequence: "1",
     author_edit_units: [{
-      normalized_primitives: [{ kind: "replace_selection", from, to: from, text: "Hello world" }],
+      normalized_primitives: [{ kind: "replace_block_selection",
+        manuscript_block_id: session.base_snapshot.materialized_revision.blocks[0]!.manuscript_block_id, from, to: from, text: "Hello world" }],
       selection_snapshot: {
         coordinate_profile: "storyos.editor.utf16-code-unit.v1", from, to: from,
       },

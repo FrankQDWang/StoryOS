@@ -35,7 +35,8 @@ async function seedChapter(started: Started, ns: string) {
     (antiForgery) => createEditorSession({ baseUrl: started.baseUrl, projectId, fetchImpl, idempotencyKey: id(`${ns}32`),
       antiForgery, request: sessionRequest }));
   const context = { prepared, session };
-  let written = await sendAuthorEdit(started, context, { kind: "replace_selection", from: 0, to: 0,
+  let written = await sendAuthorEdit(started, context, { kind: "replace_block_selection",
+    manuscript_block_id: session.base_snapshot.materialized_revision.blocks[0]!.manuscript_block_id, from: 0, to: 0,
     text: SENTENCES.join("") }, { kind: "authoritative" }, "1", `${ns}40`);
   for (const [index, sentence] of SENTENCES.slice(0, -1).entries()) {
     if (written.effect.kind !== "authoritative_applied") throw new Error("expected written prose");

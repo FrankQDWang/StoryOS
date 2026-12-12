@@ -214,10 +214,10 @@ async fn a_cut_after_the_commit_resolves_through_the_outcome_query_and_keeps_the
                 replay_applied_ids.revision_id.clone();
         }
         if index == 1 {
-            let storyos_core::AuthorEditPrimitive::ReplaceSelection { from, to, text } =
+            let storyos_core::AuthorEditPrimitive::ReplaceBlockSelection { from, to, text, .. } =
                 &mut outcome_command.author_edit_units[0].normalized_primitives[0]
             else {
-                panic!("legacy command must use ReplaceSelection")
+                panic!("the command must use ReplaceBlockSelection")
             };
             *from = 16;
             *to = 16;
