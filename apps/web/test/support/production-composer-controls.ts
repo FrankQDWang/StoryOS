@@ -91,7 +91,7 @@ export async function verifyProductionComposerControls(context: BrowserContext, 
     const proposalId = first.decision.opened_proposal.proposal_id;
     const proposal = (await getProposal({ ...options, proposalId })).proposal;
     const revision = (await getChapter({ ...options, chapterId })).chapter.current_revision;
-    await expect(page.locator('[data-assistant-inspect]')).toHaveCount(0);
+    await expect(page.locator('[data-assistant-run-status]')).toHaveCount(0);
     await composer.fill("Help with this passage.");
     await page.getByRole("button", { name: "发送", exact: true }).click();
     await expect.poll(() => admitted?.effect.kind === "admitted" ? admitted.effect.run_id : undefined)
@@ -155,7 +155,7 @@ export async function verifyProductionComposerControls(context: BrowserContext, 
     assert.equal(consumed.context.selected.find(item => item.source_class === "author_instruction")?.content,
       ["Help with this passage.", guidance].join("\n"));
     assert.deepEqual((await getProposal({ ...options, proposalId })).proposal, proposal);
-    await expect(page.locator('[data-assistant-inspect]')).toHaveCount(0);
+    await expect(page.locator('[data-assistant-run-status]')).toHaveCount(0);
     await expect(page.locator('.assistant-author-message').filter({ hasText: guidance })).toHaveCount(1);
     await queryStoryOSPostgres(`UPDATE storyos.project_command_challenge_rate_windows SET issued_count = 0 WHERE project_id = '${projectId}'::uuid`);
     await composer.fill("Help with this passage again.");
@@ -176,7 +176,7 @@ export async function verifyProductionComposerControls(context: BrowserContext, 
     await expect(page.getByRole("button", { name: "停止", exact: true })).toHaveCount(0);
     const cancelOptions = { ...options, fetchImpl: browserFetch };
     await page.reload();
-    await expect(page.locator('[data-assistant-inspect]')).toHaveCount(0);
+    await expect(page.locator('[data-assistant-run-status]')).toHaveCount(0);
     assert.equal((await getAgentRun({ ...options, runId: cancelledId })).status, "cancelled");
     assert.deepEqual((await getProposal({ ...options, proposalId })).proposal, proposal);
     assert.deepEqual((await getChapter({ ...options, chapterId })).chapter.current_revision, revision);

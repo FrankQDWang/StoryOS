@@ -43,8 +43,7 @@ afterEach(async () => {
 /**
  * Opens the panel on a seeded request of `RUN`. The fake answers the nth Run read with `reads[n]`, and holds the answer
  * of each read in `held` until `release(n)`. It answers only the exact routes of `ROUTES` and records each other
- * request. The panel reads the Run again only when the author presses `刷新`. `event` sends the next item of `reads` as
- * an event of the Run Watch.
+ * request. `event` sends the next item of `reads` as an event of the Run Watch.
  */
 async function openPanel(reads: readonly Read[], { held = [] as readonly number[] } = {}) {
   seedProseRequest({
@@ -61,8 +60,6 @@ async function openPanel(reads: readonly Read[], { held = [] as readonly number[
   const watch = runWatchFake();
   let requested = 0;
   let answered = 0;
-  // The reads whose body the panel read. The panel handles a read in the microtasks after its body.
-  const handled = new Set<number>();
   const fetchImpl: typeof fetch = async (input, init) => {
     const route = `${init?.method ?? "GET"} ${new URL(input instanceof Request ? input.url : input).pathname}`;
     if (route === ROUTES.assistance) return jsonResponse({ ...assistanceFixture, project_scope: scope });
@@ -75,14 +72,7 @@ async function openPanel(reads: readonly Read[], { held = [] as readonly number[
       requested += 1;
       await holds.get(read)?.promise;
       answered += 1;
-      const response = jsonResponse({ ...agentRunFixture, project_scope: scope, run_id: RUN, ...reads[read] });
-      const body = response.text.bind(response);
-      response.text = async () => {
-        const text = await body();
-        handled.add(read);
-        return text;
-      };
-      return response;
+      return jsonResponse({ ...agentRunFixture, project_scope: scope, run_id: RUN, ...reads[read] });
     }
     unexpected.push(route);
     throw new TypeError(`unexpected request ${route}`);
@@ -102,14 +92,6 @@ async function openPanel(reads: readonly Read[], { held = [] as readonly number[
   const turn = () => host.querySelector("[data-assistant-current-run]");
   return {
     release: (read: number) => holds.get(read)!.release(),
-    /** Releases the held read `read` and waits until the panel handled it, in one act. */
-    answer: async (read: number) => {
-      await act(async () => {
-        holds.get(read)!.release();
-        await expect.poll(() => handled.has(read)).toBe(true);
-      });
-    },
-    requested: () => requested,
     answered: () => answered,
     /** Sends the next item of `reads` as an event, when the Run Watch is open, and waits until the page took it. */
     event: async () => {
@@ -118,10 +100,6 @@ async function openPanel(reads: readonly Read[], { held = [] as readonly number[
         watch.last.send({ ...agentRunFixture, project_scope: scope, run_id: RUN, ...reads[requested++] });
         while (!watch.last.read) await nextTask();
       });
-    },
-    /** Presses `刷新`. */
-    press: async () => {
-      await act(async () => { turn()!.querySelector<HTMLButtonElement>("[data-assistant-inspect]")!.click(); });
     },
     /** The status line, the result lines, and the controls of the current turn. */
     shown: () => ({
@@ -160,8 +138,8 @@ it.each([
 
   await expect.poll(() => panel.shown().results).toEqual(["最后的回答。"]);
   expect({ shown, between, settled: panel.shown().status }).toEqual({
-    shown: { status: "正在处理…", results: [text], buttons: ["刷新"], skills: null },
-    between: { status: "正在处理…", results: [text], buttons: ["刷新"], skills: null },
+    shown: { status: "正在处理…", results: [text], buttons: [], skills: null },
+    between: { status: "正在处理…", results: [text], buttons: [], skills: null },
     settled: null,
   });
 });
@@ -175,45 +153,13 @@ it("shows the settled outcome, and not the kept text, when the Run settles with 
   expect(panel.shown()).toEqual({ status: null, results: [NO_RESULT_SENTENCE], buttons: [], skills: null });
 });
 
-// Reads stop when the Run settles (ADR 0109). A check of `刷新` that waited for an open check that found the
-// Run settled sends no read.
-it("sends no Run read for a check of `刷新` that waited for a check that found the Run settled", async () => {
-  const panel = await openPanel([{ status: "claimed", decision: advisory(DECISION, "先看第二句。") }, settled],
-    { held: [1] });
-  await expect.poll(() => panel.shown().results).toEqual(["先看第二句。"]);
-  await panel.press();
-  await panel.press();
-  await panel.answer(1);
-
-  await expect.poll(() => panel.shown().results).toEqual(["最后的回答。"]);
-  expect({ requested: panel.requested(), unavailable: panel.text().includes("请求结果暂不可读取") })
-    .toEqual({ requested: 2, unavailable: false });
-});
-
-// A check of `刷新` that comes while a check of the same Run is open gets the outcome of that check (ADR 0112).
-// A Run of another Project changes nothing: it is a read with no answer, which shows P1 and starts the wait.
-it("gives the outcome of an open check that found a Run of another Project to a later check of `刷新`", async () => {
-  const other = { ...settled, project_scope: { ...scope, project_id: id("fae") } };
-  const panel = await openPanel([{ status: "claimed", decision: advisory(DECISION, "先看第二句。") }, other],
-    { held: [1] });
-  await expect.poll(() => panel.shown().results).toEqual(["先看第二句。"]);
-  await panel.press();
-  await panel.press();
-  await panel.answer(1);
-
-  await expect.poll(() => panel.text().includes("无法确认请求结果，请稍后检查。")).toBe(true);
-  expect({ requested: panel.requested(), answered: panel.answered(), results: panel.shown().results,
-    unreadable: panel.text().includes("请求结果暂不可读取") })
-    .toEqual({ requested: 2, answered: 2, results: ["先看第二句。"], unreadable: false });
-});
-
 it.each(["queued", "claimed", "paused"] as const)(
-  "shows only `正在处理…` and the button `刷新` for a %s Run with no decision",
+  "shows only `正在处理…` for a %s Run with no decision",
   async (status) => {
     const panel = await openPanel([{ status, decision: absent }]);
     await expect.poll(panel.answered).toBe(1);
 
-    await expect.poll(panel.shown).toEqual({ status: "正在处理…", results: [], buttons: ["刷新"], skills: null });
+    await expect.poll(panel.shown).toEqual({ status: "正在处理…", results: [], buttons: [], skills: null });
     expect(panel.text()).not.toMatch(/请求结果待确认|结果尚未生成|检查结果/);
   },
 );
@@ -225,7 +171,7 @@ it("shows `正在处理…` before the first read of the Run answers", async () 
   panel.release(0);
   await expect.poll(panel.answered).toBe(1);
 
-  expect(before).toEqual({ status: "正在处理…", results: [], buttons: ["刷新"], skills: null });
+  expect(before).toEqual({ status: "正在处理…", results: [], buttons: [], skills: null });
 });
 
 it("names each Skill of a turn one time in one line, with no reason", async () => {

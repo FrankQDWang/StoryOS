@@ -567,7 +567,6 @@ const OPENED_PROPOSAL = runningRead("completed", { ...PROSE.decision, locations:
   opened_proposal: { kind: "present", proposal_id: PROPOSAL_1 } });
 const CANCELLED = runningRead("cancelled", { kind: "absent" });
 
-const CHECK = "button[data-assistant-inspect]";
 const CONTROL = "button[data-cancel-agent-run]";
 
 it.each([
@@ -589,14 +588,16 @@ it.each([
   });
 
 // A run control that waits for an open check of the same Run ends after the whole check, also after its Proposal
-// read, so the check does not clear the sentence of the run control.
+// read, so the check does not clear the sentence of the run control. The check is the Run read of `pageshow`.
 // A run control gets the outcome of its Run read when the panel applied the answer, with no wait for its Proposal read.
 it("gives the sentence of a run control after an open check at the answer of its Run read, before the Proposal read",
   async () => {
   const panel = await openPanel({ conversations: [], stored: RUNNING, answers: { "GET /conversations": null } });
   const heldRead = `${runRoute(RUNNING)}#2`;
   panel.hold(heldRead, PROPOSAL_READ_1);
-  await panel.click(CHECK);
+  await expect.poll(() => panel.watching()).toBe(1);
+  await pageEvent("pagehide");
+  await pageEvent("pageshow");
   await panel.click(CONTROL);
   await panel.release(heldRead);
   const beforeProposal = { status: panel.status(), opened: [...panel.opened] };
