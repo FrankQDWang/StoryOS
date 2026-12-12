@@ -731,7 +731,14 @@ it("reads a closed boundary again after a reload, and refuses a closed boundary 
     expect(await submit()).toMatchObject({ save_state: "saved", unsettled_intent_count: 0 });
     await collectEligibleJournalPayload(workspace);
     await typeRun(workspace, text, 2, 1);
-    expect((await readJournalSnapshot(workspace)).workingBoundary?.last_sequence).toBe(2);
+    const collected = await readJournalSnapshot(workspace);
+    expect([collected.workingBoundary?.last_sequence, collected.workingBoundary !== undefined
+      && "collection_fence_id" in collected.workingBoundary]).toEqual([2, true]);
+    // A boundary has one kind: a collected boundary that also says closed_group is refused.
+    await write("metadata", { key, value: { ...collected.workingBoundary, closed_group: true } });
+    const mixed = await readJournalSnapshot(workspace).then(() => "read", (error: Error) => error.message);
+    await write("metadata", { key, value: collected.workingBoundary });
+    expect([mixed, await readJournalSnapshot(workspace)]).toEqual(["Journal working boundary is corrupt", collected]);
     expect(unexpected).toEqual([]);
   } finally {
     workspace.database.close();
