@@ -1,5 +1,7 @@
 use storyos_application::{CreateAgentRunError, ProjectScope};
-use storyos_core::{OpenBlockProposal, ProposalCandidateTarget, open_block_proposal};
+use storyos_core::{
+    OpenBlockProposal, ProposalCandidateTarget, ProposalOperationKind, open_block_proposal,
+};
 
 pub(crate) struct CandidateTarget {
     pub block_id: String,
@@ -48,7 +50,8 @@ pub(crate) async fn load(
 ) -> Result<Option<CandidateTarget>, CreateAgentRunError> {
     let row = client.query_opt(
         "SELECT operation.manuscript_block_id::text, revision.base_authoritative_revision_id::text,
-                operation.candidate_text, authoritative.current_revision_id::text
+                operation.candidate_text, authoritative.current_revision_id::text,
+                operation.operation_kind
            FROM storyos.proposals AS proposal
            JOIN storyos.proposal_heads AS head USING (owner_user_id,project_id,proposal_id)
            JOIN storyos.proposal_revisions AS revision ON
@@ -78,7 +81,11 @@ pub(crate) async fn load(
         &[&scope.owner_user_id.as_ref(), &scope.project_id.as_ref(), &chapter_id,
           &target.proposal_id, &target.operation_id, &target.revision_id],
     ).await.map_err(super::create_agent_run::agent_run_database_error)?;
-    let Some(row) = row else {
+    let has_candidate = |row: &tokio_postgres::Row| {
+        ProposalOperationKind::from_code(row.get(4))
+            .is_some_and(ProposalOperationKind::has_candidate)
+    };
+    let Some(row) = row.filter(has_candidate) else {
         return Ok(None);
     };
     let loaded = CandidateTarget {

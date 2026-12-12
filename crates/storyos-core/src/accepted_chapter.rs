@@ -26,8 +26,8 @@ impl ProposalOperationKind {
             .find(|kind| kind.code() == code)
     }
 
-    /// Whether the author can edit the candidate of the Operation: a removal has no candidate
-    /// (ADR 0116).
+    /// Whether the Operation has a candidate that the author edits or a request reads: a removal
+    /// has none (ADR 0116).
     pub fn has_candidate(self) -> bool {
         self == Self::Replacement
     }

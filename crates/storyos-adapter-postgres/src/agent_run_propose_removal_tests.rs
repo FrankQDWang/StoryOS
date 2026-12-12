@@ -1,7 +1,7 @@
 //! A `propose_edit` change with the empty candidate text opens a removal Operation, and its
 //! Acceptance, Rejection, and Author Undo (ADR 0116).
 
-use serde_json::json;
+use serde_json::{Value, json};
 use storyos_application::{
     AcceptProposalInput, AuthorEditSettlementEffect, ProjectScope, ProposalReader,
     RejectProposalOperationsInput, RejectionNote,
@@ -34,6 +34,30 @@ const TOOL_LOOP: DeploymentDestination = DeploymentDestination::HostFakeToolLoop
 const REMOVE_LAST: &str = " SCRIPT:remove_last_location";
 
 /// The Proposal of the Run.
+/// The Working texts of each decision request of the Run, and of its stored record.
+async fn working_texts(admin: &Client, run_id: &str) -> Vec<Value> {
+    let rows = admin
+        .query(
+            "SELECT jsonb_build_array(
+                      jsonb_path_query_array((attempt.payload #>> '{wire,serialized_payload}')::jsonb,
+                        '$.context[*] ? (@.source_class == \"working_target\").content'),
+                      jsonb_path_query_array(manifest.payload,
+                        '$.selected[*] ? (@.source_class == \"working_target\").content'))::text
+               FROM storyos.model_attempts AS attempt
+               JOIN storyos.context_assembly_manifests AS manifest
+                 USING (owner_user_id, project_id, run_id, decision_position)
+              WHERE attempt.run_id = $1::text::uuid AND attempt.attempt_role = 'decision'
+                AND manifest.manifest_role = 'decision'
+              ORDER BY attempt.decision_position",
+            &[&run_id],
+        )
+        .await
+        .unwrap();
+    (rows.iter())
+        .map(|row| serde_json::from_str(row.get(/*idx*/ 0)).unwrap())
+        .collect()
+}
+
 async fn proposal_of(admin: &Client, run_id: &str) -> String {
     admin
         .query_one(
@@ -752,51 +776,37 @@ async fn a_removal_operation_is_no_candidate_that_the_author_or_a_run_revises() 
         let effect = store.apply_author_edit(&edit).await.unwrap().effect;
         edits.push(format!("{effect:?}"));
     }
-    // A request with a Chapter selection and the removal keeps only the Chapter selection, at
-    // the creation of the Run and after steering.
+    // A request with a Chapter selection and the removal of an earlier and of the current
+    // Revision keeps only the Chapter selection, at the creation of the Run and after steering.
+    let removals = vec![removal.clone(), fixture.candidates(&admin).await[3].clone()];
     let chapter = fixture.chapter_text(0, 0);
     let help = "Help with this passage.";
-    let created = fixture
-        .admit(&store, 2, help, vec![chapter.clone(), removal.clone()])
-        .await;
+    let selected = [vec![chapter.clone()], removals.clone()].concat();
+    let created = fixture.admit(&store, 2, help, selected).await;
     complete(&store, &admin, &fixture.scope, &created).await;
     // The removal IDs with the ID of another Chapter are not a removal reference: the request
     // blocks.
     let mut misbound = json!(removal);
     misbound["chapter_id"] = json!("018f0000-0000-7001-8000-000000000d42");
     let misbound = serde_json::from_value(misbound).unwrap();
-    let blocked = fixture
-        .admit(&store, 4, help, vec![chapter.clone(), misbound])
-        .await;
+    let blocked = (fixture.admit(&store, 4, help, vec![chapter.clone(), misbound])).await;
     complete(&store, &admin, &fixture.scope, &blocked).await;
     let steered = fixture.admit(&store, 3, help, vec![chapter.clone()]).await;
-    let input = steering(
-        &store,
-        &fixture.scope,
-        0xd4e0,
-        &steered,
-        help,
-        Some(vec![removal]),
-    )
-    .await;
-    let author = AuthorAt::new(
-        &store,
-        Moment::DuringRequest(1),
-        AuthorAction::Steer(vec![input]),
-    );
-    settle(&store, &admin, &fixture.scope, &steered, &author)
-        .await
-        .unwrap();
+    let scope = &fixture.scope;
+    let input = steering(&store, scope, 0xd4e0, &steered, help, Some(removals)).await;
+    let action = AuthorAction::Steer(vec![input]);
+    let author = AuthorAt::new(&store, Moment::DuringRequest(1), action);
+    (settle(&store, &admin, scope, &steered, &author).await).unwrap();
     let mut runs = Vec::new();
+    // The request before the steering has only the Chapter selection: a skipped reference adds
+    // no Working text to a request or to its record.
+    let chapter_only = working_texts(&admin, &steered).await[0].clone();
     for run_id in [&created, &steered] {
         let steps = step_references(&admin, run_id).await;
         runs.push((
             settled(&store, &fixture.scope, run_id).await.0,
-            steps
-                .as_array()
-                .unwrap()
-                .iter()
-                .all(|step| step[1] == json!([chapter])),
+            (steps.as_array().unwrap().iter()).all(|step| step[1] == json!([chapter])),
+            (working_texts(&admin, run_id).await.iter()).all(|step| *step == chapter_only),
         ));
     }
 
@@ -813,7 +823,7 @@ async fn a_removal_operation_is_no_candidate_that_the_author_or_a_run_revises() 
         ),
         (
             "Refused".to_owned(),
-            vec![("Completed".to_owned(), true); 2],
+            vec![("Completed".to_owned(), true, true); 2],
             (
                 ProposalOperationKind::Removal,
                 Some(3),
