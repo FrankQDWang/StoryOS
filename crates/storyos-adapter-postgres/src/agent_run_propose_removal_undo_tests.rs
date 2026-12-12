@@ -10,7 +10,7 @@ use storyos_core::{
 };
 
 use super::removal_tests::{
-    REMOVE_LAST, Selection, accept, chapter, chapter_head, proposed, read, texts,
+    REMOVE_LAST, Selection, accept, acceptance, chapter, chapter_head, proposed, read, texts,
 };
 use crate::shared_tests::agent_run_propose_edit::REVISE;
 use crate::shared_tests::agent_run_propose_edit_revise::{CandidateChange, SENTENCES};
@@ -95,6 +95,8 @@ async fn author_undo_of_an_acceptance_with_a_removal() {
         (0x6e8, "", "two_undos_replacements", 0x3168),
         (0xfa8, REMOVE_LAST, "derived_reserved", 0x31f8),
         (0x718, REMOVE_LAST, "member_missing", 0x3108),
+        (0x728, REMOVE_LAST, "other_member_missing", 0x3104),
+        (0x778, REMOVE_LAST, "members_reordered", 0x310c),
     ] {
         let (mut fixture, run_id, proposal_id) = proposed(&store, &admin, lead, script).await;
         fixture.source_run = run_id;
@@ -105,6 +107,7 @@ async fn author_undo_of_an_acceptance_with_a_removal() {
             }
             _ => Selection::Each,
         };
+        let prior = chapter_head(&admin, &fixture.chapter_id).await;
         assert!(accept(&store, &admin, &fixture, &proposal_id, first, suffix).await);
         let accepted = chapter(&store, &fixture).await;
         if case.starts_with("earlier") || case.starts_with("placement") || case.starts_with("two") {
@@ -178,14 +181,20 @@ async fn author_undo_of_an_acceptance_with_a_removal() {
             "reserved" => {
                 fixture.run(&store, &admin, 2, REVISE, Vec::new()).await;
             }
-            "member_missing" => {
-                // The prior Revision has its text, but no member row of the removed Block.
-                let removed = fixture.block(3);
-                let deleted = format!(
-                    "DELETE FROM storyos.manuscript_revision_members
-                      WHERE manuscript_block_id = '{removed}'::uuid"
+            "member_missing" | "other_member_missing" | "members_reordered" => {
+                // The prior Revision keeps its payload, but its member rows do not agree with it:
+                // no row of the removed Block 3 or of the kept Block 1, or Block 1 after Block 3.
+                let block = fixture.block(if case == "member_missing" { 3 } else { 1 });
+                let change = if case == "members_reordered" {
+                    "UPDATE storyos.manuscript_revision_members SET block_order = 1000"
+                } else {
+                    "DELETE FROM storyos.manuscript_revision_members"
+                };
+                let changed = format!(
+                    "{change} WHERE revision_id = '{prior}'::uuid
+                       AND manuscript_block_id = '{block}'::uuid"
                 );
-                run_without_foreign_keys(&admin, &deleted).await;
+                run_without_foreign_keys(&admin, &changed).await;
             }
             _ => {}
         }
@@ -396,6 +405,18 @@ async fn author_undo_of_an_acceptance_with_a_removal() {
             texts(&[(0, PROSE_CHANGE_TEXT), (1, second_text), (2, second_text)]),
             json!([edit("open", json!([[r, a], [r, a], [r, a], [x, a]]))]),
         ),
+        (
+            "other_member_missing",
+            unavailable,
+            texts(&[(0, PROSE_CHANGE_TEXT), (1, second_text), (2, second_text)]),
+            json!([edit("open", json!([[r, a], [r, a], [r, a], [x, a]]))]),
+        ),
+        (
+            "members_reordered",
+            unavailable,
+            texts(&[(0, PROSE_CHANGE_TEXT), (1, second_text), (2, second_text)]),
+            json!([edit("open", json!([[r, a], [r, a], [r, a], [x, a]]))]),
+        ),
     ]
     .map(|(case, outcome, chapter, proposals)| (case, outcome.to_owned(), chapter, proposals));
     assert_eq!(observed, expected);
@@ -543,7 +564,8 @@ async fn a_derived_proposal_of_an_ordered_proposal_can_be_accepted() {
         // The second copied Operation needs the first one.
         let out_of_order = if case == "two_copied" {
             let one = Selection::One(1);
-            Some(accept(&store, &admin, &fixture, &derived, one, suffix + 3).await)
+            let refused = acceptance(&store, &admin, &fixture, &derived, one, suffix + 3).await;
+            Some(format!("{:?}", refused.outcome))
         } else {
             None
         };
@@ -597,7 +619,7 @@ async fn a_derived_proposal_of_an_ordered_proposal_can_be_accepted() {
             "two_copied",
             vec![(Replacement, two, second.to_owned(), pending), removal],
             (two, second.to_owned(), passed, true),
-            Some(false),
+            Some("Refused(MissingRequiredDependencies)".to_owned()),
             true,
             texts(&[(0, first), (1, second), (2, second)]),
         ),
@@ -659,18 +681,21 @@ async fn a_reversal_proposal_is_placed_on_its_own_operation() {
         };
         let undone = proposals(&admin, &fixture.scope).await;
         let reversal = newest_proposal(&admin, &fixture.scope).await;
+        let placed = placement(&store, &fixture, &reversal).await;
         let each = Selection::Each;
         let applied = accept(&store, &admin, &fixture, &reversal, each, suffix + 3).await;
         observed.push((
             case,
             outcome,
             undone,
+            placed,
             applied,
             chapter(&store, &fixture).await,
         ));
     }
 
-    // The Reversal gives Block 1 its text before the second Acceptance.
+    // The Reversal is placed on Block 1 with its text before the second Acceptance, and gives
+    // Block 1 that text.
     let reversed = |text| texts(&[(1, text), (2, "Later."), (3, "Later.")]);
     let (r, p, a) = ("replacement", "pending", "applied");
     let undone = json!([
@@ -678,6 +703,7 @@ async fn a_reversal_proposal_is_placed_on_its_own_operation() {
         ["reversal", "open", [[r, p]]]
     ]);
     let applied = "Applied".to_owned();
+    let placed = |text: &str| (Some(1), text.to_owned(), Some("valid".to_owned()), true);
     assert_eq!(
         observed,
         [
@@ -685,10 +711,18 @@ async fn a_reversal_proposal_is_placed_on_its_own_operation() {
                 "head",
                 applied.clone(),
                 undone.clone(),
+                placed(SENTENCES[1]),
                 true,
                 reversed(SENTENCES[1])
             ),
-            ("prior", applied, undone, true, reversed("Earlier.")),
+            (
+                "prior",
+                applied,
+                undone,
+                placed("Earlier."),
+                true,
+                reversed("Earlier.")
+            ),
         ]
     );
 }

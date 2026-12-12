@@ -3,8 +3,8 @@
 
 use serde_json::{Value, json};
 use storyos_application::{
-    AcceptProposalInput, AuthorEditSettlementEffect, ProjectScope, ProposalReader,
-    RejectProposalOperationsInput, RejectionNote,
+    AcceptProposalInput, AcceptProposalSettlement, AuthorEditSettlementEffect, ProjectScope,
+    ProposalReader, RejectProposalOperationsInput, RejectionNote,
 };
 use storyos_core::{
     AuthorEditConflict, AuthorEditPrimitive, DeploymentDestination, PROSE_CHANGE_TEXT,
@@ -197,6 +197,19 @@ pub(super) async fn accept(
     selection: Selection,
     suffix: u16,
 ) -> bool {
+    let outcome = acceptance(store, admin, fixture, proposal_id, selection, suffix).await;
+    matches!(outcome.outcome, TransitionOutcome::Applied(_))
+}
+
+/// The settlement of an Acceptance of `selection`.
+pub(super) async fn acceptance(
+    store: &PostgresProjectReader,
+    admin: &Client,
+    fixture: &Fixture,
+    proposal_id: &str,
+    selection: Selection,
+    suffix: u16,
+) -> AcceptProposalSettlement {
     let (revision, receipt, operations, head) =
         decision_input(admin, fixture, proposal_id, selection).await;
     let input = AcceptProposalInput {
@@ -208,14 +221,10 @@ pub(super) async fn accept(
         expected_authoritative_revision_id: head,
     };
     let call = issued(store, &fixture.scope, suffix, &ACCEPT_PROPOSAL, input).await;
-    matches!(
-        store
-            .accept_proposal(&call.envelope, &call.input)
-            .await
-            .unwrap()
-            .outcome,
-        TransitionOutcome::Applied(_)
-    )
+    store
+        .accept_proposal(&call.envelope, &call.input)
+        .await
+        .unwrap()
 }
 
 /// A fixture Chapter with no Proposal, and the Proposal of one Run with `script`.

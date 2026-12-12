@@ -17,7 +17,7 @@ fn acceptance(resulting: &str, prior_evidence_usable: bool) -> UndoLatestAuthorA
             prior_evidence_usable,
             split_added_blocks: false,
             removed_blocks: false,
-            removed_block_member_missing: false,
+            prior_members_mismatch: false,
         },
     });
     command
@@ -194,8 +194,8 @@ fn a_drifted_acceptance_head_after_a_split_is_unavailable() {
 }
 
 /// ADR 0116, decision 8: an Acceptance that removed a Block compensates on the Revision of the
-/// Acceptance when the prior Revision has each removed Block, and a Reversal Proposal is not
-/// available for it.
+/// Acceptance when the members of the prior Revision agree with its payload, and a Reversal
+/// Proposal is not available for it.
 #[test]
 fn a_removal_needs_the_revision_of_the_acceptance() {
     let mut outcomes = Vec::new();
@@ -205,13 +205,13 @@ fn a_removal_needs_the_revision_of_the_acceptance() {
             kind:
                 AuthorUndoFrontierKind::ReversibleAcceptance {
                     removed_blocks,
-                    removed_block_member_missing,
+                    prior_members_mismatch,
                     ..
                 },
             ..
         }) = &mut restoring.current_author_undo_frontier
         {
-            (*removed_blocks, *removed_block_member_missing) = (removed, missing);
+            (*removed_blocks, *prior_members_mismatch) = (removed, missing);
         }
         let mut drifted = restoring.clone();
         drifted.current_head_lineage_revision_id = OTHER.to_owned();

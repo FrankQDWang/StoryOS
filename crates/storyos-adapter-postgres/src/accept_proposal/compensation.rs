@@ -62,7 +62,7 @@ impl CompensationAdapter for AcceptanceCompensation {
             current_head_revision_id,
             prior_evidence_usable: false,
             split_added_blocks,
-            removed_block_member_missing: false,
+            prior_members_mismatch: false,
             facts: None,
         };
         enrich(client, command, loaded).await.map(Some)
@@ -75,7 +75,7 @@ impl CompensationAdapter for AcceptanceCompensation {
             split_added_blocks: evidence.split_added_blocks,
             removed_blocks: (evidence.facts.as_ref())
                 .is_some_and(|facts| !facts.removed_block_ids.is_empty()),
-            removed_block_member_missing: evidence.removed_block_member_missing,
+            prior_members_mismatch: evidence.prior_members_mismatch,
         }
     }
 
@@ -193,8 +193,9 @@ pub(crate) struct LoadedAcceptance {
     /// The resulting Revision has a Block that the prior Revision does not have: the split of the
     /// accepted candidate added it (ADR 0106).
     split_added_blocks: bool,
-    /// A removed Block of the Acceptance has no member row in the prior Revision (ADR 0116).
-    removed_block_member_missing: bool,
+    /// The Acceptance removed a Block, and the ordered member Blocks of the prior Revision are not
+    /// the ordered Blocks of its payload (ADR 0116).
+    prior_members_mismatch: bool,
     prior_payload_present: bool,
     facts: Option<AcceptanceFacts>,
 }
@@ -328,44 +329,46 @@ async fn enrich(
         current_payload,
     )
     .await?;
-    loaded.removed_block_member_missing =
-        removed_block_member_missing(client, command, &loaded, &facts.removed_block_ids).await?;
+    loaded.prior_members_mismatch =
+        prior_members_mismatch(client, command, &loaded, &facts.removed_block_ids).await?;
     loaded.facts = Some(facts);
     Ok(loaded)
 }
 
-/// Whether a removed Block has no member row in the prior Revision. An Acceptance with no removal
-/// reads nothing.
-async fn removed_block_member_missing(
+/// Whether the ordered member Blocks of the prior Revision are not the ordered Blocks of its
+/// stored payload. Only an Acceptance with a removal and a loaded prior payload reads them.
+async fn prior_members_mismatch(
     client: &crate::statement_cache::Client,
     command: &UndoRequest,
     loaded: &LoadedAcceptance,
     removed_block_ids: &[String],
 ) -> Result<bool, ProjectCommandError> {
-    if removed_block_ids.is_empty() {
+    if removed_block_ids.is_empty() || !loaded.prior_payload_present {
         return Ok(false);
     }
-    let row = client
-        .query_one(
-            "SELECT EXISTS (
-               SELECT 1 FROM unnest($5::text[]::uuid[]) AS removed(block_id)
-                WHERE NOT EXISTS (
-                  SELECT 1 FROM storyos.manuscript_revision_members AS member
-                   WHERE (member.owner_user_id, member.project_id, member.manuscript_object_id,
-                          member.revision_id, member.manuscript_block_id) =
-                         ($1::text::uuid, $2::text::uuid, $3::text::uuid, $4::text::uuid,
-                          removed.block_id)))",
+    let members: Vec<String> = client
+        .query(
+            "SELECT manuscript_block_id::text FROM storyos.manuscript_revision_members
+              WHERE owner_user_id = $1::text::uuid AND project_id = $2::text::uuid
+                AND manuscript_object_id = $3::text::uuid AND revision_id = $4::text::uuid
+              ORDER BY block_order",
             &[
                 &command.project_scope.owner_user_id.as_ref(),
                 &command.project_scope.project_id.as_ref(),
                 &loaded.chapter_id,
                 &loaded.prior_revision_id,
-                &removed_block_ids,
             ],
         )
         .await
-        .map_err(database_error)?;
-    Ok(row.get(/*idx*/ 0))
+        .map_err(database_error)?
+        .iter()
+        .map(|row| row.get(/*idx*/ 0))
+        .collect();
+    // The Revision reader gives no Block when the members and the payload disagree.
+    Ok(
+        crate::manuscript_block::blocks_from_stored_payload(&loaded.prior_payload, &members)
+            .is_empty(),
+    )
 }
 
 async fn link_after_compensation(
