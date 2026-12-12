@@ -144,11 +144,6 @@ async function openPanel({ answers = {}, held = [] }: {
       await userEvent.click(host.querySelector("button.send-button")!);
     },
     isHeld: (route: string, count = 1) => (releases.get(route)?.length ?? 0) >= count,
-    /** Presses `刷新` when the panel shows it. */
-    refresh: async () => {
-      await expect.poll(() => host.querySelector("[data-assistant-inspect]")).not.toBeNull();
-      await act(async () => { host.querySelector<HTMLButtonElement>("[data-assistant-inspect]")!.click(); });
-    },
     /** Gives the answer of the first held request of `route`, or of the last. A later request is held again. */
     release: async (route: string, which: "first" | "last" = "first") => {
       const queue = releases.get(route)!;
@@ -196,7 +191,7 @@ it.each([
   ["no answer, waits 1 s, and then reads the Run again", () => { throw new TypeError("Failed to fetch"); }, 1_000,
     [CREATE, RUN, RUN], "无法确认请求结果，请稍后检查。"],
   ["the status 401, shows P2 and sends no more request for the Run", () => problem("authentication_required", 401),
-    60_000, [CREATE, RUN], "登录状态已过期，请刷新页面。"],
+    60_000, [CREATE, RUN], "登录状态已过期，请重新加载页面。"],
 ] as const)("after a Run read after the send that gets %s", async (_, answer, later, requests, status) => {
   const panel = await openPanel({ answers: { [RUN]: answer }, held: [CREATE] });
   await panel.send();
@@ -218,73 +213,23 @@ it.each([
 });
 
 const WATCH = `${RUN}/watch`;
-const SOURCES = `${RUN}/research-sources`;
-const P1 = "无法确认请求结果，请稍后检查。";
-const P2 = "登录状态已过期，请刷新页面。";
 const stream = (body: string) => () => new Response(body, { headers: { "content-type": "text/event-stream" } });
-/** The Activity of the admitted Run of the stored request. */
-const found = () => stream(`data: ${JSON.stringify({ event_kind: "agent_run_created", project_scope: scope,
-  correlation_id: (JSON.parse(sessionStorage.getItem(`prose_request:${OWNER}:${PROJECT}`)!) as { correlationId: string })
-    .correlationId, payload: { run_id: createFixture.effect.run_id } })}\n\n`)();
 type Panel = Awaited<ReturnType<typeof openPanel>>;
-/** Presses `刷新`, and waits until `value` of the panel is `expected`. */
-const refreshed = (value: (panel: Panel) => unknown, expected: unknown) => async (panel: Panel) => {
-  await panel.refresh();
-  await expect.poll(() => value(panel)).toBe(expected);
-};
-/** The answers and holds of each step, the steps before the admission, and the steps after it. */
-const STEPS: Record<string, { answers?: Record<string, () => Response>; held?: string[];
-  before?: (panel: Panel) => Promise<void>; after?: (panel: Panel) => Promise<unknown> }> = {
-  idle: {},
-  search: { answers: { [ACTIVITY]: stream("") }, held: [ACTIVITY],
-    before: refreshed((panel) => panel.isHeld(ACTIVITY), true), after: (panel) => panel.release(ACTIVITY) },
-  read: { answers: { [ACTIVITY]: found }, held: [RUN], before: refreshed((panel) => panel.isHeld(RUN), true),
-    after: (panel) => panel.release(RUN) },
-  open: { answers: { [ACTIVITY]: found }, before: refreshed((panel) => panel.watch.open, 1) },
-  watch: { answers: { [ACTIVITY]: found }, before: async (panel) => {
-    await refreshed(() => panel.watch.open, 1)(panel);
-    await act(async () => { panel.watch.last.send({ ...agentRunFixture, project_scope: scope,
-      run_id: createFixture.effect.run_id }); });
-    await expect.poll(() => panel.watch.last.read).toBe(true);
-  } },
-  settled: { answers: { [ACTIVITY]: found, [RUN]: () => jsonResponse({ ...agentRunFixture, project_scope: scope,
-    run_id: createFixture.effect.run_id, status: "completed" }), [SOURCES]: () => problem("resource_unavailable", 404) },
-  before: refreshed((panel) => panel.requests.includes(SOURCES), true) },
-  wait: { answers: { [ACTIVITY]: () => problem("project_store_unavailable", 503) },
-    before: refreshed((panel) => panel.view().status, P1) },
-  stop: { answers: { [ACTIVITY]: () => problem("authentication_required", 401) },
-    before: refreshed((panel) => panel.view().status, P2) },
-};
 
 // The decision after review round 3: the send starts the follow, and its admission is a request for a read in the step
-// of the follow. An admission starts no second read and no second Run Watch for a Run that the follow has. A send with
-// no answer shows P1 only while the panel has no answer of its Run.
-it.each([
-  ["idle", false, [CREATE, RUN, WATCH], null, 1],
-  ["search", false, [CREATE, ACTIVITY, RUN, WATCH], null, 1],
-  ["read", false, [CREATE, ACTIVITY, RUN, WATCH], null, 1],
-  ["open", false, [CREATE, ACTIVITY, RUN, WATCH], null, 1],
-  ["watch", false, [CREATE, ACTIVITY, RUN, WATCH], null, 1],
-  ["settled", false, [CREATE, ACTIVITY, RUN, SOURCES], null, 0],
-  ["settled", true, [CREATE, ACTIVITY, RUN, SOURCES], null, 0],
-  ["wait", false, [CREATE, ACTIVITY, RUN, WATCH], null, 1],
-  ["stop", false, [CREATE, ACTIVITY], P2, 0],
-] as const)("step × admission: %s, the acknowledgement lost: %s", async (step, lost, requests, status, open) => {
-  const { answers = {}, held = [], before, after } = STEPS[step]!;
-  const panel = await openPanel({ held: [CREATE, ...held], answers: { ...answers,
-    ...lost ? { [CREATE]: () => { throw new TypeError("Failed to fetch"); } } : {} } });
+// of the follow. An admission starts no second read and no second Run Watch.
+it("reads the admitted Run one time and opens one Run Watch at the admission of a send", async () => {
+  const panel = await openPanel({ held: [CREATE] });
   await panel.send();
   await expect.poll(() => panel.isHeld(CREATE)).toBe(true);
-  await before?.(panel);
 
   await panel.release(CREATE);
   await drained();
-  await after?.(panel);
-  await expect.poll(() => panel.requests.slice(2)).toEqual(requests);
+  await expect.poll(() => panel.requests.slice(2)).toEqual([CREATE, RUN, WATCH]);
   await drained();
 
   expect({ requests: panel.requests.slice(2), open: panel.watch.open, status: panel.view().status })
-    .toEqual({ requests, open, status });
+    .toEqual({ requests: [CREATE, RUN, WATCH], open: 1, status: null });
 });
 
 it("opens the tree read and the Challenge request at the same time", async () => {
@@ -400,7 +345,7 @@ async function openedAgain(refusal: () => Response, { answers = {}, held = [] }:
   await userEvent.click(document.querySelector("button.send-button")!);
   await expect.poll(() => panel.isHeld(CREATE)).toBe(true);
   await panel.remount();
-  await expect.poll(() => panel.view().status).toBe("请求结果仍待确认。你可以再点“刷新”，或开始新对话。");
+  await expect.poll(() => panel.view().status).toBe("请求结果仍待确认。你可以重新加载页面，或开始新对话。");
   return panel;
 }
 const lastMessage = () => [...document.querySelectorAll(".assistant-author-message")].at(-1)?.textContent;
@@ -420,7 +365,7 @@ it("shows the earlier exchange and the refusal sentence when a refusal comes aft
 
   expect({ reopened, refused, enabled: sendEnabled() }).toEqual({
     reopened: { availability: "available", dispatch: "uncertain", text: "", references: 0, exchange: true,
-      status: "请求结果仍待确认。你可以再点“刷新”，或开始新对话。", message: "Again." },
+      status: "请求结果仍待确认。你可以重新加载页面，或开始新对话。", message: "Again." },
     refused: { availability: "available", dispatch: "completed", text: "", references: 0, exchange: true,
       status: "本次请求未被接收。请检查当前章节和写作助手状态。", message: MESSAGE },
     enabled: true,
@@ -466,10 +411,11 @@ it.each([
       status, enabled });
 });
 
-// #2177: a send whose command does not arrive. `刷新` finds no Run, and the author leaves the record with `新对话`. The
-// composer still holds the message and its reference, because only an admission clears them, and the author sends it
-// again. Each send has one command.
-it("lets the author leave a send whose command got no answer after `刷新` found no Run, and send a new message",
+// #2177: a send whose command does not arrive. The search of a reload of the page finds no Run, and the author leaves
+// the record with `新对话`. The composer still holds the reference of the message, because only an admission clears
+// it, and the author sends the message again. Each send has one command.
+it("lets the author leave a send whose command got no answer after the search of a reload found no Run, and send a "
+  + "new message",
   async () => {
     const commands: unknown[] = [];
     const panel: Panel = await openPanel({ answers: {
@@ -480,6 +426,8 @@ it("lets the author leave a send whose command got no answer after `刷新` foun
       },
       [ACTIVITY]: (_, url) => url.search === `?snapshot_id=${panel.recorded()}&protocol_release=storyos.public.release.1`
         ? stream("")() : undefined,
+      [ASSISTANCE]: () => assistance("available"),
+      [SKILLS]: () => jsonResponse({ ...skillsFixture, project_scope: scope, skills: [] }),
       [`GET ${P}/conversations`]: () => jsonResponse({ ...listFixture, project_scope: scope }) } });
     const button = (selector: string) => document.querySelector<HTMLButtonElement>(selector)!;
     const exits = () => ({ newConversation: !button("[data-assistant-new-conversation]").disabled,
@@ -488,8 +436,8 @@ it("lets the author leave a send whose command got no answer after `刷新` foun
     await expect.poll(() => panel.view().status).toBe("无法确认请求结果，请稍后检查。");
     const processing = () => document.querySelector("[data-assistant-run-status]") !== null;
     const lost = { ...panel.view(), message: lastMessage(), exits: exits(), processing: processing() };
-    await panel.refresh();
-    await expect.poll(() => panel.view().status).toBe("请求结果仍待确认。你可以再点“刷新”，或开始新对话。");
+    await panel.remount();
+    await expect.poll(() => panel.view().status).toBe("请求结果仍待确认。你可以重新加载页面，或开始新对话。");
     // The panel says nothing about whether the message of a record with open exits went (#2177).
     const notFound = { ...panel.view(), message: lastMessage(), exits: exits(), processing: processing() };
     // The list of `历史对话` lets the author select a Conversation.
@@ -499,6 +447,7 @@ it("lets the author leave a send whose command got no answer after `刷新` foun
     await userEvent.click(button("[data-assistant-conversation-history]"));
     await userEvent.click(button("[data-assistant-new-conversation]"));
     const left = { ...panel.view(), message: lastMessage(), send: sendEnabled() };
+    await userEvent.type(document.querySelector("textarea")!, MESSAGE);
     await userEvent.click(button("button.send-button"));
     await expect.poll(() => panel.view().dispatch).toBe("queued");
 
@@ -507,12 +456,12 @@ it("lets the author leave a send whose command got no answer after `刷新` foun
       lost: { availability: "available", dispatch: "uncertain", text: MESSAGE, references: 1, exchange: true,
         status: "无法确认请求结果，请稍后检查。", message: MESSAGE,
         exits: { newConversation: false, history: false, send: false }, processing: true },
-      notFound: { availability: "available", dispatch: "uncertain", text: MESSAGE, references: 1, exchange: true,
-        status: "请求结果仍待确认。你可以再点“刷新”，或开始新对话。", message: MESSAGE,
+      notFound: { availability: "available", dispatch: "uncertain", text: "", references: 1, exchange: true,
+        status: "请求结果仍待确认。你可以重新加载页面，或开始新对话。", message: MESSAGE,
         exits: { newConversation: true, history: true, send: false }, processing: false },
       listed: true,
-      left: { availability: "available", dispatch: "idle", text: MESSAGE, references: 1, exchange: false, status: null,
-        message: undefined, send: true },
+      left: { availability: "available", dispatch: "idle", text: "", references: 1, exchange: false, status: null,
+        message: undefined, send: false },
       commands: [{ kind: "new" }, { kind: "new" }], sent: [CREATE, ACTIVITY, CREATE], message: MESSAGE });
   });
 
@@ -530,11 +479,11 @@ it("searches again after a reload for a send whose command got no answer, and ke
   await expect.poll(() => panel.view().status).toBe("无法确认请求结果，请稍后检查。");
   const asked = panel.requests.length;
   await panel.remount();
-  await expect.poll(() => panel.view().status).toBe("请求结果仍待确认。你可以再点“刷新”，或开始新对话。");
+  await expect.poll(() => panel.view().status).toBe("请求结果仍待确认。你可以重新加载页面，或开始新对话。");
 
   expect({ view: { ...panel.view(), message: lastMessage() }, searched: panel.requests.slice(asked)
     .filter((route) => route === ACTIVITY) }).toEqual({
     view: { availability: "available", dispatch: "uncertain", text: "", references: 1, exchange: true,
-      status: "请求结果仍待确认。你可以再点“刷新”，或开始新对话。", message: MESSAGE },
+      status: "请求结果仍待确认。你可以重新加载页面，或开始新对话。", message: MESSAGE },
     searched: [ACTIVITY] });
 });
