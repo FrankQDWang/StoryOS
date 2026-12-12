@@ -4,4 +4,4 @@ The lifetime history of the Local Edit Journal entered each input read, so a lon
 
 ## Consequences
 
-- A settled group that the collection does not take leaves with the next collected group only when the Journal proves that no later work needs it. A conflicted or refused group, a `no_effect` group that the Journal does not prove, and each group after it stay in the working set, because they can hold author text that did not save.
+- A settled group that the collection does not take leaves only when the Journal proves that no later work needs it. ADR 0118 gives where the retired prefix can end. A conflicted or refused group, a `no_effect` group that the Journal does not prove, and each group after it stay in the working set, because they can hold author text that did not save.
