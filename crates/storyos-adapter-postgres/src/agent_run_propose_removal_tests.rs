@@ -31,6 +31,7 @@ use crate::shared_tests::model_gateway::{Admission, queued_run_offering};
 use crate::statement_cache::Client;
 
 const TOOL_LOOP: DeploymentDestination = DeploymentDestination::HostFakeToolLoop;
+const REMOVE_LAST: &str = " SCRIPT:remove_last_location";
 
 /// The Proposal of the Run.
 async fn proposal_of(admin: &Client, run_id: &str) -> String {
@@ -246,7 +247,7 @@ async fn an_empty_candidate_text_opens_a_removal_operation_of_its_block() {
             "none",
             (0..4).map(removal).collect(),
         ),
-        (0x278, " SCRIPT:remove_last_location", "none", mixed.clone()),
+        (0x278, REMOVE_LAST, "none", mixed.clone()),
         (
             0x370,
             " Change them as a bundle. SCRIPT:remove_last_location",
@@ -384,18 +385,8 @@ async fn the_acceptance_of_a_removal_removes_the_block_and_a_rejection_keeps_it(
     let (store, admin) = stores().await;
     let mut observed = Vec::new();
     let cases = [
-        (
-            0x500,
-            " SCRIPT:remove_last_location",
-            Selection::Each,
-            0x3110,
-        ),
-        (
-            0x508,
-            " SCRIPT:remove_last_location",
-            Selection::Removals,
-            0x3111,
-        ),
+        (0x500, REMOVE_LAST, Selection::Each, 0x3110),
+        (0x508, REMOVE_LAST, Selection::Removals, 0x3111),
         (0x550, " SCRIPT:remove_locations", Selection::Each, 0x3112),
     ];
     for (lead, script, selection, suffix) in cases {
@@ -416,25 +407,15 @@ async fn the_acceptance_of_a_removal_removes_the_block_and_a_rejection_keeps_it(
         proposed(&store, &admin, 0xd48, " SCRIPT:remove_locations").await;
     let mut one_at_a_time = Vec::new();
     for (index, suffix) in (0..4).zip(0x3150..) {
-        one_at_a_time.push(
-            accept(
-                &store,
-                &admin,
-                &fixture,
-                &proposal_id,
-                Selection::One(index),
-                suffix,
-            )
-            .await,
-        );
+        let one = Selection::One(index);
+        one_at_a_time.push(accept(&store, &admin, &fixture, &proposal_id, one, suffix).await);
     }
     let last_texts: Vec<String> = chapter(&store, &fixture)
         .await
         .into_iter()
         .map(|(_, text)| text)
         .collect();
-    let (fixture, _, proposal_id) =
-        proposed(&store, &admin, 0x558, " SCRIPT:remove_last_location").await;
+    let (fixture, _, proposal_id) = proposed(&store, &admin, 0x558, REMOVE_LAST).await;
     let (revision, _, operations, head) =
         decision_input(&admin, &fixture, &proposal_id, Selection::Removals).await;
     let input = RejectProposalOperationsInput {
@@ -582,7 +563,8 @@ async fn the_acceptance_of_the_removal_of_the_only_block_keeps_it_with_empty_tex
 
 /// Author Undo of an Acceptance of a Proposal with an applied removal is unavailable in this
 /// change (ADR 0116): on the Revision of the Acceptance, after another Head move, and for a later
-/// Acceptance of a replacement. It keeps the Chapter and opens no Proposal.
+/// Acceptance of a replacement. It keeps the Chapter and opens no Proposal. With no applied
+/// removal, Author Undo restores the Chapter and opens the Proposal again, as on `main`.
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
 async fn author_undo_of_an_acceptance_of_a_proposal_with_a_removal_is_unavailable() {
@@ -604,13 +586,19 @@ async fn author_undo_of_an_acceptance_of_a_proposal_with_a_removal_is_unavailabl
     };
     let mut observed = Vec::new();
     for (lead, script, case, suffix) in [
-        (0x520, " SCRIPT:remove_last_location", "own", 0x3130),
+        (0x520, REMOVE_LAST, "own", 0x3130),
         (0x528, " SCRIPT:remove_locations", "own", 0x3138),
-        (0x530, " SCRIPT:remove_last_location", "moved", 0x3140),
-        (0xaa0, " SCRIPT:remove_last_location", "later", 0x3148),
+        (0x530, REMOVE_LAST, "moved", 0x3140),
+        (0xaa0, REMOVE_LAST, "later", 0x3148),
+        (0xaa8, REMOVE_LAST, "main", 0x3158),
     ] {
         let (fixture, _, proposal_id) = proposed(&store, &admin, lead, script).await;
-        let first = [Selection::Each, Selection::Removals][usize::from(case == "later")];
+        let original = state(&fixture, &proposal_id).await;
+        let first = match case {
+            "later" => Selection::Removals,
+            "main" => Selection::One(0),
+            _ => Selection::Each,
+        };
         accept(&store, &admin, &fixture, &proposal_id, first, suffix).await;
         if case == "later" {
             let later = Selection::One(1);
@@ -633,15 +621,23 @@ async fn author_undo_of_an_acceptance_of_a_proposal_with_a_removal_is_unavailabl
             &head,
             suffix + 2,
         );
-        let outcome = undo(&store, &call.await).await.unwrap().outcome;
-        observed.push((case, outcome, state(&fixture, &proposal_id).await == before));
+        let outcome = match undo(&store, &call.await).await.unwrap().outcome {
+            TransitionOutcome::Applied(_) => "Applied".to_owned(),
+            other => format!("{other:?}"),
+        };
+        let after = state(&fixture, &proposal_id).await;
+        let restored = (&after.0, &after.2) == (&original.0, &original.2);
+        observed.push((case, outcome, after == before, restored));
     }
 
-    let unavailable =
-        || TransitionOutcome::Refused(UndoLatestAuthorActionUnavailable::SourceUnavailable);
+    let unavailable = |case| (case, "Refused(SourceUnavailable)".to_owned(), true, false);
     assert_eq!(
         observed,
-        ["own", "own", "moved", "later"].map(|case| (case, unavailable(), true))
+        ["own", "own", "moved", "later"]
+            .map(unavailable)
+            .into_iter()
+            .chain([("main", "Applied".to_owned(), false, true)])
+            .collect::<Vec<_>>()
     );
 }
 
@@ -738,7 +734,7 @@ async fn the_empty_text_of_a_candidate_is_no_removal() {
 async fn an_author_edit_of_a_block_that_a_removal_reserves_conflicts() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
-    let (fixture, _, _) = proposed(&store, &admin, 0x538, " SCRIPT:remove_last_location").await;
+    let (fixture, _, _) = proposed(&store, &admin, 0x538, REMOVE_LAST).await;
     let mut observed = Vec::new();
     // Block 3 has the removal, and Block 2 a replacement.
     for (sequence, block) in [(2, 3), (3, 2)] {
@@ -770,8 +766,7 @@ async fn an_author_edit_of_a_block_that_a_removal_reserves_conflicts() {
 async fn a_removal_operation_is_no_candidate_that_the_author_or_a_run_revises() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
-    let (mut fixture, run_id, proposal_id) =
-        proposed(&store, &admin, 0xd40, " SCRIPT:remove_last_location").await;
+    let (mut fixture, run_id, proposal_id) = proposed(&store, &admin, 0xd40, REMOVE_LAST).await;
     fixture.source_run = run_id;
     let references = fixture.candidates(&admin).await;
     let removal = references[3].clone();
