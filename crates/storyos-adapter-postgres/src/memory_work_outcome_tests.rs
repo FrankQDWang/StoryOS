@@ -165,7 +165,7 @@ async fn each_capture_reads_the_completed_runs_of_its_conversation_and_no_cancel
     let (store, admin) = stores().await;
     let (other_scope, _, other) = project(&store, &admin, "583").await;
     let (scope, chapter_id, first) = queued(&store, "580").await;
-    let input = steering(&store, &scope, 0x58fa, &first, "Keep the voice.", None).await;
+    let input = steering(&store, &scope, 0x1470, &first, "Keep the voice.", None).await;
     let author = AuthorAt::new(
         &store,
         Moment::DuringRequest(1),
@@ -184,7 +184,7 @@ async fn each_capture_reads_the_completed_runs_of_its_conversation_and_no_cancel
         .get(/*idx*/ 0);
     let conversation = existing(&conversation_id);
     let cancelled = admitted(&store, &scope, &chapter_id, "581", "取消。", conversation).await;
-    let cancel = cancellation(&store, &scope, 0x58fb, &cancelled).await;
+    let cancel = cancellation(&store, &scope, 0x1480, &cancelled).await;
     store
         .cancel_agent_run(&cancel.envelope, &cancel.input)
         .await
@@ -326,7 +326,7 @@ async fn a_new_message_during_a_capture_does_not_wait_and_the_settlement_makes_t
     let third = admitted(&store, &scope, &chapter_id, "58b", &message, conversation).await;
     complete(&store, &admin, &scope, &third).await;
     let during = due(&admin, &conversation_id).await;
-    let edit = rename(&store, &scope, 0x58fc, &chapter_id, "雨夜").await;
+    let edit = rename(&store, &scope, 0x1490, &chapter_id, "雨夜").await;
     let author = AuthorAt::new(
         &store,
         Moment::DuringRequest(1),

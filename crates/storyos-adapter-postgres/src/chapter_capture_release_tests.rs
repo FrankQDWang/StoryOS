@@ -478,7 +478,7 @@ async fn after_a_failed_capture_only_the_next_commit_sets_the_due_time_again() {
 async fn a_capture_reads_only_the_chapter_of_its_row_in_its_project() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let mut inputs = Vec::new();
-    for (lead, suffix, text) in [("897", 0x89d5, "甲。"), ("898", 0x89d8, "乙。")] {
+    for (lead, suffix, text) in [("897", 0x15c0, "甲。"), ("898", 0x15c3, "乙。")] {
         let (f, chapter_a, _) = fixture(lead, suffix, &[text]).await;
         make_chapter_due(&f.admin, &f.scope, &chapter_a, /*seconds*/ 1).await;
         let capture = started(f.store.claim_due_memory_work().await.unwrap());

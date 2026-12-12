@@ -32,3 +32,7 @@ scripts/dev-postgres.sh run pnpm --dir apps/web exec vitest run --project node-p
 ```
 
 Each `run` uses a new fixture and removes its database when the child exits. Run `verify-project-scope.sh` through `make check-full` only. It owns the input oracles and the file order.
+
+## Test IDs
+
+The tests share one database, so two tests must not make the same ID. `python3 scripts/verify-store-test-leads.py` reads the hex values of each test as the ID suffixes that it claims, and fails when two tests claim one suffix. Its message gives free Fixture leads. `make check-fast` runs the check.

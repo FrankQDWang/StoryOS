@@ -358,7 +358,7 @@ async fn a_growth_adds_removal_operations_and_their_acceptance_removes_the_block
     let message = format!("{REVISE} SCRIPT:grow_removal");
     let run_id = fixture.admit(&store, 2, &message, references).await;
     // A steering input with no reference moves the references after the growth.
-    let input = steering(&store, &fixture.scope, 0xd4e8, &run_id, "Go on.", None).await;
+    let input = steering(&store, &fixture.scope, 0x1460, &run_id, "Go on.", None).await;
     let author = AuthorAt::new(
         &store,
         Moment::DuringRequest(1),
@@ -523,9 +523,9 @@ async fn the_acceptance_of_a_removal_removes_the_block_and_a_rejection_keeps_it(
     let (store, admin) = stores().await;
     let mut observed = Vec::new();
     let cases = [
-        (0x500, REMOVE_LAST, Selection::Each, 0x3110),
-        (0x508, REMOVE_LAST, Selection::Removals, 0x3111),
-        (0x550, " SCRIPT:remove_locations", Selection::Each, 0x3112),
+        (0x500, REMOVE_LAST, Selection::Each, 0x15b0),
+        (0x508, REMOVE_LAST, Selection::Removals, 0x15b1),
+        (0x550, " SCRIPT:remove_locations", Selection::Each, 0x15b2),
     ];
     for (lead, script, selection, suffix) in cases {
         let (fixture, _, proposal_id) = proposed(&store, &admin, lead, script).await;
@@ -544,7 +544,7 @@ async fn the_acceptance_of_a_removal_removes_the_block_and_a_rejection_keeps_it(
     let (fixture, _, proposal_id) =
         proposed(&store, &admin, 0xd48, " SCRIPT:remove_locations").await;
     let mut one_at_a_time = Vec::new();
-    for (index, suffix) in (0..4).zip(0x3150..) {
+    for (index, suffix) in (0..4).zip(0x15d0..) {
         let one = Selection::One(index);
         one_at_a_time.push(accept(&store, &admin, &fixture, &proposal_id, one, suffix).await);
     }
@@ -920,7 +920,7 @@ async fn a_removal_operation_is_no_candidate_that_the_author_or_a_run_revises() 
     complete(&store, &admin, &fixture.scope, &blocked).await;
     let steered = fixture.admit(&store, 3, help, vec![chapter.clone()]).await;
     let scope = &fixture.scope;
-    let input = steering(&store, scope, 0xd4e0, &steered, help, Some(removals)).await;
+    let input = steering(&store, scope, 0x1450, &steered, help, Some(removals)).await;
     let action = AuthorAction::Steer(vec![input]);
     let author = AuthorAt::new(&store, Moment::DuringRequest(1), action);
     (settle(&store, &admin, scope, &steered, &author).await).unwrap();

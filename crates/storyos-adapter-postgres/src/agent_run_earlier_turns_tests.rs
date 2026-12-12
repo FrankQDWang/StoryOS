@@ -162,7 +162,7 @@ async fn a_full_input_with_no_prior_response_sends_the_earlier_turn_in_exact_wor
     let (store, admin) = stores().await;
     // The first Run reads a steering input at RunStep 1 and completes with a final answer.
     let (scope, chapter_id, first) = queued(&store, "481").await;
-    let input = steering(&store, &scope, 0x48c0, &first, "Keep the voice.", None).await;
+    let input = steering(&store, &scope, 0x1430, &first, "Keep the voice.", None).await;
     let author = AuthorAt::new(
         &store,
         Moment::DuringRequest(1),

@@ -451,15 +451,15 @@ async fn a_successor_response_with_no_binding_gives_the_next_run_the_full_input(
     let cases = [
         (
             "cut",
-            ["019", "01a"],
+            ["155", "156"],
             vec![],
-            calls_stream_in("resp_019s", &[], "incomplete"),
+            calls_stream_in("resp_155s", &[], "incomplete"),
         ),
         (
             "refusal",
-            ["01b", "01c"],
-            texts("01b"),
-            refusal_stream("resp_01bs"),
+            ["157", "158"],
+            texts("157"),
+            refusal_stream("resp_157s"),
         ),
     ];
     for (case, [first_prefix, next_prefix], mut replies, successor) in cases {

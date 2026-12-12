@@ -17,6 +17,7 @@ CHECK_FAST_STEPS = scripts/verify-web-source-guards.sh; \
 	cargo run --quiet --locked -p storyos-contracts -- check; \
 	cargo metadata --no-deps --format-version 1 | python3 scripts/verify-workspace-boundaries.py; \
 	python3 scripts/verify-transaction-control-receivers.py; \
+	python3 scripts/verify-store-test-leads.py; \
 	cargo run --quiet --locked -p storyos-literal-guard -- --tracing; \
 	git diff --check "$$(git merge-base $(BASE) HEAD)" --
 CHECK_LANES = \
@@ -36,12 +37,14 @@ CHECK_LANES = \
 CHECK_STEPS = $(CHECK_FAST_STEPS); \
 	python3 scripts/review-tests.py; \
 	python3 scripts/mutation-rows-tests.py; \
+	python3 scripts/verify-store-test-leads-tests.py; \
 	python3 scripts/check-linux-package-tests.py; \
 	python3 scripts/check-lanes.py $(CHECK_LANES)
 # make check-full runs the lanes of make check and the project-scope lanes in one run of the lane runner.
 CHECK_FULL_STEPS = $(CHECK_FAST_STEPS); \
 	python3 scripts/review-tests.py; \
 	python3 scripts/mutation-rows-tests.py; \
+	python3 scripts/verify-store-test-leads-tests.py; \
 	python3 scripts/check-linux-package-tests.py; \
 	python3 scripts/check-lanes.py $(CHECK_LANES) --project-scope
 

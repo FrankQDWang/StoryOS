@@ -165,7 +165,7 @@ async fn declared_call(store: &PostgresProjectReader, base: u16) -> CommandCall<
 async fn a_command_on_the_declared_surface_settles_replays_and_rolls_back_through_the_sequence() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
-    let renamed = declared_call(&store, /*base*/ 0x2e00).await;
+    let renamed = declared_call(&store, /*base*/ 0x1200).await;
     let applied = replayed_outcome(&store, &admin, &renamed, settle_declared).await;
     let payload: String = admin
         .query_one(
@@ -179,7 +179,7 @@ async fn a_command_on_the_declared_surface_settles_replays_and_rolls_back_throug
     let unchanged = issued(
         &store,
         &renamed.envelope.project_scope,
-        /*suffix*/ 0x2e0a,
+        /*suffix*/ 0x120a,
         &UPDATE_PROJECT,
         DeclaredRename(UpdateProjectInput {
             title: renamed.input.0.title.clone(),
@@ -195,7 +195,7 @@ async fn a_command_on_the_declared_surface_settles_replays_and_rolls_back_throug
     let rolled_back = failed_then_settled(
         &store,
         &admin,
-        &declared_call(&store, /*base*/ 0x2e10).await,
+        &declared_call(&store, /*base*/ 0x1210).await,
     )
     .await;
 
