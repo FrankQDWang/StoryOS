@@ -221,8 +221,8 @@ async fn a_candidate_that_the_author_resolved_keeps_the_refusal_of_the_run() {
     let tool_loop = DeploymentDestination::HostFakeToolLoop;
     let mut observed = Vec::new();
     for (lead, suffix, decision) in [
-        (0x3f0, 0x3fe0_u16, "accept"),
-        (0x3f8, 0x3fe2, "reject"),
+        (0x3a8, 0x3fe0_u16, "accept"),
+        (0x3b8, 0x3fe2, "reject"),
         (0x6d0, 0x6de0, "withdraw"),
     ] {
         let fixture = Fixture::new(&store, &admin, lead, tool_loop.clone()).await;
