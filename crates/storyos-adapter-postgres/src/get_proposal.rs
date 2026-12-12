@@ -197,20 +197,23 @@ async fn read_operations(
              ), location AS (
                -- Each location of a settled Decision of these Runs, in both stored forms.
                SELECT item #>> '{outcome,operation_id}' AS operation_id,
-                      item #>> '{outcome,revision_id}' AS revision_id, item ->> 'explanation' AS explanation
+                      item #>> '{outcome,revision_id}' AS revision_id, item ->> 'explanation' AS explanation,
+                      attempt.decision_position, attempt.model_attempt_id, item_index
                  FROM storyos.model_attempts AS attempt,
                       jsonb_array_elements(COALESCE(attempt.payload #> '{decision,locations}', '[]'::jsonb)
                                            || COALESCE(attempt.payload #> '{proposed_edit,locations}', '[]'::jsonb))
-                        AS item
+                        WITH ORDINALITY AS located(item, item_index)
                 WHERE attempt.owner_user_id = $1::text::uuid AND attempt.project_id = $2::text::uuid
                   AND attempt.run_id IN (SELECT run_id FROM run)
                   AND attempt.dispatch_state = 'settled' AND attempt.decision_id IS NOT NULL
                   AND (attempt.payload ? 'proposed_edit' OR attempt.payload #> '{decision,locations}' IS NOT NULL)
              ), latest AS (
                -- The Decision of the Revision nearest the head: of this Proposal first, then of the other holders.
+               -- In one Revision, the later Decision of its Run and the later location of its payload.
                SELECT DISTINCT ON (location.operation_id) location.operation_id, location.explanation
                  FROM location JOIN chain ON chain.revision_id::text = location.revision_id
-                ORDER BY location.operation_id, chain.proposal_id <> $3::text::uuid, chain.depth, chain.proposal_id
+                ORDER BY location.operation_id, chain.proposal_id <> $3::text::uuid, chain.depth, chain.proposal_id,
+                         location.decision_position DESC, location.item_index DESC, location.model_attempt_id DESC
              )
              SELECT operation.operation_id::text, operation.manuscript_block_id::text, operation.resolution,
                     operation.reservation_state, operation.candidate_text, operation.operation_kind,

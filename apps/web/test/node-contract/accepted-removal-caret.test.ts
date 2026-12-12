@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { acceptedRemovalCaret } from "../../src/accepted-removal-caret.ts";
+import { acceptedRemovalCaret, reopenWithCaret } from "../../src/accepted-removal-caret.ts";
 
 const block = (id: string, text: string) => ({ manuscript_block_id: id, text });
 const [a, b, c] = [block("a", "One."), block("b", "Two two."), block("c", "Three.")];
@@ -20,4 +20,23 @@ it("gives the caret of a Block Join after an Acceptance that removed Blocks", ()
     const caret = acceptedRemovalCaret(before, after, removed);
     return [name, caret === undefined ? undefined : [caret.blockId, caret.offset]];
   })).toEqual(rows.map(({ name, caret }) => [name, caret]));
+});
+
+it("keeps the caret of an accepted removal for the next editor part only while the reopen does not fail", async () => {
+  const caret = { chapterId: "a", accepted: { blockId: "a", offset: 4 } };
+  const newer = { chapterId: "a", accepted: { blockId: "b", offset: 0 } };
+  const rows = [
+    { name: "a reopen", reopen: async () => "shown", after: caret },
+    { name: "a failed reopen", reopen: () => Promise.reject(new Error("no reopen")), after: undefined },
+    { name: "a failed reopen after a newer caret", after: newer,
+      reopen: (store: { current: unknown }) => { store.current = newer; return Promise.reject(new Error("no reopen")); } },
+  ];
+  const observed = [];
+  for (const { name, reopen } of rows) {
+    const store: { current: unknown } = { current: undefined };
+    const result = await reopenWithCaret(store, caret, () => reopen(store)).catch((error: Error) => error.message);
+    observed.push([name, result, store.current]);
+  }
+  expect(observed).toEqual([["a reopen", "shown", caret], ["a failed reopen", "no reopen", undefined],
+    ["a failed reopen after a newer caret", "no reopen", newer]]);
 });

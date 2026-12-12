@@ -26,7 +26,7 @@ import {
   selectedChapterSurface,
 } from "./chapter-navigation.ts";
 import { ArrivalNoticeSlot, type ArrivalNotice, type UnsavedArrival } from "./arrival-notice.tsx";
-import { acceptedRemovalCaret, type BlockCaret } from "./accepted-removal-caret.ts";
+import { acceptedRemovalCaret, reopenWithCaret, type BlockCaret } from "./accepted-removal-caret.ts";
 import { createArrivalInput, type ArrivalInput, type EditorSelection } from "./arrival-input.ts";
 import { chapterText, createChapterCopies, editorParagraphs, type ChapterCopies } from "./chapter-copies.ts";
 import { deleteOwnedChapter } from "./delete-chapter.ts";
@@ -419,6 +419,8 @@ function ProjectEditorView({
     caretStore.current = undefined;
     return given;
   });
+  // The caret of an accepted removal goes to one editor only: the first editor of its Chapter takes it and clears it.
+  const [acceptedCaret] = useState(() => ({ current: caret?.accepted }));
   useSyncExternalStore(handOver?.subscribe ?? noChanges, () => handOver?.version());
   // The search match that this editor selects, and the search match of the latest selection of this part. A switch
   // goes to the Chapter of that match, and it gives the match to the next editor part.
@@ -1296,11 +1298,12 @@ function ProjectEditorView({
           // The editor of the new base takes the caret as after a Block Join of a removed Block (ADR 0116).
           const removalCaret = accepted?.effect.kind !== "applied" ? undefined
             : acceptedRemovalCaret(editorBlocks, accepted.effect.authoritative_revision.blocks, removed ?? []);
-          if (removalCaret !== undefined) {
-            caretStore.current = { chapterId: selectedChapter.chapter.chapter_id, accepted: removalCaret };
-          }
-          onReopened(installed ?? await (settled ? reopen() : openControlledProject({ baseUrl,
-            projectId: state.project.project.project_id, fetchImpl, cryptoImpl })));
+          const given = removalCaret === undefined ? undefined
+            : { chapterId: selectedChapter.chapter.chapter_id, accepted: removalCaret };
+          await reopenWithCaret(caretStore, given, async () => {
+            onReopened(installed ?? await (settled ? reopen() : openControlledProject({ baseUrl,
+              projectId: state.project.project.project_id, fetchImpl, cryptoImpl })));
+          });
         }}
         onUndoCurrentChapter={(chapterId) => {
           // An Undo of a chapter switch moves the editor back to the earlier Current Chapter.
@@ -1310,7 +1313,8 @@ function ProjectEditorView({
         blocks={editorBlocks}
         arrival={handOver}
         initialSelection={handOver?.selection() ?? caret?.selection}
-        acceptedCaret={handOver === undefined ? caret?.accepted : undefined}
+        acceptedCaret={handOver === undefined && selectedChapter.chapter.chapter_id === caret?.chapterId
+          ? acceptedCaret : undefined}
         onSuggestionList={handOver === undefined ? undefined : decideHandOver}
         // A Selection Reference needs saved text, so none is available while the hand-over waits.
         referenceSource={handOver !== undefined ? undefined : {

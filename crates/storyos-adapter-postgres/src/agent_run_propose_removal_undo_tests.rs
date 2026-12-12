@@ -748,8 +748,9 @@ async fn explanations(
 
 /// `getProposal` gives the explanation of the latest settled Decision that records each Operation:
 /// the call that opened it, the growth that joined it, or the revision, by the order of the
-/// Proposal Revisions and not of the Model Attempt IDs. A Derived copy has the explanation of its
-/// source Operation, and a Reversal Proposal has none. The earlier stored form
+/// Proposal Revisions and not of the Model Attempt IDs, and in one Revision by the later Decision
+/// of its Run. A Derived copy has the explanation of its source Operation, and a Reversal Proposal
+/// has none. The earlier stored form
 /// `decision.locations` gives its explanation, and a Decision with no locations gives none.
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
@@ -758,8 +759,28 @@ async fn get_proposal_gives_the_explanation_of_each_operation() {
     let (store, admin) = stores().await;
     let mut observed = Vec::new();
     // A removal opened by a call.
-    let (fixture, _, proposal_id) = proposed(&store, &admin, 0x788, REMOVE_LAST).await;
+    let (fixture, call_run, proposal_id) = proposed(&store, &admin, 0x788, REMOVE_LAST).await;
     observed.push(("call", explanations(&store, &fixture, &proposal_id).await));
+    // A later Decision of the same Run records the same Revision. Its attempt has the smaller ID.
+    let later_decision = format!(
+        "INSERT INTO storyos.model_attempts
+           SELECT owner_user_id, project_id, run_id, '00000000-0000-7000-8000-0000000000aa',
+                  destination_attempt_id, outbound_disclosure_event_id, destination_context_manifest_id,
+                  outbound_disclosure_manifest_id, wire_payload_projection_id, model_invocation_id, conversation_id, decision_id,
+                  continuation_binding_id, dispatch_state,
+                  jsonb_set(payload, '{{proposed_edit,locations}}',
+                    (SELECT jsonb_agg(jsonb_set(item, '{{explanation}}', '\"Later decision.\"'))
+                       FROM jsonb_array_elements(payload #> '{{proposed_edit,locations}}') AS item)),
+                  attempt_role, decision_position + 1000
+             FROM storyos.model_attempts
+            WHERE run_id = '{call_run}'::uuid AND payload #> '{{proposed_edit,locations}}' IS NOT NULL
+            ORDER BY decision_position DESC LIMIT 1"
+    );
+    run_without_foreign_keys(&admin, &later_decision).await;
+    observed.push((
+        "later Decision",
+        explanations(&store, &fixture, &proposal_id).await,
+    ));
     // A removal that a growth joins to a revised candidate.
     let fixture = crate::shared_tests::agent_run_propose_edit_revise::Fixture::new(
         &store, &admin, 0x7a8, TOOL_LOOP,
@@ -855,6 +876,7 @@ async fn get_proposal_gives_the_explanation_of_each_operation() {
         observed,
         [
             ("call", call.clone()),
+            ("later Decision", vec!["Later decision.".to_owned(); 4]),
             (
                 "growth",
                 vec![revised.to_owned(), joined.to_owned(), joined.to_owned()]

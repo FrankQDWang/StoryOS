@@ -4,6 +4,22 @@ type Block = { manuscript_block_id: string; text: string };
 export type BlockCaret = { blockId: string; offset: number };
 
 /**
+ * Gives `given` through `store` to the next editor part while `reopen` runs. When the reopen fails, no editor part
+ * comes, so the store forgets the caret and a later editor does not take it.
+ */
+export async function reopenWithCaret<Caret, Result>(store: { current: Caret | undefined }, given: Caret | undefined,
+  reopen: () => Promise<Result>): Promise<Result> {
+  if (given === undefined) return reopen();
+  store.current = given;
+  try {
+    return await reopen();
+  } catch (error) {
+    if (store.current === given) store.current = undefined;
+    throw error;
+  }
+}
+
+/**
  * The caret after an applied Acceptance that removed the Blocks `removed` (ADR 0116), as after a Block Join: at the
  * end of the Block before the first removed Block, also when the Acceptance split that Block into new Blocks, or at the
  * start of the first Block when no Block is before it. A removed Block that stays, the only Block of its Chapter with
