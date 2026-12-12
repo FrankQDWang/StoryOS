@@ -125,6 +125,20 @@ pub(crate) async fn persist_current_passage_assembly(
                         }
                         Err(()) => None,
                     };
+                    // The named paragraphs are context: the targets keep each open Block of the
+                    // Current Chapter (ADR 0117).
+                    let targets = targets.map(|named| match &source.chapter_revision_id {
+                        Some(revision_id) => storyos_core::with_current_chapter(
+                            storyos_core::PassageContextTarget {
+                                chapter_id: source.chapter_id.clone(),
+                                base_authoritative_revision_id: revision_id.clone(),
+                                manuscript_block_ids: (source.proposal_target_block_ids.clone())
+                                    .unwrap_or_default(),
+                            },
+                            named,
+                        ),
+                        None => named,
+                    });
                     // A request that does not resolve keeps the Current Chapter as its working
                     // text and targets, as a message with no passage request does. The model
                     // reads the message and decides what to change.

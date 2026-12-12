@@ -667,10 +667,15 @@ fn request_text(request: &CreateRequest) -> String {
     if !references.is_empty() {
         sections.push(format!("Author references:\n{}", references.join("\n\n")));
     }
-    if !request.declared_targets.is_empty() {
-        let targets = request
-            .declared_targets
-            .iter()
+    // The section lists only the Blocks of the Current Chapter. A reference and a candidate are
+    // context, and the call can still change them (ADR 0117).
+    let listed: Vec<_> = (request.declared_targets.iter())
+        .filter(|target| {
+            storyos_core::listed_target(&target.chapter_id, target.kind, &request.chapter_id)
+        })
+        .collect();
+    if !listed.is_empty() {
+        let targets = (listed.into_iter())
             .map(|target| match target.kind {
                 DeclaredTargetKind::ChapterBlock => {
                     format!("{}\n{}", block_id_mark(&target.block_id), target.block_text)

@@ -221,16 +221,21 @@ async fn full_input_too_long(
     ))
 }
 
-/// The text of each declared target that the decision request of `run` sends.
+/// The text of each declared target that the decision request of `run` lists in its section
+/// `Target blocks` (`storyos_core::listed_target`).
 async fn declared_target_texts(
     client: &crate::statement_cache::Client,
     claim: &ClaimedAgentRun,
     run: &RunPhaseRow,
 ) -> Result<Vec<String>, CompleteAgentRunError> {
+    let chapter_id = run.chapter()?;
     Ok(
-        crate::agent_run_create_dispatch::declared_targets(client, claim, run.chapter()?)
+        crate::agent_run_create_dispatch::declared_targets(client, claim, chapter_id)
             .await?
             .into_iter()
+            .filter(|target| {
+                storyos_core::listed_target(&target.chapter_id, target.kind, chapter_id)
+            })
             .map(|target| target.block_text)
             .collect(),
     )
