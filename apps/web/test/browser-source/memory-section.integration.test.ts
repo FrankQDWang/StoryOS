@@ -140,7 +140,9 @@ async function confirmDelete(number: number) {
   await expect.poll(() => actions(number).slice(0, 2)).toEqual(["确认删除", "取消"]);
   press(number, "delete-confirm");
 }
-const sectionText = () => [...section()?.querySelectorAll("p, button") ?? []].map((element) => element.textContent);
+// The sentence where the entries come from is in each state, so a test that reads the state leaves it out.
+const sectionText = () => [...section()?.querySelectorAll("p:not([data-memory-source]), button") ?? []]
+  .map((element) => element.textContent);
 
 afterEach(() => {
   for (const root of roots.splice(0)) root.unmount();
@@ -348,7 +350,7 @@ it("shows one sentence in each section for a Project with no entry", async () =>
   await settingsPage(fakeServer([listed([])]).fetchImpl);
   await expect.poll(sectionText).toEqual(["助手还没有记住任何内容。"]);
   expect(document.querySelectorAll("[data-memory-group]").length).toBe(0);
-  expect([...document.querySelectorAll("[data-character-section] :is(p, input, li)")]
+  expect([...document.querySelectorAll("[data-character-section] :is(p:not([data-character-source]), input, li)")]
     .map((element) => element.textContent)).toEqual(["助手还没有记住任何内容。"]);
 });
 
@@ -359,7 +361,7 @@ it("reads again after a failed read, and the Project Instruction section stays u
   await settingsPage(server.fetchImpl);
   await expect.poll(sectionText).toEqual(["无法读取记忆，请稍后再试。", "重新读取"]);
   // The section "人物" shows the same failure of the one read (#1793).
-  expect([...document.querySelectorAll("[data-character-section] p, [data-character-section] button")]
+  expect([...document.querySelectorAll("[data-character-section] :is(p:not([data-character-source]), button)")]
     .map((element) => element.textContent)).toEqual(["无法读取记忆，请稍后再试。", "重新读取"]);
   const field = document.querySelector<HTMLTextAreaElement>("[data-project-instruction]")!;
   expect([field.readOnly, document.querySelector<HTMLButtonElement>("[data-project-instruction-save]")?.disabled])
@@ -420,7 +422,7 @@ it("lists each character one time, and the search 搜索人物 keeps the names t
       searchFor(text);
       await expect.poll(() => (document.querySelector<HTMLInputElement>("[data-character-search]")?.value)).toBe(text);
       shown.push([text, names(), chosenName() ?? null, document.querySelector("[data-character-file] h3")?.textContent
-        ?? null, characters()!.querySelectorAll("p").length]);
+        ?? null, characters()!.querySelectorAll("p:not([data-character-source])").length]);
     }
     expect(shown).toEqual([
       ["青", ["阿青", "青石"], "阿青", "阿青", 2],
@@ -552,7 +554,8 @@ it("keeps the delete control inside the file column with a long Chapter title at
 
 it("shows 助手还没有记住任何人物。 and no search and no list for a Project with entries and no character", async () => {
   await openCharacters([entry(1, {})]);
-  await expect.poll(() => [...characters()!.querySelectorAll("p, input, li")].map((element) => element.textContent))
+  await expect.poll(() => [...characters()!.querySelectorAll("p:not([data-character-source]), input, li")]
+    .map((element) => element.textContent))
     .toEqual(["助手还没有记住任何人物。"]);
 });
 
@@ -572,6 +575,27 @@ const result = (fields: Partial<NonNullable<MemoryEntryInspect["intent"]>> = {})
   ...fields });
 const blockLines = (selector: string) => [...document.querySelectorAll(`[data-character-file] ${selector} :is(h4, p, li)`)]
   .map((line) => line.textContent);
+
+// Issue 2223: the pages stay read-only, and each page tells the author where its entries come from.
+it("shows where the entries come from directly under the heading of 记忆 and 人物, with and without entries",
+  async () => {
+    const under = () => ["memory", "character"].map((name) => {
+      const heading = document.getElementById(`${name}-heading`);
+      return [heading?.textContent, heading?.nextElementSibling?.matches(`p[data-${name}-source]`),
+        heading?.nextElementSibling?.textContent];
+    });
+    const shown = [];
+    for (const entries of [[], [entry(1, {}), character(2, "林舟")]]) {
+      for (const root of roots.splice(0)) root.unmount();
+      document.body.replaceChildren();
+      await settingsPage(fakeServer([listed(entries)]).fetchImpl);
+      await expect.poll(() => document.querySelectorAll("[data-memory-empty], [data-memory-group]").length).toBe(1);
+      shown.push([...under(), document.querySelectorAll("[data-memory-section] :is(input, textarea, select)").length]);
+    }
+    const sentence = "助手会在与你的对话和书稿中记下人物和事实；你也可以在对话中告诉助手要记住什么。";
+    const page = [["记忆", true, sentence], ["人物", true, sentence], 0];
+    expect(shown).toEqual([page, page]);
+  });
 
 it("shows 接下来想做什么 with the intent and its Chapter, and 助手还不清楚的事 with each question, with no control",
   async () => {
