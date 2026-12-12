@@ -320,8 +320,9 @@ impl Fixture {
         let row = admin
             .query_one(
                 "SELECT manuscript_block_id::text, candidate_text FROM storyos.proposal_operations
-                  WHERE operation_id = $1::text::uuid",
-                &[&target.operation_id],
+                  WHERE operation_id = $1::text::uuid
+                  ORDER BY proposal_id = $2::text::uuid DESC LIMIT 1",
+                &[&target.operation_id, &target.proposal_id],
             )
             .await
             .unwrap();

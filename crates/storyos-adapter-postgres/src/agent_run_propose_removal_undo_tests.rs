@@ -17,6 +17,7 @@ use crate::shared_tests::agent_run_propose_edit_revise::{CandidateChange, SENTEN
 use crate::shared_tests::author_edit::AUTHOR_EDIT_TEST_LOCK;
 use crate::shared_tests::command_sequence_acceptance::advance_chapter_head;
 use crate::shared_tests::command_sequence_proposal_undo_chain::undo_call;
+use crate::shared_tests::command_sequence_secondary_operation::chapter_blocks;
 use crate::shared_tests::command_sequence_support::{run_without_foreign_keys, stores};
 use crate::shared_tests::command_sequence_undo::undo;
 use crate::statement_cache::Client;
@@ -54,6 +55,7 @@ async fn author_undo_of_an_acceptance_with_a_removal() {
     let (store, admin) = stores().await;
     let mut observed = Vec::new();
     let mut readers = Vec::new();
+    let mut decided = Vec::new();
     for (lead, script, case, suffix) in [
         (0x520, REMOVE_LAST, "own", 0x3130),
         (0x528, " SCRIPT:remove_locations", "all", 0x3138),
@@ -70,17 +72,40 @@ async fn author_undo_of_an_acceptance_with_a_removal() {
         (0xf18, REMOVE_LAST, "derived", 0x3188),
         (0xac8, REMOVE_LAST, "reserved", 0x3190),
         (0xaa8, REMOVE_LAST, "main", 0x3158),
+        (
+            0x658,
+            " SCRIPT:remove_first_location",
+            "placement_own",
+            0x31d8,
+        ),
+        (
+            0x668,
+            " SCRIPT:split_first_remove_last",
+            "split_own",
+            0x31e0,
+        ),
+        (
+            0xf50,
+            " SCRIPT:split_first_remove_last",
+            "split_moved",
+            0x31e8,
+        ),
+        (0xf88, REMOVE_LAST, "two_undos", 0x31f0),
+        (0x6e8, "", "two_undos_replacements", 0x3168),
+        (0xfa8, REMOVE_LAST, "derived_reserved", 0x31f8),
     ] {
         let (mut fixture, run_id, proposal_id) = proposed(&store, &admin, lead, script).await;
         fixture.source_run = run_id;
         let first = match case {
-            "earlier" | "earlier_moved" | "derived" => Selection::Removals,
-            "placement_gone" | "main" => Selection::One(0),
+            "earlier" | "earlier_moved" | "derived" | "two_undos" => Selection::Removals,
+            "placement_gone" | "placement_own" | "main" | "two_undos_replacements" => {
+                Selection::One(0)
+            }
             _ => Selection::Each,
         };
         assert!(accept(&store, &admin, &fixture, &proposal_id, first, suffix).await);
         let accepted = chapter(&store, &fixture).await;
-        if case.starts_with("earlier") || case == "placement_gone" {
+        if case.starts_with("earlier") || case.starts_with("placement") || case.starts_with("two") {
             let later = Selection::One(1);
             assert!(accept(&store, &admin, &fixture, &proposal_id, later, suffix + 1).await);
         }
@@ -115,7 +140,28 @@ async fn author_undo_of_an_acceptance_with_a_removal() {
                     .collect();
                 head = advance_chapter_head(&admin, &head, &edited).await;
             }
-            "derived" => {
+            "split_moved" => {
+                let blocks = chapter_blocks(&store, &fixture.scope, &fixture.chapter_id).await;
+                let edited: Vec<_> = (blocks.into_iter())
+                    .map(|(block_id, _)| (block_id, "Later.".to_owned()))
+                    .collect();
+                head = advance_chapter_head(&admin, &head, &edited).await;
+            }
+            "two_undos" | "two_undos_replacements" => {
+                // The Undo of the second Acceptance opens the Proposal again in a new Revision,
+                // so the Undo of the first Acceptance derives a new Proposal.
+                let call = undo_call(
+                    &store,
+                    &admin,
+                    &fixture.scope,
+                    session.as_ref(),
+                    &head,
+                    suffix + 3,
+                );
+                undo(&store, &call.await).await.unwrap();
+                head = chapter_head(&admin, &fixture.chapter_id).await;
+            }
+            "derived" | "derived_reserved" => {
                 // As `a_drifted_acceptance_undo_places_a_derived_or_a_reversal_proposal`: a
                 // closed lineage of the Proposal derives a new Proposal.
                 let closed = format!(
@@ -123,6 +169,9 @@ async fn author_undo_of_an_acceptance_with_a_removal() {
                       WHERE proposal_id = '{proposal_id}'::uuid"
                 );
                 run_without_foreign_keys(&admin, &closed).await;
+                if case == "derived_reserved" {
+                    fixture.run(&store, &admin, 2, REVISE, Vec::new()).await;
+                }
             }
             "reserved" => {
                 fixture.run(&store, &admin, 2, REVISE, Vec::new()).await;
@@ -164,10 +213,52 @@ async fn author_undo_of_an_acceptance_with_a_removal() {
             )
             .await;
             readers.push((
+                case,
                 format!("{effect:?}"),
                 again,
                 chapter(&store, &fixture).await == accepted,
             ));
+        }
+        if case.starts_with("two") {
+            // The author decides each Operation: the Derived Proposal, then the rest of the
+            // Proposal that opened again. Both Acceptances apply.
+            let derived = newest_proposal(&admin, &fixture.scope).await;
+            let each = Selection::Each;
+            let first = accept(&store, &admin, &fixture, &derived, each, suffix + 4).await;
+            let undecided = Selection::Undecided;
+            let rest = accept(
+                &store,
+                &admin,
+                &fixture,
+                &proposal_id,
+                undecided,
+                suffix + 5,
+            )
+            .await;
+            decided.push((case, first, rest, chapter(&store, &fixture).await.len()));
+        }
+        if case == "derived" {
+            // The removal of the Derived Proposal is no candidate to edit, and its Acceptance
+            // removes the Block again.
+            let derived = newest_proposal(&admin, &fixture.scope).await;
+            fixture.expect_head(chapter_head(&admin, &fixture.chapter_id).await);
+            let removal = (fixture.candidates(&admin).await.into_iter())
+                .find(|reference| reference.candidate_target().unwrap().proposal_id == derived)
+                .unwrap();
+            let prefix = CandidateChange::Prefix("Still, ");
+            let edit = (fixture.candidate_edit(&store, &admin, &removal, 3, prefix)).await;
+            let effect = store.apply_author_edit(&edit).await.unwrap().effect;
+            let again = accept(
+                &store,
+                &admin,
+                &fixture,
+                &derived,
+                Selection::Each,
+                suffix + 4,
+            );
+            let again = again.await;
+            let removed = chapter(&store, &fixture).await.len() == 3;
+            readers.push((case, format!("{effect:?}"), again, removed));
         }
     }
 
@@ -232,15 +323,69 @@ async fn author_undo_of_an_acceptance_with_a_removal() {
                 edit("open", json!([[r, p], [r, p], [r, p]]))
             ]),
         ),
-        ("main", applied, all, reopened),
+        ("main", applied, all.clone(), reopened.clone()),
+        (
+            "placement_own",
+            applied,
+            sentences([1, 2, 3]),
+            json!([edit("open", json!([[x, a], [r, p], [r, p], [r, p]]))]),
+        ),
+        ("split_own", applied, all.clone(), reopened.clone()),
+        (
+            "split_moved",
+            unavailable,
+            [Some(0), None, Some(1), Some(2)]
+                .map(|index| (index, "Later.".to_owned()))
+                .to_vec(),
+            json!([edit("open", json!([[r, a], [r, a], [r, a], [x, a]]))]),
+        ),
+        (
+            "two_undos",
+            applied,
+            all.clone(),
+            json!([
+                edit("open", json!([[r, p], [r, p], [r, p], [x, a]])),
+                edit("open", json!([[x, p]]))
+            ]),
+        ),
+        (
+            "two_undos_replacements",
+            applied,
+            all.clone(),
+            json!([
+                edit("open", json!([[r, a], [r, p], [r, p], [r, p]])),
+                edit("open", json!([[r, p]]))
+            ]),
+        ),
+        (
+            "derived_reserved",
+            applied,
+            all,
+            json!([
+                edit("withdrawn", json!([[r, a], [r, a], [r, a], [x, a]])),
+                edit("open", json!([[r, p], [r, p], [r, p]]))
+            ]),
+        ),
     ]
     .map(|(case, outcome, chapter, proposals)| (case, outcome.to_owned(), chapter, proposals));
     assert_eq!(observed, expected);
-    // After the Undo, the reopened removal is no candidate to edit, and its second Acceptance
+    // After the Undo, the reopened or derived removal is no candidate to edit, and its Acceptance
     // removes the Block again.
     assert_eq!(
         readers,
-        [("Refused { reason: TargetMismatch }".to_owned(), true, true)]
+        ["own", "derived"].map(|case| (
+            case,
+            "Refused { reason: TargetMismatch }".to_owned(),
+            true,
+            true
+        ))
+    );
+    assert_eq!(
+        decided,
+        [
+            ("two_undos", true, true, 3),
+            ("two_undos_replacements", true, true, 4)
+        ]
     );
 }
 
@@ -360,4 +505,81 @@ async fn a_derived_proposal_of_an_ordered_proposal_can_be_accepted() {
         ),
     ];
     assert_eq!(observed, expected);
+}
+
+/// Decision 15 for a Proposal with replacements only: when the placement Block of the Proposal
+/// left the prior Revision of the Acceptance or the current Head, Author Undo that needs a
+/// Reversal Proposal is unavailable. The Chapter keeps its text, and the Proposal keeps its state.
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn a_reversal_proposal_needs_the_placement_block_also_for_replacements() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, admin) = stores().await;
+    let mut observed = Vec::new();
+    for (lead, case, suffix) in [(0xb38, "head", 0x31c0), (0xb40, "prior", 0x31c8)] {
+        let (mut fixture, run_id, proposal_id) = proposed(&store, &admin, lead, "").await;
+        fixture.source_run = run_id;
+        let later = |from: usize| {
+            (from..SENTENCES.len())
+                .map(|index| (fixture.block(index).to_owned(), "Later.".to_owned()))
+                .collect::<Vec<_>>()
+        };
+        // Operation 0 is on the placement Block 0.
+        assert!(
+            accept(
+                &store,
+                &admin,
+                &fixture,
+                &proposal_id,
+                Selection::One(0),
+                suffix
+            )
+            .await
+        );
+        if case == "prior" {
+            // The placement Block leaves before the second Acceptance.
+            let head = chapter_head(&admin, &fixture.chapter_id).await;
+            advance_chapter_head(&admin, &head, &later(1)).await;
+        }
+        let one = Selection::One(1);
+        assert!(accept(&store, &admin, &fixture, &proposal_id, one, suffix + 1).await);
+        let head = chapter_head(&admin, &fixture.chapter_id).await;
+        let head = advance_chapter_head(&admin, &head, &later(1)).await;
+        let session = fixture.writer().0;
+        let call = undo_call(
+            &store,
+            &admin,
+            &fixture.scope,
+            session.as_ref(),
+            &head,
+            suffix + 2,
+        );
+        let outcome = match undo(&store, &call.await).await.unwrap().outcome {
+            TransitionOutcome::Applied(_) => "Applied".to_owned(),
+            other => format!("{other:?}"),
+        };
+        observed.push((
+            case,
+            outcome,
+            chapter(&store, &fixture).await,
+            proposals(&admin, &fixture.scope).await,
+        ));
+    }
+
+    let later = texts(&[1, 2, 3].map(|index| (index, "Later.")));
+    let (r, p, a) = ("replacement", "pending", "applied");
+    let unchanged = json!([["block_edit", "open", [[r, a], [r, a], [r, p], [r, p]]]]);
+    let unavailable = "Refused(SourceUnavailable)".to_owned();
+    assert_eq!(
+        observed,
+        [
+            (
+                "head",
+                unavailable.clone(),
+                later.clone(),
+                unchanged.clone()
+            ),
+            ("prior", unavailable, later, unchanged),
+        ]
+    );
 }
