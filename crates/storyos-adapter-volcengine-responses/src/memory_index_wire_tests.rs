@@ -36,7 +36,8 @@ const USE_WITHOUT_INDEX: &str = "You are the writing assistant of one novel auth
     that the author selected for this request. Use the author request to decide if you change \
     the referenced text with propose_edit or only use it. A change replaces all of a block: \
     keep the text outside the references unchanged unless the author request says \
-    otherwise.\n\nDefault rules for prose. Use these rules when you write or change prose of \
+    otherwise. A change of a Chapter target block with an empty candidate_text removes that \
+    block.\n\nDefault rules for prose. Use these rules when you write or change prose of \
     the novel. They are defaults for the style of the prose. When the author request, the \
     Project instruction, or the instructions of a Skill ask for a different style, follow that \
     and not the default. When the author request or the Project instruction gives a sample \
@@ -436,7 +437,8 @@ the author.
 Author references show the exact text that the author selected for this request. Use the author \
 request to decide if you change the referenced text with propose_edit or only use it. A change \
 replaces all of a block: keep the text outside the references unchanged unless the author \
-request says otherwise.
+request says otherwise. A change of a Chapter target block with an empty candidate_text removes \
+that block.
 
 Default rules for prose. Use these rules when you write or change prose of the novel. They are \
 defaults for the style of the prose. When the author request, the Project instruction, or the \

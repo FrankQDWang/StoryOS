@@ -187,7 +187,7 @@ pub(crate) struct LoadedAcceptance {
     pub current_head_revision_id: String,
     pub prior_evidence_usable: bool,
     /// The resulting Revision has a Block that the prior Revision does not have: the split of the
-    /// accepted candidate added it (ADR 0106).
+    /// accepted candidate added it (ADR 0106). Or the Acceptance applied a removal (ADR 0116).
     split_added_blocks: bool,
     prior_payload_present: bool,
     facts: Option<AcceptanceFacts>,
@@ -202,6 +202,8 @@ struct AcceptanceFacts {
     lineage_drifted: bool,
     selected_operation_ids: Vec<String>,
     block_ids: Vec<String>,
+    /// The Blocks of the selected removal Operations.
+    removed_block_ids: Vec<String>,
 }
 
 async fn enrich(
@@ -227,6 +229,14 @@ async fn enrich(
                                  AND operation.project_id = acceptance.project_id
                                  AND operation.proposal_id = acceptance.proposal_id
                                  AND operation.operation_id = ANY (acceptance.selected_operation_ids)),
+                             ARRAY[]::text[]),
+                    COALESCE((SELECT array_agg(operation.manuscript_block_id::text)
+                                FROM storyos.proposal_operations AS operation
+                               WHERE operation.owner_user_id = acceptance.owner_user_id
+                                 AND operation.project_id = acceptance.project_id
+                                 AND operation.proposal_id = acceptance.proposal_id
+                                 AND operation.operation_id = ANY (acceptance.selected_operation_ids)
+                                 AND operation.operation_kind = 'removal'),
                              ARRAY[]::text[]),
                     current_envelope.payload_digest,
                     convert_from(current_payload.canonical_bytes, 'UTF8'),
@@ -297,10 +307,13 @@ async fn enrich(
         lineage_drifted: row.get(/*idx*/ 5),
         selected_operation_ids: row.get(/*idx*/ 6),
         block_ids: row.get(/*idx*/ 7),
+        removed_block_ids: row.get(/*idx*/ 8),
     };
-    let current_envelope = row.get::<_, Option<String>>(/*idx*/ 8);
-    let current_payload = row.get::<_, Option<String>>(/*idx*/ 9);
-    let prior_envelope = row.get::<_, Option<String>>(/*idx*/ 10);
+    // A Reversal Proposal cannot add a removed Block again (ADR 0116).
+    loaded.split_added_blocks |= !facts.removed_block_ids.is_empty();
+    let current_envelope = row.get::<_, Option<String>>(/*idx*/ 9);
+    let current_payload = row.get::<_, Option<String>>(/*idx*/ 10);
+    let prior_envelope = row.get::<_, Option<String>>(/*idx*/ 11);
     loaded.prior_evidence_usable = evidence_usable(
         client,
         command,

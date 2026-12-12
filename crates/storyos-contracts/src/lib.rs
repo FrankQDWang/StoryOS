@@ -246,8 +246,8 @@ pub use release1_proposal::{
     AcceptanceRefusalBoundary, AcceptanceRefusalInspect, AcceptanceRefusalReason,
     BlockProposalInspect, GET_PROPOSAL_METHOD, GET_PROPOSAL_PATH, GET_PROPOSAL_RESPONSE_SCHEMA_ID,
     GetProposalResponse, OptionalAcceptanceRefusalInspect, OptionalRevisionComparisonInspect,
-    OptionalValidationReceiptInspect, ProposalOperationInspect, ProposalSourceConditionInspect,
-    ProposalSourceInspect, ReplacementSpanInspect,
+    OptionalValidationReceiptInspect, ProposalOperationInspect, ProposalOperationKind,
+    ProposalSourceConditionInspect, ProposalSourceInspect, ReplacementSpanInspect,
 };
 pub use release1_readable_export::{
     EXPORT_HUMAN_READABLE_MANUSCRIPT_DIGEST_PROFILE, EXPORT_HUMAN_READABLE_MANUSCRIPT_METHOD,

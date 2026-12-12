@@ -1,7 +1,9 @@
 //! The Proposal, Operation, and Chapter facts that one Acceptance classifies.
 
 use storyos_application::{AcceptProposalInput, ProjectCommandError, ProjectScope};
-use storyos_core::{ManuscriptBlock, split_accepted_candidate};
+use storyos_core::{
+    AcceptedChange, ManuscriptBlock, ProposalOperationKind, accepted_chapter_blocks,
+};
 
 use crate::command_sequence::unavailable;
 
@@ -34,6 +36,7 @@ pub(super) struct LoadedOperation {
     manuscript_block_id: String,
     pub(super) resolution: String,
     candidate_text: String,
+    kind: ProposalOperationKind,
     pub(super) predecessor_operation_ids: Vec<String>,
 }
 
@@ -69,8 +72,7 @@ impl LoadedProposal {
         revision_matches && receipt_matches
     }
 
-    /// The Chapter after the Acceptance of `selected_ids`. The candidate of each target Block
-    /// replaces its text, and each line feed of the candidate starts a new Block (ADR 0106).
+    /// The Chapter after the Acceptance of `selected_ids` (`accepted_chapter_blocks`).
     pub(super) fn accepted_chapter(&self, selected_ids: &[String]) -> AcceptedChapter {
         let selected: std::collections::BTreeSet<&str> =
             selected_ids.iter().map(String::as_str).collect();
@@ -86,37 +88,43 @@ impl LoadedProposal {
                 split_blocks: None,
             };
         }
-        // The first selected Operation of a Block gives its text.
-        let mut candidates = std::collections::BTreeMap::new();
+        // The first selected Operation of a Block gives its change.
+        let mut changes = std::collections::BTreeMap::new();
         for operation in self
             .operations
             .iter()
             .filter(|operation| selected.contains(operation.operation_id.as_str()))
         {
-            candidates
+            changes
                 .entry(operation.manuscript_block_id.as_str())
-                .or_insert(operation.candidate_text.as_str());
+                .or_insert(match operation.kind {
+                    ProposalOperationKind::Replacement => {
+                        AcceptedChange::Replacement(operation.candidate_text.as_str())
+                    }
+                    ProposalOperationKind::Removal => AcceptedChange::Removal,
+                });
         }
-        let mut blocks = Vec::with_capacity(self.chapter_blocks.len());
-        for block in &self.chapter_blocks {
-            match candidates.get(block.manuscript_block_id.as_str()) {
-                Some(candidate) => {
-                    blocks.extend(split_accepted_candidate(block, candidate, || {
-                        uuid::Uuid::now_v7().to_string()
-                    }))
-                }
-                None => blocks.push(block.clone()),
-            }
-        }
-        let added = blocks.len() > self.chapter_blocks.len();
+        let blocks = accepted_chapter_blocks(
+            &self.chapter_blocks,
+            |block_id| changes.get(block_id).copied(),
+            || uuid::Uuid::now_v7().to_string(),
+        );
+        let members_changed = !blocks
+            .iter()
+            .map(|block| &block.manuscript_block_id)
+            .eq(self
+                .chapter_blocks
+                .iter()
+                .map(|block| &block.manuscript_block_id));
         AcceptedChapter {
             payload: crate::manuscript_block::persist_canonical_bytes(&blocks),
-            split_blocks: added.then_some(blocks),
+            split_blocks: members_changed.then_some(blocks),
         }
     }
 }
 
-/// The payload of the new Revision of an Acceptance, and its Blocks when a split added a Block.
+/// The payload of the new Revision of an Acceptance, and its Blocks when a split or a removal
+/// changed the Block members.
 pub(super) struct AcceptedChapter {
     pub(super) payload: String,
     /// `None` keeps the Block members of the expected Chapter Head.
@@ -254,7 +262,7 @@ async fn load_operations(
     let rows = client
         .query(
             "SELECT operation_id::text, manuscript_block_id::text, resolution, candidate_text,
-                    COALESCE(predecessor_operation_ids::text[], '{}')
+                    COALESCE(predecessor_operation_ids::text[], '{}'), operation_kind
                FROM storyos.proposal_operations
               WHERE owner_user_id = $1::text::uuid AND project_id = $2::text::uuid
                 AND proposal_id = $3::text::uuid
@@ -263,14 +271,17 @@ async fn load_operations(
         )
         .await
         .map_err(unavailable)?;
-    Ok(rows
-        .into_iter()
-        .map(|row| LoadedOperation {
-            operation_id: row.get(/*idx*/ 0),
-            manuscript_block_id: row.get(/*idx*/ 1),
-            resolution: row.get(/*idx*/ 2),
-            candidate_text: row.get(/*idx*/ 3),
-            predecessor_operation_ids: row.get(/*idx*/ 4),
+    rows.into_iter()
+        .map(|row| -> Result<_, ProjectCommandError> {
+            Ok(LoadedOperation {
+                operation_id: row.get(/*idx*/ 0),
+                manuscript_block_id: row.get(/*idx*/ 1),
+                resolution: row.get(/*idx*/ 2),
+                candidate_text: row.get(/*idx*/ 3),
+                predecessor_operation_ids: row.get(/*idx*/ 4),
+                kind: ProposalOperationKind::from_code(row.get(/*idx*/ 5))
+                    .ok_or_else(|| unavailable("the Proposal Operation has an unknown kind"))?,
+            })
         })
-        .collect())
+        .collect()
 }

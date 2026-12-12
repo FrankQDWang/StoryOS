@@ -37,6 +37,20 @@ impl Fixture {
         lead: u16,
         destination: DeploymentDestination,
     ) -> Self {
+        let mut fixture = Self::chapter(store, admin, lead, destination).await;
+        let message = format!("{REVISE} SCRIPT:partial_location");
+        fixture.source_run = fixture.run(store, admin, 1, &message, Vec::new()).await;
+        fixture
+    }
+
+    /// The fixture before its first Proposal: the Chapter has one Block for each sentence, and
+    /// `source_run` is empty.
+    pub(crate) async fn chapter(
+        store: &PostgresProjectReader,
+        admin: &Client,
+        lead: u16,
+        destination: DeploymentDestination,
+    ) -> Self {
         let prefix = |offset: u16| format!("{:03x}", lead + offset);
         let (scope, chapter_id, first) =
             queued_run_offering(store, &prefix(0), destination.clone(), None).await;
@@ -102,7 +116,7 @@ impl Fixture {
             .get(/*idx*/ 0);
         let blocks = blocks(admin, &head).await;
         assert_eq!(blocks.len(), SENTENCES.len());
-        let mut fixture = Self {
+        Self {
             scope,
             chapter_id,
             blocks,
@@ -110,10 +124,7 @@ impl Fixture {
             destination,
             lead,
             source_run: String::new(),
-        };
-        let message = format!("{REVISE} SCRIPT:partial_location");
-        fixture.source_run = fixture.run(store, admin, 1, &message, Vec::new()).await;
-        fixture
+        }
     }
 
     /// Admits one Run with `references` in a new Conversation, with the identities of
@@ -205,6 +216,11 @@ impl Fixture {
             storyos_application::EditorSessionId::new(editor_session_id),
             &self.head,
         )
+    }
+
+    /// Makes `head` the Chapter head that the Author Edits of the fixture expect.
+    pub(crate) fn expect_head(&mut self, head: String) {
+        self.head = head;
     }
 
     /// The id of Block `index` of the fixture head.

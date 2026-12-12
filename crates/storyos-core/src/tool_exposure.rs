@@ -229,7 +229,7 @@ impl ToolOperation {
             Self::ProposeEdit => {
                 "Proposes a change of the target blocks of the request. StoryOS validates the \
                  change and opens a Proposal that waits for the decision of the author. Give the \
-                 complete new text of each changed block."
+                 complete new text of each changed block. An empty text removes a Chapter block."
             }
             Self::SubmitResearch => crate::submit_research::DESCRIPTION,
             Self::ReadToolResult => crate::read_tool_result::DESCRIPTION,

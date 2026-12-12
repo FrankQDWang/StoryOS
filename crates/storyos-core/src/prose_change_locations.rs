@@ -45,6 +45,7 @@ pub enum ProseChangeRefusal {
     RepeatedBlock,
     /// The change names a block that is not a declared target, or not with its declared base.
     UndeclaredBlock,
+    /// The change of a pending candidate has the empty text.
     EmptyCandidate,
     EmptyExplanation,
     /// A candidate text or an explanation is above the token limit of one context item.
@@ -94,14 +95,16 @@ pub fn prose_change_refusal(
         return Some(ProseChangeRefusal::RepeatedBlock);
     }
     candidates.iter().find_map(|candidate| {
-        let declared_base = declared
+        let target = declared
             .get(&(&candidate.chapter_id, &candidate.manuscript_block_id))
-            .is_some_and(|target| {
-                target.base_revision_id == candidate.base_authoritative_revision_id
-            });
-        if !declared_base {
-            Some(ProseChangeRefusal::UndeclaredBlock)
-        } else if candidate.candidate_text.is_empty() {
+            .filter(|target| target.base_revision_id == candidate.base_authoritative_revision_id);
+        let Some(target) = target else {
+            return Some(ProseChangeRefusal::UndeclaredBlock);
+        };
+        // The empty text of a Chapter block removes it (ADR 0116). A candidate has no removal.
+        if candidate.candidate_text.is_empty()
+            && target.kind == DeclaredTargetKind::PendingCandidate
+        {
             Some(ProseChangeRefusal::EmptyCandidate)
         } else if candidate.explanation.trim().is_empty() {
             Some(ProseChangeRefusal::EmptyExplanation)

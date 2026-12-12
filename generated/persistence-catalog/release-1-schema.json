@@ -6786,6 +6786,11 @@
           "nullable": false,
           "type": "uuid"
         },
+        "operation_kind": {
+          "default": "'replacement'::text",
+          "nullable": false,
+          "type": "text"
+        },
         "owner_user_id": {
           "default": null,
           "nullable": false,
@@ -6818,9 +6823,11 @@
         }
       },
       "constraints": {
+        "proposal_operations_operation_kind_check": "CHECK ((operation_kind = ANY (ARRAY['replacement'::text, 'removal'::text])))",
         "proposal_operations_owner_user_id_project_id_manuscript_bl_fkey": "FOREIGN KEY (owner_user_id, project_id, manuscript_block_id) REFERENCES storyos.manuscript_blocks(owner_user_id, project_id, manuscript_block_id) MATCH FULL",
         "proposal_operations_owner_user_id_project_id_proposal_id_fkey": "FOREIGN KEY (owner_user_id, project_id, proposal_id) REFERENCES storyos.proposals(owner_user_id, project_id, proposal_id) MATCH FULL",
         "proposal_operations_pkey": "PRIMARY KEY (owner_user_id, project_id, proposal_id, operation_id)",
+        "proposal_operations_removal_candidate_check": "CHECK (((operation_kind = 'replacement'::text) OR (candidate_text = ''::text)))",
         "proposal_operations_reservation_state_check": "CHECK ((reservation_state = ANY (ARRAY['unresolved'::text, 'resolved'::text])))",
         "proposal_operations_resolution_check": "CHECK ((resolution = ANY (ARRAY['pending'::text, 'applied'::text, 'rejected'::text])))"
       },

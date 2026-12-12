@@ -1,4 +1,5 @@
 use storyos_application::open_proposal;
+use storyos_core::ProposalOperationKind;
 
 use super::*;
 
@@ -75,6 +76,12 @@ pub(super) async fn get_proposal(
                 .operations
                 .into_iter()
                 .map(|operation| contracts::ProposalOperationInspect {
+                    operation_kind: match operation.kind {
+                        ProposalOperationKind::Replacement => {
+                            contracts::ProposalOperationKind::Replacement
+                        }
+                        ProposalOperationKind::Removal => contracts::ProposalOperationKind::Removal,
+                    },
                     candidate_text: operation.candidate_text,
                     operation_id: operation.operation_id,
                     manuscript_block_id: operation.manuscript_block_id,

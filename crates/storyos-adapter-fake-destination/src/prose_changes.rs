@@ -41,6 +41,16 @@ fn produce_fake_prose_changes(
             first.explanation = "a".repeat(CONTEXT_ITEM_TOKEN_LIMIT as usize + 1);
         }
     }
+    // The empty candidate text removes the block (ADR 0116).
+    if author_message.ends_with("SCRIPT:remove_locations") {
+        candidates
+            .iter_mut()
+            .for_each(|candidate| candidate.candidate_text.clear());
+    } else if author_message.ends_with("SCRIPT:remove_last_location")
+        && let Some(last) = candidates.last_mut()
+    {
+        last.candidate_text.clear();
+    }
     if author_message.ends_with("SCRIPT:reverse_locations") {
         candidates.reverse();
     } else if author_message.ends_with("SCRIPT:partial_location") {
@@ -105,7 +115,8 @@ pub(crate) fn produce_fake_candidate_revision(
 }
 
 /// The other changes of a fake Proposal Growth reply (ADR 0071). `SCRIPT:grow_proposal` changes
-/// each joinable block. `SCRIPT:grow_gap` leaves out the joinable blocks next to the candidate.
+/// each joinable block, and `SCRIPT:grow_removal` removes each joinable block (ADR 0116).
+/// `SCRIPT:grow_gap` leaves out the joinable blocks next to the candidate.
 /// `SCRIPT:grow_unjoinable` changes the first Chapter block that is not joinable.
 fn produce_fake_growth(
     targets: &[DeclaredTarget],
@@ -117,8 +128,10 @@ fn produce_fake_growth(
         }
         DeclaredTargetKind::ChapterBlock | DeclaredTargetKind::PendingCandidate => false,
     };
+    let removal = author_message.ends_with("SCRIPT:grow_removal");
     let joined: Vec<&DeclaredTarget> = if author_message.ends_with("SCRIPT:grow_proposal")
         || author_message.ends_with("SCRIPT:grow_gap")
+        || removal
     {
         targets.iter().filter(joinable).collect()
     } else if author_message.ends_with("SCRIPT:grow_unjoinable") {
@@ -136,7 +149,11 @@ fn produce_fake_growth(
             chapter_id: target.chapter_id.clone(),
             manuscript_block_id: target.block_id.clone(),
             base_authoritative_revision_id: target.base_revision_id.clone(),
-            candidate_text: format!("{} Join the scene.", target.block_text),
+            candidate_text: if removal {
+                String::new()
+            } else {
+                format!("{} Join the scene.", target.block_text)
+            },
             explanation: "Join this block to the revised passage.".to_owned(),
         })
         .collect()

@@ -1,6 +1,7 @@
 //! Pure StoryOS Core classification for bounded author commands.
 
 mod accept_proposal;
+mod accepted_chapter;
 mod agent_run_control;
 mod agent_run_kind;
 mod append_proposal_generation_batch;
@@ -122,6 +123,7 @@ pub use accept_proposal::{
     ProposalSelectionIntent, accept_proposal, classify_proposal_selection,
     split_accepted_candidate,
 };
+pub use accepted_chapter::{AcceptedChange, ProposalOperationKind, accepted_chapter_blocks};
 pub use agent_run_control::{
     AgentRunStatus, CancelAgentRunConflict, CancelAgentRunNoEffect, PauseAgentRunConflict,
     PauseAgentRunNoEffect, SteerAgentRunConflict, SteerAgentRunNoEffect, SteeringReader,

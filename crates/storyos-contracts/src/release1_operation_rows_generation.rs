@@ -15,7 +15,8 @@ use crate::release1_proposal::{
     AcceptanceRefusalBoundary, AcceptanceRefusalInspect, AcceptanceRefusalReason,
     BlockProposalInspect, GET_PROPOSAL, GetProposalResponse, OptionalAcceptanceRefusalInspect,
     OptionalRevisionComparisonInspect, OptionalValidationReceiptInspect, ProposalOperationInspect,
-    ProposalSourceConditionInspect, ProposalSourceInspect, ReplacementSpanInspect,
+    ProposalOperationKind, ProposalSourceConditionInspect, ProposalSourceInspect,
+    ReplacementSpanInspect,
 };
 use crate::release1_route_catalog::{Binding, OperationCatalog, Owner};
 
@@ -45,6 +46,7 @@ pub(super) const GET_PROPOSAL_ROW: OperationRow = OperationRow {
         AcceptanceRefusalBoundary::decl,
         AcceptanceRefusalInspect::decl,
         OptionalAcceptanceRefusalInspect::decl,
+        ProposalOperationKind::decl,
         ProposalOperationInspect::decl,
         ReplacementSpanInspect::decl,
         OptionalRevisionComparisonInspect::decl,
@@ -76,6 +78,7 @@ pub(super) const GET_PROPOSAL_ROW: OperationRow = OperationRow {
             "candidate_text": "Guard the narrator voice in this passage.",
             "manuscript_block_id": "018f0000-0000-7001-8000-000000000b05",
             "operation_id": "018f0000-0000-7001-8000-000000000b04",
+            "operation_kind": "replacement",
             "reservation_state": "unresolved",
             "resolution": "pending"
           }

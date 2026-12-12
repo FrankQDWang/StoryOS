@@ -195,7 +195,8 @@ async fn current_rows(
                  ON (revision.owner_user_id, revision.project_id, revision.proposal_id, revision.revision_id)
                   = (head.owner_user_id, head.project_id, head.proposal_id, head.current_revision_id)
               WHERE revision.closure = 'open' AND operation.resolution = 'pending'
-                AND operation.reservation_state = 'unresolved'",
+                AND operation.reservation_state = 'unresolved'
+                AND operation.operation_kind = 'replacement'",
             &[
                 &claim.project_scope.owner_user_id.as_ref(),
                 &claim.project_scope.project_id.as_ref(),

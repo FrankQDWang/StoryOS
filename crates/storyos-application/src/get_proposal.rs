@@ -33,6 +33,7 @@ pub struct BlockProposalRecord {
 /// One inspectable Proposal Operation incarnation.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ProposalOperationRecord {
+    pub kind: storyos_core::ProposalOperationKind,
     pub candidate_text: String,
     pub operation_id: String,
     pub manuscript_block_id: String,

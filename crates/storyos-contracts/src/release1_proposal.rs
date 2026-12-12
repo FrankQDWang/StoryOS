@@ -148,9 +148,18 @@ pub struct ReplacementSpanInspect {
     pub candidate_text: String,
 }
 
+/// What a Proposal Operation does to its Block. A removal has the empty candidate text.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
+#[serde(rename_all = "snake_case")]
+pub enum ProposalOperationKind {
+    Replacement,
+    Removal,
+}
+
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
 #[serde(deny_unknown_fields)]
 pub struct ProposalOperationInspect {
+    pub operation_kind: ProposalOperationKind,
     pub candidate_text: String,
     pub operation_id: String,
     pub manuscript_block_id: String,

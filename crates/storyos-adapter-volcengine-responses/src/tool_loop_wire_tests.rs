@@ -123,7 +123,8 @@ async fn the_one_proposal_rule_is_between_the_growth_rule_and_the_reference_rule
     let references = "Author references show the exact text that the author selected for this \
          request. Use the author request to decide if you change the referenced text with \
          propose_edit or only use it. A change replaces all of a block: keep the text outside \
-         the references unchanged unless the author request says otherwise.";
+         the references unchanged unless the author request says otherwise. A change of a \
+         Chapter target block with an empty candidate_text removes that block.";
     let growth_at = paragraphs.iter().position(|paragraph| *paragraph == growth);
     assert_eq!(
         growth_at.map(|at| &paragraphs[at..at + 3]),
@@ -290,7 +291,7 @@ async fn the_mapping_declares_the_answer_of_finish_and_the_short_answer_after_a_
             paragraphs.contains(&answer),
         ),
         (
-            "storyos.volcengine-agent-plan.responses.create.v18",
+            "storyos.volcengine-agent-plan.responses.create.v19",
             &json!(
                 "Ends your work on the request and gives your complete final answer. Only this \
                  answer is given: the text that you write outside it is not."
@@ -365,7 +366,7 @@ async fn the_current_mapping_declares_read_tool_result_and_says_what_a_stub_is()
             &current_body["tools"][2],
         ),
         (
-            "storyos.volcengine-agent-plan.responses.create.v18",
+            "storyos.volcengine-agent-plan.responses.create.v19",
             &json!(format!(
                 "{TOOL_LOOP_INSTRUCTIONS}\n\n{}\n\n{TOOL_LOOP_RULES_INSTRUCTIONS}\n\nDefault rules for prose. Use these rules when you \
                  write or change prose of the novel. They are defaults for the style of the prose. When the author request, the \
@@ -634,5 +635,42 @@ async fn the_writing_rules_are_one_block_before_the_paragraphs_of_the_items() {
             placement(instructions(body(closing(request)).await)),
         ],
         [(1, [true; 5]), (1, [true; 5])]
+    );
+}
+
+/// ADR 0116: the declaration of `propose_edit` says that an empty text removes a Chapter block.
+#[tokio::test]
+async fn the_mapping_declares_that_an_empty_candidate_text_removes_a_chapter_block() {
+    let DestinationRequest::Create(request) =
+        create(route("http://127.0.0.1:9"), RequestAttempt::New)
+    else {
+        unreachable!("create() makes a Create request")
+    };
+    let body = body(CreateRequest {
+        tool_exposure: crate::wire::tests::research_exposure(),
+        ..request
+    })
+    .await;
+    let propose_edit = (body["tools"].as_array().unwrap().iter())
+        .find(|tool| tool["name"] == "propose_edit")
+        .unwrap();
+
+    assert_eq!(
+        (
+            &propose_edit["description"],
+            &propose_edit["parameters"]["properties"]["changes"]["items"]["properties"]["candidate_text"],
+        ),
+        (
+            &json!(
+                "Proposes a change of the target blocks of the request. StoryOS validates the \
+                 change and opens a Proposal that waits for the decision of the author. Give the \
+                 complete new text of each changed block. An empty text removes a Chapter block."
+            ),
+            &json!({
+                "type": "string",
+                "description": "The complete new text of the block. An empty text removes a \
+                                Chapter block.",
+            }),
+        )
     );
 }

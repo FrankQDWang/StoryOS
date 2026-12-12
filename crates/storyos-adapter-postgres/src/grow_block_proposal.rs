@@ -57,9 +57,9 @@ pub(crate) async fn join(
             .execute(
                 "INSERT INTO storyos.proposal_operations
                    (owner_user_id, project_id, proposal_id, operation_id, manuscript_block_id,
-                    resolution, reservation_state, candidate_text)
+                    resolution, reservation_state, candidate_text, operation_kind)
                  VALUES ($1::text::uuid, $2::text::uuid, $3::text::uuid, $4::text::uuid,
-                         $5::text::uuid, 'pending', 'unresolved', $6)",
+                         $5::text::uuid, 'pending', 'unresolved', $6, $7)",
                 &[
                     &owner,
                     &project,
@@ -67,6 +67,8 @@ pub(crate) async fn join(
                     &operation_id,
                     &change.manuscript_block_id,
                     &change.candidate_text,
+                    &storyos_core::ProposalOperationKind::of_proposed_text(&change.candidate_text)
+                        .code(),
                 ],
             )
             .await

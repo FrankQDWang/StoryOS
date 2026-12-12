@@ -34,6 +34,8 @@ pub(crate) async fn load(
             AND revision.generation = 'ready'
             AND operation.resolution='pending' AND operation.reservation_state='unresolved'
             AND operation.candidate_blocks IS NULL AND revision.candidate_blocks IS NULL
+            -- A removal Operation is never a candidate that a Run revises (ADR 0116).
+            AND operation.operation_kind = 'replacement'
             AND NOT EXISTS (SELECT 1 FROM storyos.chapter_removal_decisions AS removal
               WHERE removal.owner_user_id=proposal.owner_user_id AND removal.project_id=proposal.project_id
                 AND removal.chapter_id=proposal.chapter_id)

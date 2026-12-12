@@ -12,6 +12,10 @@ _Avoid_: Suggestion, direct write, executable extension
 A stable, independently resolvable domain change within a Proposal; dynamically calculated diff hunks are never operations. Historical applied or rejected incarnations remain frozen.
 _Avoid_: Diff hunk, visual change marker
 
+**Removal Operation**:
+A Proposal Operation that removes its Chapter block. A `propose_edit` change of a Chapter block with the exact empty candidate text opens it. Its Acceptance removes the Block from the Chapter in the same Revision and Receipt; when no Block of the Chapter stays, the first Block stays with empty text. Author Undo restores the Block while the Head Lineage Revision of the Chapter Head is the Revision of the Acceptance, and is unavailable after that ([ADR 0116](../adr/0116-let-a-proposal-operation-remove-its-block.md)).
+_Avoid_: Delete hunk, empty replacement
+
 **Proposal Growth**:
 One `propose_edit` call that revises the referenced candidate of a pending `block_edit` Proposal in one new Proposal Revision. The same Revision adds one pending Operation for each changed Joinable Block. The Proposal then has the bundle policy `atomic`. A growth writes no Proposal Anchor and no Author Action, so Author Undo does not reverse it ([ADR 0071](../adr/0071-let-the-agent-grow-a-block-proposal-over-adjacent-chapter-blocks.md), [ADR 0091](../adr/0091-replace-the-typed-reply-form-with-host-tools-and-end-each-run-with-an-explicit-finish-call.md)). Steering on the same Run then changes the Chapter reference of each joined block into a reference to its new candidate.
 _Avoid_: Proposal merge, Proposal extension, second Proposal for one passage
@@ -149,7 +153,7 @@ The exhaustive settlement of one Acceptance Attempt as Applied, Invalid, Conflic
 _Avoid_: Success boolean, exception text, accepted Proposal state, unknown as failure
 
 **Replacing Acceptance**:
-An applied Acceptance of a Proposal Revision whose base is behind the Chapter Head. The candidate replaces the current text of each selected target. Thus author text that changed in that target after the Proposal base is replaced, and Author Undo of the Acceptance restores it. The Acceptance Receipt records the Chapter Head that the Acceptance applied to and its target resolution `block_replacement`. When a target Block is not on the Chapter Head, the Acceptance is refused with `missing_target` ([ADR 0064](../adr/0064-accept-a-proposal-on-an-earlier-base-by-replacing-its-target-text.md)).
+An applied Acceptance of a Proposal Revision whose base is behind the Chapter Head. The candidate replaces the current text of each selected target, and a selected Removal Operation removes its target. Thus author text that changed in that target after the Proposal base is replaced, and Author Undo of the Acceptance restores it. The Acceptance Receipt records the Chapter Head that the Acceptance applied to and its target resolution `block_replacement`. When a target Block is not on the Chapter Head, the Acceptance is refused with `missing_target` ([ADR 0064](../adr/0064-accept-a-proposal-on-an-earlier-base-by-replacing-its-target-text.md)).
 _Avoid_: Rebase, merge, Replan, silent anchor repair
 
 **Receipt**:

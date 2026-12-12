@@ -102,7 +102,10 @@ pub fn propose_edit_parameters() -> Value {
                     "type": "object",
                     "properties": {
                         "block_id": text("The identity of one target block of the request."),
-                        "candidate_text": text("The complete new text of the block."),
+                        "candidate_text": text(
+                            "The complete new text of the block. An empty text removes a \
+                             Chapter block.",
+                        ),
                         "explanation": text("Why the change answers the author request."),
                     },
                     "required": ["block_id", "candidate_text", "explanation"],
@@ -159,7 +162,8 @@ impl ProposeEditRefusal {
             ),
             Self::Validation(Rule::EmptyCandidate) => (
                 "empty_candidate",
-                "a block change has an empty candidate text",
+                "an empty candidate text removes only a Chapter block, and this candidate waits \
+                 for the decision of the author",
             ),
             Self::Validation(Rule::EmptyExplanation) => {
                 ("empty_explanation", "a block change has no explanation")

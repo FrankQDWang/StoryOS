@@ -51,7 +51,8 @@ author.
 Author references show the exact text that the author selected for this request. Use the author \
 request to decide if you change the referenced text with propose_edit or only use it. A change \
 replaces all of a block: keep the text outside the references unchanged unless the author \
-request says otherwise.";
+request says otherwise. A change of a Chapter target block with an empty candidate_text removes \
+that block.";
 
 /// The block of the default writing rules for prose of the current mapping (ADR 0100).
 /// It follows `TOOL_LOOP_INSTRUCTIONS` in each tool-loop request.

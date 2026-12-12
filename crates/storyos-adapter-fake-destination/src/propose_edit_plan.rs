@@ -24,6 +24,10 @@
 //!   then one such call, then one call with no arguments.
 //! - `SCRIPT:incomplete`: one correct call with the incomplete stream state.
 //!
+//! With no script of this list, `SCRIPT:remove_locations` gives the empty candidate text to each
+//! changed target, and `SCRIPT:remove_last_location` to the last one: the removal of the block
+//! (ADR 0116). `SCRIPT:grow_removal` removes each joinable block of a growth.
+//!
 //! `SCRIPT:propose_block <block identity>` at the end of a message of each intent gets one call
 //! that changes the named Block with a `finish` call beside it, in the first request only.
 //!
