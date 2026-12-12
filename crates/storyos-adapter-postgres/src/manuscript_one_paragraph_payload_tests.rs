@@ -217,28 +217,38 @@ async fn one_paragraph_whose_text_is_a_manuscript_payload_reads_back_as_that_tex
     assert_eq!(observed, wanted);
 }
 
-/// An authoritative `replace_selection` has no Block identity, so an Author Edit with it does not
-/// change the stored text of a Chapter.
+/// An authoritative `replace_selection` has no Block identity. The Author Edit is refused, and the
+/// Chapter keeps its text: with four Blocks and with one paragraph.
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
-async fn an_authoritative_replace_selection_keeps_the_chapter() {
+async fn an_authoritative_replace_selection_is_refused_and_keeps_the_chapter() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
-    let lead = 0x8c8;
-    let fixture = Fixture::chapter(&store, &admin, lead, TOOL_LOOP).await;
-    let before = chapter_blocks(&store, &fixture.scope, &fixture.chapter_id).await;
-    let primitives = vec![AuthorEditPrimitive::ReplaceSelection {
-        from: 0,
-        to: 0,
-        text: "X".to_owned(),
-    }];
-    let command = edit_command(&store, (&fixture, lead), 2, primitives, (0, 0)).await;
-    let settled = store.apply_author_edit(&command).await;
-    let effect = match settled {
-        Ok(settled) => format!("{:?}", settled.effect),
-        Err(error) => format!("error: {error:?}"),
-    };
-    let after = chapter_blocks(&store, &fixture.scope, &fixture.chapter_id).await;
+    let mut observed = Vec::new();
+    let mut wanted = Vec::new();
+    for (case, lead) in [("four Blocks", 0x8c8), ("one paragraph", 0x8d8)] {
+        let fixture = if case == "four Blocks" {
+            Fixture::chapter(&store, &admin, lead, TOOL_LOOP).await
+        } else {
+            one_paragraph(&store, &admin, lead).await
+        };
+        let sequence = if case == "four Blocks" { 2 } else { 3 };
+        let before = chapter_blocks(&store, &fixture.scope, &fixture.chapter_id).await;
+        let primitives = vec![AuthorEditPrimitive::ReplaceSelection {
+            from: 0,
+            to: 0,
+            text: "X".to_owned(),
+        }];
+        let command = edit_command(&store, (&fixture, lead), sequence, primitives, (0, 0)).await;
+        let effect = match store.apply_author_edit(&command).await {
+            Ok(settled) => format!("{:?}", settled.effect),
+            Err(error) => format!("error: {error:?}"),
+        };
+        let after = chapter_blocks(&store, &fixture.scope, &fixture.chapter_id).await;
+        observed.push((case, effect, after));
+        let refused = "Refused { reason: UnsupportedIntentShape }".to_owned();
+        wanted.push((case, refused, before));
+    }
 
-    assert_eq!((effect, after), ("Refused".to_owned(), before));
+    assert_eq!(observed, wanted);
 }

@@ -1,18 +1,19 @@
 use super::*;
 
+/// An edit of the candidate text `A😀B` of the Proposal head `proposal-revision`.
 fn command() -> ApplyAuthorEdit {
     ApplyAuthorEdit {
         chapter_id: "chapter".to_owned(),
         current_authoritative_revision_id: "revision-1".to_owned(),
         current_body: "A😀B".to_owned(),
         expected_authoritative_revision_id: "revision-1".to_owned(),
-        expected_proposal_head_revision_ids: Vec::new(),
+        expected_proposal_head_revision_ids: vec!["proposal-revision".to_owned()],
         current_ownership: CurrentOwnershipFacts {
-            proposal_head_revision_ids: Vec::new(),
+            proposal_head_revision_ids: vec!["proposal-revision".to_owned()],
             unresolved_reservation_refs: Vec::new(),
         },
         target_refs: vec!["manuscript:chapter".to_owned()],
-        observed_ownership_partition: "authoritative".to_owned(),
+        observed_ownership_partition: "mixed".to_owned(),
         author_edit_units: vec![AuthorEditUnit {
             normalized_primitives: vec![AuthorEditPrimitive::ReplaceSelection {
                 from: 1,
@@ -29,12 +30,24 @@ fn command() -> ApplyAuthorEdit {
 }
 
 #[test]
-fn one_replace_selection_is_classified_as_one_authoritative_result() {
+fn one_replace_selection_revises_the_candidate() {
     assert_eq!(
         apply_author_edit(&command()),
-        TransitionOutcome::Applied(AuthorEditApplied::AuthoritativeApplied {
-            body: "A!B".to_owned()
+        TransitionOutcome::Applied(AuthorEditApplied::ProposalRevised {
+            candidate_text: "A!B".to_owned()
         })
+    );
+}
+
+#[test]
+fn an_authoritative_replace_selection_is_refused() {
+    let mut authoritative = command();
+    authoritative.expected_proposal_head_revision_ids = Vec::new();
+    authoritative.current_ownership.proposal_head_revision_ids = Vec::new();
+    authoritative.observed_ownership_partition = "authoritative".to_owned();
+    assert_eq!(
+        apply_author_edit(&authoritative),
+        TransitionOutcome::Refused(AuthorEditRefusal::UnsupportedIntentShape)
     );
 }
 
@@ -70,8 +83,8 @@ fn ordered_units_apply_against_one_transient_body() {
 
     assert_eq!(
         apply_author_edit(&batch),
-        TransitionOutcome::Applied(AuthorEditApplied::AuthoritativeApplied {
-            body: "Axy!B".to_owned()
+        TransitionOutcome::Applied(AuthorEditApplied::ProposalRevised {
+            candidate_text: "Axy!B".to_owned()
         })
     );
 }
@@ -84,7 +97,7 @@ fn invalid_later_unit_refuses_the_complete_batch() {
     let AuthorEditPrimitive::ReplaceSelection { from, to, text } =
         &mut invalid_later.normalized_primitives[0]
     else {
-        panic!("legacy command must use ReplaceSelection")
+        panic!("a candidate edit must use ReplaceSelection")
     };
     *from = 4;
     *to = 4;
@@ -114,7 +127,7 @@ fn stale_head_and_invalid_selections_fail_without_a_partial_result() {
         let AuthorEditPrimitive::ReplaceSelection { from, to, .. } =
             &mut unit.normalized_primitives[0]
         else {
-            panic!("legacy command must use ReplaceSelection")
+            panic!("a candidate edit must use ReplaceSelection")
         };
         *from = start;
         *to = end;
@@ -128,7 +141,8 @@ fn stale_head_and_invalid_selections_fail_without_a_partial_result() {
 #[test]
 fn current_proposal_fact_conflicts_with_a_stale_authoritative_observation() {
     let mut stale = command();
-    stale.current_ownership.proposal_head_revision_ids = vec!["proposal-revision".to_owned()];
+    stale.expected_proposal_head_revision_ids = Vec::new();
+    stale.observed_ownership_partition = "authoritative".to_owned();
     assert_eq!(
         apply_author_edit(&stale),
         TransitionOutcome::Conflicted(AuthorEditConflict::ProposalHeadPresent)
@@ -148,7 +162,7 @@ fn matching_proposal_heads_revise_the_candidate_without_authority() {
     let AuthorEditPrimitive::ReplaceSelection { from, to, text } =
         &mut unit.normalized_primitives[0]
     else {
-        panic!("legacy command must use ReplaceSelection")
+        panic!("a candidate edit must use ReplaceSelection")
     };
     *from = 0;
     *to = 5;
@@ -172,7 +186,7 @@ fn unchanged_content_is_a_no_effect_core_result() {
         let AuthorEditPrimitive::ReplaceSelection { from, to, text } =
             &mut unit.normalized_primitives[0]
         else {
-            panic!("legacy command must use ReplaceSelection")
+            panic!("a candidate edit must use ReplaceSelection")
         };
         *from = start;
         *to = end;
