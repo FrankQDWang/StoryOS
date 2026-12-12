@@ -16,6 +16,7 @@ export function ProjectActivityStatus({
   revisionKey,
   onUnavailable,
   onEvents,
+  place,
   stopped,
 }: {
   workspace: EditorReadyState | undefined;
@@ -25,6 +26,9 @@ export function ProjectActivityStatus({
   onUnavailable: () => void;
   /** Receives the new events of each consumed result, one time each. */
   onEvents?: ((events: readonly ProjectActivityEvent[]) => void) | undefined;
+  /** The place of this tab in the stream. It stays through the change of the editor part, and moves only when the
+   * tab gives the events. */
+  place: { current: ActivityTabPosition | undefined };
   /** True after a failed read stopped the editor, also when a later read has an answer. */
   stopped: boolean;
 }) {
@@ -33,19 +37,17 @@ export function ProjectActivityStatus({
   const onEventsRef = useRef(onEvents);
   onEventsRef.current = onEvents;
   const [result, setResult] = useState<ProjectActivitySyncResult>();
-  // The place of this tab in the stream. It moves only when the tab gives the events.
-  const tab = useRef<ActivityTabPosition>(undefined);
   useEffect(() => {
     if (workspace === undefined) return;
     const controller = new AbortController();
     void consumeOwnedProjectActivity(workspace, {
-      baseUrl, fetchImpl, signal: controller.signal, tab: tab.current,
+      baseUrl, fetchImpl, signal: controller.signal, tab: place.current,
     }).then((next) => {
       if (controller.signal.aborted) return;
       setResult(next);
       if (next.kind === "unavailable") onUnavailableRef.current();
       else {
-        tab.current = next.tab;
+        place.current = next.tab;
         onEventsRef.current?.(next.events);
       }
     }).catch(() => {

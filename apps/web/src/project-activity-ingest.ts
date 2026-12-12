@@ -139,7 +139,7 @@ const bySequence = (left: ProjectActivityEvent, right: ProjectActivityEvent) => 
 /**
  * Applies the frames of one read to the stored position. An event at or before the position is a replay: the position
  * skips it, with no compare. The result has the events of the read and of the applied held events after `after`, in
- * sequence order, up to the new position.
+ * sequence order, up to the first missing sequence.
  */
 function applyFrames(
   state: ProjectActivityIngest,
@@ -181,8 +181,14 @@ function applyFrames(
     applied.push(event);
     through += 1n;
   }
-  const events = [...[...replayed.values()].sort(bySequence), ...applied]
-    .filter((event) => BigInt(event.stream_sequence) > BigInt(after));
+  // The caller gets the contiguous run of events after `after`, so that it has each event up to the last one.
+  const events: ProjectActivityEvent[] = [];
+  for (const event of [...[...replayed.values()].sort(bySequence), ...applied]) {
+    const sequence = BigInt(event.stream_sequence);
+    if (sequence <= BigInt(after)) continue;
+    if (sequence !== BigInt(events.at(-1)?.stream_sequence ?? after) + 1n) break;
+    events.push(event);
+  }
   return {
     next: {
       replay_generation: state.replay_generation,
@@ -252,13 +258,19 @@ function ingestAfterSnapshot(
   };
 }
 
+/** Reads the stored ingest record of the Project in a transaction of the caller. */
+export async function storedProjectActivityIngest(
+  metadata: IDBObjectStore,
+  workspace: EditorWorkspace,
+): Promise<ProjectActivityIngest> {
+  return storedIngest(await requestResult(metadata.get(ingestKey(workspace.partition.project_scope))), workspace);
+}
+
 export async function readProjectActivityIngest(
   workspace: EditorWorkspace,
 ): Promise<ProjectActivityIngest> {
   const transaction = workspace.database.transaction(["metadata"], "readonly");
-  return storedIngest(await requestResult(
-    transaction.objectStore("metadata").get(ingestKey(workspace.partition.project_scope)),
-  ), workspace);
+  return storedProjectActivityIngest(transaction.objectStore("metadata"), workspace);
 }
 
 /** Stage canonical ingest state in the caller's journal installation transaction. */
@@ -326,7 +338,7 @@ export async function resyncProjectActivityFromSnapshot(workspace: EditorWorkspa
 /**
  * Applies the frames of one read. It writes the record only when the position or the held events change, or when the
  * stored record has the earlier form. `after` is the position up to which the caller has the events; the default is
- * the stored position.
+ * the stored position before the frames.
  */
 export async function ingestProjectActivityFrames(
   workspace: EditorWorkspace,

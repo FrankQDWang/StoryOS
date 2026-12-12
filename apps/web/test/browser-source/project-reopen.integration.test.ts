@@ -2147,7 +2147,7 @@ const canonicalCards = (root: HTMLElement) => screenState(root).cards.map((card)
 it.each([
   // After the Acceptance, the other Proposal of the same block has a changed base.
   { decision: "acceptance", command: ACCEPTANCE, button: "accept", revision: ACCEPTED_REVISION,
-    reads: [...OPEN_READS, PROPOSAL_READ, OTHER_READ, SESSION_READ], requests: 11, transactions: 31,
+    reads: [...OPEN_READS, PROPOSAL_READ, OTHER_READ, SESSION_READ], requests: 11, transactions: 30,
     card: `${OTHER.proposal_id}:${OTHER.candidate_text}${CHANGED_BASE}✓ 接受× 拒绝` },
   { decision: "rejection", command: REJECTION, button: "reject", revision: REVISION,
     // The Journal check of a rejection has 16 or 24 transactions, by the order of the list read and the Proposal reads,

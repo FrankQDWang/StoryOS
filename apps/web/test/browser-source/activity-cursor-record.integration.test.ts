@@ -1,21 +1,16 @@
-import { act, createElement } from "react";
-import { createRoot } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vitest";
 
 import { openEditorWorkspace } from "../../src/editor-session.ts";
 import type { ProjectActivityEvent } from "../../src/editor-types.ts";
 import { ingestProjectActivityFrames } from "../../src/project-activity-ingest.ts";
-import { ProjectActivityStatus } from "../../src/project-activity-status.tsx";
-import { consumeOwnedProjectActivity } from "../../src/project-activity-sync.ts";
+import { consumeOwnedProjectActivity, type ProjectActivitySyncResult } from "../../src/project-activity-sync.ts";
+import { ACTIVITY, arrivalServer } from "./chapter-arrival-harness.ts";
 import {
   OWNER,
   PROJECT,
-  SESSION,
   closeTrackedDatabases,
   createAppliedActivityEvent,
-  createBrowserScenario,
   deleteJournal,
-  jsonResponse,
   requireEditorReady,
   requestResult,
   trackDatabase,
@@ -23,12 +18,16 @@ import {
 
 const INGEST_KEY = `project_activity_ingest:${OWNER}:${PROJECT}`;
 const openDatabases = new Set<IDBDatabase>();
-let journalName = "";
+let server: ReturnType<typeof arrivalServer> | undefined;
 
 afterEach(async () => {
   vi.restoreAllMocks();
   closeTrackedDatabases(openDatabases);
-  await deleteJournal(journalName);
+  sessionStorage.clear();
+  const unexpected = server?.server.unexpected ?? [];
+  if (server !== undefined) await deleteJournal(server.scenario.journalName);
+  server = undefined;
+  expect(unexpected).toEqual([]);
 });
 
 const id = (lead: string, index: number) => `018f0000-0000-7001-8${lead}-${String(index).padStart(12, "0")}`;
@@ -51,40 +50,25 @@ function at(event: ProjectActivityEvent, sequence: number, kind?: "agent_run_cre
 const frame = (event: ProjectActivityEvent) => ({ id: `cursor-${event.stream_sequence}`,
   event: "storyos.project-activity", data: event });
 
-/** A Server whose Activity read gives each stored frame after the cursor of the request. */
-function activityServer(scenario: ReturnType<typeof createBrowserScenario>) {
-  const events: ProjectActivityEvent[] = [];
-  const reads: (string | null)[] = [];
-  const fetchImpl: typeof fetch = async (input, init) => {
-    const path = new URL(input instanceof Request ? input.url : input).pathname;
-    if (path.endsWith("/anti-forgery-challenges")) {
-      return jsonResponse({ nonce: "a".repeat(64), expires_at: "2026-08-13T08:05:00.000Z",
-        limit_profile_revision: "storyos.foundation.absolute.v1" });
-    }
-    if (path.endsWith("/editor-sessions")) return jsonResponse(scenario.session);
-    if (path.endsWith(`/editor-sessions/${SESSION}`)) {
-      return jsonResponse({ ...scenario.session, schema_id: "storyos.query.editor-session.response.v2" });
-    }
-    if (path.endsWith("/activity")) {
-      const lastEventId = new Headers(init?.headers).get("last-event-id");
-      reads.push(lastEventId);
-      const after = lastEventId === null ? 0 : Number(lastEventId.slice("cursor-".length));
-      return new Response(events.filter((event) => Number(event.stream_sequence) > after).map((event) =>
-        `id: ${frame(event).id}\nevent: storyos.project-activity\ndata: ${JSON.stringify(event)}\n\n`).join(""),
-      { status: 200, headers: { "content-type": "text/event-stream" } });
-    }
-    throw new Error(`unexpected fetch ${init?.method ?? "GET"} ${path}`);
-  };
-  return { events, reads, fetchImpl };
+/** The shared fake Server of the Chapter arrival tests. Its Activity read gives each event after the cursor. */
+async function startServer() {
+  server = arrivalServer();
+  await deleteJournal(server.scenario.journalName);
+  return server;
 }
 
-async function openTab(scenario: ReturnType<typeof createBrowserScenario>, fetchImpl: typeof fetch) {
+/** Opens one tab of the Project: an Editor Session on the shared Local Edit Journal. */
+async function openTab(started: ReturnType<typeof arrivalServer>) {
+  const { scenario, fetchImpl } = started;
   const workspace = await openEditorWorkspace({ baseUrl: location.origin, project: scenario.project,
     chapter: scenario.chapter, profile: scenario.profile, fetchImpl, indexedDBImpl: indexedDB, cryptoImpl: crypto });
   requireEditorReady(workspace);
   trackDatabase(workspace.database, openDatabases);
   return workspace;
 }
+
+const placeOf = (result: ProjectActivitySyncResult) => result.kind === "unavailable" ? undefined : result.tab;
+const eventsOf = (result: ProjectActivitySyncResult) => result.kind === "unavailable" ? undefined : result.events;
 
 async function storedRecord(database: IDBDatabase): Promise<unknown> {
   const stored = await requestResult(database.transaction("metadata", "readonly").objectStore("metadata")
@@ -101,90 +85,102 @@ async function putRecord(database: IDBDatabase, value: unknown): Promise<void> {
   });
 }
 
-it("gives a tab the Run event that another tab stored first, one time", async () => {
-  const scenario = createBrowserScenario();
-  journalName = scenario.journalName;
-  await deleteJournal(journalName);
-  const server = activityServer(scenario);
-  const openStatus = async () => {
-    const workspace = await openTab(scenario, server.fetchImpl);
-    const host = document.createElement("div");
-    document.body.append(host);
-    const given: string[][] = [];
-    const root = createRoot(host);
-    const read = async (revisionKey: string) => {
-      const before = server.reads.length;
-      await act(async () => {
-        root.render(createElement(ProjectActivityStatus, { workspace, baseUrl: location.origin,
-          fetchImpl: server.fetchImpl, revisionKey, onUnavailable: () => undefined, stopped: false,
-          onEvents: (events) => { given.push(events.map((event) => event.event_kind)); } }));
-      });
-      await expect.poll(() => server.reads.length > before && given.length > 0).toBe(true);
-      await expect.poll(() => host.querySelector("[data-activity-processed-through]")
-        ?.getAttribute("data-activity-processed-through")).not.toBeUndefined();
-    };
-    return { given, root, host, read };
-  };
-  const tabA = await openStatus();
-  const tabB = await openStatus();
-  const tabs = [tabA, tabB];
-  try {
-    await tabA.read("0");
-    await tabB.read("0");
-    server.events.push(at(await editEvent(1), 1, "agent_run_created"));
+// The answer of tab B is empty and comes after tab A stored a Run event. Tab B stays at its place and gets the Run
+// event at its next read.
+it("gives a tab the Run event that another tab stored while the answer of the tab was late", async () => {
+  const started = await startServer();
+  const tabA = await openTab(started);
+  const tabB = await openTab(started);
+  const options = { baseUrl: location.origin, fetchImpl: started.fetchImpl };
+  const startA = await consumeOwnedProjectActivity(tabA, options);
+  const startB = await consumeOwnedProjectActivity(tabB, options);
+  const run = at(await editEvent(1), 1, "agent_run_created");
+  started.server.holdAnswer(ACTIVITY);
+  const lateB = consumeOwnedProjectActivity(tabB, { ...options, tab: placeOf(startB) });
+  await expect.poll(() => started.server.requests.filter((name) => name === ACTIVITY).length).toBe(3);
+  started.server.activity.push(run);
 
-    await tabA.read("1");
-    await expect.poll(() => tabA.given.length).toBe(2);
-    await tabB.read("1");
-    await expect.poll(() => tabB.given.length).toBe(2);
-    await tabB.read("2");
-    await expect.poll(() => tabB.given.length).toBe(3);
+  const readA = await consumeOwnedProjectActivity(tabA, { ...options, tab: placeOf(startA) });
+  started.server.release(ACTIVITY);
+  const late = await lateB;
+  const nextB = await consumeOwnedProjectActivity(tabB, { ...options, tab: placeOf(late) });
+  const againB = await consumeOwnedProjectActivity(tabB, { ...options, tab: placeOf(nextB) });
 
-    expect({ a: tabA.given, b: tabB.given }).toEqual({
-      a: [[], ["agent_run_created"]],
-      b: [[], ["agent_run_created"], []],
-    });
-  } finally {
-    for (const tab of tabs) {
-      act(() => { tab.root.unmount(); });
-      tab.host.remove();
-    }
-  }
+  expect({ a: eventsOf(readA), late: eventsOf(late), next: eventsOf(nextB), again: eventsOf(againB),
+    place: placeOf(againB)?.position }).toEqual({ a: [run], late: [], next: [run], again: [], place: "1" });
+});
+
+// The first read of tab B starts at the stored place before its request. Tab A stores the Run event of the answer
+// first, and tab B still gets it.
+it("gives a first read the events after the stored place before its request", async () => {
+  const started = await startServer();
+  const tabA = await openTab(started);
+  const tabB = await openTab(started);
+  const options = { baseUrl: location.origin, fetchImpl: started.fetchImpl };
+  const startA = await consumeOwnedProjectActivity(tabA, options);
+  const run = at(await editEvent(1), 1, "agent_run_created");
+  started.server.activity.push(run);
+  started.server.holdAnswer(ACTIVITY);
+  const firstB = consumeOwnedProjectActivity(tabB, options);
+  await expect.poll(() => started.server.answered.length < started.server.requests.length).toBe(true);
+
+  const readA = await consumeOwnedProjectActivity(tabA, { ...options, tab: placeOf(startA) });
+  started.server.release(ACTIVITY);
+  const first = await firstB;
+
+  expect({ a: eventsOf(readA), b: eventsOf(first), place: placeOf(first)?.position })
+    .toEqual({ a: [run], b: [run], place: "1" });
+});
+
+// An answer with a missing sequence gives the tab only the events before the gap, and its cursor stays before the held
+// frame, so that a later read gives the held event again.
+it("keeps the place of a tab before a held event until the missing event comes", async () => {
+  const started = await startServer();
+  const workspace = await openTab(started);
+  const options = { baseUrl: location.origin, fetchImpl: started.fetchImpl };
+  const first = await editEvent(1);
+  const third = at(first, 3);
+  started.server.activity.push(first, third);
+  const gap = await consumeOwnedProjectActivity(workspace, options);
+  started.server.activity.splice(1, 0, at(first, 2));
+
+  const filled = await consumeOwnedProjectActivity(workspace, { ...options, tab: placeOf(gap) });
+
+  expect({ gap: [eventsOf(gap), placeOf(gap)], filled: [eventsOf(filled), placeOf(filled)] }).toEqual({
+    gap: [[first], { cursor: { snapshot_id: started.scenario.session.base_snapshot.snapshot_id,
+      last_event_id: "cursor-1" }, position: "1" }],
+    filled: [[at(first, 2), third], { cursor: { snapshot_id: started.scenario.session.base_snapshot.snapshot_id,
+      last_event_id: "cursor-3" }, position: "3" }],
+  });
 });
 
 it("writes nothing at a read with no new frame", async () => {
-  const scenario = createBrowserScenario();
-  journalName = scenario.journalName;
-  await deleteJournal(journalName);
-  const server = activityServer(scenario);
-  const workspace = await openTab(scenario, server.fetchImpl);
-  server.events.push(await editEvent(1));
-  const options = { baseUrl: location.origin, fetchImpl: server.fetchImpl };
+  const started = await startServer();
+  const workspace = await openTab(started);
+  started.server.activity.push(await editEvent(1));
+  const options = { baseUrl: location.origin, fetchImpl: started.fetchImpl };
   const first = await consumeOwnedProjectActivity(workspace, options);
   const put = vi.spyOn(IDBObjectStore.prototype, "put");
 
-  const idle = await consumeOwnedProjectActivity(workspace, { ...options, tab: "tab" in first ? first.tab : undefined });
+  const idle = await consumeOwnedProjectActivity(workspace, { ...options, tab: placeOf(first) });
 
-  expect({ kind: idle.kind, puts: put.mock.calls.length, reads: server.reads })
-    .toEqual({ kind: "idle", puts: 0, reads: [null, "cursor-1"] });
+  expect({ first: eventsOf(first)?.length, kind: idle.kind, puts: put.mock.calls.length })
+    .toEqual({ first: 1, kind: "idle", puts: 0 });
 });
 
 it("reduces a stored record of the earlier form to the position and the held events one time", async () => {
-  const scenario = createBrowserScenario();
-  journalName = scenario.journalName;
-  await deleteJournal(journalName);
-  const server = activityServer(scenario);
-  const workspace = await openTab(scenario, server.fetchImpl);
+  const started = await startServer();
+  const workspace = await openTab(started);
   const event = await editEvent(1);
   const held = at(event, 4);
   await putRecord(workspace.database, { replay_generation: "1", processed_through_stream_sequence: "2",
     events: [event, at(event, 2)], held: [held] });
   const put = vi.spyOn(IDBObjectStore.prototype, "put");
 
-  await consumeOwnedProjectActivity(workspace, { baseUrl: location.origin, fetchImpl: server.fetchImpl });
+  await consumeOwnedProjectActivity(workspace, { baseUrl: location.origin, fetchImpl: started.fetchImpl });
   const reduced = await storedRecord(workspace.database);
   const firstPuts = put.mock.calls.length;
-  await consumeOwnedProjectActivity(workspace, { baseUrl: location.origin, fetchImpl: server.fetchImpl });
+  await consumeOwnedProjectActivity(workspace, { baseUrl: location.origin, fetchImpl: started.fetchImpl });
 
   expect({ reduced, firstPuts, laterPuts: put.mock.calls.length - firstPuts }).toEqual({
     reduced: { replay_generation: "1", processed_through_stream_sequence: "2", held: [held] },
@@ -193,11 +189,8 @@ it("reduces a stored record of the earlier form to the position and the held eve
 });
 
 it("keeps a record of 10,000 applied events at the size of a record of 10", async () => {
-  const scenario = createBrowserScenario();
-  journalName = scenario.journalName;
-  await deleteJournal(journalName);
-  const server = activityServer(scenario);
-  const workspace = await openTab(scenario, server.fetchImpl);
+  const started = await startServer();
+  const workspace = await openTab(started);
   const event = await editEvent(1);
   const frames = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, index) =>
     frame(at(event, from + index)));

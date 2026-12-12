@@ -10,6 +10,7 @@ import type { EditorWorkspace, ProjectActivityEvent, ProjectActivityIngest } fro
 import {
   ingestProjectActivityFrames,
   resyncProjectActivityFromSnapshot,
+  storedProjectActivityIngest,
 } from "./project-activity-ingest.ts";
 import { requestResult, transactionResult } from "./indexed-db-request.ts";
 
@@ -113,11 +114,17 @@ export async function storedActivityStreamCursor(
   };
 }
 
-async function readActivityStreamCursor(workspace: EditorWorkspace): Promise<ActivityStreamCursor> {
+/** The place of a tab at its first read: the stored cursor and the stored position, before the request. */
+async function startingPlace(workspace: EditorWorkspace): Promise<ActivityTabPosition> {
   const transaction = workspace.database.transaction(["metadata"], "readonly");
-  return await storedActivityStreamCursor(transaction.objectStore("metadata"), workspace.partition.project_scope) ?? {
-    snapshot_id: workspace.session.base_snapshot.snapshot_id,
-    last_event_id: null,
+  const metadata = transaction.objectStore("metadata");
+  const [cursor, ingest] = await Promise.all([
+    storedActivityStreamCursor(metadata, workspace.partition.project_scope),
+    storedProjectActivityIngest(metadata, workspace),
+  ]);
+  return {
+    cursor: cursor ?? { snapshot_id: workspace.session.base_snapshot.snapshot_id, last_event_id: null },
+    position: ingest.processed_through_stream_sequence,
   };
 }
 
@@ -130,27 +137,36 @@ async function writeActivityStreamCursor(
   await transactionResult(transaction);
 }
 
-function laterPosition(left: string | undefined, right: string): string {
-  return left !== undefined && BigInt(left) > BigInt(right) ? left : right;
-}
+const frameSequence = (frame: unknown) => (frame as { data: { stream_sequence: string } }).data.stream_sequence;
 
+/**
+ * Applies a read to the stored record, and moves the place of the tab only through the events that the tab gets: a
+ * contiguous run after `after`. The cursor of the tab moves past a frame only when the tab has its event, so that a
+ * later read gives that event again.
+ */
 async function replayActivityBody(
   workspace: EditorWorkspace,
   cursor: ActivityStreamCursor,
   body: string,
-  after: string | undefined,
+  after: string,
 ): Promise<{ kind: "replayed" | "idle" } & ConsumedActivity> {
   const frames = parseSseFrames(body);
   const { ingest, events, advanced } = await ingestProjectActivityFrames(workspace, frames, after);
-  const next = { snapshot_id: cursor.snapshot_id, last_event_id: lastFrameId(frames) ?? cursor.last_event_id };
+  const lastEventId = lastFrameId(frames) ?? cursor.last_event_id;
   // A read that only repeats the events that another tab stored first does not move the stored cursor back.
-  if (advanced) await writeActivityStreamCursor(workspace, next);
+  if (advanced) await writeActivityStreamCursor(workspace, { snapshot_id: cursor.snapshot_id, last_event_id: lastEventId });
+  const position = events.at(-1)?.stream_sequence ?? after;
+  let tabCursor = cursor;
+  for (const frame of frames) {
+    if (BigInt(frameSequence(frame)) > BigInt(position)) break;
+    tabCursor = { snapshot_id: cursor.snapshot_id, last_event_id: lastFrameId([frame]) };
+  }
   return {
     kind: frames.length === 0 ? "idle" as const : "replayed" as const,
     ingest,
-    last_event_id: next.last_event_id,
+    last_event_id: lastEventId,
     events,
-    tab: { cursor: next, position: laterPosition(after, ingest.processed_through_stream_sequence) },
+    tab: { cursor: tabCursor, position },
   };
 }
 
@@ -202,8 +218,8 @@ async function resynchronizeOwnedProjectActivity(
 }
 
 /**
- * Reads the Activity after the place of the tab. Without a place, the tab starts at the stored cursor and gets no
- * earlier event. A tab reads from its own cursor, so it also gets the events that another tab stored first.
+ * Reads the Activity after the place of the tab. Without a place, the tab starts at the stored cursor and position and
+ * gets no earlier event. A tab reads from its own cursor, so it also gets the events that another tab stored first.
  */
 export async function consumeOwnedProjectActivity(workspace: EditorWorkspace, {
   baseUrl, fetchImpl = globalThis.fetch, signal, tab,
@@ -214,7 +230,8 @@ export async function consumeOwnedProjectActivity(workspace: EditorWorkspace, {
   tab?: ActivityTabPosition | undefined;
 }): Promise<ProjectActivitySyncResult> {
   const scope = workspace.partition.project_scope;
-  const cursor = tab?.cursor ?? await readActivityStreamCursor(workspace);
+  const place = tab ?? await startingPlace(workspace);
+  const cursor = place.cursor;
   try {
     const body = await activityStream({
       baseUrl,
@@ -225,7 +242,7 @@ export async function consumeOwnedProjectActivity(workspace: EditorWorkspace, {
       ...(signal === undefined ? {} : { signal }),
       ...(cursor.last_event_id === null ? {} : { lastEventId: cursor.last_event_id }),
     });
-    return await replayActivityBody(workspace, cursor, body, tab?.position);
+    return await replayActivityBody(workspace, cursor, body, place.position);
   } catch (error) {
     if (needsAuthorizedSnapshot(error)) {
       return resynchronizeOwnedProjectActivity(workspace, {
