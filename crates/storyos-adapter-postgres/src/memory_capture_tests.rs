@@ -190,7 +190,7 @@ async fn the_runtime_role_cannot_change_a_capture_and_the_archive_has_its_rows()
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
     let (scope, _, source) = project(&store, &admin, "fd6").await;
-    let other = seed_project(&store, "fd70").await;
+    let other = seed_project(&store, "1420").await;
     let started = start(&store, &scope, &source, "铜铃响了。").await.unwrap();
     park_queued_runs(&admin, &scope).await;
     admin

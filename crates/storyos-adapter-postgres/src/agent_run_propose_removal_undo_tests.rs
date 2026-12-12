@@ -812,7 +812,7 @@ async fn get_proposal_gives_the_explanation_of_each_operation() {
             &fixture,
             &proposal_id,
             Selection::Removals,
-            0x3115
+            0x15a0
         )
         .await
     );
@@ -822,7 +822,7 @@ async fn get_proposal_gives_the_explanation_of_each_operation() {
           WHERE proposal_id = '{proposal_id}'::uuid"
     );
     run_without_foreign_keys(&admin, &closed).await;
-    undo_on(&store, &admin, &fixture, &head, 0x3116).await;
+    undo_on(&store, &admin, &fixture, &head, 0x15a1).await;
     let derived = newest_proposal(&admin, &fixture.scope).await;
     observed.push(("derived", explanations(&store, &fixture, &derived).await));
     // A Reversal Proposal of a replacement.
@@ -835,14 +835,14 @@ async fn get_proposal_gives_the_explanation_of_each_operation() {
             &fixture,
             &proposal_id,
             Selection::One(0),
-            0x3121
+            0x15a2
         )
         .await
     );
     let head = chapter_head(&admin, &fixture.chapter_id).await;
     let later = [(fixture.block(0).to_owned(), "Later.".to_owned())];
     let head = advance_chapter_head(&admin, &head, &later).await;
-    undo_on(&store, &admin, &fixture, &head, 0x3122).await;
+    undo_on(&store, &admin, &fixture, &head, 0x15a3).await;
     let reversal = newest_proposal(&admin, &fixture.scope).await;
     observed.push(("reversal", explanations(&store, &fixture, &reversal).await));
     // The earlier stored form, and then a Decision with no locations.

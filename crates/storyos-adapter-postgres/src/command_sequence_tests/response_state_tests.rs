@@ -19,8 +19,6 @@ use crate::shared_tests::create_volume_authority::{NamedEdit, named_edit_command
 async fn an_author_edit_gives_the_editor_session_state_only_when_it_applies() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
-    // The base `0xd300` gave the Project of the Fixture lead `0xd30` of
-    // `a_call_revises_the_candidate_or_grows_its_proposal`, so the test failed after it.
     let (scope, chapter_a, _chapter_b, _revision_b, editor_session_id) =
         two_chapter_writer(&store, /*base*/ 0x1690).await;
     let head = session_chapter_head(&admin, &editor_session_id).await;
@@ -64,7 +62,7 @@ fn session(settlement: storyos_application::AcceptProposalSettlement) -> Option<
 async fn an_acceptance_gives_the_editor_session_state_only_when_it_moves_the_base() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
-    for (base, on_target_chapter) in [(0xd320, true), (0xd340, false)] {
+    for (base, on_target_chapter) in [(0x1320, true), (0x1340, false)] {
         let (scope, input, _chapter_a_head) = acceptable_proposal(&store, &admin, base).await;
         if on_target_chapter {
             edit_in_chapter_of(

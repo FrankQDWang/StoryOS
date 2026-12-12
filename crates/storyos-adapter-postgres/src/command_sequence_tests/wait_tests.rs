@@ -168,8 +168,8 @@ async fn fence_keeps(admin: &Client, idempotency_key: &str, expected: &serde_jso
 async fn the_fence_keeps_the_command_response_project_of_the_rust_encoding() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
-    let selection = set_current_chapter_call(&store, /*base*/ 0x7f20).await;
-    let volume = create_volume_call(&store, /*base*/ 0x7f40).await;
+    let selection = set_current_chapter_call(&store, /*base*/ 0x1220).await;
+    let volume = create_volume_call(&store, /*base*/ 0x1240).await;
 
     let selected = store
         .set_current_chapter(&selection.envelope, &selection.input)
