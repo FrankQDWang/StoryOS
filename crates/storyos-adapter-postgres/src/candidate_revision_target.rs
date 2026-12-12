@@ -1,7 +1,7 @@
 use storyos_application::{CreateAgentRunError, ProjectScope};
 use storyos_core::{
-    DeclaredTargetKind, OpenBlockProposal, ProposalCandidateTarget, ProposalOperationKind,
-    open_block_proposal,
+    ContextSourceClass, DeclaredTargetKind, OpenBlockProposal, ProposalCandidateTarget,
+    ProposalOperationKind, open_block_proposal,
 };
 
 pub(crate) struct CandidateTarget {
@@ -161,10 +161,18 @@ pub(crate) async fn declare(
     let Some(record) = active_record(client, claim).await? else {
         return Ok(());
     };
-    // A record of before a43f7b49 names its candidate in `candidate_target`, and its one admitted
-    // target is the Block of that candidate (ADR 0116).
-    if record.operation_requirement.candidate_target.is_some() {
-        (declared.iter_mut()).for_each(|target| target.kind = DeclaredTargetKind::PendingCandidate);
+    // A record of before a43f7b49 names its candidate in `candidate_target`. Its one admitted
+    // target is the Block of that candidate, and its Working text is the candidate (ADR 0116).
+    if let Some(target) = &record.operation_requirement.candidate_target
+        && let Some(candidate) = record.selected.iter().find(|item| {
+            item.source_class == ContextSourceClass::WorkingTarget
+                && item.source_version == target.revision_id
+        })
+    {
+        for declared in declared.iter_mut() {
+            declared.kind = DeclaredTargetKind::PendingCandidate;
+            declared.block_text = candidate.content.clone();
+        }
     }
     let references = record
         .operation_requirement

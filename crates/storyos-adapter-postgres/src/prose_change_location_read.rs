@@ -60,15 +60,12 @@ pub(crate) async fn hydrate(
                   SELECT 1 FROM storyos.proposal_generations AS generation
                   JOIN storyos.proposal_stream_events AS event USING (owner_user_id,project_id,generation_id)
                   JOIN storyos.model_attempts AS attempt USING (owner_user_id,project_id,run_id)
-                  JOIN storyos.operation_requirements AS requirement USING (owner_user_id,project_id,run_id)
                   WHERE generation.proposal_id=proposal.proposal_id AND attempt.decision_id=$5::text::uuid
                     AND event.revision_id=(attempt.payload #>> '{proposed_edit,locations,0,outcome,revision_id}')::uuid
-                    -- No reference names a removal: the growth of this Decision added it (ADR 0116).
-                    AND (operation.operation_kind = 'removal'
-                      OR requirement.payload #>> '{operation_requirement,candidate_target,operation_id}'=operation.operation_id::text
-                      OR jsonb_path_exists(requirement.payload,
-                        '$.operation_requirement.selection_references[*].reference ? (@.operation_id == $id)',
-                        jsonb_build_object('id', operation.operation_id::text)))
+                    -- The settled Decision records each Operation that it revised or that its growth added.
+                    AND jsonb_path_exists(attempt.payload,
+                      '$.proposed_edit.locations[*].outcome ? (@.operation_id == $id)',
+                      jsonb_build_object('id', operation.operation_id::text))
                 )) AND proposal.chapter_id = $6::text::uuid
                 AND operation.manuscript_block_id = $7::text::uuid",
             &[&scope.owner_user_id.as_ref(), &scope.project_id.as_ref(), &proposal_id, &operation_id,

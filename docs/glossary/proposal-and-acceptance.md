@@ -97,7 +97,7 @@ The condition in which Author Undo can compensate an Applied Acceptance. The Acc
 _Avoid_: Non-overlapping guess, inverse patch on a later Head, storage rollback
 
 **Undo Acceptance**:
-The typed Core handler reached only through `UndoLatestAuthorAction` when the exact Author Undo Frontier is an Acceptance. It appends compensating Authoritative Revisions only against a Safe Compensation Head and, when retained source content and a safe Proposal lineage allow it, a new Proposal Revision containing the previously applied content against the compensated base. Proposal lineage drift may derive a new Proposal but never blocks otherwise safe authoritative compensation; target Head drift instead requires a Reversal Proposal or unavailable outcome. It receives no second Admission or independently retryable command identity.
+The typed Core handler reached only through `UndoLatestAuthorAction` when the exact Author Undo Frontier is an Acceptance. It appends compensating Authoritative Revisions only against a Safe Compensation Head and, when retained source content and a safe Proposal lineage allow it, a new Proposal Revision containing the previously applied content against the compensated base. Proposal lineage drift may derive a new Proposal but never blocks otherwise safe authoritative compensation; target Head drift instead requires a Reversal Proposal or unavailable outcome. A derived Proposal or a Reversal Proposal is placed on the Block of its first Operation, and an Operation of the source Proposal that it does not copy is not its predecessor. It receives no second Admission or independently retryable command identity.
 _Avoid_: Second undo command, history deletion, editor-only undo
 
 **Acceptance Reapplication**:

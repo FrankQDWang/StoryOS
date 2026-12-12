@@ -32,7 +32,8 @@
 //! `SCRIPT:line_feed_last_location` gives the last one only a line feed. `SCRIPT:empty_revision`
 //! gives the empty text to a candidate revision, and to each changed target as
 //! `SCRIPT:remove_locations`.
-//! `SCRIPT:grow_removal` removes each joinable block of a growth.
+//! `SCRIPT:grow_removal` removes each joinable block of a growth. `SCRIPT:grow_mixed` removes the
+//! first one and changes the others.
 //!
 //! `SCRIPT:propose_block <block identity>` at the end of a message of each intent gets one call
 //! that changes the named Block with a `finish` call beside it, in the first request only.
