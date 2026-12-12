@@ -227,12 +227,12 @@ impl ToolOperation {
                  answer is given: the text that you write outside it is not."
             }
             Self::ProposeEdit => {
-                "Proposes a change of blocks of the manuscript. You can change each block that \
-                 no other Proposal holds: a block of the Working text or of a Chapter that you \
-                 read in this work. Name each block by its block_id. StoryOS validates the change \
-                 and opens a Proposal that waits for the decision of the author. Give the complete \
-                 new text of each changed block: an empty text removes a Chapter block, and line \
-                 feeds add paragraphs after the block."
+                "Proposes a change of blocks of the manuscript. You can change each block that no other Proposal holds. Such a block is in the \
+                 Working text or in a Chapter that you read in this work. Name each block by its \
+                 block_id. StoryOS validates the change and opens a Proposal that waits for the \
+                 decision of the author. Give the complete new text of each changed block. An \
+                 empty text removes a Chapter block, and line feeds add paragraphs after the \
+                 block."
             }
             Self::SubmitResearch => crate::submit_research::DESCRIPTION,
             Self::ReadToolResult => crate::read_tool_result::DESCRIPTION,

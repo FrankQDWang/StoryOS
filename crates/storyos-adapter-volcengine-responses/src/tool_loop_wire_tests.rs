@@ -108,8 +108,8 @@ async fn the_rules_of_propose_edit_give_the_open_blocks_then_the_growth_one_prop
     let paragraphs: Vec<&str> = instructions.split("\n\n").collect();
 
     // ADR 0071 and ADR 0062, in the words of the `propose_edit` call.
-    let open = "You can change each block of the manuscript that no other Proposal holds: a block of \
-         the Working text, or a block of a Chapter that you read in this work. Name each block \
+    let open = "You can change each block of the manuscript that no other Proposal holds. Such a block \
+         is in the Working text or in a Chapter that you read in this work. Name each block \
          by its block_id. The section Target blocks gives the blocks of the current Chapter. \
          Before you change a block of another Chapter, read that Chapter.";
     let growth = "A reference to a pending Proposal candidate shows candidate text that the author has \
@@ -674,12 +674,12 @@ async fn the_mapping_declares_the_open_blocks_and_the_one_edit_form_of_propose_e
         ),
         (
             &json!(
-                "Proposes a change of blocks of the manuscript. You can change each block that \
-                 no other Proposal holds: a block of the Working text or of a Chapter that you \
-                 read in this work. Name each block by its block_id. StoryOS validates the change \
-                 and opens a Proposal that waits for the decision of the author. Give the complete \
-                 new text of each changed block: an empty text removes a Chapter block, and line \
-                 feeds add paragraphs after the block."
+                "Proposes a change of blocks of the manuscript. You can change each block that no other Proposal holds. Such a block is in the \
+                 Working text or in a Chapter that you read in this work. Name each block by its \
+                 block_id. StoryOS validates the change and opens a Proposal that waits for the \
+                 decision of the author. Give the complete new text of each changed block. An \
+                 empty text removes a Chapter block, and line feeds add paragraphs after the \
+                 block."
             ),
             &json!("One item for each changed block."),
             &json!("The block_id of one block that you change."),

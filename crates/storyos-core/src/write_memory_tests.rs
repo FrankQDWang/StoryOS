@@ -262,15 +262,17 @@ fn the_index_bound_of_a_write_counts_the_conflict_flags() {
     );
 }
 
-/// The Index bound of a write counts no intent (ADR 0101, section 4; #1821). The largest set
-/// of character entries that lets a create fit with no intent has a Memory Index above the limit
-/// when each entry has an intent of the maximum length, and the create is still admitted.
+/// The Index bound of a write counts no intent (ADR 0101, section 4; #1821). An intent belongs to
+/// the entry of the background work of a character. The largest set of such entries that lets a
+/// create fit with no intent has a Memory Index above the limit when each entry has an intent of
+/// the maximum length, and the create is still admitted.
 #[test]
 fn the_index_bound_of_a_write_counts_no_intent() {
     let others = |count: u64| -> Vec<CurrentMemoryEntry> {
         (1..=count)
             .map(|number| CurrentMemoryEntry {
                 description: "长".repeat(MEMORY_DESCRIPTION_MAX_CHARS),
+                author_part: false,
                 ..entry(number, MemoryEntryType::Character, &format!("角色{number}"))
             })
             .collect()
