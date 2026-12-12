@@ -689,8 +689,11 @@ it("reads a closed boundary again after a reload, and refuses a closed boundary 
     await appendAuthorEdit(workspace, candidateEdit(REVISIONS[0], "Candidate", "!"));
     expect(await submit()).toMatchObject({ save_state: "saved", unsettled_intent_count: 0 });
     // The row of the group after it leaves the working set.
-    const revised = { ...(await readJournalSnapshot(workspace)).groups[0]! };
+    const settled = await readJournalSnapshot(workspace);
+    const revised = { ...settled.groups[0]! };
     Reflect.deleteProperty(revised, "working_set_partition_id");
+    const revisedRecord = { ...settled.records[0]! };
+    Reflect.deleteProperty(revisedRecord, "working_set_partition_id");
     await typeRun(workspace, text, 1, 1);
     const closed = await readJournalSnapshot(workspace);
     const boundary = { last_sequence: 1, completed_intent_record_id: revised.ordered_coverage[0]!.intent_record_ref,
@@ -727,9 +730,14 @@ it("reads a closed boundary again after a reload, and refuses a closed boundary 
       await write("submission_groups", group);
       refused.push(await readJournalSnapshot(workspace).then(() => "read", (error: Error) => error.message));
     }
-    expect(refused).toEqual(Array.from({ length: 11 }, () => "Journal working boundary is corrupt"));
+    // The record of a closed boundary keeps its payload.
     await write("metadata", { key, value: boundary });
     await write("submission_groups", revised);
+    const { author_edit_unit: _unit, ...collectedRecord } = revisedRecord;
+    await write("intents", collectedRecord);
+    refused.push(await readJournalSnapshot(workspace).then(() => "read", (error: Error) => error.message));
+    await write("intents", revisedRecord);
+    expect(refused).toEqual(Array.from({ length: 12 }, () => "Journal working boundary is corrupt"));
     expect(await readJournalSnapshot(workspace)).toEqual(closed);
     expect(await submit()).toMatchObject({ save_state: "saved", unsettled_intent_count: 0 });
     await collectEligibleJournalPayload(workspace);

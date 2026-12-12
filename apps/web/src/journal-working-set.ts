@@ -64,7 +64,7 @@ export async function readJournalWorkingBoundary(
   const record = objectValue(recordValue);
   const group = objectValue(groupValue) as Partial<JournalSubmissionGroup>;
   // A closed group leaves with its payload, so only the record of a collected group has no payload.
-  const proven = fenceId === undefined ? closedProofMatches(group)
+  const proven = fenceId === undefined ? record.author_edit_unit !== undefined && closedProofMatches(group)
     : record.author_edit_unit === undefined && group.payload_collection?.collection_fence_id === fenceId
       && collectionProofMatches(group, metadataValue(retainedFence));
   if (record?.completed_intent_record_id !== boundary.completed_intent_record_id
