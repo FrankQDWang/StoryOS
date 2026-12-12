@@ -265,7 +265,7 @@ pub(crate) async fn record_original_result(
     };
     sealed["original_result_retrieval"]["advances_continuation"] =
         serde_json::json!(advances_continuation);
-    let response = selected.response;
+    let (response, response_items) = (selected.response, selected.response_items);
     persist_create_result(
         client,
         claim,
@@ -273,6 +273,7 @@ pub(crate) async fn record_original_result(
         CreateResult {
             attempt_id: advance.attempt_id,
             items: &response.items,
+            response_items: &response_items,
             outcome: selected.outcome,
             usage: response.usage,
             cache_use: response.cache_use,
@@ -369,6 +370,8 @@ pub(crate) struct RetrievedResult {
 /// Agent Decision, or it asks for a function.
 pub(crate) struct SelectedResult {
     pub response: ModelResponse,
+    /// Each item of the response, before the finish rule of the recovery (#2176).
+    pub response_items: Vec<storyos_core::NativeStreamItem>,
     pub outcome: AgentDecisionOutcome,
     /// The complete response asks for a function, and no ToolCall exists. The Host keeps it as
     /// evidence and settles the Run (ADR 0084, ADR 0091).
@@ -419,6 +422,7 @@ impl RetrievedResult {
             batch_evidence = crate::agent_run_tool_call::batch_evidence(&batch);
             validate_agent_decision(batch)
         };
+        let response_items = response.items.clone();
         let (outcome, rule) =
             match crate::agent_run_finish_rule::recovered_outcome(run, &mut response, outcome)? {
                 FinishRuleOutcome::Settle(outcome) => (outcome, None),
@@ -437,6 +441,7 @@ impl RetrievedResult {
                 items,
                 selected: Some(SelectedResult {
                     response,
+                    response_items,
                     outcome,
                     function_requested: false,
                     rule,
@@ -449,6 +454,7 @@ impl RetrievedResult {
                 items,
                 selected: Some(SelectedResult {
                     response,
+                    response_items,
                     outcome,
                     function_requested: false,
                     rule,
@@ -469,6 +475,7 @@ impl RetrievedResult {
                     items,
                     selected: Some(SelectedResult {
                         response,
+                        response_items,
                         outcome: AgentDecisionOutcome::NoDecision,
                         function_requested: true,
                         rule,

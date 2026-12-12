@@ -184,5 +184,9 @@ impl PriorResponse {
 #[cfg(test)]
 #[path = "agent_run_prior_response_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "agent_run_prior_response_recovery_tests.rs"]
+mod recovery_tests;
 #[cfg(test)]
 pub(crate) use tests::prior_call;
