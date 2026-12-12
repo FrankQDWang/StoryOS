@@ -192,19 +192,3 @@ fn an_empty_candidate_text_is_a_removal_of_a_chapter_block_only() {
         ]
     );
 }
-
-/// The refusal of an empty candidate text says why the model cannot remove a candidate.
-#[test]
-fn the_refusal_of_an_empty_candidate_says_that_only_a_chapter_block_is_removed() {
-    let refusal = ProposeEditRefusal::Validation(ProseChangeRefusal::EmptyCandidate);
-
-    assert_eq!(
-        (refusal.label(), refusal.result_text()),
-        (
-            "empty_candidate",
-            "The Host refused this call because an empty candidate text removes only a Chapter \
-             block, and this candidate waits for the decision of the author, so no Proposal opened."
-                .to_owned()
-        )
-    );
-}

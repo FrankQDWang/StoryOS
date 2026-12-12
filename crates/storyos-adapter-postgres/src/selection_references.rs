@@ -26,6 +26,7 @@ pub(crate) async fn assemble(
     }];
     let mut candidate_texts: Vec<(String, String)> = Vec::new();
     let mut admitted = Vec::with_capacity(references.len());
+    let mut removals = Vec::new();
     for reference in references {
         let selection = match reference {
             SelectionReference::ChapterText {
@@ -67,15 +68,15 @@ pub(crate) async fn assemble(
                 ..
             } => {
                 let target = reference.candidate_target().expect("candidate reference");
-                // A removal Operation has no candidate, so the request skips it (ADR 0116).
                 if crate::candidate_revision_target::is_removal(
                     client,
                     command.project_scope,
+                    chapter_id,
                     &target,
                 )
                 .await?
                 {
-                    continue;
+                    removals.push(reference.clone());
                 }
                 crate::candidate_revision_target::load(
                     client,
@@ -120,6 +121,7 @@ pub(crate) async fn assemble(
         source,
         &candidate_texts,
         admitted,
+        &removals,
     ))
 }
 

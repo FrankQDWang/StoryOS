@@ -9,6 +9,7 @@ use storyos_application::{
 use storyos_core::{
     AuthorEditConflict, AuthorEditPrimitive, DeploymentDestination, PROSE_CHANGE_TEXT,
     ProposalOperationKind, SECOND_PROSE_CHANGE_TEXT, SelectionReference, TransitionOutcome,
+    UndoLatestAuthorActionUnavailable,
 };
 
 use crate::PostgresProjectReader;
@@ -498,8 +499,8 @@ async fn the_acceptance_of_a_removal_removes_the_block_and_a_rejection_keeps_it(
     );
 }
 
-/// The removal of the only Block of a Chapter keeps the Block with empty text, and Author Undo on
-/// the Revision of the Acceptance restores its text.
+/// The removal of the only Block of a Chapter keeps the Block with empty text. The Block ID stays,
+/// but Author Undo is unavailable, as for each removal in this change.
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
 async fn the_acceptance_of_the_removal_of_the_only_block_keeps_it_with_empty_text() {
@@ -515,8 +516,9 @@ async fn the_acceptance_of_the_removal_of_the_only_block_keeps_it_with_empty_tex
     .admit(&store, &scope, &chapter_id, "33f")
     .await;
     complete(&store, &admin, &scope, &run_id).await;
-    let before = chapter_blocks(&store, &scope, &chapter_id).await;
-    let block_before = before[0].0.clone();
+    let block_before = chapter_blocks(&store, &scope, &chapter_id).await[0]
+        .0
+        .clone();
     let row = admin
         .query_one(
             "SELECT proposal.proposal_id::text, head.current_revision_id::text,
@@ -565,52 +567,63 @@ async fn the_acceptance_of_the_removal_of_the_only_block_keeps_it_with_empty_tex
             row.get::<_, Vec<String>>(/*idx*/ 4),
             matches!(settled.outcome, TransitionOutcome::Applied(_)),
             accepted,
-            matches!(undone, TransitionOutcome::Applied(_)),
+            undone,
             chapter_blocks(&store, &scope, &chapter_id).await,
         ),
         (
             vec!["removal".to_owned()],
             true,
+            vec![(block_before.clone(), String::new())],
+            TransitionOutcome::Refused(UndoLatestAuthorActionUnavailable::SourceUnavailable),
             vec![(block_before, String::new())],
-            true,
-            before,
         )
     );
 }
 
-/// Author Undo of an Acceptance that removed Blocks restores the Chapter and opens the Proposal
-/// again with its removal Operations while the Chapter Head is the Revision of the Acceptance. This
-/// is the removal of one Block and the removal of each Block. After another Head move, Author Undo
-/// is unavailable, keeps the Chapter, and opens no Reversal Proposal. It never writes a Revision
-/// without the removed Blocks.
+/// Author Undo of an Acceptance of a Proposal with an applied removal is unavailable in this
+/// change (ADR 0116): on the Revision of the Acceptance, after another Head move, and for a later
+/// Acceptance of a replacement. It keeps the Chapter and opens no Proposal.
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
-async fn author_undo_of_a_removal_restores_the_chapter_only_on_its_revision() {
+async fn author_undo_of_an_acceptance_of_a_proposal_with_a_removal_is_unavailable() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
+    // The Chapter, its records, the Proposal, and the count of Proposals of the Project.
+    let state = async |fixture: &Fixture, proposal_id: &str| {
+        let proposals: i64 = admin
+            .query_one(
+                "SELECT count(*) FROM storyos.proposals WHERE project_id = $1::text::uuid",
+                &[&fixture.scope.project_id.as_ref()],
+            )
+            .await
+            .unwrap()
+            .get(/*idx*/ 0);
+        let records = records(&admin, &fixture.scope, &fixture.chapter_id).await;
+        let read = read(&store, fixture, proposal_id).await;
+        (chapter(&store, fixture).await, records, read, proposals)
+    };
     let mut observed = Vec::new();
-    for (lead, script, moved, suffix) in [
-        (0x520, " SCRIPT:remove_last_location", false, 0x3130),
-        (0x528, " SCRIPT:remove_locations", false, 0x3138),
-        (0x530, " SCRIPT:remove_last_location", true, 0x3140),
+    for (lead, script, case, suffix) in [
+        (0x520, " SCRIPT:remove_last_location", "own", 0x3130),
+        (0x528, " SCRIPT:remove_locations", "own", 0x3138),
+        (0x530, " SCRIPT:remove_last_location", "moved", 0x3140),
+        (0xaa0, " SCRIPT:remove_last_location", "later", 0x3148),
     ] {
         let (fixture, _, proposal_id) = proposed(&store, &admin, lead, script).await;
-        accept(
-            &store,
-            &admin,
-            &fixture,
-            &proposal_id,
-            Selection::Each,
-            suffix,
-        )
-        .await;
+        let first = [Selection::Each, Selection::Removals][usize::from(case == "later")];
+        accept(&store, &admin, &fixture, &proposal_id, first, suffix).await;
+        if case == "later" {
+            let later = Selection::One(1);
+            assert!(accept(&store, &admin, &fixture, &proposal_id, later, suffix + 1).await);
+        }
         let mut head = chapter_head(&admin, &fixture.chapter_id).await;
-        if moved {
+        if case == "moved" {
             let edited: Vec<_> = (0..3)
                 .map(|index| (fixture.block(index).to_owned(), "Later.".to_owned()))
                 .collect();
             head = advance_chapter_head(&admin, &head, &edited).await;
         }
+        let before = state(&fixture, &proposal_id).await;
         let session = fixture.writer().0;
         let call = undo_call(
             &store,
@@ -619,68 +632,16 @@ async fn author_undo_of_a_removal_restores_the_chapter_only_on_its_revision() {
             session.as_ref(),
             &head,
             suffix + 2,
-        )
-        .await;
-        let outcome = undo(&store, &call).await.unwrap().outcome;
-        let reversals: i64 = admin
-            .query_one(
-                "SELECT count(*) FROM storyos.proposals
-                  WHERE project_id = $1::text::uuid AND kind = 'reversal'",
-                &[&fixture.scope.project_id.as_ref()],
-            )
-            .await
-            .unwrap()
-            .get(/*idx*/ 0);
-        let operations = read(&store, &fixture, &proposal_id).await.1;
-        observed.push((
-            matches!(outcome, TransitionOutcome::Applied(_)),
-            chapter(&store, &fixture).await,
-            operations
-                .into_iter()
-                .map(|(kind, block, _, resolution)| (kind, block, resolution))
-                .collect::<Vec<_>>(),
-            reversals,
-        ));
+        );
+        let outcome = undo(&store, &call.await).await.unwrap().outcome;
+        observed.push((case, outcome, state(&fixture, &proposal_id).await == before));
     }
 
-    let restored = texts(
-        &(0..4)
-            .map(|index| (index, SENTENCES[index]))
-            .collect::<Vec<_>>(),
-    );
-    let operation = |kind, block, resolution: &str| (kind, Some(block), resolution.to_owned());
-    let (replacement, removal) = (
-        ProposalOperationKind::Replacement,
-        ProposalOperationKind::Removal,
-    );
+    let unavailable =
+        || TransitionOutcome::Refused(UndoLatestAuthorActionUnavailable::SourceUnavailable);
     assert_eq!(
         observed,
-        vec![
-            (
-                true,
-                restored.clone(),
-                (0..4)
-                    .map(|block| operation([replacement, removal][block / 3], block, "pending"))
-                    .collect(),
-                0,
-            ),
-            (
-                true,
-                restored,
-                (0..4)
-                    .map(|block| operation(removal, block, "pending"))
-                    .collect(),
-                0,
-            ),
-            (
-                false,
-                texts(&[(0, "Later."), (1, "Later."), (2, "Later.")]),
-                (0..4)
-                    .map(|block| operation([replacement, removal][block / 3], block, "applied"))
-                    .collect(),
-                0,
-            ),
-        ]
+        ["own", "own", "moved", "later"].map(|case| (case, unavailable(), true))
     );
 }
 
@@ -732,13 +693,16 @@ async fn the_empty_text_of_a_candidate_is_no_removal() {
     .await;
     let blocks = chapter(&store, &fixture).await;
 
-    let refused = json!([0, "refused", "empty_candidate"]);
+    let refused = json!([
+        0,
+        "refused",
+        "empty_candidate",
+        "The Host refused this call because an empty candidate text removes only a Chapter block, \
+         and this candidate waits for the decision of the author, so no Proposal opened."
+    ]);
     assert_eq!(
         (
-            propose_edit_calls(&admin, &revised).await[0]
-                .as_array()
-                .unwrap()[..3]
-                .to_vec(),
+            propose_edit_calls(&admin, &revised).await[0].clone(),
             kinds,
             applied,
             blocks
@@ -748,7 +712,7 @@ async fn the_empty_text_of_a_candidate_is_no_removal() {
             blocks.iter().map(|block| block.0).collect::<Vec<_>>(),
         ),
         (
-            refused.as_array().unwrap().clone(),
+            refused,
             vec![
                 (ProposalOperationKind::Replacement, String::new()),
                 (
@@ -838,6 +802,15 @@ async fn a_removal_operation_is_no_candidate_that_the_author_or_a_run_revises() 
         .admit(&store, 2, help, vec![chapter.clone(), removal.clone()])
         .await;
     complete(&store, &admin, &fixture.scope, &created).await;
+    // The removal IDs with the ID of another Chapter are not a removal reference: the request
+    // blocks.
+    let mut misbound = json!(removal);
+    misbound["chapter_id"] = json!("018f0000-0000-7001-8000-000000000d42");
+    let misbound = serde_json::from_value(misbound).unwrap();
+    let blocked = fixture
+        .admit(&store, 4, help, vec![chapter.clone(), misbound])
+        .await;
+    complete(&store, &admin, &fixture.scope, &blocked).await;
     let steered = fixture.admit(&store, 3, help, vec![chapter.clone()]).await;
     let input = steering(
         &store,
@@ -873,10 +846,12 @@ async fn a_removal_operation_is_no_candidate_that_the_author_or_a_run_revises() 
     assert_eq!(edits, vec!["Refused { reason: TargetMismatch }"; 2]);
     assert_eq!(
         (
+            settled(&store, &fixture.scope, &blocked).await.0,
             runs,
             read(&store, &fixture, &proposal_id).await.1[3].clone()
         ),
         (
+            "Refused".to_owned(),
             vec![("Completed".to_owned(), true); 2],
             (
                 ProposalOperationKind::Removal,

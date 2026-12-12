@@ -16,6 +16,7 @@ fn acceptance(resulting: &str, prior_evidence_usable: bool) -> UndoLatestAuthorA
             resulting_revision_id: resulting.to_owned(),
             prior_evidence_usable,
             split_added_blocks: false,
+            removal_applied: false,
         },
     });
     command
@@ -188,6 +189,29 @@ fn a_drifted_acceptance_head_after_a_split_is_unavailable() {
                 source_sequence: 1
             }),
         ]
+    );
+}
+
+#[test]
+fn an_acceptance_of_a_proposal_with_an_applied_removal_is_unavailable() {
+    let mut restoring = acceptance(HEAD, /*prior_evidence_usable*/ true);
+    if let Some(AuthorUndoFrontier {
+        kind:
+            AuthorUndoFrontierKind::ReversibleAcceptance {
+                removal_applied, ..
+            },
+        ..
+    }) = &mut restoring.current_author_undo_frontier
+    {
+        *removal_applied = true;
+    }
+    let mut drifted = restoring.clone();
+    drifted.current_head_lineage_revision_id = OTHER.to_owned();
+    assert_eq!(
+        [&restoring, &drifted].map(undo_latest_author_action),
+        [(); 2].map(|()| TransitionOutcome::Refused(
+            UndoLatestAuthorActionUnavailable::SourceUnavailable
+        ))
     );
 }
 

@@ -334,13 +334,16 @@ pub fn merge_steering_references(
 }
 
 /// Complete a passage collection record with the referenced candidate texts and the admitted
-/// references. An unavailable reference blocks the assembly.
+/// references. A reference to a removal Operation has no candidate, so the request skips it
+/// (ADR 0116). Another unavailable reference blocks the assembly.
 pub fn assemble_selection_references(
     mut record: super::CurrentPassageAssemblyRecord,
     source: &super::CurrentPassageAssembly,
     candidate_texts: &[(String, String)],
-    references: Vec<AdmittedSelection>,
+    mut references: Vec<AdmittedSelection>,
+    removals: &[SelectionReference],
 ) -> super::CurrentPassageAssemblyRecord {
+    references.retain(|admitted| !removals.contains(&admitted.reference));
     crate::assemble_candidate_context::add_working_texts(&mut record, source, candidate_texts);
     if references
         .iter()

@@ -7,23 +7,31 @@ pub(crate) struct CandidateTarget {
     pub text: String,
 }
 
-/// Whether `target` names a removal Operation (ADR 0116).
+/// Whether `target` of the Chapter `chapter_id` names a removal Operation on the current
+/// Revision of its Proposal (ADR 0116).
 pub(crate) async fn is_removal(
     client: &crate::statement_cache::Client,
     scope: &ProjectScope,
+    chapter_id: &str,
     target: &ProposalCandidateTarget,
 ) -> Result<bool, CreateAgentRunError> {
     let row = client
         .query_opt(
-            "SELECT 1 FROM storyos.proposal_operations
-              WHERE owner_user_id=$1::text::uuid AND project_id=$2::text::uuid
-                AND proposal_id=$3::text::uuid AND operation_id=$4::text::uuid
-                AND operation_kind='removal'",
+            "SELECT 1 FROM storyos.proposals AS proposal
+               JOIN storyos.proposal_heads AS head USING (owner_user_id, project_id, proposal_id)
+               JOIN storyos.proposal_operations AS operation
+                 USING (owner_user_id, project_id, proposal_id)
+              WHERE proposal.owner_user_id=$1::text::uuid AND proposal.project_id=$2::text::uuid
+                AND proposal.chapter_id=$3::text::uuid AND proposal.proposal_id=$4::text::uuid
+                AND operation.operation_id=$5::text::uuid AND head.current_revision_id=$6::text::uuid
+                AND operation.operation_kind='removal'",
             &[
                 &scope.owner_user_id.as_ref(),
                 &scope.project_id.as_ref(),
+                &chapter_id,
                 &target.proposal_id,
                 &target.operation_id,
+                &target.revision_id,
             ],
         )
         .await
