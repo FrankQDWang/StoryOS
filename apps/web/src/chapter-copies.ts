@@ -43,7 +43,7 @@ export interface ChapterCopies {
   readSuggestions(chapterId: string): Promise<void>;
   /** The tab learned of a new or changed Proposal of the Project. */
   proposalsChanged(): void;
-  /** The Project Activity events that the tab consumed. A Run can make Proposals, so a new Run event is a change. */
+  /** The Project Activity events that the tab consumed. A Run can make Proposals, so a Run event is a change. */
   activity(events: readonly { event_id: string; event_kind: string }[]): void;
   /** The pointer came onto (`inside`) or left a Chapter of the contents. */
   pointer(chapterId: string, inside: boolean): void;
@@ -97,7 +97,6 @@ export function createChapterCopies({ scope, baseUrl, fetchImpl, timers = {} }: 
     version += 1;
     for (const listener of listeners) listener();
   };
-  const seenRunEvents = new Set<string>();
   const stays = new Map<string, TimerHandle>();
   const reading = new Set<string>();
   // Each Proposal change starts a new epoch. A read of an earlier epoch records no fact.
@@ -146,11 +145,7 @@ export function createChapterCopies({ scope, baseUrl, fetchImpl, timers = {} }: 
       changed();
     },
     activity(events) {
-      const runs = events.filter((event) => event.event_kind.startsWith("agent_run_")
-        && !seenRunEvents.has(event.event_id));
-      if (runs.length === 0) return;
-      for (const event of runs) seenRunEvents.add(event.event_id);
-      copies.proposalsChanged();
+      if (events.some((event) => event.event_kind.startsWith("agent_run_"))) copies.proposalsChanged();
     },
     pointer(chapterId, inside) {
       const stay = stays.get(chapterId);

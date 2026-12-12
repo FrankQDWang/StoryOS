@@ -92,29 +92,29 @@ it("converges duplicate and reordered Activity frames to one durable ingest", as
       authoritative_revision_id: REVISION,
     };
 
-    await ingestProjectActivityFrames(workspace, [frame("cursor-b", eventB)]);
-    expect(await readProjectActivityIngest(workspace)).toEqual({
-      replay_generation: "1",
-      processed_through_stream_sequence: "0",
+    const heldOnly = await ingestProjectActivityFrames(workspace, [frame("cursor-b", eventB)]);
+    expect({ events: heldOnly.events, stored: await readProjectActivityIngest(workspace) }).toEqual({
       events: [],
-      held: [eventB],
+      stored: { replay_generation: "1", processed_through_stream_sequence: "0", held: [eventB] },
     });
-    await ingestProjectActivityFrames(workspace, [
+    const filled = await ingestProjectActivityFrames(workspace, [
       frame("cursor-a", eventA),
       frame("cursor-a", eventA),
     ]);
     const contiguous = {
       replay_generation: "1",
       processed_through_stream_sequence: "2",
-      events: [eventA, eventB],
       held: [],
     };
-    expect(await readProjectActivityIngest(workspace)).toEqual(contiguous);
-    await ingestProjectActivityFrames(workspace, [
+    expect({ events: filled.events, stored: await readProjectActivityIngest(workspace) })
+      .toEqual({ events: [eventA, eventB], stored: contiguous });
+    // The frames at or before the position are replays. The caller that has the events up to 0 gets them again.
+    const replayed = await ingestProjectActivityFrames(workspace, [
       frame("cursor-b", eventB),
       frame("cursor-a", eventA),
-    ]);
-    expect(await readProjectActivityIngest(workspace)).toEqual(contiguous);
+    ], "0");
+    expect({ events: replayed.events, stored: await readProjectActivityIngest(workspace) })
+      .toEqual({ events: [eventA, eventB], stored: contiguous });
     expect(await rebuildPendingProjection(workspace)).toMatchObject(expectedProjection);
     workspace.database.close();
 
@@ -130,11 +130,12 @@ it("converges duplicate and reordered Activity frames to one durable ingest", as
     });
     requireEditorReady(inOrder);
     trackDatabase(inOrder.database, openDatabases);
-    await ingestProjectActivityFrames(inOrder, [
+    const inOrderEvents = await ingestProjectActivityFrames(inOrder, [
       frame("cursor-a", eventA),
       frame("cursor-b", eventB),
     ]);
-    expect(await readProjectActivityIngest(inOrder)).toEqual(contiguous);
+    expect({ events: inOrderEvents.events, stored: await readProjectActivityIngest(inOrder) })
+      .toEqual({ events: [eventA, eventB], stored: contiguous });
     inOrder.database.close();
   } finally {
     closeTrackedDatabases(openDatabases);

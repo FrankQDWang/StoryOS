@@ -114,7 +114,7 @@ it.each([
     if (events === "0") server.lists[CHAPTER_B] = "018f0000-0000-7001-8000-000000000474";
   });
   await workspace.copy(CHAPTER_B);
-  if (events === "1") workspace.server.activity = await runEvent();
+  if (events === "1") workspace.server.activity = [await runEvent()];
   workspace.server.release(ACTIVITY);
   await expect.poll(() => workspace.root.querySelector("[data-activity-processed-through]")
     ?.getAttribute("data-activity-processed-through")).toBe(events);
@@ -330,7 +330,7 @@ it.each([
       server.hold(ACTIVITY);
     });
     await workspace.copy(CHAPTER_B);
-    if (activity !== "no event") workspace.server.activity = await runEvent();
+    if (activity !== "no event") workspace.server.activity = [await runEvent()];
     const processed = () => workspace.root.querySelector("[data-activity-processed-through]")
       ?.getAttribute("data-activity-processed-through");
     const consume = async () => {
@@ -352,6 +352,83 @@ it.each([
     workspace.server.release(READ_B);
     await expect.poll(workspace.ready).toEqual({ title: "Chapter B", body: "Beta", editable: true, alert: undefined });
   });
+
+/** Stores the Activity record and the cursor that another tab of the Project leaves after it read `event`. */
+async function storeAsOtherTab(name: string, event: { stream_sequence: string }) {
+  const database = await new Promise<IDBDatabase>((resolve, reject) => {
+    const request = indexedDB.open(name);
+    request.onsuccess = () => { resolve(request.result); };
+    request.onerror = () => { reject(request.error ?? new Error("no Journal")); };
+  });
+  try {
+    const transaction = database.transaction("metadata", "readwrite");
+    const metadata = transaction.objectStore("metadata");
+    metadata.put({ key: `project_activity_ingest:${OWNER}:${PROJECT}`, value: { replay_generation: "1",
+      processed_through_stream_sequence: event.stream_sequence, held: [] } });
+    metadata.put({ key: `project_activity_stream:${OWNER}:${PROJECT}`, value: {
+      snapshot_id: createBrowserScenario().session.base_snapshot.snapshot_id,
+      last_event_id: `cursor-${event.stream_sequence}` } });
+    await new Promise<void>((resolve, reject) => {
+      transaction.oncomplete = () => { resolve(); };
+      transaction.onabort = () => { reject(transaction.error ?? new Error("abort")); };
+    });
+  } finally {
+    database.close();
+  }
+}
+
+// Each tab keeps its place in the Activity stream through a Chapter switch, so it reads the events that another tab
+// stored first, and a Run event removes the fact of no open suggestion (#2208).
+it("gives the copies a Run event that another tab stored first, after a Chapter switch", async () => {
+  const workspace = await openWorkspace();
+  await workspace.copy(CHAPTER_B);
+  const activityReads = () => workspace.server.requests.filter((name) => name === ACTIVITY).length;
+  await expect.poll(() => workspace.root.querySelector("[data-activity-processed-through]")
+    ?.getAttribute("data-activity-processed-through")).toBe("0");
+  const run = await runEvent();
+  workspace.server.activity = [run];
+  await storeAsOtherTab(workspace.journal, run);
+  const reads = activityReads();
+
+  workspace.button(CHAPTER_C).click();
+  await expect.poll(workspace.ready).toEqual({ title: "Chapter C", body: "Gamma", editable: true, alert: undefined });
+  await expect.poll(() => activityReads() > reads
+    && workspace.server.answered.filter((name) => name === ACTIVITY).length > reads).toBe(true);
+  await expect.poll(() => workspace.root.querySelector("[data-activity-last-event-id]")
+    ?.getAttribute("data-activity-last-event-id")).toBe("cursor-1");
+  const before = workspace.server.requests.length;
+  workspace.pointer(CHAPTER_B, true);
+  const stays = workspace.stay();
+  workspace.pointer(CHAPTER_B, false);
+
+  await expect.poll(() => workspace.server.requests.slice(before)).toEqual([openProposals(CHAPTER_B)]);
+  expect(stays).toBe(1);
+});
+
+// The tab takes its place before the first Activity read. A switch stops that read, and the next editor part still reads
+// from that place (#2208).
+it("gives the copies a Run event that another tab stored while a Chapter switch stopped the first read", async () => {
+  const workspace = await openWorkspace((server) => { server.hold(ACTIVITY); });
+  await workspace.copy(CHAPTER_B);
+  await expect.poll(() => workspace.server.isHeld(ACTIVITY)).toBe(true);
+  const run = await runEvent();
+  workspace.server.activity = [run];
+  await storeAsOtherTab(workspace.journal, run);
+
+  workspace.button(CHAPTER_C).click();
+  await expect.poll(workspace.ready).toEqual({ title: "Chapter C", body: "Gamma", editable: true, alert: undefined });
+  await expect.poll(() => workspace.root.querySelector("[data-activity-last-event-id]")
+    ?.getAttribute("data-activity-last-event-id")).toBe("cursor-1");
+  workspace.server.release(ACTIVITY);
+  await expect.poll(() => workspace.server.answered.filter((name) => name === ACTIVITY).length).toBe(2);
+  const before = workspace.server.requests.length;
+  workspace.pointer(CHAPTER_B, true);
+  const stays = workspace.stay();
+  workspace.pointer(CHAPTER_B, false);
+
+  await expect.poll(() => workspace.server.requests.slice(before)).toEqual([openProposals(CHAPTER_B)]);
+  expect(stays).toBe(1);
+});
 
 it("keeps the fact of no open suggestion from the settled display of the Chapter that the tab leaves", async () => {
   const workspace = await openWorkspace();
@@ -430,9 +507,8 @@ it("removes the fact of no open suggestion from each copy at a Proposal change, 
   copies.activity([{ event_id: "018f0000-0000-7001-8000-000000000455", event_kind: "agent_run_created" }]);
   const firstRun = facts();
   listed(CHAPTER_B, []);
-  // A Run event that the copies saw before is no new change, and an event of another kind is no change.
-  copies.activity([{ event_id: "018f0000-0000-7001-8000-000000000455", event_kind: "agent_run_created" },
-    { event_id: "018f0000-0000-7001-8000-000000000460", event_kind: "authoritative_author_edit_applied" }]);
+  // An event of another kind is no change.
+  copies.activity([{ event_id: "018f0000-0000-7001-8000-000000000460", event_kind: "authoritative_author_edit_applied" }]);
   const seen = facts();
   listed(CHAPTER_C, []);
   // A list of one Chapter that is not its last list is a change for each copy. The same list again is no change.

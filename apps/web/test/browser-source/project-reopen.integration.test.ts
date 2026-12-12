@@ -864,9 +864,9 @@ it.each([
     const workspace = await openWorkspace(server);
     await expect.poll(() => chapterB(workspace.root)?.disabled).toBe(false);
     await expect.poll(server.inFlight).toEqual([]);
-    // The open stores the cursor of its Project Activity Stream after the client read the stream.
-    await expect.poll(async () => JSON.stringify(await journalRows(server))).toContain(
-      `"project_activity_stream:${OWNER}:${PROJECT}"`);
+    // The open reads the Project Activity Stream. A read with no frame writes nothing in the Journal.
+    await expect.poll(() => workspace.root.querySelector("[data-activity-replay-generation]")
+      ?.getAttribute("data-activity-replay-generation")).toBe("1");
     const journal = await journalRows(server);
     const before = server.log.started.length;
     // The observer records the title, the text, and the Revision of the editor at each change of the page. The
@@ -2147,7 +2147,7 @@ const canonicalCards = (root: HTMLElement) => screenState(root).cards.map((card)
 it.each([
   // After the Acceptance, the other Proposal of the same block has a changed base.
   { decision: "acceptance", command: ACCEPTANCE, button: "accept", revision: ACCEPTED_REVISION,
-    reads: [...OPEN_READS, PROPOSAL_READ, OTHER_READ, SESSION_READ], requests: 11, transactions: 32,
+    reads: [...OPEN_READS, PROPOSAL_READ, OTHER_READ, SESSION_READ], requests: 11, transactions: 30,
     card: `${OTHER.proposal_id}:${OTHER.candidate_text}${CHANGED_BASE}✓ 接受× 拒绝` },
   { decision: "rejection", command: REJECTION, button: "reject", revision: REVISION,
     // The Journal check of a rejection has 16 or 24 transactions, by the order of the list read and the Proposal reads,
@@ -2159,10 +2159,10 @@ it.each([
   const server = fakeServer({ reads, commands: [SESSION_CREATE, command], proposals: true, acceptance: "applied",
     other: true, statistics: true });
   const workspace = await openWorkspace(server);
-  // The open has 14 requests and 23 Journal transactions. A transaction of the open after the mark `from` would come
+  // The open has 14 requests and 22 Journal transactions. A transaction of the open after the mark `from` would come
   // into the count of the action (#2139).
   await server.requestsEnded(14);
-  await journalTransactionsEnded(0, 23);
+  await journalTransactionsEnded(0, 22);
   const control = () => workspace.root.querySelector<HTMLButtonElement>(
     `.block-proposal[data-proposal-id="${PROPOSAL.proposal_id}"] button[data-proposal-${button}]`);
   await expect.poll(() => control()?.disabled).toBe(false);
@@ -2180,7 +2180,7 @@ it.each([
   await expect.poll(() => screenState(workspace.root)).toEqual(expected);
   expect({ open: from, screen: screenState(workspace.root), requests: server.log.started.length - from.requests,
     transactions: transactions && journalTransactions.length - from.transactions, unexpected: server.log.unexpected })
-    .toEqual({ open: { requests: 14, transactions: 23 }, screen: expected, requests, transactions, unexpected: [] });
+    .toEqual({ open: { requests: 14, transactions: 22 }, screen: expected, requests, transactions, unexpected: [] });
 });
 
 /** The number of tree reads and statistics reads from the request `from`. */

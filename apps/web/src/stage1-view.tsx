@@ -52,6 +52,7 @@ import { ManuscriptSearchPanel, type SearchPlace } from "./manuscript-search.tsx
 import { ManuscriptStatisticsPanel } from "./manuscript-statistics.tsx";
 import { ManuscriptReadableExportPanel } from "./manuscript-readable-export.tsx";
 import { ACTIVITY_STOPPED_MESSAGE, ProjectActivityStatus } from "./project-activity-status.tsx";
+import type { ActivityTabPosition } from "./project-activity-sync.ts";
 import { ManuscriptTree } from "./manuscript-tree.tsx";
 import { readManuscriptTree } from "./manuscript-tree-read.ts";
 import { relabelDraftReferences } from "./selection-reference-draft.ts";
@@ -143,6 +144,8 @@ interface ProjectEditorViewProps extends ProjectReadyViewProps {
   waitingStore: { current: WaitingSelection | undefined };
   /** The search match that the next editor part of its Chapter selects: of a switch that a search result started. */
   placeStore: { current: SearchPlace | undefined };
+  /** The place of the tab in the Project Activity stream. It stays through the change of the editor part. */
+  activityStore: { current: ActivityTabPosition | undefined };
 }
 
 /** A caret for the editor of one Chapter: a selection, or the caret of an accepted removal (ADR 0116). */
@@ -212,6 +215,7 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
     : { chapterId: state.chapter.chapter.chapter_id, selection: props.startCaret });
   const waitingStore = useRef<WaitingSelection | undefined>(undefined);
   const placeStore = useRef<SearchPlace | undefined>(undefined);
+  const activityStore = useRef<ActivityTabPosition | undefined>(undefined);
   // The start of the read of an open is not known here, so the open writes only a copy that does not exist.
   useEffect(() => {
     if (copies.get(state.chapter.chapter.chapter_id) === undefined) {
@@ -337,6 +341,7 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
         caretStore={caretStore}
         waitingStore={waitingStore}
         placeStore={placeStore}
+        activityStore={activityStore}
         onStatus={setStatus} />}
     />
   );
@@ -346,7 +351,7 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
 function ProjectEditorView({
   state, baseUrl, fetchImpl, cryptoImpl, onReopened, onLocalRecoveryContinued, proposalNavigation, proposalFocus, proposalNotice, onProposalOpened,
   proposalLocatorStore, writingTimers, tree, treeOpen, treeReads, handle, onStatus, copies, unsavedNotice,
-  handOverStore, caretStore, waitingStore, placeStore, heldProject,
+  handOverStore, caretStore, waitingStore, placeStore, activityStore, heldProject,
 }: ProjectEditorViewProps) {
   const selectedChapterIdRef = useRef(state.chapter.chapter.chapter_id);
   const switchGenerationRef = useRef(0);
@@ -1383,6 +1388,7 @@ function ProjectEditorView({
         fetchImpl={fetchImpl}
         revisionKey={pending?.authoritative_revision_id ?? ""}
         onEvents={copies.activity}
+        place={activityStore}
         stopped={activityStopped}
         onUnavailable={() => {
           setReadOnly(true);

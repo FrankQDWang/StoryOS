@@ -340,10 +340,11 @@ export interface ProjectActivityFrame {
   data: unknown;
 }
 
+/** The stored Activity cursor of a Project. The Server is the source of the history. */
 export interface ProjectActivityIngest {
   replay_generation: string;
   processed_through_stream_sequence: string;
-  events: ProjectActivityEvent[];
+  /** The events after the position that wait for an earlier sequence. */
   held: ProjectActivityEvent[];
 }
 
