@@ -6,15 +6,15 @@ use uuid::Uuid;
 
 const VERSIONED_PAYLOAD_FORMAT: &str = "storyos.manuscript-payload.v1";
 
+/// The stored text of a Chapter. One paragraph keeps its raw text when the reader cannot take
+/// that text as a versioned payload (`blocks_from_stored_payload`).
 pub(crate) fn persist_canonical_bytes(blocks: &[ManuscriptBlock]) -> String {
     let only_paragraphs = blocks
         .iter()
         .all(|block| block.block_kind == ManuscriptBlockKind::Paragraph);
-    if blocks.len() <= 1 && only_paragraphs {
-        return blocks
-            .first()
-            .map(|block| block.text.clone())
-            .unwrap_or_default();
+    let text = blocks.first().map_or("", |block| block.text.as_str());
+    if blocks.len() <= 1 && only_paragraphs && parse_versioned_payload(text).is_none() {
+        return text.to_owned();
     }
     serde_json::json!({
         "format": VERSIONED_PAYLOAD_FORMAT,
