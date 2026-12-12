@@ -818,6 +818,11 @@ pub use prose_change_locations::{
     DeclaredLocation, DeclaredTargetKind, ProseChangeCandidate, ProseChangeRefusal,
     prose_change_refusal,
 };
+mod open_set;
+pub use open_set::{
+    GotChapterBlocks, GotChapters, in_open_set_order, last_got_revisions, open_set,
+    request_chapters,
+};
 mod propose_edit;
 mod propose_edit_preview;
 pub use propose_edit::{

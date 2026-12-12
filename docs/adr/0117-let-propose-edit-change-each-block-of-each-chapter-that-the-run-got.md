@@ -16,4 +16,5 @@ The Host keeps the Chapters and the Revisions that a manuscript tool result show
 
 - A ToolCall that settled before this change has no `shown_chapters` record, so it adds no Chapter to the open set. The targets of the request stay open, so a Run of the earlier stored form settles as before.
 - The refusal label `undeclared_block` becomes `unread_block`. A stored ToolCall keeps its label.
+- The count limit of the targets is a limit of the request only. The open set can be larger, because it has each Block of each Chapter that the Run got, so the validation of a call refuses only a repeated target.
 - Until [#2242](https://github.com/FrankQDWang/StoryOS/issues/2242), a Selection Reference also adds Target blocks to the request, and the text of the model does not change.

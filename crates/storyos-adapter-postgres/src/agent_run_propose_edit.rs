@@ -213,29 +213,13 @@ async fn open(
     Ok(None)
 }
 
-/// The targets of the changes `candidates`, one group for each Chapter, in the order of the open
-/// set `open`: the Block order of each Chapter.
+/// The targets of the changes `candidates` in the order of the open set `open`
+/// (`storyos_core::in_open_set_order`).
 fn opening_targets(
     candidates: &[storyos_core::ProseChangeCandidate],
     open: &[DeclaredLocation],
 ) -> Vec<crate::admitted_proposal_target::AdmittedTarget> {
-    let index = |chapter_id: &str, block_id: &str| {
-        open.iter()
-            .position(|target| target.chapter_id == chapter_id && target.block_id == block_id)
-    };
-    let chapter_index = |chapter_id: &str| {
-        open.iter()
-            .position(|target| target.chapter_id == chapter_id)
-    };
-    let mut ordered: Vec<&storyos_core::ProseChangeCandidate> = candidates.iter().collect();
-    ordered.sort_by_key(|candidate| {
-        (
-            chapter_index(&candidate.chapter_id),
-            index(&candidate.chapter_id, &candidate.manuscript_block_id),
-        )
-    });
-    ordered
-        .into_iter()
+    (storyos_core::in_open_set_order(candidates, open).into_iter())
         .map(
             |candidate| crate::admitted_proposal_target::AdmittedTarget {
                 chapter_id: candidate.chapter_id.clone(),
