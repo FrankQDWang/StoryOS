@@ -191,3 +191,36 @@ it("puts the caret and the focus mark of a location link to a removal on its tar
   const expected = { focused: true, at: [1, 0], inCard: false, mark: "rgb(93, 89, 81)" };
   expect(observed).toEqual([["the removal card", expected], ["a replacement card, then the removal card", expected]]);
 });
+
+it("keeps the caret of an accepted removal after an earlier location link, and follows a new location link", async () => {
+  // Blocks A and C stay after the removal of B, and an open replacement of C has the location focus of an earlier link.
+  const blocks = [{ manuscript_block_id: BLOCKS[0]!, text: "One." }, { manuscript_block_id: BLOCKS[2]!, text: "Three." }];
+  const replacement: BlockProposalProjection = { proposalId: PROPOSAL, operationId: PROPOSAL, revisionId: PROPOSAL,
+    blockId: BLOCKS[2]!, sourceRunId: PROPOSAL, sourceDecisionId: PROPOSAL, text: "Three, again.", eligible: true,
+    candidateEditable: true, expectedHeads: [PROPOSAL] };
+  const earlier: ProposalFocus = { proposalId: PROPOSAL, operationId: PROPOSAL, revisionId: PROPOSAL, blockId: BLOCKS[2]! };
+  const holder = { current: { blockId: BLOCKS[0]!, offset: 4 } as { blockId: string; offset: number } | undefined };
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  mounted = { root, host };
+  const show = (editable: boolean, focusProposal: ProposalFocus) => withActEnvironment(async () => {
+    await act(async () => {
+      root.render(createElement(ManuscriptEditor, { blocks, editable, proposals: [replacement], focusProposal,
+        acceptedCaret: holder }));
+    });
+  });
+  const caret = () => {
+    const selection = getSelection()!;
+    const anchor = selection.anchorNode;
+    const element = anchor instanceof Element ? anchor : anchor?.parentElement;
+    return [element?.closest(".block-proposal") === null ? element?.closest("p")?.textContent : "candidate",
+      selection.anchorOffset];
+  };
+  await show(false, earlier);
+  await show(true, earlier);
+  const afterReopen = caret();
+  // A new location action on the same link.
+  await show(true, { ...earlier });
+  expect({ afterReopen, afterLink: caret() }).toEqual({ afterReopen: ["One.", 4], afterLink: ["candidate", 0] });
+});

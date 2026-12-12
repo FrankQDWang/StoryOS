@@ -336,6 +336,9 @@ export function ManuscriptEditor({
     if (acceptedCaret?.current !== undefined) {
       acceptedCaretRef.current = acceptedCaret.current;
       acceptedCaret.current = undefined;
+      // A location link from before the Acceptance does not move the caret again. Each click of a link gives a new
+      // focus (proposal-location-links.tsx).
+      placedFocusRef.current = focusProposal;
     }
     if (acceptedCaretRef.current === undefined) return;
     const cancel = (event: Event) => {
