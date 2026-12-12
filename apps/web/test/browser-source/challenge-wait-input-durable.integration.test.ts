@@ -105,7 +105,8 @@ async function openWaitEditor(options: {
     if (path.endsWith("/manuscript/author-edits") && digest !== undefined) {
       const request = requireRequestBody(init);
       const key = requestHeaders(init).get("idempotency-key") ?? "";
-      const units = request.author_edit_units as Array<{ normalized_primitives: Array<{ text: string }> }>;
+      const units = request.author_edit_units as Array<{ normalized_primitives: Array<{ from: number; to: number;
+        text: string; }> }>;
       const target = (request.proposal_target as { revision_id?: string } | undefined)?.revision_id;
       authorEdits.push({ key, expected: request.expected_authoritative_revision_id, units: units.length,
         ...(target === undefined ? {} : { target, heads: request.expected_proposal_head_revision_ids }) });
@@ -134,7 +135,19 @@ async function openWaitEditor(options: {
           resulting_heads: [head], proposal_revision_ids: [id("b1")], authoritative_revision_ids: [],
           authoritative_commit_ids: [], author_action_sequence: String(index) } });
       }
-      for (const unit of units) body = `${body}${unit.normalized_primitives[0]!.text}`;
+      const before = body;
+      for (const unit of units) {
+        const { from, to, text } = unit.normalized_primitives[0]!;
+        body = `${body.slice(0, from)}${text}${body.slice(to)}`;
+      }
+      // As the Server does, an edit that leaves the text as it is has no effect (`manuscript_payload.rs:117`).
+      if (body === before) {
+        const applied = createAppliedAuthorEditResponse({ request, commandDigest: digest, idempotencyKey: key,
+          commandId: id("d2"), authorCommandAdmissionId: id("d3"), receiptId: id("d4"), priorRevisionId: head });
+        return jsonResponse({ ...applied, effect: { kind: "no_effect", reason: "content_unchanged" },
+          receipt: { ...applied.receipt, result: "no_effect", resulting_heads: [head], authoritative_revision_ids: [],
+            authoritative_commit_ids: [], author_action_sequence: null } });
+      }
       const prior = head;
       head = id("a1");
       canonicalSession = { ...canonicalSession, correlation_id: id("a5"), base_snapshot: {
@@ -363,6 +376,42 @@ it("saves candidate input of a Challenge wait in the Journal at once and submits
   }
 });
 
+// "Not known" 2 of issue 2227: a `proposal_revised` follower does not have the gap of a `no_effect` follower. The last
+// candidate follower expects the head after the Chapter group, and the checkpoint of its payload chain keeps the head
+// before the wait. The projection resolves a `proposal_revised` group by its effect, with no proof against a head, so
+// the save state is `saved`, also in a projection that the Journal builds again.
+it("resolves the proposal_revised follower groups of a wait whose chain checkpoint has an earlier head", async () => {
+  const editor = await openWaitEditor({ firstResult: "applied", times: WAIT_TIMES });
+  try {
+    const { flushed } = await typeCandidateDuringWait(editor);
+    editor.timers.find((timer) => timer.timeout === 7_000)!.callback();
+    await flushed;
+    for (let round = 0; round < 8 && editor.writing.snapshot().projection.save_state !== "saved"; round += 1) {
+      await editor.fireIdle();
+    }
+    const journal = await readJournalSnapshot(editor.workspace);
+    const last = journal.groups.at(-1)!;
+    const lastRecord = journal.records.find((record) =>
+      record.local_intent_sequence === last.covered_sequence_range.last)!;
+    const chain = journal.payloadChains.find((item) => item.payload_chain_id === lastRecord.payload_chain_ref)!;
+
+    expect({ groups: journal.groups.map((group) => group.settlement.kind === "zero_authority_receipt_settled"
+      ? group.settlement.effect.kind : group.settlement.kind),
+    follower: lastRecord.follows_submission_group !== undefined,
+    heads: { expected: last.frozen_request_body.expected_authoritative_revision_id,
+      checkpoint: chain.checkpoint_ref.source_heads },
+    save: editor.writing.snapshot().projection.save_state,
+    rebuilt: (await rebuildPendingProjection(editor.workspace)).save_state }).toEqual({
+      groups: ["proposal_revised", "proposal_revised", "applied_receipt_settled", "proposal_revised"],
+      follower: true,
+      heads: { expected: "018f0000-0000-7001-8000-00000000a103", checkpoint: [REVISION] },
+      save: "saved",
+      rebuilt: "saved" });
+  } finally {
+    await editor.close();
+  }
+});
+
 it("keeps candidate input of a wait in the Journal with needs_attention when the candidate group is conflicted", async () => {
   const editor = await openWaitEditor({ firstResult: "conflicted", times: WAIT_TIMES });
   try {
@@ -408,6 +457,49 @@ async function putActiveBase(workspace: EditorWorkspace) {
     transaction.onabort = () => reject(transaction.error);
   });
 }
+
+// A Proposal Revision leaves the Chapter as it is, so a no_effect Chapter run after a candidate run of a wait takes
+// its head from the group before the candidate group (review of PR 2244).
+it("resolves a no_effect Chapter run that follows a candidate run of a wait", async () => {
+  const editor = await openWaitEditor({ firstResult: "applied", times: WAIT_TIMES });
+  try {
+    editor.writing.capture(FIRST_APPEND_EDIT, "typing");
+    editor.writing.capture(SECOND_APPEND_EDIT, "typing");
+    const flushed = editor.writing.flush();
+    await expect.poll(() => editor.timers.some((timer) => timer.timeout === 7_000)).toBe(true);
+    editor.writing.capture(candidateTyped("Candidate", "!"), "typing");
+    editor.writing.capture(typed("Base!?", "x"), "typing");
+    editor.writing.capture({ from: 6, to: 7, text: "", resultingBody: "Base!?", inputOrigin: "deletion" }, "deletion");
+    await expect.poll(async () => (await readJournalSnapshot(editor.workspace)).records.length, { timeout: 2_000 })
+      .toBe(5);
+    editor.timers.find((timer) => timer.timeout === 7_000)!.callback();
+    await flushed;
+    for (let round = 0; round < 8 && editor.writing.snapshot().projection.save_state !== "saved"; round += 1) {
+      await editor.fireIdle();
+    }
+    const journal = await readJournalSnapshot(editor.workspace);
+    // Two later batches: the first group leaves the working set before the second, and the run stays resolved.
+    const later = [];
+    for (const [text, at] of [["y", T0 + 6_000], ["z", T0 + 8_000]] as const) {
+      const body = editor.writing.snapshot().projection.body;
+      editor.writing.capture({ ...typed(body, text), createdAt: new Date(at).toISOString() }, "typing");
+      await editor.writing.flush();
+      later.push([editor.writing.snapshot().projection.body, editor.writing.snapshot().projection.save_state]);
+    }
+
+    expect({ later, groups: journal.groups.map((group) => [group.covered_sequence_range,
+      group.settlement.kind === "zero_authority_receipt_settled" ? group.settlement.effect.kind : group.settlement.kind,
+      group.frozen_request_body.expected_authoritative_revision_id]),
+    failures: editor.failures, save: editor.writing.snapshot().projection.save_state,
+    rebuilt: (await rebuildPendingProjection(editor.workspace)).save_state }).toEqual({
+      groups: [[{ first: 1, last: 2 }, "applied_receipt_settled", REVISION],
+        [{ first: 3, last: 3 }, "proposal_revised", "018f0000-0000-7001-8000-00000000a101"],
+        [{ first: 4, last: 5 }, "no_effect", "018f0000-0000-7001-8000-00000000a101"]],
+      failures: [], save: "saved", rebuilt: "saved", later: [["Base!?y", "saved"], ["Base!?yz", "saved"]] });
+  } finally {
+    await editor.close();
+  }
+});
 
 it("closes the proposal_revised follower groups of a wait when the Server removed their Chapter", async () => {
   const editor = await openWaitEditor({ firstResult: "applied", times: WAIT_TIMES, conflictedEdit: 6 });

@@ -148,16 +148,30 @@ function followedBase(
   snapshot: Pick<JournalSnapshot, "records" | "groups" | "workingBoundary">,
 ): { base: EditorBaseSnapshot } | { revisedHead: string } | "own" | "waiting" | "unbound" | "retired" {
   if (record.follows_submission_group === undefined) return "own";
+  const before = groupBeforeRun(record, snapshot);
+  if (before === undefined) return snapshot.workingBoundary === undefined ? "unbound" : "retired";
+  const { group } = before;
+  if (group === undefined || group.settlement.kind === "unsettled") return "waiting";
+  if (group.settlement.kind === "applied_receipt_settled") return { base: group.settlement.installed_base_snapshot };
+  // A no_effect group and a revised Proposal Revision keep the head that the group expected (#2227).
+  const kept = group.settlement.kind === "zero_authority_receipt_settled" && group.settlement.effect.kind === "no_effect";
+  return kept || proposalSuccessors([group]).size === 1
+    ? { revisedHead: group.frozen_request_body.expected_authoritative_revision_id } : "unbound";
+}
+
+/**
+ * The group of the record just before the run of `record`, or undefined when that record left the working set. A run is
+ * the records of one payload chain.
+ */
+function groupBeforeRun(
+  record: JournalIntentRecord,
+  snapshot: Pick<JournalSnapshot, "records" | "groups">,
+): { group: JournalSubmissionGroup | undefined } | undefined {
   const runFirst = snapshot.records.find((item) => item.payload_chain_ref === record.payload_chain_ref)!;
   const prior = snapshot.records.filter((item) =>
     item.local_intent_sequence < runFirst.local_intent_sequence).at(-1);
-  if (prior === undefined) return snapshot.workingBoundary === undefined ? "unbound" : "retired";
-  const group = snapshot.groups.find((item) => item.ordered_coverage?.some((coverage) =>
-    coverage.local_intent_sequence === prior.local_intent_sequence));
-  if (group === undefined || group.settlement.kind === "unsettled") return "waiting";
-  if (group.settlement.kind === "applied_receipt_settled") return { base: group.settlement.installed_base_snapshot };
-  return proposalSuccessors([group]).size === 1
-    ? { revisedHead: group.frozen_request_body.expected_authoritative_revision_id } : "unbound";
+  return prior && { group: snapshot.groups.find((item) => item.ordered_coverage?.some((coverage) =>
+    coverage.local_intent_sequence === prior.local_intent_sequence)) };
 }
 
 /**
@@ -815,7 +829,7 @@ function validFollowsBinding(
 
 /**
  * Gives the parts of a `no_effect` group that its settlement, its receipt, and its payload chain prove. The receipt
- * says that the head of the request did not change.
+ * says that the head of the request did not change. The checkpoint of the payload chain has the text of that head.
  */
 function noEffectProof(group: JournalSubmissionGroup, snapshot: ValidatedJournalSnapshot) {
   const settlement = group.settlement;
@@ -852,10 +866,37 @@ function noEffectProof(group: JournalSubmissionGroup, snapshot: ValidatedJournal
     || !lastRecord || !chain || !finalBlocks || finalBody === undefined
     || lastRecord.base_snapshot_id !== chain.checkpoint_ref.source_snapshot_id
     || chain.checkpoint_ref.chapter_object_id !== request.chapter_id
-    || JSON.stringify(chain.checkpoint_ref.source_heads) !== JSON.stringify([head])) {
+    || !checkpointHasHead(group, chain, snapshot, head)) {
     return undefined;
   }
   return { request, head, lastSequence, chain, finalBlocks, finalBody };
+}
+
+/**
+ * True when the checkpoint of `chain` has the text of `head`. The checkpoint of a run that follows a group keeps the head
+ * before the wait, so the group that gave the base of the run, by the rule of `followedBase`, gives the text (#2227).
+ */
+function checkpointHasHead(
+  group: JournalSubmissionGroup,
+  chain: JournalPayloadChain,
+  snapshot: ValidatedJournalSnapshot,
+  head: string,
+): boolean {
+  if (JSON.stringify(chain.checkpoint_ref.source_heads) === JSON.stringify([head])) return true;
+  let record = snapshot.records.find((item) => item.local_intent_sequence === group.covered_sequence_range.first);
+  // Each step goes to an earlier group, so the loop ends.
+  while (record !== undefined) {
+    const followed = followedBase(record, snapshot);
+    if (followed === "retired") return true;
+    if (typeof followed !== "object") return false;
+    if ("base" in followed) {
+      return checkpointMaterialization(followed.base) === chain.checkpoint_ref.materialized_payload;
+    }
+    // The group kept the Chapter text, so the group before it gave the base.
+    const kept = groupBeforeRun(record, snapshot)!.group!;
+    record = snapshot.records.find((item) => item.local_intent_sequence === kept.covered_sequence_range.first);
+  }
+  return false;
 }
 
 /** True when the final text of a proven `no_effect` group is the checkpoint of its payload chain. */
