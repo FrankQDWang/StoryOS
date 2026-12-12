@@ -1,0 +1,65 @@
+import type { GetManuscriptTreeResponse } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
+import type { EditorWorkspace, JournalIntentRecord } from "./editor-types.ts";
+import { MAX_WORKING_JOURNAL_ITEMS } from "./journal-working-set.ts";
+import { chaptersWithOpenWork, readJournalSnapshot, validateJournalSnapshot } from "./local-edit-journal.ts";
+import { recoveryRequest as result, removedChapterKey, type RemovedChapterText } from "./local-recovery-record.ts";
+
+const equal = (left: unknown, right: unknown) => JSON.stringify(left) === JSON.stringify(right);
+
+/**
+ * Closes the open Author Edit work of each Chapter that the Server removed (issue 2211). Open work of a Chapter that is
+ * not the Chapter of the base asks the Server for the manuscript tree, which lists each Chapter that is not removed.
+ * The work existed before the read, so a Chapter that the tree does not list was removed. For each such Chapter, the
+ * partition gets one recovery row for each target with the text after its last record, and the rows close the work.
+ * A Chapter with a group whose outcome is not known keeps its work.
+ */
+export async function closeRemovedChapterWork(workspace: EditorWorkspace,
+  readTree: () => Promise<GetManuscriptTreeResponse>): Promise<void> {
+  const snapshot = await validateJournalSnapshot(workspace, await readJournalSnapshot(workspace));
+  const open = [...chaptersWithOpenWork(snapshot, workspace.session.base_snapshot)]
+    .filter(([chapterId, unknown]) => !unknown && chapterId !== workspace.session.base_snapshot.chapter_id);
+  if (open.length === 0) return;
+  const listed = new Set((await readTree()).volumes.flatMap((volume) =>
+    volume.chapters.map((chapter) => chapter.chapter_id)));
+  const removed = open.map(([chapterId]) => chapterId).filter((chapterId) => !listed.has(chapterId));
+  if (removed.length === 0) return;
+  const row = (chapterId: string, record?: JournalIntentRecord): RemovedChapterText => {
+    const target = record?.proposal_target;
+    const text = record && snapshot.bodyBySequence.get(record.local_intent_sequence);
+    return { disposition: "retained_from_removed_chapter", format_version: 1,
+      project_scope: workspace.partition.project_scope, journal_partition_id: workspace.partition.journal_partition_id,
+      chapter_id: chapterId,
+      ...(target ? { proposal_target: { proposal_id: target.proposal_id, operation_id: target.operation_id } } : {}),
+      ...(text === undefined ? {} : { text }) };
+  };
+  // One row for the text of each removed Chapter, and one for each of its candidates with a known text.
+  const rows = new Map(removed.map((chapterId) => [`${chapterId}::`, row(chapterId)]));
+  for (const record of snapshot.records) {
+    if (!removed.includes(record.chapter_object_id)) continue;
+    const target = record.proposal_target;
+    const next = row(record.chapter_object_id, record);
+    const key = `${record.chapter_object_id}:${target?.proposal_id ?? ""}:${target?.operation_id ?? ""}`;
+    if (target === undefined || next.text !== undefined) rows.set(key, next);
+    else rows.delete(key);
+  }
+  const partitionId = workspace.partition.journal_partition_id;
+  const transaction = workspace.database.transaction(["metadata", "intents", "submission_groups"], "readwrite",
+    { durability: "strict" });
+  const completed = new Promise<void>((resolve, reject) => {
+    transaction.oncomplete = () => resolve();
+    transaction.onabort = () => reject(transaction.error ?? new Error("Local Edit Journal changed"));
+    transaction.onerror = () => reject(transaction.error);
+  });
+  const [records, groups] = await Promise.all(["intents", "submission_groups"].map((store) =>
+    result(transaction.objectStore(store).index("working_partition").getAll(partitionId,
+      MAX_WORKING_JOURNAL_ITEMS + 1)))) as [JournalIntentRecord[], typeof snapshot.groups];
+  records.sort((left, right) => left.local_intent_sequence - right.local_intent_sequence);
+  groups.sort((left, right) => left.covered_sequence_range.first - right.covered_sequence_range.first);
+  // The rows close only the work that this check read.
+  if (!equal(records, snapshot.records) || !equal(groups, snapshot.groups)) {
+    transaction.abort();
+    return completed.catch(() => {});
+  }
+  for (const value of rows.values()) transaction.objectStore("metadata").put({ key: removedChapterKey(value), value });
+  await completed;
+}

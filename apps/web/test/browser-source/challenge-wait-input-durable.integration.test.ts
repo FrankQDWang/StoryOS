@@ -4,14 +4,20 @@ import type {
   DigestValue,
   GetEditorSessionResponse,
 } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
+import { getManuscriptTree } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
+import treeFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-manuscript-tree.json";
 import { createEditorSessionWritingController } from "../../src/editor-session-writing.ts";
 import { openEditorWorkspace } from "../../src/editor-session.ts";
-import type { ReplaceSelectionEdit } from "../../src/editor-types.ts";
+import type { EditorWorkspace, ReplaceSelectionEdit } from "../../src/editor-types.ts";
 import type { CandidateSelectionEdit } from "../../src/local-edit-journal.ts";
-import { candidateTextsFromJournal, readJournalSnapshot, rebuildPendingProjection } from "../../src/local-edit-journal.ts";
+import { candidateTextsFromJournal, journalHasOpenWork, readJournalSnapshot, rebuildPendingProjection }
+  from "../../src/local-edit-journal.ts";
+import { readLocalRecovery } from "../../src/local-edit-recovery.ts";
+import { closeRemovedChapterWork } from "../../src/removed-chapter-work.ts";
 import { FIRST_APPEND_EDIT, SECOND_APPEND_EDIT } from "./local-edit-journal-append-fixture.ts";
 import {
   BLOCK,
+  CHAPTER,
   OWNER,
   PROJECT,
   REVISION,
@@ -38,6 +44,7 @@ type Timer = { callback: () => void; timeout: number; cleared: boolean };
 const PROPOSAL = "018f0000-0000-7001-8000-000000000c01";
 const OPERATION = "018f0000-0000-7001-8000-000000000c02";
 const CANDIDATE_REVISION = "018f0000-0000-7001-8000-000000000c03";
+const OTHER_CHAPTER = "018f0000-0000-7001-8000-000000000c04";
 
 /** Candidate typing on the Revision that the editor shows. */
 function candidateTyped(priorText: string, text: string): CandidateSelectionEdit {
@@ -375,6 +382,68 @@ it("keeps candidate input of a wait in the Journal with needs_attention when the
       .toEqual({ projection: expect.objectContaining({ body: "Basey", save_state: "needs_attention" }),
         authorEdits: 1, challenges: 2 });
     recovered.close();
+  } finally {
+    await editor.close();
+  }
+});
+
+/** Reads a manuscript tree that lists the given Chapters, in one Volume. */
+function tree(chapterIds: string[]) {
+  return getManuscriptTree({ baseUrl: location.origin, projectId: PROJECT, fetchImpl: async () => jsonResponse({
+    ...treeFixture, volumes: [{ volume_id: "018f0000-0000-7001-8000-000000000c05", title: "Volume", order: "1",
+      chapters: chapterIds.map((chapter_id, index) => ({ chapter_id, title: `Chapter ${index}`, order: String(index + 1) })) }],
+  }) });
+}
+
+/** Installs the base of `workspace` as the active base of its partition, as a catch-up does. */
+async function putActiveBase(workspace: EditorWorkspace) {
+  const transaction = workspace.database.transaction("metadata", "readwrite");
+  transaction.objectStore("metadata").put({ key: `active_base:${workspace.partition.journal_partition_id}`,
+    value: workspace.session.base_snapshot });
+  await new Promise<void>((resolve, reject) => {
+    transaction.oncomplete = () => resolve();
+    transaction.onabort = () => reject(transaction.error);
+  });
+}
+
+it("closes the proposal_revised follower groups of a wait when the Server removed their Chapter", async () => {
+  const editor = await openWaitEditor({ firstResult: "applied", times: WAIT_TIMES });
+  try {
+    const { flushed } = await typeCandidateDuringWait(editor);
+    editor.timers.find((timer) => timer.timeout === 7_000)!.callback();
+    await flushed;
+    for (let round = 0; round < 8 && editor.writing.snapshot().projection.save_state !== "saved"; round += 1) {
+      await editor.fireIdle();
+    }
+    editor.writing.close();
+    // The Server deleted the Chapter and moved the Editor Session to Chapter B (issue 2211).
+    const base = editor.workspace.session.base_snapshot;
+    const moved = { ...editor.workspace, session: { ...editor.workspace.session,
+      base_snapshot: { ...base, chapter_id: OTHER_CHAPTER } } };
+    await putActiveBase(moved);
+    const read = () => Promise.all([rebuildPendingProjection(moved), candidateTextsFromJournal(moved),
+      readJournalSnapshot(moved), readLocalRecovery(moved)]);
+    const [openProjection, openCandidates, { groups }] = await read();
+    expect({ save: openProjection.save_state, unsettled: openProjection.unsettled_intent_count,
+      candidates: [...openCandidates.keys()],
+      groups: groups.map((group) => group.settlement.kind === "zero_authority_receipt_settled"
+        ? group.settlement.effect.kind : group.settlement.kind) })
+      .toEqual({ save: "saving", unsettled: 2, candidates: [`${PROPOSAL}:${OPERATION}`],
+        groups: ["proposal_revised", "proposal_revised", "applied_receipt_settled", "proposal_revised"] });
+
+    // A tree that lists the Chapter is an ordinary switch and changes nothing.
+    await closeRemovedChapterWork(moved, () => tree([CHAPTER, OTHER_CHAPTER]));
+    expect((await read())[3]).toEqual([]);
+
+    await closeRemovedChapterWork(moved, () => tree([OTHER_CHAPTER]));
+    const [projection, candidates, , recovery] = await read();
+    expect({ save: projection.save_state, unsettled: projection.unsettled_intent_count, candidates: candidates.size,
+      open: await journalHasOpenWork(moved),
+      recovery: recovery.map((item) => item.disposition === "retained_from_removed_chapter"
+        ? [item.chapter_id, item.proposal_target?.proposal_id, item.text] : item.disposition) })
+      // The Server collected the Chapter text "Basey", so only the candidate text shows.
+      .toEqual({ save: "saved", unsettled: 0, candidates: 0, open: false,
+        recovery: [[CHAPTER, PROPOSAL, "Candidate!xz"]] });
   } finally {
     await editor.close();
   }

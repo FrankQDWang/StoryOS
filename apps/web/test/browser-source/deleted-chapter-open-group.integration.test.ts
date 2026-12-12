@@ -1,9 +1,10 @@
-// The first step of issue 2211: for each settlement of a Journal group that is not closed, the state after another
-// Editor Session deletes the Chapter of the group (Chapter A) and the tab loads again. Each test asserts the behavior of
-// today. A group label is `<first>-<last>:<Chapter>:<settlement>`, and "session N" is the Nth Editor Session that the
-// fake created.
+// Issue 2211: another Editor Session deletes the Chapter (Chapter A) of a Journal group that is not closed. When the page
+// opens the Editor Session again, the tree read tells it of the deletion, and the Journal closes the group and each
+// follower of it and keeps their text in the recovery list. A group label is `<first>-<last>:<Chapter>:<settlement>`,
+// and "session N" is the Nth Editor Session that the fake created.
 import { expect, it } from "vitest";
 
+import { REMOVED_CHAPTER_SENTENCE } from "../../src/local-recovery-panel.tsx";
 import { applyTrustedInput } from "../support/browser-command-client.ts";
 import { AUTHOR_EDITS, P, openWorkspace, useArrivalWorkspace } from "./chapter-arrival-harness.ts";
 import { CHAPTER, OWNER, PROJECT, requestResult } from "./scenario.ts";
@@ -48,35 +49,44 @@ const screen = (workspace: Workspace) => ({ ...workspace.ready(), state: workspa
     .map((text) => text.textContent) });
 const shown = (title: string, body: string, state = "saved", failure = "", recovery: string[] = []): Screen =>
   ({ title, body, editable: state === "saved" || state === "saving", state, failure, recovery });
-const state = async (workspace: Workspace) => ({ screen: screen(workspace), journal: await journal(workspace) });
+/** The screen and the Journal, after the recovery list shows `texts` texts. */
+const state = async (workspace: Workspace, texts = 1) => {
+  await expect.poll(() => screen(workspace).recovery.length).toBe(texts);
+  return { screen: screen(workspace), journal: await journal(workspace) };
+};
 const one = (records: number, ...groups: string[]) =>
   ({ active: "session 1", partitions: [{ session: "session 1", records, groups }] });
 const settles = (workspace: Workspace) => expect.poll(() =>
   ["saved", "needs_attention"].includes(workspace.saveState() ?? ""), { timeout: 10_000 }).toBe(true);
-const STOPPED = "One pending Author Edit is required";
 const ATTENTION = "Author Edit requires attention";
 
-/** Deletes Chapter A in another Editor Session, loads the tab again, and types each batch. */
-async function deleteReloadAndType(workspace: Workspace, inputs = ["xyz", "uvw"]) {
+/** Deletes Chapter A in another Editor Session, loads the tab again, and types two batches of three inputs. */
+async function deleteReloadAndType(workspace: Workspace, texts = 1) {
   workspace.server.deleteElsewhere(CHAPTER);
   await workspace.reload();
   await expect.poll(() => workspace.ready().title).toBe("Chapter B");
-  const opened = await state(workspace);
+  const opened = await state(workspace, texts);
   const batches = [];
-  for (const batch of inputs) {
+  for (const batch of ["xyz", "uvw"]) {
     for (const text of batch) await workspace.typeAtEnd(text);
     await settles(workspace);
-    batches.push(await state(workspace));
+    batches.push(await state(workspace, texts));
   }
   return { opened, batches };
 }
 
-/** The state of an open group `group` of Chapter A after the deletion, the reload, and two batches. */
-const growsBehind = (group: string, recovery: string[] = []) => ({
-  opened: { screen: shown("Chapter B", "Beta", "saved", "", recovery), journal: one(1, group) },
-  batches: [{ screen: shown("Chapter B", "Betaxyz", "saved", "", recovery), journal: one(4, group, "2-4:other:applied_receipt_settled") },
-    { screen: shown("Chapter B", "Betaxyzuvw", "saved", "", recovery),
-      journal: one(7, group, "2-4:other:applied_receipt_settled", "5-7:other:applied_receipt_settled") }] });
+/**
+ * The state after the deletion, the reload, and two batches: the groups `groups` of Chapter A are closed, their text is
+ * in the recovery list, and they leave the working set with the first collected group after them.
+ */
+const closes = (text: string, groups: string[]) => {
+  const first = groups.length > 1 ? Number(groups.at(-1)!.split("-")[1]!.split(":")[0]) : 1;
+  const range = (offset: number) => `${first + offset}-${first + offset + 2}:other:applied_receipt_settled`;
+  return {
+    opened: { screen: shown("Chapter B", "Beta", "saved", "", [text]), journal: one(first, ...groups) },
+    batches: [{ screen: shown("Chapter B", "Betaxyz", "saved", "", [text]), journal: one(first + 3, ...groups, range(1)) },
+      { screen: shown("Chapter B", "Betaxyzuvw", "saved", "", [text]), journal: one(3, range(4)) }] };
+};
 
 const writer = (server: Workspace["server"]) => { Object.assign(server, { sessionBases: true, acceptEdits: true }); };
 const creations = (workspace: Workspace) =>
@@ -109,13 +119,13 @@ async function conflict(workspace: Workspace, beforeCatchUp: boolean) {
     await expect.poll(() => workspace.server.editRequests.length, { timeout: 10_000 }).toBe(2);
   }
   await settles(workspace);
-  return { creations: creations(workspace), ...await state(workspace) };
+  return { creations: creations(workspace), ...await state(workspace, beforeCatchUp ? 1 : 0) };
 }
 
 it("moves a conflicted group out of the tab when the catch-up opens a new Editor Session before the deletion", async () => {
   const workspace = await openWorkspace(writer);
   const caughtUp = await conflict(workspace, false);
-  const after = await deleteReloadAndType(workspace);
+  const after = await deleteReloadAndType(workspace, 0);
   const old = { session: "session 1", records: 1, groups: ["1-1:A:conflicted"] };
   const tab = (records: number, ...groups: string[]) =>
     ({ active: "session 2", partitions: [old, { session: "session 2", records, groups }] });
@@ -128,7 +138,7 @@ it("moves a conflicted group out of the tab when the catch-up opens a new Editor
       { screen: shown("Chapter B", "Betaxyzuvw"), journal: tab(3, "6-8:other:applied_receipt_settled") }] });
 }, 60_000);
 
-it("keeps a conflicted group in the tab when the deletion comes before the catch-up reads the Editor Session", async () => {
+it("closes a conflicted group when the deletion comes before the catch-up reads the Editor Session", async () => {
   const workspace = await openWorkspace(writer);
   const caughtUp = await conflict(workspace, true);
   await workspace.reload();
@@ -139,14 +149,14 @@ it("keeps a conflicted group in the tab when the deletion comes before the catch
     await settles(workspace);
     batches.push(await state(workspace));
   }
-  // The catch-up keeps Editor Session 1, whose base the deletion moved to Chapter B. Effect A: the group stays first in
-  // the working set, input continues, and nothing leaves.
+  // The catch-up keeps Editor Session 1, whose base the deletion moved to Chapter B.
   expect({ caughtUp, opened, batches }).toEqual({
-    caughtUp: { creations: 1, screen: shown("Chapter B", "Beta"), journal: one(1, "1-1:A:conflicted") },
-    ...growsBehind("1-1:A:conflicted") });
+    caughtUp: { creations: 1, screen: shown("Chapter B", "Beta", "saved", "", ["Base!"]),
+      journal: one(1, "1-1:A:conflicted") },
+    ...closes("Base!", ["1-1:A:conflicted"]) });
 }, 60_000);
 
-it("keeps an outcome_query_rejected_no_admission group in the tab after its Challenge expired", async () => {
+it("closes an outcome_query_rejected_no_admission group after its Challenge expired", async () => {
   const workspace = await openWorkspace((server) => {
     writer(server);
     server.outcomes = "challenge_issued";
@@ -160,7 +170,7 @@ it("keeps an outcome_query_rejected_no_admission group in the tab after its Chal
   workspace.server.outcomes = "rejected";
   await expect.poll(workspace.saveState, { timeout: 15_000 }).toBe("needs_attention");
   workspace.server.refuse.delete(AUTHOR_EDITS);
-  const settled = await state(workspace);
+  const settled = await state(workspace, 0);
   const after = await deleteReloadAndType(workspace);
   const sent = workspace.server.requests.filter((name) => name === AUTHOR_EDITS).length;
   // The lost Author Edit and the Author Edit of each batch.
@@ -168,10 +178,10 @@ it("keeps an outcome_query_rejected_no_admission group in the tab after its Chal
     unknown: shown("Chapter A", "Base!", "saving"),
     settled: { screen: shown("Chapter A", "Base!", "needs_attention", ATTENTION),
       journal: one(1, "1-1:A:outcome_query_rejected_no_admission") },
-    ...growsBehind("1-1:A:outcome_query_rejected_no_admission"), sent: 3 });
+    ...closes("Base!", ["1-1:A:outcome_query_rejected_no_admission"]), sent: 3 });
 }, 60_000);
 
-it("keeps an outcome_query_requires_reconfirmation group that the author did not keep in the tab", async () => {
+it("closes an outcome_query_requires_reconfirmation group that the author did not keep", async () => {
   const workspace = await openWorkspace((server) => {
     writer(server);
     server.reconfirmEdits = true;
@@ -181,14 +191,16 @@ it("keeps an outcome_query_requires_reconfirmation group that the author did not
   workspace.server.reconfirmEdits = false;
   const settled = await state(workspace);
   const after = await deleteReloadAndType(workspace);
-  // The recovery list of the tab still shows the text of the group.
+  // After the reload, the recovery list shows the text one time, in the row of the removed Chapter.
   expect({ settled, ...after }).toEqual({
     settled: { screen: shown("Chapter A", "Base!", "needs_attention", ATTENTION, ["Base!"]),
       journal: one(1, "1-1:A:outcome_query_requires_reconfirmation") },
-    ...growsBehind("1-1:A:outcome_query_requires_reconfirmation", ["Base!"]) });
+    ...closes("Base!", ["1-1:A:outcome_query_requires_reconfirmation"]) });
+  expect(workspace.page().querySelector("[data-local-recovery] article p")?.textContent)
+    .toBe(`正文修改 · ${REMOVED_CHAPTER_SENTENCE}`);
 }, 60_000);
 
-it("shows the text of a no_effect follower group of Chapter A in Chapter B and stops the first input", async () => {
+it("closes a no_effect follower group of a Challenge wait with its group", async () => {
   const workspace = await openWorkspace(writer);
   // The first Challenge has a rate limit. During the wait, the author types "x" and removes it again.
   workspace.server.limited = true;
@@ -200,18 +212,16 @@ it("shows the text of a no_effect follower group of Chapter A in Chapter B and s
   workspace.waits[0]!();
   await expect.poll(() => workspace.server.editRequests.length, { timeout: 10_000 }).toBe(2);
   await settles(workspace);
-  const settled = await state(workspace);
-  const after = await deleteReloadAndType(workspace, ["x"]);
+  const settled = await state(workspace, 0);
+  const after = await deleteReloadAndType(workspace);
   const groups = ["1-1:A:applied_receipt_settled", "2-3:A:no_effect"];
-  const stopped = { screen: shown("Chapter B", "Base!?x", "needs_attention", STOPPED), journal: one(3, ...groups) };
-  // Before the deletion, the follower already needs attention in Chapter A. Effect B after the reload.
+  // Before the deletion, the follower already needs attention in Chapter A (issue 2227).
   expect({ settled, ...after }).toEqual({
     settled: { screen: shown("Chapter A", "Base!?", "needs_attention", ATTENTION), journal: one(3, ...groups) },
-    opened: { screen: shown("Chapter B", "Base!?", "saving"), journal: one(3, ...groups) },
-    batches: [stopped] });
+    ...closes("Base!?", groups) });
 }, 60_000);
 
-it("shows the text of a conflicted follower group of Chapter A in Chapter B when the deletion comes before the catch-up",
+it("closes a conflicted follower group of a Challenge wait when the deletion comes before the catch-up",
   async () => {
     const workspace = await openWorkspace(writer);
     const sessionRead = `GET ${P}/editor-sessions/${workspace.server.sessionIds()[0]}`;
@@ -238,12 +248,13 @@ it("shows the text of a conflicted follower group of Chapter A in Chapter B when
     const caughtUp = await state(workspace);
     await workspace.reload();
     const opened = await state(workspace);
-    await workspace.typeAtEnd("y");
+    for (const text of "yz") await workspace.typeAtEnd(text);
     await settles(workspace);
     const groups = ["1-1:A:applied_receipt_settled", "2-2:A:conflicted"];
+    const closed = shown("Chapter B", "Beta", "saved", "", ["Base!?x"]);
     expect({ caughtUp, opened, typed: await state(workspace), creations: creations(workspace) }).toEqual({
-      caughtUp: { screen: shown("Chapter B", "Base!?x", "saving"), journal: one(2, ...groups) },
-      opened: { screen: shown("Chapter B", "Base!?x", "saving"), journal: one(2, ...groups) },
-      typed: { screen: shown("Chapter B", "Base!?xy", "needs_attention", STOPPED), journal: one(2, ...groups) },
+      caughtUp: { screen: closed, journal: one(2, ...groups) },
+      opened: { screen: closed, journal: one(2, ...groups) },
+      typed: { screen: { ...closed, body: "Betayz" }, journal: one(4, ...groups, "3-4:other:applied_receipt_settled") },
       creations: 1 });
   }, 60_000);

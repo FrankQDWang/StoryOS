@@ -188,6 +188,8 @@ export interface JournalSubmissionGroup extends Record<string, unknown> {
 
 export interface JournalSnapshot {
   localRecovery?: import("./local-recovery-record.ts").LocalRecoveryMaterial[];
+  /** The Chapters that the Server removed, whose open Author Edit work is closed (issue 2211). */
+  removedChapterIds?: string[];
   explicitAcceptance?: { records: Record<string, unknown>[]; groups: Record<string, unknown>[] };
   workingBoundary?: JournalWorkingBoundary;
   watermark: { key: string; value: number } | undefined;

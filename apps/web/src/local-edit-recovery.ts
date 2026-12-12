@@ -2,11 +2,12 @@ import type { EditorWorkspace, JournalSnapshot, JournalSubmissionGroup } from ".
 import { hasCurrentSubmissionShape, readJournalSnapshot, validateJournalSnapshot } from "./local-edit-journal.ts";
 import { MAX_WORKING_JOURNAL_ITEMS } from "./journal-working-set.ts";
 import { hasVersion5Request } from "./journal-version-5-upgrade.ts";
-import { earlierJournalKey, readRecoveryDispositions, recoveryKey, recoveryPrefix, recoveryMaterial, recoveryRequest as result, RECOVERY_PAGE_SIZE, type EarlierJournalText, type LocalRecoveryMaterial } from "./local-recovery-record.ts";
-export type { EarlierJournalText, LocalRecoveryMaterial } from "./local-recovery-record.ts";
+import { earlierJournalKey, readRecoveryDispositions, recoveryKey, recoveryPrefix, recoveryMaterial, recoveryRequest as result, removedChapterKey, RECOVERY_PAGE_SIZE, type EarlierJournalText, type LocalRecoveryMaterial, type RemovedChapterText } from "./local-recovery-record.ts";
+export type { EarlierJournalText, LocalRecoveryMaterial, RemovedChapterText } from "./local-recovery-record.ts";
 
-type RecoveryItem = LocalRecoveryMaterial | EarlierJournalText;
-const itemKey = (item: RecoveryItem) => item.disposition === "retained_from_earlier_journal" ? earlierJournalKey(item) : recoveryKey(item);
+type RecoveryItem = LocalRecoveryMaterial | EarlierJournalText | RemovedChapterText;
+const itemKey = (item: RecoveryItem) => item.disposition === "retained_from_earlier_journal" ? earlierJournalKey(item)
+  : item.disposition === "retained_from_removed_chapter" ? removedChapterKey(item) : recoveryKey(item);
 const equal = (left: unknown, right: unknown) => JSON.stringify(left) === JSON.stringify(right);
 
 /** Keep a terminal local source for manual re-entry without changing its settlement. */
@@ -55,7 +56,9 @@ export async function readLocalRecovery(workspace: EditorWorkspace, after?: Reco
     )) as { value: RecoveryItem }[];
     const page = rows.map((row) => row.value);
     if (page.some((item) => item.format_version !== 1 || (item.disposition === "retained_from_earlier_journal"
-      ? typeof item.text !== "string" || !equal(item.project_scope, workspace.partition.project_scope)
+      || item.disposition === "retained_from_removed_chapter"
+      ? typeof (item.disposition === "retained_from_removed_chapter" && item.proposal_target === undefined
+        ? item.text ?? "" : item.text) !== "string" || !equal(item.project_scope, workspace.partition.project_scope)
       : item.disposition !== "retained_for_manual_reentry"
         || item.group.settlement.kind !== "outcome_query_requires_reconfirmation"
         || !equal(item.group.project_scope, workspace.partition.project_scope)))) {
@@ -63,12 +66,16 @@ export async function readLocalRecovery(workspace: EditorWorkspace, after?: Reco
     }
     // A retained record with a shape of a removed path stays in the store, and the page shows no text of it (ADR 0099).
     // The other records of the page stay available.
+    // A row of a removed Chapter without text only closes the work of the Chapter.
     retained.push(...page.filter((item) => item.disposition === "retained_from_earlier_journal"
-      || hasCurrentSubmissionShape(item.group, item.records)));
+      || (item.disposition === "retained_from_removed_chapter" ? item.text !== undefined
+        : hasCurrentSubmissionShape(item.group, item.records))));
     if (page.length < limit) break;
     cursor = page.at(-1);
   }
+  // The text of a group of a removed Chapter is in the row of that Chapter.
   const pending = after ? [] : snapshot.groups.filter((group) => group.settlement.kind === "outcome_query_requires_reconfirmation"
+    && !snapshot.removedChapterIds?.includes(group.frozen_request_body.chapter_id)
     && !snapshot.localRecovery?.some((item) => item.group.journal_submission_group_id === group.journal_submission_group_id))
     .map((group) => recoveryMaterial(snapshot, group));
   // The Server has no Admission of a rejected version 5 group, and the client sends no v1 request again. Its text is
