@@ -363,6 +363,42 @@ it("saves candidate input of a Challenge wait in the Journal at once and submits
   }
 });
 
+// "Not known" 2 of issue 2227: a `proposal_revised` follower does not have the gap of a `no_effect` follower. The last
+// candidate follower expects the head after the Chapter group, and the checkpoint of its payload chain keeps the head
+// before the wait. The projection resolves a `proposal_revised` group by its effect, with no proof against a head, so
+// the save state is `saved`, also in a projection that the Journal builds again.
+it("resolves the proposal_revised follower groups of a wait whose chain checkpoint has an earlier head", async () => {
+  const editor = await openWaitEditor({ firstResult: "applied", times: WAIT_TIMES });
+  try {
+    const { flushed } = await typeCandidateDuringWait(editor);
+    editor.timers.find((timer) => timer.timeout === 7_000)!.callback();
+    await flushed;
+    for (let round = 0; round < 8 && editor.writing.snapshot().projection.save_state !== "saved"; round += 1) {
+      await editor.fireIdle();
+    }
+    const journal = await readJournalSnapshot(editor.workspace);
+    const last = journal.groups.at(-1)!;
+    const lastRecord = journal.records.find((record) =>
+      record.local_intent_sequence === last.covered_sequence_range.last)!;
+    const chain = journal.payloadChains.find((item) => item.payload_chain_id === lastRecord.payload_chain_ref)!;
+
+    expect({ groups: journal.groups.map((group) => group.settlement.kind === "zero_authority_receipt_settled"
+      ? group.settlement.effect.kind : group.settlement.kind),
+    follower: lastRecord.follows_submission_group !== undefined,
+    heads: { expected: last.frozen_request_body.expected_authoritative_revision_id,
+      checkpoint: chain.checkpoint_ref.source_heads },
+    save: editor.writing.snapshot().projection.save_state,
+    rebuilt: (await rebuildPendingProjection(editor.workspace)).save_state }).toEqual({
+      groups: ["proposal_revised", "proposal_revised", "applied_receipt_settled", "proposal_revised"],
+      follower: true,
+      heads: { expected: "018f0000-0000-7001-8000-00000000a103", checkpoint: [REVISION] },
+      save: "saved",
+      rebuilt: "saved" });
+  } finally {
+    await editor.close();
+  }
+});
+
 it("keeps candidate input of a wait in the Journal with needs_attention when the candidate group is conflicted", async () => {
   const editor = await openWaitEditor({ firstResult: "conflicted", times: WAIT_TIMES });
   try {
