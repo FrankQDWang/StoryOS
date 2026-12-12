@@ -116,7 +116,18 @@ export async function verifyProductionMultiProposal(context: BrowserContext, ori
       if (location === run.decision.locations?.[0]) await page.screenshot({
         path: join(repositoryRoot, 'target/382-approved-pending.png') });
     }
-    const locations = run.decision.locations!;
+    // The request rule fixes the set of locations, not their order (ADR 0117), so the journey finds each location by
+    // its Chapter and Block: the first two Blocks of Chapter A, then the first Block of Chapter B.
+    const blocksOf = async (chapterId: string) => (await getChapter({ ...options, chapterId })).chapter.current_revision
+      .blocks.map((block) => block.manuscript_block_id);
+    const at = (chapterId: string, blockId: string | undefined) => {
+      const found = run.decision.locations!.find((location) => location.chapter_id === chapterId
+        && location.manuscript_block_id === blockId);
+      assert.ok(found, `no location for ${chapterId} ${blockId}`);
+      return found;
+    };
+    const [aBlocks, bBlocks] = [await blocksOf(chapters[0]!), await blocksOf(chapters[1]!)];
+    const locations = [at(chapters[0]!, aBlocks[0]), at(chapters[0]!, aBlocks[1]), at(chapters[1]!, bBlocks[0])];
     const first = locations[0]!;
     const secondary = locations[1]!;
     assert.ok(first.outcome.kind !== 'refused' && secondary.outcome.kind !== 'refused');

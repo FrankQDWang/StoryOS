@@ -74,7 +74,9 @@ export async function verifyProductionRemovalProposal(context: BrowserContext, o
     await route.fulfill({ response });
   });
   await page.locator('[data-assistant-availability="available"]').waitFor();
-  await page.locator('[name="assistant-message"]').fill("Rewrite paragraph 3 of this chapter SCRIPT:remove_locations");
+  // A paragraph number is context and does not narrow the targets (ADR 0117), so the fake model names the Block.
+  const third = (await getChapter({ ...options, chapterId })).chapter.current_revision.blocks[2]!.manuscript_block_id;
+  await page.locator('[name="assistant-message"]').fill(`Remove paragraph 3 of this chapter SCRIPT:remove_block ${third}`);
   await page.locator(".composer button.send-button").click();
   await expect.poll(() => admitted?.effect.kind).toBe("admitted");
   assert.ok(admitted?.effect.kind === "admitted");
