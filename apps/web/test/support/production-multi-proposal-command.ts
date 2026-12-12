@@ -121,8 +121,8 @@ export async function verifyProductionMultiProposal(context: BrowserContext, ori
     const blocksOf = async (chapterId: string) => (await getChapter({ ...options, chapterId })).chapter.current_revision
       .blocks.map((block) => block.manuscript_block_id);
     const runLocations = run.decision.kind === 'prose_change' ? run.decision.locations ?? [] : [];
-    const at = (chapterId: string, blockId: string | undefined) => {
-      const found = runLocations.find((location) => location.chapter_id === chapterId
+    const at = (chapterId: string, blockId: string | undefined, all = runLocations) => {
+      const found = all.find((location) => location.chapter_id === chapterId
         && location.manuscript_block_id === blockId);
       assert.ok(found, `no location for ${chapterId} ${blockId}`);
       return found;
@@ -440,8 +440,11 @@ export async function verifyProductionMultiProposal(context: BrowserContext, ori
     phase = "whole-request";
     const wholeRun = await completeRun(requestMessage);
     assert.ok(wholeRun.decision.kind === 'prose_change');
-    const whole = wholeRun.decision.locations?.[0];
-    assert.ok(whole && whole.outcome.kind !== 'refused');
+    // Find the two locations of Chapter A by their Blocks, as for the first Run.
+    const wholeLocations = wholeRun.decision.locations ?? [];
+    const wholeBlocks = await blocksOf(chapters[0]!);
+    const whole = at(chapters[0]!, wholeBlocks[0], wholeLocations);
+    assert.ok(whole.outcome.kind !== 'refused');
     const wholeOutcome = whole.outcome;
     await page.locator(`[data-proposal-location="${wholeOutcome.operation_id}"]`).click();
     const wholeCandidate = page.locator(`[data-proposal-id="${wholeOutcome.proposal_id}"]`).first();
@@ -449,8 +452,8 @@ export async function verifyProductionMultiProposal(context: BrowserContext, ori
     await page.screenshot({path:join(repositoryRoot,'target/382-multi-pending.png')});
     phase = "accept-secondary-edit";
     // Acceptance of a manually edited secondary candidate applies the edited text (#886).
-    const wholeSecondary = wholeRun.decision.locations?.[1];
-    assert.ok(wholeSecondary && wholeSecondary.outcome.kind !== 'refused');
+    const wholeSecondary = at(chapters[0]!, wholeBlocks[1], wholeLocations);
+    assert.ok(wholeSecondary.outcome.kind !== 'refused');
     assert.equal(wholeSecondary.outcome.proposal_id, wholeOutcome.proposal_id);
     const wholeSecondaryOutcome = wholeSecondary.outcome;
     const wholeBefore = (await getProposal({ ...options, proposalId: wholeOutcome.proposal_id })).proposal;
