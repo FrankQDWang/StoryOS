@@ -544,7 +544,7 @@ async fn the_acceptance_of_a_removal_removes_the_block_and_a_rejection_keeps_it(
     let (fixture, _, proposal_id) =
         proposed(&store, &admin, 0xd48, " SCRIPT:remove_locations").await;
     let mut one_at_a_time = Vec::new();
-    for (index, suffix) in (0..4).zip(0x3150..) {
+    for (index, suffix) in (0..4).zip(0x15d0..) {
         let one = Selection::One(index);
         one_at_a_time.push(accept(&store, &admin, &fixture, &proposal_id, one, suffix).await);
     }

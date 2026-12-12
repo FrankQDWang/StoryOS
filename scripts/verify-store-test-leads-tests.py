@@ -91,10 +91,67 @@ class CollisionTests(unittest.TestCase):
             "b_tests.rs": test("two", "    call(0x3115).await;"),
         }), [])
 
+    def test_a_base_claims_the_steps_of_the_functions_that_get_it(self):
+        # `set_current_chapter_call` issues `base + 9`, also through a function that gives it `base + 1`.
+        helpers = """
+pub(crate) async fn issue_call(store: &Store, base: u16) -> Call {
+    issued(store, base + 9).await
+}
+pub(crate) async fn outer_call(store: &Store, label: &str, base: u16) -> Call {
+    issue_call(store, base + 1).await
+}
+impl Fixture {
+    async fn select(&self, base: u16, chapter: &str) { issued(store, base + 2).await; }
+}
+"""
+        cases = [
+            ("issue_call(&store, 0x3100)", "0x3109", True),
+            ("issue_call(&store, 0x3100)", "0x310a", False),
+            ('outer_call(&store, "a", 0x3100)', "0x310a", True),
+            ('outer_call(&store, "a", 0x3100)', "0x310b", False),
+            ('f.select(0x3100, "c")', "0x3102", True),
+            # A function of another module with the same name and another count of parameters.
+            ("issue_call(&store, label, 0x3100)", "0x3101", False),
+        ]
+        for call, other, collide in cases:
+            with self.subTest(call=call, other=other):
+                found = collisions({
+                    "shared.rs": helpers,
+                    "a_tests.rs": test("one", f"    {call}.await;"),
+                    "b_tests.rs": test("two", f"    call({other}).await;"),
+                })
+                self.assertEqual(bool(found), collide, found)
+
+    def test_a_name_step_claims_the_16_block(self):
+        # A loop index or a range of the test, or a name that a function adds to its parameter.
+        cases = [
+            ("for index in 0..4 { volume(0x7061 + index).await; }", "0x7063", True),
+            ("for index in 0..4 { volume(0x7061 + u16::try_from(index).unwrap()).await; }", "0x706f", True),
+            ("for index in 0..4 { volume(0x7061 + index).await; }", "0x7070", False),
+            ("for (index, suffix) in (0..4).zip(0x3150..) { accept(suffix).await; }", "0x3158", True),
+            ("two_chapter_writer(&store, 0x1240).await;", "0x124f", True),
+            ("two_chapter_writer(&store, 0x1240).await;", "0x1250", False),
+            # A name that a test adds to other data is not a step of its numbers.
+            ("let suffix = 0x1240; call(suffix).await; let total = count + index;", "0x1241", False),
+        ]
+        writer = "pub(crate) async fn two_chapter_writer(store: &Store, base: u16) {\n"
+        writer += '    let suffix = |offset: u16| format!("{:04x}", base + offset);\n}\n'
+        for body, other, collide in cases:
+            with self.subTest(body=body, other=other):
+                found = collisions({
+                    "shared.rs": writer,
+                    "a_tests.rs": test("one", f"    {body}"),
+                    "b_tests.rs": test("two", f"    call({other}).await;"),
+                })
+                self.assertEqual(bool(found), collide, found)
+
     def test_comments_and_one_test_and_braces_do_not_collide(self):
         self.assertEqual(collisions({
             "a_tests.rs": test("one", '    // `0x3f0` of another test\n    call("{", 0x3f0).await;\n    call(0x3f00).await;'),
             "b_tests.rs": "/// The prefix `3f1`.\n" + test("two", '    let text = "}"; call(0x400).await; // 0x3f1'),
+            # A block comment can have a value and braces, and a string can have SQL with a call.
+            "c_tests.rs": "/* The lead 0x3f0 {\n   and /* \"3f1\" */ } */\n"
+            + test("three", '    let sql = "SELECT f(x, (y"; let raw = r"g(}"; call(0x410).await; /* 0x3f2 */'),
         }), [])
 
     def test_code_outside_a_test_collides_only_with_another_file(self):
