@@ -422,9 +422,11 @@ async fn stream_batches_keep_earlier_items_and_replace_by_item_id() {
 
     let result = complete_agent_run(&store, &destination, &points, &RuntimeClock, &claim).await;
 
+    // The settled items, and the stream items that the terminal response does not have (#2176).
     let persisted: String = admin
         .query_one(
-            "SELECT payload->>'items' FROM storyos.model_attempts
+            "SELECT jsonb_build_array(payload->'items', payload->'unconfirmed_stream_items')::text
+               FROM storyos.model_attempts
               WHERE run_id = $1::text::uuid AND attempt_role = 'decision'
                 AND decision_position = 0",
             &[&claim.run_id],
@@ -444,6 +446,13 @@ async fn stream_batches_keep_earlier_items_and_replace_by_item_id() {
         item("3", "provisional", "Hold"),
         item("2", "complete", "Keep it"),
     ]);
+    let settled = serde_json::json!([
+        [
+            item("1", "complete", "Guard the voice"),
+            item("2", "complete", "Keep it")
+        ],
+        [item("3", "provisional", "Hold")],
+    ]);
     assert_eq!(
         (
             result.ok(),
@@ -454,8 +463,8 @@ async fn stream_batches_keep_earlier_items_and_replace_by_item_id() {
         (
             // The text of the first RunStep gives the next RunStep, whose `finish` call counts.
             Some(CompleteAgentRun::Settled),
-            Some(kept.clone()),
             Some(kept),
+            Some(settled),
             vec![
                 ContractFaultPoint::DispatchClaimed,
                 ContractFaultPoint::StreamCommitted,
