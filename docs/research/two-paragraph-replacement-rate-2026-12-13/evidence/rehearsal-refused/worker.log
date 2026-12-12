@@ -1,0 +1,1 @@
+{"timestamp":"2026-12-12T19:41:32.583590Z","level":"INFO","fields":{"message":"listener connection listens","channel":"storyos_work"},"target":"storyos_adapter_postgres::listener_connection"}

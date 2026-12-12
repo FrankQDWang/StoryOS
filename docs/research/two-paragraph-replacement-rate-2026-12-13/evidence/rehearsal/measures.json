@@ -1,0 +1,726 @@
+{
+  "runs": [
+    {
+      "label": "P1-A",
+      "status": "completed",
+      "run_id": "01a26bc6-fcc0-7511-9278-3cbe0365cbc5",
+      "requests": 1,
+      "tool_choices": [
+        "required"
+      ],
+      "calls": [
+        [
+          "finish:settled"
+        ]
+      ],
+      "finish_position": 0,
+      "answer": "This passage is inspectable Host-fake advice. It is not Authoritative State.",
+      "answer_characters": 76,
+      "texts_beside_finish": [
+        {
+          "position": 0,
+          "text": ""
+        }
+      ],
+      "candidate_texts": [],
+      "answer_repeats_candidate_characters": 0,
+      "propose_edit_calls": [],
+      "propose_edit_items": [],
+      "answer_repeats_refused_candidate_characters": 0,
+      "output_tokens": [
+        null
+      ],
+      "input_tokens": [
+        null
+      ],
+      "acceptance": null,
+      "subruns": [],
+      "times_ms": {
+        "first_preview": 97,
+        "first_result": 259,
+        "settled": 259,
+        "first_result_to_settled": 0
+      }
+    },
+    {
+      "label": "P2-B",
+      "status": "completed",
+      "run_id": "01a26bc7-e971-7d93-9e9e-c4f243922a87",
+      "requests": 1,
+      "tool_choices": [
+        "required"
+      ],
+      "calls": [
+        [
+          "finish:settled"
+        ]
+      ],
+      "finish_position": 0,
+      "answer": "This passage is inspectable Host-fake advice. It is not Authoritative State.",
+      "answer_characters": 76,
+      "texts_beside_finish": [
+        {
+          "position": 0,
+          "text": ""
+        }
+      ],
+      "candidate_texts": [],
+      "answer_repeats_candidate_characters": 0,
+      "propose_edit_calls": [],
+      "propose_edit_items": [],
+      "answer_repeats_refused_candidate_characters": 0,
+      "output_tokens": [
+        null
+      ],
+      "input_tokens": [
+        null
+      ],
+      "acceptance": null,
+      "subruns": [],
+      "times_ms": {
+        "first_preview": null,
+        "first_result": 78,
+        "settled": 78,
+        "first_result_to_settled": 0
+      }
+    },
+    {
+      "label": "P3-A",
+      "status": "completed",
+      "run_id": "01a26bc8-d503-7a53-85e2-e8f556669a57",
+      "requests": 1,
+      "tool_choices": [
+        "required"
+      ],
+      "calls": [
+        [
+          "finish:settled"
+        ]
+      ],
+      "finish_position": 0,
+      "answer": "This passage is inspectable Host-fake advice. It is not Authoritative State.",
+      "answer_characters": 76,
+      "texts_beside_finish": [
+        {
+          "position": 0,
+          "text": ""
+        }
+      ],
+      "candidate_texts": [],
+      "answer_repeats_candidate_characters": 0,
+      "propose_edit_calls": [],
+      "propose_edit_items": [],
+      "answer_repeats_refused_candidate_characters": 0,
+      "output_tokens": [
+        null
+      ],
+      "input_tokens": [
+        null
+      ],
+      "acceptance": null,
+      "subruns": [],
+      "times_ms": {
+        "first_preview": null,
+        "first_result": 68,
+        "settled": 68,
+        "first_result_to_settled": 0
+      }
+    },
+    {
+      "label": "P4-B",
+      "status": "completed",
+      "run_id": "01a26bc9-c1fd-7d93-bd13-538995c50e3c",
+      "requests": 1,
+      "tool_choices": [
+        "required"
+      ],
+      "calls": [
+        [
+          "finish:settled"
+        ]
+      ],
+      "finish_position": 0,
+      "answer": "This passage is inspectable Host-fake advice. It is not Authoritative State.",
+      "answer_characters": 76,
+      "texts_beside_finish": [
+        {
+          "position": 0,
+          "text": ""
+        }
+      ],
+      "candidate_texts": [],
+      "answer_repeats_candidate_characters": 0,
+      "propose_edit_calls": [],
+      "propose_edit_items": [],
+      "answer_repeats_refused_candidate_characters": 0,
+      "output_tokens": [
+        null
+      ],
+      "input_tokens": [
+        null
+      ],
+      "acceptance": null,
+      "subruns": [],
+      "times_ms": {
+        "first_preview": null,
+        "first_result": 69,
+        "settled": 69,
+        "first_result_to_settled": 0
+      }
+    },
+    {
+      "label": "P5-A",
+      "status": "completed",
+      "run_id": "01a26bca-ae3c-7823-bebc-3c77a58725c8",
+      "requests": 1,
+      "tool_choices": [
+        "required"
+      ],
+      "calls": [
+        [
+          "finish:settled"
+        ]
+      ],
+      "finish_position": 0,
+      "answer": "This passage is inspectable Host-fake advice. It is not Authoritative State.",
+      "answer_characters": 76,
+      "texts_beside_finish": [
+        {
+          "position": 0,
+          "text": ""
+        }
+      ],
+      "candidate_texts": [],
+      "answer_repeats_candidate_characters": 0,
+      "propose_edit_calls": [],
+      "propose_edit_items": [],
+      "answer_repeats_refused_candidate_characters": 0,
+      "output_tokens": [
+        null
+      ],
+      "input_tokens": [
+        null
+      ],
+      "acceptance": null,
+      "subruns": [],
+      "times_ms": {
+        "first_preview": null,
+        "first_result": 82,
+        "settled": 82,
+        "first_result_to_settled": 0
+      }
+    },
+    {
+      "label": "P6-B",
+      "status": "completed",
+      "run_id": "01a26bcb-9a37-7a70-bad5-ce503c149109",
+      "requests": 1,
+      "tool_choices": [
+        "required"
+      ],
+      "calls": [
+        [
+          "finish:settled"
+        ]
+      ],
+      "finish_position": 0,
+      "answer": "This passage is inspectable Host-fake advice. It is not Authoritative State.",
+      "answer_characters": 76,
+      "texts_beside_finish": [
+        {
+          "position": 0,
+          "text": ""
+        }
+      ],
+      "candidate_texts": [],
+      "answer_repeats_candidate_characters": 0,
+      "propose_edit_calls": [],
+      "propose_edit_items": [],
+      "answer_repeats_refused_candidate_characters": 0,
+      "output_tokens": [
+        null
+      ],
+      "input_tokens": [
+        null
+      ],
+      "acceptance": null,
+      "subruns": [],
+      "times_ms": {
+        "first_preview": null,
+        "first_result": 78,
+        "settled": 78,
+        "first_result_to_settled": 0
+      }
+    },
+    {
+      "label": "P7-A",
+      "status": "completed",
+      "run_id": "01a26bcc-86e6-78f2-87a4-ea57aeaf0941",
+      "requests": 1,
+      "tool_choices": [
+        "required"
+      ],
+      "calls": [
+        [
+          "finish:settled"
+        ]
+      ],
+      "finish_position": 0,
+      "answer": "This passage is inspectable Host-fake advice. It is not Authoritative State.",
+      "answer_characters": 76,
+      "texts_beside_finish": [
+        {
+          "position": 0,
+          "text": ""
+        }
+      ],
+      "candidate_texts": [],
+      "answer_repeats_candidate_characters": 0,
+      "propose_edit_calls": [],
+      "propose_edit_items": [],
+      "answer_repeats_refused_candidate_characters": 0,
+      "output_tokens": [
+        null
+      ],
+      "input_tokens": [
+        null
+      ],
+      "acceptance": null,
+      "subruns": [],
+      "times_ms": {
+        "first_preview": null,
+        "first_result": 84,
+        "settled": 84,
+        "first_result_to_settled": 0
+      }
+    },
+    {
+      "label": "P8-B",
+      "status": "completed",
+      "run_id": "01a26bcd-7304-7ab1-9ca8-a91fc8ba9015",
+      "requests": 1,
+      "tool_choices": [
+        "required"
+      ],
+      "calls": [
+        [
+          "finish:settled"
+        ]
+      ],
+      "finish_position": 0,
+      "answer": "This passage is inspectable Host-fake advice. It is not Authoritative State.",
+      "answer_characters": 76,
+      "texts_beside_finish": [
+        {
+          "position": 0,
+          "text": ""
+        }
+      ],
+      "candidate_texts": [],
+      "answer_repeats_candidate_characters": 0,
+      "propose_edit_calls": [],
+      "propose_edit_items": [],
+      "answer_repeats_refused_candidate_characters": 0,
+      "output_tokens": [
+        null
+      ],
+      "input_tokens": [
+        null
+      ],
+      "acceptance": null,
+      "subruns": [],
+      "times_ms": {
+        "first_preview": null,
+        "first_result": 82,
+        "settled": 82,
+        "first_result_to_settled": 0
+      }
+    },
+    {
+      "label": "P9-A",
+      "status": "completed",
+      "run_id": "01a26bce-5f1b-72e3-8496-02e5934d4c2e",
+      "requests": 1,
+      "tool_choices": [
+        "required"
+      ],
+      "calls": [
+        [
+          "finish:settled"
+        ]
+      ],
+      "finish_position": 0,
+      "answer": "This passage is inspectable Host-fake advice. It is not Authoritative State.",
+      "answer_characters": 76,
+      "texts_beside_finish": [
+        {
+          "position": 0,
+          "text": ""
+        }
+      ],
+      "candidate_texts": [],
+      "answer_repeats_candidate_characters": 0,
+      "propose_edit_calls": [],
+      "propose_edit_items": [],
+      "answer_repeats_refused_candidate_characters": 0,
+      "output_tokens": [
+        null
+      ],
+      "input_tokens": [
+        null
+      ],
+      "acceptance": null,
+      "subruns": [],
+      "times_ms": {
+        "first_preview": null,
+        "first_result": 72,
+        "settled": 72,
+        "first_result_to_settled": 0
+      }
+    },
+    {
+      "label": "P10-B",
+      "status": "completed",
+      "run_id": "01a26bcf-4bbd-7151-83b8-712511825f40",
+      "requests": 1,
+      "tool_choices": [
+        "required"
+      ],
+      "calls": [
+        [
+          "finish:settled"
+        ]
+      ],
+      "finish_position": 0,
+      "answer": "This passage is inspectable Host-fake advice. It is not Authoritative State.",
+      "answer_characters": 76,
+      "texts_beside_finish": [
+        {
+          "position": 0,
+          "text": ""
+        }
+      ],
+      "candidate_texts": [],
+      "answer_repeats_candidate_characters": 0,
+      "propose_edit_calls": [],
+      "propose_edit_items": [],
+      "answer_repeats_refused_candidate_characters": 0,
+      "output_tokens": [
+        null
+      ],
+      "input_tokens": [
+        null
+      ],
+      "acceptance": null,
+      "subruns": [],
+      "times_ms": {
+        "first_preview": null,
+        "first_result": 81,
+        "settled": 81,
+        "first_result_to_settled": 0
+      }
+    }
+  ],
+  "timeline": [
+    {
+      "label": "A",
+      "repetition": 1,
+      "project_id": "01a26bc6-fbb0-77b1-abb4-258602158f99",
+      "run_id": "01a26bc6-fcc0-7511-9278-3cbe0365cbc5",
+      "text": "把本章正文整段换成下面两段，原样照写，不要别的改动。第一段：雨还在下。第二段：门外有人敲门。",
+      "sent_at": "2026-12-12T19:42:12.669Z",
+      "first_preview_ms": 97,
+      "first_result_ms": 259,
+      "settled_ms": 259,
+      "status": "completed",
+      "results": [
+        {
+          "kind": "answer",
+          "decision_id": "01a26bc6-fd06-7490-9b23-09dd988c5708",
+          "text": "This passage is inspectable Host-fake advice. It is not Authoritative State."
+        }
+      ],
+      "attempts": [
+        {
+          "model_attempt_id": "01a26bc6-fcfc-7db1-a226-9727b319d4ee",
+          "decision_position": 0,
+          "attempt_role": "decision",
+          "seen_ms": 81,
+          "first_text_ms": null,
+          "first_answer_argument_ms": 81,
+          "settled_ms": 81
+        }
+      ]
+    },
+    {
+      "label": "B",
+      "repetition": 2,
+      "project_id": "01a26bc6-fe58-70c1-9886-62d8d5597176",
+      "run_id": "01a26bc7-e971-7d93-9e9e-c4f243922a87",
+      "text": "把本章正文整段换成下面两段，原样照写，不要别的改动。第一段：雨还在下。第二段：门外有人敲门。",
+      "sent_at": "2026-12-12T19:43:13.262Z",
+      "first_preview_ms": null,
+      "first_result_ms": 78,
+      "settled_ms": 78,
+      "status": "completed",
+      "results": [
+        {
+          "kind": "answer",
+          "decision_id": "01a26bc7-e990-77d0-b24d-c8688bc668db",
+          "text": "This passage is inspectable Host-fake advice. It is not Authoritative State."
+        }
+      ],
+      "attempts": [
+        {
+          "model_attempt_id": "01a26bc7-e98c-7ee3-99a7-b6cc8e5df0f3",
+          "decision_position": 0,
+          "attempt_role": "decision",
+          "seen_ms": 71,
+          "first_text_ms": null,
+          "first_answer_argument_ms": 71,
+          "settled_ms": 71
+        }
+      ]
+    },
+    {
+      "label": "A",
+      "repetition": 3,
+      "project_id": "01a26bc7-ea4f-7721-8ae3-9cee9ed8a725",
+      "run_id": "01a26bc8-d503-7a53-85e2-e8f556669a57",
+      "text": "把本章正文整段换成下面两段，原样照写，不要别的改动。第一段：雨还在下。第二段：门外有人敲门。",
+      "sent_at": "2026-12-12T19:44:13.569Z",
+      "first_preview_ms": null,
+      "first_result_ms": 68,
+      "settled_ms": 68,
+      "status": "completed",
+      "results": [
+        {
+          "kind": "answer",
+          "decision_id": "01a26bc8-d51c-7f53-9880-fe58f7b4f41f",
+          "text": "This passage is inspectable Host-fake advice. It is not Authoritative State."
+        }
+      ],
+      "attempts": [
+        {
+          "model_attempt_id": "01a26bc8-d519-7a63-853e-8bcc125a9b5f",
+          "decision_position": 0,
+          "attempt_role": "decision",
+          "seen_ms": 61,
+          "first_text_ms": null,
+          "first_answer_argument_ms": 61,
+          "settled_ms": 61
+        }
+      ]
+    },
+    {
+      "label": "B",
+      "repetition": 4,
+      "project_id": "01a26bc8-d5cf-72f1-9dd7-f5ac2b9b0738",
+      "run_id": "01a26bc9-c1fd-7d93-bd13-538995c50e3c",
+      "text": "把本章正文整段换成下面两段，原样照写，不要别的改动。第一段：雨还在下。第二段：门外有人敲门。",
+      "sent_at": "2026-12-12T19:45:14.234Z",
+      "first_preview_ms": null,
+      "first_result_ms": 69,
+      "settled_ms": 69,
+      "status": "completed",
+      "results": [
+        {
+          "kind": "answer",
+          "decision_id": "01a26bc9-c216-75e1-9448-c8fa8bf3f3cf",
+          "text": "This passage is inspectable Host-fake advice. It is not Authoritative State."
+        }
+      ],
+      "attempts": [
+        {
+          "model_attempt_id": "01a26bc9-c213-70f0-87b3-87da604dd239",
+          "decision_position": 0,
+          "attempt_role": "decision",
+          "seen_ms": 63,
+          "first_text_ms": null,
+          "first_answer_argument_ms": 63,
+          "settled_ms": 63
+        }
+      ]
+    },
+    {
+      "label": "A",
+      "repetition": 5,
+      "project_id": "01a26bc9-c2cd-7fe3-8cbe-210a834d889d",
+      "run_id": "01a26bca-ae3c-7823-bebc-3c77a58725c8",
+      "text": "把本章正文整段换成下面两段，原样照写，不要别的改动。第一段：雨还在下。第二段：门外有人敲门。",
+      "sent_at": "2026-12-12T19:46:14.714Z",
+      "first_preview_ms": null,
+      "first_result_ms": 82,
+      "settled_ms": 82,
+      "status": "completed",
+      "results": [
+        {
+          "kind": "answer",
+          "decision_id": "01a26bca-ae5f-7451-a08c-0895c0f2263d",
+          "text": "This passage is inspectable Host-fake advice. It is not Authoritative State."
+        }
+      ],
+      "attempts": [
+        {
+          "model_attempt_id": "01a26bca-ae5a-7900-8e49-b3f38fe7d4f7",
+          "decision_position": 0,
+          "attempt_role": "decision",
+          "seen_ms": 75,
+          "first_text_ms": null,
+          "first_answer_argument_ms": 75,
+          "settled_ms": 75
+        }
+      ]
+    },
+    {
+      "label": "B",
+      "repetition": 6,
+      "project_id": "01a26bca-af31-7a82-af7f-dcae554b77c3",
+      "run_id": "01a26bcb-9a37-7a70-bad5-ce503c149109",
+      "text": "把本章正文整段换成下面两段，原样照写，不要别的改动。第一段：雨还在下。第二段：门外有人敲门。",
+      "sent_at": "2026-12-12T19:47:15.125Z",
+      "first_preview_ms": null,
+      "first_result_ms": 78,
+      "settled_ms": 78,
+      "status": "completed",
+      "results": [
+        {
+          "kind": "answer",
+          "decision_id": "01a26bcb-9a4e-77d0-ab3b-9f68550bd521",
+          "text": "This passage is inspectable Host-fake advice. It is not Authoritative State."
+        }
+      ],
+      "attempts": [
+        {
+          "model_attempt_id": "01a26bcb-9a4b-7c70-ac65-194451ebb8bf",
+          "decision_position": 0,
+          "attempt_role": "decision",
+          "seen_ms": 71,
+          "first_text_ms": null,
+          "first_answer_argument_ms": 71,
+          "settled_ms": 71
+        }
+      ]
+    },
+    {
+      "label": "A",
+      "repetition": 7,
+      "project_id": "01a26bcb-9b1d-7a82-b84b-1aea38ad1c26",
+      "run_id": "01a26bcc-86e6-78f2-87a4-ea57aeaf0941",
+      "text": "把本章正文整段换成下面两段，原样照写，不要别的改动。第一段：雨还在下。第二段：门外有人敲门。",
+      "sent_at": "2026-12-12T19:48:15.716Z",
+      "first_preview_ms": null,
+      "first_result_ms": 84,
+      "settled_ms": 84,
+      "status": "completed",
+      "results": [
+        {
+          "kind": "answer",
+          "decision_id": "01a26bcc-8702-7e32-bacc-1c439f9998fe",
+          "text": "This passage is inspectable Host-fake advice. It is not Authoritative State."
+        }
+      ],
+      "attempts": [
+        {
+          "model_attempt_id": "01a26bcc-86fe-7e21-a52f-64db99e54055",
+          "decision_position": 0,
+          "attempt_role": "decision",
+          "seen_ms": 76,
+          "first_text_ms": null,
+          "first_answer_argument_ms": 76,
+          "settled_ms": 76
+        }
+      ]
+    },
+    {
+      "label": "B",
+      "repetition": 8,
+      "project_id": "01a26bcc-87e9-7520-b8d1-9c9ba29ec606",
+      "run_id": "01a26bcd-7304-7ab1-9ca8-a91fc8ba9015",
+      "text": "把本章正文整段换成下面两段，原样照写，不要别的改动。第一段：雨还在下。第二段：门外有人敲门。",
+      "sent_at": "2026-12-12T19:49:16.162Z",
+      "first_preview_ms": null,
+      "first_result_ms": 82,
+      "settled_ms": 82,
+      "status": "completed",
+      "results": [
+        {
+          "kind": "answer",
+          "decision_id": "01a26bcd-732a-7a00-b14a-e5d6b6d1e89f",
+          "text": "This passage is inspectable Host-fake advice. It is not Authoritative State."
+        }
+      ],
+      "attempts": [
+        {
+          "model_attempt_id": "01a26bcd-7322-70b2-84ae-80783417bf08",
+          "decision_position": 0,
+          "attempt_role": "decision",
+          "seen_ms": 73,
+          "first_text_ms": null,
+          "first_answer_argument_ms": 73,
+          "settled_ms": 73
+        }
+      ]
+    },
+    {
+      "label": "A",
+      "repetition": 9,
+      "project_id": "01a26bcd-73fe-7403-98b8-2595e2c4b389",
+      "run_id": "01a26bce-5f1b-72e3-8496-02e5934d4c2e",
+      "text": "把本章正文整段换成下面两段，原样照写，不要别的改动。第一段：雨还在下。第二段：门外有人敲门。",
+      "sent_at": "2026-12-12T19:50:16.601Z",
+      "first_preview_ms": null,
+      "first_result_ms": 72,
+      "settled_ms": 72,
+      "status": "completed",
+      "results": [
+        {
+          "kind": "answer",
+          "decision_id": "01a26bce-5f37-77a2-836f-20e987f95d04",
+          "text": "This passage is inspectable Host-fake advice. It is not Authoritative State."
+        }
+      ],
+      "attempts": [
+        {
+          "model_attempt_id": "01a26bce-5f33-77d3-86e7-8c12c0c405a4",
+          "decision_position": 0,
+          "attempt_role": "decision",
+          "seen_ms": 66,
+          "first_text_ms": null,
+          "first_answer_argument_ms": 66,
+          "settled_ms": 66
+        }
+      ]
+    },
+    {
+      "label": "B",
+      "repetition": 10,
+      "project_id": "01a26bce-5ff9-7a30-b904-3f7cad305664",
+      "run_id": "01a26bcf-4bbd-7151-83b8-712511825f40",
+      "text": "把本章正文整段换成下面两段，原样照写，不要别的改动。第一段：雨还在下。第二段：门外有人敲门。",
+      "sent_at": "2026-12-12T19:51:17.177Z",
+      "first_preview_ms": null,
+      "first_result_ms": 81,
+      "settled_ms": 81,
+      "status": "completed",
+      "results": [
+        {
+          "kind": "answer",
+          "decision_id": "01a26bcf-4bdb-77a3-934e-ea64291536d9",
+          "text": "This passage is inspectable Host-fake advice. It is not Authoritative State."
+        }
+      ],
+      "attempts": [
+        {
+          "model_attempt_id": "01a26bcf-4bd5-70c0-a24a-c55fac01fb8a",
+          "decision_position": 0,
+          "attempt_role": "decision",
+          "seen_ms": 74,
+          "first_text_ms": null,
+          "first_answer_argument_ms": 74,
+          "settled_ms": 74
+        }
+      ]
+    }
+  ]
+}

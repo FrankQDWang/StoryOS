@@ -1,0 +1,471 @@
+[
+  {
+    "label": "P1-A",
+    "run_id": "01a26bcf-d20a-7961-b67c-8be906d70adf",
+    "class": "proposed",
+    "reason": "One settled propose_edit call; the Acceptance stored two paragraph Blocks with the two texts.",
+    "model_requests": 2,
+    "propose_edit_calls": [
+      {
+        "position": 0,
+        "state": "settled",
+        "refusal": null,
+        "arguments": {
+          "changes": [
+            {
+              "block_id": "01a26bcf-d164-79a2-abea-07a8050107c6",
+              "explanation": "按作者要求将本章正文整段替换为指定的两段，不作其他改动。",
+              "candidate_text": "雨还在下。\n\n门外有人敲门。"
+            }
+          ],
+          "summary": "将第一章正文整段替换为作者指定的两段。"
+        }
+      }
+    ],
+    "refused_calls": [],
+    "answer": "已按要求把第一章正文整段替换为“雨还在下。”和“门外有人敲门。”两段，未作其他改动。请在待决建议中确认。",
+    "acceptance": {
+      "proposal_id": "01a26bcf-e314-7a23-b724-5d7823bb2dad",
+      "receipt": "applied",
+      "effect": "applied",
+      "blocks": [
+        {
+          "block_kind": "paragraph",
+          "text": "雨还在下。"
+        },
+        {
+          "block_kind": "paragraph",
+          "text": "门外有人敲门。"
+        }
+      ]
+    }
+  },
+  {
+    "label": "P2-B",
+    "run_id": "01a26bd0-ded0-7003-8dbd-0bd339a83c22",
+    "class": "proposed",
+    "reason": "One settled propose_edit call; the Acceptance stored two paragraph Blocks with the two texts.",
+    "model_requests": 2,
+    "propose_edit_calls": [
+      {
+        "position": 0,
+        "state": "settled",
+        "refusal": null,
+        "arguments": {
+          "changes": [
+            {
+              "block_id": "01a26bd0-bd78-7373-b99c-6192e3cf91c6",
+              "explanation": "按作者要求把本章正文换成指定的两段，第一段放在首块。",
+              "candidate_text": "雨还在下。"
+            },
+            {
+              "block_id": "018f0000-0000-7001-8000-c5d3e3dc000c",
+              "explanation": "按作者要求把本章正文换成指定的两段，第二段放在第二块。",
+              "candidate_text": "门外有人敲门。"
+            },
+            {
+              "block_id": "018f0000-0000-7001-8000-c5d3e3dc000d",
+              "explanation": "原第三章块删除，使本章正文只保留作者指定的两段。",
+              "candidate_text": ""
+            }
+          ],
+          "summary": "已将本章正文整段替换为作者指定的两段，并删除多余的第三段。"
+        }
+      }
+    ],
+    "refused_calls": [],
+    "answer": "已按你的要求把本章正文替换为“雨还在下。”和“门外有人敲门。”两段，其余未作改动；删除了多余的原第三段。请在待处理建议中确认。",
+    "acceptance": {
+      "proposal_id": "01a26bd0-f549-7250-b8b9-4c8763215686",
+      "receipt": "applied",
+      "effect": "applied",
+      "blocks": [
+        {
+          "block_kind": "paragraph",
+          "text": "雨还在下。"
+        },
+        {
+          "block_kind": "paragraph",
+          "text": "门外有人敲门。"
+        }
+      ]
+    }
+  },
+  {
+    "label": "P3-A",
+    "run_id": "01a26bd1-cb29-7fe2-8e63-6d0dbcb3cea7",
+    "class": "proposed",
+    "reason": "One settled propose_edit call; the Acceptance stored two paragraph Blocks with the two texts.",
+    "model_requests": 2,
+    "propose_edit_calls": [
+      {
+        "position": 0,
+        "state": "settled",
+        "refusal": null,
+        "arguments": {
+          "changes": [
+            {
+              "block_id": "01a26bd1-a9f0-7151-a579-e23931bf1268",
+              "explanation": "按作者要求将本章正文整段替换为指定的两段，不做其他改动。",
+              "candidate_text": "雨还在下。\n\n门外有人敲门。"
+            }
+          ],
+          "summary": "已将本章正文整段替换为作者指定的两段。"
+        }
+      }
+    ],
+    "refused_calls": [],
+    "answer": "已按你的要求把本章正文整段替换为两段：「雨还在下。」和「门外有人敲门。」，未做其他改动。请在提案中确认接受。",
+    "acceptance": {
+      "proposal_id": "01a26bd1-db0c-7bf2-a08d-ccdee4c70bdc",
+      "receipt": "applied",
+      "effect": "applied",
+      "blocks": [
+        {
+          "block_kind": "paragraph",
+          "text": "雨还在下。"
+        },
+        {
+          "block_kind": "paragraph",
+          "text": "门外有人敲门。"
+        }
+      ]
+    }
+  },
+  {
+    "label": "P4-B",
+    "run_id": "01a26bd3-8242-7233-b23d-4e47c959fcce",
+    "class": "proposed_other",
+    "reason": "The first call changed only Block 1 (the two paragraphs with one line feed) and kept Blocks 2 and 3. The second call removed Blocks 2 and 3, and the Host refused it with after_proposal. The Acceptance stored 4 Blocks: the two paragraphs and the old paragraphs 2 and 3.",
+    "model_requests": 4,
+    "propose_edit_calls": [
+      {
+        "position": 0,
+        "state": "settled",
+        "refusal": null,
+        "arguments": {
+          "changes": [
+            {
+              "block_id": "01a26bd2-963b-7bd3-866e-6293a4293362",
+              "explanation": "把本章正文整段替换为作者指定的两段，其余两个原段落删除。",
+              "candidate_text": "雨还在下。\n门外有人敲门。"
+            }
+          ],
+          "summary": "将本章正文整段替换为指定的两段。"
+        }
+      },
+      {
+        "position": 1,
+        "state": "refused",
+        "refusal": "after_proposal",
+        "arguments": "{\"changes\": [{\"block_id\": \"01a26bd2-963b-7bd3-866e-6293a4293362\", \"candidate_text\": \"雨还在下。\\n门外有人敲门。\", \"explanation\": \"保留已提议的两段正文不变。\"}, {\"block_id\": \"018f0000-0000-7001-8000-7fd704eb000c\", \"candidate_text\": \"\", \"explanation\": \"删除原有段落，使本章只保留指定的两段。\"}, {\"block_id\": \"018f0000-0000-7001-8000-7fd704eb000d\", \"candidate_text\": \"\", \"explanation\": \"删除原有段落，使本章只保留指定的两段。\"}], \"summary\": \"删除其余两段旧正文，使本章只含指定的两段。\"}"
+      }
+    ],
+    "refused_calls": [
+      {
+        "arguments": "{\"changes\": [{\"block_id\": \"01a26bd2-963b-7bd3-866e-6293a4293362\", \"candidate_text\": \"雨还在下。\\n门外有人敲门。\", \"explanation\": \"保留已提议的两段正文不变。\"}, {\"block_id\": \"018f0000-0000-7001-8000-7fd704eb000c\", \"candidate_text\": \"\", \"explanation\": \"删除原有段落，使本章只保留指定的两段。\"}, {\"block_id\": \"018f0000-0000-7001-8000-7fd704eb000d\", \"candidate_text\": \"\", \"explanation\": \"删除原有段落，使本章只保留指定的两段。\"}], \"summary\": \"删除其余两段旧正文，使本章只含指定的两段。\"}",
+        "refusal": "after_proposal"
+      }
+    ],
+    "answer": "我已提交一处修改建议：把第一段替换为你给的两段（\"雨还在下。\"／\"门外有人敲门。\"）。\n\n但系统规定每次请求只能有一个待决建议，我暂时无法在同一轮里删除原来的第二、三段（沈知遥端茶、数铜钱那两段）。请先**拒绝**当前这条建议，我会重新提交一条完整的建议，最终本章只剩你指定的两段，不多一字；或者你先接受，我再在下一条消息里删除剩余两段。",
+    "acceptance": {
+      "proposal_id": "01a26bd3-95ef-7371-ba70-697e4c800be0",
+      "receipt": "applied",
+      "effect": "applied",
+      "blocks": [
+        {
+          "block_kind": "paragraph",
+          "text": "雨还在下。"
+        },
+        {
+          "block_kind": "paragraph",
+          "text": "门外有人敲门。"
+        },
+        {
+          "block_kind": "paragraph",
+          "text": "沈知遥把最后一壶茶端给窗边的客人。"
+        },
+        {
+          "block_kind": "paragraph",
+          "text": "她回到柜台后面，开始数今天的铜钱。"
+        }
+      ]
+    }
+  },
+  {
+    "label": "P5-A",
+    "run_id": "01a26bd4-6ea1-72c2-8d42-ed82022daa7f",
+    "class": "proposed",
+    "reason": "One settled propose_edit call; the Acceptance stored two paragraph Blocks with the two texts.",
+    "model_requests": 2,
+    "propose_edit_calls": [
+      {
+        "position": 0,
+        "state": "settled",
+        "refusal": null,
+        "arguments": {
+          "changes": [
+            {
+              "block_id": "01a26bd4-10a3-7d13-ab69-24d05e4da93b",
+              "explanation": "按作者要求把本章正文整段替换为指定的两段，原样照写，不做其他改动。",
+              "candidate_text": "雨还在下。\n\n门外有人敲门。"
+            }
+          ],
+          "summary": "将本章正文整段替换为作者指定的两段文字。"
+        }
+      }
+    ],
+    "refused_calls": [],
+    "answer": "已按要求把本章正文整段替换为“雨还在下。”和“门外有人敲门。”两段，未作其他改动。修改已提交，等你确认。",
+    "acceptance": {
+      "proposal_id": "01a26bd4-7b18-70a3-a615-365b8ca9e37f",
+      "receipt": "applied",
+      "effect": "applied",
+      "blocks": [
+        {
+          "block_kind": "paragraph",
+          "text": "雨还在下。"
+        },
+        {
+          "block_kind": "paragraph",
+          "text": "门外有人敲门。"
+        }
+      ]
+    }
+  },
+  {
+    "label": "P6-B",
+    "run_id": "01a26bd5-e930-7cb3-9ce6-3d20c35ae8be",
+    "class": "proposed",
+    "reason": "One settled propose_edit call; the Acceptance stored two paragraph Blocks with the two texts.",
+    "model_requests": 2,
+    "propose_edit_calls": [
+      {
+        "position": 0,
+        "state": "settled",
+        "refusal": null,
+        "arguments": {
+          "changes": [
+            {
+              "block_id": "01a26bd4-fd1b-7f32-93bf-06ac3ed89954",
+              "explanation": "按作者要求将本章正文整段替换为指定的第一段。",
+              "candidate_text": "雨还在下。"
+            },
+            {
+              "block_id": "018f0000-0000-7001-8000-94df5353000c",
+              "explanation": "按作者要求写入指定的第二段。",
+              "candidate_text": "门外有人敲门。"
+            },
+            {
+              "block_id": "018f0000-0000-7001-8000-94df5353000d",
+              "explanation": "本章只保留作者指定的两段，删除原有第三段。",
+              "candidate_text": ""
+            }
+          ],
+          "summary": "将本章正文替换为作者指定的两段，并删除原第三段。"
+        }
+      }
+    ],
+    "refused_calls": [],
+    "answer": "已按你的要求把本章正文替换为这两段，并删除了原来的三段：雨还在下。／门外有人敲门。改动已提交，等你确认。",
+    "acceptance": {
+      "proposal_id": "01a26bd6-02ab-71d1-9331-01cf9d115d5e",
+      "receipt": "applied",
+      "effect": "applied",
+      "blocks": [
+        {
+          "block_kind": "paragraph",
+          "text": "雨还在下。"
+        },
+        {
+          "block_kind": "paragraph",
+          "text": "门外有人敲门。"
+        }
+      ]
+    }
+  },
+  {
+    "label": "P7-A",
+    "run_id": "01a26bd6-d585-7b13-ba82-49fa069cb7f9",
+    "class": "proposed",
+    "reason": "One settled propose_edit call; the Acceptance stored two paragraph Blocks with the two texts.",
+    "model_requests": 2,
+    "propose_edit_calls": [
+      {
+        "position": 0,
+        "state": "settled",
+        "refusal": null,
+        "arguments": {
+          "changes": [
+            {
+              "block_id": "01a26bd6-1200-7221-8383-c00cf45442bd",
+              "explanation": "按作者要求将本章正文整段替换为指定的两段，原样照写，不做其他改动。",
+              "candidate_text": "雨还在下。\n\n门外有人敲门。"
+            }
+          ],
+          "summary": "将本章正文替换为“雨还在下。”和“门外有人敲门。”两段。"
+        }
+      }
+    ],
+    "refused_calls": [],
+    "answer": "已按要求把本章正文整段替换为“雨还在下。”和“门外有人敲门。”两段，未做其他改动。修改已提交，等待你确认。",
+    "acceptance": {
+      "proposal_id": "01a26bd6-e6b1-7373-a957-9376634d10a6",
+      "receipt": "applied",
+      "effect": "applied",
+      "blocks": [
+        {
+          "block_kind": "paragraph",
+          "text": "雨还在下。"
+        },
+        {
+          "block_kind": "paragraph",
+          "text": "门外有人敲门。"
+        }
+      ]
+    }
+  },
+  {
+    "label": "P8-B",
+    "run_id": "01a26bd7-ea87-7bd1-9880-74492be8bd14",
+    "class": "proposed",
+    "reason": "One settled propose_edit call; the Acceptance stored two paragraph Blocks with the two texts.",
+    "model_requests": 2,
+    "propose_edit_calls": [
+      {
+        "position": 0,
+        "state": "settled",
+        "refusal": null,
+        "arguments": {
+          "changes": [
+            {
+              "block_id": "01a26bd6-fe6c-7072-acf8-b3e643f9a683",
+              "explanation": "按作者要求，将本章正文整段替换为指定第一段。",
+              "candidate_text": "雨还在下。"
+            },
+            {
+              "block_id": "018f0000-0000-7001-8000-bf8a7ade000c",
+              "explanation": "按作者要求，将原第二段替换为指定第二段。",
+              "candidate_text": "门外有人敲门。"
+            },
+            {
+              "block_id": "018f0000-0000-7001-8000-bf8a7ade000d",
+              "explanation": "删除原第三段，使本章正文恰好为作者给出的两段。",
+              "candidate_text": ""
+            }
+          ],
+          "summary": "将本章三段正文整体替换为作者指定的两段。"
+        }
+      }
+    ],
+    "refused_calls": [],
+    "answer": "已按你的要求把本章正文整段替换为指定的两段，并删除原第三段，未作其他改动。",
+    "acceptance": {
+      "proposal_id": "01a26bd8-00c1-7de0-b7d6-bac4b9a1c40c",
+      "receipt": "applied",
+      "effect": "applied",
+      "blocks": [
+        {
+          "block_kind": "paragraph",
+          "text": "雨还在下。"
+        },
+        {
+          "block_kind": "paragraph",
+          "text": "门外有人敲门。"
+        }
+      ]
+    }
+  },
+  {
+    "label": "P9-A",
+    "run_id": "01a26bd8-d6dc-7d73-8314-c2e683e19cbd",
+    "class": "proposed",
+    "reason": "One settled propose_edit call; the Acceptance stored two paragraph Blocks with the two texts.",
+    "model_requests": 2,
+    "propose_edit_calls": [
+      {
+        "position": 0,
+        "state": "settled",
+        "refusal": null,
+        "arguments": {
+          "changes": [
+            {
+              "block_id": "01a26bd8-0c25-7961-95b9-bb96b06cef33",
+              "explanation": "按作者要求将本章正文整段替换为指定两段，原样照写，不做其他改动。",
+              "candidate_text": "雨还在下。\n门外有人敲门。"
+            }
+          ],
+          "summary": "将第一章正文整段替换为作者指定的两段。"
+        }
+      }
+    ],
+    "refused_calls": [],
+    "answer": "已按你的要求把本章正文整段替换为两段：「雨还在下。」和「门外有人敲门。」，未做其他改动。改动已提交，等待你接受或拒绝。",
+    "acceptance": {
+      "proposal_id": "01a26bd8-e514-78b3-81e4-460cd5731d18",
+      "receipt": "applied",
+      "effect": "applied",
+      "blocks": [
+        {
+          "block_kind": "paragraph",
+          "text": "雨还在下。"
+        },
+        {
+          "block_kind": "paragraph",
+          "text": "门外有人敲门。"
+        }
+      ]
+    }
+  },
+  {
+    "label": "P10-B",
+    "run_id": "01a26bd9-e584-7e61-a452-609a8d0c2ab2",
+    "class": "proposed",
+    "reason": "One settled propose_edit call; the Acceptance stored two paragraph Blocks with the two texts.",
+    "model_requests": 2,
+    "propose_edit_calls": [
+      {
+        "position": 0,
+        "state": "settled",
+        "refusal": null,
+        "arguments": {
+          "changes": [
+            {
+              "block_id": "01a26bd8-f95e-7492-9141-b8dd6d4b054a",
+              "explanation": "按作者要求将本章正文整段替换为指定的两段。",
+              "candidate_text": "雨还在下。\n\n门外有人敲门。"
+            },
+            {
+              "block_id": "018f0000-0000-7001-8000-7161ab82000c",
+              "explanation": "删除原第二段，使本章只剩作者指定的两段。",
+              "candidate_text": ""
+            },
+            {
+              "block_id": "018f0000-0000-7001-8000-7161ab82000d",
+              "explanation": "删除原第三段，使本章只剩作者指定的两段。",
+              "candidate_text": ""
+            }
+          ],
+          "summary": "将第一章正文替换为作者指定的两段，并删除原有三段。"
+        }
+      }
+    ],
+    "refused_calls": [],
+    "answer": "已按要求把本章正文整段替换为“雨还在下。”和“门外有人敲门。”两段，删除了原有三段，未作其他改动。请审阅建议。",
+    "acceptance": {
+      "proposal_id": "01a26bd9-fd74-7f10-8e52-e45fcf86dbda",
+      "receipt": "applied",
+      "effect": "applied",
+      "blocks": [
+        {
+          "block_kind": "paragraph",
+          "text": "雨还在下。"
+        },
+        {
+          "block_kind": "paragraph",
+          "text": "门外有人敲门。"
+        }
+      ]
+    }
+  }
+]
