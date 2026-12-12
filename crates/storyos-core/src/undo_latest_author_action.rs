@@ -36,6 +36,9 @@ pub enum AuthorUndoFrontierKind {
         split_added_blocks: bool,
         /// The Acceptance removed Blocks (ADR 0116). A Reversal Proposal cannot add them again.
         removed_blocks: bool,
+        /// A removed Block of the Acceptance has no member row in the prior Revision, so the
+        /// compensation cannot give it its Block ID again.
+        removed_block_member_missing: bool,
     },
     ReversibleStructureTransition,
     Barrier,
@@ -103,6 +106,7 @@ pub fn undo_latest_author_action(
             prior_evidence_usable,
             split_added_blocks,
             removed_blocks,
+            removed_block_member_missing,
         } => {
             if command.current_head_revision_id != command.expected_head_revision_id {
                 return TransitionOutcome::Conflicted(
@@ -111,7 +115,7 @@ pub fn undo_latest_author_action(
             }
             let restores_acceptance =
                 command.current_head_lineage_revision_id == *resulting_revision_id;
-            if restores_acceptance && *prior_evidence_usable {
+            if restores_acceptance && *prior_evidence_usable && !*removed_block_member_missing {
                 TransitionOutcome::Applied(UndoLatestAuthorActionApplied::Compensated {
                     source_sequence: frontier.sequence,
                 })

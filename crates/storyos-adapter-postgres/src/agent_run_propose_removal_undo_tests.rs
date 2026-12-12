@@ -94,6 +94,7 @@ async fn author_undo_of_an_acceptance_with_a_removal() {
         (0xf88, REMOVE_LAST, "two_undos", 0x31f0),
         (0x6e8, "", "two_undos_replacements", 0x3168),
         (0xfa8, REMOVE_LAST, "derived_reserved", 0x31f8),
+        (0x718, REMOVE_LAST, "member_missing", 0x3108),
     ] {
         let (mut fixture, run_id, proposal_id) = proposed(&store, &admin, lead, script).await;
         fixture.source_run = run_id;
@@ -176,6 +177,15 @@ async fn author_undo_of_an_acceptance_with_a_removal() {
             }
             "reserved" => {
                 fixture.run(&store, &admin, 2, REVISE, Vec::new()).await;
+            }
+            "member_missing" => {
+                // The prior Revision has its text, but no member row of the removed Block.
+                let removed = fixture.block(3);
+                let deleted = format!(
+                    "DELETE FROM storyos.manuscript_revision_members
+                      WHERE manuscript_block_id = '{removed}'::uuid"
+                );
+                run_without_foreign_keys(&admin, &deleted).await;
             }
             _ => {}
         }
@@ -279,6 +289,7 @@ async fn author_undo_of_an_acceptance_with_a_removal() {
     let edit = |closure: &str, operations: Value| json!(["block_edit", closure, operations]);
     let reopened = json!([edit("open", json!([[r, p], [r, p], [r, p], [x, p]]))]);
     let (applied, unavailable) = ("Applied", "Refused(SourceUnavailable)");
+    let second_text = SECOND_PROSE_CHANGE_TEXT;
     let expected = [
         ("own", applied, all.clone(), reopened.clone()),
         (
@@ -378,6 +389,12 @@ async fn author_undo_of_an_acceptance_with_a_removal() {
                 edit("withdrawn", json!([[r, a], [r, a], [r, a], [x, a]])),
                 edit("open", json!([[r, p], [r, p], [r, p]]))
             ]),
+        ),
+        (
+            "member_missing",
+            unavailable,
+            texts(&[(0, PROSE_CHANGE_TEXT), (1, second_text), (2, second_text)]),
+            json!([edit("open", json!([[r, a], [r, a], [r, a], [x, a]]))]),
         ),
     ]
     .map(|(case, outcome, chapter, proposals)| (case, outcome.to_owned(), chapter, proposals));
