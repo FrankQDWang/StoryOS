@@ -1,4 +1,5 @@
-import { readRecoveryDispositions, readRemovedChapterIds, retainedRecoverySequences, validateRecoveryDispositions }
+import { closedByRemoval, readRecoveryDispositions, readRemovedChapters, retainedRecoverySequences,
+  validateRecoveryDispositions }
   from "./local-recovery-record.ts";
 import { digestApplyAuthorEdit }
   from "../../../generated/typescript/storyos-public-release-1/client.mjs";
@@ -433,10 +434,10 @@ export async function readJournalSnapshot(workspace: EditorWorkspace): Promise<J
       requestResult(transaction.objectStore("metadata").get(`collection_fences:${partitionId}`)),
     ]);
   // Only the Chapters of the working records need the rows of a removed Chapter.
-  const removedChapterIdsPromise = readRemovedChapterIds(transaction, workspace,
+  const removedChaptersPromise = readRemovedChapters(transaction, workspace,
     (recordsValue as JournalIntentRecord[]).map((record) => record.chapter_object_id));
   const localRecovery = await localRecoveryPromise;
-  const removedChapterIds = await removedChapterIdsPromise;
+  const removedChapters = await removedChaptersPromise;
   const workingBoundary = await readJournalWorkingBoundary(transaction, workspace);
   const explicitAcceptance = await explicitAcceptancePromise;
   const schema = schemaValue as { version?: unknown } | undefined;
@@ -459,7 +460,7 @@ export async function readJournalSnapshot(workspace: EditorWorkspace): Promise<J
     - right.covered_sequence_range.first);
   return {
     localRecovery, watermark, activeBase, records, payloadChains, groups, fences, explicitAcceptance,
-    ...(removedChapterIds.length > 0 ? { removedChapterIds } : {}),
+    ...(Object.keys(removedChapters).length > 0 ? { removedChapters } : {}),
     ...(workingBoundary ? { workingBoundary } : {}),
   };
 }
@@ -606,7 +607,7 @@ async function validateCoverage(
   records: JournalIntentRecord[],
   groups: JournalSubmissionGroup[],
   workingBoundary: JournalSnapshot["workingBoundary"],
-  removedChapterIds: string[] = [],
+  closed: (record: JournalIntentRecord) => boolean,
 ) {
   const covered = new Set<number>();
   let coveredRecordCount = 0;
@@ -615,7 +616,7 @@ async function validateCoverage(
     (group.ordered_coverage ?? []).map((item) => item.local_intent_sequence)));
   const passClosed = () => {
     for (let record = records[coveredRecordCount]; record !== undefined && !grouped.has(record.local_intent_sequence)
-      && removedChapterIds.includes(record.chapter_object_id); record = records[coveredRecordCount]) {
+      && closed(record); record = records[coveredRecordCount]) {
       covered.add(record.local_intent_sequence);
       coveredRecordCount += 1;
     }
@@ -770,7 +771,7 @@ export async function validateJournalSnapshot(
     workspace, records, payloadChains,
   );
   const covered = await validateCoverage(workspace, records, groups, snapshot.workingBoundary,
-    snapshot.removedChapterIds);
+    (record) => closedByRemoval(snapshot, record.chapter_object_id, record.local_intent_sequence));
   const pendingRecords = records.filter((record) => !covered.has(record.local_intent_sequence)
     && record.follows_submission_group === undefined);
   // Each run of records that follow a group is one later group.
@@ -901,7 +902,9 @@ function pendingProjectionFromSnapshot(
   const base = workspace.session.base_snapshot;
   // The work of a removed Chapter is closed, and its text is in the recovery list.
   for (const record of snapshot.records) {
-    if (snapshot.removedChapterIds?.includes(record.chapter_object_id)) resolvedSequences.add(record.local_intent_sequence);
+    if (closedByRemoval(snapshot, record.chapter_object_id, record.local_intent_sequence)) {
+      resolvedSequences.add(record.local_intent_sequence);
+    }
   }
   for (const group of snapshot.groups) {
     const groupTargetsCurrentChapter = group.frozen_request_body.chapter_id === base.chapter_id;
@@ -976,7 +979,7 @@ function closedJournalGroup(snapshot: ValidatedJournalSnapshot, base: EditorBase
     if (group.payload_collection !== undefined || group.reconciliation !== undefined) return false;
     // A group that the author kept for manual re-entry stays: its recovery row needs it.
     if (settlement.kind !== "unsettled" && !kept.has(group.covered_sequence_range.first)
-      && snapshot.removedChapterIds?.includes(group.frozen_request_body.chapter_id)) return true;
+      && closedByRemoval(snapshot, group.frozen_request_body.chapter_id, group.covered_sequence_range.last)) return true;
     // A collected applied group after it in the prefix installs a later base (kind 2 of #1758).
     if (settlement.kind === "applied_receipt_settled") return true;
     if (settlement.kind !== "zero_authority_receipt_settled") return false;
@@ -1038,7 +1041,7 @@ async function prepareJournalAppend(workspace: EditorWorkspace) {
   const snapshot = await validateJournalSnapshot(workspace, await readJournalSnapshot(workspace));
   if (await retireCollectedJournalPrefix(workspace, snapshot,
     closedJournalGroup(snapshot, workspace.session.base_snapshot),
-    (record) => snapshot.removedChapterIds?.includes(record.chapter_object_id) === true)) {
+    (record) => closedByRemoval(snapshot, record.chapter_object_id, record.local_intent_sequence))) {
     return validateJournalSnapshot(workspace, await readJournalSnapshot(workspace));
   }
   return snapshot;
@@ -1227,7 +1230,7 @@ export async function candidateTextsFromJournal(
     const target = record.proposal_target;
     const text = snapshot.bodyBySequence.get(record.local_intent_sequence);
     if (target === undefined || text === undefined || retained.has(record.local_intent_sequence)
-      || snapshot.removedChapterIds?.includes(record.chapter_object_id)) continue;
+      || closedByRemoval(snapshot, record.chapter_object_id, record.local_intent_sequence)) continue;
     const key = `${target.proposal_id}:${target.operation_id}`;
     const revisions = texts.get(key)?.revisions ?? [];
     texts.set(key, { revisions: revisions.includes(target.revision_id) ? revisions : [...revisions, target.revision_id], text });

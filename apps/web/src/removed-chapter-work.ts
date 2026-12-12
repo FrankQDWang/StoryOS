@@ -2,7 +2,8 @@ import type { GetManuscriptTreeResponse } from "../../../generated/typescript/st
 import type { EditorWorkspace, JournalIntentRecord, ValidatedJournalSnapshot } from "./editor-types.ts";
 import { MAX_WORKING_JOURNAL_ITEMS } from "./journal-working-set.ts";
 import { chaptersWithOpenWork, readJournalSnapshot, validateJournalSnapshot } from "./local-edit-journal.ts";
-import { recoveryRequest as result, removedChapterKey, retainedRecoverySequences, type RemovedChapterText }
+import { closedByRemoval, recoveryRequest as result, removedChapterKey, retainedRecoverySequences,
+  type RemovedChapterText }
   from "./local-recovery-record.ts";
 
 const equal = (left: unknown, right: unknown) => JSON.stringify(left) === JSON.stringify(right);
@@ -17,9 +18,12 @@ const equal = (left: unknown, right: unknown) => JSON.stringify(left) === JSON.s
 export async function closeRemovedChapterWork(workspace: EditorWorkspace,
   readTree: () => Promise<GetManuscriptTreeResponse>, read?: ValidatedJournalSnapshot): Promise<boolean> {
   const snapshot = read ?? await validateJournalSnapshot(workspace, await readJournalSnapshot(workspace));
+  // A Chapter with no record after its closure has nothing more to close.
+  const lastSequence = (chapterId: string) => Math.max(0, ...snapshot.records
+    .filter((record) => record.chapter_object_id === chapterId).map((record) => record.local_intent_sequence));
   const open = [...chaptersWithOpenWork(snapshot, workspace.session.base_snapshot)]
     .filter(([chapterId, unknown]) => !unknown && chapterId !== workspace.session.base_snapshot.chapter_id
-      && !snapshot.removedChapterIds?.includes(chapterId));
+      && !closedByRemoval(snapshot, chapterId, lastSequence(chapterId)));
   if (open.length === 0) return false;
   const listed = new Set((await readTree()).volumes.flatMap((volume) =>
     volume.chapters.map((chapter) => chapter.chapter_id)));
@@ -33,7 +37,7 @@ export async function closeRemovedChapterWork(workspace: EditorWorkspace,
       ? snapshot.bodyBySequence.get(record.local_intent_sequence) : undefined;
     return { disposition: "retained_from_removed_chapter", format_version: 1,
       project_scope: workspace.partition.project_scope, journal_partition_id: workspace.partition.journal_partition_id,
-      chapter_id: chapterId,
+      chapter_id: chapterId, closed_through_sequence: lastSequence(chapterId),
       ...(target ? { proposal_target: { proposal_id: target.proposal_id, operation_id: target.operation_id } } : {}),
       ...(text === undefined ? {} : { text }) };
   };

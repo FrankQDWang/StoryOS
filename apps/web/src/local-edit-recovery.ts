@@ -2,7 +2,7 @@ import type { EditorWorkspace, JournalSnapshot, JournalSubmissionGroup } from ".
 import { hasCurrentSubmissionShape, readJournalSnapshot, validateJournalSnapshot } from "./local-edit-journal.ts";
 import { MAX_WORKING_JOURNAL_ITEMS } from "./journal-working-set.ts";
 import { hasVersion5Request } from "./journal-version-5-upgrade.ts";
-import { earlierJournalKey, readRecoveryDispositions, recoveryKey, recoveryPrefix, recoveryMaterial, recoveryRequest as result, removedChapterKey, RECOVERY_PAGE_SIZE, type EarlierJournalText, type LocalRecoveryMaterial, type RemovedChapterText } from "./local-recovery-record.ts";
+import { closedByRemoval, earlierJournalKey, readRecoveryDispositions, recoveryKey, recoveryPrefix, recoveryMaterial, recoveryRequest as result, removedChapterKey, RECOVERY_PAGE_SIZE, type EarlierJournalText, type LocalRecoveryMaterial, type RemovedChapterText } from "./local-recovery-record.ts";
 export type { EarlierJournalText, LocalRecoveryMaterial, RemovedChapterText } from "./local-recovery-record.ts";
 
 type RecoveryItem = LocalRecoveryMaterial | EarlierJournalText | RemovedChapterText;
@@ -75,7 +75,7 @@ export async function readLocalRecovery(workspace: EditorWorkspace, after?: Reco
   }
   // The text of a group of a removed Chapter is in the row of that Chapter.
   const pending = after ? [] : snapshot.groups.filter((group) => group.settlement.kind === "outcome_query_requires_reconfirmation"
-    && !snapshot.removedChapterIds?.includes(group.frozen_request_body.chapter_id)
+    && !closedByRemoval(snapshot, group.frozen_request_body.chapter_id, group.covered_sequence_range.last)
     && !snapshot.localRecovery?.some((item) => item.group.journal_submission_group_id === group.journal_submission_group_id))
     .map((group) => recoveryMaterial(snapshot, group));
   // The Server has no Admission of a rejected version 5 group, and the client sends no v1 request again. Its text is

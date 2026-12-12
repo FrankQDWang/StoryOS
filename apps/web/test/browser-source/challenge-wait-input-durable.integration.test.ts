@@ -452,7 +452,8 @@ it("closes the proposal_revised follower groups of a wait when the Server remove
     for (let index = 0; index <= MAX_WORKING_JOURNAL_ITEMS; index += 1) {
       const row: RemovedChapterText = { disposition: "retained_from_removed_chapter", format_version: 1,
         project_scope: moved.partition.project_scope, journal_partition_id: moved.partition.journal_partition_id,
-        chapter_id: `018f0000-0000-7001-8000-${String(index).padStart(12, "0")}`, text: String(index) };
+        chapter_id: `018f0000-0000-7001-8000-${String(index).padStart(12, "0")}`, text: String(index),
+        closed_through_sequence: 1 };
       transaction.objectStore("metadata").put({ key: removedChapterKey(row), value: row });
     }
     await new Promise<void>((resolve, reject) => {
@@ -461,6 +462,23 @@ it("closes the proposal_revised follower groups of a wait when the Server remove
     });
     expect({ save: (await rebuildPendingProjection(moved)).save_state, open: await journalHasOpenWork(moved),
       page: (await readLocalRecovery(moved)).length }).toEqual({ save: "saved", open: false, page: RECOVERY_PAGE_SIZE });
+
+    // An Author Undo restores the Chapter, and the author types in it again. The closure closed only the records that
+    // it read, so the new input is saved.
+    await putActiveBase(editor.workspace);
+    const restored = editor.controller(editor.workspace);
+    restored.capture(typed("Basey", "w"), "typing");
+    for (let round = 0; round < 4 && restored.snapshot().projection.save_state !== "saved"; round += 1) {
+      for (const timer of editor.timers.filter((item) => item.timeout === 250 && !item.cleared)) {
+        timer.cleared = true;
+        timer.callback();
+      }
+      await restored.whenIdle();
+    }
+    expect({ failures: editor.failures, projection: restored.snapshot().projection, authorEdits: editor.authorEdits.length })
+      .toEqual({ failures: [], projection: expect.objectContaining({ body: "Baseyw", save_state: "saved" }),
+        authorEdits: 5 });
+    restored.close();
   } finally {
     await editor.close();
   }
