@@ -150,7 +150,7 @@ pub(super) async fn read(
                     results: storyos_core::run_results(shown.call_results, shown.answer),
                     decision: shown.decision,
                     skill_uses: shown.skill_uses,
-                    manuscript_uses: shown.manuscript_uses,
+                    tool_uses: shown.tool_uses,
                     plan: shown.plan,
                     subruns: shown.subruns,
                     unknown_create_successor,

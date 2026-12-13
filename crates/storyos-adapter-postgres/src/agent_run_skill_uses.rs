@@ -27,7 +27,7 @@ pub(crate) async fn load(
               ORDER BY decision_position LIMIT 1",
             &params,
         ),
-        crate::agent_run_manuscript_uses::stored_calls(client, scope, run_id, &revisions),
+        crate::agent_run_tool_uses::stored_calls(client, scope, run_id, &revisions),
     );
     let selection =
         crate::create_agent_run::own_failure(selection.map_err(agent_run_database_error))?;

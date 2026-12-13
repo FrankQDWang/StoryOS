@@ -27,7 +27,6 @@ use crate::release1_agent_run::{
     RunPreviewInspect, SkillPackageReference, SourceAvailability, TokenCountingProfileInspect,
     ToolCallInspect, ToolCallOutcomeInspect, UnknownCreateSuccessorDisposition,
 };
-use crate::release1_manuscript_use::ManuscriptUseInspect;
 use crate::release1_operation_registry::{ClientOverride, RegisteredOperation};
 use crate::release1_project_activity::ProjectActivityKind;
 use crate::release1_route_catalog::{
@@ -40,6 +39,7 @@ use crate::release1_selection_reference::{
 };
 use crate::release1_skill_use::SkillUseInspect;
 use crate::release1_subrun::{SubrunEntryInspect, SubrunStateInspect};
+use crate::release1_tool_use::{ToolUseInspect, ToolUseStateInspect};
 
 pub(super) const CREATE_AGENT_RUN_ROW: OperationRow = OperationRow {
     operation: RegisteredOperation::command(
@@ -180,7 +180,8 @@ pub(super) const GET_AGENT_RUN_ROW: OperationRow = OperationRow {
         AgentRunResultInspect::decl,
         MemoryWriteActionInspect::decl,
         SkillUseInspect::decl,
-        ManuscriptUseInspect::decl,
+        ToolUseInspect::decl,
+        ToolUseStateInspect::decl,
         PlanStepInspect::decl,
         PlanStepStatusInspect::decl,
         SubrunEntryInspect::decl,
@@ -517,23 +518,23 @@ const GET_AGENT_RUN_RESPONSE: &[Patch] = &[
     ),
     Patch(
         UUID,
-        &["/$defs/ManuscriptUseInspect/oneOf/0/properties/chapter_id"],
+        &["/$defs/ToolUseInspect/oneOf/0/properties/chapter_id"],
     ),
     Patch(
         Edit::MinLength(1),
-        &["/$defs/ManuscriptUseInspect/oneOf/1/properties/query"],
+        &["/$defs/ToolUseInspect/oneOf/1/properties/query"],
     ),
     Patch(
         Edit::MaxLength(512),
-        &["/$defs/ManuscriptUseInspect/oneOf/1/properties/query"],
+        &["/$defs/ToolUseInspect/oneOf/1/properties/query"],
     ),
     Patch(
         Edit::MinLength(1),
-        &["/$defs/ManuscriptUseInspect/oneOf/2/properties/question"],
+        &["/$defs/ToolUseInspect/oneOf/2/properties/question"],
     ),
     Patch(
         Edit::MaxLength(512),
-        &["/$defs/ManuscriptUseInspect/oneOf/2/properties/question"],
+        &["/$defs/ToolUseInspect/oneOf/2/properties/question"],
     ),
     Patch(Edit::MinItems(1), &["/properties/plan"]),
     Patch(Edit::MaxItems(12), &["/properties/plan"]),

@@ -85,7 +85,7 @@ async fn run_reads(
                 decision: record.decision,
                 results: record.results.unwrap(),
                 skill_uses: record.skill_uses.unwrap(),
-                manuscript_uses: record.manuscript_uses.unwrap(),
+                tool_uses: record.tool_uses.unwrap(),
                 plan: record.plan,
                 subruns: record.subruns,
                 unknown_create_successor: record.unknown_create_successor,
@@ -226,7 +226,7 @@ async fn the_read_of_a_conversation_gives_each_kind_of_shown_data_as_the_run_rea
             )
         }),
         with(|run| !run.skill_uses.is_empty()),
-        with(|run| !run.manuscript_uses.is_empty()),
+        with(|run| !run.tool_uses.is_empty()),
         with(|run| run.plan.is_some()),
         with(|run| run.subruns.is_some()),
     ];

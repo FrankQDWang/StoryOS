@@ -82,7 +82,7 @@ test("listProjectConversations and getProjectConversation give the Conversations
   // the Run read, an optional list with no item is not in the answer.
   const shown = async (runId: string) => {
     const run = await getAgentRun({ ...project, runId });
-    const optional = { skill_uses: run.skill_uses, manuscript_uses: run.manuscript_uses, plan: run.plan,
+    const optional = { skill_uses: run.skill_uses, tool_uses: run.tool_uses, plan: run.plan,
       subruns: run.subruns };
     return { steering_inputs: run.steering_inputs.map(({ steering_input_id, author_message }) =>
       ({ steering_input_id, author_message })), decision: run.decision, results: run.results,

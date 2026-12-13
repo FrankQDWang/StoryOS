@@ -226,9 +226,9 @@ export async function verifyProductionStage7Journey(context: BrowserContext): Pr
 
     await resetChallenges();
     // 5. Statement 3 resets the Challenge rate windows. The author goes back to Chapter A, so the Runs work on Chapter A.
-    // Run 1 of the step reads entry 2. Its request has the Chapter list and the Memory Index, and the panel shows no
-    // line for the read. Run 2 searches Memory, and the panel shows no line for the search. Statement 4 ends the quiet
-    // time of the index work. Run 3 finds the passage of Chapter B with a keyword, reads Chapter B, and finds the
+    // Run 1 of the step reads entry 2. Its request has the Chapter list and the Memory Index, and the panel shows one
+    // line for the read. Run 2 searches Memory, and the panel shows one line for the search (ADR 0119). Statement 4
+    // ends the quiet time of the index work. Run 3 finds the passage of Chapter B with a keyword, reads Chapter B, and finds the
     // passage by meaning, and the panel shows one line for each use.
     const chapterA = page.locator(`button[data-chapter-id="${setup.chapterId}"]`);
     await chapterA.click();
@@ -242,7 +242,7 @@ export async function verifyProductionStage7Journey(context: BrowserContext): Pr
       { kind: "current_chapter", chapter_id: setup.chapterId });
     assert.deepEqual([(await sent(read.runId, "chapter_list")).length, (await sent(read.runId, "memory_index")).length],
       [1, 1]);
-    await expect(current.locator("[data-assistant-manuscript-uses]")).toHaveCount(0);
+    await expect(current.locator("[data-assistant-tool-uses] li")).toHaveText(["查看了记忆「林舟与阿禾」"]);
     // The read settles, and its result has the text of entry 2 that the pass of step 3 created.
     assert.equal(await value(`SELECT string_agg(function_name || ' ' || state || ' '
         || (result_text LIKE '%林舟与阿禾。%')::text, ', ' ORDER BY call_id)
@@ -252,7 +252,7 @@ export async function verifyProductionStage7Journey(context: BrowserContext): Pr
     assert.equal(await value(`SELECT string_agg(function_name || ' ' || state, ', ' ORDER BY call_id)
       FROM storyos.tool_calls WHERE run_id = '${recalled.runId}'::uuid AND function_name <> 'finish'`),
     "search_memory settled");
-    await expect(current.locator("[data-assistant-manuscript-uses]")).toHaveCount(0);
+    await expect(current.locator("[data-assistant-tool-uses] li")).toHaveText([/^检索了记忆「铜铃」（\d+ 条）$/u]);
     await value(`UPDATE storyos.passage_index_work SET not_before = clock_timestamp() - interval '1 second'
       WHERE project_id = '${project}'::uuid`);
     await workUntil("the index work", async () => await value(`SELECT (count(*) > 0
@@ -260,8 +260,8 @@ export async function verifyProductionStage7Journey(context: BrowserContext): Pr
       FROM storyos.passage_index_work WHERE project_id = '${project}'::uuid`) === "true");
     const searched = await message("SCRIPT:search_manuscript 阿禾\nSCRIPT:read_chapter 2\n"
       + "SCRIPT:hybrid_search_manuscript 谁在渡口卖鱼？");
-    await expect(current.locator("[data-assistant-manuscript-uses] li")).toHaveText([
-      "在全书中搜索了「阿禾」", "查阅了章节「Chapter B」", "按意思在全书中搜索了「谁在渡口卖鱼？」"]);
+    await expect(current.locator("[data-assistant-tool-uses] li")).toHaveText([
+      /^在全书中搜索了「阿禾」（\d+ 处）$/u, "读了「Chapter B」", /^按意思搜索了「谁在渡口卖鱼？」（\d+ 处）$/u]);
     assert.equal(await value(`SELECT string_agg(function_name || ' ' || state, ', ' ORDER BY call_id)
       FROM storyos.tool_calls WHERE run_id = '${searched.runId}'::uuid AND function_name <> 'finish'`),
     "hybrid_search_manuscript settled, read_chapter settled, search_manuscript settled");

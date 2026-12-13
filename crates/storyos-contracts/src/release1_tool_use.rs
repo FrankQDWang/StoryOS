@@ -1,0 +1,76 @@
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+use ts_rs::TS;
+
+/// Whether the ToolCall of a Tool Use works (`dispatched`) or is done (`settled`).
+#[derive(Clone, Copy, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
+#[serde(rename_all = "snake_case")]
+pub enum ToolUseStateInspect {
+    Working,
+    Done,
+}
+
+/// One Tool Use of a Run (ADR 0119). No entry has a result text or a ToolCall identity. A field
+/// that only the result of the call gives is present only when the state is `done`.
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum ToolUseInspect {
+    /// A `read_chapter` call. `number` is the Chapter in the Chapter list of the Run, and the
+    /// title is the title at the time of the read.
+    ChapterRead {
+        state: ToolUseStateInspect,
+        number: u32,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        chapter_id: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        title: Option<String>,
+    },
+    /// A `search_manuscript` call and the count of the matches of its result.
+    KeywordSearch {
+        state: ToolUseStateInspect,
+        query: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        matches: Option<u32>,
+    },
+    /// A `hybrid_search_manuscript` call and the count of the passages of its result.
+    HybridSearch {
+        state: ToolUseStateInspect,
+        question: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        passages: Option<u32>,
+    },
+    /// A `read_memory_entry` call. The title is the title at the time of the read.
+    MemoryRead {
+        state: ToolUseStateInspect,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        title: Option<String>,
+    },
+    /// A `search_memory` call and the count of the entries of its result.
+    MemorySearch {
+        state: ToolUseStateInspect,
+        query: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        entries: Option<u32>,
+    },
+    /// A `load_skill` call.
+    SkillLoad {
+        state: ToolUseStateInspect,
+        skill: String,
+    },
+    /// A `web_search` call.
+    WebSearch {
+        state: ToolUseStateInspect,
+        query: String,
+    },
+    /// A `web_fetch` call.
+    WebFetch {
+        state: ToolUseStateInspect,
+        urls: Vec<String>,
+    },
+}

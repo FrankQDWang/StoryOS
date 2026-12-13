@@ -20,7 +20,6 @@ mod release1_list_skills;
 mod release1_manuscript_search;
 mod release1_manuscript_statistics;
 mod release1_manuscript_tree;
-mod release1_manuscript_use;
 mod release1_memory_entries;
 mod release1_open_proposal_list;
 mod release1_operation_registry;
@@ -44,6 +43,7 @@ mod release1_set_current_chapter;
 mod release1_skill_use;
 mod release1_snapshot;
 mod release1_subrun;
+mod release1_tool_use;
 mod release1_undo_latest_author_action;
 mod release1_update_chapter;
 mod release1_update_project;
@@ -185,7 +185,6 @@ pub use release1_manuscript_tree::{
     GET_MANUSCRIPT_TREE_METHOD, GET_MANUSCRIPT_TREE_PATH, GET_MANUSCRIPT_TREE_RESPONSE_SCHEMA_ID,
     GetManuscriptTreeResponse, ManuscriptChapterNode, ManuscriptVolumeNode,
 };
-pub use release1_manuscript_use::ManuscriptUseInspect;
 pub use release1_memory_entries::{
     DELETE_MEMORY_ENTRY_DIGEST_PROFILE, DELETE_MEMORY_ENTRY_METHOD, DELETE_MEMORY_ENTRY_PATH,
     DELETE_MEMORY_ENTRY_REQUEST_SCHEMA_ID, DELETE_MEMORY_ENTRY_RESPONSE_SCHEMA_ID,
@@ -298,6 +297,7 @@ pub use release1_subrun::{
     GET_SUBRUN_METHOD, GET_SUBRUN_PATH, GET_SUBRUN_RESPONSE_SCHEMA_ID, GetSubrunResponse,
     SubrunEntryInspect, SubrunStateInspect, SubrunStepInspect,
 };
+pub use release1_tool_use::{ToolUseInspect, ToolUseStateInspect};
 pub use release1_undo_latest_author_action::{
     UNDO_LATEST_AUTHOR_ACTION_DIGEST_PROFILE, UNDO_LATEST_AUTHOR_ACTION_METHOD,
     UNDO_LATEST_AUTHOR_ACTION_PATH, UNDO_LATEST_AUTHOR_ACTION_REQUEST_SCHEMA_ID,

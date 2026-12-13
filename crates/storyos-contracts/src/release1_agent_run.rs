@@ -948,12 +948,12 @@ pub struct GetAgentRunResponse {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub skill_uses: Option<Vec<crate::SkillUseInspect>>,
-    // Only the Run read has it: one entry for each Chapter that a settled `read_chapter` call
-    // gave and one for each query of a settled `search_manuscript` call, in the order of the first
-    // use. No field when the Run has no entry (ADR 0095).
+    // Only the Run read has it: one entry for each dispatched or settled ToolCall of a Tool that
+    // gives a Tool Use, in call order, while the Run works and after it ends. No field when the
+    // Run has no entry (ADR 0119).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
-    pub manuscript_uses: Option<Vec<crate::ManuscriptUseInspect>>,
+    pub tool_uses: Option<Vec<crate::ToolUseInspect>>,
     // Only the Run read has it: the steps of the newest accepted `update_plan` call of the Run, in
     // their order, while the Run works and after it ends. No field when the Run has no accepted
     // call (ADR 0103).

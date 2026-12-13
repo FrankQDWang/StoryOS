@@ -3,7 +3,7 @@
 
 use storyos_application::SubrunEntry;
 use storyos_contracts as contracts;
-use storyos_core::{ManuscriptUse, PlanStep, PlanStepStatus, SkillUse};
+use storyos_core::{PlanStep, PlanStepStatus, SkillUse, ToolUse, ToolUseState};
 
 /// No field when the Run used no Skill (ADR 0089).
 pub(super) fn skill_uses(uses: Option<Vec<SkillUse>>) -> Option<Vec<contracts::SkillUseInspect>> {
@@ -21,22 +21,71 @@ pub(super) fn skill_uses(uses: Option<Vec<SkillUse>>) -> Option<Vec<contracts::S
     })
 }
 
-/// No field when the Run has no manuscript Tool use (ADR 0095).
-pub(super) fn manuscript_uses(
-    uses: Option<Vec<ManuscriptUse>>,
-) -> Option<Vec<contracts::ManuscriptUseInspect>> {
+/// No field when the Run has no Tool Use (ADR 0119).
+pub(super) fn tool_uses(uses: Option<Vec<ToolUse>>) -> Option<Vec<contracts::ToolUseInspect>> {
+    let state = |state| match state {
+        ToolUseState::Working => contracts::ToolUseStateInspect::Working,
+        ToolUseState::Done => contracts::ToolUseStateInspect::Done,
+    };
     uses.filter(|uses| !uses.is_empty()).map(|uses| {
         uses.into_iter()
-            .map(|manuscript_use| match manuscript_use {
-                ManuscriptUse::ChapterRead { chapter_id, title } => {
-                    contracts::ManuscriptUseInspect::ChapterRead { chapter_id, title }
+            .map(|tool_use| match tool_use {
+                ToolUse::ChapterRead {
+                    state: of,
+                    number,
+                    read,
+                } => {
+                    let (chapter_id, title) = read.unzip();
+                    contracts::ToolUseInspect::ChapterRead {
+                        state: state(of),
+                        number,
+                        chapter_id,
+                        title,
+                    }
                 }
-                ManuscriptUse::KeywordSearch { query } => {
-                    contracts::ManuscriptUseInspect::KeywordSearch { query }
-                }
-                ManuscriptUse::HybridSearch { question } => {
-                    contracts::ManuscriptUseInspect::HybridSearch { question }
-                }
+                ToolUse::KeywordSearch {
+                    state: of,
+                    query,
+                    matches,
+                } => contracts::ToolUseInspect::KeywordSearch {
+                    state: state(of),
+                    query,
+                    matches,
+                },
+                ToolUse::HybridSearch {
+                    state: of,
+                    question,
+                    passages,
+                } => contracts::ToolUseInspect::HybridSearch {
+                    state: state(of),
+                    question,
+                    passages,
+                },
+                ToolUse::MemoryRead { state: of, title } => contracts::ToolUseInspect::MemoryRead {
+                    state: state(of),
+                    title,
+                },
+                ToolUse::MemorySearch {
+                    state: of,
+                    query,
+                    entries,
+                } => contracts::ToolUseInspect::MemorySearch {
+                    state: state(of),
+                    query,
+                    entries,
+                },
+                ToolUse::SkillLoad { state: of, skill } => contracts::ToolUseInspect::SkillLoad {
+                    state: state(of),
+                    skill,
+                },
+                ToolUse::WebSearch { state: of, query } => contracts::ToolUseInspect::WebSearch {
+                    state: state(of),
+                    query,
+                },
+                ToolUse::WebFetch { state: of, urls } => contracts::ToolUseInspect::WebFetch {
+                    state: state(of),
+                    urls,
+                },
             })
             .collect()
     })

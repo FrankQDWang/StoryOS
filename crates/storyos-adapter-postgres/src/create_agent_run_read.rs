@@ -182,7 +182,7 @@ pub(super) async fn load_agent_run(
         ),
         results: None,
         skill_uses: None,
-        manuscript_uses: None,
+        tool_uses: None,
         plan: None,
         subruns: None,
         run_preview: None,
@@ -223,7 +223,7 @@ pub(super) async fn load_agent_run(
         answer = shown.answer;
         call_results = shown.call_results;
         record.skill_uses = Some(shown.skill_uses);
-        record.manuscript_uses = Some(shown.manuscript_uses);
+        record.tool_uses = Some(shown.tool_uses);
         record.plan = shown.plan;
         record.subruns = shown.subruns;
         record.run_preview = current.run_preview;
