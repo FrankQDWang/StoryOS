@@ -1017,74 +1017,6 @@
       ],
       "type": "object"
     },
-    "ManuscriptUseInspect": {
-      "description": "One manuscript Tool use of a Run (ADR 0095). No entry has a result text or a\nToolCall identity.",
-      "oneOf": [
-        {
-          "additionalProperties": false,
-          "description": "The Agent read the Chapter with a settled `read_chapter` call. The title is the title at\nthe time of the read.",
-          "properties": {
-            "chapter_id": {
-              "format": "uuid",
-              "type": "string"
-            },
-            "kind": {
-              "const": "chapter_read",
-              "type": "string"
-            },
-            "title": {
-              "type": "string"
-            }
-          },
-          "required": [
-            "kind",
-            "chapter_id",
-            "title"
-          ],
-          "type": "object"
-        },
-        {
-          "additionalProperties": false,
-          "description": "The Agent searched the manuscript for the exact text `query` with a settled\n`search_manuscript` call.",
-          "properties": {
-            "kind": {
-              "const": "keyword_search",
-              "type": "string"
-            },
-            "query": {
-              "maxLength": 512,
-              "minLength": 1,
-              "type": "string"
-            }
-          },
-          "required": [
-            "kind",
-            "query"
-          ],
-          "type": "object"
-        },
-        {
-          "additionalProperties": false,
-          "description": "The Agent searched the manuscript by meaning for the question `question` with a settled\n`hybrid_search_manuscript` call. The entry has no passage text, no vector, and no score.",
-          "properties": {
-            "kind": {
-              "const": "hybrid_search",
-              "type": "string"
-            },
-            "question": {
-              "maxLength": 512,
-              "minLength": 1,
-              "type": "string"
-            }
-          },
-          "required": [
-            "kind",
-            "question"
-          ],
-          "type": "object"
-        }
-      ]
-    },
     "MemoryWriteActionInspect": {
       "description": "The action of one `write_memory` call.",
       "enum": [
@@ -2618,6 +2550,243 @@
         }
       ]
     },
+    "ToolUseInspect": {
+      "description": "One Tool Use of a Run (ADR 0119). No entry has a result text or a ToolCall identity. A field\nthat only the result of the call gives is present only when the state is `done`.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "A `read_chapter` call. `number` is the Chapter in the Chapter list of the Run, and the\ntitle is the title at the time of the read.",
+          "properties": {
+            "chapter_id": {
+              "format": "uuid",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "kind": {
+              "const": "chapter_read",
+              "type": "string"
+            },
+            "number": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "state": {
+              "$ref": "#/$defs/ToolUseStateInspect"
+            },
+            "title": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "kind",
+            "state",
+            "number"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A `search_manuscript` call and the count of the matches of its result.",
+          "properties": {
+            "kind": {
+              "const": "keyword_search",
+              "type": "string"
+            },
+            "matches": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "query": {
+              "maxLength": 512,
+              "minLength": 1,
+              "type": "string"
+            },
+            "state": {
+              "$ref": "#/$defs/ToolUseStateInspect"
+            }
+          },
+          "required": [
+            "kind",
+            "state",
+            "query"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A `hybrid_search_manuscript` call and the count of the passages of its result.",
+          "properties": {
+            "kind": {
+              "const": "hybrid_search",
+              "type": "string"
+            },
+            "passages": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "question": {
+              "maxLength": 512,
+              "minLength": 1,
+              "type": "string"
+            },
+            "state": {
+              "$ref": "#/$defs/ToolUseStateInspect"
+            }
+          },
+          "required": [
+            "kind",
+            "state",
+            "question"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A `read_memory_entry` call. The title is the title at the time of the read.",
+          "properties": {
+            "kind": {
+              "const": "memory_read",
+              "type": "string"
+            },
+            "state": {
+              "$ref": "#/$defs/ToolUseStateInspect"
+            },
+            "title": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "kind",
+            "state"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A `search_memory` call and the count of the entries of its result.",
+          "properties": {
+            "entries": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "kind": {
+              "const": "memory_search",
+              "type": "string"
+            },
+            "query": {
+              "type": "string"
+            },
+            "state": {
+              "$ref": "#/$defs/ToolUseStateInspect"
+            }
+          },
+          "required": [
+            "kind",
+            "state",
+            "query"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A `load_skill` call.",
+          "properties": {
+            "kind": {
+              "const": "skill_load",
+              "type": "string"
+            },
+            "skill": {
+              "type": "string"
+            },
+            "state": {
+              "$ref": "#/$defs/ToolUseStateInspect"
+            }
+          },
+          "required": [
+            "kind",
+            "state",
+            "skill"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A `web_search` call.",
+          "properties": {
+            "kind": {
+              "const": "web_search",
+              "type": "string"
+            },
+            "query": {
+              "type": "string"
+            },
+            "state": {
+              "$ref": "#/$defs/ToolUseStateInspect"
+            }
+          },
+          "required": [
+            "kind",
+            "state",
+            "query"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A `web_fetch` call.",
+          "properties": {
+            "kind": {
+              "const": "web_fetch",
+              "type": "string"
+            },
+            "state": {
+              "$ref": "#/$defs/ToolUseStateInspect"
+            },
+            "urls": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "kind",
+            "state",
+            "urls"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "ToolUseStateInspect": {
+      "description": "Whether the ToolCall of a Tool Use works (`dispatched`) or is done (`settled`).",
+      "enum": [
+        "working",
+        "done"
+      ],
+      "type": "string"
+    },
     "UnknownCreateSuccessorDisposition": {
       "enum": [
         "fenced",
@@ -2675,15 +2844,6 @@
         "$ref": "#/$defs/AgentRunStreamItemInspect"
       },
       "type": "array"
-    },
-    "manuscript_uses": {
-      "items": {
-        "$ref": "#/$defs/ManuscriptUseInspect"
-      },
-      "type": [
-        "array",
-        "null"
-      ]
     },
     "memory_settings_revision": {
       "format": "uuid",
@@ -2770,6 +2930,15 @@
       },
       "maxItems": 4,
       "minItems": 1,
+      "type": [
+        "array",
+        "null"
+      ]
+    },
+    "tool_uses": {
+      "items": {
+        "$ref": "#/$defs/ToolUseInspect"
+      },
       "type": [
         "array",
         "null"

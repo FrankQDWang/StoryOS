@@ -37,7 +37,6 @@ mod instruction_binding;
 mod intent_pass;
 mod load_skill;
 mod manuscript_payload;
-mod manuscript_use;
 mod memory_capture;
 mod memory_conflict_flag;
 mod memory_consolidation;
@@ -79,6 +78,7 @@ mod tool_result;
 mod tool_result_context;
 mod tool_result_stub;
 mod tool_spec;
+mod tool_use;
 mod unknown_create_successor;
 pub use apply_memory_operations::{
     APPLY_MEMORY_OPERATIONS_TOOL_SPEC, AdmittedOperation, MemoryOperationAction,
@@ -270,7 +270,6 @@ pub use manuscript_payload::{
     VersionedTargetOwnership, apply_versioned_author_edit, chapter_display_body,
     upgrade_legacy_manuscript,
 };
-pub use manuscript_use::{ManuscriptUse, StoredManuscriptCall, manuscript_uses};
 pub use memory_capture::{
     CaptureAdmissionFacts, CaptureEnd, CaptureInputKind, CaptureReferences, CaptureRefusal,
     CaptureRunEnd, MemoryCaptureAssembly, admit_memory_capture, assemble_capture_references,
@@ -486,6 +485,10 @@ pub use tool_spec::{
     ExternalRead, FINISH_TOOL_SPEC, IntakeField, IntakeRefusal, PROPOSE_EDIT_TOOL_SPEC,
     ServerArguments, TOOL_RESULT_TEXT_MAX_BYTES, ToolEffectEnvelope, ToolIntake, ToolOperation,
     ToolSpec, WEB_FETCH_TOOL_SPEC, WEB_SEARCH_TOOL_SPEC, tool_spec,
+};
+pub use tool_use::{
+    ResultPart, StoredManuscriptCall, TOOL_USE_REVISIONS, ToolUse, ToolUseState, result_part,
+    tool_use, tool_uses,
 };
 pub use transition_outcome::{ReasonCode, ReceiptResult, TransitionOutcome};
 pub use undo_latest_author_action::{

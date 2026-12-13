@@ -8,7 +8,7 @@ import type {
  * shows an earlier Run of an opened Conversation with no Run read (ADR 0115).
  */
 export type ShownRun = Pick<ProjectConversationRun, "run_id" | "status" | "steering_inputs" | "decision"
-  | "skill_uses" | "manuscript_uses" | "plan" | "subruns" | "unknown_create_successor">
+  | "skill_uses" | "tool_uses" | "plan" | "subruns" | "unknown_create_successor">
   & { results?: AgentRunResultInspect[] | undefined };
 
 /** The sentence for a request whose result did not arrive. The author approved it (#1132). */

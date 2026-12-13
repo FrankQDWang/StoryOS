@@ -162,3 +162,73 @@ it.each([
     await panel.close();
   }
 });
+
+it("shows each Tool Use above the status line while the Run works, and only its done calls after the Run settles",
+  async () => {
+    seedRun();
+    const read = (state: "working" | "done") => state === "working"
+      ? { kind: "chapter_read", state, number: 1 }
+      : { kind: "chapter_read", state, number: 1, chapter_id: CHAPTER, title: "渡口" };
+    const memory = (state: "working" | "done") => state === "working"
+      ? { kind: "memory_search", state, query: "铜铃" } : { kind: "memory_search", state, query: "铜铃", entries: 2 };
+    const web = (state: "working" | "done") => ({ kind: "web_search", state, query: "明代渡船" });
+    const fetching = { kind: "web_fetch", state: "working", urls: ["https://example.org/a"] };
+    const uses = (tool_uses: object[]) => ({ tool_uses } as Partial<GetAgentRunResponse>);
+    // One working call of each Tool.
+    const working = [read("working"), { kind: "keyword_search", state: "working", query: "Lin" },
+      { kind: "hybrid_search", state: "working", question: "谁在等船？" }, { kind: "memory_read", state: "working" },
+      memory("working"), { kind: "skill_load", state: "working", skill: "noir-voice" }, web("working"), fetching];
+    const reads = [
+      runRead("claimed", uses(working)),
+      runRead("claimed", uses([read("done"), memory("working"), web("working")])),
+      runRead("claimed", uses([read("done"), memory("done"), web("done")])),
+      // A call that still works when the Run settles shows no line.
+      runRead("completed", { decision: ADVISORY, ...uses([read("done"), memory("done"), web("done"), fetching]) }),
+    ];
+    let served = 0;
+    const server = fakeServer(async () => {
+      if (served === 1) throw new Error("Unexpected Run read");
+      return jsonResponse(reads[served++]);
+    });
+    const panel = openPanelHost();
+    const { host, root } = panel;
+    const turn = () => host.querySelector("[data-assistant-current-run]");
+    // The lines of the list, and the shown parts of the turn in their order.
+    const panelState = () => ({
+      lines: [...turn()?.querySelectorAll("[data-assistant-tool-uses] li") ?? []].map((line) => line.textContent),
+      order: [...turn()?.querySelectorAll("[data-assistant-tool-uses], [data-assistant-run-status], "
+        + "[data-assistant-result]") ?? []].map((part) => part.hasAttribute("data-assistant-tool-uses") ? "list"
+        : part.hasAttribute("data-assistant-run-status") ? "status" : "result"),
+    });
+    try {
+      await act(async () => {
+        root.render(createElement(WritingAssistantPanel, {
+          collapsed: false,
+          context: { scope, chapterId: CHAPTER, canSubmit: true, baseUrl: location.origin, fetchImpl: server.fetchImpl,
+            cryptoImpl: crypto },
+        }));
+      });
+      await server.settle();
+      const states = [panelState()];
+      for (const event of reads.slice(1)) {
+        await act(async () => { server.watch.last.send(event); });
+        await server.settle();
+        states.push(panelState());
+      }
+
+      const done = ["读了「渡口」", "检索了记忆「铜铃」（2 条）", "网上搜索了「明代渡船」"];
+      expect({ states, unexpected: server.unexpected }).toEqual({
+        states: [
+          { lines: ["正在读第 1 章", "正在全书搜索「Lin」", "正在按意思搜索「谁在等船？」", "正在查看记忆", "正在检索记忆「铜铃」",
+            "正在使用技能「noir-voice」", "正在网上搜索「明代渡船」", "正在打开网页「example.org」"],
+          order: ["list", "status"] },
+          { lines: ["读了「渡口」", "正在检索记忆「铜铃」", "正在网上搜索「明代渡船」"], order: ["list", "status"] },
+          { lines: done, order: ["list", "status"] },
+          { lines: done, order: ["result", "list"] },
+        ],
+        unexpected: [],
+      });
+    } finally {
+      await panel.close();
+    }
+  });

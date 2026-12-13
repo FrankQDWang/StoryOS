@@ -179,7 +179,7 @@ const GET_PROJECT_CONVERSATION_RESPONSE: &[Patch] = &[
             "/$defs/ProseChangeLocationOutcome/oneOf/1/properties/proposal_id",
             "/$defs/ProseChangeLocationOutcome/oneOf/1/properties/revision_id",
             "/$defs/ProseChangeLocationOutcome/oneOf/1/properties/validation_receipt_id",
-            "/$defs/ManuscriptUseInspect/oneOf/0/properties/chapter_id",
+            "/$defs/ToolUseInspect/oneOf/0/properties/chapter_id",
             "/$defs/SubrunEntryInspect/properties/subrun_id",
             "/$defs/OptionalContinuationInspect/oneOf/1/properties/continuation_binding_id",
             "/$defs/ProjectScope/properties/owner_user_id",
@@ -223,8 +223,8 @@ const GET_PROJECT_CONVERSATION_RESPONSE: &[Patch] = &[
         Edit::MinLength(1),
         &[
             "/$defs/AgentRunResultInspect/oneOf/2/properties/title",
-            "/$defs/ManuscriptUseInspect/oneOf/1/properties/query",
-            "/$defs/ManuscriptUseInspect/oneOf/2/properties/question",
+            "/$defs/ToolUseInspect/oneOf/1/properties/query",
+            "/$defs/ToolUseInspect/oneOf/2/properties/question",
             "/$defs/PlanStepInspect/properties/text",
             "/$defs/SkillUseInspect/oneOf/1/properties/reason",
             "/$defs/SubrunEntryInspect/properties/title",
@@ -237,8 +237,8 @@ const GET_PROJECT_CONVERSATION_RESPONSE: &[Patch] = &[
     Patch(
         Edit::MaxLength(512),
         &[
-            "/$defs/ManuscriptUseInspect/oneOf/1/properties/query",
-            "/$defs/ManuscriptUseInspect/oneOf/2/properties/question",
+            "/$defs/ToolUseInspect/oneOf/1/properties/query",
+            "/$defs/ToolUseInspect/oneOf/2/properties/question",
             "/$defs/SkillUseInspect/oneOf/1/properties/reason",
         ],
     ),

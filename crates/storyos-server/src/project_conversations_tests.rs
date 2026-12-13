@@ -7,7 +7,7 @@ use storyos_application::{
 };
 use storyos_contracts::AgentRunResultInspect;
 use storyos_core::{
-    AgentRunStatus, ManuscriptUse, PlanStep, PlanStepStatus, SkillUse, SubrunState,
+    AgentRunStatus, PlanStep, PlanStepStatus, SkillUse, SubrunState, ToolUse, ToolUseState,
 };
 
 const RUN: &str = "018f0000-0000-7001-8000-000000000e01";
@@ -64,13 +64,16 @@ fn a_run_with_each_kind_of_shown_data_gives_each_field_and_no_context() {
                     reason: "The scene needs an outline.".to_owned(),
                 },
             ],
-            manuscript_uses: vec![
-                ManuscriptUse::ChapterRead {
-                    chapter_id: CHAPTER.to_owned(),
-                    title: "Chapter A".to_owned(),
+            tool_uses: vec![
+                ToolUse::ChapterRead {
+                    state: ToolUseState::Done,
+                    number: 1,
+                    read: Some((CHAPTER.to_owned(), "Chapter A".to_owned())),
                 },
-                ManuscriptUse::KeywordSearch {
+                ToolUse::KeywordSearch {
+                    state: ToolUseState::Working,
                     query: "Lin".to_owned(),
+                    matches: None,
                 },
             ],
             plan: Some(vec![PlanStep {
@@ -105,9 +108,10 @@ fn a_run_with_each_kind_of_shown_data_gives_each_field_and_no_context() {
                 {"provenance": "agent_selected", "name": "plot-outline",
                  "reason": "The scene needs an outline."}
             ],
-            "manuscript_uses": [
-                {"kind": "chapter_read", "chapter_id": CHAPTER, "title": "Chapter A"},
-                {"kind": "keyword_search", "query": "Lin"}
+            "tool_uses": [
+                {"kind": "chapter_read", "state": "done", "number": 1, "chapter_id": CHAPTER,
+                 "title": "Chapter A"},
+                {"kind": "keyword_search", "state": "working", "query": "Lin"}
             ],
             "plan": [{"text": "Read the chapter.", "status": "completed"}],
             "subruns": [{"subrun_id": SUBRUN, "title": "Read Chapter A", "state": "completed"}],

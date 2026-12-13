@@ -55,7 +55,7 @@ impl ProjectConversationReader for FixtureReader {
                 decision: AgentRunDecisionInspect::Absent,
                 results: Vec::new(),
                 skill_uses: Vec::new(),
-                manuscript_uses: Vec::new(),
+                tool_uses: Vec::new(),
                 plan: None,
                 subruns: None,
                 unknown_create_successor: None,

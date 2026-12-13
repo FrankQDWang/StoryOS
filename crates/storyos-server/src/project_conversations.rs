@@ -92,7 +92,7 @@ fn conversation_run(
         decision: super::create_agent_run::inspect_decision(&shown.decision),
         results: shown.results,
         skill_uses: super::agent_run_shown::skill_uses(Some(shown.skill_uses)),
-        manuscript_uses: super::agent_run_shown::manuscript_uses(Some(shown.manuscript_uses)),
+        tool_uses: super::agent_run_shown::tool_uses(Some(shown.tool_uses)),
         plan: super::agent_run_shown::plan(shown.plan),
         subruns: super::agent_run_shown::subruns(shown.subruns),
         unknown_create_successor: super::create_agent_run::inspect_unknown_create_successor(

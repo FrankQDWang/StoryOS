@@ -2,12 +2,7 @@
 //! Subrun, and the entries of its RunSteps from its stored responses and ToolCalls. An entry has
 //! no Chapter text, no passage text, and no Memory Entry text.
 
-use serde_json::Value;
-
-use crate::{
-    AgentRunStatus, ManuscriptUse, READ_MEMORY_ENTRY_TOOL_SPEC, SEARCH_MEMORY_TOOL_SPEC,
-    StoredManuscriptCall, SubrunEnd, ToolCallState, ToolIntake,
-};
+use crate::{AgentRunStatus, StoredManuscriptCall, SubrunEnd, ToolUse, ToolUseState};
 
 /// The state of a Subrun for the author.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -72,58 +67,42 @@ pub fn subrun_steps(
     steps.into_iter().map(|(_, step)| step).collect()
 }
 
-/// The entry of one stored call, or `None` for a call that did not settle and a call of another
-/// Tool. Each count comes from the stored result: the header line of a manuscript search, and the
-/// entry lines of a Memory search.
+/// The entry of one stored call: the Tool Use of a settled call of a read Tool.
 fn call_step(call: &StoredManuscriptCall<'_>) -> Option<SubrunStep> {
-    if call.state != ToolCallState::Settled {
-        return None;
-    }
-    let result = call.result_text?;
-    if call.tool_spec_revision == READ_MEMORY_ENTRY_TOOL_SPEC.revision {
-        let title = result
-            .lines()
-            .find_map(|line| line.strip_prefix("title: "))?;
-        return Some(SubrunStep::MemoryRead {
-            title: title.to_owned(),
-        });
-    }
-    if call.tool_spec_revision == SEARCH_MEMORY_TOOL_SPEC.revision {
-        let Ok(ToolIntake::SearchMemory { query }) = SEARCH_MEMORY_TOOL_SPEC.intake(call.arguments)
-        else {
-            return None;
-        };
-        let entries = (result.lines()).filter(|line| line_number(line, "id").is_some());
-        return Some(SubrunStep::MemorySearch {
+    match crate::tool_use(call)? {
+        ToolUse::ChapterRead {
+            state: ToolUseState::Done,
+            read: Some((chapter_id, title)),
+            ..
+        } => Some(SubrunStep::ChapterRead { chapter_id, title }),
+        ToolUse::KeywordSearch {
+            state: ToolUseState::Done,
             query,
-            entries: u32::try_from(entries.count()).ok()?,
-        });
+            matches: Some(matches),
+        } => Some(SubrunStep::KeywordSearch { query, matches }),
+        ToolUse::HybridSearch {
+            state: ToolUseState::Done,
+            question,
+            passages: Some(passages),
+        } => Some(SubrunStep::HybridSearch { question, passages }),
+        ToolUse::MemoryRead {
+            state: ToolUseState::Done,
+            title: Some(title),
+        } => Some(SubrunStep::MemoryRead { title }),
+        ToolUse::MemorySearch {
+            state: ToolUseState::Done,
+            query,
+            entries: Some(entries),
+        } => Some(SubrunStep::MemorySearch { query, entries }),
+        ToolUse::ChapterRead { .. }
+        | ToolUse::KeywordSearch { .. }
+        | ToolUse::HybridSearch { .. }
+        | ToolUse::MemoryRead { .. }
+        | ToolUse::MemorySearch { .. }
+        | ToolUse::SkillLoad { .. }
+        | ToolUse::WebSearch { .. }
+        | ToolUse::WebFetch { .. } => None,
     }
-    let header = |name| result.lines().find_map(|line| line_number(line, name));
-    Some(
-        match crate::manuscript_uses(std::slice::from_ref(call)).pop()? {
-            ManuscriptUse::ChapterRead { chapter_id, title } => {
-                SubrunStep::ChapterRead { chapter_id, title }
-            }
-            ManuscriptUse::KeywordSearch { query } => SubrunStep::KeywordSearch {
-                query,
-                matches: header("matches")?,
-            },
-            ManuscriptUse::HybridSearch { question } => SubrunStep::HybridSearch {
-                question,
-                passages: header("passages")?,
-            },
-        },
-    )
-}
-
-/// The number `name` of `line` when the line is a JSON object with that number.
-fn line_number(line: &str, name: &str) -> Option<u32> {
-    let number = serde_json::from_str::<Value>(line)
-        .ok()?
-        .get(name)?
-        .as_u64()?;
-    u32::try_from(number).ok()
 }
 
 #[cfg(test)]
