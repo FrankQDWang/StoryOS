@@ -174,8 +174,12 @@ it("shows each Tool Use above the status line while the Run works, and only its 
     const web = (state: "working" | "done") => ({ kind: "web_search", state, query: "明代渡船" });
     const fetching = { kind: "web_fetch", state: "working", urls: ["https://example.org/a"] };
     const uses = (tool_uses: object[]) => ({ tool_uses } as Partial<GetAgentRunResponse>);
+    // One working call of each Tool.
+    const working = [read("working"), { kind: "keyword_search", state: "working", query: "Lin" },
+      { kind: "hybrid_search", state: "working", question: "谁在等船？" }, { kind: "memory_read", state: "working" },
+      memory("working"), { kind: "skill_load", state: "working", skill: "noir-voice" }, web("working"), fetching];
     const reads = [
-      runRead("claimed", uses([read("working")])),
+      runRead("claimed", uses(working)),
       runRead("claimed", uses([read("done"), memory("working"), web("working")])),
       runRead("claimed", uses([read("done"), memory("done"), web("done")])),
       // A call that still works when the Run settles shows no line.
@@ -215,7 +219,9 @@ it("shows each Tool Use above the status line while the Run works, and only its 
       const done = ["读了「渡口」", "检索了记忆「铜铃」（2 条）", "网上搜索了「明代渡船」"];
       expect({ states, unexpected: server.unexpected }).toEqual({
         states: [
-          { lines: ["正在读第 1 章"], order: ["list", "status"] },
+          { lines: ["正在读第 1 章", "正在全书搜索「Lin」", "正在按意思搜索「谁在等船？」", "正在查看记忆", "正在检索记忆「铜铃」",
+            "正在使用技能「noir-voice」", "正在网上搜索「明代渡船」", "正在打开网页「example.org」"],
+          order: ["list", "status"] },
           { lines: ["读了「渡口」", "正在检索记忆「铜铃」", "正在网上搜索「明代渡船」"], order: ["list", "status"] },
           { lines: done, order: ["list", "status"] },
           { lines: done, order: ["result", "list"] },
