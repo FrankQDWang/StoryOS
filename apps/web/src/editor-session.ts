@@ -47,6 +47,7 @@ import {
   releaseVersion5Session, retainVersion5PartitionText, sessionTransferTarget, upgradeVersion5Journal,
   type Version5Session,
 } from "./journal-version-5-upgrade.ts";
+import { announceProjectDeleted } from "./project-deleted.ts";
 
 export {
   freezeOneIntentSubmission,
@@ -62,6 +63,13 @@ const LOAD_OUTCOME_WAIT_MS = 3_000;
 const boundedU64 = (value: unknown): value is string => typeof value === "string" && U64.test(value)
   && BigInt(value) <= 18446744073709551615n;
 
+/** The name of the Local Edit Journal database of one Project. */
+export const journalDatabaseName = (scope: ProjectScope) =>
+  `storyos-local-edit-journal:${scope.owner_user_id}:${scope.project_id}`;
+
+/** The `sessionStorage` key of the active Editor Session of one Project in this tab. */
+export const activeSessionKey = (scope: ProjectScope) => `active_session:${scope.owner_user_id}:${scope.project_id}`;
+
 async function openJournalDatabase(
   indexedDBImpl: IDBFactory | undefined,
   scope: ProjectScope,
@@ -69,8 +77,7 @@ async function openJournalDatabase(
   maxJsonStringUtf8Bytes: number,
 ): Promise<IDBDatabase> {
   if (!indexedDBImpl) throw new Error("IndexedDB is unavailable");
-  const name = `storyos-local-edit-journal:${scope.owner_user_id}:${scope.project_id}`;
-  const request = indexedDBImpl.open(name, JOURNAL_DATABASE_VERSION);
+  const request = indexedDBImpl.open(journalDatabaseName(scope), JOURNAL_DATABASE_VERSION);
   request.onupgradeneeded = (event) => {
     // A version 5 Journal has the writer fields of before ADR 0107. The upgrade removes them from each row, also from
     // the partition row, and keeps the frozen requests.
@@ -147,6 +154,13 @@ async function openJournalDatabase(
     database.close();
     throw error;
   }
+  // Only a Project delete removes a Journal (ADR 0120). The tab closes its connection, so that the delete does not wait
+  // for the tab, and it shows that the Project is deleted.
+  database.onversionchange = (event) => {
+    if (event.newVersion !== null) return;
+    database.close();
+    announceProjectDeleted(scope.project_id);
+  };
   return database;
 }
 
@@ -366,9 +380,9 @@ export function startEditorWorkspace(options: EditorWorkspaceOptions): EditorWor
     let database: IDBDatabase | undefined;
     let claimed: Version5Session | undefined;
     try {
-      const activeSessionKey = `active_session:${scope.owner_user_id}:${scope.project_id}`;
+      const sessionKey = activeSessionKey(scope);
       const stored = globalThis.sessionStorage
-        ? globalThis.sessionStorage.getItem(activeSessionKey) : undefined;
+        ? globalThis.sessionStorage.getItem(sessionKey) : undefined;
       // The creation waits for the Chapter read (#1884), and its Challenge starts with that read (#1899).
       const creation = !stored && earlyChallenge
         ? prepareSessionCreation({ baseUrl, project, profile, fetchImpl, cryptoImpl }) : undefined;
@@ -441,7 +455,7 @@ export function startEditorWorkspace(options: EditorWorkspaceOptions): EditorWor
         return opened;
       }
       // The tab stops the use of a stored Session that did not open, so the next open creates a Session.
-      globalThis.sessionStorage?.removeItem(`active_session:${scope.owner_user_id}:${scope.project_id}`);
+      globalThis.sessionStorage?.removeItem(activeSessionKey(scope));
       return startEditorWorkspace(options).finish(chapter, read, shown);
     },
     otherChapter: async (currentChapterId, shown, keep = false) => {
@@ -771,7 +785,7 @@ async function finishEditorWorkspace(started: Promise<EditorSessionStart>, {
   }
   const { database, sessionValue } = start;
   try {
-    const activeSessionKey = `active_session:${scope.owner_user_id}:${scope.project_id}`;
+    const sessionKey = activeSessionKey(scope);
     const session = await validateSession(sessionValue, scope, chapter, profile, cryptoImpl);
     const partition = partitionFrom(session, scope, profile);
     const workspace: EditorWorkspace = { database, partition, session, cryptoImpl,
@@ -832,7 +846,7 @@ async function finishEditorWorkspace(started: Promise<EditorSessionStart>, {
       await recordSessionTransfer(database, replaced, { editor_session_id: session.editor_session.editor_session_id,
         journal_partition_id: partition.journal_partition_id });
     }
-    globalThis.sessionStorage?.setItem(activeSessionKey, session.editor_session.editor_session_id);
+    globalThis.sessionStorage?.setItem(sessionKey, session.editor_session.editor_session_id);
     releaseEarlierEditorSessions(session.editor_session.editor_session_id);
     const snapshot = await validateJournalSnapshot(workspace, await readJournalSnapshot(workspace));
     // Without the tree, the work of a removed Chapter stays open until the next open.

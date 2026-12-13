@@ -173,7 +173,7 @@ type LateAnswer = { correlationId: string } & (
 // module gives the late answer of its send to it (#2155).
 const openModules = new WeakMap<object, Map<string, (late: LateAnswer) => boolean>>();
 
-function storageKey(scope: ProjectScope): string {
+export function proseRequestKey(scope: ProjectScope): string {
   return `prose_request:${scope.owner_user_id}:${scope.project_id}`;
 }
 
@@ -382,7 +382,7 @@ export function createAssistantRequestRecord({
   reportError: (error: unknown) => void;
 }): AssistantRequestRecord {
   const storage = page.sessionStorage;
-  const key = storageKey(scope);
+  const key = proseRequestKey(scope);
   const created = storage.getItem(key);
   let state: State = { reference: readReference(created, scope), run: undefined, status: "",
     failure: undefined, sending: false, opening: undefined, openFailed: false, notFound: false };

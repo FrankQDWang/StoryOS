@@ -7,7 +7,7 @@ const LABELS = new Map([["minimal", "关闭"], ["low", "低"], ["medium", "中"]
 /** The label of a Reasoning Effort value. A value with no label shows as its text. */
 export const effortLabel = (value: string) => LABELS.get(value) ?? value;
 
-const storageKey = (scope: ProjectScope) => `reasoning_effort:${scope.owner_user_id}:${scope.project_id}`;
+export const reasoningEffortKey = (scope: ProjectScope) => `reasoning_effort:${scope.owner_user_id}:${scope.project_id}`;
 
 /**
  * The last effort that the author selected in the Project, or `undefined`. A browser can refuse the access to
@@ -15,7 +15,7 @@ const storageKey = (scope: ProjectScope) => `reasoning_effort:${scope.owner_user
  */
 export function readKeptEffort(scope: ProjectScope): string | undefined {
   try {
-    return globalThis.localStorage?.getItem(storageKey(scope)) ?? undefined;
+    return globalThis.localStorage?.getItem(reasoningEffortKey(scope)) ?? undefined;
   } catch {
     return undefined;
   }
@@ -24,7 +24,7 @@ export function readKeptEffort(scope: ProjectScope): string | undefined {
 /** Keeps the selected effort for the next open of the Project. A refused write keeps the choice of this page only. */
 export function keepEffort(scope: ProjectScope, value: string): void {
   try {
-    globalThis.localStorage?.setItem(storageKey(scope), value);
+    globalThis.localStorage?.setItem(reasoningEffortKey(scope), value);
   } catch {
     // The choice stays in the state of the page.
   }

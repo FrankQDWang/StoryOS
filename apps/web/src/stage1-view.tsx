@@ -62,6 +62,8 @@ import {
   historicalAcknowledgementUnavailable,
 } from "./historical-acknowledgement.ts";
 import { renameOwnedProject } from "./rename-project.ts";
+import { confirmProjectDeleted, deleteOwnedProject, removeProjectCopies, sweepProjectCopies } from "./delete-project.ts";
+import { onProjectDeleted } from "./project-deleted.ts";
 import { SkippedCurrentChapterError, UnknownCurrentChapterResultError, setOwnedCurrentChapter }
   from "./set-current-chapter.ts";
 import { navigateProposal, type ProposalDestination, type ProposalFocus, type ProposalNavigation }
@@ -1390,9 +1392,12 @@ function ProjectEditorView({
         onEvents={copies.activity}
         place={activityStore}
         stopped={activityStopped}
-        onUnavailable={() => {
+        onUnavailable={(code) => {
           setReadOnly(true);
           setActivityStopped(true);
+          if (code === "resource_unavailable") {
+            void confirmProjectDeleted({ baseUrl, fetchImpl, scope: state.project.project_scope }).catch(() => {});
+          }
         }}
       />
       </div>
@@ -1418,6 +1423,7 @@ function RenameProjectForm({
   cryptoImpl,
   onRenamed,
   onArchived,
+  onDelete,
 }: {
   title?: string;
   workspace?: boolean;
@@ -1429,6 +1435,8 @@ function RenameProjectForm({
   onRenamed: (title: string, revision: string) => void;
   /** With this, the menu also archives the Project, and this runs after the answer. */
   onArchived?: () => void;
+  /** With this, the menu also has 删除, which runs this. */
+  onDelete?: () => void;
 }) {
   const [historicalUnavailable, setHistoricalUnavailable] = useState(false);
   const [editing, setEditing] = useState(false);
@@ -1483,6 +1491,8 @@ function RenameProjectForm({
           onClick={() => { cancelled.current = false; setEditing(true); }}>重命名</button>
         {onArchived === undefined ? null : <button type="button" data-archive-project
           disabled={revision === undefined || saving} onClick={archive}>归档</button>}
+        {onDelete === undefined ? null : <button type="button" data-delete-project
+          disabled={revision === undefined || saving} onClick={() => { setMenu(undefined); onDelete(); }}>删除</button>}
       </ChapterCreationMenu>}
       {historicalUnavailable
         ? <p data-rename-error>{HISTORICAL_ACKNOWLEDGEMENT_MESSAGE}</p>
@@ -1696,12 +1706,13 @@ async function createNewProject(
 }
 
 /** One row of the archived section: the title, which does not open the Project, and its restore control (ADR 0120). */
-function ArchivedProjectRow({ item, baseUrl, fetchImpl, cryptoImpl, onRestored }: {
+function ArchivedProjectRow({ item, baseUrl, fetchImpl, cryptoImpl, onRestored, onDelete }: {
   item: ProjectListItem;
   baseUrl: string;
   fetchImpl: typeof fetch;
   cryptoImpl: Crypto;
   onRestored: () => void;
+  onDelete: () => void;
 }) {
   const [saving, setSaving] = useState(false);
   const [historicalUnavailable, setHistoricalUnavailable] = useState(false);
@@ -1718,8 +1729,44 @@ function ArchivedProjectRow({ item, baseUrl, fetchImpl, cryptoImpl, onRestored }
     <li className="project-row">
       <span data-archived-project-id={item.project_scope.project_id}>{item.title}</span>
       <button type="button" data-restore-project disabled={saving} onClick={restore}>恢复</button>
+      <button type="button" data-delete-project disabled={saving} onClick={onDelete}>删除</button>
       {historicalUnavailable ? <p data-rename-error>{HISTORICAL_ACKNOWLEDGEMENT_MESSAGE}</p> : null}
     </li>
+  );
+}
+
+/**
+ * The one confirmation of a Project delete (ADR 0120). After the delete, this browser removes its copies of the Project.
+ * A newer revision deletes nothing, and the list then shows the Project as it is now.
+ */
+function ProjectDeleteDialog({ item, baseUrl, fetchImpl, cryptoImpl, onClose, onSettled }: {
+  item: ProjectListItem;
+  baseUrl: string;
+  fetchImpl: typeof fetch;
+  cryptoImpl: Crypto;
+  onClose: () => void;
+  onSettled: () => void;
+}) {
+  const [sending, setSending] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const confirm = () => {
+    setSending(true);
+    void deleteOwnedProject({ baseUrl, fetchImpl, cryptoImpl, projectId: item.project_scope.project_id,
+      expectedProjectRevision: item.revision })
+      .then((result) => {
+        if (result === "deleted") removeProjectCopies(item.project_scope);
+        onSettled();
+      })
+      .catch(() => { setFailed(true); setSending(false); });
+  };
+  return (
+    <div className="settings-leave-confirm" role="alertdialog" aria-labelledby="project-delete-question"
+      data-project-delete-confirm="">
+      <p id="project-delete-question">永久删除《{item.title}》？正文、对话、记忆和导出都会删除，无法恢复。</p>
+      <button type="button" autoFocus data-project-delete-cancel="" disabled={sending} onClick={onClose}>取消</button>
+      <button type="button" data-project-delete-permanently="" disabled={sending} onClick={confirm}>永久删除</button>
+      {failed ? <p data-project-delete-error="">无法删除项目。</p> : null}
+    </div>
   );
 }
 
@@ -1747,10 +1794,12 @@ function ProtectedReadyView({
   // of the shown list, so an older answer does not show an archived Project in the list again.
   const lastRead = useRef(0);
   const shownRead = useRef(0);
-  const readLibrary = (failed: () => void) => {
+  const readLibrary = (failed: () => void, sweep = false) => {
     const read = ++lastRead.current;
     void listProjects({ baseUrl, fetchImpl })
       .then((response) => {
+        // The first list read of the page also removes the copies of the Projects that another browser deleted.
+        if (sweep) void sweepProjectCopies(response, () => listProjects({ baseUrl, fetchImpl })).catch(() => {});
         if (read < shownRead.current) return;
         shownRead.current = read;
         setLibrary(response.projects);
@@ -1758,8 +1807,9 @@ function ProtectedReadyView({
       .catch(failed);
   };
   useEffect(() => {
-    readLibrary(() => { setLibrary([]); });
+    readLibrary(() => { setLibrary([]); }, true);
   }, [baseUrl, fetchImpl]);
+  const [deleting, setDeleting] = useState<ProjectListItem>();
   const refreshLibrary = () => { readLibrary(() => {}); };
   const listed = library?.filter((item) => !item.archived) ?? [];
   const archived = library?.filter((item) => item.archived) ?? [];
@@ -1796,6 +1846,7 @@ function ProtectedReadyView({
                 cryptoImpl={cryptoImpl}
                 onRenamed={refreshLibrary}
                 onArchived={refreshLibrary}
+                onDelete={() => { setDeleting(item); }}
               />
             </li>
           ))}
@@ -1807,11 +1858,15 @@ function ProtectedReadyView({
           <ul className="project-list">
             {archived.map((item) => (
               <ArchivedProjectRow key={item.project_scope.project_id} item={item} baseUrl={baseUrl}
-                fetchImpl={fetchImpl} cryptoImpl={cryptoImpl} onRestored={refreshLibrary} />
+                fetchImpl={fetchImpl} cryptoImpl={cryptoImpl} onRestored={refreshLibrary}
+                onDelete={() => { setDeleting(item); }} />
             ))}
           </ul>
         </details>
       ) : null}
+      {deleting === undefined ? null : <ProjectDeleteDialog item={deleting} baseUrl={baseUrl} fetchImpl={fetchImpl}
+        cryptoImpl={cryptoImpl} onClose={() => { setDeleting(undefined); }}
+        onSettled={() => { setDeleting(undefined); refreshLibrary(); }} />}
       <form
         className="project-create"
         onSubmit={(event) => {
@@ -1875,7 +1930,19 @@ function Stage1View({
   // The Project that the home page created, or whose first Chapter the author created. Its first editor starts with the
   // caret at the start of the Chapter.
   const [createdProjectId, setCreatedProjectId] = useState<string>();
-  useEffect(() => { setBootState(current.kind); }, [current, setBootState]);
+  // Another tab or browser deleted the open Project (ADR 0120): the tab shows only that, and it removes its copies.
+  const [deleted, setDeleted] = useState(false);
+  const openScope = current.kind === "project-ready" || current.kind === "empty-project-ready"
+    ? current.project.project_scope : undefined;
+  useEffect(() => {
+    if (openScope === undefined) return undefined;
+    return onProjectDeleted((projectId) => {
+      if (projectId !== openScope.project_id) return;
+      removeProjectCopies(openScope);
+      setDeleted(true);
+    });
+  }, [openScope?.owner_user_id, openScope?.project_id]);
+  useEffect(() => { setBootState(deleted ? "project-deleted" : current.kind); }, [current, deleted, setBootState]);
   // A Project that the home page opens or creates is at its address, so a reload keeps it. Each address has its own
   // page, so a move in the browser history loads the page of the new address.
   const shownPath = useRef(globalThis.location.pathname);
@@ -1898,6 +1965,14 @@ function Stage1View({
     globalThis.addEventListener("popstate", moved);
     return () => { globalThis.removeEventListener("popstate", moved); };
   }, []);
+  if (deleted) {
+    return (
+      <section role="alert" data-project-deleted="">
+        <h1>此项目已删除</h1>
+        <a href="/" data-project-list-link="">返回项目列表</a>
+      </section>
+    );
+  }
   if (current.kind === "project-ready") {
     // The workspace stays through each command of one Project. Volume removal keeps the current Chapter, so the chapter
     // key stays put. A deletion of the Chapter of the base moves the base, and the new base snapshot starts the editor

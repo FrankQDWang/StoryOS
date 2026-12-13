@@ -139,6 +139,8 @@ it("opens the URL-selected Project and fails closed before invalid entry request
     if (state.kind === "project-ready" && state.editor.kind === "editor-ready") {
       state.editor.database.close();
     }
+    // The empty list does not name the Project, so a Journal that stays makes the home page read the list again.
+    await deleteJournal(scenario.journalName);
 
     document.body.replaceChildren();
     document.body.innerHTML = '<main id="app"></main>';

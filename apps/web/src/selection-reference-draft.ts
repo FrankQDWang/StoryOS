@@ -49,12 +49,12 @@ const EMPTY: Draft = { entries: [], run: [] };
 const listeners = new Set<() => void>();
 const cache = new Map<string, Draft>();
 
-function storageKey(scope: ProjectScope): string {
+export function selectionReferencesKey(scope: ProjectScope): string {
   return `selection_references:${scope.owner_user_id}:${scope.project_id}`;
 }
 
 function read(scope: ProjectScope): Draft {
-  const key = storageKey(scope);
+  const key = selectionReferencesKey(scope);
   const cached = cache.get(key);
   if (cached !== undefined) return cached;
   let draft = EMPTY;
@@ -69,7 +69,7 @@ function read(scope: ProjectScope): Draft {
 }
 
 function write(scope: ProjectScope, draft: Draft): void {
-  const key = storageKey(scope);
+  const key = selectionReferencesKey(scope);
   cache.set(key, draft);
   try {
     globalThis.sessionStorage?.setItem(key, JSON.stringify(draft));

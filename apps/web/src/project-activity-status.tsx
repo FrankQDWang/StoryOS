@@ -24,7 +24,8 @@ export function ProjectActivityStatus({
   baseUrl: string;
   fetchImpl: typeof fetch;
   revisionKey: string;
-  onUnavailable: () => void;
+  /** Gets the problem code when the stream answered with one, for example `resource_unavailable` after a delete. */
+  onUnavailable: (code?: string) => void;
   /** Receives the new events of each consumed result, one time each. */
   onEvents?: ((events: readonly ProjectActivityEvent[]) => void) | undefined;
   /** The place of this tab in the stream. It stays through the change of the editor part, and moves only when the
@@ -49,7 +50,7 @@ export function ProjectActivityStatus({
     })).then((next) => {
       if (controller.signal.aborted) return;
       setResult(next);
-      if (next.kind === "unavailable") onUnavailableRef.current();
+      if (next.kind === "unavailable") onUnavailableRef.current(next.code);
       else {
         place.current = next.tab;
         onEventsRef.current?.(next.events);
