@@ -59,6 +59,7 @@
     }
   },
   "functions": [
+    "delete_project()",
     "ensure_authority_history_floor()",
     "keep_undo_acceptance_receipt_immutable()",
     "normalize_acceptance_receipt_selection()",
