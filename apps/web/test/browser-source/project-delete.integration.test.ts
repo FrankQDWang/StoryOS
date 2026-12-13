@@ -233,10 +233,12 @@ it("removes at load only the Journal of a Project of the owner that two list rea
 });
 
 it("removes the copies of this tab when another tab deletes a Project that this tab has no longer open", async () => {
-  const server = homeServer([{ id: SECOND, title: "Second Novel", revision: 1, archived: false }]);
+  // The first list names both Projects, so the sweep of the load removes nothing.
+  const server = homeServer([{ id: FIRST, title: "First Novel", revision: 1, archived: false },
+    { id: SECOND, title: "Second Novel", revision: 1, archived: false }]);
   for (const project of [FIRST, SECOND]) await storeCopies(OWNER, project);
   const { page } = await mountHomePage(server.fetchImpl);
-  await expect.poll(page).toMatchObject({ listed: ["Second Novel"] });
+  await expect.poll(page).toMatchObject({ listed: ["First Novel", "Second Novel"] });
   const otherTab = new BroadcastChannel("storyos-project-deleted");
   otherTab.postMessage({ owner_user_id: OWNER, project_id: FIRST });
   otherTab.close();
