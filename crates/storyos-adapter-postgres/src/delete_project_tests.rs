@@ -14,7 +14,9 @@ use storyos_contracts::CommandKind;
 use crate::shared_tests::author_edit::AUTHOR_EDIT_TEST_LOCK;
 use crate::shared_tests::command_sequence_agent_run::seed_run;
 use crate::shared_tests::command_sequence_memory_entry::seed_memory_entry;
-use crate::shared_tests::command_sequence_support::{CommandCall, Route, issued, stores};
+use crate::shared_tests::command_sequence_support::{
+    CommandCall, Route, issued, seed_owned_project, stores,
+};
 use crate::shared_tests::command_sequence_undo::{Case, undo, undo_call};
 use crate::statement_cache::Client;
 
@@ -24,6 +26,9 @@ const DELETE_PROJECT: Route = Route {
     path: storyos_contracts::DELETE_PROJECT_PATH,
     schema: storyos_contracts::DELETE_PROJECT_REQUEST_SCHEMA_ID,
 };
+
+/// A User of `tests/fixture.sql` other than the owner of the Projects of the undo cases.
+const OTHER_USER: &str = "018f0000-0000-7001-8000-000000000101";
 
 /// The two user-scoped tables that keep the creation of a Project by its identity.
 const CREATION_TABLES: [&str; 2] = ["create_project_challenges", "create_project_idempotency"];
@@ -145,6 +150,37 @@ async fn rows(admin: &Client, scope: &ProjectScope) -> BTreeMap<String, i64> {
     counts
 }
 
+/// A DELETE of the Undo Acceptance Receipts of `scope` by the runtime role in the exact Project Scope, with the
+/// setting that the delete function sets.
+async fn runtime_undo_receipt_delete(
+    scope: &ProjectScope,
+) -> Result<u64, Option<tokio_postgres::error::SqlState>> {
+    let url = std::env::var("STORYOS_TEST_DATABASE_URL")
+        .expect("run through scripts/verify-project-scope.sh");
+    let (client, connection) = tokio_postgres::connect(&url, tokio_postgres::NoTls)
+        .await
+        .unwrap();
+    tokio::spawn(connection);
+    client.batch_execute("BEGIN").await.unwrap();
+    client
+        .execute(
+            "SELECT set_config('storyos.user_id', $1, true), set_config('storyos.owner_user_id', $1, true),
+                    set_config('storyos.project_id', $2, true), set_config('storyos.deleting_project', $2, true)",
+            &[&scope.owner_user_id.as_ref(), &scope.project_id.as_ref()],
+        )
+        .await
+        .unwrap();
+    let deleted = client
+        .execute(
+            "DELETE FROM storyos.undo_acceptance_receipts WHERE project_id = $1::text::uuid",
+            &[&scope.project_id.as_ref()],
+        )
+        .await
+        .map_err(|error| error.code().cloned());
+    client.batch_execute("ROLLBACK").await.unwrap();
+    deleted
+}
+
 async fn revision(admin: &Client, scope: &ProjectScope) -> u64 {
     let revision: i64 = admin
         .query_one(
@@ -201,7 +237,10 @@ async fn a_delete_removes_each_row_of_its_project_and_no_row_of_another_project(
     .await;
     let before = rows(&admin, &deleted).await;
 
-    // An Undo Acceptance Receipt stays immutable outside the delete of its Project.
+    let foreign = seed_owned_project(&store, OTHER_USER, "1de0").await;
+
+    // An Undo Acceptance Receipt stays immutable outside the delete of its Project: the trigger refuses a general
+    // DELETE, and the runtime role has no DELETE right, also with the setting of a delete.
     let immutable = admin
         .execute(
             "DELETE FROM storyos.undo_acceptance_receipts WHERE project_id = $1::text::uuid",
@@ -209,6 +248,7 @@ async fn a_delete_removes_each_row_of_its_project_and_no_row_of_another_project(
         )
         .await
         .map_err(|error| error.code().cloned());
+    let runtime_delete = runtime_undo_receipt_delete(&kept).await;
     // A delete for a revision that the Project does not have changes nothing.
     let stale = issued(
         &store,
@@ -225,6 +265,7 @@ async fn a_delete_removes_each_row_of_its_project_and_no_row_of_another_project(
         .await
         .unwrap();
     let kept_before = rows(&admin, &kept).await;
+    let foreign_before = rows(&admin, &foreign).await;
     let delete = issued(
         &store,
         &deleted,
@@ -261,12 +302,16 @@ async fn a_delete_removes_each_row_of_its_project_and_no_row_of_another_project(
     assert_eq!(
         (
             immutable,
+            runtime_delete,
             stale,
             outcome,
             matches!(retry, Err(ProjectCommandError::MissingProject))
         ),
         (
             Err(Some(tokio_postgres::error::SqlState::CHECK_VIOLATION)),
+            Err(Some(
+                tokio_postgres::error::SqlState::INSUFFICIENT_PRIVILEGE
+            )),
             DeleteProjectOutcome::StaleProjectRevision,
             DeleteProjectOutcome::Deleted,
             true,
@@ -277,4 +322,6 @@ async fn a_delete_removes_each_row_of_its_project_and_no_row_of_another_project(
         before.keys().map(|table| (table.clone(), 0)).collect()
     );
     assert_eq!(rows(&admin, &kept).await, kept_before);
+    assert!(foreign_before["projects"] == 1);
+    assert_eq!(rows(&admin, &foreign).await, foreign_before);
 }
