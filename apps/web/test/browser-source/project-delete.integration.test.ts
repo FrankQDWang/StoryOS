@@ -178,7 +178,7 @@ it("deletes a listed and an archived Project after one confirmation each, and re
   await expect.poll(page).toEqual({ listed: ["Second Novel"], archived: [], question: undefined });
 
   await expect.poll(copies).toEqual({ journals: [journal(OWNER, SECOND)], stored: [SECOND] });
-  await expect.poll(() => told).toEqual([FIRST, OLD]);
+  await expect.poll(() => told).toEqual([FIRST, OLD].map((project_id) => ({ owner_user_id: OWNER, project_id })));
   otherTab.close();
   expect({ menuLabel, archivedLabel, shownDialog, afterCancel, deletes: server.deletes.map(({ key: _, ...rest }) => rest) })
     .toEqual({
@@ -230,4 +230,15 @@ it("removes at load only the Journal of a Project of the owner that two list rea
     stored: [FIRST],
   });
   expect(server.reads()).toBe(2);
+});
+
+it("removes the copies of this tab when another tab deletes a Project that this tab has no longer open", async () => {
+  const server = homeServer([{ id: SECOND, title: "Second Novel", revision: 1, archived: false }]);
+  for (const project of [FIRST, SECOND]) await storeCopies(OWNER, project);
+  const { page } = await mountHomePage(server.fetchImpl);
+  await expect.poll(page).toMatchObject({ listed: ["Second Novel"] });
+  const otherTab = new BroadcastChannel("storyos-project-deleted");
+  otherTab.postMessage({ owner_user_id: OWNER, project_id: FIRST });
+  otherTab.close();
+  await expect.poll(copies).toEqual({ journals: [journal(OWNER, SECOND)], stored: [SECOND] });
 });

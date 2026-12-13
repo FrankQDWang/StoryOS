@@ -74,10 +74,21 @@ export function removeProjectCopies(scope: ProjectScope, indexedDBImpl = globalT
   indexedDBImpl?.deleteDatabase(journalDatabaseName(scope));
 }
 
+// The other tabs of this browser hear of a delete here. A tab removes its own copies, because the tab that deletes
+// cannot remove the `sessionStorage` of another tab.
+const otherTabs = typeof BroadcastChannel === "function" ? new BroadcastChannel("storyos-project-deleted") : undefined;
+otherTabs?.addEventListener("message", (event: MessageEvent<unknown>) => {
+  const scope = event.data as Partial<ProjectScope> | null;
+  if (typeof scope?.owner_user_id !== "string" || typeof scope.project_id !== "string") return;
+  removeProjectCopies({ owner_user_id: scope.owner_user_id, project_id: scope.project_id });
+  announceProjectDeleted(scope.project_id);
+});
+
 /** After this tab deleted a Project: removes the copies of this browser and tells the other tabs. */
 export function forgetDeletedProject(scope: ProjectScope): void {
   removeProjectCopies(scope);
-  announceProjectDeleted(scope.project_id, true);
+  otherTabs?.postMessage(scope);
+  announceProjectDeleted(scope.project_id);
 }
 
 /**

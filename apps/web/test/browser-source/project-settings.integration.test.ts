@@ -216,7 +216,7 @@ for (const [view, pathname, state] of [["settings page", `/projects/${PROJECT}/s
       heading: loaded.root.querySelector("[data-project-deleted] h1")?.textContent });
     await expect.poll(shown).toEqual({ state, heading: undefined });
     const otherTab = new BroadcastChannel("storyos-project-deleted");
-    otherTab.postMessage(PROJECT);
+    otherTab.postMessage(SCOPE);
     otherTab.close();
     await expect.poll(shown).toEqual({ state: "project-deleted", heading: "此项目已删除" });
   });

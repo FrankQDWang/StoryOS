@@ -41,7 +41,7 @@ it("closes the Journal and shows 此项目已删除 when another tab of this bro
 it("shows 此项目已删除 when the tab that deletes the Project tells the other tabs", async () => {
   const { shown } = await openTab();
   const otherTab = new BroadcastChannel("storyos-project-deleted");
-  otherTab.postMessage(PROJECT);
+  otherTab.postMessage({ owner_user_id: OWNER, project_id: PROJECT });
   otherTab.close();
   await expect.poll(shown).toEqual(DELETED);
 });
@@ -49,7 +49,7 @@ it("shows 此项目已删除 when the tab that deletes the Project tells the oth
 it("stores no copy of the deleted Project for an answer that comes after the delete", async () => {
   const { shown } = await openTab();
   const otherTab = new BroadcastChannel("storyos-project-deleted");
-  otherTab.postMessage(PROJECT);
+  otherTab.postMessage({ owner_user_id: OWNER, project_id: PROJECT });
   otherTab.close();
   await expect.poll(shown).toEqual(DELETED);
   const scope = { owner_user_id: OWNER, project_id: PROJECT };
