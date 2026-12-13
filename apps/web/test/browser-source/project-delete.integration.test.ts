@@ -2,17 +2,13 @@ import { afterEach, expect, it } from "vitest";
 
 import { RELEASE_1_PROTOCOL_PROFILE } from "../../../../generated/typescript/storyos-public-release-1/release-profile.mjs";
 import { loadStoryOSWebState } from "../../src/app.ts";
-import { ACTIVITY_STOPPED_MESSAGE } from "../../src/project-activity-status.tsx";
 import { mountStage1View } from "../../src/stage1-view.tsx";
 import { beginTreeAction } from "../support/inline-chapter-creation.ts";
 import { challenge } from "./historical-acknowledgement-fixture.ts";
-import {
-  CHAPTER, OWNER, PROJECT, SESSION, closeTrackedDatabases, createBrowserScenario, deleteJournal, emptyActivityStream,
-  jsonResponse, trackDatabase,
-} from "./scenario.ts";
+import { OWNER, deleteJournal, jsonResponse } from "./scenario.ts";
 
-// #2225: the author deletes a Project from the home page after one confirmation, the browser removes its copies of the
-// Project, and another tab of a deleted Project shows 此项目已删除 (ADR 0120).
+// #2225: the author deletes a Project from the home page after one confirmation, and the browser removes its copies of
+// the Project (ADR 0120).
 
 const FIRST = "018f0000-0000-7001-8000-000000222511";
 const SECOND = "018f0000-0000-7001-8000-000000222512";
@@ -46,13 +42,17 @@ async function copies() {
   return { journals, stored };
 }
 
+const unmounts: (() => void)[] = [];
+const servers: { unexpected: string[] }[] = [];
+
 afterEach(async () => {
+  const unexpected = servers.splice(0).flatMap((server) => server.unexpected);
   for (const unmount of unmounts.splice(0)) unmount();
-  closeTrackedDatabases(openDatabases);
   document.body.replaceChildren();
   sessionStorage.clear();
   localStorage.clear();
   for (const { name } of await indexedDB.databases()) if (name !== undefined) await deleteJournal(name);
+  expect(unexpected).toEqual([]);
 });
 
 type Row = { id: string; title: string; revision: number; archived: boolean };
@@ -109,6 +109,7 @@ function homeServer(projects: Row[], { answer = "applied", lists }: { answer?: D
     unexpected.push(`${method} ${path}`);
     throw new Error(`unexpected request: ${method} ${path}`);
   };
+  servers.push({ unexpected });
   return { fetchImpl, deletes, unexpected, reads: () => reads };
 }
 
@@ -173,14 +174,13 @@ it("deletes a listed and an archived Project after one confirmation each, and re
   await expect.poll(page).toEqual({ listed: ["Second Novel"], archived: [], question: undefined });
 
   await expect.poll(copies).toEqual({ journals: [journal(OWNER, SECOND)], stored: [SECOND] });
-  expect({ menuLabel, archivedLabel, shownDialog, afterCancel, deletes: server.deletes.map(({ key: _, ...rest }) => rest),
-    unexpected: server.unexpected }).toEqual({
+  expect({ menuLabel, archivedLabel, shownDialog, afterCancel, deletes: server.deletes.map(({ key: _, ...rest }) => rest) })
+    .toEqual({
     menuLabel: "删除",
     archivedLabel: "删除",
     shownDialog: { labels: ["取消", "永久删除"], focused: "取消" },
     afterCancel: 0,
     deletes: [{ project: FIRST, expected: "1" }, { project: OLD, expected: "3" }],
-    unexpected: [],
   });
 });
 
@@ -223,86 +223,5 @@ it("removes at load only the Journal of a Project of the owner that two list rea
     journals: [journal(OTHER_OWNER, OLD), journal(OWNER, FIRST), journal(OWNER, CREATED)].sort(),
     stored: [FIRST],
   });
-  expect({ reads: server.reads(), unexpected: server.unexpected }).toEqual({ reads: 2, unexpected: [] });
-});
-
-const openDatabases = new Set<IDBDatabase>();
-const unmounts: (() => void)[] = [];
-
-/**
- * A fake Server of one open Project. `activity` answers the Activity reads. The list read of the open names the Project,
- * and `listed` says whether a later list read names it.
- */
-function workspaceServer({ activity, listed }: { activity: () => Response; listed: boolean }) {
-  const scenario = createBrowserScenario();
-  const scope = scenario.project.project_scope;
-  let reads = 0;
-  const fetchImpl: typeof fetch = async (input, init) => {
-    const path = new URL(input instanceof Request ? input.url : input).pathname;
-    if (path === "/api/v1/protocol") return jsonResponse(RELEASE_1_PROTOCOL_PROFILE);
-    if (path === "/api/v1/projects") {
-      return jsonResponse({ schema_id: "storyos.query.project-list.response.v1",
-        correlation_id: "018f0000-0000-7001-8000-000000222516", owner_user_id: OWNER,
-        projects: reads++ === 0 || listed ? [{ project_scope: scope, title: "Project A", revision: "1", archived: false,
-          open: scenario.project.project.open }] : [] });
-    }
-    if (path === `/api/v1/projects/${PROJECT}`) return jsonResponse(scenario.project);
-    if (path === `/api/v1/projects/${PROJECT}/chapters/${CHAPTER}`) return jsonResponse(scenario.chapter);
-    if (path === `/api/v1/projects/${PROJECT}/manuscript/tree`) {
-      return jsonResponse({ schema_id: "storyos.query.manuscript-tree.response.v1",
-        correlation_id: "018f0000-0000-7001-8000-000000222517", project_scope: scope, tree_revision: "1",
-        snapshot: { snapshot_id: "018f0000-0000-7001-8000-000000222518", project_scope: scope },
-        volumes: [{ volume_id: "018f0000-0000-7001-8000-000000222519", title: "Volume A", order: "1",
-          chapters: [{ chapter_id: CHAPTER, title: "Chapter A", order: "1" }] }] });
-    }
-    if (path.endsWith("/anti-forgery-challenges")) return jsonResponse(challenge());
-    if (path.endsWith("/editor-sessions")) return jsonResponse(scenario.session);
-    if (path.endsWith(`/editor-sessions/${SESSION}`)) {
-      return jsonResponse({ ...scenario.session, schema_id: "storyos.query.editor-session.response.v2" });
-    }
-    if (path.endsWith("/activity") && (init?.method ?? "GET") === "GET") return activity();
-    return jsonResponse(NOT_FOUND, 404);
-  };
-  return { scenario, fetchImpl };
-}
-
-async function openWorkspace(server: ReturnType<typeof workspaceServer>) {
-  await deleteJournal(server.scenario.journalName);
-  document.body.innerHTML = '<main id="app"></main>';
-  const loaded = await loadStoryOSWebState({ documentImpl: document,
-    locationImpl: { origin: location.origin, pathname: `/projects/${PROJECT}` },
-    fetchImpl: server.fetchImpl, indexedDBImpl: indexedDB, cryptoImpl: crypto });
-  const view = mountStage1View(loaded.root, loaded);
-  unmounts.push(() => view.unmount());
-  if (loaded.state.kind === "project-ready" && loaded.state.editor.kind === "editor-ready") {
-    trackDatabase(loaded.state.editor.database, openDatabases);
-  }
-  // A 404 of the first Activity read can replace the workspace before the test sees the manuscript tree.
-  await expect.poll(() => loaded.root.querySelector('nav[aria-label="稿件目录"], [data-project-deleted]')).not.toBeNull();
-  const root = loaded.root;
-  return () => ({
-    state: root.dataset.bootState,
-    heading: root.querySelector('[data-project-deleted] h1')?.textContent,
-    link: root.querySelector('[data-project-deleted] a')?.getAttribute("href"),
-    stopped: root.textContent?.includes(ACTIVITY_STOPPED_MESSAGE) ?? false,
-  });
-}
-
-it("shows 此项目已删除 and closes the Journal when another tab of this browser deletes the Project", async () => {
-  const shown = await openWorkspace(workspaceServer({ activity: emptyActivityStream, listed: true }));
-  sessionStorage.setItem(`prose_request:${OWNER}:${PROJECT}`, "kept");
-  // The delete of another tab succeeds only after this tab closes its connection.
-  await deleteJournal(createBrowserScenario().journalName);
-  await expect.poll(shown).toEqual({ state: "project-deleted", heading: "此项目已删除", link: "/", stopped: false });
-  expect(sessionStorage.getItem(`prose_request:${OWNER}:${PROJECT}`)).toBeNull();
-});
-
-it("after a 404 of the Activity stream, shows 此项目已删除 when the list does not name the Project", async () => {
-  const shown = await openWorkspace(workspaceServer({ activity: () => jsonResponse(NOT_FOUND, 404), listed: false }));
-  await expect.poll(shown).toEqual({ state: "project-deleted", heading: "此项目已删除", link: "/", stopped: false });
-});
-
-it("after a 404 of the Activity stream, stays read-only when the list still names the Project", async () => {
-  const shown = await openWorkspace(workspaceServer({ activity: () => jsonResponse(NOT_FOUND, 404), listed: true }));
-  await expect.poll(shown).toEqual({ state: "project-ready", heading: undefined, link: undefined, stopped: true });
+  expect(server.reads()).toBe(2);
 });

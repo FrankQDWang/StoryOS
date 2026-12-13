@@ -5,6 +5,7 @@ import type { CancelAgentRunRequest, GetAgentRunResponse, PauseAgentRunRequest, 
 import { RELEASE_1_PROTOCOL_PROFILE } from "../../../generated/typescript/storyos-public-release-1/release-profile.mjs";
 import type { AssistantContext } from "./writing-assistant-panel.tsx";
 import { SECURITY_POLICY_REVISION, uuidV7 } from "./client-identity.ts";
+import { isProjectDeleted } from "./project-deleted.ts";
 
 type Target = { scope: ProjectScope; runId: string; conversationId: string; idempotencyKey: string };
 export type RunControlIntent = Target & (
@@ -46,6 +47,7 @@ export function readRunControl(scope: ProjectScope): RunControlIntent | undefine
 }
 
 export function saveRunControl(intent: RunControlIntent) {
+  if (isProjectDeleted(intent.scope.project_id)) return;
   globalThis.sessionStorage?.setItem(runControlKey(intent.scope), JSON.stringify(intent));
 }
 

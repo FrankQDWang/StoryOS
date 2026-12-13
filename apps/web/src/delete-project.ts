@@ -19,7 +19,7 @@ import { selectionReferencesKey } from "./selection-reference-draft.ts";
 const inFlightDeletes = new Map<string, CommandFlight>();
 
 /** The answer 404 `resource_unavailable`: the Project is not there for this author. */
-function projectGone(error: unknown): boolean {
+export function projectGone(error: unknown): boolean {
   if (!(error instanceof StoryOSProtocolError) || error.status !== 404) return false;
   try {
     return (JSON.parse(String(error.responseBody)) as { code?: unknown }).code === "resource_unavailable";
@@ -72,6 +72,12 @@ export function removeProjectCopies(scope: ProjectScope, indexedDBImpl = globalT
     // A browser that blocks the site data has no copy in storage.
   }
   indexedDBImpl?.deleteDatabase(journalDatabaseName(scope));
+}
+
+/** After this tab deleted a Project: removes the copies of this browser and tells the other tabs. */
+export function forgetDeletedProject(scope: ProjectScope): void {
+  removeProjectCopies(scope);
+  announceProjectDeleted(scope.project_id, true);
 }
 
 /**

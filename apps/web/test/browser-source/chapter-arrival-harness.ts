@@ -127,6 +127,8 @@ export function arrivalServer() {
     answered: [] as string[], acceptEdits: false, editRequests: [] as Record<string, unknown>[], truncated: false,
     run: undefined as ({ run_id: string; status: AgentRunStatus } & Record<string, unknown>) | undefined, switches: [] as string[][],
     lostSwitch: 0, unreachableSwitch: 0, conflicts: new Set<string>(), deleteChapter: false, createChapter: false,
+    // Another browser deleted the Project (ADR 0120): the list does not name it, and each route of it gives 404.
+    deleted: false,
     reconfirmEdits: false, acceptRuns: false, admitRuns: false, runChallenges: 0, watch: runWatchFake(),
     sessionBases: false, outcomes: "unreachable" as "unreachable" | "challenge_issued" | "rejected",
     search: [searchMatch(CHAPTER_B, BLOCK, 0, 4)],
@@ -185,7 +187,10 @@ export function arrivalServer() {
     if (name === "GET /api/v1/projects") {
       return jsonResponse({ schema_id: "storyos.query.project-list.response.v1",
         correlation_id: "018f0000-0000-7001-8000-000000000013", owner_user_id: OWNER,
-        projects: [{ project_scope: scope, title: "Project A", revision: "1", open: open() }] });
+        projects: server.deleted ? [] : [{ project_scope: scope, title: "Project A", revision: "1", open: open() }] });
+    }
+    if (server.deleted && name.split(" ")[1]!.startsWith(P)) {
+      return jsonResponse({ schema_id: "storyos.problem.v1", code: "resource_unavailable", message: "Not found." }, 404);
     }
     if (name === `GET ${P}` && server.refuse.has(name)) throw new TypeError("Failed to fetch");
     if (name === `GET ${P}`) return jsonResponse({ ...scenario.project, project: { ...scenario.project.project, open: open() } });

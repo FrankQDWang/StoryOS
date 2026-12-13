@@ -62,8 +62,9 @@ import {
   historicalAcknowledgementUnavailable,
 } from "./historical-acknowledgement.ts";
 import { renameOwnedProject } from "./rename-project.ts";
-import { confirmProjectDeleted, deleteOwnedProject, removeProjectCopies, sweepProjectCopies } from "./delete-project.ts";
-import { onProjectDeleted } from "./project-deleted.ts";
+import { confirmProjectDeleted, projectGone, removeProjectCopies, sweepProjectCopies } from "./delete-project.ts";
+import { ProjectDeleteDialog } from "./project-delete-dialog.tsx";
+import { isProjectDeleted, onProjectDeleted } from "./project-deleted.ts";
 import { SkippedCurrentChapterError, UnknownCurrentChapterResultError, setOwnedCurrentChapter }
   from "./set-current-chapter.ts";
 import { navigateProposal, type ProposalDestination, type ProposalFocus, type ProposalNavigation }
@@ -649,7 +650,13 @@ function ProjectEditorView({
           await writing.whenIdle();
         }
       };
-      const read = check().catch(() => undefined);
+      const read = check().catch((error: unknown) => {
+        // The Chapter read of the return is also the check for a delete in another browser (ADR 0120).
+        if (projectGone(error)) {
+          void confirmProjectDeleted({ baseUrl, fetchImpl, scope: state.project.project_scope }).catch(() => {});
+        }
+        return undefined;
+      });
       frontReadRef.current = read;
       void read.then((chapter) => {
         frontReadRef.current = undefined;
@@ -1735,41 +1742,6 @@ function ArchivedProjectRow({ item, baseUrl, fetchImpl, cryptoImpl, onRestored, 
   );
 }
 
-/**
- * The one confirmation of a Project delete (ADR 0120). After the delete, this browser removes its copies of the Project.
- * A newer revision deletes nothing, and the list then shows the Project as it is now.
- */
-function ProjectDeleteDialog({ item, baseUrl, fetchImpl, cryptoImpl, onClose, onSettled }: {
-  item: ProjectListItem;
-  baseUrl: string;
-  fetchImpl: typeof fetch;
-  cryptoImpl: Crypto;
-  onClose: () => void;
-  onSettled: () => void;
-}) {
-  const [sending, setSending] = useState(false);
-  const [failed, setFailed] = useState(false);
-  const confirm = () => {
-    setSending(true);
-    void deleteOwnedProject({ baseUrl, fetchImpl, cryptoImpl, projectId: item.project_scope.project_id,
-      expectedProjectRevision: item.revision })
-      .then((result) => {
-        if (result === "deleted") removeProjectCopies(item.project_scope);
-        onSettled();
-      })
-      .catch(() => { setFailed(true); setSending(false); });
-  };
-  return (
-    <div className="settings-leave-confirm" role="alertdialog" aria-labelledby="project-delete-question"
-      data-project-delete-confirm="">
-      <p id="project-delete-question">永久删除《{item.title}》？正文、对话、记忆和导出都会删除，无法恢复。</p>
-      <button type="button" autoFocus data-project-delete-cancel="" disabled={sending} onClick={onClose}>取消</button>
-      <button type="button" data-project-delete-permanently="" disabled={sending} onClick={confirm}>永久删除</button>
-      {failed ? <p data-project-delete-error="">无法删除项目。</p> : null}
-    </div>
-  );
-}
-
 function ProtectedReadyView({
   baseUrl, fetchImpl, cryptoImpl, setCurrent, onCreated,
 }: Omit<Stage1ViewProps, "state"> & {
@@ -1933,15 +1905,25 @@ function Stage1View({
   // Another tab or browser deleted the open Project (ADR 0120): the tab shows only that, and it removes its copies.
   const [deleted, setDeleted] = useState(false);
   const openScope = current.kind === "project-ready" || current.kind === "empty-project-ready"
-    ? current.project.project_scope : undefined;
+    || current.kind === "project-settings-ready" ? current.project.project_scope : undefined;
   useEffect(() => {
     if (openScope === undefined) return undefined;
-    return onProjectDeleted((projectId) => {
-      if (projectId !== openScope.project_id) return;
+    // Another browser can delete the Project. At a return to the front, the writing workspace reads its Chapter, and
+    // the other views read the Project list.
+    const front = () => {
+      if (document.visibilityState !== "visible" || current.kind === "project-ready") return;
+      void confirmProjectDeleted({ baseUrl, fetchImpl, scope: openScope }).catch(() => {});
+    };
+    document.addEventListener("visibilitychange", front);
+    const shut = () => {
       removeProjectCopies(openScope);
       setDeleted(true);
-    });
-  }, [openScope?.owner_user_id, openScope?.project_id]);
+    };
+    // The delete can come before this view, for example while the page opens the Journal.
+    if (isProjectDeleted(openScope.project_id)) shut();
+    const stop = onProjectDeleted((projectId) => { if (projectId === openScope.project_id) shut(); });
+    return () => { document.removeEventListener("visibilitychange", front); stop(); };
+  }, [openScope?.owner_user_id, openScope?.project_id, current.kind, baseUrl, fetchImpl]);
   useEffect(() => { setBootState(deleted ? "project-deleted" : current.kind); }, [current, deleted, setBootState]);
   // A Project that the home page opens or creates is at its address, so a reload keeps it. Each address has its own
   // page, so a move in the browser history loads the page of the new address.

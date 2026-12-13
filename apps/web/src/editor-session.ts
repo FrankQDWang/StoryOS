@@ -47,7 +47,7 @@ import {
   releaseVersion5Session, retainVersion5PartitionText, sessionTransferTarget, upgradeVersion5Journal,
   type Version5Session,
 } from "./journal-version-5-upgrade.ts";
-import { announceProjectDeleted } from "./project-deleted.ts";
+import { announceProjectDeleted, isProjectDeleted } from "./project-deleted.ts";
 
 export {
   freezeOneIntentSubmission,
@@ -846,7 +846,9 @@ async function finishEditorWorkspace(started: Promise<EditorSessionStart>, {
       await recordSessionTransfer(database, replaced, { editor_session_id: session.editor_session.editor_session_id,
         journal_partition_id: partition.journal_partition_id });
     }
-    globalThis.sessionStorage?.setItem(sessionKey, session.editor_session.editor_session_id);
+    if (!isProjectDeleted(scope.project_id)) {
+      globalThis.sessionStorage?.setItem(sessionKey, session.editor_session.editor_session_id);
+    }
     releaseEarlierEditorSessions(session.editor_session.editor_session_id);
     const snapshot = await validateJournalSnapshot(workspace, await readJournalSnapshot(workspace));
     // Without the tree, the work of a removed Chapter stays open until the next open.

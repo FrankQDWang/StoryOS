@@ -1,5 +1,6 @@
 import type { ProjectAssistanceModel, ProjectScope }
   from "../../../generated/typescript/storyos-public-release-1/client.mjs";
+import { isProjectDeleted } from "./project-deleted.ts";
 
 /** The labels of the Reasoning Effort values (ADR 0110). */
 const LABELS = new Map([["minimal", "关闭"], ["low", "低"], ["medium", "中"], ["high", "高"]]);
@@ -23,6 +24,7 @@ export function readKeptEffort(scope: ProjectScope): string | undefined {
 
 /** Keeps the selected effort for the next open of the Project. A refused write keeps the choice of this page only. */
 export function keepEffort(scope: ProjectScope, value: string): void {
+  if (isProjectDeleted(scope.project_id)) return;
   try {
     globalThis.localStorage?.setItem(reasoningEffortKey(scope), value);
   } catch {

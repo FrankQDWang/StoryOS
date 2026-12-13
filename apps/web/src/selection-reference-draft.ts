@@ -9,6 +9,7 @@ import {
   mergeReferences, referenceLabel, referenceRange, SELECTION_REFERENCE_LIMIT, type CandidateTarget,
   type CandidateTextReference, type ChapterOrder, type ChapterTextReference, type ReferenceLabel,
 } from "./selection-reference.ts";
+import { isProjectDeleted } from "./project-deleted.ts";
 
 /** One reference that the author added to the next message, with its label. */
 export type DraftReference = {
@@ -71,6 +72,7 @@ function read(scope: ProjectScope): Draft {
 function write(scope: ProjectScope, draft: Draft): void {
   const key = selectionReferencesKey(scope);
   cache.set(key, draft);
+  if (isProjectDeleted(scope.project_id)) return;
   try {
     globalThis.sessionStorage?.setItem(key, JSON.stringify(draft));
   } catch {

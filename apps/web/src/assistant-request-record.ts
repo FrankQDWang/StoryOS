@@ -28,6 +28,7 @@ import {
   type Follow, type FollowTimers, type PageEvents,
 } from "./run-watch.ts";
 import { SKILL_UNAVAILABLE_SENTENCE, skillSelectionUnavailable } from "./skill-selection.ts";
+import { isProjectDeleted } from "./project-deleted.ts";
 
 const CONVERSATION_NOT_FOUND_SENTENCE = "找不到这段对话。";
 const CONVERSATION_OPEN_FAILED_SENTENCE = "无法打开这段对话，请稍后再试。";
@@ -471,7 +472,7 @@ export function createAssistantRequestRecord({
   /** Writes the record into the browser storage. Throws when the storage refuses it. */
   const store = (next: RequestReference | undefined) => {
     if (next === undefined) storage.removeItem(key);
-    else storage.setItem(key, JSON.stringify(next));
+    else if (!isProjectDeleted(scope.project_id)) storage.setItem(key, JSON.stringify(next));
   };
   /**
    * Makes `next` the record, in memory and in the storage, with the other changes `more`, with no publish. A refused
