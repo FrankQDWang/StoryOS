@@ -6308,6 +6308,11 @@
     },
     "projects": {
       "columns": {
+        "archived": {
+          "default": "false",
+          "nullable": false,
+          "type": "boolean"
+        },
         "current_chapter_id": {
           "default": null,
           "nullable": true,
