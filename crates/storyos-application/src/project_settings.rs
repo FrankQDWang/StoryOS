@@ -36,3 +36,32 @@ pub enum DeleteProjectOutcome {
     /// The Project has a revision after the one that the author saw, and nothing changed.
     StaleProjectRevision,
 }
+
+/// Decides one Project delete from the stored revision of the Project: only the revision that the author saw deletes.
+pub fn delete_project(input: &DeleteProjectInput, stored_revision: u64) -> DeleteProjectOutcome {
+    if stored_revision == input.expected_revision {
+        DeleteProjectOutcome::Deleted
+    } else {
+        DeleteProjectOutcome::StaleProjectRevision
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{DeleteProjectInput, DeleteProjectOutcome, delete_project};
+
+    #[test]
+    fn only_the_revision_that_the_author_saw_deletes_the_project() {
+        let input = DeleteProjectInput {
+            expected_revision: 3,
+        };
+        assert_eq!(
+            [2, 3, 4].map(|stored| delete_project(&input, stored)),
+            [
+                DeleteProjectOutcome::StaleProjectRevision,
+                DeleteProjectOutcome::Deleted,
+                DeleteProjectOutcome::StaleProjectRevision,
+            ]
+        );
+    }
+}

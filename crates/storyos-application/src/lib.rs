@@ -234,6 +234,7 @@ pub use project_export_work::{
 };
 pub use project_settings::{
     DeleteProjectInput, DeleteProjectOutcome, UpdateProjectInput, UpdateProjectSettlement,
+    delete_project,
 };
 pub use readable_export::{
     ExportHumanReadableManuscriptAdmission, ExportHumanReadableManuscriptError,

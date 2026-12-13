@@ -45,14 +45,14 @@ impl PostgresProjectReader {
             let revision = transaction
                 .client
                 .query_opt(
-                    "SELECT revision::text FROM storyos.projects
+                    "SELECT revision FROM storyos.projects
                       WHERE owner_user_id = $1::text::uuid AND project_id = $2::text::uuid FOR UPDATE",
                     &[&scope.owner_user_id.as_ref(), &scope.project_id.as_ref()],
                 )
                 .await
                 .map_err(unavailable)?
                 .ok_or(ProjectCommandError::MissingProject)?
-                .get::<_, String>(0);
+                .get::<_, i64>(0);
             // A delete that committed removed its Challenge, so each use that is not the first one is not exact.
             match transaction
                 .read_challenge(&envelope.challenge_binding, &envelope.nonce_digest)
@@ -65,7 +65,8 @@ impl PostgresProjectReader {
                     return Err(ProjectCommandError::InvalidChallenge);
                 }
             }
-            if revision != input.expected_revision.to_string() {
+            let revision = u64::try_from(revision).map_err(|error| ProjectCommandError::Unavailable(Box::new(error)))?;
+            if storyos_application::delete_project(input, revision) == DeleteProjectOutcome::StaleProjectRevision {
                 return Ok(DeleteProjectOutcome::StaleProjectRevision);
             }
             transaction

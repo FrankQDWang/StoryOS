@@ -65,6 +65,8 @@ pub(super) enum Admission {
     Challenge,
     Sse,
     AuthorCommand,
+    /// A solved Command Challenge with no Author Command Admission record (ADR 0120).
+    ChallengeWithoutRecord,
     AuthorCommandOrAsyncOperation,
     ProducerCause,
     SessionControl,
@@ -103,6 +105,8 @@ pub(super) enum Idempotency {
     BodyKeyAndChallenge,
     StreamCursor,
     HeaderAndAdmissionRecord,
+    /// The idempotency key and the Command Challenge, with no stored record: a retry after the commit gets 404.
+    HeaderAndChallenge,
     HeaderAndOperationRecord,
     HeaderAndProducerCauseRecord,
     ConditionalByCause,
@@ -208,6 +212,16 @@ impl Binding {
         editor: EditorRule::Unbound,
         idempotency: Idempotency::HeaderAndAdmissionRecord,
         settlement: Settlement::CommittedOrReconfirmation,
+        error_profile: ErrorProfile::CommandSync,
+    };
+    /// The delete of a whole Project (ADR 0120). It removes the admission and Receipt rows of the Project, so it
+    /// keeps no record, and its only acknowledgement is the committed response.
+    pub(super) const PROJECT_DELETE: Self = Self {
+        action_class: ActionClass::ExplicitProjectCommand,
+        admission: Admission::ChallengeWithoutRecord,
+        editor: EditorRule::Unbound,
+        idempotency: Idempotency::HeaderAndChallenge,
+        settlement: Settlement::Committed,
         error_profile: ErrorProfile::CommandSync,
     };
     pub(super) const EDITOR_COMMAND: Self = Self {

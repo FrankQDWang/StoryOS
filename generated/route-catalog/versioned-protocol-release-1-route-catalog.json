@@ -891,7 +891,7 @@
         "success": [],
         "visibility": "only after the durable transition or async settlement named by the operation"
       },
-      "admission": "author_command",
+      "admission": "challenge_without_record",
       "editor": {
         "session": "none"
       },
@@ -899,7 +899,7 @@
       "fixtures": {
         "positive": "storyos.golden.deleteProject.positive.v1"
       },
-      "idempotency": "header_and_admission_record",
+      "idempotency": "header_and_challenge",
       "kind": "command",
       "method": "DELETE",
       "notes": "One transaction removes each row of the Project. The delete removes the admission and Receipt rows too, so it writes no Receipt, and a retry after a lost response gets the status 404.",
@@ -919,8 +919,7 @@
       "semantic_owner": "deletion",
       "settlement": {
         "acknowledgements": [
-          "committed",
-          "requires_reconfirmation"
+          "committed"
         ],
         "http_statuses": [
           200,

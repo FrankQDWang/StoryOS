@@ -123,7 +123,7 @@ pub(super) const DELETE_PROJECT_ROW: OperationRow = OperationRow {
     operation: RegisteredOperation::command(
         &DELETE_PROJECT,
         &["server_derived_project_scope", "expected_project_revision"],
-        OperationCatalog::new("project:delete", Owner::Deletion, Binding::PROJECT_COMMAND).notes(
+        OperationCatalog::new("project:delete", Owner::Deletion, Binding::PROJECT_DELETE).notes(
             "One transaction removes each row of the Project. The delete removes the admission and Receipt rows too, \
              so it writes no Receipt, and a retry after a lost response gets the status 404.",
         ),
