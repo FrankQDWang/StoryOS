@@ -13,6 +13,7 @@ import openProposalsFixture
 import skillsFixture from "../../../../generated/golden-wire/storyos-public-release-1/list-skills.json";
 import { RELEASE_1_PROTOCOL_PROFILE } from "../../../../generated/typescript/storyos-public-release-1/release-profile.mjs";
 import { loadStoryOSWebState } from "../../src/app.ts";
+import { announceProjectDeleted } from "../../src/project-deleted.ts";
 import { ProjectSettingsView } from "../../src/project-settings.tsx";
 import { mountStage1View } from "../../src/stage1-view.tsx";
 import {
@@ -162,6 +163,7 @@ function saveBody(sent: Sent | undefined, text: string, expected: string) {
 afterEach(() => {
   for (const root of roots.splice(0)) root.unmount();
   document.body.replaceChildren();
+  sessionStorage.clear();
 });
 
 it("opens the settings page of a Project of the session and no other Project or path", async () => {
@@ -203,6 +205,42 @@ it("shows the gear control in the tree footer of a workspace with no Chapter", a
   expect(loaded.state.kind).toBe("empty-project-ready");
   await expect.poll(() => loaded.root.querySelector(".tree-panel .tree-footer a[aria-label=\"项目设置\"]")
     ?.getAttribute("href")).toBe(`/projects/${PROJECT}/settings`);
+});
+
+// #2225: these views have no Local Edit Journal, so they learn of a delete in another tab from that tab (ADR 0120).
+for (const [view, pathname, state] of [["settings page", `/projects/${PROJECT}/settings`, "project-settings-ready"],
+  ["workspace with no Chapter", `/projects/${PROJECT}`, "empty-project-ready"]] as const) {
+  it(`shows 此项目已删除 on the ${view} when another tab deletes the Project`, async () => {
+    const loaded = await open(pathname, fakeServer().fetchImpl);
+    const shown = () => ({ state: loaded.root.dataset.bootState,
+      heading: loaded.root.querySelector("[data-project-deleted] h1")?.textContent });
+    await expect.poll(shown).toEqual({ state, heading: undefined });
+    const otherTab = new BroadcastChannel("storyos-project-deleted");
+    otherTab.postMessage(SCOPE);
+    otherTab.close();
+    await expect.poll(shown).toEqual({ state: "project-deleted", heading: "此项目已删除" });
+  });
+}
+
+it("reads the Project list at the return to the front, and stays open while the list names the Project", async () => {
+  const server = fakeServer();
+  const loaded = await open(`/projects/${PROJECT}/settings`, server.fetchImpl);
+  // The instruction read starts after the effects of the view.
+  await expect.poll(() => field()?.value).toBe("Old rule.");
+  const lists = () => server.sent.filter((request) => request.path === "/api/v1/projects").length;
+  const before = lists();
+  document.dispatchEvent(new Event("visibilitychange"));
+  await expect.poll(lists).toBe(before + 1);
+  // No change follows a list that names the Project, so the test waits a short time for a wrong change.
+  await new Promise((resolve) => { setTimeout(resolve, 100); });
+  expect(loaded.root.dataset.bootState).toBe("project-settings-ready");
+});
+
+it("shows 此项目已删除 when the delete came while the page opened", async () => {
+  // The Journal of an open Project tells of a delete as this does, also before the view starts.
+  announceProjectDeleted(PROJECT);
+  const loaded = await open(`/projects/${PROJECT}/settings`, fakeServer().fetchImpl);
+  await expect.poll(() => loaded.root.querySelector("[data-project-deleted] h1")?.textContent).toBe("此项目已删除");
 });
 
 it("shows no intent and no question in the writing workspace of an open Chapter (ADR 0101)", async () => {

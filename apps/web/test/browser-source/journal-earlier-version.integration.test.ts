@@ -64,6 +64,8 @@ function journalServer(scenario: ReturnType<typeof createBrowserScenario>) {
   const unserved: string[] = [];
   const issued = new Map<string, { challenge: Challenge; expiresAt: number }>();
   let admitted = false;
+  // Another browser deleted the Project (ADR 0120): the Project list does not name it.
+  let deleted = false;
   const fetchImpl: typeof fetch = async (input, init) => {
     const path = new URL(input instanceof Request ? input.url : input).pathname;
     const method = init?.method ?? "GET";
@@ -74,7 +76,7 @@ function journalServer(scenario: ReturnType<typeof createBrowserScenario>) {
         schema_id: "storyos.query.project-list.response.v1",
         correlation_id: "018f0000-0000-7001-8000-000000000817",
         owner_user_id: OWNER,
-        projects: [{
+        projects: deleted ? [] : [{
           project_scope: { owner_user_id: OWNER, project_id: PROJECT },
           title: "Project A",
           revision: "1",
@@ -166,7 +168,7 @@ function journalServer(scenario: ReturnType<typeof createBrowserScenario>) {
     unserved.push(route);
     throw new Error(`The fake Server does not serve ${route}`);
   };
-  return { fetchImpl, unserved };
+  return { fetchImpl, unserved, deleteProject: () => { deleted = true; } };
 }
 
 it.each([3, 4] as const)("shows the Server text read-only for a version %i Journal, exports it, and keeps the Journal",
@@ -219,6 +221,42 @@ it.each([3, 4] as const)("shows the Server text read-only for a version %i Journ
       await deleteJournal(scenario.journalName);
     }
   });
+
+it("shows 此项目已删除 in a read-only recovery at the return to the front after a delete in another browser", async () => {
+  const scenario = createBrowserScenario();
+  const server = journalServer(scenario);
+  const openDatabases = new Set<IDBDatabase>();
+  await deleteJournal(scenario.journalName);
+  try {
+    const writing = await openEditorWorkspace({ baseUrl: location.origin, project: scenario.project,
+      chapter: scenario.chapter, profile: scenario.profile, fetchImpl: server.fetchImpl, indexedDBImpl: indexedDB,
+      cryptoImpl: crypto });
+    requireEditorReady(writing);
+    trackDatabase(writing.database, openDatabases);
+    await appendAuthorEdit(writing, FIRST_APPEND_EDIT);
+    await restoreJournalVersion(writing.database, 4);
+
+    document.body.innerHTML = '<main id="app"></main>';
+    const loaded = await loadStoryOSWebState({ documentImpl: document,
+      locationImpl: { origin: location.origin, pathname: `/projects/${PROJECT}` },
+      fetchImpl: server.fetchImpl, indexedDBImpl: indexedDB, cryptoImpl: crypto });
+    expect(loaded.state).toMatchObject({ kind: "project-ready", editor: { kind: "editor-read-only-recovery" } });
+    mountStage1View(loaded.root, loaded);
+    await expect.poll(() => loaded.root.querySelector("[data-save-state]")?.getAttribute("data-save-state"))
+      .toBe("needs_attention");
+    server.deleteProject();
+    document.dispatchEvent(new Event("visibilitychange"));
+    await expect.poll(() => loaded.root.querySelector("[data-project-deleted] h1")?.textContent).toBe("此项目已删除");
+    await expect.poll(async () => (await indexedDB.databases()).some(({ name }) => name === scenario.journalName))
+      .toBe(false);
+    expect(server.unserved).toEqual([]);
+  } finally {
+    closeTrackedDatabases(openDatabases);
+    document.body.replaceChildren();
+    sessionStorage.clear();
+    await deleteJournal(scenario.journalName);
+  }
+});
 
 it("enters local recovery while a page of version 5 keeps the Journal open, and upgrades after that page closes",
   async () => {

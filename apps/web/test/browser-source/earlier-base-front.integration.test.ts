@@ -34,6 +34,8 @@ const ACTIVE_KEY = `active_session:${OWNER}:${PROJECT}`;
 const AUTHOR_EDIT = `POST /api/v1/projects/${PROJECT}/manuscript/author-edits`;
 const CHAPTER_READ = `GET /api/v1/projects/${PROJECT}/chapters/${CHAPTER}`;
 const PROJECT_READ = `GET /api/v1/projects/${PROJECT}`;
+// Each return to the front also reads the Project list, for a delete in another browser (ADR 0120).
+const LIST_READ = "GET /api/v1/projects";
 const CHAPTER_B_READ = `GET /api/v1/projects/${PROJECT}/chapters/${CHAPTER_B}`;
 const CREATION = `POST /api/v1/projects/${PROJECT}/editor-sessions`;
 const CHALLENGE = `POST /api/v1/projects/${PROJECT}/anti-forgery-challenges`;
@@ -487,7 +489,8 @@ it("keeps its Chapter, reads no other Chapter, and sends nothing more when each 
 
     await expect.poll(() => shown(root), { timeout: 10_000 }).toEqual({ text: "雨夜，风起。\n渡口。", editable: true,
       save: "saved", failure: "", stored: NEW_SESSION });
-    expect({ otherReads: count(server, CHAPTER_B_READ), nextRequests: afterLimit.slice(0, 2),
+    expect({ otherReads: count(server, CHAPTER_B_READ),
+      nextRequests: afterLimit.filter((request) => request !== LIST_READ).slice(0, 2),
       unexpected: server.unexpected }).toEqual({ otherReads: 0,
       nextRequests: [CHAPTER_READ, PROJECT_READ], unexpected: [] });
   });
@@ -564,9 +567,10 @@ it("sends nothing and stays writable when the tab comes to the front and the Cha
       await expect.poll(() => count(server, CHAPTER_READ)).toBe(2);
 
       await type(root, "无人");
-      expect({ ...shown(root), requests: server.requests.filter((request) => request !== AUTHOR_EDIT),
+      expect({ ...shown(root), lists: count(server, LIST_READ),
+        requests: server.requests.filter((request) => request !== AUTHOR_EDIT && request !== LIST_READ),
         unexpected: server.unexpected }).toEqual({ text: "雨夜。\n渡口。无人", editable: true, save: "saving",
-        failure: "", stored: SESSION, requests: [CHAPTER_READ, CHAPTER_READ], unexpected: [] });
+        failure: "", stored: SESSION, lists: 2, requests: [CHAPTER_READ, CHAPTER_READ], unexpected: [] });
     });
   });
 

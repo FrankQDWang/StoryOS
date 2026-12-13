@@ -5,6 +5,7 @@ import type { CancelAgentRunRequest, GetAgentRunResponse, PauseAgentRunRequest, 
 import { RELEASE_1_PROTOCOL_PROFILE } from "../../../generated/typescript/storyos-public-release-1/release-profile.mjs";
 import type { AssistantContext } from "./writing-assistant-panel.tsx";
 import { SECURITY_POLICY_REVISION, uuidV7 } from "./client-identity.ts";
+import { isProjectDeleted } from "./project-deleted.ts";
 
 type Target = { scope: ProjectScope; runId: string; conversationId: string; idempotencyKey: string };
 export type RunControlIntent = Target & (
@@ -15,13 +16,13 @@ export type RunControlIntent = Target & (
     resend?: true }
 );
 
-function storageKey(scope: ProjectScope) {
+export function runControlKey(scope: ProjectScope) {
   return `run_control:${scope.owner_user_id}:${scope.project_id}`;
 }
 
 export function readRunControl(scope: ProjectScope): RunControlIntent | undefined {
   try {
-    const raw = globalThis.sessionStorage?.getItem(storageKey(scope));
+    const raw = globalThis.sessionStorage?.getItem(runControlKey(scope));
     if (!raw) return undefined;
     const intent = JSON.parse(raw) as RunControlIntent;
     if (intent.scope?.owner_user_id !== scope.owner_user_id || intent.scope.project_id !== scope.project_id
@@ -46,19 +47,20 @@ export function readRunControl(scope: ProjectScope): RunControlIntent | undefine
 }
 
 export function saveRunControl(intent: RunControlIntent) {
-  globalThis.sessionStorage?.setItem(storageKey(intent.scope), JSON.stringify(intent));
+  if (isProjectDeleted(intent.scope.project_id)) return;
+  globalThis.sessionStorage?.setItem(runControlKey(intent.scope), JSON.stringify(intent));
 }
 
 export function clearRunControl(intent: RunControlIntent) {
   if (readRunControl(intent.scope)?.idempotencyKey === intent.idempotencyKey) {
-    globalThis.sessionStorage?.removeItem(storageKey(intent.scope));
+    globalThis.sessionStorage?.removeItem(runControlKey(intent.scope));
   }
 }
 
 /** Removes the stored guidance that waits for a resend, after the panel records it or the author changes it. */
 export function clearResendRunControl(scope: ProjectScope) {
   const intent = readRunControl(scope);
-  if (intent?.kind === "guidance" && intent.resend === true) globalThis.sessionStorage?.removeItem(storageKey(scope));
+  if (intent?.kind === "guidance" && intent.resend === true) globalThis.sessionStorage?.removeItem(runControlKey(scope));
 }
 
 export function freezeRunControl(context: AssistantContext, run: GetAgentRunResponse,

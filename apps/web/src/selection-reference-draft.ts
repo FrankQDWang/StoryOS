@@ -9,6 +9,7 @@ import {
   mergeReferences, referenceLabel, referenceRange, SELECTION_REFERENCE_LIMIT, type CandidateTarget,
   type CandidateTextReference, type ChapterOrder, type ChapterTextReference, type ReferenceLabel,
 } from "./selection-reference.ts";
+import { isProjectDeleted } from "./project-deleted.ts";
 
 /** One reference that the author added to the next message, with its label. */
 export type DraftReference = {
@@ -49,12 +50,12 @@ const EMPTY: Draft = { entries: [], run: [] };
 const listeners = new Set<() => void>();
 const cache = new Map<string, Draft>();
 
-function storageKey(scope: ProjectScope): string {
+export function selectionReferencesKey(scope: ProjectScope): string {
   return `selection_references:${scope.owner_user_id}:${scope.project_id}`;
 }
 
 function read(scope: ProjectScope): Draft {
-  const key = storageKey(scope);
+  const key = selectionReferencesKey(scope);
   const cached = cache.get(key);
   if (cached !== undefined) return cached;
   let draft = EMPTY;
@@ -69,8 +70,9 @@ function read(scope: ProjectScope): Draft {
 }
 
 function write(scope: ProjectScope, draft: Draft): void {
-  const key = storageKey(scope);
+  const key = selectionReferencesKey(scope);
   cache.set(key, draft);
+  if (isProjectDeleted(scope.project_id)) return;
   try {
     globalThis.sessionStorage?.setItem(key, JSON.stringify(draft));
   } catch {
