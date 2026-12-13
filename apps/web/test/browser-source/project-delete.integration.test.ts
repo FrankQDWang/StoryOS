@@ -149,6 +149,10 @@ it("deletes a listed and an archived Project after one confirmation each, and re
     { id: OLD, title: "Old Novel", revision: 3, archived: true },
   ]);
   for (const project of [FIRST, SECOND, OLD]) await storeCopies(OWNER, project);
+  // The other tabs of this browser hear of each delete.
+  const told: unknown[] = [];
+  const otherTab = new BroadcastChannel("storyos-project-deleted");
+  otherTab.onmessage = (event) => { told.push(event.data); };
   const { root, page, dialog, fromMenu, click } = await mountHomePage(server.fetchImpl);
   await expect.poll(page).toEqual({ listed: ["First Novel", "Second Novel"], archived: ["Old Novel"],
     question: undefined });
@@ -174,6 +178,8 @@ it("deletes a listed and an archived Project after one confirmation each, and re
   await expect.poll(page).toEqual({ listed: ["Second Novel"], archived: [], question: undefined });
 
   await expect.poll(copies).toEqual({ journals: [journal(OWNER, SECOND)], stored: [SECOND] });
+  await expect.poll(() => told).toEqual([FIRST, OLD]);
+  otherTab.close();
   expect({ menuLabel, archivedLabel, shownDialog, afterCancel, deletes: server.deletes.map(({ key: _, ...rest }) => rest) })
     .toEqual({
     menuLabel: "删除",
