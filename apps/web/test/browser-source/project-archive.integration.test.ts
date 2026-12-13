@@ -1,3 +1,4 @@
+import { act } from "react";
 import { afterEach, expect, it } from "vitest";
 
 import updateProjectFixture from "../../../../generated/golden-wire/storyos-public-release-1/update-project.json";
@@ -18,14 +19,24 @@ const OLD = "018f0000-0000-7001-8000-000000222503";
 
 afterEach(() => { document.body.replaceChildren(); });
 
+/** Runs the next task, so that the work of each answer that is read is done. */
+const nextTask = () => new Promise((resolve) => {
+  const channel = new MessageChannel();
+  channel.port1.onmessage = resolve;
+  channel.port2.postMessage(undefined);
+});
+
 type Row = { id: string; title: string; revision: number; archived: boolean };
+
+/** A held list answer: `release` sends it, and `read` resolves when the page has read its body. */
+type Held = { release: () => void; read: Promise<void> };
 
 /** A fake Server for the home page. With holdLists(true), each list answer waits until the test releases it. The answer
  * has the Projects of the time of the request. */
 function fakeServer(projects: Row[]) {
   const updates: unknown[] = [];
   const unexpected: string[] = [];
-  const held: (() => void)[] = [];
+  const held: Held[] = [];
   let hold = false;
   const fetchImpl: typeof fetch = async (input, init) => {
     const path = new URL(input instanceof Request ? input.url : input).pathname;
@@ -37,8 +48,14 @@ function fakeServer(projects: Row[]) {
         projects: projects.map((project) => ({ project_scope: { owner_user_id: OWNER, project_id: project.id },
           title: project.title, revision: String(project.revision), open: { kind: "empty" },
           archived: project.archived })) };
-      if (hold) await new Promise<void>((release) => held.push(release));
-      return jsonResponse(body);
+      const response = jsonResponse(body);
+      if (!hold) return response;
+      let read = () => {};
+      const answer: Held = { release: () => {}, read: new Promise<void>((resolve) => { read = resolve; }) };
+      const text = response.text.bind(response);
+      Object.defineProperty(response, "text", { value: () => text().finally(read) });
+      await new Promise<void>((release) => { answer.release = release; held.push(answer); });
+      return response;
     }
     const project = projects.find((each) => path.startsWith(`/api/v1/projects/${each.id}`));
     if (project !== undefined && method === "POST" && path === `/api/v1/projects/${project.id}/anti-forgery-challenges`) {
@@ -139,7 +156,17 @@ it("keeps the newer list when the list answer of an earlier archive arrives last
   await expect.poll(page).toEqual(both);
 
   // The held answer has the list of before the second archive: Second Novel is not archived in it.
-  server.held[0]!();
-  await new Promise((settled) => setTimeout(settled, 100));
+  const previousAct = Reflect.get(globalThis, "IS_REACT_ACT_ENVIRONMENT");
+  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+  try {
+    await act(async () => {
+      const held = server.held[0]!;
+      held.release();
+      await held.read;
+      await nextTask();
+    });
+  } finally {
+    Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: previousAct });
+  }
   expect({ page: page(), unexpected: server.unexpected }).toEqual({ page: both, unexpected: [] });
 });
