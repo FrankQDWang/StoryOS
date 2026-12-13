@@ -1417,6 +1417,7 @@ function RenameProjectForm({
   fetchImpl,
   cryptoImpl,
   onRenamed,
+  onArchived,
 }: {
   title?: string;
   workspace?: boolean;
@@ -1426,6 +1427,8 @@ function RenameProjectForm({
   fetchImpl: typeof fetch;
   cryptoImpl: Crypto;
   onRenamed: (title: string, revision: string) => void;
+  /** With this, the menu also archives the Project, and this runs after the answer. */
+  onArchived?: () => void;
 }) {
   const [historicalUnavailable, setHistoricalUnavailable] = useState(false);
   const [editing, setEditing] = useState(false);
@@ -1443,6 +1446,17 @@ function RenameProjectForm({
         if (updated.effect.kind !== "authoritative_applied") return;
         setEditing(false); onRenamed(updated.project.title, updated.effect.revision);
       }).catch((error: unknown) => {
+        if (historicalAcknowledgementUnavailable(error)) setHistoricalUnavailable(true);
+      }).finally(() => { pending.current = false; setSaving(false); });
+  };
+  const archive = () => {
+    setMenu(undefined);
+    if (revision === undefined || title === undefined || onArchived === undefined || pending.current) return;
+    pending.current = true; setSaving(true);
+    void renameOwnedProject({ baseUrl, fetchImpl, cryptoImpl, projectId, title, expectedProjectRevision: revision,
+      archived: true })
+      .then(() => { setHistoricalUnavailable(false); onArchived(); })
+      .catch((error: unknown) => {
         if (historicalAcknowledgementUnavailable(error)) setHistoricalUnavailable(true);
       }).finally(() => { pending.current = false; setSaving(false); });
   };
@@ -1467,6 +1481,8 @@ function RenameProjectForm({
       {menu === undefined ? null : <ChapterCreationMenu point={menu} onClose={() => setMenu(undefined)}>
         <button type="button" data-begin-rename-project disabled={revision === undefined}
           onClick={() => { cancelled.current = false; setEditing(true); }}>重命名</button>
+        {onArchived === undefined ? null : <button type="button" data-archive-project
+          disabled={revision === undefined || saving} onClick={archive}>归档</button>}
       </ChapterCreationMenu>}
       {historicalUnavailable
         ? <p data-rename-error>{HISTORICAL_ACKNOWLEDGEMENT_MESSAGE}</p>
@@ -1679,6 +1695,34 @@ async function createNewProject(
   }
 }
 
+/** One row of the archived section: the title, which does not open the Project, and its restore control (ADR 0120). */
+function ArchivedProjectRow({ item, baseUrl, fetchImpl, cryptoImpl, onRestored }: {
+  item: ProjectListItem;
+  baseUrl: string;
+  fetchImpl: typeof fetch;
+  cryptoImpl: Crypto;
+  onRestored: () => void;
+}) {
+  const [saving, setSaving] = useState(false);
+  const [historicalUnavailable, setHistoricalUnavailable] = useState(false);
+  const restore = () => {
+    setSaving(true);
+    void renameOwnedProject({ baseUrl, fetchImpl, cryptoImpl, projectId: item.project_scope.project_id,
+      title: item.title, expectedProjectRevision: item.revision, archived: false })
+      .then(() => { setHistoricalUnavailable(false); onRestored(); })
+      .catch((error: unknown) => {
+        if (historicalAcknowledgementUnavailable(error)) setHistoricalUnavailable(true);
+      }).finally(() => { setSaving(false); });
+  };
+  return (
+    <li className="project-row">
+      <span data-archived-project-id={item.project_scope.project_id}>{item.title}</span>
+      <button type="button" data-restore-project disabled={saving} onClick={restore}>恢复</button>
+      {historicalUnavailable ? <p data-rename-error>{HISTORICAL_ACKNOWLEDGEMENT_MESSAGE}</p> : null}
+    </li>
+  );
+}
+
 function ProtectedReadyView({
   baseUrl, fetchImpl, cryptoImpl, setCurrent, onCreated,
 }: Omit<Stage1ViewProps, "state"> & {
@@ -1715,12 +1759,14 @@ function ProtectedReadyView({
       })
       .catch(() => {});
   };
+  const listed = library?.filter((item) => !item.archived) ?? [];
+  const archived = library?.filter((item) => item.archived) ?? [];
   return (
     <section className="home-page">
       <h1>StoryOS</h1>
-      {library !== null && library.length > 0 ? (
+      {listed.length > 0 ? (
         <ul className="project-list">
-          {library.map((item) => (
+          {listed.map((item) => (
             <li key={item.project_scope.project_id} className="project-row">
               <button
                 type="button"
@@ -1747,10 +1793,22 @@ function ProtectedReadyView({
                 fetchImpl={fetchImpl}
                 cryptoImpl={cryptoImpl}
                 onRenamed={refreshLibrary}
+                onArchived={refreshLibrary}
               />
             </li>
           ))}
         </ul>
+      ) : null}
+      {archived.length > 0 ? (
+        <details className="archived-projects">
+          <summary>已归档（{archived.length}）</summary>
+          <ul className="project-list">
+            {archived.map((item) => (
+              <ArchivedProjectRow key={item.project_scope.project_id} item={item} baseUrl={baseUrl}
+                fetchImpl={fetchImpl} cryptoImpl={cryptoImpl} onRestored={refreshLibrary} />
+            ))}
+          </ul>
+        </details>
       ) : null}
       <form
         className="project-create"

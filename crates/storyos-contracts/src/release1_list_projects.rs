@@ -39,6 +39,8 @@ pub struct ProjectListItem {
     pub title: String,
     pub revision: String,
     pub open: ProjectOpenState,
+    // An archived Project shows only in the archived section of the home page (ADR 0120).
+    pub archived: bool,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]

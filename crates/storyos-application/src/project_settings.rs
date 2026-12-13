@@ -2,7 +2,9 @@
 
 use std::convert::Infallible;
 
-use storyos_core::{UpdateProjectApplied, UpdateProjectConflict, UpdateProjectNoEffect};
+use storyos_core::{
+    ProjectListing, UpdateProjectApplied, UpdateProjectConflict, UpdateProjectNoEffect,
+};
 
 use crate::{ActivityApplied, ProjectCommandSettlement};
 
@@ -10,6 +12,8 @@ use crate::{ActivityApplied, ProjectCommandSettlement};
 pub struct UpdateProjectInput {
     pub title: String,
     pub expected_revision: u64,
+    /// The list placement that the request sets, or `None` when it keeps the current one.
+    pub listing: Option<ProjectListing>,
 }
 
 pub type UpdateProjectSettlement = ProjectCommandSettlement<

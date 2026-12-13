@@ -184,6 +184,7 @@ async fn a_command_on_the_declared_surface_settles_replays_and_rolls_back_throug
         DeclaredRename(UpdateProjectInput {
             title: renamed.input.0.title.clone(),
             expected_revision: 2,
+            listing: None,
         }),
     )
     .await;

@@ -283,6 +283,7 @@ async fn author_undo_after_a_rename_compensates_the_earlier_prose_edit_and_keeps
         UpdateProjectInput {
             title: "Renamed".to_owned(),
             expected_revision: 1,
+            listing: None,
         },
     )
     .await;

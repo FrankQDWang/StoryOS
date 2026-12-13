@@ -163,6 +163,7 @@ async fn an_exact_retry_ignores_a_later_canonical_snapshot_at_the_same_position(
     let rename_input = UpdateProjectInput {
         title: "Renamed".to_owned(),
         expected_revision: 1,
+        listing: None,
     };
     let rename = issued(
         &store,

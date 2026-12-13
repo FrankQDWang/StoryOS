@@ -250,6 +250,7 @@ pub(super) const LIST_PROJECTS_ROW: OperationRow = OperationRow {
       "owner_user_id": "018f0000-0000-7001-8000-000000000001",
       "projects": [
         {
+          "archived": false,
           "open": {
             "current_chapter_id": "018f0000-0000-7001-8000-000000000003",
             "kind": "current_chapter"
@@ -262,6 +263,7 @@ pub(super) const LIST_PROJECTS_ROW: OperationRow = OperationRow {
           "title": "Project A"
         },
         {
+          "archived": true,
           "open": {"kind": "empty"},
           "project_scope": {
             "owner_user_id": "018f0000-0000-7001-8000-000000000001",

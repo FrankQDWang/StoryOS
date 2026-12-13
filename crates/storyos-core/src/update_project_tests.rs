@@ -1,6 +1,6 @@
 use super::{
-    UpdateProject, UpdateProjectApplied, UpdateProjectConflict, UpdateProjectNoEffect,
-    UpdateProjectResult, update_project,
+    ProjectListing, UpdateProject, UpdateProjectApplied, UpdateProjectConflict,
+    UpdateProjectNoEffect, UpdateProjectResult, update_project,
 };
 
 fn command() -> UpdateProject {
@@ -9,6 +9,8 @@ fn command() -> UpdateProject {
         current_revision: 1,
         title: "Renamed Novel".to_owned(),
         current_title: "Empty Novel".to_owned(),
+        listing: None,
+        current_listing: ProjectListing::Listed,
     }
 }
 
@@ -38,6 +40,38 @@ fn a_stale_revision_classifies_as_conflicted_with_zero_title_effect() {
 fn an_unchanged_title_classifies_as_no_effect() {
     let mut unchanged = command();
     unchanged.title = unchanged.current_title.clone();
+    assert_eq!(
+        update_project(&unchanged),
+        UpdateProjectResult::NoEffect(UpdateProjectNoEffect::TitleUnchanged)
+    );
+}
+
+#[test]
+fn an_archive_or_a_restore_with_the_same_title_classifies_as_applied() {
+    for (listing, current_listing) in [
+        (ProjectListing::Archived, ProjectListing::Listed),
+        (ProjectListing::Listed, ProjectListing::Archived),
+    ] {
+        let mut change = command();
+        change.title = change.current_title.clone();
+        change.listing = Some(listing);
+        change.current_listing = current_listing;
+        assert_eq!(
+            update_project(&change),
+            UpdateProjectResult::Applied(UpdateProjectApplied {
+                title: "Empty Novel".to_owned(),
+                revision: 2,
+            })
+        );
+    }
+}
+
+#[test]
+fn an_archive_of_an_archived_project_with_the_same_title_classifies_as_no_effect() {
+    let mut unchanged = command();
+    unchanged.title = unchanged.current_title.clone();
+    unchanged.listing = Some(ProjectListing::Archived);
+    unchanged.current_listing = ProjectListing::Archived;
     assert_eq!(
         update_project(&unchanged),
         UpdateProjectResult::NoEffect(UpdateProjectNoEffect::TitleUnchanged)

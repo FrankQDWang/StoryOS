@@ -267,7 +267,7 @@ paths:
           description: Service unavailable
     patch:
       operationId: updateProject
-      summary: Rename one exact Project
+      summary: Rename, archive, or restore one exact Project
       parameters:
         - name: project_id
           in: path
@@ -301,7 +301,7 @@ paths:
               $ref: '../json-schema/storyos-public-release-1/update-project-request.schema.json'
       responses:
         '200':
-          description: Project renamed
+          description: Project renamed, archived, or restored
           content:
             application/json:
               schema:

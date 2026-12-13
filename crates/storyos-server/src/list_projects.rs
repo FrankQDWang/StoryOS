@@ -36,6 +36,7 @@ pub(super) async fn list_projects(
                     },
                     None => contracts::ProjectOpenState::Empty,
                 },
+                archived: item.archived,
             })
             .collect(),
     }))

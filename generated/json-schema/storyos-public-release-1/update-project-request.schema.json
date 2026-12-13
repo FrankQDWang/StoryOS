@@ -3,6 +3,9 @@
     "UpdateProjectInput": {
       "additionalProperties": false,
       "properties": {
+        "archived": {
+          "type": "boolean"
+        },
         "client_contract_revision": {
           "type": "string"
         },

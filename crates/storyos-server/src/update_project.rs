@@ -1,5 +1,5 @@
 use storyos_application::UpdateProjectInput;
-use storyos_core::TransitionOutcome;
+use storyos_core::{ProjectListing, TransitionOutcome};
 
 use super::command_admission::{
     BodyValidation, ProjectCommandRoute, SettledReceipt, TargetValidation, admit,
@@ -35,6 +35,13 @@ pub(super) async fn update_project(
             Ok(UpdateProjectInput {
                 expected_revision: positive(&input.expected_project_revision)?,
                 title: structure_title(&input.title)?,
+                listing: input.archived.map(|archived| {
+                    if archived {
+                        ProjectListing::Archived
+                    } else {
+                        ProjectListing::Listed
+                    }
+                }),
             })
         },
     )
