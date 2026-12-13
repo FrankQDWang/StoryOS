@@ -43,10 +43,18 @@ const ALL = completedRun(artifactFixture.artifact.lineage.run_id, [research, pro
 const WITH_SKILLS = { ...ALL, skill_uses: [{ provenance: "author_selected", name: "dialogue-style-guide" },
   { provenance: "agent_selected", name: "internal-comms", reason: "The request asks for an update." }] };
 const SKILL_LINES = ["用了技能：dialogue-style-guide、internal-comms"];
-// The manuscript Tool uses of the turn go after its Skills (ADR 0095).
-const WITH_USES = { ...WITH_SKILLS, manuscript_uses: [{ kind: "keyword_search", query: "Lin" },
-  { kind: "hybrid_search", question: "谁在渡口等船？" }, { kind: "chapter_read", chapter_id: CHAPTER, title: "Fog" }] };
-const USE_LINES = ["在全书中搜索了「Lin」", "按意思在全书中搜索了「谁在渡口等船？」", "查阅了章节「Fog」"];
+// The Tool Uses of the turn go after its Skills (ADR 0119): one line for each done call of each kind.
+const WITH_USES = { ...WITH_SKILLS, tool_uses: [{ kind: "keyword_search", state: "done", query: "Lin", matches: 2 },
+  { kind: "hybrid_search", state: "done", question: "谁在渡口等船？", passages: 1 },
+  { kind: "chapter_read", state: "done", number: 2, chapter_id: CHAPTER, title: "Fog" },
+  { kind: "memory_read", state: "done", title: "铜铃" },
+  { kind: "memory_search", state: "done", query: "铜铃", entries: 0 },
+  { kind: "skill_load", state: "done", skill: "internal-comms" },
+  { kind: "web_search", state: "done", query: "明代渡船" },
+  { kind: "web_fetch", state: "done", urls: ["https://example.org/a?b=1", "https://tide.example.net/"] }] };
+const USE_LINES = ["在全书中搜索了「Lin」（2 处）", "按意思搜索了「谁在渡口等船？」（1 处）", "读了「Fog」", "查看了记忆「铜铃」",
+  "检索了记忆「铜铃」（0 条）", "用了技能「internal-comms」", "网上搜索了「明代渡船」",
+  "打开了网页「example.org、tide.example.net」"];
 // Each Memory write of the turn is one line at the position of its result (ADR 0094).
 const create = { kind: "memory_write", decision_id: PROPOSAL_DECISION, action: "create", title: "铜铃" };
 const change = { kind: "memory_write", decision_id: PROPOSAL_DECISION, action: "change", title: "铜铃声" };
@@ -90,7 +98,7 @@ async function renderPanel(runs: readonly { run_id: string }[], stored: object) 
 /** The result lines of one exchange in their order, with the controls that go with them. */
 function shownResults(section: Element | null) {
   return [...section?.querySelectorAll(".assistant-result, [data-assistant-skill-uses], "
-    + "[data-assistant-manuscript-uses] li, "
+    + "[data-assistant-tool-uses] li, "
     + "[data-assistant-research-artifact] p, [data-assistant-research-artifact] li, [data-assistant-use-research], "
     + "[data-proposal-location]") ?? []]
     .map(item => item.textContent);
@@ -101,7 +109,7 @@ it.each([
     [RESEARCH_SYNTHESIS_SENTENCE, ...ARTIFACT_LINES, "用到故事里", PROPOSAL_SENTENCE, LOCATION, ANSWER]],
   ["a Research Artifact, a Proposal, a final answer text, and two Skills", WITH_SKILLS,
     [RESEARCH_SYNTHESIS_SENTENCE, ...SKILL_LINES, ...ARTIFACT_LINES, "用到故事里", PROPOSAL_SENTENCE, LOCATION, ANSWER]],
-  ["two Skills, a search, a search by meaning, and a read of a Chapter", WITH_USES, [RESEARCH_SYNTHESIS_SENTENCE, ...SKILL_LINES,
+  ["two Skills and a Tool Use of each kind", WITH_USES, [RESEARCH_SYNTHESIS_SENTENCE, ...SKILL_LINES,
     ...USE_LINES, ...ARTIFACT_LINES, "用到故事里", PROPOSAL_SENTENCE, LOCATION, ANSWER]],
   ["a Proposal and a final answer text", completedRun("018f0000-0000-7001-8000-000000000d31", [proposal, answer]),
     [PROPOSAL_SENTENCE, LOCATION, ANSWER]],
@@ -122,8 +130,8 @@ it.each([
 });
 
 it.each([
-  ["no manuscript Tool use", ALL, []],
-  ["a search, a search by meaning, and a read of a Chapter", WITH_USES, [...SKILL_LINES, ...USE_LINES]],
+  ["no Tool Use", ALL, []],
+  ["a Tool Use of each kind", WITH_USES, [...SKILL_LINES, ...USE_LINES]],
 ])("shows the same results in the history turn of a Run with %s", async (_, earlier, lines) => {
   const current = { ...agentRunFixture, project_scope: scope, run_id: "018f0000-0000-7001-8000-000000000d41",
     status: "queued", decision: { kind: "absent" } };
@@ -145,9 +153,9 @@ it.each([
 });
 
 // A search by meaning that settled with the exact-term list only, because the embedding request gave no vector, has
-// the same entry (ADR 0095). The Agent got a result, so the turn shows the line after its first result and no error.
+// the same entry (ADR 0119). The Agent got a result, so the turn shows the line after its first result and no error.
 it("shows the line of a search by meaning with no error, in the current turn and in a history turn", async () => {
-  const uses = { manuscript_uses: [{ kind: "hybrid_search", question: "钟声从哪里来？" }] };
+  const uses = { tool_uses: [{ kind: "hybrid_search", state: "done", question: "钟声从哪里来？", passages: 1 }] };
   const earlier = { ...completedRun("018f0000-0000-7001-8000-000000000d44", [answer]), ...uses };
   const current = { ...completedRun("018f0000-0000-7001-8000-000000000d45", [answer]), ...uses };
   await inActEnvironment(async () => {
@@ -161,8 +169,8 @@ it("shows the line of a search by meaning with no error, in the current turn and
         panel.host.querySelector("[data-assistant-current-run]")];
       await expect.poll(() => turns().map(turn => [shownResults(turn),
         turn?.querySelectorAll("[role=alert], [role=status]").length,
-        turn?.querySelector("[data-assistant-manuscript-uses]")?.querySelectorAll("a, button").length]))
-        .toEqual([0, 1].map(() => [[ANSWER, "按意思在全书中搜索了「钟声从哪里来？」"], 0, 0]));
+        turn?.querySelector("[data-assistant-tool-uses]")?.querySelectorAll("a, button").length]))
+        .toEqual([0, 1].map(() => [[ANSWER, "按意思搜索了「钟声从哪里来？」（1 处）"], 0, 0]));
     } finally {
       await panel.remove();
     }

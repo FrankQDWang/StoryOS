@@ -287,7 +287,7 @@ export function openedExchange(row: ProjectConversationRun, conversationId: stri
     run_id: row.run_id, status: row.status, steering_inputs: row.steering_inputs, decision: row.decision,
     results: row.results, unknown_create_successor: row.unknown_create_successor,
     ...(row.skill_uses === undefined ? {} : { skill_uses: row.skill_uses }),
-    ...(row.manuscript_uses === undefined ? {} : { manuscript_uses: row.manuscript_uses }),
+    ...(row.tool_uses === undefined ? {} : { tool_uses: row.tool_uses }),
     ...(row.plan === undefined ? {} : { plan: row.plan }),
     ...(row.subruns === undefined ? {} : { subruns: row.subruns }),
   };

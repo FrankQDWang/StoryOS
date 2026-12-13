@@ -373,7 +373,7 @@ it.each(["queued", "claimed", "paused"] as const)(
 const A3_ID = RUNS[2]!.runId;
 const ARTIFACT = id("eb4");
 const PARTS = { result: ".assistant-result", plan: "[data-assistant-plan] li", subruns: "[data-assistant-subrun]",
-  skills: "[data-assistant-skill-uses]", manuscript: "[data-assistant-manuscript-uses] li",
+  skills: "[data-assistant-skill-uses]", manuscript: "[data-assistant-tool-uses] li",
   research: "[data-assistant-research-artifact]", proposal: "[data-proposal-location]",
   steering: "[data-steering-input]" };
 it.each([["completed", LOADING], ["claimed", "正在处理…"]] as const)(
@@ -387,7 +387,7 @@ it.each([["completed", LOADING], ["claimed", "正在处理…"]] as const)(
       input_snapshot_id: null, model_attempt_id: null }], plan: [{ text: "Read the chapter.", status: "completed" }],
     subruns: [{ subrun_id: id("eb2"), title: "通读前五章", state: "completed" }],
     skill_uses: [{ provenance: "agent_selected", name: "pacing", reason: "A slow scene." }],
-    manuscript_uses: [{ kind: "keyword_search", query: "Lin" }] };
+    tool_uses: [{ kind: "keyword_search", state: "done", query: "Lin", matches: 1 }] };
     const panel = await openPanel({ conversations: [A], shown: { [A3_ID]: shown },
       rows: status === "completed" ? {} : { [A3_ID]: status }, answers: {
         [PROPOSAL_READ_1]: () => proposalRead(PROPOSAL_1),

@@ -6,13 +6,13 @@ import { TestServer, createStory, drainLeftoverWork, postRun, settleRun, startSe
 import { inspectRun, runRequest, settleOnce } from "../support/acceptance.ts";
 import { queryStoryOSPostgres, stopStoryOSServer } from "../support/node-integration.ts";
 
-// The Run read names each Chapter that the Agent read and each term that it searched (ADR 0095).
-test("the Run read of getAgentRun gives each manuscript Tool use of the Run", async () => {
+// The Run read gives one Tool Use for each settled read and search of the Run (ADR 0119).
+test("the Run read of getAgentRun gives each Tool Use of the Run", async () => {
   await drainLeftoverWork();
   const started = await startServer();
   try {
     const story = await createStory(TestServer.at(started.baseUrl),
-      { title: "Manuscript Use Novel", assistance: true, chapters: ["Chapter A", "Fog"] });
+      { title: "Tool Use Novel", assistance: true, chapters: ["Chapter A", "Fog"] });
     /** Admits one Run with `text`, and runs the Worker until the Run settles. */
     const settled = async (text: string) => {
       const request = runRequest(story.chapterIds[0] ?? "", story.key(), text);
@@ -38,21 +38,18 @@ test("the Run read of getAgentRun gives each manuscript Tool use of the Run", as
 
     assert.deepEqual([used.status, plain.status], ["completed", "completed"]);
     assert.equal(exposed, "read_chapter search_manuscript");
-    assert.deepEqual(used.manuscript_uses, [
-      { kind: "keyword_search", query: "Lin" },
-      { kind: "chapter_read", chapter_id: story.chapterIds[1], title: "Fog" },
-    ]);
+    const fog = { kind: "chapter_read", state: "done", number: 2, chapter_id: story.chapterIds[1], title: "Fog" };
+    assert.deepEqual(used.tool_uses, [{ kind: "keyword_search", state: "done", query: "Lin", matches: 0 }, fog, fog]);
     // A Run with no entry and a read of one Model Attempt have no such field.
-    assert.deepEqual([Object.hasOwn(plain, "manuscript_uses"), Object.hasOwn(first, "manuscript_uses")],
-      [false, false]);
+    assert.deepEqual([Object.hasOwn(plain, "tool_uses"), Object.hasOwn(first, "tool_uses")], [false, false]);
   } finally {
     await stopStoryOSServer(started.server);
   }
   await drainLeftoverWork();
 });
 
-// With the fake embedding configuration, each question of a settled search by meaning is one entry (ADR 0095).
-// The entry has no passage text, no vector, and no score. A refused call gives no entry.
+// With the fake embedding configuration, each settled search by meaning is one entry (ADR 0119). The entry has no
+// passage text, no vector, and no score. A refused call gives no entry.
 test("the Run read of getAgentRun gives each question of a search by meaning", async () => {
   await drainLeftoverWork();
   const embedding = { STORYOS_EMBEDDING_DESTINATION: "host_fake" };
@@ -75,8 +72,8 @@ test("the Run read of getAgentRun gives each question of a search by meaning", a
       SELECT string_agg(state, ',' ORDER BY decision_position, call_position) FROM storyos.tool_calls
        WHERE run_id = '${runId}'::uuid AND function_name = 'hybrid_search_manuscript'`);
 
-    assert.deepEqual([run.status, states, run.manuscript_uses],
-      ["completed", "settled,refused,settled", [{ kind: "hybrid_search", question: "谁在渡口等船？" }]]);
+    const question = { kind: "hybrid_search", state: "done", question: "谁在渡口等船？", passages: 0 };
+    assert.deepEqual([run.status, states, run.tool_uses], ["completed", "settled,refused,settled", [question, question]]);
   } finally {
     await stopStoryOSServer(started.server);
   }

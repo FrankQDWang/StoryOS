@@ -1,11 +1,14 @@
-//! The manuscript Tool uses of a Run, in the Run read (ADR 0095). Test prefix leads
-//! `ac`, and `feb` to `fef`.
+//! The Tool Uses of a Run, in the Run read (ADR 0119). Test prefix leads `ac`, `188`, `1a8`, and
+//! `feb` to `fef`.
 
 use storyos_adapter_fake_destination::EMBEDDING_REJECTION_MARKER;
 use storyos_application::{
     AgentRunReadSelection, AgentRunReadStore, ConversationSelection, ProjectScope,
 };
-use storyos_core::{AgentRunStatus, ManuscriptUse, NO_SEARCH_BY_MEANING};
+use storyos_core::{
+    AgentRunStatus, NO_SEARCH_BY_MEANING, READ_CHAPTER_TOOL_SPEC, SEARCH_MANUSCRIPT_TOOL_SPEC,
+    ToolUse, ToolUseState,
+};
 
 use crate::PostgresProjectReader;
 use crate::shared_tests::agent_run_finish_rule::complete;
@@ -15,42 +18,47 @@ use crate::shared_tests::chapter_list_context::admitted;
 use crate::shared_tests::command_sequence_support::stores;
 use crate::shared_tests::project_embedding_binding::{FAKE, embedding_project};
 
-fn chapter_read(chapter_id: &str, title: &str) -> ManuscriptUse {
-    ManuscriptUse::ChapterRead {
-        chapter_id: chapter_id.to_owned(),
-        title: title.to_owned(),
+fn chapter_read(number: u32, chapter_id: &str, title: &str) -> ToolUse {
+    ToolUse::ChapterRead {
+        state: ToolUseState::Done,
+        number,
+        read: Some((chapter_id.to_owned(), title.to_owned())),
     }
 }
 
-fn keyword_search(query: &str) -> ManuscriptUse {
-    ManuscriptUse::KeywordSearch {
+fn keyword_search(query: &str, matches: u32) -> ToolUse {
+    ToolUse::KeywordSearch {
+        state: ToolUseState::Done,
         query: query.to_owned(),
+        matches: Some(matches),
     }
 }
 
-fn hybrid_search(question: &str) -> ManuscriptUse {
-    ManuscriptUse::HybridSearch {
+fn hybrid_search(question: &str, passages: u32) -> ToolUse {
+    ToolUse::HybridSearch {
+        state: ToolUseState::Done,
         question: question.to_owned(),
+        passages: Some(passages),
     }
 }
 
-/// The manuscript Tool uses of the Run read of `run_id` in the Project Scope `scope`, or `None`
-/// when the read in that Scope has no Run.
+/// The Tool Uses of the Run read of `run_id` in the Project Scope `scope`, or `None` when the
+/// read in that Scope has no Run.
 async fn uses(
     store: &PostgresProjectReader,
     scope: &ProjectScope,
     run_id: &str,
-) -> Option<Option<Vec<ManuscriptUse>>> {
+) -> Option<Option<Vec<ToolUse>>> {
     store
         .read_agent_run(scope, run_id, &AgentRunReadSelection::Current)
         .await
         .unwrap()
-        .map(|run| run.manuscript_uses)
+        .map(|run| run.tool_uses)
 }
 
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
-async fn the_run_read_names_each_chapter_and_each_query_once_in_the_order_of_the_first_use() {
+async fn the_run_read_names_each_settled_call_in_call_order() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
     let blocks = ["Lin ran.", "The bell."];
@@ -90,23 +98,20 @@ async fn the_run_read_names_each_chapter_and_each_query_once_in_the_order_of_the
         .map(|row| row.get(/*idx*/ 0))
         .collect();
 
-    // The refused read gives no entry. A read of one Model Attempt has no such field.
+    // Each settled call is one entry, also the second read of Chapter A, and the refused read gives
+    // none. A read of one Model Attempt has no such field.
     assert_eq!(
-        (
-            run.status,
-            states,
-            run.manuscript_uses,
-            attempt.manuscript_uses
-        ),
+        (run.status, states, run.tool_uses, attempt.tool_uses),
         (
             AgentRunStatus::Completed,
             ["settled", "settled", "settled", "settled", "refused"]
                 .map(str::to_owned)
                 .to_vec(),
             Some(vec![
-                keyword_search("Lin"),
-                chapter_read(&chapter_a, "Chapter A"),
-                chapter_read(&fog, "Fog"),
+                keyword_search("Lin", 1),
+                chapter_read(1, &chapter_a, "Chapter A"),
+                chapter_read(1, &chapter_a, "Chapter A"),
+                chapter_read(2, &fog, "Fog"),
             ]),
             None,
         )
@@ -141,15 +146,16 @@ async fn each_run_read_names_only_the_uses_of_its_own_run() {
         got,
         runs.iter()
             .map(|(_, _, fog, query)| Some(Some(vec![
-                keyword_search(query),
-                chapter_read(fog, "Fog")
+                keyword_search(query, 1),
+                chapter_read(2, fog, "Fog")
             ])))
             .collect::<Vec<_>>()
     );
     assert_eq!(uses(&store, &runs[1].0, &runs[0].1).await, None);
 }
 
-/// Each question of a settled `hybrid_search_manuscript` call is one entry.
+/// Each settled `hybrid_search_manuscript` call is one entry, also a second call of the same
+/// question.
 /// A call that settled with the exact-term list only, because the embedding request of its
 /// question gave no vector, gives the entry. A refused call gives no entry. A Run of another Project has only its own entries: its
 /// call is refused because the Project has no embedding use binding.
@@ -217,13 +223,70 @@ async fn the_run_read_names_each_question_of_a_hybrid_search_only_in_its_own_run
             .map(|(bound, state, exact)| (bound, state.to_owned(), exact))
             .to_vec(),
             Some(Some(vec![
-                hybrid_search("谁在渡口等船？"),
-                keyword_search("Lin"),
-                hybrid_search(&rejected),
+                hybrid_search("谁在渡口等船？", 0),
+                keyword_search("Lin", 0),
+                hybrid_search("谁在渡口等船？", 0),
+                hybrid_search(&rejected, 0),
             ])),
             Some(Some(Vec::new())),
-            Some(Some(vec![keyword_search("谁在渡口等船？")])),
+            Some(Some(vec![keyword_search("谁在渡口等船？", 0)])),
             None,
+        )
+    );
+}
+
+/// The statement of the stored calls gives only the part of each result that the rules read: the
+/// first two lines of a Chapter read and of a search.
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn the_statement_selects_only_the_part_of_each_result_that_the_rules_read() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, admin) = stores().await;
+    let blocks = ["Lin ran.", "The bell.", "Lin came back."];
+    let (scope, chapter_a, _, _) = project(&store, &admin, "188", 0xbd40, &blocks).await;
+    let message = "SCRIPT:search_manuscript Lin\nSCRIPT:read_chapter 1";
+    let new = ConversationSelection::New;
+    let run_id = admitted(&store, &scope, &chapter_a, "1a8", message, new).await;
+    complete(&store, &admin, &scope, &run_id).await;
+    let revisions = [
+        READ_CHAPTER_TOOL_SPEC.revision,
+        SEARCH_MANUSCRIPT_TOOL_SPEC.revision,
+    ];
+    let stored: Vec<(String, Option<String>)> = admin
+        .query(
+            "SELECT tool_spec_revision, result_text FROM storyos.tool_calls
+              WHERE run_id = $1::text::uuid AND tool_spec_revision = ANY($2::text[])
+              ORDER BY decision_position, call_position",
+            &[&run_id, &revisions.as_slice()],
+        )
+        .await
+        .unwrap()
+        .iter()
+        .map(|row| (row.get(/*idx*/ 0), row.get(/*idx*/ 1)))
+        .collect();
+    let selected = super::stored_calls(&admin, &scope, &run_id, &revisions).await;
+    let selected: Vec<(String, Option<String>)> = (selected.unwrap().into_iter())
+        .map(|call| (call.tool_spec_revision, call.result_text))
+        .collect();
+    let head = |text: &Option<String>| {
+        text.as_deref()
+            .map(|text| text.lines().take(2).collect::<Vec<_>>().join("\n"))
+    };
+
+    assert_eq!(
+        (
+            selected,
+            stored
+                .iter()
+                .map(|(_, text)| text.as_deref().map(|text| text.lines().count() > 2))
+                .collect::<Vec<_>>(),
+        ),
+        (
+            vec![
+                (stored[0].0.clone(), head(&stored[0].1)),
+                (stored[1].0.clone(), head(&stored[1].1)),
+            ],
+            vec![Some(true), Some(true)],
         )
     );
 }

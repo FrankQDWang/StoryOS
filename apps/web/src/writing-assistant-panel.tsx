@@ -17,11 +17,11 @@ import { USE_RESEARCH_MESSAGE, rowRunWorks, runResults, settledRun, type ShownRu
 import { ProposalLocationLinks } from "./proposal-location-links.tsx";
 import { ProjectConversationList } from "./project-conversation-list.tsx";
 import { ResearchTurn, researchDecision } from "./research-turn.tsx";
-import { ManuscriptUseList } from "./manuscript-use-list.tsx";
 import { RunPlanList } from "./run-plan-list.tsx";
 import { RunResultList } from "./run-result-list.tsx";
 import { runAnswers, SubrunList } from "./subrun-list.tsx";
 import { SkillUseList } from "./skill-use-list.tsx";
+import { ToolUseList } from "./tool-use-list.tsx";
 import type { ProposalDestination } from "./proposal-navigation.ts";
 import type { ProposalLocator } from "./block-proposal-display.tsx";
 import { mergeReferences } from "./selection-reference.ts";
@@ -397,7 +397,7 @@ export function WritingAssistantPanel({
                       ? <AnswerText text={exchange.result} className="assistant-result" />
                       : <p className="assistant-result">{exchange.result}</p>}
                   {exchange.run === undefined ? null
-                    : <><SkillUseList run={exchange.run} /><ManuscriptUseList run={exchange.run} /></>}
+                    : <><SkillUseList run={exchange.run} /><ToolUseList run={exchange.run} /></>}
                   {exchange.run === undefined || context === undefined || !researchDecision(exchange.run) ? null
                     : <ResearchTurn context={context} run={exchange.run} history />}
                   {exchange.run?.decision.kind !== "prose_change" ? null
@@ -414,6 +414,8 @@ export function WritingAssistantPanel({
               {/* Before the Run read answers, the row of a Conversation tells if its newest Run is not settled. A
                 record with open exits that is not settled is a record that the search did not find, so the panel says
                 nothing about whether its message went (#2177). */}
+              {/* While the Run works, its Tool Uses are above the status line (ADR 0119). */}
+              {currentRun === undefined || settledRun(currentRun) ? null : <ToolUseList run={currentRun} />}
               {currentTerminal || (opening === undefined && !exitsLocked) ? null : opening !== undefined && currentRun === undefined
                 && (newestRow === undefined || !rowRunWorks(newestRow.status))
                 ? <p className="assistant-status" data-assistant-result-loading="">{RESULT_LOADING_SENTENCE}</p>
@@ -435,7 +437,7 @@ export function WritingAssistantPanel({
                     : <AnswerText text={preview.answer} className="assistant-result assistant-run-preview-answer" />}
                   <RunPreviewChanges texts={preview?.changes ?? []} />
                   <SkillUseList run={currentRun} />
-                  <ManuscriptUseList run={currentRun} />
+                  {settledRun(currentRun) ? <ToolUseList run={currentRun} /> : null}
                   {context === undefined ? null
                     : <ResearchTurn context={context} run={currentRun}>{useResearch}</ResearchTurn>}
                   {currentRun.decision.kind !== "prose_change" ? null

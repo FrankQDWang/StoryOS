@@ -12,7 +12,7 @@ use storyos_application::{
     ReferenceRecoveryInspect, SubrunEntry, UnknownCreateSuccessorInspect,
 };
 use storyos_contracts::{AgentRunResultInspect, RunPreviewInspect};
-use storyos_core::{AgentRunStatus, ManuscriptUse, PlanStep, RunPreview, SkillUse};
+use storyos_core::{AgentRunStatus, PlanStep, RunPreview, SkillUse, ToolUse};
 
 use crate::agent_run_results::CallResult;
 use crate::agent_run_successor::SuccessorSelection;
@@ -45,7 +45,7 @@ pub(super) struct ShownReads {
     pub(super) counted_answer: Option<tokio_postgres::Row>,
     pub(super) call_results: Vec<CallResult>,
     pub(super) skill_uses: Vec<SkillUse>,
-    pub(super) manuscript_uses: Vec<ManuscriptUse>,
+    pub(super) tool_uses: Vec<ToolUse>,
     pub(super) plan: Option<Vec<PlanStep>>,
     pub(super) subruns: Option<Vec<SubrunEntry>>,
     pub(super) last_proposed_edit: Option<tokio_postgres::Row>,
@@ -59,7 +59,7 @@ pub(super) struct Shown {
     pub(super) answer: Option<AgentRunResultInspect>,
     pub(super) call_results: Vec<CallResult>,
     pub(super) skill_uses: Vec<SkillUse>,
-    pub(super) manuscript_uses: Vec<ManuscriptUse>,
+    pub(super) tool_uses: Vec<ToolUse>,
     pub(super) plan: Option<Vec<PlanStep>>,
     pub(super) subruns: Option<Vec<SubrunEntry>>,
 }
@@ -163,7 +163,7 @@ pub(super) async fn shown_reads(
         counted_answer,
         call_results,
         skill_uses,
-        manuscript_uses,
+        tool_uses,
         plan,
         subruns,
         last_proposed_edit,
@@ -172,8 +172,8 @@ pub(super) async fn shown_reads(
         crate::agent_run_final_answer::counted_answer(client, scope, run_id),
         crate::agent_run_results::call_results(client, scope, run_id),
         crate::agent_run_skill_uses::load(client, scope, run_id),
-        crate::agent_run_manuscript_uses::load(client, scope, run_id),
-        crate::agent_run_manuscript_uses::load_plan(client, scope, run_id),
+        crate::agent_run_tool_uses::load(client, scope, run_id),
+        crate::agent_run_tool_uses::load_plan(client, scope, run_id),
         crate::subrun_read::load_entries(client, scope, run_id),
         crate::agent_run_propose_edit::last_proposed_edit(client, scope, run_id),
         crate::research_artifact_decision::research_artifacts(client, scope, run_id),
@@ -181,7 +181,7 @@ pub(super) async fn shown_reads(
     let counted_answer = own_failure(counted_answer)?;
     let call_results = own_failure(call_results)?;
     let skill_uses = own_failure(skill_uses)?;
-    let manuscript_uses = own_failure(manuscript_uses)?;
+    let tool_uses = own_failure(tool_uses)?;
     let plan = own_failure(plan)?;
     let subruns = own_failure(subruns)?;
     let last_proposed_edit = own_failure(last_proposed_edit)?;
@@ -190,7 +190,7 @@ pub(super) async fn shown_reads(
         counted_answer: counted_answer?,
         call_results: call_results?,
         skill_uses: skill_uses?,
-        manuscript_uses: manuscript_uses?,
+        tool_uses: tool_uses?,
         plan: plan?,
         subruns: subruns?,
         last_proposed_edit: last_proposed_edit?,
@@ -222,7 +222,7 @@ pub(super) fn shown(
         answer,
         call_results: reads.call_results,
         skill_uses: reads.skill_uses,
-        manuscript_uses: reads.manuscript_uses,
+        tool_uses: reads.tool_uses,
         plan: reads.plan,
         subruns: reads.subruns,
     })

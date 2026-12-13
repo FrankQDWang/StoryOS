@@ -33,7 +33,7 @@ pub struct AgentRunShown {
     pub decision: AgentRunDecisionInspect,
     pub results: Vec<storyos_contracts::AgentRunResultInspect>,
     pub skill_uses: Vec<storyos_core::SkillUse>,
-    pub manuscript_uses: Vec<storyos_core::ManuscriptUse>,
+    pub tool_uses: Vec<storyos_core::ToolUse>,
     pub plan: Option<Vec<storyos_core::PlanStep>>,
     pub subruns: Option<Vec<SubrunEntry>>,
     pub unknown_create_successor: Option<UnknownCreateSuccessorInspect>,

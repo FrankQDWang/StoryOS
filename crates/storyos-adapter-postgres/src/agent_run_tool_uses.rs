@@ -1,33 +1,19 @@
-//! The manuscript Tool uses of a Run, for the Run read (ADR 0095). This module reads
-//! the stored `read_chapter`, `search_manuscript`, and `hybrid_search_manuscript` calls of the
-//! Run, and the Core rule `manuscript_uses` decides the entries. It also reads the stored
+//! The Tool Uses of a Run, for the Run read (ADR 0119). This module reads the stored ToolCalls
+//! of the Run, and the Core rule `tool_uses` decides the entries. It also reads the stored
 //! `update_plan` calls, and the Core rule `run_plan` decides the plan (ADR 0103).
 
 use storyos_application::{CreateAgentRunError, ProjectScope};
-use storyos_core::{
-    HYBRID_SEARCH_MANUSCRIPT_TOOL_SPEC, ManuscriptUse, READ_CHAPTER_TOOL_SPEC,
-    SEARCH_MANUSCRIPT_TOOL_SPEC, StoredManuscriptCall, ToolCallState,
-};
+use storyos_core::{ResultPart, StoredManuscriptCall, TOOL_USE_REVISIONS, ToolCallState, ToolUse};
 
 use crate::create_agent_run::{agent_run_database_error, agent_run_parse_error};
 
-/// The manuscript Tool uses of the Run `run_id`.
+/// The Tool Uses of the Run `run_id`.
 pub(crate) async fn load(
     client: &crate::statement_cache::Client,
     scope: &ProjectScope,
     run_id: &str,
-) -> Result<Vec<ManuscriptUse>, CreateAgentRunError> {
-    let stored = stored_calls(
-        client,
-        scope,
-        run_id,
-        &[
-            READ_CHAPTER_TOOL_SPEC.revision,
-            SEARCH_MANUSCRIPT_TOOL_SPEC.revision,
-            HYBRID_SEARCH_MANUSCRIPT_TOOL_SPEC.revision,
-        ],
-    )
-    .await?;
+) -> Result<Vec<ToolUse>, CreateAgentRunError> {
+    let stored = stored_calls(client, scope, run_id, &TOOL_USE_REVISIONS).await?;
     let calls: Vec<StoredManuscriptCall<'_>> = stored
         .iter()
         .map(|call| StoredManuscriptCall {
@@ -37,7 +23,7 @@ pub(crate) async fn load(
             result_text: call.result_text.as_deref(),
         })
         .collect();
-    Ok(storyos_core::manuscript_uses(&calls))
+    Ok(storyos_core::tool_uses(&calls))
 }
 
 /// The plan of the Run `run_id` from its stored `update_plan` calls (ADR 0103).
@@ -65,20 +51,29 @@ pub(crate) struct StoredCall {
     pub(crate) tool_spec_revision: String,
     pub(crate) state: ToolCallState,
     pub(crate) arguments: serde_json::Value,
+    /// The part of the stored result that `storyos_core::result_part` names for the revision.
     pub(crate) result_text: Option<String>,
 }
 
 /// The stored ToolCalls of the Run `run_id` with a ToolSpec revision in `revisions`, in the
-/// order of their RunSteps and calls.
+/// order of their RunSteps and calls. Each result is only its part that the rules read.
 pub(crate) async fn stored_calls(
     client: &crate::statement_cache::Client,
     scope: &ProjectScope,
     run_id: &str,
     revisions: &[&str],
 ) -> Result<Vec<StoredCall>, CreateAgentRunError> {
+    let part = |kind| -> Vec<&str> {
+        (revisions.iter().copied())
+            .filter(|revision| storyos_core::result_part(revision) == kind)
+            .collect()
+    };
     let rows = client
         .query(
-            "SELECT tool_spec_revision, state, arguments::text, result_text,
+            "SELECT tool_spec_revision, state, arguments::text,
+                    CASE WHEN tool_spec_revision = ANY($5::text[]) THEN result_text
+                         WHEN tool_spec_revision = ANY($6::text[])
+                         THEN substring(result_text FROM '^[^\\n]*(?:\\n[^\\n]*)?') END,
                     decision_position::text AS run_step, call_position::text AS place
                FROM storyos.tool_calls
               WHERE owner_user_id = $1::text::uuid AND project_id = $2::text::uuid
@@ -89,6 +84,8 @@ pub(crate) async fn stored_calls(
                 &scope.project_id.as_ref(),
                 &run_id,
                 &revisions,
+                &part(ResultPart::Whole),
+                &part(ResultPart::Head),
             ],
         )
         .await
@@ -115,7 +112,7 @@ pub(crate) async fn stored_calls(
 }
 
 #[cfg(test)]
-#[path = "agent_run_manuscript_uses_tests.rs"]
+#[path = "agent_run_tool_uses_tests.rs"]
 mod tests;
 
 #[cfg(test)]

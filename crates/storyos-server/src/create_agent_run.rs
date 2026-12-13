@@ -251,7 +251,7 @@ pub(super) async fn read_agent_run(
         decision: inspect_decision(&record.decision),
         results: record.results,
         skill_uses: super::agent_run_shown::skill_uses(record.skill_uses),
-        manuscript_uses: super::agent_run_shown::manuscript_uses(record.manuscript_uses),
+        tool_uses: super::agent_run_shown::tool_uses(record.tool_uses),
         plan: super::agent_run_shown::plan(record.plan),
         subruns: super::agent_run_shown::subruns(record.subruns),
         run_preview: record.run_preview,
