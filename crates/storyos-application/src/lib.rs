@@ -232,7 +232,9 @@ pub use project_export_work::{
     ArchiveExportWorkStore, ClaimedArchiveExport, CompleteArchiveExport,
     CompleteArchiveExportError, claim_next_archive_export, complete_archive_export,
 };
-pub use project_settings::{UpdateProjectInput, UpdateProjectSettlement};
+pub use project_settings::{
+    DeleteProjectInput, DeleteProjectOutcome, UpdateProjectInput, UpdateProjectSettlement,
+};
 pub use readable_export::{
     ExportHumanReadableManuscriptAdmission, ExportHumanReadableManuscriptError,
     ExportHumanReadableManuscriptInput, GetHumanReadableManuscriptExport,

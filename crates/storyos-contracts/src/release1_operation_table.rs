@@ -342,6 +342,7 @@ pub(super) const OPERATION_TABLE: &[&OperationRow] = &[
     &project_rows::LIST_PROJECTS_ROW,
     &project_rows::GET_PROJECT_ROW,
     &project_settings_rows::UPDATE_PROJECT_ROW,
+    &project_settings_rows::DELETE_PROJECT_ROW,
     &project_settings_rows::GET_PROJECT_ASSISTANCE_ROW,
     &project_settings_rows::UPDATE_PROJECT_ASSISTANCE_ROW,
     &project_instruction_rows::GET_PROJECT_INSTRUCTION_ROW,

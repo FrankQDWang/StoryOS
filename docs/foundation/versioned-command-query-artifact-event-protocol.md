@@ -629,7 +629,6 @@ operation registry, and the catalog gets it from the registry.
 
 | Planned operation | Kind | Planned method and path | Planned settlement | Semantic owner |
 | --- | --- | --- | --- | --- |
-| `deleteProject` | command | `DELETE /api/v1/projects/{project_id}` | async | deletion |
 | `createReplacementProposal` | command | `POST /api/v1/projects/{project_id}/manuscript/replacement-proposals` | async | assistance |
 | `supersedeProposal` | command | `POST /api/v1/projects/{project_id}/proposals/{proposal_id}/supersessions` | sync | core |
 | `resumeAgentRun` | command | `POST /api/v1/projects/{project_id}/agent-runs/{run_id}/resume` | sync | context |
@@ -1206,7 +1205,7 @@ archive/deletion semantics by [Specify the PostgreSQL Project Storage,
 Isolation, and Migration Contract](https://github.com/FrankQDWang/StoryOS/issues/56),
 [Specify Run Event, Mailbox, Snapshot, Retention, and Archival
 Semantics](https://github.com/FrankQDWang/StoryOS/issues/64), and [ADR
-0011](../adr/0011-require-explicit-project-deletion-settlement.md). This
+0120](../adr/0120-archive-a-project-with-a-flag-and-delete-it-with-all-its-rows-in-one-transaction.md). This
 protocol owns only the public Event schema, route mapping, profile identity,
 redaction, and generated coverage.
 

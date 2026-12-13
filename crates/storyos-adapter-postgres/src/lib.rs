@@ -179,6 +179,7 @@ mod current_producer_withdrawal;
 mod database_url;
 mod delete_chapter;
 mod delete_memory_entry;
+mod delete_project;
 mod delete_volume;
 mod editor_session;
 mod editor_session_acknowledgement;

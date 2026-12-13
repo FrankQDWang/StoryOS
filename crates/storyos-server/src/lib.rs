@@ -34,6 +34,7 @@ mod create_project_challenge;
 mod create_volume;
 mod delete_chapter;
 mod delete_memory_entry;
+mod delete_project;
 mod delete_volume;
 mod editor_session;
 mod get_proposal;
@@ -104,6 +105,7 @@ use create_project_challenge::create_project_challenge;
 use create_volume::create_volume;
 use delete_chapter::delete_chapter;
 use delete_memory_entry::delete_memory_entry;
+use delete_project::delete_project;
 use delete_volume::delete_volume;
 use editor_session::{create_editor_session, get_editor_session};
 use get_proposal::get_proposal;
@@ -328,10 +330,15 @@ pub(crate) fn api_router(state: Arc<ServerState>) -> Router {
         )
         .route(
             contracts::GET_PROJECT_PATH,
-            routing::on(project_method, get_project).on(
-                method_filter(contracts::UPDATE_PROJECT_METHOD),
-                update_project,
-            ),
+            routing::on(project_method, get_project)
+                .on(
+                    method_filter(contracts::UPDATE_PROJECT_METHOD),
+                    update_project,
+                )
+                .on(
+                    method_filter(contracts::DELETE_PROJECT_METHOD),
+                    delete_project,
+                ),
         )
         .route(
             contracts::LIST_SKILLS_PATH,

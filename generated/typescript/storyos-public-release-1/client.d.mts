@@ -53,6 +53,16 @@ export type UpdateProjectEffect = { "kind": "authoritative_applied", title: stri
 
 export type UpdateProjectResponse = { schema_id: string, correlation_id: string, project_scope: ProjectScope, command_id: string, author_command_admission_id: string, receipt: DomainReceipt, project: ControlledProject, effect: UpdateProjectEffect, };
 
+export type DeleteProjectInput = { expected_project_revision: string, client_contract_revision: string, security_policy_revision: string, correlation_id: string, };
+
+export type DeleteProjectRequest = { command_schema: string, delete_project_input: DeleteProjectInput, };
+
+export type DeleteProjectConflictReason = "stale_project_revision";
+
+export type DeleteProjectEffect = { "kind": "deleted" } | { "kind": "conflicted", reason: DeleteProjectConflictReason, };
+
+export type DeleteProjectResponse = { schema_id: string, correlation_id: string, project_scope: ProjectScope, effect: DeleteProjectEffect, };
+
 export type ProjectAssistanceAvailability = "available" | "unavailable";
 
 export type ProjectModelDestination = "host_fake" | "volcengine_agent_plan";
@@ -699,6 +709,8 @@ export declare function listProjects(options: StoryOSQueryOptions): Promise<List
 export declare function getProject(options: StoryOSQueryOptions & { projectId: string }): Promise<GetProjectResponse>;
 export declare function digestUpdateProject(request: UpdateProjectRequest, cryptoImpl?: Crypto): Promise<DigestValue>;
 export declare function updateProject(options: StoryOSQueryOptions & { projectId: string; request: UpdateProjectRequest; idempotencyKey: string; antiForgery: string }): Promise<UpdateProjectResponse>;
+export declare function digestDeleteProject(request: DeleteProjectRequest, cryptoImpl?: Crypto): Promise<DigestValue>;
+export declare function deleteProject(options: StoryOSQueryOptions & { projectId: string; request: DeleteProjectRequest; idempotencyKey: string; antiForgery: string }): Promise<DeleteProjectResponse>;
 export declare function getProjectAssistance(options: StoryOSQueryOptions & { projectId: string }): Promise<GetProjectAssistanceResponse>;
 export declare function digestUpdateProjectAssistance(request: UpdateProjectAssistanceRequest, cryptoImpl?: Crypto): Promise<DigestValue>;
 export declare function updateProjectAssistance(options: StoryOSQueryOptions & { projectId: string; request: UpdateProjectAssistanceRequest; idempotencyKey: string; antiForgery: string }): Promise<UpdateProjectAssistanceResponse>;

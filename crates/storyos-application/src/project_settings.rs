@@ -22,3 +22,17 @@ pub type UpdateProjectSettlement = ProjectCommandSettlement<
     UpdateProjectConflict,
     Infallible,
 >;
+
+/// The revision of the Project that the author saw before the delete (ADR 0120).
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct DeleteProjectInput {
+    pub expected_revision: u64,
+}
+
+/// The result of one Project delete. A delete writes no Receipt, because it removes the Receipt rows of the Project.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum DeleteProjectOutcome {
+    Deleted,
+    /// The Project has a revision after the one that the author saw, and nothing changed.
+    StaleProjectRevision,
+}

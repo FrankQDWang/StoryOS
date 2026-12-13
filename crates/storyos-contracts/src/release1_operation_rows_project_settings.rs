@@ -6,6 +6,10 @@ use super::{
     Edit, Fixture, Headers, OperationRow, Patch, SCHEMA_ID, SchemaSource, SchemaSources, U64, UUID,
     raw_schema,
 };
+use crate::release1_delete_project::{
+    DELETE_PROJECT, DeleteProjectConflictReason, DeleteProjectEffect, DeleteProjectInput,
+    DeleteProjectRequest, DeleteProjectResponse,
+};
 use crate::release1_operation_registry::RegisteredOperation;
 use crate::release1_project_activity::ProjectActivityKind;
 use crate::release1_project_assistance::{
@@ -111,6 +115,51 @@ pub(super) const UPDATE_PROJECT_ROW: OperationRow = OperationRow {
         "resulting_heads": []
       },
       "schema_id": "storyos.command.update-project.response.v1"
+    }"#,
+    ),
+};
+
+pub(super) const DELETE_PROJECT_ROW: OperationRow = OperationRow {
+    operation: RegisteredOperation::command(
+        &DELETE_PROJECT,
+        &["server_derived_project_scope", "expected_project_revision"],
+        OperationCatalog::new("project:delete", Owner::Deletion, Binding::PROJECT_COMMAND).notes(
+            "One transaction removes each row of the Project. The delete removes the admission and Receipt rows too, \
+             so it writes no Receipt, and a retry after a lost response gets the status 404.",
+        ),
+    ),
+    summary: "Delete one exact Project and all its records permanently",
+    headers: Headers::COMMAND,
+    schemas: SchemaSources::new(
+        SchemaSource::typed(
+            "delete-project-request",
+            raw_schema::<DeleteProjectRequest>,
+            "StoryOS Delete Project Request",
+            DELETE_PROJECT_REQUEST,
+        ),
+        SchemaSource::typed(
+            "delete-project-response",
+            raw_schema::<DeleteProjectResponse>,
+            "StoryOS Delete Project Response",
+            DELETE_PROJECT_RESPONSE,
+        ),
+    ),
+    typescript: &[
+        DeleteProjectInput::decl,
+        DeleteProjectRequest::decl,
+        DeleteProjectConflictReason::decl,
+        DeleteProjectEffect::decl,
+        DeleteProjectResponse::decl,
+    ],
+    fixture: Fixture::Json(
+        r#"{
+      "correlation_id": "018f0000-0000-7001-8000-000000000720",
+      "effect": {"kind": "deleted"},
+      "project_scope": {
+        "owner_user_id": "018f0000-0000-7001-8000-000000000001",
+        "project_id": "018f0000-0000-7001-8000-000000000201"
+      },
+      "schema_id": "storyos.command.delete-project.response.v1"
     }"#,
     ),
 };
@@ -395,6 +444,23 @@ const UPDATE_PROJECT_RESPONSE: &[Patch] = &[
             "/properties/correlation_id",
         ],
     ),
+    Patch(SCHEMA_ID, &["/properties/schema_id"]),
+];
+
+const DELETE_PROJECT_REQUEST: &[Patch] = &[
+    Patch(
+        UUID,
+        &["/$defs/DeleteProjectInput/properties/correlation_id"],
+    ),
+    Patch(
+        U64,
+        &["/$defs/DeleteProjectInput/properties/expected_project_revision"],
+    ),
+    Patch(SCHEMA_ID, &["/properties/command_schema"]),
+];
+
+const DELETE_PROJECT_RESPONSE: &[Patch] = &[
+    Patch(UUID, &["/properties/correlation_id"]),
     Patch(SCHEMA_ID, &["/properties/schema_id"]),
 ];
 

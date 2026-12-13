@@ -30,6 +30,12 @@ pub(super) const PROJECT_COMMAND_TARGETS: &[ProjectCommandTarget] = &[
         "storyos.command.update-project.request.v1",
     ),
     target(
+        CommandKind::DeleteProject,
+        "DELETE",
+        "/api/v1/projects/{project_id}",
+        "storyos.command.delete-project.request.v1",
+    ),
+    target(
         CommandKind::UpdateProjectAssistance,
         "PUT",
         "/api/v1/projects/{project_id}/assistance",

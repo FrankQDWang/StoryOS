@@ -209,6 +209,7 @@ impl ForwardCommand {
             CommandKind::UndoLatestAuthorAction => Self::UndoReversalRequired,
             CommandKind::CreateProject
             | CommandKind::UpdateProject
+            | CommandKind::DeleteProject
             | CommandKind::UpdateProjectAssistance
             | CommandKind::UpdateProjectInstruction
             | CommandKind::DeleteMemoryEntry

@@ -217,6 +217,16 @@ const COMMANDS: CommandRows = {
       } } };
     },
     expected: { effect: { kind: "authoritative_applied", title: "Smoke Renamed Novel", revision: "2" } },  },
+  deleteProject: {
+    arrange: async () => {
+      const project = await createProject(server, { title: "Smoke Delete Novel" });
+      return { project, input: { request: {
+        command_schema: "storyos.command.delete-project.request.v1",
+        delete_project_input: { expected_project_revision: "1", ...project.binding() },
+      } } };
+    },
+    expected: { effect: { kind: "deleted" } },
+  },
   updateProjectAssistance: {
     arrange: async () => {
       const project = await createProject(server, { title: "Smoke Assistance Novel" });

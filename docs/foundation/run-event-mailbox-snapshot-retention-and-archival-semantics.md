@@ -18,7 +18,7 @@
 - Deterministic proof boundary: [Deterministic Verification and Failure-Recovery Gates](deterministic-verification-and-failure-recovery-gates.md)
 - Release handoff boundary: [AI-Independent Editor-First Release Baseline and Handoff Criteria](ai-independent-editor-first-release-baseline-and-handoff-criteria.md)
 - Author-view boundary: [ADR 0040](../adr/0040-show-assistance-results-not-run-internals-to-the-author.md)
-- Decisions: [ADR 0009](../adr/0009-require-snapshot-resync-at-replay-generation-boundaries.md), [ADR 0010](../adr/0010-require-lifecycle-proof-before-recovery-visibility.md), and [ADR 0011](../adr/0011-require-explicit-project-deletion-settlement.md)
+- Decisions: [ADR 0009](../adr/0009-require-snapshot-resync-at-replay-generation-boundaries.md), [ADR 0010](../adr/0010-require-lifecycle-proof-before-recovery-visibility.md), and [ADR 0120](../adr/0120-archive-a-project-with-a-flag-and-delete-it-with-all-its-rows-in-one-transaction.md)
 
 ## 1. Purpose and authority
 
@@ -76,10 +76,8 @@ Client behavior. The author performs the other parts of steps 5 and 6.
 5. Export a consistent Project archive, verify manifest/digest/provenance/gaps,
    and restore only the same absent Scope after lifecycle and Recovery
    Visibility Proof; projections rebuild and a new Snapshot/resync is used.
-6. Request Project deletion. Make sure that new work, disclosure, export, and
-   restore are fenced. Find settled or `OutcomeUnknown` in-flight evidence
-   through the audit Query. Make sure that Project Restore never makes the
-   deleted Scope readable.
+6. Delete a Project. Make sure that no row of its Scope stays, and that a
+   Worker that held its work stops.
 
 An inspection surface reports the truth available under current authorization;
 it does not dispatch a Provider, Tool, MCP server, embedding service, or
@@ -152,10 +150,10 @@ defines the narrower retention purge of superseded generated Memory payloads.
 
 | Logical record class | #56 catalog family | Why the record exists and minimum retain floor | Compact or rebuild rule | Archive, tombstone, and delete rule | Meaning owner, unchanged per named sub-class |
 | --- | --- | --- | --- | --- | --- |
-| Project identity, instructions, policy, authoritative heads, revisions, and commits | `project-canonical` | It is the current Project-authoritative state. Retain while the Scope exists and through every accepted author settlement, export, restore, and deletion settlement. | Never compact or rebuild the source. A projection may be rebuilt from it. | Never archive as a substitute for current authority. Project deletion follows section 10 and retains deletion evidence after payload cleanup. | Project/Core contract for canonical state; #56 owns physical storage. |
+| Project identity, instructions, policy, authoritative heads, revisions, and commits | `project-canonical` | It is the current Project-authoritative state. Retain while the Scope exists and through every accepted author settlement, export, restore, and deletion settlement. | Never compact or rebuild the source. A projection may be rebuilt from it. | Never archive as a substitute for current authority. Project deletion follows section 10. | Project/Core contract for canonical state; #56 owns physical storage. |
 | Artifact, Proposal, Draft, source, research, and Artifact lifecycle records | `artifact-proposal-draft` | They preserve author-owned creative state, inspectable proposals, drafts, provenance, and their lifecycle. Retain through the owning contract's settlement and any operational reference or author inspection that names them. | Never infer authority from a rebuildable view. A regenerated summary is new model output, not restored source evidence. | Artifact Tombstone and creative deletion remain with the Artifact contract. Section 2.10 permits only qualified generated Memory payload cleanup; it preserves the Artifact identity, current Head, common retention axis, and required evidence. | Artifact/domain contract for Artifacts; Core/Proposal contracts for their named Proposal/Draft records. |
-| Typed Receipts, validation/acceptance/undo settlement, Author Actions, command idempotency, and receipt settlements | `operational-receipts-actions` | They prove exact author admission, effect identity, acknowledgement, retry, undo, and settlement. The command-response Project capture on a converted idempotency row follows that same lifecycle. Retain until the command/effect is terminal, every exact retry and inspection obligation is settled, and Project Deletion Settlement permits the reduced fence form. | Payload detail may be reduced only to an exact Receipt/Command Idempotency Fence; identity, digest, result, settlement, provenance, and captured response Project are not rebuildable substitutes. | Archive only with an inspectable manifest. Tombstone/delete only under settled project deletion with the minimum settlement, fence, digest, and gap evidence retained. | Core owns Receipts/Author Actions; Author Command Admission owns admission/idempotency binding. |
-| Admission, anti-forgery, and editor session | `operational-admission-editor` | They prove which command or Editor Session was admitted and whether a recovery retry is exact. Retain through terminal settlement, convergence proof, and all pending/unknown outcomes. | Never compact a pending or unknown binding. After settlement, only a verifiable fence/terminal descriptor may replace large payload detail. | Archive only after the editor/session owner’s recovery floor is satisfied. Deletion is fenced by Project Deletion Settlement and leaves the safe lifecycle evidence needed to reject reuse. | Author Command Admission and Web Editor Session owners; #64 governs retention treatment. |
+| Typed Receipts, validation/acceptance/undo settlement, Author Actions, command idempotency, and receipt settlements | `operational-receipts-actions` | They prove exact author admission, effect identity, acknowledgement, retry, undo, and settlement. The command-response Project capture on a converted idempotency row follows that same lifecycle. Retain until the command/effect is terminal, every exact retry and inspection obligation is settled, or until the Project is deleted (section 10). | Payload detail may be reduced only to an exact Receipt/Command Idempotency Fence; identity, digest, result, settlement, provenance, and captured response Project are not rebuildable substitutes. | Archive only with an inspectable manifest. Tombstone/delete only under settled project deletion with the minimum settlement, fence, digest, and gap evidence retained. | Core owns Receipts/Author Actions; Author Command Admission owns admission/idempotency binding. |
+| Admission, anti-forgery, and editor session | `operational-admission-editor` | They prove which command or Editor Session was admitted and whether a recovery retry is exact. Retain through terminal settlement, convergence proof, and all pending/unknown outcomes. | Never compact a pending or unknown binding. After settlement, only a verifiable fence/terminal descriptor may replace large payload detail. | Archive only after the editor/session owner’s recovery floor is satisfied. A Project delete removes these records (section 10). | Author Command Admission and Web Editor Session owners; #64 governs retention treatment. |
 | Agent Run, Subrun, plan, step, grant, lease, execution attempt, result, recovery, usage, transcript, approval, steering, and worker fence | `operational-run-mailbox` | They explain execution state and recovery. Retain until Run/Subrun terminality, finalization, all relevant Attempts/effects/OutcomeUnknown states, and the root Mailbox Seal are durably settled. | Only settled high-volume payloads may be compacted. Run/Subrun identity, terminal transition, cause, result, recovery decision, and fences remain in the Evidence Floor; disposable projections may rebuild. | Archive settled bytes with a manifest or compact them with an explicit gap. Tombstone/delete only through the project lifecycle; never delete a record that could still decide a retry or effect. | AgentRun/Subrun contract for Run meaning; execution owners for their named records. |
 | Immutable Run Events and causal event payloads | `operational-run-mailbox` | They are the authoritative execution history for what the Run did and why. Retain identity, Scope, sequence, cause, schema, digest, and lifecycle meaning for the Evidence Floor through archive and restore proof. | Segment compression is lossless only. Raw associated payload may compact after all settlement and seal conditions; an Event identity or sequence is never rebuilt from a summary. | Archive may move the bytes while preserving digest and order. Tombstone/delete requires a safe historical gap and deletion settlement; it may not claim the event never happened. | Run/Event owner for meaning; #64 owns availability and replay-retention boundary. |
 | Mailbox messages, deliveries, acknowledgements, consumption, Seal, directional high-watermarks, and deduplication Fence | `operational-run-mailbox` | They prevent duplicate consumption and late work. Retain every unsettled delivery; after root Seal retain the Seal digest, direction, sender generation, high-watermarks, and Fence needed to reject late/replayed IDs. | Per-message evidence may be reduced only atomically with a valid Seal Fence. A late sealed message never reopens work. | Include Seal/Fence in archive, export, restore, and gap evidence while the root is retained. Project deletion may remove payloads only after settlement and retains rejection/lifecycle proof. | Mailbox/Run owner for meaning; #64 owns compaction and archival condition. |
@@ -307,7 +305,7 @@ only when every applicable clause is true:
    proof blocks the associated payload;
 5. the Run Event and Activity source identities, sequence/cause closure,
    disclosure provenance, digest, and current availability are inspectable;
-6. no Redaction Decision, Project Deletion Settlement, recovery hold, archive
+6. no Redaction Decision, recovery hold, archive
    integrity failure, or other lifecycle fence requires the source bytes; and
 7. the Retention Decision records the exact due condition, evidence, actor or
    policy authority, and reader-visible handoff required by the class.
@@ -525,7 +523,7 @@ The following surfaces are intentionally separate:
 | Operational Archive | Reversibly retained cold bytes and their exact Project-scoped manifest. #64 owns the semantic state and eligibility; physical storage remains #56’s boundary. | It is not ordinary retrieval, Activity replay, a live Run, a canonical Snapshot, or a whole-service backup. |
 | Project Export Archive | A transactionally consistent, portable archive of one exact User/Project Scope, usable for a same-User/Project Scope only when that Scope is absent. #56 owns staging; #58 owns the public export route/DTO. | It is not a PostgreSQL base backup/WAL chain and cannot restore a deleted Scope, external Provider state, credentials, or omitted projections. |
 | Whole-service Recovery Copy | Physical PostgreSQL base backup/WAL and service recovery chain. #56 owns execution, RPO/RTO, and Recovery Visibility Proof. | It is not a Project Export, an author-readable archive, or proof that a recovered database may expose every Project. Lifecycle ranges and visibility gates still apply. |
-| Project Restore | A validated import operation that materializes only the same absent Scope from a valid Project Export Archive, then rebuilds disposable projections and publishes a fresh Snapshot. | It is not a merge, overwrite, identity remap, whole-service restore, archive inspection shortcut, or resurrection after Project Deletion Settlement. |
+| Project Restore | A validated import operation that materializes only the same absent Scope from a valid Project Export Archive, then rebuilds disposable projections and publishes a fresh Snapshot. | It is not a merge, overwrite, identity remap, whole-service restore, archive inspection shortcut, or resurrection of a deleted Project. |
 
 An archive root is not visible merely because its bytes are present. Before
 inspection, export, or restore, the service verifies Scope, manifest/schema
@@ -543,8 +541,7 @@ minimum tombstone and provenance relationship. This specification never turns
 an Operational Archive or compaction decision into an Artifact Tombstone, and
 never lets an Operational lifecycle operation delete Authoritative State,
 Manuscript Revisions, Proposals, or author-owned Artifact payloads. Only the
-separate author-owned Project Deletion Settlement in section 10 may begin
-whole-Scope deletion.
+author-owned Project delete in section 10 deletes a whole Scope.
 
 Generated Memory Payload Cleanup changes only a qualified historical revision's
 payload availability under section 2.10. It does not invoke or redefine
@@ -659,47 +656,16 @@ creates ambient payload access or an export/restore exception.
 
 ## 10. Explicit Project deletion lifecycle
 
-Retention never implicitly deletes a whole Project Scope. Only the Project
-Author may submit a Project Deletion Request. Its atomic admission immediately
-fences new AgentRuns, outbox dispatch, Context Assembly, Project Export,
-Project Restore, and outbound disclosure for that exact Scope. Existing work
-enters controlled cancellation or recovery; no deletion path treats a missing
-result as success or silently repeats an external effect.
-
-Project Deletion Settlement may commit only after every known in-flight
-operation has a durable settled result or an explicit OutcomeUnknown record.
-It fences future workers and makes the Scope logically unreadable,
-unexecutable, unexportable, and unrestorable. It retains only the minimum
-deletion decision, availability gap, lifecycle provenance, and known
-external-effect evidence needed to state what happened without reconstructing
-the deleted Project.
-
-Physical cleanup of online payloads, archives, and Recovery Copies follows the
-Retention Profile and ends with Physical Deletion Completion. Project Export
-and Project Restore never recreate a deleted Scope; a disaster-recovery path
-remains subject to Recovery Visibility Proof and must reapply its deletion
-lifecycle before any visibility.
-
-### 10.1 Deletion settlement, Tombstone, and purged-gap evidence
-
-Deletion has one monotonic semantic sequence, even if physical workers retry:
-
-| Phase | Required transition | Evidence that remains authoritative |
-| --- | --- | --- |
-| Request admitted | The Project Author’s exact command is admitted for the exact Scope; new Run, dispatch, disclosure, export, import, and restore work is fenced. | Admission, command idempotency, request identity, current worker fences, and the list of in-flight operations. |
-| Settlement committed | Every in-flight operation has a settled result or explicit `OutcomeUnknown`; the Scope becomes logically unreadable, unexecutable, unexportable, and unrestorable. | `project_tombstones` and `project_deletion_records` retain Scope/User identity, request and settlement identity, decision/profile revision, settlement time, lifecycle provenance, high-watermark/generation boundary, known purged gaps, and known external-effect evidence. |
-| Physical cleanup pending | Authorized online, archive, and Recovery Copy workers remove only the copies named by the settled Decision. A retry uses the same cleanup identity and cannot reopen the Scope. | Tombstone, deletion Decision, per-copy manifest/digest and cleanup status, pending recovery-copy rotation, and every gap needed to explain unavailable bytes. |
-| Physical Deletion Completion | For every StoryOS-controlled online, archive, and Recovery Copy of the erased payload, the authorized retention window has expired or the copy has been verifiably cleaned. An unexpired Recovery Copy without verified cleanup keeps the lifecycle in Physical cleanup pending; this does not assert deletion from an external destination or an already delivered Project Export. | Completion identity, scope of completed cleanup, remaining Tombstone/manifest/gap/provenance floor, and the settled external-effect uncertainty. |
-
-`project_tombstones` is a logical visibility fence, not proof that every byte
-has already been physically removed. A purged-gap record names the logical
-identity, source generation/position or manifest entry, digest when safe, the
-Decision and reason category, and whether the unavailable copy was compacted,
-redacted, tombstoned, or physically deleted. It never fabricates replacement
-content. The contract does not invent a legal or compliance retention policy;
-any such policy must be an explicitly named owner and Profile input. Until a
-named Profile and proof permit removal of the minimum deletion evidence, the
-Tombstone and gap remain queryable only through the safe lifecycle surface.
+Retention never deletes a whole Project Scope. Only the Project Author deletes
+a Project, with `deleteProject`
+([ADR 0120](../adr/0120-archive-a-project-with-a-flag-and-delete-it-with-all-its-rows-in-one-transaction.md)).
+One transaction removes each row of the Project Scope and the rows of its
+creation. It keeps no Tombstone and no deletion evidence. A Worker that holds
+work of the Project finds its row gone at its next fenced read and stops. A
+model request that the Worker already sent completes at the provider, and
+StoryOS drops its result. A Project Export file that the author downloaded
+stays with the author, and the daily dump of the personal instance keeps the
+Project for at most 14 days.
 
 ## 11. Audit inspection and history availability
 
@@ -765,7 +731,7 @@ identities, known gaps, lifecycle states, profiles, Seals, Fences, and
 idempotency outcomes; it rebuilds disposable projections and leaves unresolved
 Credential References Unbound. It never merges, overwrites, remaps identities,
 revives unavailable bytes, enables archived content as ordinary context, or
-restores a Project after Project Deletion Settlement.
+restores a deleted Project.
 
 ## 13. Boundaries preserved by compaction
 
@@ -866,7 +832,7 @@ later supplies executable fixtures, fault schedules, oracles, and evidence
 bundles for this semantic boundary. It must place faults before and after Run
 terminal settlement, root Mailbox Seal, Retention Decision, replay-generation
 and floor/Snapshot publication, raw payload cleanup, Redaction Decision,
-Project Deletion Settlement, archive-root proof, and Recovery Visibility Proof.
+Project delete, archive-root proof, and Recovery Visibility Proof.
 Positive traces cover normal replay, compaction, archive inspection, restore,
 deletion, and exact idempotent retry. Negative traces cover unsettled
 authority, unknown effects, stale cursors, wrong Scope, missing lifecycle

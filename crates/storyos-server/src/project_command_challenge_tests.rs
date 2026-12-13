@@ -82,10 +82,10 @@ async fn public_challenge_route_refuses_a_target_that_no_route_serves() {
             "storyos.command.updateContextControls.jcs.v1",
         ),
         (
-            "DELETE",
-            "/api/v1/projects/{project_id}",
-            "storyos.command.delete-project.request.v1",
-            "storyos.command.deleteProject.jcs.v1",
+            "POST",
+            "/api/v1/projects/{project_id}/imports",
+            "storyos.command.import-project-archive.request.v1",
+            "storyos.command.importProjectArchive.jcs.v1",
         ),
     ];
     for (method, route_template, command_schema, digest_profile) in targets {
