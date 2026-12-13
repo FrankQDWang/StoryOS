@@ -31,6 +31,7 @@ macro_rules! command_kinds {
 command_kinds! {
     CreateProject => "createProject",
     UpdateProject => "updateProject",
+    DeleteProject => "deleteProject",
     UpdateProjectAssistance => "updateProjectAssistance",
     UpdateProjectInstruction => "updateProjectInstruction",
     DeleteMemoryEntry => "deleteMemoryEntry",

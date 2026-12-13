@@ -1667,8 +1667,9 @@ meaning; Core and Artifact contracts own creative authority, Proposal, Draft,
 Receipt allocation, and Author Action meaning; the Editor Session contract owns
 browser journal/projection continuity; [Run Event, Mailbox, Snapshot,
 Retention, and Archival Semantics](run-event-mailbox-snapshot-retention-and-archival-semantics.md)
-owns retention duration, checkpoint policy, compaction, archival, tombstone
-and deletion settlement; and [Define Deterministic Verification and
+owns retention duration, checkpoint policy, compaction, archival, and
+tombstone; [ADR 0120](../adr/0120-archive-a-project-with-a-flag-and-delete-it-with-all-its-rows-in-one-transaction.md)
+owns the Project delete; and [Define Deterministic Verification and
 Failure-Recovery Gates](https://github.com/FrankQDWang/StoryOS/issues/60) owns
 executable fault schedules and acceptance gates. The performance report remains
 research input only. None of those owners may weaken the storage identity,

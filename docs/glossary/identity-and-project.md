@@ -37,7 +37,7 @@ A durable novel workspace identified by one `ProjectId` and owned by one User ac
 _Avoid_: Project directory, database, tenant, collaboration workspace
 
 **Archived Project**:
-A Project that the Project list of the home page shows only in its collapsed archived section. Its records and its behaviour do not change, and the Project Author can restore it to the list ([ADR 0120](../adr/0120-archive-a-project-with-a-flag-that-only-the-project-list-reads.md)).
+A Project that the Project list of the home page shows only in its collapsed archived section. Its records and its behaviour do not change, and the Project Author can restore it to the list ([ADR 0120](../adr/0120-archive-a-project-with-a-flag-and-delete-it-with-all-its-rows-in-one-transaction.md)).
 _Avoid_: Deleted Project, read-only Project, Project Export Archive, Project lifecycle state
 
 **Project Scope**:

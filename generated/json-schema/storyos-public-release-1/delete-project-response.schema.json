@@ -1,0 +1,88 @@
+{
+  "$defs": {
+    "DeleteProjectConflictReason": {
+      "enum": [
+        "stale_project_revision"
+      ],
+      "type": "string"
+    },
+    "DeleteProjectEffect": {
+      "description": "The effect of one delete. A delete removes the Receipt rows of the Project too, so the response has no Receipt,\nand a retry after a lost response gets the status 404.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "deleted",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "conflicted",
+              "type": "string"
+            },
+            "reason": {
+              "$ref": "#/$defs/DeleteProjectConflictReason"
+            }
+          },
+          "required": [
+            "kind",
+            "reason"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "ProjectScope": {
+      "additionalProperties": false,
+      "properties": {
+        "owner_user_id": {
+          "type": "string"
+        },
+        "project_id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "owner_user_id",
+        "project_id"
+      ],
+      "type": "object"
+    }
+  },
+  "$id": "storyos.command.delete-project.response.v1",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "correlation_id": {
+      "format": "uuid",
+      "type": "string"
+    },
+    "effect": {
+      "$ref": "#/$defs/DeleteProjectEffect"
+    },
+    "project_scope": {
+      "$ref": "#/$defs/ProjectScope"
+    },
+    "schema_id": {
+      "const": "storyos.command.delete-project.response.v1",
+      "type": "string"
+    }
+  },
+  "required": [
+    "schema_id",
+    "correlation_id",
+    "project_scope",
+    "effect"
+  ],
+  "title": "StoryOS Delete Project Response",
+  "type": "object"
+}

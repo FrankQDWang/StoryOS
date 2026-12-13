@@ -80,10 +80,6 @@ _Avoid_: Byte-identical redacted replay, tombstone-only assertion, cache resurre
 The lifecycle fact recorded only after every StoryOS-controlled online, archive, and Recovery Copy retention window authorized for an erased payload has expired or been verifiably cleaned. It does not claim deletion from an already delivered Project Export or external destination and never changes the earlier logical Redaction or Tombstone effect.
 _Avoid_: Immediate disk wipe claim, Provider erasure, logical redaction alone
 
-**Project Deletion Request**:
-The explicit author-owned command that begins deletion of one exact Project Scope, atomically preventing new Runs, outbox dispatch, Context Assembly, Export, Restore, and outbound disclosure while existing work enters controlled cancellation or recovery settlement. It is never inferred from a Retention Profile, archive threshold, or cache cleanup.
-_Avoid_: Automatic project expiry, table drop, bulk cache eviction, implicit account deletion
-
-**Project Deletion Settlement**:
-The immutable terminal lifecycle decision reached after a Project Deletion Request records every known in-flight operation as settled or OutcomeUnknown, fences future work, and makes the Project Scope logically unreadable, unexecutable, unexportable, and unrestorable. It starts physical cleanup under the Retention Profile and preserves only the minimum deletion, availability, and external-effect evidence until Physical Deletion Completion.
-_Avoid_: Immediate disk wipe, cancelled request, restored Project, forgotten external effect
+**Project Deletion**:
+The author-owned command that removes one exact Project Scope and all its rows in one transaction. It keeps no Tombstone and no deletion evidence, and a Worker that holds work of the Project stops at its next fenced read. It is never inferred from a Retention Profile, an archive threshold, or a cache cleanup.
+_Avoid_: Project Deletion Request, Project Deletion Settlement, Archived Project, automatic project expiry

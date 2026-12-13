@@ -1,3 +1,0 @@
-# Require Explicit Project Deletion Settlement
-
-A deletion of a whole Project goes only through an explicit Project Deletion Request of the author and a durable Project Deletion Settlement: the request blocks new work and disclosure at once, and the settlement records the outcomes of work in flight, fences later work, and makes the Scope unreadable and unrestorable before physical cleanup. Dropping the Project rows at once was rejected, because a durable Worker or outbox entry could still settle or send after the deletion, and a retention or capacity rule never deletes a whole Project, because a novel is author-owned creative state, not a cache. StoryOS has no Project deletion yet: no route serves `deleteProject`.

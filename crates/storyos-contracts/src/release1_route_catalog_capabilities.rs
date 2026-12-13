@@ -21,6 +21,7 @@ const CAPABILITIES: &[Capability] = &[
             "listProjects",
             "getProject",
             "updateProject",
+            "deleteProject",
             "getProjectAssistance",
             "updateProjectAssistance",
             "getProjectInstruction",

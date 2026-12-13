@@ -54,7 +54,9 @@ impl Owner {
             Self::Retention => {
                 "docs/foundation/run-event-mailbox-snapshot-retention-and-archival-semantics.md#10-explicit-project-deletion-lifecycle"
             }
-            Self::Deletion => "docs/adr/0011-require-explicit-project-deletion-settlement.md",
+            Self::Deletion => {
+                "docs/adr/0120-archive-a-project-with-a-flag-and-delete-it-with-all-its-rows-in-one-transaction.md"
+            }
             Self::Release => {
                 "docs/foundation/ai-independent-editor-first-release-baseline-and-handoff-criteria.md#3-complete-acceptance-journey"
             }
