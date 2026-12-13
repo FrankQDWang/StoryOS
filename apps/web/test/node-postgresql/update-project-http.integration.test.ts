@@ -82,12 +82,13 @@ test("updateProject archives and restores a Project that listProjects marks, and
     before, afterArchive, afterRestore: await listed(),
     effects: [archived, again, restored].map(({ response }) => response.effect.kind),
     replay: await archived.command.send(),
-    nullFlag: (await problemOf(project.send("updateProject", change(null, "3")))).status,
+    nullFlag: await problemOf(project.send("updateProject", change(null, "3")))
+      .then(({ status, code }) => ({ status, code })),
   }, {
     before: false, afterArchive: true, afterRestore: false,
     effects: ["authoritative_applied", "no_effect", "authoritative_applied"],
     replay: { response: archived.response, body: archived.body },
-    nullFlag: 400,
+    nullFlag: { status: 422, code: "invalid_request_shape" },
   });
 });
 
