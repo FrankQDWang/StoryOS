@@ -5,7 +5,7 @@ use storyos_application::{
     ProjectCommandEnvelope, ProjectCommandError, UpdateProjectInput, UpdateProjectSettlement,
 };
 use storyos_core::{
-    TransitionOutcome, UpdateProject as CoreUpdateProject, UpdateProjectApplied,
+    ProjectListing, TransitionOutcome, UpdateProject as CoreUpdateProject, UpdateProjectApplied,
     UpdateProjectRefusal, update_project as classify_update_project,
 };
 
@@ -52,7 +52,7 @@ impl ProjectCommand for UpdateProjectInput {
     ) -> Result<Classification<Self>, ProjectCommandError> {
         let row = client
             .query_one(
-                "SELECT title, revision::text FROM storyos.projects
+                "SELECT title, revision::text, archived FROM storyos.projects
                   WHERE owner_user_id = $1::text::uuid AND project_id = $2::text::uuid",
                 &[
                     &envelope.project_scope.owner_user_id.as_ref(),
@@ -69,6 +69,12 @@ impl ProjectCommand for UpdateProjectInput {
                 .map_err(unavailable)?,
             title: self.title.clone(),
             current_title: row.get(/*idx*/ 0),
+            listing: self.listing,
+            current_listing: if row.get(/*idx*/ 2) {
+                ProjectListing::Archived
+            } else {
+                ProjectListing::Listed
+            },
         });
         let outcome = match classified {
             TransitionOutcome::Applied(applied) => TransitionOutcome::Applied((applied, ())),
@@ -93,7 +99,7 @@ impl ProjectCommand for UpdateProjectInput {
         let updated = client
             .execute(
                 "UPDATE storyos.projects
-                    SET title = $3, revision = $4::text::bigint
+                    SET title = $3, revision = $4::text::bigint, archived = coalesce($6, archived)
                   WHERE owner_user_id = $1::text::uuid AND project_id = $2::text::uuid
                     AND revision = $5::text::bigint",
                 &[
@@ -102,6 +108,9 @@ impl ProjectCommand for UpdateProjectInput {
                     &applied.title,
                     &applied.revision.to_string(),
                     &self.expected_revision.to_string(),
+                    &self
+                        .listing
+                        .map(|listing| listing == ProjectListing::Archived),
                 ],
             )
             .await

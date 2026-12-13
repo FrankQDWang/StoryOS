@@ -22,7 +22,7 @@ impl ProjectLibrary for PostgresProjectReader {
             .map_err(read_error)?;
         let rows = transaction
             .query(
-                "SELECT project_id::text, title, current_chapter_id::text, revision::text
+                "SELECT project_id::text, title, current_chapter_id::text, revision::text, archived
                    FROM storyos.projects
                   WHERE owner_user_id = $1::text::uuid
                   ORDER BY project_id",
@@ -43,6 +43,7 @@ impl ProjectLibrary for PostgresProjectReader {
                     .parse()
                     .map_err(ProjectReadError::unavailable)?,
                 current_chapter_id: row.get::<_, Option<String>>(2).map(ChapterId::new),
+                archived: row.get(4),
             });
         }
         transaction.commit().await.map_err(read_error)?;

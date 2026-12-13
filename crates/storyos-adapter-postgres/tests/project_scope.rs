@@ -345,8 +345,8 @@ async fn user_level_list_is_isolated_from_exact_project_scope_reads() {
     });
     admin
         .execute(
-            "INSERT INTO storyos.projects (owner_user_id, project_id, title, current_chapter_id)
-             VALUES ($1::text::uuid, $2::text::uuid, 'Empty Novel', NULL)",
+            "INSERT INTO storyos.projects (owner_user_id, project_id, title, current_chapter_id, archived)
+             VALUES ($1::text::uuid, $2::text::uuid, 'Empty Novel', NULL, true)",
             &[&USER_A, &EMPTY_A],
         )
         .await
@@ -361,12 +361,14 @@ async fn user_level_list_is_isolated_from_exact_project_scope_reads() {
                 title: "Project A".to_owned(),
                 revision: 1,
                 current_chapter_id: Some(ChapterId::new(CHAPTER_A)),
+                archived: false,
             },
             ProjectListItem {
                 project_scope: ProjectScope::new(owner_a.clone(), ProjectId::new(EMPTY_A)),
                 title: "Empty Novel".to_owned(),
                 revision: 1,
                 current_chapter_id: None,
+                archived: true,
             },
         ]
     );
@@ -377,6 +379,7 @@ async fn user_level_list_is_isolated_from_exact_project_scope_reads() {
             title: "Project B secret".to_owned(),
             revision: 1,
             current_chapter_id: Some(ChapterId::new("018f0000-0000-7001-8000-000000000103")),
+            archived: false,
         }]
     );
     assert_eq!(

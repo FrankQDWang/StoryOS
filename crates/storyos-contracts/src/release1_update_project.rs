@@ -16,7 +16,7 @@ pub(super) const UPDATE_PROJECT: QueryOperation = QueryOperation {
     request_schema: UPDATE_PROJECT_REQUEST_SCHEMA_ID,
     response_schema: UPDATE_PROJECT_RESPONSE_SCHEMA_ID,
     responses: &[
-        (200, "Project renamed"),
+        (200, "Project renamed, archived, or restored"),
         (400, "Invalid request"),
         (401, "Authentication required"),
         (403, "Request origin refused"),
@@ -41,10 +41,24 @@ pub const UPDATE_PROJECT_METHOD: &str = UPDATE_PROJECT.method.as_str();
 #[serde(deny_unknown_fields)]
 pub struct UpdateProjectInput {
     pub title: String,
+    // `true` archives the Project and `false` restores it (ADR 0120). The field can be absent,
+    // but its value cannot be null.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "archived"
+    )]
+    #[schemars(with = "bool")]
+    #[ts(optional)]
+    pub archived: Option<bool>,
     pub expected_project_revision: String,
     pub client_contract_revision: String,
     pub security_policy_revision: String,
     pub correlation_id: String,
+}
+
+fn archived<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Option<bool>, D::Error> {
+    bool::deserialize(deserializer).map(Some)
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]

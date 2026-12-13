@@ -511,8 +511,8 @@ pub use update_plan::{
     run_plan, settle_plan_call,
 };
 pub use update_project::{
-    UpdateProject, UpdateProjectApplied, UpdateProjectConflict, UpdateProjectNoEffect,
-    UpdateProjectRefusal, UpdateProjectResult, update_project,
+    ProjectListing, UpdateProject, UpdateProjectApplied, UpdateProjectConflict,
+    UpdateProjectNoEffect, UpdateProjectRefusal, UpdateProjectResult, update_project,
 };
 pub use update_project_assistance::{
     AssistanceAvailability, AssistanceBindingPresence, UpdateProjectAssistance,

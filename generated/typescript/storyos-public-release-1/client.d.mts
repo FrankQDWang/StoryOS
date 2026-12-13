@@ -35,13 +35,13 @@ export type CreateProjectCommandChallengeRequest = { method: string, route_templ
 
 export type CreateProjectCommandChallengeResponse = { nonce: string, expires_at: string, limit_profile_revision: string, };
 
-export type ProjectListItem = { project_scope: ProjectScope, title: string, revision: string, open: ProjectOpenState, };
+export type ProjectListItem = { project_scope: ProjectScope, title: string, revision: string, open: ProjectOpenState, archived: boolean, };
 
 export type ListProjectsResponse = { schema_id: string, correlation_id: string, owner_user_id: string, projects: Array<ProjectListItem>, };
 
 export type GetProjectResponse = { schema_id: string, correlation_id: string, project_scope: ProjectScope, project: ControlledProject, };
 
-export type UpdateProjectInput = { title: string, expected_project_revision: string, client_contract_revision: string, security_policy_revision: string, correlation_id: string, };
+export type UpdateProjectInput = { title: string, archived?: boolean, expected_project_revision: string, client_contract_revision: string, security_policy_revision: string, correlation_id: string, };
 
 export type UpdateProjectRequest = { command_schema: string, update_project_input: UpdateProjectInput, };
 

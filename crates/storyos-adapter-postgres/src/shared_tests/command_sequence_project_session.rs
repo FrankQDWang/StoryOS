@@ -65,6 +65,7 @@ pub(crate) async fn update_project_call(
     let input = UpdateProjectInput {
         title: "Renamed".to_owned(),
         expected_revision: 1,
+        listing: None,
     };
     issued(store, &scope, base + 9, &UPDATE_PROJECT, input).await
 }

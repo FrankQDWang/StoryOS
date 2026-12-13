@@ -5,9 +5,10 @@ use storyos_application::{
     ProjectScope, UpdateProjectAssistanceInput, UpdateProjectInput, open_project_assistance,
 };
 use storyos_core::{
-    AssistanceAvailability, HOST_FAKE_TOOL_LOOP_REGISTRATION, ReasonCode, TransitionOutcome,
-    UpdateProjectApplied, UpdateProjectAssistanceApplied, UpdateProjectAssistanceConflict,
-    UpdateProjectAssistanceNoEffect, UpdateProjectConflict,
+    AssistanceAvailability, HOST_FAKE_TOOL_LOOP_REGISTRATION, ProjectListing, ReasonCode,
+    TransitionOutcome, UpdateProjectApplied, UpdateProjectAssistanceApplied,
+    UpdateProjectAssistanceConflict, UpdateProjectAssistanceNoEffect, UpdateProjectConflict,
+    UpdateProjectNoEffect,
 };
 use tokio_postgres::NoTls;
 
@@ -79,54 +80,89 @@ async fn rows_for_other_user(scope: &ProjectScope, table: &str) -> i64 {
 
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
-async fn update_project_renames_only_its_own_project() {
+async fn update_project_renames_archives_and_restores_only_its_own_project() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
     let scope = seed_project(&store, "9800").await;
+    let inputs = |changes: &[(&str, u64, Option<ProjectListing>)]| {
+        changes
+            .iter()
+            .map(|&(title, expected_revision, listing)| UpdateProjectInput {
+                title: title.to_owned(),
+                expected_revision,
+                listing,
+            })
+            .collect::<Vec<_>>()
+    };
+    let settle = async |store: &PostgresProjectReader, call: &CommandCall<UpdateProjectInput>| {
+        store.update_project(&call.envelope, &call.input).await
+    };
+    let stored = async || {
+        let row = admin
+            .query_one(
+                "SELECT title, revision::text, archived FROM storyos.projects
+                  WHERE project_id = $1::text::uuid",
+                &[&scope.project_id.as_ref()],
+            )
+            .await
+            .unwrap();
+        (
+            row.get::<_, String>(0),
+            row.get::<_, String>(1),
+            row.get::<_, bool>(2),
+        )
+    };
     let settled = settle_each(
         &store,
         &scope,
         &UPDATE_PROJECT,
         /*first_suffix*/ 0x9801,
-        [
-            ("Renamed Novel", 1),
-            ("Renamed Novel", 1),
-            ("Later Novel", 2),
-        ]
-        .map(|(title, expected_revision)| UpdateProjectInput {
-            title: title.to_owned(),
-            expected_revision,
-        })
-        .to_vec(),
-        async |store: &PostgresProjectReader, call: &CommandCall<UpdateProjectInput>| {
-            store.update_project(&call.envelope, &call.input).await
-        },
+        inputs(&[
+            ("Renamed Novel", 1, None),
+            ("Renamed Novel", 1, None),
+            ("Later Novel", 2, Some(ProjectListing::Archived)),
+            ("Later Novel", 3, Some(ProjectListing::Archived)),
+            ("Last Novel", 3, None),
+        ]),
+        settle,
     )
     .await;
+    let applied = |title: &str, revision| {
+        TransitionOutcome::Applied(UpdateProjectApplied {
+            title: title.to_owned(),
+            revision,
+        })
+    };
     assert_eq!(
         settled.iter().map(outcome).collect::<Vec<_>>(),
         vec![
-            TransitionOutcome::Applied(UpdateProjectApplied {
-                title: "Renamed Novel".to_owned(),
-                revision: 2,
-            }),
+            applied("Renamed Novel", 2),
             TransitionOutcome::Conflicted(UpdateProjectConflict::StaleProjectRevision),
-            TransitionOutcome::Applied(UpdateProjectApplied {
-                title: "Later Novel".to_owned(),
-                revision: 3,
-            }),
+            applied("Later Novel", 3),
+            TransitionOutcome::NoEffect(UpdateProjectNoEffect::TitleUnchanged),
+            applied("Last Novel", 4),
         ]
     );
-    let row = admin
-        .query_one(
-            "SELECT title, revision::text FROM storyos.projects WHERE project_id = $1::text::uuid",
-            &[&scope.project_id.as_ref()],
-        )
-        .await
-        .unwrap();
     assert_eq!(
-        (row.get::<_, String>(0), row.get::<_, String>(1)),
-        ("Later Novel".to_owned(), "3".to_owned())
+        stored().await,
+        ("Last Novel".to_owned(), "4".to_owned(), true)
+    );
+    let restored = settle_each(
+        &store,
+        &scope,
+        &UPDATE_PROJECT,
+        /*first_suffix*/ 0x9806,
+        inputs(&[("Last Novel", 4, Some(ProjectListing::Listed))]),
+        settle,
+    )
+    .await;
+    assert_eq!(
+        restored.iter().map(outcome).collect::<Vec<_>>(),
+        vec![applied("Last Novel", 5)]
+    );
+    assert_eq!(
+        stored().await,
+        ("Last Novel".to_owned(), "5".to_owned(), false)
     );
     assert_eq!(rows_for_other_user(&scope, "projects").await, 0);
 }

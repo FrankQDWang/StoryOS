@@ -65,6 +65,33 @@ test("updateProject applies, replays, refuses, and conflicts", async () => {
     ["authoritative_applied", "Ack Lost Novel"]);
 });
 
+test("updateProject archives and restores a Project that listProjects marks, and refuses a null archive flag", async () => {
+  const project = await createProject(server, { title: "Archive Novel" });
+  const change = (archived: boolean | null, expectedProjectRevision: string): CommandInput<"updateProject"> => ({
+    request: { command_schema: "storyos.command.update-project.request.v1",
+      update_project_input: { title: "Archive Novel", archived, expected_project_revision: expectedProjectRevision,
+        ...project.binding() } as CommandInput<"updateProject">["request"]["update_project_input"] } });
+  const listed = async () => (await listProjects({ baseUrl: project.baseUrl, fetchImpl: project.fetchImpl })).projects
+    .find((item) => item.project_scope.project_id === project.projectId)?.archived;
+  const before = await listed();
+  const archived = await project.send("updateProject", change(true, "1"));
+  const afterArchive = await listed();
+  const again = await project.send("updateProject", change(true, "2"));
+  const restored = await project.send("updateProject", change(false, "2"));
+  assert.deepEqual({
+    before, afterArchive, afterRestore: await listed(),
+    effects: [archived, again, restored].map(({ response }) => response.effect.kind),
+    replay: await archived.command.send(),
+    nullFlag: await problemOf(project.send("updateProject", change(null, "3")))
+      .then(({ status, code }) => ({ status, code })),
+  }, {
+    before: false, afterArchive: true, afterRestore: false,
+    effects: ["authoritative_applied", "no_effect", "authoritative_applied"],
+    replay: { response: archived.response, body: archived.body },
+    nullFlag: { status: 422, code: "invalid_request_shape" },
+  });
+});
+
 test("updateProject replays its first acknowledgements after later changes and a Server restart", async () => {
   const story = await createStory(server, { title: "Project Freeze Novel", chapters: ["Chapter A", "Chapter B"] });
   const [chapterA = "", chapterB = ""] = story.chapterIds;

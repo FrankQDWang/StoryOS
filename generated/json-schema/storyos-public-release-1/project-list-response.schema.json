@@ -3,6 +3,9 @@
     "ProjectListItem": {
       "additionalProperties": false,
       "properties": {
+        "archived": {
+          "type": "boolean"
+        },
         "open": {
           "$ref": "#/$defs/ProjectOpenState"
         },
@@ -23,7 +26,8 @@
         "project_scope",
         "title",
         "revision",
-        "open"
+        "open",
+        "archived"
       ],
       "type": "object"
     },

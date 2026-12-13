@@ -9,14 +9,7 @@ export {
 
 const inFlightRenames = new Map<string, CommandFlight>();
 
-function renameIdentity(options: {
-  projectId: string;
-  title: string;
-  expectedProjectRevision: string;
-}): string {
-  return `${options.projectId}\n${options.expectedProjectRevision}\n${options.title}`;
-}
-
+/** Renames one Project, or with `archived` also archives it (`true`) or restores it (`false`) (ADR 0120). */
 export async function renameOwnedProject(options: {
   baseUrl: string;
   fetchImpl: typeof fetch;
@@ -24,11 +17,12 @@ export async function renameOwnedProject(options: {
   projectId: string;
   title: string;
   expectedProjectRevision: string;
+  archived?: boolean;
 }): Promise<UpdateProjectResponse> {
   return sendOwnedCommand({
     ...options,
     flights: inFlightRenames,
-    identity: renameIdentity(options),
+    identity: `${options.projectId}\n${options.expectedProjectRevision}\n${options.title}\n${options.archived ?? ""}`,
     method: "PATCH",
     routeTemplate: "/api/v1/projects/{project_id}",
     name: "Update Project",
@@ -36,6 +30,7 @@ export async function renameOwnedProject(options: {
       command_schema: "storyos.command.update-project.request.v1",
       update_project_input: {
         title: options.title,
+        ...(options.archived === undefined ? {} : { archived: options.archived }),
         expected_project_revision: options.expectedProjectRevision,
         ...envelope,
       },

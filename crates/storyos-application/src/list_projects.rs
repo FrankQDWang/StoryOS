@@ -8,6 +8,7 @@ pub struct ProjectListItem {
     pub title: String,
     pub revision: u64,
     pub current_chapter_id: Option<ChapterId>,
+    pub archived: bool,
 }
 
 /// Reads the current User's Project library under trusted User-level isolation.

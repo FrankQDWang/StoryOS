@@ -36,6 +36,10 @@ _Avoid_: Separate AuthorId, display byline, collaborator, global author singleto
 A durable novel workspace identified by one `ProjectId` and owned by one User acting as its Project Author. Its identity is independent of filesystem path, database placement, deployment location, or display name; the current Foundation has no shared ownership or ownership transfer.
 _Avoid_: Project directory, database, tenant, collaboration workspace
 
+**Archived Project**:
+A Project that the Project list of the home page shows only in its collapsed archived section. Its records and its behaviour do not change, and the Project Author can restore it to the list ([ADR 0120](../adr/0120-archive-a-project-with-a-flag-that-only-the-project-list-reads.md)).
+_Avoid_: Deleted Project, read-only Project, Project Export Archive, Project lifecycle state
+
 **Project Scope**:
 The trusted pair `{ owner_user_id: UserId, project_id: ProjectId }` that identifies one Project and its sole Project Author. Every project-scoped operation, durable record, reference, index entry, cache key, context decision, and disclosure must bind this pair directly or through a currently validated Project reference; caller-supplied fields, a process-global current User, or ProjectId alone never establish access authority.
 _Avoid_: Tenant inferred from session, project path, unscoped global ID, client-asserted owner
