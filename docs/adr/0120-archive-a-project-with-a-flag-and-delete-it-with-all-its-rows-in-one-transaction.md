@@ -19,4 +19,5 @@ The author wants to hide test Projects from the home page and restore them later
 - `deleteProject` settles through no command sequence (an exception to ADR 0076) and writes no Receipt, because the delete removes the admission and Receipt rows of the Project. A retry after a lost response gets the status 404.
 - Only `storyos.delete_project()` can delete an Undo Acceptance Receipt, and the runtime role can only call that function. The function deletes only the Project of the Project Scope settings of its transaction.
 - A Worker that holds work of the deleted Project finds its row gone at its next fenced read and stops.
+- The delete time grows faster than the size of the Project, because 78 foreign keys have no index that starts with their columns (on synthetic Projects: 0.80 s for 27,945 rows, 7.2 s for 177,805 rows, and 26.6 s for 355,605 rows, against the `statement_timeout` of 120 s of the hosted database), and an index for each of those foreign keys is the fix when a Project nears that limit.
 - The daily dump of the personal instance keeps a deleted Project for at most 14 days, and a restore of an earlier dump brings it back.
