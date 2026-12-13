@@ -62,7 +62,7 @@ import {
   historicalAcknowledgementUnavailable,
 } from "./historical-acknowledgement.ts";
 import { renameOwnedProject } from "./rename-project.ts";
-import { confirmProjectDeleted, projectGone, removeProjectCopies, sweepProjectCopies } from "./delete-project.ts";
+import { confirmProjectDeleted, removeProjectCopies, sweepProjectCopies } from "./delete-project.ts";
 import { ProjectDeleteDialog } from "./project-delete-dialog.tsx";
 import { isProjectDeleted, onProjectDeleted } from "./project-deleted.ts";
 import { SkippedCurrentChapterError, UnknownCurrentChapterResultError, setOwnedCurrentChapter }
@@ -650,13 +650,7 @@ function ProjectEditorView({
           await writing.whenIdle();
         }
       };
-      const read = check().catch((error: unknown) => {
-        // The Chapter read of the return is also the check for a delete in another browser (ADR 0120).
-        if (projectGone(error)) {
-          void confirmProjectDeleted({ baseUrl, fetchImpl, scope: state.project.project_scope }).catch(() => {});
-        }
-        return undefined;
-      });
+      const read = check().catch(() => undefined);
       frontReadRef.current = read;
       void read.then((chapter) => {
         frontReadRef.current = undefined;
@@ -1908,11 +1902,9 @@ function Stage1View({
     || current.kind === "project-settings-ready" ? current.project.project_scope : undefined;
   useEffect(() => {
     if (openScope === undefined) return undefined;
-    // Another browser can delete the Project. At a return to the front, a writing workspace with a writing controller
-    // reads its Chapter, and the other views, also a read-only recovery, read the Project list.
-    const reads = current.kind === "project-ready" && current.editor.kind === "editor-ready";
+    // Another browser can delete the Project, so each return to the front reads the Project list one time.
     const front = () => {
-      if (document.visibilityState !== "visible" || reads) return;
+      if (document.visibilityState !== "visible") return;
       void confirmProjectDeleted({ baseUrl, fetchImpl, scope: openScope }).catch(() => {});
     };
     document.addEventListener("visibilitychange", front);
@@ -1924,7 +1916,7 @@ function Stage1View({
     if (isProjectDeleted(openScope.project_id)) shut();
     const stop = onProjectDeleted((projectId) => { if (projectId === openScope.project_id) shut(); });
     return () => { document.removeEventListener("visibilitychange", front); stop(); };
-  }, [openScope?.owner_user_id, openScope?.project_id, current, baseUrl, fetchImpl]);
+  }, [openScope?.owner_user_id, openScope?.project_id, baseUrl, fetchImpl]);
   useEffect(() => { setBootState(deleted ? "project-deleted" : current.kind); }, [current, deleted, setBootState]);
   // A Project that the home page opens or creates is at its address, so a reload keeps it. Each address has its own
   // page, so a move in the browser history loads the page of the new address.

@@ -19,7 +19,7 @@ import { selectionReferencesKey } from "./selection-reference-draft.ts";
 const inFlightDeletes = new Map<string, CommandFlight>();
 
 /** The answer 404 `resource_unavailable`: the Project is not there for this author. */
-export function projectGone(error: unknown): boolean {
+function projectGone(error: unknown): boolean {
   if (!(error instanceof StoryOSProtocolError) || error.status !== 404) return false;
   try {
     return (JSON.parse(String(error.responseBody)) as { code?: unknown }).code === "resource_unavailable";

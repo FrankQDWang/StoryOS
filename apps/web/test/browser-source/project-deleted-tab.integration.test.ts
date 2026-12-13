@@ -4,15 +4,13 @@ import type { CancelAgentRunRequest } from "../../../../generated/typescript/sto
 import { keepEffort } from "../../src/reasoning-effort-choice.ts";
 import { saveRunControl } from "../../src/run-control-intent.ts";
 import { ACTIVITY, openWorkspace, useArrivalWorkspace } from "./chapter-arrival-harness.ts";
-import { CHAPTER, OWNER, PROJECT, deleteJournal } from "./scenario.ts";
+import { OWNER, PROJECT, deleteJournal } from "./scenario.ts";
 
 // #2225: an open tab of a Project that is deleted elsewhere shows 此项目已删除 with a link to the home page, closes its
 // Local Edit Journal, and removes its storage keys of the Project (ADR 0120).
 
 useArrivalWorkspace();
 
-const LIST = "GET /api/v1/projects";
-const CHAPTER_READ = `GET /api/v1/projects/${PROJECT}/chapters/${CHAPTER}`;
 const PROSE_KEY = `prose_request:${OWNER}:${PROJECT}`;
 
 async function openTab(prepare?: Parameters<typeof openWorkspace>[0]) {
@@ -61,25 +59,23 @@ it("stores no copy of the deleted Project for an answer that comes after the del
     effort: localStorage.getItem(`reasoning_effort:${OWNER}:${PROJECT}`) }).toEqual({ runControl: null, effort: null });
 });
 
-it("shows 此项目已删除 when the Chapter read at the return to the front gets 404 and the list does not name the Project",
-  async () => {
+it("shows 此项目已删除 at the return to the front when the list does not name the Project", async () => {
   const { shown, server } = await openTab();
   server.deleted = true;
   toFront();
   await expect.poll(shown).toEqual(DELETED);
 });
 
-it("reads no Project list at the return to the front when the Chapter read has an answer", async () => {
-  const { shown, server } = await openTab();
-  const reads = () => server.answered.filter((name) => name === CHAPTER_READ).length;
-  const lists = () => server.requests.filter((name) => name === LIST).length;
-  const chapterReads = reads();
-  const listReads = lists();
+it("shows 此项目已删除 at the return to the front also while an unsent edit waits for its outcome", async () => {
+  // The Chapter check of the return does not run while an edit is unsettled, and the list check still runs.
+  const { shown, server, typeAtEnd, saveState } = await openTab((fake) => {
+    Object.assign(fake, { sessionBases: true, acceptEdits: true, reconfirmEdits: true });
+  });
+  await typeAtEnd("!");
+  await expect.poll(saveState, { timeout: 10_000 }).toBe("needs_attention");
+  server.deleted = true;
   toFront();
-  await expect.poll(reads).toBe(chapterReads + 1);
-  // No request and no change follow a Chapter read with an answer, so the test waits a short time for a wrong one.
-  await new Promise((resolve) => { setTimeout(resolve, 100); });
-  expect({ shown: shown(), lists: lists() }).toEqual({ shown: OPEN, lists: listReads });
+  await expect.poll(shown).toEqual(DELETED);
 });
 
 it("shows 此项目已删除 after a 404 of the Activity stream when the list does not name the Project", async () => {
