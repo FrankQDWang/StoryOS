@@ -1743,22 +1743,24 @@ function ProtectedReadyView({
       setOpening(false);
     });
   };
-  useEffect(() => {
+  // Two list reads can answer in the other order. The page shows an answer only when its read started after the read
+  // of the shown list, so an older answer does not show an archived Project in the list again.
+  const lastRead = useRef(0);
+  const shownRead = useRef(0);
+  const readLibrary = (failed: () => void) => {
+    const read = ++lastRead.current;
     void listProjects({ baseUrl, fetchImpl })
       .then((response) => {
+        if (read < shownRead.current) return;
+        shownRead.current = read;
         setLibrary(response.projects);
       })
-      .catch(() => {
-        setLibrary([]);
-      });
-  }, [baseUrl, fetchImpl]);
-  const refreshLibrary = () => {
-    void listProjects({ baseUrl, fetchImpl })
-      .then((response) => {
-        setLibrary(response.projects);
-      })
-      .catch(() => {});
+      .catch(failed);
   };
+  useEffect(() => {
+    readLibrary(() => { setLibrary([]); });
+  }, [baseUrl, fetchImpl]);
+  const refreshLibrary = () => { readLibrary(() => {}); };
   const listed = library?.filter((item) => !item.archived) ?? [];
   const archived = library?.filter((item) => item.archived) ?? [];
   return (
