@@ -964,9 +964,10 @@ function pendingProjectionFromSnapshot(
       }
     }
   }
-  // A record that follows a group stays active until its own group settles.
+  // A record that follows a group stays active on its Chapter until its own group settles.
   const activeRecords = snapshot.records.filter((record) =>
-    (record.follows_submission_group !== undefined || recordTargetsCurrentBase(record, base))
+    (record.follows_submission_group !== undefined && record.chapter_object_id === base.chapter_id
+      || recordTargetsCurrentBase(record, base))
     && !resolvedSequences.has(record.local_intent_sequence));
   const unboundFollower = activeRecords.some((record) => !snapshot.covered.has(record.local_intent_sequence)
     && followerIsUnbound(record, snapshot, base));
