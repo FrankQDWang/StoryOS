@@ -74,7 +74,7 @@ export function createPausedDigestCrypto(cryptoImpl: Crypto) {
  * Other digests run at once. `count` gives the number of digests.
  */
 export function createPausableDigestCrypto(cryptoImpl: Crypto) {
-  let pause: { skip: number; reached: () => void; release: Promise<void> } | undefined;
+  let pause: { after: number; reached: () => void; release: Promise<void> } | undefined;
   let failure = false;
   let count = 0;
   const digest: SubtleCrypto["digest"] = async (algorithm, data) => {
@@ -84,7 +84,7 @@ export function createPausableDigestCrypto(cryptoImpl: Crypto) {
       throw new Error("digest failed");
     }
     const current = pause;
-    if (current !== undefined && current.skip > 0) current.skip -= 1;
+    if (current !== undefined && current.after > 0) current.after -= 1;
     else if (current !== undefined) {
       pause = undefined;
       current.reached();
@@ -95,12 +95,12 @@ export function createPausableDigestCrypto(cryptoImpl: Crypto) {
   return {
     cryptoImpl: withDigest(cryptoImpl, digest),
     count: () => count,
-    /** Holds the digest after the next `skip` digests. */
-    pauseNext(skip = 0) {
+    /** Holds the digest that comes after the next `after` digests. */
+    pauseNext(after = 0) {
       let reached!: () => void;
       let release!: () => void;
       const reachedDigest = new Promise<void>((resolve) => { reached = resolve; });
-      pause = { skip, reached, release: new Promise<void>((resolve) => { release = resolve; }) };
+      pause = { after, reached, release: new Promise<void>((resolve) => { release = resolve; }) };
       return { reached: reachedDigest, release };
     },
     failNext() { failure = true; },
