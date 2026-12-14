@@ -69,6 +69,30 @@ export function createPausedDigestCrypto(cryptoImpl: Crypto) {
   return { cryptoImpl: withDigest(cryptoImpl, digest), reached, release: releaseDigest };
 }
 
+/** A crypto whose `pauseNext` holds the next digest until its release. Other digests run at once. */
+export function createPausableDigestCrypto(cryptoImpl: Crypto) {
+  let pause: { reached: () => void; release: Promise<void> } | undefined;
+  const digest: SubtleCrypto["digest"] = async (algorithm, data) => {
+    const current = pause;
+    pause = undefined;
+    if (current !== undefined) {
+      current.reached();
+      await current.release;
+    }
+    return cryptoImpl.subtle.digest(algorithm, data);
+  };
+  return {
+    cryptoImpl: withDigest(cryptoImpl, digest),
+    pauseNext() {
+      let reached!: () => void;
+      let release!: () => void;
+      const reachedDigest = new Promise<void>((resolve) => { reached = resolve; });
+      pause = { reached, release: new Promise<void>((resolve) => { release = resolve; }) };
+      return { reached: reachedDigest, release };
+    },
+  };
+}
+
 export function withDigestBudget(cryptoImpl: Crypto, remaining: number): Crypto {
   const digest: SubtleCrypto["digest"] = async (algorithm, data) => {
     if (remaining === 0) {

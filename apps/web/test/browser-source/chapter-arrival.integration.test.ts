@@ -2073,6 +2073,60 @@ it("asks before the tab unloads while Arrival Input exists, and does not ask wit
     .toEqual({ opened: false, arriving: false, typed: true, handOver: true, saved: false });
 });
 
+/**
+ * Holds the `intents` store of the Journal in a readwrite transaction of a second connection, so no Journal append can
+ * end. `count` gives the record count that the held transaction read last.
+ */
+async function holdJournalIntents(name: string) {
+  const database = await new Promise<IDBDatabase>((resolve, reject) => {
+    const request = indexedDB.open(name);
+    request.onsuccess = () => { resolve(request.result); };
+    request.onerror = () => { reject(request.error ?? new Error("no Journal")); };
+  });
+  const transaction = database.transaction("intents", "readwrite");
+  const store = transaction.objectStore("intents");
+  let held = true;
+  let count: number | undefined;
+  // A transaction with no open request commits, so the hold keeps one read open until the release.
+  const keep = () => {
+    const request = store.count();
+    request.onsuccess = () => {
+      count = request.result;
+      if (held) keep();
+    };
+  };
+  keep();
+  const ended = new Promise<void>((resolve) => { transaction.oncomplete = () => { resolve(); }; });
+  return {
+    count: () => count,
+    async release() {
+      if (!held) return;
+      held = false;
+      await ended;
+      database.close();
+    },
+  };
+}
+
+it("asks before the tab unloads while the Journal append of a captured input did not end, and not after it", async () => {
+  const workspace = await openWorkspace();
+  workspace.stopIdle();
+  const opened = leavePrompt();
+  const hold = await holdJournalIntents(workspace.journal);
+  let appending: boolean;
+  let heldRecords: number | undefined;
+  try {
+    await workspace.typeAtEnd("?");
+    appending = leavePrompt();
+    heldRecords = hold.count();
+  } finally {
+    await hold.release();
+  }
+  await expect.poll(async () => (await journalRecords(workspace.journal)).intents?.length).toBe(1);
+  await expect.poll(leavePrompt).toBe(false);
+  expect({ opened, appending, heldRecords }).toEqual({ opened: false, appending: true, heldRecords: 0 });
+});
+
 it.each([
   // No command of Chapter B goes out, and the command of Chapter C expects Chapter A.
   { order: "before the command of Chapter B goes out", hold: READ_B, steps: [READ_B, READ_C, CHALLENGE, SWITCH],

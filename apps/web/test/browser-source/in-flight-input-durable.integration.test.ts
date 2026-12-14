@@ -1,10 +1,12 @@
 import { afterAll, expect, it } from "vitest";
 
 import type { InputOrigin, PendingEditProjection } from "../../src/editor-types.ts";
-import { rebuildPendingProjection } from "../../src/local-edit-journal.ts";
-import { FIRST_APPEND_EDIT } from "./local-edit-journal-append-fixture.ts";
+import { candidateTextsFromJournal, rebuildPendingProjection } from "../../src/local-edit-journal.ts";
+import { FIRST_APPEND_EDIT, createPausableDigestCrypto } from "./local-edit-journal-append-fixture.ts";
 import { REVISION } from "./scenario.ts";
-import { ACTIVE_SESSION_KEY, T0, openWaitEditor, typed } from "./wait-editor.ts";
+import {
+  ACTIVE_SESSION_KEY, CANDIDATE_REVISION, OPERATION, PROPOSAL, T0, candidateTyped, openWaitEditor, typed,
+} from "./wait-editor.ts";
 
 type WaitEditor = Awaited<ReturnType<typeof openWaitEditor>>;
 
@@ -22,6 +24,16 @@ async function reopenedProjection(editor: WaitEditor): Promise<PendingEditProjec
   }
 }
 
+/** The candidate text that a second open of the workspace shows. */
+async function reopenedCandidate(editor: WaitEditor): Promise<string | undefined> {
+  const reopened = await editor.open();
+  try {
+    return new Map(await candidateTextsFromJournal(reopened)).get(`${PROPOSAL}:${OPERATION}`)?.text;
+  } finally {
+    reopened.database.close();
+  }
+}
+
 /** Fires the idle timers until the editor saved each input, as the time of a pause does. */
 async function saveAll(editor: WaitEditor) {
   for (let round = 0; round < 4 && editor.writing.snapshot().projection.save_state !== "saved"; round += 1) {
@@ -32,7 +44,16 @@ async function saveAll(editor: WaitEditor) {
 const HELD_REQUESTS = [
   { request: "Command Challenge", gate: "challengeGate" },
   { request: "Author Edit", gate: "authorEditGate" },
+  { request: "Editor Session", gate: "sessionReadGate" },
 ] as const;
+type Gate = (typeof HELD_REQUESTS)[number]["gate"];
+
+/** True when the held request of `gate` reached the Server. */
+function reached(editor: WaitEditor, gate: Gate): boolean {
+  if (gate === "challengeGate") return editor.challengeKeys.length === 1;
+  if (gate === "authorEditGate") return editor.authorEdits.length === 1;
+  return editor.sessionReads() === 1;
+}
 const SECOND_INPUTS: { input: string; origin: InputOrigin; text: string }[] = [
   { input: "typing", origin: "typing", text: "乙" },
   { input: "a composition confirmation", origin: "composition_confirmation", text: "乙" },
@@ -44,18 +65,22 @@ it.each(HELD_REQUESTS.flatMap((held) => SECOND_INPUTS.map((input) => ({ ...held,
   async ({ gate, origin, text }) => {
     let release!: () => void;
     const held = new Promise<void>((resolve) => { release = resolve; });
-    const editor = await openWaitEditor({ firstResult: "applied", times: [T0, T0 + 1], rateLimit: false,
-      ...(gate === "challengeGate" ? { challengeGate: held } : { authorEditGate: held }) });
+    const editor = await openWaitEditor({ firstResult: "applied", times: [T0, T0 + 1], rateLimit: false, [gate]: held });
     try {
       editor.writing.capture(FIRST_APPEND_EDIT, "typing");
       const flushed = editor.writing.flush();
-      await expect.poll(() => gate === "challengeGate" ? editor.challengeKeys.length : editor.authorEdits.length)
-        .toBe(1);
+      await expect.poll(() => reached(editor, gate)).toBe(true);
       editor.writing.capture(typed("Base!", text), origin);
 
-      // Before the release, a second open of the workspace has the two inputs.
-      await expect.poll(() => reopenedProjection(editor), { timeout: 2_000 })
+      // Before the release, a second open of the workspace has the two inputs, and no second request went out.
+      // During the Editor Session read, the fake Server already has the new head, so a second open finds the Journal
+      // behind the Server. There the test reads the Journal of the same workspace.
+      await expect.poll(() => gate === "sessionReadGate" ? rebuildPendingProjection(editor.workspace)
+        : reopenedProjection(editor), { timeout: 2_000 })
         .toEqual(expect.objectContaining({ body: `Base!${text}`, save_state: "saving", unsettled_intent_count: 2 }));
+      expect({ challenges: editor.challengeKeys.length, authorEdits: editor.authorEdits.length })
+        .toEqual({ challenges: 1, authorEdits: gate === "challengeGate" ? 0 : 1 });
+      expect(editor.writing.snapshot().projection.save_state).toBe("saving");
 
       release();
       await flushed;
@@ -75,3 +100,92 @@ it.each(HELD_REQUESTS.flatMap((held) => SECOND_INPUTS.map((input) => ({ ...held,
       await editor.close();
     }
   });
+
+it.each(HELD_REQUESTS.slice(0, 2))("puts candidate input into the Journal while the $request request of the "
+  + "candidate is held, and sends it one time against the new Proposal Revision", async ({ gate }) => {
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  const editor = await openWaitEditor({ firstResult: "applied", times: [T0, T0 + 1], rateLimit: false, [gate]: held });
+  try {
+    editor.writing.capture(candidateTyped("Candidate", "!"), "typing");
+    const flushed = editor.writing.flush();
+    await expect.poll(() => reached(editor, gate)).toBe(true);
+    editor.writing.capture(candidateTyped("Candidate!", "?"), "typing");
+
+    await expect.poll(() => reopenedCandidate(editor), { timeout: 2_000 }).toBe("Candidate!?");
+    expect(editor.authorEdits.length).toBe(gate === "challengeGate" ? 0 : 1);
+
+    release();
+    await flushed;
+    await saveAll(editor);
+    const revised = "018f0000-0000-7001-8000-00000000b101";
+    expect({ failures: editor.failures, saveState: editor.writing.snapshot().projection.save_state,
+      targets: editor.authorEdits.map(({ target, heads }) => ({ target, heads })) })
+      .toEqual({ failures: [], saveState: "saved", targets: [
+        { target: CANDIDATE_REVISION, heads: [CANDIDATE_REVISION] }, { target: revised, heads: [revised] }] });
+  } finally {
+    await editor.close();
+  }
+});
+
+// Each Journal step of a submission waits for an append that started before it, so the append finds the Journal as
+// it read it. The test holds the append after its Journal read, then lets the step of the submission run.
+const ORDER_STEPS = [
+  { step: "the commit of the transport send", gate: "challengeGate", candidate: false,
+    result: "applied" },
+  { step: "an applied settlement", gate: "authorEditGate", candidate: false,
+    result: "applied" },
+  { step: "a proposal_revised settlement", gate: "authorEditGate", candidate: true,
+    result: "applied" },
+  { step: "a conflicted settlement", gate: "authorEditGate", candidate: false, result: "conflicted" },
+] as const;
+
+it.each(ORDER_STEPS)("keeps an append that started first before $step", async ({ gate, candidate, result }) => {
+  const digests = createPausableDigestCrypto(crypto);
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  const editor = await openWaitEditor({ firstResult: result, times: [T0, T0 + 1], rateLimit: false,
+    cryptoImpl: digests.cryptoImpl, [gate]: held });
+  try {
+    editor.writing.capture(candidate ? candidateTyped("Candidate", "!") : FIRST_APPEND_EDIT, "typing");
+    const flushed = editor.writing.flush();
+    await expect.poll(() => reached(editor, gate)).toBe(true);
+    const append = digests.pauseNext();
+    editor.writing.capture(candidate ? candidateTyped("Candidate!", "?") : typed("Base!", "乙"), "typing");
+    await append.reached;
+    release();
+    // With no order, the step of the submission writes the Journal in this time.
+    await new Promise((resolve) => { setTimeout(resolve, 300); });
+    append.release();
+    await flushed;
+    await editor.writing.whenIdle();
+    expect({ failures: editor.failures.map(String), unjournaled: editor.writing.hasUnjournaledInput() })
+      .toEqual({ failures: result === "conflicted" ? ["Error: Author Edit requires attention"] : [],
+        unjournaled: false });
+  } finally {
+    await editor.close();
+  }
+});
+
+it("keeps the input of a held request in the Journal when the controller closes, and the group settles", async () => {
+  let release!: () => void;
+  const authorEditGate = new Promise<void>((resolve) => { release = resolve; });
+  const editor = await openWaitEditor({ firstResult: "applied", times: [T0, T0 + 1], rateLimit: false, authorEditGate });
+  try {
+    editor.writing.capture(FIRST_APPEND_EDIT, "typing");
+    void editor.writing.flush();
+    await expect.poll(() => reached(editor, "authorEditGate")).toBe(true);
+    editor.writing.capture(typed("Base!", "乙"), "typing");
+    await expect.poll(() => editor.writing.hasUnjournaledInput()).toBe(false);
+    editor.writing.close();
+    release();
+    // The Journal steps of the request still run after the close: the group settles, and the input follows it.
+    // The fake Server opens a session on the first base only, so the test reads the Journal of the same workspace.
+    await expect.poll(() => rebuildPendingProjection(editor.workspace), { timeout: 2_000 })
+      .toEqual(expect.objectContaining({ body: "Base!乙", save_state: "saving", unsettled_intent_count: 1,
+        authoritative_revision_id: "018f0000-0000-7001-8000-00000000a101" }));
+    expect({ failures: editor.failures, authorEdits: editor.authorEdits.length }).toEqual({ failures: [], authorEdits: 1 });
+  } finally {
+    await editor.close();
+  }
+});

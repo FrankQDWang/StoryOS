@@ -1229,14 +1229,17 @@ function ProjectEditorView({
   const hasArrivalInput = input?.hasInput() === true || handOver !== undefined;
   const shownSaveState = hasArrivalInput ? "saving" : saveState;
   useEffect(() => {
-    if (!hasArrivalInput) return;
+    if (!hasArrivalInput && writing === undefined) return;
     const prompt = (event: BeforeUnloadEvent) => {
+      // The tab also asks while a captured input is not in the Local Edit Journal. The listener reads the controller
+      // when the event comes, because an append ends without a render.
+      if (!hasArrivalInput && writing?.hasUnjournaledInput() !== true) return;
       event.preventDefault();
       event.returnValue = "";
     };
     globalThis.addEventListener("beforeunload", prompt);
     return () => { globalThis.removeEventListener("beforeunload", prompt); };
-  }, [hasArrivalInput]);
+  }, [hasArrivalInput, writing]);
   const selectedChapterId = selectedChapter.chapter.chapter_id;
   // A message to the assistant targets the Current Chapter, so the author cannot send one during the arrival.
   const sendable = selectedChapterId === currentChapterId && !readOnly && !resultUnknown && arrival === undefined

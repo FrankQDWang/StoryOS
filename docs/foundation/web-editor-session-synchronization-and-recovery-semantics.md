@@ -386,8 +386,9 @@ it follows the unsettled group G. Its base fields then record the projection bas
 at append time, and they are not its submission binding. Its submission binds the
 installed base Snapshot and the authoritative heads of G when G applies.
 
-The editor writes such a record for input during a Challenge wait or an unknown
-outcome (ADR 0065). The binding names the latest group.
+The editor writes such a record for input during the request of a group, a
+Challenge wait, or an unknown outcome (ADR 0065, section 5.3). The binding names
+the latest group.
 
 Take the group that covers the
 record just before a run of these records. The run binds the installed base of
@@ -1426,18 +1427,24 @@ dependent group until its current bindings are explicitly rebuilt.
 The queues of two Editor Sessions do not wait for each other. The Revision
 and head compares of section 2.2 decide which of their commands apply.
 
-While an Author Edit of one Proposal candidate is in progress, the controller
-holds later input in that candidate in memory. When the earlier edit settles
-as `proposal_revised`, the controller journals the held input against the new
-Proposal Revision. After any other result, the save state is `needs_attention`
-and the Journal refuses appends. The controller then keeps the held input in
-memory and does not submit it. A crash or a reload can lose held input of at
-most one candidate round trip.
-
-During a Challenge wait or an unknown outcome, input enters the Journal at once
+The wait for the answer of a request does not delay the Journal append of a
+captured input. While the request of a frozen group is in flight, during a
+Challenge wait, and during an unknown outcome, input enters the Journal at once
 as records that follow the frozen group (section 3.2). The wait does not hold the
-queue. Each later run freezes only after the group before it applies, so the
-groups submit in strict intent order.
+queue. The frozen group and its idempotency key do not change. Each later run
+freezes only after the group before it settles, so the groups submit in strict
+intent order. Input in a Proposal candidate follows the same rule. When the
+group of the candidate settles as `proposal_revised`, its records go to the
+Server against the new Proposal Revision. After any other result, the save state
+is `needs_attention`, and the records stay in the Journal and are not sent.
+
+Each Journal step of a submission (the freeze, the commit of the transport send,
+the record of an unknown outcome, each settlement, and the projection reads) and
+each append run in one order, so an append finds the Journal as it read it.
+The input bound of 240 units counts input that is not in the Journal and the
+records that follow a group. It does not count a group whose request is in
+flight. While the Journal append of a captured input did not end, the tab asks
+before it unloads.
 
 This serial browser admission order prevents dependent edits from overtaking
 one another but is not Project authority order. An `ApplyAuthorEdit`

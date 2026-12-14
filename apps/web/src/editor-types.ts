@@ -221,6 +221,12 @@ export interface PendingEditProjection {
   author_undo_frontier_sequence?: string;
 }
 
+/**
+ * Runs one Journal step of a submission in the order of the Journal appends, and gives its result. The network waits of
+ * the submission stay outside the steps, so input during a request enters the Journal at once.
+ */
+export type JournalTurn = <Result>(step: () => Promise<Result>) => Promise<Result>;
+
 export interface EditorWorkspace {
   database: IDBDatabase;
   partition: JournalPartition;

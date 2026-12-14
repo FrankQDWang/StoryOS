@@ -68,12 +68,17 @@ export async function openWaitEditor(options: {
   /** Holds the answer of the first Author Edit Challenge until it resolves. */
   challengeGate?: Promise<void>;
   authorEditGate?: Promise<void>;
+  /** Holds the Editor Session read after the first Author Edit until it resolves. */
+  sessionReadGate?: Promise<void>;
+  /** The crypto of the writing controller. */
+  cryptoImpl?: Crypto;
 }) {
   const scenario = createBrowserScenario();
   let head = REVISION;
   let body = scenario.session.base_snapshot.materialized_revision.body;
   let canonicalSession: GetEditorSessionResponse = { ...scenario.session, schema_id: "storyos.query.editor-session.response.v2" };
   const challengeKeys: string[] = [];
+  let sessionReads = 0;
   const authorEdits: Array<{ key: string; expected: unknown; units: number; target?: unknown; heads?: unknown }> = [];
   let digest: DigestValue | undefined;
   const fetchImpl: typeof fetch = async (input, init) => {
@@ -94,7 +99,14 @@ export async function openWaitEditor(options: {
         limit_profile_revision: "storyos.foundation.absolute.v1" });
     }
     if (path.endsWith("/editor-sessions")) return jsonResponse(scenario.session);
-    if (path.endsWith(`/editor-sessions/${SESSION}`)) return jsonResponse(canonicalSession);
+    if (path.endsWith(`/editor-sessions/${SESSION}`)) {
+      const session = canonicalSession;
+      if (authorEdits.length > 0) {
+        sessionReads += 1;
+        if (sessionReads === 1) await options.sessionReadGate;
+      }
+      return jsonResponse(session);
+    }
     if (path.endsWith("/manuscript/author-edits") && digest !== undefined) {
       const request = requireRequestBody(init);
       const key = requestHeaders(init).get("idempotency-key") ?? "";
@@ -170,13 +182,15 @@ export async function openWaitEditor(options: {
   const failures: unknown[] = [];
   const times = [...options.times];
   const controller = (target: typeof workspace) => createEditorSessionWritingController({ workspace: target,
-    baseUrl: location.origin, fetchImpl, onFailure: (error) => { failures.push(error); },
+    baseUrl: location.origin, fetchImpl, ...(options.cryptoImpl === undefined ? {} : { cryptoImpl: options.cryptoImpl }),
+    onFailure: (error) => { failures.push(error); },
     now: () => times.length > 1 ? times.shift()! : times[0]!,
     setTimeoutImpl: (callback, timeout) => timers.push({ callback, timeout, cleared: false }) - 1,
     clearTimeoutImpl: (timer) => { if (typeof timer === "number" && timers[timer]) timers[timer].cleared = true; } });
   const writing = controller(workspace);
   return {
     workspace, writing, timers, failures, challengeKeys, authorEdits, open, controller,
+    sessionReads: () => sessionReads,
     async fireIdle() {
       for (const timer of timers.filter((item) => item.timeout === 250 && !item.cleared)) {
         timer.cleared = true;

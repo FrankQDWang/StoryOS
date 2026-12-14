@@ -4,8 +4,10 @@ import { digestApplyAuthorEdit } from "../../../../generated/typescript/storyos-
 import { createEditorSessionWritingController } from "../../src/editor-session-writing.ts";
 import type { CandidateSelectionEdit } from "../../src/local-edit-journal.ts";
 import { readJournalSnapshot } from "../../src/local-edit-journal.ts";
-import { FIRST_APPEND_EDIT, SECOND_APPEND_EDIT, createPausedDigestCrypto, openJournalAppendTestWorkspace }
-  from "./local-edit-journal-append-fixture.ts";
+import {
+  FIRST_APPEND_EDIT, SECOND_APPEND_EDIT, createPausableDigestCrypto, createPausedDigestCrypto,
+  openJournalAppendTestWorkspace,
+} from "./local-edit-journal-append-fixture.ts";
 import { BLOCK, createAppliedAuthorEditResponse, createBrowserScenario, jsonResponse, requestHeaders } from "./scenario.ts";
 
 const PROPOSAL = "018f0000-0000-7001-8000-000000000c01";
@@ -46,7 +48,7 @@ async function conflictedResponse(request: Record<string, unknown>, init: Reques
 type Respond = (request: Record<string, unknown>, init: RequestInit | undefined) => Promise<unknown>;
 
 /** A Server whose Author Edit responses a test releases one at a time. */
-async function openWriting(options: { challengeRefusals?: number } = {}) {
+async function openWriting(options: { challengeRefusals?: number; cryptoImpl?: Crypto } = {}) {
   const test = await openJournalAppendTestWorkspace();
   const scenario = createBrowserScenario();
   const sent: Array<{ request: Record<string, unknown>; init: RequestInit | undefined }> = [];
@@ -86,6 +88,7 @@ async function openWriting(options: { challengeRefusals?: number } = {}) {
   const failures: unknown[] = [];
   let clock = Date.parse("2026-08-15T08:00:00.000Z");
   const writing = createEditorSessionWritingController({ workspace: test.workspace, baseUrl: location.origin, fetchImpl,
+    ...(options.cryptoImpl === undefined ? {} : { cryptoImpl: options.cryptoImpl }),
     onFailure: (error) => { failures.push(error); }, now: () => clock,
     setTimeoutImpl: (callback, timeout) => timers.push({ callback, timeout, done: false }) - 1,
     clearTimeoutImpl: (timer) => { if (typeof timer === "number" && timers[timer]) timers[timer].done = true; } });
@@ -190,7 +193,7 @@ it("accepts typing in a candidate right after a paste in it, before the Journal 
   }
 });
 
-it("keeps held candidate input visible and outside the Journal after a conflicted candidate edit", async () => {
+it("keeps candidate input of the request in the Journal and does not send it after a conflicted candidate edit", async () => {
   const session = await openWriting();
   try {
     session.writing.capture(candidateEdit(FIRST_REVISION, "Candidate", "!"), "typing");
@@ -202,12 +205,15 @@ it("keeps held candidate input visible and outside the Journal after a conflicte
     await session.reply(conflictedResponse);
     await session.writing.whenIdle();
 
+    await session.writing.flush();
+    const { records, groups } = await readJournalSnapshot(session.workspace);
     expect({ requests: session.sent.length, failures: session.failures.map(String),
       saveState: session.writing.snapshot().projection.save_state, held: session.writing.hasIncompleteInput(),
-      records: (await readJournalSnapshot(session.workspace)).records.length, candidate: session.candidate()?.text,
+      records: records.length, unsent: records.filter((record) => !groups.some((group) =>
+        (group.ordered_coverage ?? []).some((item) => item.local_intent_sequence === record.local_intent_sequence))).length, candidate: session.candidate()?.text,
       accepts: session.writing.canAcceptInput(false, { proposalId: PROPOSAL, operationId: OPERATION }) })
       .toEqual({ requests: 1, failures: ["Error: Author Edit requires attention"], saveState: "needs_attention",
-        held: true, records: 1, candidate: "Candidate!?", accepts: false });
+        held: false, records: 2, unsent: 1, candidate: "Candidate!?", accepts: false });
   } finally {
     await session.close();
   }
@@ -243,6 +249,59 @@ it("journals candidate input while the outcome of its earlier edit is unknown, a
     expect({ held: session.writing.hasIncompleteInput(), target: session.sent[1]!.request.proposal_target, failures: session.failures })
       .toEqual({ held: false, failures: [], target: { proposal_id: PROPOSAL, operation_id: OPERATION,
         revision_id: SECOND_REVISION, manuscript_block_id: BLOCK } });
+  } finally {
+    await session.close();
+  }
+});
+
+const STILL_UNKNOWN = { outcome_kind: "still_unknown", observation: {
+  observation_kind: "admission_committed", command_id: "018f0000-0000-7001-8000-000000000311",
+  author_command_admission_id: "018f0000-0000-7001-8000-000000000312", reconciliation_required: true } };
+
+// Each Journal step of an unknown outcome waits for an append that started before it, so the append finds the Journal
+// as it read it. The test holds the append after its Journal read, then lets the step of the submission run. A query
+// attempt changes only its own store, which an append does not read, so it has no row here.
+it.each([
+  { step: "the record of the unknown outcome", candidate: false },
+  { step: "the settlement from the query", candidate: true },
+] as const)("keeps an append that started first before $step", async ({ step, candidate }) => {
+  const digests = createPausableDigestCrypto(crypto);
+  const session = await openWriting({ cryptoImpl: digests.cryptoImpl });
+  try {
+    session.writing.capture(candidate ? candidateEdit(FIRST_REVISION, "Candidate", "!") : FIRST_APPEND_EDIT, "typing",
+      candidate ? undefined : [{ manuscript_block_id: BLOCK, text: "Base!" }]);
+    await session.waitTimer(250);
+    session.fire(250);
+    await session.sentCount(1);
+    let releaseQuery!: () => void;
+    const query = new Promise<void>((resolve) => { releaseQuery = resolve; });
+    let queried = false;
+    const first = session.sent[0]!;
+    session.outcomes.push(async () => {
+      queried = true;
+      await query;
+      return step === "the settlement from the query" ? { outcome_kind: "committed",
+        response: await revisedResponse(first.request, first.init, SECOND_REVISION, "1") } : STILL_UNKNOWN;
+    });
+    const refuse = async () => { await session.reply(async () => { throw new TypeError("Failed to fetch"); }); };
+    // The record of the unknown outcome comes right after the refusal. The settlement comes after the query.
+    if (step !== "the record of the unknown outcome") {
+      await refuse();
+      await expect.poll(() => queried).toBe(true);
+    }
+    const append = digests.pauseNext();
+    session.tick(10);
+    session.writing.capture(candidate ? candidateEdit(FIRST_REVISION, "Candidate!", "?") : SECOND_APPEND_EDIT,
+      "typing", candidate ? undefined : [{ manuscript_block_id: BLOCK, text: "Base!?" }]);
+    await append.reached;
+    if (step === "the record of the unknown outcome") await refuse();
+    releaseQuery();
+    // With no order, the step of the submission writes the Journal in this time.
+    await new Promise((resolve) => { setTimeout(resolve, 300); });
+    append.release();
+    await session.writing.whenIdle();
+    expect({ failures: session.failures.map(String), unjournaled: session.writing.hasUnjournaledInput() })
+      .toEqual({ failures: [], unjournaled: false });
   } finally {
     await session.close();
   }
