@@ -157,6 +157,41 @@ it("journals candidate input typed during its own edit and a Challenge wait agai
   }
 });
 
+it("sends the Proposal heads of a rebound candidate edit in sorted order", async () => {
+  // The head of the other Proposal sorts between the Revision and its successors, so a rebinding in place puts the
+  // successor first. The Server compares the ordered list.
+  const otherHead = "018f0000-0000-7001-8000-000000000c08";
+  const [second, third] = ["018f0000-0000-7001-8000-000000000c09", "018f0000-0000-7001-8000-000000000c0a"];
+  const edit = (text: string, prior: string) => ({ ...candidateEdit(FIRST_REVISION, prior, text),
+    expectedProposalHeads: [FIRST_REVISION, otherHead] });
+  const session = await openWriting();
+  try {
+    session.writing.capture(edit("!", "Candidate"), "typing");
+    await session.waitTimer(250);
+    session.fire(250);
+    await session.sentCount(1);
+    session.tick(10);
+    // The input during the request follows the group in the Journal.
+    session.writing.capture(edit(" More", "Candidate!"), "typing");
+    await session.reply((request, init) => revisedResponse(request, init, second, "1"));
+    await session.waitTimer(250);
+    session.fire(250);
+    await session.sentCount(2);
+    await session.reply((request, init) => revisedResponse(request, init, third, "2"));
+    await session.writing.whenIdle();
+    // The editor still shows the first Revision, so the controller rebinds the edit.
+    session.writing.capture(edit(".", "Candidate! More"), "typing");
+    await session.waitTimer(250);
+    session.fire(250);
+    await session.sentCount(3);
+    expect({ heads: session.sent.map(({ request }) => request.expected_proposal_head_revision_ids),
+      failures: session.failures })
+      .toEqual({ heads: [[FIRST_REVISION, otherHead], [otherHead, second], [otherHead, third]], failures: [] });
+  } finally {
+    await session.close();
+  }
+});
+
 it("journals a candidate paste after typing against the Revision that the typing settles", async () => {
   const session = await openWriting();
   try {
