@@ -1449,8 +1449,10 @@ out ends its settlement. A flush resolves when each input that was captured
 before it is settled, needs attention, or has an outcome that is still unknown.
 The input bound of 240 units and the size trigger count input that is not in
 the Journal and the records that follow a group. They do not count the group of
-a submission, from its start to the install of its result. While the Journal
-append of a captured input did not end, the tab asks before it unloads.
+a submission, from its start to the install of its result, except during a
+Challenge wait after `429`: then they count the frozen group (ADR 0065). While
+the Journal append of a captured input did not end, the tab asks before it
+unloads.
 
 This serial browser admission order prevents dependent edits from overtaking
 one another but is not Project authority order. An `ApplyAuthorEdit`
