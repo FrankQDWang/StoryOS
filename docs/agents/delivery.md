@@ -74,11 +74,11 @@ When `make check-fast` and the tests that the ticket adds or changes pass, push 
 
 ### 6. Review
 
-Before the review line, complete each evidence record that an acceptance criterion requires. For a criterion that says "each", name one test case for each member. A fake obeys the [fake rules](../../CODING_STANDARDS.md#tests).
+Before the review line, complete each evidence record that an acceptance criterion requires, except the Check Evidence Line of the tier. For a criterion that says "each", name one test case for each member. A fake obeys the [fake rules](../../CODING_STANDARDS.md#tests).
 
-When the work of the ticket is complete, `make check-fast` and the tests of the ticket pass, and the pull request is open, send the coordinator the review line `#<ticket> READY FOR REVIEW: PR <number> head <full SHA>`, and end the turn. The coordinator runs one [cross review](#cross-review) on that head and sends one list of findings.
+When the work of the ticket is complete, `make check-fast` and the tests of the ticket pass, and the pull request is open, send the coordinator the review line `#<ticket> READY FOR REVIEW: PR <number> head <full SHA>`, and end the turn. The coordinator runs one [cross review](#cross-review) on that head and sends its findings comment.
 
-Fix each finding of the list. When the executor thinks that a finding is wrong, it sends the line and the reason to the coordinator and waits. The coordinator decides, and it changes the ticket body first when the decision changes the contract. Handle each Sourcery review thread: fix the finding, or reply with the reason. Then resolve the thread.
+Fix each finding whose decision is "fix". When the executor thinks that such a decision is wrong, it sends the line and the reason to the coordinator and waits. The coordinator decides, and it changes the ticket body first when the decision changes the contract. Handle each Sourcery review thread: fix the finding, or reply with the reason. Then resolve the thread.
 
 Then merge the current integration tip into the branch, run the required tier one time on that head, and put its Check Evidence Line in the body. Report the result of `make check-full` to the coordinator before any push, body edit, or comment. There is no second review.
 
@@ -89,8 +89,7 @@ Give one report to the coordinator with these items:
 - The pull request link.
 - The head commit and its tree.
 - The Check Evidence Line of the head, and the result of the GitHub `verify` check.
-- The link of the findings comment of the coordinator and, for each finding, its fix commit or its answer.
-- Each finding that the ticket does not fix, with its owner issue.
+- The link of the findings comment of the coordinator and, for each finding whose decision is "fix", its fix commit.
 - The state of the worktree: clean or dirty.
 
 Write the hand-over notes for later tickets and a retro. After the report, change the ticket only on a new request of the coordinator, and reply to a message with the facts only. After the merge, the coordinator sends the new integration tip in one message. Then start the next ticket at step 3, on a branch from that tip.
@@ -141,23 +140,28 @@ Check Evidence Line: tier=check commit=<40-character SHA> tree=<tree SHA> result
 
 The coordinator runs one cross review on the head of the review line, also for a ticket that Codex implements.
 
-1. Three read-only reviewers work at the same time, each in a new context, in a worktree at the head:
+1. The coordinator makes a copy of the head with `git archive` in a new directory outside the repository. It puts the ticket, the pull request body, and the diff against the base in the copy as `REVIEW/ticket.md`, `REVIEW/pr-body.md`, and `REVIEW/pr.diff`. The copy has no `.git`, so a write of a reviewer cannot reach a checkout.
+2. Three read-only reviewers work at the same time in the copy, each in a new context:
    - A Claude subagent of the coordinator session on Opus 5.5 at effort high.
-   - A headless Codex run: `codex exec -s read-only -m gpt-6.3-astra -c model_reasoning_effort=xhigh -o <answer file> "<prompt>"`.
-   - A headless Antigravity run: `agy -p "<prompt>" --model gemini-4-neon-high`. `agy usage` gives the quota. When Antigravity has no quota, the two other reviewers are the review. Do not use `--mode plan`: it writes a plan file and no answer.
-2. Each reviewer gets the same prompt:
+   - A headless Codex run: `codex exec -s read-only --skip-git-repo-check -m gpt-6.3-astra -c model_reasoning_effort=xhigh -o <answer file> "$(cat <prompt file>)" < /dev/null`.
+   - A headless Antigravity run: `agy -p "$(cat <prompt file>)" --model gemini-4-neon-high --sandbox --print-timeout 540s`. `agy usage` gives the quota. When Antigravity has no quota, the two other reviewers are the review.
+3. Each reviewer gets this prompt from a prompt file:
 
    ```text
-   You review pull request #<number> of StoryOS at head <full SHA>. Do not change files.
-   The ticket:
-   <the ticket body>
-   The diff (git diff <base>...<head>):
-   <the diff>
-   Is it a well and clean implementation?
+   You review pull request <number> of the StoryOS repository. Your working directory is a copy of the repository at the head of the pull request (commit <SHA>). Read only: change no file and run no command that writes.
+
+   - REVIEW/ticket.md is the ticket that the pull request implements.
+   - REVIEW/pr-body.md is the body of the pull request.
+   - REVIEW/pr.diff is the diff against the base.
+   - AGENTS.md and CODING_STANDARDS.md give the rules of the repository.
+
+   Question: Is it a well and clean implementation?
+
+   Read the diff, the changed files, and the code around the change. Answer with a list of findings. For each finding give the file and line, what is wrong, why it is wrong, and one of: MUST FIX, SHOULD FIX, NOTE. Say it plainly when you find nothing. Do not repeat the content of the pull request. The Check Evidence Line comes after the review, so its absence is not a finding.
    ```
 
-3. The coordinator waits for the answers in the turn that starts the runs. It puts the findings together, removes each repeated finding, and examines each finding against the code. It posts one comment on the pull request with each finding and its decision: fix, or the reason why not. For a finding on a line that the ticket does not change, the decision can be an issue that the coordinator opens. Then it sends the list to the executor.
-4. After the final report, the coordinator examines each fix on the new head and posts the acceptance comment, which names the head.
+4. The coordinator waits for the answers in the turn that starts the runs. It puts the findings together, removes each repeated finding, and examines each finding against the code. It posts one findings comment on the pull request with each finding and its decision: "fix", or the reason why not. For a finding on a line that the ticket does not change, the decision can be an issue that the coordinator opens. Then it sends the comment to the executor.
+5. After the final report, the coordinator examines each fix on the new head and posts the acceptance comment, which names the head.
 
 ## Merge gate
 
