@@ -1,3 +1,5 @@
+import type { Release1ProtocolProfile } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
+import { SECURITY_POLICY_REVISION } from "./client-identity.ts";
 import type { JournalPartition } from "./editor-types.ts";
 import { lockSessionForScan } from "./editor-session-lock.ts";
 import { requestResult, transactionResult } from "./indexed-db-request.ts";
@@ -16,9 +18,33 @@ export type PartitionMark = { by: "scanned" | "retained" | "copying" }
 
 const MARK_PREFIX = partitionMarkKey("");
 
-/** Puts the text of each partition of a closed tab in local recovery one time, and sends none of it (ADR 0122). */
-export async function retainClosedTabWork(database: IDBDatabase, cryptoImpl: Crypto,
-  maxJsonStringUtf8Bytes: number): Promise<void> {
+/** The revisions of this client in a partition identifier, after the binding of its Editor Session. */
+export interface ClientRevisions {
+  client_contract_revision: string;
+  security_policy_revision: string;
+  limit_profile_revision: string;
+}
+
+/** The revisions of this client in each partition identifier (`partitionFrom` of the editor session module). */
+export function clientRevisions(profile: Release1ProtocolProfile): ClientRevisions {
+  return { client_contract_revision: profile.release_identity.web_client_contract_revision,
+    security_policy_revision: SECURITY_POLICY_REVISION, limit_profile_revision: profile.limit_profile_revision };
+}
+
+/** The partition of a closed tab that a load takes over: a reload of that tab in this tab (ADR 0122). */
+export interface TakeOver { editor_session_id: string; journal_partition_id: string }
+
+const ownPartition = (partitionId: string, revisions: ClientRevisions) => partitionId.endsWith(
+  `:${revisions.client_contract_revision}:${revisions.security_policy_revision}:${revisions.limit_profile_revision}`);
+
+/**
+ * Examines each partition of a closed tab one time (ADR 0122). A partition that this client can take over has the seen
+ * mark, the revisions of this client, and open work. When `choose` is true, the scan gives the one with the newest
+ * record and keeps the text of each other partition in local recovery; when it is false, such partitions wait for a
+ * later load. The scan sends nothing.
+ */
+export async function retainClosedTabWork(database: IDBDatabase, cryptoImpl: Crypto, maxJsonStringUtf8Bytes: number,
+  { choose, revisions }: { choose: boolean; revisions: ClientRevisions }): Promise<TakeOver | undefined> {
   const read = database.transaction(["partitions", "metadata"], "readonly");
   const [partitions, marked, version5] = await Promise.all([
     requestResult(read.objectStore("partitions").getAll()) as Promise<JournalPartition[]>,
@@ -38,7 +64,7 @@ export async function retainClosedTabWork(database: IDBDatabase, cryptoImpl: Cry
       }
       locked.push(partition);
     }
-    if (locked.length === 0) return;
+    if (locked.length === 0) return undefined;
     // Another scan can mark a partition before this scan has its lock.
     const markedNow = await markedPartitions(database.transaction("metadata", "readonly").objectStore("metadata"));
     const candidates = locked.filter((partition) => !markedNow.has(partition.journal_partition_id));
@@ -47,27 +73,64 @@ export async function retainClosedTabWork(database: IDBDatabase, cryptoImpl: Cry
       ends.delete(sessionId);
       end();
     }
-    const found: { partitionId: string; texts: EarlierJournalText[] }[] = [];
-    for (const { journal_partition_id: partitionId } of candidates) {
+    const found: Examined[] = [];
+    const takeable: (Examined & TakeOver & { newest: string })[] = [];
+    for (const { journal_partition_id: partitionId, editor_session_id } of candidates) {
       const examined = await examinePartition(database, partitionId, cryptoImpl, maxJsonStringUtf8Bytes);
       if (examined === undefined) continue;
-      // A partition of this client with only decision work stays for a take-over.
-      if (examined.authorWork || !await partitionSeen(database, partitionId)
-        || !await decisionWork(database, partitionId, false)) found.push({ partitionId, texts: examined.texts });
+      if (ownPartition(partitionId, revisions) && await partitionSeen(database, partitionId)
+        && (examined.authorWork || await decisionWork(database, partitionId, false))) {
+        takeable.push({ partitionId, texts: examined.texts, newest: examined.newest, editor_session_id,
+          journal_partition_id: partitionId });
+      } else {
+        found.push({ partitionId, texts: examined.texts });
+      }
     }
-    if (found.length === 0) return;
-    const transaction = database.transaction("metadata", "readwrite");
-    const metadata = transaction.objectStore("metadata");
-    // A scan of another page that marked the partition in the meantime wrote the same rows.
-    for (const { partitionId, texts } of found) {
-      if (await requestResult(metadata.getKey(partitionMarkKey(partitionId))) !== undefined) continue;
-      for (const text of texts) metadata.put({ key: earlierJournalKey(text), value: text });
-      metadata.put({ key: partitionMarkKey(partitionId), value: { by: "scanned" } satisfies PartitionMark });
-    }
-    await transactionResult(transaction);
+    takeable.sort((a, b) => b.newest.localeCompare(a.newest) || b.partitionId.localeCompare(a.partitionId));
+    const chosen = choose ? takeable[0] : undefined;
+    if (chosen !== undefined) found.push(...takeable.slice(1));
+    if (found.length > 0) await writeRetained(database, found);
+    return chosen && { editor_session_id: chosen.editor_session_id, journal_partition_id: chosen.partitionId };
   } finally {
     for (const end of ends.values()) end();
   }
+}
+
+type Examined = { partitionId: string; texts: EarlierJournalText[] };
+
+/** Writes the rows and then the mark `scanned` of each partition that has no mark yet, in one transaction. */
+async function writeRetained(database: IDBDatabase, found: readonly Examined[]): Promise<void> {
+  const transaction = database.transaction("metadata", "readwrite");
+  const metadata = transaction.objectStore("metadata");
+  // A scan of another page that marked the partition in the meantime wrote the same rows.
+  for (const { partitionId, texts } of found) {
+    if (await requestResult(metadata.getKey(partitionMarkKey(partitionId))) !== undefined) continue;
+    for (const text of texts) metadata.put({ key: earlierJournalKey(text), value: text });
+    metadata.put({ key: partitionMarkKey(partitionId), value: { by: "scanned" } satisfies PartitionMark });
+  }
+  await transactionResult(transaction);
+}
+
+/**
+ * The second read of a take-over, with the lock of its Session: the partition has no mark and has open work. Another
+ * tab can mark it, or take it, send all, and close, between the scan and the lock.
+ */
+export async function canTakeOver(database: IDBDatabase, partitionId: string, cryptoImpl: Crypto,
+  maxJsonStringUtf8Bytes: number): Promise<boolean> {
+  if (await requestResult(database.transaction("metadata", "readonly").objectStore("metadata")
+    .getKey(partitionMarkKey(partitionId))) !== undefined) return false;
+  const examined = await examinePartition(database, partitionId, cryptoImpl, maxJsonStringUtf8Bytes);
+  return examined !== undefined && (examined.authorWork || await decisionWork(database, partitionId, false));
+}
+
+/**
+ * A taken Session whose open ends in a way that the next load repeats: its text goes to local recovery and the
+ * partition gets the mark `scanned`, so no later load takes it. A partition with no readable rows gets the mark only.
+ */
+export async function retainTakenWork(database: IDBDatabase, partitionId: string, cryptoImpl: Crypto,
+  maxJsonStringUtf8Bytes: number): Promise<void> {
+  const examined = await examinePartition(database, partitionId, cryptoImpl, maxJsonStringUtf8Bytes);
+  await writeRetained(database, [{ partitionId, texts: examined?.texts ?? [] }]);
 }
 
 /** The partitions that have a mark. */
@@ -113,21 +176,22 @@ export async function endSessionCopy(database: IDBDatabase, storedPartitionId: s
 
 /**
  * Runs when the page has the lock of the stored Session `editorSessionId`, before each decision of the open. It removes
- * the mark `scanned` and the rows of a scan from each partition of `partitionPrefix`: the tab was not closed. It gives
- * the Session that the load goes on in: the target of a transfer of the version 5 rows (`recordSessionTransfer`), or
- * the Session that a partition left for (`endSessionCopy`). That Session is "unavailable" when it has the mark
- * `retained` or `copying`, and the load then has no stored Session. A Session with the mark `left` gives its own next
- * Session at the next call.
+ * the mark `scanned` and the rows of a scan from the partition of this client in `partitionPrefix`: the tab was not
+ * closed. It gives the Session that the load goes on in: the target of a transfer of the version 5 rows
+ * (`recordSessionTransfer`), or the Session that a partition left for (`endSessionCopy`). That Session is "unavailable"
+ * when it has the mark `retained` or `copying`, and the load then has no stored Session. A Session with the mark
+ * `left` gives its own next Session at the next call.
  */
-export async function takeStoredSession(database: IDBDatabase, editorSessionId: string, partitionPrefix: string)
-  : Promise<string | "unavailable" | undefined> {
+export async function takeStoredSession(database: IDBDatabase, editorSessionId: string, partitionPrefix: string,
+  revisions: ClientRevisions): Promise<string | "unavailable" | undefined> {
   const transaction = database.transaction("metadata", "readwrite");
   const metadata = transaction.objectStore("metadata");
   const [marks, transfer] = await Promise.all([requestResult(metadata.getAll(IDBKeyRange.bound(
     partitionMarkKey(partitionPrefix), `${partitionMarkKey(partitionPrefix)}\uffff`))) as
     Promise<{ key: string; value: PartitionMark }[]>, sessionTransferTarget(metadata, editorSessionId)]);
   for (const mark of marks) {
-    if (mark.value.by !== "scanned") continue;
+    // A partition of other revisions is not the partition that this client opens, so its rows stay.
+    if (mark.value.by !== "scanned" || !ownPartition(mark.key.slice(MARK_PREFIX.length), revisions)) continue;
     const rows = `${recoveryPrefix}${mark.key.slice(MARK_PREFIX.length)}:earlier_journal`;
     metadata.delete(mark.key);
     metadata.delete(IDBKeyRange.bound(rows, `${rows}\uffff`));

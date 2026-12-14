@@ -1775,7 +1775,9 @@ attempt with a new Admission.
 | reload while another Editor Session of the Project is open | the editor accepts input as soon as it shows the Chapter; no other Editor Session makes it read-only (ADR 0107) |
 | reload of a stored Editor Session with an earlier base and unsent Author Edit text | a new Editor Session shows the current Chapter with the text of the tab on it (section 2.2.1) |
 | reload after Set Current Chapter of a catch-up and before the copy | the load uses the base of the Journal and catches up on the current Revision (section 2.2.1) |
-| load of a new tab with no stored Editor Session, and a partition of a closed tab with Author Edit work | the text of its base Chapter and of each candidate with input that the Server does not have goes to local recovery one time, and the client sends none of it (ADR 0122, first step) |
+| load of a new tab with no stored Editor Session, and partitions of closed tabs with open work | the load takes over the partition of this client (seen mark, the revisions of this client) with the newest record, as a reload of that tab: it opens its Session, and sets its Chapter current again when another Chapter is current. The text of each other partition with Author Edit work goes to local recovery one time, and the client sends none of it (ADR 0122) |
+| the take-over does not open | a new tab is never worse than with no take-over: the same load opens a new Session. After a failure that a later load can answer in another way (no answer, 5xx, 401, 403, 408, 429), it writes nothing, and the next new tab takes the partition over again. After another failure (a 404, an answer that does not fit), the text goes to local recovery with the mark `scanned` |
+| another page has the chosen Session, or its request for the lock is first, or the partition has a mark or no open work when the load has the lock | the load takes nothing of that partition and opens a new Session |
 | load of a new tab while another open tab has the Editor Session of a partition | the load reads and writes nothing of that partition |
 | reload of a tab while the scan of a new tab holds the lock of its Session | the reload waits for the end of the scan; then, as in the next row |
 | reload of a tab after a scan of a new tab, as for a tab that the browser discarded | with the lock and before each decision of the open, the load removes the mark and the rows of the scan; the open then does what it does with no scan, also a catch-up |
@@ -1787,15 +1789,20 @@ The scan of a load with no stored Editor Session reads the partitions, their
 marks, and the version 5 Sessions one time each. It takes the lock of each
 candidate Session in the mode `shared` with `ifAvailable`, reads the marks
 again, and examines each partition that has no mark. It marks `scanned` each
-examined partition whose rows it can read, except a partition of this client
-(with the seen mark) that has only decision work that a take-over can send (a
-decision flight or an unresolved Withdrawal), which stays for the take-over.
+examined partition whose rows it can read, except each partition of this client
+(with the seen mark and the revisions of this client) with open work. It
+chooses the one with the newest record, then the highest partition id, and
+marks the others. A load with a stored Session or a version 5 Session takes
+over nothing, and those partitions stay with no mark. The take-over ends the
+`shared` locks, takes the lock as a stored Session does, and reads the marks
+and the open work again.
 Two scans can examine one partition at the same time; the write transaction
 reads the mark first, so only one writes the rows. A load of a stored Session
 never waits behind the request of another page for that lock: it waits only for
 scans. With that lock, and before each decision of the open, the load removes
-the mark `scanned` of the partitions of its Session and the rows of that scan,
-and keeps the rows of the version 5 upgrade. The lock
+the mark `scanned` of the partition of this client for its Session and the rows
+of that scan, and keeps the rows of the version 5 upgrade and of the partitions
+of other revisions. The lock
 of a new Session comes before its partition row. The retained row of a partition
 that an earlier client copied to a new Session shows text that the manuscript
 already has. A retained partition keeps no text of a Chapter other than its base
