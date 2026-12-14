@@ -8,7 +8,9 @@ import { submitOnePendingAuthorEdit } from "../../src/author-edit-submission.ts"
 import type { EditorReadyState } from "../../src/editor-types.ts";
 import { appendAuthorEdit } from "../../src/local-edit-journal.ts";
 import { readLocalRecovery } from "../../src/local-edit-recovery.ts";
-import { partitionMarkKey, partitionSeenKey } from "../../src/local-recovery-record.ts";
+import {
+  partitionMarkKey, partitionSeenKey, removedChapterKey, type RemovedChapterText,
+} from "../../src/local-recovery-record.ts";
 import { decide } from "./journal-decision-fixture.ts";
 import { FIRST_APPEND_EDIT, SECOND_APPEND_EDIT } from "./local-edit-journal-append-fixture.ts";
 import { holdInOtherPage } from "./other-page-lock.ts";
@@ -347,6 +349,44 @@ it("retains a closed partition while the scan of another page holds its lock", a
   }
 });
 
+// Finding 1 of the second review: a scan before the reload, as for a tab that the browser discarded, and another tab
+// saved the Chapter. The reload removes what the scan wrote first, so its catch-up copies the text to the later Revision.
+it("copies the text of a reload to the later Revision after a scan, and sends it in one Author Edit", async () => {
+  await closedTab("records");
+  await newTab();
+  const scannedRows = (await stored()).texts;
+  const reload = fakeServer([SESSION_READ, CHALLENGE, SESSION_CREATE, AUTHOR_EDIT], { later: LATER_CHAPTER });
+  const state = await open(reload, SESSION, LATER_CHAPTER);
+  void submitOnePendingAuthorEdit({ workspace: state, baseUrl: location.origin, fetchImpl: reload.fetchImpl })
+    .catch(() => undefined);
+  await expect.poll(() => reload.requests.includes(AUTHOR_EDIT)).toBe(true);
+
+  expect({ scannedRows, body: state.openedProjection.body, session: state.session.editor_session.editor_session_id,
+    edits: reload.requests.filter((name) => name === AUTHOR_EDIT).length, recovery: await readLocalRecovery(state),
+    marks: (await stored()).marks }).toEqual({ scannedRows: [["closed", "Base!?"]], body: "Base!?\nLater",
+    session: createdSession(2), edits: 1, recovery: [], marks: { [CLOSED]: "left" } });
+});
+
+// Finding 3 of the second review: a recovery row is not work that a take-over sends, so it does not keep a partition
+// from its mark, and the next load asks for no lock of it.
+it("marks a seen partition whose only row is a recovery row of a removed Chapter", async () => {
+  await closedTab("nothing");
+  const database = await requestResult(indexedDB.open(scenario.journalName)) as IDBDatabase;
+  const transaction = database.transaction("metadata", "readwrite");
+  const row = { disposition: "retained_from_removed_chapter", format_version: 1,
+    project_scope: scenario.project.project_scope, journal_partition_id: CLOSED, chapter_id: PROPOSAL,
+    closed_through_sequence: 1 } satisfies RemovedChapterText;
+  transaction.objectStore("metadata").put({ key: removedChapterKey(row), value: row });
+  await new Promise((done) => { transaction.oncomplete = done; });
+  database.close();
+  await newTab();
+  const second = countScanLocks();
+  await newTab();
+
+  expect({ second, marks: (await stored()).marks }).toEqual({ second: [`storyos-editor-session:${NEW_SESSION}`],
+    marks: scanned(CLOSED, partitionOf(NEW_SESSION)) });
+});
+
 // Finding 1, the queue: two pages of one Session (after "Duplicate tab") reload while a scan holds `shared`.
 it("opens a new Session at once when the request of another page waits before it for the stored Session", async () => {
   await closedTab("records");
@@ -452,9 +492,9 @@ it("goes on in the new Session when the page stops before it stores the new Sess
     recovery: [], marks: { [CLOSED]: "left" } });
 });
 
-// Finding 2: after the same stop, a new tab examined the new Session before the reload. The reload then has no stored
-// Session, and the text shows one time.
-it("opens a new Session when the Session that the page left for has the mark of a scan", async () => {
+// Finding 2: after the same stop, a new tab examined the new Session before the reload. The reload takes the lock of
+// that Session, removes what the scan wrote, and goes on in it.
+it("goes on in the new Session after the same stop when a scan examined it", async () => {
   const setItem = Storage.prototype.setItem;
   await stoppedCopy(() => {
     vi.spyOn(Storage.prototype, "setItem").mockImplementation(function (this: Storage, key: string, value: string) {
@@ -464,13 +504,13 @@ it("opens a new Session when the Session that the page left for has the mark of 
   });
   releaseEditorSession(SESSION);
   const scan = await newTab(LATER_CHAPTER);
-  const reload = fakeServer([SESSION_READ, CHALLENGE, SESSION_CREATE], { later: LATER_CHAPTER });
+  const reload = fakeServer([sessionRead(NEW_SESSION)]);
   const state = await open(reload, SESSION, LATER_CHAPTER);
 
   expect({ scan, session: state.session.editor_session.editor_session_id, body: state.openedProjection.body,
-    requests: reload.requests, recovery: (await readLocalRecovery(state)).map((item) => "text" in item ? item.text : "")
-  }).toEqual({ scan: { requests: opened, recovery: ["Base!?\nLater"] }, session: createdSession(3), body: "Base\nLater",
-    requests: [CHALLENGE, SESSION_CREATE], recovery: ["Base!?\nLater"] });
+    requests: reload.requests, recovery: await readLocalRecovery(state), marks: (await stored()).marks }).toEqual({
+    scan: { requests: opened, recovery: ["Base!?\nLater"] }, session: NEW_SESSION, body: "Base!?\nLater",
+    requests: [sessionRead(NEW_SESSION)], recovery: [], marks: { [CLOSED]: "left" } });
 });
 
 // Finding 3: the lock of a new Session comes before its partition row.

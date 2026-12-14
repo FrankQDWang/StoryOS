@@ -43,7 +43,7 @@ import {
   holdsEditorSessionLock, lockEditorSession, lockStoredEditorSession, releaseEarlierEditorSessions, releaseEditorSession,
 } from "./editor-session-lock.ts";
 import {
-  endSessionCopy, partitionHasDecisionWork, retainClosedTabWork, sessionAfter, undoScan, type PartitionMark,
+  endSessionCopy, partitionHasDecisionWork, retainClosedTabWork, takeStoredSession, type PartitionMark,
 } from "./closed-tab-work.ts";
 import { partitionMarkKey, partitionSeenKey } from "./local-recovery-record.ts";
 import { groupNeverSent } from "./protected-transport-capsule.ts";
@@ -400,10 +400,11 @@ export function startEditorWorkspace(options: EditorWorkspaceOptions): EditorWor
       // A Session that another page writes with is not this page's Session, so the open creates one. A scan of a new
       // tab is not such a page (ADR 0122).
       let active = choice.active && !await lockStoredEditorSession(choice.active) ? null : choice.active;
-      // A stored Session whose text an earlier open copied to a later Session goes on in that Session: a Session of
-      // version 5 rows (#1965), or a Session that a page left and then stopped before it stored the later Session. A
-      // later Session that a scan examined is "unavailable", and the load has no stored Session (ADR 0122).
-      const next = (editorSessionId: string) => sessionAfter(database!, editorSessionId,
+      // With the lock, the load first removes what a scan wrote for its Session, so each decision of the open sees the
+      // Journal of before the scan (ADR 0122). A stored Session whose text an earlier open copied to a later Session
+      // goes on in that Session: a Session of version 5 rows (#1965), or a Session that a page left and then stopped
+      // before it stored the later Session.
+      const next = (editorSessionId: string) => takeStoredSession(database!, editorSessionId,
         `${scope.owner_user_id}:${scope.project_id}:${editorSessionId}:`);
       for (let target = active ? await next(active) : undefined; target !== undefined;
         target = active ? await next(active) : undefined) {
@@ -834,7 +835,6 @@ async function finishEditorWorkspace(started: Promise<EditorSessionStart>, {
       throw new Error("Local Edit Journal active base is corrupt");
     }
     if (!existingPartition) partitions.add(partition);
-    else await undoScan(metadata, partition.journal_partition_id);
     // The mark that a partition opened with this client, so a later take-over can tell it from rows of an earlier client.
     metadata.put({ key: partitionSeenKey(partition.journal_partition_id), value: true });
     // Until the copy ends, no scan examines the new partition, and a stop keeps the stored Session (ADR 0122).

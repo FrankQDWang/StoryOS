@@ -14,6 +14,7 @@ import { digestApplyAuthorEdit } from "../../../../generated/typescript/storyos-
 import { RELEASE_1_PROTOCOL_PROFILE } from "../../../../generated/typescript/storyos-public-release-1/release-profile.mjs";
 import { loadStoryOSWebState } from "../../src/app.ts";
 import type { ChallengeAdmissionTimers } from "../../src/challenge-admission-wait.ts";
+import { retainClosedTabWork } from "../../src/closed-tab-work.ts";
 import { releaseEditorSession } from "../../src/editor-session-lock.ts";
 import { mountStage1View } from "../../src/stage1-view.tsx";
 import { applyImeComposition, applyTrustedInput } from "../support/browser-command-client.ts";
@@ -846,6 +847,27 @@ it("sets its Chapter current again at a load and keeps its unsent text when anot
         editor_session_id: SESSION }], unexpected: [] });
     }, heldTimers, true);
   });
+
+// #2261: the browser discarded the tab, and the scan of a new tab kept its text in local recovery. The reload removes
+// what the scan wrote before its decisions, so it does what it does with no scan.
+it("sets its Chapter current again at a load and keeps its unsent text after a scan of a new tab", async () => {
+  const server = fakeServer();
+  await leaveTextAndSetB(server, "无人");
+  releaseEditorSession(SESSION);
+  const journal = await requestResult(indexedDB.open(scenario.journalName)) as IDBDatabase;
+  await retainClosedTabWork(journal, crypto, RELEASE_1_PROTOCOL_PROFILE.max_json_string_utf8_bytes);
+  const scanned = (await requestResult(journal.transaction("metadata").objectStore("metadata").getAll()) as
+    { key: string; value: { by?: string } }[]).filter(({ key }) => key.startsWith("partition_closed:"))
+    .map(({ value }) => value.by);
+  journal.close();
+
+  await withView(server, async (root) => {
+    await expect.poll(() => shown(root), { timeout: 10_000 }).toEqual({ text: "雨夜，风起。\n渡口。无人", editable: true,
+      save: "saving", failure: "", stored: NEW_SESSION });
+    expect({ scanned, switches: server.switches.length, unexpected: server.unexpected }).toEqual({
+      scanned: ["scanned"], switches: 1, unexpected: [] });
+  }, heldTimers, true);
+});
 
 it("continues the catch-up with the unsent text at the next load when the page closed after Set Current Chapter",
   async () => {

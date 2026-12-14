@@ -64,6 +64,10 @@ function clientIdOfPage(locks: LockManager): Promise<string | undefined> {
     void locks.request(name, async () => {
       resolve((await locks.query()).held?.find((lock) => lock.name === name)?.clientId);
     }).catch(() => resolve(undefined));
+  }).then((clientId) => {
+    // A failed answer is not kept, so the next load asks again.
+    if (clientId === undefined) ownClientId = undefined;
+    return clientId;
   });
   return ownClientId;
 }

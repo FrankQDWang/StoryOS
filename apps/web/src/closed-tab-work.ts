@@ -1,5 +1,5 @@
 import type { JournalPartition } from "./editor-types.ts";
-import { holdsEditorSessionLock, lockSessionForScan } from "./editor-session-lock.ts";
+import { lockSessionForScan } from "./editor-session-lock.ts";
 import { requestResult, transactionResult } from "./indexed-db-request.ts";
 import { examinePartition, sessionTransferTarget, version5SessionIds } from "./journal-version-5-upgrade.ts";
 import {
@@ -32,7 +32,6 @@ export async function retainClosedTabWork(database: IDBDatabase, cryptoImpl: Cry
       const sessionId = partition.editor_session_id;
       if (marked.has(partition.journal_partition_id) || version5.has(sessionId)) continue;
       if (!ends.has(sessionId)) {
-        if (holdsEditorSessionLock(sessionId)) continue;
         const end = await lockSessionForScan(sessionId);
         if (end === undefined) continue;
         ends.set(sessionId, end);
@@ -54,7 +53,7 @@ export async function retainClosedTabWork(database: IDBDatabase, cryptoImpl: Cry
       if (examined === undefined) continue;
       // A partition of this client with only decision work stays for a take-over.
       if (examined.authorWork || !await partitionSeen(database, partitionId)
-        || !await partitionHasDecisionWork(database, partitionId)) found.push({ partitionId, texts: examined.texts });
+        || !await decisionWork(database, partitionId, false)) found.push({ partitionId, texts: examined.texts });
     }
     if (found.length === 0) return;
     const transaction = database.transaction("metadata", "readwrite");
@@ -84,27 +83,19 @@ async function partitionSeen(database: IDBDatabase, partitionId: string): Promis
 
 /** Tells if the partition has a decision flight, an unresolved Withdrawal, or a retained recovery row. */
 export async function partitionHasDecisionWork(database: IDBDatabase, partitionId: string): Promise<boolean> {
+  return decisionWork(database, partitionId, true);
+}
+
+/** The decision work that a take-over can send: a decision flight or an unresolved Withdrawal. */
+async function decisionWork(database: IDBDatabase, partitionId: string, withRecovery: boolean): Promise<boolean> {
   const metadata = database.transaction("metadata", "readonly").objectStore("metadata");
   const rows = (prefix: string) => requestResult(metadata.getAll(IDBKeyRange.bound(
     `${prefix}${partitionId}:`, `${prefix}${partitionId}:\uffff`)));
   const [acceptances, rejections, withdrawals, retained] = await Promise.all([rows("acceptance:"),
-    rows("rejection:"), rows("withdraw:"), rows(recoveryPrefix)]) as [unknown[], unknown[],
+    rows("rejection:"), rows("withdraw:"), withRecovery ? rows(recoveryPrefix) : []]) as [unknown[], unknown[],
     { settlement?: unknown }[], unknown[]];
   return acceptances.length + rejections.length + retained.length > 0
     || withdrawals.some((row) => row.settlement === "unresolved");
-}
-
-/**
- * The open of a stored Session removes what a scan wrote for its partition: the tab was not closed, and its editor
- * shows that text. The rows of the version 5 upgrade stay. It runs in the open transaction of the partition.
- */
-export async function undoScan(metadata: IDBObjectStore, partitionId: string): Promise<void> {
-  const mark = await requestResult(metadata.get(partitionMarkKey(partitionId))) as
-    { value: PartitionMark } | undefined;
-  if (mark?.value.by !== "scanned") return;
-  const rows = `${recoveryPrefix}${partitionId}:earlier_journal`;
-  metadata.delete(partitionMarkKey(partitionId));
-  metadata.delete(IDBKeyRange.bound(rows, `${rows}\uffff`));
 }
 
 /**
@@ -121,19 +112,32 @@ export async function endSessionCopy(database: IDBDatabase, storedPartitionId: s
 }
 
 /**
- * The Session that a load of the stored Session `editorSessionId` goes on in, in one read: the target of a transfer of
- * the version 5 rows (`recordSessionTransfer`), or the Session that a partition of `partitionPrefix` left for
- * (`endSessionCopy`). It is "unavailable" when that Session has a mark, so the load has no stored Session.
+ * Runs when the page has the lock of the stored Session `editorSessionId`, before each decision of the open. It removes
+ * the mark `scanned` and the rows of a scan from each partition of `partitionPrefix`: the tab was not closed. It gives
+ * the Session that the load goes on in: the target of a transfer of the version 5 rows (`recordSessionTransfer`), or
+ * the Session that a partition left for (`endSessionCopy`). That Session is "unavailable" when it has a mark other than
+ * `scanned`, and the load then has no stored Session.
  */
-export async function sessionAfter(database: IDBDatabase, editorSessionId: string, partitionPrefix: string)
+export async function takeStoredSession(database: IDBDatabase, editorSessionId: string, partitionPrefix: string)
   : Promise<string | "unavailable" | undefined> {
-  const metadata = database.transaction("metadata", "readonly").objectStore("metadata");
-  const marks = requestResult(metadata.getAll(IDBKeyRange.bound(partitionMarkKey(partitionPrefix),
-    `${partitionMarkKey(partitionPrefix)}\uffff`))) as Promise<{ value: PartitionMark }[]>;
-  const transfer = await sessionTransferTarget(metadata, editorSessionId);
-  if (transfer !== undefined) return transfer;
-  const left = (await marks).find((mark) => mark.value.by === "left")?.value;
-  if (left?.by !== "left") return undefined;
-  const target = await requestResult(metadata.getKey(partitionMarkKey(left.to.journal_partition_id)));
-  return target === undefined ? left.to.editor_session_id : "unavailable";
+  const transaction = database.transaction("metadata", "readwrite");
+  const metadata = transaction.objectStore("metadata");
+  const [marks, transfer] = await Promise.all([requestResult(metadata.getAll(IDBKeyRange.bound(
+    partitionMarkKey(partitionPrefix), `${partitionMarkKey(partitionPrefix)}\uffff`))) as
+    Promise<{ key: string; value: PartitionMark }[]>, sessionTransferTarget(metadata, editorSessionId)]);
+  for (const mark of marks) {
+    if (mark.value.by !== "scanned") continue;
+    const rows = `${recoveryPrefix}${mark.key.slice(MARK_PREFIX.length)}:earlier_journal`;
+    metadata.delete(mark.key);
+    metadata.delete(IDBKeyRange.bound(rows, `${rows}\uffff`));
+  }
+  const left = marks.find((mark) => mark.value.by === "left")?.value;
+  let next: string | "unavailable" | undefined = transfer;
+  if (next === undefined && left?.by === "left") {
+    const target = await requestResult(metadata.get(partitionMarkKey(left.to.journal_partition_id))) as
+      { value: PartitionMark } | undefined;
+    next = target === undefined || target.value.by === "scanned" ? left.to.editor_session_id : "unavailable";
+  }
+  await transactionResult(transaction);
+  return next;
 }
