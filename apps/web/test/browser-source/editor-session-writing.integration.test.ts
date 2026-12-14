@@ -262,12 +262,16 @@ const STILL_UNKNOWN = { outcome_kind: "still_unknown", observation: {
 // as it read it. The test holds the append after its Journal read, then lets the step of the submission run. A query
 // attempt changes only its own store, which an append does not read, so it has no row here.
 it.each([
-  { step: "the record of the unknown outcome", candidate: false },
-  { step: "the record of a still-unknown answer", candidate: false },
-  { step: "the record of a rejected answer", candidate: false },
-  { step: "the record of a reconfirmation answer", candidate: false },
-  { step: "the settlement from the query", candidate: true },
-] as const)("keeps an append that started first before $step", async ({ step, candidate }) => {
+  { step: "the record of the unknown outcome", candidate: false, settlement: "unsettled", strongest: "admission_committed" },
+  { step: "the record of a still-unknown answer", candidate: false, settlement: "unsettled",
+    strongest: "admission_committed" },
+  { step: "the record of a rejected answer", candidate: false, settlement: "outcome_query_rejected_no_admission",
+    strongest: undefined },
+  { step: "the record of a reconfirmation answer", candidate: false, settlement: "outcome_query_requires_reconfirmation",
+    strongest: undefined },
+  { step: "the settlement from the query", candidate: true, settlement: "zero_authority_receipt_settled",
+    strongest: undefined },
+] as const)("keeps an append that started first before $step", async ({ step, candidate, settlement, strongest }) => {
   const digests = createPausableDigestCrypto(crypto);
   const session = await openWriting({ cryptoImpl: digests.cryptoImpl });
   try {
@@ -311,8 +315,12 @@ it.each([
     append.release();
     await session.writing.whenIdle();
     // A rejected or a reconfirmation answer needs the attention of the author. No other failure comes.
+    const [group] = (await readJournalSnapshot(session.workspace)).groups
+      .sort((left, right) => left.covered_sequence_range.first - right.covered_sequence_range.first);
     expect({ failures: session.failures.map(String).filter((failure) => failure !== "Error: Author Edit requires attention"),
-      unjournaled: session.writing.hasUnjournaledInput() }).toEqual({ failures: [], unjournaled: false });
+      unjournaled: session.writing.hasUnjournaledInput(), settlement: group?.settlement.kind,
+      strongest: (group?.reconciliation as { strongest?: { kind?: string } } | undefined)?.strongest?.kind })
+      .toEqual({ failures: [], unjournaled: false, settlement, strongest });
   } finally {
     await session.close();
   }

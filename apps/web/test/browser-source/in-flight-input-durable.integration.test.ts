@@ -1,7 +1,7 @@
 import { afterAll, expect, it } from "vitest";
 
 import type { InputOrigin, PendingEditProjection } from "../../src/editor-types.ts";
-import { candidateTextsFromJournal, rebuildPendingProjection } from "../../src/local-edit-journal.ts";
+import { candidateTextsFromJournal, readJournalSnapshot, rebuildPendingProjection } from "../../src/local-edit-journal.ts";
 import { FIRST_APPEND_EDIT, createPausableDigestCrypto } from "./local-edit-journal-append-fixture.ts";
 import { REVISION } from "./scenario.ts";
 import {
@@ -129,18 +129,18 @@ it.each(HELD_REQUESTS.slice(0, 2))("puts candidate input into the Journal while 
 });
 
 // Each Journal step of a submission waits for an append that started before it, so the append finds the Journal as
-// it read it. The test holds the append after its Journal read, then lets the step of the submission run.
+// it read it. The test holds the append after its Journal read, then lets the step of the submission run. The applied
+// settlement also installs the new base of the session in the same step, after the Editor Session read.
 const ORDER_STEPS = [
-  { step: "the commit of the transport send", gate: "challengeGate", candidate: false,
-    result: "applied" },
-  { step: "an applied settlement", gate: "authorEditGate", candidate: false,
-    result: "applied" },
-  { step: "a proposal_revised settlement", gate: "authorEditGate", candidate: true,
-    result: "applied" },
-  { step: "a conflicted settlement", gate: "authorEditGate", candidate: false, result: "conflicted" },
+  { step: "an applied settlement", gate: "sessionReadGate", candidate: false, result: "applied",
+    settlement: "applied_receipt_settled" },
+  { step: "a proposal_revised settlement", gate: "authorEditGate", candidate: true, result: "applied",
+    settlement: "zero_authority_receipt_settled" },
+  { step: "a conflicted settlement", gate: "authorEditGate", candidate: false, result: "conflicted",
+    settlement: "zero_authority_receipt_settled" },
 ] as const;
 
-it.each(ORDER_STEPS)("keeps an append that started first before $step", async ({ gate, candidate, result }) => {
+it.each(ORDER_STEPS)("keeps an append that started first before $step", async ({ gate, candidate, result, settlement }) => {
   const digests = createPausableDigestCrypto(crypto);
   let release!: () => void;
   const held = new Promise<void>((resolve) => { release = resolve; });
@@ -159,9 +159,12 @@ it.each(ORDER_STEPS)("keeps an append that started first before $step", async ({
     append.release();
     await flushed;
     await editor.writing.whenIdle();
-    expect({ failures: editor.failures.map(String), unjournaled: editor.writing.hasUnjournaledInput() })
+    const groups = (await readJournalSnapshot(editor.workspace)).groups
+      .sort((left, right) => left.covered_sequence_range.first - right.covered_sequence_range.first);
+    expect({ failures: editor.failures.map(String), unjournaled: editor.writing.hasUnjournaledInput(),
+      settlement: groups[0]?.settlement.kind })
       .toEqual({ failures: result === "conflicted" ? ["Error: Author Edit requires attention"] : [],
-        unjournaled: false });
+        unjournaled: false, settlement });
   } finally {
     await editor.close();
   }
@@ -189,3 +192,28 @@ it("keeps the input of a held request in the Journal when the controller closes,
     await editor.close();
   }
 });
+
+it("counts the records that follow a group in flight in the input bound, and not the group", async () => {
+  let release!: () => void;
+  const authorEditGate = new Promise<void>((resolve) => { release = resolve; });
+  const editor = await openWaitEditor({ firstResult: "applied", times: [T0], rateLimit: false, authorEditGate });
+  try {
+    editor.writing.capture(FIRST_APPEND_EDIT, "typing");
+    void editor.writing.flush();
+    await expect.poll(() => reached(editor, "authorEditGate")).toBe(true);
+    let body = "Base!";
+    for (let index = 0; index < 240; index += 1) {
+      editor.writing.capture(typed(body, "x"), "typing");
+      body = `${body}x`;
+    }
+    // The 240 records follow the group in the Journal, so the next input is above the bound.
+    await expect.poll(() => editor.writing.hasUnjournaledInput(), { timeout: 30_000 }).toBe(false);
+    const before = editor.failures.length;
+    editor.writing.capture(typed(body, "y"), "typing");
+    expect({ before, failures: editor.failures.map(String), records: (await readJournalSnapshot(editor.workspace))
+      .records.length }).toEqual({ before: 0, failures: ["Error: Manual input queue limit failed"], records: 241 });
+  } finally {
+    release();
+    await editor.close();
+  }
+}, 60_000);

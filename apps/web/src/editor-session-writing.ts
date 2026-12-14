@@ -92,8 +92,7 @@ export interface EditorSessionWritingController {
   close(): void;
 }
 
-/** `seq` counts the captured input of the controller, from 1. */
-type Captured = { edit: CapturedEdit; origin: InputOrigin; createdAt: string; seq: number };
+type Captured = { edit: CapturedEdit; origin: InputOrigin; createdAt: string };
 
 /** The input bound stopped input. A Challenge wait stopped with it, and the frozen group stays in the Journal. */
 export class InputBoundStopError extends Error {
@@ -199,10 +198,6 @@ export function createEditorSessionWritingController({
   // While a request is in flight, counts the unsettled records other than the frozen group. The bound uses it.
   let inFlightCount: (() => number) | undefined;
   let appends = 0;
-  // The first captured input that entered the Journal during the current request.
-  let flightFirstSeq: number | undefined;
-  // A settled request left records that entered the Journal during the request, from this captured input on.
-  let followersFrom: number | undefined;
   // A boundary came during the request, so the records after the group go to the Server after the request.
   let submitAfterFlight = false;
   // The Journal has records that follow a group, so the bound counts the Journal records too.
@@ -387,7 +382,6 @@ export function createEditorSessionWritingController({
     // Records that follow a new frozen group start a new undo group. Records that already follow a group keep theirs.
     if (!followers) undoGroupId = undefined;
     submitAfterFlight = false;
-    flightFirstSeq = undefined;
     let endFlight!: () => void;
     const flight = new Promise<void>((resolve) => { endFlight = resolve; });
     inFlight = flight;
@@ -456,8 +450,6 @@ export function createEditorSessionWritingController({
           ? result.result : await rebuildPendingProjection(workspace);
         await completeSubmission(projection, submittedCandidate, unsettledWithGroup !== undefined
           && (projection.author_edit_unsettled_intent_count ?? projection.unsettled_intent_count) < unsettledWithGroup());
-        followersFrom = appends !== appendsBefore && pendingIntentCount > 0 && !attention
-          && inFlight === undefined && waitEnded === undefined ? flightFirstSeq : undefined;
       } finally {
         endSubmission();
       }
@@ -486,7 +478,7 @@ export function createEditorSessionWritingController({
   };
 
   /** Journals one captured edit. Returns false when the edit must stay held. */
-  const append = async ({ edit: capturedEdit, origin, createdAt, seq }: Captured): Promise<boolean> => {
+  const append = async ({ edit: capturedEdit, origin, createdAt }: Captured): Promise<boolean> => {
     if (attention) return false;
     const hardBoundary = HARD_INPUT.includes(origin) || STRUCTURAL_INPUT.includes(origin);
     const completedAt = Date.parse(createdAt);
@@ -511,7 +503,6 @@ export function createEditorSessionWritingController({
     }
     unjournaled -= 1;
     appends += 1;
-    if (inFlight !== undefined) flightFirstSeq ??= seq;
     // Input can stop during the append. The Journal keeps the record, and the editor stays stopped.
     if (failed || stopped || inputStopped) return true;
     pendingIntentCount = projection.author_edit_unsettled_intent_count ?? projection.unsettled_intent_count;
@@ -572,17 +563,10 @@ export function createEditorSessionWritingController({
   const flush = async (): Promise<void> => {
     clearIdle();
     if (pendingIntentCount > 0 || unjournaled > 0) submissionClosed = true;
-    // The flush submits the input that the controller captured before the flush.
-    const through = captured;
+    // During a request, the settle of the flush is a boundary, so the records that follow the group go after it.
     await enqueue(settle);
-    for (;;) {
-      // A flush resolves after the request, the Challenge wait, and its retry end.
-      while (waitEnded !== undefined && !stopped && !failed) await waitEnded;
-      // Input of the flush that entered the Journal during the request follows the group. The flush submits it too.
-      if (followersFrom === undefined || followersFrom > through || stopped || failed) return;
-      followersFrom = undefined;
-      await enqueue(settle);
-    }
+    // A flush resolves after the request, the Challenge wait, and its retry end.
+    while (waitEnded !== undefined && !stopped && !failed) await waitEnded;
   };
 
   /** Resolves when the queue is empty and no request is in flight. */
@@ -619,7 +603,7 @@ export function createEditorSessionWritingController({
         setCandidate(key, [edit.target.revision_id], edit.resultingBody);
       }
       showLocal(blocks, blocks === undefined ? 1 : 0);
-      const item = { edit, origin, createdAt: new Date(now()).toISOString(), seq: captured };
+      const item = { edit, origin, createdAt: new Date(now()).toISOString() };
       void enqueue(async () => {
         if (held.length === 0 && await append(item)) return;
         held.push(item);

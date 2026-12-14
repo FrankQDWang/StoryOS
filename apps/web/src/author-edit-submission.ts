@@ -302,7 +302,6 @@ async function settleAuthorEditResponse({
   durableQuery?: DurableOutcomeQuery | undefined;
   journalTurn?: JournalTurn;
 }): Promise<void> {
-  const pending = await journalTurn(() => rebuildPendingProjection(workspace));
   const settledResponse = response as ApplyAuthorEditResponse;
   const effect = settledResponse.effect;
   const receipt = settledResponse.receipt;
@@ -404,10 +403,12 @@ async function settleAuthorEditResponse({
   }
   // Records that follow this group are not in its text.
   const last = group.covered_sequence_range.last;
-  const groupBody = pending.unsettled_intent_count > group.ordered_coverage.length
-    ? (await journalTurn(async () => validateJournalSnapshot(workspace, await readJournalSnapshot(workspace))))
-      .bodyBySequence.get(last)
-    : pending.body;
+  const groupBody = await journalTurn(async () => {
+    const pending = await rebuildPendingProjection(workspace);
+    return pending.unsettled_intent_count > group.ordered_coverage.length
+      ? (await validateJournalSnapshot(workspace, await readJournalSnapshot(workspace))).bodyBySequence.get(last)
+      : pending.body;
+  });
   if (receipt.result !== "authoritative_applied"
     || effect.authoritative_revision?.body !== groupBody
     || JSON.stringify(receipt.prior_heads)
