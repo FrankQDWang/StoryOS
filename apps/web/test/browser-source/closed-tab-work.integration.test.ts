@@ -1,7 +1,9 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { digestApplyAuthorEdit } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import type { GetChapterResponse } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
-import { clientRevisions, retainClosedTabWork, takeStoredSession } from "../../src/closed-tab-work.ts";
+import {
+  clientRevisions, scanClosedTabs, retainTakenWork, takeStoredSession,
+} from "../../src/closed-tab-work.ts";
 import { openEditorWorkspace } from "../../src/editor-session.ts";
 import { releaseEditorSession } from "../../src/editor-session-lock.ts";
 import { submitOnePendingAuthorEdit } from "../../src/author-edit-submission.ts";
@@ -83,8 +85,9 @@ async function sha256(text: string): Promise<string> {
  * snapshot, on the Revision of `later` when the test gives it. An Author Edit gets `answer`, or no answer. The
  * conflict names the later head of another tab, as the Server records it (`author_edit/replay.rs:42-51`).
  */
-function fakeServer(allowed: readonly string[], { answer, later, read }:
-  { answer?: "conflicted"; later?: GetChapterResponse; read?: "unavailable" | "refused" | "invalid" } = {}) {
+function fakeServer(allowed: readonly string[], { answer, later, read, create }: { answer?: "conflicted";
+  later?: GetChapterResponse; read?: "unavailable" | "refused" | "invalid" | "lost" | "stalled";
+  create?: "unavailable" } = {}) {
   const requests: string[] = [];
   const fetchImpl: typeof fetch = async (input, init) => {
     const name = `${init?.method ?? "GET"} ${new URL(input instanceof Request ? input.url : input).pathname}`;
@@ -92,6 +95,9 @@ function fakeServer(allowed: readonly string[], { answer, later, read }:
     if (!allowed.includes(name)) throw new Error(`unexpected request: ${name}`);
     if (name === SESSION_READ) {
       if (read === "unavailable") return jsonResponse({ code: "service_unavailable" }, 503);
+      // A request that gets no HTTP answer, as when the network fails.
+      if (read === "lost") throw new TypeError("Failed to fetch");
+      if (read === "stalled") return new Promise<Response>(() => {});
       if (read === "refused") return jsonResponse({ code: "resource_unavailable" }, 404);
       return jsonResponse({ ...scenario.session, schema_id: "storyos.query.editor-session.response.v2",
         ...read === "invalid" ? { project_scope: { ...scenario.project.project_scope, project_id: PROPOSAL } } : {} });
@@ -102,6 +108,7 @@ function fakeServer(allowed: readonly string[], { answer, later, read }:
         schema_id: "storyos.query.editor-session.response.v2" });
     }
     if (name === SESSION_CREATE) {
+      if (create === "unavailable") return jsonResponse({ code: "service_unavailable" }, 503);
       creations += 1;
       const editor_session = { ...scenario.session.editor_session, editor_session_id: createdSession(creations) };
       const base_snapshot = { ...scenario.session.base_snapshot, snapshot_id: createdSnapshot(creations) };
@@ -661,7 +668,7 @@ it("ends the lock of each partition that it examined when the retain throws, and
     return transaction.apply(this, args);
   });
   const journal = await requestResult(indexedDB.open(scenario.journalName)) as IDBDatabase;
-  const thrown = await retainClosedTabWork(journal, crypto, scenario.profile.max_json_string_utf8_bytes, retainOnly)
+  const thrown = await scanClosedTabs(journal, crypto, scenario.profile.max_json_string_utf8_bytes, retainOnly)
     .then(() => "none", (error: Error) => error.message);
   journal.close();
   await expect.poll(async () => (await navigator.locks.query()).held?.length).toBe(0);
@@ -686,6 +693,10 @@ it("does not mark a closed partition whose rows the client cannot read", async (
   database.close();
 
   const load = await newTab();
+  // Finding 4: the end of a take-over that the next load repeats writes no mark for such a partition either.
+  const journal = await requestResult(indexedDB.open(scenario.journalName)) as IDBDatabase;
+  await retainTakenWork(journal, CLOSED, crypto, scenario.profile.max_json_string_utf8_bytes);
+  journal.close();
 
   expect({ load, stored: await stored() }).toEqual({ load: { requests: opened, recovery: [] },
     stored: { texts: [], marks: {}, seen: [CLOSED, ...partitionsOf(1)] } });
@@ -707,7 +718,7 @@ it("retains a closed partition one time when two loads examine it at the same ti
   const journals = await Promise.all([1, 2].map(() => requestResult(indexedDB.open(scenario.journalName)))) as
     IDBDatabase[];
   await Promise.all(journals.map((journal) =>
-    retainClosedTabWork(journal, crypto, scenario.profile.max_json_string_utf8_bytes, retainOnly)));
+    scanClosedTabs(journal, crypto, scenario.profile.max_json_string_utf8_bytes, retainOnly)));
   for (const journal of journals) journal.close();
   vi.restoreAllMocks();
 
@@ -730,14 +741,18 @@ it("retains nothing of a closed tab when the browser has no Web Locks", async ()
 
 // Part 2 of #2261 (ADR 0122): a load with no stored Session takes over the closed tab with the newest record.
 
-/** Leaves a second closed tab, of `NEW_SESSION`, with the record "Base!" that is newer than each record of `SESSION`. */
-async function newerClosedTab() {
+/**
+ * Leaves a second closed tab, of `NEW_SESSION`, with work that is newer than each record of `SESSION`: the record
+ * "Base!", or an Acceptance with no answer (its time is the time of the test).
+ */
+async function newerClosedTab(work: "record" | "decision" = "record") {
   const server = fakeServer([CHALLENGE, SESSION_CREATE]);
   sessionStorage.removeItem(ACTIVE_KEY);
   const state = await openEditorWorkspace({ baseUrl: location.origin, project: scenario.project,
     chapter: scenario.chapter, profile: scenario.profile, fetchImpl: server.fetchImpl, takeOver: false });
   requireEditorReady(state);
-  await appendAuthorEdit(state, { ...FIRST_APPEND_EDIT, createdAt: "2026-08-15T09:00:00.000Z" });
+  if (work === "record") await appendAuthorEdit(state, { ...FIRST_APPEND_EDIT, createdAt: "2026-08-15T09:00:00.000Z" });
+  else await decide(state, 1, PROPOSAL, "unsettled");
   close(state);
 }
 
@@ -765,6 +780,31 @@ it("takes over the closed tab with the newest record, and retains the other one 
     recovery: ["Base!?"] };
   expect({ loads, stored: await stored() }).toEqual({ loads: [taken, taken, taken],
     stored: { texts: [["closed", "Base!?"]], marks: scanned(CLOSED), seen: [CLOSED, partitionOf(NEW_SESSION)] } });
+});
+
+// Finding 6: the time of a decision flight counts as the time of a record.
+it("takes over the closed tab whose newest work is a decision flight", async () => {
+  await closedTab("records");
+  await newerClosedTab("decision");
+
+  expect({ load: await takeTab(NEW_SESSION), marks: (await stored()).marks }).toEqual({ load: { session: NEW_SESSION,
+    body: "Base", requests: [CHALLENGE, sessionRead(NEW_SESSION)], recovery: ["Base!?"] }, marks: scanned(CLOSED) });
+});
+
+// Finding 7: only a load with no stored Session takes over. A tab whose stored Session another page has (after
+// "Duplicate tab") opens a new Session, and the closed tab waits with no mark.
+it("takes over nothing in a tab whose stored Session another page has", async () => {
+  await closedTab("records");
+  await newerClosedTab();
+  const other = await holdInOtherPage(SESSION);
+  try {
+    const server = fakeServer([CHALLENGE, SESSION_CREATE]);
+    const state = await open(server, SESSION);
+    expect({ session: state.session.editor_session.editor_session_id, requests: server.requests,
+      marks: (await stored()).marks }).toEqual({ session: createdSession(2), requests: opened, marks: {} });
+  } finally {
+    other();
+  }
 });
 
 // Row 8 of the table: a conflicted group. The take-over copies the text to the later Revision, as a reload does.
@@ -812,8 +852,7 @@ it.each(["scanned", "retained", "copying", "left"] as const)("takes over no part
 it.each([["the Server is unavailable", "unavailable"], ["the request fails", "lost"]] as const)(
   "opens a new Session and keeps the partition for the next new tab when %s at the take-over", async (_name, read) => {
     await closedTab("records");
-    const server = fakeServer([CHALLENGE, ...read === "lost" ? [] : [SESSION_READ], SESSION_CREATE],
-      read === "lost" ? {} : { read });
+    const server = fakeServer([CHALLENGE, SESSION_READ, SESSION_CREATE], { read });
     const state = await open(server, null);
     const shown = { session: state.session.editor_session.editor_session_id, requests: server.requests,
       recovery: await readLocalRecovery(state), marks: (await stored()).marks, stored: sessionStorage.getItem(ACTIVE_KEY) };
@@ -829,12 +868,13 @@ it.each([["the Server is unavailable", "unavailable"], ["the request fails", "lo
 it("ends the lock of the taken Session when the new Session of the same load does not open", async () => {
   await closedTab("records");
   sessionStorage.removeItem(ACTIVE_KEY);
+  const server = fakeServer([CHALLENGE, SESSION_READ, SESSION_CREATE], { read: "unavailable", create: "unavailable" });
   const failed = await openEditorWorkspace({ baseUrl: location.origin, project: scenario.project,
-    chapter: scenario.chapter, profile: scenario.profile,
-    fetchImpl: fakeServer([CHALLENGE, SESSION_READ], { read: "unavailable" }).fetchImpl });
+    chapter: scenario.chapter, profile: scenario.profile, fetchImpl: server.fetchImpl });
 
-  expect({ failed: failed.kind, held: (await navigator.locks.query()).held?.map((lock) => lock.name),
-    next: await takeTab(SESSION) }).toEqual({ failed: "editor-read-only-recovery", held: [],
+  expect({ failed: failed.kind, requests: server.requests,
+    held: (await navigator.locks.query()).held?.map((lock) => lock.name), next: await takeTab(SESSION) }).toEqual({
+    failed: "editor-read-only-recovery", requests: [CHALLENGE, SESSION_READ, CHALLENGE, SESSION_CREATE], held: [],
     next: { session: SESSION, body: "Base!?", requests: [CHALLENGE, SESSION_READ], recovery: [] } });
 });
 
@@ -869,18 +909,17 @@ it("opens a new Session with nothing of the taken Session in a second new tab wh
 // so the reload of the taker is a new tab that takes the Session over again.
 it("takes the Session over again at the reload of a taker that closed in its open", async () => {
   await closedTab("records");
-  const stalled = fakeServer([CHALLENGE, SESSION_READ]);
-  const fetchImpl: typeof fetch = async (input, init) =>
-    String(input).includes(`/editor-sessions/${SESSION}`) ? new Promise<Response>(() => {}) : stalled.fetchImpl(input, init);
+  const stalled = fakeServer([CHALLENGE, SESSION_READ], { read: "stalled" });
   sessionStorage.removeItem(ACTIVE_KEY);
   void openEditorWorkspace({ baseUrl: location.origin, project: scenario.project, chapter: scenario.chapter,
-    profile: scenario.profile, fetchImpl });
-  await expect.poll(async () => (await navigator.locks.query()).held?.map((lock) => lock.name))
-    .toEqual([`storyos-editor-session:${SESSION}`]);
-  const during = { stored: sessionStorage.getItem(ACTIVE_KEY), marks: (await stored()).marks };
+    profile: scenario.profile, fetchImpl: stalled.fetchImpl });
+  await expect.poll(() => stalled.requests).toEqual([CHALLENGE, SESSION_READ]);
+  const during = { stored: sessionStorage.getItem(ACTIVE_KEY), marks: (await stored()).marks,
+    held: (await navigator.locks.query()).held?.map((lock) => lock.name) };
   releaseEditorSession(SESSION);
 
-  expect({ during, reload: await takeTab(SESSION) }).toEqual({ during: { stored: null, marks: {} },
+  expect({ during, reload: await takeTab(SESSION) }).toEqual({ during: { stored: null, marks: {},
+    held: [`storyos-editor-session:${SESSION}`] },
     reload: { session: SESSION, body: "Base!?", requests: [CHALLENGE, SESSION_READ], recovery: [] } });
 });
 
@@ -993,7 +1032,7 @@ it("takes over no partition of other revisions, and keeps its scan rows at a rel
   await closedTab("records");
   const other = { ...clientRevisions(scenario.profile), limit_profile_revision: "another" };
   const journal = await requestResult(indexedDB.open(scenario.journalName)) as IDBDatabase;
-  const chosen = await retainClosedTabWork(journal, crypto, scenario.profile.max_json_string_utf8_bytes,
+  const chosen = await scanClosedTabs(journal, crypto, scenario.profile.max_json_string_utf8_bytes,
     { choose: true, revisions: other });
   const taken = await takeStoredSession(journal, SESSION, `${OWNER}:${PROJECT}:${SESSION}:`, other);
   journal.close();

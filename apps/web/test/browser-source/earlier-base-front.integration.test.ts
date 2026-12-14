@@ -14,7 +14,7 @@ import { digestApplyAuthorEdit } from "../../../../generated/typescript/storyos-
 import { RELEASE_1_PROTOCOL_PROFILE } from "../../../../generated/typescript/storyos-public-release-1/release-profile.mjs";
 import { loadStoryOSWebState } from "../../src/app.ts";
 import type { ChallengeAdmissionTimers } from "../../src/challenge-admission-wait.ts";
-import { clientRevisions, retainClosedTabWork } from "../../src/closed-tab-work.ts";
+import { clientRevisions, scanClosedTabs } from "../../src/closed-tab-work.ts";
 import { releaseEditorSession } from "../../src/editor-session-lock.ts";
 import { mountStage1View } from "../../src/stage1-view.tsx";
 import { applyImeComposition, applyTrustedInput } from "../support/browser-command-client.ts";
@@ -856,7 +856,7 @@ it("sets its Chapter current again at a load and keeps its unsent text after a s
   releaseEditorSession(SESSION);
   const journal = await requestResult(indexedDB.open(scenario.journalName)) as IDBDatabase;
   // A scan of a client of another limit profile cannot take the partition over, so it keeps the text (ADR 0122).
-  await retainClosedTabWork(journal, crypto, RELEASE_1_PROTOCOL_PROFILE.max_json_string_utf8_bytes, { choose: true,
+  await scanClosedTabs(journal, crypto, RELEASE_1_PROTOCOL_PROFILE.max_json_string_utf8_bytes, { choose: true,
     revisions: { ...clientRevisions(RELEASE_1_PROTOCOL_PROFILE), limit_profile_revision: "another" } });
   const scanned = (await requestResult(journal.transaction("metadata").objectStore("metadata").getAll()) as
     { key: string; value: { by?: string } }[]).filter(({ key }) => key.startsWith("partition_closed:"))
@@ -950,7 +950,7 @@ it("opens the Chapter that another tab set current at a load when the tab has no
  * Types "无人" in Chapter A and starts its save. `held` holds the Command Challenge of the save, or else the save, and
  * the page closes. The request log stays, so each count covers each page.
  */
-async function closeDuringSave(server: ReturnType<typeof fakeServer>, held: "challenge" | "edit") {
+async function closeDuringSave(server: ReturnType<typeof fakeServer>, held: "challenge" | "edit", after?: string) {
   const { timers, fire } = manualTimers();
   await withView(server, async (root) => {
     await type(root, "无人");
@@ -960,6 +960,11 @@ async function closeDuringSave(server: ReturnType<typeof fakeServer>, held: "cha
     fire();
     await expect.poll(() => held === "challenge" ? count(server, CHALLENGE) : count(server, AUTHOR_EDIT))
       .toBe(held === "challenge" ? challenges + 1 : 1);
+    // Input after the send is a record that follows the group in the Journal.
+    if (after !== undefined) {
+      await type(root, after);
+      await expect.poll(() => unsettled(root)).toBe("2");
+    }
   }, timers);
   delete server.gates.challenge;
   // The page closed, so the browser ended its lock of the Editor Session.
@@ -1167,9 +1172,9 @@ it("sets its Chapter current again at a load and shows the text of a group with 
 });
 
 /** Types "无人" in Chapter A, and the Server applies its save, but the response does not come back. The page closes. */
-async function closeAfterLostResponse(server: ReturnType<typeof fakeServer>) {
+async function closeAfterLostResponse(server: ReturnType<typeof fakeServer>, after?: string) {
   server.hooks.lostResponse = true;
-  await closeDuringSave(server, "edit");
+  await closeDuringSave(server, "edit", after);
   delete server.hooks.lostResponse;
   server.hooks.outcome = "committed";
 }
@@ -1278,30 +1283,32 @@ it("takes over the unsent text of a closed tab in a new tab, and sends it one ti
     .toEqual({ edits: 1, creations: 0, unexpected: [] });
 });
 
-it("takes over a closed tab whose group the Server applied with a lost response, and sends only the later input",
-  async () => {
+// The main case of #2261: the Server applied the group of the closed tab, its answer was lost, and input followed in
+// the Journal before the tab closed. A reload of that tab and a new tab do the same: the outcome Query first, then one
+// Author Edit of only the input that followed.
+it.each([["a reload of that tab", true], ["a new tab", false]] as const)(
+  "settles an applied group with a lost response and sends only the input that followed it, in %s",
+  async (_name, reload) => {
     const NEXT = revision("018f0000-0000-7001-8000-000000000a74", "雨夜。", "渡口。无人。");
     const server = fakeServer([revision(APPLIED_REVISION, "雨夜。", "渡口。无人"), NEXT]);
-    await closeAfterLostResponse(server);
-    sessionStorage.removeItem(ACTIVE_KEY);
-    const query = `${OUTCOME}${server.keys[0]}`;
+    await closeAfterLostResponse(server, "。");
+    if (!reload) sessionStorage.removeItem(ACTIVE_KEY);
     const before = server.requests.length;
 
     const { timers, fire } = manualTimers();
     await withReload(server, timers, async (root) => {
-      await expect.poll(() => shown(root), { timeout: 10_000 }).toEqual({ text: "雨夜。\n渡口。无人", editable: true,
-        save: "saved", failure: "", stored: SESSION });
-      await type(root, "。");
-      await expect.poll(() => unsettled(root)).toBe("1");
+      await expect.poll(() => shown(root), { timeout: 10_000 }).toEqual({ text: "雨夜。\n渡口。无人。", editable: true,
+        save: "saving", failure: "", stored: SESSION });
       fire();
       await expect.poll(() => root.querySelector("[data-save-state]")?.getAttribute("data-authoritative-revision-id"))
         .toBe(NEXT.revision_id);
     });
-    expect({ queries: server.requests.filter((request) => request.startsWith(OUTCOME)),
+    const requests = server.requests.slice(before);
+    const query = requests.indexOf(`${OUTCOME}${server.keys[0]}`);
+    expect({ queryFirst: query >= 0 && query < requests.indexOf(AUTHOR_EDIT),
       editors: server.edits.map((edit) => [edit.editor_session_id, edit.expected_authoritative_revision_id]),
-      creations: server.requests.slice(before).filter((request) => request === CREATION).length,
-      unexpected: server.unexpected }).toEqual({ queries: [query],
-      editors: [[SESSION, REVISION], [SESSION, APPLIED_REVISION]], creations: 0, unexpected: [] });
+      creations: requests.filter((request) => request === CREATION).length, unexpected: server.unexpected }).toEqual({
+      queryFirst: true, editors: [[SESSION, REVISION], [SESSION, APPLIED_REVISION]], creations: 0, unexpected: [] });
   });
 
 // Rows 2 and 7 of #2261: the group of the closed tab went out with no answer. The take-over asks its outcome before

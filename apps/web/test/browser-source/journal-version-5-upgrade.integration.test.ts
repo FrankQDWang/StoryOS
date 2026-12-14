@@ -3,7 +3,7 @@ import { createRoot } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vitest";
 import { userEvent } from "vitest/browser";
 
-import { clientRevisions, retainClosedTabWork } from "../../src/closed-tab-work.ts";
+import { clientRevisions, scanClosedTabs } from "../../src/closed-tab-work.ts";
 import { openEditorWorkspace, submitOnePendingAuthorEdit } from "../../src/editor-session.ts";
 import { appendAuthorEdit, rebuildPendingProjection } from "../../src/local-edit-journal.ts";
 import { editorSessionLock, releaseEarlierEditorSessions, releaseEditorSession } from "../../src/editor-session-lock.ts";
@@ -791,7 +791,7 @@ it("retains nothing of a Session of the version 5 rows when no tab has it open, 
 
     const database = await requestResult(indexedDB.open(scenario.journalName));
     trackDatabase(database, databases);
-    await retainClosedTabWork(database, crypto, scenario.profile.max_json_string_utf8_bytes,
+    await scanClosedTabs(database, crypto, scenario.profile.max_json_string_utf8_bytes,
       { choose: true, revisions: clientRevisions(scenario.profile) });
     const kept = (await readStore("metadata")).map((row) => String(row.key))
       .filter((key) => key.startsWith("partition_closed:") || key.startsWith("local_retained_recovery:"));

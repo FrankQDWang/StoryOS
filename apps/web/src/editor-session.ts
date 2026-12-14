@@ -43,7 +43,7 @@ import {
   holdsEditorSessionLock, lockEditorSession, lockStoredEditorSession, releaseEarlierEditorSessions, releaseEditorSession,
 } from "./editor-session-lock.ts";
 import {
-  canTakeOver, clientRevisions, endSessionCopy, partitionHasDecisionWork, retainClosedTabWork, retainTakenWork,
+  clientRevisions, endSessionCopy, partitionRevisions, partitionHasDecisionWork, retainTakenWork, takeOverClosedTab,
   takeStoredSession, type PartitionMark, type TakeOver,
 } from "./closed-tab-work.ts";
 import { partitionMarkKey, partitionSeenKey } from "./local-recovery-record.ts";
@@ -177,9 +177,10 @@ function partitionFrom(
 ): JournalPartition {
   const binding = session.editor_session;
   const journalPartitionId = [scope.owner_user_id, scope.project_id, binding.editor_session_id,
-    binding.client_session_binding_ref, binding.client_session_generation,
-    binding.client_contract_revision, binding.security_policy_revision,
-    profile.limit_profile_revision].join(":");
+    binding.client_session_binding_ref, binding.client_session_generation, partitionRevisions({
+      client_contract_revision: binding.client_contract_revision,
+      security_policy_revision: binding.security_policy_revision,
+      limit_profile_revision: profile.limit_profile_revision })].join(":");
   return {
     journal_partition_id: journalPartitionId,
     project_scope: scope,
@@ -433,22 +434,14 @@ export function startEditorWorkspace(options: EditorWorkspaceOptions): EditorWor
         // The target has the text, so its text goes to local recovery when it does not open.
         claimed = active ? await listedVersion5Session(database, active) ?? claimed : claimed;
       }
-      // A load with no stored Session keeps the text of each closed tab in local recovery (ADR 0122). A failure keeps
-      // the partitions as they are. A load with no Session takes over the closed tab with the newest record, as a
-      // reload of that tab: it locks the Session, reads the partition again, and opens the Session as its stored
-      // Session. The scan ends its own locks first, so the lock waits only for the scans of other tabs.
+      // A load with no Session examines the closed tabs. With no stored Session and no Session of version 5 rows, it
+      // takes over the closed tab with the newest record, as a reload of that tab (ADR 0122).
       if (!stored || !active) {
-        const max = profile.max_json_string_utf8_bytes;
-        const chosen = await retainClosedTabWork(database, cryptoImpl, max,
-          { choose: takeOver && !active, revisions: clientRevisions(profile) }).catch(() => undefined);
-        if (chosen !== undefined && await lockStoredEditorSession(chosen.editor_session_id)) {
-          if (await canTakeOver(database, chosen.journal_partition_id, cryptoImpl, max).catch(() => false)) {
-            ({ editor_session_id: active } = chosen);
-            loaded = true;
-            taken = chosen;
-          } else {
-            releaseEditorSession(chosen.editor_session_id);
-          }
+        taken = await takeOverClosedTab(database, cryptoImpl, profile.max_json_string_utf8_bytes,
+          { choose: takeOver && !stored && !choice.active, revisions: clientRevisions(profile) });
+        if (taken !== undefined) {
+          active = taken.editor_session_id;
+          loaded = true;
         }
       }
       // A stored Session read changes nothing on the Server, so it runs with the Chapter read.
@@ -526,7 +519,7 @@ export function startEditorWorkspace(options: EditorWorkspaceOptions): EditorWor
       }
       // The tab stops the use of a stored Session that did not open, so the next open creates a Session.
       globalThis.sessionStorage?.removeItem(activeSessionKey(scope));
-      return startEditorWorkspace(options).finish(chapter, read, shown);
+      return startEditorWorkspace({ ...options, takeOver: false }).finish(chapter, read, shown);
     },
     otherChapter: async (currentChapterId, shown, keep = false) => {
       const start = await started;

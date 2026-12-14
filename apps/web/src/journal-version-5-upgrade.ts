@@ -336,21 +336,15 @@ export async function retainPartitionTexts(
   await transactionResult(transaction);
 }
 
-/** The highest `created_at` of the records, or "" with no record. The times are ISO strings, so they sort as text. */
-function newestRecord(records: readonly { created_at?: unknown }[]): string {
-  return records.reduce((newest, { created_at: time }) => typeof time === "string" && time > newest ? time : newest,
-    "");
-}
-
 /**
  * Reads the text of the Author Edit work of a partition that the Server does not have: the text of its base Chapter
  * when that Chapter has open work and its text changed, and the text of each candidate with unsent input. When the
  * client cannot read the groups of the partition, the text comes from its records only. It is undefined when the
- * client cannot read the partition, so that no mark hides its work. `newest` is the time of its newest record.
+ * client cannot read the partition, so that no mark hides its work.
  */
 export async function examinePartition(
   database: IDBDatabase, partitionId: string, cryptoImpl: Crypto, maxJsonStringUtf8Bytes: number,
-): Promise<{ authorWork: boolean; texts: EarlierJournalText[]; newest: string } | undefined> {
+): Promise<{ authorWork: boolean; texts: EarlierJournalText[] } | undefined> {
   const transaction = database.transaction(["partitions", "metadata"], "readonly");
   const [partition, base] = await Promise.all([
     requestResult(transaction.objectStore("partitions").get(partitionId)),
@@ -365,8 +359,7 @@ export async function examinePartition(
   try {
     const snapshot = await validateJournalSnapshot(workspace, await readJournalSnapshot(workspace));
     const open = chaptersWithOpenWork(snapshot, workspace.session.base_snapshot);
-    const newest = newestRecord(snapshot.records);
-    if (open.size === 0) return { authorWork: false, texts: [], newest };
+    if (open.size === 0) return { authorWork: false, texts: [] };
     const texts: EarlierJournalText[] = [];
     const projection = await rebuildPendingProjection(workspace, snapshot);
     const targets = openCandidateTargets(snapshot, workspace.session.base_snapshot);
@@ -379,7 +372,7 @@ export async function examinePartition(
       const [proposal_id, operation_id] = key.split(":") as [string, string];
       texts.push(text(candidate.text, { proposal_id, operation_id }));
     }
-    return { authorWork: true, texts, newest };
+    return { authorWork: true, texts };
   } catch {
     try {
       // The groups do not pass the checks of the client. The last text of each target comes from the records and
@@ -395,7 +388,7 @@ export async function examinePartition(
           ? { target: { proposal_id: target.proposal_id, operation_id: target.operation_id } } : {}) });
       }
       const texts = [...last.values()].map((item) => text(item.text, item.target));
-      return { authorWork: texts.length > 0, texts, newest: newestRecord(snapshot.records) };
+      return { authorWork: texts.length > 0, texts };
     } catch {
       // The rows stay, and the page shows no text of them.
       return undefined;
