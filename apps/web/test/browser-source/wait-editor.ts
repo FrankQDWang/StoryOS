@@ -3,6 +3,7 @@ import type {
   DigestValue,
   GetEditorSessionResponse,
 } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
+import type { submitOnePendingAuthorEdit } from "../../src/author-edit-submission.ts";
 import { createEditorSessionWritingController } from "../../src/editor-session-writing.ts";
 import { openEditorWorkspace } from "../../src/editor-session.ts";
 import type { ReplaceSelectionEdit } from "../../src/editor-types.ts";
@@ -28,10 +29,10 @@ import {
 } from "./scenario.ts";
 
 export const ACTIVE_SESSION_KEY = `active_session:${OWNER}:${PROJECT}`;
-export const AUTHOR_EDIT_SCHEMA = "storyos.command.apply-author-edit.request.v2";
+const AUTHOR_EDIT_SCHEMA = "storyos.command.apply-author-edit.request.v2";
 export const T0 = Date.parse(FIRST_APPEND_EDIT.createdAt!);
 
-export type Timer = { callback: () => void; timeout: number; cleared: boolean };
+type Timer = { callback: () => void; timeout: number; cleared: boolean };
 
 export const PROPOSAL = "018f0000-0000-7001-8000-000000000c01";
 export const OPERATION = "018f0000-0000-7001-8000-000000000c02";
@@ -49,7 +50,7 @@ export function typed(body: string, text: string): ReplaceSelectionEdit {
   return { from: body.length, to: body.length, text, resultingBody: `${body}${text}`, inputOrigin: "typing" };
 }
 
-export async function sha256Hex(body: string) {
+async function sha256Hex(body: string) {
   const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(body)));
   return [...digest].map((byte) => byte.toString(16).padStart(2, "0")).join("");
 }
@@ -68,10 +69,12 @@ export async function openWaitEditor(options: {
   /** Holds the answer of the first Author Edit Challenge until it resolves. */
   challengeGate?: Promise<void>;
   authorEditGate?: Promise<void>;
+  secondAuthorEditGate?: Promise<void>;
   /** Holds the Editor Session read after the first Author Edit until it resolves. */
   sessionReadGate?: Promise<void>;
   /** The crypto of the writing controller. */
   cryptoImpl?: Crypto;
+  submitGroup?: typeof submitOnePendingAuthorEdit;
 }) {
   const scenario = createBrowserScenario();
   let head = REVISION;
@@ -115,7 +118,7 @@ export async function openWaitEditor(options: {
       const target = (request.proposal_target as { revision_id?: string } | undefined)?.revision_id;
       authorEdits.push({ key, expected: request.expected_authoritative_revision_id, units: units.length,
         ...(target === undefined ? {} : { target, heads: request.expected_proposal_head_revision_ids }) });
-      await options.authorEditGate;
+      await (authorEdits.length === 2 ? options.secondAuthorEditGate : options.authorEditGate);
       const index = authorEdits.length;
       const id = (lead: string) => `018f0000-0000-7001-8000-00000000${lead}${String(index).padStart(2, "0")}`;
       if ((index === 1 && options.firstResult === "conflicted") || index === options.conflictedEdit) {
@@ -183,6 +186,7 @@ export async function openWaitEditor(options: {
   const times = [...options.times];
   const controller = (target: typeof workspace) => createEditorSessionWritingController({ workspace: target,
     baseUrl: location.origin, fetchImpl, ...(options.cryptoImpl === undefined ? {} : { cryptoImpl: options.cryptoImpl }),
+    ...(options.submitGroup === undefined ? {} : { submitGroup: options.submitGroup }),
     onFailure: (error) => { failures.push(error); },
     now: () => times.length > 1 ? times.shift()! : times[0]!,
     setTimeoutImpl: (callback, timeout) => timers.push({ callback, timeout, cleared: false }) - 1,

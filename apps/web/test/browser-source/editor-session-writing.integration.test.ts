@@ -5,7 +5,7 @@ import { createEditorSessionWritingController } from "../../src/editor-session-w
 import type { CandidateSelectionEdit } from "../../src/local-edit-journal.ts";
 import { readJournalSnapshot } from "../../src/local-edit-journal.ts";
 import {
-  FIRST_APPEND_EDIT, SECOND_APPEND_EDIT, createPausableDigestCrypto, createPausedDigestCrypto,
+  FIRST_APPEND_EDIT, SECOND_APPEND_EDIT, createPausableDigestCrypto, createPausedDigestCrypto, holdJournalStore,
   openJournalAppendTestWorkspace,
 } from "./local-edit-journal-append-fixture.ts";
 import { BLOCK, createAppliedAuthorEditResponse, createBrowserScenario, jsonResponse, requestHeaders } from "./scenario.ts";
@@ -16,9 +16,12 @@ const FIRST_REVISION = "018f0000-0000-7001-8000-000000000c03";
 const SECOND_REVISION = "018f0000-0000-7001-8000-000000000c04";
 const THIRD_REVISION = "018f0000-0000-7001-8000-000000000c05";
 
-function candidateEdit(revision: string, priorText: string, text: string): CandidateSelectionEdit {
+const OTHER_OPERATION = "018f0000-0000-7001-8000-000000000c06";
+const OTHER_REVISION = "018f0000-0000-7001-8000-000000000c07";
+
+function candidateEdit(revision: string, priorText: string, text: string, operation = OPERATION): CandidateSelectionEdit {
   return { kind: "candidate_selection",
-    target: { proposal_id: PROPOSAL, operation_id: OPERATION, revision_id: revision, manuscript_block_id: BLOCK },
+    target: { proposal_id: PROPOSAL, operation_id: operation, revision_id: revision, manuscript_block_id: BLOCK },
     expectedProposalHeads: [revision], priorText, from: priorText.length, to: priorText.length, text,
     resultingBody: `${priorText}${text}` };
 }
@@ -226,13 +229,21 @@ it("journals candidate input while the outcome of its earlier edit is unknown, a
     await session.waitTimer(250);
     session.fire(250);
     await session.sentCount(1);
-    session.outcomes.push(async () => ({ outcome_kind: "still_unknown", observation: {
-      observation_kind: "admission_committed", command_id: "018f0000-0000-7001-8000-000000000311",
-      author_command_admission_id: "018f0000-0000-7001-8000-000000000312", reconciliation_required: true } }));
+    let releaseQuery!: () => void;
+    const query = new Promise<void>((resolve) => { releaseQuery = resolve; });
+    let queried = false;
+    session.outcomes.push(async () => {
+      queried = true;
+      await query;
+      return STILL_UNKNOWN;
+    });
     await session.reply(async () => { throw new TypeError("Failed to fetch"); });
-    await session.writing.whenIdle();
+    await expect.poll(() => queried).toBe(true);
+    // The author types while the outcome query is in flight.
     session.tick(10);
     session.writing.capture(candidateEdit(FIRST_REVISION, "Candidate!", "?"), "typing");
+    await expect.poll(() => session.writing.hasUnjournaledInput()).toBe(false);
+    releaseQuery();
     await session.writing.whenIdle();
     // The input enters the Journal at once and follows the unsettled group.
     expect({ held: session.writing.hasIncompleteInput(), records: (await readJournalSnapshot(session.workspace)).records.length,
@@ -254,6 +265,7 @@ it("journals candidate input while the outcome of its earlier edit is unknown, a
   }
 });
 
+const ATTENTION = "Error: Author Edit requires attention";
 const STILL_UNKNOWN = { outcome_kind: "still_unknown", observation: {
   observation_kind: "admission_committed", command_id: "018f0000-0000-7001-8000-000000000311",
   author_command_admission_id: "018f0000-0000-7001-8000-000000000312", reconciliation_required: true } };
@@ -262,16 +274,18 @@ const STILL_UNKNOWN = { outcome_kind: "still_unknown", observation: {
 // as it read it. The test holds the append after its Journal read, then lets the step of the submission run. A query
 // attempt changes only its own store, which an append does not read, so it has no row here.
 it.each([
-  { step: "the record of the unknown outcome", candidate: false, settlement: "unsettled", strongest: "admission_committed" },
+  { step: "the record of the unknown outcome", candidate: false, settlement: "unsettled", strongest: "admission_committed",
+    failures: [] },
   { step: "the record of a still-unknown answer", candidate: false, settlement: "unsettled",
-    strongest: "admission_committed" },
+    strongest: "admission_committed", failures: [] },
   { step: "the record of a rejected answer", candidate: false, settlement: "outcome_query_rejected_no_admission",
-    strongest: undefined },
+    strongest: undefined, failures: [ATTENTION] },
   { step: "the record of a reconfirmation answer", candidate: false, settlement: "outcome_query_requires_reconfirmation",
-    strongest: undefined },
+    strongest: undefined, failures: [ATTENTION] },
   { step: "the settlement from the query", candidate: true, settlement: "zero_authority_receipt_settled",
-    strongest: undefined },
-] as const)("keeps an append that started first before $step", async ({ step, candidate, settlement, strongest }) => {
+    strongest: undefined, failures: [] },
+] as const)("keeps an append that started first before $step", async ({ step, candidate, settlement, strongest,
+  failures }) => {
   const digests = createPausableDigestCrypto(crypto);
   const session = await openWriting({ cryptoImpl: digests.cryptoImpl });
   try {
@@ -314,13 +328,12 @@ it.each([
     await new Promise((resolve) => { setTimeout(resolve, 300); });
     append.release();
     await session.writing.whenIdle();
-    // A rejected or a reconfirmation answer needs the attention of the author. No other failure comes.
     const [group] = (await readJournalSnapshot(session.workspace)).groups
       .sort((left, right) => left.covered_sequence_range.first - right.covered_sequence_range.first);
-    expect({ failures: session.failures.map(String).filter((failure) => failure !== "Error: Author Edit requires attention"),
+    expect({ failures: session.failures.map(String),
       unjournaled: session.writing.hasUnjournaledInput(), settlement: group?.settlement.kind,
       strongest: (group?.reconciliation as { strongest?: { kind?: string } } | undefined)?.strongest?.kind })
-      .toEqual({ failures: [], unjournaled: false, settlement, strongest });
+      .toEqual({ failures, unjournaled: false, settlement, strongest });
   } finally {
     await session.close();
   }
@@ -450,6 +463,117 @@ it("refuses a journaled command when input arrives while it waits for the queue"
     expect({ quiet: await quiet, ran }).toEqual({ quiet: { kind: "refused", reason: "incomplete_semantic_intent" }, ran: false });
     // The Journal append of the later input completes before the test closes the Journal.
     await session.writing.whenIdle();
+  } finally {
+    await session.close();
+  }
+});
+
+/** The Proposal Revision of each request that the Server got. */
+function sentRevisions(session: Awaited<ReturnType<typeof openWriting>>) {
+  return session.sent.map(({ request }) => (request.proposal_target as { revision_id?: string } | undefined)?.revision_id);
+}
+
+/** Holds the submission groups of the Journal, then answers the request. The settlement write of the answer waits. */
+async function replyDuringHeldSettlement(session: Awaited<ReturnType<typeof openWriting>>, respond: Respond) {
+  const hold = await holdJournalStore(session.workspace.database.name, "submission_groups");
+  await session.reply(respond);
+  // The time in which the settlement write starts and waits for the hold.
+  await new Promise((resolve) => { setTimeout(resolve, 100); });
+  return hold;
+}
+
+it("holds input that arrives during the write of a conflicted settlement, and the editor needs attention", async () => {
+  const session = await openWriting();
+  try {
+    session.writing.capture(FIRST_APPEND_EDIT, "typing", [{ manuscript_block_id: BLOCK, text: "Base!" }]);
+    await session.waitTimer(250);
+    session.fire(250);
+    await session.sentCount(1);
+    const hold = await replyDuringHeldSettlement(session, (request, init) => conflictedResponse(request, init));
+    session.tick(10);
+    session.writing.capture(SECOND_APPEND_EDIT, "typing", [{ manuscript_block_id: BLOCK, text: "Base!?" }]);
+    await hold.release();
+    await session.writing.whenIdle();
+    expect({ failures: session.failures.map(String), held: session.writing.hasIncompleteInput(),
+      records: (await readJournalSnapshot(session.workspace)).records.length })
+      .toEqual({ failures: [ATTENTION], held: true, records: 1 });
+  } finally {
+    await session.close();
+  }
+});
+
+it("binds candidate input that arrives during the write of a proposal_revised settlement to the new Revision", async () => {
+  const session = await openWriting();
+  try {
+    session.writing.capture(candidateEdit(FIRST_REVISION, "Candidate", "!"), "typing");
+    await session.waitTimer(250);
+    session.fire(250);
+    await session.sentCount(1);
+    const hold = await replyDuringHeldSettlement(session,
+      (request, init) => revisedResponse(request, init, SECOND_REVISION, "1"));
+    session.tick(10);
+    session.writing.capture(candidateEdit(FIRST_REVISION, "Candidate!", "?"), "typing");
+    await hold.release();
+    await session.writing.whenIdle();
+    await session.waitTimer(250);
+    session.fire(250);
+    await session.sentCount(2);
+    await session.reply((request, init) => revisedResponse(request, init, THIRD_REVISION, "2"));
+    await session.writing.whenIdle();
+    expect({ failures: session.failures, revisions: sentRevisions(session),
+      saveState: session.writing.snapshot().projection.save_state })
+      .toEqual({ failures: [], revisions: [FIRST_REVISION, SECOND_REVISION], saveState: "saved" });
+  } finally {
+    await session.close();
+  }
+});
+
+it("records the Revision pair of a candidate group that another candidate run follows", async () => {
+  const session = await openWriting();
+  try {
+    session.writing.capture(candidateEdit(FIRST_REVISION, "Candidate", "!"), "typing");
+    await session.waitTimer(250);
+    session.fire(250);
+    await session.sentCount(1);
+    // A run of the candidate and then a run of another candidate follow the group in flight.
+    session.tick(10);
+    session.writing.capture(candidateEdit(FIRST_REVISION, "Candidate!", "?"), "typing");
+    session.tick(10);
+    session.writing.capture(candidateEdit(OTHER_REVISION, "Other", "!", OTHER_OPERATION), "typing");
+    await expect.poll(() => session.writing.hasUnjournaledInput()).toBe(false);
+    await session.reply((request, init) => revisedResponse(request, init, SECOND_REVISION, "1"));
+    await session.sentCount(2);
+    await session.reply((request, init) => revisedResponse(request, init, THIRD_REVISION, "2"));
+    await session.waitTimer(250);
+    session.fire(250);
+    await session.sentCount(3);
+    await session.reply((request, init) => revisedResponse(request, init, "018f0000-0000-7001-8000-000000000c08", "3"));
+    await session.writing.whenIdle();
+    // The editor shows the first Revision of the candidate. The controller binds it to the latest Revision.
+    session.tick(10);
+    session.writing.capture(candidateEdit(FIRST_REVISION, "Candidate!?", "."), "typing");
+    await session.waitTimer(250);
+    session.fire(250);
+    await session.sentCount(4);
+    expect({ failures: session.failures, revisions: sentRevisions(session) })
+      .toEqual({ failures: [], revisions: [FIRST_REVISION, SECOND_REVISION, OTHER_REVISION, THIRD_REVISION] });
+  } finally {
+    await session.close();
+  }
+});
+
+it("reports no failure of a request that ends after the controller closes", async () => {
+  const session = await openWriting();
+  try {
+    session.writing.capture(FIRST_APPEND_EDIT, "typing", [{ manuscript_block_id: BLOCK, text: "Base!" }]);
+    await session.waitTimer(250);
+    session.fire(250);
+    await session.sentCount(1);
+    session.writing.close();
+    // The answer does not converge, so the settlement fails.
+    await session.reply(async () => ({}));
+    await session.writing.whenIdle();
+    expect(session.failures).toEqual([]);
   } finally {
     await session.close();
   }

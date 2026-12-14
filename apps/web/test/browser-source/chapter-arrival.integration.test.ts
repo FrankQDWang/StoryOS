@@ -5,6 +5,7 @@ import { CHAPTER_SWITCH_WAITING_SENTENCE } from "../../src/chapter-navigation.ts
 import { applyImeComposition, applyTrustedInput, updateClipboardPermission } from "../support/browser-command-client.ts";
 import { beginInlineChapterCreation, beginTreeAction } from "../support/inline-chapter-creation.ts";
 import { focusManuscriptEnd, manuscriptBody } from "../support/manuscript-surface.ts";
+import { holdJournalStore } from "./local-edit-journal-append-fixture.ts";
 import { CHAPTER, OWNER, PROJECT, REVISION, SESSION, createAppliedActivityEvent, createBrowserScenario } from "./scenario.ts";
 import {
   CHAPTER_B, CHAPTER_C, CHAPTER_D, P, READ_B, READ_C, CHALLENGE, SWITCH, AUTHOR_EDITS, ACTIVITY, SESSION_READ, UNDO,
@@ -2073,46 +2074,12 @@ it("asks before the tab unloads while Arrival Input exists, and does not ask wit
     .toEqual({ opened: false, arriving: false, typed: true, handOver: true, saved: false });
 });
 
-/**
- * Holds the `intents` store of the Journal in a readwrite transaction of a second connection, so no Journal append can
- * end. `count` gives the record count that the held transaction read last.
- */
-async function holdJournalIntents(name: string) {
-  const database = await new Promise<IDBDatabase>((resolve, reject) => {
-    const request = indexedDB.open(name);
-    request.onsuccess = () => { resolve(request.result); };
-    request.onerror = () => { reject(request.error ?? new Error("no Journal")); };
-  });
-  const transaction = database.transaction("intents", "readwrite");
-  const store = transaction.objectStore("intents");
-  let held = true;
-  let count: number | undefined;
-  // A transaction with no open request commits, so the hold keeps one read open until the release.
-  const keep = () => {
-    const request = store.count();
-    request.onsuccess = () => {
-      count = request.result;
-      if (held) keep();
-    };
-  };
-  keep();
-  const ended = new Promise<void>((resolve) => { transaction.oncomplete = () => { resolve(); }; });
-  return {
-    count: () => count,
-    async release() {
-      if (!held) return;
-      held = false;
-      await ended;
-      database.close();
-    },
-  };
-}
-
+// The hold of the `intents` store stops each Journal append before its end.
 it("asks before the tab unloads while the Journal append of a captured input did not end, and not after it", async () => {
   const workspace = await openWorkspace();
   workspace.stopIdle();
   const opened = leavePrompt();
-  const hold = await holdJournalIntents(workspace.journal);
+  const hold = await holdJournalStore(workspace.journal, "intents");
   let appending: boolean;
   let heldRecords: number | undefined;
   try {

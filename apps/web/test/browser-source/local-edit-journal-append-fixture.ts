@@ -69,13 +69,24 @@ export function createPausedDigestCrypto(cryptoImpl: Crypto) {
   return { cryptoImpl: withDigest(cryptoImpl, digest), reached, release: releaseDigest };
 }
 
-/** A crypto whose `pauseNext` holds the next digest until its release. Other digests run at once. */
+/**
+ * A crypto whose `pauseNext` holds a later digest until its release, and whose `failNext` refuses the next digest.
+ * Other digests run at once. `count` gives the number of digests.
+ */
 export function createPausableDigestCrypto(cryptoImpl: Crypto) {
-  let pause: { reached: () => void; release: Promise<void> } | undefined;
+  let pause: { skip: number; reached: () => void; release: Promise<void> } | undefined;
+  let failure = false;
+  let count = 0;
   const digest: SubtleCrypto["digest"] = async (algorithm, data) => {
+    count += 1;
+    if (failure) {
+      failure = false;
+      throw new Error("digest failed");
+    }
     const current = pause;
-    pause = undefined;
-    if (current !== undefined) {
+    if (current !== undefined && current.skip > 0) current.skip -= 1;
+    else if (current !== undefined) {
+      pause = undefined;
       current.reached();
       await current.release;
     }
@@ -83,12 +94,47 @@ export function createPausableDigestCrypto(cryptoImpl: Crypto) {
   };
   return {
     cryptoImpl: withDigest(cryptoImpl, digest),
-    pauseNext() {
+    count: () => count,
+    /** Holds the digest after the next `skip` digests. */
+    pauseNext(skip = 0) {
       let reached!: () => void;
       let release!: () => void;
       const reachedDigest = new Promise<void>((resolve) => { reached = resolve; });
-      pause = { reached, release: new Promise<void>((resolve) => { release = resolve; }) };
+      pause = { skip, reached, release: new Promise<void>((resolve) => { release = resolve; }) };
       return { reached: reachedDigest, release };
+    },
+    failNext() { failure = true; },
+  };
+}
+
+/** Holds a store of the Journal `name` with a readwrite transaction of a second connection until the release. */
+export async function holdJournalStore(name: string, storeName: string) {
+  const database = await new Promise<IDBDatabase>((resolve, reject) => {
+    const request = indexedDB.open(name);
+    request.onsuccess = () => { resolve(request.result); };
+    request.onerror = () => { reject(request.error ?? new Error("no Journal")); };
+  });
+  const transaction = database.transaction(storeName, "readwrite");
+  const store = transaction.objectStore(storeName);
+  let held = true;
+  let count: number | undefined;
+  // A transaction with no open request commits, so the hold keeps one read open until the release.
+  const keep = () => {
+    const request = store.count();
+    request.onsuccess = () => {
+      count = request.result;
+      if (held) keep();
+    };
+  };
+  keep();
+  const ended = new Promise<void>((resolve) => { transaction.oncomplete = () => { resolve(); }; });
+  return {
+    count: () => count,
+    async release() {
+      if (!held) return;
+      held = false;
+      await ended;
+      database.close();
     },
   };
 }
