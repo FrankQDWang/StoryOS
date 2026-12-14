@@ -4,6 +4,7 @@
 //! `provider-activation` gives on the image of the hosted provider.
 
 use sha2::{Digest, Sha256};
+use storyos_application::{ProjectId, ProjectScope, UserId};
 use tokio_postgres::NoTls;
 use tokio_postgres::error::SqlState;
 
@@ -18,6 +19,7 @@ use crate::PostgresProjectReader;
 use crate::shared_tests::author_edit::AUTHOR_EDIT_TEST_LOCK;
 use crate::shared_tests::command_sequence_structure::{titled_chapter, titled_volume};
 use crate::shared_tests::command_sequence_support::seed_owned_project;
+use crate::shared_tests::export_work::{admit_archive_export, admit_readable_export};
 use crate::shared_tests::postgres_container::PostgresContainer;
 
 const ADMIN_URL: &str = "STORYOS_TEST_UPGRADE_ADMIN_URL";
@@ -135,6 +137,131 @@ async fn an_active_database_of_an_earlier_package_takes_the_upgrade_edge() {
     assert_eq!(read_proof(&admin).await.unwrap(), Some(other));
     assert_eq!(attempt_count(&admin).await, 3);
     assert_eq!(attempts_of_files(&admin).await.len(), full);
+}
+
+/// The edge of `0011` discards the Pinned Export Source of each settled export and keeps the source of each open
+/// export, and the three tables that its statement reads force Row Level Security again.
+#[tokio::test]
+#[ignore = "run through make check"]
+async fn the_edge_of_0011_discards_the_sources_of_settled_exports() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let container = std::env::var(ADMIN_URL)
+        .is_err()
+        .then(|| PostgresContainer::start("storyos-upgrade-test"));
+    let admin_url = container.as_ref().map_or_else(
+        || std::env::var(ADMIN_URL).unwrap(),
+        PostgresContainer::admin_url,
+    );
+    let edge = EMBEDDED_SOURCES
+        .iter()
+        .position(|source| {
+            source
+                .path
+                .ends_with("/0011_discard_settled_pinned_export_sources.sql")
+        })
+        .unwrap();
+    let before = &EMBEDDED_SOURCES[..edge];
+    let through = &EMBEDDED_SOURCES[..=edge];
+    assert_eq!(
+        activate_sources(
+            &admin_url,
+            &package_identity(before, ROUTE_CATALOG_JSON),
+            before
+        )
+        .await
+        .unwrap(),
+        StorageActivation::Active
+    );
+    let admin = connect(&admin_url).await;
+    let (project_id, _) = write_project_with_chapter(&admin, &admin_url).await;
+    let open_exports = write_settled_and_open_exports(&admin, &admin_url, &project_id).await;
+
+    assert_eq!(
+        activate_sources(
+            &admin_url,
+            &package_identity(through, ROUTE_CATALOG_JSON),
+            through
+        )
+        .await
+        .unwrap(),
+        StorageActivation::Upgraded {
+            from_files: edge,
+            to_files: edge + 1
+        }
+    );
+    let sources: Vec<String> = admin
+        .query(
+            "SELECT export_id::text FROM storyos.pinned_export_sources ORDER BY export_id",
+            &[],
+        )
+        .await
+        .unwrap()
+        .iter()
+        .map(|row| row.get(0))
+        .collect();
+    let forced: Vec<(String, bool)> = admin
+        .query(
+            "SELECT relname::text, relforcerowsecurity FROM pg_catalog.pg_class
+              WHERE relnamespace = 'storyos'::regnamespace
+                AND relname IN ('pinned_export_sources', 'project_export_operations',
+                                'human_readable_manuscript_export_operations')
+              ORDER BY relname",
+            &[],
+        )
+        .await
+        .unwrap()
+        .iter()
+        .map(|row| (row.get(0), row.get(1)))
+        .collect();
+
+    assert_eq!(sources, open_exports);
+    assert_eq!(
+        forced,
+        [
+            "human_readable_manuscript_export_operations",
+            "pinned_export_sources",
+            "project_export_operations",
+        ]
+        .map(|table| (table.to_owned(), true))
+    );
+}
+
+/// Admits three archive exports and three readable exports of the Project, and settles two of each kind as a package
+/// before `0011` did: one ready and one failed, the two values of `settled_result`. Gives the identities of the two
+/// exports that are not settled.
+async fn write_settled_and_open_exports(
+    admin: &Client,
+    admin_url: &str,
+    project_id: &str,
+) -> Vec<String> {
+    let store = PostgresProjectReader::new(runtime_url(admin_url));
+    let scope = ProjectScope::new(UserId::new(OWNER), ProjectId::new(project_id));
+    let mut archives = Vec::new();
+    let mut readables = Vec::new();
+    for _ in 0..3 {
+        archives.push(admit_archive_export(&store, &scope).await);
+        readables.push(admit_readable_export(&store, &scope).await);
+    }
+    for (table, exports) in [
+        ("project_export_operations", &archives),
+        ("human_readable_manuscript_export_operations", &readables),
+    ] {
+        for (export_id, result) in exports.iter().zip(["ready", "failed"]) {
+            admin
+                .execute(
+                    &format!(
+                        "UPDATE storyos.{table} SET settled_result = $1, wakeup_pending = false
+                          WHERE export_id = $2::text::uuid"
+                    ),
+                    &[&result, export_id],
+                )
+                .await
+                .unwrap();
+        }
+    }
+    let mut open = vec![archives[2].clone(), readables[2].clone()];
+    open.sort();
+    open
 }
 
 /// Each refusal of the edge is `identity_mismatch` and changes no row of the ledger and the proof.

@@ -47,3 +47,7 @@ pub(crate) async fn set_worker_scope(
 #[cfg(test)]
 #[path = "export_work_tests.rs"]
 pub(crate) mod tests;
+
+#[cfg(test)]
+#[path = "export_settlement_tests.rs"]
+mod settlement_tests;

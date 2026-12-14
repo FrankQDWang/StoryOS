@@ -1,9 +1,7 @@
 use storyos_application::{
-    AuthorCommandAdmissionIds, ClaimedExportWork, CompleteArchiveExport, CompleteReadableExport,
-    EditorClientBinding, ExportOperationReader, ExportProjectArchiveInput, GetExportOperation,
-    GetHumanReadableManuscriptExport, HumanReadableManuscriptExportReader,
-    IssueProjectCommandChallenge, ProjectCommandChallengeBinding, ProjectCommandEnvelope,
-    ProjectId, ProjectScope, UserId, claim_next_export_work, issue_project_command_challenge,
+    ClaimedExportWork, CompleteArchiveExport, CompleteReadableExport, ExportOperationReader,
+    GetExportOperation, GetHumanReadableManuscriptExport, HumanReadableManuscriptExportReader,
+    ProjectId, ProjectScope, UserId, claim_next_export_work,
 };
 use tokio_postgres::NoTls;
 
@@ -11,8 +9,7 @@ use crate::PostgresProjectReader;
 use crate::listener_connection::WORK_CHANNEL;
 use crate::shared_tests::author_edit::AUTHOR_EDIT_TEST_LOCK;
 use crate::shared_tests::export_work::{
-    PROJECT_EXPORT_COMMAND_KIND, PROJECT_EXPORT_DIGEST_PROFILE, PROJECT_EXPORT_REQUEST_SCHEMA,
-    PROJECT_EXPORT_ROUTE, admit_readable_export, command_digest, fresh_id, remove_export_work_rows,
+    admit_archive_export, admit_readable_export, remove_export_work_rows,
 };
 use crate::shared_tests::wake_probe::WakeProbe;
 
@@ -587,73 +584,6 @@ fn export_claim_postgres_trace(since: u64) -> ExportClaimPostgresTrace {
         begin_statements,
         commit_statements,
     }
-}
-
-async fn admit_archive_export(store: &PostgresProjectReader, scope: &ProjectScope) -> String {
-    let (envelope, input) = archive_export_command(scope);
-    issue_project_command_challenge(
-        store,
-        &IssueProjectCommandChallenge {
-            binding: envelope.challenge_binding.clone(),
-            nonce: envelope
-                .nonce_digest
-                .trim_start_matches("sha256:")
-                .to_owned(),
-            nonce_digest: envelope.nonce_digest.clone(),
-            earlier_revision_nonces: Vec::new(),
-        },
-    )
-    .await
-    .unwrap();
-    store
-        .export_project_archive(&envelope, &input)
-        .await
-        .unwrap();
-    input.export_id
-}
-
-fn archive_export_command(
-    scope: &ProjectScope,
-) -> (ProjectCommandEnvelope, ExportProjectArchiveInput) {
-    let client_binding = EditorClientBinding {
-        binding_ref: "binding:author-edit".to_owned(),
-        session_generation: 1,
-        client_contract_revision: "storyos.web-client.release-1.v1".to_owned(),
-        security_policy_revision: "storyos.web-security-policy.release-1.v1".to_owned(),
-    };
-    let canonical_command_bytes =
-        br#"{"command_schema":"storyos.command.export-project-archive.request.v1"}"#.to_vec();
-    let command_digest = command_digest(PROJECT_EXPORT_DIGEST_PROFILE, &canonical_command_bytes);
-    let export_id = fresh_id();
-    let envelope = ProjectCommandEnvelope {
-        project_scope: scope.clone(),
-        client_binding: client_binding.clone(),
-        challenge_binding: ProjectCommandChallengeBinding {
-            project_scope: scope.clone(),
-            client_session_binding_digest: client_binding.binding_ref.clone(),
-            client_session_generation: 1,
-            client_contract_revision: client_binding.client_contract_revision.clone(),
-            security_policy_revision: client_binding.security_policy_revision.clone(),
-            limit_profile_revision: "storyos.foundation.absolute.v1".to_owned(),
-            challenge_rate_policy_revision:
-                "storyos.project-command-challenge-rate.fixed-window.v1".to_owned(),
-            method: "POST".to_owned(),
-            route_template: PROJECT_EXPORT_ROUTE.to_owned(),
-            command_schema: PROJECT_EXPORT_REQUEST_SCHEMA.to_owned(),
-            command_kind: PROJECT_EXPORT_COMMAND_KIND.to_owned(),
-            canonical_command_digest: command_digest,
-            idempotency_key: fresh_id(),
-        },
-        nonce_digest: format!("sha256:nonce-export-work-archive-{export_id}"),
-        canonical_command_bytes,
-        correlation_id: fresh_id(),
-        ids: AuthorCommandAdmissionIds {
-            command_id: fresh_id(),
-            author_command_admission_id: fresh_id(),
-            receipt_id: fresh_id(),
-        },
-    };
-    (envelope, ExportProjectArchiveInput { export_id })
 }
 
 /// ADR 0112: the request of a readable export sends a Wake Notification on

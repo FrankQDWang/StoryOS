@@ -9,7 +9,7 @@ use uuid::Uuid;
 use super::*;
 use crate::pinned_export_source::{
     PINNED_EXPORT_SOURCE_UNAVAILABLE_RECEIPT_REASON, PinnedExportSourceCompleteness,
-    PinnedExportSourceLoad, load_pinned_export_source,
+    PinnedExportSourceLoad, discard_pinned_export_source, load_pinned_export_source,
 };
 use crate::snapshot::PinnedSnapshot;
 
@@ -176,7 +176,7 @@ pub(crate) async fn complete_claimed_export(
             std::io::Error::other("the Project of a claimed export is required"),
         ));
     }
-    match crate::snapshot::load_pinned_snapshot(
+    let settled = match crate::snapshot::load_pinned_snapshot(
         client,
         &claim.project_scope,
         &claim.source_snapshot_id,
@@ -232,7 +232,11 @@ pub(crate) async fn complete_claimed_export(
             )
             .await
         }
-    }
+    }?;
+    discard_pinned_export_source(client, &claim.project_scope, &claim.export_id)
+        .await
+        .map_err(complete_database_error)?;
+    Ok(settled)
 }
 
 async fn persist_ready_export(
