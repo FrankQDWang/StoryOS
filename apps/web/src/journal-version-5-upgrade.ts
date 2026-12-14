@@ -5,8 +5,8 @@ import { uuidV7 } from "./client-identity.ts";
 import { lockEditorSession, releaseEditorSession } from "./editor-session-lock.ts";
 import { requestResult, transactionResult } from "./indexed-db-request.ts";
 import {
-  candidateTextsFromJournal, hasCurrentSubmissionShape, journalHasOpenWork, readJournalSnapshot,
-  rebuildPendingProjection, validatePayloadChains,
+  candidateTextsFromJournal, chaptersWithOpenWork, hasCurrentSubmissionShape, openCandidateTargets,
+  readJournalSnapshot, rebuildPendingProjection, validateJournalSnapshot, validatePayloadChains,
 } from "./local-edit-journal.ts";
 import { earlierJournalKey, partitionMarkKey, type EarlierJournalText } from "./local-recovery-record.ts";
 import { hasVersion5Request, positiveU64 } from "./journal-version.ts";
@@ -193,6 +193,12 @@ export async function claimVersion5Session(database: IDBDatabase, stored: string
 }
 
 /** The Session `editorSessionId` in the Sessions of the version 5 rows, if it is one of them. */
+/** The Editor Sessions of the version 5 rows, read in the transaction of `metadata`. */
+export async function version5SessionIds(metadata: IDBObjectStore): Promise<Set<string>> {
+  const marker = await requestResult(metadata.get(SESSIONS_KEY)) as { value: Version5Session[] } | undefined;
+  return new Set((marker?.value ?? []).map((item) => item.editor_session_id));
+}
+
 export async function listedVersion5Session(database: IDBDatabase, editorSessionId: string)
   : Promise<Version5Session | undefined> {
   return (await version5Sessions(database)).find((item) => item.editor_session_id === editorSessionId);
@@ -307,10 +313,9 @@ export async function retainVersion5PartitionText(
 }
 
 /**
- * Puts the text of each partition of `partitionIds` in local recovery when the partition has work that the Server does
- * not have: its last Chapter text when it changed, and the text of each candidate with unsent input. When the client
- * cannot read the groups of the partition, the text comes from its records only. A partition that the client cannot
- * read shows no text, as a corrupt row today. The transaction of the text marks each partition with such work (#2261).
+ * Puts the text of each partition of `partitionIds` in local recovery when the partition has Author Edit work that the
+ * Server does not have (`examinePartition`), and marks that partition. Nothing is written when no partition has such
+ * work.
  */
 export async function retainPartitionTexts(
   database: IDBDatabase, partitionIds: string[], cryptoImpl: Crypto, maxJsonStringUtf8Bytes: number,
@@ -318,52 +323,75 @@ export async function retainPartitionTexts(
   const texts: EarlierJournalText[] = [];
   const retained: string[] = [];
   for (const partitionId of partitionIds) {
-    const transaction = database.transaction(["partitions", "metadata"], "readonly");
-    const [partition, base] = await Promise.all([
-      requestResult(transaction.objectStore("partitions").get(partitionId)),
-      requestResult(transaction.objectStore("metadata").get(`active_base:${partitionId}`)),
-    ]) as [JournalPartition, { value: GetEditorSessionResponse["base_snapshot"] } | undefined];
-    const workspace: EditorWorkspace = { database, partition, cryptoImpl, maxJsonStringUtf8Bytes,
-      session: { base_snapshot: base?.value } as GetEditorSessionResponse };
-    const text = (value: string, target?: EarlierJournalText["proposal_target"]): EarlierJournalText => ({
-      format_version: 1, disposition: "retained_from_earlier_journal", project_scope: partition.project_scope,
-      journal_partition_id: partitionId, ...(target ? { proposal_target: target } : {}), text: value });
-    try {
-      if (!await journalHasOpenWork(workspace)) continue;
-      retained.push(partitionId);
-      const projection = await rebuildPendingProjection(workspace);
-      const candidates = await candidateTextsFromJournal(workspace);
-      if (JSON.stringify(projection.blocks) !== JSON.stringify(base?.value.materialized_revision.blocks)) {
-        texts.push(text(projection.body));
-      }
-      for (const [key, candidate] of candidates) {
-        const [proposal_id, operation_id] = key.split(":") as [string, string];
-        texts.push(text(candidate.text, { proposal_id, operation_id }));
-      }
-    } catch {
-      try {
-        // The groups do not pass the checks of the client. The last text of each target comes from the records and
-        // their payloads, and the groups and records stay as they are.
-        const snapshot = await readJournalSnapshot(workspace);
-        if (!retained.includes(partitionId)) retained.push(partitionId);
-        const { bodyBySequence } = await validatePayloadChains(workspace, snapshot.records, snapshot.payloadChains);
-        const last = new Map<string, { text: string; target?: EarlierJournalText["proposal_target"] }>();
-        for (const record of snapshot.records) {
-          const target = record.proposal_target;
-          const value = bodyBySequence.get(record.local_intent_sequence);
-          if (value === undefined) continue;
-          last.set(target ? `${target.proposal_id}:${target.operation_id}` : "", { text: value, ...(target
-            ? { target: { proposal_id: target.proposal_id, operation_id: target.operation_id } } : {}) });
-        }
-        texts.push(...[...last.values()].map((item) => text(item.text, item.target)));
-      } catch {
-        // The rows stay, and the page shows no text of them.
-      }
-    }
+    const examined = await examinePartition(database, partitionId, cryptoImpl, maxJsonStringUtf8Bytes);
+    if (!examined?.authorWork) continue;
+    texts.push(...examined.texts);
+    retained.push(partitionId);
   }
+  if (retained.length === 0) return;
   const transaction = database.transaction("metadata", "readwrite");
   const metadata = transaction.objectStore("metadata");
   for (const text of texts) metadata.put({ key: earlierJournalKey(text), value: text });
   for (const partitionId of retained) metadata.put({ key: partitionMarkKey(partitionId), value: { by: "retained" } });
   await transactionResult(transaction);
+}
+
+/**
+ * Reads the text of the Author Edit work of a partition that the Server does not have: the text of its base Chapter
+ * when that Chapter has open work and its text changed, and the text of each candidate with unsent input. When the
+ * client cannot read the groups of the partition, the text comes from its records only. It is undefined when the
+ * client cannot read the partition, so that no mark hides its work.
+ */
+export async function examinePartition(
+  database: IDBDatabase, partitionId: string, cryptoImpl: Crypto, maxJsonStringUtf8Bytes: number,
+): Promise<{ authorWork: boolean; texts: EarlierJournalText[] } | undefined> {
+  const transaction = database.transaction(["partitions", "metadata"], "readonly");
+  const [partition, base] = await Promise.all([
+    requestResult(transaction.objectStore("partitions").get(partitionId)),
+    requestResult(transaction.objectStore("metadata").get(`active_base:${partitionId}`)),
+  ]) as [JournalPartition | undefined, { value: GetEditorSessionResponse["base_snapshot"] } | undefined];
+  if (partition === undefined) return undefined;
+  const workspace: EditorWorkspace = { database, partition, cryptoImpl, maxJsonStringUtf8Bytes,
+    session: { base_snapshot: base?.value } as GetEditorSessionResponse };
+  const text = (value: string, target?: EarlierJournalText["proposal_target"]): EarlierJournalText => ({
+    format_version: 1, disposition: "retained_from_earlier_journal", project_scope: partition.project_scope,
+    journal_partition_id: partitionId, ...(target ? { proposal_target: target } : {}), text: value });
+  try {
+    const snapshot = await validateJournalSnapshot(workspace, await readJournalSnapshot(workspace));
+    const open = chaptersWithOpenWork(snapshot, workspace.session.base_snapshot);
+    if (open.size === 0) return { authorWork: false, texts: [] };
+    const texts: EarlierJournalText[] = [];
+    const projection = await rebuildPendingProjection(workspace, snapshot);
+    const targets = openCandidateTargets(snapshot, workspace.session.base_snapshot);
+    if (open.has(base!.value.chapter_id)
+      && JSON.stringify(projection.blocks) !== JSON.stringify(base!.value.materialized_revision.blocks)) {
+      texts.push(text(projection.body));
+    }
+    for (const [key, candidate] of await candidateTextsFromJournal(workspace)) {
+      if (!targets.has(key)) continue;
+      const [proposal_id, operation_id] = key.split(":") as [string, string];
+      texts.push(text(candidate.text, { proposal_id, operation_id }));
+    }
+    return { authorWork: true, texts };
+  } catch {
+    try {
+      // The groups do not pass the checks of the client. The last text of each target comes from the records and
+      // their payloads, and the groups and records stay as they are.
+      const snapshot = await readJournalSnapshot(workspace);
+      const { bodyBySequence } = await validatePayloadChains(workspace, snapshot.records, snapshot.payloadChains);
+      const last = new Map<string, { text: string; target?: EarlierJournalText["proposal_target"] }>();
+      for (const record of snapshot.records) {
+        const target = record.proposal_target;
+        const value = bodyBySequence.get(record.local_intent_sequence);
+        if (value === undefined) continue;
+        last.set(target ? `${target.proposal_id}:${target.operation_id}` : "", { text: value, ...(target
+          ? { target: { proposal_id: target.proposal_id, operation_id: target.operation_id } } : {}) });
+      }
+      const texts = [...last.values()].map((item) => text(item.text, item.target));
+      return { authorWork: texts.length > 0, texts };
+    } catch {
+      // The rows stay, and the page shows no text of them.
+      return undefined;
+    }
+  }
 }

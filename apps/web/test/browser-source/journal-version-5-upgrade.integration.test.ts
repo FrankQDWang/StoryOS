@@ -277,11 +277,16 @@ it("puts the text of the Session of the version 5 rows in local recovery when th
   await openStored(next, null);
   expect(next.requests).toEqual([CHALLENGE, SESSION_CREATE]);
 
-  // A tab that has that Session stored opens it when the Server reads it again. The recovery text does not stop it.
+  // A tab that has that Session stored opens it when the Server reads it again. The recovery text does not stop it,
+  // and the open keeps the rows of the upgrade: only the rows of a scan go (#2261).
   closeTrackedDatabases(databases);
   const stored = fakeServer([SESSION_READ]);
   expect({ body: (await openStored(stored)).openedProjection.body, requests: stored.requests })
     .toEqual({ body: "Base!?", requests: [SESSION_READ] });
+  expect((await readStore("metadata")).filter((row) => /^(local_retained_recovery|partition_closed):/
+    .test(String(row.key))).map((row) => [String(row.key).split(":")[0], (row.value as { text?: string; by?: string })
+    .text ?? (row.value as { by?: string }).by])).toEqual([["local_retained_recovery", "Base!?"],
+    ["partition_closed", "retained"]]);
 });
 
 it("puts the text of the stored Session of the version 5 rows in local recovery when the Server refuses its read",

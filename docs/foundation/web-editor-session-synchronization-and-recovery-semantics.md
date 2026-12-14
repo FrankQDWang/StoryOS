@@ -1775,16 +1775,29 @@ attempt with a new Admission.
 | reload while another Editor Session of the Project is open | the editor accepts input as soon as it shows the Chapter; no other Editor Session makes it read-only (ADR 0107) |
 | reload of a stored Editor Session with an earlier base and unsent Author Edit text | a new Editor Session shows the current Chapter with the text of the tab on it (section 2.2.1) |
 | reload after Set Current Chapter of a catch-up and before the copy | the load uses the base of the Journal and catches up on the current Revision (section 2.2.1) |
-| load of a new tab with no stored Editor Session, and a partition of a closed tab with open work | the text of its base Chapter and of each candidate with unsent input goes to local recovery one time, and the client sends none of it (ADR 0122, first step); the mark of the partition stops a second retain |
-| load of a new tab while another open tab has the Editor Session of a partition | the load reads and retains nothing of that partition |
-| a page leaves a stored Editor Session for a new one (a catch-up copy, or another Chapter current with nothing to send) | the partition of the stored Session gets a mark before its lock ends, so no new tab retains it |
+| load of a new tab with no stored Editor Session, and a partition of a closed tab with Author Edit work | the text of its base Chapter and of each candidate with input that the Server does not have goes to local recovery one time, and the client sends none of it (ADR 0122, first step) |
+| load of a new tab while another open tab has the Editor Session of a partition | the load reads and writes nothing of that partition |
+| reload of a tab while the scan of a new tab holds the lock of its Session | the reload waits for the end of the scan, opens its stored Session, and removes the mark and the rows of the scan |
+| reload of a tab after a scan of a new tab, as for a tab that the browser discarded | the open of its stored Session removes the mark and the rows of the scan |
+| two pages of one stored Session (after "Duplicate tab") reload while a scan holds its lock | one page waits and opens the Session; the other opens a new Session at once |
+| a copy to a new Session stops before the mark `left` | the stored Session has no mark, so the reload copies again; the stopped copy keeps the mark `copying` |
+| a copy to a new Session stops after the mark `left` and before `sessionStorage` has the new Session | the reload goes on in the new Session when no scan examined it, else it is a load with no stored Session |
 
-A partition of a closed tab has open work, no mark, and a free Web Lock of its
-Editor Session (ADR 0122). The open of this client writes a seen mark for its
-partition. The retained row of a partition that an earlier client copied to a
-new Session shows text that the manuscript already has. A retained partition
-keeps no text of a Chapter other than its base Chapter. Without Web Locks, the
-client retains nothing.
+The scan of a load with no stored Editor Session reads the partitions, their
+marks, and the version 5 Sessions one time each. It takes the lock of each
+candidate Session in the mode `shared` with `ifAvailable`, reads the marks
+again, and examines each partition that has no mark. It marks `scanned` each
+examined partition whose rows it can read, except a partition of this client
+(with the seen mark) that has only decision work, which stays for the take-over.
+Two scans can examine one partition at the same time; the write transaction
+reads the mark first, so only one writes the rows. A load of a stored Session
+never waits behind the request of another page for that lock: it waits only for
+scans. The open of a stored Session removes the mark `scanned` of its partition
+and the rows of that scan, and keeps the rows of the version 5 upgrade. The lock
+of a new Session comes before its partition row. The retained row of a partition
+that an earlier client copied to a new Session shows text that the manuscript
+already has. A retained partition keeps no text of a Chapter other than its base
+Chapter. Without Web Locks, the client retains nothing.
 
 Server or PostgreSQL process interruption uses this same section 10 matrix. It
 does not create a different first browser action.

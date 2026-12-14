@@ -1,44 +1,142 @@
 import type { JournalPartition } from "./editor-types.ts";
-import { holdsEditorSessionLock, lockEditorSession, releaseEditorSession } from "./editor-session-lock.ts";
+import { holdsEditorSessionLock, lockSessionForScan } from "./editor-session-lock.ts";
 import { requestResult, transactionResult } from "./indexed-db-request.ts";
-import { listedVersion5Session, retainPartitionTexts } from "./journal-version-5-upgrade.ts";
-import { partitionMarkKey } from "./local-recovery-record.ts";
+import { examinePartition, version5SessionIds } from "./journal-version-5-upgrade.ts";
+import {
+  earlierJournalKey, partitionMarkKey, partitionSeenKey, recoveryPrefix, type EarlierJournalText,
+} from "./local-recovery-record.ts";
 
 /**
- * Puts the text of each Journal partition of a closed tab in local recovery one time (#2261, ADR 0122). A load with no
- * stored Editor Session calls it. A partition of a closed tab has no mark, is not a Session of the version 5 rows, and no
- * page holds the lock of its Session. This client sends none of its work. Without Web Locks, the client cannot tell an
- * open tab from a closed one, so it does nothing. Each lock that it takes ends before it returns.
+ * The mark of a partition that no load examines again (ADR 0122). `scanned`: a scan of a new tab examined it.
+ * `retained`: the version 5 upgrade kept its text. `copying`: the open of a new Session copies the text of a stored
+ * Session to it. `left`: the page left it for the Session `to`, which has its text.
  */
+export type PartitionMark = { by: "scanned" | "retained" | "copying" }
+  | { by: "left"; to: { editor_session_id: string; journal_partition_id: string } };
+
+const MARK_PREFIX = partitionMarkKey("");
+
+/** Puts the text of each partition of a closed tab in local recovery one time, and sends none of it (ADR 0122). */
 export async function retainClosedTabWork(database: IDBDatabase, cryptoImpl: Crypto,
   maxJsonStringUtf8Bytes: number): Promise<void> {
   if (globalThis.navigator?.locks === undefined) return;
-  const marked = async (partitionId: string) => await requestResult(database.transaction("metadata", "readonly")
-    .objectStore("metadata").get(partitionMarkKey(partitionId))) !== undefined;
-  const partitions = await requestResult(database.transaction("partitions", "readonly").objectStore("partitions")
-    .getAll()) as JournalPartition[];
-  const locked: string[] = [];
+  const read = database.transaction(["partitions", "metadata"], "readonly");
+  const [partitions, marked, version5] = await Promise.all([
+    requestResult(read.objectStore("partitions").getAll()) as Promise<JournalPartition[]>,
+    markedPartitions(read.objectStore("metadata")),
+    version5SessionIds(read.objectStore("metadata")),
+  ]);
+  const ends = new Map<string, () => void>();
   try {
-    const closed: string[] = [];
-    for (const { journal_partition_id: partitionId, editor_session_id: sessionId } of partitions) {
-      if (holdsEditorSessionLock(sessionId) && !locked.includes(sessionId)) continue;
-      if (await listedVersion5Session(database, sessionId) !== undefined) continue;
-      if (!locked.includes(sessionId)) {
-        if (!await lockEditorSession(sessionId)) continue;
-        locked.push(sessionId);
+    const locked: JournalPartition[] = [];
+    for (const partition of partitions) {
+      const sessionId = partition.editor_session_id;
+      if (marked.has(partition.journal_partition_id) || version5.has(sessionId)) continue;
+      if (!ends.has(sessionId)) {
+        if (holdsEditorSessionLock(sessionId)) continue;
+        const end = await lockSessionForScan(sessionId);
+        if (end === undefined) continue;
+        ends.set(sessionId, end);
       }
-      // The mark is read after the lock, because another tab can retain the partition before this tab gets the lock.
-      if (!await marked(partitionId)) closed.push(partitionId);
+      locked.push(partition);
     }
-    if (closed.length > 0) await retainPartitionTexts(database, closed, cryptoImpl, maxJsonStringUtf8Bytes);
+    if (locked.length === 0) return;
+    // Another scan can mark a partition before this scan has its lock.
+    const markedNow = await markedPartitions(database.transaction("metadata", "readonly").objectStore("metadata"));
+    const candidates = locked.filter((partition) => !markedNow.has(partition.journal_partition_id));
+    for (const [sessionId, end] of ends) {
+      if (candidates.some((partition) => partition.editor_session_id === sessionId)) continue;
+      ends.delete(sessionId);
+      end();
+    }
+    const found: { partitionId: string; texts: EarlierJournalText[] }[] = [];
+    for (const { journal_partition_id: partitionId } of candidates) {
+      const examined = await examinePartition(database, partitionId, cryptoImpl, maxJsonStringUtf8Bytes);
+      if (examined === undefined) continue;
+      // A partition of this client with only decision work stays for a take-over.
+      if (examined.authorWork || !await partitionSeen(database, partitionId)
+        || !await partitionHasDecisionWork(database, partitionId)) found.push({ partitionId, texts: examined.texts });
+    }
+    if (found.length === 0) return;
+    const transaction = database.transaction("metadata", "readwrite");
+    const metadata = transaction.objectStore("metadata");
+    // A scan of another page that marked the partition in the meantime wrote the same rows.
+    for (const { partitionId, texts } of found) {
+      if (await requestResult(metadata.getKey(partitionMarkKey(partitionId))) !== undefined) continue;
+      for (const text of texts) metadata.put({ key: earlierJournalKey(text), value: text });
+      metadata.put({ key: partitionMarkKey(partitionId), value: { by: "scanned" } satisfies PartitionMark });
+    }
+    await transactionResult(transaction);
   } finally {
-    for (const sessionId of locked) releaseEditorSession(sessionId);
+    for (const end of ends.values()) end();
   }
 }
 
-/** Marks the partition of a stored Editor Session that the page leaves for another Session (#2261). */
-export async function markLeftPartition(database: IDBDatabase, partitionId: string): Promise<void> {
+/** The partitions that have a mark. */
+async function markedPartitions(metadata: IDBObjectStore): Promise<Set<string>> {
+  const keys = await requestResult(metadata.getAllKeys(IDBKeyRange.bound(MARK_PREFIX, `${MARK_PREFIX}￿`)));
+  return new Set(keys.map((key) => String(key).slice(MARK_PREFIX.length)));
+}
+
+async function partitionSeen(database: IDBDatabase, partitionId: string): Promise<boolean> {
+  return await requestResult(database.transaction("metadata", "readonly").objectStore("metadata")
+    .getKey(partitionSeenKey(partitionId))) !== undefined;
+}
+
+/** Tells if the partition has a decision flight, an unresolved Withdrawal, or a retained recovery row. */
+export async function partitionHasDecisionWork(database: IDBDatabase, partitionId: string): Promise<boolean> {
+  const metadata = database.transaction("metadata", "readonly").objectStore("metadata");
+  const rows = (prefix: string) => requestResult(metadata.getAll(IDBKeyRange.bound(
+    `${prefix}${partitionId}:`, `${prefix}${partitionId}:￿`)));
+  const [acceptances, rejections, withdrawals, retained] = await Promise.all([rows("acceptance:"),
+    rows("rejection:"), rows("withdraw:"), rows(recoveryPrefix)]) as [unknown[], unknown[],
+    { settlement?: unknown }[], unknown[]];
+  return acceptances.length + rejections.length + retained.length > 0
+    || withdrawals.some((row) => row.settlement === "unresolved");
+}
+
+/**
+ * The open of a stored Session removes what a scan wrote for its partition: the tab was not closed, and its editor
+ * shows that text. The rows of the version 5 upgrade stay. It runs in the open transaction of the partition.
+ */
+export async function undoScan(metadata: IDBObjectStore, partitionId: string): Promise<void> {
+  const mark = await requestResult(metadata.get(partitionMarkKey(partitionId))) as
+    { value: PartitionMark } | undefined;
+  if (mark?.value.by !== "scanned") return;
+  const rows = `${recoveryPrefix}${partitionId}:earlier_journal`;
+  metadata.delete(partitionMarkKey(partitionId));
+  metadata.delete(IDBKeyRange.bound(rows, `${rows}￿`));
+}
+
+/**
+ * Ends a copy to a new Session in one transaction: the stored partition gets the mark `left` with the new Session, and
+ * the mark `copying` of the new partition goes. A stop before it keeps the stored Session with no mark.
+ */
+export async function endSessionCopy(database: IDBDatabase, storedPartitionId: string,
+  to: { editor_session_id: string; journal_partition_id: string }): Promise<void> {
   const transaction = database.transaction("metadata", "readwrite");
-  transaction.objectStore("metadata").put({ key: partitionMarkKey(partitionId), value: { by: "left" } });
+  const metadata = transaction.objectStore("metadata");
+  metadata.put({ key: partitionMarkKey(storedPartitionId), value: { by: "left", to } satisfies PartitionMark });
+  metadata.delete(partitionMarkKey(to.journal_partition_id));
   await transactionResult(transaction);
+}
+
+/**
+ * The Session that a stored Session left for (`endSessionCopy`), from the partitions of `partitionPrefix`. It is
+ * "unavailable" when that Session has a mark, so the load has no stored Session.
+ */
+export async function leftForSession(database: IDBDatabase, partitionPrefix: string)
+  : Promise<string | "unavailable" | undefined> {
+  const transaction = database.transaction(["partitions", "metadata"], "readonly");
+  const partitions = await requestResult(transaction.objectStore("partitions")
+    .getAllKeys(IDBKeyRange.bound(partitionPrefix, `${partitionPrefix}￿`)));
+  const metadata = transaction.objectStore("metadata");
+  for (const partitionId of partitions) {
+    const mark = await requestResult(metadata.get(partitionMarkKey(String(partitionId)))) as
+      { value: PartitionMark } | undefined;
+    if (mark?.value.by !== "left") continue;
+    const target = await requestResult(metadata.getKey(partitionMarkKey(mark.value.to.journal_partition_id)));
+    return target === undefined ? mark.value.to.editor_session_id : "unavailable";
+  }
+  return undefined;
 }

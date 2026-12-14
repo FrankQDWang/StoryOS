@@ -39,9 +39,13 @@ import { closeRemovedChapterWork } from "./removed-chapter-work.ts";
 import type { ManuscriptParagraph } from "./manuscript-doc.ts";
 import { SECURITY_POLICY_REVISION, uuidV7 } from "./client-identity.ts";
 import { requestResult, transactionResult } from "./indexed-db-request.ts";
-import { holdsEditorSessionLock, lockEditorSession, releaseEarlierEditorSessions } from "./editor-session-lock.ts";
-import { markLeftPartition, retainClosedTabWork } from "./closed-tab-work.ts";
-import { partitionSeenKey, recoveryPrefix } from "./local-recovery-record.ts";
+import {
+  holdsEditorSessionLock, lockEditorSession, lockStoredEditorSession, releaseEarlierEditorSessions, releaseEditorSession,
+} from "./editor-session-lock.ts";
+import {
+  endSessionCopy, leftForSession, partitionHasDecisionWork, retainClosedTabWork, undoScan, type PartitionMark,
+} from "./closed-tab-work.ts";
+import { partitionMarkKey, partitionSeenKey } from "./local-recovery-record.ts";
 import { groupNeverSent } from "./protected-transport-capsule.ts";
 import {
   claimVersion5Session, freezeUnsentVersion5Groups, listedVersion5Session, recordSessionTransfer,
@@ -391,21 +395,27 @@ export function startEditorWorkspace(options: EditorWorkspaceOptions): EditorWor
       // A tab with no stored Editor Session opens a Session of the rows of an upgraded version 5 Journal.
       const choice = await claimVersion5Session(database, stored);
       claimed = choice.claimed;
-      // A new tab keeps the text of each closed tab in local recovery (#2261). A failure keeps the partitions as they are.
-      if (!stored && !choice.active) {
-        await retainClosedTabWork(database, cryptoImpl, profile.max_json_string_utf8_bytes).catch(() => undefined);
-      }
       // A Session whose lock this page did not hold has no editor in this page, so this open is a load of it.
       let loaded = choice.active ? !holdsEditorSessionLock(choice.active) : false;
-      // A Session that another page writes with is not this page's Session, so the open creates one.
-      let active = choice.active && !await lockEditorSession(choice.active) ? null : choice.active;
-      // A Session of version 5 rows whose text an earlier open copied to a later Session goes on in that Session (#1965).
-      for (let target = active ? await sessionTransferTarget(database, active) : undefined; target !== undefined;
-        target = active ? await sessionTransferTarget(database, active) : undefined) {
-        loaded = !holdsEditorSessionLock(target);
-        active = await lockEditorSession(target) ? target : null;
+      // A Session that another page writes with is not this page's Session, so the open creates one. A scan of a new
+      // tab is not such a page (ADR 0122).
+      let active = choice.active && !await lockStoredEditorSession(choice.active) ? null : choice.active;
+      // A stored Session whose text an earlier open copied to a later Session goes on in that Session: a Session of
+      // version 5 rows (#1965), or a Session that a page left and then stopped before it stored the later Session. A
+      // later Session that a scan examined is "unavailable", and the load has no stored Session (ADR 0122).
+      const next = async (editorSessionId: string) => await sessionTransferTarget(database!, editorSessionId)
+        ?? leftForSession(database!, `${scope.owner_user_id}:${scope.project_id}:${editorSessionId}:`);
+      for (let target = active ? await next(active) : undefined; target !== undefined;
+        target = active ? await next(active) : undefined) {
+        loaded = target !== "unavailable" && !holdsEditorSessionLock(target);
+        active = target !== "unavailable" && await lockStoredEditorSession(target) ? target : null;
         // The target has the text, so its text goes to local recovery when it does not open.
         claimed = active ? await listedVersion5Session(database, active) ?? claimed : claimed;
+      }
+      // A load with no stored Session keeps the text of each closed tab in local recovery (ADR 0122). A failure keeps
+      // the partitions as they are.
+      if (!stored || !active) {
+        await retainClosedTabWork(database, cryptoImpl, profile.max_json_string_utf8_bytes).catch(() => undefined);
       }
       // A stored Session read changes nothing on the Server, so it runs with the Chapter read.
       let sessionValue: unknown = active
@@ -610,26 +620,14 @@ async function storedWorkspace(database: IDBDatabase, value: unknown, scope: Pro
   return { database, partition, session, cryptoImpl, maxJsonStringUtf8Bytes: profile.max_json_string_utf8_bytes };
 }
 
-/** Tells if the partition of `workspace` has a decision flight, an unresolved Withdrawal, or a retained recovery row. */
-async function partitionHasDecisionWork(workspace: EditorWorkspace): Promise<boolean> {
-  const partitionId = workspace.partition.journal_partition_id;
-  const metadata = workspace.database.transaction("metadata", "readonly").objectStore("metadata");
-  const rows = (prefix: string) => requestResult(metadata.getAll(IDBKeyRange.bound(
-    `${prefix}${partitionId}:`, `${prefix}${partitionId}:\uffff`)));
-  const [acceptances, rejections, withdrawals, retained] = await Promise.all([rows("acceptance:"),
-    rows("rejection:"), rows("withdraw:"), rows(recoveryPrefix)]) as [unknown[], unknown[],
-    { settlement?: unknown }[], unknown[]];
-  return acceptances.length + rejections.length + retained.length > 0
-    || withdrawals.some((row) => row.settlement === "unresolved");
-}
-
 /**
  * Tells if the Journal partition of the stored Editor Session has work that the Server does not have: Author Edit work
  * that the rule of the working set keeps open (`journalHasOpenWork`), a decision flight, an unresolved Withdrawal, or
  * a retained recovery row. Work that this check counts as open keeps the stored Editor Session.
  */
 async function partitionHasOpenWork(workspace: EditorWorkspace): Promise<boolean> {
-  return await journalHasOpenWork(workspace) || partitionHasDecisionWork(workspace);
+  return await journalHasOpenWork(workspace)
+    || partitionHasDecisionWork(workspace.database, workspace.partition.journal_partition_id);
 }
 
 /**
@@ -642,7 +640,8 @@ async function partitionHasOpenWork(workspace: EditorWorkspace): Promise<boolean
 async function earlierBaseText(workspace: EditorWorkspace, chapterId: string,
   shown: readonly ManuscriptParagraph[] | undefined): Promise<EarlierBaseText | undefined> {
   const base = workspace.session.base_snapshot;
-  if (base.chapter_id !== chapterId || await partitionHasDecisionWork(workspace)) return undefined;
+  if (base.chapter_id !== chapterId || await partitionHasDecisionWork(workspace.database,
+    workspace.partition.journal_partition_id)) return undefined;
   const snapshot = await validateJournalSnapshot(workspace, await readJournalSnapshot(workspace));
   const revisedCandidate = new Set(snapshot.groups.flatMap((group) => group.settlement.kind
     === "zero_authority_receipt_settled" && group.settlement.effect.kind === "proposal_revised"
@@ -790,12 +789,21 @@ async function finishEditorWorkspace(started: Promise<EditorSessionStart>, {
       chapter };
   }
   const { database, sessionValue } = start;
+  // A new Session whose lock this open took, so that a failed open ends it.
+  let created: string | undefined;
   try {
     const sessionKey = activeSessionKey(scope);
     const session = await validateSession(sessionValue, scope, chapter, profile, cryptoImpl);
     const partition = partitionFrom(session, scope, profile);
     const workspace: EditorWorkspace = { database, partition, session, cryptoImpl,
       maxJsonStringUtf8Bytes: profile.max_json_string_utf8_bytes };
+    const sessionId = session.editor_session.editor_session_id;
+    // The new Session replaces the stored Session and gets its text.
+    const replaced = stored !== undefined && stored.partition.editor_session_id !== sessionId;
+    // The lock comes before the partition row, so a scan of another tab never examines the partition of an open tab.
+    const took = !holdsEditorSessionLock(sessionId);
+    if (!await lockEditorSession(sessionId)) throw new Error("Another page writes with the Editor Session");
+    if (took) created = sessionId;
     const transaction = database.transaction(["metadata", "partitions"], "readwrite");
     const partitions = transaction.objectStore("partitions");
     const metadata = transaction.objectStore("metadata");
@@ -826,17 +834,19 @@ async function finishEditorWorkspace(started: Promise<EditorSessionStart>, {
       throw new Error("Local Edit Journal active base is corrupt");
     }
     if (!existingPartition) partitions.add(partition);
+    else await undoScan(metadata, partition.journal_partition_id);
     // The mark that a partition opened with this client, so a later take-over can tell it from rows of an earlier client.
     metadata.put({ key: partitionSeenKey(partition.journal_partition_id), value: true });
+    // Until the copy ends, no scan examines the new partition, and a stop keeps the stored Session (ADR 0122).
+    if (replaced) {
+      metadata.put({ key: partitionMarkKey(partition.journal_partition_id), value: { by: "copying" } satisfies PartitionMark });
+    }
     if (!activeBase) {
       metadata.add({ key: activeBaseKey, value: session.base_snapshot });
     } else if (!storedMatchesSession) {
       metadata.put({ key: activeBaseKey, value: session.base_snapshot });
     }
     await transactionResult(transaction);
-    if (!await lockEditorSession(session.editor_session.editor_session_id)) {
-      throw new Error("Another page writes with the Editor Session");
-    }
     // The tab changes to the new Session only after its Journal has the text, so a stop keeps the stored Session.
     const current = session.base_snapshot.materialized_revision.blocks;
     const catchUp = text === undefined ? [] : stepsOnCurrent(current, blocksOnCurrent(text, current, mintId));
@@ -847,14 +857,12 @@ async function finishEditorWorkspace(started: Promise<EditorSessionStart>, {
       await appendAuthorEdit(workspace, { ...edit, inputOrigin: "selection_replacement", undoGroupId, createdAt },
         cryptoImpl);
     }
-    // The new Session replaces the stored Session and has its text. For a Session of version 5 rows, the record comes
-    // while this tab has the lock of the stored Session, so no other tab copies the same text again (#1965).
-    const replaced = stored?.partition.editor_session_id;
-    if (replaced !== undefined && replaced !== session.editor_session.editor_session_id) {
-      // The page leaves the stored Session, so no new tab retains its partition (#2261).
-      await markLeftPartition(database, stored!.partition.journal_partition_id);
-      await recordSessionTransfer(database, replaced, { editor_session_id: session.editor_session.editor_session_id,
-        journal_partition_id: partition.journal_partition_id });
+    // For a Session of version 5 rows, the record comes while this tab has the lock of the stored Session, so no other
+    // tab copies the same text again (#1965).
+    if (replaced) {
+      const to = { editor_session_id: sessionId, journal_partition_id: partition.journal_partition_id };
+      await endSessionCopy(database, stored!.partition.journal_partition_id, to);
+      await recordSessionTransfer(database, stored!.partition.editor_session_id, to);
     }
     if (!isProjectDeleted(scope.project_id)) {
       globalThis.sessionStorage?.setItem(sessionKey, session.editor_session.editor_session_id);
@@ -867,6 +875,7 @@ async function finishEditorWorkspace(started: Promise<EditorSessionStart>, {
     const pending = await rebuildPendingProjection(workspace, closed ? undefined : snapshot);
     return { editor: { kind: "editor-ready", ...workspace, openedProjection: pending }, chapter };
   } catch (error) {
+    if (created !== undefined) releaseEditorSession(created);
     database.close();
     return { editor: { kind: "editor-read-only-recovery", code: "local_journal_unavailable", error }, chapter };
   }
