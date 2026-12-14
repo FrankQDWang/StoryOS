@@ -64,6 +64,12 @@ const LATER_CHAPTER: GetChapterResponse = { ...scenario.chapter, project_activit
     blocks: [{ manuscript_block_id: BLOCK, block_kind: "paragraph", text: "Base" },
       { manuscript_block_id: LATER_BLOCK, block_kind: "paragraph", text: "Later" }] } } };
 
+/** The Chapter after a second save of another tab: a later Revision with a third block. */
+const LAST_CHAPTER: GetChapterResponse = { ...LATER_CHAPTER, project_activity_position: "2",
+  chapter: { ...LATER_CHAPTER.chapter, current_revision: { revision_id: "018f0000-0000-7001-8000-0000000000f7",
+    body: "Base\nLater\nLast", blocks: [...LATER_CHAPTER.chapter.current_revision.blocks,
+      { manuscript_block_id: "018f0000-0000-7001-8000-0000000000f8", block_kind: "paragraph", text: "Last" }] } } };
+
 async function sha256(text: string): Promise<string> {
   const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text)));
   return [...digest].map((byte) => byte.toString(16).padStart(2, "0")).join("");
@@ -211,6 +217,23 @@ async function forgetSeen() {
   transaction.objectStore("metadata").delete(partitionSeenKey(CLOSED));
   await new Promise((done) => { transaction.oncomplete = done; });
   database.close();
+}
+
+/** Writes one row of the metadata store of the Journal. */
+async function putMetadata(row: { key: string }) {
+  const database = await requestResult(indexedDB.open(scenario.journalName)) as IDBDatabase;
+  const transaction = database.transaction("metadata", "readwrite");
+  transaction.objectStore("metadata").put(row);
+  await new Promise((done) => { transaction.oncomplete = done; });
+  database.close();
+}
+
+/** A recovery row of a removed Chapter in the closed partition, with the text `text` when it has one. */
+function removedChapterRow(text?: string) {
+  const value = { disposition: "retained_from_removed_chapter", format_version: 1,
+    project_scope: scenario.project.project_scope, journal_partition_id: CLOSED, chapter_id: PROPOSAL,
+    closed_through_sequence: 1, ...(text === undefined ? {} : { text }) } satisfies RemovedChapterText;
+  return { key: removedChapterKey(value), value };
 }
 
 /** Counts the scan locks (mode `shared`) that this page asks for, by Session. */
@@ -371,20 +394,36 @@ it("copies the text of a reload to the later Revision after a scan, and sends it
 // from its mark, and the next load asks for no lock of it.
 it("marks a seen partition whose only row is a recovery row of a removed Chapter", async () => {
   await closedTab("nothing");
-  const database = await requestResult(indexedDB.open(scenario.journalName)) as IDBDatabase;
-  const transaction = database.transaction("metadata", "readwrite");
-  const row = { disposition: "retained_from_removed_chapter", format_version: 1,
-    project_scope: scenario.project.project_scope, journal_partition_id: CLOSED, chapter_id: PROPOSAL,
-    closed_through_sequence: 1 } satisfies RemovedChapterText;
-  transaction.objectStore("metadata").put({ key: removedChapterKey(row), value: row });
-  await new Promise((done) => { transaction.oncomplete = done; });
-  database.close();
+  await putMetadata(removedChapterRow());
   await newTab();
   const second = countScanLocks();
   await newTab();
 
   expect({ second, marks: (await stored()).marks }).toEqual({ second: [`storyos-editor-session:${NEW_SESSION}`],
     marks: scanned(CLOSED, partitionOf(NEW_SESSION)) });
+});
+
+// The take removes only the rows of the scan: a recovery row of a removed Chapter in the same partition stays.
+it("keeps the recovery row of a removed Chapter when a reload removes what a scan wrote", async () => {
+  await closedTab("records");
+  await putMetadata(removedChapterRow("Gone"));
+  await newTab();
+  const scannedRows = (await stored()).texts;
+  const state = await open(fakeServer([SESSION_READ]), SESSION);
+
+  expect({ scannedRows, body: state.openedProjection.body, stored: await stored() }).toEqual({
+    scannedRows: [["closed", "Base!?"], ["closed", "Gone"]], body: "Base!?",
+    stored: { texts: [["closed", "Gone"]], marks: {}, seen: [CLOSED, ...partitionsOf(1)] } });
+});
+
+// An unresolved Withdrawal is work that a take-over sends, so a seen partition with only that work gets no mark.
+it("does not mark a seen partition whose only work is an unresolved Withdrawal", async () => {
+  await closedTab("nothing");
+  await putMetadata({ key: `withdraw:${CLOSED}:${PROPOSAL}:${LATER_REVISION}`, settlement: "unresolved" } as
+    { key: string });
+
+  expect({ load: await newTab(), marks: (await stored()).marks }).toEqual({ load: { requests: opened, recovery: [] },
+    marks: {} });
 });
 
 // Finding 1, the queue: two pages of one Session (after "Duplicate tab") reload while a scan holds `shared`.
@@ -511,6 +550,33 @@ it("goes on in the new Session after the same stop when a scan examined it", asy
     requests: reload.requests, recovery: await readLocalRecovery(state), marks: (await stored()).marks }).toEqual({
     scan: { requests: opened, recovery: ["Base!?\nLater"] }, session: NEW_SESSION, body: "Base!?\nLater",
     requests: [sessionRead(NEW_SESSION)], recovery: [], marks: { [CLOSED]: "left" } });
+});
+
+// The reload goes on in the new Session, and its catch-up to a later Revision stops at the same point. The next reload
+// follows the two marks `left` and opens the last Session with the text.
+it("follows each mark `left` of two stopped copies and opens the last Session", async () => {
+  const setItem = Storage.prototype.setItem;
+  const stopAt = (sessionId: string) => vi.spyOn(Storage.prototype, "setItem").mockImplementation(
+    function (this: Storage, key: string, value: string) {
+      if (key === ACTIVE_KEY && value === sessionId) throw new Error("The page stopped");
+      return setItem.call(this, key, value);
+    });
+  await stoppedCopy(() => { stopAt(NEW_SESSION); });
+  stopAt(createdSession(2));
+  const second = fakeServer([sessionRead(NEW_SESSION), CHALLENGE, SESSION_CREATE], { later: LAST_CHAPTER });
+  sessionStorage.setItem(ACTIVE_KEY, SESSION);
+  const stopped = await openEditorWorkspace({ baseUrl: location.origin, project: scenario.project,
+    chapter: LAST_CHAPTER, profile: scenario.profile, fetchImpl: second.fetchImpl });
+  vi.restoreAllMocks();
+  const reload = fakeServer([sessionRead(createdSession(2))]);
+  const state = await open(reload, SESSION, LAST_CHAPTER);
+
+  expect({ stopped: [stopped.kind, second.requests], session: state.session.editor_session.editor_session_id,
+    body: state.openedProjection.body, requests: reload.requests, recovery: await readLocalRecovery(state),
+    marks: (await stored()).marks }).toEqual({
+    stopped: ["editor-read-only-recovery", [sessionRead(NEW_SESSION), CHALLENGE, SESSION_CREATE]],
+    session: createdSession(2), body: "Base!?\nLater\nLast", requests: [sessionRead(createdSession(2))], recovery: [],
+    marks: { [CLOSED]: "left", [partitionOf(NEW_SESSION)]: "left" } });
 });
 
 // Finding 3: the lock of a new Session comes before its partition row.

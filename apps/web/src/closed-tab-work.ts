@@ -115,8 +115,9 @@ export async function endSessionCopy(database: IDBDatabase, storedPartitionId: s
  * Runs when the page has the lock of the stored Session `editorSessionId`, before each decision of the open. It removes
  * the mark `scanned` and the rows of a scan from each partition of `partitionPrefix`: the tab was not closed. It gives
  * the Session that the load goes on in: the target of a transfer of the version 5 rows (`recordSessionTransfer`), or
- * the Session that a partition left for (`endSessionCopy`). That Session is "unavailable" when it has a mark other than
- * `scanned`, and the load then has no stored Session.
+ * the Session that a partition left for (`endSessionCopy`). That Session is "unavailable" when it has the mark
+ * `retained` or `copying`, and the load then has no stored Session. A Session with the mark `left` gives its own next
+ * Session at the next call.
  */
 export async function takeStoredSession(database: IDBDatabase, editorSessionId: string, partitionPrefix: string)
   : Promise<string | "unavailable" | undefined> {
@@ -136,7 +137,8 @@ export async function takeStoredSession(database: IDBDatabase, editorSessionId: 
   if (next === undefined && left?.by === "left") {
     const target = await requestResult(metadata.get(partitionMarkKey(left.to.journal_partition_id))) as
       { value: PartitionMark } | undefined;
-    next = target === undefined || target.value.by === "scanned" ? left.to.editor_session_id : "unavailable";
+    next = target === undefined || target.value.by === "scanned" || target.value.by === "left"
+      ? left.to.editor_session_id : "unavailable";
   }
   await transactionResult(transaction);
   return next;

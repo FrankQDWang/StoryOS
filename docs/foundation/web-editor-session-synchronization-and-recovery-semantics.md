@@ -1781,7 +1781,7 @@ attempt with a new Admission.
 | reload of a tab after a scan of a new tab, as for a tab that the browser discarded | with the lock and before each decision of the open, the load removes the mark and the rows of the scan; the open then does what it does with no scan, also a catch-up |
 | two pages of one stored Session (after "Duplicate tab") reload while a scan holds its lock | one page waits and opens the Session; the other opens a new Session at once |
 | a copy to a new Session stops before the mark `left` | the stored Session has no mark, so the reload copies again; the stopped copy keeps the mark `copying` |
-| a copy to a new Session stops after the mark `left` and before `sessionStorage` has the new Session | the reload goes on in the new Session when it has no mark or the mark `scanned` and its lock is free; it removes the mark and the rows of that scan first |
+| a copy to a new Session stops after the mark `left` and before `sessionStorage` has the new Session | the reload goes on in the new Session when it has no mark, the mark `scanned`, or its own mark `left` (the reload follows it), and its lock is free; it removes the mark and the rows of that scan first. A new Session with another mark, or whose lock is not free, gives a load with no stored Session |
 
 The scan of a load with no stored Editor Session reads the partitions, their
 marks, and the version 5 Sessions one time each. It takes the lock of each
