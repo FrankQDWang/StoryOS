@@ -7,11 +7,12 @@ use storyos_application::{
 use storyos_core::{
     AgentDecisionKind, AgentDecisionOutcome, FinishRuleOutcome, OriginalResultKeepReason,
     OriginalResultRetrievalDecision, ResponseDisposition, ResponseFacts, RetrievedOriginalResult,
-    StreamItemState, response_disposition, validate_agent_decision,
+    StreamItemState, response_disposition,
 };
 use uuid::Uuid;
 
 use crate::agent_run_observation::{CreateResult, CreateSettlement, persist_create_result};
+use crate::agent_run_response_decision::{ResponseDecision, ResponseInputs};
 use crate::agent_run_retrieval::{
     RecordedRetrieval, RetrievalAdvance, RetrievalRunWrite, SettledRetrieval, decide, settle,
 };
@@ -142,14 +143,17 @@ pub(crate) async fn record_original_result(
             .iter()
             .map(DeclaredTarget::location)
             .collect();
+    // The original Attempt pinned the Step Snapshot of the request.
     let mut retrieved = RetrievedResult::classify(
         client,
         claim,
         observation,
-        &declared,
         run,
-        crate::agent_run_tool_probe::is_probe(&payload),
-        &payload,
+        ResponseInputs {
+            attempt_payload: &payload,
+            declared: &declared,
+            probe: crate::agent_run_tool_probe::is_probe(&payload),
+        },
     )
     .await?;
     let decision = decide(client, claim, subject, &advance, fenced, retrieved.kind).await?;
@@ -307,14 +311,17 @@ pub(crate) async fn record_late_result(
             .iter()
             .map(DeclaredTarget::location)
             .collect();
+    // The late Retrieve is of the predecessor, so the Step Snapshot is the one of the predecessor.
     let retrieved = RetrievedResult::classify(
         client,
         claim,
         observation,
-        &declared,
         run,
-        crate::agent_run_tool_probe::is_probe(&row.payload),
-        &row.payload,
+        ResponseInputs {
+            attempt_payload: &row.payload,
+            declared: &declared,
+            probe: crate::agent_run_tool_probe::is_probe(&row.payload),
+        },
     )
     .await?;
     client
@@ -389,10 +396,8 @@ impl RetrievedResult {
         client: &crate::statement_cache::Client,
         claim: &ClaimedAgentRun,
         observation: Observation,
-        declared: &[storyos_core::DeclaredLocation],
         run: &RunPhaseRow,
-        probe: bool,
-        attempt_payload: &serde_json::Value,
+        inputs: ResponseInputs<'_>,
     ) -> Result<Self, CompleteAgentRunError> {
         let Observation::Terminal(mut response) = observation else {
             return Ok(Self {
@@ -409,19 +414,12 @@ impl RetrievedResult {
             .iter()
             .all(|item| item.state == StreamItemState::Complete);
         let usage = response.usage;
-        let mut batch_evidence = None;
-        let outcome = if probe {
-            AgentDecisionOutcome::NoDecision
-        } else {
-            let batch =
-                crate::agent_run_tool_call::validate_batch(client, attempt_payload, &response)
-                    .await?;
-            let batch =
-                crate::agent_run_propose_edit::screen(client, claim, declared, &response, batch)
-                    .await?;
-            batch_evidence = crate::agent_run_tool_call::batch_evidence(&batch);
-            validate_agent_decision(batch)
-        };
+        let probe = inputs.probe;
+        let ResponseDecision {
+            outcome,
+            batch_evidence,
+        } = crate::agent_run_response_decision::decide_response(client, claim, inputs, &response)
+            .await?;
         let response_items = response.items.clone();
         let (outcome, rule) =
             match crate::agent_run_finish_rule::recovered_outcome(run, &mut response, outcome)? {
