@@ -5,10 +5,7 @@
 # starts the old package again and exits with an error. A failed run of storyos-storage gets a second run first: the
 # edge can commit and lose its result, and a second run of a committed upgrade answers Active.
 #
-# A Run that is open during the upgrade can lose its work: the new package refuses a Run whose Model Registration it
-# removed (ADR 0097). Thus the script reads the open Runs before it changes anything, and it stops when one exists.
-# With --allow-open-runs, it prints them and continues. It reads them again after the stop of the services, because a
-# Run can start between the two reads; without the option, an open Run then starts the old package again.
+# An open Run stops the upgrade, because the new package refuses a Run whose Model Registration it removed (ADR 0097).
 #
 # Usage: upgrade.sh [--allow-open-runs] <archive>
 here=$(cd "$(dirname "$0")" && pwd)
@@ -22,15 +19,15 @@ if [ "${1:-}" = --allow-open-runs ]; then
 fi
 [ "$#" = 1 ] || fail "usage: upgrade.sh [--allow-open-runs] <archive>"
 
-# Prints one line for each open Run: its Project ID, Run ID, kind, and status. A Run is open when its status is
-# queued, claimed, waiting, or paused, or when it is cancelled with a cancellation duty (wakeup_pending) that the
-# Worker did not do. storyos.agent_runs forces Row Level Security, so the read sets the scope mode of the Worker, whose
-# policy permits a read of each Run. The admin connection stays in the subshell.
+# storyos.agent_runs forces Row Level Security, and only the Worker scope permits a read of each Run.
 open_runs() {
   (
     use_admin_connection
     admin_psql <<'SQL'
 SET storyos.scope_mode = 'worker';
+SET storyos.owner_user_id = '';
+SET storyos.project_id = '';
+SET storyos.user_id = '';
 SELECT project_id || ' ' || run_id || ' ' || run_kind || ' ' || status
   FROM storyos.agent_runs
  WHERE status IN ('queued', 'claimed', 'waiting', 'paused') OR (status = 'cancelled' AND wakeup_pending)
