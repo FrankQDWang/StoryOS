@@ -245,24 +245,6 @@ function withdrawEffectMessage(kind: WithdrawProposalResponse["effect"]["kind"])
   return "撤回结果尚未确认。请重试同一操作。";
 }
 
-export function authorWithdrawControlReady(input: {
-  controlsReady: boolean;
-  condition: string;
-  closure: string;
-  resolution: string;
-  pendingAcceptance: boolean;
-  pendingRejection: boolean;
-  pendingWithdraw: boolean;
-}): boolean {
-  return input.controlsReady
-    && input.condition === "proposal_recovery_conflict"
-    && input.closure === "open"
-    && input.resolution === "pending"
-    && !input.pendingAcceptance
-    && !input.pendingRejection
-    && !input.pendingWithdraw;
-}
-
 export function dispatchDisplayedWithdraw(input: DisplayedWithdrawControl & {
   target: DisplayedWithdrawTarget;
   pending: boolean;

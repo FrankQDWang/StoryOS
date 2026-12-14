@@ -129,3 +129,29 @@ export async function openTwoBlockWorkspace() {
   requireEditorReady(workspace);
   return { workspace, async close() { workspace.database.close(); await deleteJournal(scenario.journalName); } };
 }
+
+/** Counts the `readonly` and `readwrite` transactions of the Journal, and those that did not complete or abort. */
+export function journalTransactions(workspace: EditorReadyState) {
+  const database = workspace.database;
+  const before = Object.getOwnPropertyDescriptor(database, "transaction");
+  const original = database.transaction.bind(database);
+  const modes: string[] = [];
+  let ended = 0;
+  Object.assign(database, { transaction: (stores: string | string[], mode?: IDBTransactionMode,
+    options?: IDBTransactionOptions) => {
+    modes.push(mode ?? "readonly");
+    const transaction = original(stores, mode, options);
+    for (const event of ["complete", "abort"]) transaction.addEventListener(event, () => { ended += 1; });
+    return transaction;
+  } });
+  return {
+    counts: () => ({ reads: modes.filter((mode) => mode === "readonly").length,
+      writes: modes.filter((mode) => mode === "readwrite").length }),
+    started: () => modes.length,
+    open: () => modes.length - ended,
+    restore: () => {
+      if (before === undefined) Reflect.deleteProperty(database, "transaction");
+      else Object.defineProperty(database, "transaction", before);
+    },
+  };
+}

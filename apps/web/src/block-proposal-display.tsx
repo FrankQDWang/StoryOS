@@ -17,10 +17,11 @@ import { acceptDisplayedBlockProposal, rejectDisplayedBlockProposal,
 import { acceptanceJournalProposals, acceptanceSessionBlocked, hasPendingDisplayedAcceptance, rejectionJournalState,
   knownProblemDisplayedAcceptance, latestDisplayedDecisionIsAcceptance, reconcileDisplayedAcceptance,
   settledDisplayedAcceptance } from "./acceptance-journal.ts";
-import { proposalConditionKind } from "./proposal-recovery-surface.ts";
-import { authorWithdrawControlReady, dispatchDisplayedWithdraw, dispatchDisplayedWithdrawRetry,
+import { proposalConditionKind, type ProposalConditionKind } from "./proposal-recovery-surface.ts";
+import { proposalCardControls } from "./proposal-card-controls.ts";
+import { dispatchDisplayedWithdraw, dispatchDisplayedWithdrawRetry,
   pendingWithdrawIds } from "./withdraw-block-proposal.ts";
-import { NO_EFFECT_PROBLEM_CODES, ProposalDecisionStatus, type AcceptanceRefusalStatus }
+import { ProposalDecisionStatus, type AcceptanceRefusalStatus }
   from "./proposal-decision-status.tsx";
 import {
   HISTORICAL_ACKNOWLEDGEMENT_MESSAGE, historicalAcknowledgementUnavailable,
@@ -472,6 +473,27 @@ export function BlockProposalDisplay({
     ? [{ locator, proposal, operation: undefined }]
     : proposal.operations.filter((item) => item.resolution === "pending"
       && !settledEarlier(proposal, item.operation_id)).map((operation) => ({ locator, proposal, operation })));
+  // The facts of the display for one pending Operation of a read Proposal.
+  const controlsOf = (proposal: BlockProposalInspect, operation: BlockProposalInspect["operations"][number],
+    condition: ProposalConditionKind) => proposalCardControls({
+    proposal: {
+      generation: proposal.generation, validation: proposal.validation, closure: proposal.closure, condition,
+      exactBase: proposal.base_authoritative_revision_id === authoritativeRevisionId,
+      receiptResult: proposal.validation_receipt.kind === "present" ? proposal.validation_receipt.result : undefined,
+      problemCode: knownProblems[proposal.proposal_id]?.code,
+    },
+    operation: { reservationState: operation.reservation_state, removal: operation.operation_kind === "removal",
+      candidateEmpty: operation.candidate_text.length === 0 },
+    local: {
+      allRead, journalChecked: journalChecked(proposal.proposal_id), recoveryUnavailable,
+      journalPending: journalPendingIds.length > 0, sessionOpen: editorProps.persistWorkspace !== undefined,
+      sessionBlocked: sessionBlockedIds.includes(proposal.proposal_id), editable: editorProps.editable,
+      clickInFlight: accepting === proposal.proposal_id, allHeadsKnown,
+      pendingAcceptance: pendingAcceptances.includes(proposal.proposal_id),
+      pendingRejection: pendingRejections.includes(proposal.proposal_id),
+      pendingWithdraw: pendingWithdrawals.includes(proposal.proposal_id),
+    },
+  });
   for (const { locator, proposal, operation } of pendingOperations) {
     if (proposal !== undefined && proposal.chapter_id !== chapterId) continue;
     if (listedIds !== undefined && !listedIds.has(locator.proposalId)) continue;
@@ -480,45 +502,17 @@ export function BlockProposalDisplay({
       && (proposal.kind === "block_edit" || proposal.kind === "reversal")
       && operation !== undefined
       && blockCounts.get(operation?.manuscript_block_id ?? "") === 1 && safeToProject;
-    const baseMatches = proposal?.base_authoritative_revision_id === authoritativeRevisionId;
-    // Acceptance of a Proposal on an earlier base replaces the current text of its target (ADR 0064).
-    const acceptableValidation = (result: string) => result === "valid" || result === "conflicted";
-    const sessionOpen = editorProps.persistWorkspace !== undefined;
-    const sessionBlocked = proposal !== undefined && sessionBlockedIds.includes(proposal.proposal_id);
-    const editReady = proposal !== undefined && allRead && journalChecked(proposal.proposal_id) && !recoveryUnavailable
-      && journalPendingIds.length === 0 && sessionOpen && !sessionBlocked
-      && editorProps.editable && accepting !== proposal.proposal_id;
-    const controlsReady = editReady && allHeadsKnown;
     if (!anchored || proposal === undefined || operation === undefined) {
       unavailable.push({ locator, proposal });
       if (proposal !== undefined && operation !== undefined && safeToProject
         && !blockCounts.has(operation.manuscript_block_id)) {
+        const { rejectEligible, retryRejection } = controlsOf(proposal, operation, condition);
         absentTargets.push({ proposalId: proposal.proposal_id, operationId: operation.operation_id,
-          blockId: operation.manuscript_block_id, text: operation.candidate_text,
-          rejectEligible: controlsReady && proposal.closure === "open",
-          retryRejection: pendingRejections.includes(proposal.proposal_id) && accepting !== proposal.proposal_id });
+          blockId: operation.manuscript_block_id, text: operation.candidate_text, rejectEligible, retryRejection });
       }
       continue;
     }
-    const pendingAcceptance = pendingAcceptances.includes(proposal.proposal_id);
     const localText = candidateText(proposal, operation.operation_id);
-    const problem = knownProblems[proposal.proposal_id];
-    const eligible = controlsReady
-      && proposal.generation === "ready" && acceptableValidation(proposal.validation)
-      && condition !== "proposal_recovery_conflict"
-      && proposal.closure === "open" && operation.resolution === "pending"
-      && operation.reservation_state === "unresolved"
-      && proposal.validation_receipt.kind === "present"
-      && acceptableValidation(proposal.validation_receipt.result)
-      && (problem === undefined || problem.code === "acceptance_session_ineligible"
-        || NO_EFFECT_PROBLEM_CODES.includes(problem.code))
-      && !pendingAcceptance;
-    const rejectEligible = controlsReady && proposal.closure === "open" && operation.resolution === "pending";
-    const withdrawEligible = authorWithdrawControlReady({
-      controlsReady, condition, closure: proposal.closure, resolution: operation.resolution,
-      pendingAcceptance, pendingRejection: pendingRejections.includes(proposal.proposal_id),
-      pendingWithdraw: pendingWithdrawals.includes(proposal.proposal_id),
-    });
     projections.push({
       proposalId: proposal.proposal_id,
       operationId: operation.operation_id,
@@ -534,25 +528,9 @@ export function BlockProposalDisplay({
       sourceRunId: proposal.source.kind === "agent_run_decision" ? proposal.source.run_id : "",
       sourceDecisionId: proposal.source.kind === "agent_run_decision" ? proposal.source.decision_id : "",
       text: localText ?? operation.candidate_text,
-      eligible,
-      // A removal has no candidate to edit (decision 13 of #2215).
-      candidateEditable: editReady && proposal.closure === "open" && operation.resolution === "pending"
-        && operation.operation_kind !== "removal" && condition !== "proposal_recovery_conflict"
-        && proposal.generation === "ready" && proposal.validation !== "invalid"
-        && !pendingAcceptance,
-      retryPending: pendingAcceptance && knownProblems[proposal.proposal_id] === undefined
-        && accepting !== proposal.proposal_id,
-      rejectEligible,
-      retryRejection: pendingRejections.includes(proposal.proposal_id)
-        && accepting !== proposal.proposal_id,
-      // The note of a removal says that Accept removes the current text of its Block (ADR 0064).
-      earlierBase: eligible && !baseMatches,
-      withdrawEligible,
-      copyEligible: operation.candidate_text.length > 0
-        && (condition !== "absent" || proposal.validation === "invalid" || !sessionOpen || sessionBlocked),
+      ...controlsOf(proposal, operation, condition),
       conditionKind: condition,
       validity: proposal.validation,
-      sessionEligible: sessionOpen && !sessionBlocked,
       expectedHeads,
       localPending: localText !== undefined,
     });
