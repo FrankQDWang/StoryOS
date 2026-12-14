@@ -10,6 +10,7 @@ import { editorSessionLock, releaseEarlierEditorSessions, releaseEditorSession }
 import { freezeUnsentVersion5Groups, recordSessionTransfer } from "../../src/journal-version-5-upgrade.ts";
 import { LocalRecoveryPanel } from "../../src/local-recovery-panel.tsx";
 import { updateClipboardPermission } from "../support/browser-command-client.ts";
+import { holdInOtherPage } from "./other-page-lock.ts";
 import candidateFixture from "../../../../fixtures/local-edit-journal/version-5-candidate-record.json";
 import identifierFixture from "../../../../fixtures/local-edit-journal/version-5-identifier-text-group.json";
 import inFlightFixture from "../../../../fixtures/local-edit-journal/version-5-in-flight-group.json";
@@ -227,23 +228,6 @@ it("opens the Session of the version 5 rows in a tab that has no stored Editor S
   expect({ body: (await openStored(again)).openedProjection.body, requests: again.requests })
     .toEqual({ body: "Base!?", requests: [SESSION_READ] });
 });
-
-/** Holds the lock of `editorSessionId` in another page, as an open tab that has that Session. It gives the end. */
-async function holdInOtherPage(editorSessionId: string): Promise<() => void> {
-  const frame = document.createElement("iframe");
-  document.body.append(frame);
-  let release!: () => void;
-  await new Promise<void>((held) => {
-    void frame.contentWindow!.navigator.locks.request(editorSessionLock(editorSessionId), () => {
-      held();
-      return new Promise<void>((done) => { release = done; });
-    });
-  });
-  return () => {
-    release();
-    frame.remove();
-  };
-}
 
 /** `fixture` with the Editor Session `OTHER_SESSION`. The rows of this Session are not read, so no digest is checked. */
 function otherSession(fixture: Fixture): Fixture {
@@ -792,7 +776,9 @@ it("shows the next-page button of local recovery when a rejected version 5 group
 it("retains nothing of a Session of the version 5 rows when no tab has it open, and the next new tab opens it",
   async () => {
     await restore(unsentFixture as Fixture);
-    await openStored(fakeServer([CHALLENGE, SESSION_READ]), null);
+    const first = fakeServer([CHALLENGE, SESSION_READ]);
+    await openStored(first, null);
+    expect(first.requests).toEqual([CHALLENGE, SESSION_READ]);
     closeTrackedDatabases(databases);
     releaseEditorSession(SESSION);
     sessionStorage.removeItem(ACTIVE_KEY);

@@ -3,13 +3,15 @@ import { digestApplyAuthorEdit } from "../../../../generated/typescript/storyos-
 import type { GetChapterResponse } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { retainClosedTabWork } from "../../src/closed-tab-work.ts";
 import { openEditorWorkspace } from "../../src/editor-session.ts";
-import { editorSessionLock, releaseEditorSession } from "../../src/editor-session-lock.ts";
+import { releaseEditorSession } from "../../src/editor-session-lock.ts";
 import { submitOnePendingAuthorEdit } from "../../src/author-edit-submission.ts";
 import type { EditorReadyState } from "../../src/editor-types.ts";
 import { appendAuthorEdit } from "../../src/local-edit-journal.ts";
 import { readLocalRecovery } from "../../src/local-edit-recovery.ts";
 import { partitionMarkKey, partitionSeenKey } from "../../src/local-recovery-record.ts";
+import { decide } from "./journal-decision-fixture.ts";
 import { FIRST_APPEND_EDIT, SECOND_APPEND_EDIT } from "./local-edit-journal-append-fixture.ts";
+import { holdInOtherPage } from "./other-page-lock.ts";
 import {
   BLOCK, OWNER, PROJECT, SESSION, closeTrackedDatabases, createAppliedAuthorEditResponse, createBrowserScenario,
   deleteJournal, jsonResponse, requestHeaders, requestResult, requireEditorReady, requireRequestBody, trackDatabase,
@@ -22,11 +24,14 @@ const SESSION_READ = `GET ${P}/editor-sessions/${SESSION}`;
 const SESSION_CREATE = `POST ${P}/editor-sessions`;
 const CHALLENGE = `POST ${P}/anti-forgery-challenges`;
 const AUTHOR_EDIT = `POST ${P}/manuscript/author-edits`;
-const NEW_SESSION = "018f0000-0000-7001-8000-0000000000f1";
-const LATER_SESSION = "018f0000-0000-7001-8000-0000000000f2";
 const LATER_REVISION = "018f0000-0000-7001-8000-0000000000f3";
 const LATER_BLOCK = "018f0000-0000-7001-8000-0000000000f4";
-const LATER_SNAPSHOT = "018f0000-0000-7001-8000-0000000000f5";
+const PROPOSAL = "018f0000-0000-7001-8000-0000000000f6";
+/** The Editor Session and the base snapshot of the creation `index` of the fake Server, from 1. */
+const createdSession = (index: number) => `018f0000-0000-7001-8000-0000000001${index.toString(16).padStart(2, "0")}`;
+const createdSnapshot = (index: number) => `018f0000-0000-7001-8000-0000000002${index.toString(16).padStart(2, "0")}`;
+const NEW_SESSION = createdSession(1);
+let creations = 0;
 
 const databases = new Set<IDBDatabase>();
 const scenario = createBrowserScenario();
@@ -41,7 +46,9 @@ afterEach(async () => {
   vi.restoreAllMocks();
   closeTrackedDatabases(databases);
   sessionStorage.removeItem(ACTIVE_KEY);
-  for (const id of [SESSION, NEW_SESSION, LATER_SESSION]) releaseEditorSession(id);
+  releaseEditorSession(SESSION);
+  for (let index = 1; index <= creations; index += 1) releaseEditorSession(createdSession(index));
+  creations = 0;
   await deleteJournal(scenario.journalName);
 });
 
@@ -58,11 +65,12 @@ async function sha256(text: string): Promise<string> {
 
 /**
  * A fake Server that serves only the `allowed` requests of a test and records each request. A request that is not
- * allowed throws, and the test compares the list of requests. A creation gives the Editor Session `created`, on the
- * Revision of `later` when the test gives it. An Author Edit gets `answer`, or no answer.
+ * allowed throws, and the test compares the list of requests. Each creation gives a new Editor Session and base
+ * snapshot, on the Revision of `later` when the test gives it. An Author Edit gets `answer`, or no answer. The
+ * conflict names the later head of another tab, as the Server records it (`author_edit/replay.rs:42-51`).
  */
-function fakeServer(allowed: readonly string[], { answer, later, created = NEW_SESSION }:
-  { answer?: "conflicted"; later?: GetChapterResponse; created?: string } = {}) {
+function fakeServer(allowed: readonly string[], { answer, later }:
+  { answer?: "conflicted"; later?: GetChapterResponse } = {}) {
   const requests: string[] = [];
   const fetchImpl: typeof fetch = async (input, init) => {
     const name = `${init?.method ?? "GET"} ${new URL(input instanceof Request ? input.url : input).pathname}`;
@@ -72,10 +80,12 @@ function fakeServer(allowed: readonly string[], { answer, later, created = NEW_S
       return jsonResponse({ ...scenario.session, schema_id: "storyos.query.editor-session.response.v2" });
     }
     if (name === SESSION_CREATE) {
-      const editor_session = { ...scenario.session.editor_session, editor_session_id: created };
+      creations += 1;
+      const editor_session = { ...scenario.session.editor_session, editor_session_id: createdSession(creations) };
+      const base_snapshot = { ...scenario.session.base_snapshot, snapshot_id: createdSnapshot(creations) };
       const revision = later?.chapter.current_revision;
-      return jsonResponse(revision === undefined ? { ...scenario.session, editor_session } : { ...scenario.session,
-        editor_session, base_snapshot: { ...scenario.session.base_snapshot, snapshot_id: LATER_SNAPSHOT,
+      return jsonResponse(revision === undefined ? { ...scenario.session, editor_session, base_snapshot }
+        : { ...scenario.session, editor_session, base_snapshot: { ...base_snapshot,
           project_activity_position: later!.project_activity_position,
           authoritative_head_revision_id: revision.revision_id, materialized_revision: revision,
           materialized_payload_digest: { ...scenario.session.base_snapshot.materialized_payload_digest,
@@ -89,7 +99,7 @@ function fakeServer(allowed: readonly string[], { answer, later, created = NEW_S
     const request = requireRequestBody(init);
     const applied = createAppliedAuthorEditResponse({ request, commandDigest: await digestApplyAuthorEdit(request as never),
       idempotencyKey: requestHeaders(init).get("idempotency-key")! });
-    const head = request.expected_authoritative_revision_id as string;
+    const head = LATER_REVISION;
     return jsonResponse({ ...applied, effect: { kind: "conflicted", reason: "stale_authoritative_head",
       current_authoritative_revision_id: head }, receipt: { ...applied.receipt, result: "conflicted",
       prior_heads: [head], resulting_heads: [head], proposal_revision_ids: [], authoritative_revision_ids: [],
@@ -123,7 +133,7 @@ type Closed = "nothing" | "records" | "sent" | "frozen" | "conflicted" | "decisi
  * Leaves the partition of `SESSION` as a tab that closed. "records" has the records "Base!" and "Base!?" with no group.
  * "frozen" has a group of "Base!" that went out with no answer and a record "Base!?" that follows it, also when the
  * Server applied it. "sent" has that group with no later record. "conflicted" has a group of "Base!" with that answer.
- * "decision" has only the row of a decision flight (an Acceptance), and no record. It gives the open state of the tab before it closed.
+ * "decision" has only an Acceptance with no answer, and no record. It gives the open state of the tab before it closed.
  */
 async function closedTab(kind: Closed) {
   await deleteJournal(scenario.journalName);
@@ -131,11 +141,7 @@ async function closedTab(kind: Closed) {
     kind === "conflicted" ? { answer: kind } : {});
   const state = await open(server, SESSION);
   if (kind !== "nothing" && kind !== "decision") await appendAuthorEdit(state, FIRST_APPEND_EDIT);
-  if (kind === "decision") {
-    const transaction = state.database.transaction("metadata", "readwrite");
-    transaction.objectStore("metadata").put({ key: `acceptance:${CLOSED}:${BLOCK}`, value: {} });
-    await new Promise((done) => { transaction.oncomplete = done; });
-  }
+  if (kind === "decision") await decide(state, 1, PROPOSAL, "unsettled");
   const submit = () => submitOnePendingAuthorEdit({ workspace: state, baseUrl: location.origin,
     fetchImpl: server.fetchImpl });
   if (kind === "conflicted") await submit();
@@ -144,6 +150,8 @@ async function closedTab(kind: Closed) {
     await expect.poll(() => server.requests.includes(AUTHOR_EDIT)).toBe(true);
   }
   if (kind === "records" || kind === "frozen") await appendAuthorEdit(state, SECOND_APPEND_EDIT);
+  const sent = kind === "conflicted" || kind === "frozen" || kind === "sent";
+  expect(server.requests).toEqual(sent ? [SESSION_READ, CHALLENGE, AUTHOR_EDIT] : [SESSION_READ]);
   close(state);
   return state;
 }
@@ -161,7 +169,8 @@ async function stored() {
       }),
       marks: Object.fromEntries(rows.filter(({ key }) => key.startsWith("partition_closed:"))
         .map(({ key, value }) => [key.slice("partition_closed:".length), (value as { by: string }).by])),
-      seen: rows.filter(({ key }) => key.startsWith("partition_seen:")).map(({ key }) => key.slice(15)),
+      seen: rows.filter(({ key }) => key.startsWith("partition_seen:"))
+        .map(({ key }) => key.slice("partition_seen:".length)),
     };
   } finally {
     database.close();
@@ -169,31 +178,13 @@ async function stored() {
 }
 
 /** Opens a new tab with no stored Session, then closes it. It gives the requests and the shown recovery texts. */
-async function newTab(chapter = scenario.chapter, created = NEW_SESSION) {
-  const server = fakeServer([CHALLENGE, SESSION_CREATE],
-    { created, ...chapter === scenario.chapter ? {} : { later: chapter } });
+async function newTab(chapter = scenario.chapter) {
+  const server = fakeServer([CHALLENGE, SESSION_CREATE], chapter === scenario.chapter ? {} : { later: chapter });
   const state = await open(server, null, chapter);
   const recovery = (await readLocalRecovery(state)).map((item) => item.disposition === "retained_from_earlier_journal"
     ? item.text : item.disposition);
   close(state);
   return { requests: server.requests, recovery };
-}
-
-/** Holds the lock of `editorSessionId` in another page, as an open tab that has that Session. It gives the end. */
-async function holdInOtherPage(editorSessionId: string): Promise<() => void> {
-  const frame = document.createElement("iframe");
-  document.body.append(frame);
-  let release!: () => void;
-  await new Promise<void>((held) => {
-    void frame.contentWindow!.navigator.locks.request(editorSessionLock(editorSessionId), () => {
-      held();
-      return new Promise<void>((done) => { release = done; });
-    });
-  });
-  return () => {
-    release();
-    frame.remove();
-  };
 }
 
 const opened = [CHALLENGE, SESSION_CREATE];
@@ -238,7 +229,7 @@ it.each([
     loads: [{ requests: opened, recovery: shown }, { requests: opened, recovery: shown },
       { requests: opened, recovery: shown }],
     stored: { texts, marks: texts.length === 0 ? {} : { [CLOSED]: "retained" },
-      seen: [...seen ? [CLOSED] : [], partitionOf(NEW_SESSION)] } });
+      seen: [...seen ? [CLOSED] : [], ...[1, 2, 3].map((index) => partitionOf(createdSession(index)))] } });
 });
 
 // Row 8: the reload of the closed tab puts its text on the later Revision in a new Session (ADR 0107). The page leaves
@@ -247,16 +238,17 @@ it("marks the partition of a stored Session whose text a catch-up copied, and a 
   await closedTab("records");
   const reload = fakeServer([SESSION_READ, CHALLENGE, SESSION_CREATE], { later: LATER_CHAPTER });
   const copied = await open(reload, SESSION, LATER_CHAPTER);
-  const shown = [copied.session.editor_session.editor_session_id, copied.openedProjection.body];
+  const shown = [copied.session.editor_session.editor_session_id, copied.openedProjection.body, reload.requests];
   close(copied);
 
-  const loads = [await newTab(LATER_CHAPTER, LATER_SESSION), await newTab(LATER_CHAPTER, LATER_SESSION)];
+  const loads = [await newTab(LATER_CHAPTER), await newTab(LATER_CHAPTER)];
 
   const copy = partitionOf(NEW_SESSION);
-  expect({ shown, loads, stored: await stored() }).toEqual({ shown: [NEW_SESSION, "Base!?\nLater"],
+  expect({ shown, loads, stored: await stored() }).toEqual({ shown: [NEW_SESSION, "Base!?\nLater",
+    [SESSION_READ, CHALLENGE, SESSION_CREATE]],
     loads: [{ requests: opened, recovery: ["Base!?\nLater"] }, { requests: opened, recovery: ["Base!?\nLater"] }],
     stored: { texts: [[copy, "Base!?\nLater"]], marks: { [CLOSED]: "left", [copy]: "retained" },
-      seen: [CLOSED, copy, partitionOf(LATER_SESSION)] } });
+      seen: [CLOSED, copy, partitionOf(createdSession(2)), partitionOf(createdSession(3))] } });
 });
 
 it("retains nothing of a partition whose Session another open tab has, and retains it after that tab closes",
@@ -299,18 +291,29 @@ it("ends the lock of each partition that it examined when the retain throws, and
     failed: { requests: opened, recovery: [] }, later: { requests: opened, recovery: ["Base!?"] } });
 });
 
-// Row 13: two loads of this page examine the partitions at the same time.
+// Row 13: two loads of this page examine the partitions at the same time. The two writes have the same keys, so the
+// test counts the writes of text rows.
 it("retains a closed partition one time when two loads examine it at the same time", async () => {
   await closedTab("records");
+  const put = IDBObjectStore.prototype.put;
+  const writes: string[] = [];
+  vi.spyOn(IDBObjectStore.prototype, "put").mockImplementation(function (this: IDBObjectStore,
+    ...args: Parameters<IDBObjectStore["put"]>) {
+    const key = (args[0] as { key?: unknown }).key;
+    if (typeof key === "string" && key.startsWith("local_retained_recovery:")) writes.push(key);
+    return put.apply(this, args);
+  });
   const journals = await Promise.all([1, 2].map(() => requestResult(indexedDB.open(scenario.journalName)))) as
     IDBDatabase[];
   await Promise.all(journals.map((journal) =>
     retainClosedTabWork(journal, crypto, scenario.profile.max_json_string_utf8_bytes)));
   for (const journal of journals) journal.close();
 
+  vi.restoreAllMocks();
+
   const { texts, marks } = await stored();
-  expect({ texts, marks, held: (await navigator.locks.query()).held?.map((lock) => lock.name) }).toEqual({
-    texts: [["closed", "Base!?"]], marks: { [CLOSED]: "retained" }, held: [] });
+  expect({ writes: writes.length, texts, marks, held: (await navigator.locks.query()).held?.map((lock) => lock.name) })
+    .toEqual({ writes: 1, texts: [["closed", "Base!?"]], marks: { [CLOSED]: "retained" }, held: [] });
 });
 
 it("keeps the seen mark of a partition whose open failed after the transaction of its partition row", async () => {
@@ -318,11 +321,12 @@ it("keeps the seen mark of a partition whose open failed after the transaction o
   const release = await holdInOtherPage(NEW_SESSION);
   try {
     sessionStorage.removeItem(ACTIVE_KEY);
+    const server = fakeServer([CHALLENGE, SESSION_CREATE]);
     const state = await openEditorWorkspace({ baseUrl: location.origin, project: scenario.project,
-      chapter: scenario.chapter, profile: scenario.profile, fetchImpl: fakeServer([CHALLENGE, SESSION_CREATE]).fetchImpl });
+      chapter: scenario.chapter, profile: scenario.profile, fetchImpl: server.fetchImpl });
 
-    expect({ state: state.kind, seen: (await stored()).seen }).toEqual({ state: "editor-read-only-recovery",
-      seen: [partitionOf(NEW_SESSION)] });
+    expect({ state: state.kind, requests: server.requests, seen: (await stored()).seen }).toEqual({
+      state: "editor-read-only-recovery", requests: [CHALLENGE, SESSION_CREATE], seen: [partitionOf(NEW_SESSION)] });
   } finally {
     release();
   }
