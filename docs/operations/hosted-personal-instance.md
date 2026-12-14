@@ -10,7 +10,7 @@ The repository is public. Do not write the address of the VPS, the Host, the ref
 | --- | --- |
 | `/opt/storyos/releases/<commit>/` | One release package. `<commit>` is the first 12 characters of the source commit. |
 | `/opt/storyos/current` | The link to the package in use. Only `install.sh` (the first time) and `upgrade.sh` change it. |
-| `/opt/storyos/deploy/` | The copy of `backup.sh` and `lib.sh` that the timer of the backup runs. |
+| `/opt/storyos/deploy/` | The copy of `backup.sh` and `lib.sh` that the timer of the backup runs, and `backup-status.sh`, the status command of the backups. |
 | `/etc/storyos/instance.env` | The parameters of the instance: the Host, the user name of the proxy, the database host, port, and name, the two user names of the pooler, and TLS. No value is a secret. |
 | `/etc/storyos/secrets/` | One file for each secret. |
 | `/etc/storyos/proxy-auth.caddy` | The user name of the proxy and the hash of its password, which the Caddyfile imports. It belongs to `caddy`. |
@@ -83,7 +83,7 @@ The Server keeps the binding of the session in its memory. The start of the proc
 2. **(author)** On the VPS, run `sudo sh storyos-deploy/upgrade.sh storyos-deploy/<archive>`.
 3. **(author)** On the VPS, run the `install.sh` command that `push.sh` prints. `upgrade.sh` does not write the Caddyfile, and `install.sh` writes it from the template of the new scripts and reloads Caddy. When the Caddyfile changes, `install.sh` also restarts the Server and the Worker. When nothing changed, the run changes nothing. `make verify-personal-instance` runs this step on an instance with the Caddyfile that does not compress the event streams (ADR 0113).
 
-`upgrade.sh` reads the open Runs, verifies the SHA-256, extracts the package, and checks its Web root. It then stops the Worker and the Server, reads the open Runs again, makes one dump with `backup.sh`, runs `storyos-storage` of the new package, changes the link `/opt/storyos/current`, and starts the two services. When `storyos-storage` fails, the script runs it a second time, because the edge can commit and lose its result: a second run of a committed upgrade answers `Active`, and the script continues with the new package. When the backup fails, or `storyos-storage` fails on the second run too, the script starts the old package again and exits with an error. The earlier package stays in `/opt/storyos/releases/`.
+`upgrade.sh` reads the open Runs, verifies the SHA-256, extracts the package, and checks its Web root. It then stops the Worker and the Server, reads the open Runs again, prints the status of the backups with `backup-status.sh`, makes one dump with `backup.sh`, runs `storyos-storage` of the new package, changes the link `/opt/storyos/current`, and starts the two services. When `storyos-storage` fails, the script runs it a second time, because the edge can commit and lose its result: a second run of a committed upgrade answers `Active`, and the script continues with the new package. A failed status does not stop the upgrade, because the upgrade makes a new dump. When the backup fails, or `storyos-storage` fails on the second run too, the script starts the old package again and exits with an error. The earlier package stays in `/opt/storyos/releases/`.
 
 When a Run is open at the first read, the script prints the Project ID, the Run ID, the kind, and the status of each open Run, changes nothing, and exits with an error. An open Run is a Run that is queued, claimed, or paused, or a cancelled Run whose cancellation duty the Worker did not do. A `waiting` Run and a Run that the recovery of an unknown model result paused do not stop the upgrade, because nothing continues them. Then wait for each Run to end, or stop it in the panel, and run the upgrade again. A paused Run continues with a message of the author, or stops in the panel. `upgrade.sh --allow-open-runs <archive>` continues with the open Runs, but after the upgrade the new package refuses each of them whose Model Registration it removed, and the work of that Run is lost (ADR 0097). When the first read fails, the script changes nothing and exits with an error. The second read finds a Run that started between the two reads. When the second read fails, or when it finds an open Run and the option is absent, the script starts the old package again and exits with an error.
 
@@ -94,10 +94,13 @@ The edge of `storyos-storage` applies the new migrations (ADR 0104). After the e
 `storyos-backup.timer` starts `/opt/storyos/deploy/backup.sh` each day at 03:00 UTC, and after a start of the VPS when that time is missed. The script makes one `pg_dump` of the schema `storyos` in the custom format with the admin connection. It writes the dump to `/var/backups/storyos/storyos-<UTC time>.dump` with mode 600, and it then removes each dump that is older than 14 days. A failed dump leaves the older dumps and makes the unit fail.
 
 ```sh
+sudo sh /opt/storyos/deploy/backup-status.sh
 systemctl list-timers storyos-backup.timer
 journalctl -u storyos-backup
 sudo /opt/storyos/deploy/backup.sh
 ```
+
+`backup-status.sh` prints the result and the end time of the last run of `storyos-backup.service`, and the time and the size of the newest dump. It exits with an error when no dump exists, or when the newest dump is older than 48 hours, which is two runs of the timer. A failed result of the unit does not make it fail while the newest dump is new enough. Then read `journalctl -u storyos-backup`. `install.sh` copies the script to `/opt/storyos/deploy/`.
 
 The dump is a backup of the whole instance, and not Project Restore. The dumps stay only on the VPS, and the hosted project is the copy of the data on another host.
 
@@ -111,7 +114,16 @@ The dump is a backup of the whole instance, and not Project Restore. The dumps s
 4. **(author)** Run `sudo sh storyos-deploy/restore.sh /var/backups/storyos/<dump>`. When the load fails, the transaction leaves no table, and a second run into the same database uses the roles of the first run.
 5. **(author)** Run `install.sh`, which writes the new runtime URL, and start the services: `sudo systemctl start storyos-server storyos-worker`.
 
-`make check-full` runs the same scripts in the drill `scripts/verify-personal-instance-restore.sh`: it writes one Chapter through the packaged Server, runs `backup.sh`, runs `restore.sh` into a second new database, and reads the Chapter there. `make verify-personal-instance` runs the other scripts in an Ubuntu 24.04 container with the Linux package of the commit. It needs the network, and a fake `systemctl` starts the commands of the units, because a container has no systemd.
+`make check-full` runs the same scripts in the drill `scripts/verify-personal-instance-restore.sh`: it writes one Chapter through the packaged Server, runs `backup.sh`, runs `restore.sh` into a second new database with the restore step of `scripts/lib/personal-instance-restore.sh`, prints the counts of that step, runs `scripts/restore-personal-instance-dump.sh` with the same dump, and reads the Chapter there. `make verify-personal-instance` runs the other scripts in an Ubuntu 24.04 container with the Linux package of the commit. It needs the network, and a fake `systemctl` starts the commands of the units, because a container has no systemd.
+
+## The restore of a real dump
+
+This procedure restores one dump of the instance on the Mac into a disposable local database, and it prints the count of the Projects, the count of the Chapters, and the time of the newest Revision. It changes nothing on the VPS and in the hosted database. The dump has the whole manuscript, so remove each copy of it at the end.
+
+1. **(author)** On the VPS, copy the newest dump to the home directory of the SSH user: `sudo install -m 600 -o "$USER" /var/backups/storyos/<dump> ~/storyos-restore.dump`. `backup-status.sh` prints the name of the newest dump.
+2. **(author)** On the Mac, copy it: `scp -P <SSH port> <user>@<VPS address>:storyos-restore.dump /tmp/storyos-restore.dump`. Then remove the copy on the VPS: `ssh -p <SSH port> <user>@<VPS address> rm storyos-restore.dump`.
+3. **(author)** On the Mac, with Docker, run in the repository: `sh scripts/restore-personal-instance-dump.sh /tmp/storyos-restore.dump`. The script loads the dump with `restore.sh` into a container of the PostgreSQL image of the provider, and prints three lines: `Projects: <count>`, `Chapters: <count>`, and `Newest Revision: <UTC time or none>`. It prints no title, no text, and no secret, and the database publishes no port. At its end, also after an error, it removes its container and its work directory; when the removal fails, it prints the name of the container and the command that removes it, and exits with an error. When Docker does not run or the dump file is absent, it changes nothing. When the load fails, the script prints only `restore.sh did not load the dump`, because the output of the load can have text of the dump: copy the dump again, compare its size with the size that `backup-status.sh` prints, and run the script again.
+4. **(author)** Remove the dump on the Mac: `rm /tmp/storyos-restore.dump`. The script does not remove it.
 
 ## The connection budget
 
