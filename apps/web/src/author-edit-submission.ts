@@ -39,6 +39,7 @@ import {
   recordTargetsCurrentBase,
   rebuildPendingProjection,
   readJournalSnapshot,
+  sameProposalHeads,
   validateJournalSnapshot,
 } from "./local-edit-journal.ts";
 import {
@@ -103,8 +104,7 @@ async function validateFrozenGroup(
     || request?.editor_session_id !== workspace.partition.editor_session_id
     || request?.chapter_id !== firstRecord.chapter_object_id
     || request?.expected_authoritative_revision_id !== firstRecord.expected_authoritative_heads[0]
-    || JSON.stringify(request?.expected_proposal_head_revision_ids)
-      !== JSON.stringify(firstRecord.expected_proposal_heads)
+    || !sameProposalHeads(request?.expected_proposal_head_revision_ids, firstRecord.expected_proposal_heads)
     || (request as { retry_source?: unknown } | undefined)?.retry_source !== undefined
     || JSON.stringify(request?.proposal_target)
       !== JSON.stringify(firstRecord.proposal_target)
