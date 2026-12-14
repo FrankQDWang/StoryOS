@@ -37,12 +37,14 @@ CHECK_LANES = \
 CHECK_STEPS = $(CHECK_FAST_STEPS); \
 	python3 scripts/mutation-rows-tests.py; \
 	python3 scripts/verify-store-test-leads-tests.py; \
+	python3 scripts/verify-web-import-cycles-tests.py; \
 	python3 scripts/check-linux-package-tests.py; \
 	python3 scripts/check-lanes.py $(CHECK_LANES)
 # make check-full runs the lanes of make check and the project-scope lanes in one run of the lane runner.
 CHECK_FULL_STEPS = $(CHECK_FAST_STEPS); \
 	python3 scripts/mutation-rows-tests.py; \
 	python3 scripts/verify-store-test-leads-tests.py; \
+	python3 scripts/verify-web-import-cycles-tests.py; \
 	python3 scripts/check-linux-package-tests.py; \
 	python3 scripts/check-lanes.py $(CHECK_LANES) --project-scope
 

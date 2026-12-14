@@ -32,9 +32,9 @@ import {
 } from "./journal-working-set.ts";
 import { uuidV7 } from "./client-identity.ts";
 import { requestResult, transactionResult } from "./indexed-db-request.ts";
-import { hasVersion5Request } from "./journal-version-5-upgrade.ts";
+import { hasVersion5Request, JOURNAL_DATABASE_VERSION } from "./journal-version.ts";
 
-export const JOURNAL_DATABASE_VERSION = 6;
+export { JOURNAL_DATABASE_VERSION } from "./journal-version.ts";
 export const JOURNAL_OBJECT_STORES = Object.freeze([
   "metadata",
   "partitions",

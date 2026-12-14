@@ -46,7 +46,7 @@ import {
 } from "./protected-transport-capsule.ts";
 import { uuidV7 } from "./client-identity.ts";
 import { requestResult, transactionResult } from "./indexed-db-request.ts";
-import { hasVersion5Request } from "./journal-version-5-upgrade.ts";
+import { hasVersion5Request } from "./journal-version.ts";
 
 const U64 = /^(?:0|[1-9][0-9]{0,19})$/;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;

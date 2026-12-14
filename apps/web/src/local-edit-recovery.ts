@@ -1,7 +1,7 @@
 import type { EditorWorkspace, JournalSnapshot, JournalSubmissionGroup } from "./editor-types.ts";
 import { hasCurrentSubmissionShape, readJournalSnapshot, validateJournalSnapshot } from "./local-edit-journal.ts";
 import { MAX_WORKING_JOURNAL_ITEMS } from "./journal-working-set.ts";
-import { hasVersion5Request } from "./journal-version-5-upgrade.ts";
+import { hasVersion5Request } from "./journal-version.ts";
 import { closedByRemoval, earlierJournalKey, readRecoveryDispositions, recoveryKey, recoveryPrefix, recoveryMaterial, recoveryRequest as result, removedChapterKey, RECOVERY_PAGE_SIZE, type EarlierJournalText, type LocalRecoveryMaterial, type RemovedChapterText } from "./local-recovery-record.ts";
 export type { EarlierJournalText, LocalRecoveryMaterial, RemovedChapterText } from "./local-recovery-record.ts";
 
