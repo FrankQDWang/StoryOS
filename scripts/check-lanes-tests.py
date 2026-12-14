@@ -773,6 +773,7 @@ class BrowserVitestTests(unittest.TestCase):
                 code, text, _ = run_lanes(module, [lane], root)
                 run = (f"run --dir {root}/apps/web exec vitest run --project browser-source {file} "
                        "--passWithNoTests=false --allowOnly=false --reporter=default --reporter=json "
+                       "--reporter=./test/support/running-reporter.ts "
                        f"--outputFile={report}")
                 lines = (root / "record").read_text().splitlines() if (root / "record").exists() else []
                 actual = ["run" if line == run else line for line in lines]
