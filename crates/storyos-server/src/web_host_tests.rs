@@ -364,111 +364,157 @@ async fn protocol_assets_and_failures_do_not_issue_a_session() {
     assert_eq!(set_cookie(&project_api), None);
 }
 
+#[derive(Clone, Copy, Debug)]
+enum BindingState {
+    Valid,
+    Expired,
+}
+
+impl BindingState {
+    fn expires_at_unix_seconds(self) -> u64 {
+        match self {
+            Self::Valid => now_secs() + CLIENT_SESSION_BINDING_LIFETIME_SECS,
+            Self::Expired => now_secs().saturating_sub(1),
+        }
+    }
+}
+
 #[tokio::test]
-async fn matching_cookie_refreshes_an_expired_binding() {
+async fn document_get_with_no_cookie_or_the_matching_cookie_refreshes_the_binding() {
     let fixture = Fixture::new();
-    let assets = WebAssetSet::load_bound(&fixture.root, &fixture.digest).unwrap();
-    let router = router_with_web(
-        config(
-            TrustedLocalSessionBootstrap::IssueTheSingleConfiguredHandle,
-            now_secs().saturating_sub(1),
-        ),
-        assets,
-    );
-
-    let expired = send(
-        router.clone(),
-        &format!("/api/v1/projects/{PROJECT_ID}"),
-        HOST,
-        Some(ORIGIN),
-        Some("storyos_session=session-a"),
-    )
-    .await;
-    assert_eq!(expired.status(), StatusCode::UNAUTHORIZED);
-
-    let html = send(
-        router.clone(),
-        "/",
-        HOST,
-        /*origin*/ None,
-        Some("storyos_session=session-a"),
-    )
-    .await;
-    assert_eq!(html.status(), StatusCode::OK);
-    assert_eq!(set_cookie(&html), Some(set_cookie_value().as_str()));
-
-    let refreshed = send(
-        router,
-        &format!("/api/v1/projects/{PROJECT_ID}"),
-        HOST,
-        Some(ORIGIN),
-        Some("storyos_session=session-a"),
-    )
-    .await;
-    assert_eq!(refreshed.status(), StatusCode::SERVICE_UNAVAILABLE);
-    assert_eq!(set_cookie(&refreshed), None);
+    let api_uri = format!("/api/v1/projects/{PROJECT_ID}");
+    for binding_state in [BindingState::Valid, BindingState::Expired] {
+        for page_cookie in [
+            None,
+            Some("unrelated=value"),
+            Some("storyos_session=session-a"),
+        ] {
+            let router = router_with_web(
+                config(
+                    TrustedLocalSessionBootstrap::IssueTheSingleConfiguredHandle,
+                    binding_state.expires_at_unix_seconds(),
+                ),
+                WebAssetSet::load_bound(&fixture.root, &fixture.digest).unwrap(),
+            );
+            let api = || {
+                send(
+                    router.clone(),
+                    &api_uri,
+                    HOST,
+                    Some(ORIGIN),
+                    Some("storyos_session=session-a"),
+                )
+            };
+            let before = api().await.status();
+            let page = send(router.clone(), "/", HOST, /*origin*/ None, page_cookie).await;
+            let page_set_cookie = set_cookie(&page).map(str::to_owned);
+            let after = api().await;
+            let expected_before = match binding_state {
+                BindingState::Valid => StatusCode::SERVICE_UNAVAILABLE,
+                BindingState::Expired => StatusCode::UNAUTHORIZED,
+            };
+            assert_eq!(
+                (
+                    before,
+                    page.status(),
+                    page_set_cookie,
+                    after.status(),
+                    set_cookie(&after),
+                ),
+                (
+                    expected_before,
+                    StatusCode::OK,
+                    Some(set_cookie_value()),
+                    StatusCode::SERVICE_UNAVAILABLE,
+                    None,
+                ),
+                "{binding_state:?} binding, page cookie {page_cookie:?}"
+            );
+        }
+    }
 }
 
 #[tokio::test]
 async fn mismatched_cookie_is_not_overwritten_and_does_not_authorize() {
     let fixture = Fixture::new();
-    let assets = WebAssetSet::load_bound(&fixture.root, &fixture.digest).unwrap();
-    let router = router_with_web(
-        config(
-            TrustedLocalSessionBootstrap::IssueTheSingleConfiguredHandle,
-            now_secs() + CLIENT_SESSION_BINDING_LIFETIME_SECS,
-        ),
-        assets,
-    );
+    for binding_state in [BindingState::Valid, BindingState::Expired] {
+        let router = router_with_web(
+            config(
+                TrustedLocalSessionBootstrap::IssueTheSingleConfiguredHandle,
+                binding_state.expires_at_unix_seconds(),
+            ),
+            WebAssetSet::load_bound(&fixture.root, &fixture.digest).unwrap(),
+        );
 
-    for cookie in [
-        "storyos_session=other",
-        "storyos_session=",
-        "storyos_session=; storyos_session=session-a",
-        "storyos_session=session-a; storyos_session=other",
-    ] {
-        let html = send(
-            router.clone(),
-            "/",
-            HOST,
-            /*origin*/ None,
-            Some(cookie),
-        )
-        .await;
-        assert_eq!(html.status(), StatusCode::OK, "{cookie}");
-        assert_eq!(set_cookie(&html), None, "{cookie}");
-        let api = send(
-            router.clone(),
-            &format!("/api/v1/projects/{PROJECT_ID}"),
-            HOST,
-            Some(ORIGIN),
-            Some(cookie),
-        )
-        .await;
-        assert_eq!(api.status(), StatusCode::UNAUTHORIZED, "{cookie}");
+        for cookie in [
+            "storyos_session=other",
+            "storyos_session=",
+            "storyos_session=; storyos_session=session-a",
+            "storyos_session=session-a; storyos_session=other",
+        ] {
+            let html = send(
+                router.clone(),
+                "/",
+                HOST,
+                /*origin*/ None,
+                Some(cookie),
+            )
+            .await;
+            assert_eq!(
+                html.status(),
+                StatusCode::OK,
+                "{binding_state:?} binding, {cookie}"
+            );
+            assert_eq!(
+                set_cookie(&html),
+                None,
+                "{binding_state:?} binding, {cookie}"
+            );
+            let api = send(
+                router.clone(),
+                &format!("/api/v1/projects/{PROJECT_ID}"),
+                HOST,
+                Some(ORIGIN),
+                Some(cookie),
+            )
+            .await;
+            assert_eq!(
+                api.status(),
+                StatusCode::UNAUTHORIZED,
+                "{binding_state:?} binding, {cookie}"
+            );
+        }
+
+        let two_cookie_fields = |uri: String| {
+            Request::builder()
+                .uri(uri)
+                .header("host", HOST)
+                .header("origin", ORIGIN)
+                .header("cookie", "storyos_session=session-a")
+                .header("cookie", "unrelated=value")
+                .body(Body::empty())
+                .expect("a request with two Cookie fields should be valid")
+        };
+        let html = router
+            .clone()
+            .oneshot(two_cookie_fields("/".to_owned()))
+            .await
+            .expect("document GET with two Cookie fields should complete");
+        assert_eq!(
+            (html.status(), set_cookie(&html)),
+            (StatusCode::OK, None),
+            "{binding_state:?} binding"
+        );
+        let api = router
+            .oneshot(two_cookie_fields(format!("/api/v1/projects/{PROJECT_ID}")))
+            .await
+            .expect("API GET with two Cookie fields should complete");
+        assert_eq!(
+            api.status(),
+            StatusCode::UNAUTHORIZED,
+            "{binding_state:?} binding"
+        );
     }
-
-    let two_cookie_fields = |uri: String| {
-        Request::builder()
-            .uri(uri)
-            .header("host", HOST)
-            .header("origin", ORIGIN)
-            .header("cookie", "storyos_session=session-a")
-            .header("cookie", "unrelated=value")
-            .body(Body::empty())
-            .expect("a request with two Cookie fields should be valid")
-    };
-    let html = router
-        .clone()
-        .oneshot(two_cookie_fields("/".to_owned()))
-        .await
-        .expect("document GET with two Cookie fields should complete");
-    assert_eq!((html.status(), set_cookie(&html)), (StatusCode::OK, None));
-    let api = router
-        .oneshot(two_cookie_fields(format!("/api/v1/projects/{PROJECT_ID}")))
-        .await
-        .expect("API GET with two Cookie fields should complete");
-    assert_eq!(api.status(), StatusCode::UNAUTHORIZED);
 }
 
 /// The headers, the status, and the session cookie of a response to `method` at `uri`.
