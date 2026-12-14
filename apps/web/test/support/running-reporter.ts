@@ -1,30 +1,28 @@
 import { relative } from "node:path";
 
-import type { Reporter, TestCase, TestModule, TestProject } from "vitest/node";
+import type { Reporter, TestModule, TestProject } from "vitest/node";
+
+import type { TestProgressRequest } from "./browser-command-contract";
 
 // A line names a waiting step and does not stop the run, so this time is far below the lane limit of 900 s.
 const QUIET_SECONDS = 120;
 
-type StartedTest = Readonly<{ file: string; name: string }>;
+type TestRecord = Readonly<{ file: string; id: string; name: string; ended: boolean }>;
 // The Vitest config and the reporter load this module apart, so the record is on `globalThis`.
-const STARTED_TEST = Symbol.for("storyos.started-test");
+const LAST_TEST = Symbol.for("storyos.last-test");
 
-/** Records a test start. The browser command of the setup file calls it before each browser-source test runs. */
-export function recordTestStart(file: string, name: string) {
-  Reflect.set(globalThis, STARTED_TEST, { file, name } satisfies StartedTest);
+/** Records the start or the end of a test. The browser command of the setup file calls it before the step goes on. */
+export function recordTestProgress(file: string, { step, id, name }: TestProgressRequest) {
+  const last = Reflect.get(globalThis, LAST_TEST) as TestRecord | undefined;
+  if (step === "start") Reflect.set(globalThis, LAST_TEST, { file, id, name, ended: false } satisfies TestRecord);
+  else if (last?.id === id) Reflect.set(globalThis, LAST_TEST, { ...last, ended: true } satisfies TestRecord);
 }
 
-/**
- * Names the step that a browser Vitest run waits for when no test starts or ends for QUIET_SECONDS (#2253): a test,
- * the load of the frame of a file, or the end of the run or the cleanup of the frame of a file. The Vitest
- * orchestrator waits for these frame steps with no time limit, and no reporter event shows them, so the reporter
- * watches the frame requests on the server of the browser project.
- */
+/** Names the step that a browser Vitest run waits for when no test starts or ends for QUIET_SECONDS (#2253). */
 export default class RunningReporter implements Reporter {
   private root = "";
   private requested: string | undefined;
   private endedFile: string | undefined;
-  private endedTest: StartedTest | undefined;
   private timer: NodeJS.Timeout | undefined;
 
   onBrowserInit(project: TestProject) {
@@ -47,9 +45,7 @@ export default class RunningReporter implements Reporter {
     this.wait();
   }
 
-  onTestCaseResult(test: TestCase) {
-    const started = this.startedTest();
-    if (started?.file === test.module.moduleId && started.name === test.fullName) this.endedTest = started;
+  onTestCaseResult() {
     this.wait();
   }
 
@@ -58,17 +54,13 @@ export default class RunningReporter implements Reporter {
     this.timer = undefined;
   }
 
-  private startedTest() {
-    return Reflect.get(globalThis, STARTED_TEST) as StartedTest | undefined;
-  }
-
   private step() {
     const name = (file: string) => relative(this.root, file);
-    const test = this.startedTest();
-    if (test !== undefined && test.file !== this.endedFile) {
-      return `${name(test.file)} runs ${test === this.endedTest ? "no test" : test.name}`;
+    const test = Reflect.get(globalThis, LAST_TEST) as TestRecord | undefined;
+    if (test !== undefined && test.file === this.requested && test.file !== this.endedFile) {
+      return `${name(test.file)} runs ${test.ended ? "no test" : test.name}`;
     }
-    if (this.requested !== undefined && this.requested !== this.endedFile && this.requested !== test?.file) {
+    if (this.requested !== undefined && this.requested !== this.endedFile) {
       return `the browser requested the frame of ${name(this.requested)}, and no test of the file started`;
     }
     return this.endedFile === undefined ? "no file started"

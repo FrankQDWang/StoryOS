@@ -12,13 +12,13 @@ import {
   parseProjectReceiptsRequest,
   parseProductionHostRequest,
   parseSettleWorkerOnceRequest,
-  parseTestStartRequest,
+  parseTestProgressRequest,
   parseTrustedInputRequest,
   storyOSBrowserCommandNames,
 } from "./browser-command-contract";
 import { settleOnce } from "./acceptance";
 import { queryStoryOSPostgres } from "./node-integration";
-import { recordTestStart } from "./running-reporter";
+import { recordTestProgress } from "./running-reporter";
 import { verifyProductionRunEvidence } from "./production-run-evidence-command";
 import { verifyProductionChapterSwitchLoad, verifyProductionHostJourney } from "./production-host-command";
 import { verifyProductionProseRequest } from "./production-prose-request-command";
@@ -325,10 +325,10 @@ export const storyOSBrowserCommands = {
       return { kind: "trusted_input_applied" } as const;
     },
   ),
-  [storyOSBrowserCommandNames.testStart]: defineBrowserCommand<[request: unknown]>(
+  [storyOSBrowserCommandNames.testProgress]: defineBrowserCommand<[request: unknown]>(
     async (context, value) => {
-      recordTestStart(context.testPath ?? "", parseTestStartRequest(value).name);
-      return { kind: "test_start_recorded" } as const;
+      recordTestProgress(context.testPath ?? "", parseTestProgressRequest(value));
+      return { kind: "test_progress_recorded" } as const;
     },
   ),
   [storyOSBrowserCommandNames.clipboardPermission]: defineBrowserCommand<[request: unknown]>(
