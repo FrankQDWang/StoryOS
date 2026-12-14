@@ -329,13 +329,9 @@ test("an admitted human-readable export settles the pinned manuscript after late
   assert.equal(ready.source_snapshot.snapshot_id, sourceSnapshotId);
   assert.equal(ready.export_id, exportId);
 
-  // After settlement the frozen input may be discarded. The output bytes stay.
-  const discarded = await queryPostgres(`
-    DELETE FROM storyos.pinned_export_sources
-     WHERE ${sourceRowFilter(projectId, exportId)};
-    SELECT 'ok';
-  `);
-  assert.match(discarded, /ok$/);
+  // The settlement discards the frozen input. The output bytes stay.
+  assert.equal(await queryPostgres(`SELECT count(*)::text FROM storyos.pinned_export_sources
+    WHERE ${sourceRowFilter(projectId, exportId)}`), "0");
   const afterDiscard = await getHumanReadableManuscriptExport({
     baseUrl, projectId, exportId, fetchImpl,
   });

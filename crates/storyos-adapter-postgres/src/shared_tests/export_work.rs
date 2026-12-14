@@ -3,8 +3,8 @@
 use crate::PostgresProjectReader;
 use storyos_application::{
     AuthorCommandAdmissionIds, EditorClientBinding, ExportHumanReadableManuscriptInput,
-    IssueProjectCommandChallenge, ProjectCommandChallengeBinding, ProjectCommandEnvelope,
-    ProjectScope, issue_project_command_challenge,
+    ExportProjectArchiveInput, IssueProjectCommandChallenge, ProjectCommandChallengeBinding,
+    ProjectCommandEnvelope, ProjectScope, issue_project_command_challenge,
 };
 use storyos_contracts::CommandKind;
 
@@ -54,6 +54,76 @@ pub(crate) async fn admit_readable_export(
         .await
         .unwrap();
     input.export_id
+}
+
+pub(crate) async fn admit_archive_export(
+    store: &PostgresProjectReader,
+    scope: &ProjectScope,
+) -> String {
+    let (envelope, input) = archive_export_command(scope);
+    issue_project_command_challenge(
+        store,
+        &IssueProjectCommandChallenge {
+            binding: envelope.challenge_binding.clone(),
+            nonce: envelope
+                .nonce_digest
+                .trim_start_matches("sha256:")
+                .to_owned(),
+            nonce_digest: envelope.nonce_digest.clone(),
+            earlier_revision_nonces: Vec::new(),
+        },
+    )
+    .await
+    .unwrap();
+    store
+        .export_project_archive(&envelope, &input)
+        .await
+        .unwrap();
+    input.export_id
+}
+
+pub(crate) fn archive_export_command(
+    scope: &ProjectScope,
+) -> (ProjectCommandEnvelope, ExportProjectArchiveInput) {
+    let client_binding = EditorClientBinding {
+        binding_ref: "binding:author-edit".to_owned(),
+        session_generation: 1,
+        client_contract_revision: "storyos.web-client.release-1.v1".to_owned(),
+        security_policy_revision: "storyos.web-security-policy.release-1.v1".to_owned(),
+    };
+    let canonical_command_bytes =
+        br#"{"command_schema":"storyos.command.export-project-archive.request.v1"}"#.to_vec();
+    let command_digest = command_digest(PROJECT_EXPORT_DIGEST_PROFILE, &canonical_command_bytes);
+    let export_id = fresh_id();
+    let envelope = ProjectCommandEnvelope {
+        project_scope: scope.clone(),
+        client_binding: client_binding.clone(),
+        challenge_binding: ProjectCommandChallengeBinding {
+            project_scope: scope.clone(),
+            client_session_binding_digest: client_binding.binding_ref.clone(),
+            client_session_generation: 1,
+            client_contract_revision: client_binding.client_contract_revision.clone(),
+            security_policy_revision: client_binding.security_policy_revision.clone(),
+            limit_profile_revision: "storyos.foundation.absolute.v1".to_owned(),
+            challenge_rate_policy_revision:
+                "storyos.project-command-challenge-rate.fixed-window.v1".to_owned(),
+            method: "POST".to_owned(),
+            route_template: PROJECT_EXPORT_ROUTE.to_owned(),
+            command_schema: PROJECT_EXPORT_REQUEST_SCHEMA.to_owned(),
+            command_kind: PROJECT_EXPORT_COMMAND_KIND.to_owned(),
+            canonical_command_digest: command_digest,
+            idempotency_key: fresh_id(),
+        },
+        nonce_digest: format!("sha256:nonce-export-work-archive-{export_id}"),
+        canonical_command_bytes,
+        correlation_id: fresh_id(),
+        ids: AuthorCommandAdmissionIds {
+            command_id: fresh_id(),
+            author_command_admission_id: fresh_id(),
+            receipt_id: fresh_id(),
+        },
+    };
+    (envelope, ExportProjectArchiveInput { export_id })
 }
 
 pub(crate) fn fresh_id() -> String {
