@@ -1,10 +1,10 @@
 #!/bin/sh
 # The check of the scripts of the personal instance (issue 1855): make verify-personal-instance.
 #
-# It runs install.sh, secrets.sh, activate.sh, upgrade.sh, and backup.sh of deploy/personal-instance in an Ubuntu
-# 24.04 container against a PostgreSQL container, with the Linux archive of the current commit in target/. It
-# needs the network for the packages of Caddy and of the PostgreSQL client. With --inside, the script is the part
-# that runs in the Ubuntu container. Usage: verify-personal-instance.sh [<archive>]
+# It runs install.sh, secrets.sh, activate.sh, upgrade.sh, backup.sh, and backup-status.sh of deploy/personal-instance
+# in an Ubuntu 24.04 container against a PostgreSQL container, with the Linux archive of the current commit in
+# target/. It needs the network for the packages of Caddy and of the PostgreSQL client. With --inside, the script is
+# the part that runs in the Ubuntu container. Usage: verify-personal-instance.sh [<archive>]
 set -eu
 if [ "${1:-}" != --inside ]; then
   repository_root=$(cd "$(dirname "$0")/.." && pwd)
@@ -376,10 +376,48 @@ dumps=$(ls /var/backups/storyos)
 run 1 env STORYOS_ETC=/tmp/broken-etc sh "$deploy/backup.sh"
 [ "$(ls /var/backups/storyos)" = "$dumps" ] || fail "a failed dump changed the dumps"
 
+step "backup-status.sh fails with no dump and with a dump older than 48 hours, and passes with a dump of today"
+install -d -m 700 /tmp/status-dumps
+run 1 env STORYOS_BACKUP_DIR=/tmp/status-dumps sh "$deploy/backup-status.sh"
+grep -q 'no dump is in /tmp/status-dumps' /tmp/last || fail "backup-status.sh gave no reason for no dump"
+install -m 600 /dev/null /tmp/status-dumps/storyos-old.dump
+touch -d '49 hours ago' /tmp/status-dumps/storyos-old.dump
+run 1 env STORYOS_BACKUP_DIR=/tmp/status-dumps sh "$deploy/backup-status.sh"
+grep -q '^The newest dump: /tmp/status-dumps/storyos-old.dump, 0 bytes, written at ' /tmp/last \
+  || fail "backup-status.sh did not print the old dump"
+grep -q 'the newest dump is older than 48 hours' /tmp/last || fail "backup-status.sh gave no reason for the old dump"
+run 0 systemctl start storyos-backup.service
+run 0 sh "$deploy/backup-status.sh"
+grep -q '^The last run of storyos-backup.service: result success, end [A-Z][a-z][a-z] 20' /tmp/last \
+  || fail "backup-status.sh did not print the result of the unit"
+newest=$(ls -t /var/backups/storyos/storyos-*.dump | head -n 1)
+grep -q "^The newest dump: $newest, $(stat -c %s "$newest") bytes, written at $(date -u +%Y-%m-%d)T" /tmp/last \
+  || fail "backup-status.sh did not print the dump of today"
+# A failed run of the unit does not make the status fail while a dump of today exists.
+cp -a /etc/storyos/instance.env /tmp/status-instance.env
+sed -i 's/^STORYOS_DATABASE_PORT=.*/STORYOS_DATABASE_PORT=1/' /etc/storyos/instance.env
+run 1 systemctl start storyos-backup.service
+cp -a /tmp/status-instance.env /etc/storyos/instance.env
+run 0 sh "$deploy/backup-status.sh"
+grep -q '^The last run of storyos-backup.service: result exit-code, end ' /tmp/last \
+  || fail "backup-status.sh did not print the failed result of the unit"
+
 step "upgrade.sh with no open Run, and a second run"
 run 0 sh "$deploy/upgrade.sh" "$archive"
 [ "$(grep -c '^No Run is open$' /tmp/last)" = 2 ] || fail "upgrade.sh did not read the open Runs two times"
+status_line=$(grep -n '^The newest dump: ' /tmp/last | cut -d : -f 1)
+backup_line=$(grep -n '^Backup: ' /tmp/last | cut -d : -f 1)
+[ -n "$status_line" ] && [ "$status_line" -lt "$backup_line" ] \
+  || fail "upgrade.sh did not print the status before the backup"
 run 0 sh "$deploy/upgrade.sh" "$archive"
+
+step "upgrade.sh continues and makes a dump when the status of the backup fails"
+install -d -m 700 /tmp/no-dumps
+run 0 env STORYOS_BACKUP_DIR=/tmp/no-dumps sh "$deploy/upgrade.sh" "$archive"
+grep -q 'no dump is in /tmp/no-dumps' /tmp/last || fail "upgrade.sh did not print the failed status"
+grep -q '^The status of the backup failed. The upgrade continues and makes a new dump$' /tmp/last \
+  || fail "upgrade.sh did not say that it continues"
+grep -q '^Backup: /tmp/no-dumps/storyos-' /tmp/last || fail "upgrade.sh did not make a dump after the failed status"
 current=$(readlink -f /opt/storyos/current)
 
 # Makes the archive /tmp/<$1>/storyos-linux-x86_64-<$1>.tar.gz of the current package, with a storyos-storage that
