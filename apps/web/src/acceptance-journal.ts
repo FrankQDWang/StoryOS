@@ -1,7 +1,7 @@
 import { digestAcceptProposal, digestRejectProposalOperations } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import type { AcceptProposalRequest, AcceptProposalResponse, BlockProposalInspect, DigestValue, ProjectScope, RejectProposalOperationsRequest, RejectProposalOperationsResponse } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import type { EditorReadyState, EditorWorkspace } from "./editor-types.ts";
-import { JOURNAL_DATABASE_VERSION } from "./local-edit-journal.ts";
+import { JOURNAL_DATABASE_VERSION } from "./journal-version.ts";
 
 export function decisionMembers(decision: { operation_id: string; operation_ids?: string[] }): string[] {
   return decision.operation_ids ?? [decision.operation_id];
