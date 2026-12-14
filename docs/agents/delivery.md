@@ -96,15 +96,15 @@ Write the hand-over notes for later tickets and a retro. After the report, chang
 
 ### 8. Merge the ticket
 
-The coordinator examines the evidence against the [merge gate](#merge-gate). Then it merges the ticket pull request into the integration branch and posts the [Resolution](#resolution) on the ticket.
+The coordinator examines the evidence against the [merge gate](#merge-gate), merges the ticket pull request, and posts the [Resolution](#resolution) on the ticket.
 
-After the merge of the first ticket that requires `make check-full`, and again before the aggregate pull request, the coordinator runs `make check-full` on the integration branch.
+After the first ticket that requires `make check-full` merges, and before the aggregate pull request, the coordinator runs `make check-full` on the integration tip, unless a Check Evidence Line of `make check-full` with `result=PASS` names that tip or its tree.
 
-After each 10 merged tickets and after the last one, the coordinator runs one cross review on the new changes of the integration branch. Each finding that the coordinator decides to fix gets a fix issue.
+After each 10 merged tickets and after the last one, the coordinator runs one cross review on the new changes of the integration branch. Each finding to fix gets a fix issue.
 
 ### 9. Merge the specification
 
-After the last ticket merges, the coordinator opens the aggregate pull request and puts a Check Evidence Line of its head in the body. Then it merges by the [merge gate](#merge-gate).
+After the last ticket merges, the coordinator opens the aggregate pull request and puts a Check Evidence Line of its head or its tree in the body. Then it merges by the [merge gate](#merge-gate).
 
 Then the coordinator synchronizes `main`. A closed issue alone does not prove acceptance, so the coordinator evaluates each parent user story on the `main` tree and posts the Resolution on the parent. It closes each issue that passed and is still open. It reopens each failed issue that GitHub closed. Then it refreshes the current map.
 
@@ -132,9 +132,9 @@ Check Evidence Line: tier=check commit=<40-character SHA> tree=<tree SHA> result
 
 - `make check` and `make check-full` stop at the start when the working tree has changes. A line with `tree=DIRTY` is not evidence.
 - When each changed file is a document under `docs/` or at the root that no code names, `make check` runs only the `make check-fast` steps, and its line ends with `scope=documents`.
-- Copy the line into the pull request body exactly.
-- Each new head, also a merge of the base branch, needs a new line.
-- Start a long tier in the background, and wait for the process to exit. The result is the line, its last output, not a step that passed.
+- Copy the line into the body exactly.
+- Each new tree, also of a merge of the base branch, needs a new line.
+- Start a long tier in the background, and wait for the process to exit. The line, not a step that passed, is the result.
 
 ## Cross review
 
@@ -165,10 +165,10 @@ The coordinator runs one cross review on the head of the review line, also for a
 
 ## Merge gate
 
-A pull request merges only when these three conditions are true:
+A pull request merges only when:
 
 1. The GitHub `verify` check of the head passes.
-2. A Check Evidence Line of `make check` or `make check-full` with `result=PASS` names the head.
+2. A Check Evidence Line of `make check` or `make check-full` with `result=PASS` names the head or its tree.
 3. The acceptance comment of the coordinator names the head. For an aggregate pull request: each batch of the integration branch had one cross review, and each finding that the coordinator decided to fix has a merged fix.
 
 ## Templates

@@ -1,6 +1,6 @@
 # Verify Locally With One Check Command and Keep GitHub Checks Cheap
 
-The GitHub plan of StoryOS is free and its runner is slow, and the author will not rent a server or host a runner, so the product checks run on the author's machine. One command in three tiers, `make check-fast`, `make check`, and `make check-full`, runs the checks and prints one Check Evidence Line, and the required GitHub check `verify` runs only `make check-fast`. At the merge gate, a Check Evidence Line of `make check` or `make check-full` that names the pull request head is the only record of the local run, because it binds the result to a tree without a layer of input fingerprints, result caches, and run records.
+The GitHub plan of StoryOS is free and its runner is slow, and the author will not rent a server or host a runner, so the product checks run on the author's machine. One command in three tiers, `make check-fast`, `make check`, and `make check-full`, runs the checks and prints one Check Evidence Line, and the required GitHub check `verify` runs only `make check-fast`. At the merge gate, a Check Evidence Line of `make check` or `make check-full` that names the pull request head or its tree is the only record of the local run, because it binds the result to a tree without a layer of input fingerprints, result caches, and run records.
 
 ## Considered options
 
