@@ -160,22 +160,18 @@ async fn every_command_returns_its_declared_contention_and_missing_admission_err
         withdraw_proposal: 0x9400, pause_agent_run: 0x9430, cancel_agent_run: 0x9440,
         create_agent_run: 0x9450, steer_agent_run: 0x9460, accept_proposal: 0x9470,
     );
-    observed.push(
+    observed.extend([
         declared_errors(&store, &{
             let mut stale = reject_proposal_operations_call(&store, &admin, /*base*/ 0x93d0).await;
             stale.input.proposal_revision_id = Uuid::now_v7().to_string();
             stale
         })
         .await,
-    );
-    observed.push(
         declared_errors(
             &store,
             &invalid_acceptance_call(&store, &admin, /*base*/ 0x9480).await,
         )
         .await,
-    );
-    observed.push(
         declared_errors(
             &store,
             &undo_call(
@@ -187,8 +183,8 @@ async fn every_command_returns_its_declared_contention_and_missing_admission_err
             .await,
         )
         .await,
-    );
-    observed.push(author_edit_declared_errors(&store, &admin, /*base*/ 0x8c10).await);
+        author_edit_declared_errors(&store, &admin, /*base*/ 0x8c10).await,
+    ]);
     let expected = [
         (CommandKind::CreateVolume, None, "invalid_challenge"),
         (CommandKind::UpdateVolume, None, "invalid_challenge"),

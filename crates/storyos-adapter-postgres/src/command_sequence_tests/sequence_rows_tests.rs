@@ -3,9 +3,13 @@
 
 use storyos_contracts::CommandKind;
 
+use crate::command_sequence::ProjectCommand;
+use crate::shared_tests::command_sequence_support::CommandCall;
+
 /// Builds the call of each command of `SEQUENCE_KINDS` from its base and gives it as the last argument to `check`.
-/// Each name must be present in this order, so a missing row does not compile. The row `create_agent_run` also
-/// takes `call <name>`, a call that the scenario made before, because the scenario parks its Run after the list.
+/// Each name must be present in this order, so a missing row does not compile. Each row asserts its command kind
+/// against `SEQUENCE_KINDS`, and the list asserts one row for each kind. The row `create_agent_run` also takes
+/// `call <name>`, a call that the scenario made before, because the scenario parks its Run after the list.
 macro_rules! sequence_rows {
     ($check:ident($($arg:expr),*), $store:expr, $admin:expr;
      create_volume: $create_volume:literal, update_volume: $update_volume:literal,
@@ -18,9 +22,10 @@ macro_rules! sequence_rows {
      reject_proposal_operations: $reject_proposal_operations:literal,
      withdraw_proposal: $withdraw_proposal:literal, pause_agent_run: $pause_agent_run:literal,
      cancel_agent_run: $cancel_agent_run:literal,
-     create_agent_run: $create_agent_run:tt $($create_agent_run_call:ident)?,
+     create_agent_run: $(call $create_agent_run_call:ident)? $($create_agent_run:literal)?,
      steer_agent_run: $steer_agent_run:literal,
      accept_proposal: $accept_proposal:literal $(,)?) => {{
+        use $crate::command_sequence::tests::sequence_rows::{row, SEQUENCE_KINDS};
         use $crate::shared_tests::{
             command_sequence_acceptance as acceptance, command_sequence_agent_run as agent_run,
             command_sequence_memory_entry as memory_entry,
@@ -29,37 +34,50 @@ macro_rules! sequence_rows {
             command_sequence_steer_agent_run as steer,
             command_sequence_structure as structure,
         };
-        vec![
-            $check($($arg,)* &structure::create_volume_call($store, $create_volume).await).await,
-            $check($($arg,)* &structure::update_volume_call($store, $update_volume).await).await,
-            $check($($arg,)* &structure::delete_volume_call($store, $delete_volume).await).await,
-            $check($($arg,)* &structure::create_chapter_call($store, $create_chapter).await).await,
-            $check($($arg,)* &structure::update_chapter_call($store, $update_chapter).await).await,
-            $check($($arg,)* &structure::delete_chapter_call($store, $delete_chapter).await).await,
-            $check($($arg,)* &session::update_project_call($store, $update_project).await).await,
-            $check($($arg,)* &structure::set_current_chapter_call(
-                $store, $set_current_chapter).await).await,
-            $check($($arg,)* &session::update_project_assistance_call(
-                $store, $update_project_assistance).await).await,
-            $check($($arg,)* &session::update_project_instruction_call(
-                $store, $update_project_instruction).await).await,
-            $check($($arg,)* &memory_entry::delete_memory_entry_call(
-                $store, $delete_memory_entry).await).await,
-            $check($($arg,)* &decision::reject_proposal_operations_call(
-                $store, $admin, $reject_proposal_operations).await).await,
-            $check($($arg,)* &decision::withdraw_proposal_call(
-                $store, $admin, $withdraw_proposal).await).await,
-            $check($($arg,)* &agent_run::pause_agent_run_call(
-                $store, $admin, $pause_agent_run).await).await,
-            $check($($arg,)* &agent_run::cancel_agent_run_call(
-                $store, $admin, $cancel_agent_run).await).await,
-            $check($($arg,)* sequence_rows!(@create_agent_run
-                $store, $create_agent_run $($create_agent_run_call)?)).await,
-            $check($($arg,)* &steer::steer_agent_run_call(
-                $store, $admin, $steer_agent_run).await).await,
-            $check($($arg,)* &acceptance::accept_proposal_call(
-                $store, $admin, $accept_proposal).await).await,
-        ]
+        let rows = vec![
+            $check($($arg,)* row(0, &structure::create_volume_call(
+                $store, $create_volume).await)).await,
+            $check($($arg,)* row(1, &structure::update_volume_call(
+                $store, $update_volume).await)).await,
+            $check($($arg,)* row(2, &structure::delete_volume_call(
+                $store, $delete_volume).await)).await,
+            $check($($arg,)* row(3, &structure::create_chapter_call(
+                $store, $create_chapter).await)).await,
+            $check($($arg,)* row(4, &structure::update_chapter_call(
+                $store, $update_chapter).await)).await,
+            $check($($arg,)* row(5, &structure::delete_chapter_call(
+                $store, $delete_chapter).await)).await,
+            $check($($arg,)* row(6, &session::update_project_call(
+                $store, $update_project).await)).await,
+            $check($($arg,)* row(7, &structure::set_current_chapter_call(
+                $store, $set_current_chapter).await)).await,
+            $check($($arg,)* row(8, &session::update_project_assistance_call(
+                $store, $update_project_assistance).await)).await,
+            $check($($arg,)* row(9, &session::update_project_instruction_call(
+                $store, $update_project_instruction).await)).await,
+            $check($($arg,)* row(10, &memory_entry::delete_memory_entry_call(
+                $store, $delete_memory_entry).await)).await,
+            $check($($arg,)* row(11, &decision::reject_proposal_operations_call(
+                $store, $admin, $reject_proposal_operations).await)).await,
+            $check($($arg,)* row(12, &decision::withdraw_proposal_call(
+                $store, $admin, $withdraw_proposal).await)).await,
+            $check($($arg,)* row(13, &agent_run::pause_agent_run_call(
+                $store, $admin, $pause_agent_run).await)).await,
+            $check($($arg,)* row(14, &agent_run::cancel_agent_run_call(
+                $store, $admin, $cancel_agent_run).await)).await,
+            $check($($arg,)* row(15, sequence_rows!(@create_agent_run $store,
+                $(call $create_agent_run_call)? $($create_agent_run)?))).await,
+            $check($($arg,)* row(16, &steer::steer_agent_run_call(
+                $store, $admin, $steer_agent_run).await)).await,
+            $check($($arg,)* row(17, &acceptance::accept_proposal_call(
+                $store, $admin, $accept_proposal).await)).await,
+        ];
+        assert_eq!(
+            rows.len(),
+            SEQUENCE_KINDS.len(),
+            "sequence_rows! has no row for each kind of SEQUENCE_KINDS"
+        );
+        rows
     }};
     (@create_agent_run $store:expr, call $call:ident) => { &$call };
     (@create_agent_run $store:expr, $base:literal) => {
@@ -67,6 +85,17 @@ macro_rules! sequence_rows {
     };
 }
 pub(super) use sequence_rows;
+
+/// Gives the call of the row at `index` of `sequence_rows!`, and asserts that its command kind is the kind of
+/// `SEQUENCE_KINDS` at that index.
+pub(super) fn row<C: ProjectCommand>(index: usize, call: &CommandCall<C>) -> &CommandCall<C> {
+    assert_eq!(
+        C::SPEC.kind,
+        SEQUENCE_KINDS[index],
+        "row {index} of sequence_rows! has another command kind than SEQUENCE_KINDS"
+    );
+    call
+}
 
 /// The command kinds of the rows of `sequence_rows!`, in the same order.
 pub(super) const SEQUENCE_KINDS: [CommandKind; 18] = [

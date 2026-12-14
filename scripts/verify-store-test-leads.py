@@ -82,7 +82,7 @@ DERIVED_MARK = re.compile(r"[()\[\];{]")
 OUTSIDE = "the code outside a test"
 # A row of `sequence_rows!`, as `create_volume: 0x5e00`: the name of the command and its base.
 SEQUENCE_ROWS = re.compile(r"\bsequence_rows!\s*\(")
-SEQUENCE_ROW = re.compile(r"\b([a-z_][a-z0-9_]*)\s*:\s*(0x[0-9a-f]{4})\b")
+SEQUENCE_ROW = re.compile(r"\b([a-z_][a-z0-9_]*)\s*:\s*(0x[0-9a-f]{4})(?:_u16)?\b")
 FIXTURE_ID = re.compile(r"018f0000-0000-7001-8000-00000000([0-9a-f]{4})\b")
 # A larger constant is not a step of a suffix.
 LARGEST_STEP = 0x40
@@ -328,9 +328,10 @@ def direct_steps(body: str, start: int, steps: dict) -> dict[int, tuple[int, boo
     for rows in SEQUENCE_ROWS.finditer(body):
         for row in SEQUENCE_ROW.finditer(body, rows.end(), block_end(body, rows.end() - 1, "(", ")")):
             builder = [steps[key] for count in (2, 3) if (key := (f"{row.group(1)}_call/{count}", count - 1)) in steps]
-            if builder:
-                index = start + row.start(2)
-                direct[index] = join(direct.get(index, NO_STEP), *builder)
+            if not builder:
+                raise SystemExit(f"the row `{row.group(0)}` of sequence_rows! has no builder `{row.group(1)}_call`")
+            index = start + row.start(2)
+            direct[index] = join(direct.get(index, NO_STEP), *builder)
     return direct
 
 

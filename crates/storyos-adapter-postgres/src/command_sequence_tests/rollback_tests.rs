@@ -24,22 +24,20 @@ async fn every_failing_step_rolls_back_every_row_and_keeps_the_challenge_unused(
         withdraw_proposal: 0x7480, pause_agent_run: 0xb230, cancel_agent_run: 0xd530,
         create_agent_run: call create, steer_agent_run: 0xc730, accept_proposal: 0xa830,
     );
-    observed.push(
+    observed.extend([
         failed_then_settled(&store, &admin, &{
             let mut stale = reject_proposal_operations_call(&store, &admin, /*base*/ 0x7b40).await;
             stale.input.proposal_revision_id = Uuid::now_v7().to_string();
             stale
         })
         .await,
-    );
-    observed.push(
         failed_then_settled(
             &store,
             &admin,
             &invalid_acceptance_call(&store, &admin, /*base*/ 0xa840).await,
         )
         .await,
-    );
+    ]);
     park_run(&admin, &create).await;
     let rolled_back = |result| {
         let after_classify = match result {

@@ -1,3 +1,4 @@
+use super::sequence_rows::SEQUENCE_KINDS;
 use storyos_application::{
     AcceptProposalInput, CreateChapterInput, CreateVolumeInput, DeleteChapterInput,
     DeleteMemoryEntryInput, DeleteVolumeInput, RejectProposalOperationsInput,
@@ -8,8 +9,6 @@ use storyos_application::{
     CancelAgentRunInput, ChapterId, EditorSessionId, PauseAgentRunInput, VolumeId,
 };
 use storyos_contracts::CommandKind;
-
-use super::sequence_rows::SEQUENCE_KINDS;
 use storyos_core::{AssistanceAvailability, CreateChapterPlacement};
 use uuid::Uuid;
 
