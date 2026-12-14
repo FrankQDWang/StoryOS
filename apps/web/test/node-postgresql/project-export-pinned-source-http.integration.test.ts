@@ -262,7 +262,7 @@ test("an Archive whose Pinned Export Source is missing settles failed without li
   }
 });
 
-test("a later Archive packs other in-progress Pinned Export Sources and not its own", async () => {
+test("a later Archive packs no Pinned Export Source of another in-progress export", async () => {
   const { baseUrl, server } = await startServer();
   try {
     const fetchImpl = browserFetch(baseUrl, "session-a");
@@ -298,13 +298,7 @@ test("a later Archive packs other in-progress Pinned Export Sources and not its 
     });
     assert.equal(zipResponse.status, 200);
     const zipFiles = zipStoreFiles(new Uint8Array(await zipResponse.arrayBuffer()));
-    const sources: Array<{ export_id: string; completeness_profile: string }> = JSON.parse(
-      new TextDecoder().decode(zipFiles.get("canonical/pinned_export_sources.json")),
-    );
-    assert.deepEqual(
-      sources.map((row) => [row.export_id, row.completeness_profile]),
-      [[readableExportId, "human_readable_manuscript"]],
-    );
+    assert.equal(zipFiles.has("canonical/pinned_export_sources.json"), false);
   } finally {
     await stopRealServer(server);
   }

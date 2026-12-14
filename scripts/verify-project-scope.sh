@@ -928,6 +928,11 @@ STORYOS_STORAGE_ACTIVATION_REASON=identity_mismatch" ]; then
   fi
   docker rm -fv "$provider_container" >/dev/null
   start_postgres "$provider_container" "$storyos_provider_postgres_image"
+  echo "Taking the edge of 0011 on a provider database"
+  STORYOS_TEST_UPGRADE_ADMIN_URL=$(postgres_admin_url "$provider_container") \
+    run_postgres_tests storage_activation::upgrade_tests::the_edge_of_0011_discards_the_sources_of_settled_exports
+  docker rm -fv "$provider_container" >/dev/null
+  start_postgres "$provider_container" "$storyos_provider_postgres_image"
   echo "Taking the upgrade edge on a provider database"
   STORYOS_TEST_UPGRADE_ADMIN_URL=$(postgres_admin_url "$provider_container") \
     run_postgres_tests storage_activation::upgrade_tests::an_active_database_of_an_earlier_package_takes_the_upgrade_edge
