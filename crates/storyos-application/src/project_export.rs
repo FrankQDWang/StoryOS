@@ -1,6 +1,6 @@
 use std::future::Future;
 
-use storyos_core::{ExportProjectArchiveRefusal, ProjectArchiveBuildRefusal};
+use storyos_core::ProjectArchiveBuildRefusal;
 
 use crate::{
     AdmittedProjectCommand, CanonicalSnapshot, ProjectReadError, ProjectScope,
@@ -34,13 +34,11 @@ pub type ExportProjectArchiveAdmission = AdmittedProjectCommand<ArchiveExportOpe
 /// A refusal of exportProjectArchive before its Admission.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum ArchiveExportRefusal {
-    /// The Core classification of the Project presence refuses the export.
-    Presence(ExportProjectArchiveRefusal),
     /// The exportable families cannot make a Project Export Archive.
     ArchiveBuild(ProjectArchiveBuildRefusal),
 }
 
-/// A missing Project and each archive build refusal refuse the export before its Admission.
+/// Each archive build refusal refuses the export before its Admission.
 pub type ExportProjectArchiveError = RefusableCommandError<ArchiveExportRefusal>;
 
 #[derive(Clone, Debug, Eq, PartialEq)]

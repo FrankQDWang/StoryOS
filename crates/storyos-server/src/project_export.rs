@@ -4,7 +4,6 @@ use storyos_application::{
     PROJECT_EXPORT_ARCHIVE_PROFILE, RefusableCommandError, VerifiedExportArchive,
     get_export_operation, get_verified_export_archive,
 };
-use storyos_core::ExportProjectArchiveRefusal;
 
 use super::command_admission::{
     BodyValidation, ProjectCommandRoute, TargetValidation, admit, controlled_project,
@@ -51,9 +50,6 @@ pub(super) async fn export_project_archive(
         .export_project_archive(&admitted.envelope, &admitted.input)
         .await
         .map_err(|error| match error {
-            RefusableCommandError::RefusedBeforeAdmission(ArchiveExportRefusal::Presence(
-                ExportProjectArchiveRefusal::MissingProject,
-            )) => resource_unavailable(),
             RefusableCommandError::RefusedBeforeAdmission(ArchiveExportRefusal::ArchiveBuild(
                 reason,
             )) => archive_build_problem(reason),

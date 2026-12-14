@@ -8,10 +8,6 @@ use storyos_application::{
     RefusableCommandError,
 };
 use storyos_contracts::CommandKind;
-use storyos_core::{
-    ExportProjectArchive as CoreExport, ExportProjectArchiveResult, ProjectPresence,
-    export_project_archive as classify_export,
-};
 
 use super::*;
 use crate::command_replay::{CommandReplay, EffectRecord, ReplayFault};
@@ -60,16 +56,6 @@ impl AdmitCommand for ExportProjectArchiveInput {
         envelope: &ProjectCommandEnvelope,
         _project: &LockedProject,
     ) -> Result<ArchiveExportFacts, ExportProjectArchiveError> {
-        match classify_export(&CoreExport {
-            presence: ProjectPresence::Present,
-        }) {
-            ExportProjectArchiveResult::Admitted => {}
-            ExportProjectArchiveResult::Refused { reason } => {
-                return Err(RefusableCommandError::RefusedBeforeAdmission(
-                    ArchiveExportRefusal::Presence(reason),
-                ));
-            }
-        }
         let scope = &envelope.project_scope;
         let snapshot = crate::snapshot::load_latest_canonical_snapshot(client, scope)
             .await
