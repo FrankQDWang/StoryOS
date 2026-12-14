@@ -1,4 +1,4 @@
-import { authorWithdrawControlReady } from "./withdraw-block-proposal.ts";
+import type { ProposalConditionKind } from "./proposal-recovery-surface.ts";
 
 /** The codes of an Acceptance problem that prove the request did nothing: the author can decide again (#2183). */
 export const NO_EFFECT_PROBLEM_CODES: readonly string[] = ["challenge_invalid", "authentication_required",
@@ -10,8 +10,7 @@ export type ProposalCardFacts = {
     generation: string;
     validation: string;
     closure: string;
-    /** The kind of `proposalConditionKind`. */
-    condition: string;
+    condition: ProposalConditionKind;
     /** The base of the Proposal is the Authoritative Revision of the Chapter. */
     exactBase: boolean;
     /** The result of the validation receipt, or `undefined` when the Proposal has no receipt. */
@@ -88,11 +87,8 @@ export function proposalCardControls({ proposal, operation, local }: ProposalCar
     retryRejection: local.pendingRejection && !local.clickInFlight,
     // The note of a removal says that Accept removes the current text of its Block (ADR 0064).
     earlierBase: eligible && !proposal.exactBase,
-    withdrawEligible: authorWithdrawControlReady({
-      controlsReady, condition: proposal.condition, closure: proposal.closure, resolution: "pending",
-      pendingAcceptance: local.pendingAcceptance, pendingRejection: local.pendingRejection,
-      pendingWithdraw: local.pendingWithdraw,
-    }),
+    withdrawEligible: controlsReady && recoveryConflict && open && !local.pendingAcceptance && !local.pendingRejection
+      && !local.pendingWithdraw,
     copyEligible: !operation.candidateEmpty
       && (proposal.condition !== "absent" || proposal.validation === "invalid" || !local.sessionOpen
         || local.sessionBlocked),

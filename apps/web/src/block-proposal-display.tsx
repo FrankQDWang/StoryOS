@@ -17,7 +17,7 @@ import { acceptDisplayedBlockProposal, rejectDisplayedBlockProposal,
 import { acceptanceJournalProposals, acceptanceSessionBlocked, hasPendingDisplayedAcceptance, rejectionJournalState,
   knownProblemDisplayedAcceptance, latestDisplayedDecisionIsAcceptance, reconcileDisplayedAcceptance,
   settledDisplayedAcceptance } from "./acceptance-journal.ts";
-import { proposalConditionKind } from "./proposal-recovery-surface.ts";
+import { proposalConditionKind, type ProposalConditionKind } from "./proposal-recovery-surface.ts";
 import { proposalCardControls } from "./proposal-card-controls.ts";
 import { dispatchDisplayedWithdraw, dispatchDisplayedWithdrawRetry,
   pendingWithdrawIds } from "./withdraw-block-proposal.ts";
@@ -473,6 +473,27 @@ export function BlockProposalDisplay({
     ? [{ locator, proposal, operation: undefined }]
     : proposal.operations.filter((item) => item.resolution === "pending"
       && !settledEarlier(proposal, item.operation_id)).map((operation) => ({ locator, proposal, operation })));
+  // The facts of the display for one pending Operation of a read Proposal.
+  const controlsOf = (proposal: BlockProposalInspect, operation: BlockProposalInspect["operations"][number],
+    condition: ProposalConditionKind) => proposalCardControls({
+    proposal: {
+      generation: proposal.generation, validation: proposal.validation, closure: proposal.closure, condition,
+      exactBase: proposal.base_authoritative_revision_id === authoritativeRevisionId,
+      receiptResult: proposal.validation_receipt.kind === "present" ? proposal.validation_receipt.result : undefined,
+      problemCode: knownProblems[proposal.proposal_id]?.code,
+    },
+    operation: { reservationState: operation.reservation_state, removal: operation.operation_kind === "removal",
+      candidateEmpty: operation.candidate_text.length === 0 },
+    local: {
+      allRead, journalChecked: journalChecked(proposal.proposal_id), recoveryUnavailable,
+      journalPending: journalPendingIds.length > 0, sessionOpen: editorProps.persistWorkspace !== undefined,
+      sessionBlocked: sessionBlockedIds.includes(proposal.proposal_id), editable: editorProps.editable,
+      clickInFlight: accepting === proposal.proposal_id, allHeadsKnown,
+      pendingAcceptance: pendingAcceptances.includes(proposal.proposal_id),
+      pendingRejection: pendingRejections.includes(proposal.proposal_id),
+      pendingWithdraw: pendingWithdrawals.includes(proposal.proposal_id),
+    },
+  });
   for (const { locator, proposal, operation } of pendingOperations) {
     if (proposal !== undefined && proposal.chapter_id !== chapterId) continue;
     if (listedIds !== undefined && !listedIds.has(locator.proposalId)) continue;
@@ -481,32 +502,11 @@ export function BlockProposalDisplay({
       && (proposal.kind === "block_edit" || proposal.kind === "reversal")
       && operation !== undefined
       && blockCounts.get(operation?.manuscript_block_id ?? "") === 1 && safeToProject;
-    const controlsOf = (proposal: BlockProposalInspect, operation: BlockProposalInspect["operations"][number]) =>
-      proposalCardControls({
-        proposal: {
-          generation: proposal.generation, validation: proposal.validation, closure: proposal.closure, condition,
-          exactBase: proposal.base_authoritative_revision_id === authoritativeRevisionId,
-          receiptResult: proposal.validation_receipt.kind === "present"
-            ? proposal.validation_receipt.result : undefined,
-          problemCode: knownProblems[proposal.proposal_id]?.code,
-        },
-        operation: { reservationState: operation.reservation_state, removal: operation.operation_kind === "removal",
-          candidateEmpty: operation.candidate_text.length === 0 },
-        local: {
-          allRead, journalChecked: journalChecked(proposal.proposal_id), recoveryUnavailable,
-          journalPending: journalPendingIds.length > 0, sessionOpen: editorProps.persistWorkspace !== undefined,
-          sessionBlocked: sessionBlockedIds.includes(proposal.proposal_id), editable: editorProps.editable,
-          clickInFlight: accepting === proposal.proposal_id, allHeadsKnown,
-          pendingAcceptance: pendingAcceptances.includes(proposal.proposal_id),
-          pendingRejection: pendingRejections.includes(proposal.proposal_id),
-          pendingWithdraw: pendingWithdrawals.includes(proposal.proposal_id),
-        },
-      });
     if (!anchored || proposal === undefined || operation === undefined) {
       unavailable.push({ locator, proposal });
       if (proposal !== undefined && operation !== undefined && safeToProject
         && !blockCounts.has(operation.manuscript_block_id)) {
-        const { rejectEligible, retryRejection } = controlsOf(proposal, operation);
+        const { rejectEligible, retryRejection } = controlsOf(proposal, operation, condition);
         absentTargets.push({ proposalId: proposal.proposal_id, operationId: operation.operation_id,
           blockId: operation.manuscript_block_id, text: operation.candidate_text, rejectEligible, retryRejection });
       }
@@ -528,7 +528,7 @@ export function BlockProposalDisplay({
       sourceRunId: proposal.source.kind === "agent_run_decision" ? proposal.source.run_id : "",
       sourceDecisionId: proposal.source.kind === "agent_run_decision" ? proposal.source.decision_id : "",
       text: localText ?? operation.candidate_text,
-      ...controlsOf(proposal, operation),
+      ...controlsOf(proposal, operation, condition),
       conditionKind: condition,
       validity: proposal.validation,
       expectedHeads,

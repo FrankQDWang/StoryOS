@@ -19,12 +19,25 @@ const READY: ProposalCardFacts = {
 const READY_CONTROLS: ProposalCardControls = { eligible: true, candidateEditable: true, retryPending: false,
   rejectEligible: true, retryRejection: false, earlierBase: false, withdrawEligible: false, copyEligible: false,
   sessionEligible: true };
-const RECOVERY: Change = { proposal: { condition: "proposal_recovery_conflict" } };
+/** A removal has the empty candidate text (migration 0008). */
+const REMOVAL: Change = { operation: { removal: true, candidateEmpty: true } };
+const EARLIER: Change = { proposal: { exactBase: false } };
+/** A Proposal with a condition has the validation `conflicted` (`proposal_validation_conditions`). */
+const RECOVERY: Change = { proposal: { condition: "proposal_recovery_conflict", validation: "conflicted",
+  receiptResult: "conflicted" } };
 /** A recovery conflict gives Withdraw and Copy in place of Accept and the candidate input. */
 const RECOVERY_CONTROLS: Partial<ProposalCardControls> = { eligible: false, candidateEditable: false,
   withdrawEligible: true, copyEligible: true };
 /** A local fact that stops each decision and the candidate input. */
 const NOT_READY: Partial<ProposalCardControls> = { eligible: false, candidateEditable: false, rejectEligible: false };
+/** A pending Acceptance or rejection of the Journal is also a Journal decision that is not settled. */
+const JOURNAL_ACCEPTANCE: Change = { local: { pendingAcceptance: true, journalPending: true } };
+const JOURNAL_REJECTION: Change = { local: { pendingRejection: true, journalPending: true } };
+/**
+ * The Journal check of the display also gives a pending Acceptance that the Journal does not list: an Acceptance that
+ * the Server applied before the Chapter shows it, and each read after a failed check.
+ */
+const UNLISTED_ACCEPTANCE: Change = { local: { pendingAcceptance: true } };
 
 const facts = (...changes: Change[]): ProposalCardFacts => changes.reduce<ProposalCardFacts>((result, change) => ({
   proposal: { ...result.proposal, ...change.proposal },
@@ -34,32 +47,33 @@ const facts = (...changes: Change[]): ProposalCardFacts => changes.reduce<Propos
 
 const rows: [name: string, input: ProposalCardFacts, controls: Partial<ProposalCardControls>][] = [
   ["a replacement on the exact base", READY, {}],
-  ["a removal on the exact base", facts({ operation: { removal: true } }), { candidateEditable: false }],
-  ["a replacement on an earlier base", facts({ proposal: { exactBase: false } }), { earlierBase: true }],
-  ["a removal on an earlier base", facts({ operation: { removal: true }, proposal: { exactBase: false } }),
-    { candidateEditable: false, earlierBase: true }],
-  ["a replacement with a recovery conflict", facts(RECOVERY), RECOVERY_CONTROLS],
-  ["a removal on an earlier base with a recovery conflict",
-    facts(RECOVERY, { operation: { removal: true }, proposal: { exactBase: false } }), RECOVERY_CONTROLS],
-  ["a proposal conflict", facts({ proposal: { condition: "proposal_conflict" } }), { copyEligible: true }],
+  ["a removal on the exact base", facts(REMOVAL), { candidateEditable: false }],
+  ["a replacement on an earlier base", facts(EARLIER), { earlierBase: true }],
+  ["a removal on an earlier base", facts(REMOVAL, EARLIER), { candidateEditable: false, earlierBase: true }],
+  ["a replacement on the exact base with a recovery conflict", facts(RECOVERY), RECOVERY_CONTROLS],
+  ["a removal on the exact base with a recovery conflict", facts(REMOVAL, RECOVERY),
+    { ...RECOVERY_CONTROLS, copyEligible: false }],
+  ["a replacement on an earlier base with a recovery conflict", facts(EARLIER, RECOVERY), RECOVERY_CONTROLS],
+  ["a removal on an earlier base with a recovery conflict", facts(REMOVAL, EARLIER, RECOVERY),
+    { ...RECOVERY_CONTROLS, copyEligible: false }],
+  ["a proposal conflict", facts({ proposal: { condition: "proposal_conflict", validation: "conflicted",
+    receiptResult: "conflicted" } }), { copyEligible: true }],
   ["a withdrawn Proposal", facts({ proposal: { closure: "withdrawn" } }),
     { eligible: false, candidateEditable: false, rejectEligible: false }],
   ["a withdrawn Proposal with a recovery conflict", facts(RECOVERY, { proposal: { closure: "withdrawn" } }),
     { ...RECOVERY_CONTROLS, rejectEligible: false, withdrawEligible: false }],
   ["a generation that is not ready", facts({ proposal: { generation: "pending" } }),
     { eligible: false, candidateEditable: false }],
-  ["a conflicted validation", facts({ proposal: { validation: "conflicted" } }), {}],
   ["an invalid validation", facts({ proposal: { validation: "invalid" } }),
     { eligible: false, candidateEditable: false, copyEligible: true }],
   ["a validation that is not done", facts({ proposal: { validation: "pending" } }), { eligible: false }],
   ["no validation receipt", facts({ proposal: { receiptResult: undefined } }), { eligible: false }],
-  ["a conflicted validation receipt", facts({ proposal: { receiptResult: "conflicted" } }), {}],
   ["an invalid validation receipt", facts({ proposal: { receiptResult: "invalid" } }), { eligible: false }],
   ["a resolved reservation", facts({ operation: { reservationState: "resolved" } }), { eligible: false }],
   ["a session-ineligible problem", facts({ proposal: { problemCode: "acceptance_session_ineligible" } }), {}],
   ["a no-effect problem", facts({ proposal: { problemCode: "challenge_invalid" } }), {}],
   ["another problem", facts({ proposal: { problemCode: "acceptance_unknown" } }), { eligible: false }],
-  ["an empty candidate with a recovery conflict", facts(RECOVERY, { operation: { candidateEmpty: true } }),
+  ["an empty replacement candidate with a recovery conflict", facts(RECOVERY, { operation: { candidateEmpty: true } }),
     { ...RECOVERY_CONTROLS, copyEligible: false }],
   ["a listed Proposal that is not read", facts({ local: { allRead: false } }), NOT_READY],
   ["a Journal check that did not end", facts({ local: { journalChecked: false } }), NOT_READY],
@@ -74,23 +88,20 @@ const rows: [name: string, input: ProposalCardFacts, controls: Partial<ProposalC
   ["a head that is not known", facts({ local: { allHeadsKnown: false } }), { eligible: false, rejectEligible: false }],
   ["a head that is not known with a recovery conflict", facts(RECOVERY, { local: { allHeadsKnown: false } }),
     { ...RECOVERY_CONTROLS, rejectEligible: false, withdrawEligible: false }],
-  ["a pending Acceptance", facts({ local: { pendingAcceptance: true } }),
+  ["a pending Acceptance of the Journal", facts(JOURNAL_ACCEPTANCE), { ...NOT_READY, retryPending: true }],
+  ["a pending Acceptance of the Journal with a known problem",
+    facts(JOURNAL_ACCEPTANCE, { proposal: { problemCode: "challenge_invalid" } }), NOT_READY],
+  ["a pending Acceptance of the Journal with a click in flight",
+    facts(JOURNAL_ACCEPTANCE, { local: { clickInFlight: true } }), NOT_READY],
+  ["a pending Acceptance that the Journal does not list", facts(UNLISTED_ACCEPTANCE),
     { eligible: false, candidateEditable: false, retryPending: true }],
-  ["a pending Acceptance on an earlier base",
-    facts({ local: { pendingAcceptance: true }, proposal: { exactBase: false } }),
+  ["a pending Acceptance that the Journal does not list on an earlier base", facts(UNLISTED_ACCEPTANCE, EARLIER),
     { eligible: false, candidateEditable: false, retryPending: true }],
-  ["a pending Acceptance with a known problem",
-    facts({ local: { pendingAcceptance: true }, proposal: { problemCode: "challenge_invalid" } }),
-    { eligible: false, candidateEditable: false }],
-  ["a pending Acceptance with a click in flight", facts({ local: { pendingAcceptance: true, clickInFlight: true } }),
-    NOT_READY],
-  ["a pending Acceptance with a recovery conflict", facts(RECOVERY, { local: { pendingAcceptance: true } }),
-    { ...RECOVERY_CONTROLS, withdrawEligible: false, retryPending: true }],
-  ["a pending rejection", facts({ local: { pendingRejection: true } }), { retryRejection: true }],
-  ["a pending rejection with a click in flight", facts({ local: { pendingRejection: true, clickInFlight: true } }),
-    NOT_READY],
-  ["a pending rejection with a recovery conflict", facts(RECOVERY, { local: { pendingRejection: true } }),
-    { ...RECOVERY_CONTROLS, withdrawEligible: false, retryRejection: true }],
+  ["a pending Acceptance that the Journal does not list with a recovery conflict",
+    facts(UNLISTED_ACCEPTANCE, RECOVERY), { ...RECOVERY_CONTROLS, withdrawEligible: false, retryPending: true }],
+  ["a pending rejection of the Journal", facts(JOURNAL_REJECTION), { ...NOT_READY, retryRejection: true }],
+  ["a pending rejection of the Journal with a click in flight",
+    facts(JOURNAL_REJECTION, { local: { clickInFlight: true } }), NOT_READY],
   ["a pending Withdraw with a recovery conflict", facts(RECOVERY, { local: { pendingWithdraw: true } }),
     { ...RECOVERY_CONTROLS, withdrawEligible: false }],
 ];
