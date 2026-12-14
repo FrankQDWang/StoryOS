@@ -103,7 +103,9 @@ no reconciliation, and it is one of these:
 A zero-authority group of another Chapter that a record follows is open work.
 When such a group revised its Proposal, or its checkpoint proves no effect, its
 records do not count as unsettled on another Chapter, because no request waits
-for them. A group is also open work while a later record that no group covers follows it. A
+for them. Such a group leaves the working set only after the manuscript tree
+that the open of the editor read lists its Chapter, because the closure of a
+removed Chapter reads its records. A group is also open work while a later record that no group covers follows it. A
 conflicted or refused Author Edit is open work, because the Server does not
 have its text. A Delete Chapter that leaves a Current Chapter moves the Server
 base of each Editor Session on the removed Chapter to a later Snapshot. When the Server base of the stored Session

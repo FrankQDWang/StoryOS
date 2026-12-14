@@ -231,6 +231,8 @@ export interface EditorWorkspace {
   cryptoImpl: Crypto;
   maxJsonStringUtf8Bytes: number;
   submitQueue?: Promise<PendingEditProjection | void>;
+  /** The Chapters that the manuscript tree listed when the editor opened (issue 2211). */
+  listedChapters?: ReadonlySet<string>;
 }
 
 export interface EditorReadyState extends EditorWorkspace {

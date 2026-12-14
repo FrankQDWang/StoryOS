@@ -27,6 +27,7 @@ export async function closeRemovedChapterWork(workspace: EditorWorkspace,
   if (open.length === 0) return false;
   const listed = new Set((await readTree()).volumes.flatMap((volume) =>
     volume.chapters.map((chapter) => chapter.chapter_id)));
+  workspace.listedChapters = listed;
   const removed = open.map(([chapterId]) => chapterId).filter((chapterId) => !listed.has(chapterId));
   if (removed.length === 0) return false;
   // The recovery list already shows the text of a group that the author kept.

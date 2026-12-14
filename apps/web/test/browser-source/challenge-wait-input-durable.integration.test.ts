@@ -274,6 +274,48 @@ async function putActiveBase(workspace: EditorWorkspace) {
   });
 }
 
+// The settled follower groups of a Chapter change stay open work, and the working set must not keep them for ever.
+it("retires the settled candidate follower groups of a Chapter that the tree lists while the base is on another Chapter",
+  async () => {
+    const editor = await openWaitEditor({ firstResult: "applied", times: WAIT_TIMES });
+    try {
+      const { flushed } = await typeCandidateDuringWait(editor);
+      editor.timers.find((timer) => timer.timeout === 7_000)!.callback();
+      await flushed;
+      for (let round = 0; round < 8 && editor.writing.snapshot().projection.save_state !== "saved"; round += 1) {
+        await editor.fireIdle();
+      }
+      editor.writing.close();
+      // The author goes to Chapter B in the same partition.
+      const base = editor.workspace.session.base_snapshot;
+      const moved = { ...editor.workspace, session: { ...editor.workspace.session,
+        base_snapshot: { ...base, chapter_id: OTHER_CHAPTER } } };
+      await putActiveBase(moved);
+      const kind = (group: { settlement: { kind: string; effect?: { kind: string } } }) =>
+        group.settlement.effect?.kind ?? group.settlement.kind;
+      const other = editor.controller(moved);
+      // Each append retires the prefix of the working set before it writes its record.
+      const append = async (text: string, count: number) => {
+        other.capture(typed(`Basey${text.slice(0, -1)}`, text.at(-1)!), "typing");
+        await expect.poll(async () => (await readJournalSnapshot(moved)).records
+          .filter((record) => record.chapter_object_id === OTHER_CHAPTER).length).toBe(count);
+        const { groups, records, workingBoundary } = await readJournalSnapshot(moved);
+        return { groups: groups.map(kind), records: records.map((record) => record.chapter_object_id === OTHER_CHAPTER),
+          boundary: workingBoundary?.last_sequence };
+      };
+      // No tree read proves that the Chapter exists, so the closure of a removed Chapter can still need the groups.
+      expect(await append("w", 1)).toEqual({ boundary: undefined, records: [false, false, false, false, true],
+        groups: ["proposal_revised", "proposal_revised", "applied_receipt_settled", "proposal_revised"] });
+      // The open of B reads the tree, which lists the Chapter. The text of the revised Proposal is on the Server.
+      expect(await closeRemovedChapterWork(moved, () => tree([CHAPTER, OTHER_CHAPTER]))).toBe(false);
+      expect(await append("ww", 2)).toEqual({ boundary: 4, records: [true, true], groups: [] });
+      other.close();
+      expect(editor.failures).toEqual([]);
+    } finally {
+      await editor.close();
+    }
+  });
+
 // A Proposal Revision leaves the Chapter as it is, so a no_effect Chapter run after a candidate run of a wait takes
 // its head from the group before the candidate group (review of PR 2244).
 it("resolves a no_effect Chapter run that follows a candidate run of a wait", async () => {

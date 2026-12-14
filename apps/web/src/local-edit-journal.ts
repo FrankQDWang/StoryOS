@@ -1022,7 +1022,8 @@ export async function rebuildPendingProjection(
  * Tells if a settled group that the collection did not take can leave the working set with the collected prefix
  * (ADR 0036). No later work needs such a group: its records are resolved, and no record after the prefix binds it.
  */
-function closedJournalGroup(snapshot: ValidatedJournalSnapshot, base: EditorBaseSnapshot): ClosedJournalGroup {
+function closedJournalGroup(snapshot: ValidatedJournalSnapshot, base: EditorBaseSnapshot,
+  listed: ReadonlySet<string> = new Set()): ClosedJournalGroup {
   const kept = retainedRecoverySequences(snapshot);
   return (group, later) => {
     const settlement = group.settlement;
@@ -1039,11 +1040,14 @@ function closedJournalGroup(snapshot: ValidatedJournalSnapshot, base: EditorBase
     // A collected applied group after it in the prefix installs a later base (kind 2 of #1758).
     if (settlement.kind === "applied_receipt_settled") return true;
     if (settlement.kind !== "zero_authority_receipt_settled") return false;
-    // Such a group of another Chapter stays open work: when the Server removes its Chapter, its records can have the
-    // only copy of the candidate text, and the closure of the removed Chapter reads them (issue 2211).
+    // A follower group of another Chapter stays open work, because when the Server removes its Chapter, its records can
+    // have the only copy of the candidate text, and the closure of the removed Chapter reads them (issue 2211). The
+    // retirement takes it, by the rules below, only when the tree of the open listed its Chapter.
     const otherChapter = group.frozen_request_body.chapter_id !== base.chapter_id;
-    if (otherChapter && snapshot.records.find((record) => record.local_intent_sequence
-      === group.covered_sequence_range.first)?.follows_submission_group !== undefined) return false;
+    if (otherChapter && !listed.has(group.frozen_request_body.chapter_id) && snapshot.records.find((record) =>
+      record.local_intent_sequence === group.covered_sequence_range.first)?.follows_submission_group !== undefined) {
+      return false;
+    }
     if (settlement.effect.kind === "no_effect") {
       if (!otherChapter) {
         return provenNoEffectAgainstDurableBase(group, snapshot, base);
@@ -1096,7 +1100,7 @@ export function chaptersWithOpenWork(snapshot: ValidatedJournalSnapshot, base: E
 async function prepareJournalAppend(workspace: EditorWorkspace) {
   const snapshot = await validateJournalSnapshot(workspace, await readJournalSnapshot(workspace));
   if (await retireCollectedJournalPrefix(workspace, snapshot,
-    closedJournalGroup(snapshot, workspace.session.base_snapshot),
+    closedJournalGroup(snapshot, workspace.session.base_snapshot, workspace.listedChapters),
     (record) => closedByRemoval(snapshot, record.chapter_object_id, record.local_intent_sequence))) {
     return validateJournalSnapshot(workspace, await readJournalSnapshot(workspace));
   }
