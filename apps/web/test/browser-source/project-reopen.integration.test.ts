@@ -18,6 +18,7 @@ import type { AcceptProposalRequest, GetEditorSessionResponse, RejectProposalOpe
 import { RELEASE_1_PROTOCOL_PROFILE } from "../../../../generated/typescript/storyos-public-release-1/release-profile.mjs";
 import { loadStoryOSWebState } from "../../src/app.ts";
 import { openControlledProject } from "../../src/boot.ts";
+import { acceptedProjectState } from "../../src/editor-session.ts";
 import { POINTER_STAY_MS } from "../../src/chapter-copies.ts";
 import type { ChallengeAdmissionTimers } from "../../src/challenge-admission-wait.ts";
 import { AUTHOR_EDIT_BATCH_IDLE_MS } from "../../src/local-edit-journal.ts";
@@ -646,7 +647,7 @@ async function openWorkspace(server: ReturnType<typeof fakeServer>, search = "",
     save: loaded.root.querySelector("[data-save-state]")?.getAttribute("data-save-state"),
     failure: loaded.root.querySelector("[data-editor-failure]")?.getAttribute("data-editor-failure") });
   await expect.poll(() => shown().title).toBe("Chapter A");
-  return { root: loaded.root, shown };
+  return { root: loaded.root, shown, state: loaded.state };
 }
 
 /** Loads the page again with the Local Edit Journal and the session storage of the tab. */
@@ -1588,7 +1589,16 @@ it("shows an applied acceptance whose response has the Editor Session state with
   + "and opens the editor for input while the reads of the view wait", async () => {
   const server = fakeServer({ reads: [...OPEN_READS, PROPOSAL_READ], commands: [SESSION_CREATE, ACCEPTANCE],
     proposals: true, acceptance: "applied", responseState: true });
+  const served = server.fetchImpl;
+  let response: Parameters<typeof acceptedProjectState>[1] | undefined;
+  server.fetchImpl = async (input, init) => {
+    const answer = await served(input, init);
+    if (String(input).endsWith("/acceptances")) response = await answer.clone().json() as typeof response;
+    return answer;
+  };
   const workspace = await openWorkspace(server);
+  const opened = workspace.state;
+  if (opened.kind !== "project-ready" || opened.editor.kind !== "editor-ready") throw new Error("No editor");
   const accept = () => workspace.root.querySelector<HTMLButtonElement>(
     `.block-proposal[data-proposal-id="${PROPOSAL.proposal_id}"] button[data-proposal-accept]`);
   await expect.poll(() => accept()?.disabled).toBe(false);
@@ -1612,6 +1622,15 @@ it("shows an applied acceptance whose response has the Editor Session state with
   expect({ steps: requests.slice(0, 2), view: requests.slice(2).sort(), unexpected: server.log.unexpected,
     shown: shown() }).toEqual({ steps: [CHALLENGE, ACCEPTANCE], view: [...VIEW_READS].sort(), unexpected: [],
     shown: { revision: ACCEPTED_REVISION, editable: "true" } });
+  // With the earlier base back in the Journal, the response again gives a state that keeps the listed Chapters.
+  const metadata = opened.editor.database.transaction("metadata", "readwrite");
+  metadata.objectStore("metadata").put({ key: `active_base:${opened.editor.partition.journal_partition_id}`, value: opened.editor.session.base_snapshot });
+  await new Promise((resolve) => { metadata.oncomplete = resolve; });
+  const listed = new Set([CHAPTER, CHAPTER_B]);
+  const installed = await acceptedProjectState({ ...opened, editor: { ...opened.editor, listedChapters: listed } },
+    response!, { baseUrl: location.origin, fetchImpl: served, shown: { title: response!.project.title,
+      revision: opened.revision } });
+  expect(installed?.editor.kind === "editor-ready" && installed.editor.listedChapters).toBe(listed);
 });
 
 // #1958 step 1: each request from the click on Accept to the first accepted key, for an Acceptance that the response
