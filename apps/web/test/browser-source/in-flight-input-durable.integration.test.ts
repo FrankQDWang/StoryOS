@@ -1,0 +1,411 @@
+import { afterAll, expect, it } from "vitest";
+
+import type { InputOrigin, PendingEditProjection } from "../../src/editor-types.ts";
+import { candidateTextsFromJournal, readJournalSnapshot, rebuildPendingProjection } from "../../src/local-edit-journal.ts";
+import { submitOnePendingAuthorEdit } from "../../src/author-edit-submission.ts";
+import { FIRST_APPEND_EDIT, createPausableDigestCrypto, holdJournalStore } from "./local-edit-journal-append-fixture.ts";
+import { REVISION } from "./scenario.ts";
+import {
+  ACTIVE_SESSION_KEY, CANDIDATE_REVISION, OPERATION, PROPOSAL, T0, candidateTyped, openWaitEditor, typed,
+} from "./wait-editor.ts";
+
+type WaitEditor = Awaited<ReturnType<typeof openWaitEditor>>;
+
+afterAll(() => {
+  expect(sessionStorage.getItem(ACTIVE_SESSION_KEY)).toBeNull();
+});
+
+/** The projection of a second open of the workspace: the text that a reload, a closed tab, or a crash keeps. */
+async function reopenedProjection(editor: WaitEditor): Promise<PendingEditProjection> {
+  const reopened = await editor.open();
+  try {
+    return await rebuildPendingProjection(reopened);
+  } finally {
+    reopened.database.close();
+  }
+}
+
+/** The candidate text that a second open of the workspace shows. */
+async function reopenedCandidate(editor: WaitEditor): Promise<string | undefined> {
+  const reopened = await editor.open();
+  try {
+    return new Map(await candidateTextsFromJournal(reopened)).get(`${PROPOSAL}:${OPERATION}`)?.text;
+  } finally {
+    reopened.database.close();
+  }
+}
+
+/** Fires the idle timers until the editor saved each input, as the time of a pause does. */
+async function saveAll(editor: WaitEditor) {
+  for (let round = 0; round < 4 && editor.writing.snapshot().projection.save_state !== "saved"; round += 1) {
+    await editor.fireIdle();
+  }
+}
+
+const HELD_REQUESTS = [
+  { request: "Command Challenge", gate: "challengeGate" },
+  { request: "Author Edit", gate: "authorEditGate" },
+  { request: "Editor Session", gate: "sessionReadGate" },
+] as const;
+type Gate = (typeof HELD_REQUESTS)[number]["gate"];
+
+/** True when the held request of `gate` reached the Server. */
+function reached(editor: WaitEditor, gate: Gate): boolean {
+  if (gate === "challengeGate") return editor.challengeKeys.length === 1;
+  if (gate === "authorEditGate") return editor.authorEdits.length === 1;
+  return editor.sessionReads() === 1;
+}
+const SECOND_INPUTS: { input: string; origin: InputOrigin; text: string }[] = [
+  { input: "typing", origin: "typing", text: "乙" },
+  { input: "a composition confirmation", origin: "composition_confirmation", text: "乙" },
+  { input: "a paste", origin: "paste", text: "粘贴" },
+  { input: "a structural command", origin: "split_block", text: "乙" },
+];
+
+it.each(HELD_REQUESTS.flatMap((held) => SECOND_INPUTS.map((input) => ({ ...held, ...input }))))(
+  "puts $input into the Journal while the $request request is held, and sends each input one time",
+  async ({ gate, origin, text }) => {
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    const editor = await openWaitEditor({ firstResult: "applied", times: [T0, T0 + 1], rateLimit: false, [gate]: held });
+    try {
+      editor.writing.capture(FIRST_APPEND_EDIT, "typing");
+      const flushed = editor.writing.flush();
+      await expect.poll(() => reached(editor, gate)).toBe(true);
+      editor.writing.capture(typed("Base!", text), origin);
+
+      // Before the release, a second open of the workspace has the two inputs, and no second request went out.
+      // During the Editor Session read, the fake Server already has the new head, so a second open finds the Journal
+      // behind the Server. There the test reads the Journal of the same workspace.
+      await expect.poll(() => gate === "sessionReadGate" ? rebuildPendingProjection(editor.workspace)
+        : reopenedProjection(editor), { timeout: 2_000 })
+        .toEqual(expect.objectContaining({ body: `Base!${text}`, save_state: "saving", unsettled_intent_count: 2 }));
+      expect({ challenges: editor.challengeKeys.length, authorEdits: editor.authorEdits.length })
+        .toEqual({ challenges: 1, authorEdits: gate === "challengeGate" ? 0 : 1 });
+      expect(editor.writing.snapshot().projection.save_state).toBe("saving");
+
+      release();
+      await flushed;
+      await saveAll(editor);
+      const keys = editor.authorEdits.map((edit) => edit.key);
+      expect({ failures: editor.failures, projection: editor.writing.snapshot().projection,
+        authorEdits: editor.authorEdits, challengeKeys: editor.challengeKeys })
+        .toEqual({ failures: [],
+          projection: expect.objectContaining({ body: `Base!${text}`, save_state: "saved", unsettled_intent_count: 0 }),
+          authorEdits: [
+            { key: keys[0], expected: REVISION, units: 1 },
+            { key: keys[1], expected: "018f0000-0000-7001-8000-00000000a101", units: 1 },
+          ],
+          challengeKeys: keys });
+      expect(new Set(keys).size).toBe(2);
+    } finally {
+      await editor.close();
+    }
+  });
+
+it.each(HELD_REQUESTS.slice(0, 2))("puts candidate input into the Journal while the $request request of the "
+  + "candidate is held, and sends it one time against the new Proposal Revision", async ({ gate }) => {
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  const editor = await openWaitEditor({ firstResult: "applied", times: [T0, T0 + 1], rateLimit: false, [gate]: held });
+  try {
+    editor.writing.capture(candidateTyped("Candidate", "!"), "typing");
+    const flushed = editor.writing.flush();
+    await expect.poll(() => reached(editor, gate)).toBe(true);
+    editor.writing.capture(candidateTyped("Candidate!", "?"), "typing");
+
+    await expect.poll(() => reopenedCandidate(editor), { timeout: 2_000 }).toBe("Candidate!?");
+    expect(editor.authorEdits.length).toBe(gate === "challengeGate" ? 0 : 1);
+
+    release();
+    await flushed;
+    await saveAll(editor);
+    const revised = "018f0000-0000-7001-8000-00000000b101";
+    expect({ failures: editor.failures, saveState: editor.writing.snapshot().projection.save_state,
+      targets: editor.authorEdits.map(({ target, heads }) => ({ target, heads })) })
+      .toEqual({ failures: [], saveState: "saved", targets: [
+        { target: CANDIDATE_REVISION, heads: [CANDIDATE_REVISION] }, { target: revised, heads: [revised] }] });
+  } finally {
+    await editor.close();
+  }
+});
+
+// Each Journal step of a submission waits for an append that started before it, so the append finds the Journal as
+// it read it. The test holds the append after its Journal read, then lets the step of the submission run. The applied
+// settlement also installs the new base of the session in the same step, after the Editor Session read.
+const ORDER_STEPS = [
+  { step: "an applied settlement", gate: "sessionReadGate", candidate: false, result: "applied",
+    settlement: "applied_receipt_settled" },
+  { step: "a proposal_revised settlement", gate: "authorEditGate", candidate: true, result: "applied",
+    settlement: "zero_authority_receipt_settled" },
+  { step: "a conflicted settlement", gate: "authorEditGate", candidate: false, result: "conflicted",
+    settlement: "zero_authority_receipt_settled" },
+] as const;
+
+it.each(ORDER_STEPS)("keeps an append that started first before $step", async ({ gate, candidate, result, settlement }) => {
+  const digests = createPausableDigestCrypto(crypto);
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  const editor = await openWaitEditor({ firstResult: result, times: [T0, T0 + 1], rateLimit: false,
+    cryptoImpl: digests.cryptoImpl, [gate]: held });
+  try {
+    editor.writing.capture(candidate ? candidateTyped("Candidate", "!") : FIRST_APPEND_EDIT, "typing");
+    const flushed = editor.writing.flush();
+    await expect.poll(() => reached(editor, gate)).toBe(true);
+    const append = digests.pauseNext();
+    editor.writing.capture(candidate ? candidateTyped("Candidate!", "?") : typed("Base!", "乙"), "typing");
+    await append.reached;
+    release();
+    // With no order, the step of the submission writes the Journal in this time.
+    await new Promise((resolve) => { setTimeout(resolve, 300); });
+    append.release();
+    await flushed;
+    await editor.writing.whenIdle();
+    const groups = (await readJournalSnapshot(editor.workspace)).groups
+      .sort((left, right) => left.covered_sequence_range.first - right.covered_sequence_range.first);
+    expect({ failures: editor.failures.map(String), unjournaled: editor.writing.hasUnjournaledInput(),
+      settlement: groups[0]?.settlement.kind })
+      .toEqual({ failures: result === "conflicted" ? ["Error: Author Edit requires attention"] : [],
+        unjournaled: false, settlement });
+  } finally {
+    await editor.close();
+  }
+});
+
+it("keeps the input of a held request in the Journal when the controller closes, and the group settles", async () => {
+  let release!: () => void;
+  const authorEditGate = new Promise<void>((resolve) => { release = resolve; });
+  const editor = await openWaitEditor({ firstResult: "applied", times: [T0, T0 + 1], rateLimit: false, authorEditGate });
+  try {
+    editor.writing.capture(FIRST_APPEND_EDIT, "typing");
+    void editor.writing.flush();
+    await expect.poll(() => reached(editor, "authorEditGate")).toBe(true);
+    editor.writing.capture(typed("Base!", "乙"), "typing");
+    await expect.poll(() => editor.writing.hasUnjournaledInput()).toBe(false);
+    editor.writing.close();
+    release();
+    // The Journal steps of the request still run after the close: the group settles, and the input follows it.
+    // The fake Server opens a session on the first base only, so the test reads the Journal of the same workspace.
+    await expect.poll(() => rebuildPendingProjection(editor.workspace), { timeout: 2_000 })
+      .toEqual(expect.objectContaining({ body: "Base!乙", save_state: "saving", unsettled_intent_count: 1,
+        authoritative_revision_id: "018f0000-0000-7001-8000-00000000a101" }));
+    expect({ failures: editor.failures, authorEdits: editor.authorEdits.length }).toEqual({ failures: [], authorEdits: 1 });
+  } finally {
+    await editor.close();
+  }
+});
+
+it("counts the records that follow a group in flight in the input bound, and not the group", async () => {
+  let release!: () => void;
+  const authorEditGate = new Promise<void>((resolve) => { release = resolve; });
+  const editor = await openWaitEditor({ firstResult: "applied", times: [T0], rateLimit: false, authorEditGate });
+  try {
+    editor.writing.capture(FIRST_APPEND_EDIT, "typing");
+    void editor.writing.flush();
+    await expect.poll(() => reached(editor, "authorEditGate")).toBe(true);
+    let body = "Base!";
+    for (let index = 0; index < 240; index += 1) {
+      editor.writing.capture(typed(body, "x"), "typing");
+      body = `${body}x`;
+    }
+    // The 240 records follow the group in the Journal, so the next input is above the bound.
+    await expect.poll(() => editor.writing.hasUnjournaledInput(), { timeout: 30_000 }).toBe(false);
+    const before = editor.failures.length;
+    editor.writing.capture(typed(body, "y"), "typing");
+    expect({ before, failures: editor.failures.map(String), records: (await readJournalSnapshot(editor.workspace))
+      .records.length }).toEqual({ before: 0, failures: ["Error: Manual input queue limit failed"], records: 241 });
+  } finally {
+    release();
+    await editor.close();
+  }
+}, 60_000);
+
+/** Types `count` characters at the end of `body` with no pause, and gives the new body. */
+function typeRun(editor: WaitEditor, body: string, count: number, text = "x"): string {
+  let current = body;
+  for (let index = 0; index < count; index += 1) {
+    editor.writing.capture(typed(current, text), "typing");
+    current = `${current}${text}`;
+  }
+  return current;
+}
+
+it("keeps typing during the request of a 240-unit group in one undo group and one later request", async () => {
+  let release!: () => void;
+  const authorEditGate = new Promise<void>((resolve) => { release = resolve; });
+  const editor = await openWaitEditor({ firstResult: "applied", times: [T0], rateLimit: false, authorEditGate });
+  try {
+    const body = typeRun(editor, "Base", 240);
+    await expect.poll(() => editor.authorEdits.length, { timeout: 30_000 }).toBe(1);
+    typeRun(editor, body, 3, "y");
+    await expect.poll(() => editor.writing.hasUnjournaledInput()).toBe(false);
+    const followers = (await readJournalSnapshot(editor.workspace)).records
+      .sort((left, right) => left.local_intent_sequence - right.local_intent_sequence).slice(240);
+    release();
+    await editor.writing.flush();
+    expect({ failures: editor.failures, authorEdits: editor.authorEdits.map((edit) => edit.units),
+      undoGroups: new Set(followers.map((record) => record.undo_group_binding.undo_group_id)).size })
+      .toEqual({ failures: [], authorEdits: [240, 3], undoGroups: 1 });
+  } finally {
+    await editor.close();
+  }
+}, 60_000);
+
+it("does not count a 240-unit group in the input bound while its freeze runs", async () => {
+  const digests = createPausableDigestCrypto(crypto);
+  let release!: () => void;
+  const authorEditGate = new Promise<void>((resolve) => { release = resolve; });
+  const editor = await openWaitEditor({ firstResult: "applied", times: [T0], rateLimit: false, authorEditGate,
+    cryptoImpl: digests.cryptoImpl });
+  try {
+    let body = typeRun(editor, "Base", 238);
+    await expect.poll(() => editor.writing.hasUnjournaledInput(), { timeout: 30_000 }).toBe(false);
+    const before = digests.count();
+    body = typeRun(editor, body, 1);
+    await expect.poll(() => editor.writing.hasUnjournaledInput()).toBe(false);
+    // The 240th append makes the digests of one append, and the freeze of the group starts after them.
+    const freeze = digests.pauseNext(digests.count() - before);
+    body = typeRun(editor, body, 1);
+    await freeze.reached;
+    editor.writing.capture(typed(body, "y"), "typing");
+    const failures = editor.failures.map(String);
+    freeze.release();
+    release();
+    await editor.writing.flush();
+    expect({ failures, authorEdits: editor.authorEdits.map((edit) => edit.units),
+      saveState: editor.writing.snapshot().projection.save_state })
+      .toEqual({ failures: [], authorEdits: [240, 1], saveState: "saved" });
+  } finally {
+    await editor.close();
+  }
+}, 60_000);
+
+it("does not count a settled group in the input bound before the controller installs its result", async () => {
+  let release!: () => void;
+  const authorEditGate = new Promise<void>((resolve) => { release = resolve; });
+  let holdNext = false;
+  let hold: Awaited<ReturnType<typeof holdJournalStore>> | undefined;
+  let held!: () => void;
+  const holding = new Promise<void>((resolve) => { held = resolve; });
+  const editor = await openWaitEditor({ firstResult: "applied", times: [T0], rateLimit: false, authorEditGate,
+    // After the request of the group, the hold stops each Journal read of the controller.
+    submitGroup: async (options) => {
+      const result = await submitOnePendingAuthorEdit(options);
+      if (holdNext) {
+        holdNext = false;
+        hold = await holdJournalStore(options.workspace.database.name, "intents");
+        held();
+      }
+      return result;
+    } });
+  try {
+    let body = typeRun(editor, "Base", 200);
+    await expect.poll(() => editor.writing.hasUnjournaledInput(), { timeout: 30_000 }).toBe(false);
+    const flushed = editor.writing.flush();
+    await expect.poll(() => editor.authorEdits.length).toBe(1);
+    body = typeRun(editor, body, 40);
+    await expect.poll(() => editor.writing.hasUnjournaledInput(), { timeout: 30_000 }).toBe(false);
+    holdNext = true;
+    release();
+    await holding;
+    // The time in which the controller can read the Journal before it installs the result.
+    await new Promise((resolve) => { setTimeout(resolve, 100); });
+    editor.writing.capture(typed(body, "y"), "typing");
+    const failures = editor.failures.map(String);
+    await hold!.release();
+    await flushed;
+    await editor.writing.flush();
+    expect({ failures, saveState: editor.writing.snapshot().projection.save_state,
+      units: editor.authorEdits.reduce((sum, edit) => sum + edit.units, 0) })
+      .toEqual({ failures: [], saveState: "saved", units: 241 });
+  } finally {
+    await hold?.release();
+    await editor.close();
+  }
+}, 60_000);
+
+it("resolves a flush only after each run that followed a held request is saved", async () => {
+  let release!: () => void;
+  const authorEditGate = new Promise<void>((resolve) => { release = resolve; });
+  const editor = await openWaitEditor({ firstResult: "applied", times: [T0, T0 + 1, T0 + 2], rateLimit: false,
+    authorEditGate });
+  try {
+    editor.writing.capture(FIRST_APPEND_EDIT, "typing");
+    void editor.writing.flush();
+    await expect.poll(() => reached(editor, "authorEditGate")).toBe(true);
+    editor.writing.capture(typed("Base!", "乙"), "composition_confirmation");
+    editor.writing.capture(typed("Base!乙", "丙"), "composition_confirmation");
+    const flushed = editor.writing.flush();
+    release();
+    await flushed;
+    expect({ failures: editor.failures, projection: editor.writing.snapshot().projection })
+      .toEqual({ failures: [],
+        projection: expect.objectContaining({ body: "Base!乙丙", save_state: "saved", unsettled_intent_count: 0 }) });
+  } finally {
+    await editor.close();
+  }
+});
+
+it("sends no Author Edit after a Journal append fails during the Command Challenge request", async () => {
+  const digests = createPausableDigestCrypto(crypto);
+  let release!: () => void;
+  const challengeGate = new Promise<void>((resolve) => { release = resolve; });
+  const editor = await openWaitEditor({ firstResult: "applied", times: [T0, T0 + 1], rateLimit: false, challengeGate,
+    cryptoImpl: digests.cryptoImpl });
+  try {
+    editor.writing.capture(FIRST_APPEND_EDIT, "typing");
+    void editor.writing.flush();
+    await expect.poll(() => reached(editor, "challengeGate")).toBe(true);
+    digests.failNext();
+    editor.writing.capture(typed("Base!", "乙"), "typing");
+    await expect.poll(() => editor.failures.length).toBe(1);
+    release();
+    await editor.writing.whenIdle();
+    expect({ failures: editor.failures.map(String), authorEdits: editor.authorEdits.length })
+      .toEqual({ failures: ["Error: digest failed"], authorEdits: 0 });
+  } finally {
+    await editor.close();
+  }
+});
+
+it("starts a new undo group for input during the request of a run that followed a group", async () => {
+  let release!: () => void;
+  const authorEditGate = new Promise<void>((resolve) => { release = resolve; });
+  let releaseSecond!: () => void;
+  const secondAuthorEditGate = new Promise<void>((resolve) => { releaseSecond = resolve; });
+  const editor = await openWaitEditor({ firstResult: "applied", times: [T0], rateLimit: false, authorEditGate,
+    secondAuthorEditGate });
+  try {
+    editor.writing.capture(FIRST_APPEND_EDIT, "typing");
+    // The flush is a boundary during the request, so the run that follows the group goes right after it.
+    const flushed = editor.writing.flush();
+    await expect.poll(() => reached(editor, "authorEditGate")).toBe(true);
+    editor.writing.capture(typed("Base!", "乙"), "typing");
+    await expect.poll(() => editor.writing.hasUnjournaledInput()).toBe(false);
+    release();
+    // The run that followed the group is the last run. When it waits after the settlement, a pause submits it.
+    await expect.poll(() => {
+      if (editor.authorEdits.length === 1
+        && editor.writing.snapshot().projection.authoritative_revision_id === "018f0000-0000-7001-8000-00000000a101") {
+        for (const timer of editor.timers.filter((item) => item.timeout === 250 && !item.cleared)) {
+          timer.cleared = true;
+          timer.callback();
+        }
+      }
+      return editor.authorEdits.length;
+    }).toBe(2);
+    editor.writing.capture(typed("Base!乙", "丙"), "typing");
+    await expect.poll(() => editor.writing.hasUnjournaledInput()).toBe(false);
+    const undoGroups = (await readJournalSnapshot(editor.workspace)).records
+      .sort((left, right) => left.local_intent_sequence - right.local_intent_sequence)
+      .map((record) => record.undo_group_binding.undo_group_id);
+    releaseSecond();
+    await flushed;
+    await editor.writing.flush();
+    expect({ failures: editor.failures, undoGroups: new Set(undoGroups).size }).toEqual({ failures: [], undoGroups: 3 });
+  } finally {
+    release();
+    releaseSecond();
+    await editor.close();
+  }
+});

@@ -5,6 +5,7 @@ import type { EditorBaseSnapshot }
 import type {
   EditorWorkspace,
   JournalSubmissionGroup,
+  JournalTurn,
   OutcomeQueryAttempt,
   OutcomeQueryReconciliation,
   ReconciliationEvidence,
@@ -72,6 +73,7 @@ interface SettleFromCommandResponseOptions {
   fetchImpl: typeof fetch;
   cryptoImpl: Crypto;
   durableQuery: DurableOutcomeQuery;
+  journalTurn: JournalTurn;
 }
 
 function groupEvidenceRank(group: GroupEvidenceView | undefined): number {
@@ -413,7 +415,7 @@ export async function markOutcomeQueryUnresolved(
 }
 
 export async function reconcileLostAcknowledgement({
-  workspace, group, baseUrl, fetchImpl, cryptoImpl, settleFromCommandResponse,
+  workspace, group, baseUrl, fetchImpl, cryptoImpl, settleFromCommandResponse, journalTurn = (step) => step(),
 }: {
   workspace: EditorWorkspace;
   group: JournalSubmissionGroup;
@@ -423,10 +425,14 @@ export async function reconcileLostAcknowledgement({
   settleFromCommandResponse: (
     options: SettleFromCommandResponseOptions,
   ) => Promise<void>;
+  journalTurn?: JournalTurn;
 }): Promise<JournalSubmissionGroup | void> {
-  const proof = await readAvailableCommandProof(workspace, group);
-  if (!proof) return group;
-  const attempt = await beginOutcomeQueryAttempt(workspace, group, proof.capsule);
+  const begun = await journalTurn(async () => {
+    const available = await readAvailableCommandProof(workspace, group);
+    return available && { proof: available, attempt: await beginOutcomeQueryAttempt(workspace, group, available.capsule) };
+  });
+  if (!begun) return group;
+  const { proof, attempt } = begun;
   let payload: unknown;
   let captured = "";
   try {
@@ -446,9 +452,9 @@ export async function reconcileLostAcknowledgement({
   }
   const closed = payload ? closedOutcome(payload) : null;
   if (!closed) {
-    await completeOutcomeQueryUnavailable(
+    await journalTurn(() => completeOutcomeQueryUnavailable(
       workspace, group, attempt, payload ? "invalid_envelope" : "delivery_unknown",
-    );
+    ));
     return group;
   }
   const validatedPayload = payload as ValidatedOutcomeEnvelope;
@@ -456,7 +462,7 @@ export async function reconcileLostAcknowledgement({
     || (closed.kind === "still_unknown"
       && closed.strongest.kind === "challenge_issued"
       && closed.strongest.expires_at !== proof.expiresAt)) {
-    await completeOutcomeQueryUnavailable(workspace, group, attempt, "invalid_envelope");
+    await journalTurn(() => completeOutcomeQueryUnavailable(workspace, group, attempt, "invalid_envelope"));
     throw new Error("Author Edit acknowledgement does not converge");
   }
   const durableQuery = {
@@ -465,13 +471,13 @@ export async function reconcileLostAcknowledgement({
   if (closed.kind === "committed") {
     return settleFromCommandResponse({
       workspace, group, response: closed.response, baseUrl, fetchImpl, cryptoImpl,
-      durableQuery,
+      durableQuery, journalTurn,
     });
   }
   if (closed.kind === "rejected") {
     const rest = { ...group };
     delete rest.reconciliation;
-    return commitOutcomeQueryWithGroup(workspace, {
+    return journalTurn(() => commitOutcomeQueryWithGroup(workspace, {
       ...durableQuery,
       next: {
         ...rest,
@@ -480,12 +486,12 @@ export async function reconcileLostAcknowledgement({
           reason: "challenge_expired_unconsumed",
         },
       },
-    });
+    }), "settlement");
   }
   if (closed.kind === "requires_reconfirmation") {
     const rest = { ...group };
     delete rest.reconciliation;
-    return commitOutcomeQueryWithGroup(workspace, {
+    return journalTurn(() => commitOutcomeQueryWithGroup(workspace, {
       ...durableQuery,
       next: {
         ...rest,
@@ -496,14 +502,14 @@ export async function reconcileLostAcknowledgement({
           reconfirmation_reason: closed.reconfirmation_reason,
         },
       },
-    });
+    }), "settlement");
   }
-  return commitOutcomeQueryWithGroup(workspace, {
+  return journalTurn(() => commitOutcomeQueryWithGroup(workspace, {
     ...durableQuery,
     next: {
       ...group,
       settlement: { kind: "unsettled" },
       reconciliation: reduceStrongest(group.reconciliation, closed),
     },
-  });
+  }));
 }

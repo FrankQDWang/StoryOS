@@ -185,6 +185,12 @@ function proposalSuccessors(groups: readonly JournalSubmissionGroup[], sequence 
     ? [[group.frozen_request_body.proposal_target.revision_id, group.settlement.effect.proposal_revision_id] as const] : []));
 }
 
+/** True for two lists of the same Proposal heads. An earlier client froze a rebound list in another order. */
+export function sameProposalHeads(left: readonly string[] | undefined, right: readonly string[] | undefined): boolean {
+  return left !== undefined && right !== undefined
+    && JSON.stringify([...left].sort()) === JSON.stringify([...right].sort());
+}
+
 function latestRevision(successors: ReadonlyMap<string, string>, revision: string): string {
   let current = revision;
   for (let step = 0; successors.has(current) && step < successors.size; step += 1) current = successors.get(current)!;
@@ -202,7 +208,8 @@ function recordOnBase(
     ...(target === undefined
       ? { expected_proposal_heads: base.proposal_head_revision_ids, observed_ownership_partition: base.observed_ownership_partition }
       : { proposal_target: { ...target, revision_id: latest(target.revision_id) },
-        expected_proposal_heads: record.expected_proposal_heads.map(latest) }) };
+        // The Server compares the ordered heads.
+        expected_proposal_heads: record.expected_proposal_heads.map(latest).sort() }) };
 }
 
 /**
@@ -701,8 +708,7 @@ async function validateCoverage(
       || request?.chapter_id !== firstRecord?.chapter_object_id
       || request?.expected_authoritative_revision_id
         !== firstRecord?.expected_authoritative_heads[0]
-      || JSON.stringify(request?.expected_proposal_head_revision_ids)
-        !== JSON.stringify(firstRecord?.expected_proposal_heads)
+      || !sameProposalHeads(request?.expected_proposal_head_revision_ids, firstRecord?.expected_proposal_heads)
       || JSON.stringify(request?.proposal_target)
         !== JSON.stringify(firstRecord?.proposal_target)
       || JSON.stringify(request?.target_refs) !== JSON.stringify(firstRecord?.target_refs)
@@ -952,18 +958,21 @@ function pendingProjectionFromSnapshot(
     if (group.ordered_coverage.every((item) => resolvedSequences.has(item.local_intent_sequence))) continue;
     if (isAppliedSettlement(group)) {
       for (const item of group.ordered_coverage) resolvedSequences.add(item.local_intent_sequence);
-    } else if (isZeroAuthoritySettlement(group) && groupTargetsCurrentChapter) {
+    } else if (isZeroAuthoritySettlement(group)) {
+      // A revised Proposal settles the group in each Chapter. On another Chapter the checkpoint proves no effect.
+      const proof = groupTargetsCurrentChapter ? undefined : noEffectProof(group, snapshot);
       if ((group.frozen_request_body.proposal_target !== undefined
           && group.settlement.kind === "zero_authority_receipt_settled"
           && group.settlement.effect.kind === "proposal_revised")
-        || provenNoEffectAgainstDurableBase(group, snapshot, base)) {
+        || (groupTargetsCurrentChapter ? provenNoEffectAgainstDurableBase(group, snapshot, base)
+          : proof !== undefined && noEffectMatchesCheckpoint(proof))) {
         for (const item of group.ordered_coverage) resolvedSequences.add(item.local_intent_sequence);
-      } else {
+      } else if (groupTargetsCurrentChapter) {
         hasZeroAuthoritySettlement = true;
       }
     }
   }
-  // A record that follows a group stays active until its own group settles.
+  // A record that follows a group stays active in each Chapter until its own group settles.
   const activeRecords = snapshot.records.filter((record) =>
     (record.follows_submission_group !== undefined || recordTargetsCurrentBase(record, base))
     && !resolvedSequences.has(record.local_intent_sequence));
@@ -1013,7 +1022,8 @@ export async function rebuildPendingProjection(
  * Tells if a settled group that the collection did not take can leave the working set with the collected prefix
  * (ADR 0036). No later work needs such a group: its records are resolved, and no record after the prefix binds it.
  */
-function closedJournalGroup(snapshot: ValidatedJournalSnapshot, base: EditorBaseSnapshot): ClosedJournalGroup {
+function closedJournalGroup(snapshot: ValidatedJournalSnapshot, base: EditorBaseSnapshot,
+  listed: ReadonlySet<string> = new Set()): ClosedJournalGroup {
   const kept = retainedRecoverySequences(snapshot);
   return (group, later) => {
     const settlement = group.settlement;
@@ -1030,11 +1040,14 @@ function closedJournalGroup(snapshot: ValidatedJournalSnapshot, base: EditorBase
     // A collected applied group after it in the prefix installs a later base (kind 2 of #1758).
     if (settlement.kind === "applied_receipt_settled") return true;
     if (settlement.kind !== "zero_authority_receipt_settled") return false;
-    // The projection keeps the records that follow a group active in each Chapter, and it resolves a group of
-    // another Chapter only when it applied. Thus such a group stays, so the save state does not change.
+    // A follower group of another Chapter stays open work, because when the Server removes its Chapter, its records can
+    // have the only copy of the candidate text, and the closure of the removed Chapter reads them (issue 2211). The
+    // retirement takes it, by the rules below, only when the tree of the open listed its Chapter.
     const otherChapter = group.frozen_request_body.chapter_id !== base.chapter_id;
-    if (otherChapter && snapshot.records.find((record) => record.local_intent_sequence
-      === group.covered_sequence_range.first)?.follows_submission_group !== undefined) return false;
+    if (otherChapter && !listed.has(group.frozen_request_body.chapter_id) && snapshot.records.find((record) =>
+      record.local_intent_sequence === group.covered_sequence_range.first)?.follows_submission_group !== undefined) {
+      return false;
+    }
     if (settlement.effect.kind === "no_effect") {
       if (!otherChapter) {
         return provenNoEffectAgainstDurableBase(group, snapshot, base);
@@ -1087,7 +1100,7 @@ export function chaptersWithOpenWork(snapshot: ValidatedJournalSnapshot, base: E
 async function prepareJournalAppend(workspace: EditorWorkspace) {
   const snapshot = await validateJournalSnapshot(workspace, await readJournalSnapshot(workspace));
   if (await retireCollectedJournalPrefix(workspace, snapshot,
-    closedJournalGroup(snapshot, workspace.session.base_snapshot),
+    closedJournalGroup(snapshot, workspace.session.base_snapshot, workspace.listedChapters),
     (record) => closedByRemoval(snapshot, record.chapter_object_id, record.local_intent_sequence))) {
     return validateJournalSnapshot(workspace, await readJournalSnapshot(workspace));
   }

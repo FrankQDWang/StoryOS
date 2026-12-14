@@ -100,16 +100,21 @@ no reconciliation, and it is one of these:
 - a zero-authority Author Edit that revised a Proposal, when no later record
   targets that Proposal Revision.
 
-A zero-authority group of another Chapter that a record follows is open work. A
-group is also open work while a later record that no group covers follows it. A
-conflicted or refused Author Edit is open work, because the Server does not
-have its text. A Delete Chapter that leaves a Current Chapter moves the Server
-base of each Editor Session on the removed Chapter to a later Snapshot. When the Server base of the stored Session
-has a later Project Activity Position than the base that the Journal stores,
-the check uses the stored base, because the Journal proves its groups against
-that base. When open work exists, the load keeps the stored Session and its
-recovery state, and the load does not remove or change its records, unless the
-catch-up of section 2.2.1 applies.
+A zero-authority group of another Chapter that a record follows is open work.
+When such a group revised its Proposal, or its checkpoint proves no effect, its
+records do not count as unsettled on another Chapter, because no request waits
+for them. Such a group leaves the working set only after the manuscript tree
+that the open of the editor read lists its Chapter, because the closure of a
+removed Chapter reads its records. A group is also open work while a later
+record that no group covers follows it. A conflicted or refused Author Edit is
+open work, because the Server does not have its text. A Delete Chapter that
+leaves a Current Chapter moves the Server base of each Editor Session on the
+removed Chapter to a later Snapshot. When the Server base of the stored Session
+has a later Project Activity Position than the base that the Journal stores, the
+check uses the stored base, because the Journal proves its groups against that
+base. When open work exists, the load keeps the stored Session and its recovery
+state, and the load does not remove or change its records, unless the catch-up
+of section 2.2.1 applies.
 
 A command of an Editor Session moves only the base Snapshot of that Editor
 Session. An applied Author Edit or Undo moves that base to the new Revision
@@ -386,8 +391,9 @@ it follows the unsettled group G. Its base fields then record the projection bas
 at append time, and they are not its submission binding. Its submission binds the
 installed base Snapshot and the authoritative heads of G when G applies.
 
-The editor writes such a record for input during a Challenge wait or an unknown
-outcome (ADR 0065). The binding names the latest group.
+The editor writes such a record for input during the request of a group, a
+Challenge wait, or an unknown outcome (ADR 0065, section 5.3). The binding names
+the latest group.
 
 Take the group that covers the
 record just before a run of these records. The run binds the installed base of
@@ -1426,18 +1432,32 @@ dependent group until its current bindings are explicitly rebuilt.
 The queues of two Editor Sessions do not wait for each other. The Revision
 and head compares of section 2.2 decide which of their commands apply.
 
-While an Author Edit of one Proposal candidate is in progress, the controller
-holds later input in that candidate in memory. When the earlier edit settles
-as `proposal_revised`, the controller journals the held input against the new
-Proposal Revision. After any other result, the save state is `needs_attention`
-and the Journal refuses appends. The controller then keeps the held input in
-memory and does not submit it. A crash or a reload can lose held input of at
-most one candidate round trip.
-
-During a Challenge wait or an unknown outcome, input enters the Journal at once
+The wait for the answer of a request does not delay the Journal append of a
+captured input. While the request of a frozen group is in flight, during a
+Challenge wait, and during an unknown outcome, input enters the Journal at once
 as records that follow the frozen group (section 3.2). The wait does not hold the
-queue. Each later run freezes only after the group before it applies, so the
-groups submit in strict intent order.
+queue. The frozen group and its idempotency key do not change. Each later run
+freezes only after the group before it settles, so the groups submit in strict
+intent order. Input in a Proposal candidate follows the same rule. When the
+group of the candidate settles as `proposal_revised`, its records go to the
+Server against the new Proposal Revision. After any other result, the save state
+is `needs_attention`, and the records stay in the Journal and are not sent.
+
+Each Journal step of a submission (the freeze, the commit of the transport send,
+the record of an unknown outcome, each settlement, and the projection reads) and
+each append run in one order, so an append finds the Journal as it read it.
+From a settlement write to the end of the submission, no append runs, so the
+next append finds the state that the settlement gives: attention, an earlier
+base, or a new Proposal Revision. After a persistence failure, a group whose
+request did not go out stays in the Journal and is not sent; a request that went
+out ends its settlement. A flush resolves when each input that was captured
+before it is settled, needs attention, or has an outcome that is still unknown.
+The input bound of 240 units and the size trigger count input that is not in
+the Journal and the records that follow a group. They do not count the group of
+a submission, from its start to the install of its result, except during a
+Challenge wait after `429`: then they count the frozen group (ADR 0065). While
+the Journal append of a captured input did not end, the tab asks before it
+unloads.
 
 This serial browser admission order prevents dependent edits from overtaking
 one another but is not Project authority order. An `ApplyAuthorEdit`

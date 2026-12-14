@@ -221,6 +221,9 @@ export interface PendingEditProjection {
   author_undo_frontier_sequence?: string;
 }
 
+/** Runs one Journal step of a submission in the order of the appends; no append runs after a `settlement` step. */
+export type JournalTurn = <Result>(step: () => Promise<Result>, kind?: "send" | "settlement") => Promise<Result>;
+
 export interface EditorWorkspace {
   database: IDBDatabase;
   partition: JournalPartition;
@@ -228,6 +231,8 @@ export interface EditorWorkspace {
   cryptoImpl: Crypto;
   maxJsonStringUtf8Bytes: number;
   submitQueue?: Promise<PendingEditProjection | void>;
+  /** The Chapters that the manuscript tree listed when the editor opened (issue 2211). */
+  listedChapters?: ReadonlySet<string>;
 }
 
 export interface EditorReadyState extends EditorWorkspace {
