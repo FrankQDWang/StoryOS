@@ -3,7 +3,7 @@ import { expect, it } from "vitest";
 import { digestApplyAuthorEdit } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { createEditorSessionWritingController } from "../../src/editor-session-writing.ts";
 import type { CandidateSelectionEdit } from "../../src/local-edit-journal.ts";
-import { readJournalSnapshot } from "../../src/local-edit-journal.ts";
+import { readJournalSnapshot, rebuildPendingProjection, validateJournalSnapshot } from "../../src/local-edit-journal.ts";
 import {
   FIRST_APPEND_EDIT, SECOND_APPEND_EDIT, createPausableDigestCrypto, createPausedDigestCrypto, holdJournalStore,
   openJournalAppendTestWorkspace,
@@ -187,6 +187,33 @@ it("sends the Proposal heads of a rebound candidate edit in sorted order", async
     expect({ heads: session.sent.map(({ request }) => request.expected_proposal_head_revision_ids),
       failures: session.failures })
       .toEqual({ heads: [[FIRST_REVISION, otherHead], [otherHead, second], [otherHead, third]], failures: [] });
+  } finally {
+    await session.close();
+  }
+});
+
+it("counts no settled candidate record that followed a group while another Chapter is open", async () => {
+  const session = await openWriting();
+  try {
+    session.writing.capture(candidateEdit(FIRST_REVISION, "Candidate", "!"), "typing");
+    await session.waitTimer(250);
+    session.fire(250);
+    await session.sentCount(1);
+    session.tick(10);
+    session.writing.capture(candidateEdit(FIRST_REVISION, "Candidate!", " More"), "typing");
+    await session.reply((request, init) => revisedResponse(request, init, SECOND_REVISION, "1"));
+    await session.waitTimer(250);
+    session.fire(250);
+    await session.sentCount(2);
+    await session.reply((request, init) => revisedResponse(request, init, THIRD_REVISION, "2"));
+    await session.writing.whenIdle();
+    const base = session.workspace.session.base_snapshot;
+    const chapter = "018f0000-0000-7001-8000-000000000c0b";
+    const other = { ...session.workspace, session: { ...session.workspace.session, base_snapshot: { ...base,
+      snapshot_id: "018f0000-0000-7001-8000-000000000c0c", chapter_id: chapter, target_refs: [`manuscript:${chapter}`] } } };
+    const read = await validateJournalSnapshot(session.workspace, await readJournalSnapshot(session.workspace));
+    expect([session.writing.snapshot().projection, await rebuildPendingProjection(other, read)].map((projection) =>
+      [projection.save_state, projection.unsettled_intent_count])).toEqual([["saved", 0], ["saved", 0]]);
   } finally {
     await session.close();
   }
