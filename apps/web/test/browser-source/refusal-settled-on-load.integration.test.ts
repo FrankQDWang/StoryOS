@@ -214,6 +214,20 @@ async function settles(host: HTMLElement, expected: object, work: JournalWork, e
     .toEqual({ page: expected, end: last, started, open: 0 });
 }
 
+/** As `settles`, for a load with no fixed count: it flushes again until a flush starts no transaction (#2270). */
+async function rests(host: HTMLElement, expected: object, work: JournalWork, end: () => unknown, last: unknown) {
+  const deadline = Date.now() + 5000;
+  for (;;) {
+    await expect.poll(() => ({ end: end(), open: work.open() }), { timeout: Math.max(deadline - Date.now(), 100) })
+      .toEqual({ end: last, open: 0 });
+    const started = work.started();
+    await act(async () => { await new Promise((resolve) => { setTimeout(resolve, 0); }); });
+    if (work.started() === started) break;
+    if (Date.now() > deadline) throw new Error("Each flush of the display started a Journal transaction for 5000 ms.");
+  }
+  expect({ page: page(host), end: end(), open: work.open() }).toEqual({ page: expected, end: last, open: 0 });
+}
+
 /** An Acceptance with no answer: the flow sends the command two times, and the flight stays `delivery_unknown`. */
 async function lostAcceptance(workspace: EditorReadyState, proposal: Proposal, fetchImpl: typeof fetch) {
   await expect(acceptDisplayedBlockProposal(acceptCall(workspace, proposal, fetchImpl))).rejects.toThrow();
@@ -504,9 +518,8 @@ it("Acceptance: a run that a later run replaced during the write of the refusal 
           { get locators() { return locators; }, get reportedAt() { return reportedAt; } });
         replace = tab.rerender;
         try {
-          // The count of all transactions: the tail of the later run can start its Journal check after the sixth event.
-          await settles(tab.host, resultPage(proposal), journal, () => ({ events: order.length,
-            transactions: journal.started() }), { events: 6, transactions: 31 });
+          // The tail of the later run can start its Journal check after the sixth event.
+          await rests(tab.host, resultPage(proposal), journal, () => order.length, 6);
           expect({ order, requests: transport.requests.slice(from), failures: tab.failures,
             unexpected: transport.unexpected }).toEqual({
             order: ["getAll", "write", "the later run reads the Journal", "write done", "getAll", "getAll"],
