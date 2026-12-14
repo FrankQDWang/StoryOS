@@ -138,18 +138,14 @@ fn trusted_local_session_cookie(
         state.server.config.session_bindings.keys().next()?.clone()
     };
     match presented_session_cookie(headers) {
-        PresentedSessionCookie::Absent => Some(session_set_cookie(
-            &handle,
-            state.server.config.session_cookie_secure,
-        )?),
-        PresentedSessionCookie::Handle(existing) if existing == handle => {
-            if state.server.refresh_client_session_binding(&handle) {
-                session_set_cookie(&handle, state.server.config.session_cookie_secure)
-            } else {
-                None
-            }
-        }
-        PresentedSessionCookie::Handle(_) | PresentedSessionCookie::Invalid => None,
+        PresentedSessionCookie::Absent => {}
+        PresentedSessionCookie::Handle(existing) if existing == handle => {}
+        PresentedSessionCookie::Handle(_) | PresentedSessionCookie::Invalid => return None,
+    }
+    if state.server.refresh_client_session_binding(&handle) {
+        session_set_cookie(&handle, state.server.config.session_cookie_secure)
+    } else {
+        None
     }
 }
 
