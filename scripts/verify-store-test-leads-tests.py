@@ -122,6 +122,45 @@ impl Fixture {
                 })
                 self.assertEqual(bool(found), collide, found)
 
+    def test_a_row_of_sequence_rows_claims_the_step_of_its_builder(self):
+        helpers = """
+pub(crate) async fn create_volume_call(store: &Store, base: u16) -> Call {
+    issued(store, base + 9).await
+}
+pub(crate) async fn withdraw_proposal_call(store: &Store, admin: &Client, base: u16) -> Call {
+    issued(store, base + 4).await
+}
+"""
+        cases = [
+            ("0x3109", True),
+            ("0x310a", False),
+            ("0x3204", True),
+            ("0x3205", False),
+        ]
+        for suffix in ("", "_u16"):
+            for other, collide in cases:
+                with self.subTest(suffix=suffix, other=other):
+                    found = collisions({
+                        "shared.rs": helpers,
+                        "a_tests.rs": test(
+                            "one",
+                            "    let observed = sequence_rows!(check(&store), &store, &admin;\n"
+                            f"        create_volume: 0x3100{suffix}, withdraw_proposal: 0x3200{suffix},\n    );",
+                        ),
+                        "b_tests.rs": test("two", f"    call({other}).await;"),
+                    })
+                    self.assertEqual(bool(found), collide, found)
+
+    def test_a_row_of_sequence_rows_with_no_builder_stops_the_check(self):
+        with self.assertRaisesRegex(SystemExit, "the row `delete_volume: 0x3300` of sequence_rows! has no builder"):
+            collisions({
+                "a_tests.rs": test(
+                    "one",
+                    "    let observed = sequence_rows!(check(&store), &store, &admin;\n"
+                    "        delete_volume: 0x3300,\n    );",
+                ),
+            })
+
     def test_a_base_claims_what_the_functions_make_from_it(self):
         # The shapes of round 2 of PR 2235: `seed_long_tree`, `damaged_evidence`, `undo_call`, and
         # `MeasuredReorder` of the store tests.

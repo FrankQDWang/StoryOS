@@ -37,6 +37,16 @@ unit_script() {
 start() {
   running "$1" && return
   unit_script "$1" ExecStart
+  # A oneshot unit runs in the foreground. show gives its result and its end time, as backup-status.sh reads them.
+  if [ "$(value "$(unit_file "$1")" Type)" = oneshot ]; then
+    status=0
+    sh "$state/$1.ExecStart.sh" < /dev/null >> "$state/$1.log" 2>&1 || status=$?
+    result=success
+    [ "$status" = 0 ] || result=exit-code
+    printf 'Result=%s\nExecMainExitTimestamp=%s\n' "$result" "$(date -u '+%a %Y-%m-%d %H:%M:%S UTC')" \
+      > "$state/$1.show"
+    return "$status"
+  fi
   sh "$state/$1.ExecStart.sh" < /dev/null >> "$state/$1.log" 2>&1 &
   printf '%s\n' "$!" > "$state/$1.pid"
 }
@@ -58,6 +68,11 @@ command=$1
 shift
 [ "${1:-}" != --quiet ] || shift
 [ "${1:-}" != --now ] || { now=1; shift; }
+if [ "$command" = show ]; then
+  [ "${1:-}" = --property=Result,ExecMainExitTimestamp ] \
+    || { echo "fake systemctl: show gives only Result,ExecMainExitTimestamp" >&2; exit 1; }
+  shift
+fi
 for unit in "$@"; do
   name=${unit%.service}
   case $command:$name in
@@ -76,6 +91,7 @@ for unit in "$@"; do
       fi
       ;;
     is-active:*) running "$name" || exit 3 ;;
+    show:*) cat "$state/$name.show" 2>/dev/null || printf 'Result=success\nExecMainExitTimestamp=\n' ;;
     *) echo "fake systemctl: $command is not supported" >&2; exit 1 ;;
   esac
 done

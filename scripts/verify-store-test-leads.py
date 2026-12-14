@@ -19,7 +19,8 @@ The step of a base is an upper limit of the values that code makes from it by ad
 - the additions right after it: `0x3114 + 2`, or `0x7061 + index` and `0x3150..`, which claim to the
   end of the 16-block of the base, because the tests space their bases by 0x10;
 - for a direct argument of a function, the step of the function: `set_current_chapter_call(&store,
-  0x1240)` issues `base + 9`, so it claims `1240` to `1249`;
+  0x1240)` issues `base + 9`, so it claims `1240` to `1249`. A row `set_current_chapter: 0x1240` of
+  `sequence_rows!` is the base argument of `set_current_chapter_call`;
 - for another number of a test, as in a table, the largest constant that the test adds to a name
   (`suffix + 10`), and the step of each function that gets a name of the test.
 
@@ -79,6 +80,9 @@ BLANK = re.compile(r"[^\n]")
 ARGUMENT_MARK = re.compile(r"[()\[\]{},]")
 DERIVED_MARK = re.compile(r"[()\[\];{]")
 OUTSIDE = "the code outside a test"
+# A row of `sequence_rows!`, as `create_volume: 0x5e00`: the name of the command and its base.
+SEQUENCE_ROWS = re.compile(r"\bsequence_rows!\s*\(")
+SEQUENCE_ROW = re.compile(r"\b([a-z_][a-z0-9_]*)\s*:\s*(0x[0-9a-f]{4})(?:_u16)?\b")
 FIXTURE_ID = re.compile(r"018f0000-0000-7001-8000-00000000([0-9a-f]{4})\b")
 # A larger constant is not a step of a suffix.
 LARGEST_STEP = 0x40
@@ -320,6 +324,14 @@ def direct_steps(body: str, start: int, steps: dict) -> dict[int, tuple[int, boo
         if parameter_step is not None and literal and not argument[chain(argument, literal.end())[1] :].strip():
             index = start + offset + literal.start(1)
             direct[index] = join(direct.get(index, NO_STEP), parameter_step)
+    # The macro gives the base of a row as the last argument of the builder of the command.
+    for rows in SEQUENCE_ROWS.finditer(body):
+        for row in SEQUENCE_ROW.finditer(body, rows.end(), block_end(body, rows.end() - 1, "(", ")")):
+            builder = [steps[key] for count in (2, 3) if (key := (f"{row.group(1)}_call/{count}", count - 1)) in steps]
+            if not builder:
+                raise SystemExit(f"the row `{row.group(0)}` of sequence_rows! has no builder `{row.group(1)}_call`")
+            index = start + row.start(2)
+            direct[index] = join(direct.get(index, NO_STEP), *builder)
     return direct
 
 

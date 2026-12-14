@@ -72,8 +72,8 @@ release=$(install_release "$1")
 if [ ! -e "$opt/current" ]; then
   ln -s "$release" "$opt/current"
 fi
-# The timer of the backup runs this copy, which belongs to root.
-for file in lib.sh backup.sh; do
+# The timer of the backup runs backup.sh of this copy, which belongs to root. backup-status.sh is the status command.
+for file in lib.sh backup.sh backup-status.sh; do
   write_file "$opt/deploy/$file" root 755 "$(cat "$here/$file")"
 done
 

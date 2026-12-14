@@ -146,6 +146,28 @@ async fn insert_pinned_export_source(
     Ok(())
 }
 
+/// Discards the Pinned Export Source of one export at its settlement. No reader needs it after the settlement.
+pub(crate) async fn discard_pinned_export_source(
+    client: &impl GenericClient,
+    scope: &ProjectScope,
+    export_id: &str,
+) -> Result<(), tokio_postgres::Error> {
+    client
+        .execute(
+            "DELETE FROM storyos.pinned_export_sources
+              WHERE owner_user_id = $1::text::uuid
+                AND project_id = $2::text::uuid
+                AND export_id = $3::text::uuid",
+            &[
+                &scope.owner_user_id.as_ref(),
+                &scope.project_id.as_ref(),
+                &export_id,
+            ],
+        )
+        .await?;
+    Ok(())
+}
+
 pub(crate) async fn load_pinned_export_source(
     client: &impl GenericClient,
     scope: &ProjectScope,

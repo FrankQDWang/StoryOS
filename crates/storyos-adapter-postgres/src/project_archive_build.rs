@@ -176,10 +176,6 @@ const EXPORT_TABLES: &[(&str, &str)] = &[
         "canonical/operation_requirements.json",
     ),
     (
-        "pinned_export_sources",
-        "canonical/pinned_export_sources.json",
-    ),
-    (
         "processing_destination_identities",
         "canonical/processing_destination_identities.json",
     ),
