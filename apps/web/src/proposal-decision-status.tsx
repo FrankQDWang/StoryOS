@@ -1,13 +1,10 @@
 import type { AcceptProposalRefusalReason, BlockProposalInspect }
   from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { recoveryStatus, type SessionPosture } from "./proposal-recovery-surface.ts";
+import { NO_EFFECT_PROBLEM_CODES } from "./proposal-card-controls.ts";
 
 /** The Core refusal of the latest Acceptance of a Proposal Revision. `earlier` marks a refusal that the Local Edit Journal kept from an earlier page. */
 export type AcceptanceRefusalStatus = { revisionId: string; reason: AcceptProposalRefusalReason; earlier: boolean };
-
-/** The codes of an Acceptance problem that prove the request did nothing: the author can decide again (#2183). */
-export const NO_EFFECT_PROBLEM_CODES: readonly string[] = ["challenge_invalid", "authentication_required",
-  "request_site_refused"];
 
 function refusalText(refusal: AcceptanceRefusalStatus): string {
   return refusal.reason === "missing_target" ? "目标段落已不在本章中，接受未生效。拒绝会关闭此候选。"
