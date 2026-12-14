@@ -263,6 +263,9 @@ const STILL_UNKNOWN = { outcome_kind: "still_unknown", observation: {
 // attempt changes only its own store, which an append does not read, so it has no row here.
 it.each([
   { step: "the record of the unknown outcome", candidate: false },
+  { step: "the record of a still-unknown answer", candidate: false },
+  { step: "the record of a rejected answer", candidate: false },
+  { step: "the record of a reconfirmation answer", candidate: false },
   { step: "the settlement from the query", candidate: true },
 ] as const)("keeps an append that started first before $step", async ({ step, candidate }) => {
   const digests = createPausableDigestCrypto(crypto);
@@ -280,11 +283,18 @@ it.each([
     session.outcomes.push(async () => {
       queried = true;
       await query;
+      if (step === "the record of a rejected answer") {
+        return { outcome_kind: "rejected", reason: "challenge_expired_unconsumed" };
+      }
+      if (step === "the record of a reconfirmation answer") {
+        return { outcome_kind: "requires_reconfirmation", command_id: "018f0000-0000-7001-8000-000000000311",
+          author_command_admission_id: "018f0000-0000-7001-8000-000000000312", reconfirmation_reason: "admission_expired" };
+      }
       return step === "the settlement from the query" ? { outcome_kind: "committed",
         response: await revisedResponse(first.request, first.init, SECOND_REVISION, "1") } : STILL_UNKNOWN;
     });
     const refuse = async () => { await session.reply(async () => { throw new TypeError("Failed to fetch"); }); };
-    // The record of the unknown outcome comes right after the refusal. The settlement comes after the query.
+    // The record of the unknown outcome comes right after the refusal. The other steps come after the query.
     if (step !== "the record of the unknown outcome") {
       await refuse();
       await expect.poll(() => queried).toBe(true);
@@ -300,8 +310,9 @@ it.each([
     await new Promise((resolve) => { setTimeout(resolve, 300); });
     append.release();
     await session.writing.whenIdle();
-    expect({ failures: session.failures.map(String), unjournaled: session.writing.hasUnjournaledInput() })
-      .toEqual({ failures: [], unjournaled: false });
+    // A rejected or a reconfirmation answer needs the attention of the author. No other failure comes.
+    expect({ failures: session.failures.map(String).filter((failure) => failure !== "Error: Author Edit requires attention"),
+      unjournaled: session.writing.hasUnjournaledInput() }).toEqual({ failures: [], unjournaled: false });
   } finally {
     await session.close();
   }
