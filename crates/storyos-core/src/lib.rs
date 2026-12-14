@@ -94,9 +94,7 @@ mod open_block_proposal;
 mod passage_cut;
 mod passage_ranking;
 mod project_archive;
-mod project_export;
 mod readable_export;
-mod readable_export_command;
 mod reject_proposal_operations;
 mod revision_comparison;
 mod set_current_chapter;
@@ -332,10 +330,6 @@ pub use project_archive::{
     ProjectArchiveRootFacts, build_project_archive, canonical_json, classify_export_record,
     hex_sha256, package_verified_project_archive_zip, require_delivered_families,
 };
-pub use project_export::{
-    ExportProjectArchive, ExportProjectArchiveRefusal, ExportProjectArchiveResult,
-    export_project_archive,
-};
 pub use read_chapter::{
     BlockRange, ChapterReadRefusal, READ_CHAPTER_TOOL_SPEC, ReadableBlock, ReadableChapter,
     ShownChapter, admit_chapter_read, block_id_mark,
@@ -354,10 +348,6 @@ pub use read_tool_result::{
 pub use readable_export::{
     READABLE_EXPORT_PROFILE, READABLE_EXPORT_UNAVAILABLE_MARKER, ReadableExportChapter,
     ReadableExportVolume, render_readable_manuscript,
-};
-pub use readable_export_command::{
-    ExportHumanReadableManuscript, ExportHumanReadableManuscriptRefusal,
-    ExportHumanReadableManuscriptResult, export_human_readable_manuscript,
 };
 pub use rebuild_expired_reference::{
     ContinuationReferenceCondition, ExpiryRebuildBlock, ExpiryRebuildDecision,

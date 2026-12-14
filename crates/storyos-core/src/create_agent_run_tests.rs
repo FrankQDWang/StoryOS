@@ -2,13 +2,12 @@ use super::{
     AssistanceAdmission, ChapterAdmission, ConversationAdmission, CreateAgentRun,
     CreateAgentRunRefusal, create_agent_run,
 };
-use crate::{ProjectPresence, TransitionOutcome};
+use crate::TransitionOutcome;
 
 #[test]
 fn admits_a_new_conversation_when_assistance_and_target_are_current() {
     assert_eq!(
         create_agent_run(&CreateAgentRun {
-            presence: ProjectPresence::Present,
             assistance: AssistanceAdmission::Available,
             conversation: ConversationAdmission::New,
             chapter: ChapterAdmission::Current,
@@ -21,7 +20,6 @@ fn admits_a_new_conversation_when_assistance_and_target_are_current() {
 fn refuses_an_inaccessible_existing_conversation() {
     assert_eq!(
         create_agent_run(&CreateAgentRun {
-            presence: ProjectPresence::Present,
             assistance: AssistanceAdmission::Available,
             conversation: ConversationAdmission::ExistingMissing,
             chapter: ChapterAdmission::Current,
@@ -32,7 +30,6 @@ fn refuses_an_inaccessible_existing_conversation() {
 
 fn admitted() -> CreateAgentRun {
     CreateAgentRun {
-        presence: ProjectPresence::Present,
         assistance: AssistanceAdmission::Available,
         conversation: ConversationAdmission::New,
         chapter: ChapterAdmission::Current,

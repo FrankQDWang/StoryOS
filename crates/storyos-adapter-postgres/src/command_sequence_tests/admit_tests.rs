@@ -10,7 +10,7 @@ use storyos_application::{
     PROJECT_EXPORT_ARCHIVE_PATH_PROFILE, PROJECT_EXPORT_ARCHIVE_PROFILE, ProjectCommandEnvelope,
     ProjectCommandError, ReadableExportOperation, ReadableExportWorkStore, RefusableCommandError,
 };
-use storyos_core::{ExportHumanReadableManuscriptRefusal, ProjectArchiveBuildRefusal};
+use storyos_core::ProjectArchiveBuildRefusal;
 use uuid::Uuid;
 
 use crate::PostgresProjectReader;
@@ -29,12 +29,12 @@ enum Settled {
 }
 
 type Admitted<E> = AdmittedProjectCommand<<E as ExportInput>::Work>;
-type Admit<E> = Result<Admitted<E>, RefusableCommandError<<E as ExportInput>::Refusal>>;
+type Admit<E> = Result<Admitted<E>, <E as ExportInput>::Error>;
 
 /// The input of one export of the admit step, with the export facts that the contract rows use.
 trait ExportInput: Clone + Sized {
     type Work: Clone + Debug + PartialEq;
-    type Refusal: Debug;
+    type Error: SequenceError + Debug;
     const ROUTE: Route;
     /// The table of the admitted operation row.
     const OPERATIONS: &'static str;
@@ -74,7 +74,7 @@ macro_rules! claim {
 
 impl ExportInput for ExportHumanReadableManuscriptInput {
     type Work = ReadableExportOperation;
-    type Refusal = ExportHumanReadableManuscriptRefusal;
+    type Error = ProjectCommandError;
     const ROUTE: Route = Route {
         kind: CommandKind::ExportHumanReadableManuscript,
         method: storyos_contracts::EXPORT_HUMAN_READABLE_MANUSCRIPT_METHOD,
@@ -126,7 +126,7 @@ impl ExportInput for ExportHumanReadableManuscriptInput {
 
 impl ExportInput for ExportProjectArchiveInput {
     type Work = ArchiveExportOperation;
-    type Refusal = ArchiveExportRefusal;
+    type Error = RefusableCommandError<ArchiveExportRefusal>;
     const ROUTE: Route = Route {
         kind: CommandKind::ExportProjectArchive,
         method: storyos_contracts::EXPORT_PROJECT_ARCHIVE_METHOD,
@@ -387,7 +387,11 @@ async fn writes_no_row<E: ExportInput>(base: u16) {
         Uuid::now_v7(),
     );
     run_without_foreign_keys(&admin, &conflicting).await;
-    let failed = failing.input.admit(&store, &failing.envelope).await;
+    let failed = failing
+        .input
+        .admit(&store, &failing.envelope)
+        .await
+        .map_err(SequenceError::sequence);
     run_without_foreign_keys(
         &admin,
         &format!(
@@ -401,12 +405,7 @@ async fn writes_no_row<E: ExportInput>(base: u16) {
     settle(&store, &failing, &after_failure).await;
 
     assert!(
-        matches!(
-            failed,
-            Err(RefusableCommandError::Command(
-                ProjectCommandError::Unavailable(_)
-            ))
-        ),
+        matches!(failed, Err(ProjectCommandError::Unavailable(_))),
         "a failed work row insert must give a store fault: {failed:?}"
     );
     assert_eq!(
