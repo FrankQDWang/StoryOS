@@ -19,8 +19,8 @@ conditions_before=$(count_rows proposal_validation_conditions)
 refusals_before=$(count_rows acceptance_refusals)
 results=$(mktemp "${TMPDIR:-/tmp}/storyos-recovery-seed.XXXXXX")
 trap 'rm -f "$results"' EXIT
-# These scenarios produce the two retained conditions, the applied partial-Acceptance histories,
-# and the refusal proof.
+trap 'exit 130' INT
+trap 'exit 143' TERM
 status=0
 STORYOS_VITEST_FILE_ORDER=test/node-postgresql/accept-proposal-http.integration.test.ts:test/node-postgresql/acceptance-refusal-http.integration.test.ts:test/node-postgresql/settle-multi-operation-selections-http.integration.test.ts: \
   pnpm --dir apps/web exec vitest run --project node-postgresql \
@@ -36,13 +36,13 @@ try:
     with open(sys.argv[1]) as file:
         tests = [test for result in json.load(file)["testResults"] for test in result["assertionResults"]]
 except (OSError, ValueError, KeyError, TypeError) as error:
-    sys.exit(f"Recovery seed: the json result of vitest can not be read: {error}")
+    sys.exit(f"Recovery seed: the json result of vitest can not be read (vitest exited with {sys.argv[2]}): {error}")
 for line in sys.stdin.read().splitlines():
     group, expected = line.rsplit("|", 1)
-    passed = sum(1 for test in tests if test["status"] == "passed" and test["title"].startswith(group))
+    passed = sum(1 for test in tests if test["status"] == "passed" and test["fullName"].startswith(group))
     if passed != int(expected):
         sys.exit(f"Recovery seed: the group {group!r} passed {passed} tests, not {expected}")
-' "$results"
+' "$results" "$status"
 [ "$status" = 0 ] || { echo "Recovery seed: vitest exited with $status" >&2; exit 1; }
 conditions=$(($(count_rows proposal_validation_conditions) - conditions_before))
 [ "$conditions" = "$expected_conditions" ] || {
