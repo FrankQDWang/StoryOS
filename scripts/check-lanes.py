@@ -152,6 +152,7 @@ def vitest_lane(root, name, project, files):
 
     return Lane(name, ["sh", str(root / "scripts/browser-vitest.sh"), "--project", project, *files,
                        "--passWithNoTests=false", "--allowOnly=false", "--reporter=default", "--reporter=json",
+                       "--reporter=./test/support/running-reporter.ts",
                        f"--outputFile={output}"], passed=passed, browser=True)
 
 
