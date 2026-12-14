@@ -3,11 +3,14 @@
 #
 # It activates a new database with storyos-storage of target/release-package, writes one Project with one Chapter
 # through the packaged Server, runs deploy/personal-instance/backup.sh, runs restore.sh into a second new
-# database of the provider image (its admin login is not a superuser), starts the packaged Server on it with no run
-# of storyos-storage, and reads the Chapter with the same text. The two scripts run in a container of the PostgreSQL image, which has psql and pg_dump of PostgreSQL 17.
+# database of the provider image (its admin login is not a superuser) with the restore step of
+# scripts/lib/personal-instance-restore.sh, reads the counts of that step, starts the packaged Server on it with no
+# run of storyos-storage, and reads the Chapter with the same text. The two scripts run in a container of the
+# PostgreSQL image, which has psql and pg_dump of PostgreSQL 17.
 set -eu
 repository_root=$(cd "$(dirname "$0")/.." && pwd)
 . "$repository_root/scripts/lib/controlled-postgres.sh"
+. "$repository_root/scripts/lib/personal-instance-restore.sh"
 package=$repository_root/target/release-package
 [ -x "$package/storyos-server" ] || { echo "make release-package must run first" >&2; exit 1; }
 drill=storyos-personal-restore-$$
@@ -23,16 +26,10 @@ trap 'exit 143' TERM
 trap 'exit 130' INT
 
 user_id=018f0000-0000-7001-8000-0000000f0101
-runtime_password=$(openssl rand -hex 32)
 text="The text of the restore drill — 恢复演练的正文。"
-mkdir -p "$work/deploy" "$work/etc/secrets" "$work/backups"
-cp "$repository_root"/deploy/personal-instance/* "$work/deploy/"
-cp "$repository_root/crates/storyos-adapter-postgres/migrations/0000_roles.sql" "$work/deploy/"
-printf '%s\n' STORYOS_HOST=storyos.localhost STORYOS_PROXY_USER=author STORYOS_DATABASE_HOST=127.0.0.1 \
-  STORYOS_DATABASE_PORT=5432 STORYOS_DATABASE_NAME=postgres STORYOS_DATABASE_ADMIN_USER=postgres \
-  STORYOS_DATABASE_RUNTIME_USER=storyos_runtime STORYOS_DATABASE_TLS=none > "$work/etc/instance.env"
-printf admin > "$work/etc/secrets/database-admin-password"
-printf '%s' "$runtime_password" > "$work/etc/secrets/runtime-password"
+prepare_restore_work "$work"
+runtime_password=$restore_runtime_password
+mkdir "$work/backups"
 
 # Runs one script of deploy/personal-instance in the network of the database container $1.
 run_script() {
@@ -89,11 +86,27 @@ echo "backup.sh wrote $dump"
 start_postgres "$drill-b" "$storyos_provider_postgres_image"
 # A load that fails leaves the roles. The second attempt into the same database uses them.
 printf 'not a dump' > "$work/backups/broken.dump"
-if run_script "$drill-b" /deploy/restore.sh /backups/broken.dump; then
+if restore_dump "$drill-b" "$work" "$work/backups/broken.dump"; then
   echo "restore.sh loaded a broken dump" >&2
   exit 1
 fi
-run_script "$drill-b" /deploy/restore.sh "/backups/$dump"
+restore_dump "$drill-b" "$work" "$work/backups/$dump"
+counts=$(print_restored_counts "$drill-b")
+printf '%s\n' "$counts"
+if [ "$(printf '%s\n' "$counts" | sed -n '1,2p')" != "$(printf 'Projects: 1\nChapters: 1')" ] \
+  || ! printf '%s\n' "$counts" | sed -n 3p | grep -q '^Newest Revision: [0-9-]*T[0-9:]*Z$'; then
+  echo "The restore step printed other counts" >&2
+  exit 1
+fi
+# The script for a real dump uses the same step in its own container.
+laptop_counts=$("$repository_root/scripts/restore-personal-instance-dump.sh" "$work/backups/$dump") || {
+  echo "restore-personal-instance-dump.sh exited with an error" >&2
+  exit 1
+}
+if [ "$laptop_counts" != "$counts" ]; then
+  echo "restore-personal-instance-dump.sh printed other counts" >&2
+  exit 1
+fi
 start_server "$drill-b"
 read_text=$(node "$repository_root/scripts/personal-instance-chapter.mjs" read "$server_url" drill-session $ids)
 stop_server

@@ -1,9 +1,10 @@
 #!/bin/sh
 # Upgrades the personal instance to a new release package (ADR 0104). It installs the archive, stops
-# the Worker and the Server, makes a dump with backup.sh, runs storyos-storage of the new package, changes the link
-# /opt/storyos/current, and starts the two services. When a step before the change of the link fails, the script
-# starts the old package again and exits with an error. A failed run of storyos-storage gets a second run first: the
-# edge can commit and lose its result, and a second run of a committed upgrade answers Active.
+# the Worker and the Server, prints the status of the backups with backup-status.sh, makes a dump with backup.sh,
+# runs storyos-storage of the new package, changes the link /opt/storyos/current, and starts the two services. When
+# a step before the change of the link fails, the script starts the old package again and exits with an error. A
+# failed run of storyos-storage gets a second run first: the edge can commit and lose its result, and a second run of
+# a committed upgrade answers Active.
 #
 # An open Run stops the upgrade, because the new package refuses a Run whose Model Registration it removed (ADR 0097).
 #
@@ -71,6 +72,8 @@ runs=$(open_runs) || keep_old "the read of the open Runs failed"
 if ! report_open_runs "$runs" && [ "$allow_open_runs" = 0 ]; then
   keep_old "a Run started before the stop of the services. $stop_message"
 fi
+# The upgrade makes a new dump, so a failed status of the earlier dumps does not stop it.
+"$here/backup-status.sh" || echo "The status of the backup failed. The upgrade continues and makes a new dump"
 "$here/backup.sh" || keep_old "the backup failed"
 run_storage "$release" || run_storage "$release" || keep_old "storyos-storage of $release refused the database"
 ln -sfn "$release" "$opt/current.new"
