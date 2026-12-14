@@ -99,7 +99,11 @@ if [ "$(printf '%s\n' "$counts" | sed -n '1,2p')" != "$(printf 'Projects: 1\nCha
   exit 1
 fi
 # The script for a real dump uses the same step in its own container.
-if [ "$("$repository_root/scripts/restore-personal-instance-dump.sh" "$work/backups/$dump")" != "$counts" ]; then
+laptop_counts=$("$repository_root/scripts/restore-personal-instance-dump.sh" "$work/backups/$dump") || {
+  echo "restore-personal-instance-dump.sh exited with an error" >&2
+  exit 1
+}
+if [ "$laptop_counts" != "$counts" ]; then
   echo "restore-personal-instance-dump.sh printed other counts" >&2
   exit 1
 fi

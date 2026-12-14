@@ -68,7 +68,11 @@ command=$1
 shift
 [ "${1:-}" != --quiet ] || shift
 [ "${1:-}" != --now ] || { now=1; shift; }
-case ${1:-} in --property=*) shift ;; esac
+if [ "$command" = show ]; then
+  [ "${1:-}" = --property=Result,ExecMainExitTimestamp ] \
+    || { echo "fake systemctl: show gives only Result,ExecMainExitTimestamp" >&2; exit 1; }
+  shift
+fi
 for unit in "$@"; do
   name=${unit%.service}
   case $command:$name in

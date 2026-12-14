@@ -11,7 +11,12 @@ require_root
 unit=$(systemctl show --property=Result,ExecMainExitTimestamp storyos-backup.service) || unit=
 result=$(printf '%s\n' "$unit" | sed -n 's/^Result=//p')
 ended=$(printf '%s\n' "$unit" | sed -n 's/^ExecMainExitTimestamp=//p')
-echo "The last run of storyos-backup.service: result ${result:-unknown}, end ${ended:-none}"
+# systemd gives Result=success and no end time for a unit with no finished run since the start of the host.
+if [ -n "$ended" ]; then
+  echo "The last run of storyos-backup.service: result ${result:-unknown}, end $ended"
+else
+  echo "No finished run of storyos-backup.service is recorded since the start of the host"
+fi
 newest=$(find "$backup_dir" -maxdepth 1 -type f -name 'storyos-*.dump' -printf '%T@ %s %p\n' 2>/dev/null \
   | sort -n | tail -n 1)
 [ -n "$newest" ] || fail "no dump is in $backup_dir"

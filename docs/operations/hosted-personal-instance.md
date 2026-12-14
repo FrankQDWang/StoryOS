@@ -10,7 +10,7 @@ The repository is public. Do not write the address of the VPS, the Host, the ref
 | --- | --- |
 | `/opt/storyos/releases/<commit>/` | One release package. `<commit>` is the first 12 characters of the source commit. |
 | `/opt/storyos/current` | The link to the package in use. Only `install.sh` (the first time) and `upgrade.sh` change it. |
-| `/opt/storyos/deploy/` | The copy of `backup.sh` and `lib.sh` that the timer of the backup runs. |
+| `/opt/storyos/deploy/` | The copy of `backup.sh` and `lib.sh` that the timer of the backup runs, and `backup-status.sh`, the status command of the backups. |
 | `/etc/storyos/instance.env` | The parameters of the instance: the Host, the user name of the proxy, the database host, port, and name, the two user names of the pooler, and TLS. No value is a secret. |
 | `/etc/storyos/secrets/` | One file for each secret. |
 | `/etc/storyos/proxy-auth.caddy` | The user name of the proxy and the hash of its password, which the Caddyfile imports. It belongs to `caddy`. |
@@ -122,7 +122,7 @@ This procedure restores one dump of the instance on the Mac into a disposable lo
 
 1. **(author)** On the VPS, copy the newest dump to the home directory of the SSH user: `sudo install -m 600 -o "$USER" /var/backups/storyos/<dump> ~/storyos-restore.dump`. `backup-status.sh` prints the name of the newest dump.
 2. **(author)** On the Mac, copy it: `scp -P <SSH port> <user>@<VPS address>:storyos-restore.dump /tmp/storyos-restore.dump`. Then remove the copy on the VPS: `ssh -p <SSH port> <user>@<VPS address> rm storyos-restore.dump`.
-3. **(author)** On the Mac, with Docker, run in the repository: `sh scripts/restore-personal-instance-dump.sh /tmp/storyos-restore.dump`. The script loads the dump with `restore.sh` into a container of the PostgreSQL image of the provider, and prints three lines: `Projects: <count>`, `Chapters: <count>`, and `Newest Revision: <UTC time or none>`. It prints no title, no text, and no secret. At its end, also after an error, it removes its container and its work directory. When Docker does not run or the dump file is absent, it changes nothing.
+3. **(author)** On the Mac, with Docker, run in the repository: `sh scripts/restore-personal-instance-dump.sh /tmp/storyos-restore.dump`. The script loads the dump with `restore.sh` into a container of the PostgreSQL image of the provider, and prints three lines: `Projects: <count>`, `Chapters: <count>`, and `Newest Revision: <UTC time or none>`. It prints no title, no text, and no secret, and the database publishes no port. At its end, also after an error, it removes its container and its work directory; when the removal fails, it prints the name of the container and the command that removes it, and exits with an error. When Docker does not run or the dump file is absent, it changes nothing. When the load fails, the script prints only `restore.sh did not load the dump`, because the output of the load can have text of the dump: copy the dump again, compare its size with the size that `backup-status.sh` prints, and run the script again.
 4. **(author)** Remove the dump on the Mac: `rm /tmp/storyos-restore.dump`. The script does not remove it.
 
 ## The connection budget

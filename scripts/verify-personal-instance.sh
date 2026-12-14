@@ -380,6 +380,8 @@ step "backup-status.sh fails with no dump and with a dump older than 48 hours, a
 install -d -m 700 /tmp/status-dumps
 run 1 env STORYOS_BACKUP_DIR=/tmp/status-dumps sh "$deploy/backup-status.sh"
 grep -q 'no dump is in /tmp/status-dumps' /tmp/last || fail "backup-status.sh gave no reason for no dump"
+grep -q '^No finished run of storyos-backup.service is recorded since the start of the host$' /tmp/last \
+  || fail "backup-status.sh did not say that no run of the unit is recorded"
 install -m 600 /dev/null /tmp/status-dumps/storyos-old.dump
 touch -d '49 hours ago' /tmp/status-dumps/storyos-old.dump
 run 1 env STORYOS_BACKUP_DIR=/tmp/status-dumps sh "$deploy/backup-status.sh"
@@ -387,11 +389,13 @@ grep -q '^The newest dump: /tmp/status-dumps/storyos-old.dump, 0 bytes, written 
   || fail "backup-status.sh did not print the old dump"
 grep -q 'the newest dump is older than 48 hours' /tmp/last || fail "backup-status.sh gave no reason for the old dump"
 run 0 systemctl start storyos-backup.service
-run 0 sh "$deploy/backup-status.sh"
+# The installed copy is the status command of the manual.
+run 0 sh /opt/storyos/deploy/backup-status.sh
 grep -q '^The last run of storyos-backup.service: result success, end [A-Z][a-z][a-z] 20' /tmp/last \
   || fail "backup-status.sh did not print the result of the unit"
 newest=$(ls -t /var/backups/storyos/storyos-*.dump | head -n 1)
-grep -q "^The newest dump: $newest, $(stat -c %s "$newest") bytes, written at $(date -u +%Y-%m-%d)T" /tmp/last \
+written=$(date -u -d "@$(stat -c %Y "$newest")" +%Y-%m-%dT%H:%M:%SZ)
+grep -q "^The newest dump: $newest, $(stat -c %s "$newest") bytes, written at $written$" /tmp/last \
   || fail "backup-status.sh did not print the dump of today"
 # A failed run of the unit does not make the status fail while a dump of today exists.
 cp -a /etc/storyos/instance.env /tmp/status-instance.env
