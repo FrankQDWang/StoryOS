@@ -1,76 +1,55 @@
 use crate::command_kind::CommandKind;
 use crate::project_command_targets::project_command_kind;
+use crate::release1::QueryOperation;
 use crate::release1_operation_table::registered_operations;
 
+fn operation(kind: CommandKind) -> &'static QueryOperation {
+    registered_operations()
+        .map(|registered| registered.operation)
+        .find(|operation| operation.operation_id == kind.as_str())
+        .unwrap()
+}
+
+fn target(operation: &QueryOperation) -> Option<CommandKind> {
+    project_command_kind(
+        operation.method.as_str(),
+        operation.path,
+        operation.request_schema,
+    )
+}
+
 #[test]
-fn each_project_scoped_command_of_the_operation_table_is_a_target() {
-    let found = registered_operations()
+fn each_command_but_create_project_is_the_target_of_its_own_operation() {
+    let mut found = registered_operations()
         .filter_map(|registered| {
-            let operation = registered.operation;
-            project_command_kind(
-                operation.method.as_str(),
-                operation.path,
-                operation.request_schema,
-            )
-            .map(|kind| (operation.operation_id, kind))
+            target(registered.operation).map(|kind| (registered.operation.operation_id, kind))
         })
         .collect::<Vec<_>>();
+    let mut commands = CommandKind::ALL
+        .iter()
+        .filter(|kind| **kind != CommandKind::CreateProject)
+        .map(|kind| (kind.as_str(), *kind))
+        .collect::<Vec<_>>();
+    found.sort_by_key(|(id, _)| *id);
+    commands.sort_by_key(|(id, _)| *id);
 
-    assert!(
-        found.iter().all(|(id, kind)| kind.as_str() == *id),
-        "{found:?}"
-    );
-    assert_eq!(
-        found.into_iter().map(|(_, kind)| kind).collect::<Vec<_>>(),
-        [
-            CommandKind::UpdateProject,
-            CommandKind::DeleteProject,
-            CommandKind::UpdateProjectAssistance,
-            CommandKind::UpdateProjectInstruction,
-            CommandKind::DeleteMemoryEntry,
-            CommandKind::CreateEditorSession,
-            CommandKind::CreateVolume,
-            CommandKind::UpdateVolume,
-            CommandKind::DeleteVolume,
-            CommandKind::CreateChapter,
-            CommandKind::UpdateChapter,
-            CommandKind::DeleteChapter,
-            CommandKind::SetCurrentChapter,
-            CommandKind::ApplyAuthorEdit,
-            CommandKind::AcceptProposal,
-            CommandKind::RejectProposalOperations,
-            CommandKind::WithdrawProposal,
-            CommandKind::UndoLatestAuthorAction,
-            CommandKind::CreateAgentRun,
-            CommandKind::SteerAgentRun,
-            CommandKind::PauseAgentRun,
-            CommandKind::CancelAgentRun,
-            CommandKind::ExportProjectArchive,
-            CommandKind::ExportHumanReadableManuscript,
-        ]
-    );
+    assert_eq!(found, commands);
 }
 
 #[test]
 fn a_target_matches_its_method_route_template_and_request_schema_exactly() {
-    let path = "/api/v1/projects/{project_id}/manuscript/author-edits";
-    let schema = "storyos.command.apply-author-edit.request.v2";
-    let create_project = registered_operations()
-        .map(|registered| registered.operation)
-        .find(|operation| operation.operation_id == CommandKind::CreateProject.as_str())
-        .unwrap();
+    let apply = operation(CommandKind::ApplyAuthorEdit);
+    let (schema_family, _version) = apply.request_schema.rsplit_once('.').unwrap();
+    let other_version = format!("{schema_family}.v0");
+    let other_path = format!("{}/x", apply.path);
 
     assert_eq!(
         [
-            project_command_kind("POST", path, schema),
-            project_command_kind("PUT", path, schema),
-            project_command_kind("POST", "/api/v1/projects/{project_id}", schema),
-            project_command_kind("POST", path, "storyos.command.apply-author-edit.request.v1"),
-            project_command_kind(
-                create_project.method.as_str(),
-                create_project.path,
-                create_project.request_schema,
-            ),
+            target(apply),
+            project_command_kind("GET", apply.path, apply.request_schema),
+            project_command_kind(apply.method.as_str(), &other_path, apply.request_schema),
+            project_command_kind(apply.method.as_str(), apply.path, &other_version),
+            target(operation(CommandKind::CreateProject)),
         ],
         [Some(CommandKind::ApplyAuthorEdit), None, None, None, None]
     );
