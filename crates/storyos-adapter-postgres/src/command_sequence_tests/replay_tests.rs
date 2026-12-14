@@ -8,6 +8,8 @@ use storyos_application::{
     CancelAgentRunInput, ChapterId, EditorSessionId, PauseAgentRunInput, VolumeId,
 };
 use storyos_contracts::CommandKind;
+
+use super::sequence_rows::SEQUENCE_KINDS;
 use storyos_core::{AssistanceAvailability, CreateChapterPlacement};
 use uuid::Uuid;
 
@@ -549,6 +551,10 @@ async fn every_outcome_replays_its_first_settlement_and_writes_only_its_profile_
             (CommandKind::AcceptProposal, structural_applied),
         ]
     );
+    // The cases have one block of each command of the common list, in its order.
+    let mut kinds: Vec<CommandKind> = observed.iter().map(|(kind, _)| *kind).collect();
+    kinds.dedup();
+    assert_eq!(kinds, SEQUENCE_KINDS);
     // The child Receipt and validation condition rows of each Acceptance outcome.
     assert_eq!(acceptance_records, vec![[1, 1], [1, 0], [1, 0], [1, 0]]);
     assert_eq!(rejection_records, vec![1; 4]);

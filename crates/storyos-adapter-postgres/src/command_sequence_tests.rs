@@ -31,6 +31,9 @@ mod steer_agent_run;
 #[path = "command_sequence_tests/background_run_tests.rs"]
 pub(crate) mod background_run;
 
+#[path = "command_sequence_tests/sequence_rows.rs"]
+mod sequence_rows;
+
 #[path = "command_sequence_tests/replay_tests.rs"]
 mod replay;
 

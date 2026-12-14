@@ -1,3 +1,4 @@
+use super::sequence_rows::sequence_rows;
 use std::marker::PhantomData;
 use storyos_contracts::CommandKind;
 
@@ -13,25 +14,10 @@ use crate::command_sequence::{
 use crate::shared_tests::create_volume_authority::{NamedEdit, named_edit_command};
 
 use crate::shared_tests::author_edit::AUTHOR_EDIT_TEST_LOCK;
-use crate::shared_tests::command_sequence_acceptance::{
-    accept_proposal_call, invalid_acceptance_call,
-};
-use crate::shared_tests::command_sequence_agent_run::{
-    cancel_agent_run_call, create_agent_run_call, pause_agent_run_call,
-};
-use crate::shared_tests::command_sequence_project_session::{
-    update_project_assistance_call, update_project_call,
-};
-use crate::shared_tests::command_sequence_proposal_decision::{
-    reject_proposal_operations_call, withdraw_proposal_call,
-};
+use crate::shared_tests::command_sequence_acceptance::invalid_acceptance_call;
+use crate::shared_tests::command_sequence_proposal_decision::reject_proposal_operations_call;
 use crate::shared_tests::command_sequence_rollback::{
     Failing, FailurePoint, UnchallengedKind, WrappedSpec,
-};
-use crate::shared_tests::command_sequence_steer_agent_run::steer_agent_run_call;
-use crate::shared_tests::command_sequence_structure::{
-    create_chapter_call, create_volume_call, delete_chapter_call, delete_volume_call,
-    set_current_chapter_call, update_chapter_call, update_volume_call,
 };
 use crate::shared_tests::command_sequence_support::{CommandCall, stores, two_chapter_writer};
 use crate::shared_tests::command_sequence_undo::{
@@ -165,70 +151,31 @@ async fn author_edit_declared_errors(
 async fn every_command_returns_its_declared_contention_and_missing_admission_errors() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
-    let observed = vec![
-        declared_errors(&store, &create_volume_call(&store, /*base*/ 0x9300).await).await,
-        declared_errors(&store, &update_volume_call(&store, /*base*/ 0x9310).await).await,
-        declared_errors(&store, &delete_volume_call(&store, /*base*/ 0x9320).await).await,
-        declared_errors(&store, &create_chapter_call(&store, /*base*/ 0x9330).await).await,
-        declared_errors(&store, &update_chapter_call(&store, /*base*/ 0x9340).await).await,
-        declared_errors(&store, &delete_chapter_call(&store, /*base*/ 0x9350).await).await,
-        declared_errors(&store, &update_project_call(&store, /*base*/ 0x9360).await).await,
-        declared_errors(
-            &store,
-            &set_current_chapter_call(&store, /*base*/ 0x9380).await,
-        )
-        .await,
-        declared_errors(
-            &store,
-            &update_project_assistance_call(&store, /*base*/ 0x9390).await,
-        )
-        .await,
-        declared_errors(
-            &store,
-            &reject_proposal_operations_call(&store, &admin, /*base*/ 0x93c0).await,
-        )
-        .await,
+    let mut observed = sequence_rows!(declared_errors(&store), &store, &admin;
+        create_volume: 0x9300, update_volume: 0x9310, delete_volume: 0x9320,
+        create_chapter: 0x9330, update_chapter: 0x9340, delete_chapter: 0x9350,
+        update_project: 0x9360, set_current_chapter: 0x9380,
+        update_project_assistance: 0x9390, update_project_instruction: 0x93a0,
+        delete_memory_entry: 0x93b0, reject_proposal_operations: 0x93c0,
+        withdraw_proposal: 0x9400, pause_agent_run: 0x9430, cancel_agent_run: 0x9440,
+        create_agent_run: 0x9450, steer_agent_run: 0x9460, accept_proposal: 0x9470,
+    );
+    observed.push(
         declared_errors(&store, &{
             let mut stale = reject_proposal_operations_call(&store, &admin, /*base*/ 0x93d0).await;
             stale.input.proposal_revision_id = Uuid::now_v7().to_string();
             stale
         })
         .await,
-        declared_errors(
-            &store,
-            &withdraw_proposal_call(&store, &admin, /*base*/ 0x9400).await,
-        )
-        .await,
-        declared_errors(
-            &store,
-            &pause_agent_run_call(&store, &admin, /*base*/ 0x9430).await,
-        )
-        .await,
-        declared_errors(
-            &store,
-            &cancel_agent_run_call(&store, &admin, /*base*/ 0x9440).await,
-        )
-        .await,
-        declared_errors(
-            &store,
-            &create_agent_run_call(&store, /*base*/ 0x9450).await,
-        )
-        .await,
-        declared_errors(
-            &store,
-            &steer_agent_run_call(&store, &admin, /*base*/ 0x9460).await,
-        )
-        .await,
-        declared_errors(
-            &store,
-            &accept_proposal_call(&store, &admin, /*base*/ 0x9470).await,
-        )
-        .await,
+    );
+    observed.push(
         declared_errors(
             &store,
             &invalid_acceptance_call(&store, &admin, /*base*/ 0x9480).await,
         )
         .await,
+    );
+    observed.push(
         declared_errors(
             &store,
             &undo_call(
@@ -240,8 +187,8 @@ async fn every_command_returns_its_declared_contention_and_missing_admission_err
             .await,
         )
         .await,
-        author_edit_declared_errors(&store, &admin, /*base*/ 0x8c10).await,
-    ];
+    );
+    observed.push(author_edit_declared_errors(&store, &admin, /*base*/ 0x8c10).await);
     let expected = [
         (CommandKind::CreateVolume, None, "invalid_challenge"),
         (CommandKind::UpdateVolume, None, "invalid_challenge"),
@@ -257,10 +204,11 @@ async fn every_command_returns_its_declared_contention_and_missing_admission_err
             "invalid_challenge",
         ),
         (
-            CommandKind::RejectProposalOperations,
+            CommandKind::UpdateProjectInstruction,
             None,
             "invalid_challenge",
         ),
+        (CommandKind::DeleteMemoryEntry, None, "invalid_challenge"),
         (
             CommandKind::RejectProposalOperations,
             None,
@@ -276,6 +224,11 @@ async fn every_command_returns_its_declared_contention_and_missing_admission_err
         ),
         (CommandKind::SteerAgentRun, None, "invalid_challenge"),
         (CommandKind::AcceptProposal, None, "invalid_challenge"),
+        (
+            CommandKind::RejectProposalOperations,
+            None,
+            "invalid_challenge",
+        ),
         (CommandKind::AcceptProposal, None, "invalid_challenge"),
         (
             CommandKind::UndoLatestAuthorAction,
