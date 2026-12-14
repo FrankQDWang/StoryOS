@@ -117,13 +117,18 @@ it("shows a withdrawn Proposal in no tab after the complete open Proposal list e
   const open = candidateFor(test.workspace);
   const server: { proposal: Proposal; list: OpenProposalListAnswer } = {
     proposal: open, list: { proposals: [open], completeness: "complete" } };
-  let listReads = 0;
-  let proposalReads = 0;
+  // The requests that started, and the answers whose body the display read (the client reads it with `text`).
+  let started = 0;
+  let answered = 0;
   const fetchImpl: typeof fetch = async (input, init) => {
-    const path = new URL(input instanceof Request ? input.url : input).pathname;
-    if (path.endsWith("/open-proposals")) listReads += 1;
-    else proposalReads += 1;
-    return proposalTransport(test.workspace, server.proposal, server.list).fetchImpl(input, init);
+    started += 1;
+    const response = await proposalTransport(test.workspace, server.proposal, server.list).fetchImpl(input, init);
+    const text = response.text.bind(response);
+    return Object.assign(response, { text: async () => {
+      const body = await text();
+      answered += 1;
+      return body;
+    } });
   };
   const locator = { proposalId: open.proposal_id, runId: open.source.run_id, decisionId: open.source.decision_id };
   const decoration = (host: HTMLElement) =>
@@ -137,15 +142,19 @@ it("shows a withdrawn Proposal in no tab after the complete open Proposal list e
     server.proposal = { ...open, closure: "withdrawn" };
     server.list = { proposals: [], completeness: "complete" };
     for (const locators of [[locator], []]) {
-      listReads = 0;
-      proposalReads = 0;
-      const tab = await renderTab(test.workspace, locators, fetchImpl);
+      let listed = false;
+      const tab = await renderTab(test.workspace, locators, fetchImpl, undefined,
+        { onSuggestionList: () => { listed = true; } });
       try {
-        await expect.poll(() => listReads).toBeGreaterThan(0);
-        await expect.poll(() => proposalReads).toBeGreaterThanOrEqual(locators.length);
-        await act(async () => { await new Promise((resolve) => setTimeout(resolve, 200)); });
-        expect({ locators: locators.length, shown: decoration(tab.host) !== null, failures: tab.failures })
-          .toEqual({ locators: locators.length, shown: false, failures: [] });
+        // `onSuggestionList` runs after the list and the checks; a dropped Proposal read can answer later (#2270).
+        await expect.poll(() => ({ listed, open: started - answered }), { timeout: 5000 })
+          .toEqual({ listed: true, open: 0 });
+        const requests = started;
+        // The handler of the last answer and the effects of its render run inside `act`.
+        await act(async () => { await new Promise((resolve) => { setTimeout(resolve, 0); }); });
+        expect({ locators: locators.length, shown: decoration(tab.host) !== null, failures: tab.failures,
+          requests: started, open: started - answered }).toEqual({ locators: locators.length, shown: false,
+          failures: [], requests, open: 0 });
       } finally { await tab.unmount(); }
     }
   });
