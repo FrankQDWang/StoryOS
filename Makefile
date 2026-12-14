@@ -35,7 +35,6 @@ CHECK_LANES = \
 	--postgres-shards build,package
 # The GitHub verify check runs only the make check-fast steps, and ADR 0070 keeps tooling self-tests out of it.
 CHECK_STEPS = $(CHECK_FAST_STEPS); \
-	python3 scripts/review-tests.py; \
 	python3 scripts/mutation-rows-tests.py; \
 	python3 scripts/verify-store-test-leads-tests.py; \
 	python3 scripts/verify-web-import-cycles-tests.py; \
@@ -43,7 +42,6 @@ CHECK_STEPS = $(CHECK_FAST_STEPS); \
 	python3 scripts/check-lanes.py $(CHECK_LANES)
 # make check-full runs the lanes of make check and the project-scope lanes in one run of the lane runner.
 CHECK_FULL_STEPS = $(CHECK_FAST_STEPS); \
-	python3 scripts/review-tests.py; \
 	python3 scripts/mutation-rows-tests.py; \
 	python3 scripts/verify-store-test-leads-tests.py; \
 	python3 scripts/verify-web-import-cycles-tests.py; \
@@ -95,9 +93,3 @@ verify-personal-instance:
 # The goal packages the release first, so commit the migration change before you run it.
 generate-persistence-catalog: release-package
 	scripts/dev-postgres.sh with env STORYOS_UPDATE_GENERATED=1 cargo test --locked -p storyos-adapter-postgres --all-features --lib -- --ignored --exact persistence_catalog_tests::the_committed_persistence_catalog_matches_the_activated_schema
-
-.PHONY: review
-# One Codex review round on a pull request (ADR 0070). WAIT is the seconds to wait for the GitHub verify check.
-WAIT ?= 1200
-review:
-	@python3 scripts/review.py --pr "$(PR)" --wait "$(WAIT)"

@@ -1,6 +1,6 @@
 # StoryOS coding standards
 
-Read this file before you change Rust code, a test, a generated artifact, or a contract. The Standards reviewer compares a diff with `AGENTS.md`, this file, the glossary (`GLOSSARY.md` and its area files under `docs/glossary/`), and ASD-STE100.
+Read this file before you change Rust code, a test, a generated artifact, or a contract. A reviewer compares a diff with `AGENTS.md`, this file, the glossary (`GLOSSARY.md` and its area files under `docs/glossary/`), and ASD-STE100.
 
 Put a new coding rule in this file and a new operating rule in `AGENTS.md`. These rules are complete in StoryOS. Use this file as their source, not a `.reference/` copy.
 
@@ -63,7 +63,7 @@ A uniform Rust style keeps boundaries, call sites, and reviews legible across th
 - A fake of an external destination (a model, a tool, or an embedding destination) refuses each request that the real destination refuses by a rule of a tracked contract. A fake that accepts such a request hides the defect from each test that uses it. This rule is about these fakes only.
 - A fake Server of a Web test serves only the exact requests that its test sends. An exact request has the method and the path with the Project and the target of the test. The fake records each other request and throws, and the test asserts that the record is empty. For its exact requests, the fake answers as its test needs, and it can keep a rule of the Server that its test is about. When a test is about one refusal, the fake gives that one answer for that exact request.
 - For the requests that its test sends, a rule that a fake Server keeps gives the answer of the Server. A wrong answer for such a request is a defect. A part of a fake that no request of its tests reaches is not a subject of a review. The absence of another rule of the Server in a fake is not a defect, and a review does not ask for it.
-- The fake Server rule applies to a new fake and to a fake whose routes a ticket changes. A finding about a fake that the ticket does not change is not blocking.
+- The fake Server rule applies to a new fake and to a fake whose routes a ticket changes. For a finding about a fake that the ticket does not change, the decision of the coordinator is not "fix".
 - A new or changed Web test uses a shared fake Server of `apps/web/test/browser-source/` when one serves the routes of the test. The test file does not make a second fake of those routes. When the shared fake does not have an answer that the test needs, add the answer to the shared fake. The pull request body gives the place in the contract or in the Server code that gives the answer.
 - When a ticket asks for a mutation row of a Web test, the pull request body has the output of `scripts/mutation-rows.py` for the head, and a row that a person made is not evidence.
 - In `storyos-adapter-postgres`, the first statement of each `#[ignore]` test of the lib target is `let _test_guard = ...AUTHOR_EDIT_TEST_LOCK.lock().await;`. Keep the guard to the end of the test. A damaged evidence test drops or disables a database check under this lock, so write it only in the lib target. `postgres_test_lock_tests.rs` checks this rule.
