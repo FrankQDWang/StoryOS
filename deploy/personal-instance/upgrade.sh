@@ -20,6 +20,7 @@ fi
 [ "$#" = 1 ] || fail "usage: upgrade.sh [--allow-open-runs] <archive>"
 
 # storyos.agent_runs forces Row Level Security, and only the Worker scope permits a read of each Run.
+# A waiting Run and a Run that the recovery paused are not open, because nothing continues them.
 open_runs() {
   (
     use_admin_connection
@@ -30,7 +31,9 @@ SET storyos.project_id = '';
 SET storyos.user_id = '';
 SELECT project_id || ' ' || run_id || ' ' || run_kind || ' ' || status
   FROM storyos.agent_runs
- WHERE status IN ('queued', 'claimed', 'waiting', 'paused') OR (status = 'cancelled' AND wakeup_pending)
+ WHERE status IN ('queued', 'claimed')
+    OR (status = 'paused' AND settlement->>'kind' IS DISTINCT FROM 'unknown_create_successor')
+    OR (status = 'cancelled' AND wakeup_pending)
  ORDER BY project_id, run_id;
 SQL
   )
@@ -47,8 +50,9 @@ report_open_runs() {
   return 1
 }
 
-stop_message="Wait for each Run to end or cancel it, and run the upgrade again. --allow-open-runs continues, and the new \
-package refuses each of these Runs whose Model Registration it removed"
+stop_message="Wait for each Run to end, or stop it in the panel, and run the upgrade again. A paused Run continues \
+with a message of the author or stops there. --allow-open-runs continues, and the new package refuses each of these \
+Runs whose Model Registration it removed"
 runs=$(open_runs) || fail "the read of the open Runs failed, so the upgrade changed nothing"
 if ! report_open_runs "$runs" && [ "$allow_open_runs" = 0 ]; then
   fail "the upgrade changed nothing, because a Run is open. $stop_message"

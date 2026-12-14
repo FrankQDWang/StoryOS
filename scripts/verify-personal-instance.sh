@@ -422,13 +422,16 @@ curl -fsS -o /dev/null http://127.0.0.1:3000/api/v1/protocol || fail "the new pa
 # Runs the SQL of the standard input as the login $1 with the password $2.
 login_sql() { PGPASSWORD=$2 psql -X -q -At -v ON_ERROR_STOP=1 -h 127.0.0.1 -d postgres -U "$1"; }
 superuser_sql() { login_sql postgres "$(cat /etc/storyos/secrets/database-admin-password)"; }
-# Prints the SQL that inserts the Run $1 with the status $2 and wakeup_pending $3. The replica role skips foreign keys.
+# Prints the SQL that inserts the Run $1 with the status $2, wakeup_pending $3, and the settlement kind $4 (or none).
+# The replica role skips the foreign keys.
 run_sql() {
+  settlement=NULL
+  [ -z "${4:-}" ] || settlement="jsonb_build_object('kind', '$4')"
   printf '%s\n' "SET session_replication_role = replica;" \
     "INSERT INTO storyos.agent_runs (owner_user_id, project_id, run_id, project_agent_id, grant_id,
-       project_model_use_binding_revision, status, model_registration_revision, run_kind, wakeup_pending)
+       project_model_use_binding_revision, status, model_registration_revision, run_kind, wakeup_pending, settlement)
      VALUES (gen_random_uuid(), gen_random_uuid(), '$1', gen_random_uuid(), gen_random_uuid(), gen_random_uuid(),
-       '$2', gen_random_uuid(), 'memory_capture', $3);"
+       '$2', gen_random_uuid(), 'memory_capture', $3, $settlement);"
 }
 wakeup_pending=true
 no_wakeup_pending=false
@@ -444,6 +447,8 @@ cancelling_run=018f0000-0000-7001-8000-0000002271a2
 cancelled_run=018f0000-0000-7001-8000-0000002271a3
 completed_run=018f0000-0000-7001-8000-0000002271a4
 late_run=018f0000-0000-7001-8000-0000002271a5
+waiting_run=018f0000-0000-7001-8000-0000002271a6
+recovery_paused_run=018f0000-0000-7001-8000-0000002271a7
 storage_package guarded 'echo STORYOS_STORAGE_ACTIVATION=Active'
 guarded=/tmp/guarded/storyos-linux-x86_64-guarded.tar.gz
 
@@ -462,8 +467,10 @@ printf '%s\n' "$check_password" > /tmp/check-etc/secrets/database-admin-password
   run_sql "$cancelling_run" cancelled "$wakeup_pending"
   run_sql "$cancelled_run" cancelled "$no_wakeup_pending"
   run_sql "$completed_run" completed "$wakeup_pending"
+  run_sql "$waiting_run" waiting "$no_wakeup_pending" outcome_unknown
+  run_sql "$recovery_paused_run" paused "$no_wakeup_pending" unknown_create_successor
 } | superuser_sql
-[ "$(echo 'SELECT count(*) FROM storyos.agent_runs;' | superuser_sql)" -ge 4 ] || fail "the Runs of the step are absent"
+[ "$(echo 'SELECT count(*) FROM storyos.agent_runs;' | superuser_sql)" -ge 6 ] || fail "the Runs of the step are absent"
 [ "$(echo 'SELECT count(*) FROM storyos.agent_runs;' | login_sql storyos_check_admin "$check_password")" = 0 ] \
   || fail "Row Level Security does not limit the check login, so the step cannot find a read that it hides"
 before=$(server_pid)
@@ -472,7 +479,8 @@ run 1 env STORYOS_ETC=/tmp/check-etc sh "$deploy/upgrade.sh" "$guarded"
 grep -q "^[0-9a-f-]* $paused_run memory_capture paused$" /tmp/last || fail "upgrade.sh did not print the paused Run"
 grep -q "^[0-9a-f-]* $cancelling_run memory_capture cancelled$" /tmp/last \
   || fail "upgrade.sh did not print the cancelled Run with a cancellation duty"
-! grep -q -e "$cancelled_run" -e "$completed_run" /tmp/last || fail "upgrade.sh printed a Run that is not open"
+! grep -q -e "$cancelled_run" -e "$completed_run" -e "$waiting_run" -e "$recovery_paused_run" /tmp/last \
+  || fail "upgrade.sh printed a Run that is not open"
 grep -q 'the upgrade changed nothing, because a Run is open' /tmp/last || fail "upgrade.sh gave no reason"
 [ ! -e /opt/storyos/releases/guarded ] || fail "upgrade.sh with an open Run installed the package"
 [ "$(server_pid)" = "$before" ] || fail "upgrade.sh with an open Run stopped the Server"
