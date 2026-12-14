@@ -150,7 +150,7 @@ pub(crate) async fn record_original_result(
         observation,
         run,
         ResponseInputs {
-            step_snapshot: &payload,
+            attempt_payload: &payload,
             declared: &declared,
             probe: crate::agent_run_tool_probe::is_probe(&payload),
         },
@@ -318,7 +318,7 @@ pub(crate) async fn record_late_result(
         observation,
         run,
         ResponseInputs {
-            step_snapshot: &row.payload,
+            attempt_payload: &row.payload,
             declared: &declared,
             probe: crate::agent_run_tool_probe::is_probe(&row.payload),
         },

@@ -262,7 +262,7 @@ pub(crate) async fn record(
                 client,
                 claim,
                 crate::agent_run_response_decision::ResponseInputs {
-                    step_snapshot: &row.payload,
+                    attempt_payload: &row.payload,
                     declared: &declared,
                     probe,
                 },

@@ -76,7 +76,7 @@ pub(crate) async fn record_create(
         client,
         claim,
         ResponseInputs {
-            step_snapshot: &retained,
+            attempt_payload: &retained,
             declared: &declared,
             probe,
         },

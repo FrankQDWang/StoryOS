@@ -7,8 +7,10 @@ use storyos_core::{AgentDecisionOutcome, DeclaredLocation, validate_agent_decisi
 /// The facts of one path that decide a response.
 pub(crate) struct ResponseInputs<'a> {
     /// The Attempt payload whose Step Snapshot pinned the Tool Exposure of the request.
-    pub step_snapshot: &'a serde_json::Value,
-    /// The targets that the Create of the request declared.
+    pub attempt_payload: &'a serde_json::Value,
+    /// The targets that a `propose_edit` call can change: the declared targets of the request
+    /// for the Create and the successor, and the admitted Proposal targets of the Chapter of the
+    /// Run for a retrieval.
     pub declared: &'a [DeclaredLocation],
     /// A Tool qualification probe makes no Agent Decision (ADR 0049).
     pub probe: bool,
@@ -35,7 +37,8 @@ pub(crate) async fn decide_response(
         });
     }
     let batch =
-        crate::agent_run_tool_call::validate_batch(client, inputs.step_snapshot, response).await?;
+        crate::agent_run_tool_call::validate_batch(client, inputs.attempt_payload, response)
+            .await?;
     let batch =
         crate::agent_run_propose_edit::screen(client, claim, inputs.declared, response, batch)
             .await?;
