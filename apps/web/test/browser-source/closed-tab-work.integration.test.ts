@@ -274,8 +274,10 @@ it("retains nothing of a partition whose Session another open tab has, and retai
       stored: [[["closed", "Base!?"]]] });
   });
 
-// Row 18: the read of the partitions throws after the load took the lock of the closed Session.
-it("ends the lock of each partition that it examined when the retain throws, and the next load retains it", async () => {
+// Row 18: the read of the partitions throws after the retain took the lock of the closed Session. The open of a load
+// ends the earlier locks of the page at its end (`releaseEarlierEditorSessions`), so the direct call shows the end of
+// the lock of the retain itself.
+it("ends the lock of each partition that it examined when the retain throws, and the load opens", async () => {
   await closedTab("records");
   const transaction = IDBDatabase.prototype.transaction;
   vi.spyOn(IDBDatabase.prototype, "transaction").mockImplementation(function (this: IDBDatabase,
@@ -283,14 +285,18 @@ it("ends the lock of each partition that it examined when the retain throws, and
     if (JSON.stringify(args[0]) === JSON.stringify(["partitions", "metadata"])) throw new Error("The read failed");
     return transaction.apply(this, args);
   });
-  const failed = await newTab();
+  const journal = await requestResult(indexedDB.open(scenario.journalName)) as IDBDatabase;
+  const thrown = await retainClosedTabWork(journal, crypto, scenario.profile.max_json_string_utf8_bytes)
+    .then(() => "none", (error: Error) => error.message);
+  journal.close();
   const held = (await navigator.locks.query()).held?.map((lock) => lock.name);
+  const failed = await newTab();
   vi.restoreAllMocks();
 
   const later = await newTab();
 
-  expect({ failed, held, later }).toEqual({ failed: { requests: opened, recovery: [] }, held: [],
-    later: { requests: opened, recovery: ["Base!?"] } });
+  expect({ thrown, held, failed, later }).toEqual({ thrown: "The read failed", held: [],
+    failed: { requests: opened, recovery: [] }, later: { requests: opened, recovery: ["Base!?"] } });
 });
 
 // Row 13: two loads of this page examine the partitions at the same time.

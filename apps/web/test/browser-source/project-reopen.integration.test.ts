@@ -2178,10 +2178,10 @@ it.each([
   const server = fakeServer({ reads, commands: [SESSION_CREATE, command], proposals: true, acceptance: "applied",
     other: true, statistics: true });
   const workspace = await openWorkspace(server);
-  // The open has 14 requests and 22 Journal transactions. A transaction of the open after the mark `from` would come
-  // into the count of the action (#2139).
+  // The open has 14 requests and 23 Journal transactions, with the read of the partitions of closed tabs (#2261). A
+  // transaction of the open after the mark `from` would come into the count of the action (#2139).
   await server.requestsEnded(14);
-  await journalTransactionsEnded(0, 22);
+  await journalTransactionsEnded(0, 23);
   const control = () => workspace.root.querySelector<HTMLButtonElement>(
     `.block-proposal[data-proposal-id="${PROPOSAL.proposal_id}"] button[data-proposal-${button}]`);
   await expect.poll(() => control()?.disabled).toBe(false);
@@ -2199,7 +2199,7 @@ it.each([
   await expect.poll(() => screenState(workspace.root)).toEqual(expected);
   expect({ open: from, screen: screenState(workspace.root), requests: server.log.started.length - from.requests,
     transactions: transactions && journalTransactions.length - from.transactions, unexpected: server.log.unexpected })
-    .toEqual({ open: { requests: 14, transactions: 22 }, screen: expected, requests, transactions, unexpected: [] });
+    .toEqual({ open: { requests: 14, transactions: 23 }, screen: expected, requests, transactions, unexpected: [] });
 });
 
 /** The number of tree reads and statistics reads from the request `from`. */
