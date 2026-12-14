@@ -2,9 +2,9 @@
 // follower group of the wait goes to the Server after the first group applied, and the Server gives `no_effect`.
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
-import { readJournalSnapshot } from "../../src/local-edit-journal.ts";
+import { readJournalSnapshot, rebuildPendingProjection, validateJournalSnapshot } from "../../src/local-edit-journal.ts";
 import { applyTrustedInput } from "../support/browser-command-client.ts";
-import { openWorkspace, useArrivalWorkspace } from "./chapter-arrival-harness.ts";
+import { CHAPTER_B, openWorkspace, useArrivalWorkspace } from "./chapter-arrival-harness.ts";
 import { CHAPTER } from "./scenario.ts";
 
 useArrivalWorkspace();
@@ -106,6 +106,19 @@ it("gives a no_effect follower the text of the result of the group that it follo
     });
     expect(firstReceipt!.resulting_heads).not.toEqual(chain.checkpoint_ref.source_heads);
   }, 60_000);
+
+it("resolves a no_effect follower group by its checkpoint while the projection base is another Chapter", async () => {
+  const workspace = await waitInput([{ text: "x", removed: true }]);
+  const current = workspace.workspace();
+  const read = await validateJournalSnapshot(current, await readJournalSnapshot(current));
+  // A Proposal location of another Chapter writes a new base to the same partition, so the records stay.
+  const other = { ...current, session: { ...current.session, base_snapshot: { ...current.session.base_snapshot,
+    snapshot_id: "018f0000-0000-7001-8000-000000000c0c", chapter_id: CHAPTER_B,
+    target_refs: [`manuscript:${CHAPTER_B}`] } } };
+  const projection = await rebuildPendingProjection(other, read);
+
+  expect([projection.save_state, projection.unsettled_intent_count]).toEqual(["saved", 0]);
+}, 60_000);
 
 // Each sequence of batches during the wait ends with a saved tab that accepts input, also after a reload. The later
 // sequences come from the review of PR 2244.

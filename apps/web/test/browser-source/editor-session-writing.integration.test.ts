@@ -1,6 +1,7 @@
 import { expect, it } from "vitest";
 
 import { digestApplyAuthorEdit } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
+import { freezeOneIntentSubmission } from "../../src/author-edit-submission.ts";
 import { createEditorSessionWritingController } from "../../src/editor-session-writing.ts";
 import type { CandidateSelectionEdit } from "../../src/local-edit-journal.ts";
 import { readJournalSnapshot, rebuildPendingProjection, validateJournalSnapshot } from "../../src/local-edit-journal.ts";
@@ -192,28 +193,78 @@ it("sends the Proposal heads of a rebound candidate edit in sorted order", async
   }
 });
 
-it("counts no settled candidate record that followed a group while another Chapter is open", async () => {
+it.each([["revised its Proposal", "saved", 0], ["is conflicted", "saving", 1]] as const)(
+  "counts a candidate follower group that %s by its settlement while the projection base is another Chapter",
+  async (_effect, state, count) => {
+    const session = await openWriting();
+    try {
+      session.writing.capture(candidateEdit(FIRST_REVISION, "Candidate", "!"), "typing");
+      await session.waitTimer(250);
+      session.fire(250);
+      await session.sentCount(1);
+      session.tick(10);
+      session.writing.capture(candidateEdit(FIRST_REVISION, "Candidate!", " More"), "typing");
+      await session.reply((request, init) => revisedResponse(request, init, SECOND_REVISION, "1"));
+      await session.waitTimer(250);
+      session.fire(250);
+      await session.sentCount(2);
+      await session.reply((request, init) => count === 0
+        ? revisedResponse(request, init, THIRD_REVISION, "2") : conflictedResponse(request, init));
+      await session.writing.whenIdle();
+      const base = session.workspace.session.base_snapshot;
+      const chapter = "018f0000-0000-7001-8000-000000000c0b";
+      const other = { ...session.workspace, session: { ...session.workspace.session, base_snapshot: { ...base,
+        snapshot_id: "018f0000-0000-7001-8000-000000000c0c", chapter_id: chapter, target_refs: [`manuscript:${chapter}`] } } };
+      const read = await validateJournalSnapshot(session.workspace, await readJournalSnapshot(session.workspace));
+      // A Proposal location of another Chapter writes a new base to the same partition, so the records stay.
+      const projection = await rebuildPendingProjection(other, read);
+      expect([projection.save_state, projection.unsettled_intent_count]).toEqual([state, count]);
+    } finally {
+      await session.close();
+    }
+  });
+
+it("reads a stored group whose Proposal heads an earlier client froze in another order, and changes no byte", async () => {
+  const otherHead = "018f0000-0000-7001-8000-000000000c08";
+  const second = "018f0000-0000-7001-8000-000000000c09";
+  const edit = (text: string, prior: string) => ({ ...candidateEdit(FIRST_REVISION, prior, text),
+    expectedProposalHeads: [FIRST_REVISION, otherHead] });
   const session = await openWriting();
   try {
-    session.writing.capture(candidateEdit(FIRST_REVISION, "Candidate", "!"), "typing");
+    session.writing.capture(edit("!", "Candidate"), "typing");
     await session.waitTimer(250);
     session.fire(250);
     await session.sentCount(1);
     session.tick(10);
-    session.writing.capture(candidateEdit(FIRST_REVISION, "Candidate!", " More"), "typing");
-    await session.reply((request, init) => revisedResponse(request, init, SECOND_REVISION, "1"));
+    session.writing.capture(edit(" More", "Candidate!"), "typing");
+    await session.reply((request, init) => revisedResponse(request, init, second, "1"));
     await session.waitTimer(250);
     session.fire(250);
     await session.sentCount(2);
-    await session.reply((request, init) => revisedResponse(request, init, THIRD_REVISION, "2"));
-    await session.writing.whenIdle();
-    const base = session.workspace.session.base_snapshot;
-    const chapter = "018f0000-0000-7001-8000-000000000c0b";
-    const other = { ...session.workspace, session: { ...session.workspace.session, base_snapshot: { ...base,
-      snapshot_id: "018f0000-0000-7001-8000-000000000c0c", chapter_id: chapter, target_refs: [`manuscript:${chapter}`] } } };
-    const read = await validateJournalSnapshot(session.workspace, await readJournalSnapshot(session.workspace));
-    expect([session.writing.snapshot().projection, await rebuildPendingProjection(other, read)].map((projection) =>
-      [projection.save_state, projection.unsettled_intent_count])).toEqual([["saved", 0], ["saved", 0]]);
+    session.writing.close();
+    // The rebinding of an earlier client put the successor in the place of the old head.
+    const database = session.workspace.database;
+    const groups = await new Promise<Record<string, unknown>[]>((resolve) => {
+      const request = database.transaction("submission_groups").objectStore("submission_groups").getAll();
+      request.onsuccess = () => resolve(request.result as Record<string, unknown>[]);
+    });
+    const open = groups.find((group) => (group.settlement as { kind: string }).kind === "unsettled")!;
+    const body = { ...(open.frozen_request_body as Record<string, unknown>),
+      expected_proposal_head_revision_ids: [second, otherHead] };
+    const stored = { ...open, frozen_request_body: body,
+      frozen_request_digest: await digestApplyAuthorEdit(body as never, crypto) };
+    await new Promise<void>((resolve, reject) => {
+      const transaction = database.transaction("submission_groups", "readwrite");
+      transaction.objectStore("submission_groups").put(stored);
+      transaction.oncomplete = () => resolve();
+      transaction.onerror = () => reject(transaction.error);
+    });
+    await validateJournalSnapshot(session.workspace, await readJournalSnapshot(session.workspace));
+    const frozen = await freezeOneIntentSubmission(session.workspace, crypto);
+    const after = (await readJournalSnapshot(session.workspace)).groups
+      .find((group) => group.journal_submission_group_id === open.journal_submission_group_id);
+    expect({ frozen: frozen.journal_submission_group_id, same: JSON.stringify(after) === JSON.stringify(stored) })
+      .toEqual({ frozen: open.journal_submission_group_id, same: true });
   } finally {
     await session.close();
   }
