@@ -1,7 +1,7 @@
 import type { JournalPartition } from "./editor-types.ts";
 import { holdsEditorSessionLock, lockSessionForScan } from "./editor-session-lock.ts";
 import { requestResult, transactionResult } from "./indexed-db-request.ts";
-import { examinePartition, version5SessionIds } from "./journal-version-5-upgrade.ts";
+import { examinePartition, sessionTransferTarget, version5SessionIds } from "./journal-version-5-upgrade.ts";
 import {
   earlierJournalKey, partitionMarkKey, partitionSeenKey, recoveryPrefix, type EarlierJournalText,
 } from "./local-recovery-record.ts";
@@ -19,7 +19,6 @@ const MARK_PREFIX = partitionMarkKey("");
 /** Puts the text of each partition of a closed tab in local recovery one time, and sends none of it (ADR 0122). */
 export async function retainClosedTabWork(database: IDBDatabase, cryptoImpl: Crypto,
   maxJsonStringUtf8Bytes: number): Promise<void> {
-  if (globalThis.navigator?.locks === undefined) return;
   const read = database.transaction(["partitions", "metadata"], "readonly");
   const [partitions, marked, version5] = await Promise.all([
     requestResult(read.objectStore("partitions").getAll()) as Promise<JournalPartition[]>,
@@ -122,21 +121,19 @@ export async function endSessionCopy(database: IDBDatabase, storedPartitionId: s
 }
 
 /**
- * The Session that a stored Session left for (`endSessionCopy`), from the partitions of `partitionPrefix`. It is
- * "unavailable" when that Session has a mark, so the load has no stored Session.
+ * The Session that a load of the stored Session `editorSessionId` goes on in, in one read: the target of a transfer of
+ * the version 5 rows (`recordSessionTransfer`), or the Session that a partition of `partitionPrefix` left for
+ * (`endSessionCopy`). It is "unavailable" when that Session has a mark, so the load has no stored Session.
  */
-export async function leftForSession(database: IDBDatabase, partitionPrefix: string)
+export async function sessionAfter(database: IDBDatabase, editorSessionId: string, partitionPrefix: string)
   : Promise<string | "unavailable" | undefined> {
-  const transaction = database.transaction(["partitions", "metadata"], "readonly");
-  const partitions = await requestResult(transaction.objectStore("partitions")
-    .getAllKeys(IDBKeyRange.bound(partitionPrefix, `${partitionPrefix}\uffff`)));
-  const metadata = transaction.objectStore("metadata");
-  for (const partitionId of partitions) {
-    const mark = await requestResult(metadata.get(partitionMarkKey(String(partitionId)))) as
-      { value: PartitionMark } | undefined;
-    if (mark?.value.by !== "left") continue;
-    const target = await requestResult(metadata.getKey(partitionMarkKey(mark.value.to.journal_partition_id)));
-    return target === undefined ? mark.value.to.editor_session_id : "unavailable";
-  }
-  return undefined;
+  const metadata = database.transaction("metadata", "readonly").objectStore("metadata");
+  const marks = requestResult(metadata.getAll(IDBKeyRange.bound(partitionMarkKey(partitionPrefix),
+    `${partitionMarkKey(partitionPrefix)}\uffff`))) as Promise<{ value: PartitionMark }[]>;
+  const transfer = await sessionTransferTarget(metadata, editorSessionId);
+  if (transfer !== undefined) return transfer;
+  const left = (await marks).find((mark) => mark.value.by === "left")?.value;
+  if (left?.by !== "left") return undefined;
+  const target = await requestResult(metadata.getKey(partitionMarkKey(left.to.journal_partition_id)));
+  return target === undefined ? left.to.editor_session_id : "unavailable";
 }

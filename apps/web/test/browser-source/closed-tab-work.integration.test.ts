@@ -398,13 +398,17 @@ it.each([
       return transaction.apply(this, args);
     });
   }],
-  ["after the copy and before the mark", () => {
-    const put = IDBObjectStore.prototype.put;
-    vi.spyOn(IDBObjectStore.prototype, "put").mockImplementation(function (this: IDBObjectStore,
-      ...args: Parameters<IDBObjectStore["put"]>) {
-      const row = args[0] as { key?: unknown; value?: { by?: unknown } };
-      if (row.key === partitionMarkKey(CLOSED) && row.value?.by === "left") throw new Error("The page stopped");
-      return put.apply(this, args);
+  // The stop aborts the transaction of the mark `left` at the removal of the mark `copying`. One transaction keeps
+  // the stored Session with no mark; two would leave the stored Session and keep the copy from each scan.
+  ["in the transaction of the mark", () => {
+    const remove = IDBObjectStore.prototype.delete;
+    vi.spyOn(IDBObjectStore.prototype, "delete").mockImplementation(function (this: IDBObjectStore,
+      ...args: Parameters<IDBObjectStore["delete"]>) {
+      if (args[0] === partitionMarkKey(partitionOf(NEW_SESSION))) {
+        this.transaction.abort();
+        throw new Error("The page stopped");
+      }
+      return remove.apply(this, args);
     });
   }],
 ] as const)("copies again from the stored Session when the copy stops %s", async (_name, stop) => {

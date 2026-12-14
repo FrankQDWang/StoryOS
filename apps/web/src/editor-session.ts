@@ -43,13 +43,13 @@ import {
   holdsEditorSessionLock, lockEditorSession, lockStoredEditorSession, releaseEarlierEditorSessions, releaseEditorSession,
 } from "./editor-session-lock.ts";
 import {
-  endSessionCopy, leftForSession, partitionHasDecisionWork, retainClosedTabWork, undoScan, type PartitionMark,
+  endSessionCopy, partitionHasDecisionWork, retainClosedTabWork, sessionAfter, undoScan, type PartitionMark,
 } from "./closed-tab-work.ts";
 import { partitionMarkKey, partitionSeenKey } from "./local-recovery-record.ts";
 import { groupNeverSent } from "./protected-transport-capsule.ts";
 import {
   claimVersion5Session, freezeUnsentVersion5Groups, listedVersion5Session, recordSessionTransfer,
-  releaseVersion5Session, retainVersion5PartitionText, sessionTransferTarget, upgradeVersion5Journal,
+  releaseVersion5Session, retainVersion5PartitionText, upgradeVersion5Journal,
   type Version5Session,
 } from "./journal-version-5-upgrade.ts";
 import { announceProjectDeleted, isProjectDeleted } from "./project-deleted.ts";
@@ -403,8 +403,8 @@ export function startEditorWorkspace(options: EditorWorkspaceOptions): EditorWor
       // A stored Session whose text an earlier open copied to a later Session goes on in that Session: a Session of
       // version 5 rows (#1965), or a Session that a page left and then stopped before it stored the later Session. A
       // later Session that a scan examined is "unavailable", and the load has no stored Session (ADR 0122).
-      const next = async (editorSessionId: string) => await sessionTransferTarget(database!, editorSessionId)
-        ?? leftForSession(database!, `${scope.owner_user_id}:${scope.project_id}:${editorSessionId}:`);
+      const next = (editorSessionId: string) => sessionAfter(database!, editorSessionId,
+        `${scope.owner_user_id}:${scope.project_id}:${editorSessionId}:`);
       for (let target = active ? await next(active) : undefined; target !== undefined;
         target = active ? await next(active) : undefined) {
         loaded = target !== "unavailable" && !holdsEditorSessionLock(target);

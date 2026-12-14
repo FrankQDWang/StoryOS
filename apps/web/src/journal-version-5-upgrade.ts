@@ -229,10 +229,10 @@ export async function recordSessionTransfer(database: IDBDatabase, from: string,
 }
 
 /** The Editor Session that got the text of the Session `editorSessionId` (`recordSessionTransfer`), if one did. */
-export async function sessionTransferTarget(database: IDBDatabase, editorSessionId: string)
+export async function sessionTransferTarget(metadata: IDBObjectStore, editorSessionId: string)
   : Promise<string | undefined> {
-  const row = await requestResult(database.transaction("metadata", "readonly").objectStore("metadata")
-    .get(`${TRANSFER_PREFIX}${editorSessionId}`)) as { value?: { editor_session_id?: unknown } } | undefined;
+  const row = await requestResult(metadata.get(`${TRANSFER_PREFIX}${editorSessionId}`)) as
+    { value?: { editor_session_id?: unknown } } | undefined;
   const target = row?.value?.editor_session_id;
   return typeof target === "string" ? target : undefined;
 }
