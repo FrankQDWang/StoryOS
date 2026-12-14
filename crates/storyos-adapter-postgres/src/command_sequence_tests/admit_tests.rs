@@ -387,11 +387,7 @@ async fn writes_no_row<E: ExportInput>(base: u16) {
         Uuid::now_v7(),
     );
     run_without_foreign_keys(&admin, &conflicting).await;
-    let failed = failing
-        .input
-        .admit(&store, &failing.envelope)
-        .await
-        .map_err(SequenceError::sequence);
+    let failed = failing.input.admit(&store, &failing.envelope).await;
     run_without_foreign_keys(
         &admin,
         &format!(
@@ -400,6 +396,7 @@ async fn writes_no_row<E: ExportInput>(base: u16) {
         ),
     )
     .await;
+    let failed = failed.map_err(SequenceError::sequence);
     let failed_rows = admitted_rows(&admin, &failing).await;
     let after_failure = export(&store, &failing).await.unwrap();
     settle(&store, &failing, &after_failure).await;
