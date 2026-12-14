@@ -1,6 +1,6 @@
 # Keep Challenge Wait Input in the Local Edit Journal as Records That Follow an Unsettled Group
 
-The Local Edit Journal had at most one unsettled submission group, so input during a Challenge wait after `429` stayed in the in-memory submission queue, and a reload, a crash, or the queue bound lost it. Input during the wait or during an unknown outcome now enters the Journal at once as records that follow the unsettled group, except a structured edit with Proposal Heads, which still waits in memory, and each run of these records starts its own payload chain and submits only after the group before it settles. Thus the input in the Journal survives a reload, and collection and prefix retirement still take one group at a time.
+The Local Edit Journal had at most one unsettled submission group, so input during a Challenge wait after `429` stayed in the in-memory submission queue, and a reload, a crash, or the queue bound lost it. Input during the request of the group, during the wait, or during an unknown outcome, also in a Proposal candidate, now enters the Journal at once as records that follow the unsettled group, and each run of these records starts its own payload chain and submits only after the group before it settles. Thus the input in the Journal survives a reload, and collection and prefix retirement still take one group at a time.
 
 ## Considered options
 

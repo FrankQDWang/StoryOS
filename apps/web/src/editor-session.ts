@@ -535,7 +535,8 @@ export async function acceptedProjectState(state: ProjectReadyState, accepted: A
     const session = await validateSession(sessionWithState(editor.session, served), state.project.project_scope,
       chapter, profile, editor.cryptoImpl);
     const workspace: EditorWorkspace = { database: editor.database, partition: editor.partition, session,
-      cryptoImpl: editor.cryptoImpl, maxJsonStringUtf8Bytes: editor.maxJsonStringUtf8Bytes };
+      cryptoImpl: editor.cryptoImpl, maxJsonStringUtf8Bytes: editor.maxJsonStringUtf8Bytes,
+      ...(editor.listedChapters === undefined ? {} : { listedChapters: editor.listedChapters }) };
     // The Acceptance starts only with saved input, and the editor takes no input while it runs. The write compares
     // the active base of the Journal in its transaction, so a later base of the Journal stays.
     const transaction = workspace.database.transaction("metadata", "readwrite");

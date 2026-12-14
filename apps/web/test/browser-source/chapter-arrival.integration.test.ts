@@ -5,6 +5,7 @@ import { CHAPTER_SWITCH_WAITING_SENTENCE } from "../../src/chapter-navigation.ts
 import { applyImeComposition, applyTrustedInput, updateClipboardPermission } from "../support/browser-command-client.ts";
 import { beginInlineChapterCreation, beginTreeAction } from "../support/inline-chapter-creation.ts";
 import { focusManuscriptEnd, manuscriptBody } from "../support/manuscript-surface.ts";
+import { holdJournalStore } from "./local-edit-journal-append-fixture.ts";
 import { CHAPTER, OWNER, PROJECT, REVISION, SESSION, createAppliedActivityEvent, createBrowserScenario } from "./scenario.ts";
 import {
   CHAPTER_B, CHAPTER_C, CHAPTER_D, P, READ_B, READ_C, CHALLENGE, SWITCH, AUTHOR_EDITS, ACTIVITY, SESSION_READ, UNDO,
@@ -2071,6 +2072,26 @@ it("asks before the tab unloads while Arrival Input exists, and does not ask wit
     ...SAVE_B);
   expect({ opened, arriving, typed, handOver, saved: leavePrompt() })
     .toEqual({ opened: false, arriving: false, typed: true, handOver: true, saved: false });
+});
+
+// The hold of the `intents` store stops each Journal append before its end.
+it("asks before the tab unloads while the Journal append of a captured input did not end, and not after it", async () => {
+  const workspace = await openWorkspace();
+  workspace.stopIdle();
+  const opened = leavePrompt();
+  const hold = await holdJournalStore(workspace.journal, "intents");
+  let appending: boolean;
+  let heldRecords: number | undefined;
+  try {
+    await workspace.typeAtEnd("?");
+    appending = leavePrompt();
+    heldRecords = hold.count();
+  } finally {
+    await hold.release();
+  }
+  await expect.poll(async () => (await journalRecords(workspace.journal)).intents?.length).toBe(1);
+  await expect.poll(leavePrompt).toBe(false);
+  expect({ opened, appending, heldRecords }).toEqual({ opened: false, appending: true, heldRecords: 0 });
 });
 
 it.each([
