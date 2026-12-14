@@ -357,7 +357,7 @@ export async function verifyProductionProseRequest(context: BrowserContext, scen
         return;
       }
       candidatePosts += 1;
-      candidateRequest = route.request().postDataJSON() as ApplyAuthorEditRequest;
+      candidateRequest ??= route.request().postDataJSON() as ApplyAuthorEditRequest;
       const response = await route.fetch();
       assert.equal(response.status(), 200);
       noteCandidatePosted();
@@ -365,7 +365,8 @@ export async function verifyProductionProseRequest(context: BrowserContext, scen
       await route.abort("failed");
       noteCandidateResponseDone();
     });
-    // Before the reload, the outcome stays unknown, so the held input stays in memory and the reload removes it.
+    // Before the reload, the outcome stays unknown. The input during the request follows the group in the Journal,
+    // so the reload keeps it and sends it after the group settles.
     const outcomeRoute = (url: URL) => url.pathname.includes("/manuscript/author-edit-outcomes/");
     await page.route(outcomeRoute, () => new Promise<void>(() => {}));
     const revisedText = `${firstProposal.candidate_text} Keep this line.`;
@@ -391,7 +392,7 @@ export async function verifyProductionProseRequest(context: BrowserContext, scen
         selection?.removeAllRanges();
         selection?.addRange(range);
       });
-      // The controller holds input in the same candidate while its edit is in progress (ADR 0046).
+      // The author types in the same candidate while its edit is in progress.
       await page.keyboard.insertText(" This must wait.");
       assert.equal(await candidateText.textContent(), `${revisedText} This must wait.`);
     } finally {
@@ -401,7 +402,7 @@ export async function verifyProductionProseRequest(context: BrowserContext, scen
     await page.unroute(outcomeRoute);
     await page.reload();
     await page.locator('[data-save-state="saved"][data-unsettled-intent-count="0"]').waitFor();
-    assert.equal(candidatePosts, 1, "candidate recovery must reuse the frozen command");
+    assert.equal(candidatePosts, 2, "candidate recovery must reuse the frozen command and send the follower once");
     assert.deepEqual(candidateRequest?.proposal_target, {
       proposal_id: firstProposalId,
       operation_id: firstProposal.operations.find((operation) =>
@@ -415,7 +416,7 @@ export async function verifyProductionProseRequest(context: BrowserContext, scen
     assert.equal(candidateRequest?.author_edit_units[0]?.normalized_primitives[0]?.kind,
       "replace_selection");
     const revised = (await getProposal({ ...options, proposalId: firstProposalId })).proposal;
-    assert.equal(revised.candidate_text, revisedText);
+    assert.equal(revised.candidate_text, `${revisedText} This must wait.`);
     assert.notEqual(revised.revision_id, firstProposal.revision_id);
     await page.locator(`[data-proposal-id="${firstProposalId}"]`)
       .getAttribute("data-proposal-revision-id").then((revisionId) =>
@@ -430,6 +431,18 @@ export async function verifyProductionProseRequest(context: BrowserContext, scen
     `);
     await candidateText.click();
     assert.equal(await editor.evaluate((element) => document.activeElement === element), true);
+    // The input during the request is its own undo group, so the first Undo removes only that input.
+    const followerUndo = page.waitForResponse((response) =>
+      response.url().endsWith("/author-actions/undo")
+        && response.request().method() === "POST");
+    await page.keyboard.press("ControlOrMeta+Z");
+    assert.equal((await followerUndo).status(), 200);
+    const unfollowed = (await getProposal({ ...options, proposalId: firstProposalId })).proposal;
+    assert.equal(unfollowed.candidate_text, revisedText);
+    await page.waitForFunction(({ proposalId, revisionId }) =>
+      document.querySelector(`[data-proposal-id="${proposalId}"]`)
+        ?.getAttribute("data-proposal-revision-id") === revisionId,
+    { proposalId: firstProposalId, revisionId: unfollowed.revision_id });
     const undoResponse = page.waitForResponse((response) =>
       response.url().endsWith("/author-actions/undo")
         && response.request().method() === "POST");
