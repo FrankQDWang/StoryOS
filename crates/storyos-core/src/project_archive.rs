@@ -180,7 +180,7 @@ pub fn require_delivered_families(
 }
 
 /// The tables that each Project Export Archive must carry.
-pub const PROJECT_EXPORT_TABLES: [&str; 74] = [
+pub const PROJECT_EXPORT_TABLES: [&str; 73] = [
     "acceptance_receipts",
     "acceptance_refusals",
     "agent_run_events",
@@ -217,7 +217,6 @@ pub const PROJECT_EXPORT_TABLES: [&str; 74] = [
     "intent_passes",
     "subrun_requests",
     "memory_work_schedules",
-    "pinned_export_sources",
     "project_activity_event_payloads",
     "project_activity_events",
     "project_agents",

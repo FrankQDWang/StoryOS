@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::fmt::Debug;
 use std::future::Future;
 use storyos_contracts::CommandKind;
@@ -590,4 +591,146 @@ async fn the_admit_step_of_a_readable_export_on_a_warm_connection_waits_13_times
 
     admitted.unwrap();
     assert_eq!(waits, 13);
+}
+
+/// The count of Pinned Export Sources of the export of `call`.
+async fn sources<E: ExportInput>(admin: &Client, call: &CommandCall<E>) -> i64 {
+    let ([_, _, sources, ..], _) = admitted_rows(admin, call).await;
+    sources
+}
+
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn a_settlement_discards_its_pinned_export_source_with_each_outcome() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    discards_the_source::<ExportHumanReadableManuscriptInput>(/*base*/ 0xe6e0).await;
+    discards_the_source::<ExportProjectArchiveInput>(/*base*/ 0xc760).await;
+}
+
+async fn discards_the_source<E: ExportInput>(base: u16) {
+    let (store, admin) = stores().await;
+    let ready = export_call::<E>(&store, base).await;
+    let failed = issued(
+        &store,
+        &ready.envelope.project_scope,
+        base + 1,
+        &E::ROUTE,
+        E::new(Uuid::now_v7().to_string()),
+    )
+    .await;
+    let ready_work = export(&store, &ready).await.unwrap();
+    let failed_work = export(&store, &failed).await.unwrap();
+    let admitted = [
+        sources(&admin, &ready).await,
+        sources(&admin, &failed).await,
+    ];
+    let ready_settlement = settle(&store, &ready, &ready_work).await;
+    let open = sources(&admin, &failed).await;
+    // A digest that does not match the facts makes the source unavailable, so the export settles failed.
+    run_without_foreign_keys(
+        &admin,
+        &format!(
+            "UPDATE storyos.pinned_export_sources SET facts_sha256 = repeat('0', 64)
+              WHERE export_id = '{}'",
+            failed.input.export_id()
+        ),
+    )
+    .await;
+    let failed_settlement = settle(&store, &failed, &failed_work).await;
+
+    assert_eq!(
+        (
+            admitted,
+            ready_settlement,
+            open,
+            failed_settlement,
+            [
+                sources(&admin, &ready).await,
+                sources(&admin, &failed).await
+            ]
+        ),
+        ([1, 1], Settled::Ready, 1, Settled::Failed, [0, 0])
+    );
+}
+
+/// The byte length of each entry of one stored archive, with each timestamp text made empty: the database writes a
+/// timestamp with a varying count of fraction digits.
+async fn archive_entry_sizes(admin: &Client, export_id: &str) -> BTreeMap<String, usize> {
+    admin
+        .query(
+            "SELECT path, payload FROM storyos.project_export_entries
+              WHERE export_id = $1::text::uuid",
+            &[&export_id],
+        )
+        .await
+        .unwrap()
+        .iter()
+        .map(|row| {
+            let mut rows: serde_json::Value =
+                serde_json::from_slice(&row.get::<_, Vec<u8>>(/*idx*/ 1)).unwrap();
+            empty_timestamps(&mut rows);
+            (row.get(/*idx*/ 0), rows.to_string().len())
+        })
+        .collect()
+}
+
+fn empty_timestamps(value: &mut serde_json::Value) {
+    match value {
+        serde_json::Value::String(text) if is_timestamp(text) => text.clear(),
+        serde_json::Value::Array(items) => items.iter_mut().for_each(empty_timestamps),
+        serde_json::Value::Object(fields) => fields.values_mut().for_each(empty_timestamps),
+        _ => {}
+    }
+}
+
+fn is_timestamp(text: &str) -> bool {
+    let bytes = text.as_bytes();
+    bytes.len() >= 20
+        && [(4, b'-'), (7, b'-'), (10, b'T'), (13, b':'), (16, b':')]
+            .iter()
+            .all(|(index, separator)| bytes[*index] == *separator)
+        && [0, 1, 2, 3, 5, 6, 8, 9, 11, 12, 14, 15, 17, 18]
+            .iter()
+            .all(|index| bytes[*index].is_ascii_digit())
+}
+
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn each_archive_export_adds_the_same_rows_to_the_next_archive() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, admin) = stores().await;
+    let first = export_call::<ExportProjectArchiveInput>(&store, /*base*/ 0xc780).await;
+    let mut archives = Vec::new();
+    for index in 0..5 {
+        let call = if index == 0 {
+            first.clone()
+        } else {
+            issued(
+                &store,
+                &first.envelope.project_scope,
+                0xc780 + index,
+                &ExportProjectArchiveInput::ROUTE,
+                ExportProjectArchiveInput::new(Uuid::now_v7().to_string()),
+            )
+            .await
+        };
+        let admitted = export(&store, &call).await.unwrap();
+        assert_eq!(settle(&store, &call, &admitted).await, Settled::Ready);
+        archives.push(archive_entry_sizes(&admin, call.input.export_id()).await);
+    }
+    let growth = |from: usize| {
+        archives[from]
+            .iter()
+            .map(|(path, size)| (path.clone(), archives[from + 1][path] - size))
+            .collect::<BTreeMap<_, _>>()
+    };
+
+    assert_eq!(
+        archives[4].keys().collect::<Vec<_>>(),
+        archives[0].keys().collect::<Vec<_>>()
+    );
+    assert_eq!(
+        [growth(1), growth(2), growth(3)],
+        [growth(0), growth(0), growth(0)]
+    );
 }
