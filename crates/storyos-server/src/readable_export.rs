@@ -1,8 +1,8 @@
 use storyos_application::{
     CanonicalSnapshot, ExportHumanReadableManuscriptInput, GetHumanReadableManuscriptExport,
-    RefusableCommandError, get_human_readable_manuscript_export,
+    get_human_readable_manuscript_export,
 };
-use storyos_core::{ExportHumanReadableManuscriptRefusal, READABLE_EXPORT_PROFILE};
+use storyos_core::READABLE_EXPORT_PROFILE;
 
 use super::command_admission::{
     BodyValidation, ProjectCommandRoute, TargetValidation, admit, controlled_project,
@@ -48,14 +48,7 @@ pub(super) async fn export_human_readable_manuscript(
         .store
         .export_human_readable_manuscript(&admitted.envelope, &admitted.input)
         .await
-        .map_err(|error| match error {
-            RefusableCommandError::RefusedBeforeAdmission(
-                ExportHumanReadableManuscriptRefusal::MissingProject,
-            ) => resource_unavailable(),
-            RefusableCommandError::Command(error) => {
-                EXPORT_HUMAN_READABLE_MANUSCRIPT.problem(error)
-            }
-        })?;
+        .map_err(|error| EXPORT_HUMAN_READABLE_MANUSCRIPT.problem(error))?;
     let scope = &admitted.envelope.project_scope;
     let export_id = admission.work.export_id;
     Ok((

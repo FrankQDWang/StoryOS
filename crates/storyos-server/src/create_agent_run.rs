@@ -1015,9 +1015,7 @@ fn refusal_problem(refusal: CreateAgentRunRefusal) -> ApiError {
             "skill_selection_unavailable",
             "A selected Skill is not available. Send the message again without it.",
         ),
-        CreateAgentRunRefusal::InaccessibleConversation | CreateAgentRunRefusal::MissingProject => {
-            resource_unavailable()
-        }
+        CreateAgentRunRefusal::InaccessibleConversation => resource_unavailable(),
     }
 }
 

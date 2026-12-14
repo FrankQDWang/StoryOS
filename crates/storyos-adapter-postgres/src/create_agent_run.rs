@@ -9,7 +9,7 @@ use storyos_application::{
 };
 use storyos_core::{
     AssistanceAdmission, AssistanceAvailability, ChapterAdmission, ConversationAdmission,
-    CreateAgentRun as CoreCreateAgentRun, CreateAgentRunRefusal, ProjectPresence, create_agent_run,
+    CreateAgentRun as CoreCreateAgentRun, CreateAgentRunRefusal, create_agent_run,
 };
 
 use crate::command_replay::{CommandReplay, ReplayFault};
@@ -228,7 +228,6 @@ impl ProjectCommand for CreateAgentRunInput {
         );
         let (assistance, conversation) = (assistance?, conversation?);
         let outcome = create_agent_run(&CoreCreateAgentRun {
-            presence: ProjectPresence::Present,
             assistance: match (&assistance, &self.destination) {
                 (Some(record), _) if record.availability == AssistanceAvailability::Unavailable => {
                     AssistanceAdmission::Unavailable

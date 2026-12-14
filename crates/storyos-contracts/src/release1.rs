@@ -502,7 +502,3 @@ pub(super) fn protocol_profile(digests: ArtifactDigests) -> Release1ProtocolProf
         },
     }
 }
-
-#[cfg(test)]
-#[path = "release1_tests.rs"]
-mod tests;

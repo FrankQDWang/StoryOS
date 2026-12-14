@@ -4,7 +4,7 @@ use storyos_core::{ReadableExportChapter, ReadableExportVolume};
 
 use crate::{
     AdmittedProjectCommand, CanonicalSnapshot, CanonicalTreeFacts, ManuscriptSearchChapterFact,
-    ProjectReadError, ProjectScope, RefusableCommandError,
+    ProjectReadError, ProjectScope,
 };
 
 /// The command-specific input of one exportHumanReadableManuscript.
@@ -22,10 +22,6 @@ pub struct ReadableExportOperation {
 }
 
 pub type ExportHumanReadableManuscriptAdmission = AdmittedProjectCommand<ReadableExportOperation>;
-
-/// A missing Project refuses the export before its Admission.
-pub type ExportHumanReadableManuscriptError =
-    RefusableCommandError<storyos_core::ExportHumanReadableManuscriptRefusal>;
 
 /// Join live tree titles with canonical Block facts. A live Chapter without a
 /// loadable payload is an explicit gap, never invented prose.
