@@ -1039,8 +1039,8 @@ function closedJournalGroup(snapshot: ValidatedJournalSnapshot, base: EditorBase
     // A collected applied group after it in the prefix installs a later base (kind 2 of #1758).
     if (settlement.kind === "applied_receipt_settled") return true;
     if (settlement.kind !== "zero_authority_receipt_settled") return false;
-    // The projection keeps the records that follow a group active in each Chapter, and it resolves such a group of
-    // another Chapter only by its settlement. Thus the group stays, so the save state does not change.
+    // Such a group of another Chapter stays open work: when the Server removes its Chapter, its records can have the
+    // only copy of the candidate text, and the closure of the removed Chapter reads them (issue 2211).
     const otherChapter = group.frozen_request_body.chapter_id !== base.chapter_id;
     if (otherChapter && snapshot.records.find((record) => record.local_intent_sequence
       === group.covered_sequence_range.first)?.follows_submission_group !== undefined) return false;

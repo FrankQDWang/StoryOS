@@ -339,8 +339,11 @@ it("closes the proposal_revised follower groups of a wait when the Server remove
       candidates: [...openCandidates.keys()],
       groups: groups.map((group) => group.settlement.kind === "zero_authority_receipt_settled"
         ? group.settlement.effect.kind : group.settlement.kind) })
-      .toEqual({ save: "saving", unsettled: 2, candidates: [`${PROPOSAL}:${OPERATION}`],
+      // The groups revised their Proposal, so no record of them waits for a request. They stay open work, and the
+      // closure reads them (ADR 0036).
+      .toEqual({ save: "saved", unsettled: 0, candidates: [`${PROPOSAL}:${OPERATION}`],
         groups: ["proposal_revised", "proposal_revised", "applied_receipt_settled", "proposal_revised"] });
+    expect(await journalHasOpenWork(moved)).toBe(true);
 
     // A tree that lists the Chapter is an ordinary switch and changes nothing.
     await closeRemovedChapterWork(moved, () => tree([CHAPTER, OTHER_CHAPTER]));
