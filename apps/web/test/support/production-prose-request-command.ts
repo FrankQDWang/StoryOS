@@ -746,8 +746,8 @@ export async function verifyProductionProseRequest(context: BrowserContext, scen
     assert.deepEqual((await getChapter({ ...options, chapterId })).chapter, freshChapter.chapter);
     await page.screenshot({ path: join(repositoryRoot, "target", "issue-851-plain-follow-up.png"), fullPage: true });
     await assertProjectReceipts([projectId], { projects: 1, receipts: { createProject: 1, createVolume: 1,
-      createChapter: 1, applyAuthorEdit: 4, undoLatestAuthorAction: 1, updateProjectAssistance: 1,
-      createAgentRun: 4, acceptProposal: 1, rejectProposalOperations: 1 }, authorActions: 9 });
+      createChapter: 1, applyAuthorEdit: 5, undoLatestAuthorAction: 2, updateProjectAssistance: 1,
+      createAgentRun: 4, acceptProposal: 1, rejectProposalOperations: 1 }, authorActions: 11 });
     assert.deepEqual(errors, []);
   } finally {
     releaseReloadRun();
