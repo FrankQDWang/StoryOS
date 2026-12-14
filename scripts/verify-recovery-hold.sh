@@ -224,7 +224,7 @@ STORYOS_TEST_POSTGRES_CONTAINER="$primary" \
   sh "$repository_root/scripts/browser-vitest.sh" --project browser-exact-dist \
     test/browser-exact-dist/stage7-journey.integration.test.ts
 start_recovery_drill_server "postgres://storyos_runtime:runtime@127.0.0.1:$primary_port/postgres"
-# Both modes retain two single-Operation conditions and three partial-Acceptance histories.
+# Both modes retain two single-Operation conditions and two partial-Acceptance histories.
 # A partial-Acceptance history and a packaged journey Acceptance on an earlier base apply, so
 # they retain no condition (ADR 0064).
 acceptance_condition_count=2
