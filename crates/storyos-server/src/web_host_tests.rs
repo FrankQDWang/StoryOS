@@ -445,6 +445,22 @@ async fn mismatched_cookie_is_not_overwritten_and_does_not_authorize() {
             ),
             WebAssetSet::load_bound(&fixture.root, &fixture.digest).unwrap(),
         );
+        // An API call with the current handle shows that the page load did not refresh the binding.
+        let current_handle_api = || async {
+            send(
+                router.clone(),
+                &format!("/api/v1/projects/{PROJECT_ID}"),
+                HOST,
+                Some(ORIGIN),
+                Some("storyos_session=session-a"),
+            )
+            .await
+            .status()
+        };
+        let not_refreshed = match binding_state {
+            BindingState::Valid => StatusCode::SERVICE_UNAVAILABLE,
+            BindingState::Expired => StatusCode::UNAUTHORIZED,
+        };
 
         for cookie in [
             "storyos_session=other",
@@ -483,6 +499,11 @@ async fn mismatched_cookie_is_not_overwritten_and_does_not_authorize() {
                 StatusCode::UNAUTHORIZED,
                 "{binding_state:?} binding, {cookie}"
             );
+            assert_eq!(
+                current_handle_api().await,
+                not_refreshed,
+                "{binding_state:?} binding, {cookie}"
+            );
         }
 
         let two_cookie_fields = |uri: String| {
@@ -505,7 +526,13 @@ async fn mismatched_cookie_is_not_overwritten_and_does_not_authorize() {
             (StatusCode::OK, None),
             "{binding_state:?} binding"
         );
+        assert_eq!(
+            current_handle_api().await,
+            not_refreshed,
+            "{binding_state:?} binding, two Cookie fields"
+        );
         let api = router
+            .clone()
             .oneshot(two_cookie_fields(format!("/api/v1/projects/{PROJECT_ID}")))
             .await
             .expect("API GET with two Cookie fields should complete");
