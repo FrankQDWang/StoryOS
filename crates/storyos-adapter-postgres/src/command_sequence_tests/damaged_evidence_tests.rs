@@ -1,3 +1,4 @@
+use super::sequence_rows::sequence_rows;
 use crate::statement_cache::Client;
 use storyos_core::ReceiptResult;
 
@@ -5,25 +6,14 @@ use crate::PostgresProjectReader;
 use crate::command_sequence::{ProjectCommand, settle_project_command};
 
 use crate::shared_tests::author_edit::AUTHOR_EDIT_TEST_LOCK;
-use crate::shared_tests::command_sequence_acceptance::accept_proposal_call;
-use crate::shared_tests::command_sequence_agent_run::{
-    cancel_agent_run_call, create_agent_run_call, park_run, pause_agent_run_call,
-};
+use crate::shared_tests::command_sequence_agent_run::{create_agent_run_call, park_run};
 use crate::shared_tests::command_sequence_damaged_evidence::{
     ReplayError, evidence_replays, replay_past_checks,
-};
-use crate::shared_tests::command_sequence_memory_entry::delete_memory_entry_call;
-use crate::shared_tests::command_sequence_project_session::{
-    update_project_assistance_call, update_project_call, update_project_instruction_call,
 };
 use crate::shared_tests::command_sequence_proposal_decision::{
     reject_proposal_operations_call, withdraw_proposal_call,
 };
-use crate::shared_tests::command_sequence_steer_agent_run::steer_agent_run_call;
-use crate::shared_tests::command_sequence_structure::{
-    create_chapter_call, create_volume_call, delete_chapter_call, delete_volume_call,
-    set_current_chapter_call, update_chapter_call, update_volume_call,
-};
+use crate::shared_tests::command_sequence_structure::{create_chapter_call, create_volume_call};
 use crate::shared_tests::command_sequence_support::{CommandCall, SequenceError, stores};
 
 #[tokio::test]
@@ -32,111 +22,15 @@ async fn every_replay_separates_pre_capture_from_damaged_evidence() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
     let create = create_agent_run_call(&store, /*base*/ 0xb350).await;
-    let observed = vec![
-        evidence_replays(
-            &store,
-            &admin,
-            &create_volume_call(&store, /*base*/ 0x6a00).await,
-        )
-        .await,
-        evidence_replays(
-            &store,
-            &admin,
-            &update_volume_call(&store, /*base*/ 0x6a10).await,
-        )
-        .await,
-        evidence_replays(
-            &store,
-            &admin,
-            &delete_volume_call(&store, /*base*/ 0x6a20).await,
-        )
-        .await,
-        evidence_replays(
-            &store,
-            &admin,
-            &create_chapter_call(&store, /*base*/ 0x6a30).await,
-        )
-        .await,
-        evidence_replays(
-            &store,
-            &admin,
-            &update_chapter_call(&store, /*base*/ 0x6a40).await,
-        )
-        .await,
-        evidence_replays(
-            &store,
-            &admin,
-            &delete_chapter_call(&store, /*base*/ 0x6a50).await,
-        )
-        .await,
-        evidence_replays(
-            &store,
-            &admin,
-            &update_project_call(&store, /*base*/ 0x6a60).await,
-        )
-        .await,
-        evidence_replays(
-            &store,
-            &admin,
-            &set_current_chapter_call(&store, /*base*/ 0x6a80).await,
-        )
-        .await,
-        evidence_replays(
-            &store,
-            &admin,
-            &update_project_assistance_call(&store, /*base*/ 0x6a90).await,
-        )
-        .await,
-        evidence_replays(
-            &store,
-            &admin,
-            &update_project_instruction_call(&store, /*base*/ 0xef30).await,
-        )
-        .await,
-        evidence_replays(
-            &store,
-            &admin,
-            &delete_memory_entry_call(&store, /*base*/ 0xad30).await,
-        )
-        .await,
-        evidence_replays(
-            &store,
-            &admin,
-            &reject_proposal_operations_call(&store, &admin, /*base*/ 0x7b50).await,
-        )
-        .await,
-        evidence_replays(
-            &store,
-            &admin,
-            &withdraw_proposal_call(&store, &admin, /*base*/ 0x7490).await,
-        )
-        .await,
-        evidence_replays(
-            &store,
-            &admin,
-            &pause_agent_run_call(&store, &admin, /*base*/ 0xb240).await,
-        )
-        .await,
-        evidence_replays(
-            &store,
-            &admin,
-            &cancel_agent_run_call(&store, &admin, /*base*/ 0xd540).await,
-        )
-        .await,
-        evidence_replays(&store, &admin, &create).await,
-        evidence_replays(
-            &store,
-            &admin,
-            &steer_agent_run_call(&store, &admin, /*base*/ 0xc740).await,
-        )
-        .await,
-        evidence_replays(
-            &store,
-            &admin,
-            &accept_proposal_call(&store, &admin, /*base*/ 0xa850).await,
-        )
-        .await,
-    ];
+    let observed = sequence_rows!(evidence_replays(&store, &admin), &store, &admin;
+        create_volume: 0x6a00, update_volume: 0x6a10, delete_volume: 0x6a20,
+        create_chapter: 0x6a30, update_chapter: 0x6a40, delete_chapter: 0x6a50,
+        update_project: 0x6a60, set_current_chapter: 0x6a80,
+        update_project_assistance: 0x6a90, update_project_instruction: 0xef30,
+        delete_memory_entry: 0xad30, reject_proposal_operations: 0x7b50,
+        withdraw_proposal: 0x7490, pause_agent_run: 0xb240, cancel_agent_run: 0xd540,
+        create_agent_run: call create, steer_agent_run: 0xc740, accept_proposal: 0xa850,
+    );
     park_run(&admin, &create).await;
     let separated = |result| {
         (

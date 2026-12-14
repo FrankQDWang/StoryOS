@@ -1,3 +1,4 @@
+use super::sequence_rows::sequence_rows;
 use storyos_application::{DeleteVolumeInput, SetCurrentChapterInput, UpdateProjectInput};
 use storyos_application::{EditorSessionId, VolumeId};
 use storyos_core::ReceiptResult;
@@ -6,24 +7,11 @@ use crate::PostgresProjectReader;
 use crate::shared_tests::set_current_chapter_authority::open_session;
 
 use crate::shared_tests::author_edit::AUTHOR_EDIT_TEST_LOCK;
-use crate::shared_tests::command_sequence_acceptance::accept_proposal_call;
-use crate::shared_tests::command_sequence_agent_run::{
-    cancel_agent_run_call, create_agent_run_call, pause_agent_run_call,
-};
-use crate::shared_tests::command_sequence_memory_entry::delete_memory_entry_call;
-use crate::shared_tests::command_sequence_project_session::{
-    UPDATE_PROJECT, update_project_assistance_call, update_project_call,
-    update_project_instruction_call,
-};
-use crate::shared_tests::command_sequence_proposal_decision::{
-    reject_proposal_operations_call, withdraw_proposal_call,
-};
+use crate::shared_tests::command_sequence_project_session::UPDATE_PROJECT;
 use crate::shared_tests::command_sequence_retry::in_progress_retry;
-use crate::shared_tests::command_sequence_steer_agent_run::steer_agent_run_call;
 use crate::shared_tests::command_sequence_structure::{
-    DELETE_VOLUME, SET_CURRENT_CHAPTER, create_chapter, create_chapter_call, create_volume_call,
-    delete_chapter_call, delete_volume, delete_volume_call, new_volume, set_current_chapter_call,
-    update_chapter_call, update_volume_call,
+    DELETE_VOLUME, SET_CURRENT_CHAPTER, create_chapter, create_chapter_call, delete_volume,
+    new_volume, set_current_chapter_call,
 };
 use crate::shared_tests::command_sequence_support::{
     CommandCall, issued, replayed_outcome, seed_project, stores, two_chapter_writer,
@@ -35,116 +23,15 @@ use crate::shared_tests::command_sequence_support::{
 async fn every_in_progress_exact_retry_conflicts_and_writes_no_row() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let (store, admin) = stores().await;
-    let observed = vec![
-        in_progress_retry(
-            &store,
-            &admin,
-            &create_volume_call(&store, /*base*/ 0x5e00).await,
-        )
-        .await,
-        in_progress_retry(
-            &store,
-            &admin,
-            &update_volume_call(&store, /*base*/ 0x5e10).await,
-        )
-        .await,
-        in_progress_retry(
-            &store,
-            &admin,
-            &delete_volume_call(&store, /*base*/ 0x5e20).await,
-        )
-        .await,
-        in_progress_retry(
-            &store,
-            &admin,
-            &create_chapter_call(&store, /*base*/ 0x5e30).await,
-        )
-        .await,
-        in_progress_retry(
-            &store,
-            &admin,
-            &update_chapter_call(&store, /*base*/ 0x5e40).await,
-        )
-        .await,
-        in_progress_retry(
-            &store,
-            &admin,
-            &delete_chapter_call(&store, /*base*/ 0x5e50).await,
-        )
-        .await,
-        in_progress_retry(
-            &store,
-            &admin,
-            &update_project_call(&store, /*base*/ 0x5e60).await,
-        )
-        .await,
-        in_progress_retry(
-            &store,
-            &admin,
-            &set_current_chapter_call(&store, /*base*/ 0x5e80).await,
-        )
-        .await,
-        in_progress_retry(
-            &store,
-            &admin,
-            &update_project_assistance_call(&store, /*base*/ 0x5e90).await,
-        )
-        .await,
-        in_progress_retry(
-            &store,
-            &admin,
-            &update_project_instruction_call(&store, /*base*/ 0xef20).await,
-        )
-        .await,
-        in_progress_retry(
-            &store,
-            &admin,
-            &delete_memory_entry_call(&store, /*base*/ 0xad20).await,
-        )
-        .await,
-        in_progress_retry(
-            &store,
-            &admin,
-            &reject_proposal_operations_call(&store, &admin, /*base*/ 0x7b20).await,
-        )
-        .await,
-        in_progress_retry(
-            &store,
-            &admin,
-            &withdraw_proposal_call(&store, &admin, /*base*/ 0x7470).await,
-        )
-        .await,
-        in_progress_retry(
-            &store,
-            &admin,
-            &pause_agent_run_call(&store, &admin, /*base*/ 0xb220).await,
-        )
-        .await,
-        in_progress_retry(
-            &store,
-            &admin,
-            &cancel_agent_run_call(&store, &admin, /*base*/ 0xd520).await,
-        )
-        .await,
-        in_progress_retry(
-            &store,
-            &admin,
-            &create_agent_run_call(&store, /*base*/ 0xb330).await,
-        )
-        .await,
-        in_progress_retry(
-            &store,
-            &admin,
-            &steer_agent_run_call(&store, &admin, /*base*/ 0xc720).await,
-        )
-        .await,
-        in_progress_retry(
-            &store,
-            &admin,
-            &accept_proposal_call(&store, &admin, /*base*/ 0xa820).await,
-        )
-        .await,
-    ];
+    let observed = sequence_rows!(in_progress_retry(&store, &admin), &store, &admin;
+        create_volume: 0x5e00, update_volume: 0x5e10, delete_volume: 0x5e20,
+        create_chapter: 0x5e30, update_chapter: 0x5e40, delete_chapter: 0x5e50,
+        update_project: 0x5e60, set_current_chapter: 0x5e80,
+        update_project_assistance: 0x5e90, update_project_instruction: 0xef20,
+        delete_memory_entry: 0xad20, reject_proposal_operations: 0x7b20,
+        withdraw_proposal: 0x7470, pause_agent_run: 0xb220, cancel_agent_run: 0xd520,
+        create_agent_run: 0xb330, steer_agent_run: 0xc720, accept_proposal: 0xa820,
+    );
     assert_eq!(observed, vec![(true, [0; 5]); 18]);
 }
 
