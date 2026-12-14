@@ -504,7 +504,9 @@ it("Acceptance: a run that a later run replaced during the write of the refusal 
           { get locators() { return locators; }, get reportedAt() { return reportedAt; } });
         replace = tab.rerender;
         try {
-          await settles(tab.host, resultPage(proposal), journal, () => order.length, 6);
+          // The count of all transactions: the tail of the later run can start its Journal check after the sixth event.
+          await settles(tab.host, resultPage(proposal), journal, () => ({ events: order.length,
+            transactions: journal.started() }), { events: 6, transactions: 31 });
           expect({ order, requests: transport.requests.slice(from), failures: tab.failures,
             unexpected: transport.unexpected }).toEqual({
             order: ["getAll", "write", "the later run reads the Journal", "write done", "getAll", "getAll"],
@@ -862,23 +864,31 @@ it("Acceptance pin: a retry click in a tab whose flight another tab settled show
     await lostAcceptance(test.workspace, proposal, transport.fetchImpl);
     await withActEnvironment(async () => {
       const journal = journalTransactions(test.workspace);
+      // The read of the Proposal after the retry waits until the checks of the retry ended on the earlier read.
+      const reread = heldRead(transport.fetchImpl, test.workspace, proposal);
+      let fetchImpl = transport.fetchImpl;
       let first: Awaited<ReturnType<typeof load>> | undefined;
       try {
-        first = await load(test.workspace, proposal, transport.fetchImpl);
+        first = await load(test.workspace, proposal, (input, init) => fetchImpl(input, init));
         await settles(first.host, retryPage(proposal, UNCONFIRMED), journal, journal.counts, { reads: 8, writes: 0 });
         transport.state.refusal = true;
         await settlingLoad(test.workspace, proposal, transport.fetchImpl);
         const from = first.requests.length;
+        fetchImpl = reread.fetchImpl;
         const control = first.host.querySelector<HTMLButtonElement>("[data-proposal-decision] button");
         await act(async () => { control?.click(); });
-        // The count of the tab has its load, the load of `settlingLoad`, and the reads at the end of the retry.
-        await settles(first.host, resultPage(proposal), journal, journal.counts, { reads: 32, writes: 1 });
+        await expect.poll(() => ({ requested: reread.requested(), counts: journal.counts(), open: journal.open() }),
+          { timeout: 5000 }).toEqual({ requested: true, counts: { reads: 32, writes: 1 }, open: 0 });
+        reread.release();
+        // The count of the tab has its load, the load of `settlingLoad`, and the checks of the retry on both reads.
+        await settles(first.host, resultPage(proposal), journal, journal.counts, { reads: 36, writes: 1 });
         // The load, and then the reads that the end of the retry starts.
         expect({ requests: [first.requests.slice(0, from).sort(), first.sorted(from)], calls: first.calls,
           failures: first.failures, unexpected: transport.unexpected }).toEqual({ requests: [
           loadRequests(test.workspace, proposal).sort(), loadRequests(test.workspace, proposal).sort()],
           calls: ["onAccepted false", "onDecisionEnd"], failures: [], unexpected: [] });
       } finally {
+        reread.release();
         await first?.unmount();
         journal.restore();
       }

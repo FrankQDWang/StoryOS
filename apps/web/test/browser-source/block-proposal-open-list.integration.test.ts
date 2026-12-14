@@ -117,8 +117,19 @@ it("shows a withdrawn Proposal in no tab after the complete open Proposal list e
   const open = candidateFor(test.workspace);
   const server: { proposal: Proposal; list: OpenProposalListAnswer } = {
     proposal: open, list: { proposals: [open], completeness: "complete" } };
-  const fetchImpl: typeof fetch = async (input, init) =>
-    proposalTransport(test.workspace, server.proposal, server.list).fetchImpl(input, init);
+  // The requests that started, and the answers whose body the display read (the client reads it with `text`).
+  let started = 0;
+  let answered = 0;
+  const fetchImpl: typeof fetch = async (input, init) => {
+    started += 1;
+    const response = await proposalTransport(test.workspace, server.proposal, server.list).fetchImpl(input, init);
+    const text = response.text.bind(response);
+    return Object.assign(response, { text: async () => {
+      const body = await text();
+      answered += 1;
+      return body;
+    } });
+  };
   const locator = { proposalId: open.proposal_id, runId: open.source.run_id, decisionId: open.source.decision_id };
   const decoration = (host: HTMLElement) =>
     host.querySelector(`.block-proposal[data-proposal-id="${open.proposal_id}"]`);
@@ -135,10 +146,15 @@ it("shows a withdrawn Proposal in no tab after the complete open Proposal list e
       const tab = await renderTab(test.workspace, locators, fetchImpl, undefined,
         { onSuggestionList: () => { listed = true; } });
       try {
-        // `onSuggestionList` runs after the list, the Proposal reads, and the checks of the Journal (#2270).
-        await expect.poll(() => listed, { timeout: 5000 }).toBe(true);
-        expect({ locators: locators.length, shown: decoration(tab.host) !== null, failures: tab.failures })
-          .toEqual({ locators: locators.length, shown: false, failures: [] });
+        // `onSuggestionList` runs after the list and the checks; a dropped Proposal read can answer later (#2270).
+        await expect.poll(() => ({ listed, open: started - answered }), { timeout: 5000 })
+          .toEqual({ listed: true, open: 0 });
+        const requests = started;
+        // The handler of the last answer and the effects of its render run inside `act`.
+        await act(async () => { await new Promise((resolve) => { setTimeout(resolve, 0); }); });
+        expect({ locators: locators.length, shown: decoration(tab.host) !== null, failures: tab.failures,
+          requests: started, open: started - answered }).toEqual({ locators: locators.length, shown: false,
+          failures: [], requests, open: 0 });
       } finally { await tab.unmount(); }
     }
   });
