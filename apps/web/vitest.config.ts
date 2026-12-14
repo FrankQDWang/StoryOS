@@ -76,7 +76,7 @@ export default defineConfig({
           ...browserTest(),
           include: ["test/browser-source/**/*.test.ts"],
           name: "browser-source",
-          setupFiles: ["./test/support/browser-page-reset.ts"],
+          setupFiles: ["./test/support/browser-page-reset.ts", "./test/support/browser-test-start.ts"],
         },
       }),
       defineProject({

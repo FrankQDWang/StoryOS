@@ -11,6 +11,7 @@
     "test/support/browser-command-client.ts",
     "test/support/browser-command-contract.ts",
     "test/support/browser-page-reset.ts",
+    "test/support/browser-test-start.ts",
     "test/support/manuscript-surface.ts"
   ]
 }

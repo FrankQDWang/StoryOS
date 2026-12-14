@@ -9,6 +9,7 @@ export const storyOSBrowserCommandNames = {
   trustedInput: "storyosTrustedInput",
   productionHost: "storyosProductionHost",
   settleWorkerOnce: "storyosSettleWorkerOnce",
+  testStart: "storyosTestStart",
 } as const;
 
 export type ImeCompositionRequest = { readonly operation: "cancel" } | {
@@ -40,6 +41,8 @@ export type ClientSessionCookieRequest =
 export type ImeCompositionResult = Readonly<{ kind: "ime_composition_applied" }>;
 export type TrustedInputResult = Readonly<{ kind: "trusted_input_applied" }>;
 export type ClipboardPermissionResult = Readonly<{ kind: "clipboard_permission_updated" }>;
+export type TestStartRequest = Readonly<{ name: string }>;
+export type TestStartResult = Readonly<{ kind: "test_start_recorded" }>;
 export type ClientSessionCookieResult = Readonly<{ kind: "client_session_cookie_updated" }>;
 /**
  * `hold_set_current_chapter` holds the Set Current Chapter command requests in place of the Author Edit commands, and
@@ -230,6 +233,15 @@ export function parseTrustedInputResult(value: unknown): TrustedInputResult {
 
 export function parseClipboardPermissionResult(value: unknown): ClipboardPermissionResult {
   return parseResult(value, "clipboard_permission_updated", "clipboard permission");
+}
+
+export function parseTestStartRequest(value: unknown): TestStartRequest {
+  const request = exactObject(value, ["name"], "test start request");
+  return { name: boundedText(property(request, "name"), "test name") };
+}
+
+export function parseTestStartResult(value: unknown): TestStartResult {
+  return parseResult(value, "test_start_recorded", "test start");
 }
 
 export function parseClientSessionCookieResult(value: unknown): ClientSessionCookieResult {

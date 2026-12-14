@@ -13,6 +13,8 @@ import {
   type ProjectReceiptsRequest,
   type ProductionHostRequest,
   type ProductionHostResult,
+  type TestStartRequest,
+  type TestStartResult,
   type TrustedInputRequest,
   type TrustedInputResult,
   parseAuthorEditSubmissionHoldResult,
@@ -24,6 +26,7 @@ import {
   parseProjectReceiptsResult,
   parseProductionHostResult,
   parseSettleWorkerOnceResult,
+  parseTestStartResult,
   parseTrustedInputResult,
   storyOSBrowserCommandNames,
 } from "./browser-command-contract";
@@ -65,6 +68,10 @@ export async function applyTrustedInput(
   return parseTrustedInputResult(
     await invokeStoryOSCommand(storyOSBrowserCommandNames.trustedInput, request),
   );
+}
+
+export async function recordTestStart(request: TestStartRequest): Promise<TestStartResult> {
+  return parseTestStartResult(await invokeStoryOSCommand(storyOSBrowserCommandNames.testStart, request));
 }
 
 export async function updateClipboardPermission(
