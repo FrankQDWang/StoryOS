@@ -130,17 +130,7 @@ export async function openTwoBlockWorkspace() {
   return { workspace, async close() { workspace.database.close(); await deleteJournal(scenario.journalName); } };
 }
 
-/**
- * The message of a wait for a count of Journal transactions or Journal events. A change of the reads or the writes of a
- * load moves its count, so a failure of the count is not a defect of the page: count the load again.
- */
-export const LOAD_COUNT_CHANGED = "the count of the load changed (expected: the count of the test, received: this run)";
-
-/**
- * Counts the transactions of the Journal database: a read is a `readonly` transaction, and a write is a `readwrite`
- * transaction. `ended` counts the transactions that completed or aborted. `restore` puts back the `transaction` of the
- * database before the count, also the one of an outer count.
- */
+/** Counts the `readonly` and `readwrite` transactions of the Journal, and those that did not complete or abort. */
 export function journalTransactions(workspace: EditorReadyState) {
   const database = workspace.database;
   const before = Object.getOwnPropertyDescriptor(database, "transaction");
@@ -157,7 +147,8 @@ export function journalTransactions(workspace: EditorReadyState) {
   return {
     counts: () => ({ reads: modes.filter((mode) => mode === "readonly").length,
       writes: modes.filter((mode) => mode === "readwrite").length }),
-    ended: () => ended,
+    started: () => modes.length,
+    open: () => modes.length - ended,
     restore: () => {
       if (before === undefined) Reflect.deleteProperty(database, "transaction");
       else Object.defineProperty(database, "transaction", before);

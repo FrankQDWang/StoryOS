@@ -231,8 +231,7 @@ it("reads the Project list at the return to the front, and stays open while the 
   const before = lists();
   document.dispatchEvent(new Event("visibilitychange"));
   await expect.poll(lists).toBe(before + 1);
-  // No change follows a list that names the Project, so the test waits a short time for a wrong change. No event can
-  // end this wait: the check of the list (`confirmProjectDeleted`) ends with no effect, and the view keeps its promise.
+  // No event ends the check of the list (the view discards the promise of `confirmProjectDeleted`), so a short wait.
   await new Promise((resolve) => { setTimeout(resolve, 100); });
   expect(loaded.root.dataset.bootState).toBe("project-settings-ready");
 });

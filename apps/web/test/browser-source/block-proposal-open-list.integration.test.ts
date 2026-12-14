@@ -1,8 +1,7 @@
 import { act } from "react";
 import { expect, it } from "vitest";
 import { openJournalAppendTestWorkspace } from "./local-edit-journal-append-fixture.ts";
-import { candidateFor, journalTransactions, LOAD_COUNT_CHANGED, proposalTransport, renderTab, withActEnvironment,
-  type Proposal }
+import { candidateFor, proposalTransport, renderTab, withActEnvironment, type Proposal }
   from "./proposal-display-harness.ts";
 import type { OpenProposalListAnswer } from "./scenario.ts";
 
@@ -118,14 +117,8 @@ it("shows a withdrawn Proposal in no tab after the complete open Proposal list e
   const open = candidateFor(test.workspace);
   const server: { proposal: Proposal; list: OpenProposalListAnswer } = {
     proposal: open, list: { proposals: [open], completeness: "complete" } };
-  let listReads = 0;
-  let proposalReads = 0;
-  const fetchImpl: typeof fetch = async (input, init) => {
-    const path = new URL(input instanceof Request ? input.url : input).pathname;
-    if (path.endsWith("/open-proposals")) listReads += 1;
-    else proposalReads += 1;
-    return proposalTransport(test.workspace, server.proposal, server.list).fetchImpl(input, init);
-  };
+  const fetchImpl: typeof fetch = async (input, init) =>
+    proposalTransport(test.workspace, server.proposal, server.list).fetchImpl(input, init);
   const locator = { proposalId: open.proposal_id, runId: open.source.run_id, decisionId: open.source.decision_id };
   const decoration = (host: HTMLElement) =>
     host.querySelector(`.block-proposal[data-proposal-id="${open.proposal_id}"]`);
@@ -138,21 +131,15 @@ it("shows a withdrawn Proposal in no tab after the complete open Proposal list e
     server.proposal = { ...open, closure: "withdrawn" };
     server.list = { proposals: [], completeness: "complete" };
     for (const locators of [[locator], []]) {
-      listReads = 0;
-      proposalReads = 0;
-      const journal = journalTransactions(test.workspace);
-      const tab = await renderTab(test.workspace, locators, fetchImpl);
+      let listed = false;
+      const tab = await renderTab(test.workspace, locators, fetchImpl, undefined,
+        { onSuggestionList: () => { listed = true; } });
       try {
-        await expect.poll(() => listReads).toBeGreaterThan(0);
-        await expect.poll(() => proposalReads).toBeGreaterThanOrEqual(locators.length);
-        // The load ends with the reads of the Journal at the mount and of the Journal check (#2270). Then one turn of
-        // the event loop lets the handler of the last read end, and `act` shows its render.
-        await expect.poll(journal.counts, { message: LOAD_COUNT_CHANGED }).toEqual({ reads: 4, writes: 0 });
-        await expect.poll(journal.ended).toBe(4);
-        await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+        // `onSuggestionList` runs after the list, the Proposal reads, and the checks of the Journal (#2270).
+        await expect.poll(() => listed, { timeout: 5000 }).toBe(true);
         expect({ locators: locators.length, shown: decoration(tab.host) !== null, failures: tab.failures })
           .toEqual({ locators: locators.length, shown: false, failures: [] });
-      } finally { journal.restore(); await tab.unmount(); }
+      } finally { await tab.unmount(); }
     }
   });
   await test.close();
