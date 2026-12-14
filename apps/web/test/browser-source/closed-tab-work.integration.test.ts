@@ -824,6 +824,20 @@ it.each([["the Server is unavailable", "unavailable"], ["the request fails", "lo
       next: { session: SESSION, body: "Base!?", requests: [CHALLENGE, SESSION_READ], recovery: [] } });
   });
 
+// The second start of the same load fails too: the page keeps no lock of the taken Session, so the next load of this
+// page takes it over.
+it("ends the lock of the taken Session when the new Session of the same load does not open", async () => {
+  await closedTab("records");
+  sessionStorage.removeItem(ACTIVE_KEY);
+  const failed = await openEditorWorkspace({ baseUrl: location.origin, project: scenario.project,
+    chapter: scenario.chapter, profile: scenario.profile,
+    fetchImpl: fakeServer([CHALLENGE, SESSION_READ], { read: "unavailable" }).fetchImpl });
+
+  expect({ failed: failed.kind, held: (await navigator.locks.query()).held?.map((lock) => lock.name),
+    next: await takeTab(SESSION) }).toEqual({ failed: "editor-read-only-recovery", held: [],
+    next: { session: SESSION, body: "Base!?", requests: [CHALLENGE, SESSION_READ], recovery: [] } });
+});
+
 // Point 1, the class of a failure that the next load repeats: the Server refuses the Session (404), or its answer does
 // not fit. The text goes to local recovery with the mark `scanned`, and the next new tab asks for no lock of it.
 it.each([["the Server refuses the Session", "refused"], ["the Session answer does not fit", "invalid"]] as const)(
@@ -870,21 +884,25 @@ it("takes the Session over again at the reload of a taker that closed in its ope
     reload: { session: SESSION, body: "Base!?", requests: [CHALLENGE, SESSION_READ], recovery: [] } });
 });
 
-// R4 and row B: a third tab retains the chosen partition while this load waits for its lock. The read with the lock
-// sees the mark, or no open work, and the load does not take the Session.
+const WITHDRAWAL = `withdraw:${CLOSED}:${PROPOSAL}:${LATER_REVISION}`;
+
+// R4 and row B: a third tab retains the chosen partition while this load waits for its lock, or another tab takes it
+// over and settles its only work. The read with the lock sees the mark, or no open work, and the load does not take
+// the Session.
 it.each([
   ["marked it", async () => putMetadata({ key: partitionMarkKey(CLOSED), value: { by: "scanned" } } as { key: string }),
     { [CLOSED]: "scanned" }],
-  ["sent its work", async () => {
+  ["settled its work", async () => {
     const database = await requestResult(indexedDB.open(scenario.journalName)) as IDBDatabase;
-    const transaction = database.transaction(["intents", "submission_groups"], "readwrite");
-    for (const store of ["intents", "submission_groups"]) transaction.objectStore(store).clear();
+    const transaction = database.transaction("metadata", "readwrite");
+    transaction.objectStore("metadata").delete(WITHDRAWAL);
     await new Promise((done) => { transaction.oncomplete = done; });
     database.close();
   }, {}],
 ] as const)("takes no Session whose partition another page %s while the load waited for its lock",
   async (_name, change, marks) => {
-    await closedTab("records");
+    await closedTab("nothing");
+    await putMetadata({ key: WITHDRAWAL, settlement: "unresolved" } as { key: string });
     const scan = await holdInOtherPage(SESSION, "shared");
     const server = fakeServer([CHALLENGE, SESSION_CREATE]);
     sessionStorage.removeItem(ACTIVE_KEY);
