@@ -8,13 +8,13 @@ use storyos_application::{
 };
 use storyos_core::{
     AGENT_PLAN_REGISTRATION, DeploymentDestination, ModelAdapter, NativeStreamItem,
-    ProseChangeCandidate, RetrievalBounds,
+    ProposeEditRefusal, ProseChangeCandidate, RetrievalBounds,
 };
 
 use crate::shared_tests::agent_run_finish_rule::{finish_item, propose_edit_item, text_item};
 use crate::shared_tests::agent_run_propose_edit::{opened, propose_edit_calls};
 use crate::shared_tests::agent_run_retrieval::{
-    AfterExchange, adapter, broken_stream, destination, real_run, research_run, stored,
+    AfterExchange, adapter, broken_stream, destination, plan, real_run, research_run, stored,
 };
 use crate::shared_tests::agent_run_tool_exposure::{finish_stream, function_call_stream};
 use crate::shared_tests::author_edit::AUTHOR_EDIT_TEST_LOCK;
@@ -660,25 +660,25 @@ impl ModelProviderAdapter for SuccessorProseChange {
     }
 }
 
+/// Claims one queued Run of the Agent Plan route and completes it on `route`. Gives the admin
+/// client and the Run.
+async fn completed_plan_run(route: &impl ModelProviderAdapter, prefix: &str) -> (Client, String) {
+    let (store, admin) = stores().await;
+    let (scope, _, run_id) = queued_run(&store, prefix, plan()).await;
+    let claim = claim_run(&admin, scope, run_id.clone()).await;
+    complete_agent_run(&store, route, &NoContractFaults, &RuntimeClock, &claim)
+        .await
+        .unwrap();
+    (admin, run_id)
+}
+
 /// Completes one Run on `route` and returns its facts. Each Proposal of the Run shows if its
 /// source is the successor decision.
 async fn successor_proposal_facts(
     route: &SuccessorProseChange,
     prefix: &str,
 ) -> [Option<String>; 5] {
-    let (store, admin) = stores().await;
-    let (scope, _, run_id) = queued_run(
-        &store,
-        prefix,
-        DeploymentDestination::VolcengineAgentPlan {
-            qualification_authorization: None,
-        },
-    )
-    .await;
-    let claim = claim_run(&admin, scope, run_id.clone()).await;
-    complete_agent_run(&store, route, &NoContractFaults, &RuntimeClock, &claim)
-        .await
-        .unwrap();
+    let (admin, run_id) = completed_plan_run(route, prefix).await;
     let row = admin
         .query_one(
             "SELECT run.status, successor.payload->'decision'->>'kind',
@@ -755,31 +755,14 @@ async fn completed_propose_edit_calls(
     route: &impl ModelProviderAdapter,
     prefix: &str,
 ) -> Vec<serde_json::Value> {
-    let (store, admin) = stores().await;
-    let (scope, _, run_id) = queued_run(
-        &store,
-        prefix,
-        DeploymentDestination::VolcengineAgentPlan {
-            qualification_authorization: None,
-        },
-    )
-    .await;
-    let claim = claim_run(&admin, scope, run_id.clone()).await;
-    complete_agent_run(&store, route, &NoContractFaults, &RuntimeClock, &claim)
-        .await
-        .unwrap();
+    let (admin, run_id) = completed_plan_run(route, prefix).await;
     propose_edit_calls(&admin, &run_id).await
 }
 
 /// The second `propose_edit` call of one response, which only the screen of the batch refuses.
 fn second_in_response(position: u64) -> serde_json::Value {
-    serde_json::json!([
-        position,
-        "refused",
-        "second_in_response",
-        "The Host refused this call because one response can make only one propose_edit call, \
-         so no Proposal opened."
-    ])
+    let refusal = ProposeEditRefusal::SecondInResponse;
+    serde_json::json!([position, "refused", refusal.label(), refusal.result_text()])
 }
 
 #[tokio::test]
