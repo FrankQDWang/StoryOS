@@ -6,7 +6,8 @@ import type { EditorReadyState } from "../../src/editor-types.ts";
 import { acceptDisplayedBlockProposal, rejectDisplayedBlockProposal } from "../../src/proposal-decision-flow.ts";
 import { acceptCall, accepted, rejectCall, rejected, server } from "./decision-page-fake.ts";
 import { openJournalAppendTestWorkspace } from "./local-edit-journal-append-fixture.ts";
-import { candidateFor, page, renderTab, stored, withActEnvironment, type Proposal }
+import { candidateFor, journalTransactions, LOAD_COUNT_CHANGED, page, renderTab, stored, withActEnvironment,
+  type Proposal }
   from "./proposal-display-harness.ts";
 
 // #2192: on the load on which the check of the Journal settles an Acceptance, the page shows the result on that load.
@@ -25,7 +26,6 @@ const failedReadPage = (proposal: Proposal) => ({ editable: "true", cards: [], c
 /** The Chapter Head that the open of a tab shows when it is not the expected Head of the Acceptance. */
 const OTHER_HEAD = "018f0000-0000-7001-8000-000000219201";
 
-const pause = (ms: number) => new Promise((resolve) => { setTimeout(resolve, ms); });
 const decisionPage = (proposal: Proposal, statuses: [string, string, string[]][]) => ({ editable: "true",
   cards: [proposal.proposal_id], controls: [[proposal.proposal_id, "✓ 接受"], [proposal.proposal_id, "× 拒绝"]],
   statuses });
@@ -177,26 +177,6 @@ const locatorOf = (item: Proposal) => ({ proposalId: item.proposal_id, runId: it
   decisionId: item.source.decision_id });
 
 /**
- * Counts the transactions of the Journal database: a read is a `readonly` transaction, and a write is a `readwrite`
- * transaction.
- */
-function journalTransactions(workspace: EditorReadyState) {
-  const database = workspace.database;
-  const original = database.transaction.bind(database);
-  const modes: string[] = [];
-  Object.assign(database, { transaction: (stores: string | string[], mode?: IDBTransactionMode,
-    options?: IDBTransactionOptions) => {
-    modes.push(mode ?? "readonly");
-    return original(stores, mode, options);
-  } });
-  return {
-    counts: () => ({ reads: modes.filter((mode) => mode === "readonly").length,
-      writes: modes.filter((mode) => mode === "readwrite").length }),
-    restore: () => { Reflect.deleteProperty(database, "transaction"); },
-  };
-}
-
-/**
  * One load of the Chapter: a new tab that records its requests and each call of `onAccepted` and `onDecisionEnd`.
  * `sorted` gives the requests of the tab from `from`.
  */
@@ -213,11 +193,14 @@ async function load(workspace: EditorReadyState, proposal: Proposal, fetchImpl: 
   return { ...tab, calls, requests, sorted: (from = 0) => requests.slice(from).sort() };
 }
 
-/** Waits until the page is `expected`, and then one second more: the page stays `expected`. */
-async function settles(host: HTMLElement, expected: object) {
+/**
+ * Waits for the end of the work of a load, and then for the page `expected` (#2270). `end` gives a record of the
+ * Journal that has the value `last` only when the work of the load ended: the counts of its transactions, or the number
+ * of the Journal events that the test records. A later change of the page needs more work of the Journal.
+ */
+async function settles(host: HTMLElement, expected: object, end: () => unknown, last: unknown) {
+  await expect.poll(end, { timeout: 5000, message: LOAD_COUNT_CHANGED }).toEqual(last);
   await expect.poll(() => page(host), { timeout: 5000 }).toEqual(expected);
-  await pause(1000);
-  expect(page(host)).toEqual(expected);
 }
 
 /** An Acceptance with no answer: the flow sends the command two times, and the flight stays `delivery_unknown`. */
@@ -298,14 +281,16 @@ it("Acceptance: the load that settles a recorded refusal shows the result on tha
     await lostAcceptance(test.workspace, proposal, transport.fetchImpl);
     transport.state.refusal = true;
     await withActEnvironment(async () => {
+      const journal = journalTransactions(test.workspace);
       const tab = await load(test.workspace, proposal, transport.fetchImpl);
       try {
-        await settles(tab.host, resultPage(proposal));
+        await settles(tab.host, resultPage(proposal), journal.counts, { reads: 15, writes: 1 });
         // Also between the two runs of the second check, when the page shows the result that is not confirmed.
         expect({ requests: tab.sorted(), calls: tab.calls, failures: tab.failures,
           unexpected: transport.unexpected }).toEqual({ requests: loadRequests(test.workspace, proposal).sort(),
           calls: [], failures: [], unexpected: [] });
       } finally {
+        journal.restore();
         await tab.unmount();
       }
     });
@@ -331,12 +316,12 @@ it("Acceptance: the load that settles a recorded refusal writes the Journal one 
       await withActEnvironment(async () => {
         const tab = await load(test.workspace, proposal, transport.fetchImpl);
         try {
-          await expect.poll(() => page(tab.host), { timeout: 5000 }).toEqual(resultPage(proposal));
-          const counts = journal.counts();
-          await pause(1000);
-          expect({ counts, later: journal.counts(), page: page(tab.host), requests: tab.sorted(),
-            unexpected: transport.unexpected }).toEqual({ counts: { reads: 15, writes: 1 }, later: counts,
-            page: resultPage(proposal), requests: loadRequests(test.workspace, proposal).sort(), unexpected: [] });
+          await settles(tab.host, resultPage(proposal), journal.counts, { reads: 15, writes: 1 });
+          // Each of the 16 transactions of the load ends.
+          await expect.poll(journal.ended).toBe(16);
+          expect({ counts: journal.counts(), requests: tab.sorted(), unexpected: transport.unexpected }).toEqual({
+            counts: { reads: 15, writes: 1 }, requests: loadRequests(test.workspace, proposal).sort(),
+            unexpected: [] });
         } finally {
           await tab.unmount();
         }
@@ -383,7 +368,7 @@ it("Acceptance: two tabs that read the flight before a write both show the resul
           await expect.poll(() => held.every((item) => item.requested())).toBe(true);
           end = holdMetadata(journal.original);
           held[0]!.release();
-          for (const tab of tabs) await settles(tab.host, resultPage(proposal));
+          for (const tab of tabs) await settles(tab.host, resultPage(proposal), () => order.length, 10);
           // The second write is that of the later tab, which finds no flight. Each tab then reads again and finds none.
           // The hold forces the order up to the second write. After it, each tab reads the flight one more time, in
           // an order that the test does not force.
@@ -435,13 +420,13 @@ it("Acceptance: a tab whose Acceptance another tab settled between its two check
           await expect.poll(held.requested).toBe(true);
           const first = await load(test.workspace, proposal, transport.fetchImpl);
           try {
-            await settles(first.host, resultPage(proposal));
+            await settles(first.host, resultPage(proposal), () => order.length, 4);
             expect(first.sorted()).toEqual(loadRequests(test.workspace, proposal).sort());
           } finally {
             await first.unmount();
           }
           held.release();
-          await settles(second.host, resultPage(proposal));
+          await settles(second.host, resultPage(proposal), () => order.length, 6);
           expect({ order, requests: second.sorted(), calls: second.calls, failures: second.failures,
             unexpected: transport.unexpected }).toEqual({
             order: ["tab B reads the Proposal", "getAll", "write", "getAll", "getAll", "getAll"],
@@ -507,7 +492,7 @@ it("Acceptance: a run that a later run replaced during the write of the refusal 
           { get locators() { return locators; }, get reportedAt() { return reportedAt; } });
         replace = tab.rerender;
         try {
-          await settles(tab.host, resultPage(proposal));
+          await settles(tab.host, resultPage(proposal), () => order.length, 6);
           expect({ order, requests: transport.requests.slice(from), failures: tab.failures,
             unexpected: transport.unexpected }).toEqual({
             order: ["getAll", "write", "the later run reads the Journal", "write done", "getAll", "getAll"],
@@ -578,7 +563,7 @@ it("Acceptance: a replaced run whose write comes after the later run read the fl
           await expect.poll(held.requested).toBe(true);
           end = holdMetadata(journal.original);
           held.release();
-          await settles(tab.host, failedReadPage(proposal));
+          await settles(tab.host, failedReadPage(proposal), () => order.length, 6);
           expect({ order, requests, failures: tab.failures,
             unexpected: transport.unexpected }).toEqual({
             order: ["read of the Proposal", "getAll", "404", "getAllKeys", "write", "getAllKeys"],
@@ -628,17 +613,17 @@ it("Acceptance: a tab whose read of the Proposal failed after another tab settle
           await expect.poll(held.requested).toBe(true);
           const first = await load(test.workspace, proposal, transport.fetchImpl);
           try {
-            await settles(first.host, resultPage(proposal));
+            await settles(first.host, resultPage(proposal), () => order.length, 4);
             expect(first.sorted()).toEqual(loadRequests(test.workspace, proposal).sort());
           } finally {
             await first.unmount();
           }
           held.release(notFound);
-          await settles(second.host, failedReadPage(proposal));
+          await settles(second.host, failedReadPage(proposal), () => order.length, 6);
           const atSecond = [...order];
           const third = await load(test.workspace, proposal, failing.fetchImpl);
           try {
-            await settles(third.host, failedReadPage(proposal));
+            await settles(third.host, failedReadPage(proposal), () => order.length, 7);
             expect({ order: atSecond, requests: [second.sorted(), third.sorted()],
               calls: [second.calls, third.calls], failures: [second.failures, third.failures],
               unexpected: transport.unexpected }).toEqual({
@@ -702,7 +687,7 @@ it("Acceptance: a check of another Proposal that fails while the check of the Pr
             abortOther();
           });
           held.release();
-          await settles(tab.host, resultPage(proposal));
+          await settles(tab.host, resultPage(proposal), () => order.length, 6);
           expect({ order, requests: tab.sorted(), calls: tab.calls, failures: tab.failures,
             unexpected: transport.unexpected }).toEqual({
             order: ["read", "failed", "read done", "write", "read", "read done"],
@@ -755,7 +740,7 @@ it.each(PINS)("Acceptance pin: the load of %s", async (row, expected, calls, cou
         const tab = await load(test.workspace, proposal, transport.fetchImpl,
           row === "applied" ? { authoritativeRevisionId: OTHER_HEAD } : {});
         try {
-          await settles(tab.host, expected(proposal));
+          await settles(tab.host, expected(proposal), journal.counts, counts);
           expect({ requests: tab.sorted(), calls: tab.calls, counts: journal.counts(),
             failures: tab.failures, unexpected: transport.unexpected }).toEqual({
             requests: loadRequests(test.workspace, proposal).sort(), calls, counts, failures: [], unexpected: [] });
@@ -786,7 +771,8 @@ it("Acceptance pin: the load of a Rejection that waits", async () => {
       await withActEnvironment(async () => {
         const tab = await load(test.workspace, proposal, transport.fetchImpl);
         try {
-          await settles(tab.host, retryPage(proposal, "拒绝结果尚未确认。请重试同一操作。", "重试拒绝"));
+          await settles(tab.host, retryPage(proposal, "拒绝结果尚未确认。请重试同一操作。", "重试拒绝"), journal.counts,
+            { reads: 8, writes: 0 });
           expect({ requests: tab.sorted(), calls: tab.calls, counts: journal.counts(),
             failures: tab.failures, unexpected: transport.unexpected }).toEqual({
             requests: loadRequests(test.workspace, proposal).sort(), calls: [], counts: { reads: 8, writes: 0 },
@@ -835,7 +821,7 @@ it("Acceptance pin: a failed check shows its page while another check is open", 
         // The read of the flight of the Proposal waits behind the test transaction: its check is open.
         expect(seen).toEqual(["read", "failed"]);
         end();
-        await settles(tab.host, failedCheckPage(proposal, other));
+        await settles(tab.host, failedCheckPage(proposal, other), () => seen.length, 3);
         expect({ seen, requests: tab.sorted(), calls: tab.calls, failures: tab.failures,
           unexpected: transport.unexpected }).toEqual({ seen: ["read", "failed", "read done"],
           requests: [...loadRequests(test.workspace, proposal), ...loadRequests(test.workspace, other).slice(1)].sort(),
@@ -863,21 +849,24 @@ it("Acceptance pin: a retry click in a tab whose flight another tab settled show
   try {
     await lostAcceptance(test.workspace, proposal, transport.fetchImpl);
     await withActEnvironment(async () => {
+      const journal = journalTransactions(test.workspace);
       const first = await load(test.workspace, proposal, transport.fetchImpl);
       try {
-        await settles(first.host, retryPage(proposal, UNCONFIRMED));
+        await settles(first.host, retryPage(proposal, UNCONFIRMED), journal.counts, { reads: 8, writes: 0 });
         transport.state.refusal = true;
         await settlingLoad(test.workspace, proposal, transport.fetchImpl);
         const from = first.requests.length;
         const control = first.host.querySelector<HTMLButtonElement>("[data-proposal-decision] button");
         await act(async () => { control?.click(); });
-        await settles(first.host, resultPage(proposal));
+        // The count of the tab has its load, the load of `settlingLoad`, and the reads at the end of the retry.
+        await settles(first.host, resultPage(proposal), journal.counts, { reads: 32, writes: 1 });
         // The load, and then the reads that the end of the retry starts.
         expect({ requests: [first.requests.slice(0, from).sort(), first.sorted(from)], calls: first.calls,
           failures: first.failures, unexpected: transport.unexpected }).toEqual({ requests: [
           loadRequests(test.workspace, proposal).sort(), loadRequests(test.workspace, proposal).sort()],
           calls: ["onAccepted false", "onDecisionEnd"], failures: [], unexpected: [] });
       } finally {
+        journal.restore();
         await first.unmount();
       }
     });

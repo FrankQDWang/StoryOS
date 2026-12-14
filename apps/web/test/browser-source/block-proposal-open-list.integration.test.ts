@@ -1,7 +1,8 @@
 import { act } from "react";
 import { expect, it } from "vitest";
 import { openJournalAppendTestWorkspace } from "./local-edit-journal-append-fixture.ts";
-import { candidateFor, proposalTransport, renderTab, withActEnvironment, type Proposal }
+import { candidateFor, journalTransactions, LOAD_COUNT_CHANGED, proposalTransport, renderTab, withActEnvironment,
+  type Proposal }
   from "./proposal-display-harness.ts";
 import type { OpenProposalListAnswer } from "./scenario.ts";
 
@@ -139,14 +140,19 @@ it("shows a withdrawn Proposal in no tab after the complete open Proposal list e
     for (const locators of [[locator], []]) {
       listReads = 0;
       proposalReads = 0;
+      const journal = journalTransactions(test.workspace);
       const tab = await renderTab(test.workspace, locators, fetchImpl);
       try {
         await expect.poll(() => listReads).toBeGreaterThan(0);
         await expect.poll(() => proposalReads).toBeGreaterThanOrEqual(locators.length);
-        await act(async () => { await new Promise((resolve) => setTimeout(resolve, 200)); });
+        // The load ends with the reads of the Journal at the mount and of the Journal check (#2270). Then one turn of
+        // the event loop lets the handler of the last read end, and `act` shows its render.
+        await expect.poll(journal.counts, { message: LOAD_COUNT_CHANGED }).toEqual({ reads: 4, writes: 0 });
+        await expect.poll(journal.ended).toBe(4);
+        await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
         expect({ locators: locators.length, shown: decoration(tab.host) !== null, failures: tab.failures })
           .toEqual({ locators: locators.length, shown: false, failures: [] });
-      } finally { await tab.unmount(); }
+      } finally { journal.restore(); await tab.unmount(); }
     }
   });
   await test.close();
