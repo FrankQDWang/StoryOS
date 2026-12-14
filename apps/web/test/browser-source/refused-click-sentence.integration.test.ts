@@ -151,11 +151,21 @@ const controlOf = (host: HTMLElement, proposal: Proposal, label: string, place: 
 const scriptClick = (button: HTMLButtonElement) => act(async () => { button.click(); });
 
 /**
+ * Gives the editor when it accepts input. A card can show the copy control before the Journal check of the display
+ * ends, and the editor accepts no input until then.
+ */
+async function inputEditor(host: HTMLElement) {
+  const surface = host.querySelector<HTMLElement>("[data-manuscript-editor]")!;
+  await expect.poll(() => surface.getAttribute("contenteditable")).toBe("true");
+  return surface;
+}
+
+/**
  * Starts an IME composition at the end of the candidate text of `proposal`, or at the end of the first paragraph of
  * the Chapter.
  */
 async function compose(host: HTMLElement, proposal?: Proposal) {
-  const surface = host.querySelector<HTMLElement>("[data-manuscript-editor]")!;
+  const surface = await inputEditor(host);
   const text = proposal === undefined ? surface.querySelector("p:not(.block-proposal-text)")!
     : host.querySelector(`.block-proposal[data-proposal-id="${proposal.proposal_id}"] .block-proposal-text`)!;
   const node = text.firstChild!;
@@ -175,7 +185,7 @@ async function compose(host: HTMLElement, proposal?: Proposal) {
 
 /** Types one character at the end of the first paragraph of the Chapter. */
 async function typeInParagraph(host: HTMLElement) {
-  const surface = host.querySelector<HTMLElement>("[data-manuscript-editor]")!;
+  const surface = await inputEditor(host);
   const node = surface.querySelector("p:not(.block-proposal-text)")!.firstChild!;
   surface.focus();
   window.getSelection()!.setBaseAndExtent(node, node.textContent!.length, node, node.textContent!.length);
