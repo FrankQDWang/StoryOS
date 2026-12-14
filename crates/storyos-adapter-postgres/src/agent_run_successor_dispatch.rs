@@ -7,7 +7,7 @@ use storyos_application::{
 };
 use storyos_core::{
     AgentDecisionKind, AgentDecisionOutcome, FinishRuleOutcome, ResponseDisposition, ResponseFacts,
-    SuccessorPauseReason, response_disposition, validate_agent_decision,
+    SuccessorPauseReason, response_disposition,
 };
 use uuid::Uuid;
 
@@ -255,25 +255,24 @@ pub(crate) async fn record(
                 .iter()
                 .map(DeclaredTarget::location)
                 .collect();
-            // The successor of a probe makes no Agent Decision (ADR 0049). The successor sends
-            // the request of its predecessor again, so its batch validates against the Step
-            // Snapshot of the predecessor (ADR 0084).
+            // The successor sends the request of its predecessor again, so its batch validates
+            // against the Step Snapshot of the predecessor (ADR 0084).
             let probe = crate::agent_run_tool_probe::is_probe(&row.payload);
-            let outcome = if probe {
-                AgentDecisionOutcome::NoDecision
-            } else {
-                let batch =
-                    crate::agent_run_tool_call::validate_batch(client, &row.payload, &response)
-                        .await?;
-                let batch = crate::agent_run_propose_edit::screen(
-                    client, claim, &declared, &response, batch,
-                )
-                .await?;
-                if let Some(evidence) = crate::agent_run_tool_call::batch_evidence(&batch) {
-                    payload["tool_call_batch"] = evidence;
-                }
-                validate_agent_decision(batch)
-            };
+            let decision = crate::agent_run_response_decision::decide_response(
+                client,
+                claim,
+                crate::agent_run_response_decision::ResponseInputs {
+                    step_snapshot: &row.payload,
+                    declared: &declared,
+                    probe,
+                },
+                &response,
+            )
+            .await?;
+            if let Some(evidence) = decision.batch_evidence {
+                payload["tool_call_batch"] = evidence;
+            }
+            let outcome = decision.outcome;
             let (outcome, rule) =
                 match crate::agent_run_finish_rule::recovered_outcome(run, &mut response, outcome)?
                 {

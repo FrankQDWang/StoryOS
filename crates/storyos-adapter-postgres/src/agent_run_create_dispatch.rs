@@ -7,10 +7,11 @@ use storyos_application::{
 };
 use storyos_core::{
     AgentDecisionOutcome, FinishRuleOutcome, ResponseDisposition, ResponseFacts, apply_finish_rule,
-    response_disposition, validate_agent_decision,
+    response_disposition,
 };
 
 use crate::agent_run_observation::{CreateResult, CreateSettlement, persist_create_result};
+use crate::agent_run_response_decision::ResponseInputs;
 use crate::agent_run_work::{RunPhaseRow, WorkPhase};
 
 pub(crate) async fn record_create(
@@ -70,22 +71,22 @@ pub(crate) async fn record_create(
         .iter()
         .map(DeclaredTarget::location)
         .collect();
-    // A Tool qualification probe makes no Agent Decision (ADR 0049). The batch validates
-    // against the Exposure that the Step Snapshot of this Attempt pinned and against the current
-    // authority (ADR 0084).
-    let outcome = if probe {
-        AgentDecisionOutcome::NoDecision
-    } else {
-        let batch =
-            crate::agent_run_tool_call::validate_batch(client, &retained, &response).await?;
-        let batch =
-            crate::agent_run_propose_edit::screen(client, claim, &declared, &response, batch)
-                .await?;
-        if let Some(evidence) = crate::agent_run_tool_call::batch_evidence(&batch) {
-            retained["tool_call_batch"] = evidence;
-        }
-        validate_agent_decision(batch)
-    };
+    // The batch validates against the Exposure that the Step Snapshot of this Attempt pinned.
+    let decision = crate::agent_run_response_decision::decide_response(
+        client,
+        claim,
+        ResponseInputs {
+            step_snapshot: &retained,
+            declared: &declared,
+            probe,
+        },
+        &response,
+    )
+    .await?;
+    if let Some(evidence) = decision.batch_evidence {
+        retained["tool_call_batch"] = evidence;
+    }
+    let outcome = decision.outcome;
     let rule = match probe {
         true => FinishRuleOutcome::Settle(outcome),
         false => apply_finish_rule(
