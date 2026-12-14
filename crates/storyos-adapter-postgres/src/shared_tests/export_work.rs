@@ -30,11 +30,8 @@ pub(crate) const HUMAN_READABLE_EXPORT_REQUEST_SCHEMA: &str =
 pub(crate) const HUMAN_READABLE_EXPORT_DIGEST_PROFILE: &str =
     "storyos.command.exportHumanReadableManuscript.jcs.v1";
 
-pub(crate) async fn admit_readable_export(
-    store: &PostgresProjectReader,
-    scope: &ProjectScope,
-) -> String {
-    let (envelope, input) = readable_export_command(scope);
+/// Issues the Command Challenge of `envelope`.
+async fn issue_challenge(store: &PostgresProjectReader, envelope: &ProjectCommandEnvelope) {
     issue_project_command_challenge(
         store,
         &IssueProjectCommandChallenge {
@@ -49,6 +46,14 @@ pub(crate) async fn admit_readable_export(
     )
     .await
     .unwrap();
+}
+
+pub(crate) async fn admit_readable_export(
+    store: &PostgresProjectReader,
+    scope: &ProjectScope,
+) -> String {
+    let (envelope, input) = readable_export_command(scope);
+    issue_challenge(store, &envelope).await;
     store
         .export_human_readable_manuscript(&envelope, &input)
         .await
@@ -61,20 +66,7 @@ pub(crate) async fn admit_archive_export(
     scope: &ProjectScope,
 ) -> String {
     let (envelope, input) = archive_export_command(scope);
-    issue_project_command_challenge(
-        store,
-        &IssueProjectCommandChallenge {
-            binding: envelope.challenge_binding.clone(),
-            nonce: envelope
-                .nonce_digest
-                .trim_start_matches("sha256:")
-                .to_owned(),
-            nonce_digest: envelope.nonce_digest.clone(),
-            earlier_revision_nonces: Vec::new(),
-        },
-    )
-    .await
-    .unwrap();
+    issue_challenge(store, &envelope).await;
     store
         .export_project_archive(&envelope, &input)
         .await
@@ -82,7 +74,7 @@ pub(crate) async fn admit_archive_export(
     input.export_id
 }
 
-pub(crate) fn archive_export_command(
+fn archive_export_command(
     scope: &ProjectScope,
 ) -> (ProjectCommandEnvelope, ExportProjectArchiveInput) {
     let client_binding = EditorClientBinding {

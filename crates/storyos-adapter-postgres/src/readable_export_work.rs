@@ -12,7 +12,7 @@ use uuid::Uuid;
 use super::*;
 use crate::pinned_export_source::{
     PINNED_EXPORT_SOURCE_UNAVAILABLE_RECEIPT_REASON, PinnedExportSourceCompleteness,
-    PinnedExportSourceLoad, load_pinned_export_source,
+    PinnedExportSourceLoad, discard_pinned_export_source, load_pinned_export_source,
 };
 use crate::snapshot::PinnedSnapshot;
 
@@ -229,13 +229,9 @@ pub(crate) async fn complete_claimed_export(
             .await
         }
     }?;
-    crate::pinned_export_source::discard_pinned_export_source(
-        client,
-        &claim.project_scope,
-        &claim.export_id,
-    )
-    .await
-    .map_err(complete_database_error)?;
+    discard_pinned_export_source(client, &claim.project_scope, &claim.export_id)
+        .await
+        .map_err(complete_database_error)?;
     Ok(settled)
 }
 

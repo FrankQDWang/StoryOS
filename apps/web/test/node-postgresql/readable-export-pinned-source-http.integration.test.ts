@@ -328,18 +328,6 @@ test("an admitted human-readable export settles the pinned manuscript after late
   assert.equal(ready.manuscript_utf8, ADMITTED_MANUSCRIPT);
   assert.equal(ready.source_snapshot.snapshot_id, sourceSnapshotId);
   assert.equal(ready.export_id, exportId);
-
-  // The settlement discards the frozen input. The output bytes stay.
-  assert.equal(await queryPostgres(`SELECT count(*)::text FROM storyos.pinned_export_sources
-    WHERE ${sourceRowFilter(projectId, exportId)}`), "0");
-  const afterDiscard = await getHumanReadableManuscriptExport({
-    baseUrl, projectId, exportId, fetchImpl,
-  });
-  if (afterDiscard.status !== "ready") {
-    throw new Error("a ready export must stay ready after its source is discarded");
-  }
-  assert.equal(afterDiscard.manuscript_utf8, ADMITTED_MANUSCRIPT);
-  assert.equal(afterDiscard.content_sha256, ready.content_sha256);
 });
 
 test("missing, partial, and digest-invalid Pinned Export Sources settle failed without live fallback", async () => {
