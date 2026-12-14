@@ -12,6 +12,7 @@ import { readJournalSnapshot, rebuildPendingProjection }
 import type { CandidateSelectionEdit } from "../../src/local-edit-journal.ts";
 import { retainLocalRecovery } from "../../src/local-edit-recovery.ts";
 import { recoveryPrefix } from "../../src/local-recovery-record.ts";
+import { examinePartition } from "../../src/journal-version-5-upgrade.ts";
 import {
   BLOCK, OWNER, PROJECT, SESSION, chapterRevision, createAppliedAuthorEditResponse,
   createBrowserScenario, deleteJournal, jsonResponse, requestHeaders,
@@ -801,3 +802,39 @@ it("keeps a closed group with no effect while a later record that no group cover
     await deleteJournal(scenario.journalName);
   }
 });
+
+// #2261: the text that a closed tab keeps in local recovery is only the candidate input that the Server does not have.
+it("keeps no candidate text of a group that revised the Proposal, and keeps the body input that follows it",
+  async () => {
+    const scenario = createBrowserScenario();
+    const text = { body: "Base" };
+    let arrived!: () => void;
+    let release!: () => void;
+    const reached = new Promise<void>((resolve) => { arrived = resolve; });
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    const { fetchImpl, targets, unexpected } = candidateTransport(scenario, () => text.body,
+      { hold: async () => { arrived(); await held; } });
+    await deleteJournal(scenario.journalName);
+    const workspace = await openWorkspace(scenario, fetchImpl);
+    try {
+      await appendAuthorEdit(workspace, candidateEdit(REVISIONS[0], "Candidate", "!"));
+      const submitting = submitOnePendingAuthorEdit({ workspace, baseUrl: location.origin, fetchImpl,
+        cryptoImpl: crypto });
+      await reached;
+      // Body input while the candidate group is in flight follows the group, so the group stays open work.
+      await typeRun(workspace, text, 1, 1);
+      release();
+      await submitting;
+      const examined = await examinePartition(workspace.database, workspace.partition.journal_partition_id, crypto,
+        scenario.profile.max_json_string_utf8_bytes);
+
+      expect({ examined: examined && { authorWork: examined.authorWork,
+        texts: examined.texts.map((item) => [item.proposal_target?.proposal_id ?? "body", item.text]) },
+      targets, unexpected }).toEqual({ examined: { authorWork: true, texts: [["body", "Basea"]] },
+        targets: [REVISIONS[0]], unexpected: [] });
+    } finally {
+      workspace.database.close();
+      sessionStorage.removeItem(`active_session:${OWNER}:${PROJECT}`);
+      await deleteJournal(scenario.journalName);
+    }
+  });

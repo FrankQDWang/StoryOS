@@ -17,9 +17,9 @@ export interface LocalRecoveryMaterial {
 }
 
 /**
- * A text of a version 5 Journal (ADR 0107): the last text of a partition that the upgrade did not change, or the text
- * of a version 5 group that the Server rejected (`journal_submission_group_id`). It is the Chapter text, or the text of
- * one candidate when it has `proposal_target`.
+ * A text of an earlier Journal partition: the last text of a version 5 partition that the upgrade did not change, the
+ * text of a version 5 group that the Server rejected (`journal_submission_group_id`), or the text of a partition of a
+ * closed tab (ADR 0122). It is the Chapter text, or the text of one candidate when it has `proposal_target`.
  */
 export interface EarlierJournalText {
   disposition: "retained_from_earlier_journal";
@@ -52,6 +52,10 @@ export interface RemovedChapterText {
 
 export const RECOVERY_PAGE_SIZE = 20;
 export const recoveryPrefix = "local_retained_recovery:";
+/** The metadata key of the mark of a partition (`PartitionMark`). */
+export const partitionMarkKey = (partitionId: string) => `partition_closed:${partitionId}`;
+/** The metadata key that the open of this client writes for its partition. Rows of an earlier client have none. */
+export const partitionSeenKey = (partitionId: string) => `partition_seen:${partitionId}`;
 export const recoveryKey = (material: LocalRecoveryMaterial) => recoveryPrefix + material.group.journal_partition_id + ":" + material.group.journal_submission_group_id;
 export const earlierJournalKey = (text: EarlierJournalText) => recoveryPrefix + text.journal_partition_id + ":earlier_journal"
   + (text.journal_submission_group_id ? `:${text.journal_submission_group_id}` : "")

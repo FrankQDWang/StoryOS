@@ -3,12 +3,14 @@ import { createRoot } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vitest";
 import { userEvent } from "vitest/browser";
 
+import { retainClosedTabWork } from "../../src/closed-tab-work.ts";
 import { openEditorWorkspace, submitOnePendingAuthorEdit } from "../../src/editor-session.ts";
 import { rebuildPendingProjection } from "../../src/local-edit-journal.ts";
 import { editorSessionLock, releaseEarlierEditorSessions, releaseEditorSession } from "../../src/editor-session-lock.ts";
 import { freezeUnsentVersion5Groups, recordSessionTransfer } from "../../src/journal-version-5-upgrade.ts";
 import { LocalRecoveryPanel } from "../../src/local-recovery-panel.tsx";
 import { updateClipboardPermission } from "../support/browser-command-client.ts";
+import { holdInOtherPage } from "./other-page-lock.ts";
 import candidateFixture from "../../../../fixtures/local-edit-journal/version-5-candidate-record.json";
 import identifierFixture from "../../../../fixtures/local-edit-journal/version-5-identifier-text-group.json";
 import inFlightFixture from "../../../../fixtures/local-edit-journal/version-5-in-flight-group.json";
@@ -227,23 +229,6 @@ it("opens the Session of the version 5 rows in a tab that has no stored Editor S
     .toEqual({ body: "Base!?", requests: [SESSION_READ] });
 });
 
-/** Holds the lock of `editorSessionId` in another page, as an open tab that has that Session. It gives the end. */
-async function holdInOtherPage(editorSessionId: string): Promise<() => void> {
-  const frame = document.createElement("iframe");
-  document.body.append(frame);
-  let release!: () => void;
-  await new Promise<void>((held) => {
-    void frame.contentWindow!.navigator.locks.request(editorSessionLock(editorSessionId), () => {
-      held();
-      return new Promise<void>((done) => { release = done; });
-    });
-  });
-  return () => {
-    release();
-    frame.remove();
-  };
-}
-
 /** `fixture` with the Editor Session `OTHER_SESSION`. The rows of this Session are not read, so no digest is checked. */
 function otherSession(fixture: Fixture): Fixture {
   return JSON.parse(JSON.stringify(fixture).replaceAll(SESSION, OTHER_SESSION)) as Fixture;
@@ -263,6 +248,9 @@ it.each([["no stored Editor Session", null], ["the same stored Editor Session", 
 
     expect({ body: state.openedProjection.body, session: state.session.editor_session.editor_session_id,
       requests: server.requests }).toEqual({ body: "Base", session: NEW_SESSION, requests: [CHALLENGE, SESSION_CREATE] });
+    // Only the open of this client writes a seen mark, so the rows of the earlier client have none (#2261).
+    expect((await readStore("metadata")).filter((row) => String(row.key).startsWith("partition_seen:"))
+      .map((row) => String(row.key).includes(NEW_SESSION))).toEqual([true]);
   } finally {
     release();
   }
@@ -278,6 +266,9 @@ it("puts the text of the Session of the version 5 rows in local recovery when th
     requests: server.requests }).toEqual({ body: "Base", session: NEW_SESSION,
     requests: [CHALLENGE, SESSION_READ, CHALLENGE, SESSION_CREATE] });
   expect(await recoveryItems(state, 1)).toEqual([["正文修改", "Base!?"]]);
+  // The mark keeps a later load from a second retain of that partition (#2261).
+  expect((await readStore("metadata")).filter((row) => String(row.key).startsWith("partition_closed:"))
+    .map((row) => row.value)).toEqual([{ by: "retained" }]);
 
   // The next new tab does not read that Session again.
   closeTrackedDatabases(databases);
@@ -286,11 +277,16 @@ it("puts the text of the Session of the version 5 rows in local recovery when th
   await openStored(next, null);
   expect(next.requests).toEqual([CHALLENGE, SESSION_CREATE]);
 
-  // A tab that has that Session stored opens it when the Server reads it again. The recovery text does not stop it.
+  // A tab that has that Session stored opens it when the Server reads it again. The recovery text does not stop it,
+  // and the open keeps the rows of the upgrade: only the rows of a scan go (#2261).
   closeTrackedDatabases(databases);
   const stored = fakeServer([SESSION_READ]);
   expect({ body: (await openStored(stored)).openedProjection.body, requests: stored.requests })
     .toEqual({ body: "Base!?", requests: [SESSION_READ] });
+  expect((await readStore("metadata")).filter((row) => /^(local_retained_recovery|partition_closed):/
+    .test(String(row.key))).map((row) => [String(row.key).split(":")[0], (row.value as { text?: string; by?: string })
+    .text ?? (row.value as { by?: string }).by])).toEqual([["local_retained_recovery", "Base!?"],
+    ["partition_closed", "retained"]]);
 });
 
 it("puts the text of the stored Session of the version 5 rows in local recovery when the Server refuses its read",
@@ -779,3 +775,29 @@ it("shows the next-page button of local recovery when a rejected version 5 group
     host.remove();
   }
 });
+
+// A Session of the version 5 rows that no tab has open is not the work of a closed tab: the claim of the next load
+// opens it (#2261).
+it("retains nothing of a Session of the version 5 rows when no tab has it open, and the next new tab opens it",
+  async () => {
+    await restore(unsentFixture as Fixture);
+    const first = fakeServer([CHALLENGE, SESSION_READ]);
+    await openStored(first, null);
+    expect(first.requests).toEqual([CHALLENGE, SESSION_READ]);
+    closeTrackedDatabases(databases);
+    releaseEditorSession(SESSION);
+    sessionStorage.removeItem(ACTIVE_KEY);
+
+    const database = await requestResult(indexedDB.open(scenario.journalName));
+    trackDatabase(database, databases);
+    await retainClosedTabWork(database, crypto, scenario.profile.max_json_string_utf8_bytes);
+    const kept = (await readStore("metadata")).map((row) => String(row.key))
+      .filter((key) => key.startsWith("partition_closed:") || key.startsWith("local_retained_recovery:"));
+    closeTrackedDatabases(databases);
+    const next = fakeServer([CHALLENGE, SESSION_READ]);
+    const state = await openStored(next, null);
+
+    expect({ kept, body: state.openedProjection.body, session: state.session.editor_session.editor_session_id,
+      requests: next.requests }).toEqual({ kept: [], body: "Base!?", session: SESSION,
+      requests: [CHALLENGE, SESSION_READ] });
+  });

@@ -1080,21 +1080,40 @@ export async function journalHasOpenWork(workspace: EditorWorkspace): Promise<bo
  * Chapter has a group whose outcome is not known.
  */
 export function chaptersWithOpenWork(snapshot: ValidatedJournalSnapshot, base: EditorBaseSnapshot): Map<string, boolean> {
-  const closed = closedJournalGroup(snapshot, base);
   const open = new Map<string, boolean>();
   const add = (chapterId: string, unknown: boolean) => { open.set(chapterId, open.get(chapterId) === true || unknown); };
-  for (const group of snapshot.groups) {
-    const later = snapshot.records.filter((record) =>
-      record.local_intent_sequence > group.covered_sequence_range.last);
-    if (group.payload_collection === undefined && !closed(group, later)) {
-      add(group.frozen_request_body.chapter_id,
-        group.settlement.kind === "unsettled" || group.reconciliation !== undefined);
-    }
+  const work = openJournalWork(snapshot, base);
+  for (const group of work.groups) {
+    add(group.frozen_request_body.chapter_id,
+      group.settlement.kind === "unsettled" || group.reconciliation !== undefined);
   }
-  for (const record of snapshot.records) {
-    if (!snapshot.covered.has(record.local_intent_sequence)) add(record.chapter_object_id, false);
-  }
+  for (const record of work.records) add(record.chapter_object_id, false);
   return open;
+}
+
+/**
+ * The candidate targets (`proposal_id:operation_id`) with input that the Server does not have: a record that no
+ * group covers, or an open group (`chaptersWithOpenWork`) that the Server did not apply. A group that revised the
+ * Proposal, or that changed nothing, can stay open only for the records that follow it.
+ */
+export function openCandidateTargets(snapshot: ValidatedJournalSnapshot, base: EditorBaseSnapshot): Set<string> {
+  const work = openJournalWork(snapshot, base);
+  const serverHas = ({ settlement }: JournalSubmissionGroup) => settlement.kind === "applied_receipt_settled"
+    || (settlement.kind === "zero_authority_receipt_settled"
+      && (settlement.effect.kind === "proposal_revised" || settlement.effect.kind === "no_effect"));
+  const targets = [...work.groups.filter((group) => !serverHas(group))
+    .map((group) => group.frozen_request_body.proposal_target), ...work.records.map((record) => record.proposal_target)];
+  return new Set(targets.flatMap((target) => target ? [`${target.proposal_id}:${target.operation_id}`] : []));
+}
+
+/** The groups and the records that the rule of the working set keeps open (ADR 0036). */
+function openJournalWork(snapshot: ValidatedJournalSnapshot, base: EditorBaseSnapshot) {
+  const closed = closedJournalGroup(snapshot, base);
+  return {
+    groups: snapshot.groups.filter((group) => group.payload_collection === undefined && !closed(group,
+      snapshot.records.filter((record) => record.local_intent_sequence > group.covered_sequence_range.last))),
+    records: snapshot.records.filter((record) => !snapshot.covered.has(record.local_intent_sequence)),
+  };
 }
 
 async function prepareJournalAppend(workspace: EditorWorkspace) {
