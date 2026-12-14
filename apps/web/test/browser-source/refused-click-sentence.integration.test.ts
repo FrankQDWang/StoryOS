@@ -1,5 +1,5 @@
 import { act } from "react";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { userEvent } from "vitest/browser";
 
 import type { SuggestionReadPart } from "../../src/block-proposal-display.tsx";
@@ -138,13 +138,15 @@ type Tab = Awaited<ReturnType<typeof renderTab>>;
 /** The text of the status line of `proposal`, or `null` with no status line. */
 const statusText = (host: HTMLElement, proposal: Proposal) =>
   host.querySelector(`[data-proposal-decision="${proposal.proposal_id}"]`)?.textContent ?? null;
-const controlOf = (host: HTMLElement, proposal: Proposal, label: string, place: "card" | "status" = "card") => {
-  const selector = place === "card" ? `.block-proposal[data-proposal-id="${proposal.proposal_id}"] button`
-    : `[data-proposal-decision="${proposal.proposal_id}"] button`;
-  const button = [...host.querySelectorAll<HTMLButtonElement>(selector)].find((item) => item.textContent === label);
-  if (button === undefined) throw new Error(`No control ${label}: ${JSON.stringify(page(host))}`);
-  return button;
-};
+/** Waits until the card or the status line of `proposal` shows the control `label`, and gives it. */
+const controlOf = (host: HTMLElement, proposal: Proposal, label: string, place: "card" | "status" = "card") =>
+  vi.waitFor(() => {
+    const selector = place === "card" ? `.block-proposal[data-proposal-id="${proposal.proposal_id}"] button`
+      : `[data-proposal-decision="${proposal.proposal_id}"] button`;
+    const button = [...host.querySelectorAll<HTMLButtonElement>(selector)].find((item) => item.textContent === label);
+    if (button === undefined) throw new Error(`No control ${label}: ${JSON.stringify(page(host))}`);
+    return button;
+  });
 /** A click of a script: it has no pointer events, so an open IME composition stays open. */
 const scriptClick = (button: HTMLButtonElement) => act(async () => { button.click(); });
 
@@ -255,7 +257,7 @@ it.each([
       const before = page(tab.host);
       await compose(tab.host, proposal);
       const from = transport.requests.length;
-      await scriptClick(controlOf(tab.host, proposal, label));
+      await scriptClick(await controlOf(tab.host, proposal, label));
       await settled(transport);
       expect({ status: statusText(tab.host, proposal), controls: page(tab.host).controls,
         editable: page(tab.host).editable, ...await after(workspace, transport, tab, calls, from) })
@@ -283,7 +285,7 @@ it("Withdrawal: a click on a card that the page no longer projects shows the con
         expect(statusText(tab.host, proposal)).toBe(RECOVERY);
         await compose(tab.host);
         const from = transport.requests.length;
-        await scriptClick(controlOf(tab.host, proposal, "撤回"));
+        await scriptClick(await controlOf(tab.host, proposal, "撤回"));
         await settled(transport);
         expect({ status: statusText(tab.host, proposal), ...await after(workspace, transport, tab, calls, from) })
           .toEqual({ status: `${RECOVERY}${CHANGED}`, requests: [LIST(workspace), READ(workspace, proposal)],
@@ -310,7 +312,7 @@ it.each([
     await display(workspace, [proposal], transport, async (tab, calls) => {
       await compose(tab.host);
       const from = transport.requests.length;
-      await scriptClick(controlOf(tab.host, proposal, label));
+      await scriptClick(await controlOf(tab.host, proposal, label));
       await expect.poll(() => calls).toContain("onDecisionEnd");
       await settled(transport);
       expect({ status: statusText(tab.host, proposal), ...await after(workspace, transport, tab, calls, from) })
@@ -338,7 +340,7 @@ it.each([
     await display(workspace, [proposal], transport, async (tab, calls) => {
       await typeInParagraph(tab.host);
       const from = transport.requests.length;
-      await userEvent.click(controlOf(tab.host, proposal, label));
+      await userEvent.click(await controlOf(tab.host, proposal, label));
       await expect.poll(() => calls).toContain("onDecisionEnd");
       await settled(transport);
       expect({ status: statusText(tab.host, proposal), authorEdits: transport.authorEdits,
@@ -362,7 +364,7 @@ it("copy: a copy whose read fails shows the condition and then the sentence of t
     await display(workspace, [proposal], transport, async (tab, calls) => {
       transport.control.read = { proposalId: proposal.proposal_id, hold: false };
       const from = transport.requests.length;
-      await userEvent.click(controlOf(tab.host, proposal, "复制"));
+      await userEvent.click(await controlOf(tab.host, proposal, "复制"));
       await expect.poll(() => statusText(tab.host, proposal)).not.toBe(RECOVERY);
       expect({ status: statusText(tab.host, proposal), ...await after(workspace, transport, tab, calls, from) })
         .toEqual({ status: `${RECOVERY}${COPY_FAILED}`, requests: [READ(workspace, proposal)], challenges: 0,
@@ -384,7 +386,7 @@ it("a settled sentence of a Proposal whose Operation stays open does not show on
   const transport = transportFor(workspace, proposal, [accepted({ kind: "conflicted" })]);
   try {
     await display(workspace, [proposal], transport, async (tab, calls) => {
-      await scriptClick(controlOf(tab.host, proposal, "✓ 接受"));
+      await scriptClick(await controlOf(tab.host, proposal, "✓ 接受"));
       await expect.poll(() => calls).toContain("onDecisionEnd");
       await settled(transport);
       expect({ status: statusText(tab.host, proposal), commands: transport.commands.length,
@@ -405,10 +407,10 @@ it("a later Rejection click that the page does not refuse removes the sentence o
   try {
     await display(workspace, [proposal], transport, async (tab, calls) => {
       transport.control.read = { proposalId: proposal.proposal_id, hold: false };
-      await userEvent.click(controlOf(tab.host, proposal, "复制"));
+      await userEvent.click(await controlOf(tab.host, proposal, "复制"));
       await expect.poll(() => statusText(tab.host, proposal)).toBe(`${RECOVERY}${COPY_FAILED}`);
       transport.control.hold = "rejections";
-      await scriptClick(controlOf(tab.host, proposal, "× 拒绝"));
+      await scriptClick(await controlOf(tab.host, proposal, "× 拒绝"));
       await expect.poll(() => transport.control.held.length).toBe(1);
       const during = statusText(tab.host, proposal);
       transport.control.hold = undefined;
@@ -435,9 +437,9 @@ it("a copy that succeeds removes the sentence of the failed copy and shows the c
     try {
       await display(workspace, [proposal], transport, async (tab) => {
         transport.control.read = { proposalId: proposal.proposal_id, hold: false };
-        await userEvent.click(controlOf(tab.host, proposal, "复制"));
+        await userEvent.click(await controlOf(tab.host, proposal, "复制"));
         await expect.poll(() => statusText(tab.host, proposal)).toBe(`${RECOVERY}${COPY_FAILED}`);
-        await userEvent.click(controlOf(tab.host, proposal, "复制"));
+        await userEvent.click(await controlOf(tab.host, proposal, "复制"));
         await expect.poll(() => statusText(tab.host, proposal)).toBe(`${RECOVERY}${COPIED}`);
         expect(transport.unexpected).toEqual([]);
       });
@@ -456,10 +458,10 @@ it("a refused Withdrawal click after a failed copy shows its own sentence in the
     try {
       await display(workspace, [proposal], transport, async (tab) => {
         transport.control.read = { proposalId: proposal.proposal_id, hold: false };
-        await userEvent.click(controlOf(tab.host, proposal, "复制"));
+        await userEvent.click(await controlOf(tab.host, proposal, "复制"));
         await expect.poll(() => statusText(tab.host, proposal)).toBe(`${RECOVERY}${COPY_FAILED}`);
         await compose(tab.host);
-        await scriptClick(controlOf(tab.host, proposal, "撤回"));
+        await scriptClick(await controlOf(tab.host, proposal, "撤回"));
         await expect.poll(() => statusText(tab.host, proposal)).toBe(`${RECOVERY}${CHANGED}`);
         expect({ commands: transport.commands.length, unexpected: transport.unexpected })
           .toEqual({ commands: 0, unexpected: [] });
@@ -483,7 +485,7 @@ async function twoProposals(plans: Planned[], check: (tab: Tab, transport: Trans
   try {
     await display(workspace, [first, second], transport, async (tab, calls) => {
       transport.control.read = { proposalId: second.proposal_id, hold: false };
-      await userEvent.click(controlOf(tab.host, second, "复制"));
+      await userEvent.click(await controlOf(tab.host, second, "复制"));
       await expect.poll(() => statusText(tab.host, second)).toBe(`${RECOVERY}${COPY_FAILED}`);
       await check(tab, transport, first, second, calls);
     });
@@ -497,9 +499,9 @@ async function twoProposals(plans: Planned[], check: (tab: Tab, transport: Trans
 it("a Withdrawal click while a decision of another Proposal runs keeps the sentence of the failed copy", async () => {
   await twoProposals([rejected({ kind: "resolved" })], async (tab, transport, first, second, calls) => {
     transport.control.hold = "rejections";
-    await scriptClick(controlOf(tab.host, first, "× 拒绝"));
+    await scriptClick(await controlOf(tab.host, first, "× 拒绝"));
     await expect.poll(() => transport.control.held.length).toBe(1);
-    await scriptClick(controlOf(tab.host, second, "撤回"));
+    await scriptClick(await controlOf(tab.host, second, "撤回"));
     const during = statusText(tab.host, second);
     transport.control.hold = undefined;
     transport.release();
@@ -527,12 +529,12 @@ it.each([
   try {
     await display(workspace, [first, second], transport, async (tab, calls) => {
       await typeInParagraph(tab.host);
-      await userEvent.click(controlOf(tab.host, first, "✓ 接受"));
+      await userEvent.click(await controlOf(tab.host, first, "✓ 接受"));
       await expect.poll(() => statusText(tab.host, first)).toBe(SAVE);
       transport.control.hold = "withdrawals";
-      await scriptClick(controlOf(tab.host, second, "撤回"));
+      await scriptClick(await controlOf(tab.host, second, "撤回"));
       await expect.poll(() => transport.control.held.length).toBe(1);
-      await scriptClick(controlOf(tab.host, first, label));
+      await scriptClick(await controlOf(tab.host, first, label));
       const during = statusText(tab.host, first);
       transport.control.hold = undefined;
       transport.release();
@@ -551,7 +553,7 @@ it.each([
 // Table 3: the sentence belongs to its Proposal.
 it("a decision on another Proposal keeps the sentence of the failed copy", async () => {
   await twoProposals([rejected({ kind: "resolved" })], async (tab, transport, first, second, calls) => {
-    await scriptClick(controlOf(tab.host, first, "× 拒绝"));
+    await scriptClick(await controlOf(tab.host, first, "× 拒绝"));
     await expect.poll(() => calls).toContain("onDecisionEnd");
     await settled(transport);
     expect({ first: statusText(tab.host, first), second: statusText(tab.host, second),
@@ -570,7 +572,7 @@ it("a new display of the Proposal shows no sentence of a refused click of an ear
     let first: string | null = null;
     await display(workspace, [proposal], transport, async (tab) => {
       transport.control.read = { proposalId: proposal.proposal_id, hold: false };
-      await userEvent.click(controlOf(tab.host, proposal, "复制"));
+      await userEvent.click(await controlOf(tab.host, proposal, "复制"));
       await expect.poll(() => statusText(tab.host, proposal)).not.toBe(RECOVERY);
       first = statusText(tab.host, proposal);
     });
@@ -598,13 +600,13 @@ it("a Proposal whose Acceptance has no known result shows the sentence of a refu
   try {
     await display(workspace, [proposal], transport, async (tab) => {
       await display(workspace, [proposal], transport, async (other, calls) => {
-        await scriptClick(controlOf(other.host, proposal, "✓ 接受"));
+        await scriptClick(await controlOf(other.host, proposal, "✓ 接受"));
         await expect.poll(() => calls).toContain("onDecisionEnd");
       });
       await compose(tab.host, proposal);
       // The read after the refused click finds the pending Acceptance, and the editor becomes read-only. The retry
       // control does not check the input (block-proposal-display.tsx:694-697).
-      await scriptClick(controlOf(tab.host, proposal, "✓ 接受"));
+      await scriptClick(await controlOf(tab.host, proposal, "✓ 接受"));
       const retryPage = (disabled: boolean) => ({ text: `${CHANGED}重试接受`,
         buttons: [["重试接受", disabled]] });
       const shown = () => ({ text: statusText(tab.host, proposal), buttons: [...tab.host.querySelectorAll<
@@ -612,7 +614,7 @@ it("a Proposal whose Acceptance has no known result shows the sentence of a refu
         .map((button) => [button.textContent, button.disabled]) });
       await expect.poll(shown).toEqual(retryPage(false));
       transport.control.hold = "acceptances";
-      await scriptClick(controlOf(tab.host, proposal, "重试接受", "status"));
+      await scriptClick(await controlOf(tab.host, proposal, "重试接受", "status"));
       await expect.poll(() => transport.control.held.length).toBe(1);
       const during = shown();
       transport.control.hold = undefined;
@@ -641,10 +643,10 @@ it("a read with no click that finds each Operation resolved shows no sentence of
     try {
       await display(workspace, [proposal], transport, async (tab) => {
         transport.control.read = { proposalId: proposal.proposal_id, hold: false };
-        await userEvent.click(controlOf(tab.host, proposal, "复制"));
+        await userEvent.click(await controlOf(tab.host, proposal, "复制"));
         await expect.poll(() => statusText(tab.host, proposal)).toBe(`${RECOVERY}${COPY_FAILED}`);
         await display(workspace, [proposal], transport, async (other, calls) => {
-          await scriptClick(controlOf(other.host, proposal, "× 拒绝"));
+          await scriptClick(await controlOf(other.host, proposal, "× 拒绝"));
           await expect.poll(() => calls).toContain("onDecisionEnd");
         });
         const reads = transport.events.filter((event) => event === "read rejected").length;
@@ -680,7 +682,7 @@ it.each([
     try {
       await display(workspace, [proposal], transport, async (tab, calls) => {
         const from = transport.requests.length;
-        await scriptClick(controlOf(tab.host, proposal, label));
+        await scriptClick(await controlOf(tab.host, proposal, label));
         await expect.poll(() => calls).toContain("onDecisionEnd");
         expect({ status: statusText(tab.host, proposal), ...await after(workspace, transport, tab, calls, from) })
           .toEqual({ status: null, requests: [LIST(workspace), READ(workspace, proposal)], challenges: 0, commands: 0,
@@ -717,7 +719,7 @@ it.each([
     try {
       await display(workspace, [proposal], transport, async (tab, calls) => {
         const from = transport.requests.length;
-        await scriptClick(controlOf(tab.host, proposal, label));
+        await scriptClick(await controlOf(tab.host, proposal, label));
         await expect.poll(() => calls).toContain("onDecisionEnd");
         await settled(transport);
         const command = `POST /api/v1/projects/${workspace.partition.project_scope.project_id}/proposals/`
@@ -828,9 +830,9 @@ it("a copy whose read fails after a later copy succeeded shows no sentence of th
   try {
     await display(workspace, [proposal], transport, async (tab) => {
       transport.control.read = { proposalId: proposal.proposal_id, hold: true };
-      await userEvent.click(controlOf(tab.host, proposal, "复制"));
+      await userEvent.click(await controlOf(tab.host, proposal, "复制"));
       await expect.poll(() => transport.control.held.length).toBe(1);
-      await userEvent.click(controlOf(tab.host, proposal, "复制"));
+      await userEvent.click(await controlOf(tab.host, proposal, "复制"));
       await expect.poll(() => statusText(tab.host, proposal)).toBe(`${RECOVERY}${COPIED}`);
       transport.release();
       await expect.poll(() => statusText(tab.host, proposal)).toBe(RECOVERY);
@@ -854,13 +856,13 @@ it("a copy whose read fails after a later Rejection click shows no sentence of t
   const transport = transportFor(workspace, proposal, [rejected({ kind: "resolved" })]);
   try {
     await display(workspace, [proposal], transport, async (tab, calls) => {
-      await userEvent.click(controlOf(tab.host, proposal, "复制"));
+      await userEvent.click(await controlOf(tab.host, proposal, "复制"));
       await expect.poll(() => statusText(tab.host, proposal)).toBe(`${RECOVERY}${COPIED}`);
       transport.control.read = { proposalId: proposal.proposal_id, hold: true };
-      await userEvent.click(controlOf(tab.host, proposal, "复制"));
+      await userEvent.click(await controlOf(tab.host, proposal, "复制"));
       await expect.poll(() => transport.control.held.length).toBe(1);
       transport.control.hold = "rejections";
-      await scriptClick(controlOf(tab.host, proposal, "× 拒绝"));
+      await scriptClick(await controlOf(tab.host, proposal, "× 拒绝"));
       await expect.poll(() => transport.control.held.length).toBe(2);
       transport.control.held.shift()!();
       await expect.poll(() => statusText(tab.host, proposal)).toBe(RECOVERY);
@@ -889,9 +891,9 @@ it("a Rejection whose flush ends with the text not saved after a later copy show
     try {
       await display(workspace, [proposal], transport, async (tab, calls) => {
         await typeInParagraph(tab.host);
-        await scriptClick(controlOf(tab.host, proposal, "× 拒绝"));
+        await scriptClick(await controlOf(tab.host, proposal, "× 拒绝"));
         await expect.poll(() => transport.control.held.length).toBeGreaterThan(0);
-        await userEvent.click(controlOf(tab.host, proposal, "复制"));
+        await userEvent.click(await controlOf(tab.host, proposal, "复制"));
         await expect.poll(() => statusText(tab.host, proposal)).toBe(`${RECOVERY}${COPIED}`);
         transport.release();
         await expect.poll(() => calls).toContain("onDecisionEnd");
