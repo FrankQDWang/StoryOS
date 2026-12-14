@@ -75,7 +75,7 @@ To write one secret again, run `secrets.sh <name>` and then `install.sh`. The na
 
 The session token is the value of the `storyos_session` cookie. The Server issues the cookie on each document GET with the correct Host and no cookie. Thus the proxy password is the only gate in front of the session of the author.
 
-The Server keeps the binding of the session in its memory for 8 hours from the start of the process. A document GET with the matching cookie or with no cookie refreshes the binding. A restart of the Server makes a new binding with the same token, so a cookie stays correct.
+The Server keeps the binding of the session in its memory. The start of the process makes the binding with an expiry of 8 hours. Each document GET with the matching cookie or with no cookie sets the expiry to 8 hours after that GET. A restart of the Server makes a new binding with the same token, so a cookie stays correct.
 
 ## The upgrade
 
