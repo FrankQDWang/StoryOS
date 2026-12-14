@@ -1441,10 +1441,16 @@ is `needs_attention`, and the records stay in the Journal and are not sent.
 Each Journal step of a submission (the freeze, the commit of the transport send,
 the record of an unknown outcome, each settlement, and the projection reads) and
 each append run in one order, so an append finds the Journal as it read it.
-The input bound of 240 units counts input that is not in the Journal and the
-records that follow a group. It does not count a group whose request is in
-flight. While the Journal append of a captured input did not end, the tab asks
-before it unloads.
+From a settlement write to the end of the submission, no append runs, so the
+next append finds the state that the settlement gives: attention, an earlier
+base, or a new Proposal Revision. After a persistence failure, a group whose
+request did not go out stays in the Journal and is not sent; a request that went
+out ends its settlement. A flush resolves when each input that was captured
+before it is settled, needs attention, or has an outcome that is still unknown.
+The input bound of 240 units and the size trigger count input that is not in
+the Journal and the records that follow a group. They do not count the group of
+a submission, from its start to the install of its result. While the Journal
+append of a captured input did not end, the tab asks before it unloads.
 
 This serial browser admission order prevents dependent edits from overtaking
 one another but is not Project authority order. An `ApplyAuthorEdit`

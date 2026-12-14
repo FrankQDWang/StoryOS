@@ -359,7 +359,7 @@ async function settleAuthorEditResponse({
       },
     };
     await journalTurn(() => durableQuery ? commitOutcomeQueryWithGroup(workspace, { ...durableQuery, next })
-      : commitStrongerGroup(workspace, next));
+      : commitStrongerGroup(workspace, next), "settlement");
     return;
   }
   if (effect?.kind !== "authoritative_applied") {
@@ -398,7 +398,7 @@ async function settleAuthorEditResponse({
       },
     };
     await journalTurn(() => durableQuery ? commitOutcomeQueryWithGroup(workspace, { ...durableQuery, next })
-      : commitStrongerGroup(workspace, next));
+      : commitStrongerGroup(workspace, next), "settlement");
     return;
   }
   // Records that follow this group are not in its text.
@@ -509,7 +509,7 @@ async function settleAuthorEditResponse({
       await commitStrongerGroup(workspace, next, freshBase);
     }
     workspace.session = canonical;
-  });
+  }, "settlement");
 }
 
 /**
@@ -556,6 +556,8 @@ export async function submitOnePendingAuthorEdit({
         }
         throw error;
       }
+      // The controller counts the group before the next append.
+      onFrozen?.(group);
       const alreadyUnresolved = group.reconciliation?.kind === "outcome_query_unresolved";
       const proof = alreadyUnresolved ? null : await readAvailableCommandProof(workspace, group);
       const unresolved = alreadyUnresolved ? group : proof ? await markOutcomeQueryUnresolved(workspace, group) : undefined;
@@ -563,13 +565,12 @@ export async function submitOnePendingAuthorEdit({
     });
     if (frozen.kind === "attention") return frozen.projection;
     const { group, unresolved } = frozen;
-    onFrozen?.(group);
     if (unresolved !== undefined) {
       await reconcileLostAcknowledgement({
         workspace, group: unresolved, baseUrl, fetchImpl, cryptoImpl,
         settleFromCommandResponse: settleAuthorEditResponse, journalTurn,
       });
-      return journalTurn(() => rebuildPendingProjection(workspace));
+      return journalTurn(() => rebuildPendingProjection(workspace), "settlement");
     }
     const challenge = await createProjectCommandChallenge({
       baseUrl,
@@ -583,7 +584,7 @@ export async function submitOnePendingAuthorEdit({
       },
       fetchImpl,
     });
-    await journalTurn(() => commitProtectedTransportSend(workspace, group, challenge));
+    await journalTurn(() => commitProtectedTransportSend(workspace, group, challenge), "send");
     let response: unknown;
     try {
       response = await applyAuthorEdit({
@@ -603,12 +604,12 @@ export async function submitOnePendingAuthorEdit({
           settleFromCommandResponse: settleAuthorEditResponse, journalTurn,
         });
       }
-      return journalTurn(() => rebuildPendingProjection(workspace));
+      return journalTurn(() => rebuildPendingProjection(workspace), "settlement");
     }
     await settleAuthorEditResponse({
       workspace, group, response, baseUrl, fetchImpl, cryptoImpl, journalTurn,
     });
-    return journalTurn(() => rebuildPendingProjection(workspace));
+    return journalTurn(() => rebuildPendingProjection(workspace), "settlement");
   };
   const queued = (workspace.submitQueue ?? Promise.resolve()).then(run, run);
   workspace.submitQueue = queued.catch(() => {});

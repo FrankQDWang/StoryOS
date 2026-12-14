@@ -1231,8 +1231,7 @@ function ProjectEditorView({
   useEffect(() => {
     if (!hasArrivalInput && writing === undefined) return;
     const prompt = (event: BeforeUnloadEvent) => {
-      // The tab also asks while a captured input is not in the Local Edit Journal. The listener reads the controller
-      // when the event comes, because an append ends without a render.
+      // An append ends without a render, so the listener reads the controller at the event.
       if (!hasArrivalInput && writing?.hasUnjournaledInput() !== true) return;
       event.preventDefault();
       event.returnValue = "";

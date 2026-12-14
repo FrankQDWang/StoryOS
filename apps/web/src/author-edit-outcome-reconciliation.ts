@@ -486,7 +486,7 @@ export async function reconcileLostAcknowledgement({
           reason: "challenge_expired_unconsumed",
         },
       },
-    }));
+    }), "settlement");
   }
   if (closed.kind === "requires_reconfirmation") {
     const rest = { ...group };
@@ -502,7 +502,7 @@ export async function reconcileLostAcknowledgement({
           reconfirmation_reason: closed.reconfirmation_reason,
         },
       },
-    }));
+    }), "settlement");
   }
   return journalTurn(() => commitOutcomeQueryWithGroup(workspace, {
     ...durableQuery,
