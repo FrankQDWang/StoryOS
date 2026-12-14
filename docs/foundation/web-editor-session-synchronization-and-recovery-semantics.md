@@ -1775,6 +1775,16 @@ attempt with a new Admission.
 | reload while another Editor Session of the Project is open | the editor accepts input as soon as it shows the Chapter; no other Editor Session makes it read-only (ADR 0107) |
 | reload of a stored Editor Session with an earlier base and unsent Author Edit text | a new Editor Session shows the current Chapter with the text of the tab on it (section 2.2.1) |
 | reload after Set Current Chapter of a catch-up and before the copy | the load uses the base of the Journal and catches up on the current Revision (section 2.2.1) |
+| load of a new tab with no stored Editor Session, and a partition of a closed tab with open work | the text of its base Chapter and of each candidate with unsent input goes to local recovery one time, and the client sends none of it (ADR 0122, first step); the mark of the partition stops a second retain |
+| load of a new tab while another open tab has the Editor Session of a partition | the load reads and retains nothing of that partition |
+| a page leaves a stored Editor Session for a new one (a catch-up copy, or another Chapter current with nothing to send) | the partition of the stored Session gets a mark before its lock ends, so no new tab retains it |
+
+A partition of a closed tab has open work, no mark, and a free Web Lock of its
+Editor Session (ADR 0122). The open of this client writes a seen mark for its
+partition. The retained row of a partition that an earlier client copied to a
+new Session shows text that the manuscript already has. A retained partition
+keeps no text of a Chapter other than its base Chapter. Without Web Locks, the
+client retains nothing.
 
 Server or PostgreSQL process interruption uses this same section 10 matrix. It
 does not create a different first browser action.

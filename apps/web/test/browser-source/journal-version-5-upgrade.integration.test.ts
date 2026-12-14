@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vitest";
 import { userEvent } from "vitest/browser";
 
+import { retainClosedTabWork } from "../../src/closed-tab-work.ts";
 import { openEditorWorkspace, submitOnePendingAuthorEdit } from "../../src/editor-session.ts";
 import { rebuildPendingProjection } from "../../src/local-edit-journal.ts";
 import { editorSessionLock, releaseEarlierEditorSessions, releaseEditorSession } from "../../src/editor-session-lock.ts";
@@ -263,6 +264,9 @@ it.each([["no stored Editor Session", null], ["the same stored Editor Session", 
 
     expect({ body: state.openedProjection.body, session: state.session.editor_session.editor_session_id,
       requests: server.requests }).toEqual({ body: "Base", session: NEW_SESSION, requests: [CHALLENGE, SESSION_CREATE] });
+    // Only the open of this client writes a seen mark, so the rows of the earlier client have none (#2261).
+    expect((await readStore("metadata")).filter((row) => String(row.key).startsWith("partition_seen:"))
+      .map((row) => String(row.key).includes(NEW_SESSION))).toEqual([true]);
   } finally {
     release();
   }
@@ -278,6 +282,9 @@ it("puts the text of the Session of the version 5 rows in local recovery when th
     requests: server.requests }).toEqual({ body: "Base", session: NEW_SESSION,
     requests: [CHALLENGE, SESSION_READ, CHALLENGE, SESSION_CREATE] });
   expect(await recoveryItems(state, 1)).toEqual([["正文修改", "Base!?"]]);
+  // The mark keeps a later load from a second retain of that partition (#2261).
+  expect((await readStore("metadata")).filter((row) => String(row.key).startsWith("partition_closed:"))
+    .map((row) => row.value)).toEqual([{ by: "retained" }]);
 
   // The next new tab does not read that Session again.
   closeTrackedDatabases(databases);
@@ -779,3 +786,27 @@ it("shows the next-page button of local recovery when a rejected version 5 group
     host.remove();
   }
 });
+
+// A Session of the version 5 rows that no tab has open is not the work of a closed tab: the claim of the next load
+// opens it (#2261).
+it("retains nothing of a Session of the version 5 rows when no tab has it open, and the next new tab opens it",
+  async () => {
+    await restore(unsentFixture as Fixture);
+    await openStored(fakeServer([CHALLENGE, SESSION_READ]), null);
+    closeTrackedDatabases(databases);
+    releaseEditorSession(SESSION);
+    sessionStorage.removeItem(ACTIVE_KEY);
+
+    const database = await requestResult(indexedDB.open(scenario.journalName));
+    trackDatabase(database, databases);
+    await retainClosedTabWork(database, crypto, scenario.profile.max_json_string_utf8_bytes);
+    const kept = (await readStore("metadata")).map((row) => String(row.key))
+      .filter((key) => key.startsWith("partition_closed:") || key.startsWith("local_retained_recovery:"));
+    closeTrackedDatabases(databases);
+    const next = fakeServer([CHALLENGE, SESSION_READ]);
+    const state = await openStored(next, null);
+
+    expect({ kept, body: state.openedProjection.body, session: state.session.editor_session.editor_session_id,
+      requests: next.requests }).toEqual({ kept: [], body: "Base!?", session: SESSION,
+      requests: [CHALLENGE, SESSION_READ] });
+  });

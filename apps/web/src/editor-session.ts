@@ -40,7 +40,8 @@ import type { ManuscriptParagraph } from "./manuscript-doc.ts";
 import { SECURITY_POLICY_REVISION, uuidV7 } from "./client-identity.ts";
 import { requestResult, transactionResult } from "./indexed-db-request.ts";
 import { holdsEditorSessionLock, lockEditorSession, releaseEarlierEditorSessions } from "./editor-session-lock.ts";
-import { recoveryPrefix } from "./local-recovery-record.ts";
+import { markLeftPartition, retainClosedTabWork } from "./closed-tab-work.ts";
+import { partitionSeenKey, recoveryPrefix } from "./local-recovery-record.ts";
 import { groupNeverSent } from "./protected-transport-capsule.ts";
 import {
   claimVersion5Session, freezeUnsentVersion5Groups, listedVersion5Session, recordSessionTransfer,
@@ -390,6 +391,10 @@ export function startEditorWorkspace(options: EditorWorkspaceOptions): EditorWor
       // A tab with no stored Editor Session opens a Session of the rows of an upgraded version 5 Journal.
       const choice = await claimVersion5Session(database, stored);
       claimed = choice.claimed;
+      // A new tab keeps the text of each closed tab in local recovery (#2261). A failure keeps the partitions as they are.
+      if (!stored && !choice.active) {
+        await retainClosedTabWork(database, cryptoImpl, profile.max_json_string_utf8_bytes).catch(() => undefined);
+      }
       // A Session whose lock this page did not hold has no editor in this page, so this open is a load of it.
       let loaded = choice.active ? !holdsEditorSessionLock(choice.active) : false;
       // A Session that another page writes with is not this page's Session, so the open creates one.
@@ -821,6 +826,8 @@ async function finishEditorWorkspace(started: Promise<EditorSessionStart>, {
       throw new Error("Local Edit Journal active base is corrupt");
     }
     if (!existingPartition) partitions.add(partition);
+    // The mark that a partition opened with this client, so a later take-over can tell it from rows of an earlier client.
+    metadata.put({ key: partitionSeenKey(partition.journal_partition_id), value: true });
     if (!activeBase) {
       metadata.add({ key: activeBaseKey, value: session.base_snapshot });
     } else if (!storedMatchesSession) {
@@ -844,6 +851,8 @@ async function finishEditorWorkspace(started: Promise<EditorSessionStart>, {
     // while this tab has the lock of the stored Session, so no other tab copies the same text again (#1965).
     const replaced = stored?.partition.editor_session_id;
     if (replaced !== undefined && replaced !== session.editor_session.editor_session_id) {
+      // The page leaves the stored Session, so no new tab retains its partition (#2261).
+      await markLeftPartition(database, stored!.partition.journal_partition_id);
       await recordSessionTransfer(database, replaced, { editor_session_id: session.editor_session.editor_session_id,
         journal_partition_id: partition.journal_partition_id });
     }

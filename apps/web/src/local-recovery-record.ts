@@ -52,6 +52,13 @@ export interface RemovedChapterText {
 
 export const RECOVERY_PAGE_SIZE = 20;
 export const recoveryPrefix = "local_retained_recovery:";
+/**
+ * The metadata key of the mark of a partition that a page left for another Editor Session, or whose text went to local
+ * recovery (#2261). No load retains it again.
+ */
+export const partitionMarkKey = (partitionId: string) => `partition_closed:${partitionId}`;
+/** The metadata key that the open of this client writes for its partition (#2261). Rows of an earlier client have none. */
+export const partitionSeenKey = (partitionId: string) => `partition_seen:${partitionId}`;
 export const recoveryKey = (material: LocalRecoveryMaterial) => recoveryPrefix + material.group.journal_partition_id + ":" + material.group.journal_submission_group_id;
 export const earlierJournalKey = (text: EarlierJournalText) => recoveryPrefix + text.journal_partition_id + ":earlier_journal"
   + (text.journal_submission_group_id ? `:${text.journal_submission_group_id}` : "")

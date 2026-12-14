@@ -8,7 +8,7 @@ import {
   candidateTextsFromJournal, hasCurrentSubmissionShape, journalHasOpenWork, readJournalSnapshot,
   rebuildPendingProjection, validatePayloadChains,
 } from "./local-edit-journal.ts";
-import { earlierJournalKey, type EarlierJournalText } from "./local-recovery-record.ts";
+import { earlierJournalKey, partitionMarkKey, type EarlierJournalText } from "./local-recovery-record.ts";
 import { hasVersion5Request, positiveU64 } from "./journal-version.ts";
 
 /**
@@ -310,12 +310,13 @@ export async function retainVersion5PartitionText(
  * Puts the text of each partition of `partitionIds` in local recovery when the partition has work that the Server does
  * not have: its last Chapter text when it changed, and the text of each candidate with unsent input. When the client
  * cannot read the groups of the partition, the text comes from its records only. A partition that the client cannot
- * read shows no text, as a corrupt row today.
+ * read shows no text, as a corrupt row today. The transaction of the text marks each partition with such work (#2261).
  */
-async function retainPartitionTexts(
+export async function retainPartitionTexts(
   database: IDBDatabase, partitionIds: string[], cryptoImpl: Crypto, maxJsonStringUtf8Bytes: number,
 ): Promise<void> {
   const texts: EarlierJournalText[] = [];
+  const retained: string[] = [];
   for (const partitionId of partitionIds) {
     const transaction = database.transaction(["partitions", "metadata"], "readonly");
     const [partition, base] = await Promise.all([
@@ -329,6 +330,7 @@ async function retainPartitionTexts(
       journal_partition_id: partitionId, ...(target ? { proposal_target: target } : {}), text: value });
     try {
       if (!await journalHasOpenWork(workspace)) continue;
+      retained.push(partitionId);
       const projection = await rebuildPendingProjection(workspace);
       const candidates = await candidateTextsFromJournal(workspace);
       if (JSON.stringify(projection.blocks) !== JSON.stringify(base?.value.materialized_revision.blocks)) {
@@ -343,6 +345,7 @@ async function retainPartitionTexts(
         // The groups do not pass the checks of the client. The last text of each target comes from the records and
         // their payloads, and the groups and records stay as they are.
         const snapshot = await readJournalSnapshot(workspace);
+        if (!retained.includes(partitionId)) retained.push(partitionId);
         const { bodyBySequence } = await validatePayloadChains(workspace, snapshot.records, snapshot.payloadChains);
         const last = new Map<string, { text: string; target?: EarlierJournalText["proposal_target"] }>();
         for (const record of snapshot.records) {
@@ -361,5 +364,6 @@ async function retainPartitionTexts(
   const transaction = database.transaction("metadata", "readwrite");
   const metadata = transaction.objectStore("metadata");
   for (const text of texts) metadata.put({ key: earlierJournalKey(text), value: text });
+  for (const partitionId of retained) metadata.put({ key: partitionMarkKey(partitionId), value: { by: "retained" } });
   await transactionResult(transaction);
 }
