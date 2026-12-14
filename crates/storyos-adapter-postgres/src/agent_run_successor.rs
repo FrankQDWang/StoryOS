@@ -42,7 +42,7 @@ pub(crate) struct SuccessorSelection {
 
 /// The Host gates of the successor of one unknown create. The fake profile scripts them by the
 /// author message. A real route derives them from the pinned use binding, the committed items,
-/// and the ToolCalls of the Run whose effect is unresolved.
+/// and the ToolCalls of the Run whose effect is unresolved. An unknown Registration has none.
 pub(crate) fn conditions(
     run: &RunPhaseRow,
     payload: &serde_json::Value,
@@ -65,9 +65,10 @@ pub(crate) fn conditions(
                 },
             ))
         }
-        Some(ModelAdapter::HostFake) | None => {
+        Some(ModelAdapter::HostFake) => {
             scripted_successor_conditions(unknown_create_script(fake_script(run)))
         }
+        None => None,
     }
 }
 
@@ -620,3 +621,7 @@ pub(crate) fn flag(value: &serde_json::Value, field: &str) -> bool {
         .and_then(serde_json::Value::as_bool)
         .unwrap_or(false)
 }
+
+#[cfg(test)]
+#[path = "agent_run_successor_tests.rs"]
+mod tests;

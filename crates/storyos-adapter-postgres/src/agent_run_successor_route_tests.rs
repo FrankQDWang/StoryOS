@@ -8,12 +8,13 @@ use storyos_application::{
 };
 use storyos_core::{
     AGENT_PLAN_REGISTRATION, DeploymentDestination, ModelAdapter, NativeStreamItem,
-    ProseChangeCandidate, RetrievalBounds,
+    ProposeEditRefusal, ProseChangeCandidate, RetrievalBounds,
 };
 
 use crate::shared_tests::agent_run_finish_rule::{finish_item, propose_edit_item, text_item};
+use crate::shared_tests::agent_run_propose_edit::{opened, propose_edit_calls};
 use crate::shared_tests::agent_run_retrieval::{
-    AfterExchange, adapter, broken_stream, destination, real_run, research_run, stored,
+    AfterExchange, adapter, broken_stream, destination, plan, real_run, research_run, stored,
 };
 use crate::shared_tests::agent_run_tool_exposure::{finish_stream, function_call_stream};
 use crate::shared_tests::author_edit::AUTHOR_EDIT_TEST_LOCK;
@@ -380,11 +381,32 @@ async fn an_exposure_change_before_the_successor_claim_pauses_the_successor_befo
     );
 }
 
-/// An Agent Plan route whose first Create outcome is unknown and whose stored response is a
-/// `propose_edit` call of each declared target beside a `finish` call. A later Create gets a
+/// How many `propose_edit` calls of the same change one response of a route makes. Only the
+/// screen of the batch refuses the second call.
+#[derive(Clone, Copy)]
+enum ProposeEditCalls {
+    One,
+    Two,
+}
+
+impl ProposeEditCalls {
+    /// The `propose_edit` calls of `changes` beside a `finish` call.
+    fn items(self, call_id: &str, changes: &[ProseChangeCandidate]) -> Vec<NativeStreamItem> {
+        let mut items = vec![propose_edit_item(call_id, changes)];
+        if let Self::Two = self {
+            items.push(propose_edit_item(&format!("{call_id}_second"), changes));
+        }
+        items.push(finish_item("call_finish"));
+        items
+    }
+}
+
+/// An Agent Plan route whose first Create outcome is unknown and whose stored response is the
+/// `propose_edit` calls of each declared target beside a `finish` call. A later Create gets a
 /// `finish` call, or a text in the last RunStep. It records the declared targets of the Retrieve.
 struct StoredProseChange {
     declared: Mutex<Vec<String>>,
+    calls: ProposeEditCalls,
 }
 
 impl ModelProviderAdapter for StoredProseChange {
@@ -408,10 +430,7 @@ impl ModelProviderAdapter for StoredProseChange {
                     .map(|target| target.block_id.clone())
                     .collect();
                 let changes = prose_changes(&retrieve.declared_targets, /*block*/ None);
-                Some(vec![
-                    propose_edit_item("call_c49", &changes),
-                    finish_item("call_finish"),
-                ])
+                Some(self.calls.items("call_c49", &changes))
             }
             DestinationRequest::Abort(_) => return Err(PreDispatchRefusal::UnsupportedRequest),
         };
@@ -503,6 +522,7 @@ async fn a_retrieved_prose_change_settles_with_its_proposal_and_sends_no_success
     .await;
     let route = StoredProseChange {
         declared: Mutex::default(),
+        calls: ProposeEditCalls::One,
     };
     let claim = claim_run(&admin, scope, run_id.clone()).await;
     complete_agent_run(&store, &route, &NoContractFaults, &RuntimeClock, &claim)
@@ -557,12 +577,13 @@ async fn a_retrieved_prose_change_settles_with_its_proposal_and_sends_no_success
     );
 }
 
-/// An Agent Plan route whose first Create outcome stays unknown. The successor Create returns a
-/// `propose_edit` call of `successor_block`, or of each declared target when it is `None`, beside
+/// An Agent Plan route whose first Create outcome stays unknown. The successor Create returns the
+/// `propose_edit` calls of `successor_block`, or of each declared target when it is `None`, beside
 /// a `finish` call. The late Retrieve of the predecessor returns a `propose_edit` call of each
 /// declared target. A later Create gets a `finish` call, or a text in the last RunStep.
 struct SuccessorProseChange {
     successor_block: Option<&'static str>,
+    successor_calls: ProposeEditCalls,
     created: std::sync::atomic::AtomicBool,
 }
 
@@ -574,16 +595,17 @@ impl ModelProviderAdapter for SuccessorProseChange {
         &self,
         request: &DestinationRequest,
     ) -> Result<PreparedRequest<Self::Prepared>, PreDispatchRefusal> {
-        let proposed = |targets, block| {
-            Some(vec![
-                propose_edit_item("call_1d", &prose_changes(targets, block)),
-                finish_item("call_finish"),
-            ])
+        let proposed = |calls: ProposeEditCalls, targets, block| {
+            Some(calls.items("call_1d", &prose_changes(targets, block)))
         };
         let (digest, prepared) = match request {
             DestinationRequest::Create(create) if create.successor_of.is_some() => (
                 "sha256:create",
-                proposed(&create.declared_targets, self.successor_block),
+                proposed(
+                    self.successor_calls,
+                    &create.declared_targets,
+                    self.successor_block,
+                ),
             ),
             DestinationRequest::Create(_)
                 if !self.created.swap(true, std::sync::atomic::Ordering::SeqCst) =>
@@ -602,7 +624,11 @@ impl ModelProviderAdapter for SuccessorProseChange {
             {
                 (
                     "sha256:retrieve",
-                    proposed(&retrieve.declared_targets, /*block*/ None),
+                    proposed(
+                        ProposeEditCalls::One,
+                        &retrieve.declared_targets,
+                        /*block*/ None,
+                    ),
                 )
             }
             DestinationRequest::Retrieve(_) => ("sha256:retrieve", None),
@@ -634,25 +660,25 @@ impl ModelProviderAdapter for SuccessorProseChange {
     }
 }
 
+/// Claims one queued Run of the Agent Plan route and completes it on `route`. Gives the admin
+/// client and the Run.
+async fn completed_plan_run(route: &impl ModelProviderAdapter, prefix: &str) -> (Client, String) {
+    let (store, admin) = stores().await;
+    let (scope, _, run_id) = queued_run(&store, prefix, plan()).await;
+    let claim = claim_run(&admin, scope, run_id.clone()).await;
+    complete_agent_run(&store, route, &NoContractFaults, &RuntimeClock, &claim)
+        .await
+        .unwrap();
+    (admin, run_id)
+}
+
 /// Completes one Run on `route` and returns its facts. Each Proposal of the Run shows if its
 /// source is the successor decision.
 async fn successor_proposal_facts(
     route: &SuccessorProseChange,
     prefix: &str,
 ) -> [Option<String>; 5] {
-    let (store, admin) = stores().await;
-    let (scope, _, run_id) = queued_run(
-        &store,
-        prefix,
-        DeploymentDestination::VolcengineAgentPlan {
-            qualification_authorization: None,
-        },
-    )
-    .await;
-    let claim = claim_run(&admin, scope, run_id.clone()).await;
-    complete_agent_run(&store, route, &NoContractFaults, &RuntimeClock, &claim)
-        .await
-        .unwrap();
+    let (admin, run_id) = completed_plan_run(route, prefix).await;
     let row = admin
         .query_one(
             "SELECT run.status, successor.payload->'decision'->>'kind',
@@ -684,6 +710,7 @@ async fn a_successor_prose_change_opens_one_proposal_and_a_late_result_opens_non
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let route = SuccessorProseChange {
         successor_block: None,
+        successor_calls: ProposeEditCalls::One,
         created: Default::default(),
     };
 
@@ -705,6 +732,7 @@ async fn a_successor_prose_change_of_an_undeclared_target_opens_no_proposal() {
     let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
     let route = SuccessorProseChange {
         successor_block: Some("018f0000-0000-7000-8000-0000000001d2"),
+        successor_calls: ProposeEditCalls::One,
         created: Default::default(),
     };
 
@@ -718,5 +746,52 @@ async fn a_successor_prose_change_of_an_undeclared_target_opens_no_proposal() {
             Some("true".to_owned()),
             Some("decision,retrieval,successor,late_retrieval,decision".to_owned()),
         ]
+    );
+}
+
+/// The `propose_edit` calls of the Run in RunStep and item order, after the Run completes on
+/// `route`.
+async fn completed_propose_edit_calls(
+    route: &impl ModelProviderAdapter,
+    prefix: &str,
+) -> Vec<serde_json::Value> {
+    let (admin, run_id) = completed_plan_run(route, prefix).await;
+    propose_edit_calls(&admin, &run_id).await
+}
+
+/// The second `propose_edit` call of one response, which only the screen of the batch refuses.
+fn second_in_response(position: u64) -> serde_json::Value {
+    let refusal = ProposeEditRefusal::SecondInResponse;
+    serde_json::json!([position, "refused", refusal.label(), refusal.result_text()])
+}
+
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn the_retrieved_original_result_refuses_a_second_propose_edit_call() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let route = StoredProseChange {
+        declared: Mutex::default(),
+        calls: ProposeEditCalls::Two,
+    };
+
+    assert_eq!(
+        completed_propose_edit_calls(&route, "c4b").await,
+        vec![opened(0), second_in_response(0)]
+    );
+}
+
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn the_successor_response_refuses_a_second_propose_edit_call() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let route = SuccessorProseChange {
+        successor_block: None,
+        successor_calls: ProposeEditCalls::Two,
+        created: Default::default(),
+    };
+
+    assert_eq!(
+        completed_propose_edit_calls(&route, "1d3").await,
+        vec![opened(0), second_in_response(0)]
     );
 }

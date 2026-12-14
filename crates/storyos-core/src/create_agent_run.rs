@@ -2,7 +2,7 @@
 
 use std::convert::Infallible;
 
-use super::{ProjectPresence, TransitionOutcome};
+use super::TransitionOutcome;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum AssistanceAdmission {
@@ -26,7 +26,6 @@ pub enum ChapterAdmission {
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct CreateAgentRun {
-    pub presence: ProjectPresence,
     pub assistance: AssistanceAdmission,
     pub conversation: ConversationAdmission,
     pub chapter: ChapterAdmission,
@@ -34,7 +33,6 @@ pub struct CreateAgentRun {
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum CreateAgentRunRefusal {
-    MissingProject,
     AssistanceUnavailable,
     InaccessibleConversation,
     ConversationBusy,
@@ -46,15 +44,12 @@ pub enum CreateAgentRunRefusal {
 /// The Core Transition Outcome of a createAgentRun. It has no zero-authority outcome.
 pub type CreateAgentRunOutcome = TransitionOutcome<(), Infallible, Infallible, Infallible>;
 
-/// Classify one createAgentRun against Scope, assistance, conversation, and Working Target.
+/// Classify one createAgentRun against assistance, conversation, and Working Target.
 ///
 /// Each refusal comes before the Admission of the command.
 pub fn create_agent_run(
     command: &CreateAgentRun,
 ) -> Result<CreateAgentRunOutcome, CreateAgentRunRefusal> {
-    if command.presence == ProjectPresence::Absent {
-        return Err(CreateAgentRunRefusal::MissingProject);
-    }
     if command.assistance != AssistanceAdmission::Available {
         return Err(CreateAgentRunRefusal::AssistanceUnavailable);
     }

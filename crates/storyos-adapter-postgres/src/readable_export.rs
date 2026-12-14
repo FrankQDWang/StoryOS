@@ -1,18 +1,13 @@
 use crate::statement_cache::Client;
 use storyos_application::{
-    CanonicalSnapshot, ExportHumanReadableManuscriptAdmission, ExportHumanReadableManuscriptError,
-    ExportHumanReadableManuscriptInput, GetHumanReadableManuscriptExport,
-    HumanReadableManuscriptExportPage, HumanReadableManuscriptExportProgress,
-    HumanReadableManuscriptExportReader, ProjectCommandEnvelope, ProjectCommandError,
-    ProjectReadError, ProjectScope, ReadableExportOperation, RefusableCommandError,
-    readable_volumes_from_canonical_facts,
+    CanonicalSnapshot, ExportHumanReadableManuscriptAdmission, ExportHumanReadableManuscriptInput,
+    GetHumanReadableManuscriptExport, HumanReadableManuscriptExportPage,
+    HumanReadableManuscriptExportProgress, HumanReadableManuscriptExportReader,
+    ProjectCommandEnvelope, ProjectCommandError, ProjectReadError, ProjectScope,
+    ReadableExportOperation, readable_volumes_from_canonical_facts,
 };
 use storyos_contracts::CommandKind;
-use storyos_core::{
-    ExportHumanReadableManuscript as CoreExport, ExportHumanReadableManuscriptResult,
-    ProjectPresence, READABLE_EXPORT_PROFILE, ReadableExportVolume,
-    export_human_readable_manuscript as classify_export,
-};
+use storyos_core::{READABLE_EXPORT_PROFILE, ReadableExportVolume};
 
 use super::*;
 use crate::command_replay::{CommandReplay, EffectRecord, ReplayFault};
@@ -28,7 +23,7 @@ impl PostgresProjectReader {
         &self,
         envelope: &ProjectCommandEnvelope,
         input: &ExportHumanReadableManuscriptInput,
-    ) -> Result<ExportHumanReadableManuscriptAdmission, ExportHumanReadableManuscriptError> {
+    ) -> Result<ExportHumanReadableManuscriptAdmission, ProjectCommandError> {
         admit_project_command(self, envelope, input).await
     }
 }
@@ -45,7 +40,7 @@ impl AdmitCommand for ExportHumanReadableManuscriptInput {
         work_query: READABLE_EXPORT_WORK,
         response: CommandResponse::Project,
     };
-    type Error = ExportHumanReadableManuscriptError;
+    type Error = ProjectCommandError;
     type Response = Project;
     type Facts = ReadableExportFacts;
     type Work = ReadableExportOperation;
@@ -55,15 +50,7 @@ impl AdmitCommand for ExportHumanReadableManuscriptInput {
         client: &Client,
         envelope: &ProjectCommandEnvelope,
         _project: &LockedProject,
-    ) -> Result<ReadableExportFacts, ExportHumanReadableManuscriptError> {
-        match classify_export(&CoreExport {
-            presence: ProjectPresence::Present,
-        }) {
-            ExportHumanReadableManuscriptResult::Admitted => {}
-            ExportHumanReadableManuscriptResult::Refused { reason } => {
-                return Err(RefusableCommandError::RefusedBeforeAdmission(reason));
-            }
-        }
+    ) -> Result<ReadableExportFacts, ProjectCommandError> {
         let scope = &envelope.project_scope;
         let snapshot = crate::snapshot::load_latest_canonical_snapshot(client, scope)
             .await

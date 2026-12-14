@@ -5,8 +5,7 @@ use storyos_application::{
     ProjectCommandError, RefusableCommandError,
 };
 use storyos_core::{
-    CreateAgentRunRefusal, DeleteMemoryEntryRefusal, ExportHumanReadableManuscriptRefusal,
-    UpdateProjectInstructionRefusal,
+    CreateAgentRunRefusal, DeleteMemoryEntryRefusal, UpdateProjectInstructionRefusal,
 };
 use tokio_postgres::error::SqlState;
 
@@ -55,7 +54,6 @@ pub(crate) trait RefusalCode {
 impl RefusalCode for CreateAgentRunRefusal {
     fn refusal_code(&self) -> &'static str {
         match self {
-            Self::MissingProject => "missing_project",
             Self::AssistanceUnavailable => "assistance_unavailable",
             Self::InaccessibleConversation => "inaccessible_conversation",
             Self::ConversationBusy => "conversation_busy",
@@ -94,16 +92,7 @@ impl RefusalCode for AgentRunControlRefusal {
 impl RefusalCode for ArchiveExportRefusal {
     fn refusal_code(&self) -> &'static str {
         match self {
-            Self::Presence(_) => "missing_project",
             Self::ArchiveBuild(_) => "archive_build",
-        }
-    }
-}
-
-impl RefusalCode for ExportHumanReadableManuscriptRefusal {
-    fn refusal_code(&self) -> &'static str {
-        match self {
-            Self::MissingProject => "missing_project",
         }
     }
 }

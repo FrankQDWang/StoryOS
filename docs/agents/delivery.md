@@ -1,13 +1,13 @@
 # Delivery
 
-This document gives the rules to deliver a specification and its tickets, and the [merge gate](#merge-gate). The `Makefile` gives the check tiers ([ADR 0070](../adr/0070-verify-locally-with-one-check-command-and-keep-github-checks-cheap.md)). The [Issue tracker](issue-tracker.md) gives the `gh` conventions, ticket publication, the Wayfinder map, and the command that starts a workflow skill in each client.
+This document gives the rules to deliver a specification and its tickets. The `Makefile` gives the check tiers ([ADR 0070](../adr/0070-verify-locally-with-one-check-command-and-keep-github-checks-cheap.md)). The [Issue tracker](issue-tracker.md) gives the `gh` conventions, ticket publication, the Wayfinder map, and the command that starts a workflow skill in each client.
 
 ## Roles
 
-- **Author:** decides each change of the product, a contract, a number, a waiver, and each merge of an aggregate pull request into `main`. The author approves the ticket graph of a specification. The author approves a ticket above 1500 counted lines only when the lines above the limit are mechanical or generated.
-- **Coordinator:** one session for each specification. It owns the specification, the shared tracker state, and the integration branch. It starts the executor of each chain, answers the questions of the executors, examines the evidence, and merges the ticket pull requests and the aggregate pull request. Before dispatch, it splits each ticket above 1500 counted lines that the author did not approve. It approves a split only for its size.
-- **Executor:** one session for an ordered chain of tickets, in one worktree. Each ticket has its own branch and pull request. The executor implements each ticket, runs its review and checks, and sends its final report. It does not merge.
-- **Reviewer:** a new read-only Codex thread for each review axis. The reviewer is never the agent tool that implements the ticket.
+- **Author:** decides each change of the product, a contract, a number, a waiver, and each merge of an aggregate pull request into `main`. The author approves a ticket above 1500 counted lines only when the lines above the limit are mechanical or generated.
+- **Coordinator:** one session for each specification. It owns the specification, the shared tracker state, and the integration branch. It starts the executor of each chain, answers the questions of the executors, runs the [cross review](#cross-review) of each pull request, examines the evidence, and merges the ticket pull requests and the aggregate pull request. Before dispatch, it splits each ticket above 1500 counted lines that the author did not approve. It approves a split only for its size.
+- **Executor:** one session for an ordered chain of tickets, in one worktree. The executor implements each ticket, runs its checks, and sends its final report. It runs no review and does not merge.
+- **Reviewer:** one of the three read-only reviewers of the cross review. Each reviewer is a new context.
 
 ## Standing approvals
 
@@ -23,7 +23,7 @@ The author approved these items for all work. Do them without a question:
 
 - The coordinator makes one integration branch for each specification from an exact `main` commit. During the specification, the coordinator can freeze `main`.
 - Each ticket branch starts from the current tip of the integration branch. Two chains never change the same files at the same time.
-- The ticket pull request goes into the integration branch. Its body starts with `Closes #<ticket>. Parent: #<specification>.`, so that `make review` finds the ticket.
+- The ticket pull request goes into the integration branch. Its body starts with `Closes #<ticket>. Parent: #<specification>.`, so that the coordinator and the reviewers find the ticket.
 - The aggregate pull request goes from the integration branch to `main`. Its body has a `Closes #<issue>` line for the specification and for each delivered ticket. It has no closing reference for an unmet product stage gate or for another specification.
 - Implementation commits go to `main` only through the aggregate pull request. Each merge is an ordinary merge commit, unless the specification requires another method.
 
@@ -57,15 +57,15 @@ The executor reads the current ticket, the current parent, the native dependenci
 
 To claim, assign the issue and post the [Claim](#claim). When the coordinator changes the parent or the ticket, it tells the executor. The executor reads the changed body and posts a new Claim before it continues.
 
-Before the first change, the executor compares each sentence of the ticket about the present code with the code. When it finds a difference, it sends it to the coordinator and waits for the answer. The coordinator puts each correction and each decision in the ticket body first, then sends the message. The executor reads the ticket body again before it opens the pull request, before each review round, and before the final report.
+Before the first change, the executor compares each sentence of the ticket about the present code with the code. When it finds a difference, it sends it to the coordinator and waits for the answer. The coordinator puts each correction and each decision in the ticket body first, then sends the message. The executor reads the ticket body again before it opens the pull request and before the final report.
 
-Ask the coordinator only for a real decision. A product, contract, number, or waiver question goes to the author through the coordinator. After a question, the executor pushes no part that the question is about and starts no review round before the answer.
+Ask the coordinator only for a real decision. A product, contract, number, or waiver question goes to the author through the coordinator. After a question, the executor pushes no part that the question is about and sends no review line before the answer.
 
 ### 4. Implement
 
 - Use the `tdd` skill at the approved public seams.
 - Commit on the ticket branch.
-- Wait for `make check`, `make check-full`, and `make review` in the turn that starts the command: the end of a turn can stop the Codex jobs of the session. Wait in steps of at most 2 minutes.
+- Wait for `make check` and `make check-full` in the turn that starts the command, in steps of at most 2 minutes.
 - When the counted lines will exceed the [change size](../../CODING_STANDARDS.md#change-size) limit, stop and report to the coordinator, which splits the ticket.
 
 ### 5. Open the pull request
@@ -74,13 +74,13 @@ When `make check-fast` and the tests that the ticket adds or changes pass, push 
 
 ### 6. Review
 
-Before round 1, complete each evidence record that an acceptance criterion requires. For a criterion that says "each", name one test case for each member. A fake obeys the [fake rules](../../CODING_STANDARDS.md#tests).
+Before the review line, complete each evidence record that an acceptance criterion requires, except the Check Evidence Line of the tier. For a criterion that says "each", name one test case for each member. A fake obeys the [fake rules](../../CODING_STANDARDS.md#tests).
 
-Run the [Codex review](#codex-review) rounds until a round passes. Handle each Sourcery review thread: fix the finding, or reply with the reason. Then resolve the thread.
+When the work of the ticket is complete, `make check-fast` and the tests of the ticket pass, and the pull request is open, send the coordinator the review line `#<ticket> READY FOR REVIEW: PR <number> head <full SHA>`, and end the turn. The coordinator runs one [cross review](#cross-review) on that head and sends its findings comment.
 
-When a finding says that the contract does not ask for a change, ask the coordinator to change the ticket body before the next round, and post a new [Claim](#claim).
+Fix each finding whose decision is "fix". When the executor thinks that such a decision is wrong, it sends the line and the reason to the coordinator and waits. The coordinator decides, and it changes the ticket body first when the decision changes the contract. Handle each Sourcery review thread: fix the finding, or reply with the reason. Then resolve the thread.
 
-After a round passes, merge the current integration tip into the branch. Then run the required tier one time on that head. Put its Check Evidence Line in the body. Report the result of `make check-full` to the coordinator before any push, body edit, or comment.
+Then merge the current integration tip into the branch, run the required tier one time on that head, and put its Check Evidence Line in the body. Report the result of `make check-full` to the coordinator before any push, body edit, or comment. There is no second review.
 
 ### 7. Final report
 
@@ -89,23 +89,22 @@ Give one report to the coordinator with these items:
 - The pull request link.
 - The head commit and its tree.
 - The Check Evidence Line of the head, and the result of the GitHub `verify` check.
-- The links of the two verdict comments of the last round, and each coordinator review comment.
-- Each finding that the ticket does not fix, with its owner issue.
+- The link of the findings comment of the coordinator and, for each finding whose decision is "fix", its fix commit.
 - The state of the worktree: clean or dirty.
 
 Write the hand-over notes for later tickets and a retro. After the report, change the ticket only on a new request of the coordinator, and reply to a message with the facts only. After the merge, the coordinator sends the new integration tip in one message. Then start the next ticket at step 3, on a branch from that tip.
 
 ### 8. Merge the ticket
 
-The coordinator examines the evidence against the [merge gate](#merge-gate). Then it merges the ticket pull request into the integration branch and posts the [Resolution](#resolution) on the ticket.
+The coordinator examines the evidence against the [merge gate](#merge-gate), merges the ticket pull request, and posts the [Resolution](#resolution) on the ticket.
 
-After the merge of the first ticket that requires `make check-full`, and again before the aggregate pull request, the coordinator runs `make check-full` on the integration branch.
+After the first ticket that requires `make check-full` merges, and again before the aggregate pull request, the coordinator runs `make check-full` on the integration tip, unless a Check Evidence Line of `make check-full` with `result=PASS` names that tip or its tree.
 
-After each 10 merged tickets and after the last one, the coordinator runs one batch round on the new changes of the integration branch. It has no second round: each blocking finding gets a fix issue or an answer.
+After each 10 merged tickets and after the last one, the coordinator runs one cross review on the new changes of the integration branch. Each finding that the coordinator decides to fix gets a fix issue.
 
 ### 9. Merge the specification
 
-After the last ticket merges, the coordinator opens the aggregate pull request and puts a Check Evidence Line of its head in the body. Then it merges by the [merge gate](#merge-gate).
+After the last ticket merges, the coordinator opens the aggregate pull request and puts a Check Evidence Line of its head or its tree in the body. Then it merges by the [merge gate](#merge-gate).
 
 Then the coordinator synchronizes `main`. A closed issue alone does not prove acceptance, so the coordinator evaluates each parent user story on the `main` tree and posts the Resolution on the parent. It closes each issue that passed and is still open. It reopens each failed issue that GitHub closed. Then it refreshes the current map.
 
@@ -132,53 +131,45 @@ Check Evidence Line: tier=check commit=<40-character SHA> tree=<tree SHA> result
 ```
 
 - `make check` and `make check-full` stop at the start when the working tree has changes. A line with `tree=DIRTY` is not evidence.
-- When each changed file is a document under `docs/` or at the root that no code names, `make check` runs only the `make check-fast` steps, and its line ends with `scope=documents`.
+- When each changed file is a document under `docs/` or at the root that no code names, `make check` runs only the `make check-fast` steps, and its line ends with `scope=documents`. Such a line is evidence only for the head that it names.
 - Copy the line into the pull request body exactly.
-- Each new head, also a merge of the base branch, needs a new line.
-- Start a long tier in the background, and wait for the process to exit. The result is the line, its last output, not a step that passed.
+- Each new tree needs a new line. A merge of the base branch that changes the tree needs a new line.
+- Start a long tier in the background, and wait for the process to exit. The line, not a step that passed, is the result.
 
-## Codex review
+## Cross review
 
-### Who runs it
+The coordinator runs one cross review on the head of the review line, also for a ticket that Codex implements.
 
-- When Claude Code implements the ticket, the executor runs `make review PR=<number>`.
-- When Codex implements the ticket, nobody runs `make review`. The coordinator starts a separate read-only Claude Code session, which runs the `code-review` skill of the `mattpocock-skills` plugin with the [review prompt](review-prompt.md) rules and posts one verdict comment for each axis in the form of that prompt. The round rules below apply.
+1. The coordinator makes a copy of the head with `git archive` in a new directory outside the repository. It puts the ticket, the pull request body, and the diff against the base in the copy as `REVIEW/ticket.md`, `REVIEW/pr-body.md`, and `REVIEW/pr.diff`. The copy has no `.git`, so a write of a reviewer cannot reach a checkout.
+2. Three read-only reviewers work at the same time in the copy, each in a new context:
+   - A Claude subagent of the coordinator session on Opus 5.5 at effort high.
+   - A headless Codex run: `codex exec -s read-only --skip-git-repo-check -m gpt-6.3-astra -c model_reasoning_effort=xhigh -o <answer file> "$(cat <prompt file>)" < /dev/null`.
+   - A headless Antigravity run: `agy -p "$(cat <prompt file>)" --model gemini-4-neon-high --sandbox --print-timeout 540s`. `agy usage` gives the quota. When Antigravity has no quota, the two other reviewers are the review.
+3. Each reviewer gets this prompt from a prompt file:
 
-### What `make review` does
+   ```text
+   You review pull request <number> of the StoryOS repository. Your working directory is a copy of the repository at the head of the pull request (commit <SHA>). Read only: change no file and run no command that writes.
 
-`make review PR=<number>` runs one round on the two axes, Standards and Spec. Before it starts, it requires:
+   - REVIEW/ticket.md is the ticket that the pull request implements.
+   - REVIEW/pr-body.md is the body of the pull request.
+   - REVIEW/pr.diff is the diff against the base.
+   - AGENTS.md and CODING_STANDARDS.md give the rules of the repository.
 
-- The worktree is clean and at the head of the pull request.
-- No line of the pull request body has the word `pending`.
-- The GitHub `verify` check of the head passes. The command waits for it, for `WAIT` seconds (default 1200).
+   Question: Is it a well and clean implementation?
 
-Then it sends the [review prompt](review-prompt.md) and the request to one new read-only Codex thread for each axis, posts one verdict comment for each axis, and links each verdict in the `## Review verdicts` section of the body. It stops the Codex brokers of its own jobs.
+   Read the diff, the changed files, and the code around the change. Answer with a list of findings. For each finding give the file and line, what is wrong, why it is wrong, and one of: MUST FIX, SHOULD FIX, NOTE. Say it plainly when you find nothing. Do not repeat the content of the pull request. The Check Evidence Line comes after the review, so its absence is not a finding.
+   ```
 
-### Rounds
+4. The coordinator waits for the answers in the turn that starts the runs. It puts the findings together, removes each repeated finding, and examines each finding against the code. It posts one findings comment on the pull request with each finding and its decision: "fix", or the reason why not. For a finding on a line that the ticket does not change, the decision can be an issue that the coordinator opens. Then it sends the comment to the executor.
+5. After the final report, the coordinator examines each fix on the new head and posts the acceptance comment, which names the head.
 
-- A pull request gets at most three rounds.
-- Only a blocking finding fails a round. A finding on format, lint, names, or ASD-STE100 wording never fails a round.
-- After a failed round, fix each blocking finding, commit, push, and run `make review` again. Run the required tier only after a round passes: a fix or a base merge replaces the head of an earlier heavy run, and a round beside `make check-full` can lose its Codex job.
-- Round 2 and round 3 examine the earlier blocking findings and the lines that changed after the earlier round. Only product code can get a new blocking finding on a line that did not change; each other new finding there is `late:`, and the coordinator opens an issue for a `late:` defect.
-- After a passed round, a new round starts only after a change to the diff of the ticket. A merge of the base branch is no such change when `git diff <base>...<head>` is the same before and after the merge.
+## Merge gate
 
-### After round 3
-
-When round 3 has open blocking findings, send them to the coordinator, which can accept a small fix:
-
-1. The coordinator reviews the fix in a pull request comment that names the new head.
-2. The fix adds a test that fails before the fix. A fix of only documents, comments, or the pull request body has no such test. Then the review comment gives the source that proves each corrected sentence: the code, the owner document, or a command result.
-3. The new head meets the conditions 1 and 2 of the [merge gate](#merge-gate).
-
-Then the coordinator review comment replaces the verdicts of round 3.
-
-### Merge gate
-
-A pull request merges only when these three conditions are true:
+A pull request merges only when:
 
 1. The GitHub `verify` check of the head passes.
-2. A Check Evidence Line of `make check` or `make check-full` with `result=PASS` names the head.
-3. The Codex review passes: the last round passed on the two axes, or a coordinator review comment replaced round 3. For an aggregate pull request: each blocking finding of its batch rounds has a merged fix or an answer.
+2. A Check Evidence Line of `make check` or `make check-full` with `result=PASS` names the head or its tree.
+3. The acceptance comment of the coordinator names the head. For an aggregate pull request: each batch of the integration branch had one cross review, and each finding that the coordinator decided to fix has a merged fix.
 
 ## Templates
 
@@ -203,7 +194,7 @@ Replace each `<...>` field. Write `none` for an empty field.
 
 - Merge: PR #<number> merged into `<branch>` at `<short SHA>`. The PR head was `<short SHA>`.
 - Evidence: `<Check Evidence Line of the head>`. GitHub `verify`: <result and run link>.
-- Review: round <n>, Standards <result> <link>, Spec <result> <link>. <Each coordinator review comment>.
+- Review: <findings comment link>, acceptance <acceptance comment link>.
 - Criteria: <each acceptance criterion: met or not met, with the file, test, or command>.
 - Out of scope: <each item that stays, with its owner issue>.
 ```
@@ -218,7 +209,7 @@ Each worktree owns its source, `target/`, `node_modules/`, release package, and 
 
 Before `make check` or `make check-full`, take the one slot. Run `mkdir -p <main checkout>/target/verify-slots`, then `mkdir <main checkout>/target/verify-slots/slot-1`. When `mkdir` fails, the slot is in use: wait. Put an owner file with your session and the command in the slot. After the run, remove the slot with `rm <owner file>`, then `rmdir <slot>`, each as one command.
 
-With more than one chain, each heavy run, also a review round, waits for the `TURN` of the coordinator to `HEAVY REQUEST <command> head <SHA>`. The answer to a `HOLD` is `ACK HOLD`. Each of these messages names the head.
+With more than one chain, each heavy run waits for the `TURN` of the coordinator to `HEAVY REQUEST <command> head <SHA>`. The answer to a `HOLD` is `ACK HOLD`. Each of these messages names the head.
 
 ### Development PostgreSQL
 
@@ -248,11 +239,11 @@ FILE=test/browser-exact-dist/production-host.integration.test.ts sh -ec '
 1. Before the run, write the plan: the purpose and the planned number of requests. Automatic requests, for example a recovery `Retrieve`, count. When the ticket names a token limit, the plan also gives the expected reported input of each request and the total. A request with a prior reference has the full conversation as its input. When the total is above the limit, send the plan to the coordinator and wait for the answer.
 2. Send the requests.
 3. Log each request: the time, the request ID, and the result.
-4. Keep the raw evidence on a Git tag, as `AGENTS.md` says. The tag has the wire payloads and the Server and Worker logs, and no second copy of a public read. Before the push, examine each file for a key, an e-mail address, and a home path. The record of the run names the tag.
+4. Keep the raw evidence on a Git tag. The tag has the wire payloads and the Server and Worker logs, and no second copy of a public read. Before the push, examine each file for a key, an e-mail address, and a home path. The record of the run names the tag.
 
 Stop and report to the coordinator only for an anomaly: an unexpected status, more requests than the plan, or an unexpected time or cost.
 
-The plan comment has each item that the plan criterion names. When a new instruction text did not give its effect, send the findings before the review request. A second run that the ticket does not name needs the answer of the author.
+The plan comment has each item that the plan criterion names. When a new instruction text did not give its effect, send the findings before the review line. A second run that the ticket does not name needs the answer of the author.
 
 ## Cleanup
 
