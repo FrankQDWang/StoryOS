@@ -4839,7 +4839,7 @@
       },
       "privileges": [
         "storyos_owner=arwdDxtm/storyos_owner",
-        "storyos_runtime=arw/storyos_owner"
+        "storyos_runtime=arwd/storyos_owner"
       ],
       "row_level_security": {
         "enabled": true,
