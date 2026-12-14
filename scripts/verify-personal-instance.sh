@@ -419,11 +419,12 @@ grep -q '^the connection ended$' /tmp/last || fail "upgrade.sh did not print the
 [ "$(readlink -f /opt/storyos/current)" = /opt/storyos/releases/lost ] || fail "the upgrade did not change the link"
 curl -fsS -o /dev/null http://127.0.0.1:3000/api/v1/protocol || fail "the new package does not answer"
 
-# Runs the SQL of the standard input as the superuser of the database.
-superuser_sql() {
+# Runs the SQL of the standard input as the login $1. The database of the check trusts each local connection.
+login_sql() {
   PGPASSWORD=$(cat /etc/storyos/secrets/database-admin-password) psql -X -q -At -v ON_ERROR_STOP=1 -h 127.0.0.1 \
-    -U postgres
+    -d postgres -U "$1"
 }
+superuser_sql() { login_sql postgres; }
 # Prints the SQL that inserts the Run $1 with the status $2 and the value $3 of wakeup_pending. The replica role skips
 # the foreign keys, so the Run needs no Project graph. The kind memory_capture needs no Conversation.
 run_sql() {
@@ -457,6 +458,9 @@ printf '%s\n' "$check_password" > /tmp/check-etc/secrets/database-admin-password
   run_sql "$cancelled_run" cancelled false
   run_sql "$completed_run" completed true
 } | superuser_sql
+[ "$(echo 'SELECT count(*) FROM storyos.agent_runs;' | superuser_sql)" -ge 4 ] || fail "the Runs of the step are absent"
+[ "$(echo 'SELECT count(*) FROM storyos.agent_runs;' | login_sql storyos_check_admin)" = 0 ] \
+  || fail "Row Level Security does not limit the check login, so the step cannot find a read that it hides"
 before=$(server_pid)
 link=$(readlink -f /opt/storyos/current)
 run 1 env STORYOS_ETC=/tmp/check-etc sh "$deploy/upgrade.sh" "$archive"
@@ -470,7 +474,8 @@ grep -q 'the upgrade changed nothing, because a Run is open' /tmp/last || fail "
 
 step "upgrade.sh changes nothing when the read of the open Runs fails"
 cp -a /tmp/check-etc /tmp/no-read-etc
-printf '%s\n' "not-the-password" > /tmp/no-read-etc/secrets/database-admin-password
+# The database of the check trusts each local connection, so a closed port makes the read fail.
+sed -i 's/^STORYOS_DATABASE_PORT=.*/STORYOS_DATABASE_PORT=1/' /tmp/no-read-etc/instance.env
 run 1 env STORYOS_ETC=/tmp/no-read-etc sh "$deploy/upgrade.sh" "$archive"
 grep -q 'the read of the open Runs failed, so the upgrade changed nothing' /tmp/last || fail "no message for the read"
 [ "$(readlink -f /opt/storyos/current)" = "$link" ] || fail "upgrade.sh with a failed read changed the link"
