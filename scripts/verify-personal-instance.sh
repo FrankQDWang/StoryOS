@@ -376,8 +376,9 @@ dumps=$(ls /var/backups/storyos)
 run 1 env STORYOS_ETC=/tmp/broken-etc sh "$deploy/backup.sh"
 [ "$(ls /var/backups/storyos)" = "$dumps" ] || fail "a failed dump changed the dumps"
 
-step "upgrade.sh and a second run"
+step "upgrade.sh with no open Run, and a second run"
 run 0 sh "$deploy/upgrade.sh" "$archive"
+[ "$(grep -c '^No Run is open$' /tmp/last)" = 2 ] || fail "upgrade.sh did not read the open Runs two times"
 run 0 sh "$deploy/upgrade.sh" "$archive"
 current=$(readlink -f /opt/storyos/current)
 
@@ -417,6 +418,123 @@ run 0 sh "$deploy/upgrade.sh" /tmp/lost/storyos-linux-x86_64-lost.tar.gz
 grep -q '^the connection ended$' /tmp/last || fail "upgrade.sh did not print the output of the first run"
 [ "$(readlink -f /opt/storyos/current)" = /opt/storyos/releases/lost ] || fail "the upgrade did not change the link"
 curl -fsS -o /dev/null http://127.0.0.1:3000/api/v1/protocol || fail "the new package does not answer"
+
+# Runs the SQL of the standard input as the login $1 with the password $2.
+login_sql() { PGPASSWORD=$2 psql -X -q -At -v ON_ERROR_STOP=1 -h 127.0.0.1 -d postgres -U "$1"; }
+superuser_sql() { login_sql postgres "$(cat /etc/storyos/secrets/database-admin-password)"; }
+# Prints the SQL that inserts the Run $1 with the status $2, wakeup_pending $3, and the settlement kind $4 (or none).
+# The replica role skips the foreign keys.
+run_sql() {
+  settlement=NULL
+  [ -z "${4:-}" ] || settlement="jsonb_build_object('kind', '$4')"
+  printf '%s\n' "SET session_replication_role = replica;" \
+    "INSERT INTO storyos.agent_runs (owner_user_id, project_id, run_id, project_agent_id, grant_id,
+       project_model_use_binding_revision, status, model_registration_revision, run_kind, wakeup_pending, settlement)
+     VALUES (gen_random_uuid(), gen_random_uuid(), '$1', gen_random_uuid(), gen_random_uuid(), gen_random_uuid(),
+       '$2', gen_random_uuid(), 'memory_capture', $3, $settlement);"
+}
+wakeup_pending=true
+no_wakeup_pending=false
+server_pid() { cat /run/fake-systemd/storyos-server.pid; }
+# Proves that the package $1 is in use and that the Server and the Worker run.
+old_package_runs() {
+  [ "$(readlink -f /opt/storyos/current)" = "$1" ] || fail "upgrade.sh changed the link"
+  curl -fsS -o /dev/null http://127.0.0.1:3000/api/v1/protocol || fail "the old package does not answer"
+  systemctl is-active --quiet storyos-worker.service || fail "the Worker does not run"
+}
+paused_run=018f0000-0000-7001-8000-0000002271a1
+cancelling_run=018f0000-0000-7001-8000-0000002271a2
+cancelled_run=018f0000-0000-7001-8000-0000002271a3
+completed_run=018f0000-0000-7001-8000-0000002271a4
+late_run=018f0000-0000-7001-8000-0000002271a5
+waiting_run=018f0000-0000-7001-8000-0000002271a6
+recovery_paused_run=018f0000-0000-7001-8000-0000002271a7
+storage_package guarded 'echo STORYOS_STORAGE_ACTIVATION=Active'
+guarded=/tmp/guarded/storyos-linux-x86_64-guarded.tar.gz
+
+step "upgrade.sh changes nothing while a Run is open, also with an admin login that Row Level Security limits"
+# This login has no BYPASSRLS, as the admin login of a hosted database, so its read must use the Worker scope.
+check_password=c$(openssl rand -hex 12)
+superuser_sql <<SQL
+CREATE ROLE storyos_check_admin LOGIN NOSUPERUSER NOBYPASSRLS PASSWORD '$check_password';
+GRANT storyos_owner TO storyos_check_admin WITH INHERIT TRUE;
+SQL
+cp -a /etc/storyos /tmp/check-etc
+sed -i 's/^STORYOS_DATABASE_ADMIN_USER=.*/STORYOS_DATABASE_ADMIN_USER=storyos_check_admin/' /tmp/check-etc/instance.env
+printf '%s\n' "$check_password" > /tmp/check-etc/secrets/database-admin-password
+{
+  run_sql "$paused_run" paused "$no_wakeup_pending"
+  run_sql "$cancelling_run" cancelled "$wakeup_pending"
+  run_sql "$cancelled_run" cancelled "$no_wakeup_pending"
+  run_sql "$completed_run" completed "$wakeup_pending"
+  run_sql "$waiting_run" waiting "$no_wakeup_pending" outcome_unknown
+  run_sql "$recovery_paused_run" paused "$no_wakeup_pending" unknown_create_successor
+} | superuser_sql
+[ "$(echo 'SELECT count(*) FROM storyos.agent_runs;' | superuser_sql)" -ge 6 ] || fail "the Runs of the step are absent"
+[ "$(echo 'SELECT count(*) FROM storyos.agent_runs;' | login_sql storyos_check_admin "$check_password")" = 0 ] \
+  || fail "Row Level Security does not limit the check login, so the step cannot find a read that it hides"
+before=$(server_pid)
+link=$(readlink -f /opt/storyos/current)
+run 1 env STORYOS_ETC=/tmp/check-etc sh "$deploy/upgrade.sh" "$guarded"
+grep -q "^[0-9a-f-]* $paused_run memory_capture paused$" /tmp/last || fail "upgrade.sh did not print the paused Run"
+grep -q "^[0-9a-f-]* $cancelling_run memory_capture cancelled$" /tmp/last \
+  || fail "upgrade.sh did not print the cancelled Run with a cancellation duty"
+! grep -q -e "$cancelled_run" -e "$completed_run" -e "$waiting_run" -e "$recovery_paused_run" /tmp/last \
+  || fail "upgrade.sh printed a Run that is not open"
+grep -q 'the upgrade changed nothing, because a Run is open' /tmp/last || fail "upgrade.sh gave no reason"
+[ ! -e /opt/storyos/releases/guarded ] || fail "upgrade.sh with an open Run installed the package"
+[ "$(server_pid)" = "$before" ] || fail "upgrade.sh with an open Run stopped the Server"
+old_package_runs "$link"
+
+step "upgrade.sh changes nothing when the read of the open Runs fails"
+cp -a /tmp/check-etc /tmp/no-read-etc
+# The database of the check trusts each local connection, so a closed port makes the read fail.
+sed -i 's/^STORYOS_DATABASE_PORT=.*/STORYOS_DATABASE_PORT=1/' /tmp/no-read-etc/instance.env
+run 1 env STORYOS_ETC=/tmp/no-read-etc sh "$deploy/upgrade.sh" "$guarded"
+grep -q 'the read of the open Runs failed, so the upgrade changed nothing' /tmp/last || fail "no message for the read"
+[ ! -e /opt/storyos/releases/guarded ] || fail "upgrade.sh with a failed read installed the package"
+[ "$(server_pid)" = "$before" ] || fail "upgrade.sh with a failed read stopped the Server"
+old_package_runs "$link"
+
+step "upgrade.sh --allow-open-runs prints the open Runs at the two reads and continues"
+run 0 sh "$deploy/upgrade.sh" --allow-open-runs /tmp/upgraded/storyos-linux-x86_64-upgraded.tar.gz
+[ "$(grep -c " $paused_run memory_capture paused$" /tmp/last)" = 2 ] || fail "upgrade.sh did not print the Run two times"
+[ "$(readlink -f /opt/storyos/current)" = /opt/storyos/releases/upgraded ] || fail "the upgrade did not change the link"
+curl -fsS -o /dev/null http://127.0.0.1:3000/api/v1/protocol || fail "the upgraded package does not answer"
+echo "DELETE FROM storyos.agent_runs WHERE run_id::text LIKE '018f0000-0000-7001-8000-0000002271a_';" | superuser_sql
+
+# This systemctl runs /tmp/at-stop.sql one time at the stop of the services, which is between the two reads.
+mv /usr/local/bin/systemctl /usr/local/bin/systemctl.fake
+cat > /usr/local/bin/systemctl <<'WRAPPER'
+#!/bin/sh
+if [ "$1" = stop ] && [ -f /tmp/at-stop.sql ]; then
+  PGPASSWORD=$(cat /etc/storyos/secrets/database-admin-password) psql -X -q -At -v ON_ERROR_STOP=1 -h 127.0.0.1 \
+    -d postgres -U postgres -f /tmp/at-stop.sql
+  rm /tmp/at-stop.sql
+fi
+exec /usr/local/bin/systemctl.fake "$@"
+WRAPPER
+chmod 755 /usr/local/bin/systemctl
+
+step "upgrade.sh starts the old package again when a Run opens before the stop of the services"
+run_sql "$late_run" queued "$no_wakeup_pending" > /tmp/at-stop.sql
+run 1 sh "$deploy/upgrade.sh" "$guarded"
+[ ! -f /tmp/at-stop.sql ] || fail "upgrade.sh did not stop the services"
+grep -q '^No Run is open$' /tmp/last || fail "the first read did not print its result"
+grep -q " $late_run memory_capture queued$" /tmp/last || fail "the second read did not print the Run"
+grep -q 'a Run started before the stop of the services' /tmp/last || fail "upgrade.sh gave no reason"
+old_package_runs /opt/storyos/releases/upgraded
+echo "DELETE FROM storyos.agent_runs WHERE run_id = '$late_run';" | superuser_sql
+
+step "upgrade.sh starts the old package again when the second read of the open Runs fails"
+echo 'ALTER ROLE storyos_check_admin NOLOGIN;' > /tmp/at-stop.sql
+run 1 env STORYOS_ETC=/tmp/check-etc sh "$deploy/upgrade.sh" "$guarded"
+[ ! -f /tmp/at-stop.sql ] || fail "upgrade.sh did not stop the services"
+grep -q '^No Run is open$' /tmp/last || fail "the first read did not print its result"
+grep -q 'the read of the open Runs failed. The package' /tmp/last || fail "no message for the second read"
+old_package_runs /opt/storyos/releases/upgraded
+mv /usr/local/bin/systemctl.fake /usr/local/bin/systemctl
+echo 'ALTER ROLE storyos_check_admin LOGIN;' | superuser_sql
 
 step "The units pass systemd-analyze verify"
 systemd-analyze verify /etc/systemd/system/storyos-server.service /etc/systemd/system/storyos-worker.service \
