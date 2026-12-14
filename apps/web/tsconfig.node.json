@@ -15,6 +15,7 @@
     "test/support/browser-commands.ts",
     "test/support/exact-dist-plugin.ts",
     "test/support/node-integration.ts",
+    "test/support/running-reporter.ts",
     "test/support/script-order-sequencer.ts"
   ]
 }

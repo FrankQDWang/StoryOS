@@ -1,35 +1,52 @@
-import type { Reporter, TestCase, TestModule } from "vitest/node";
+import { relative } from "node:path";
+
+import type { Reporter, TestCase, TestModule, TestProject } from "vitest/node";
 
 // The longest browser-source test takes approximately 40 s, and a test that does not end fails at its time limit.
 const QUIET_SECONDS = 120;
 
 /**
- * Names each test file at its start. When no test starts or ends for QUIET_SECONDS, it names each file and test that
- * still run (#2253). Thus the log of a run that does not end names the file and the test that stopped it.
+ * Names the step that a browser Vitest run waits for when no test starts or ends for QUIET_SECONDS (#2253). The
+ * orchestrator of Vitest runs one file in each frame and waits with no time limit for the load of the frame and for
+ * the cleanup of the frame after the tests. No other event of a reporter shows these two steps, so the reporter also
+ * names the file of each frame that the browser requests.
  */
 export default class RunningReporter implements Reporter {
-  private readonly modules = new Set<TestModule>();
-  private readonly tests = new Set<TestCase>();
+  private readonly running = new Map<TestModule, Set<TestCase>>();
+  private requested: string | undefined;
+  private started: string | undefined;
+  private ended: string | undefined;
   private timer: NodeJS.Timeout | undefined;
 
+  onBrowserInit(project: TestProject) {
+    project.browser?.vite.httpServer?.on("request", (request: { url?: string }) => {
+      const frame = new URLSearchParams(request.url?.split("?")[1]).get("iframeId");
+      if (frame === null) return;
+      this.requested = relative(project.config.root, frame);
+      this.write(`frame ${this.requested}`);
+      this.wait();
+    });
+  }
+
   onTestModuleStart(module: TestModule) {
-    this.modules.add(module);
-    this.write(`start ${module.relativeModuleId}`);
+    this.running.set(module, new Set());
+    this.started = module.relativeModuleId;
     this.wait();
   }
 
   onTestModuleEnd(module: TestModule) {
-    this.modules.delete(module);
+    this.running.delete(module);
+    this.ended = module.relativeModuleId;
     this.wait();
   }
 
   onTestCaseReady(test: TestCase) {
-    this.tests.add(test);
+    this.running.get(test.module)?.add(test);
     this.wait();
   }
 
   onTestCaseResult(test: TestCase) {
-    this.tests.delete(test);
+    this.running.get(test.module)?.delete(test);
     this.wait();
   }
 
@@ -38,14 +55,23 @@ export default class RunningReporter implements Reporter {
     this.timer = undefined;
   }
 
+  /** The step that the run waits for. */
+  private step() {
+    const [module, tests] = [...this.running][0] ?? [];
+    if (module !== undefined) {
+      const names = [...tests ?? []].map((test) => test.fullName);
+      return `${module.relativeModuleId} runs ${names.length === 0 ? "no test" : names.join(" | ")}`;
+    }
+    if (this.requested !== undefined && this.requested !== this.started) {
+      return `the browser requested the frame of ${this.requested}, and the file did not start`;
+    }
+    return this.ended === undefined ? "no file started" : `the cleanup of the frame of ${this.ended} does not end`;
+  }
+
   private wait() {
     clearTimeout(this.timer);
     this.timer = setTimeout(() => {
-      const running = [...this.modules].map((module) => {
-        const tests = [...this.tests].filter((test) => test.module === module).map((test) => test.fullName);
-        return `${module.relativeModuleId} > ${tests.length === 0 ? "no test" : tests.join(" | ")}`;
-      });
-      this.write(`no test started or ended in ${QUIET_SECONDS} s. Running: ${running.join("; ") || "no file"}`);
+      this.write(`no test started or ended in ${QUIET_SECONDS} s: ${this.step()}`);
       this.wait();
     }, QUIET_SECONDS * 1000);
     this.timer.unref();
