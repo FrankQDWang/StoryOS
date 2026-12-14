@@ -7,9 +7,10 @@ use crate::statement_cache::Client;
 use storyos_application::{
     AdmittedProjectCommand, ArchiveExportOperation, ArchiveExportRefusal, ArchiveExportWorkStore,
     ClaimedArchiveExport, ClaimedReadableExport, CompleteArchiveExport, CompleteReadableExport,
-    ExportHumanReadableManuscriptInput, ExportProjectArchiveInput,
+    ExportHumanReadableManuscriptInput, ExportOperationReader, ExportProjectArchiveInput,
     PROJECT_EXPORT_ARCHIVE_PATH_PROFILE, PROJECT_EXPORT_ARCHIVE_PROFILE, ProjectCommandEnvelope,
     ProjectCommandError, ReadableExportOperation, ReadableExportWorkStore, RefusableCommandError,
+    VerifiedExportArchive,
 };
 use storyos_core::ProjectArchiveBuildRefusal;
 use uuid::Uuid;
@@ -732,5 +733,68 @@ async fn each_archive_export_adds_the_same_rows_to_the_next_archive() {
     assert_eq!(
         [growth(1), growth(2), growth(3)],
         [growth(0), growth(0), growth(0)]
+    );
+}
+
+#[tokio::test]
+#[ignore = "run through scripts/verify-project-scope.sh"]
+async fn an_archive_with_the_source_family_of_an_earlier_package_settles_and_packs() {
+    let _test_guard = AUTHOR_EDIT_TEST_LOCK.lock().await;
+    let (store, admin) = stores().await;
+    let call = export_call::<ExportProjectArchiveInput>(&store, /*base*/ 0xc7e0).await;
+    let admitted = export(&store, &call).await.unwrap();
+    // The admission of an earlier package also pinned the family of the Pinned Export Sources.
+    let export_id = call.input.export_id();
+    let facts: String = admin
+        .query_one(
+            "SELECT facts::text FROM storyos.pinned_export_sources WHERE export_id = $1::text::uuid",
+            &[&export_id],
+        )
+        .await
+        .unwrap()
+        .get(/*idx*/ 0);
+    let mut facts: serde_json::Value = serde_json::from_str(&facts).unwrap();
+    facts["families"]
+        .as_array_mut()
+        .unwrap()
+        .push(serde_json::json!({
+            "table": "pinned_export_sources",
+            "path": "canonical/pinned_export_sources.json",
+            "rows": [],
+        }));
+    let facts = storyos_core::canonical_json(&facts);
+    run_without_foreign_keys(
+        &admin,
+        &format!(
+            "UPDATE storyos.pinned_export_sources
+                SET facts = '{}'::jsonb, facts_sha256 = '{}'
+              WHERE export_id = '{export_id}'",
+            facts.replace('\'', "''"),
+            crate::author_edit::sha256_hex(facts.as_bytes()),
+        ),
+    )
+    .await;
+    let settled = settle(&store, &call, &admitted).await;
+    let packed = store
+        .read_verified_export_archive(&call.envelope.project_scope, export_id)
+        .await
+        .unwrap();
+    let family: i64 = admin
+        .query_one(
+            "SELECT count(*) FROM storyos.project_export_entries
+              WHERE export_id = $1::text::uuid AND path = 'canonical/pinned_export_sources.json'",
+            &[&export_id],
+        )
+        .await
+        .unwrap()
+        .get(/*idx*/ 0);
+
+    assert_eq!(
+        (
+            settled,
+            matches!(packed, VerifiedExportArchive::Ready(_)),
+            family
+        ),
+        (Settled::Ready, true, 1)
     );
 }
