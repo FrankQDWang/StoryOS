@@ -74,7 +74,7 @@ export async function retainClosedTabWork(database: IDBDatabase, cryptoImpl: Cry
 
 /** The partitions that have a mark. */
 async function markedPartitions(metadata: IDBObjectStore): Promise<Set<string>> {
-  const keys = await requestResult(metadata.getAllKeys(IDBKeyRange.bound(MARK_PREFIX, `${MARK_PREFIX}￿`)));
+  const keys = await requestResult(metadata.getAllKeys(IDBKeyRange.bound(MARK_PREFIX, `${MARK_PREFIX}\uffff`)));
   return new Set(keys.map((key) => String(key).slice(MARK_PREFIX.length)));
 }
 
@@ -87,7 +87,7 @@ async function partitionSeen(database: IDBDatabase, partitionId: string): Promis
 export async function partitionHasDecisionWork(database: IDBDatabase, partitionId: string): Promise<boolean> {
   const metadata = database.transaction("metadata", "readonly").objectStore("metadata");
   const rows = (prefix: string) => requestResult(metadata.getAll(IDBKeyRange.bound(
-    `${prefix}${partitionId}:`, `${prefix}${partitionId}:￿`)));
+    `${prefix}${partitionId}:`, `${prefix}${partitionId}:\uffff`)));
   const [acceptances, rejections, withdrawals, retained] = await Promise.all([rows("acceptance:"),
     rows("rejection:"), rows("withdraw:"), rows(recoveryPrefix)]) as [unknown[], unknown[],
     { settlement?: unknown }[], unknown[]];
@@ -105,7 +105,7 @@ export async function undoScan(metadata: IDBObjectStore, partitionId: string): P
   if (mark?.value.by !== "scanned") return;
   const rows = `${recoveryPrefix}${partitionId}:earlier_journal`;
   metadata.delete(partitionMarkKey(partitionId));
-  metadata.delete(IDBKeyRange.bound(rows, `${rows}￿`));
+  metadata.delete(IDBKeyRange.bound(rows, `${rows}\uffff`));
 }
 
 /**
@@ -129,7 +129,7 @@ export async function leftForSession(database: IDBDatabase, partitionPrefix: str
   : Promise<string | "unavailable" | undefined> {
   const transaction = database.transaction(["partitions", "metadata"], "readonly");
   const partitions = await requestResult(transaction.objectStore("partitions")
-    .getAllKeys(IDBKeyRange.bound(partitionPrefix, `${partitionPrefix}￿`)));
+    .getAllKeys(IDBKeyRange.bound(partitionPrefix, `${partitionPrefix}\uffff`)));
   const metadata = transaction.objectStore("metadata");
   for (const partitionId of partitions) {
     const mark = await requestResult(metadata.get(partitionMarkKey(String(partitionId)))) as
