@@ -1,5 +1,5 @@
 #!/bin/sh
-# The Web source guards (ADR 0070): text searches of apps/web and the build files. make check-fast runs them.
+# The Web source guards (ADR 0070): text searches of apps/web and the build files, and the import cycle check of apps/web/src. make check-fast runs them.
 set -eu
 
 repository_root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
@@ -82,3 +82,4 @@ verify_web_migration_guards() {
 }
 
 verify_web_migration_guards
+python3 scripts/verify-web-import-cycles.py

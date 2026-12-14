@@ -9,6 +9,7 @@ import {
   rebuildPendingProjection, validatePayloadChains,
 } from "./local-edit-journal.ts";
 import { earlierJournalKey, type EarlierJournalText } from "./local-recovery-record.ts";
+import { hasVersion5Request, positiveU64 } from "./journal-version.ts";
 
 /**
  * The upgrade of a version 5 Local Edit Journal to version 6 (the ADR 0099 rule for a later version). A
@@ -18,7 +19,6 @@ import { earlierJournalKey, type EarlierJournalText } from "./local-recovery-rec
  * form. A group that the client sent keeps its v1 request, because the Server keeps that request and its digest for the
  * outcome Query. A group that the client did not send gets a new v2 freeze after the open.
  */
-const V1_AUTHOR_EDIT = "storyos.command.apply-author-edit.request.v1";
 const V2_AUTHOR_EDIT = "storyos.command.apply-author-edit.request.v2";
 const UNSENT_KEY = "version_5_unsent_groups";
 const KEPT_KEY = "version_5_kept_partitions";
@@ -26,9 +26,6 @@ const SESSIONS_KEY = "version_5_sessions";
 const TRANSFER_PREFIX = "transferred_session:";
 const WRITER_FIELDS = ["writer_generation", "partition_disposition", "resulting_writer_generation"];
 const PARTITION_FIELDS = ["journal_partition_id", "working_set_partition_id"];
-const U64 = /^(?:0|[1-9][0-9]{0,19})$/;
-const positiveU64 = (value: unknown): value is string => typeof value === "string" && U64.test(value)
-  && BigInt(value) > 0n && BigInt(value) <= 18446744073709551615n;
 
 type Row = Record<string, unknown>;
 type Version5Partition = Row & {
@@ -37,13 +34,6 @@ type Version5Partition = Row & {
   client_session_generation: string; client_contract_revision: string; security_policy_revision: string;
   limit_profile_revision: string;
 };
-
-/** Tells if `group` has the v1 request of before ADR 0107: the v1 form with a positive writer generation. */
-export function hasVersion5Request(group: { command_schema?: unknown; frozen_request_body?: unknown }): boolean {
-  const request = group.frozen_request_body as { command_schema?: unknown; writer_generation?: unknown } | undefined;
-  return group.command_schema === V1_AUTHOR_EDIT && request?.command_schema === V1_AUTHOR_EDIT
-    && positiveU64(request.writer_generation);
-}
 
 const SETTLEMENTS = ["unsettled", "applied_receipt_settled", "zero_authority_receipt_settled",
   "outcome_query_rejected_no_admission", "outcome_query_requires_reconfirmation"];
