@@ -487,7 +487,7 @@ export function createEditorSessionWritingController({
       revision = next;
     }
     return revision === edit.target.revision_id ? edit
-      : { ...edit, target: { ...edit.target, revision_id: revision }, expectedProposalHeads: heads };
+      : { ...edit, target: { ...edit.target, revision_id: revision }, expectedProposalHeads: [...heads].sort() };
   };
 
   /** Journals one captured edit. Returns false when the edit must stay held. */

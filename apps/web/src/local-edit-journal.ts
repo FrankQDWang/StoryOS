@@ -202,7 +202,8 @@ function recordOnBase(
     ...(target === undefined
       ? { expected_proposal_heads: base.proposal_head_revision_ids, observed_ownership_partition: base.observed_ownership_partition }
       : { proposal_target: { ...target, revision_id: latest(target.revision_id) },
-        expected_proposal_heads: record.expected_proposal_heads.map(latest) }) };
+        // The Server compares the ordered heads.
+        expected_proposal_heads: record.expected_proposal_heads.map(latest).sort() }) };
 }
 
 /**
