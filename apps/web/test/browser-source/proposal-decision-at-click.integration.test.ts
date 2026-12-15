@@ -149,6 +149,8 @@ it.each([
       await view.tab.rerender();
       await expect.poll(() => fake.requests.slice(from).filter((request) => request.startsWith("GET")
         && request.endsWith(list)).length).toBe(1);
+      // The page during the wait, also when no change of the page records it.
+      expect(shownFromClick(view, atClick)).toEqual([]);
       fake.release();
       await ended(fake, route);
       // `正在同步正文。` comes only from a read after the settlement, which shows no pending Operation: it is the

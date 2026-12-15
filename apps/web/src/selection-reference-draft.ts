@@ -138,9 +138,8 @@ export function addDraftReferences(scope: ProjectScope, added: readonly Omit<Dra
 
 // The candidates that a click on Reject or Withdraw took away while its answer waits (ADR 0123), for each draft:
 // `proposalId:operationId`, or `proposalId:*` for each Operation. A candidate reference of such a candidate stays in the
-// draft, and `awayTexts` keeps its text for the return of the candidate.
+// draft.
 const heldCandidates = new Map<string, Set<string>>();
-const awayTexts = new Map<string, string>();
 
 function held(scope: ProjectScope, reference: CandidateTextReference): boolean {
   const set = heldCandidates.get(selectionReferencesKey(scope));
@@ -168,7 +167,6 @@ export function releaseCandidateReferences(scope: ProjectScope, proposalId: stri
   const gone = draft.entries.filter((entry) => resolved && entry.reference.kind === "proposal_candidate_text"
     && entry.reference.proposal_id === proposalId && held(scope, entry.reference));
   for (const item of [...set]) if (item.startsWith(`${proposalId}:`)) set.delete(item);
-  for (const entry of gone) awayTexts.delete(entry.key);
   if (gone.length > 0) write(scope, { ...draft, entries: draft.entries.filter((entry) => !gone.includes(entry)) });
 }
 
@@ -303,7 +301,7 @@ export function trackDraftReferences(scope: ProjectScope, chapterId: string, tra
   const candidateEntry = (entry: DraftReference, reference: CandidateTextReference): DraftReference | undefined => {
     const range = candidateRange(transaction.before, reference);
     // The editor did not show the candidate, for example before the Proposals of the Chapter load.
-    if (range === undefined) return returned(entry, reference);
+    if (range === undefined) return entry;
     let next: CandidateTextReference | undefined;
     if (hydrate) {
       // A replaced document keeps the reference while its candidate keeps the referenced text.
@@ -315,22 +313,7 @@ export function trackDraftReferences(scope: ProjectScope, chapterId: string, tra
       const mapped = mapReferenceRange(range, transaction.mapping);
       next = mapped === undefined ? undefined : candidateTextReference(transaction.doc, mapped, chapterId);
     }
-    if (next === undefined && held(scope, reference)) {
-      awayTexts.set(entry.key, transaction.before.textBetween(range.from, range.to));
-      return entry;
-    }
-    if (next === undefined) return undefined;
-    return JSON.stringify(next) === JSON.stringify(reference) ? entry : { ...entry, reference: next };
-  };
-  // A candidate that a click took away comes back: as for a replaced document, the reference stays while its candidate
-  // keeps the referenced text, and it takes the Proposal Revision of the candidate.
-  const returned = (entry: DraftReference, reference: CandidateTextReference): DraftReference | undefined => {
-    const text = awayTexts.get(entry.key);
-    const after = text === undefined ? undefined : candidateRange(transaction.doc, reference);
-    if (after === undefined) return entry;
-    awayTexts.delete(entry.key);
-    const next = transaction.doc.textBetween(after.from, after.to) !== text ? undefined
-      : candidateTextReference(transaction.doc, after, chapterId);
+    if (next === undefined && held(scope, reference)) return entry;
     if (next === undefined) return undefined;
     return JSON.stringify(next) === JSON.stringify(reference) ? entry : { ...entry, reference: next };
   };
