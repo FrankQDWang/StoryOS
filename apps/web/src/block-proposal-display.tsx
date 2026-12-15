@@ -9,7 +9,9 @@ import { ManuscriptEditor, type ManuscriptEditorProps } from "./manuscript-edito
 import type { EditorReadyState } from "./editor-types.ts";
 import type { BlockProposalProjection } from "./block-proposal-decoration.ts";
 import { canonicalValue as canonical } from "./canonical-value.ts";
-import { acceptDraftCandidates, acceptedCandidateTexts, proposalOfRead } from "./selection-reference-draft.ts";
+import { acceptDraftCandidates, acceptedCandidateTexts, holdCandidateReferences, proposalOfRead,
+  releaseCandidateReferences } from "./selection-reference-draft.ts";
+import { endTakenAway, proposalTakenAway, takenAwayAtClick, type TakenAway } from "./taken-away-at-click.ts";
 import { createChallengeAdmissionWait, type ChallengeAdmissionTimers }
   from "./challenge-admission-wait.ts";
 import { acceptDisplayedBlockProposal, rejectDisplayedBlockProposal,
@@ -19,8 +21,8 @@ import { acceptanceJournalProposals, acceptanceSessionBlocked, hasPendingDisplay
   settledDisplayedAcceptance } from "./acceptance-journal.ts";
 import { proposalConditionKind, type ProposalConditionKind } from "./proposal-recovery-surface.ts";
 import { proposalCardControls } from "./proposal-card-controls.ts";
-import { dispatchDisplayedWithdraw, dispatchDisplayedWithdrawRetry,
-  pendingWithdrawIds } from "./withdraw-block-proposal.ts";
+import { dispatchDisplayedWithdraw, dispatchDisplayedWithdrawRetry, pendingWithdrawIds, WITHDRAW_UNCHANGED_MESSAGES,
+  WITHDRAWN_MESSAGE } from "./withdraw-block-proposal.ts";
 import { ProposalDecisionStatus, type AcceptanceRefusalStatus }
   from "./proposal-decision-status.tsx";
 import {
@@ -168,23 +170,31 @@ export function BlockProposalDisplay({
       listStart: listReadStarts.current };
     setSettledOperations((current) => [...current.filter(earlierReadsShown), settled]);
   };
-  // The candidates that a reject or a withdrawal of this display took away at its click (ADR 0123). An entry ends at
-  // the answer of its call: a resolved answer gives its Operations to `settledOperations` in the same update. An entry
-  // also hides a later Proposal Revision that the local candidate text of the writing controller made, because the
-  // save before a reject sends that text.
-  type ShownDecision = { proposalId: string; revisionId: string; operationIds: readonly string[] | "*" };
-  const [shownDecisions, setShownDecisions] = useState<readonly ShownDecision[]>([]);
-  const showDecision = (shown: ShownDecision) => setShownDecisions((current) => [...current, shown]);
-  const endShownDecision = (proposalId: string) => setShownDecisions((current) =>
-    current.some((item) => item.proposalId === proposalId)
-      ? current.filter((item) => item.proposalId !== proposalId) : current);
-  const decidedAtClick = (proposal: BlockProposalInspect, operationId: string) => shownDecisions.some((item) => {
-    if (item.proposalId !== proposal.proposal_id
-      || (item.operationIds !== "*" && !item.operationIds.includes(operationId))) return false;
-    const local = writing?.candidates.get(`${proposal.proposal_id}:${operationId}`)?.revisions ?? [];
-    return item.revisionId === proposal.revision_id
-      || (local.includes(item.revisionId) && local.includes(proposal.revision_id));
-  });
+  // The candidates that a click on Reject or Withdraw took away (ADR 0123). Their candidate references stay in the
+  // message draft while the answer waits.
+  const [takenAway, setTakenAway] = useState<readonly TakenAway[]>([]);
+  const takenAwayIds = useRef(new Set<string>());
+  // The Proposals whose click got a resolved answer. While no candidate of such a Proposal is on the page, a read from
+  // before the answer, or of the closed Proposal, does not show its status again.
+  const [resolvedAtClick, setResolvedAtClick] = useState<readonly string[]>([]);
+  const takeAway = (entry: TakenAway) => {
+    takenAwayIds.current.add(entry.proposalId);
+    holdCandidateReferences(scope, entry.proposalId, entry.operationIds);
+    setTakenAway((current) => [...current, entry]);
+  };
+  const endTakeAway = (proposalId: string, resolved: boolean) => {
+    if (takenAwayIds.current.delete(proposalId) && resolved) {
+      setResolvedAtClick((current) => current.includes(proposalId) ? current : [...current, proposalId]);
+    }
+    releaseCandidateReferences(scope, proposalId, resolved);
+    setTakenAway((current) => endTakenAway(current, proposalId));
+  };
+  useEffect(() => () => {
+    for (const proposalId of takenAwayIds.current) releaseCandidateReferences(scope, proposalId, false);
+  }, []);
+  const isTakenAway = (proposal: BlockProposalInspect, operationId: string) => takenAwayAtClick(takenAway, proposal,
+    operationId, proposal.operations.flatMap((item) =>
+      writing?.candidates.get(`${proposal.proposal_id}:${item.operation_id}`)?.revisions ?? []));
   const settledEarlier = (proposal: BlockProposalInspect, operationId: string) => settledOperations.some((item) =>
     earlierReadsShown(item) && item.proposalId === proposal.proposal_id
       && (item.revisionId === undefined || item.revisionId === proposal.revision_id)
@@ -489,14 +499,14 @@ export function BlockProposalDisplay({
   const pendingOperations = reads.flatMap<ProposalRead & { operation: BlockProposalInspect["operations"][number] | undefined }>(({ locator, proposal }) => proposal === undefined
     ? [{ locator, proposal, operation: undefined }]
     : proposal.operations.filter((item) => item.resolution === "pending"
-      && !settledEarlier(proposal, item.operation_id) && !decidedAtClick(proposal, item.operation_id))
+      && !settledEarlier(proposal, item.operation_id) && !isTakenAway(proposal, item.operation_id))
       .map((operation) => ({ locator, proposal, operation })));
-  // The Proposals whose each pending Operation went away at a click of this display. The status of such a Proposal
-  // tells nothing about a candidate that is not on the page.
   const awayAtClick = (proposal: BlockProposalInspect | undefined) => proposal !== undefined
-    && shownDecisions.some((item) => item.proposalId === proposal.proposal_id)
-    && proposal.operations.every((item) => item.resolution !== "pending" || settledEarlier(proposal, item.operation_id)
-      || decidedAtClick(proposal, item.operation_id));
+    && (proposalTakenAway(takenAway, proposal,
+      (operationId) => settledEarlier(proposal, operationId) || isTakenAway(proposal, operationId))
+      || (resolvedAtClick.includes(proposal.proposal_id)
+        && ![...projections, ...unavailable.map(({ locator }) => ({ proposalId: locator.proposalId }))]
+          .some((item) => item.proposalId === proposal.proposal_id)));
   // The facts of the display for one pending Operation of a read Proposal.
   const controlsOf = (proposal: BlockProposalInspect, operation: BlockProposalInspect["operations"][number],
     condition: ProposalConditionKind) => proposalCardControls({
@@ -761,7 +771,7 @@ export function BlockProposalDisplay({
    * Proposal again before the reopen, as a refused acceptance does, so the card shows its current revision (#1900).
    */
   const showRejection = async (response: RejectProposalOperationsResponse) => {
-    endShownDecision(response.receipt.proposal_id);
+    endTakeAway(response.receipt.proposal_id, response.effect.kind === "resolved");
     if (response.effect.kind !== "resolved") {
       if (response.effect.kind === "refused") setSettlementRefresh((value) => value + 1);
       await onAccepted(true);
@@ -798,15 +808,14 @@ export function BlockProposalDisplay({
     }
     const click = startDecision(target.proposalId);
     const opened = openWait(target.proposalId);
-    // A refusal of an incomplete input ends the entry in this same click, so that candidate never goes away.
-    showDecision({ proposalId: target.proposalId, revisionId: target.revisionId,
-      operationIds: target.operationIds ?? [target.operationId] });
     void (async () => {
       try {
         if (editorProps.writing?.hasIncompleteInput()) {
           refuseClick(target.proposalId, click, "请先完成当前输入。");
           throw new Error("请先完成当前输入。");
         }
+        takeAway({ proposalId: target.proposalId, revisionId: target.revisionId,
+          operationIds: target.operationIds ?? [target.operationId] });
         await editorProps.writing?.flush();
         const projection = editorProps.writing?.snapshot().projection;
         if (projection?.save_state !== "saved" || projection.unsettled_intent_count !== 0) {
@@ -833,7 +842,7 @@ export function BlockProposalDisplay({
         await showRejection(response);
       } catch (error) {
         if (opened.wait.cancelled === true) return;
-        endShownDecision(target.proposalId);
+        endTakeAway(target.proposalId, false);
         setDecisionMessages((current) => ({ ...current,
           [target.proposalId]: historicalAcknowledgementUnavailable(error)
             ? HISTORICAL_ACKNOWLEDGEMENT_MESSAGE
@@ -890,11 +899,13 @@ export function BlockProposalDisplay({
     markBusy: startDecision,
     markIdle: finishDecision,
     report: (proposalId: string, message: string) => {
-      // Each end of a Withdrawal call reports, so the candidate shows again with the sentence of that end.
-      endShownDecision(proposalId);
+      endTakeAway(proposalId, message === WITHDRAWN_MESSAGE);
       setDecisionMessages((current) => ({ ...current, [proposalId]: message }));
-      // Only the refusal of the Withdrawal check gives this sentence (withdraw-block-proposal.ts:282).
-      if (message === "候选文字已变化。请检查当前版本。") refuseClick(proposalId, clickControl(proposalId), message);
+      // The sentence of the refused check, and of a Withdrawal that did not change the Proposal: the condition
+      // sentence of the candidate comes first.
+      if (message === "候选文字已变化。请检查当前版本。" || WITHDRAW_UNCHANGED_MESSAGES.includes(message)) {
+        refuseClick(proposalId, clickControl(proposalId), message);
+      }
     },
     refresh: () => setSettlementRefresh((value) => value + 1),
     withdrawn: (proposalId: string) => settleOperations(proposalId, undefined, "*"),
@@ -916,7 +927,7 @@ export function BlockProposalDisplay({
     if (acceptingRef.current) return;
     dispatchDisplayedWithdraw({
       ...withdrawCall(target.proposalId), target, pending: pendingWithdrawals.includes(target.proposalId),
-      shown: (proposalId) => showDecision({ proposalId, revisionId: target.revisionId, operationIds: "*" }),
+      takeAway: (proposalId) => takeAway({ proposalId, revisionId: target.revisionId, operationIds: "*" }),
       busy: acceptingRef.current, displayedRevisionId: displayed?.revision_id,
       eligible: projection?.withdrawEligible === true, sessionReady: sessionReady(),
     });

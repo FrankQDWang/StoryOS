@@ -136,6 +136,42 @@ export function addDraftReferences(scope: ProjectScope, added: readonly Omit<Dra
   return keys;
 }
 
+// The candidates that a click on Reject or Withdraw took away while its answer waits (ADR 0123), for each draft:
+// `proposalId:operationId`, or `proposalId:*` for each Operation. A candidate reference of such a candidate stays in the
+// draft, and `awayTexts` keeps its text for the return of the candidate.
+const heldCandidates = new Map<string, Set<string>>();
+const awayTexts = new Map<string, string>();
+
+function held(scope: ProjectScope, reference: CandidateTextReference): boolean {
+  const set = heldCandidates.get(selectionReferencesKey(scope));
+  return set?.has(`${reference.proposal_id}:${reference.operation_id}`) === true
+    || set?.has(`${reference.proposal_id}:*`) === true;
+}
+
+/** Keeps the candidate references of these Operations while a click took their candidates away. */
+export function holdCandidateReferences(scope: ProjectScope, proposalId: string,
+  operationIds: readonly string[] | "*"): void {
+  const key = selectionReferencesKey(scope);
+  const set = heldCandidates.get(key) ?? new Set<string>();
+  for (const id of operationIds === "*" ? ["*"] : operationIds) set.add(`${proposalId}:${id}`);
+  heldCandidates.set(key, set);
+}
+
+/**
+ * Ends the hold of the candidates of one Proposal. A resolved decision removes their references, as the removal of the
+ * candidate from the editor does. Else a reference waits for its candidate to come back.
+ */
+export function releaseCandidateReferences(scope: ProjectScope, proposalId: string, resolved: boolean): void {
+  const set = heldCandidates.get(selectionReferencesKey(scope));
+  if (set === undefined) return;
+  const draft = read(scope);
+  const gone = draft.entries.filter((entry) => resolved && entry.reference.kind === "proposal_candidate_text"
+    && entry.reference.proposal_id === proposalId && held(scope, entry.reference));
+  for (const item of [...set]) if (item.startsWith(`${proposalId}:`)) set.delete(item);
+  for (const entry of gone) awayTexts.delete(entry.key);
+  if (gone.length > 0) write(scope, { ...draft, entries: draft.entries.filter((entry) => !gone.includes(entry)) });
+}
+
 export function removeDraftReference(scope: ProjectScope, key: string): void {
   const draft = read(scope);
   write(scope, { ...draft, entries: draft.entries.filter((entry) => entry.key !== key) });
@@ -221,7 +257,7 @@ export function showAcceptedSplits(scope: ProjectScope, chapterId: string, revis
  *   Revision then stays, and the Host blocks it when the head moved.
  * - A candidate reference moves while the editor shows its candidate, and takes the newest Proposal
  *   Revision. It disappears when its text is deleted or when its candidate goes from the document, for
- *   example after a rejection or a withdrawal.
+ *   example after a rejection or a withdrawal. While a click holds the candidate away, the reference stays.
  * - A reference that waits for the new blocks of an accepted candidate does not change (see `showAcceptedSplits`).
  */
 export function trackDraftReferences(scope: ProjectScope, chapterId: string, tracked: Set<string>,
@@ -267,7 +303,7 @@ export function trackDraftReferences(scope: ProjectScope, chapterId: string, tra
   const candidateEntry = (entry: DraftReference, reference: CandidateTextReference): DraftReference | undefined => {
     const range = candidateRange(transaction.before, reference);
     // The editor did not show the candidate, for example before the Proposals of the Chapter load.
-    if (range === undefined) return entry;
+    if (range === undefined) return returned(entry, reference);
     let next: CandidateTextReference | undefined;
     if (hydrate) {
       // A replaced document keeps the reference while its candidate keeps the referenced text.
@@ -279,6 +315,22 @@ export function trackDraftReferences(scope: ProjectScope, chapterId: string, tra
       const mapped = mapReferenceRange(range, transaction.mapping);
       next = mapped === undefined ? undefined : candidateTextReference(transaction.doc, mapped, chapterId);
     }
+    if (next === undefined && held(scope, reference)) {
+      awayTexts.set(entry.key, transaction.before.textBetween(range.from, range.to));
+      return entry;
+    }
+    if (next === undefined) return undefined;
+    return JSON.stringify(next) === JSON.stringify(reference) ? entry : { ...entry, reference: next };
+  };
+  // A candidate that a click took away comes back: as for a replaced document, the reference stays while its candidate
+  // keeps the referenced text, and it takes the Proposal Revision of the candidate.
+  const returned = (entry: DraftReference, reference: CandidateTextReference): DraftReference | undefined => {
+    const text = awayTexts.get(entry.key);
+    const after = text === undefined ? undefined : candidateRange(transaction.doc, reference);
+    if (after === undefined) return entry;
+    awayTexts.delete(entry.key);
+    const next = transaction.doc.textBetween(after.from, after.to) !== text ? undefined
+      : candidateTextReference(transaction.doc, after, chapterId);
     if (next === undefined) return undefined;
     return JSON.stringify(next) === JSON.stringify(reference) ? entry : { ...entry, reference: next };
   };

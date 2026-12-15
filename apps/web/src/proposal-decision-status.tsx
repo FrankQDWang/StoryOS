@@ -33,10 +33,10 @@ export function ProposalDecisionStatus({
   pendingWithdraw: boolean;
   pendingAcceptance: boolean;
   /**
-   * Each pending Operation of the Proposal went away at a click of a reject or a withdrawal whose answer waits
-   * (ADR 0123). Then the status shows only the reload sentence and the sentence of a wait.
+   * A click on Reject or Withdraw took each pending candidate of the Proposal away (ADR 0123). Then the status shows
+   * only the reload sentence, the sentence of a wait, or the sentence of the text check.
    */
-  away?: boolean | undefined;
+  away: boolean;
   decisionMessage: string | undefined;
   /** Only a refusal of the current Proposal Revision. */
   acceptanceRefusal: AcceptanceRefusalStatus | undefined;
@@ -55,7 +55,12 @@ export function ProposalDecisionStatus({
   // An Acceptance problem that proves the request did nothing. It shows only while its record is the latest decision
   // record of the Proposal, and then before the result of an earlier Rejection (#2183 rule 4).
   const noEffect = problem !== undefined && NO_EFFECT_PROBLEM_CODES.includes(problem.code);
-  const message = reload ?? (waiting ? WAIT_MESSAGE : undefined) ?? (away === true ? undefined : pendingRejection
+  if (away) {
+    const shown = reload ?? (waiting ? WAIT_MESSAGE : undefined) ?? (!acceptanceChecked && proposal !== undefined
+      && proposal.operations.every((operation) => operation.resolution !== "pending") ? "正在同步正文。" : undefined);
+    return shown === undefined ? null : <p data-proposal-decision={proposalId} role="status">{shown}</p>;
+  }
+  const message = reload ?? (waiting ? WAIT_MESSAGE : undefined) ?? (pendingRejection
     ? "拒绝结果尚未确认。请重试同一操作。"
     : rejectionResult === "conflicted" && !noEffect ? "正文已变化，拒绝结果请检查。"
       : (rejectionResult === "refused" || rejectionResult === "pre_admission_problem") && !noEffect
