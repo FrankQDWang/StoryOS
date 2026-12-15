@@ -306,19 +306,14 @@ async function openProjectWorkspace(
     // Another tab set another Chapter current while this tab had text to send on its Chapter, or while this tab was
     // not at the front. The later action of this tab wins: it sets its Chapter current again and catches up there
     // (ADR 0107).
-    let other: OtherChapter | undefined;
-    try {
-      other = used === undefined ? await opening.otherChapter(open.current_chapter_id, shown, keepChapter) : undefined;
-    } catch (error) {
-      return await fallback(error);
-    }
-    let backFailed: { error: unknown } | undefined;
+    // With a take-over, a throw of a step from here ends in `fallback`.
+    const other = used === undefined ? await opening.otherChapter(open.current_chapter_id, shown, keepChapter)
+      : undefined;
     const back = other === undefined || other.withoutCommand ? undefined : await setChapterBack(options, project,
       other, discarded?.kind === "read" ? discarded.value : undefined).catch((error: unknown) => {
-      backFailed = { error };
+      if (taken) throw error;
       return undefined;
     });
-    if (taken && backFailed !== undefined) return await fallback(backFailed.error);
     if (back !== undefined && back.later === undefined) {
       ({ project, revision } = back.read);
       reading = Promise.resolve({ kind: "read", value: back.chapter });
@@ -342,8 +337,7 @@ async function openProjectWorkspace(
     }
     const chapter = await (reading ?? readCurrent());
     if (chapter.kind === "failed") {
-      if (taken) return await fallback(chapter.error);
-      void opening.abandon();
+      if (!taken) void opening.abandon();
       throw chapter.error;
     }
     const opened = await opening.finish(chapter.value, project, shown);
