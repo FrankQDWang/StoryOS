@@ -523,7 +523,7 @@ it.each([
     waiting: { status: OPENING, exchanges: [] }, pages: [null, ...shown], unexpected: [], unused: [] });
 });
 
-// The open sentence shows over the failure sentence of an earlier open.
+// The open clears the status line at its start, so the failure sentence of an earlier open does not show during it.
 it("shows 正在打开对话… over the failure sentence of an earlier open", async () => {
   const panel = await openPanel({ conversations: [A, C], answers: { [A_READ]: SERVICE_UNAVAILABLE, [A3]: null,
     [A3_SOURCES]: null } });

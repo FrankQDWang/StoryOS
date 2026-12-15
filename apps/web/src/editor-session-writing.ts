@@ -697,7 +697,6 @@ export function createEditorSessionWritingController({
               return undefined;
           }
         } catch (error) {
-          endUndoing(abandon);
           if (isCurrent()) onFailure(error);
           return undefined;
         }
