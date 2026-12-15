@@ -1431,7 +1431,10 @@ it("retains the text of a taken Session whose base on the Server is on another C
   await closeDuringSave(server, "edit");
   sessionStorage.removeItem(ACTIVE_KEY);
   server.hooks.outcome = "rejected";
+  // The command moved the base at a later activity position.
   server.world.storedChapter = CHAPTER_B;
+  server.world.position += 1;
+  server.world.storedPosition = server.world.position;
 
   await withView(server, async (root) => {
     await expect.poll(() => shown(root), { timeout: 10_000 }).toEqual({ text: "雨夜。\n渡口。", editable: true,
