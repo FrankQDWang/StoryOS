@@ -78,7 +78,7 @@ function recorder() {
 
 /**
  * The Challenges of Update Project. Each one waits until `next` or `release`. After `holdAnswers`, each answer of
- * Update Project waits until `nextAnswer`.
+ * Update Project waits until `nextAnswer` (the earliest) or `lastAnswer` (the latest).
  */
 function gates() {
   const waits: (() => void)[] = [];
@@ -90,6 +90,7 @@ function gates() {
     heldAnswers: () => answers.length,
     holdAnswers: () => { holdingAnswers = true; },
     nextAnswer: () => { answers.shift()?.(); },
+    lastAnswer: () => { answers.pop()?.(); },
     async answered() { if (holdingAnswers) await new Promise<void>((go) => { answers.push(go); }); },
     next: () => { waits.shift()?.(); },
     release: () => {
@@ -166,8 +167,10 @@ async function home(end: End | ((id: string) => End) = "applied") {
     }
     if (id !== undefined && method === "PATCH" && path === `/api/v1/projects/${id}`) {
       const ended = settled(endOf(id), init, row(id));
+      // The answer has the Project at the end of the command.
+      const { title, revision } = row(id);
       await gate.answered();
-      return answer(id, ended, row(id).title, row(id).revision, { kind: "empty" });
+      return answer(id, ended, title, revision, { kind: "empty" });
     }
     unexpected.push(`${method} ${path}`);
     throw new Error(`unexpected request: ${method} ${path}`);
@@ -456,8 +459,9 @@ async function opened(start: "workspace" | "Empty Project view", end: End = "app
     if (name === `POST ${API}/anti-forgery-challenges`) return gate.pass(init);
     if (name === `PATCH ${API}`) {
       const ended = settled(end, init, project);
+      const { title, revision } = project;
       await gate.answered();
-      return answer(PROJECT, ended, project.title, project.revision, open());
+      return answer(PROJECT, ended, title, revision, open());
     }
     if (panels.includes(name)) return jsonResponse(NOT_FOUND, 404);
     if (name === `GET ${API}/chapters/${CHAPTER}/open-proposals`) {
@@ -647,7 +651,7 @@ it("keeps a row of a later revision when the applied answer of a rename arrives 
   await expect.poll(page.held).toBe(1);
   page.next();
   await expect.poll(page.heldAnswers).toBe(2);
-  page.nextAnswer();
+  page.lastAnswer();
   await expect.poll(() => page.page().archived).toEqual(["Second Novel", "Old Novel 2"]);
   // The answer of the rename arrives, and the list read after it waits.
   page.holdLists(1);
