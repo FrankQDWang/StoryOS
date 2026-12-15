@@ -514,3 +514,53 @@ it.each([
   expect({ waiting, question: confirmStep(), leave: leavePrompt() })
     .toEqual({ waiting: { navigated: [], question: undefined }, question: undefined, leave: !went });
 });
+
+const shownPanel = () => document.querySelector("[data-settings-panel]:not([hidden])")?.getAttribute("data-settings-panel");
+const requests = (server: { sent: Sent[] }) => server.sent.map(({ method, path }) => `${method} ${path}`);
+const SAVE_REQUESTS = [`GET ${INSTRUCTION}`, `GET ${MEMORY}`, `POST /api/v1/projects/${PROJECT}/anti-forgery-challenges`,
+  `PUT ${INSTRUCTION}`];
+
+// When a held link ends because the save failed, the page stays and shows the instruction section, so that its sentence
+// is visible. With no held link, the section does not change.
+it.each([
+  { name: "held", link: true, panel: "instruction" },
+  { name: "not held", link: false, panel: "memory" },
+])("shows the section of a failed save when the link was $name", async ({ link, panel }) => {
+  const server = fakeServer([saved({ kind: "conflicted", reason: "stale_instruction_revision" })]);
+  const challenge = heldRequests(server.fetchImpl);
+  const navigated = await settingsPage(challenge.fetchImpl);
+  type("Stale rule.");
+  click("[data-project-instruction-save]");
+  await expect.poll(challenge.held).toBe(1);
+  click('[data-settings-item="memory"]');
+  if (link) click("[data-return-to-writing]");
+  challenge.release();
+  await answered();
+  await expect.poll(outcome).toBe(SENTENCE.conflicted);
+  expect({ navigated, panel: shownPanel(), question: confirmStep(), requests: requests(server),
+    visible: document.querySelector("[data-project-instruction-outcome]")!.checkVisibility() })
+    .toEqual({ navigated: [], panel, question: undefined, requests: SAVE_REQUESTS, visible: panel === "instruction" });
+});
+
+// The leave question and a save that waits do not show at the same time, so `离开` cannot stop the save. The start of
+// the save closes the question, and a later link waits for the save.
+it("closes the leave question at the start of a save, and holds the next link until the save is applied", async () => {
+  const server = fakeServer([applied("2")]);
+  const challenge = heldRequests(server.fetchImpl);
+  const navigated = await settingsPage(challenge.fetchImpl);
+  type("New rule.");
+  await expect.poll(leavePrompt).toBe(true);
+  click("[data-return-to-writing]");
+  await expect.poll(() => confirmStep() !== undefined).toBe(true);
+  click("[data-project-instruction-save]");
+  await expect.poll(challenge.held).toBe(1);
+  const atStart = { question: confirmStep(), leave: document.querySelector("[data-settings-leave]") };
+  click("[data-return-to-writing]");
+  const waiting = { navigated: [...navigated], question: confirmStep() };
+  challenge.release();
+  await answered();
+  await expect.poll(() => navigated).toEqual([`/projects/${PROJECT}`]);
+  expect({ atStart, waiting, outcome: outcome(), requests: requests(server) }).toEqual({
+    atStart: { question: undefined, leave: null }, waiting: { navigated: [], question: undefined },
+    outcome: SENTENCE.applied, requests: SAVE_REQUESTS });
+});

@@ -859,3 +859,76 @@ it.each([
   expect({ waiting, question: document.querySelector("[data-settings-leave-confirm]") })
     .toEqual({ waiting: { navigated: [], question: null }, question: null });
 });
+
+const shownPanel = () => document.querySelector("[data-settings-panel]:not([hidden])")?.getAttribute("data-settings-panel");
+const leaveQuestion = () => document.querySelector("[data-settings-leave-confirm]");
+/** True when a reload or a close of the tab shows the leave prompt of the browser. */
+function leavePrompt(): boolean {
+  const event = new Event("beforeunload", { cancelable: true });
+  globalThis.dispatchEvent(event);
+  return event.defaultPrevented;
+}
+/** Each request that the page sent, with the Challenge and the delete in their places. */
+const pageRequests = (server: { paths: string[] }) => server.paths;
+const DELETE_REQUESTS = (entryId: string) => [`/api/v1/projects/${PROJECT}/instruction`, MEMORY,
+  `/api/v1/projects/${PROJECT}/anti-forgery-challenges`, `${MEMORY}/${entryId}`];
+
+// When a held link ends because a delete failed, the page stays and shows the section of the delete, so that its
+// sentence is visible. With no held link, the section does not change.
+it.each([
+  { name: "记忆 with a held link", section: "memory", link: true, panel: "memory" },
+  { name: "人物 with a held link", section: "characters", link: true, panel: "characters" },
+  { name: "记忆 with no held link", section: "memory", link: false, panel: "instruction" },
+])("shows the section of a failed delete in $name", async ({ section, link, panel }) => {
+  const reply = held();
+  const entries = section === "memory" ? ENTRIES : [character(5, "林舟")];
+  const server = section === "memory" ? fakeServer([listed(entries)], [reply.answer])
+    : await openCharacters(entries, [reply.answer]);
+  const navigated = section === "memory" ? await settingsPage(server.fetchImpl) : [];
+  const deletedId = section === "memory" ? ENTRIES[0]!.memory_entry_id : entries[0]!.memory_entry_id;
+  if (section === "memory") {
+    await expect.poll(() => actions(4)).toEqual(["删除"]);
+    await confirmDelete(4);
+  } else {
+    document.querySelector<HTMLButtonElement>('[data-character-name="林舟"]')!.click();
+    await expect.poll(fileEntries).toEqual(["5"]);
+    await confirmDeleteInFile(5);
+  }
+  await deletesSent(server, 1);
+  document.querySelector<HTMLButtonElement>('[data-settings-item="instruction"]')!.click();
+  await expect.poll(shownPanel).toBe("instruction");
+  if (link) document.querySelector<HTMLElement>("[data-return-to-writing]")!.click();
+  reply.give(new TypeError("Failed to fetch"));
+  await expect.poll(() => server.answered.deletes).toBe(1);
+  const notice = () => document.querySelector(`[data-settings-panel="${section}"] [data-memory-delete-notice]`);
+  await expect.poll(notice).not.toBeNull();
+  expect({ navigated, panel: shownPanel(), visible: notice()!.checkVisibility(), text: notice()!.textContent,
+    requests: pageRequests(server) }).toEqual({ navigated: [], panel, visible: panel === section,
+    text: "无法删除这条记忆，请稍后再试。", requests: DELETE_REQUESTS(deletedId) });
+});
+
+// The leave question and a delete that waits do not show at the same time, so `离开` cannot stop the delete. The click
+// of 确认删除 closes the question, and a later link waits for the delete. The text that is not saved then asks again.
+it("closes the leave question at the click of 确认删除, and holds the next link until the delete is applied", async () => {
+  const reply = held();
+  const server = fakeServer([listed(ENTRIES)], [reply.answer]);
+  const navigated = await settingsPage(server.fetchImpl);
+  const textarea = document.querySelector<HTMLTextAreaElement>("[data-project-instruction]")!;
+  Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(textarea, "Unsaved rule.");
+  textarea.dispatchEvent(new Event("input", { bubbles: true }));
+  await expect.poll(leavePrompt).toBe(true);
+  await expect.poll(() => actions(4)).toEqual(["删除"]);
+  document.querySelector<HTMLElement>("[data-return-to-writing]")!.click();
+  await expect.poll(leaveQuestion).not.toBeNull();
+  await confirmDelete(4);
+  await deletesSent(server, 1);
+  const atClick = { question: leaveQuestion(), leave: document.querySelector("[data-settings-leave]") };
+  document.querySelector<HTMLElement>("[data-return-to-writing]")!.click();
+  const waiting = { navigated: [...navigated], question: leaveQuestion() };
+  reply.give(applied(ENTRIES[0]!.memory_entry_id));
+  await expect.poll(() => server.answered.deletes).toBe(1);
+  await expect.poll(leaveQuestion).not.toBeNull();
+  expect({ atClick, waiting, navigated, titles: titles(), requests: pageRequests(server) }).toEqual({
+    atClick: { question: null, leave: null }, waiting: { navigated: [], question: null }, navigated: [],
+    titles: ["林舟", "阿青", "旧事"], requests: DELETE_REQUESTS(ENTRIES[0]!.memory_entry_id) });
+});

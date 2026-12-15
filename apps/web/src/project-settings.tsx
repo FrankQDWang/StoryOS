@@ -67,8 +67,10 @@ export function ProjectSettingsView({
   const [leaving, setLeaving] = useState<string>();
   const [saveWaits, setSaveWaits] = useState(false);
   const [saveFailures, setSaveFailures] = useState(0);
-  // The link that waits for the commands, and the number of failures at its click.
-  const [held, setHeld] = useState<{ href: string; failures: number }>();
+  // The link that waits for the commands, and the number of failures of each kind at its click.
+  const [held, setHeld] = useState<{ href: string; saves: number; deletes: number }>();
+  // The section of each delete, from its click. A held link that ends with a failure shows the section of the failure.
+  const deleteSections = useRef(new Map<string, string>());
   const [shown, setShown] = useState(SECTIONS[0]!.key);
   const memory = useMemoryEntries({ scope, baseUrl, fetchImpl, cryptoImpl });
   const discarded = useRef(false);
@@ -82,17 +84,27 @@ export function ProjectSettingsView({
   }])), []);
   const hasUnsaved = unsaved.size > 0;
   const commandWaits = saveWaits || memory.waiting;
-  const failures = saveFailures + memory.failures;
   const onCommand = (state: "waiting" | "applied" | "failed") => {
     setSaveWaits(state === "waiting");
     if (state === "failed") setSaveFailures((count) => count + 1);
   };
+  const sectionMemory = (key: string): MemoryEntries => ({ ...memory, confirmDelete: (entry) => {
+    deleteSections.current.set(entry.memory_entry_id, key);
+    return memory.confirmDelete(entry);
+  } });
+  // The leave question and a command that waits do not show at the same time, so `离开` cannot stop a request. The
+  // start of a save or a delete closes the question, and a later link waits.
+  useEffect(() => { if (commandWaits) setLeaving(undefined); }, [commandWaits]);
   useEffect(() => {
     if (held === undefined || commandWaits) return;
     setHeld(undefined);
-    if (failures > held.failures) return;
-    if (hasUnsaved) setLeaving(held.href); else navigate(held.href);
-  }, [held, commandWaits, failures, hasUnsaved, navigate]);
+    // At a failure, the page stays and shows the section of the failure: the instruction section when a save failed.
+    const failedDelete = memory.failed.slice(held.deletes).at(-1);
+    if (saveFailures > held.saves) setShown("instruction");
+    else if (failedDelete !== undefined) setShown(deleteSections.current.get(failedDelete) ?? "memory");
+    else if (hasUnsaved) setLeaving(held.href);
+    else navigate(held.href);
+  }, [held, commandWaits, saveFailures, memory.failed, hasUnsaved, navigate]);
   useEffect(() => {
     if (!hasUnsaved) return;
     const prompt = (event: BeforeUnloadEvent) => {
@@ -111,7 +123,7 @@ export function ProjectSettingsView({
     if (href?.startsWith("/") !== true || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey
       || event.altKey) return;
     event.preventDefault();
-    if (commandWaits) setHeld({ href, failures });
+    if (commandWaits) setHeld({ href, saves: saveFailures, deletes: memory.failed.length });
     else if (hasUnsaved) setLeaving(href); else navigate(href);
   };
   const workspace = `/projects/${project.project_id}`;
@@ -137,7 +149,7 @@ export function ProjectSettingsView({
         <div className="settings-panels">
           {SECTIONS.map(({ key, Section }) => (
             <div key={key} hidden={key !== shown} data-settings-panel={key}>
-              <Section scope={scope} baseUrl={baseUrl} fetchImpl={fetchImpl} cryptoImpl={cryptoImpl} memory={memory}
+              <Section scope={scope} baseUrl={baseUrl} fetchImpl={fetchImpl} cryptoImpl={cryptoImpl} memory={sectionMemory(key)}
                 onUnsavedChange={changes.get(key)!} onCommand={key === "instruction" ? onCommand : undefined} />
             </div>
           ))}

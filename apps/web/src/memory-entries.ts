@@ -21,8 +21,8 @@ export type MemoryEntries = {
   confirmDelete: (entry: MemoryEntryInspect) => Promise<void>;
   /** True while a delete waits for its answer. */
   waiting: boolean;
-  /** The number of deletes that ended with `changed` or `failed`. */
-  failures: number;
+  /** The entries of the deletes that ended with `changed` or `failed`, in the order of their ends. */
+  failed: readonly string[];
 };
 
 /**
@@ -48,7 +48,7 @@ export function useMemoryEntries({ scope, baseUrl, fetchImpl, cryptoImpl }: {
     next.delete(memoryEntryId);
     return next;
   });
-  const [failures, setFailures] = useState(0);
+  const [failed, setFailed] = useState<readonly string[]>([]);
   // The entries that a delete removed. A read that started before the delete must not show them again.
   const removed = useRef(new Set<string>());
   // The number of the newest read. Only that read can show its entries.
@@ -95,7 +95,7 @@ export function useMemoryEntries({ scope, baseUrl, fetchImpl, cryptoImpl }: {
       return;
     }
     setStep(memoryEntryId, result.outcome);
-    setFailures((count) => count + 1);
+    setFailed((ended) => [...ended, memoryEntryId]);
     if (result.outcome === "changed") setReads((count) => count + 1);
   };
   const readAgain = () => {
@@ -105,7 +105,7 @@ export function useMemoryEntries({ scope, baseUrl, fetchImpl, cryptoImpl }: {
   const shown = typeof entries === "object" && deleting.size > 0
     ? withoutIntent(entries.filter((item) => !deleting.has(item.memory_entry_id)),
       [...deleting.values()].filter((title) => title !== undefined)) : entries;
-  return { entries: shown, steps, readAgain, setStep, confirmDelete, waiting: deleting.size > 0, failures };
+  return { entries: shown, steps, readAgain, setStep, confirmDelete, waiting: deleting.size > 0, failed };
 }
 
 /** The entries, with no intent result on a character entry with one of the titles `ended`. */
