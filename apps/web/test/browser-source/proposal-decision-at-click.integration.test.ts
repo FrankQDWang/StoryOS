@@ -8,7 +8,7 @@ import { WAIT_MESSAGE } from "../../src/proposal-decision-status.tsx";
 import { addDraftReferences, clearDraftReferences, draftEntries, removeDraftReference }
   from "../../src/selection-reference-draft.ts";
 import { applyTrustedInput, updateClipboardPermission } from "../support/browser-command-client.ts";
-import { rejected, server, withdrawn, type Answer, type ChallengeAnswer, type FakeOptions, type Planned }
+import { accepted, rejected, server, withdrawn, type Answer, type ChallengeAnswer, type FakeOptions, type Planned }
   from "./decision-page-fake.ts";
 import { openJournalAppendTestWorkspace } from "./local-edit-journal-append-fixture.ts";
 import { SECOND_BLOCK, candidateFor, openTwoBlockWorkspace, page, renderTab, withActEnvironment, type Proposal }
@@ -56,7 +56,7 @@ async function shown(workspace: EditorReadyState, proposal: Proposal, fake: Fake
   observer.observe(tab.host, { subtree: true, childList: true, attributes: true, characterData: true });
   const card = (operation = FIRST_OPERATION) => tab.host.querySelector<HTMLElement>(
     `.block-proposal[data-proposal-id="${proposal.proposal_id}"][data-proposal-operation-id="${operation}"]`);
-  const click = async (control: "reject" | "withdraw", operation = FIRST_OPERATION) => {
+  const click = async (control: "reject" | "withdraw" | "accept", operation = FIRST_OPERATION) => {
     const button = card(operation)?.querySelector<HTMLButtonElement>(`button[data-proposal-${control}]`);
     if (button === null || button === undefined) {
       throw new Error(`No ${control} control: ${JSON.stringify(page(tab.host))}`);
@@ -118,8 +118,11 @@ async function withDisplay(proposal: (workspace: EditorReadyState) => Proposal, 
     const references = { referenceSource: { scope: test.workspace.partition.project_scope,
       chapterId: test.workspace.session.base_snapshot.chapter_id,
       revisionId: test.workspace.session.base_snapshot.authoritative_head_revision_id, saved: false } };
-    const view = await shown(test.workspace, shownProposal, fake,
-      options.references ? { ...options.props as object, ...references } : options.props ?? {});
+    // A getter of `props` stays a getter, so each render reads its value.
+    const view = await shown(test.workspace, shownProposal, fake, options.references
+      ? Object.defineProperties({}, { ...Object.getOwnPropertyDescriptors(options.props ?? {}),
+        ...Object.getOwnPropertyDescriptors(references) })
+      : options.props ?? {});
     try {
       await check(view, fake, test.workspace);
       expect({ unexpected: fake.unexpected, failures: view.tab.failures }).toEqual({ unexpected: [], failures: [] });
@@ -317,6 +320,37 @@ it("keeps the other Operation of the Proposal and its status while the reject of
         .toEqual({ operations: [SECOND_OPERATION], controls: [[ID, "复制"]], statuses: before.statuses });
       fake.release();
       await ended(fake, "rejections");
+      // After the resolved answer, the other Operation shows with the status of the Proposal, as before the click.
+      await expect.poll(() => ({ operations: view.operations(), statuses: page(view.tab.host).statuses }))
+        .toEqual({ operations: [SECOND_OPERATION], statuses: before.statuses });
+    }, { two: true });
+});
+
+// A later decision on the Proposal ends the empty status of a resolved click.
+it.each([
+  { name: "a reject with no answer", control: "reject" as const, later: [rejected("lost"), rejected("lost")],
+    statuses: [[ID, "拒绝结果尚未确认。请重试同一操作。重试拒绝", ["重试拒绝"]]] },
+  { name: "an Accept with no answer", control: "accept" as const, later: [accepted("lost"), accepted("lost")],
+    statuses: [[ID, "接受结果暂不可确认。请刷新检查，或重试同一操作。重试接受", ["重试接受"]]] },
+  { name: "an applied Accept with no answer", control: "accept" as const,
+    later: [accepted({ kind: "lost", applies: true }), accepted({ kind: "lost", applies: true })],
+    statuses: [[ID, "正文已变化；此次接受结果尚未确认。请重试同一操作。重试接受", ["重试接受"]]] },
+] as { name: string; control: "reject" | "accept"; later: Planned[]; statuses: unknown[] }[])(
+  "shows the page of main for $name of the other Operation after a resolved reject", async ({
+  control, later, statuses }) => {
+  await withDisplay((workspace) => twoOperations(workspace, "independent"),
+    [rejected({ kind: "resolved" }), ...later], async (view, fake) => {
+      await view.click("reject");
+      await expect.poll(fake.held).toBe(1);
+      fake.release();
+      await ended(fake, "rejections");
+      await expect.poll(view.operations).toEqual([SECOND_OPERATION]);
+      await expect.poll(() => view.card(SECOND_OPERATION)?.querySelector("button:disabled") ?? null).toBeNull();
+      await view.click(control, SECOND_OPERATION);
+      await expect.poll(fake.held).toBe(1);
+      fake.release();
+      await expect.poll(() => ({ statuses: page(view.tab.host).statuses, editable: page(view.tab.host).editable }))
+        .toEqual({ statuses, editable: "false" });
     }, { two: true });
 });
 
@@ -391,11 +425,51 @@ it("gives the candidate reference of the message draft the Proposal Revision of 
     // During the wait the reference stays. On `main` it can already have the next Revision there.
     expect(references(workspace).map((item) => item.kind === "proposal_candidate_text"
       && [item.proposal_id, item.operation_id])).toEqual([[ID, FIRST_OPERATION]]);
+    // The read of the reopen after the refusal waits. The candidate shows again first, with its new Revision.
+    fake.holdReads();
     fake.release();
+    await expect.poll(() => ({ revision: view.card()?.getAttribute("data-proposal-revision-id"),
+      reads: fake.heldReads() > 0 })).toEqual({ revision: REVISED, reads: true });
+    expect(references(workspace)).toEqual([referenceOf(workspace, REVISED)]);
+    fake.releaseReads();
     await ended(fake, "rejections");
     await expect.poll(() => page(view.tab.host).statuses).toEqual([[ID, REJECT_REFUSED, []]]);
     expect(references(workspace)).toEqual([referenceOf(workspace, REVISED)]);
   }, { fake: { holdEdits: true, revisions: [REVISED] }, references: true });
+});
+
+it("removes the candidate reference of the message draft when its candidate comes back with other text", async () => {
+  let refreshKey = 0;
+  await withDisplay(candidateFor, [rejected(STALE)], async (view, fake, workspace) => {
+    addReference(workspace);
+    await view.click("reject");
+    await expect.poll(fake.held).toBe(1);
+    fake.revise(ELSEWHERE, "Changed elsewhere.");
+    refreshKey = 1;
+    await view.tab.rerender();
+    // The candidate of the other source shows during the wait, with no reference to its text.
+    await expect.poll(() => view.card()?.getAttribute("data-proposal-revision-id")).toBe(ELSEWHERE);
+    expect(references(workspace)).toEqual([]);
+    fake.release();
+    await expect.poll(() => ({ revision: view.card()?.getAttribute("data-proposal-revision-id"),
+      statuses: page(view.tab.host).statuses })).toEqual({ revision: ELSEWHERE, statuses: [[ID, REJECT_REFUSED, []]] });
+    expect(references(workspace)).toEqual([]);
+  }, { props: { get refreshKey() { return refreshKey; } }, references: true });
+});
+
+it("keeps the candidate reference of the message draft during the wait of a withdrawal, and removes it at the "
+  + "resolved answer", async () => {
+  await withDisplay((workspace) => withdrawable(candidateFor(workspace)), [withdrawn({ kind: "resolved" })],
+    async (view, fake, workspace) => {
+      addReference(workspace);
+      await view.click("withdraw");
+      await expect.poll(fake.held).toBe(1);
+      expect({ cards: page(view.tab.host).cards, references: references(workspace) })
+        .toEqual({ cards: [], references: [referenceOf(workspace)] });
+      fake.release();
+      await ended(fake, "withdrawals");
+      expect(references(workspace)).toEqual([]);
+    }, { references: true });
 });
 
 // The requests of a click do not change (ADR 0123 rule 3). This test passes also with the product code of `main`.

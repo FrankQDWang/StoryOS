@@ -175,7 +175,7 @@ export function BlockProposalDisplay({
   const [takenAway, setTakenAway] = useState<readonly TakenAway[]>([]);
   const takenAwayIds = useRef(new Set<string>());
   // The Proposals whose click got a resolved answer. While no candidate of such a Proposal is on the page, a read from
-  // before the answer, or of the closed Proposal, does not show its status again.
+  // before the answer, or of the closed Proposal, does not show its status again. A later decision on it ends this.
   const [resolvedAtClick, setResolvedAtClick] = useState<readonly string[]>([]);
   const takeAway = (entry: TakenAway) => {
     takenAwayIds.current.add(entry.proposalId);
@@ -234,6 +234,7 @@ export function BlockProposalDisplay({
     setReloadIds((current) => current.includes(proposalId) ? current : [...current, proposalId]);
   };
   const startDecision = (proposalId: string) => {
+    setResolvedAtClick((current) => current.filter((id) => id !== proposalId));
     acceptingRef.current = true;
     setAccepting(proposalId);
     setAcceptanceRefusals((current) => ({ ...current, [proposalId]: null }));
