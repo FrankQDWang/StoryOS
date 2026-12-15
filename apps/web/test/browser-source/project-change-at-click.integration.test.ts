@@ -301,3 +301,16 @@ it.each(PLACES)("sends the request of a rename in the $place as before", async (
   view.release();
   await expect.poll(() => view.sent).toEqual([`{"id":"${view.projectId}","title":"New","expected_project_revision":"1"}`]);
 });
+
+it.each(PLACES)("waits with each action of the Project during a rename in the $place", async ({ place }) => {
+  const view = await opened(place);
+  await rename(view.root, view.projectId, "New");
+  await expect.poll(view.held).toBe(1);
+  view.root.querySelector<HTMLButtonElement>(".project-heading [data-project-menu], [data-project-menu]")!.click();
+  await expect.poll(() => view.root.querySelector("[data-begin-rename-project]") != null).toBe(true);
+  const waiting = [...view.root.querySelectorAll<HTMLButtonElement>(
+    ":is([data-begin-rename-project], [data-archive-project], [data-delete-project])")].map((button) => button.disabled);
+  view.release();
+  await treeIsFree(view.root);
+  expect(waiting.length > 0 && waiting.every(Boolean)).toBe(true);
+});
