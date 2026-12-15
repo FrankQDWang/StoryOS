@@ -49,9 +49,10 @@ afterEach(async () => {
 
 /**
  * Opens the panel on a fake Server with a completed Run whose result is the research synthesis, and gives the
- * createAgentRun requests. `recovery` adds the getAgentRun facts of a recovered synthesis.
+ * createAgentRun requests. `recovery` adds the getAgentRun facts of a recovered synthesis. `treeHeld` holds the
+ * answer of each tree read until it resolves.
  */
-async function openSynthesis(recovery: object) {
+async function openSynthesis(recovery: object, treeHeld?: Promise<void>) {
   const scope = { owner_user_id: OWNER, project_id: PROJECT };
   seedProseRequest({
     scope, message: "Check the tide tables of 1890.", chapterId: CHAPTER,
@@ -66,8 +67,11 @@ async function openSynthesis(recovery: object) {
     const route = `${init?.method ?? "GET"} ${path}`;
     if (route === `GET ${project}/assistance`) return jsonResponse({ ...assistanceFixture, project_scope: scope });
     if (route === `POST ${project}/anti-forgery-challenges`) return jsonResponse(challengeFixture);
-    if (route === `GET ${project}/manuscript/tree`) return jsonResponse({ ...treeFixture, project_scope: scope,
-      snapshot: { ...treeFixture.snapshot, project_scope: scope } });
+    if (route === `GET ${project}/manuscript/tree`) {
+      await treeHeld;
+      return jsonResponse({ ...treeFixture, project_scope: scope,
+        snapshot: { ...treeFixture.snapshot, project_scope: scope } });
+    }
     if (route === `GET ${project}/agent-runs/${RUN}`) {
       return jsonResponse({ ...agentRunFixture, project_scope: scope, run_id: RUN, status: "completed",
         decision: { kind: "research_synthesis", decision_id: artifactFixture.artifact.lineage.decision_id,
@@ -114,7 +118,7 @@ async function openSynthesis(recovery: object) {
   });
   await settle();
   return {
-    host, created,
+    host, created, settle,
     useResearch: async () => {
       await act(async () => { host.querySelector<HTMLButtonElement>("[data-assistant-use-research]")!.click(); });
       await settle();
@@ -169,4 +173,34 @@ it("sends the kept Reasoning Effort with the Run that uses the research result",
   expect({ shown, sent: panel.created.map((request) =>
     (request.create_agent_run_input as Record<string, unknown>).reasoning_effort) })
     .toEqual({ shown: "doubao-seed-2.1-pro · 低", sent: ["low"] });
+});
+
+// ADR 0123: the message of the button shows at the click. It does not come from the composer, so the composer keeps
+// its text.
+it("shows the message of 用到故事里 at the click and keeps the text of the composer", async () => {
+  let release = () => {};
+  const panel = await openSynthesis({}, new Promise<void>((resolve) => { release = resolve; }));
+  const textarea = panel.host.querySelector("textarea")!;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(textarea, "My draft.");
+    textarea.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  const shown = () => ({
+    current: panel.host.querySelector("[data-assistant-current-run] .assistant-author-message")?.textContent,
+    processing: panel.host.querySelector("[data-assistant-current-run] [data-assistant-run-status]") !== null,
+    history: [...panel.host.querySelectorAll("[data-assistant-history-run] .assistant-author-message")]
+      .map((message) => message.textContent),
+    composer: textarea.value,
+  });
+  await panel.useResearch();
+  const clicked = { ...shown(), sent: panel.created.length };
+  release();
+  await panel.settle();
+
+  expect({ clicked, admitted: { ...shown(), sent: panel.created.length } }).toEqual({
+    clicked: { current: USE_RESEARCH_MESSAGE, processing: true, history: ["Check the tide tables of 1890."],
+      composer: "My draft.", sent: 0 },
+    admitted: { current: USE_RESEARCH_MESSAGE, processing: true, history: ["Check the tide tables of 1890."],
+      composer: "My draft.", sent: 1 },
+  });
 });

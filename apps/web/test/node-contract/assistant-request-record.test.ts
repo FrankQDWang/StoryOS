@@ -244,7 +244,7 @@ function begin(server: Server, { record, storage = fakeStorage(), hooks = {}, sc
     },
     send: (fields: Partial<SendInput> = {}) => module.send({ message: "Next.", chapterId: CHAPTER, canSubmit: true,
       available: true, model: undefined, chosen: undefined, references: { references: [], labels: [], keys: [] },
-      selected: undefined, onAdmitted: () => {}, onRecorded: undefined, ...fields }),
+      selected: undefined, onAdmitted: () => {}, onRecorded: undefined, onReturned: () => {}, ...fields }),
   };
   opened.push(handle);
   return handle;
@@ -708,20 +708,21 @@ describe("a send", () => {
       .toEqual({ served: [TREE, CHALLENGE].sort(), stored: null, unexpected: [] });
   });
 
-  it("shows the record of a send to the steps of the panel in the same step as its storage write", async () => {
+  // ADR 0123: the exchange shows at the click, and the record is stored later, at the same moment as before.
+  it("shows the exchange of a send to the steps of the panel at its start, before the storage write", async () => {
     const server = fakeServer();
     const seen: { shown: string | undefined; stored: string | undefined }[] = [];
     const storage = fakeStorage();
     const record = await settled(server, storage, { onNewExchange: () => seen.push({
-      shown: record.module.snapshot().reference?.message, stored: stored(storage)?.message }) });
+      shown: record.module.snapshot().shownSend?.message, stored: stored(storage)?.message }) });
     server.serve(TREE, treeRead);
     server.serve(CHALLENGE, challenge);
     const held = server.hold(CREATE);
     record.send();
     await until(() => held.state.asked);
 
-    expect({ seen, unexpected: server.unexpected }).toEqual({ seen: [{ shown: "Next.", stored: "Next." }],
-      unexpected: [] });
+    expect({ seen, stored: stored(storage)?.message, unexpected: server.unexpected }).toEqual({
+      seen: [{ shown: "Next.", stored: "Help." }], stored: "Next.", unexpected: [] });
   });
 });
 
@@ -2287,7 +2288,7 @@ async function sendStep(server: Server, mode: Mode, place: string) {
   if (place === "clearDraft") record.hooks.clearDraft = act;
   record.send({ ...place === "onRecorded" ? { onRecorded: act } : {}, ...place === "onAdmitted" ? { onAdmitted: act }
     : {} });
-  await until(() => (mode !== "throws" && place === "subscriber at the start")
+  await until(() => (mode !== "throws" && (place === "subscriber at the start" || place === "onNewExchange"))
     || (stored(record.storage)?.runId === NEW_RUN && (mode !== "throws" || record.view().run === "completed")));
   if (mode !== "throws") await quiet();
   return outcome(record, server);
@@ -2385,8 +2386,9 @@ const CALLBACKS: [string, (server: Server, mode: Mode) => Promise<object>, objec
     ADMITTED, ANSWERED],
   ["a subscriber at the record of a send", (server, mode) => sendStep(server, mode, "subscriber at the record"),
     ADMITTED, { ...ADMITTED, runId: undefined, run: undefined, served: SENT }],
-  ["`onNewExchange` of a send", (server, mode) => sendStep(server, mode, "onNewExchange"),
-    ADMITTED, { ...ADMITTED, runId: undefined, run: undefined, served: SENT }],
+  // The panel shows the exchange of a send at its start (ADR 0123).
+  ["`onNewExchange` at the start of a send", (server, mode) => sendStep(server, mode, "onNewExchange"),
+    ADMITTED, ANSWERED],
   ["`onRecorded`", (server, mode) => sendStep(server, mode, "onRecorded"),
     ADMITTED, { ...ADMITTED, runId: undefined, run: undefined, served: SENT }],
   ["a subscriber at the admission", (server, mode) => sendStep(server, mode, "subscriber at the admission"),
@@ -2507,7 +2509,7 @@ describe("the checks after a callback (rule 6)", () => {
     expect({ answers, unexpected: server.unexpected }).toEqual({ answers: 0, unexpected: [] });
   });
 
-  it("calls `onRecorded` and no `onNewExchange` after a subscriber ends the module at the record of a send",
+  it("calls `onRecorded` and no later `onNewExchange` after a subscriber ends the module at the record of a send",
     async () => {
       const server = fakeServer();
       const record = await settled(server);
@@ -2521,7 +2523,8 @@ describe("the checks after a callback (rule 6)", () => {
       await until(() => stored(record.storage)?.runId === NEW_RUN);
       await quiet();
 
-      expect({ calls, unexpected: server.unexpected }).toEqual({ calls: ["onRecorded"], unexpected: [] });
+      expect({ calls, unexpected: server.unexpected }).toEqual({ calls: ["onNewExchange", "onRecorded"],
+        unexpected: [] });
     });
 
   it("calls no later subscriber after a subscriber ends the module", async () => {

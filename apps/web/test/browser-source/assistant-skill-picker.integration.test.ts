@@ -71,8 +71,9 @@ afterEach(async () => {
  */
 async function openPanel(setup: { skills?: SkillCatalogEntry[] | "failed"; claimed?: boolean; holdCreate?: boolean;
   create?: Array<"unavailable" | "refused">; uses?: SkillUseInspect[]; saving?: boolean; holdChallenge?: boolean } = {}) {
-  // With `saving`, the automatic save of the editor is in progress until `saved`.
+  // With `saving`, the automatic save of the editor is in progress until `saved` or `saveFailed`.
   let saving = setup.saving === true;
+  let saveFailed = false;
   if (setup.claimed === true) {
     seedProseRequest({
       scope, message: "Help with this passage.", chapterId: CHAPTER,
@@ -153,8 +154,8 @@ async function openPanel(setup: { skills?: SkillCatalogEntry[] | "failed"; claim
   const render = () => act(async () => {
     panelHost.root.render(createElement(WritingAssistantPanel, {
       collapsed: false,
-      context: { scope, chapterId: CHAPTER, canSubmit: !saving, waitsForSave: saving, baseUrl: location.origin, fetchImpl,
-        cryptoImpl: crypto },
+      context: { scope, chapterId: CHAPTER, canSubmit: !saving && !saveFailed, waitsForSave: saving,
+        baseUrl: location.origin, fetchImpl, cryptoImpl: crypto },
     }));
   });
   const mount = async () => {
@@ -217,6 +218,18 @@ async function openPanel(setup: { skills?: SkillCatalogEntry[] | "failed"; claim
       saving = false;
       await render();
     },
+    /** The automatic save ends in a problem, so no message can go. */
+    saveFailed: async () => {
+      saving = false;
+      saveFailed = true;
+      await render();
+    },
+    /** The author message and the status line of the current exchange, and `data-assistant-dispatch`. */
+    exchange: () => ({
+      message: host.querySelector("[data-assistant-current-run] .assistant-author-message")?.textContent ?? null,
+      processing: host.querySelector("[data-assistant-current-run] [data-assistant-run-status]") !== null,
+      dispatch: host.querySelector("[data-writing-assistant]")!.getAttribute("data-assistant-dispatch"),
+    }),
     sendDisabled: () => host.querySelector<HTMLButtonElement>("button.send-button")!.disabled,
     /** A reload keeps `sessionStorage` and starts a new page. */
     reload: async () => {
@@ -467,8 +480,9 @@ it("does not send and adds no line at Enter while the earlier message waits for 
   const pressed = panel.view().text;
   panel.release();
 
-  await expect.poll(() => panel.view().text).toBe("");
-  expect({ pressed, creates: creates(panel.posts) }).toEqual({ pressed: "First", creates: [["First", null]] });
+  await expect.poll(() => panel.sendDisabled()).toBe(true);
+  // The input is empty from the click (ADR 0123), and Enter adds no line.
+  expect({ pressed, creates: creates(panel.posts) }).toEqual({ pressed: "", creates: [["First", null]] });
 });
 
 it("does not pause a Run in progress and adds no line at Enter in an empty field", async () => {
@@ -628,20 +642,50 @@ it("names the Skills of a turn after its outcome sentence as plain text, and its
   });
 
 // #1994: a message sent during the automatic save waits for that save.
-it("sends a message that waited for the save, and keeps a white-space edit of the wait in the field", async () => {
+// ADR 0123: the message shows at the click, and the save does not change `data-assistant-dispatch`.
+it("shows a message that waits for the save at the click, sends it after the save, and keeps the text that the "
+  + "author typed during the wait", async () => {
   const panel = await openPanel({ saving: true });
+  addReference();
+  await panel.type("$");
+  await panel.key("Enter");
   await panel.type("Help.");
   await panel.press("{Enter}");
-  await panel.press("{Shift>}{Enter}{/Shift}");
-  const waiting = [panel.view().text, panel.posts.length];
+  await panel.type("More.");
+  const view = panel.view();
+  const waiting = { text: view.text, chips: view.chips, references: view.references, current: view.current,
+    exchange: panel.exchange(), posts: panel.posts.length };
   await panel.saved();
-  // The send button is available again after the admission and the first Run read.
-  await expect.poll(() => [creates(panel.posts), panel.sendDisabled()]).toEqual([[["Help.", null]], false]);
+  await expect.poll(() => creates(panel.posts)).toEqual([["Help.", [DIALOGUE.reference]]]);
+  await expect.poll(panel.results).toEqual([RESULT]);
 
-  expect({ waiting, text: panel.view().text }).toEqual({ waiting: ["Help.\n", 0], text: "Help.\n" });
+  expect({ waiting, text: panel.view().text, references: panel.view().references }).toEqual({
+    waiting: { text: "More.", chips: [], references: 0, current: [REFERENCE_LABEL, "$dialogue-style-guide"],
+      exchange: { message: "Help.", processing: true, dispatch: "idle" }, posts: 0 },
+    text: "More.", references: 0 });
 });
 
-it("selects no Skill while a message waits for the save or goes to the Server, and clears its Skills at the admission",
+it("gives the message, its references, and its Skills back with no sentence when the save of the wait fails",
+  async () => {
+    const panel = await openPanel({ saving: true });
+    addReference();
+    await panel.type("$");
+    await panel.key("Enter");
+    await panel.type("Help.");
+    await panel.press("{Enter}");
+    const waiting = { text: panel.view().text, exchange: panel.exchange() };
+    await panel.saveFailed();
+    const view = panel.view();
+
+    expect({ waiting, ended: { text: view.text, chips: view.chips, references: view.references, current: view.current,
+      status: view.status }, posts: panel.posts.length }).toEqual({
+      waiting: { text: "", exchange: { message: "Help.", processing: true, dispatch: "idle" } },
+      ended: { text: "Help.", chips: [["dialogue-style-guide", "移除技能"]], references: 1, current: null,
+        status: null },
+      posts: 0 });
+  });
+
+it("selects no Skill while a message waits for the save or goes to the Server, and takes its Skills at the click",
   async () => {
     const panel = await openPanel({ saving: true, holdChallenge: true });
     await panel.type("Help $dia");
@@ -660,5 +704,5 @@ it("selects no Skill while a message waits for the save or goes to the Server, a
       .toEqual([[["Help now.", [DIALOGUE.reference]]], false]);
 
     expect({ waiting, admitting, chips: panel.view().chips, text: panel.view().text }).toEqual({
-      waiting: { picker: null, posts: 0 }, admitting: null, chips: [], text: "Help now. $ $" });
+      waiting: { picker: null, posts: 0 }, admitting: null, chips: [], text: " $ $" });
   });

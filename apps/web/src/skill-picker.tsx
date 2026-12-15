@@ -52,6 +52,8 @@ export function useSkillPicker({ skills, message, allowed, onMessage }: {
   return {
     selected,
     clear: () => setSelected([]),
+    /** Puts back the Skills of a message that the Server did not admit (ADR 0123). */
+    restore: (skills: readonly SkillPackageReference[]) => setSelected([...skills]),
     remove: (name: string) => setSelected(selected.filter((skill) => skill.name !== name)),
     /** Call it from the change handler of the text field. */
     edited: (text: string, at: number) => {
