@@ -1775,7 +1775,9 @@ attempt with a new Admission.
 | reload while another Editor Session of the Project is open | the editor accepts input as soon as it shows the Chapter; no other Editor Session makes it read-only (ADR 0107) |
 | reload of a stored Editor Session with an earlier base and unsent Author Edit text | a new Editor Session shows the current Chapter with the text of the tab on it (section 2.2.1) |
 | reload after Set Current Chapter of a catch-up and before the copy | the load uses the base of the Journal and catches up on the current Revision (section 2.2.1) |
-| load of a new tab with no stored Editor Session, and a partition of a closed tab with Author Edit work | the text of its base Chapter and of each candidate with input that the Server does not have goes to local recovery one time, and the client sends none of it (ADR 0122, first step) |
+| load of a new tab with no stored Editor Session, and partitions of closed tabs with open work | the load takes over the partition of this client (seen mark, the revisions of this client, its base on the Current Chapter of the Project read of the load) with the newest record, as a reload of that tab: it opens its Session. A take-over sends no Set Current Chapter. The text of each other partition with Author Edit work, also of a partition on another Chapter, goes to local recovery one time, and the client sends none of it (ADR 0122) |
+| the take-over does not end ready at a step from the lock to `sessionStorage`, or the page stops it | a new tab is never worse than with no take-over: the lock ends, and the same load reads the Project again and opens it as a load with no take-over does, because the Server makes the new Session on its Current Chapter, which another tab can have changed. After an end of a step of the taken Session that the next load repeats (the answer 404 `resource_unavailable`, a check of an answer or of the Journal), the text goes to local recovery with the mark `scanned`, except for a partition that the client cannot read; after a catch-up copy (`endSessionCopy`), no rows are written, because the copy partition stays a candidate. Each other end is transient (another HTTP answer, no HTTP answer, a `DOMException`, an unknown error, a stop, a failed read of the Current Chapter, a Session that tells another Chapter): it writes nothing, that tab shows none of the text, and the next new tab takes the partition over again. A load asks for one creation Challenge, and a second one only when a catch-up of the taken Session used the first |
+| another page has the chosen Session, or its request for the lock is first, or the partition has a mark or no open work when the load has the lock | the load takes nothing of that partition and opens a new Session |
 | load of a new tab while another open tab has the Editor Session of a partition | the load reads and writes nothing of that partition |
 | reload of a tab while the scan of a new tab holds the lock of its Session | the reload waits for the end of the scan; then, as in the next row |
 | reload of a tab after a scan of a new tab, as for a tab that the browser discarded | with the lock and before each decision of the open, the load removes the mark and the rows of the scan; the open then does what it does with no scan, also a catch-up |
@@ -1787,15 +1789,20 @@ The scan of a load with no stored Editor Session reads the partitions, their
 marks, and the version 5 Sessions one time each. It takes the lock of each
 candidate Session in the mode `shared` with `ifAvailable`, reads the marks
 again, and examines each partition that has no mark. It marks `scanned` each
-examined partition whose rows it can read, except a partition of this client
-(with the seen mark) that has only decision work that a take-over can send (a
-decision flight or an unresolved Withdrawal), which stays for the take-over.
+examined partition whose rows it can read, except each partition of this client
+(with the seen mark and the revisions of this client) with open work. It
+chooses the one with the newest record, then the highest partition id, and
+marks the others. A load with a stored Session or a version 5 Session takes
+over nothing, and those partitions stay with no mark. The take-over ends the
+`shared` locks, takes the lock as a stored Session does, and reads the marks
+and the open work again.
 Two scans can examine one partition at the same time; the write transaction
 reads the mark first, so only one writes the rows. A load of a stored Session
 never waits behind the request of another page for that lock: it waits only for
 scans. With that lock, and before each decision of the open, the load removes
-the mark `scanned` of the partitions of its Session and the rows of that scan,
-and keeps the rows of the version 5 upgrade. The lock
+the mark `scanned` of the partition of this client for its Session and the rows
+of that scan, and keeps the rows of the version 5 upgrade and of the partitions
+of other revisions. The lock
 of a new Session comes before its partition row. The retained row of a partition
 that an earlier client copied to a new Session shows text that the manuscript
 already has. A retained partition keeps no text of a Chapter other than its base

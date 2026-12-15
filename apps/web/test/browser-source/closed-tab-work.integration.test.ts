@@ -1,8 +1,10 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { digestApplyAuthorEdit } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import type { GetChapterResponse } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
-import { retainClosedTabWork } from "../../src/closed-tab-work.ts";
-import { openEditorWorkspace } from "../../src/editor-session.ts";
+import {
+  clientRevisions, scanClosedTabs, retainTakenWork, takeStoredSession,
+} from "../../src/closed-tab-work.ts";
+import { openEditorWorkspace, startEditorWorkspace } from "../../src/editor-session.ts";
 import { releaseEditorSession } from "../../src/editor-session-lock.ts";
 import { submitOnePendingAuthorEdit } from "../../src/author-edit-submission.ts";
 import type { EditorReadyState } from "../../src/editor-types.ts";
@@ -34,6 +36,8 @@ const createdSession = (index: number) => `018f0000-0000-7001-8000-0000000001${i
 const createdSnapshot = (index: number) => `018f0000-0000-7001-8000-0000000002${index.toString(16).padStart(2, "0")}`;
 const NEW_SESSION = createdSession(1);
 const sessionRead = (editorSessionId: string) => `GET ${P}/editor-sessions/${editorSessionId}`;
+/** The options of a direct scan that takes over no partition. */
+const retainOnly = { choose: false, revisions: clientRevisions(createBrowserScenario().profile) };
 let creations = 0;
 // The answer of each creation, which a later read of that Session gives.
 const createdAnswers = new Map<string, unknown>();
@@ -47,8 +51,12 @@ const partitionOf = (sessionId: string) => [OWNER, PROJECT, sessionId, binding.c
   scenario.profile.limit_profile_revision].join(":");
 const CLOSED = partitionOf(SESSION);
 
+// The requests that a fake Server of a test did not serve. Each test ends with none.
+const unexpected: string[] = [];
+
 afterEach(async () => {
   vi.restoreAllMocks();
+  const served = unexpected.splice(0);
   closeTrackedDatabases(databases);
   sessionStorage.removeItem(ACTIVE_KEY);
   releaseEditorSession(SESSION);
@@ -56,6 +64,7 @@ afterEach(async () => {
   creations = 0;
   createdAnswers.clear();
   await deleteJournal(scenario.journalName);
+  expect(served).toEqual([]);
 });
 
 /** The Chapter after a save of another tab: a later Revision with a second block. */
@@ -77,19 +86,36 @@ async function sha256(text: string): Promise<string> {
 
 /**
  * A fake Server that serves only the `allowed` requests of a test and records each request. A request that is not
- * allowed throws, and the test compares the list of requests. Each creation gives a new Editor Session and base
+ * allowed goes to `unexpected`, and it throws; the test compares the list of requests. Each creation gives a new Editor Session and base
  * snapshot, on the Revision of `later` when the test gives it. An Author Edit gets `answer`, or no answer. The
  * conflict names the later head of another tab, as the Server records it (`author_edit/replay.rs:42-51`).
  */
-function fakeServer(allowed: readonly string[], { answer, later }:
-  { answer?: "conflicted"; later?: GetChapterResponse } = {}) {
+function fakeServer(allowed: readonly string[], { answer, later, read, create }: { answer?: "conflicted";
+  later?: GetChapterResponse;
+  read?: "unavailable" | "refused" | "invalid" | "lost" | "stalled" | "page" | "missing" | "conflict" | "challenge";
+  create?: "unavailable" } = {}) {
   const requests: string[] = [];
   const fetchImpl: typeof fetch = async (input, init) => {
     const name = `${init?.method ?? "GET"} ${new URL(input instanceof Request ? input.url : input).pathname}`;
     requests.push(name);
-    if (!allowed.includes(name)) throw new Error(`unexpected request: ${name}`);
+    if (!allowed.includes(name)) {
+      unexpected.push(name);
+      throw new Error(`unexpected request: ${name}`);
+    }
     if (name === SESSION_READ) {
-      return jsonResponse({ ...scenario.session, schema_id: "storyos.query.editor-session.response.v2" });
+      if (read === "unavailable") return jsonResponse({ code: "service_unavailable" }, 503);
+      // A request that gets no HTTP answer, as when the network fails.
+      if (read === "lost") throw new TypeError("Failed to fetch");
+      if (read === "stalled") return new Promise<Response>(() => {});
+      // An answer with status 200 whose body is not JSON, as from a proxy before the Server.
+      if (read === "page") return new Response("<html></html>", { headers: { "content-type": "text/html" } });
+      if (read === "missing") return new Response("<html></html>", { status: 404 });
+      // Answers that only the gates of a command give (`storyos-server/src/lib.rs`); each is transient here.
+      if (read === "conflict") return jsonResponse({ code: "idempotency_binding_conflict" }, 409);
+      if (read === "challenge") return jsonResponse({ code: "challenge_invalid" }, 422);
+      if (read === "refused") return jsonResponse({ code: "resource_unavailable" }, 404);
+      return jsonResponse({ ...scenario.session, schema_id: "storyos.query.editor-session.response.v2",
+        ...read === "invalid" ? { project_scope: { ...scenario.project.project_scope, project_id: PROPOSAL } } : {} });
     }
     const createdRead = [...createdAnswers.keys()].find((id) => name === sessionRead(id));
     if (createdRead !== undefined) {
@@ -97,6 +123,7 @@ function fakeServer(allowed: readonly string[], { answer, later }:
         schema_id: "storyos.query.editor-session.response.v2" });
     }
     if (name === SESSION_CREATE) {
+      if (create === "unavailable") return jsonResponse({ code: "service_unavailable" }, 503);
       creations += 1;
       const editor_session = { ...scenario.session.editor_session, editor_session_id: createdSession(creations) };
       const base_snapshot = { ...scenario.session.base_snapshot, snapshot_id: createdSnapshot(creations) };
@@ -206,15 +233,31 @@ async function newTab(chapter = scenario.chapter) {
   return { requests: server.requests, recovery };
 }
 
+/**
+ * Opens a new tab that takes over the closed tab of `editorSessionId`, then closes it. It gives the Session, the
+ * shown text, the requests, and the shown recovery texts.
+ */
+async function takeTab(editorSessionId: string, chapter = scenario.chapter) {
+  const server = fakeServer([CHALLENGE, sessionRead(editorSessionId)]);
+  const state = await open(server, null, chapter);
+  const recovery = (await readLocalRecovery(state)).map(({ text }) => text);
+  close(state);
+  return { session: state.session.editor_session.editor_session_id, body: state.openedProjection.body,
+    requests: server.requests, recovery };
+}
+
 const opened = [CHALLENGE, SESSION_CREATE];
 const partitionsOf = (...indexes: number[]) => indexes.map((index) => partitionOf(createdSession(index)));
 const scanned = (...partitions: string[]) => Object.fromEntries(partitions.map((partition) => [partition, "scanned"]));
 
-/** Removes the seen mark of the closed partition, as for rows that an earlier client wrote. */
-async function forgetSeen() {
+/**
+ * Removes the seen mark of a partition, as for rows that an earlier client wrote. No load takes such a partition over,
+ * so the scan keeps its text in local recovery (ADR 0122).
+ */
+async function forgetSeen(partition = CLOSED) {
   const database = await requestResult(indexedDB.open(scenario.journalName)) as IDBDatabase;
   const transaction = database.transaction("metadata", "readwrite");
-  transaction.objectStore("metadata").delete(partitionSeenKey(CLOSED));
+  transaction.objectStore("metadata").delete(partitionSeenKey(partition));
   await new Promise((done) => { transaction.oncomplete = done; });
   database.close();
 }
@@ -248,9 +291,10 @@ function countScanLocks() {
   return asked;
 }
 
-it("shows the text of a closed tab with a frozen group and a later record in local recovery, and sends none of it",
+it("shows the text of a closed tab of an earlier client with a frozen group and a later record in local recovery",
   async () => {
     const partition = await closedTab("frozen");
+    await forgetSeen();
     const server = fakeServer([CHALLENGE, SESSION_CREATE]);
 
     const state = await open(server, null);
@@ -262,20 +306,19 @@ it("shows the text of a closed tab with a frozen group and a later record in loc
         journal_partition_id: partition.partition.journal_partition_id, text: "Base!?" }] });
   });
 
-// Rows 1 to 6, 9, and 14 of the table of the pull request. A group that the Server applied with a lost answer is the
-// group with no answer of this browser (row 4). The Server gets no request of the closed partition, and two more
-// loads show the same one row. Each load marks the partition of the earlier new tab, which closed with no work.
+// Part 1 rows, for a partition that no load takes over: rows of an earlier client, with no seen mark (row 14 of
+// part 1). A group that the Server applied with a lost answer is the group with no answer of this browser. The
+// Server gets no request of the closed partition, and two more loads show the same one row. Each load marks the
+// partition of the earlier new tab, which closed with no work. A partition of this client with no work is row 1.
 it.each([
-  ["records with no group", "records", true, [["closed", "Base!?"]], true],
-  ["a group with no answer and a record that follows it", "frozen", true, [["closed", "Base!?"]], true],
-  ["a group with no answer and no later record", "sent", true, [["closed", "Base!"]], true],
-  ["a conflicted group", "conflicted", true, [["closed", "Base!"]], true],
-  ["only a decision flight of this client, which the take-over keeps", "decision", true, [], false],
-  ["only a decision flight of an earlier client", "decision", false, [], true],
-  ["no record", "nothing", true, [], true],
-  ["records that an earlier client wrote, with no seen mark", "records", false, [["closed", "Base!?"]], true],
+  ["records with no group", "records", false, [["closed", "Base!?"]]],
+  ["a group with no answer and a record that follows it", "frozen", false, [["closed", "Base!?"]]],
+  ["a group with no answer and no later record", "sent", false, [["closed", "Base!"]]],
+  ["a conflicted group", "conflicted", false, [["closed", "Base!"]]],
+  ["only a decision flight", "decision", false, []],
+  ["no record", "nothing", true, []],
 ] as const)("retains the text of a closed tab with %s one time and sends none of it",
-  async (_name, kind, seen, texts, marked) => {
+  async (_name, kind, seen, texts) => {
     await closedTab(kind);
     if (!seen) await forgetSeen();
     const loads = [await newTab(), await newTab(), await newTab()];
@@ -283,7 +326,7 @@ it.each([
     expect({ loads, stored: await stored() }).toEqual({
       loads: [{ requests: opened, recovery: shown }, { requests: opened, recovery: shown },
         { requests: opened, recovery: shown }],
-      stored: { texts, marks: scanned(...marked ? [CLOSED] : [], ...partitionsOf(1, 2)),
+      stored: { texts, marks: scanned(CLOSED, ...partitionsOf(1, 2)),
         seen: [...seen ? [CLOSED] : [], ...partitionsOf(1, 2, 3)] } });
   });
 
@@ -301,26 +344,28 @@ it("asks for no lock of a closed partition that a scan examined", async () => {
     second: [`storyos-editor-session:${NEW_SESSION}`] });
 });
 
-// Row 8: the reload of the closed tab puts its text on the later Revision in a new Session (ADR 0107). The page leaves
-// the stored Session with a mark, so a new tab retains only the unsent text of the new Session.
-it("marks the partition of a stored Session whose text a catch-up copied, and a new tab does not retain it", async () => {
+// Row 8 of part 1, and row 9 (T14): the reload of the closed tab puts its text on the later Revision in a new Session
+// (ADR 0107). The page leaves the stored Session with the mark `left`, so a new tab takes over the new Session, and
+// never the stored one.
+it("takes over the Session of a catch-up copy, and never the partition that it left", async () => {
   await closedTab("records");
   const reload = fakeServer([SESSION_READ, CHALLENGE, SESSION_CREATE], { later: LATER_CHAPTER });
   const copied = await open(reload, SESSION, LATER_CHAPTER);
   const shown = [copied.session.editor_session.editor_session_id, copied.openedProjection.body, reload.requests];
   close(copied);
 
-  const loads = [await newTab(LATER_CHAPTER), await newTab(LATER_CHAPTER)];
+  const take = fakeServer([CHALLENGE, sessionRead(NEW_SESSION)]);
+  const state = await open(take, null, LATER_CHAPTER);
 
-  const [copy] = partitionsOf(1);
-  expect({ shown, loads, stored: await stored() }).toEqual({ shown: [NEW_SESSION, "Base!?\nLater",
-    [SESSION_READ, CHALLENGE, SESSION_CREATE]],
-    loads: [{ requests: opened, recovery: ["Base!?\nLater"] }, { requests: opened, recovery: ["Base!?\nLater"] }],
-    stored: { texts: [[copy, "Base!?\nLater"]], marks: { [CLOSED]: "left", ...scanned(copy!, ...partitionsOf(2)) },
-      seen: [CLOSED, ...partitionsOf(1, 2, 3)] } });
+  expect({ shown, session: state.session.editor_session.editor_session_id, body: state.openedProjection.body,
+    requests: take.requests, recovery: await readLocalRecovery(state), marks: (await stored()).marks }).toEqual({
+    shown: [NEW_SESSION, "Base!?\nLater", [SESSION_READ, CHALLENGE, SESSION_CREATE]], session: NEW_SESSION,
+    body: "Base!?\nLater", requests: [CHALLENGE, sessionRead(NEW_SESSION)], recovery: [], marks: { [CLOSED]: "left" } });
 });
 
-it("retains nothing of a partition whose Session another open tab has, and retains it after that tab closes",
+// Ticket criterion 4, and row C "before": the tab of the Session is open (or reloaded first). After that tab closes,
+// the next new tab takes the work over.
+it("takes nothing of a partition whose Session another open tab has, and takes it over after that tab closes",
   async () => {
     await closedTab("records");
     const release = await holdInOtherPage(SESSION);
@@ -328,16 +373,20 @@ it("retains nothing of a partition whose Session another open tab has, and retai
     const during = await stored();
     release();
 
-    const after = await newTab();
+    const take = fakeServer([CHALLENGE, SESSION_READ]);
+    const state = await open(take, null);
 
-    expect({ held, during: [during.texts, during.marks], after, stored: [(await stored()).texts] }).toEqual({
-      held: { requests: opened, recovery: [] }, during: [[], {}], after: { requests: opened, recovery: ["Base!?"] },
-      stored: [[["closed", "Base!?"]]] });
+    expect({ held, during: [during.texts, during.marks], session: state.session.editor_session.editor_session_id,
+      body: state.openedProjection.body, requests: take.requests, stored: (await stored()).texts }).toEqual({
+      held: { requests: opened, recovery: [] }, during: [[], {}], session: SESSION, body: "Base!?",
+      requests: [CHALLENGE, SESSION_READ], stored: [] });
   });
 
-// Finding 1: a tab reloads while the scan of a new tab holds the lock of its Session in the mode `shared`.
+// Finding 1: a tab reloads while the scan of a new tab holds the lock of its Session in the mode `shared`. The rows of
+// an earlier client (no seen mark) let a scan retain the partition before the reload.
 it("opens the stored Session of a reload after a scan of another page, and removes what the scans wrote", async () => {
   await closedTab("records");
+  await forgetSeen();
   // A scan of this page ended before the reload, as for a tab that the browser discarded.
   await newTab();
   const scannedRows = (await stored()).texts;
@@ -364,6 +413,7 @@ it("opens the stored Session of a reload after a scan of another page, and remov
 // same rows.
 it("retains a closed partition while the scan of another page holds its lock", async () => {
   await closedTab("records");
+  await forgetSeen();
   const release = await holdInOtherPage(SESSION, "shared");
   try {
     expect(await newTab()).toEqual({ requests: opened, recovery: ["Base!?"] });
@@ -376,6 +426,7 @@ it("retains a closed partition while the scan of another page holds its lock", a
 // saved the Chapter. The reload removes what the scan wrote first, so its catch-up copies the text to the later Revision.
 it("copies the text of a reload to the later Revision after a scan, and sends it in one Author Edit", async () => {
   await closedTab("records");
+  await forgetSeen();
   await newTab();
   const scannedRows = (await stored()).texts;
   const reload = fakeServer([SESSION_READ, CHALLENGE, SESSION_CREATE, AUTHOR_EDIT], { later: LATER_CHAPTER });
@@ -406,6 +457,7 @@ it("marks a seen partition whose only row is a recovery row of a removed Chapter
 // The take removes only the rows of the scan: a recovery row of a removed Chapter in the same partition stays.
 it("keeps the recovery row of a removed Chapter when a reload removes what a scan wrote", async () => {
   await closedTab("records");
+  await forgetSeen();
   await putMetadata(removedChapterRow("Gone"));
   await newTab();
   const scannedRows = (await stored()).texts;
@@ -416,14 +468,15 @@ it("keeps the recovery row of a removed Chapter when a reload removes what a sca
     stored: { texts: [["closed", "Gone"]], marks: {}, seen: [CLOSED, ...partitionsOf(1)] } });
 });
 
-// An unresolved Withdrawal is work that a take-over sends, so a seen partition with only that work gets no mark.
-it("does not mark a seen partition whose only work is an unresolved Withdrawal", async () => {
+// An unresolved Withdrawal is work that a take-over sends, so a new tab takes over a seen partition with only that
+// work, and the partition gets no mark.
+it("takes over a seen partition whose only work is an unresolved Withdrawal", async () => {
   await closedTab("nothing");
   await putMetadata({ key: `withdraw:${CLOSED}:${PROPOSAL}:${LATER_REVISION}`, settlement: "unresolved" } as
     { key: string });
 
-  expect({ load: await newTab(), marks: (await stored()).marks }).toEqual({ load: { requests: opened, recovery: [] },
-    marks: {} });
+  expect({ load: await takeTab(SESSION), marks: (await stored()).marks }).toEqual({ load: { session: SESSION,
+    body: "Base", requests: [CHALLENGE, SESSION_READ], recovery: [] }, marks: {} });
 });
 
 // Finding 1, the queue: two pages of one Session (after "Duplicate tab") reload while a scan holds `shared`.
@@ -497,15 +550,16 @@ it.each([
   const shown = { body: state.openedProjection.body, session: state.session.editor_session.editor_session_id,
     requests: reload.requests, recovery: await readLocalRecovery(state) };
   close(state);
-  const later = await newTab(LATER_CHAPTER);
+  const later = await takeTab(createdSession(2), LATER_CHAPTER);
 
-  const [stoppedPartition, copy] = partitionsOf(1, 2);
+  const [stoppedPartition] = partitionsOf(1);
   expect({ first, shown, later, marks: (await stored()).marks }).toEqual({
     first: { stopped: "editor-read-only-recovery", requests: [SESSION_READ, CHALLENGE, SESSION_CREATE] },
     shown: { body: "Base!?\nLater", session: createdSession(2), requests: [SESSION_READ, CHALLENGE, SESSION_CREATE],
       recovery: [] },
-    later: { requests: opened, recovery: ["Base!?\nLater"] },
-    marks: { [CLOSED]: "left", [stoppedPartition!]: "copying", ...scanned(copy!) } });
+    later: { session: createdSession(2), body: "Base!?\nLater", requests: [CHALLENGE, sessionRead(createdSession(2))],
+      recovery: [] },
+    marks: { [CLOSED]: "left", [stoppedPartition!]: "copying" } });
 });
 
 // Finding 2: the page stops after the mark `left` and before it stores the new Session. The reload goes on in the new
@@ -542,6 +596,8 @@ it("goes on in the new Session after the same stop when a scan examined it", asy
     });
   });
   releaseEditorSession(SESSION);
+  // The rows of an earlier client, so that the new tab retains the new Session and does not take it over.
+  await forgetSeen(partitionOf(NEW_SESSION));
   const scan = await newTab(LATER_CHAPTER);
   const reload = fakeServer([sessionRead(NEW_SESSION)]);
   const state = await open(reload, SESSION, LATER_CHAPTER);
@@ -603,6 +659,7 @@ it("writes no partition row for a new Session whose lock another page holds", as
 // the lock of the retain itself.
 it("ends the lock of each partition that it examined when the retain throws, and the load opens", async () => {
   await closedTab("records");
+  await forgetSeen();
   const transaction = IDBDatabase.prototype.transaction;
   const request = LockManager.prototype.request;
   let scanning = 0;
@@ -626,7 +683,7 @@ it("ends the lock of each partition that it examined when the retain throws, and
     return transaction.apply(this, args);
   });
   const journal = await requestResult(indexedDB.open(scenario.journalName)) as IDBDatabase;
-  const thrown = await retainClosedTabWork(journal, crypto, scenario.profile.max_json_string_utf8_bytes)
+  const thrown = await scanClosedTabs(journal, crypto, scenario.profile.max_json_string_utf8_bytes, retainOnly)
     .then(() => "none", (error: Error) => error.message);
   journal.close();
   await expect.poll(async () => (await navigator.locks.query()).held?.length).toBe(0);
@@ -651,6 +708,10 @@ it("does not mark a closed partition whose rows the client cannot read", async (
   database.close();
 
   const load = await newTab();
+  // Finding 4: the end of a take-over that the next load repeats writes no mark for such a partition either.
+  const journal = await requestResult(indexedDB.open(scenario.journalName)) as IDBDatabase;
+  await retainTakenWork(journal, CLOSED, crypto, scenario.profile.max_json_string_utf8_bytes);
+  journal.close();
 
   expect({ load, stored: await stored() }).toEqual({ load: { requests: opened, recovery: [] },
     stored: { texts: [], marks: {}, seen: [CLOSED, ...partitionsOf(1)] } });
@@ -660,6 +721,7 @@ it("does not mark a closed partition whose rows the client cannot read", async (
 // test counts the writes of text rows.
 it("retains a closed partition one time when two loads examine it at the same time", async () => {
   await closedTab("records");
+  await forgetSeen();
   const put = IDBObjectStore.prototype.put;
   const writes: string[] = [];
   vi.spyOn(IDBObjectStore.prototype, "put").mockImplementation(function (this: IDBObjectStore,
@@ -671,7 +733,7 @@ it("retains a closed partition one time when two loads examine it at the same ti
   const journals = await Promise.all([1, 2].map(() => requestResult(indexedDB.open(scenario.journalName)))) as
     IDBDatabase[];
   await Promise.all(journals.map((journal) =>
-    retainClosedTabWork(journal, crypto, scenario.profile.max_json_string_utf8_bytes)));
+    scanClosedTabs(journal, crypto, scenario.profile.max_json_string_utf8_bytes, retainOnly)));
   for (const journal of journals) journal.close();
   vi.restoreAllMocks();
 
@@ -690,4 +752,354 @@ it("retains nothing of a closed tab when the browser has no Web Locks", async ()
   } finally {
     Reflect.deleteProperty(navigator, "locks");
   }
+});
+
+// Part 2 of #2261 (ADR 0122): a load with no stored Session takes over the closed tab with the newest record.
+
+/**
+ * Leaves a second closed tab, of `NEW_SESSION`, with work that is newer than each record of `SESSION`: the record
+ * "Base!", or an Acceptance with no answer (its time is the time of the test).
+ */
+async function newerClosedTab(work: "record" | "decision" = "record") {
+  const server = fakeServer([CHALLENGE, SESSION_CREATE]);
+  sessionStorage.removeItem(ACTIVE_KEY);
+  const state = await openEditorWorkspace({ baseUrl: location.origin, project: scenario.project,
+    chapter: scenario.chapter, profile: scenario.profile, fetchImpl: server.fetchImpl, takeOver: false });
+  requireEditorReady(state);
+  if (work === "record") await appendAuthorEdit(state, { ...FIRST_APPEND_EDIT, createdAt: "2026-08-15T09:00:00.000Z" });
+  else await decide(state, 1, PROPOSAL, "unsettled");
+  close(state);
+}
+
+/** Records the name and mode of each lock that this page asks for. */
+function recordLocks() {
+  const asked: string[] = [];
+  const request = LockManager.prototype.request;
+  vi.spyOn(LockManager.prototype, "request").mockImplementation(function (this: LockManager, ...args: unknown[]) {
+    const options = args[1] as LockOptions | undefined;
+    asked.push(`${String(args[0])} ${typeof options === "object" ? options.mode ?? "exclusive" : "exclusive"}`);
+    return (request as (...values: unknown[]) => Promise<unknown>).apply(this, args);
+  } as typeof LockManager.prototype.request);
+  return asked;
+}
+
+// Ticket criterion 3, and row 12: the newest candidate is taken. The other one is in local recovery one time, also
+// after two more loads, which take over the newest again because its tab did not send.
+it("takes over the closed tab with the newest record, and retains the other one time", async () => {
+  await closedTab("records");
+  await newerClosedTab();
+
+  const loads = [await takeTab(NEW_SESSION), await takeTab(NEW_SESSION), await takeTab(NEW_SESSION)];
+
+  const taken = { session: NEW_SESSION, body: "Base!", requests: [CHALLENGE, sessionRead(NEW_SESSION)],
+    recovery: ["Base!?"] };
+  expect({ loads, stored: await stored() }).toEqual({ loads: [taken, taken, taken],
+    stored: { texts: [["closed", "Base!?"]], marks: scanned(CLOSED), seen: [CLOSED, partitionOf(NEW_SESSION)] } });
+});
+
+// Finding 6: the time of a decision flight counts as the time of a record.
+it("takes over the closed tab whose newest work is a decision flight", async () => {
+  await closedTab("records");
+  await newerClosedTab("decision");
+
+  expect({ load: await takeTab(NEW_SESSION), marks: (await stored()).marks }).toEqual({ load: { session: NEW_SESSION,
+    body: "Base", requests: [CHALLENGE, sessionRead(NEW_SESSION)], recovery: ["Base!?"] }, marks: scanned(CLOSED) });
+});
+
+// Finding 7: only a load with no stored Session takes over. A tab whose stored Session another page has (after
+// "Duplicate tab") opens a new Session, and the closed tab waits with no mark.
+it("takes over nothing in a tab whose stored Session another page has", async () => {
+  await closedTab("records");
+  await newerClosedTab();
+  const other = await holdInOtherPage(SESSION);
+  try {
+    const server = fakeServer([CHALLENGE, SESSION_CREATE]);
+    const state = await open(server, SESSION);
+    expect({ session: state.session.editor_session.editor_session_id, requests: server.requests,
+      marks: (await stored()).marks }).toEqual({ session: createdSession(2), requests: opened, marks: {} });
+  } finally {
+    other();
+  }
+});
+
+// Row 8 of the table: a conflicted group. The take-over copies the text to the later Revision, as a reload does.
+it("takes over a closed tab with a conflicted group, and copies its text to the later Revision", async () => {
+  await closedTab("conflicted");
+  const server = fakeServer([CHALLENGE, SESSION_READ, SESSION_CREATE], { later: LATER_CHAPTER });
+  const state = await open(server, null, LATER_CHAPTER);
+
+  expect({ session: state.session.editor_session.editor_session_id, body: state.openedProjection.body,
+    requests: server.requests, marks: (await stored()).marks }).toEqual({ session: NEW_SESSION,
+    body: "Base!\nLater", requests: [CHALLENGE, SESSION_READ, SESSION_CREATE], marks: { [CLOSED]: "left" } });
+});
+
+// T15: the copy of a reload stopped, so the stored Session has no mark. A new tab takes it over and copies again.
+it("takes over the stored Session of a stopped copy, and copies again", async () => {
+  await stoppedCopy(() => {
+    vi.spyOn(IDBObjectStore.prototype, "delete").mockImplementation(function (this: IDBObjectStore) {
+      this.transaction.abort();
+      throw new Error("The page stopped");
+    });
+  });
+  releaseEditorSession(SESSION);
+  const server = fakeServer([CHALLENGE, SESSION_READ, SESSION_CREATE], { later: LATER_CHAPTER });
+  const state = await open(server, null, LATER_CHAPTER);
+
+  expect({ session: state.session.editor_session.editor_session_id, body: state.openedProjection.body,
+    requests: server.requests, marks: (await stored()).marks }).toEqual({ session: createdSession(2),
+    body: "Base!?\nLater", requests: [CHALLENGE, SESSION_READ, SESSION_CREATE],
+    marks: { [CLOSED]: "left", [partitionOf(NEW_SESSION)]: "copying" } });
+});
+
+// Row 9: a marked partition is never a candidate.
+it.each(["scanned", "retained", "copying", "left"] as const)("takes over no partition with the mark `%s`",
+  async (by) => {
+    await closedTab("records");
+    await putMetadata({ key: partitionMarkKey(CLOSED), value: by === "left"
+      ? { by, to: { editor_session_id: PROPOSAL, journal_partition_id: partitionOf(PROPOSAL) } } : { by } } as
+      { key: string });
+
+    expect(await newTab()).toEqual({ requests: opened, recovery: [] });
+  });
+
+// Point 1 of the answer to the rules, the transient class: a load that can give another answer later writes nothing.
+// The same load opens a new Session, and the next new tab takes the partition over.
+it.each([["the Server is unavailable", "unavailable"], ["the request fails", "lost"],
+  ["a proxy answers with a page", "page"], ["a proxy answers 404 with a page", "missing"],
+  ["the Server answers 409", "conflict"], ["the Server answers 422", "challenge"]] as const)(
+  "opens a new Session and keeps the partition for the next new tab when %s at the take-over", async (_name, read) => {
+    await closedTab("records");
+    const server = fakeServer([CHALLENGE, SESSION_READ, SESSION_CREATE], { read });
+    const state = await open(server, null);
+    const shown = { session: state.session.editor_session.editor_session_id, requests: server.requests,
+      recovery: await readLocalRecovery(state), marks: (await stored()).marks, stored: sessionStorage.getItem(ACTIVE_KEY) };
+    close(state);
+
+    expect({ shown, next: await takeTab(SESSION) }).toEqual({ shown: { session: NEW_SESSION,
+      requests: [CHALLENGE, SESSION_READ, SESSION_CREATE], recovery: [], marks: {}, stored: NEW_SESSION },
+      next: { session: SESSION, body: "Base!?", requests: [CHALLENGE, SESSION_READ], recovery: [] } });
+  });
+
+// The second start of the same load fails too: the page keeps no lock of the taken Session, so the next load of this
+// page takes it over.
+it("ends the lock of the taken Session when the new Session of the same load does not open", async () => {
+  await closedTab("records");
+  sessionStorage.removeItem(ACTIVE_KEY);
+  const server = fakeServer([CHALLENGE, SESSION_READ, SESSION_CREATE], { read: "unavailable", create: "unavailable" });
+  const failed = await openEditorWorkspace({ baseUrl: location.origin, project: scenario.project,
+    chapter: scenario.chapter, profile: scenario.profile, fetchImpl: server.fetchImpl });
+
+  expect({ failed: failed.kind, requests: server.requests,
+    held: (await navigator.locks.query()).held?.map((lock) => lock.name), next: await takeTab(SESSION) }).toEqual({
+    failed: "editor-read-only-recovery", requests: [CHALLENGE, SESSION_READ, SESSION_CREATE], held: [],
+    next: { session: SESSION, body: "Base!?", requests: [CHALLENGE, SESSION_READ], recovery: [] } });
+});
+
+// Point 1, the class of a failure that the next load repeats: the Server refuses the Session (404), or its answer does
+// not fit. The text goes to local recovery with the mark `scanned`, and the next new tab asks for no lock of it. The
+// rows of a group that the Server applied with a lost answer are the rows of a group with no answer.
+it.each([
+  ["the Server refuses the Session with records", "records", "refused", "Base!?"],
+  ["the Server refuses the Session with a group with no answer", "sent", "refused", "Base!"],
+  ["the Server refuses the Session with a group and a record that follows", "frozen", "refused", "Base!?"],
+  ["the Server refuses the Session with a conflicted group", "conflicted", "refused", "Base!"],
+  ["the Session answer does not fit", "records", "invalid", "Base!?"],
+] as const)("retains the text and opens a new Session when %s at the take-over", async (_name, kind, read, text) => {
+    await closedTab(kind);
+    const server = fakeServer([CHALLENGE, SESSION_READ, SESSION_CREATE], { read });
+    const state = await open(server, null);
+    const shown = { session: state.session.editor_session.editor_session_id, requests: server.requests,
+      recovery: (await readLocalRecovery(state)).map(({ text }) => text), marks: (await stored()).marks };
+    close(state);
+    const locks = recordLocks();
+    await newTab();
+
+    expect({ shown, locks }).toEqual({ shown: { session: NEW_SESSION,
+      requests: [CHALLENGE, SESSION_READ, SESSION_CREATE], recovery: [text], marks: scanned(CLOSED) },
+      locks: [`storyos-editor-session:${NEW_SESSION} shared`, `storyos-editor-session:${createdSession(2)} exclusive`] });
+  });
+
+// Point 3 of the answer to the rule: an IndexedDB error is transient. The open of the taken Session fails at the write of
+// its seen mark; nothing is written, and the next new tab takes the Session over.
+it("writes nothing and opens a new Session when the take-over stops at an IndexedDB error", async () => {
+  await closedTab("records");
+  const put = IDBObjectStore.prototype.put;
+  vi.spyOn(IDBObjectStore.prototype, "put").mockImplementation(function (this: IDBObjectStore,
+    ...args: Parameters<IDBObjectStore["put"]>) {
+    if ((args[0] as { key?: unknown }).key === partitionSeenKey(CLOSED)) {
+      throw new DOMException("The disk is full", "QuotaExceededError");
+    }
+    return put.apply(this, args);
+  });
+  const server = fakeServer([CHALLENGE, SESSION_READ, SESSION_CREATE]);
+  const state = await open(server, null);
+  const shown = { session: state.session.editor_session.editor_session_id, requests: server.requests,
+    recovery: await readLocalRecovery(state), marks: (await stored()).marks };
+  close(state);
+  vi.restoreAllMocks();
+
+  expect({ shown, next: await takeTab(SESSION) }).toEqual({ shown: { session: NEW_SESSION,
+    requests: [CHALLENGE, SESSION_READ, SESSION_CREATE], recovery: [], marks: {} },
+    next: { session: SESSION, body: "Base!?", requests: [CHALLENGE, SESSION_READ], recovery: [] } });
+});
+
+// Finding 2: a page that stops its open before `finish` ends the lock of the taken Session, and writes nothing.
+it("ends the lock of the taken Session when the page stops the open", async () => {
+  await closedTab("records");
+  sessionStorage.removeItem(ACTIVE_KEY);
+  const server = fakeServer([CHALLENGE, SESSION_READ]);
+  const opening = startEditorWorkspace({ baseUrl: location.origin, project: scenario.project,
+    profile: scenario.profile, fetchImpl: server.fetchImpl, takeOver: true });
+  const taken = await opening.taken();
+  await opening.abandon();
+
+  expect({ taken, requests: server.requests, held: (await navigator.locks.query()).held?.map((lock) => lock.name),
+    marks: (await stored()).marks, next: await takeTab(SESSION) }).toEqual({
+    taken: { editor_session_id: SESSION, journal_partition_id: CLOSED }, requests: [CHALLENGE, SESSION_READ], held: [],
+    marks: {}, next: { session: SESSION, body: "Base!?", requests: [CHALLENGE, SESSION_READ], recovery: [] } });
+});
+
+// Point 1, the ready class: the taker keeps the Session, so a second new tab opens a new Session with nothing of it.
+it("opens a new Session with nothing of the taken Session in a second new tab while the taker is open", async () => {
+  await closedTab("records");
+  const taker = await open(fakeServer([CHALLENGE, SESSION_READ]), null);
+
+  expect({ taker: taker.session.editor_session.editor_session_id, second: await newTab(), marks: (await stored()).marks })
+    .toEqual({ taker: SESSION, second: { requests: opened, recovery: [] }, marks: {} });
+});
+
+// E1: the taker page closes in its open, before it stores the Session. The page ends the lock, and no mark is written,
+// so the reload of the taker is a new tab that takes the Session over again.
+it("takes the Session over again at the reload of a taker that closed in its open", async () => {
+  await closedTab("records");
+  const stalled = fakeServer([CHALLENGE, SESSION_READ], { read: "stalled" });
+  sessionStorage.removeItem(ACTIVE_KEY);
+  void openEditorWorkspace({ baseUrl: location.origin, project: scenario.project, chapter: scenario.chapter,
+    profile: scenario.profile, fetchImpl: stalled.fetchImpl });
+  await expect.poll(() => stalled.requests).toEqual([CHALLENGE, SESSION_READ]);
+  const during = { stored: sessionStorage.getItem(ACTIVE_KEY), marks: (await stored()).marks,
+    held: (await navigator.locks.query()).held?.map((lock) => lock.name) };
+  releaseEditorSession(SESSION);
+
+  expect({ during, reload: await takeTab(SESSION) }).toEqual({ during: { stored: null, marks: {},
+    held: [`storyos-editor-session:${SESSION}`] },
+    reload: { session: SESSION, body: "Base!?", requests: [CHALLENGE, SESSION_READ], recovery: [] } });
+});
+
+const WITHDRAWAL = `withdraw:${CLOSED}:${PROPOSAL}:${LATER_REVISION}`;
+
+// R4 and row B: a third tab retains the chosen partition while this load waits for its lock, or another tab takes it
+// over and settles its only work. The read with the lock sees the mark, or no open work, and the load does not take
+// the Session.
+it.each([
+  ["marked it", async () => putMetadata({ key: partitionMarkKey(CLOSED), value: { by: "scanned" } } as { key: string }),
+    { [CLOSED]: "scanned" }],
+  ["settled its work", async () => {
+    const database = await requestResult(indexedDB.open(scenario.journalName)) as IDBDatabase;
+    const transaction = database.transaction("metadata", "readwrite");
+    transaction.objectStore("metadata").delete(WITHDRAWAL);
+    await new Promise((done) => { transaction.oncomplete = done; });
+    database.close();
+  }, {}],
+] as const)("takes no Session whose partition another page %s while the load waited for its lock",
+  async (_name, change, marks) => {
+    await closedTab("nothing");
+    await putMetadata({ key: WITHDRAWAL, settlement: "unresolved" } as { key: string });
+    const scan = await holdInOtherPage(SESSION, "shared");
+    const server = fakeServer([CHALLENGE, SESSION_CREATE]);
+    sessionStorage.removeItem(ACTIVE_KEY);
+    const opening = openEditorWorkspace({ baseUrl: location.origin, project: scenario.project,
+      chapter: scenario.chapter, profile: scenario.profile, fetchImpl: server.fetchImpl });
+    await expect.poll(async () => (await navigator.locks.query()).pending?.some((lock) =>
+      lock.name === `storyos-editor-session:${SESSION}` && lock.mode === "exclusive")).toBe(true);
+    await change();
+    scan();
+    const state = await opening;
+    requireEditorReady(state);
+    trackDatabase(state.database, databases);
+
+    expect({ session: state.session.editor_session.editor_session_id, requests: server.requests,
+      marks: (await stored()).marks, held: (await navigator.locks.query()).held?.map((lock) => lock.name) }).toEqual({
+      session: NEW_SESSION, requests: opened, marks, held: [`storyos-editor-session:${NEW_SESSION}`] });
+  });
+
+// Rows B and C: the request of another page for the chosen Session is before the lock request of this load: another
+// new tab, or the reload of the closed tab. The load takes none, and the other candidate is in local recovery.
+it("takes no Session when the request of another page for it is first, and retains the other candidate", async () => {
+  await closedTab("records");
+  await newerClosedTab();
+  // The scan of a third page holds the chosen Session, so the load waits in the queue for it.
+  const scan = await holdInOtherPage(NEW_SESSION, "shared");
+  const frame = document.createElement("iframe");
+  document.body.append(frame);
+  let endOther: (() => void) | undefined;
+  const request = LockManager.prototype.request;
+  vi.spyOn(LockManager.prototype, "request").mockImplementation(function (this: LockManager, ...args: unknown[]) {
+    const options = args[1] as LockOptions | undefined;
+    if (args[0] === `storyos-editor-session:${NEW_SESSION}` && typeof options === "object"
+      && options.mode !== "shared" && endOther === undefined) {
+      // The request of the other page comes just before the lock request of this load.
+      void frame.contentWindow!.navigator.locks.request(String(args[0]), () =>
+        new Promise<void>((done) => { endOther = done; }));
+      endOther = () => undefined;
+      return (async () => {
+        await expect.poll(async () => (await navigator.locks.query()).pending?.length).toBe(1);
+        return (request as (...values: unknown[]) => Promise<unknown>).apply(this, args);
+      })();
+    }
+    return (request as (...values: unknown[]) => Promise<unknown>).apply(this, args);
+  } as typeof LockManager.prototype.request);
+  try {
+    const server = fakeServer([CHALLENGE, SESSION_CREATE]);
+    const state = await open(server, null);
+    expect({ session: state.session.editor_session.editor_session_id, requests: server.requests,
+      recovery: (await readLocalRecovery(state)).map(({ text }) => text), marks: (await stored()).marks }).toEqual({
+      session: createdSession(2), requests: opened, recovery: ["Base!?"], marks: scanned(CLOSED) });
+  } finally {
+    scan();
+    await expect.poll(async () => (await navigator.locks.query()).held?.some((lock) =>
+      lock.name === `storyos-editor-session:${NEW_SESSION}`)).toBe(true);
+    endOther!();
+    frame.remove();
+  }
+});
+
+// Row C, after: the closed tab reloads after the taker closed. The reload opens its Session.
+it("opens the stored Session at the reload of the closed tab after a taker closed", async () => {
+  await closedTab("records");
+  await takeTab(SESSION);
+  const reload = fakeServer([SESSION_READ]);
+  const state = await open(reload, SESSION);
+
+  expect({ session: state.session.editor_session.editor_session_id, body: state.openedProjection.body,
+    requests: reload.requests }).toEqual({ session: SESSION, body: "Base!?", requests: [SESSION_READ] });
+});
+
+// Row C, during with the take-over first: the taker in another page has the Session. The reload of the closed tab gets
+// no lock at once, and opens a new Session with nothing of it.
+it("opens a new Session at once at the reload of the closed tab while the taker is open", async () => {
+  await closedTab("records");
+  const taker = await holdInOtherPage(SESSION);
+  try {
+    const reload = fakeServer([CHALLENGE, SESSION_CREATE]);
+    const state = await open(reload, SESSION);
+    expect({ session: state.session.editor_session.editor_session_id, requests: reload.requests,
+      recovery: await readLocalRecovery(state) }).toEqual({ session: NEW_SESSION, requests: opened, recovery: [] });
+  } finally {
+    taker();
+  }
+});
+
+// R8: a client of other revisions does not take the partition over, and its reload keeps what a scan wrote.
+it("takes over no partition of other revisions, and keeps its scan rows at a reload of that client", async () => {
+  await closedTab("records");
+  const other = { ...clientRevisions(scenario.profile), limit_profile_revision: "another" };
+  const journal = await requestResult(indexedDB.open(scenario.journalName)) as IDBDatabase;
+  const chosen = await scanClosedTabs(journal, crypto, scenario.profile.max_json_string_utf8_bytes,
+    { choose: true, chapterId: scenario.chapter.chapter.chapter_id, revisions: other });
+  const taken = await takeStoredSession(journal, SESSION, `${OWNER}:${PROJECT}:${SESSION}:`, other);
+  journal.close();
+
+  expect({ chosen, taken, stored: await stored() }).toEqual({ chosen: undefined, taken: undefined,
+    stored: { texts: [["closed", "Base!?"]], marks: scanned(CLOSED), seen: [CLOSED] } });
 });

@@ -3,13 +3,14 @@ import { createRoot } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vitest";
 import { userEvent } from "vitest/browser";
 
-import { retainClosedTabWork } from "../../src/closed-tab-work.ts";
+import { clientRevisions, scanClosedTabs } from "../../src/closed-tab-work.ts";
 import { openEditorWorkspace, submitOnePendingAuthorEdit } from "../../src/editor-session.ts";
-import { rebuildPendingProjection } from "../../src/local-edit-journal.ts";
+import { appendAuthorEdit, rebuildPendingProjection } from "../../src/local-edit-journal.ts";
 import { editorSessionLock, releaseEarlierEditorSessions, releaseEditorSession } from "../../src/editor-session-lock.ts";
 import { freezeUnsentVersion5Groups, recordSessionTransfer } from "../../src/journal-version-5-upgrade.ts";
 import { LocalRecoveryPanel } from "../../src/local-recovery-panel.tsx";
 import { updateClipboardPermission } from "../support/browser-command-client.ts";
+import { FIRST_APPEND_EDIT } from "./local-edit-journal-append-fixture.ts";
 import { holdInOtherPage } from "./other-page-lock.ts";
 import candidateFixture from "../../../../fixtures/local-edit-journal/version-5-candidate-record.json";
 import identifierFixture from "../../../../fixtures/local-edit-journal/version-5-identifier-text-group.json";
@@ -790,7 +791,8 @@ it("retains nothing of a Session of the version 5 rows when no tab has it open, 
 
     const database = await requestResult(indexedDB.open(scenario.journalName));
     trackDatabase(database, databases);
-    await retainClosedTabWork(database, crypto, scenario.profile.max_json_string_utf8_bytes);
+    await scanClosedTabs(database, crypto, scenario.profile.max_json_string_utf8_bytes,
+      { choose: true, chapterId: scenario.chapter.chapter.chapter_id, revisions: clientRevisions(scenario.profile) });
     const kept = (await readStore("metadata")).map((row) => String(row.key))
       .filter((key) => key.startsWith("partition_closed:") || key.startsWith("local_retained_recovery:"));
     closeTrackedDatabases(databases);
@@ -801,3 +803,27 @@ it("retains nothing of a Session of the version 5 rows when no tab has it open, 
       requests: next.requests }).toEqual({ kept: [], body: "Base!?", session: SESSION,
       requests: [CHALLENGE, SESSION_READ] });
   });
+
+// #2261, part 2: a new tab opens the Session of the version 5 rows, so it takes over no closed tab. The closed tab of
+// the version 6 rows keeps its work with no mark for a later load.
+it("takes over no closed tab when a new tab opens the Session of the version 5 rows", async () => {
+  // The earlier tests of this file keep the locks of their Sessions in this page.
+  for (const session of [SESSION, NEW_SESSION, OTHER_SESSION]) releaseEditorSession(session);
+  await restore(unsentFixture as Fixture);
+  const release = await holdInOtherPage(SESSION);
+  const closed = await openStored(fakeServer([CHALLENGE, SESSION_CREATE]), null);
+  await appendAuthorEdit(closed, FIRST_APPEND_EDIT);
+  closeTrackedDatabases(databases);
+  releaseEditorSession(NEW_SESSION);
+  sessionStorage.removeItem(ACTIVE_KEY);
+  release();
+
+  const next = fakeServer([CHALLENGE, SESSION_READ]);
+  const state = await openStored(next, null);
+
+  expect({ session: state.session.editor_session.editor_session_id, body: state.openedProjection.body,
+    requests: next.requests, kept: (await readStore("metadata")).map((row) => String(row.key))
+      .filter((key) => key.startsWith("partition_closed:") || key.startsWith("local_retained_recovery:")) }).toEqual({
+    session: SESSION, body: "Base!?", requests: [CHALLENGE, SESSION_READ], kept: [] });
+  releaseEditorSession(SESSION);
+});
