@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 
 import type {
   CreateChapterPlacement,
@@ -7,10 +7,7 @@ import type {
 
 type Tree = GetManuscriptTreeResponse;
 
-/**
- * One change of the manuscript tree that the Server did not confirm (ADR 0123). A create has the identity of its item
- * only after the answer, and before that it changes no tree: only `ManuscriptTree` shows its row.
- */
+/** A change of the manuscript tree that the Server did not confirm (ADR 0123). A create has no identity before the answer. */
 export type TreeChange =
   | { kind: "rename"; item: "chapter" | "volume"; id: string; title: string }
   | { kind: "move"; item: "chapter" | "volume"; id: string; order: string }
@@ -22,11 +19,9 @@ export type TreeChange =
 /** The row of a create that has no identity yet. */
 export type NewTreeItem = Extract<TreeChange, { kind: "create-chapter" | "create-volume" }>;
 
-/** Gives the items the orders 1 to N of their positions. */
 const numbered = <Item extends { order: string }>(items: readonly Item[]): Item[] =>
   items.map((item, index) => (item.order === String(index + 1) ? item : { ...item, order: String(index + 1) }));
 
-/** Moves the item at `from` to the position of the order `order`. */
 function moved<Item extends { order: string }>(items: readonly Item[], from: number, order: string): Item[] {
   const to = Math.min(Math.max(Number(order) - 1, 0), items.length - 1);
   if (from < 0 || !Number.isInteger(to) || from === to) return [...items];
@@ -36,11 +31,7 @@ function moved<Item extends { order: string }>(items: readonly Item[], from: num
   return numbered(next);
 }
 
-/**
- * The tree after `change`, as the Server gives it when it applies the change to `tree`. The tree revision stays, so a
- * command still sends the revision of the last tree read. A change that `tree` already has gives the same tree. A
- * delete of a Volume with Chapters gives the same tree, because the Server refuses it.
- */
+/** The tree after `change`, with the revision of `tree`. The Server refuses a delete of a Volume with Chapters. */
 export function changedTree(tree: Tree, change: TreeChange): Tree {
   const volumes = tree.volumes;
   const withVolumes = (next: Tree["volumes"]): Tree => ({ ...tree, volumes: next });
@@ -89,80 +80,75 @@ export function changedTree(tree: Tree, change: TreeChange): Tree {
 /** The sentence of a tree command that the Server refused because the tree changed. */
 export const TREE_CHANGED_SENTENCE = "目录已改变，请刷新后重试。";
 
-/**
- * Whether an input that comes back after a failure takes the focus. It takes it only from no element, because the
- * author can be in a composition in the editor.
- */
+/** An input that comes back takes the focus only from no element, because the author can be typing in the editor. */
 export const focusIsFree = (): boolean => document.activeElement === null || document.activeElement === document.body;
 
-/** The steps of the end of one change. A step after the end changes nothing. */
+/** A step after the end changes nothing. */
 export type TreeChangeEnd = {
-  /**
-   * The Server applied the change, or it had no effect. A create gives the identity of its item. The first tree read
-   * that starts after this call ends the record.
-   */
+  /** The Server applied the change, or it had no effect. */
   applied: (id?: string) => void;
-  /**
-   * Ends the record with no tree read. Before an applied answer, the tree shows the last tree read again. After it,
-   * the tree shows the change until the next tree read.
-   */
   end: () => void;
 };
 
 type TreeChangeRecord = {
-  /** The identity of the record of one click. */
   token: object;
   change: TreeChange;
-  /** The tree read that the change applies to: the last one that started before the click. */
+  /** The last tree read that started before the click. */
   base: Tree;
-  /** The number of tree reads that started before the click, and before the applied answer. */
   clickedAt: number;
   answeredAt?: number;
-  /** No tree command waits for this record. */
-  free: boolean;
 };
 
-/** The unconfirmed change of the tree of one Project, and the tree that the readers show (ADR 0123). */
-export type TreeChanges = {
-  /** The tree with the change. Only `ManuscriptTree` gets the row of a create with no identity, as `newItem`. */
-  shown: Tree | undefined;
+type TreeState = {
+  tree: Tree | undefined;
+  taken: number;
+  record: TreeChangeRecord | undefined;
+};
+
+/** The tree of one Project and its change that the Server did not confirm (ADR 0123). */
+export type TreeChanges<Read extends Tree | undefined = Tree | undefined> = {
+  /** The last tree read, with an applied change that no later tree read gave. */
+  tree: Read;
+  shown: Read;
+  /** Only `ManuscriptTree` shows the row of a create with no identity. */
   newItem: NewTreeItem | undefined;
-  /** True while a change waits: each other tree command sends nothing. */
+  /** While a change waits, each other tree command sends nothing (ADR 0123). */
   waits: () => boolean;
-  /** Starts the record of one change at the click. Gives nothing while another change waits. */
   begin: (change: TreeChange) => TreeChangeEnd | undefined;
-  /** A tree read that started as the read number `sequence` gave `tree`. */
-  arrived: (sequence: number, tree: Tree) => void;
-  /** The tree read number `sequence` failed. */
+  /** Gives false for a read older than the taken one. */
+  take: (sequence: number, read: Tree) => boolean;
   readFailed: (sequence: number) => void;
 };
 
-/**
- * The one place of the change of the tree that the Server did not confirm. `reads` counts the tree reads that started,
- * and `tree` is the last tree read. A read that starts after the click and answers before the command changes no
- * shown row (it can already have a created item). The tree read after the answer replaces the shown tree.
- */
-export function useTreeChanges(tree: Tree | undefined, reads: { readonly current: number }): TreeChanges {
-  const [record, setRecord] = useState<TreeChangeRecord>();
-  const current = useRef<TreeChangeRecord | undefined>(undefined);
-  const put = (next: TreeChangeRecord | undefined) => { current.current = next; setRecord(next); };
-  const shown = record === undefined ? tree : changedTree(record.base, record.change);
+/** A read that starts after the click and before the answer changes no shown row: it can already have a new item. */
+export function useTreeChanges(started: () => number, initial: Tree): TreeChanges<Tree>;
+export function useTreeChanges(started: () => number): TreeChanges;
+export function useTreeChanges(started: () => number, initial?: Tree): TreeChanges {
+  const [state, setState] = useState<TreeState>({ tree: initial, taken: 0, record: undefined });
+  const current = useRef(state);
+  const put = (next: TreeState) => { current.current = next; setState(next); };
+  const { tree, record } = state;
+  const shown = useMemo(() => record === undefined || tree === undefined ? tree : changedTree(record.base, record.change),
+    [tree, record]);
+  // A read from before the answer cannot replace an applied change that no later read gave.
+  const kept = (now: TreeState, answeredAt: number, change: TreeChange): TreeState => ({
+    tree: now.tree === undefined ? undefined : changedTree(now.tree, change),
+    taken: Math.max(now.taken, answeredAt), record: undefined });
   const change = record?.change;
   const newItem = (change?.kind === "create-chapter" || change?.kind === "create-volume") && change.id === undefined
     ? change : undefined;
   return {
+    tree,
     shown,
     newItem,
-    waits: () => current.current !== undefined && !current.current.free,
+    waits: () => current.current.record !== undefined,
     begin: (next) => {
       const now = current.current;
-      if (now !== undefined && !now.free) return undefined;
-      const base = now === undefined ? tree : changedTree(now.base, now.change);
-      if (base === undefined) return undefined;
+      if (now.record !== undefined || now.tree === undefined) return undefined;
       const token = {};
-      put({ token, change: next, base, clickedAt: reads.current, free: false });
+      put({ ...now, record: { token, change: next, base: now.tree, clickedAt: started() } });
       let phase: "waiting" | "applied" | "ended" = "waiting";
-      const mine = () => current.current?.token === token ? current.current : undefined;
+      const mine = () => current.current.record?.token === token ? current.current.record : undefined;
       return {
         applied: (id) => {
           const at = mine();
@@ -171,26 +157,31 @@ export function useTreeChanges(tree: Tree | undefined, reads: { readonly current
           if (at === undefined) return;
           const answered = id !== undefined && (next.kind === "create-chapter" || next.kind === "create-volume")
             ? { ...next, id } : next;
-          put({ ...at, change: answered, answeredAt: reads.current });
+          put({ ...current.current, record: { ...at, change: answered, answeredAt: started() } });
         },
         end: () => {
           const at = mine();
           const was = phase;
           phase = "ended";
           if (was === "ended" || at === undefined) return;
-          put(was === "applied" ? { ...at, free: true } : undefined);
+          put(at.answeredAt === undefined ? { ...current.current, record: undefined }
+            : kept(current.current, at.answeredAt, at.change));
         },
       };
     },
-    arrived: (sequence, read) => {
+    take: (sequence, read) => {
       const now = current.current;
-      if (now === undefined) return;
-      if (now.free || (now.answeredAt !== undefined && sequence > now.answeredAt)) put(undefined);
-      else if (sequence <= now.clickedAt) put({ ...now, base: read });
+      if (sequence <= now.taken) return false;
+      const at = now.record;
+      put({ tree: read, taken: sequence,
+        record: at === undefined || (at.answeredAt !== undefined && sequence > at.answeredAt) ? undefined
+          : sequence <= at.clickedAt ? { ...at, base: read } : at });
+      return true;
     },
     readFailed: (sequence) => {
       const now = current.current;
-      if (now !== undefined && now.answeredAt !== undefined && sequence > now.answeredAt) put({ ...now, free: true });
+      const at = now.record;
+      if (at?.answeredAt !== undefined && sequence > at.answeredAt) put(kept(now, at.answeredAt, at.change));
     },
   };
 }

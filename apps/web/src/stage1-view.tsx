@@ -56,7 +56,7 @@ import { ACTIVITY_STOPPED_MESSAGE, ProjectActivityStatus } from "./project-activ
 import type { ActivityTabPosition } from "./project-activity-sync.ts";
 import { ManuscriptTree } from "./manuscript-tree.tsx";
 import { type TreeChanges, useTreeChanges } from "./tree-change.ts";
-import { readManuscriptTree } from "./manuscript-tree-read.ts";
+import { lastTreeRead, startTreeRead, type TreeRead } from "./manuscript-tree-read.ts";
 import { relabelDraftReferences } from "./selection-reference-draft.ts";
 import type { ManuscriptParagraph } from "./manuscript-doc.ts";
 import {
@@ -140,8 +140,6 @@ interface ProjectEditorViewProps extends ProjectReadyViewProps {
   treeChanges: TreeChanges;
   /** The state of the open whose read gave `tree`, and `first` when that read is the first tree read of the open. */
   treeOpen: { open: unknown; first: boolean } | undefined;
-  /** The number of the last tree read of the workspace. */
-  treeReads: { readonly current: number };
   handle: { current: ProjectEditorHandle | undefined };
   onStatus: (status: ProjectEditorStatus) => void;
   copies: ChapterCopies;
@@ -210,7 +208,6 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
   const editor = useRef<ProjectEditorHandle | undefined>(undefined);
   const [title, setTitle] = useState(state.project.project.title);
   const [revision, setRevision] = useState(state.revision);
-  const [tree, setTree] = useState<GetManuscriptTreeResponse | undefined>(undefined);
   const [treeOpen, setTreeOpen] = useState<{ open: unknown; first: boolean } | undefined>(undefined);
   const [status, setStatus] = useState<ProjectEditorStatus>({ selectedChapterId: state.chapter.chapter.chapter_id,
     canSubmit: false, waitsForSave: false,
@@ -239,11 +236,8 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
     setStatus((current) => ({ ...current, selectedChapterId: state.chapter.chapter.chapter_id,
       shown: { chapterId: state.chapter.chapter.chapter_id, title: state.chapter.chapter.title } }));
   }
-  // Only the latest tree read sets the tree, so an earlier response cannot replace a later tree.
-  const treeReads = useRef(0);
-  // `tree` is the last tree read, and `shownTree` has the change that the Server did not confirm (ADR 0123).
-  const changes = useTreeChanges(tree, treeReads);
-  const shownTree = changes.shown;
+  const changes = useTreeChanges(lastTreeRead);
+  const { tree, shown: shownTree } = changes;
   // A Chapter rename does not change the heading of the editor, so the tab title takes the title from the tree.
   const shownChapter = status.shown;
   useTabTitle(workspaceTabTitle(title, shownTree?.volumes.flatMap((volume) => volume.chapters)
@@ -252,21 +246,15 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
     ? state.project.project.open.current_chapter_id
     : state.chapter.chapter.chapter_id;
 
-  const showTree = (read: Promise<GetManuscriptTreeResponse>, first = false) => {
-    treeReads.current += 1;
-    const sequence = treeReads.current;
+  const showTree = ({ sequence, tree: read }: TreeRead, first = false) => {
     const open = state;
-    void read.then((next) => {
-      if (sequence !== treeReads.current) return;
-      setTree(next);
-      setTreeOpen({ open, first });
-      changes.arrived(sequence, next);
-    }).catch(() => { if (sequence === treeReads.current) changes.readFailed(sequence); });
+    void read.then((next) => { if (changes.take(sequence, next)) setTreeOpen({ open, first }); })
+      .catch(() => { changes.readFailed(sequence); });
   };
-  const readTree = () => { showTree(readManuscriptTree({ baseUrl, projectId, fetchImpl })); };
+  const readTree = () => { showTree(startTreeRead({ baseUrl, projectId, fetchImpl })); };
   // Until the new tree arrives, the list shows the last tree. The first tree read of a state can be a read of its open.
   useEffect(() => {
-    showTree(state.reads?.take("tree") ?? readManuscriptTree({ baseUrl, projectId, fetchImpl }), true);
+    showTree(state.reads?.takeTree() ?? startTreeRead({ baseUrl, projectId, fetchImpl }), true);
   }, [baseUrl, fetchImpl, projectId, state]);
   // A Chapter that the author creates, moves, renames, or removes changes the Chapter part of the draft labels.
   useEffect(() => {
@@ -349,7 +337,7 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
         </>
       )}
       editor={<ProjectEditorView key={editorKey} {...props} tree={tree} shownTree={shownTree} treeChanges={changes}
-        treeOpen={treeOpen} treeReads={treeReads}
+        treeOpen={treeOpen}
         handle={editor}
         copies={copies}
         handOverStore={handOverStore}
@@ -365,7 +353,7 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
 /** The editor part of the workspace. It starts again with each new Chapter or base of the Editor Session. */
 function ProjectEditorView({
   state, baseUrl, fetchImpl, cryptoImpl, onReopened, onLocalRecoveryContinued, proposalNavigation, proposalFocus, proposalNotice, onProposalOpened,
-  proposalLocatorStore, writingTimers, tree, shownTree, treeChanges, treeOpen, treeReads, handle, onStatus, copies, unsavedNotice,
+  proposalLocatorStore, writingTimers, tree, shownTree, treeChanges, treeOpen, handle, onStatus, copies, unsavedNotice,
   handOverStore, caretStore, waitingStore, placeStore, activityStore, heldProject,
 }: ProjectEditorViewProps) {
   const selectedChapterIdRef = useRef(state.chapter.chapter.chapter_id);
@@ -1075,8 +1063,7 @@ function ProjectEditorView({
   // A switch that gave no Arrival Input to this editor part ended, so the waiting selection runs.
   useEffect(() => { if (handOverRef.current === undefined) runWaiting(); }, []);
 
-  // The row leaves the tree at the click. Each end of the steps ends the record of the change: the tree read of the
-  // open after an applied delete, or `end` in `finally` (ADR 0123).
+  // The row leaves the tree at the click (ADR 0123).
   const removeFromTree = (noun: "章节" | "卷", item: { item: "chapter" | "volume"; id: string },
     remove: (expectedTreeRevision: string) => Promise<{ effect: { kind: string } }>) => {
     if (tree === undefined) return;
@@ -1115,11 +1102,6 @@ function ProjectEditorView({
           setSwitchRecovery(undefined);
           const next = await reopen();
           if (generation !== switchGenerationRef.current) return;
-          // The Server deleted the item, so the workspace stays with the tree of the delete, and says so.
-          if (next.kind === "project-blocked") {
-            setSwitchRecovery(`${noun}已删除，但页面没有更新。请刷新。`);
-            return;
-          }
           reopened = true;
           onReopened(next);
         });
@@ -1132,13 +1114,13 @@ function ProjectEditorView({
         }
       } catch (error: unknown) {
         setSwitchRecovery(
-          applied ? `${noun}已删除，但页面没有更新。请刷新。`
-            : historicalAcknowledgementUnavailable(error) ? HISTORICAL_ACKNOWLEDGEMENT_MESSAGE
+          historicalAcknowledgementUnavailable(error)
+            ? HISTORICAL_ACKNOWLEDGEMENT_MESSAGE
             : `无法删除${noun}。`,
         );
       } finally {
         structureInFlightRef.current = false;
-        // The open of an applied delete gives the tree read that ends the record.
+        // The tree read of the open ends an applied delete.
         if (!reopened) change.end();
       }
     })();
@@ -1536,7 +1518,7 @@ function RenameProjectForm({
 function EmptyProjectReadyView({
   project,
   revision: openedRevision,
-  tree,
+  tree: openedTree,
   baseUrl,
   fetchImpl,
   cryptoImpl,
@@ -1551,10 +1533,8 @@ function EmptyProjectReadyView({
   baseUrl: string;
   fetchImpl: typeof fetch;
   cryptoImpl: Crypto;
-  /** Opens the Project again. */
-  onVolumeCreated: () => Promise<void>;
-  /** Opens the Project again, and its first editor starts at the start of the Chapter. */
-  onChapterCreated: () => Promise<void>;
+  onVolumeCreated: () => void;
+  onChapterCreated: () => void;
   onRenamed: (projectId: string, title: string, revision: string) => boolean;
   unsavedNotice: ArrivalNotice;
 }) {
@@ -1571,21 +1551,14 @@ function EmptyProjectReadyView({
   const [volumeRemoval, setVolumeRemoval] = useState<string>();
   const [addressNotice, setAddressNotice] = useState<string>();
   // A Project with no Chapter has no Chapter to open from the address.
+  // Each open of the Project gives the tree of this view.
+  const opens = useRef(0);
+  const changes = useTreeChanges(() => opens.current, openedTree);
+  useLayoutEffect(() => { changes.take(opens.current, openedTree); }, [openedTree]);
+  const { tree } = changes;
+  const reopen = (open: () => void) => { opens.current += 1; open(); };
   const holdAddressConversation = useAddressChapter({ tree, currentChapterId: undefined, canChangeCurrentChapter: false,
     open: async () => false, onNotFound: () => setAddressNotice(ADDRESS_CHAPTER_NOT_FOUND_SENTENCE) });
-  // Each open of the Project gives the tree of this view, so the opens are the tree reads of the change (ADR 0123).
-  const opens = useRef(0);
-  const changes = useTreeChanges(tree, opens);
-  const [arrivedTree, setArrivedTree] = useState(tree);
-  if (arrivedTree !== tree) {
-    setArrivedTree(tree);
-    changes.arrived(opens.current, tree);
-  }
-  const reopen = (open: () => Promise<void>) => {
-    opens.current += 1;
-    const sequence = opens.current;
-    void open().catch(() => { if (sequence === opens.current) changes.readFailed(sequence); });
-  };
   return (
     <WritingWorkspace
       holdAddressConversation={holdAddressConversation}
@@ -1618,7 +1591,7 @@ function EmptyProjectReadyView({
           <ArrivalNoticeSlot notice={unsavedNotice} />
           <ManuscriptTree
             projectId={project.project.project_id}
-            tree={changes.shown ?? tree}
+            tree={changes.shown}
             changes={changes}
             baseUrl={baseUrl}
             fetchImpl={fetchImpl}
@@ -2043,21 +2016,24 @@ function Stage1View({
   if (current.kind === "empty-project-ready") {
     return (
       <EmptyProjectReadyView
+        key={current.project.project.project_id}
         project={current.project}
         revision={current.revision}
         tree={current.tree}
         baseUrl={baseUrl}
         fetchImpl={fetchImpl}
         cryptoImpl={cryptoImpl}
-        onVolumeCreated={() => openControlledProject({
-          baseUrl,
-          projectId: current.project.project.project_id,
-          fetchImpl,
-          cryptoImpl,
-        }).then(take)}
+        onVolumeCreated={() => {
+          void openControlledProject({
+            baseUrl,
+            projectId: current.project.project.project_id,
+            fetchImpl,
+            cryptoImpl,
+          }).then(take);
+        }}
         onChapterCreated={() => {
           setCreatedProjectId(current.project.project.project_id);
-          return openControlledProject({
+          void openControlledProject({
             baseUrl,
             projectId: current.project.project.project_id,
             fetchImpl,

@@ -4,10 +4,7 @@ import { createOwnedChapter } from "./create-chapter.ts";
 import { HISTORICAL_ACKNOWLEDGEMENT_MESSAGE, historicalAcknowledgementUnavailable } from "./historical-acknowledgement.ts";
 import { focusIsFree, type TreeChanges } from "./tree-change.ts";
 
-/**
- * The form of a new Chapter. At the click the form shows the row of the new Chapter in its place, and a failure gives
- * the form back with the typed title (ADR 0123).
- */
+/** The form of a new Chapter. At the click it becomes the row of the new Chapter (ADR 0123). */
 export function InlineCreateChapter(props: {
   projectId: string; volumeId: string; treeRevision: string; placement?: CreateChapterPlacement | undefined;
   onPendingChanged: (pending: boolean) => void; changes: TreeChanges;
@@ -42,7 +39,7 @@ export function InlineCreateChapter(props: {
   // The row has no identity before the answer, so it has no menu, and a click on it does nothing.
   const waiting = props.changes.newItem;
   if (waiting?.kind === "create-chapter") {
-    return <li><button type="button" data-chapter-title>{waiting.title}</button></li>;
+    return <li data-new-chapter=""><button type="button" data-chapter-title>{waiting.title}</button></li>;
   }
   return <li className="inline-chapter-creation">
     <form data-create-chapter={props.volumeId} onSubmit={(event) => {

@@ -18,3 +18,15 @@ export async function readManuscriptTree(options: { baseUrl: string; projectId: 
     }
   }
 }
+
+let treeReadsStarted = 0;
+
+/** A read with a higher number started later in this tab. */
+export type TreeRead = { sequence: number; tree: Promise<GetManuscriptTreeResponse> };
+
+export function startTreeRead(options: { baseUrl: string; projectId: string; fetchImpl: typeof fetch }): TreeRead {
+  treeReadsStarted += 1;
+  return { sequence: treeReadsStarted, tree: readManuscriptTree(options) };
+}
+
+export const lastTreeRead = (): number => treeReadsStarted;

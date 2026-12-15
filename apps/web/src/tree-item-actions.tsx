@@ -75,14 +75,14 @@ export function TreeItemActions({
       y: event.type === "contextmenu" ? event.clientY : rect.bottom + 4 });
   };
   const [pendingRemoval, setPendingRemoval] = useState(false);
-  // The sentence of the last failure. A failed rename gives the typed title back to the form (ADR 0123).
+  // A failed rename gives the typed text back to the form (ADR 0123).
   const [failure, setFailure] = useState<{ sentence: string; title?: string; focus: boolean }>();
   const currentOrder = Number(order);
   const canMove = Number.isInteger(currentOrder) && currentOrder >= 1;
-  // The tree shows the change at the click, and the form closes. While another change of the tree waits, a submit
-  // sends nothing and the form stays open.
-  const submitUpdate = (nextTitle: string, nextOrder: string) => {
-    if (pending.current || !nextTitle.trim()) return;
+  // While another change of the tree waits, a submit sends nothing and the form stays open.
+  const submitUpdate = (typed: string, nextOrder: string) => {
+    const nextTitle = typed.trim();
+    if (pending.current || !nextTitle) return;
     const move = nextOrder !== order;
     const change = changes.begin(move ? { kind: "move", item: kind, id: itemId, order: nextOrder }
       : { kind: "rename", item: kind, id: itemId, title: nextTitle });
@@ -91,7 +91,7 @@ export function TreeItemActions({
     setFailure(undefined); setEditing(false); setMenu(undefined);
     const fail = (sentence: string) => {
       change.end();
-      setFailure({ sentence, focus: focusIsFree(), ...(move ? {} : { title: nextTitle }) });
+      setFailure({ sentence, focus: focusIsFree(), ...(move ? {} : { title: typed }) });
       if (!move) setEditing(true);
     };
     const update = { baseUrl, fetchImpl, cryptoImpl, projectId, title: nextTitle, order: nextOrder,
@@ -116,15 +116,13 @@ export function TreeItemActions({
         {...data(`rename-${kind}`)}
         onSubmit={(event) => {
           event.preventDefault();
-          const nextTitle = String(new FormData(event.currentTarget).get(`${kind}-title`) ?? "").trim();
-          if (!nextTitle) return;
-          submitUpdate(nextTitle, order);
+          submitUpdate(String(new FormData(event.currentTarget).get(`${kind}-title`) ?? ""), order);
         }}
       >
         <label>
           <input autoFocus={failure?.focus ?? true} name={`${kind}-title`} aria-label={text.titleLabel} required
             maxLength={1024} defaultValue={failure?.title ?? title}
-            onBlur={(event) => submitUpdate(event.currentTarget.value.trim(), order)}
+            onBlur={(event) => submitUpdate(event.currentTarget.value, order)}
             onKeyDown={(event) => {
               if (event.key === "Escape" && !pending.current) { setEditing(false); setFailure(undefined); }
             }} />

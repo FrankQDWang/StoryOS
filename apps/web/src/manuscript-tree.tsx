@@ -11,10 +11,7 @@ import {
 import { TreeItemActions } from "./tree-item-actions.tsx";
 import { focusIsFree, TREE_CHANGED_SENTENCE, type TreeChanges } from "./tree-change.ts";
 
-/**
- * The form of a new Volume. At the click it shows the row of the new Volume, and a failure gives the form back with the
- * typed title (ADR 0123).
- */
+/** The form of a new Volume. At the click it becomes the row of the new Volume (ADR 0123). */
 function CreateVolumeForm({
   projectId,
   treeRevision,
@@ -67,13 +64,16 @@ function CreateVolumeForm({
         : "创建未确认，标题已保留。请按 Enter 重试。");
     }).finally(() => { pending.current = false; onPendingChanged(false); });
   };
-  // The row has no identity before the answer, so it has no menu.
+  // The row has no identity before the answer, so it has no menu, and its expand button does nothing.
   const waiting = changes.newItem;
   if (waiting?.kind === "create-volume") {
-    return <div className="volume-row"><span data-volume-title>{waiting.title}</span></div>;
+    return <li data-new-volume=""><div className="volume-row">
+      <button type="button" data-volume-expand="" aria-hidden="true" tabIndex={-1}>▾</button>
+      <div className="volume-row-actions"><span data-volume-title>{waiting.title}</span></div>
+    </div></li>;
   }
   return (
-    <form
+    <li className="inline-volume-creation"><form
       data-create-volume={projectId}
       onSubmit={(event) => { event.preventDefault(); submit(String(new FormData(event.currentTarget).get("volume-title") ?? "")); }}
     >
@@ -83,7 +83,7 @@ function CreateVolumeForm({
           if (event.key === "Escape" && !pending.current) { closed.current = true; onCancel(); }
         }} />
       {failure === undefined ? null : <p data-create-volume-error>{failure.sentence}</p>}
-    </form>
+    </form></li>
   );
 }
 
@@ -237,10 +237,10 @@ export function ManuscriptTree({
             </li>
           );
         })}
-        {creatingVolume ? <li className="inline-volume-creation"><CreateVolumeForm projectId={projectId}
+        {creatingVolume ? <CreateVolumeForm projectId={projectId}
           treeRevision={tree.tree_revision} baseUrl={baseUrl} fetchImpl={fetchImpl} cryptoImpl={cryptoImpl}
           changes={changes} onPendingChanged={(pending) => { pendingCreation.current = pending; }}
-          onCancel={() => setCreatingVolume(false)} onCreated={() => { setCreatingVolume(false); onVolumeUpdated(); }} /></li> : null}
+          onCancel={() => setCreatingVolume(false)} onCreated={() => { setCreatingVolume(false); onVolumeUpdated(); }} /> : null}
       </ul>
     </nav>
   );
