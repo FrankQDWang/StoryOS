@@ -1,4 +1,4 @@
-import { deleteVolume, digestDeleteVolume } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
+import { deleteVolume, digestDeleteVolume, RELEASE_1_OPERATIONS } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import type { DeleteVolumeResponse } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { type CommandFlight, sendOwnedCommand, waitAfterRateLimit } from "./owned-command.ts";
 
@@ -24,11 +24,11 @@ export async function deleteOwnedVolume(options: {
     ...options,
     flights: inFlightDeletes,
     identity: deleteVolumeIdentity(options),
-    method: "DELETE",
-    routeTemplate: "/api/v1/projects/{project_id}/volumes/{volume_id}",
+    method: RELEASE_1_OPERATIONS.deleteVolume.method,
+    routeTemplate: RELEASE_1_OPERATIONS.deleteVolume.routeTemplate,
     name: "Delete Volume",
     request: (envelope) => ({
-      command_schema: "storyos.command.delete-volume.request.v1",
+      command_schema: RELEASE_1_OPERATIONS.deleteVolume.requestSchema,
       delete_volume_input: {
         expected_tree_revision: options.expectedTreeRevision,
         ...envelope,

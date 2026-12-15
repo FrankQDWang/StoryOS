@@ -1,6 +1,7 @@
 import { useState } from "react";
 
 import {
+  RELEASE_1_OPERATIONS,
   searchManuscript,
   StoryOSProtocolError,
   type ManuscriptSearchSelection,
@@ -83,7 +84,7 @@ export function ManuscriptSearchPanel({
                 projectId,
                 fetchImpl,
                 request: {
-                  schema_id: "storyos.query.manuscript-search.request.v1",
+                  schema_id: RELEASE_1_OPERATIONS.searchManuscript.requestSchema,
                   selection: nextSelection,
                   query_text: query,
                   required_watermark: null,

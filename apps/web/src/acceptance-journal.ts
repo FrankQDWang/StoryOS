@@ -1,4 +1,4 @@
-import { digestAcceptProposal, digestRejectProposalOperations } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
+import { digestAcceptProposal, digestRejectProposalOperations, RELEASE_1_OPERATIONS } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import type { AcceptProposalRequest, AcceptProposalResponse, BlockProposalInspect, DigestValue, ProjectScope, RejectProposalOperationsRequest, RejectProposalOperationsResponse } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import type { EditorReadyState, EditorWorkspace } from "./editor-types.ts";
 import { JOURNAL_DATABASE_VERSION } from "./journal-version.ts";
@@ -64,12 +64,10 @@ export function decisionInput(flight: DecisionCommand): DecisionInput {
     target_revisions: input.expected_target_revisions };
 }
 export function decisionRoute(kind: DecisionFlight["command_kind"]): string {
-  return `/api/v1/projects/{project_id}/proposals/{proposal_id}/${kind === "acceptProposal"
-    ? "acceptances" : "rejections"}`;
+  return RELEASE_1_OPERATIONS[kind].routeTemplate;
 }
 export function decisionSchema(kind: DecisionFlight["command_kind"]): string {
-  return kind === "acceptProposal" ? "storyos.command.accept-proposal.request.v1"
-    : "storyos.command.reject-proposal-operations.request.v1";
+  return RELEASE_1_OPERATIONS[kind].requestSchema;
 }
 export function decisionDigestProfile(kind: DecisionFlight["command_kind"]): string {
   return kind === "acceptProposal" ? "storyos.command.acceptProposal.jcs.v1"
@@ -229,7 +227,7 @@ async function validateAcceptanceJournal(workspace: EditorWorkspace, transaction
       || group.action_class !== "explicit_editor_command"
       || group.batch_policy_revision !== "storyos.explicit-command-batch.release-1.v1"
       || group.command_schema !== decisionSchema(flight.command_kind)
-      || group.method !== "POST"
+      || group.method !== RELEASE_1_OPERATIONS[flight.command_kind].method
       || group.route_template !== decisionRoute(flight.command_kind)
       || group.digest_profile !== decisionDigestProfile(flight.command_kind)
       || !Number.isSafeInteger(record.local_intent_sequence)
@@ -653,7 +651,7 @@ async function commitFlight(workspace: EditorReadyState,
     action_class: "explicit_editor_command",
     batch_policy_revision: "storyos.explicit-command-batch.release-1.v1",
     api_major: 1,
-    method: "POST",
+    method: RELEASE_1_OPERATIONS[flight.command_kind].method,
     route_template: decisionRoute(flight.command_kind),
     command_schema: flight.request.command_schema,
     command_kind: flight.command_kind,

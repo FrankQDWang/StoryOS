@@ -1,4 +1,5 @@
-import { acceptProposal, createProjectCommandChallenge, getProposal, rejectProposalOperations, StoryOSProtocolError }
+import { acceptProposal, createProjectCommandChallenge, getProposal, rejectProposalOperations, RELEASE_1_OPERATIONS,
+  StoryOSProtocolError }
   from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import type { AcceptProposalRequest, AcceptProposalResponse, DigestValue, ProjectScope,
   RejectProposalOperationsRequest, RejectProposalOperationsResponse }
@@ -315,7 +316,7 @@ async function decideLocked(kind: DecisionKind, target: DecisionTarget, values: 
       projectId,
       fetchImpl,
       request: {
-        method: "POST",
+        method: RELEASE_1_OPERATIONS[kind.command].method,
         route_template: decisionRoute(kind.command),
         command_schema: stored.request.command_schema,
         canonical_command_digest: stored.frozen_request_digest,

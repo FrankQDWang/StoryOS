@@ -6,6 +6,7 @@ import {
   getEditorSession,
   getManuscriptTree,
   listProjects,
+  RELEASE_1_OPERATIONS,
 } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import type {
   AcceptProposalResponse,
@@ -214,7 +215,7 @@ type SessionCreation = {
 function prepareSessionCreation({ baseUrl, project, profile, fetchImpl, cryptoImpl }: SessionCreationOptions):
   SessionCreation {
   const request: CreateEditorSessionRequest = {
-    command_schema: "storyos.command.create-editor-session.request.v1",
+    command_schema: RELEASE_1_OPERATIONS.createEditorSession.requestSchema,
     client_contract_revision: profile.release_identity.web_client_contract_revision,
     security_policy_revision: SECURITY_POLICY_REVISION,
     correlation_id: uuidV7(cryptoImpl),
@@ -225,8 +226,8 @@ function prepareSessionCreation({ baseUrl, project, profile, fetchImpl, cryptoIm
       baseUrl,
       projectId: project.project.project_id,
       request: {
-        method: "POST",
-        route_template: "/api/v1/projects/{project_id}/editor-sessions",
+        method: RELEASE_1_OPERATIONS.createEditorSession.method,
+        route_template: RELEASE_1_OPERATIONS.createEditorSession.routeTemplate,
         command_schema: request.command_schema,
         canonical_command_digest: canonicalCommandDigest,
         idempotency_key: idempotencyKey,

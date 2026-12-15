@@ -1,3 +1,4 @@
+import { RELEASE_1_OPERATIONS } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { createProjectCommandChallenge, digestWithdrawProposal, withdrawProposal }
   from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import type { DigestValue, ProjectScope, WithdrawProposalRequest, WithdrawProposalResponse }
@@ -101,8 +102,8 @@ async function sendWithdraw(options: Pick<WithdrawTarget, "baseUrl" | "fetchImpl
       projectId: stored.project_scope.project_id,
       fetchImpl,
       request: {
-        method: "POST",
-        route_template: "/api/v1/projects/{project_id}/proposals/{proposal_id}/withdrawals",
+        method: RELEASE_1_OPERATIONS.withdrawProposal.method,
+        route_template: RELEASE_1_OPERATIONS.withdrawProposal.routeTemplate,
         command_schema: stored.request.command_schema,
         canonical_command_digest: stored.digest,
         idempotency_key: stored.idempotency_key,
@@ -153,7 +154,7 @@ export async function withdrawDisplayedBlockProposal(options: WithdrawTarget): P
       const existing = await readRecord(workspace.database, key);
       if (existing !== undefined) return sendWithdraw(options, existing);
       const request: WithdrawProposalRequest = {
-        command_schema: "storyos.command.withdraw-proposal.request.v1",
+        command_schema: RELEASE_1_OPERATIONS.withdrawProposal.requestSchema,
         withdraw_proposal_input: {
           cause: "author",
           proposal_revision_id: options.proposalRevisionId,

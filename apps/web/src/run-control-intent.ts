@@ -1,5 +1,5 @@
 import { cancelAgentRun, createProjectCommandChallenge, digestCancelAgentRun, digestPauseAgentRun, digestSteerAgentRun,
-  pauseAgentRun, steerAgentRun } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
+  pauseAgentRun, RELEASE_1_OPERATIONS, steerAgentRun } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import type { CancelAgentRunRequest, GetAgentRunResponse, PauseAgentRunRequest, ProjectScope, SelectionReference,
   SteerAgentRunRequest } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { RELEASE_1_PROTOCOL_PROFILE } from "../../../generated/typescript/storyos-public-release-1/release-profile.mjs";
@@ -30,13 +30,13 @@ export function readRunControl(scope: ProjectScope): RunControlIntent | undefine
       || typeof intent.idempotencyKey !== "string") return undefined;
     switch (intent.kind) {
       case "pause":
-        return intent.request.command_schema === "storyos.command.pause-agent-run.request.v1"
+        return intent.request.command_schema === RELEASE_1_OPERATIONS.pauseAgentRun.requestSchema
           && typeof intent.request.pause_agent_run_input.correlation_id === "string" ? intent : undefined;
       case "cancel":
-        return intent.request.command_schema === "storyos.command.cancel-agent-run.request.v1"
+        return intent.request.command_schema === RELEASE_1_OPERATIONS.cancelAgentRun.requestSchema
           && typeof intent.request.cancel_agent_run_input.correlation_id === "string" ? intent : undefined;
       case "guidance":
-        return intent.request.command_schema === "storyos.command.steer-agent-run.request.v1"
+        return intent.request.command_schema === RELEASE_1_OPERATIONS.steerAgentRun.requestSchema
           && intent.request.steer_agent_run_input.conversation_id === intent.conversationId
           && typeof intent.request.steer_agent_run_input.author_message.text === "string"
           && (intent.resend === undefined || intent.resend === true) ? intent : undefined;
@@ -76,14 +76,14 @@ export function freezeRunControl(context: AssistantContext, run: GetAgentRunResp
   };
   switch (action.kind) {
     case "pause":
-      return { ...target, kind: "pause", request: { command_schema: "storyos.command.pause-agent-run.request.v1",
+      return { ...target, kind: "pause", request: { command_schema: RELEASE_1_OPERATIONS.pauseAgentRun.requestSchema,
         pause_agent_run_input: binding } };
     case "cancel":
-      return { ...target, kind: "cancel", request: { command_schema: "storyos.command.cancel-agent-run.request.v1",
+      return { ...target, kind: "cancel", request: { command_schema: RELEASE_1_OPERATIONS.cancelAgentRun.requestSchema,
         cancel_agent_run_input: binding } };
     case "guidance":
       return { ...target, kind: "guidance", labels: action.labels, referenceKeys: action.keys,
-        request: { command_schema: "storyos.command.steer-agent-run.request.v1",
+        request: { command_schema: RELEASE_1_OPERATIONS.steerAgentRun.requestSchema,
           steer_agent_run_input: { ...binding, conversation_id: run.conversation_id,
             author_message: { text: action.text },
             ...action.references.length === 0 ? {} : { selection_references: action.references } } } };
@@ -97,9 +97,9 @@ export async function submitRunControl(context: AssistantContext, intent: RunCon
   const digest = intent.kind === "pause" ? await digestPauseAgentRun(intent.request, context.cryptoImpl)
     : intent.kind === "cancel" ? await digestCancelAgentRun(intent.request, context.cryptoImpl)
     : await digestSteerAgentRun(intent.request, context.cryptoImpl);
-  const route = { pause: "pause", cancel: "cancel", guidance: "steering-inputs" }[intent.kind];
-  const challenge = await createProjectCommandChallenge({ ...options, request: { method: "POST",
-    route_template: `/api/v1/projects/{project_id}/agent-runs/{run_id}/${route}`,
+  const operation = RELEASE_1_OPERATIONS[({ pause: "pauseAgentRun", cancel: "cancelAgentRun", guidance: "steerAgentRun" } as const)[intent.kind]];
+  const challenge = await createProjectCommandChallenge({ ...options, request: { method: operation.method,
+    route_template: operation.routeTemplate,
     command_schema: intent.request.command_schema, canonical_command_digest: digest,
     idempotency_key: intent.idempotencyKey } });
   const command = { ...options, runId: intent.runId, idempotencyKey: intent.idempotencyKey,

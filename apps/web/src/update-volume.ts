@@ -1,4 +1,4 @@
-import { digestUpdateVolume, updateVolume } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
+import { digestUpdateVolume, RELEASE_1_OPERATIONS, updateVolume } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import type { UpdateVolumeResponse } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { type CommandFlight, sendOwnedCommand } from "./owned-command.ts";
 
@@ -28,11 +28,11 @@ export async function updateOwnedVolume(options: {
     ...options,
     flights: inFlightUpdates,
     identity: updateVolumeIdentity(options),
-    method: "PATCH",
-    routeTemplate: "/api/v1/projects/{project_id}/volumes/{volume_id}",
+    method: RELEASE_1_OPERATIONS.updateVolume.method,
+    routeTemplate: RELEASE_1_OPERATIONS.updateVolume.routeTemplate,
     name: "Update Volume",
     request: (envelope) => ({
-      command_schema: "storyos.command.update-volume.request.v1",
+      command_schema: RELEASE_1_OPERATIONS.updateVolume.requestSchema,
       update_volume_input: {
         title: options.title,
         order: options.order,

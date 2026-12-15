@@ -1,4 +1,4 @@
-import { deleteChapter, digestDeleteChapter } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
+import { deleteChapter, digestDeleteChapter, RELEASE_1_OPERATIONS } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import type { DeleteChapterResponse } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { type CommandFlight, sendOwnedCommand, waitAfterRateLimit } from "./owned-command.ts";
 
@@ -24,11 +24,11 @@ export async function deleteOwnedChapter(options: {
     ...options,
     flights: inFlightDeletes,
     identity: deleteChapterIdentity(options),
-    method: "DELETE",
-    routeTemplate: "/api/v1/projects/{project_id}/chapters/{chapter_id}",
+    method: RELEASE_1_OPERATIONS.deleteChapter.method,
+    routeTemplate: RELEASE_1_OPERATIONS.deleteChapter.routeTemplate,
     name: "Delete Chapter",
     request: (envelope) => ({
-      command_schema: "storyos.command.delete-chapter.request.v1",
+      command_schema: RELEASE_1_OPERATIONS.deleteChapter.requestSchema,
       delete_chapter_input: {
         expected_tree_revision: options.expectedTreeRevision,
         ...envelope,

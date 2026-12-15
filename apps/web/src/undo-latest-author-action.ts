@@ -2,6 +2,7 @@ import {
   createProjectCommandChallenge,
   digestUndoLatestAuthorAction,
   getEditorSession,
+  RELEASE_1_OPERATIONS,
   undoLatestAuthorAction,
 } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import type { ChallengeAdmissionWait } from "./challenge-admission-wait.ts";
@@ -146,8 +147,8 @@ async function submitUndo(
       projectId: options.workspace.partition.project_scope.project_id,
       fetchImpl: options.fetchImpl,
       request: {
-        method: "POST",
-        route_template: "/api/v1/projects/{project_id}/author-actions/undo",
+        method: RELEASE_1_OPERATIONS.undoLatestAuthorAction.method,
+        route_template: RELEASE_1_OPERATIONS.undoLatestAuthorAction.routeTemplate,
         command_schema: request.command_schema,
         canonical_command_digest: await digestUndoLatestAuthorAction(
           request,
@@ -173,7 +174,7 @@ async function submitUndo(
 
 function undoRequest(workspace: EditorWorkspace, frontier: string, expectedHead: string, correlationId: string): UndoLatestAuthorActionRequest {
   return {
-    command_schema: "storyos.command.undo-latest-author-action.request.v1",
+    command_schema: RELEASE_1_OPERATIONS.undoLatestAuthorAction.requestSchema,
     undo_latest_author_action_input: {
       expected_author_undo_frontier_sequence: frontier,
       expected_authoritative_revision_id: expectedHead,

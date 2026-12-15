@@ -1,7 +1,7 @@
 import { closedByRemoval, readRecoveryDispositions, readRemovedChapters, retainedRecoverySequences,
   validateRecoveryDispositions }
   from "./local-recovery-record.ts";
-import { digestApplyAuthorEdit }
+import { digestApplyAuthorEdit, RELEASE_1_OPERATIONS }
   from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import type {
   AuthorEditPrimitive,
@@ -695,9 +695,9 @@ async function validateCoverage(
       || group.editor_session_id !== workspace.partition.editor_session_id
       || group.action_class !== "direct_editor_action"
       || group.api_major !== 1
-      || group.method !== "POST"
-      || group.route_template !== "/api/v1/projects/{project_id}/manuscript/author-edits"
-      || (group.command_schema !== "storyos.command.apply-author-edit.request.v2" && !hasVersion5Request(group))
+      || group.method !== RELEASE_1_OPERATIONS.applyAuthorEdit.method
+      || group.route_template !== RELEASE_1_OPERATIONS.applyAuthorEdit.routeTemplate
+      || (group.command_schema !== RELEASE_1_OPERATIONS.applyAuthorEdit.requestSchema && !hasVersion5Request(group))
       || group.command_kind !== "applyAuthorEdit"
       || group.digest_profile !== "storyos.command.applyAuthorEdit.jcs.v1"
       || !UUID.test(group.idempotency_key ?? "")

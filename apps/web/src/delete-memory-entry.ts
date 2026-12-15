@@ -2,6 +2,7 @@ import {
   createProjectCommandChallenge,
   deleteMemoryEntry,
   digestDeleteMemoryEntry,
+  RELEASE_1_OPERATIONS,
 } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import type { DeleteMemoryEntryRequest, ProjectScope }
   from "../../../generated/typescript/storyos-public-release-1/client.mjs";
@@ -40,7 +41,7 @@ export async function deleteMemoryEntryOnce(connection: Connection & {
     correlationId: uuidV7(connection.cryptoImpl),
   };
   const request: DeleteMemoryEntryRequest = {
-    command_schema: "storyos.command.delete-memory-entry.request.v1",
+    command_schema: RELEASE_1_OPERATIONS.deleteMemoryEntry.requestSchema,
     delete_memory_entry_input: {
       expected_version: connection.version,
       client_contract_revision: RELEASE_1_PROTOCOL_PROFILE.release_identity.web_client_contract_revision,
@@ -52,8 +53,8 @@ export async function deleteMemoryEntryOnce(connection: Connection & {
     projectId: connection.scope.project_id };
   try {
     flight.nonce ??= (await createProjectCommandChallenge({ ...options, request: {
-      method: "DELETE",
-      route_template: "/api/v1/projects/{project_id}/memory-entries/{memory_entry_id}",
+      method: RELEASE_1_OPERATIONS.deleteMemoryEntry.method,
+      route_template: RELEASE_1_OPERATIONS.deleteMemoryEntry.routeTemplate,
       command_schema: request.command_schema,
       canonical_command_digest: await digestDeleteMemoryEntry(request, connection.cryptoImpl),
       idempotency_key: flight.idempotencyKey,

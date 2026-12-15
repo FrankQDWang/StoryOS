@@ -2,6 +2,7 @@ import {
   deleteProject,
   digestDeleteProject,
   listProjects,
+  RELEASE_1_OPERATIONS,
   StoryOSProtocolError,
 } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import type {
@@ -44,11 +45,11 @@ export async function deleteOwnedProject(options: {
       ...options,
       flights: inFlightDeletes,
       identity: `${options.projectId}\n${options.expectedProjectRevision}`,
-      method: "DELETE",
-      routeTemplate: "/api/v1/projects/{project_id}",
+      method: RELEASE_1_OPERATIONS.deleteProject.method,
+      routeTemplate: RELEASE_1_OPERATIONS.deleteProject.routeTemplate,
       name: "Delete Project",
       request: (envelope) => ({
-        command_schema: "storyos.command.delete-project.request.v1",
+        command_schema: RELEASE_1_OPERATIONS.deleteProject.requestSchema,
         delete_project_input: { expected_project_revision: options.expectedProjectRevision, ...envelope },
       }),
       digest: digestDeleteProject,
