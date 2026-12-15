@@ -1,4 +1,4 @@
-import { beginTreeAction } from "../support/inline-chapter-creation.ts";
+import { beginTreeAction, treeIsFree } from "../support/inline-chapter-creation.ts";
 import { afterEach, expect, it } from "vitest";
 
 import { updateClientSessionCookie } from "../support/browser-command-client.ts";
@@ -33,6 +33,8 @@ it("the author renames one exact Project and the library plus opened title conve
   await expect.poll(() =>
     created.contentDocument?.querySelector("#app h1")?.textContent
   ).toBe("Renamed Novel");
+  // The heading shows the rename at the click, so the frame stays until the answer (ADR 0123).
+  await treeIsFree(created.contentDocument);
   await destroyApplicationFrame(created);
 
   const frame = await openApplicationFrame("StoryOS exact-dist renamed library");
