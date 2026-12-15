@@ -94,6 +94,7 @@ mod open_block_proposal;
 mod passage_cut;
 mod passage_ranking;
 mod project_archive;
+mod project_export_tables;
 mod readable_export;
 mod reject_proposal_operations;
 mod revision_comparison;
@@ -326,9 +327,13 @@ pub use passage_ranking::{
 pub use project_archive::{
     ARCHIVE_ENTRY_DIGEST_PROFILE, ARCHIVE_ROOT_DIGEST_PROFILE, ARCHIVE_SERIALIZATION_PROFILE,
     ArchiveEntryDescriptor, ArchiveEntrySource, BuiltProjectArchive,
-    PROJECT_EXPORT_ARCHIVE_PROFILE, PROJECT_EXPORT_TABLES, ProjectArchiveBuildRefusal,
-    ProjectArchiveRootFacts, build_project_archive, canonical_json, classify_export_record,
-    hex_sha256, package_verified_project_archive_zip, require_delivered_families,
+    PROJECT_EXPORT_ARCHIVE_PROFILE, ProjectArchiveBuildRefusal, ProjectArchiveRootFacts,
+    build_project_archive, canonical_json, classify_export_record, hex_sha256,
+    package_verified_project_archive_zip, require_delivered_families,
+};
+pub use project_export_tables::{
+    ArchiveCarry, PROJECT_EXPORT_TABLES, ProjectExportTable, project_export_table_of_path,
+    project_export_table_path,
 };
 pub use read_chapter::{
     BlockRange, ChapterReadRefusal, READ_CHAPTER_TOOL_SPEC, ReadableBlock, ReadableChapter,
