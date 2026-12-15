@@ -2,8 +2,7 @@ import { expect, it } from "vitest";
 import { CHAPTER_B, CHAPTER_C, P, openWorkspace, useArrivalWorkspace } from "./chapter-arrival-harness.ts";
 import { CHAPTER } from "./scenario.ts";
 
-// A tree read of an earlier open never takes the place of a later open, and each open gets its tree revision. The
-// statistics read again only for a new open or a later tree (ADR 0123, #2294).
+// A tree read of an earlier open never takes the place of a later open, and each open gets its tree revision (#2294).
 
 useArrivalWorkspace();
 
@@ -31,10 +30,7 @@ async function rename(workspace: Workspace) {
   await expect.poll(() => count(workspace, TREE)).toBe(reads + 1);
 }
 
-/**
- * Starts an open of the Project (the author continues after a local recovery) whose early tree read and Chapter read
- * wait, and renames the Chapter B during the open. Then the open ends, and the two tree reads wait.
- */
+/** Renames the Chapter B during an open (a continue after a local recovery). The open ends, and its tree reads wait. */
 async function renameDuringOpen() {
   const workspace = await openWorkspace((server) => { server.reconfirmEdits = true; });
   await workspace.typeAtEnd("!");
