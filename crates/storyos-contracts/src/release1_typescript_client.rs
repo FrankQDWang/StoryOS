@@ -3,6 +3,47 @@
 use crate::release1::HttpMethod;
 use crate::release1_operation_registry::{ClientOverride, OperationKind, RegisteredOperation};
 
+/// The frozen `RELEASE_1_OPERATIONS` constant: the method, the route template, and the request
+/// schema of each operation, in the order of the operation table.
+pub(super) fn operations_source(operations: &[&RegisteredOperation]) -> String {
+    let rows = operations
+        .iter()
+        .map(|registered| {
+            let (method, route, schema) = target_literals(registered);
+            format!(
+                "  {}: Object.freeze({{ method: {method}, routeTemplate: {route}, requestSchema: {schema} }}),\n",
+                registered.operation.operation_id
+            )
+        })
+        .collect::<String>();
+    format!("export const RELEASE_1_OPERATIONS = Object.freeze({{\n{rows}}});\n\n")
+}
+
+/// The declaration of `RELEASE_1_OPERATIONS`, with the literal type of each value.
+pub(super) fn operations_declaration(operations: &[&RegisteredOperation]) -> String {
+    let rows = operations
+        .iter()
+        .map(|registered| {
+            let (method, route, schema) = target_literals(registered);
+            format!(
+                "  readonly {}: {{ readonly method: {method}; readonly routeTemplate: {route}; readonly requestSchema: {schema} }};\n",
+                registered.operation.operation_id
+            )
+        })
+        .collect::<String>();
+    format!("export declare const RELEASE_1_OPERATIONS: {{\n{rows}}};\n")
+}
+
+fn target_literals(registered: &RegisteredOperation) -> (String, String, String) {
+    let operation = registered.operation;
+    let literal = |text: &str| serde_json::to_string(text).expect("a string is serializable");
+    (
+        literal(operation.method.as_str()),
+        literal(operation.path),
+        literal(operation.request_schema),
+    )
+}
+
 /// The request digest function of a command, then the operation function, each after an empty line.
 pub(super) fn client_source(registered: &RegisteredOperation) -> String {
     if let ClientOverride::Source { client, .. } = registered.client {

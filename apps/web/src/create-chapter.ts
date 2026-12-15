@@ -1,4 +1,4 @@
-import { createChapter, digestCreateChapter } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
+import { createChapter, digestCreateChapter, RELEASE_1_OPERATIONS } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import type { CreateChapterResponse, CreateChapterPlacement } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { type CommandFlight, sendOwnedCommand } from "./owned-command.ts";
 
@@ -28,11 +28,11 @@ export async function createOwnedChapter(options: {
     ...options,
     flights: inFlightCreates,
     identity: createChapterIdentity(options),
-    method: "POST",
-    routeTemplate: "/api/v1/projects/{project_id}/volumes/{volume_id}/chapters",
+    method: RELEASE_1_OPERATIONS.createChapter.method,
+    routeTemplate: RELEASE_1_OPERATIONS.createChapter.routeTemplate,
     name: "Create Chapter",
     request: (envelope) => ({
-      command_schema: "storyos.command.create-chapter.request.v1",
+      command_schema: RELEASE_1_OPERATIONS.createChapter.requestSchema,
       create_chapter_input: {
         title: options.title,
         ...(options.placement === undefined ? {} : { placement: options.placement }),

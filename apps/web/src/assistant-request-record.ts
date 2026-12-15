@@ -1,6 +1,6 @@
 import {
   activityStream, createAgentRun, createProjectCommandChallenge, digestCreateAgentRun, getAgentRun, getManuscriptTree,
-  getProposal, StoryOSProtocolError, watchAgentRun,
+  getProposal, RELEASE_1_OPERATIONS, StoryOSProtocolError, watchAgentRun,
 } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import type {
   AgentRunResultInspect, CreateAgentRunRequest, CreateAgentRunResponse, GetAgentRunResponse, ProjectAssistanceModel,
@@ -897,7 +897,7 @@ export function createAssistantRequestRecord({
     const work = (async () => {
       const { references } = sent;
       const request: CreateAgentRunRequest = {
-        command_schema: "storyos.command.create-agent-run.request.v2",
+        command_schema: RELEASE_1_OPERATIONS.createAgentRun.requestSchema,
         create_agent_run_input: {
           conversation: current.conversationId === undefined ? { kind: "new" }
             : { kind: "existing", conversation_id: current.conversationId },
@@ -930,8 +930,8 @@ export function createAssistantRequestRecord({
       const [tree, challenge] = await Promise.all([treeRead, admissionWait.retry(() => createProjectCommandChallenge({
         baseUrl, fetchImpl, projectId: scope.project_id,
         request: {
-          method: "POST",
-          route_template: "/api/v1/projects/{project_id}/agent-runs",
+          method: RELEASE_1_OPERATIONS.createAgentRun.method,
+          route_template: RELEASE_1_OPERATIONS.createAgentRun.routeTemplate,
           command_schema: request.command_schema,
           canonical_command_digest: commandDigest,
           idempotency_key: current.idempotencyKey,

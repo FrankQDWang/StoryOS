@@ -1,5 +1,6 @@
 import {
   digestSetCurrentChapter,
+  RELEASE_1_OPERATIONS,
   setCurrentChapter,
   StoryOSProtocolError,
 } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
@@ -51,11 +52,11 @@ export async function setOwnedCurrentChapter(options: {
     ...options,
     flights: inFlight,
     identity,
-    method: "PUT",
-    routeTemplate: "/api/v1/projects/{project_id}/current-chapter",
+    method: RELEASE_1_OPERATIONS.setCurrentChapter.method,
+    routeTemplate: RELEASE_1_OPERATIONS.setCurrentChapter.routeTemplate,
     name: "Set Current Chapter",
     request: (envelope) => ({
-      command_schema: "storyos.command.set-current-chapter.request.v1",
+      command_schema: RELEASE_1_OPERATIONS.setCurrentChapter.requestSchema,
       set_current_chapter_input: {
         chapter_id: options.chapterId,
         expected_current_chapter_id: options.expectedCurrentChapterId,

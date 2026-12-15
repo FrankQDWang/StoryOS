@@ -1,3 +1,4 @@
+import { RELEASE_1_OPERATIONS } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { JOURNAL_DATABASE_VERSION } from "./local-edit-journal.ts";
 import type {
   AvailableCommandProof,
@@ -12,8 +13,6 @@ import { requestResult, transactionResult } from "./indexed-db-request.ts";
 const CAPSULE_STORE = "transport_capsules";
 const ATTEMPT_STORE = "transport_attempts";
 const QUERY_ATTEMPT_STORE = "outcome_query_attempts";
-const QUERY_ROUTE =
-  "/api/v1/projects/{project_id}/manuscript/author-edit-outcomes/{idempotency_key}";
 
 function availableProof(
   value: unknown,
@@ -171,9 +170,9 @@ export async function beginOutcomeQueryAttempt(
     journal_submission_group_id: group.journal_submission_group_id,
     exact_transport_retry_capsule_id: capsule.exact_transport_retry_capsule_id,
     request_identity: {
-      method: "GET",
-      route_template: QUERY_ROUTE,
-      request_schema: "storyos.query.apply-author-edit-outcome.request.v1",
+      method: RELEASE_1_OPERATIONS.getApplyAuthorEditOutcome.method,
+      route_template: RELEASE_1_OPERATIONS.getApplyAuthorEditOutcome.routeTemplate,
+      request_schema: RELEASE_1_OPERATIONS.getApplyAuthorEditOutcome.requestSchema,
       idempotency_key: group.idempotency_key,
     },
     started_at: new Date().toISOString(),

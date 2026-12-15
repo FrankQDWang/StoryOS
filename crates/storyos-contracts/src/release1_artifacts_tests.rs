@@ -770,3 +770,73 @@ fn assert_writer_free_documents(generated: &GeneratedFiles) {
         assert!(!response.is_valid(&with_writer), "{operation_id}");
     }
 }
+
+#[test]
+fn the_generated_operations_constant_has_one_row_for_each_operation() {
+    let generated = super::generated_files()
+        .into_iter()
+        .collect::<std::collections::BTreeMap<_, _>>();
+    let text = |path: &str| String::from_utf8(generated[path].clone()).expect("UTF-8 artifact");
+    let expected = registered_operations()
+        .map(|registered| {
+            let operation = registered.operation;
+            OperationRow {
+                id: operation.operation_id.to_owned(),
+                fields: vec![
+                    ("method".to_owned(), operation.method.as_str().to_owned()),
+                    ("routeTemplate".to_owned(), operation.path.to_owned()),
+                    (
+                        "requestSchema".to_owned(),
+                        operation.request_schema.to_owned(),
+                    ),
+                ],
+            }
+        })
+        .collect::<Vec<_>>();
+    for (path, start, separator) in [
+        (
+            "generated/typescript/storyos-public-release-1/client.mjs",
+            "export const RELEASE_1_OPERATIONS = Object.freeze({\n",
+            ", ",
+        ),
+        (
+            "generated/typescript/storyos-public-release-1/client.d.mts",
+            "export declare const RELEASE_1_OPERATIONS: {\n",
+            "; ",
+        ),
+    ] {
+        let source = text(path);
+        let block = &source[source.find(start).expect("the constant is present") + start.len()..];
+        let rows = block[..block.find("\n}").expect("the constant ends")]
+            .lines()
+            .map(|line| operation_row(line, separator))
+            .collect::<Vec<_>>();
+        assert_eq!(rows, expected, "{path}");
+    }
+}
+
+/// One row of the generated operations constant: the operation id and each field with its value.
+#[derive(Debug, PartialEq)]
+struct OperationRow {
+    id: String,
+    fields: Vec<(String, String)>,
+}
+
+fn operation_row(line: &str, separator: &str) -> OperationRow {
+    let line = line.trim().trim_start_matches("readonly ");
+    let (id, rest) = line.split_once(": ").expect("a row has an id");
+    let start = rest.find("{ ").expect("a row has fields") + 2;
+    let end = rest.rfind(" }").expect("the fields of a row end");
+    let fields = rest[start..end]
+        .split(separator)
+        .map(|field| {
+            let (name, value) = field.split_once(": ").expect("a field has a value");
+            let value = serde_json::from_str::<String>(value).expect("a value is a JSON string");
+            (name.trim_start_matches("readonly ").to_owned(), value)
+        })
+        .collect();
+    OperationRow {
+        id: id.to_owned(),
+        fields,
+    }
+}

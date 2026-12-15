@@ -1,4 +1,4 @@
-import { createVolume, digestCreateVolume } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
+import { createVolume, digestCreateVolume, RELEASE_1_OPERATIONS } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import type { CreateVolumeResponse } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { type CommandFlight, sendOwnedCommand } from "./owned-command.ts";
 
@@ -24,11 +24,11 @@ export async function createOwnedVolume(options: {
     ...options,
     flights: inFlightCreates,
     identity: createVolumeIdentity(options),
-    method: "POST",
-    routeTemplate: "/api/v1/projects/{project_id}/volumes",
+    method: RELEASE_1_OPERATIONS.createVolume.method,
+    routeTemplate: RELEASE_1_OPERATIONS.createVolume.routeTemplate,
     name: "Create Volume",
     request: (envelope) => ({
-      command_schema: "storyos.command.create-volume.request.v1",
+      command_schema: RELEASE_1_OPERATIONS.createVolume.requestSchema,
       create_volume_input: {
         title: options.title,
         expected_tree_revision: options.expectedTreeRevision,

@@ -1,4 +1,4 @@
-import { digestAcceptProposal, digestRejectProposalOperations } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
+import { digestAcceptProposal, digestRejectProposalOperations, RELEASE_1_OPERATIONS } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import type { AcceptProposalRequest, AcceptProposalResponse, BlockProposalInspect, DigestValue, ProjectScope, RejectProposalOperationsRequest, RejectProposalOperationsResponse } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import type { EditorReadyState, EditorWorkspace } from "./editor-types.ts";
 import { JOURNAL_DATABASE_VERSION } from "./journal-version.ts";
@@ -62,14 +62,6 @@ export function decisionInput(flight: DecisionCommand): DecisionInput {
   const input = flight.request.reject_proposal_operations_input;
   return { ...input, selected_operation_ids: input.selected_pending_operation_ids,
     target_revisions: input.expected_target_revisions };
-}
-export function decisionRoute(kind: DecisionFlight["command_kind"]): string {
-  return `/api/v1/projects/{project_id}/proposals/{proposal_id}/${kind === "acceptProposal"
-    ? "acceptances" : "rejections"}`;
-}
-export function decisionSchema(kind: DecisionFlight["command_kind"]): string {
-  return kind === "acceptProposal" ? "storyos.command.accept-proposal.request.v1"
-    : "storyos.command.reject-proposal-operations.request.v1";
 }
 export function decisionDigestProfile(kind: DecisionFlight["command_kind"]): string {
   return kind === "acceptProposal" ? "storyos.command.acceptProposal.jcs.v1"
@@ -228,9 +220,9 @@ async function validateAcceptanceJournal(workspace: EditorWorkspace, transaction
       || group.editor_session_id !== workspace.partition.editor_session_id
       || group.action_class !== "explicit_editor_command"
       || group.batch_policy_revision !== "storyos.explicit-command-batch.release-1.v1"
-      || group.command_schema !== decisionSchema(flight.command_kind)
-      || group.method !== "POST"
-      || group.route_template !== decisionRoute(flight.command_kind)
+      || group.command_schema !== RELEASE_1_OPERATIONS[flight.command_kind].requestSchema
+      || group.method !== RELEASE_1_OPERATIONS[flight.command_kind].method
+      || group.route_template !== RELEASE_1_OPERATIONS[flight.command_kind].routeTemplate
       || group.digest_profile !== decisionDigestProfile(flight.command_kind)
       || !Number.isSafeInteger(record.local_intent_sequence)
       || record.local_intent_sequence !== coverage[0]?.local_intent_sequence
@@ -520,7 +512,7 @@ export async function createFlight(workspace: EditorReadyState,
   const input = decisionInput(flight as DecisionFlight);
   if (JSON.stringify(requestDigest) !== JSON.stringify(flight.frozen_request_digest)
     || flight.key !== `${decisionPrefix(flight.command_kind)}:${flight.journal_partition_id}:${flight.proposalId}:${flight.author_visible_decision_ref.revision_id}:${decisionMembers(flight.author_visible_decision_ref).join(",")}`
-    || flight.request.command_schema !== decisionSchema(flight.command_kind)
+    || flight.request.command_schema !== RELEASE_1_OPERATIONS[flight.command_kind].requestSchema
     || input.selected_operation_ids.length === 0
     || flight.author_visible_decision_ref.proposal_id !== flight.proposalId
     || JSON.stringify(decisionMembers(flight.author_visible_decision_ref))
@@ -653,8 +645,8 @@ async function commitFlight(workspace: EditorReadyState,
     action_class: "explicit_editor_command",
     batch_policy_revision: "storyos.explicit-command-batch.release-1.v1",
     api_major: 1,
-    method: "POST",
-    route_template: decisionRoute(flight.command_kind),
+    method: RELEASE_1_OPERATIONS[flight.command_kind].method,
+    route_template: RELEASE_1_OPERATIONS[flight.command_kind].routeTemplate,
     command_schema: flight.request.command_schema,
     command_kind: flight.command_kind,
     digest_profile: decisionDigestProfile(flight.command_kind),

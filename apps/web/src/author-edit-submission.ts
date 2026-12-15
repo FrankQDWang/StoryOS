@@ -3,6 +3,7 @@ import {
   createProjectCommandChallenge,
   digestApplyAuthorEdit,
   getEditorSession,
+  RELEASE_1_OPERATIONS,
 } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import type {
   ApplyAuthorEditRequest,
@@ -88,9 +89,9 @@ async function validateFrozenGroup(
     || group.batch_policy_revision !== AUTHOR_EDIT_BATCH_POLICY_REVISION
     || group.action_class !== "direct_editor_action"
     || group.api_major !== 1
-    || group.method !== "POST"
-    || group.route_template !== "/api/v1/projects/{project_id}/manuscript/author-edits"
-    || (group.command_schema !== "storyos.command.apply-author-edit.request.v2" && !hasVersion5Request(group))
+    || group.method !== RELEASE_1_OPERATIONS.applyAuthorEdit.method
+    || group.route_template !== RELEASE_1_OPERATIONS.applyAuthorEdit.routeTemplate
+    || (group.command_schema !== RELEASE_1_OPERATIONS.applyAuthorEdit.requestSchema && !hasVersion5Request(group))
     || group.command_kind !== "applyAuthorEdit"
     || group.digest_profile !== "storyos.command.applyAuthorEdit.jcs.v1"
     || !UUID.test(group.idempotency_key ?? "")
@@ -190,7 +191,7 @@ export async function freezeOneIntentSubmission(
   }
   const firstRecord = records[0]!;
   const request: ApplyAuthorEditRequest = {
-    command_schema: "storyos.command.apply-author-edit.request.v2",
+    command_schema: RELEASE_1_OPERATIONS.applyAuthorEdit.requestSchema,
     client_contract_revision: workspace.partition.client_contract_revision,
     security_policy_revision: workspace.partition.security_policy_revision,
     correlation_id: uuidV7(cryptoImpl),
@@ -232,8 +233,8 @@ export async function freezeOneIntentSubmission(
     covered_sequence_range: coveredSequenceRange,
     action_class: "direct_editor_action",
     api_major: 1,
-    method: "POST",
-    route_template: "/api/v1/projects/{project_id}/manuscript/author-edits",
+    method: RELEASE_1_OPERATIONS.applyAuthorEdit.method,
+    route_template: RELEASE_1_OPERATIONS.applyAuthorEdit.routeTemplate,
     command_schema: request.command_schema,
     command_kind: "applyAuthorEdit",
     digest_profile: "storyos.command.applyAuthorEdit.jcs.v1",

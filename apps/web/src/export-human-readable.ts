@@ -1,4 +1,4 @@
-import { digestExportHumanReadableManuscript, exportHumanReadableManuscript } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
+import { digestExportHumanReadableManuscript, exportHumanReadableManuscript, RELEASE_1_OPERATIONS } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import type { ExportHumanReadableManuscriptResponse } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { type CommandFlight, sendOwnedCommand } from "./owned-command.ts";
 
@@ -14,11 +14,11 @@ export async function requestOwnedHumanReadableExport(options: {
     ...options,
     flights: inFlightExports,
     identity: options.projectId,
-    method: "POST",
-    routeTemplate: "/api/v1/projects/{project_id}/manuscript/exports",
+    method: RELEASE_1_OPERATIONS.exportHumanReadableManuscript.method,
+    routeTemplate: RELEASE_1_OPERATIONS.exportHumanReadableManuscript.routeTemplate,
     name: "human-readable export",
     request: (envelope) => ({
-      command_schema: "storyos.command.export-human-readable-manuscript.request.v1",
+      command_schema: RELEASE_1_OPERATIONS.exportHumanReadableManuscript.requestSchema,
       export_human_readable_manuscript_input: envelope,
     }),
     digest: digestExportHumanReadableManuscript,

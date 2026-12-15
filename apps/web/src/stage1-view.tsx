@@ -8,6 +8,7 @@ import {
   createProjectChallenge,
   getManuscriptTree,
   listProjects,
+  RELEASE_1_OPERATIONS,
 } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import type {
   GetChapterResponse,
@@ -1675,7 +1676,7 @@ async function createNewProject(
       baseUrl: props.baseUrl,
       fetchImpl: props.fetchImpl,
       request: {
-        command_schema: "storyos.command.create-project.request.v1",
+        command_schema: RELEASE_1_OPERATIONS.createProject.requestSchema,
         create_project_input: createProjectInput,
         idempotency_key: idempotencyKey,
       },
@@ -1686,7 +1687,7 @@ async function createNewProject(
       idempotencyKey,
       antiForgery: challenge.nonce,
       request: {
-        command_schema: "storyos.command.create-project.request.v1",
+        command_schema: RELEASE_1_OPERATIONS.createProject.requestSchema,
         prospective_project_id: challenge.prospective_project_id,
         create_project_input: createProjectInput,
       },

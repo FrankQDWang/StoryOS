@@ -2,6 +2,7 @@ import {
   createProjectCommandChallenge,
   digestUpdateProjectInstruction,
   getProjectInstruction,
+  RELEASE_1_OPERATIONS,
   updateProjectInstruction,
 } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import type { ProjectScope, UpdateProjectInstructionRequest }
@@ -64,7 +65,7 @@ export async function saveProjectInstruction(connection: Connection & {
     correlationId: uuidV7(connection.cryptoImpl),
   };
   const request: UpdateProjectInstructionRequest = {
-    command_schema: "storyos.command.update-project-instruction.request.v1",
+    command_schema: RELEASE_1_OPERATIONS.updateProjectInstruction.requestSchema,
     update_project_instruction_input: {
       text: connection.text,
       expected_instruction_revision: connection.expected,
@@ -77,8 +78,8 @@ export async function saveProjectInstruction(connection: Connection & {
     projectId: connection.scope.project_id };
   try {
     flight.nonce ??= (await createProjectCommandChallenge({ ...options, request: {
-      method: "PUT",
-      route_template: "/api/v1/projects/{project_id}/instruction",
+      method: RELEASE_1_OPERATIONS.updateProjectInstruction.method,
+      route_template: RELEASE_1_OPERATIONS.updateProjectInstruction.routeTemplate,
       command_schema: request.command_schema,
       canonical_command_digest: await digestUpdateProjectInstruction(request, connection.cryptoImpl),
       idempotency_key: flight.idempotencyKey,
