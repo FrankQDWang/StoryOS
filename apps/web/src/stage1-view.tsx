@@ -1,5 +1,5 @@
 import { LocalRecoveryPanel } from "./local-recovery-panel.tsx";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
 
@@ -55,7 +55,7 @@ import { ManuscriptReadableExportPanel } from "./manuscript-readable-export.tsx"
 import { ACTIVITY_STOPPED_MESSAGE, ProjectActivityStatus } from "./project-activity-status.tsx";
 import type { ActivityTabPosition } from "./project-activity-sync.ts";
 import { ManuscriptTree } from "./manuscript-tree.tsx";
-import { focusIsFree, type TreeChanges, useTreeChanges } from "./tree-change.ts";
+import { type TreeChanges, useTreeChanges } from "./tree-change.ts";
 import { lastTreeRead, startTreeRead, type TreeRead } from "./manuscript-tree-read.ts";
 import { relabelDraftReferences } from "./selection-reference-draft.ts";
 import type { ManuscriptParagraph } from "./manuscript-doc.ts";
@@ -63,7 +63,7 @@ import {
   HISTORICAL_ACKNOWLEDGEMENT_MESSAGE,
   historicalAcknowledgementUnavailable,
 } from "./historical-acknowledgement.ts";
-import { renameOwnedProject } from "./rename-project.ts";
+import { type ProjectChange, useProjectChanges } from "./project-change.ts";
 import { confirmProjectDeleted, removeProjectCopies, sweepProjectCopies } from "./delete-project.ts";
 import { ProjectDeleteDialog } from "./project-delete-dialog.tsx";
 import { isProjectDeleted, onProjectDeleted } from "./project-deleted.ts";
@@ -96,8 +96,8 @@ interface ProjectReadyViewProps extends Omit<Stage1ViewProps, "state"> {
   onProposalOpened: (state: ControlledProjectState, focus?: ProposalFocus, notice?: string) => void;
   onReopened: (state: ControlledProjectState) => void;
   onLocalRecoveryContinued: (state: ControlledProjectState) => void;
-  /** Holds a settled rename. It is false when the workspace holds a later revision, and the view keeps its values. */
-  onRenamed: (projectId: string, title: string, revision: string) => boolean;
+  /** The title and the revision of the Project, with a waiting rename over them. */
+  name: ProjectChange;
   /** The Project title and revision that the workspace holds now: from the last taken state or a settled rename. */
   heldProject: () => { projectId: string; title: string; revision: string } | undefined;
   unsavedNotice: ArrivalNotice;
@@ -203,11 +203,9 @@ function pendingParagraphs(pending: PendingEditProjection) {
  * assistant panel stay on the screen, and only the editor part starts again with the new Chapter or base (#1876).
  */
 function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { editorKey: string }) {
-  const { state, baseUrl, fetchImpl, cryptoImpl, onRenamed } = props;
+  const { state, baseUrl, fetchImpl, cryptoImpl, name } = props;
   const projectId = state.project.project.project_id;
   const editor = useRef<ProjectEditorHandle | undefined>(undefined);
-  const [title, setTitle] = useState(state.project.project.title);
-  const [revision, setRevision] = useState(state.revision);
   const [treeOpen, setTreeOpen] = useState<{ open: unknown; first: boolean; index: number } | undefined>(undefined);
   const [status, setStatus] = useState<ProjectEditorStatus>({ selectedChapterId: state.chapter.chapter.chapter_id,
     canSubmit: false, waitsForSave: false,
@@ -231,8 +229,6 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
   const [shown, setShown] = useState(state);
   if (shown !== state) {
     setShown(state);
-    setTitle(state.project.project.title);
-    setRevision(state.revision);
     setStatus((current) => ({ ...current, selectedChapterId: state.chapter.chapter.chapter_id,
       shown: { chapterId: state.chapter.chapter.chapter_id, title: state.chapter.chapter.title } }));
   }
@@ -240,9 +236,7 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
   const { tree, shown: shownTree } = changes;
   // A Chapter rename does not change the heading of the editor, so the tab title takes the title from the tree.
   const shownChapter = status.shown;
-  // The title of a Project rename shows from the click to the answer (ADR 0123).
-  const [pendingTitle, setPendingTitle] = useState<string>();
-  useTabTitle(workspaceTabTitle(pendingTitle ?? title, shownTree?.volumes.flatMap((volume) => volume.chapters)
+  useTabTitle(workspaceTabTitle(name.title, shownTree?.volumes.flatMap((volume) => volume.chapters)
     .find((chapter) => chapter.chapter_id === shownChapter.chapterId)?.title ?? shownChapter.title));
   const currentChapterId = state.project.project.open.kind === "current_chapter"
     ? state.project.project.open.current_chapter_id
@@ -297,21 +291,7 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
       }}
       tree={(
         <>
-          <RenameProjectForm
-                title={pendingTitle ?? title}
-                onRenaming={setPendingTitle}
-                workspace
-                projectId={projectId}
-                revision={revision}
-                baseUrl={baseUrl}
-                fetchImpl={fetchImpl}
-                cryptoImpl={cryptoImpl}
-                onRenamed={(nextTitle, nextRevision) => {
-                  if (!onRenamed(projectId, nextTitle, nextRevision)) return;
-                  setTitle(nextTitle);
-                  setRevision(nextRevision);
-                }}
-              />
+          <RenameProjectForm change={name} workspace projectId={projectId} />
           <ManuscriptSearchPanel
             chapterTitles={new Map(shownTree?.volumes.flatMap((volume) => volume.chapters.map((chapter) => [chapter.chapter_id, chapter.title])))}
             onSelectMatch={(place) => editor.current?.showPlace(place)}
@@ -1439,131 +1419,84 @@ function ProjectEditorView({
   );
 }
 
-const PROJECT_CHANGED_SENTENCE = "项目已在别处更改，请刷新后重试。";
-
-function RenameProjectForm({
-  title, workspace = false,
-  projectId,
-  revision,
-  baseUrl,
-  fetchImpl,
-  cryptoImpl,
-  onRenamed,
-  onRenaming,
-  waiting = false,
-  error,
-  onArchive,
-  onDelete,
-}: {
-  title?: string;
+/** The title of a Project, its menu, and its rename form. It shows `change` and starts its commands. */
+function RenameProjectForm({ change, workspace = false, projectId, onDelete }: {
+  change: ProjectChange;
   workspace?: boolean;
   projectId: string;
-  revision: string | undefined;
-  baseUrl: string;
-  fetchImpl: typeof fetch;
-  cryptoImpl: Crypto;
-  onRenamed: (title: string, revision: string) => void;
-  /** The typed title at the click, and `undefined` at the end of the command. */
-  onRenaming: (title: string | undefined) => void;
-  /** Another action on this Project waits for the Server. */
-  waiting?: boolean;
-  /** The sentence of a failed archive. */
-  error?: string | undefined;
-  /** With this, the menu also archives the Project. */
-  onArchive?: () => void;
   /** With this, the menu also has 删除, which runs this. */
   onDelete?: () => void;
 }) {
-  const [failure, setFailure] = useState<{ title: string; sentence: string }>();
   const [editing, setEditing] = useState(false);
   const [menu, setMenu] = useState<{ x: number; y: number }>();
-  const pending = useRef(false);
   const cancelled = useRef(false);
-  const [saving, setSaving] = useState(false);
+  const { failure } = change;
+  const busy = change.revision === undefined || change.waits;
   const submit = (typed: string) => {
-    const title = typed.trim();
-    if (revision === undefined || !title || pending.current || cancelled.current) return;
+    if (cancelled.current || change.waits) return;
     // The form closes at the click, so its blur sends nothing.
-    pending.current = true; setSaving(true); setFailure(undefined); setEditing(false); onRenaming(title);
-    const fail = (sentence: string) => { setFailure({ title: typed, sentence }); setEditing(true); };
-    void renameOwnedProject({ baseUrl, fetchImpl, cryptoImpl, projectId, title, expectedProjectRevision: revision })
-      .then((updated) => {
-        if (updated.effect.kind === "conflicted") fail(PROJECT_CHANGED_SENTENCE);
-        else if (updated.effect.kind === "authoritative_applied") onRenamed(updated.project.title, updated.effect.revision);
-      }).catch((error: unknown) => {
-        fail(historicalAcknowledgementUnavailable(error) ? HISTORICAL_ACKNOWLEDGEMENT_MESSAGE
-          : "重命名未确认，标题已保留。请按 Enter 重试。");
-      }).finally(() => { pending.current = false; setSaving(false); onRenaming(undefined); });
+    setEditing(false);
+    change.rename(typed);
   };
-  const busy = revision === undefined || saving || waiting;
-  const sentence = failure?.sentence ?? error;
+  // A failed rename opens the form again with the typed title.
+  const open = editing || failure?.typed !== undefined;
   return (
-    <div className={workspace ? "project-heading" : undefined} data-project-id={projectId} aria-busy={saving || undefined}
+    <div className={workspace ? "project-heading" : undefined} data-project-id={projectId}
+      aria-busy={(workspace && change.waits) || undefined}
       onContextMenu={(event) => {
       event.preventDefault(); setMenu({ x: event.clientX, y: event.clientY });
     }}>
       {workspace ? <ProjectListLink /> : null}
-      {editing ?
+      {open ?
     <form
       data-rename={projectId}
       onSubmit={(event) => { event.preventDefault(); submit(String(new FormData(event.currentTarget).get("rename-title") ?? "")); }}
     >
-      <input autoFocus={failure === undefined || focusIsFree()} name="rename-title" aria-label="项目标题" required
-        maxLength={1024} defaultValue={failure?.title ?? title}
+      <input autoFocus={failure?.focus ?? true} name="rename-title" aria-label="项目标题" required
+        maxLength={1024} defaultValue={failure?.typed ?? change.title}
         onBlur={(event) => submit(event.currentTarget.value)} onKeyDown={(event) => {
-          if (event.key === "Escape" && !pending.current) { cancelled.current = true; setEditing(false); setFailure(undefined); }
+          if (event.key === "Escape" && !change.waits) { cancelled.current = true; setEditing(false); change.dismiss(); }
         }} />
-    </form> : workspace ? <h1>{title}</h1> : null}
+    </form> : workspace ? <h1>{change.title}</h1> : null}
       <button type="button" data-project-menu aria-label="项目菜单" onClick={(event) => {
         const rect = event.currentTarget.getBoundingClientRect(); setMenu({ x: rect.left, y: rect.bottom + 4 });
       }}>⋯</button>
       {menu === undefined ? null : <ChapterCreationMenu point={menu} onClose={() => setMenu(undefined)}>
         <button type="button" data-begin-rename-project disabled={busy}
-          onClick={() => { cancelled.current = false; setFailure(undefined); setEditing(true); }}>重命名</button>
-        {onArchive === undefined ? null : <button type="button" data-archive-project
-          disabled={busy} onClick={() => { setMenu(undefined); onArchive(); }}>归档</button>}
+          onClick={() => { cancelled.current = false; change.dismiss(); setEditing(true); }}>重命名</button>
+        {workspace ? null : <button type="button" data-archive-project
+          disabled={busy} onClick={() => { setMenu(undefined); change.archive(); }}>归档</button>}
         {onDelete === undefined ? null : <button type="button" data-delete-project
           disabled={busy} onClick={() => { setMenu(undefined); onDelete(); }}>删除</button>}
       </ChapterCreationMenu>}
-      {sentence === undefined ? null : <p data-rename-error>{sentence}</p>}
+      {failure === undefined ? null : <p data-rename-error>{failure.sentence}</p>}
     </div>
   );
 }
 
 function EmptyProjectReadyView({
   project,
-  revision: openedRevision,
+  name,
   tree: openedTree,
   baseUrl,
   fetchImpl,
   cryptoImpl,
   onVolumeCreated,
   onChapterCreated,
-  onRenamed,
   unsavedNotice,
 }: {
   project: GetProjectResponse;
-  revision: string;
+  /** The title and the revision of the Project, with a waiting rename over them. */
+  name: ProjectChange;
   tree: GetManuscriptTreeResponse;
   baseUrl: string;
   fetchImpl: typeof fetch;
   cryptoImpl: Crypto;
   onVolumeCreated: () => void;
   onChapterCreated: () => void;
-  onRenamed: (projectId: string, title: string, revision: string) => boolean;
   unsavedNotice: ArrivalNotice;
 }) {
-  const [title, setTitle] = useState(project.project.title);
-  const [revision, setRevision] = useState(openedRevision);
-  // An open that stays on an Empty Project keeps this view, so the view takes the title and the revision of each state.
-  const [shown, setShown] = useState(project);
-  if (shown !== project) {
-    setShown(project);
-    setTitle(project.project.title);
-    setRevision(openedRevision);
-  }
-  const [pendingTitle, setPendingTitle] = useState<string>();
-  useTabTitle(workspaceTabTitle(pendingTitle ?? title, undefined));
+  useTabTitle(workspaceTabTitle(name.title, undefined));
   const [volumeRemoval, setVolumeRemoval] = useState<string>();
   const [addressNotice, setAddressNotice] = useState<string>();
   // Each open of the Project gives the tree of this view.
@@ -1585,21 +1518,7 @@ function EmptyProjectReadyView({
       }}
       tree={(
         <>
-            <RenameProjectForm
-              title={pendingTitle ?? title}
-              onRenaming={setPendingTitle}
-              workspace
-              projectId={project.project.project_id}
-              revision={revision}
-              baseUrl={baseUrl}
-              fetchImpl={fetchImpl}
-              cryptoImpl={cryptoImpl}
-              onRenamed={(nextTitle, nextRevision) => {
-                if (!onRenamed(project.project.project_id, nextTitle, nextRevision)) return;
-                setTitle(nextTitle);
-                setRevision(nextRevision);
-              }}
-            />
+            <RenameProjectForm change={name} workspace projectId={project.project.project_id} />
           <ManuscriptSearchPanel projectId={project.project.project_id} baseUrl={baseUrl}
             fetchImpl={fetchImpl} chapterTitles={new Map()} />
           {(volumeRemoval ?? addressNotice) === undefined ? null : (
@@ -1754,19 +1673,17 @@ async function createNewProject(
 }
 
 /** One row of the archived section: the title, which does not open the Project, and its restore control (ADR 0120). */
-function ArchivedProjectRow({ item, waiting, error, onRestore, onDelete }: {
+function ArchivedProjectRow({ item, change, onDelete }: {
   item: ProjectListItem;
-  waiting: boolean;
-  error: string | undefined;
-  onRestore: () => void;
+  change: ProjectChange;
   onDelete: () => void;
 }) {
   return (
-    <li className="project-row" aria-busy={waiting || undefined}>
-      <span data-archived-project-id={item.project_scope.project_id}>{item.title}</span>
-      <button type="button" data-restore-project disabled={waiting} onClick={onRestore}>恢复</button>
-      <button type="button" data-delete-project disabled={waiting} onClick={onDelete}>删除</button>
-      {error === undefined ? null : <p data-rename-error>{error}</p>}
+    <li className="project-row" aria-busy={change.waits || undefined}>
+      <span data-archived-project-id={item.project_scope.project_id}>{change.title}</span>
+      <button type="button" data-restore-project disabled={change.waits} onClick={change.restore}>恢复</button>
+      <button type="button" data-delete-project disabled={change.waits} onClick={onDelete}>删除</button>
+      {change.failure === undefined ? null : <p data-rename-error>{change.failure.sentence}</p>}
     </li>
   );
 }
@@ -1812,55 +1729,34 @@ function ProtectedReadyView({
   }, [baseUrl, fetchImpl]);
   const [deleting, setDeleting] = useState<ProjectListItem>();
   const refreshLibrary = () => { readLibrary(() => {}); };
-  // The change of each Project from the click to the answer, and the sentence of a failed archive or restore, which
-  // stays with the list because the row moves to the other section at the click (ADR 0123).
-  const [changes, setChanges] = useState(new Map<string, { title?: string; archived?: boolean }>());
-  const [errors, setErrors] = useState(new Map<string, string>());
-  const put = <T,>(set: (change: (now: Map<string, T>) => Map<string, T>) => void, id: string, value?: T) => {
-    set((now) => {
-      const next = new Map(now);
-      if (value === undefined) next.delete(id); else next.set(id, value);
-      return next;
-    });
-  };
-  const change = (id: string, value?: { title?: string; archived?: boolean }) => {
-    put(setChanges, id, value);
-    if (value !== undefined) put(setErrors, id);
-  };
-  // An answer goes into the shown list, and a list read that started before it shows nothing.
-  const settle = (id: string, values: Partial<ProjectListItem>) => {
-    shownRead.current = lastRead.current + 1;
-    setLibrary((now) => now?.map((item) => item.project_scope.project_id === id ? { ...item, ...values } : item) ?? now);
-  };
-  const actions = useRef(new Set<string>());
-  const archive = (item: ProjectListItem, archived: boolean) => {
-    const id = item.project_scope.project_id;
-    if (actions.current.has(id) || changes.has(id)) return;
-    actions.current.add(id);
-    change(id, { archived });
-    void renameOwnedProject({ baseUrl, fetchImpl, cryptoImpl, projectId: id, title: item.title,
-      expectedProjectRevision: item.revision, archived })
-      .then((updated) => {
-        if (updated.effect.kind === "conflicted") put(setErrors, id, PROJECT_CHANGED_SENTENCE);
-        else settle(id, updated.effect.kind === "authoritative_applied"
-          ? { archived, title: updated.effect.title, revision: updated.effect.revision } : { archived });
-        refreshLibrary();
-      }).catch((error: unknown) => {
-        put(setErrors, id, historicalAcknowledgementUnavailable(error) ? HISTORICAL_ACKNOWLEDGEMENT_MESSAGE
-          : archived ? "归档未确认。请重试。" : "恢复未确认。请重试。");
-      }).finally(() => { actions.current.delete(id); change(id); });
-  };
-  const shown = library?.map((item) => ({ ...item, ...changes.get(item.project_scope.project_id) }));
-  const listed = shown?.filter((item) => !item.archived) ?? [];
-  const archived = shown?.filter((item) => item.archived) ?? [];
+  // A list read that started before an applied or no-effect answer shows nothing: the answer is in the shown list.
+  const changes = useProjectChanges({ baseUrl, fetchImpl, cryptoImpl, onAnswer: (answer) => {
+    if (answer.kind !== "conflicted") {
+      shownRead.current = lastRead.current + 1;
+      const { title, revision, archived } = answer;
+      setLibrary((now) => now?.map((item) => item.project_scope.project_id !== answer.projectId ? item
+        : { ...item, title, ...(revision === undefined ? {} : { revision }), ...(archived === undefined ? {} : { archived }) })
+        ?? now);
+    }
+    if (answer.command !== "rename" || answer.kind === "authoritative_applied") refreshLibrary();
+  } });
+  const shown = library?.map((item) => ({ item, change: changes.of({ projectId: item.project_scope.project_id,
+    title: item.title, revision: item.revision, archived: item.archived }) }));
+  const listed = shown?.filter(({ change }) => !change.archived) ?? [];
+  const archived = shown?.filter(({ change }) => change.archived) ?? [];
+  // The archived section keeps its open state when it goes and comes back, as for a failed restore of its only row.
+  const [archivedOpen, setArchivedOpen] = useState(false);
+  const keepOpenState = useCallback((section: HTMLDetailsElement | null) => {
+    if (section === null) return undefined;
+    return () => { setArchivedOpen(section.open); };
+  }, []);
   return (
     <section className="home-page">
       <h1>StoryOS</h1>
       {listed.length > 0 ? (
         <ul className="project-list">
-          {listed.map((item) => (
-            <li key={item.project_scope.project_id} className="project-row"
-              aria-busy={changes.has(item.project_scope.project_id) || undefined}>
+          {listed.map(({ item, change }) => (
+            <li key={item.project_scope.project_id} className="project-row" aria-busy={change.waits || undefined}>
               <button
                 type="button"
                 data-project-id={item.project_scope.project_id}
@@ -1868,6 +1764,8 @@ function ProtectedReadyView({
                 data-revision={item.revision}
                 disabled={opening}
                 onClick={() => {
+                  // During the wait, an open could read the state from before the answer.
+                  if (change.waits) return;
                   openOne(() => openControlledProject({
                     baseUrl,
                     projectId: item.project_scope.project_id,
@@ -1876,34 +1774,21 @@ function ProtectedReadyView({
                   }), setCurrent);
                 }}
               >
-                {item.title}
+                {change.title}
               </button>
-              <RenameProjectForm
-                title={item.title}
-                projectId={item.project_scope.project_id}
-                revision={item.revision}
-                baseUrl={baseUrl}
-                fetchImpl={fetchImpl}
-                cryptoImpl={cryptoImpl}
-                onRenaming={(title) => { change(item.project_scope.project_id, title === undefined ? undefined : { title }); }}
-                onRenamed={(title, revision) => { settle(item.project_scope.project_id, { title, revision }); refreshLibrary(); }}
-                waiting={changes.has(item.project_scope.project_id)}
-                error={errors.get(item.project_scope.project_id)}
-                onArchive={() => { archive(item, true); }}
-                onDelete={() => { setDeleting(item); }}
-              />
+              <RenameProjectForm change={change} projectId={item.project_scope.project_id}
+                onDelete={() => { setDeleting(item); }} />
             </li>
           ))}
         </ul>
       ) : null}
       {archived.length > 0 ? (
-        <details className="archived-projects">
+        <details className="archived-projects" open={archivedOpen} ref={keepOpenState}>
           <summary>已归档（{archived.length}）</summary>
           <ul className="project-list">
-            {archived.map((item) => (
-              <ArchivedProjectRow key={item.project_scope.project_id} item={item}
-                waiting={changes.has(item.project_scope.project_id)} error={errors.get(item.project_scope.project_id)}
-                onRestore={() => { archive(item, false); }} onDelete={() => { setDeleting(item); }} />
+            {archived.map(({ item, change }) => (
+              <ArchivedProjectRow key={item.project_scope.project_id} item={item} change={change}
+                onDelete={() => { setDeleting(item); }} />
             ))}
           </ul>
         </details>
@@ -1944,6 +1829,8 @@ function Stage1View({
   // The Project title and revision that the workspace holds: from the last taken state or a settled rename. Only a
   // rename changes the revision, by 1, so a state with a lower revision is earlier and keeps the held values (#1888).
   const held = useRef(projectName(state));
+  const [heldName, setHeldName] = useState(held.current);
+  const hold = (name: ReturnType<typeof projectName>) => { held.current = name; setHeldName(name); };
   const take = (next: ControlledProjectState) => {
     const name = held.current;
     // Equal also keeps them: an open takes the title from the Project read and the revision from the list read.
@@ -1953,16 +1840,19 @@ function Stage1View({
         project: { ...next.project, project: { ...next.project.project, title: name.title } } });
       return;
     }
-    held.current = projectName(next);
+    hold(projectName(next));
     setCurrent(next);
   };
-  // A late rename response of an earlier revision, or of another Project, changes nothing.
-  const renamed = (projectId: string, title: string, revision: string) => {
+  // The rename of the open Project stays through each change of the view during its wait (ADR 0123). A late answer of
+  // an earlier revision, or of another Project, changes nothing. A no-effect answer confirms the sent title.
+  const renames = useProjectChanges({ baseUrl, fetchImpl, cryptoImpl, onAnswer: (answer) => {
     const name = held.current;
-    if (name === undefined || name.projectId !== projectId || BigInt(revision) < BigInt(name.revision)) return false;
-    held.current = { projectId, title, revision };
-    return true;
-  };
+    if (answer.kind === "conflicted" || name === undefined || name.projectId !== answer.projectId) return;
+    const revision = answer.revision ?? name.revision;
+    if (BigInt(revision) >= BigInt(name.revision)) hold({ projectId: answer.projectId, title: answer.title, revision });
+  } });
+  const nameOf = (open: ReturnType<typeof projectName> & object) =>
+    renames.of(heldName?.projectId === open.projectId ? heldName : open);
   const [editorGeneration, setEditorGeneration] = useState(0);
   const [unsaved, setUnsaved] = useState<UnsavedArrival>();
   const [noticeActions] = useState(() => ({ show: setUnsaved, close: () => { setUnsaved(undefined); } }));
@@ -2054,7 +1944,7 @@ function Stage1View({
         onProposalOpened={(next, focus, notice) => { setProposalFocus(focus); setProposalNotice(notice); take(next); }}
         onReopened={take}
         onLocalRecoveryContinued={(next) => { take(next); setEditorGeneration((value) => value + 1); }}
-        onRenamed={renamed}
+        name={nameOf(projectName(current)!)}
         heldProject={() => held.current}
         unsavedNotice={unsavedNotice}
         startCaret={createdProjectId === current.project.project.project_id ? CHAPTER_START : undefined}
@@ -2066,7 +1956,7 @@ function Stage1View({
       <EmptyProjectReadyView
         key={current.project.project.project_id}
         project={current.project}
-        revision={current.revision}
+        name={nameOf(projectName(current)!)}
         tree={current.tree}
         baseUrl={baseUrl}
         fetchImpl={fetchImpl}
@@ -2088,7 +1978,6 @@ function Stage1View({
             cryptoImpl,
           }).then(take);
         }}
-        onRenamed={renamed}
         unsavedNotice={unsavedNotice}
       />
     );

@@ -24,7 +24,7 @@ import type { ChallengeAdmissionTimers } from "../../src/challenge-admission-wai
 import { AUTHOR_EDIT_BATCH_IDLE_MS } from "../../src/local-edit-journal.ts";
 import { mountStage1View } from "../../src/stage1-view.tsx";
 import { applyTrustedInput } from "../support/browser-command-client.ts";
-import { beginTreeAction, treeIsFree } from "../support/inline-chapter-creation.ts";
+import { beginTreeAction, nothingWaits } from "../support/inline-chapter-creation.ts";
 import { focusManuscriptEnd } from "../support/manuscript-surface.ts";
 import {
   BLOCK, CHAPTER, EDITOR_SNAPSHOT, OWNER, PROJECT, REVISION, SESSION, chapterRevision, closeTrackedDatabases,
@@ -1129,7 +1129,7 @@ async function submitProjectRename(root: HTMLElement, title: string) {
 async function renameProject(root: HTMLElement, title: string) {
   await submitProjectRename(root, title);
   await expect.poll(() => projectHeading(root)).toBe(title);
-  await treeIsFree(root);
+  await nothingWaits(root);
 }
 
 it("keeps the title of a Project rename when a reopen brings the earlier title with the new revision", async () => {
@@ -1217,7 +1217,7 @@ it("keeps the later title and revision of a reopen when a rename response of an 
       .toEqual({ title: "Chapter B", arrival: "" });
 
     server.release();
-    await treeIsFree(workspace.root);
+    await nothingWaits(workspace.root);
     const shown = projectHeading(workspace.root);
     await renameProject(workspace.root, "Project A, renamed again");
 
