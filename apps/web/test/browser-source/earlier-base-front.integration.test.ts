@@ -1412,14 +1412,16 @@ it("takes over no closed tab of a Chapter that is not current, and retains its t
   const server = fakeServer();
   await leaveTextAndSetB(server, "无人");
   releaseEditorSession(SESSION);
+  server.requests.length = 0;
 
   await withView(server, async (root) => {
     await expect.poll(() => shown(root), { timeout: 10_000 }).toEqual({ text: "乙章。", editable: true, save: "saved",
       failure: "", stored: NEW_SESSION });
   });
-  expect({ switches: server.switches, marks: await marks(), retained: await retained(),
-    unexpected: server.unexpected }).toEqual({ switches: [], marks: { [SESSION]: "scanned" },
-    retained: [RETAINED_TEXT], unexpected: [] });
+  // The partition is not a candidate, so the load reads nothing of its Session.
+  expect({ switches: server.switches, sessionReads: count(server, SESSION_READ), marks: await marks(),
+    retained: await retained(), unexpected: server.unexpected }).toEqual({ switches: [], sessionReads: 0,
+    marks: { [SESSION]: "scanned" }, retained: [RETAINED_TEXT], unexpected: [] });
 });
 
 // Item 1 of the last examination of #2261: tab X on Chapter A sent Set Current Chapter B with its Session, the Server
