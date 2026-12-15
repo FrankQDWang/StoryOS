@@ -8,8 +8,8 @@ import type {
 import { AnswerText } from "./answer-text.tsx";
 import { AssistantComposer } from "./assistant-composer.tsx";
 import {
-  NO_REQUEST, createAssistantRequestRecord, openedExchange, resultText, type GuidanceReferences, type RequestReference,
-  type RunControl, type SentReferences, type SentSkills,
+  NO_REQUEST, createAssistantRequestRecord, openedExchange, resultText, type GuidanceReferences, type HeldSend,
+  type RequestReference, type RunControl, type SendInput, type SentReferences, type SentSkills,
 } from "./assistant-request-record.ts";
 import { RunPreviewChanges, shownPreview } from "./assistant-run-preview.tsx";
 import type { ChallengeAdmissionTimers, TimerHandle } from "./challenge-admission-wait.ts";
@@ -25,9 +25,7 @@ import { ToolUseList } from "./tool-use-list.tsx";
 import type { ProposalDestination } from "./proposal-navigation.ts";
 import type { ProposalLocator } from "./block-proposal-display.tsx";
 import { mergeReferences } from "./selection-reference.ts";
-import {
-  clearDraftReferences, draftEntries, draftLabels, sentDraftEntries, setRunReferences,
-} from "./selection-reference-draft.ts";
+import { clearDraftReferences, setRunReferences } from "./selection-reference-draft.ts";
 import { refusedWith } from "./refused-command.ts";
 import { keepEffort, readKeptEffort } from "./reasoning-effort-choice.ts";
 import type { ProjectReads } from "./project-reads.ts";
@@ -39,6 +37,14 @@ type CurrentExchange = Pick<RequestReference, "message" | "chapterId" | "runId" 
   | "skillNames" | "guidance"> & { run?: GetAgentRunResponse };
 
 export type { SentReferences, SentSkills };
+
+/**
+ * One message that the composer or the panel sends. `held` is the Reasoning Effort choice that a message kept while
+ * it waited for the automatic save. Without it, the Run gets the current choice of the author, so each new Run sends
+ * the effort that the composer shows (ADR 0110).
+ */
+export type PanelSend = Pick<SendInput, "message" | "references" | "selected" | "onAdmitted" | "onRecorded"
+  | "onReturned"> & { held?: { chosen: string | undefined } };
 
 export type AssistantContext = {
   scope: ProjectScope;
@@ -149,8 +155,8 @@ export function WritingAssistantPanel({
     onRefused: (error, cause) => refusedSend.current(error, cause),
     reportError: (error) => reportError(error),
   }), [context?.scope.owner_user_id, context?.scope.project_id]);
-  const { reference, run, status, sending, opening, openFailed, unresolved, exitsLocked } = useSyncExternalStore(
-    requests?.subscribe ?? ignoreChanges, () => requests?.snapshot() ?? NO_REQUEST);
+  const { reference, shownSend, run, status, sending, opening, openFailed, unresolved, exitsLocked }
+    = useSyncExternalStore(requests?.subscribe ?? ignoreChanges, () => requests?.snapshot() ?? NO_REQUEST);
   // The steering input that the panel shows when it comes in. It is above the shown result of its Run, so the panel
   // puts it at the top of the view, or at the bottom of the panel when the content after it is lower than the view.
   const revealSteering = useRef<string>(undefined);
@@ -299,27 +305,21 @@ export function WritingAssistantPanel({
     await readAssistance(context, error);
   };
 
-  /**
-   * `onRecorded` runs after the request record is stored and its command started (rule 1 of #2150). `held` is the
-   * Reasoning Effort choice that a message kept while it waited for the automatic save. Without it, the Run gets the
-   * current choice of the author, so each new Run sends the effort that the composer shows (ADR 0110).
-   */
-  const submit = (message: string, onAdmitted: () => void, frozen?: SentReferences, onRecorded?: () => void,
-    selected?: SentSkills, held?: { chosen: string | undefined }) => {
+  /** Gives true when the send started. `onRecorded` runs after the request record is stored and its command started
+   * (rule 1 of #2150). */
+  const submit = ({ held, ...send }: PanelSend): boolean => {
     if (availability === "unavailable") {
       setRefused(true);
-      return;
+      return false;
     }
-    if (context === undefined || requests === undefined) return;
-    const entries = frozen === undefined ? sentDraftEntries(draftEntries(context.scope)) : [];
-    const started = requests.send({
-      message, chapterId: context.chapterId, canSubmit: context.canSubmit, available: availability === "available",
-      model, chosen: held === undefined ? keptEffort : held.chosen, selected, onAdmitted, onRecorded,
-      references: frozen ?? { references: entries.map((entry) => entry.reference), labels: draftLabels(entries),
-        keys: entries.map((entry) => entry.key) },
-    });
+    if (context === undefined || requests === undefined) return false;
+    const started = requests.send({ ...send, chapterId: context.chapterId, canSubmit: context.canSubmit,
+      available: availability === "available", model, chosen: held === undefined ? keptEffort : held.chosen });
     if (started) setRefused(false);
+    return started;
   };
+  const hold = (held: Omit<HeldSend, "chapterId">) => context?.chapterId === undefined || requests === undefined
+    ? undefined : requests.hold({ ...held, chapterId: context.chapterId });
 
   // The lines of an opened Conversation come only from its read (S7-F1a). The panel calculates no time.
   const opened = opening === undefined ? reference?.opened : opening.read?.opened;
@@ -328,20 +328,23 @@ export function WritingAssistantPanel({
   // A Conversation that opens is in place of the current one. Its newest Run is the current exchange from the start,
   // so that the controls of that Run stay when the open ends.
   // After `新对话`, the panel shows an empty new Conversation until the next send.
-  const fresh = opening === undefined && reference?.conversationChoice === "new";
+  const fresh = opening === undefined && shownSend === undefined && reference?.conversationChoice === "new";
+  // From the click to the store of its record, a send shows its own exchange (ADR 0123).
+  const drawn = shownSend ?? reference;
   const shownHistory = opening !== undefined
     ? (opening.read?.rows ?? []).slice(0, -1).map((row) => openedExchange(row, opening.conversationId))
-    : reference === undefined || fresh ? []
+    : drawn === undefined || fresh ? []
       // A browser session of an earlier version can hold exchanges of an earlier Conversation. They do not show.
-      : (reference.history ?? []).filter((exchange) => exchange.conversationId === reference.conversationId)
-        .map((exchange) => ({ ...exchange, chapterId: exchange.chapterId ?? reference.chapterId }));
+      : (drawn.history ?? []).filter((exchange) => exchange.conversationId === drawn.conversationId)
+        .map((exchange) => ({ ...exchange, chapterId: exchange.chapterId ?? drawn.chapterId }));
   const newestRow = opening?.read?.rows.at(-1);
   // Until the Run read of the newest Run answers, its exchange shows only the author message and the status line. Each
   // other part comes with that Run read (ADR 0115).
   const current: CurrentExchange | undefined = opening !== undefined
     ? newestRow === undefined ? undefined : { message: newestRow.author_message, chapterId: newestRow.chapter_id,
       runId: newestRow.run_id, conversationId: opening.conversationId }
-    : reference === undefined || fresh ? undefined : { ...reference, ...(run === undefined ? {} : { run }) };
+    : shownSend !== undefined ? shownSend
+      : reference === undefined || fresh ? undefined : { ...reference, ...(run === undefined ? {} : { run }) };
   const currentRun = current?.run;
   const currentTerminal = currentRun !== undefined && settledRun(currentRun);
   // The text that the model writes while the Run works (ADR 0109).
@@ -349,7 +352,9 @@ export function WritingAssistantPanel({
   const busy = sending || opening !== undefined;
 
   const useResearch = <button type="button" data-assistant-use-research="" disabled={busy || unresolved}
-    onClick={() => submit(USE_RESEARCH_MESSAGE, () => {}, { references: [], labels: [], keys: [] })}>用到故事里</button>;
+    onClick={() => submit({ message: USE_RESEARCH_MESSAGE, onAdmitted: () => {}, onRecorded: undefined,
+      onReturned: () => {}, selected: undefined, references: { references: [], labels: [], keys: [] } })}>
+    用到故事里</button>;
 
   return (
     <aside id="writing-assistant-panel" className="agent-panel" data-writing-assistant=""
@@ -372,7 +377,7 @@ export function WritingAssistantPanel({
         <div className="assistant-conversation" aria-live="polite" ref={conversationView}>
           {listOpen && context !== undefined ? <ProjectConversationList scope={context.scope} baseUrl={context.baseUrl}
             fetchImpl={context.fetchImpl}
-            currentConversationId={fresh ? undefined : opening?.conversationId ?? reference?.conversationId}
+            currentConversationId={fresh ? undefined : opening?.conversationId ?? drawn?.conversationId}
             disabled={exitsLocked || sending}
             onSelect={(conversationId) => requests?.select(conversationId)} />
             : null}
@@ -416,7 +421,8 @@ export function WritingAssistantPanel({
                 nothing about whether its message went (#2177). */}
               {/* While the Run works, its Tool Uses are above the status line (ADR 0119). */}
               {currentRun === undefined || settledRun(currentRun) ? null : <ToolUseList run={currentRun} />}
-              {currentTerminal || (opening === undefined && !exitsLocked) ? null : opening !== undefined && currentRun === undefined
+              {currentTerminal || (opening === undefined && shownSend === undefined && !exitsLocked) ? null
+                : opening !== undefined && currentRun === undefined
                 && (newestRow === undefined || !rowRunWorks(newestRow.status))
                 ? <p className="assistant-status" data-assistant-result-loading="">{RESULT_LOADING_SENTENCE}</p>
                 : <p data-assistant-run-status="">{PROCESSING_WORDS}</p>}
@@ -446,7 +452,7 @@ export function WritingAssistantPanel({
             </section>
           )}
           {/* After a failed open, the panel has no Conversation, and the next message starts a new one. */}
-          {reference === undefined && openFailed && opening === undefined
+          {reference === undefined && openFailed && opening === undefined && shownSend === undefined
             ? <p className="assistant-status">下一条消息将开始新对话。</p> : null}
           {status.length > 0 ? <p role="status">{status}</p> : null}
         </div>
@@ -458,7 +464,7 @@ export function WritingAssistantPanel({
             setKeptEffort(value);
             keepEffort(context.scope, value);
           }}
-          onSend={submit} onRunControl={() => requests?.runControl() ?? NO_RUN_CONTROL}
+          onSend={submit} onHold={hold} onRunControl={() => requests?.runControl() ?? NO_RUN_CONTROL}
           onGuidanceRetained={(steeringInputId, labels, references) => {
             // The panel shows the steering input, as it shows a sent request. A Run read can show it before this
             // reply or after it. The status line of the reply comes after it, so the panel shows it at that change.

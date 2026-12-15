@@ -57,10 +57,11 @@ afterEach(async () => {
 /**
  * Opens the panel on a fake Server that holds `runs`. The browser session holds `stored` with the earlier exchanges
  * `earlier` of its Conversation. The fake serves only the exact requests of the panel, and a route of `held` answers
- * only after its `release`.
+ * only after its `release`. With `saving`, the automatic save of the editor is in progress until `saved`.
  */
-async function openPanel({ stored, earlier = [], runs = [], held = [] }: { stored?: StoredRun; earlier?: StoredRun[];
-  runs?: StoredRun[]; held?: readonly string[] }) {
+async function openPanel({ stored, earlier = [], runs = [], held = [], saving: startSaving = false }: {
+  stored?: StoredRun; earlier?: StoredRun[]; runs?: StoredRun[]; held?: readonly string[]; saving?: boolean }) {
+  let saving = startSaving;
   if (stored !== undefined) {
     sessionStorage.setItem(`prose_request:${OWNER}:${scope.project_id}`, JSON.stringify({ scope,
       message: stored.message, chapterId: CHAPTER, correlationId: id("f80"),
@@ -133,7 +134,8 @@ async function openPanel({ stored, earlier = [], runs = [], held = [] }: { store
     await act(async () => {
       panelHost.root.render(createElement(WritingAssistantPanel, {
         collapsed,
-        context: { scope, chapterId: CHAPTER, canSubmit: true, baseUrl: location.origin, fetchImpl, cryptoImpl: crypto },
+        context: { scope, chapterId: CHAPTER, canSubmit: !saving, waitsForSave: saving, baseUrl: location.origin,
+          fetchImpl, cryptoImpl: crypto },
       }));
     });
   };
@@ -154,6 +156,11 @@ async function openPanel({ stored, earlier = [], runs = [], held = [] }: { store
     /** True when the fake holds the answer to `route`. */
     reached: (route: string) => reached.has(route),
     collapse: () => render(true),
+    /** The automatic save ends with no problem. */
+    saved: async () => {
+      saving = false;
+      await render(false);
+    },
     expand: () => render(false),
     /** The history of the request record of the browser session. */
     storedHistory: () => (JSON.parse(sessionStorage.getItem(`prose_request:${OWNER}:${scope.project_id}`)!) as
@@ -259,22 +266,26 @@ it("shows the author message at the bottom after a send, and follows the result 
       .toEqual({ sent: { bottom: true, message: true }, grew: true, bottom: true, result: true });
   });
 
-it("shows the sent message at the bottom when the author scrolled up while the send waited for its Challenge",
-  async () => {
-    const challenge = "POST /anti-forgery-challenges";
-    const panel = await openPanel({ stored: CURRENT, earlier: EARLIER, held: [challenge, NEW_READ] });
-    await expect.poll(panel.exchanges).toEqual(shownExchanges([...EARLIER, CURRENT]));
-    await panel.send("A fifth");
-    await expect.poll(() => panel.reached(challenge)).toBe(true);
-    await panel.scroll(0);
-    panel.release(challenge);
-    await expect.poll(() => panel.exchanges().at(-1)).toEqual(["A fifth"]);
-    const sent = { bottom: panel.atBottom(), message: panel.visible("[data-assistant-current-run] .assistant-author-message") };
-    panel.release(NEW_READ);
-    await expect.poll(() => panel.exchanges().at(-1)).toEqual(["A fifth", answerTo("A fifth")]);
+// ADR 0123: the sent message shows at the click, so the panel goes to the bottom then, and the store of the record
+// keeps a place that the author took after the click.
+it("shows the sent message at the bottom at the click, and keeps the place that the author took while the send "
+  + "waited for its Challenge", async () => {
+  const challenge = "POST /anti-forgery-challenges";
+  const panel = await openPanel({ stored: CURRENT, earlier: EARLIER, held: [challenge, NEW_READ] });
+  await expect.poll(panel.exchanges).toEqual(shownExchanges([...EARLIER, CURRENT]));
+  await panel.send("A fifth");
+  await expect.poll(() => panel.reached(challenge)).toBe(true);
+  await expect.poll(() => panel.exchanges().at(-1)).toEqual(["A fifth"]);
+  const sent = { bottom: panel.atBottom(), message: panel.visible("[data-assistant-current-run] .assistant-author-message") };
+  await panel.scroll(0);
+  panel.release(challenge);
+  await expect.poll(() => panel.reached(NEW_READ)).toBe(true);
+  const recorded = panel.view().scrollTop;
+  panel.release(NEW_READ);
+  await expect.poll(() => panel.exchanges().at(-1)).toEqual(["A fifth", answerTo("A fifth")]);
 
-    expect(sent).toEqual({ bottom: true, message: true });
-  });
+  expect({ sent, recorded }).toEqual({ sent: { bottom: true, message: true }, recorded: 0 });
+});
 
 it("keeps the place of the author when a result arrives after the author scrolled up", async () => {
   const panel = await openPanel({ stored: CURRENT, earlier: EARLIER, held: [NEW_READ] });
@@ -347,4 +358,28 @@ it("opens the list of `历史对话` where the author sees it, also when its rea
   await expect.poll(() => panel.view().querySelector(`[data-assistant-conversation-entry="${A}"]`) !== null).toBe(true);
 
   expect({ opened, read: panel.visible("[data-assistant-conversation-list]") }).toEqual({ opened: true, read: true });
+});
+
+// ADR 0123: a message that waits for the save shows at the click, and its send after the save does not go to the
+// bottom again.
+it("shows a message that waits for the save at the bottom at the click, and keeps the place that the author took "
+  + "during the wait, at the send, at the store, and when the result arrives", async () => {
+  const challenge = "POST /anti-forgery-challenges";
+  const panel = await openPanel({ stored: CURRENT, earlier: EARLIER, held: [challenge, NEW_READ], saving: true });
+  await expect.poll(panel.exchanges).toEqual(shownExchanges([...EARLIER, CURRENT]));
+  await panel.send("A fifth");
+  await expect.poll(() => panel.exchanges().at(-1)).toEqual(["A fifth"]);
+  const held = { bottom: panel.atBottom(), message: panel.visible("[data-assistant-current-run] .assistant-author-message") };
+  await panel.scroll(0);
+  await panel.saved();
+  await expect.poll(() => panel.reached(challenge)).toBe(true);
+  const sent = panel.view().scrollTop;
+  panel.release(challenge);
+  await expect.poll(() => panel.reached(NEW_READ)).toBe(true);
+  const recorded = panel.view().scrollTop;
+  panel.release(NEW_READ);
+  await expect.poll(() => panel.exchanges().at(-1)).toEqual(["A fifth", answerTo("A fifth")]);
+
+  expect({ held, sent, recorded, answered: panel.view().scrollTop }).toEqual({ held: { bottom: true, message: true },
+    sent: 0, recorded: 0, answered: 0 });
 });

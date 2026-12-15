@@ -5,6 +5,7 @@ import agentRunFixture from "../../../../generated/golden-wire/storyos-public-re
 import assistanceFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-project-assistance.json";
 import challengeFixture from "../../../../generated/golden-wire/storyos-public-release-1/create-project-command-challenge.json";
 import createFixture from "../../../../generated/golden-wire/storyos-public-release-1/create-agent-run.json";
+import listFixture from "../../../../generated/golden-wire/storyos-public-release-1/list-project-conversations.json";
 import skillsFixture from "../../../../generated/golden-wire/storyos-public-release-1/list-skills.json";
 import sourcesFixture from "../../../../generated/golden-wire/storyos-public-release-1/list-research-sources.json";
 import steerFixture from "../../../../generated/golden-wire/storyos-public-release-1/steer-agent-run.json";
@@ -70,9 +71,18 @@ afterEach(async () => {
  * progress, and `create` gives the answer of each createAgentRun in order (the default admits the Run).
  */
 async function openPanel(setup: { skills?: SkillCatalogEntry[] | "failed"; claimed?: boolean; holdCreate?: boolean;
-  create?: Array<"unavailable" | "refused">; uses?: SkillUseInspect[]; saving?: boolean; holdChallenge?: boolean } = {}) {
-  // With `saving`, the automatic save of the editor is in progress until `saved`.
+  create?: Array<"unavailable" | "refused">; uses?: SkillUseInspect[]; saving?: boolean; holdChallenge?: boolean;
+  conversation?: "held" | "failed"; settled?: boolean } = {}) {
+  // With `saving`, the automatic save of the editor is in progress until `saved` or `saveFailed`.
   let saving = setup.saving === true;
+  let saveFailed = false;
+  // With `settled`, the browser session has a settled Run, so `新对话` is open.
+  if (setup.settled === true) {
+    seedProseRequest({
+      scope, message: "Help with this passage.", chapterId: CHAPTER,
+      correlationId: "018f0000-0000-7001-8000-000000000c88", idempotencyKey: "018f0000-0000-7001-8000-000000000c89",
+      snapshotId: "018f0000-0000-7001-8000-000000000c8a", runId: RUNS[1], conversationId: CONVERSATION });
+  }
   if (setup.claimed === true) {
     seedProseRequest({
       scope, message: "Help with this passage.", chapterId: CHAPTER,
@@ -90,6 +100,9 @@ async function openPanel(setup: { skills?: SkillCatalogEntry[] | "failed"; claim
   const held = setup.holdCreate === true || setup.holdChallenge === true
     ? new Promise<void>((resolve) => { release = resolve; }) : undefined;
   let challenges = 0;
+  // `conversation` makes the read of the Conversation `CONVERSATION` fail, at once or after `answerConversation`.
+  let answerConversation = () => {};
+  const conversationHeld = new Promise<void>((resolve) => { answerConversation = resolve; });
   const advisory = { kind: "advisory", decision_id: "018f0000-0000-7001-8000-000000000c87", selected: true,
     text: RESULT, continuation: { kind: "absent" } };
   // Each request that the fake does not serve. The cleanup asserts that it stays empty.
@@ -109,6 +122,13 @@ async function openPanel(setup: { skills?: SkillCatalogEntry[] | "failed"; claim
       skillReads += 1;
       return setup.skills === "failed" ? jsonResponse({ code: "service_unavailable" }, 503)
         : jsonResponse({ ...skillsFixture, project_scope: scope, skills: setup.skills ?? [DIALOGUE, COMMS] });
+    }
+    if (setup.conversation !== undefined && route === `GET ${project}/conversations`) return jsonResponse({
+      ...listFixture, project_scope: scope, conversations: [{ ...listFixture.conversations[0]!,
+        conversation_id: CONVERSATION }] });
+    if (setup.conversation !== undefined && route === `GET ${project}/conversations/${CONVERSATION}`) {
+      if (setup.conversation === "held") await conversationHeld;
+      return jsonResponse({ schema_id: "storyos.problem.v1", code: "project_store_unavailable", message: "No." }, 503);
     }
     if (route === `GET ${project}/manuscript/tree`) return jsonResponse({ ...treeFixture, project_scope: scope,
       snapshot: { ...treeFixture.snapshot, project_scope: scope } });
@@ -150,13 +170,14 @@ async function openPanel(setup: { skills?: SkillCatalogEntry[] | "failed"; claim
   const panelHost = openPanelHost();
   const host = panelHost.host;
   // The panel is ready when it shows the availability and read the Skills, and shows a stored Run in progress.
-  const render = () => act(async () => {
-    panelHost.root.render(createElement(WritingAssistantPanel, {
+  // A test element around the panel shows the save state, so that a test sees the commit of a render.
+  const element = () => createElement("div", { "data-test-saving": String(saving) },
+    createElement(WritingAssistantPanel, {
       collapsed: false,
-      context: { scope, chapterId: CHAPTER, canSubmit: !saving, waitsForSave: saving, baseUrl: location.origin, fetchImpl,
-        cryptoImpl: crypto },
+      context: { scope, chapterId: CHAPTER, canSubmit: !saving && !saveFailed, waitsForSave: saving,
+        baseUrl: location.origin, fetchImpl, cryptoImpl: crypto },
     }));
-  });
+  const render = () => act(async () => { panelHost.root.render(element()); });
   const mount = async () => {
     const reads = skillReads;
     await render();
@@ -174,6 +195,7 @@ async function openPanel(setup: { skills?: SkillCatalogEntry[] | "failed"; claim
   const panel = {
     posts,
     release: () => release(),
+    answerConversation: () => act(async () => { answerConversation(); }),
     skillReads: () => skillReads,
     assistanceReads: () => assistanceReads,
     /**
@@ -217,6 +239,36 @@ async function openPanel(setup: { skills?: SkillCatalogEntry[] | "failed"; claim
       saving = false;
       await render();
     },
+    /**
+     * The automatic save ends with no problem in a render outside `act`, as on a page. `afterCommit` runs when React
+     * committed that render, before its passive effects, which React runs in a later task.
+     */
+    savedBeforeEffects: async (afterCommit: () => void) => {
+      const committed = new Promise<void>((resolve) => {
+        const observer = new MutationObserver(() => {
+          observer.disconnect();
+          afterCommit();
+          resolve();
+        });
+        observer.observe(host, { attributes: true, subtree: true, attributeFilter: ["data-test-saving"] });
+      });
+      saving = false;
+      panelHost.root.render(element());
+      await committed;
+      await act(async () => {});
+    },
+    /** The automatic save ends in a problem, so no message can go. */
+    saveFailed: async () => {
+      saving = false;
+      saveFailed = true;
+      await render();
+    },
+    /** The author message and the status line of the current exchange, and `data-assistant-dispatch`. */
+    exchange: () => ({
+      message: host.querySelector("[data-assistant-current-run] .assistant-author-message")?.textContent ?? null,
+      processing: host.querySelector("[data-assistant-current-run] [data-assistant-run-status]") !== null,
+      dispatch: host.querySelector("[data-writing-assistant]")!.getAttribute("data-assistant-dispatch"),
+    }),
     sendDisabled: () => host.querySelector<HTMLButtonElement>("button.send-button")!.disabled,
     /** A reload keeps `sessionStorage` and starts a new page. */
     reload: async () => {
@@ -466,9 +518,11 @@ it("does not send and adds no line at Enter while the earlier message waits for 
   await panel.press("{Enter}");
   const pressed = panel.view().text;
   panel.release();
+  await expect.poll(panel.results).toEqual([RESULT]);
 
-  await expect.poll(() => panel.view().text).toBe("");
-  expect({ pressed, creates: creates(panel.posts) }).toEqual({ pressed: "First", creates: [["First", null]] });
+  // The input is empty from the click (ADR 0123), and Enter adds no line.
+  expect({ pressed, text: panel.view().text, creates: creates(panel.posts) }).toEqual({ pressed: "", text: "",
+    creates: [["First", null]] });
 });
 
 it("does not pause a Run in progress and adds no line at Enter in an empty field", async () => {
@@ -628,20 +682,50 @@ it("names the Skills of a turn after its outcome sentence as plain text, and its
   });
 
 // #1994: a message sent during the automatic save waits for that save.
-it("sends a message that waited for the save, and keeps a white-space edit of the wait in the field", async () => {
+// ADR 0123: the message shows at the click, and the save does not change `data-assistant-dispatch`.
+it("shows a message that waits for the save at the click, sends it after the save, and keeps the text that the "
+  + "author typed during the wait", async () => {
   const panel = await openPanel({ saving: true });
+  addReference();
+  await panel.type("$");
+  await panel.key("Enter");
   await panel.type("Help.");
   await panel.press("{Enter}");
-  await panel.press("{Shift>}{Enter}{/Shift}");
-  const waiting = [panel.view().text, panel.posts.length];
+  await panel.type("More.");
+  const view = panel.view();
+  const waiting = { text: view.text, chips: view.chips, references: view.references, current: view.current,
+    exchange: panel.exchange(), posts: panel.posts.length };
   await panel.saved();
-  // The send button is available again after the admission and the first Run read.
-  await expect.poll(() => [creates(panel.posts), panel.sendDisabled()]).toEqual([[["Help.", null]], false]);
+  await expect.poll(() => creates(panel.posts)).toEqual([["Help.", [DIALOGUE.reference]]]);
+  await expect.poll(panel.results).toEqual([RESULT]);
 
-  expect({ waiting, text: panel.view().text }).toEqual({ waiting: ["Help.\n", 0], text: "Help.\n" });
+  expect({ waiting, text: panel.view().text, references: panel.view().references }).toEqual({
+    waiting: { text: "More.", chips: [], references: 0, current: [REFERENCE_LABEL, "$dialogue-style-guide"],
+      exchange: { message: "Help.", processing: true, dispatch: "idle" }, posts: 0 },
+    text: "More.", references: 0 });
 });
 
-it("selects no Skill while a message waits for the save or goes to the Server, and clears its Skills at the admission",
+it("gives the message, its references, and its Skills back with no sentence when the save of the wait fails",
+  async () => {
+    const panel = await openPanel({ saving: true });
+    addReference();
+    await panel.type("$");
+    await panel.key("Enter");
+    await panel.type("Help.");
+    await panel.press("{Enter}");
+    const waiting = { text: panel.view().text, exchange: panel.exchange() };
+    await panel.saveFailed();
+    const view = panel.view();
+
+    expect({ waiting, ended: { text: view.text, chips: view.chips, references: view.references, current: view.current,
+      status: view.status }, posts: panel.posts.length }).toEqual({
+      waiting: { text: "", exchange: { message: "Help.", processing: true, dispatch: "idle" } },
+      ended: { text: "Help.", chips: [["dialogue-style-guide", "移除技能"]], references: 1, current: null,
+        status: null },
+      posts: 0 });
+  });
+
+it("selects no Skill while a message waits for the save or goes to the Server, and takes its Skills at the click",
   async () => {
     const panel = await openPanel({ saving: true, holdChallenge: true });
     await panel.type("Help $dia");
@@ -660,5 +744,55 @@ it("selects no Skill while a message waits for the save or goes to the Server, a
       .toEqual([[["Help now.", [DIALOGUE.reference]]], false]);
 
     expect({ waiting, admitting, chips: panel.view().chips, text: panel.view().text }).toEqual({
-      waiting: { picker: null, posts: 0 }, admitting: null, chips: [], text: "Help now. $ $" });
+      waiting: { picker: null, posts: 0 }, admitting: null, chips: [], text: " $ $" });
+  });
+
+// ADR 0123: the open removes the shown exchange of a message that waits for the save, so the message goes back at once.
+it.each([["while the Conversation read waits", "held"], ["when the open fails", "failed"]] as const)(
+  "gives the message, its references, and its Skills back at the open of an earlier Conversation %s while the "
+  + "message waits for the save", async (_, conversation) => {
+    const panel = await openPanel({ saving: true, conversation });
+    addReference();
+    await panel.type("$");
+    await panel.key("Enter");
+    await panel.type("Help.");
+    await panel.press("{Enter}");
+    const waiting = { text: panel.view().text, message: panel.exchange().message };
+    await panel.click("[data-assistant-conversation-history]");
+    await expect.poll(() => document.querySelector("[data-assistant-conversation-entry]")).not.toBeNull();
+    await panel.click("[data-assistant-conversation-entry]");
+    if (conversation === "failed") await expect.poll(() => panel.view().status).toBe("无法打开这段对话，请稍后再试。");
+    const view = panel.view();
+    const opened = { text: view.text, chips: view.chips, references: view.references, current: view.current };
+    if (conversation === "held") await panel.answerConversation();
+    await panel.saved();
+    await expect.poll(() => panel.sendDisabled()).toBe(false);
+
+    expect({ waiting, opened, text: panel.view().text, posts: panel.posts.length }).toEqual({
+      waiting: { text: "", message: "Help." },
+      opened: { text: "Help.", chips: [["dialogue-style-guide", "移除技能"]], references: 1, current: null },
+      text: "Help.", posts: 0 });
+  });
+
+// The order of fix 1 of the cross review: the save render commits, and the author clicks `新对话` before the passive
+// effects of that render run. The message went back, so the effect of that render with its old wait sends nothing.
+it("sends nothing when the author clicks 新对话 after the commit of the end of the save and before its effects",
+  async () => {
+    const panel = await openPanel({ saving: true, settled: true });
+    await expect.poll(panel.results).toEqual([RESULT]);
+    await panel.type("$");
+    await panel.key("Enter");
+    await panel.type("Help.");
+    await panel.press("{Enter}");
+    const waiting = { text: panel.view().text, message: panel.exchange().message };
+
+    await panel.savedBeforeEffects(() => {
+      document.querySelector<HTMLButtonElement>("[data-assistant-new-conversation]")!.click();
+    });
+    await expect.poll(() => panel.sendDisabled()).toBe(false);
+    await new Promise((resolve) => { setTimeout(resolve, 50); });
+
+    expect({ waiting, text: panel.view().text, chips: panel.view().chips, current: panel.view().current,
+      posts: panel.posts.length }).toEqual({ waiting: { text: "", message: "Help." }, text: "Help.",
+      chips: [["dialogue-style-guide", "移除技能"]], current: null, posts: 0 });
   });
