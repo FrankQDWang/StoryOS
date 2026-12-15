@@ -18,6 +18,90 @@ use crate::shared_tests::project_archive_build::{export_command, zip_store_files
 const USER: &str = "018f0000-0000-7001-8000-000000000001";
 const PROJECT: &str = "018f0000-0000-7001-8000-000000000002";
 const RECONFIRMATION_PATH: &str = "canonical/author_command_admission_reconfirmations.json";
+/// The entry paths of a Project Export Archive on `main` at `e42951e4`, in archive order.
+const ENTRY_PATHS: [&str; 81] = [
+    "canonical/acceptance_receipts.json",
+    "canonical/acceptance_refusals.json",
+    "canonical/active_context_compactions.json",
+    "canonical/agent_run_events.json",
+    "canonical/agent_run_skill_catalog_entries.json",
+    "canonical/agent_runs.json",
+    "canonical/author_action_entries.json",
+    "canonical/author_command_admission_outcome_unknown_observations.json",
+    "canonical/author_command_admission_reconfirmations.json",
+    "canonical/author_command_admission_settlements.json",
+    "canonical/author_command_admissions.json",
+    "canonical/authoritative_commits.json",
+    "canonical/authoritative_heads.json",
+    "canonical/authoritative_payloads.json",
+    "canonical/authoritative_revision_envelopes.json",
+    "canonical/authoritative_revisions.json",
+    "canonical/authority_history_floors.json",
+    "canonical/chapter_removal_decisions.json",
+    "canonical/command_idempotency.json",
+    "canonical/context_assembly_manifests.json",
+    "canonical/context_reference_recoveries.json",
+    "canonical/conversation_memory_settings.json",
+    "canonical/domain_receipts.json",
+    "canonical/editor_session_base_snapshots.json",
+    "canonical/editor_sessions.json",
+    "canonical/external_contract_compatibility_decisions.json",
+    "canonical/human_readable_manuscript_export_operations.json",
+    "canonical/human_readable_manuscript_exports.json",
+    "canonical/intent_passes.json",
+    "canonical/manuscript_blocks.json",
+    "canonical/manuscript_objects.json",
+    "canonical/manuscript_revision_members.json",
+    "canonical/memory_captures.json",
+    "canonical/memory_consolidation_passes.json",
+    "canonical/memory_entry_reads.json",
+    "canonical/memory_entry_versions.json",
+    "canonical/memory_observations.json",
+    "canonical/memory_work_schedules.json",
+    "canonical/model_attempts.json",
+    "canonical/operation_requirements.json",
+    "canonical/processing_destination_identities.json",
+    "canonical/processing_destination_identity_evidence_revisions.json",
+    "canonical/project_activity_event_payloads.json",
+    "canonical/project_activity_events.json",
+    "canonical/project_agents.json",
+    "canonical/project_conversations.json",
+    "canonical/project_destination_grants.json",
+    "canonical/project_export_operations.json",
+    "canonical/project_external_use_binding_revisions.json",
+    "canonical/project_instruction_revisions.json",
+    "canonical/project_memory_heads.json",
+    "canonical/project_policy_revisions.json",
+    "canonical/project_snapshots.json",
+    "canonical/projects.json",
+    "canonical/proposal_generation_heads.json",
+    "canonical/proposal_generations.json",
+    "canonical/proposal_heads.json",
+    "canonical/proposal_operation_reopenings.json",
+    "canonical/proposal_operation_resolutions.json",
+    "canonical/proposal_operations.json",
+    "canonical/proposal_rejection_receipts.json",
+    "canonical/proposal_replans.json",
+    "canonical/proposal_revisions.json",
+    "canonical/proposal_stream_events.json",
+    "canonical/proposal_validation_conditions.json",
+    "canonical/proposal_withdrawal_reopenings.json",
+    "canonical/proposal_withdrawals.json",
+    "canonical/proposals.json",
+    "canonical/replay_floors.json",
+    "canonical/replay_generations.json",
+    "canonical/research_artifacts.json",
+    "canonical/scope_counters.json",
+    "canonical/skill_package_snapshot_files.json",
+    "canonical/skill_package_snapshots.json",
+    "canonical/source_gaps.json",
+    "canonical/source_snapshots.json",
+    "canonical/subrun_requests.json",
+    "canonical/tool_calls.json",
+    "canonical/undo_acceptance_receipts.json",
+    "canonical/validation_receipts.json",
+    "canonical/volume_removal_decisions.json",
+];
 
 #[tokio::test]
 #[ignore = "run through scripts/verify-project-scope.sh"]
@@ -212,10 +296,7 @@ async fn project_export_packs_and_reloads_requires_reconfirmation() {
     };
     let files = zip_store_files(&zip_bytes);
     let paths: Vec<&str> = files.iter().map(|(path, _)| path.as_str()).collect();
-    assert!(
-        !paths.iter().any(|path| path.contains("challenge")),
-        "challenge secrets must stay out of the archive: {paths:?}"
-    );
+    assert_eq!(paths, ENTRY_PATHS);
     let packed = files
         .iter()
         .find(|(path, _)| path == RECONFIRMATION_PATH)
