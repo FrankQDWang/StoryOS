@@ -89,7 +89,7 @@ it.each([
     await page.end(() => change.applied());
     await page.fail(page.start());
   } },
-  { name: "an end after the answer, with no tree read", end: (page: Page, change: TreeChangeEnd) =>
+  { name: "an end after the answer with no read", end: (page: Page, change: TreeChangeEnd) =>
     page.end(() => { change.applied(); change.end(); }) },
 ])("lets the next change go after $name, and shows the change until the next tree read", async ({ end }) => {
   const page = await record();
