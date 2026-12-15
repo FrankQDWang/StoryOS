@@ -39,8 +39,11 @@ export interface ProjectAnswer {
   command: ProjectCommand;
   kind: "authoritative_applied" | "no_effect" | "conflicted";
   title: string;
-  /** The new revision of an applied answer. */
-  revision?: string;
+  /**
+   * The revision at which the Project has `title`: the new revision of an applied answer, and the sent revision of a
+   * no-effect answer, because the Server compares the revision first.
+   */
+  revision: string;
   archived?: boolean;
 }
 
@@ -86,7 +89,8 @@ export function useProjectChanges(options: {
       ...(archived === undefined ? {} : { archived }) })
       .then(({ effect }) => {
         if (effect.kind === "conflicted") fail(PROJECT_CHANGED_SENTENCE);
-        options.onAnswer({ projectId, command, kind: effect.kind, title, ...(archived === undefined ? {} : { archived }),
+        options.onAnswer({ projectId, command, kind: effect.kind, title, revision,
+          ...(archived === undefined ? {} : { archived }),
           ...(effect.kind === "authoritative_applied" ? { title: effect.title, revision: effect.revision } : {}) });
       })
       .catch((error: unknown) => {
@@ -104,8 +108,9 @@ export function useProjectChanges(options: {
         revision: target.revision,
         archived: request?.archived ?? target.archived,
         waits: request !== undefined,
-        // The sentence of an archive or a restore goes when a later read shows the asked section.
-        failure: failure?.archived !== undefined && failure.archived === target.archived ? undefined : failure,
+        // The sentence goes when a later read shows the asked section or the typed title: the Server applied it.
+        failure: failure?.archived !== undefined && failure.archived === target.archived ? undefined
+          : failure?.typed !== undefined && failure.typed.trim() === target.title ? undefined : failure,
         rename: (typed) => {
           const title = typed.trim();
           if (title) send("rename", target, title, typed);

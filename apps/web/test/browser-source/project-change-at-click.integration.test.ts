@@ -24,12 +24,15 @@ const UNCONFIRMED = "重命名未确认，标题已保留。请按 Enter 重试�
 const UPDATE_ROUTE = "/api/v1/projects/{project_id}";
 const NOT_FOUND = { schema_id: "storyos.problem.v1", code: "resource_unavailable", message: "Not found." };
 
-type End = "applied" | "no effect" | "conflicted" | "failure" | "no answer" | "historical";
+// "applied" ends as the Server decides: the revision first, then the title. "lost" is an applied command whose answer
+// does not arrive.
+type End = "applied" | "lost" | "conflicted" | "failure" | "no answer" | "historical";
+type Answer = Exclude<End, "applied" | "lost"> | "authoritative_applied" | "no effect";
 type Input = { title: string; archived?: boolean; expected_project_revision: string };
 type Body = Record<string, unknown>;
 
 /** The answer of the Server to an Update Project that ends with `end`. `title` is the Project title after it. */
-function answer(id: string, end: End, title: string, revision: number, open: unknown): Response {
+function answer(id: string, end: Answer, title: string, revision: number, open: unknown): Response {
   if (end === "historical") return historicalProblem("The original acknowledgement cannot be recovered.");
   if (end === "failure") {
     return jsonResponse({ schema_id: "storyos.problem.v1", code: "project_store_unavailable",
@@ -40,7 +43,7 @@ function answer(id: string, end: End, title: string, revision: number, open: unk
   const effect = end === "conflicted" ? { kind: "conflicted", reason: "stale_project_revision" }
     : end === "no effect" ? { kind: "no_effect", reason: "title_unchanged" }
     : { ...updateProjectFixture.effect, title, revision: String(revision) };
-  const result = { conflicted: "conflicted", "no effect": "no_effect", applied: "authoritative_applied" }[end];
+  const result = { conflicted: "conflicted", "no effect": "no_effect", authoritative_applied: "authoritative_applied" }[end];
   return jsonResponse({ ...updateProjectFixture, project_scope: scope,
     receipt: { ...updateProjectFixture.receipt, project_scope: scope, result },
     project: { project_id: id, title, open }, effect });
@@ -73,14 +76,26 @@ function recorder() {
   };
 }
 
-/** The Challenges of Update Project. Each one waits until `next` or `release`. */
+/**
+ * The Challenges of Update Project. Each one waits until `next` or `release`. After `holdAnswers`, each answer of
+ * Update Project waits until `nextAnswer`.
+ */
 function gates() {
   const waits: (() => void)[] = [];
+  const answers: (() => void)[] = [];
   let holding = true;
+  let holdingAnswers = false;
   return {
     held: () => waits.length,
+    heldAnswers: () => answers.length,
+    holdAnswers: () => { holdingAnswers = true; },
+    nextAnswer: () => { answers.shift()?.(); },
+    async answered() { if (holdingAnswers) await new Promise<void>((go) => { answers.push(go); }); },
     next: () => { waits.shift()?.(); },
-    release: () => { holding = false; waits.splice(0).forEach((go) => { go(); }); },
+    release: () => {
+      holding = false; holdingAnswers = false;
+      [...waits.splice(0), ...answers.splice(0)].forEach((go) => { go(); });
+    },
     async pass(init: RequestInit | undefined) {
       const body = JSON.parse(String(init?.body)) as Body;
       if (holding && body.route_template === UPDATE_ROUTE) await new Promise<void>((go) => { waits.push(go); });
@@ -93,6 +108,27 @@ let cleanup: (() => Promise<void>) | undefined;
 // A command that fails keeps its keys in the module for a new Enter, so each test has its own revisions.
 let revisions = 100;
 afterEach(async () => { await cleanup?.(); cleanup = undefined; });
+
+// The end of each Update Project by its idempotency key: the Server gives the same end to a second try.
+const ends = new Map<string, Answer>();
+
+/** The end of an Update Project of `given` on `server`, as the Server decides it for "applied" and "lost". */
+function settled(end: End, init: RequestInit | undefined, server: { title: string; revision: number; archived?: boolean }): Answer {
+  const key = requestHeaders(init).get("idempotency-key") ?? "";
+  const ended = ends.get(key) ?? decide(end, (JSON.parse(String(init?.body)) as { update_project_input: Input })
+    .update_project_input, server);
+  ends.set(key, ended);
+  return ended;
+}
+
+function decide(end: End, given: Input, server: { title: string; revision: number; archived?: boolean }): Answer {
+  if (end !== "applied" && end !== "lost") return end;
+  if (given.expected_project_revision !== String(server.revision)) return "conflicted";
+  const archived = given.archived ?? server.archived;
+  if (given.title === server.title && archived === server.archived) return "no effect";
+  Object.assign(server, { title: given.title, revision: server.revision + 1, archived });
+  return end === "lost" ? "no answer" : "authoritative_applied";
+}
 
 /**
  * The home page with First and Second Novel in the list, and Old Novel archived. Each Update Project of the Project
@@ -129,14 +165,9 @@ async function home(end: End | ((id: string) => End) = "applied") {
       return gate.pass(init);
     }
     if (id !== undefined && method === "PATCH" && path === `/api/v1/projects/${id}`) {
-      const given = (JSON.parse(String(init?.body)) as { update_project_input: Input }).update_project_input;
-      const ended = endOf(id);
-      if (ended === "applied") {
-        Object.assign(row(id), { title: given.title, archived: given.archived ?? row(id).archived,
-          revision: row(id).revision + 1 });
-      }
-      return answer(id, ended, ended === "applied" || ended === "no effect" ? given.title : row(id).title,
-        row(id).revision, { kind: "empty" });
+      const ended = settled(endOf(id), init, row(id));
+      await gate.answered();
+      return answer(id, ended, row(id).title, row(id).revision, { kind: "empty" });
     }
     unexpected.push(`${method} ${path}`);
     throw new Error(`unexpected request: ${method} ${path}`);
@@ -314,16 +345,6 @@ it("removes the sentence of a failed archive when a later list read shows the Pr
     summary: "已归档（2）" });
 });
 
-it("keeps the sent title of a rename that the Server answers with no effect", async () => {
-  const page = await home("no effect");
-  await rename(page.root, FIRST, "New");
-  await expect.poll(page.held).toBe(1);
-  page.release();
-  await nothingWaits(page.root);
-  expect({ listed: page.page().listed, seen: page.seen })
-    .toEqual({ listed: ["New", "Second Novel"], seen: ["First Novel", "New"] });
-});
-
 it.each([{ focus: "nowhere", focused: true }, { focus: "in another input", focused: false }])(
   "gives the focus to the input of a failed rename only when the focus is nowhere: $focus", async ({ focus, focused }) => {
     const page = await home("failure");
@@ -434,10 +455,9 @@ async function opened(start: "workspace" | "Empty Project view", end: End = "app
     }
     if (name === `POST ${API}/anti-forgery-challenges`) return gate.pass(init);
     if (name === `PATCH ${API}`) {
-      const given = (JSON.parse(String(init?.body)) as { update_project_input: Input }).update_project_input;
-      if (end === "applied") Object.assign(project, { title: given.title, revision: project.revision + 1 });
-      return answer(PROJECT, end, end === "applied" || end === "no effect" ? given.title : project.title,
-        project.revision, open());
+      const ended = settled(end, init, project);
+      await gate.answered();
+      return answer(PROJECT, ended, project.title, project.revision, open());
     }
     if (panels.includes(name)) return jsonResponse(NOT_FOUND, 404);
     if (name === `GET ${API}/chapters/${CHAPTER}/open-proposals`) {
@@ -490,7 +510,7 @@ async function opened(start: "workspace" | "Empty Project view", end: End = "app
   };
   await ready(start);
   sent.splice(0);
-  return { root, ready, sent, ...gate,
+  return { root, ready, sent, project, ...gate,
     commands: () => sent.filter((entry) => entry.startsWith("PATCH")),
     shown: () => ({ heading: root.querySelector(".project-heading h1")?.textContent, tab: document.title,
       input: root.querySelector<HTMLInputElement>("form[data-rename] input")?.value,
@@ -513,7 +533,9 @@ it.each(PLACES)("shows a rename in the heading and the tab title of the $place a
 });
 
 it.each(PLACES)("keeps the sent title of a rename in the $place that the Server answers with no effect", async ({ place, tab }) => {
-  const view = await opened(place, "no effect");
+  const view = await opened(place);
+  // The page took the title and the revision from two reads: the Server has the title New at the shown revision.
+  view.project.title = "New";
   await rename(view.root, PROJECT, "New");
   await expect.poll(view.held).toBe(1);
   view.release();
@@ -591,3 +613,88 @@ it.each(PLACES.flatMap(({ place }) => (["applied", "failure"] as const).map((end
     expect([during, answered, view.commands()[1]!.includes(`"expected_project_revision":"${revision + 1}"`)])
       .toEqual([shownTitle(other.tab("New"), "New"), shownTitle(other.tab("New"), "New"), true]);
   });
+
+it("takes no answer of a rename with no effect into the list, so a waiting list read shows", async () => {
+  const page = await home();
+  // The list read after an archive of Second Novel waits. Before it, another tab renamed Old Novel.
+  page.holdLists(1);
+  page.row(OLD).title = "Old Novel 2";
+  await menu(page.root, SECOND, "[data-archive-project]");
+  await expect.poll(page.held).toBe(1);
+  page.next();
+  await expect.poll(page.lists).toBe(2);
+  await rename(page.root, FIRST, "First Novel");
+  await expect.poll(page.held).toBe(1);
+  page.release();
+  await nothingWaits(page.root);
+  page.nextList();
+  await expect.poll(() => page.page().archived).toEqual(["Second Novel", "Old Novel 2"]);
+  expect({ listed: page.page().listed, lists: page.lists() }).toEqual({ listed: ["First Novel"], lists: 2 });
+});
+
+it("keeps a row of a later revision when the applied answer of a rename arrives after it", async () => {
+  const page = await home();
+  page.holdAnswers();
+  await rename(page.root, FIRST, "New");
+  await expect.poll(page.held).toBe(1);
+  page.next();
+  await expect.poll(page.heldAnswers).toBe(1);
+  // The Server applied the rename. Then another tab renamed the Project again, and a list read after an archive of
+  // Second Novel shows it.
+  Object.assign(page.row(FIRST), { title: "Other", revision: page.row(FIRST).revision + 1 });
+  page.row(OLD).title = "Old Novel 2";
+  await menu(page.root, SECOND, "[data-archive-project]");
+  await expect.poll(page.held).toBe(1);
+  page.next();
+  await expect.poll(page.heldAnswers).toBe(2);
+  page.nextAnswer();
+  await expect.poll(() => page.page().archived).toEqual(["Second Novel", "Old Novel 2"]);
+  // The answer of the rename arrives, and the list read after it waits.
+  page.holdLists(1);
+  page.nextAnswer();
+  await nothingWaits(page.root);
+  await expect.poll(page.lists).toBe(3);
+  expect({ listed: page.page().listed, seen: page.seen })
+    .toEqual({ listed: ["Other"], seen: ["First Novel", "New", "Other"] });
+});
+
+it("does not show the title of a late no-effect answer over a later title of the open Project", async () => {
+  const view = await opened("workspace");
+  view.holdAnswers();
+  await rename(view.root, PROJECT, "Project A");
+  await expect.poll(view.held).toBe(1);
+  view.next();
+  await expect.poll(view.heldAnswers).toBe(1);
+  // The Server found the title unchanged. Then another tab renamed the Project, and the open after a delete of the
+  // Chapter takes that title.
+  Object.assign(view.project, { title: "C", revision: view.project.revision + 1 });
+  await changeView(view, "workspace");
+  view.nextAnswer();
+  await nothingWaits(view.root);
+  expect(view.shown()).toEqual(shownTitle("C", "C"));
+});
+
+it("removes the sentence of a failed rename when a later list read shows the typed title", async () => {
+  const page = await home((id) => id === FIRST ? "lost" : "applied");
+  await rename(page.root, FIRST, "  New  ");
+  await expect.poll(page.held).toBe(1);
+  page.next();
+  await expect.poll(() => page.page().sentence).toBe(UNCONFIRMED);
+  // The Server applied the rename, and the list read after an archive of Second Novel shows it.
+  await menu(page.root, SECOND, "[data-archive-project]");
+  page.release();
+  await expect.poll(() => page.page().listed).toEqual(["New"]);
+  expect(page.page()).toEqual({ ...BEFORE, listed: ["New"], archived: ["Second Novel", "Old Novel"],
+    summary: "已归档（2）" });
+});
+
+it("keeps the form open with a blank title, and sends nothing", async () => {
+  const page = await home();
+  await rename(page.root, FIRST, "   ");
+  // An archive of Second Novel after it gives a later request to wait for.
+  await menu(page.root, SECOND, "[data-archive-project]");
+  page.release();
+  await expect.poll(page.lists).toBe(2);
+  expect({ input: page.page().input, commands: page.sent.filter((entry) => entry.includes(FIRST)) })
+    .toEqual({ input: "   ", commands: [] });
+});

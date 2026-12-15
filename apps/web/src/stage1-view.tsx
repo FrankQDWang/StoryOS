@@ -1433,7 +1433,8 @@ function RenameProjectForm({ change, workspace = false, projectId, onDelete }: {
   const { failure } = change;
   const busy = change.revision === undefined || change.waits;
   const submit = (typed: string) => {
-    if (cancelled.current || change.waits) return;
+    // A blank title keeps the form open and sends nothing.
+    if (cancelled.current || change.waits || !typed.trim()) return;
     // The form closes at the click, so its blur sends nothing.
     setEditing(false);
     change.rename(typed);
@@ -1729,14 +1730,16 @@ function ProtectedReadyView({
   }, [baseUrl, fetchImpl]);
   const [deleting, setDeleting] = useState<ProjectListItem>();
   const refreshLibrary = () => { readLibrary(() => {}); };
-  // A list read that started before an applied or no-effect answer shows nothing: the answer is in the shown list.
+  // An applied answer goes into the shown list when its revision is higher than the revision of the row. A list read
+  // follows it, and each list read that started before it shows nothing. A no-effect answer has nothing for the list,
+  // which has the title and the revision of one read.
   const changes = useProjectChanges({ baseUrl, fetchImpl, cryptoImpl, onAnswer: (answer) => {
-    if (answer.kind !== "conflicted") {
+    if (answer.kind === "authoritative_applied") {
       shownRead.current = lastRead.current + 1;
       const { title, revision, archived } = answer;
-      setLibrary((now) => now?.map((item) => item.project_scope.project_id !== answer.projectId ? item
-        : { ...item, title, ...(revision === undefined ? {} : { revision }), ...(archived === undefined ? {} : { archived }) })
-        ?? now);
+      setLibrary((now) => now?.map((item) => item.project_scope.project_id !== answer.projectId
+        || BigInt(item.revision) >= BigInt(revision) ? item
+        : { ...item, title, revision, ...(archived === undefined ? {} : { archived }) }) ?? now);
     }
     if (answer.command !== "rename" || answer.kind === "authoritative_applied") refreshLibrary();
   } });
@@ -1844,12 +1847,14 @@ function Stage1View({
     setCurrent(next);
   };
   // The rename of the open Project stays through each change of the view during its wait (ADR 0123). A late answer of
-  // an earlier revision, or of another Project, changes nothing. A no-effect answer confirms the sent title.
+  // an earlier revision, or of another Project, changes nothing. A no-effect answer confirms the sent title at the sent
+  // revision.
   const renames = useProjectChanges({ baseUrl, fetchImpl, cryptoImpl, onAnswer: (answer) => {
     const name = held.current;
     if (answer.kind === "conflicted" || name === undefined || name.projectId !== answer.projectId) return;
-    const revision = answer.revision ?? name.revision;
-    if (BigInt(revision) >= BigInt(name.revision)) hold({ projectId: answer.projectId, title: answer.title, revision });
+    if (BigInt(answer.revision) >= BigInt(name.revision)) {
+      hold({ projectId: answer.projectId, title: answer.title, revision: answer.revision });
+    }
   } });
   const nameOf = (open: ReturnType<typeof projectName> & object) =>
     renames.of(heldName?.projectId === open.projectId ? heldName : open);
