@@ -439,7 +439,9 @@ export function startEditorWorkspace(options: EditorWorkspaceOptions): EditorWor
       // takes over the closed tab with the newest record, as a reload of that tab (ADR 0122).
       if (!stored || !active) {
         taken = await takeOverClosedTab(database, cryptoImpl, profile.max_json_string_utf8_bytes,
-          { choose: takeOver && !stored && !choice.active, revisions: clientRevisions(profile) });
+          { choose: takeOver && !stored && !choice.active, revisions: clientRevisions(profile),
+            chapterId: project.project.open.kind === "current_chapter" ? project.project.open.current_chapter_id
+              : undefined });
         if (taken !== undefined) {
           active = taken.editor_session_id;
           loaded = true;

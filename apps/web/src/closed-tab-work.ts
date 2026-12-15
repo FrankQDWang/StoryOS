@@ -59,14 +59,25 @@ async function newestRecord(database: IDBDatabase, partitionId: string): Promise
 const newerFirst = (a: { newest: string; partitionId: string }, b: { newest: string; partitionId: string }) =>
   a.newest !== b.newest ? (a.newest < b.newest ? 1 : -1) : a.partitionId < b.partitionId ? 1 : -1;
 
+/** The options of a scan: the Current Chapter of the Project read of the load, and the revisions of this client. */
+type ScanOptions = { choose: boolean; chapterId?: string | undefined; revisions: ClientRevisions };
+
+/** The Chapter of the base of the partition, from its stored Session. */
+async function baseChapter(database: IDBDatabase, partitionId: string): Promise<unknown> {
+  const base = await requestResult(database.transaction("metadata", "readonly").objectStore("metadata")
+    .get(`active_base:${partitionId}`)) as { value?: { chapter_id?: unknown } } | undefined;
+  return base?.value?.chapter_id;
+}
+
 /**
  * Examines each partition of a closed tab one time (ADR 0122). A partition that this client can take over has the seen
- * mark, the revisions of this client, and open work. When `choose` is true, the scan gives the one with the newest
+ * mark, the revisions of this client, its base on `chapterId`, and open work. A take-over sends no Set Current Chapter,
+ * so the text of a partition on another Chapter goes to local recovery. When `choose` is true, the scan gives the one with the newest
  * record and keeps the text of each other partition in local recovery; when it is false, such partitions wait for a
  * later load. The scan sends nothing.
  */
 export async function scanClosedTabs(database: IDBDatabase, cryptoImpl: Crypto, maxJsonStringUtf8Bytes: number,
-  { choose, revisions }: { choose: boolean; revisions: ClientRevisions }): Promise<TakeOver | undefined> {
+  { choose, chapterId, revisions }: ScanOptions): Promise<TakeOver | undefined> {
   const read = database.transaction(["partitions", "metadata"], "readonly");
   const [partitions, marked, version5] = await Promise.all([
     requestResult(read.objectStore("partitions").getAll()) as Promise<JournalPartition[]>,
@@ -101,6 +112,7 @@ export async function scanClosedTabs(database: IDBDatabase, cryptoImpl: Crypto, 
       const examined = await examinePartition(database, partitionId, cryptoImpl, maxJsonStringUtf8Bytes);
       if (examined === undefined) continue;
       if (ownPartition(partitionId, revisions) && await partitionSeen(database, partitionId)
+        && chapterId !== undefined && await baseChapter(database, partitionId) === chapterId
         && (examined.authorWork || await decisionWork(database, partitionId, false))) {
         takeable.push({ partitionId, texts: examined.texts, newest: await newestRecord(database, partitionId),
           editor_session_id, journal_partition_id: partitionId });
@@ -139,7 +151,7 @@ async function writeRetained(database: IDBDatabase, found: readonly Examined[]):
  * the Session that the load opens as a reload of that tab. A failure takes none and changes no partition.
  */
 export async function takeOverClosedTab(database: IDBDatabase, cryptoImpl: Crypto, maxJsonStringUtf8Bytes: number,
-  options: { choose: boolean; revisions: ClientRevisions }): Promise<TakeOver | undefined> {
+  options: ScanOptions): Promise<TakeOver | undefined> {
   const chosen = await scanClosedTabs(database, cryptoImpl, maxJsonStringUtf8Bytes, options).catch(() => undefined);
   if (chosen === undefined || !await lockStoredEditorSession(chosen.editor_session_id)) return undefined;
   if (await canTakeOver(database, chosen.journal_partition_id, cryptoImpl, maxJsonStringUtf8Bytes).catch(() => false)) {
@@ -162,17 +174,22 @@ async function canTakeOver(database: IDBDatabase, partitionId: string, cryptoImp
 }
 
 /**
- * Tells if the next load gets the same end as `error`, the end of a take-over that did not open: an HTTP answer with a
- * status from 400 to 499 that is not 401, 403, 408, or 429, or a check of an answer or of the Journal, which the client
- * throws as a plain `Error`. Each other error is transient: another status (5xx, or a body that is not JSON, as from a
- * proxy), a request with no answer (`TypeError`), a `DOMException` (an abort, a time-out, an IndexedDB or storage
- * error), and an unknown error or no error. A wrong transient class costs one more attempt at each new tab, and a wrong
- * repeat class stops the send of the work for ever.
+ * Tells if the next load gets the same end as `error`, the end of a step of a take-over that did not open: the answer
+ * 404 with the problem `resource_unavailable` (the Server does not have the Session), or a check of an answer or of the
+ * Journal, which the client throws as a plain `Error`. The error of an HTTP answer has its status and its body text, and
+ * the problem code is the `code` of that body. Each other error is transient: another HTTP answer (a 409 or a 422 of a
+ * Challenge, a 5xx, a proxy page with no problem), a request with no answer (`TypeError`), a `DOMException` (an abort, a
+ * time-out, an IndexedDB or storage error), and an unknown error or no error. A wrong transient class costs one more
+ * attempt at each new tab, and a wrong repeat class stops the send of the work for ever.
  */
 export function endRepeats(error: unknown): boolean {
   if (error instanceof StoryOSProtocolError) {
-    const status = error.status as number | undefined;
-    return status !== undefined && status >= 400 && status < 500 && ![401, 403, 408, 429].includes(status);
+    if ((error.status as number | undefined) !== 404) return false;
+    try {
+      return (JSON.parse(error.responseBody as string) as { code?: unknown })?.code === "resource_unavailable";
+    } catch {
+      return false;
+    }
   }
   return error instanceof Error && Object.getPrototypeOf(error) === Error.prototype;
 }

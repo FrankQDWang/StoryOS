@@ -287,24 +287,27 @@ async function openProjectWorkspace(
     let reading = used?.chapter
       ?? (keepChapter || shown !== undefined && discarded !== undefined ? undefined : readCurrent());
     // A take-over that does not end ready at a step of this open ends, and the same load opens a new Session. The
-    // Server makes it on its Current Chapter (`editor_session.rs`), and a Set Current Chapter of this load can have
-    // changed that Chapter, so the load reads the Project and its Current Chapter again (ADR 0122).
+    // Server makes it on its Current Chapter (`editor_session.rs`), and another tab can have changed that Chapter, so
+    // the load reads the Project again and opens it as a load with no take-over does (ADR 0122).
     const taken = await opening.taken() !== undefined;
     const fallback = async (error: unknown): Promise<ControlledProjectState> => {
       leave = undefined;
       const next = await opening.leave(error);
+      let finishing = false;
       try {
         const now = await readSessionProject(queryOptions, projectId, "together");
         if (now === undefined) return projectUnavailable();
         const nowOpen = now.project.project.open;
-        if (nowOpen.kind !== "current_chapter") throw new Error("The Project has no Current Chapter");
+        if (nowOpen.kind !== "current_chapter") {
+          return await openProjectWorkspace({ ...options, takeOver: false }, profile, now.project, now.revision);
+        }
         const chapter = await readCurrentChapter(queryOptions, projectId, nowOpen.current_chapter_id, ownerUserId);
+        finishing = true;
         const opened = await next.finish(chapter, now.project);
         return { kind: "project-ready", profile, project: now.project, revision: now.revision,
           chapter: opened.chapter, editor: opened.editor, ...(reads === undefined ? {} : { reads }) };
-      } catch (failure) {
-        void next.abandon();
-        throw failure;
+      } finally {
+        if (!finishing) void next.abandon();
       }
     };
     if (taken) leave = fallback;
@@ -312,14 +315,14 @@ async function openProjectWorkspace(
     // not at the front. The later action of this tab wins: it sets its Chapter current again and catches up there
     // (ADR 0107).
     // With a take-over, a throw of a step from here ends in `fallback`.
-    let readOfTaken = false;
     const other = used === undefined ? await opening.otherChapter(open.current_chapter_id, shown, keepChapter)
       : undefined;
+    // A take-over sends no Set Current Chapter and opens no other Chapter: the base of a taken partition is on the
+    // Current Chapter of this Project read. A Session that tells another Chapter ends the take-over, and nothing is
+    // written.
+    if (taken && other !== undefined) return await fallback(undefined);
     const back = other === undefined || other.withoutCommand ? undefined : await setChapterBack(options, project,
-      other, discarded?.kind === "read" ? discarded.value : undefined).catch((error: unknown) => {
-      if (taken) throw error;
-      return undefined;
-    });
+      other, discarded?.kind === "read" ? discarded.value : undefined).catch(() => undefined);
     if (back !== undefined && back.later === undefined) {
       ({ project, revision } = back.read);
       reading = Promise.resolve({ kind: "read", value: back.chapter });
@@ -333,7 +336,6 @@ async function openProjectWorkspace(
         open: { kind: "current_chapter", current_chapter_id: other!.chapterId } } };
       reading = back?.later !== undefined ? Promise.resolve({ kind: "read", value: back.later })
         : settle(readCurrentChapter(queryOptions, projectId, other!.chapterId, ownerUserId));
-      readOfTaken = true;
     } else if (keepChapter && other !== undefined) {
       // The tab keeps its Chapter, so it does not open the Chapter that another tab set current.
       void opening.abandon();
@@ -343,7 +345,7 @@ async function openProjectWorkspace(
     if (chapter.kind === "failed") {
       // Only a failure of a step of the taken Session has a class. A failed read of the Current Chapter ends the load
       // also with no take-over, so it ends the take-over with no class, and nothing is written.
-      if (taken) return await fallback(readOfTaken ? chapter.error : undefined);
+      if (taken) return await fallback(undefined);
       void opening.abandon();
       throw chapter.error;
     }

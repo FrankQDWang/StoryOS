@@ -42,6 +42,7 @@ const CREATION = `POST /api/v1/projects/${PROJECT}/editor-sessions`;
 const CHALLENGE = `POST /api/v1/projects/${PROJECT}/anti-forgery-challenges`;
 const OUTCOME = `GET /api/v1/projects/${PROJECT}/manuscript/author-edit-outcomes/`;
 const SWITCH = `PUT /api/v1/projects/${PROJECT}/current-chapter`;
+const SESSION_READ = `GET /api/v1/projects/${PROJECT}/editor-sessions/${SESSION}`;
 const scenario = createBrowserScenario();
 
 const APPLIED_REVISION = "018f0000-0000-7001-8000-000000000a66";
@@ -132,6 +133,9 @@ function fakeServer(applies?: Revision | Revision[]) {
   // Each step of the fake Project is a Forward Author Action, so the Author Undo frontier is the latest position.
   const frontier = (position: number) => position > 0 ? { author_undo_frontier_sequence: String(position) } : {};
   let creations = 0;
+  // A Project whose last Chapter went has no Current Chapter.
+  const openState = () => world.current === "" ? { kind: "empty" as const }
+    : { kind: "current_chapter" as const, current_chapter_id: world.current };
   const fetchImpl: typeof fetch = async (input, init) => {
     const route = `${init?.method ?? "GET"} ${new URL(input instanceof Request ? input.url : input).pathname}`;
     requests.push(route);
@@ -150,13 +154,12 @@ function fakeServer(applies?: Revision | Revision[]) {
       return jsonResponse({ schema_id: "storyos.query.project-list.response.v1",
         correlation_id: "018f0000-0000-7001-8000-000000000013", owner_user_id: OWNER,
         projects: [{ project_scope: { owner_user_id: OWNER, project_id: PROJECT }, title: "Project A", revision: "1",
-          open: { kind: "current_chapter", current_chapter_id: world.current } }] });
+          open: openState() }] });
     }
     if (route === PROJECT_READ) {
       await gates.project;
       hooks.beforeProjectRead.shift()?.();
-      return jsonResponse({ ...scenario.project, project: { ...scenario.project.project,
-        open: { kind: "current_chapter", current_chapter_id: world.current } } });
+      return jsonResponse({ ...scenario.project, project: { ...scenario.project.project, open: openState() } });
     }
     if (route === `GET ${project}/chapters/${CHAPTER_B}`) {
       return jsonResponse({ ...scenario.chapter, project_activity_position: String(world.position),
@@ -869,7 +872,7 @@ it("sets its Chapter current again at a load and keeps its unsent text after a s
   const journal = await requestResult(indexedDB.open(scenario.journalName)) as IDBDatabase;
   // A scan of a client of another limit profile cannot take the partition over, so it keeps the text (ADR 0122).
   await scanClosedTabs(journal, crypto, RELEASE_1_PROTOCOL_PROFILE.max_json_string_utf8_bytes, { choose: true,
-    revisions: { ...clientRevisions(RELEASE_1_PROTOCOL_PROFILE), limit_profile_revision: "another" } });
+    chapterId: CHAPTER, revisions: { ...clientRevisions(RELEASE_1_PROTOCOL_PROFILE), limit_profile_revision: "another" } });
   const scanned = (await requestResult(journal.transaction("metadata").objectStore("metadata").getAll()) as
     { key: string; value: { by?: string } }[]).filter(({ key }) => key.startsWith("partition_closed:"))
     .map(({ value }) => value.by);
@@ -1353,65 +1356,6 @@ async function marks() {
     .map(({ key, value }) => [key.split(":")[3], value.by]));
 }
 
-/** A check of the client fails at the end of the open of the taken Session `SESSION`: an end that the next load repeats. */
-function failOpenOfTaken() {
-  const setItem = Storage.prototype.setItem;
-  vi.spyOn(Storage.prototype, "setItem").mockImplementation(function (this: Storage, key: string, value: string) {
-    if (key === ACTIVE_KEY && value === SESSION) throw new Error("The check of the open failed");
-    return setItem.call(this, key, value);
-  });
-}
-
-// The fallback of #2261 at each step from the lock to the session storage: another tab set Chapter B current after the
-// tab of Chapter A closed with a group. The take-over does not end ready, and the same load opens a new Session on the
-// newest Project and Current Chapter that it knows of the Server. (a) A group with an unknown result: the load opens A
-// with no command, and the open of the taken Session fails. (b) The read of Chapter A fails. (c) Set Current Chapter
-// fails. (d) Set Current Chapter applies, and the open of the taken Session fails: the Server has A current now.
-it.each([
-  ["(a) the open of a Chapter with no command fails", "still_unknown", "open", CHAPTER_B, "scanned"],
-  ["(b) the read of the Chapter of the taken Session fails", "still_unknown", CHAPTER_READ, CHAPTER_B, undefined],
-  ["(c) Set Current Chapter fails", "rejected", SWITCH, CHAPTER_B, undefined],
-  ["(d) the open fails after Set Current Chapter", "rejected", "open", CHAPTER, "scanned"],
-] as const)("opens a new Session on the Current Chapter of the Server when %s at a take-over",
-  async (_name, outcome, failure, current, mark) => {
-    const server = fakeServer();
-    await closeDuringSaveAndSetB(server, "edit");
-    server.hooks.outcome = outcome;
-    if (failure === "open") failOpenOfTaken();
-    // The command gets 503 also at its one repeat.
-    else server.hooks.unavailable.push(...failure === SWITCH ? [SWITCH, SWITCH] : [failure]);
-
-    await withView(server, async (root) => {
-      await expect.poll(() => shown(root), { timeout: 10_000 }).toEqual({ text: current === CHAPTER ? "雨夜。\n渡口。"
-        : "乙章。", editable: true, save: "saved", failure: "", stored: NEW_SESSION });
-    });
-    vi.restoreAllMocks();
-    expect({ marks: await marks(), current: server.world.current, unexpected: server.unexpected }).toEqual({
-      marks: mark === undefined ? {} : { [SESSION]: mark }, current, unexpected: [] });
-  });
-
-// (e) of #2261: Set Current Chapter applies, and the Project read after it fails. The fallback reads the Server again,
-// so the new Session opens Chapter A, which the Server has current now. The 503 is transient: nothing is written, and the
-// next new tab takes the Session over.
-it("opens a new Session on the Chapter that the Server set current when the read after the command fails at a take-over",
-  async () => {
-    const server = fakeServer();
-    await closeDuringSaveAndSetB(server, "edit");
-    server.hooks.outcome = "rejected";
-    server.hooks.beforeSwitch.push(() => server.hooks.unavailable.push(PROJECT_READ));
-
-    await withView(server, async (root) => {
-      await expect.poll(() => shown(root), { timeout: 10_000 }).toEqual({ text: "雨夜。\n渡口。", editable: true,
-        save: "saved", failure: "", stored: NEW_SESSION });
-    });
-    const first = { marks: await marks(), current: server.world.current, switches: server.switches.length };
-    await withView(server, async () => {
-      await expect.poll(() => sessionStorage.getItem(ACTIVE_KEY), { timeout: 10_000 }).toBe(SESSION);
-    });
-    expect({ first, unexpected: server.unexpected }).toEqual({
-      first: { marks: {}, current: CHAPTER, switches: 1 }, unexpected: [] });
-  });
-
 // Item 2 of the examination of #2261: the taken Session is on the Current Chapter, and the read of the Current Chapter
 // fails with 404. That read is not a step of the taken Session, so nothing is written, and the next new tab takes it.
 it("writes nothing at a take-over when the read of the Current Chapter fails", async () => {
@@ -1427,21 +1371,65 @@ it("writes nothing at a take-over when the read of the Current Chapter fails", a
     marks: {}, refused: [], unexpected: [] });
 });
 
-// Q1 of #2261: the take-over sets the Chapter of the closed tab current again, as a reload of that tab does.
-it("takes over a closed tab whose Chapter another tab set to not current, and sets its Chapter current again",
-  async () => {
+// Each end of a take-over: ready, transient (503), and repeat (404 \`resource_unavailable\`). The tab of Chapter A
+// closed with a group whose answer did not come, and Chapter A is current. A take-over sends no Set Current Chapter
+// (Q1 of #2261).
+it.each([["opens it", undefined, SESSION, {}], ["writes nothing when the Server is unavailable", "unavailable",
+  NEW_SESSION, {}], ["marks it when the Server does not have the Session", "refused", NEW_SESSION,
+  { [SESSION]: "scanned" }]] as const)("takes over a closed tab of the Current Chapter and %s, with no Set Current Chapter",
+  async (_name, failure, stored, mark) => {
     const server = fakeServer();
-    await leaveTextAndSetB(server, "无人");
-    releaseEditorSession(SESSION);
+    await closeDuringSave(server, "edit");
+    sessionStorage.removeItem(ACTIVE_KEY);
+    server.hooks.outcome = "rejected";
+    if (failure !== undefined) server.hooks[failure].push(SESSION_READ);
+    const before = server.requests.length;
 
     await withView(server, async (root) => {
-      await expect.poll(() => shown(root), { timeout: 10_000 }).toEqual({ text: "雨夜，风起。\n渡口。无人", editable: true,
-        save: "saving", failure: "", stored: NEW_SESSION });
-      expect({ switches: server.switches, unexpected: server.unexpected }).toEqual({ switches: [{ chapter_id: CHAPTER,
-        expected_current_chapter_id: CHAPTER_B, expected_target_revision_id: LATER_REVISION,
-        editor_session_id: SESSION }], unexpected: [] });
+      await expect.poll(() => shown(root).stored, { timeout: 10_000 }).toBe(stored);
     });
+    expect({ switches: server.requests.slice(before).filter((request) => request === SWITCH), marks: await marks(),
+      unexpected: server.unexpected }).toEqual({ switches: [], marks: mark, unexpected: [] });
   });
+
+// T12 of #2261: another tab set Chapter B current after the tab of Chapter A closed with text. A take-over sends no Set
+// Current Chapter, so the partition of Chapter A is not a candidate: its text goes to local recovery one time, and the
+// new tab opens a new Session on Chapter B.
+it("takes over no closed tab of a Chapter that is not current, and retains its text", async () => {
+  const server = fakeServer();
+  await leaveTextAndSetB(server, "无人");
+  releaseEditorSession(SESSION);
+
+  await withView(server, async (root) => {
+    await expect.poll(() => shown(root), { timeout: 10_000 }).toEqual({ text: "乙章。", editable: true, save: "saved",
+      failure: "", stored: NEW_SESSION });
+  });
+  expect({ switches: server.switches, marks: await marks(), unexpected: server.unexpected }).toEqual({ switches: [],
+    marks: { [SESSION]: "scanned" }, unexpected: [] });
+});
+
+// The fallback of a take-over opens the Project as a load with no take-over does: the last Chapter went in another tab,
+// so the Project read again is empty.
+it("opens the empty Project when a take-over does not open and the Project has no Chapter now", async () => {
+  const server = fakeServer();
+  await closeDuringSave(server, "edit");
+  sessionStorage.removeItem(ACTIVE_KEY);
+  server.hooks.outcome = "rejected";
+  server.hooks.unavailable.push(SESSION_READ);
+  // The first Project read of the load names Chapter A; the read of the fallback finds no Chapter.
+  server.hooks.beforeProjectRead.push(() => undefined, () => { server.world.current = ""; });
+
+  const { databases, openSpy } = trackOpens();
+  try {
+    const { state } = await load(server);
+    expect({ state: state.kind, marks: await marks(), held: (await navigator.locks.query()).held?.map(
+      (lock) => lock.name), unexpected: server.unexpected }).toEqual({ state: "empty-project-ready", marks: {},
+      held: [], unexpected: [] });
+  } finally {
+    closeTrackedDatabases(databases);
+    openSpy.mockRestore();
+  }
+});
 
 // #1972 covers only a group with no known result or no Admission. A group with a known conflict keeps the Chapter that
 // the other tab set, as before.

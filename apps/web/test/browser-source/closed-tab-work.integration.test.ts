@@ -91,7 +91,8 @@ async function sha256(text: string): Promise<string> {
  * conflict names the later head of another tab, as the Server records it (`author_edit/replay.rs:42-51`).
  */
 function fakeServer(allowed: readonly string[], { answer, later, read, create }: { answer?: "conflicted";
-  later?: GetChapterResponse; read?: "unavailable" | "refused" | "invalid" | "lost" | "stalled" | "page";
+  later?: GetChapterResponse;
+  read?: "unavailable" | "refused" | "invalid" | "lost" | "stalled" | "page" | "missing" | "conflict" | "challenge";
   create?: "unavailable" } = {}) {
   const requests: string[] = [];
   const fetchImpl: typeof fetch = async (input, init) => {
@@ -108,6 +109,10 @@ function fakeServer(allowed: readonly string[], { answer, later, read, create }:
       if (read === "stalled") return new Promise<Response>(() => {});
       // An answer with status 200 whose body is not JSON, as from a proxy before the Server.
       if (read === "page") return new Response("<html></html>", { headers: { "content-type": "text/html" } });
+      if (read === "missing") return new Response("<html></html>", { status: 404 });
+      // Answers that only the gates of a command give (`storyos-server/src/lib.rs`); each is transient here.
+      if (read === "conflict") return jsonResponse({ code: "idempotency_binding_conflict" }, 409);
+      if (read === "challenge") return jsonResponse({ code: "challenge_invalid" }, 422);
       if (read === "refused") return jsonResponse({ code: "resource_unavailable" }, 404);
       return jsonResponse({ ...scenario.session, schema_id: "storyos.query.editor-session.response.v2",
         ...read === "invalid" ? { project_scope: { ...scenario.project.project_scope, project_id: PROPOSAL } } : {} });
@@ -860,7 +865,8 @@ it.each(["scanned", "retained", "copying", "left"] as const)("takes over no part
 // Point 1 of the answer to the rules, the transient class: a load that can give another answer later writes nothing.
 // The same load opens a new Session, and the next new tab takes the partition over.
 it.each([["the Server is unavailable", "unavailable"], ["the request fails", "lost"],
-  ["a proxy answers with a page", "page"]] as const)(
+  ["a proxy answers with a page", "page"], ["a proxy answers 404 with a page", "missing"],
+  ["the Server answers 409", "conflict"], ["the Server answers 422", "challenge"]] as const)(
   "opens a new Session and keeps the partition for the next new tab when %s at the take-over", async (_name, read) => {
     await closedTab("records");
     const server = fakeServer([CHALLENGE, SESSION_READ, SESSION_CREATE], { read });
@@ -1090,7 +1096,7 @@ it("takes over no partition of other revisions, and keeps its scan rows at a rel
   const other = { ...clientRevisions(scenario.profile), limit_profile_revision: "another" };
   const journal = await requestResult(indexedDB.open(scenario.journalName)) as IDBDatabase;
   const chosen = await scanClosedTabs(journal, crypto, scenario.profile.max_json_string_utf8_bytes,
-    { choose: true, revisions: other });
+    { choose: true, chapterId: scenario.chapter.chapter.chapter_id, revisions: other });
   const taken = await takeStoredSession(journal, SESSION, `${OWNER}:${PROJECT}:${SESSION}:`, other);
   journal.close();
 

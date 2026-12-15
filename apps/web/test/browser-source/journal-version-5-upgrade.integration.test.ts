@@ -792,7 +792,7 @@ it("retains nothing of a Session of the version 5 rows when no tab has it open, 
     const database = await requestResult(indexedDB.open(scenario.journalName));
     trackDatabase(database, databases);
     await scanClosedTabs(database, crypto, scenario.profile.max_json_string_utf8_bytes,
-      { choose: true, revisions: clientRevisions(scenario.profile) });
+      { choose: true, chapterId: scenario.chapter.chapter.chapter_id, revisions: clientRevisions(scenario.profile) });
     const kept = (await readStore("metadata")).map((row) => String(row.key))
       .filter((key) => key.startsWith("partition_closed:") || key.startsWith("local_retained_recovery:"));
     closeTrackedDatabases(databases);
