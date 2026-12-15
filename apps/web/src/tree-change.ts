@@ -120,6 +120,10 @@ export type TreeChanges<Read extends Tree | undefined = Tree | undefined> = {
   readFailed: (sequence: number) => void;
 };
 
+// A read can already have the item of a create with no identity, so it gives no base to that create.
+const newOf = (change: TreeChange): NewTreeItem | undefined =>
+  (change.kind === "create-chapter" || change.kind === "create-volume") && change.id === undefined ? change : undefined;
+
 /** A read that starts after the click and before the answer changes no shown row: it can already have a new item. */
 export function useTreeChanges(started: () => number, initial: Tree): TreeChanges<Tree>;
 export function useTreeChanges(started: () => number): TreeChanges;
@@ -134,9 +138,7 @@ export function useTreeChanges(started: () => number, initial?: Tree): TreeChang
   const kept = (now: TreeState, answeredAt: number, change: TreeChange): TreeState => ({
     tree: now.tree === undefined ? undefined : changedTree(now.tree, change),
     taken: Math.max(now.taken, answeredAt), record: undefined });
-  const change = record?.change;
-  const newItem = (change?.kind === "create-chapter" || change?.kind === "create-volume") && change.id === undefined
-    ? change : undefined;
+  const newItem = record === undefined ? undefined : newOf(record.change);
   return {
     tree,
     shown,
@@ -175,7 +177,7 @@ export function useTreeChanges(started: () => number, initial?: Tree): TreeChang
       const at = now.record;
       put({ tree: read, taken: sequence,
         record: at === undefined || (at.answeredAt !== undefined && sequence > at.answeredAt) ? undefined
-          : sequence <= at.clickedAt ? { ...at, base: read } : at });
+          : sequence <= at.clickedAt && !newOf(at.change) ? { ...at, base: read } : at });
       return true;
     },
     readFailed: (sequence) => {

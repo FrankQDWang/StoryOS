@@ -208,7 +208,7 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
   const editor = useRef<ProjectEditorHandle | undefined>(undefined);
   const [title, setTitle] = useState(state.project.project.title);
   const [revision, setRevision] = useState(state.revision);
-  const [treeOpen, setTreeOpen] = useState<{ open: unknown; first: boolean } | undefined>(undefined);
+  const [treeOpen, setTreeOpen] = useState<{ open: unknown; first: boolean; index: number } | undefined>(undefined);
   const [status, setStatus] = useState<ProjectEditorStatus>({ selectedChapterId: state.chapter.chapter.chapter_id,
     canSubmit: false, waitsForSave: false,
     shown: { chapterId: state.chapter.chapter.chapter_id, title: state.chapter.chapter.title } });
@@ -246,14 +246,22 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
     ? state.project.project.open.current_chapter_id
     : state.chapter.chapter.chapter_id;
 
+  // The number of the open of each state. A tree read of an earlier open never takes the place of a later open.
+  const opens = useRef({ count: 0, of: new WeakMap<object, number>() });
   const showTree = ({ sequence, tree: read }: TreeRead, first = false) => {
     const open = state;
-    void read.then((next) => { if (changes.take(sequence, next)) setTreeOpen({ open, first }); })
-      .catch(() => { changes.readFailed(sequence); });
+    const index = opens.current.of.get(open) ?? 0;
+    void read.then((next) => {
+      const taken = changes.take(sequence, next);
+      // An open whose first read is older than the shown tree gets the shown tree, which is not the tree of its read.
+      setTreeOpen((now) => now !== undefined && now.index > index ? now
+        : taken || (first && now?.index !== index) ? { open, first: first && taken, index } : now);
+    }).catch(() => { changes.readFailed(sequence); });
   };
   const readTree = () => { showTree(startTreeRead({ baseUrl, projectId, fetchImpl })); };
   // Until the new tree arrives, the list shows the last tree. The first tree read of a state can be a read of its open.
   useEffect(() => {
+    opens.current.of.set(state, opens.current.count += 1);
     showTree(state.reads?.takeTree() ?? startTreeRead({ baseUrl, projectId, fetchImpl }), true);
   }, [baseUrl, fetchImpl, projectId, state]);
   // A Chapter that the author creates, moves, renames, or removes changes the Chapter part of the draft labels.
@@ -1550,13 +1558,13 @@ function EmptyProjectReadyView({
   useTabTitle(workspaceTabTitle(title, undefined));
   const [volumeRemoval, setVolumeRemoval] = useState<string>();
   const [addressNotice, setAddressNotice] = useState<string>();
-  // A Project with no Chapter has no Chapter to open from the address.
   // Each open of the Project gives the tree of this view.
   const opens = useRef(0);
   const changes = useTreeChanges(() => opens.current, openedTree);
   useLayoutEffect(() => { changes.take(opens.current, openedTree); }, [openedTree]);
   const { tree } = changes;
   const reopen = (open: () => void) => { opens.current += 1; open(); };
+  // A Project with no Chapter has no Chapter to open from the address.
   const holdAddressConversation = useAddressChapter({ tree, currentChapterId: undefined, canChangeCurrentChapter: false,
     open: async () => false, onNotFound: () => setAddressNotice(ADDRESS_CHAPTER_NOT_FOUND_SENTENCE) });
   return (

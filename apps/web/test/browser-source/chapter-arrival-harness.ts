@@ -6,6 +6,7 @@ import assistanceFixture from "../../../../generated/golden-wire/storyos-public-
 import createRunFixture from "../../../../generated/golden-wire/storyos-public-release-1/create-agent-run.json";
 import deleteChapterFixture from "../../../../generated/golden-wire/storyos-public-release-1/delete-chapter.json";
 import setCurrentChapterFixture from "../../../../generated/golden-wire/storyos-public-release-1/set-current-chapter.json";
+import updateChapterFixture from "../../../../generated/golden-wire/storyos-public-release-1/update-chapter.json";
 import type { AgentRunStatus } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { RELEASE_1_PROTOCOL_PROFILE } from "../../../../generated/typescript/storyos-public-release-1/release-profile.mjs";
 import { loadStoryOSWebState } from "../../src/app.ts";
@@ -83,6 +84,8 @@ export function searchMatch(chapterId: string, blockId: string, start: number, e
  * with the same idempotency key gets the response of the first one. The Server does not get the next `unreachableSwitch`
  * switch requests. A switch to a Chapter in `conflicts` has the conflict `wrong_target_head`. With `deleteChapter`, the
  * removal of Chapter C applies.
+ * A rename of Chapter B applies, with no change of the tree revision. `releaseLast(name)` releases the latest held
+ * request of that name.
  * `holdAnswer(name)` holds the response of the next request of that name, after the fake answered it, until
  * `release(name)`. With `reconfirmEdits`, the response of each Author Edit does not arrive, and the read of its outcome
  * gives `requires_reconfirmation`. A name in `refuse` of the Activity read, the Project read, the Editor Session read, or the Command
@@ -155,7 +158,8 @@ export function arrivalServer() {
     /** The identity of each Editor Session, in the order of creation. */
     sessionIds: () => [...bases.keys()],
     isHeld(name: string) { return (held.get(name)?.length ?? 0) > 0; },
-    release(name: string) { held.get(name)?.shift()?.(); } };
+    release(name: string) { held.get(name)?.shift()?.(); },
+    releaseLast(name: string) { held.get(name)?.pop()?.(); } };
   const session = async () => {
     const text = texts[current]!;
     const base = { ...scenario.session.base_snapshot, chapter_id: current, authoritative_head_revision_id: text.revision,
@@ -431,6 +435,13 @@ export function arrivalServer() {
       switchReplies.set(requestHeaders(init).get("idempotency-key") ?? "", reply);
       empty = server.emptyAfterSwitch;
       return jsonResponse(reply);
+    }
+    if (name === `PATCH ${P}/chapters/${CHAPTER_B}`) {
+      const input = (JSON.parse(String(init?.body)) as { update_chapter_input: { title: string; order: string } })
+        .update_chapter_input;
+      texts[CHAPTER_B] = { ...texts[CHAPTER_B]!, title: input.title };
+      return jsonResponse({ effect: { ...updateChapterFixture.effect, chapter_id: CHAPTER_B, title: input.title,
+        order: input.order, tree_revision: "3" } });
     }
     // The tests are not about these panels.
     if ([`GET ${P}/manuscript/statistics`, `GET ${P}/assistance`, `GET ${P}/skills`].includes(name)) {

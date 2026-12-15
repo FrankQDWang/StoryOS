@@ -44,6 +44,7 @@ async function record() {
       return end!;
     },
     end: (run: () => void) => step(run),
+    step,
   };
 }
 
@@ -55,6 +56,18 @@ it("applies the change to a tree read that started before the click and arrives 
   await page.begin();
   await page.arrive(early, "Other");
   expect(page.shown()).toEqual(["New", "Other", String(early + 1), true]);
+});
+
+it("keeps the base of a create for a read before the click that already has the new Chapter", async () => {
+  const page = await record();
+  const early = page.start();
+  await page.step(() => { page.changes().begin({ kind: "create-chapter", volumeId: "V", title: "New" }); });
+  // The read ran at the Server after the create and before its answer.
+  const created = tree("Old", "2");
+  created.volumes[0]!.chapters.push({ chapter_id: "n", title: "New", order: "2" });
+  await page.step(() => { page.changes().take(early, created); });
+  expect([page.changes().shown?.volumes[0]?.chapters.map((chapter) => chapter.title), page.changes().newItem?.title])
+    .toEqual([["Old"], "New"]);
 });
 
 it("shows no row of a tree read that started after the click until the end, and shows it after a failure", async () => {
