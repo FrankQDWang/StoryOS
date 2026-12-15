@@ -238,21 +238,24 @@ it("shows the rename for a list read that started before the click and arrives d
 
 it("does not show the old title for a list read that started before the answer and arrives after it", async () => {
   const page = await home();
+  // The list read after an archive of Second Novel waits, and so does the list read after the rename.
   page.holdLists(2);
   await menu(page.root, SECOND, "[data-archive-project]");
   await expect.poll(page.held).toBe(1);
   page.next();
-  // The list read after the archive started, and then another tab renamed Old Novel.
   await expect.poll(page.lists).toBe(2);
-  page.row(OLD).title = "Old Novel 2";
   await rename(page.root, FIRST, "New");
   await expect.poll(page.held).toBe(1);
   page.release();
   await expect.poll(page.lists).toBe(3);
+  // The read from before the answer arrives alone. A restore after it reads the list after another tab renamed Old
+  // Novel, so the page shows that read only after it took the earlier one.
   page.nextList();
-  page.nextList();
-  await expect.poll(() => page.page().archived).toEqual(["Second Novel", "Old Novel 2"]);
-  expect({ listed: page.page().listed, seen: page.seen }).toEqual({ listed: ["New"], seen: ["First Novel", "New"] });
+  page.row(OLD).title = "Old Novel 2";
+  restoreButton(page.root, SECOND).click();
+  await expect.poll(() => page.page().archived).toEqual(["Old Novel 2"]);
+  expect({ listed: page.page().listed, seen: page.seen })
+    .toEqual({ listed: ["New", "Second Novel"], seen: ["First Novel", "New"] });
 });
 
 const sentenceOf = (end: End, unconfirmed: string) => end === "conflicted" ? CHANGED
