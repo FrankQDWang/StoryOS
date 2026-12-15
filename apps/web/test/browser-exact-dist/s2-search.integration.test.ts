@@ -132,7 +132,8 @@ it("searches the current Chapter and manuscript with bounded Snapshot identity",
   await expect.poll(() => {
     const next = appRoot(frame);
     return next.querySelector(`[data-chapter-id="${chapterBId}"]`) === null
-      && next.querySelector("h2")?.textContent === "Chapter A";
+      && next.querySelector("h2")?.textContent === "Chapter A"
+      && next.querySelector('nav[aria-label="稿件目录"][aria-busy]') === null;
   }, { timeout: 15_000 }).toBe(true);
 
   const afterDelete = await search(frame, TOKEN_B, "manuscript");

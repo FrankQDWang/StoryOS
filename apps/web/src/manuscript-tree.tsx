@@ -141,7 +141,7 @@ export function ManuscriptTree({
     onPendingChanged={(pending) => { pendingCreation.current = pending; }}
     onCancel={() => setCreation(undefined)} onCreated={(chapterId) => { setCreation(undefined); onChapterCreated(chapterId); }} />;
   return (
-    <nav aria-label="稿件目录">
+    <nav aria-label="稿件目录" aria-busy={changes.waits() || undefined}>
       <div className="tree-heading">目录<button type="button" data-add-chapter
         aria-label="目录菜单" onClick={openMenu}>＋</button></div>
       {menu === undefined ? null : <ChapterCreationMenu point={menu} onClose={() => setMenu(undefined)}>
