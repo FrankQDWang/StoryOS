@@ -1,5 +1,6 @@
 import { act } from "react";
 import { expect, it } from "vitest";
+import { userEvent } from "vitest/browser";
 import proposalFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-proposal.json";
 import type { TimerHandle } from "../../src/challenge-admission-wait.ts";
 import type { EditorReadyState } from "../../src/editor-types.ts";
@@ -55,7 +56,7 @@ async function shown(workspace: EditorReadyState, proposal: Proposal, fake: Fake
   observer.observe(tab.host, { subtree: true, childList: true, attributes: true, characterData: true });
   const card = (operation = FIRST_OPERATION) => tab.host.querySelector<HTMLElement>(
     `.block-proposal[data-proposal-id="${proposal.proposal_id}"][data-proposal-operation-id="${operation}"]`);
-  const click = async (control: "reject" | "withdraw" | "copy", operation = FIRST_OPERATION) => {
+  const click = async (control: "reject" | "withdraw", operation = FIRST_OPERATION) => {
     const button = card(operation)?.querySelector<HTMLButtonElement>(`button[data-proposal-${control}]`);
     if (button === null || button === undefined) {
       throw new Error(`No ${control} control: ${JSON.stringify(page(tab.host))}`);
@@ -330,7 +331,8 @@ it("shows only the sentence of the wait while the candidate of a reject is away 
   const timers = heldTimers();
   await withDisplay((workspace) => withdrawable(candidateFor(workspace)), [rejected({ kind: "resolved" })],
     async (view, fake) => {
-      await view.click("copy");
+      // A trusted click gives the page the focus that a write to the clipboard needs.
+      await userEvent.click(view.card()!.querySelector<HTMLButtonElement>("button[data-proposal-copy]")!);
       await expect.poll(() => page(view.tab.host).statuses).toEqual([[ID, `${RECOVERY}已复制候选文字。`, []]]);
       await view.click("reject");
       await expect.poll(() => page(view.tab.host)).toMatchObject({ cards: [], statuses: [[ID, WAIT_MESSAGE, []]] });
