@@ -259,22 +259,26 @@ it("shows the author message at the bottom after a send, and follows the result 
       .toEqual({ sent: { bottom: true, message: true }, grew: true, bottom: true, result: true });
   });
 
-it("shows the sent message at the bottom when the author scrolled up while the send waited for its Challenge",
-  async () => {
-    const challenge = "POST /anti-forgery-challenges";
-    const panel = await openPanel({ stored: CURRENT, earlier: EARLIER, held: [challenge, NEW_READ] });
-    await expect.poll(panel.exchanges).toEqual(shownExchanges([...EARLIER, CURRENT]));
-    await panel.send("A fifth");
-    await expect.poll(() => panel.reached(challenge)).toBe(true);
-    await panel.scroll(0);
-    panel.release(challenge);
-    await expect.poll(() => panel.exchanges().at(-1)).toEqual(["A fifth"]);
-    const sent = { bottom: panel.atBottom(), message: panel.visible("[data-assistant-current-run] .assistant-author-message") };
-    panel.release(NEW_READ);
-    await expect.poll(() => panel.exchanges().at(-1)).toEqual(["A fifth", answerTo("A fifth")]);
+// ADR 0123: the sent message shows at the click, so the panel goes to the bottom then, and the store of the record
+// keeps a place that the author took after the click.
+it("shows the sent message at the bottom at the click, and keeps the place that the author took while the send "
+  + "waited for its Challenge", async () => {
+  const challenge = "POST /anti-forgery-challenges";
+  const panel = await openPanel({ stored: CURRENT, earlier: EARLIER, held: [challenge, NEW_READ] });
+  await expect.poll(panel.exchanges).toEqual(shownExchanges([...EARLIER, CURRENT]));
+  await panel.send("A fifth");
+  await expect.poll(() => panel.reached(challenge)).toBe(true);
+  await expect.poll(() => panel.exchanges().at(-1)).toEqual(["A fifth"]);
+  const sent = { bottom: panel.atBottom(), message: panel.visible("[data-assistant-current-run] .assistant-author-message") };
+  await panel.scroll(0);
+  panel.release(challenge);
+  await expect.poll(() => panel.reached(NEW_READ)).toBe(true);
+  const recorded = panel.view().scrollTop;
+  panel.release(NEW_READ);
+  await expect.poll(() => panel.exchanges().at(-1)).toEqual(["A fifth", answerTo("A fifth")]);
 
-    expect(sent).toEqual({ bottom: true, message: true });
-  });
+  expect({ sent, recorded }).toEqual({ sent: { bottom: true, message: true }, recorded: 0 });
+});
 
 it("keeps the place of the author when a result arrives after the author scrolled up", async () => {
   const panel = await openPanel({ stored: CURRENT, earlier: EARLIER, held: [NEW_READ] });
