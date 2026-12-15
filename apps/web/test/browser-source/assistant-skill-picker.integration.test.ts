@@ -5,6 +5,7 @@ import agentRunFixture from "../../../../generated/golden-wire/storyos-public-re
 import assistanceFixture from "../../../../generated/golden-wire/storyos-public-release-1/get-project-assistance.json";
 import challengeFixture from "../../../../generated/golden-wire/storyos-public-release-1/create-project-command-challenge.json";
 import createFixture from "../../../../generated/golden-wire/storyos-public-release-1/create-agent-run.json";
+import listFixture from "../../../../generated/golden-wire/storyos-public-release-1/list-project-conversations.json";
 import skillsFixture from "../../../../generated/golden-wire/storyos-public-release-1/list-skills.json";
 import sourcesFixture from "../../../../generated/golden-wire/storyos-public-release-1/list-research-sources.json";
 import steerFixture from "../../../../generated/golden-wire/storyos-public-release-1/steer-agent-run.json";
@@ -70,7 +71,8 @@ afterEach(async () => {
  * progress, and `create` gives the answer of each createAgentRun in order (the default admits the Run).
  */
 async function openPanel(setup: { skills?: SkillCatalogEntry[] | "failed"; claimed?: boolean; holdCreate?: boolean;
-  create?: Array<"unavailable" | "refused">; uses?: SkillUseInspect[]; saving?: boolean; holdChallenge?: boolean } = {}) {
+  create?: Array<"unavailable" | "refused">; uses?: SkillUseInspect[]; saving?: boolean; holdChallenge?: boolean;
+  conversation?: "held" | "failed" } = {}) {
   // With `saving`, the automatic save of the editor is in progress until `saved` or `saveFailed`.
   let saving = setup.saving === true;
   let saveFailed = false;
@@ -91,6 +93,9 @@ async function openPanel(setup: { skills?: SkillCatalogEntry[] | "failed"; claim
   const held = setup.holdCreate === true || setup.holdChallenge === true
     ? new Promise<void>((resolve) => { release = resolve; }) : undefined;
   let challenges = 0;
+  // `conversation` makes the read of the Conversation `CONVERSATION` fail, at once or after `answerConversation`.
+  let answerConversation = () => {};
+  const conversationHeld = new Promise<void>((resolve) => { answerConversation = resolve; });
   const advisory = { kind: "advisory", decision_id: "018f0000-0000-7001-8000-000000000c87", selected: true,
     text: RESULT, continuation: { kind: "absent" } };
   // Each request that the fake does not serve. The cleanup asserts that it stays empty.
@@ -110,6 +115,13 @@ async function openPanel(setup: { skills?: SkillCatalogEntry[] | "failed"; claim
       skillReads += 1;
       return setup.skills === "failed" ? jsonResponse({ code: "service_unavailable" }, 503)
         : jsonResponse({ ...skillsFixture, project_scope: scope, skills: setup.skills ?? [DIALOGUE, COMMS] });
+    }
+    if (setup.conversation !== undefined && route === `GET ${project}/conversations`) return jsonResponse({
+      ...listFixture, project_scope: scope, conversations: [{ ...listFixture.conversations[0]!,
+        conversation_id: CONVERSATION }] });
+    if (setup.conversation !== undefined && route === `GET ${project}/conversations/${CONVERSATION}`) {
+      if (setup.conversation === "held") await conversationHeld;
+      return jsonResponse({ schema_id: "storyos.problem.v1", code: "project_store_unavailable", message: "No." }, 503);
     }
     if (route === `GET ${project}/manuscript/tree`) return jsonResponse({ ...treeFixture, project_scope: scope,
       snapshot: { ...treeFixture.snapshot, project_scope: scope } });
@@ -175,6 +187,7 @@ async function openPanel(setup: { skills?: SkillCatalogEntry[] | "failed"; claim
   const panel = {
     posts,
     release: () => release(),
+    answerConversation: () => act(async () => { answerConversation(); }),
     skillReads: () => skillReads,
     assistanceReads: () => assistanceReads,
     /**
@@ -479,10 +492,11 @@ it("does not send and adds no line at Enter while the earlier message waits for 
   await panel.press("{Enter}");
   const pressed = panel.view().text;
   panel.release();
+  await expect.poll(panel.results).toEqual([RESULT]);
 
-  await expect.poll(() => panel.sendDisabled()).toBe(true);
   // The input is empty from the click (ADR 0123), and Enter adds no line.
-  expect({ pressed, creates: creates(panel.posts) }).toEqual({ pressed: "", creates: [["First", null]] });
+  expect({ pressed, text: panel.view().text, creates: creates(panel.posts) }).toEqual({ pressed: "", text: "",
+    creates: [["First", null]] });
 });
 
 it("does not pause a Run in progress and adds no line at Enter in an empty field", async () => {
@@ -705,4 +719,31 @@ it("selects no Skill while a message waits for the save or goes to the Server, a
 
     expect({ waiting, admitting, chips: panel.view().chips, text: panel.view().text }).toEqual({
       waiting: { picker: null, posts: 0 }, admitting: null, chips: [], text: " $ $" });
+  });
+
+// ADR 0123: the open removes the shown exchange of a message that waits for the save, so the message goes back at once.
+it.each([["while the Conversation read waits", "held"], ["when the open fails", "failed"]] as const)(
+  "gives the message, its references, and its Skills back at the open of an earlier Conversation %s while the "
+  + "message waits for the save", async (_, conversation) => {
+    const panel = await openPanel({ saving: true, conversation });
+    addReference();
+    await panel.type("$");
+    await panel.key("Enter");
+    await panel.type("Help.");
+    await panel.press("{Enter}");
+    const waiting = { text: panel.view().text, message: panel.exchange().message };
+    await panel.click("[data-assistant-conversation-history]");
+    await expect.poll(() => document.querySelector("[data-assistant-conversation-entry]")).not.toBeNull();
+    await panel.click("[data-assistant-conversation-entry]");
+    if (conversation === "failed") await expect.poll(() => panel.view().status).toBe("无法打开这段对话，请稍后再试。");
+    const view = panel.view();
+    const opened = { text: view.text, chips: view.chips, references: view.references, current: view.current };
+    if (conversation === "held") await panel.answerConversation();
+    await panel.saved();
+    await expect.poll(() => panel.sendDisabled()).toBe(false);
+
+    expect({ waiting, opened, text: panel.view().text, posts: panel.posts.length }).toEqual({
+      waiting: { text: "", message: "Help." },
+      opened: { text: "Help.", chips: [["dialogue-style-guide", "移除技能"]], references: 1, current: null },
+      text: "Help.", posts: 0 });
   });

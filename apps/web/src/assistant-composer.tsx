@@ -60,8 +60,11 @@ export function AssistantComposer({ context, available, sending, current, run, s
   onEffort?: (value: string) => void;
   /** Gives true when the send started. */
   onSend: (send: PanelSend) => boolean;
-  /** Shows a message that waits for the save, and gives the step that ends that display. */
-  onHold: (held: Omit<HeldSend, "chapterId">) => () => void;
+  /**
+   * Shows a message that waits for the save, and gives the step that ends that display, or `undefined` when the message
+   * cannot wait.
+   */
+  onHold: (held: Omit<HeldSend, "chapterId">) => (() => void) | undefined;
   /**
    * Starts a run control or a wait for the save in the current Conversation selection. `refresh` reads the Run again.
    * `selected` gives false after the author selected another Conversation, and the composer then shows no result of the
@@ -110,7 +113,8 @@ export function AssistantComposer({ context, available, sending, current, run, s
     && (current === undefined || known) && !sending && waiting === undefined, onMessage: (text) => {
     setMessage(text);
     edited.current = true;
-    if (context !== undefined) clearResendRunControl(context.scope);
+    // While a send has the message, its resend record stays until the store of its request record (`recorded`).
+    if (context !== undefined && taken.current === undefined) clearResendRunControl(context.scope);
   } });
   const canWait = context?.waitsForSave === true && !active;
   const enabled = available && (context?.canSubmit === true || canWait) && context.chapterId !== undefined
@@ -186,7 +190,7 @@ export function AssistantComposer({ context, available, sending, current, run, s
     taken.current = { draft: draftText, skills: sent?.references ?? [] };
     setMessage("");
     setHiddenKeys(references.keys);
-    picker.clear();
+    if (sent !== undefined) picker.take(sent.references);
   };
   /** The admission: the references leave the stored draft, and nothing goes back. */
   const admitted = () => {
@@ -256,9 +260,14 @@ export function AssistantComposer({ context, available, sending, current, run, s
       if (message.trim().length === 0) return;
       const references = sentReferences(sentDraftEntries(draft.entries));
       const sent = skillsOf(picker.selected);
+      // An open or `新对话` that removes the shown exchange ends the wait, and the message goes back at that moment.
+      const release = onHold({ message: message.trim(), references, selected: sent, onReturned: () => {
+        setWaiting(undefined);
+        giveBack();
+      } });
+      if (release === undefined) return;
       setWaiting({ text: message.trim(), references, skills: sent, chosen, selection: current,
-        selected: onRunControl().selected,
-        release: onHold({ message: message.trim(), references, selected: sent }) });
+        selected: onRunControl().selected, release });
       take(message, references, sent);
       return;
     }
@@ -332,7 +341,7 @@ export function AssistantComposer({ context, available, sending, current, run, s
           setMessage(event.currentTarget.value);
           picker.edited(event.currentTarget.value, event.currentTarget.selectionStart);
           edited.current = true;
-          if (context !== undefined) clearResendRunControl(context.scope);
+          if (context !== undefined && taken.current === undefined) clearResendRunControl(context.scope);
         }}
         // A paste of a copy from the editor adds its references. Other data pastes as text.
         onPaste={(event) => {

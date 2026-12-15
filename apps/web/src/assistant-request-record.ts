@@ -141,8 +141,14 @@ export type SendInput = {
   onReturned: () => void;
 };
 
-/** A message that waits for the automatic save, which the panel shows until its send or the end of the wait. */
-export type HeldSend = Pick<SendInput, "message" | "references" | "selected"> & { chapterId: string };
+/** The parts of a message that its exchange shows. */
+type ExchangeInput = Pick<SendInput, "message" | "references" | "selected"> & { chapterId: string };
+
+/**
+ * A message that waits for the automatic save, which the panel shows until its send or the end of the wait. When an
+ * open or `新对话` removes its exchange, `onReturned` runs one time, and the message goes back into the composer.
+ */
+export type HeldSend = ExchangeInput & { onReturned: () => void };
 
 /** The page of the panel: its browser storage, and the target of `pagehide` and `pageshow`. */
 export type RequestPage = PageEvents & { readonly sessionStorage: Pick<Storage, "getItem" | "setItem" | "removeItem"> };
@@ -167,9 +173,9 @@ export interface AssistantRequestRecord {
   send(input: SendInput): boolean;
   /**
    * Shows a message that waits for the automatic save, and gives the step that ends the wait with no send. A send
-   * shows its own exchange in place of it.
+   * shows its own exchange in place of it. Gives `undefined` when the message cannot wait, as `send` gives false.
    */
-  hold(input: HeldSend): () => void;
+  hold(input: HeldSend): (() => void) | undefined;
   /** `新对话`: the next message starts a new Conversation. */
   newConversation(): void;
   /** Starts a run control or a wait for the save in the Conversation selection of now. */
@@ -430,6 +436,14 @@ export function createAssistantRequestRecord({
   let lastOutcome: object | undefined;
   // The correlation ID of the record of the last applied answer.
   let answeredRecord: string | undefined;
+  // The message that waits for the automatic save, while the panel shows its exchange (`hold`).
+  let held: { exchange: ShownSend; onReturned: () => void } | undefined;
+  /** The held message goes, and gives the step that tells the composer when the exchange went with no send. */
+  const takeHeld = () => {
+    const taken = held;
+    held = undefined;
+    return () => { if (taken !== undefined) notify(taken.onReturned); };
+  };
   // A send waits for the Retry-After of a Command Challenge rate limit. The end of the module ends the wait (#1679).
   let admission: ChallengeAdmissionWait | undefined;
   // When the page starts to go away, the browser fires `pagehide`, and a failure of an open after it changes nothing
@@ -778,10 +792,12 @@ export function createAssistantRequestRecord({
     selection += 1;
     const from = mark();
     if (state.opening === undefined) statusBeforeOpen = state.status;
+    const returned = takeHeld();
     set({ status: "", openFailed: false, opening: { conversationId }, shownSend: undefined });
     const options = { scope, baseUrl, fetchImpl, conversationId };
     const reading = readConversationRows(options);
     publish();
+    returned();
     notify(() => onNewExchange("open"));
     try {
       const read = await reading;
@@ -821,7 +837,7 @@ export function createAssistantRequestRecord({
   };
 
   /** The record of the next send after the record of now, with no identity yet. */
-  const nextExchange = ({ message, chapterId, references: sent, selected }: HeldSend)
+  const nextExchange = ({ message, chapterId, references: sent, selected }: ExchangeInput)
     : Omit<RequestReference, "scope" | "correlationId"> => {
     const { reference: previous, run: previousRun } = state;
     return {
@@ -871,6 +887,9 @@ export function createAssistantRequestRecord({
       } else keep(previous, { run: previousRun, status });
     };
     const exchange = nextExchange({ message, chapterId, references: sent, selected });
+    // A send after the save takes over the exchange of its held message, which already followed the newest message.
+    const takesOver = held !== undefined;
+    held = undefined;
     const current: RequestReference & { idempotencyKey: string } = {
       scope, correlationId: uuidV7(cryptoImpl), idempotencyKey: uuidV7(cryptoImpl), ...exchange };
     // The send starts its work before the subscribers get `sending` and its exchange (rule 2 of #2150).
@@ -991,13 +1010,17 @@ export function createAssistantRequestRecord({
       await reading;
     })();
     publish();
-    notify(() => onNewExchange("send"));
+    if (!takesOver) notify(() => onNewExchange("send"));
     void work.catch(() => {
       if (!commandSent) {
         change({ status: SEND_FAILED_SENTENCE, shownSend: undefined });
       } else if (answeredRecord !== sentRecord) {
         // The sentence of a send with no answer shows only while the module applied no answer of its Run.
         change({ status: RESULT_UNCONFIRMED_SENTENCE });
+      } else if (!ended) {
+        // The module applied an answer of the Run, so the Run exists: for the composer, the send is admitted.
+        ended = true;
+        notify(onAdmitted);
       }
       giveBack();
     }).finally(() => {
@@ -1059,20 +1082,29 @@ export function createAssistantRequestRecord({
     select: (conversationId) => void open(conversationId, CONVERSATION_OPEN_FAILED_SENTENCE),
     send,
     hold(input) {
-      if (closed || state.sending || state.opening !== undefined) return () => {};
+      if (closed || state.sending || state.opening !== undefined || unresolved(state) || input.message.length === 0) {
+        return undefined;
+      }
       const exchange = nextExchange(input);
-      change({ shownSend: exchange });
+      held = { exchange, onReturned: input.onReturned };
+      // As at the click of a send, the sentence of an earlier step goes.
+      change({ shownSend: exchange, status: "" });
       notify(() => onNewExchange("send"));
-      return () => { if (state.shownSend === exchange) change({ shownSend: undefined }); };
+      return () => {
+        if (held?.exchange === exchange) held = undefined;
+        if (state.shownSend === exchange) change({ shownSend: undefined });
+      };
     },
     newConversation() {
       const { reference } = state;
       if (closed || reference === undefined || exitsLocked(state) || state.sending || state.opening !== undefined) return;
+      const returned = takeHeld();
       // Here an unresolved record is only a record with no Run ID that the search did not find (`exitsLocked`). It goes
       // from the memory and the storage, and the state is the state of a reload with no record (#2177).
       if (unresolved(state)) {
         keep(undefined, { run: undefined, status: "", failure: undefined, openFailed: false, shownSend: undefined });
       } else keep({ ...reference, conversationChoice: "new" }, { status: "", shownSend: undefined });
+      returned();
     },
     runControl() {
       const from = mark();

@@ -51,7 +51,9 @@ export function useSkillPicker({ skills, message, allowed, onMessage }: {
 
   return {
     selected,
-    clear: () => setSelected([]),
+    /** Removes the Skills that a send takes. */
+    take: (skills: readonly SkillPackageReference[]) =>
+      setSelected((now) => now.filter((skill) => !skills.some((sent) => sent.name === skill.name))),
     /** Puts back the Skills of a message that the Server did not admit (ADR 0123). */
     restore: (skills: readonly SkillPackageReference[]) => setSelected([...skills]),
     remove: (name: string) => setSelected(selected.filter((skill) => skill.name !== name)),

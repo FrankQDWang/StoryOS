@@ -14,7 +14,8 @@ import type { CreateAgentRunRequest, SkillCatalogEntry }
   from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { RELEASE_1_PROTOCOL_PROFILE }
   from "../../../../generated/typescript/storyos-public-release-1/release-profile.mjs";
-import { addDraftReferences } from "../../src/selection-reference-draft.ts";
+import { addDraftReferences, clearDraftReferences, draftEntries, selectionReferencesKey }
+  from "../../src/selection-reference-draft.ts";
 import { WritingAssistantPanel } from "../../src/writing-assistant-panel.tsx";
 import { openPanelHost } from "./assistant-panel-harness.ts";
 import { runWatchFake } from "./run-watch-fake.ts";
@@ -652,18 +653,26 @@ it("keeps the exchange and gives the message back when the command gets no answe
 
 // Rule 7 of ADR 0123: the record and the draft are as before the click, so a reload shows the page of `main`.
 it("shows the page from before the click after a reload between the click and the store of the record", async () => {
+  // The draft cache of the page can hold the reference of an earlier test, and then `openPanel` writes no draft into
+  // the browser storage. The draft is empty first, so the stored draft has the reference.
+  clearDraftReferences(scope, draftEntries(scope).map((entry) => entry.key));
   const panel = await openPanel({ skills: [SKILL], held: [TREE], answers: { [ASSISTANCE]: () => assistance("available"),
     [SKILLS]: () => jsonResponse({ ...skillsFixture, project_scope: scope, skills: [SKILL] }) } });
+  // The stored draft, which the reload reads: the reference stays in it until the admission.
+  const draft = () => sessionStorage.getItem(selectionReferencesKey(scope));
+  const before = draft();
   await panel.sendWithSkill();
   await expect.poll(() => panel.isHeld(TREE)).toBe(true);
   const clicked = seen();
+  const waiting = draft();
   await panel.remount();
   await expect.poll(() => panel.view().availability).toBe("available");
   await panel.release(TREE);
   await drained();
 
-  expect({ clicked, reloaded: seen(), recorded: panel.recorded(),
+  expect({ stored: { kept: before !== null, waiting }, clicked, reloaded: seen(), recorded: panel.recorded(),
     commands: panel.requests.filter((request) => request === CREATE).length }).toEqual({
+    stored: { kept: true, waiting: before },
     clicked: { current: SHOWN, history: [], text: "", chips: [], status: null },
     // The input and the Skills are not stored, so the reload has only the reference, as on `main`.
     reloaded: { current: null, history: [], text: "", chips: [REFERENCE_LABEL], status: null },
@@ -681,14 +690,13 @@ it("sends the same requests as on main: their order, methods, URLs, bodies, and 
   const body = command.body as CreateAgentRunRequest;
 
   expect({ key: /^[0-9a-f]{8}-[0-9a-f]{4}-7/.test(command.headers.key ?? ""),
-    pair: panel.sent.slice(0, 2).sort((left, right) => left.url.localeCompare(right.url)),
-    rest: panel.sent.slice(2) }).toEqual({ key: true,
+    pair: panel.sent.slice(0, 2), rest: panel.sent.slice(2) }).toEqual({ key: true,
     pair: [
+      { method: "GET", url: `${P}/manuscript/tree`, headers: { key: null, antiForgery: null }, body: null },
       { method: "POST", url: `${P}/anti-forgery-challenges`, headers: { key: null, antiForgery: null }, body: {
         method: "POST", route_template: "/api/v1/projects/{project_id}/agent-runs",
         command_schema: "storyos.command.create-agent-run.request.v2",
         canonical_command_digest: await digestCreateAgentRun(body, crypto), idempotency_key: command.headers.key } },
-      { method: "GET", url: `${P}/manuscript/tree`, headers: { key: null, antiForgery: null }, body: null },
     ],
     rest: [
       { method: "POST", url: `${P}/agent-runs`,
@@ -710,4 +718,38 @@ it("sends the same requests as on main: their order, methods, URLs, bodies, and 
       { method: "GET", url: `${RUN.slice(4)}/watch`, headers: { key: null, antiForgery: null }, body: null },
     ],
   });
+});
+
+// The list marks the Conversation of the exchange that the panel draws. After `新对话`, that is a new Conversation.
+it("marks no Conversation as current in the list at the click of the first send after 新对话", async () => {
+  let trees = 0;
+  const panel = await openPanel({ held: [TREE], answers: {
+    // The tree read of the second send fails, so that the two Runs of the fake do not have one identity.
+    [TREE]: () => (trees += 1) === 1 ? jsonResponse({ ...treeFixture, project_scope: scope,
+      snapshot: { ...treeFixture.snapshot, project_scope: scope } }) : problem("project_store_unavailable", 503),
+    [RUN]: () => jsonResponse({ ...agentRunFixture, project_scope: scope, run_id: createFixture.effect.run_id,
+      status: "completed" }),
+    [`${RUN}/research-sources`]: () => jsonResponse({ ...sourcesFixture, project_scope: scope,
+      run_id: createFixture.effect.run_id, snapshots: [], gaps: [], unknown_calls: [] }),
+    [`GET ${P}/conversations`]: () => jsonResponse({ ...listFixture, project_scope: scope,
+      conversations: [{ ...listFixture.conversations[0]!, conversation_id: createFixture.conversation_id }] }) } });
+  await panel.send();
+  await expect.poll(() => panel.isHeld(TREE)).toBe(true);
+  await panel.release(TREE);
+  await expect.poll(() => panel.view().dispatch).toBe("completed");
+  const current = () => [...document.querySelectorAll("[data-assistant-conversation-entry]")]
+    .map((entry) => entry.getAttribute("aria-current"));
+  await userEvent.click(document.querySelector<HTMLButtonElement>("[data-assistant-conversation-history]")!);
+  await expect.poll(current).toEqual(["true"]);
+  await userEvent.click(document.querySelector<HTMLButtonElement>("[data-assistant-new-conversation]")!);
+  const fresh = current();
+  await userEvent.type(document.querySelector("textarea")!, "Again.");
+  await userEvent.click(document.querySelector("button.send-button")!);
+  await expect.poll(() => panel.isHeld(TREE)).toBe(true);
+  const clicked = { entries: current(), message: lastMessage() };
+  await panel.release(TREE);
+  await expect.poll(() => seen().status).toBe(SEND_FAILED);
+
+  expect({ fresh, clicked, failed: current() }).toEqual({ fresh: [null],
+    clicked: { entries: [null], message: "Again." }, failed: [null] });
 });

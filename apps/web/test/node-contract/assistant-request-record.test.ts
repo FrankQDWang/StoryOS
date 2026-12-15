@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import type { GetAgentRunResponse } from "../../../../generated/typescript/storyos-public-release-1/client.mjs";
 import {
-  createAssistantRequestRecord, resultText, type RequestReference, type RequestSnapshot, type SendInput,
+  createAssistantRequestRecord, resultText, type HeldSend, type RequestReference, type RequestSnapshot, type SendInput,
 } from "../../src/assistant-request-record.ts";
 import { runWatchFake } from "../browser-source/run-watch-fake.ts";
 
@@ -245,6 +245,9 @@ function begin(server: Server, { record, storage = fakeStorage(), hooks = {}, sc
     send: (fields: Partial<SendInput> = {}) => module.send({ message: "Next.", chapterId: CHAPTER, canSubmit: true,
       available: true, model: undefined, chosen: undefined, references: { references: [], labels: [], keys: [] },
       selected: undefined, onAdmitted: () => {}, onRecorded: undefined, onReturned: () => {}, ...fields }),
+    /** A message that waits for the automatic save. */
+    hold: (fields: Partial<HeldSend> = {}) => module.hold({ message: "Next.", chapterId: CHAPTER,
+      references: { references: [], labels: [], keys: [] }, selected: undefined, onReturned: () => {}, ...fields }),
   };
   opened.push(handle);
   return handle;
@@ -723,6 +726,229 @@ describe("a send", () => {
 
     expect({ seen, stored: stored(storage)?.message, unexpected: server.unexpected }).toEqual({
       seen: [{ shown: "Next.", stored: "Help." }], stored: "Next.", unexpected: [] });
+  });
+});
+
+/** The ends of a send that the composer gets: `onAdmitted` and `onReturned`, in their order. */
+function ends() {
+  const seen: string[] = [];
+  return { seen, fields: { onAdmitted: () => seen.push("admitted"), onReturned: () => seen.push("returned") } };
+}
+const SKILL_SELECTION = { references: [{ name: "dialogue-style-guide", package_digest: `sha256:${"a".repeat(64)}` }],
+  unavailable: () => {} };
+const commandProblem = (code: string, status: number) => () => json({ schema_id: "storyos.problem.v1", code,
+  message: "No." }, status);
+const lostAnswer = () => { throw new TypeError("Failed to fetch"); };
+
+// Each end of a send with no admission, its answers, and the status that the module shows after it.
+const RETURNS: [string, (server: Server) => void, Partial<SendInput>, string][] = [
+  ["a failed tree read", (server) => {
+    server.serve(TREE, lostAnswer);
+    server.serve(CHALLENGE, challenge);
+  }, {}, SEND_FAILED],
+  ["a failed Command Challenge", (server) => {
+    server.serve(TREE, treeRead);
+    server.serve(CHALLENGE, lostAnswer);
+  }, {}, SEND_FAILED],
+  ["a refusal of the command", (server) => {
+    server.serve(TREE, treeRead);
+    server.serve(CHALLENGE, challenge);
+    server.serve(CREATE, commandProblem("conversation_busy", 422));
+  }, {}, REFUSED],
+  ["a refusal of the Skills", (server) => {
+    server.serve(TREE, treeRead);
+    server.serve(CHALLENGE, challenge);
+    server.serve(CREATE, commandProblem("skill_selection_unavailable", 422));
+  }, { selected: SKILL_SELECTION }, "所选技能现在不可用，消息没有发送。请重新选择技能，或直接发送。"],
+  ["no answer of the command", (server) => {
+    server.serve(TREE, treeRead);
+    server.serve(CHALLENGE, challenge);
+    server.serve(CREATE, lostAnswer);
+  }, {}, "无法确认请求结果，请稍后检查。"],
+  ["the sentence of an acknowledgement that cannot come again", (server) => {
+    server.serve(TREE, treeRead);
+    server.serve(CHALLENGE, challenge);
+    server.serve(CREATE, commandProblem("historical_acknowledgement_unavailable", 409));
+  }, {}, "原始回复无法恢复。请刷新后查看当前结果。"],
+];
+
+describe("the end of a send for the composer (ADR 0123)", () => {
+  it.each(RETURNS)("calls `onReturned` exactly one time and no `onAdmitted` when a send ends with %s",
+    async (_, serve, fields, status) => {
+      const server = fakeServer();
+      const record = await settled(server);
+      serve(server);
+      const end = ends();
+
+      record.send({ ...fields, ...end.fields });
+      await until(() => !record.view().sending);
+      await quiet();
+
+      expect({ ends: end.seen, status: record.view().status, shown: record.module.snapshot().shownSend,
+        unexpected: server.unexpected }).toEqual({ ends: ["returned"], status, shown: undefined, unexpected: [] });
+    });
+
+  it("keeps the record of a send with the sentence of a `409` acknowledgement, and gives the message back", async () => {
+    const server = fakeServer();
+    const record = await settled(server);
+    RETURNS[5]![1](server);
+    const end = ends();
+
+    record.send(end.fields);
+    await until(() => !record.view().sending);
+    await quiet();
+
+    expect({ ends: end.seen, view: record.view(), message: record.module.snapshot().reference?.message,
+      stored: stored(record.storage)?.message, served: server.served, unexpected: server.unexpected }).toEqual({
+      ends: ["returned"], view: { runId: undefined, conversationId: CONVERSATION, run: undefined,
+        status: "原始回复无法恢复。请刷新后查看当前结果。", sending: false, opening: undefined },
+      message: "Next.", stored: "Next.", served: [RUN_READ, TREE, CHALLENGE, CREATE], unexpected: [] });
+  });
+
+  it("calls `onAdmitted` one time and never `onReturned` after the admission of a send", async () => {
+    const server = fakeServer();
+    const record = await settled(server);
+    server.serve(TREE, treeRead);
+    server.serve(CHALLENGE, challenge);
+    server.serve(CREATE, accepted);
+    server.serve(NEW_RUN_READ, DONE_NEW);
+    const end = ends();
+
+    record.send(end.fields);
+    await until(() => record.view().run === "completed" && !record.view().sending);
+    await quiet();
+
+    expect({ ends: end.seen, unexpected: server.unexpected }).toEqual({ ends: ["admitted"], unexpected: [] });
+  });
+
+  // The Run exists, so for the composer the send is admitted: the message does not go back before new text.
+  it("ends a send as an admission when its command gets no answer after the module applied an answer of its Run",
+    async () => {
+      const server = fakeServer();
+      const record = await settled(server);
+      server.serve(TREE, treeRead);
+      server.serve(CHALLENGE, challenge);
+      let fail = () => {};
+      const failed = new Promise<void>((resolve) => { fail = resolve; });
+      server.serve(CREATE, async () => {
+        await failed;
+        throw new TypeError("Failed to fetch");
+      });
+      const end = ends();
+      record.send(end.fields);
+      await until(() => server.served.includes(CREATE));
+      const sent = stored(record.storage)!;
+      server.serve(activityOf(sent.snapshotId!), activity(sent.correlationId, NEW_RUN));
+      server.serve(NEW_RUN_READ, DONE_NEW);
+      // A Run read of the stored record while its command waits: the search finds the Run, and the read answers.
+      void record.module.runControl().refresh();
+      await until(() => record.view().run === "completed");
+
+      fail();
+      await until(() => !record.view().sending);
+      await quiet();
+
+      expect({ ends: end.seen, view: record.view(), unexpected: server.unexpected }).toEqual({
+        ends: ["admitted"], view: { runId: NEW_RUN, conversationId: CONVERSATION, run: "completed", status: "",
+          sending: false, opening: undefined }, unexpected: [] });
+    });
+});
+
+describe("a message that waits for the automatic save (`hold`, ADR 0123)", () => {
+  /** A settled module that records each `onNewExchange` and each `onReturned` of a held message. */
+  async function holding(server: Server) {
+    const calls: string[] = [];
+    const record = await settled(server, undefined, { onNewExchange: (cause) => calls.push(`onNewExchange ${cause}`) });
+    return { record, calls, onReturned: () => calls.push("onReturned") };
+  }
+
+  it("shows a held message at once with no request, and its release removes it with no `onReturned`", async () => {
+    const server = fakeServer();
+    const { record, calls, onReturned } = await holding(server);
+    record.module.setStatus(SEND_FAILED);
+
+    const release = record.hold({ onReturned });
+    const held = { shown: record.module.snapshot().shownSend?.message, status: record.view().status };
+    release!();
+
+    expect({ held, shown: record.module.snapshot().shownSend, calls, served: server.served,
+      unexpected: server.unexpected }).toEqual({ held: { shown: "Next.", status: "" }, shown: undefined,
+      calls: ["onNewExchange send"], served: [RUN_READ], unexpected: [] });
+  });
+
+  it("calls `onNewExchange` one time for a held message and its send, and a release after the send changes nothing",
+    async () => {
+      const server = fakeServer();
+      const { record, calls, onReturned } = await holding(server);
+      server.serve(TREE, treeRead);
+      server.serve(CHALLENGE, challenge);
+      const command = server.hold(CREATE);
+      const release = record.hold({ onReturned });
+
+      record.send();
+      await until(() => command.state.asked);
+      release!();
+
+      expect({ shown: record.module.snapshot().reference?.message, calls, unexpected: server.unexpected }).toEqual({
+        shown: "Next.", calls: ["onNewExchange send"], unexpected: [] });
+    });
+
+  it.each([["the open of a Conversation whose read waits", (record: Handle) => record.module.select(OTHER),
+    ["onNewExchange send", "onReturned", "onNewExchange open"]],
+  ["`新对话`", (record: Handle) => record.module.newConversation(), ["onNewExchange send", "onReturned"]]])(
+    "gives a held message back one time at %s, and a later release calls nothing", async (_, act, expected) => {
+      const server = fakeServer();
+      const { record, calls, onReturned } = await holding(server);
+      server.hold(OPEN(OTHER));
+      const release = record.hold({ onReturned });
+
+      act(record);
+      const returned = [...calls];
+      release!();
+
+      expect({ returned, calls, shown: record.module.snapshot().shownSend, unexpected: server.unexpected }).toEqual({
+        returned: expected, calls: expected, shown: undefined, unexpected: [] });
+    });
+
+  it("gives a held message back when the open of a Conversation fails", async () => {
+    const server = fakeServer();
+    const { record, calls, onReturned } = await holding(server);
+    server.serve(OPEN(OTHER), () => json(NOT_FOUND, 404));
+    record.hold({ onReturned });
+
+    record.module.select(OTHER);
+    await until(() => record.view().status === OPEN_FAILED);
+
+    expect({ calls, shown: record.module.snapshot().shownSend, unexpected: server.unexpected }).toEqual({
+      calls: ["onNewExchange send", "onReturned", "onNewExchange open"], shown: undefined, unexpected: [] });
+  });
+
+  it.each([["an empty message", async (server: Server) => (await settled(server)), { message: "" }],
+    ["a record that is not settled", async (server: Server) => {
+      server.hold(SEARCH_READ);
+      return begin(server, { record: SEARCH });
+    }, {}],
+    ["a send", async (server: Server) => {
+      const record = await settled(server);
+      server.serve(TREE, treeRead);
+      server.hold(CHALLENGE);
+      record.send();
+      return record;
+    }, {}],
+    ["an open", async (server: Server) => {
+      const record = await settled(server);
+      server.hold(OPEN(OTHER));
+      record.module.select(OTHER);
+      return record;
+    }, {}]] as const)("refuses to hold a message during %s, as a send refuses it", async (_, start, fields) => {
+    const server = fakeServer();
+    const record = await start(server);
+    const shown = record.module.snapshot().shownSend;
+
+    const release = record.hold(fields);
+
+    expect({ release, shown: record.module.snapshot().shownSend === shown }).toEqual({ release: undefined,
+      shown: true });
   });
 });
 
@@ -2358,6 +2584,36 @@ async function refusalStep(server: Server, mode: Mode, place: string, code: stri
   await until(() => refusals.length === 1 || (place !== "onRefused" && record.view().status !== ""));
   return { ...outcome(record, server), refusals };
 }
+/** A send on a settled record that ends with no admission, `place` (a row of `RETURNS`), and `onReturned` acts. */
+async function returnStep(server: Server, mode: Mode, place: string) {
+  const record = await settled(server);
+  const [, serve, fields] = RETURNS.find(([name]) => name === place)!;
+  serve(server);
+  let returned = 0;
+  const act = acting(mode, () => record);
+  record.send({ ...fields, onReturned: () => {
+    returned += 1;
+    act();
+  } });
+  await until(() => returned === 1);
+  await quiet();
+  return { ...outcome(record, server), returned };
+}
+/** A held message on a settled record: its `onNewExchange` acts, or its `onReturned` at the open of `OTHER`. */
+async function holdStep(server: Server, mode: Mode, place: "onNewExchange" | "onReturned") {
+  const record = await settled(server);
+  const act = acting(mode, () => record);
+  if (place === "onNewExchange") record.hooks.onNewExchange = act;
+  record.hold(place === "onReturned" ? { onReturned: act } : {});
+  if (place === "onReturned") {
+    server.serve(OPEN(OTHER), conversationRead(OTHER, OTHER_RUN));
+    server.serve(OTHER_RUN_READ, otherRun);
+    record.module.select(OTHER);
+    await until(() => record.view().conversationId === OTHER || mode !== "throws");
+  }
+  if (mode !== "throws") await quiet();
+  return { ...outcome(record, server), shown: record.module.snapshot().shownSend?.message };
+}
 /** `新对话` on a settled record. */
 async function changeStep(server: Server, mode: Mode) {
   const record = await settled(server);
@@ -2430,6 +2686,17 @@ const CALLBACKS: [string, (server: Server, mode: Mode) => Promise<object>, objec
     COMMAND, { ...COMMAND, refusals: [] }],
   ["a subscriber at another change (`新对话`)", changeStep, { choice: "new", stored: "new" },
     { choice: "new", stored: "new" }],
+  // The message goes back into the composer after the result of the end of the send (ADR 0123).
+  ...RETURNS.map(([place, , , status]): typeof CALLBACKS[number] => {
+    const lost = place === "no answer of the command" || place.startsWith("the sentence");
+    const result = { ...ANSWERED, status, returned: 1, served: place.startsWith("a failed ")
+      ? [RUN_READ, TREE, CHALLENGE] : SENT, ...lost ? { runId: undefined, run: undefined, stored: undefined } : {} };
+    return [`\`onReturned\` of ${place}`, (server, mode) => returnStep(server, mode, place), result, result];
+  }),
+  ["`onNewExchange` of a held message", (server, mode) => holdStep(server, mode, "onNewExchange"),
+    { ...ANSWERED, shown: "Next." }, { ...ANSWERED, shown: "Next." }],
+  ["`onReturned` of a held message at an open", (server, mode) => holdStep(server, mode, "onReturned"),
+    { ...OPENED, shown: undefined }, { ...ANSWERED, opening: OTHER, served: [RUN_READ, OPEN(OTHER)], shown: undefined }],
 ];
 
 describe("a callback or a subscriber", () => {

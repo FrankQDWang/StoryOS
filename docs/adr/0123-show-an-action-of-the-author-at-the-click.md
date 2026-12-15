@@ -16,4 +16,5 @@ On 2026-12-15 the author decided that a page shows an action of the author at th
 ## Consequences
 
 - The writing assistant shows the exchange of a send from the click to the store of its request record from the request record module (`apps/web/src/assistant-request-record.ts`), which owns each end of a send. The record is stored at the same moment as before, and the references leave the stored draft only at the admission, so a reload keeps them.
-- At no answer of the command, the message, its references, and its Skills also go back into the composer, because before this rule they never left it. At a refusal of the Skills, the Skills do not go back, because the Server said that they are not available.
+- At no answer of the command, the message, its references, and its Skills also go back into the composer, because before this rule they never left it. When the module already applied an answer of the Run of the send, the Run exists, so nothing goes back. At a refusal of the Skills, the Skills do not go back, because the Server said that they are not available.
+- A message that waits for the automatic save shows its exchange at the click. When an open of a Conversation or `新对话` removes that exchange, the module tells the composer at that moment, and the message, its references, and its Skills go back.

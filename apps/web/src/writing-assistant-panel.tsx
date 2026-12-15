@@ -319,7 +319,7 @@ export function WritingAssistantPanel({
     return started;
   };
   const hold = (held: Omit<HeldSend, "chapterId">) => context?.chapterId === undefined || requests === undefined
-    ? () => {} : requests.hold({ ...held, chapterId: context.chapterId });
+    ? undefined : requests.hold({ ...held, chapterId: context.chapterId });
 
   // The lines of an opened Conversation come only from its read (S7-F1a). The panel calculates no time.
   const opened = opening === undefined ? reference?.opened : opening.read?.opened;
@@ -377,7 +377,7 @@ export function WritingAssistantPanel({
         <div className="assistant-conversation" aria-live="polite" ref={conversationView}>
           {listOpen && context !== undefined ? <ProjectConversationList scope={context.scope} baseUrl={context.baseUrl}
             fetchImpl={context.fetchImpl}
-            currentConversationId={fresh ? undefined : opening?.conversationId ?? reference?.conversationId}
+            currentConversationId={fresh ? undefined : opening?.conversationId ?? drawn?.conversationId}
             disabled={exitsLocked || sending}
             onSelect={(conversationId) => requests?.select(conversationId)} />
             : null}
