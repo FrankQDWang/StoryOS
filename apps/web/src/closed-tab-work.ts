@@ -136,7 +136,7 @@ async function writeRetained(database: IDBDatabase, found: readonly Examined[]):
 /**
  * Examines the closed tabs (`scanClosedTabs`). With `choose`, it takes the lock of the chosen Session after the scan
  * ends its own locks, so the lock waits only for the scans of other tabs, and it reads the partition again. It gives
- * the Session that the load opens as a reload of that tab. A failure takes none and keeps the partitions as they are.
+ * the Session that the load opens as a reload of that tab. A failure takes none and changes no partition.
  */
 export async function takeOverClosedTab(database: IDBDatabase, cryptoImpl: Crypto, maxJsonStringUtf8Bytes: number,
   options: { choose: boolean; revisions: ClientRevisions }): Promise<TakeOver | undefined> {
