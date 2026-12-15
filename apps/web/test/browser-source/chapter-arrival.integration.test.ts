@@ -2933,6 +2933,7 @@ it("opens no create form during a deletion, and the deleted Chapter leaves the c
   workspace.root.querySelector<HTMLButtonElement>("[data-add-chapter]")!.click();
   await expect.poll(() => workspace.root.querySelector('[data-chapter-placement="append"]')?.tagName).toBe("BUTTON");
   workspace.root.querySelector<HTMLButtonElement>('[data-chapter-placement="append"]')!.click();
+  await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
   expect(workspace.root.querySelector("form[data-create-chapter]")).toBeNull();
   const marked = () => workspace.root.querySelector('.tree-panel button[aria-current="true"]')?.getAttribute("data-chapter-id");
   const opened = () => ({ marked: marked(), arriving: workspace.fact() ?? "", title: workspace.shown().title,
