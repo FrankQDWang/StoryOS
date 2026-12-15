@@ -84,8 +84,6 @@ export function searchMatch(chapterId: string, blockId: string, start: number, e
  * with the same idempotency key gets the response of the first one. The Server does not get the next `unreachableSwitch`
  * switch requests. A switch to a Chapter in `conflicts` has the conflict `wrong_target_head`. With `deleteChapter`, the
  * removal of Chapter C applies.
- * A rename of Chapter B applies, with no change of the tree revision. `releaseLast(name)` releases the latest held
- * request of that name.
  * `holdAnswer(name)` holds the response of the next request of that name, after the fake answered it, until
  * `release(name)`. With `reconfirmEdits`, the response of each Author Edit does not arrive, and the read of its outcome
  * gives `requires_reconfirmation`. A name in `refuse` of the Activity read, the Project read, the Editor Session read, or the Command

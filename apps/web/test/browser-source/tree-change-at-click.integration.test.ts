@@ -51,7 +51,6 @@ function held() {
 const numbered = <Item extends { order: string }>(items: Item[]) => items.map((item, index) => ({ ...item, order: String(index + 1) }));
 const idOf = (item: Volume | Chapter) => "chapter_id" in item ? item.chapter_id : item.volume_id;
 
-/** The tree command of a request, or `undefined` for a request that is not one. */
 function commandOf(method: string, path: string): Command | undefined {
   const sub = path.slice(API.length);
   const chapter = [CHAPTER, CHAPTER_B, CHAPTER_C].find((id) => sub === `/chapters/${id}`);
@@ -234,7 +233,6 @@ async function open(end: End = "applied", options: { holdTree?: boolean } = {}) 
     root, tree, gate, treeGate, sent,
     commands: () => commands,
     challenges: () => challenges,
-    /** The number of tree reads that started after the first command. */
     readsAfter: () => readsAfter,
     /** Each Volume of the tree with the titles of its Chapters. */
     outline: () => [...tree().querySelectorAll(":scope > ul > li")].map((volume) => [
@@ -248,7 +246,6 @@ async function open(end: End = "applied", options: { holdTree?: boolean } = {}) 
 }
 
 type Opened = Awaited<ReturnType<typeof open>>;
-/** The title of a row, or `✎` and the value of its title input. */
 const title = (row: Element) => row.querySelector("[data-chapter-title], [data-volume-title]")?.textContent
   ?? `✎${row.querySelector("input")?.value}`;
 const click = (root: ParentNode, selector: string) => root.querySelector<HTMLButtonElement>(selector)!.click();

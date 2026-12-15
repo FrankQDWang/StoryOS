@@ -2942,7 +2942,6 @@ it("opens no create form during a deletion, and the deleted Chapter leaves the c
     unexpected: workspace.server.unexpected });
   const closed = { marked: CHAPTER, arriving: "", title: "Chapter A", switches: 0, creates: 0, unexpected: [] };
   expect(opened()).toEqual(closed);
-  // The deletion ends with a reopen of the Project.
   const projectReads = () => workspace.server.answered.filter((name) => name === `GET ${P}`).length;
   const before = projectReads();
   workspace.server.release(remove);
