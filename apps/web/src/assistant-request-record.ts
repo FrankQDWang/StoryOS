@@ -930,7 +930,7 @@ export function createAssistantRequestRecord({
       const [tree, challenge] = await Promise.all([treeRead, admissionWait.retry(() => createProjectCommandChallenge({
         baseUrl, fetchImpl, projectId: scope.project_id,
         request: {
-          method: "POST",
+          method: RELEASE_1_OPERATIONS.createAgentRun.method,
           route_template: RELEASE_1_OPERATIONS.createAgentRun.routeTemplate,
           command_schema: request.command_schema,
           canonical_command_digest: commandDigest,
