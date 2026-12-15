@@ -7,7 +7,8 @@ import { readManuscriptParagraphs } from "../../src/manuscript-doc.ts";
 import { storyosManuscriptExtensions } from "../../src/manuscript-tiptap-adapter.ts";
 import type { ChapterTextReference } from "../../src/selection-reference.ts";
 import {
-  acceptDraftCandidates, acceptedCandidateTexts, addDraftReferences, proposalOfRead, sentDraftEntries,
+  acceptDraftCandidates, acceptedCandidateTexts, addDraftReferences, holdCandidateReferences, proposalOfRead,
+  releaseCandidateReferences, sentDraftEntries,
   showAcceptedSplits, clearDraftReferences, copiedReferences, pasteReferences, draftCanAdd, draftEntries, rebaseDraftReferences, removeDraftReference, setRunReferences,
   trackableDraftReferences, trackDraftReferences, type DraftReference,
 } from "../../src/selection-reference-draft.ts";
@@ -286,6 +287,29 @@ test("a candidate reference stays while a replaced document keeps its text, and 
   trackDraftReferences(project, CHAPTER, new Set(), replace(state("雨夜。", "船夫在等着。")), tree);
   assert.deepEqual(draftEntries(project), []);
 });
+
+// ADR 0123 and #2303: while a click took the candidate away, an edit of the document keeps its reference. A candidate
+// that comes back with the same text keeps it, and a text shorter than the end of the reference removes it.
+for (const [name, text, kept] of [["the same text keeps it", "雨停了。", true],
+  ["a shorter text removes it", "雨", false]] as const) {
+  test(`a held candidate reference stays at an edit while its candidate is away, and ${name}`, () => {
+    const project = scope();
+    addDraftReferences(project, [candidateEntry(1, 3)]);
+    holdCandidateReferences(project, PROPOSAL!, [OPERATION!]);
+    const shown = withCandidate("雨停了。");
+    const away = shown.tr.delete(5, shown.doc.content.size);
+    trackDraftReferences(project, CHAPTER, new Set(), away, tree);
+    const edited = EditorState.create({ doc: away.doc }).tr.insertText("冬", 1);
+    trackDraftReferences(project, CHAPTER, new Set(), edited, tree);
+    const during = draftEntries(project).map((item) => item.reference);
+    const back = withCandidate(text);
+    const returned = EditorState.create({ doc: edited.doc }).tr.insert(edited.doc.content.size, back.doc.child(1));
+    trackDraftReferences(project, CHAPTER, new Set(), returned, tree);
+    releaseCandidateReferences(project, PROPOSAL!, false);
+    assert.deepEqual({ during, after: draftEntries(project).map((item) => item.reference) },
+      { during: [candidateEntry(1, 3).reference], after: kept ? [candidateEntry(1, 3).reference] : [] });
+  });
+}
 
 test("a paste of a copy adds its references and tracks them in the editor of the copy", () => {
   const project = scope();

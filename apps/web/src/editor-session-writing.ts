@@ -683,11 +683,9 @@ export function createEditorSessionWritingController({
             case "unavailable":
               // A Challenge wait showed the projection as saving. Nothing changed, so show it again.
               if (waited) await refresh();
-              endUndoing();
               if (isCurrent()) onFailure(new AuthorUndoUnavailableError(settled.effect.reason));
               return undefined;
             default:
-              endUndoing();
               onFailure(new Error("Author Undo did not compensate"));
               return undefined;
           }
