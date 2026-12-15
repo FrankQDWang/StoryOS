@@ -137,12 +137,23 @@ export function selectionReferences(doc: ProseMirrorNode, range: EditorRange, ch
   return references;
 }
 
+/** The candidate of a candidate reference in the editor document, or undefined when the editor does not show it. */
+export function findCandidate(doc: ProseMirrorNode, reference: CandidateTextReference) {
+  return editorCandidates(doc, { from: 0, to: doc.content.size }).find(({ node }) =>
+    node.attrs.proposalId === reference.proposal_id && node.attrs.operationId === reference.operation_id);
+}
+
+/** The editor range of a candidate reference in its candidate, or undefined when the candidate text is shorter. */
+export function rangeInCandidate(candidate: { start: number; end: number },
+  reference: CandidateTextReference): EditorRange | undefined {
+  if (candidate.start + reference.end_offset > candidate.end) return undefined;
+  return { from: candidate.start + reference.start_offset, to: candidate.start + reference.end_offset };
+}
+
 /** The editor range of a candidate reference while the editor shows the candidate. */
 export function candidateRange(doc: ProseMirrorNode, reference: CandidateTextReference): EditorRange | undefined {
-  const candidate = editorCandidates(doc, { from: 0, to: doc.content.size }).find(({ node }) =>
-    node.attrs.proposalId === reference.proposal_id && node.attrs.operationId === reference.operation_id);
-  if (candidate === undefined || candidate.start + reference.end_offset > candidate.end) return undefined;
-  return { from: candidate.start + reference.start_offset, to: candidate.start + reference.end_offset };
+  const candidate = findCandidate(doc, reference);
+  return candidate === undefined ? undefined : rangeInCandidate(candidate, reference);
 }
 
 /** The reference of a range in one candidate text, at the newest Proposal Revision of the editor document. */

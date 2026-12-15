@@ -448,13 +448,17 @@ it("gives the candidate reference of the message draft the Proposal Revision of 
   }, { fake: { holdEdits: true, revisions: [REVISED] }, references: true });
 });
 
-it("removes the candidate reference of the message draft when its candidate comes back with other text", async () => {
+// The reference has the range 0 to 3. A text of 2 characters is shorter than the end of the reference (#2303).
+it.each([
+  { name: "other text", text: "Changed elsewhere." },
+  { name: "a shorter text", text: "Ab" },
+])("removes the candidate reference of the message draft when its candidate comes back with $name", async ({ text }) => {
   let refreshKey = 0;
   await withDisplay(candidateFor, [rejected(STALE)], async (view, fake, workspace) => {
     addReference(workspace);
     await view.click("reject");
     await expect.poll(fake.held).toBe(1);
-    fake.revise(ELSEWHERE, "Changed elsewhere.");
+    fake.revise(ELSEWHERE, text);
     refreshKey = 1;
     await view.tab.rerender();
     // The candidate of the other source shows during the wait, with no reference to its text.

@@ -33,7 +33,9 @@ export function ProjectDeleteDialog({ item, baseUrl, fetchImpl, cryptoImpl, onCl
       <p id="project-delete-question">永久删除《{item.title}》？正文、对话、记忆和导出都会删除，无法恢复。</p>
       <button type="button" autoFocus data-project-delete-cancel="" disabled={sending} onClick={onClose}>取消</button>
       <button type="button" data-project-delete-permanently="" disabled={sending} onClick={confirm}>永久删除</button>
-      {failed ? <p data-project-delete-error="">无法删除项目。</p> : null}
+      {/* The sentence of a delete that started shows at the click (ADR 0123), in the place of the failure. */}
+      {sending ? <p role="status" data-project-delete-sending="">正在删除…</p>
+        : failed ? <p data-project-delete-error="">无法删除项目。</p> : null}
     </div>
   );
 }

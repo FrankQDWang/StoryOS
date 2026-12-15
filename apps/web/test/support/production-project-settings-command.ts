@@ -26,10 +26,16 @@ async function revisions(projectId: string): Promise<unknown> {
      WHERE owner_user_id = '${USER_A}'::uuid AND project_id = '${projectId}'::uuid`));
 }
 
-/** Saves the text of the field, and waits for the sentence of the outcome. */
+/**
+ * Saves the text of the field, and waits for the answer of the save and the sentence of the outcome. The sentence of an
+ * applied save shows at the click (ADR 0123), so the answer is the end of the save.
+ */
 async function save(page: Page, text: string, sentence: string) {
   await page.locator("[data-project-instruction]").fill(text);
+  const answered = page.waitForResponse((reply) => reply.request().method() === "PUT"
+    && new URL(reply.url()).pathname.endsWith("/instruction"));
   await page.locator("[data-project-instruction-save]").click();
+  await answered;
   await expect(page.locator("[data-project-instruction-outcome]")).toHaveText(sentence);
 }
 

@@ -318,7 +318,9 @@ export async function verifyProductionStage7Journey(context: BrowserContext): Pr
     await pair.locator("[data-memory-delete]").click();
     await pair.locator("[data-memory-delete-confirm]").click();
     await expect(page.locator('[data-memory-group="relationship"]')).toHaveCount(0);
-    await page.goto(workspace);
+    // The entry leaves at the click (ADR 0123). The link waits for the answer of the delete, and a navigation does not.
+    await page.locator("[data-return-to-writing]").click();
+    await page.waitForURL(workspace);
     await page.locator('[data-assistant-availability="available"]').waitFor();
     await message(`再整理一下。\n${capture([scripted("relationship", "林舟与阿禾", 1)])}`);
     await value(`UPDATE storyos.memory_work_schedules SET due_at = clock_timestamp()

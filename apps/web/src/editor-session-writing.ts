@@ -40,6 +40,8 @@ interface EditorWritingSnapshot {
   readonly candidates: ReadonlyMap<string, CandidateText>;
   /** Counts saved settlements, so a view can read the Proposal facts again. */
   readonly settlements: number;
+  /** True from the start of an Author Undo to its end or its abandon (ADR 0123). */
+  readonly undoing: boolean;
 }
 
 /** Why the quiet entry did not run a structural command. */
@@ -213,7 +215,15 @@ export function createEditorSessionWritingController({
   const held: Captured[] = [];
   const successors = new Map<string, string>();
   const listeners = new Set<() => void>();
-  let state: EditorWritingSnapshot = { projection: journal, local: false, candidates: new Map(), settlements: 0 };
+  let state: EditorWritingSnapshot = { projection: journal, local: false, candidates: new Map(), settlements: 0,
+    undoing: false };
+  // The Undo whose state shows. The late end of an abandoned Undo does not end the state of a later Undo.
+  let undoingOwner: (() => void) | undefined;
+  const endUndoing = (owner: () => void) => {
+    if (undoingOwner !== owner) return;
+    undoingOwner = undefined;
+    publish({ undoing: false });
+  };
 
   const publish = (next: Partial<EditorWritingSnapshot>): void => {
     state = { ...state, ...next };
@@ -650,8 +660,11 @@ export function createEditorSessionWritingController({
         abandoned = true;
         undoAdmission.cancel();
         if (abandonUndo === abandon) abandonUndo = undefined;
+        endUndoing(abandon);
       };
       abandonUndo = abandon;
+      undoingOwner = abandon;
+      publish({ undoing: true });
       return (async () => {
         await flush();
         if (!isCurrent()) return undefined;
@@ -687,7 +700,10 @@ export function createEditorSessionWritingController({
           if (isCurrent()) onFailure(error);
           return undefined;
         }
-      })().finally(() => { if (abandonUndo === abandon) abandonUndo = undefined; });
+      })().finally(() => {
+        if (abandonUndo === abandon) abandonUndo = undefined;
+        endUndoing(abandon);
+      });
     },
     async runAfterQuiesce(condition, command) {
       if (hasIncompleteInput()) return { kind: "refused", reason: "incomplete_semantic_intent" };

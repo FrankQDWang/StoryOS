@@ -539,18 +539,25 @@ function ProjectEditorView({
   // The quiet step refuses a command during an IME composition of normal input. The writing controller does not have
   // the composition of a hand-over that waits, so the command refuses here.
   const handOverComposing = () => handOverRef.current?.composing() === true;
-  useEffect(() => writing?.subscribe(() => {
-    if (selectedChapterIdRef.current !== currentChapterId) return;
-    const { projection, local } = writing.snapshot();
-    // Paint unjournaled input before the next poll so saved waiters do not treat it as settled.
-    const show = () => {
-      setPending(projection);
-      setSaveState(projection.save_state);
-    };
-    if (local) flushSync(show);
-    else show();
-    if (projection.save_state !== "needs_attention") setEditorFailure(undefined);
-  }), [writing, currentChapterId]);
+  useEffect(() => {
+    // A change of only the Undo state or the candidates does not touch the save state or the failure (ADR 0123).
+    let shown: { projection: PendingEditProjection; local: boolean } | undefined;
+    return writing?.subscribe(() => {
+      if (selectedChapterIdRef.current !== currentChapterId) return;
+      const now = writing.snapshot();
+      if (now.projection === shown?.projection && now.local === shown.local) return;
+      shown = now;
+      const { projection, local } = now;
+      // Paint unjournaled input before the next poll so saved waiters do not treat it as settled.
+      const show = () => {
+        setPending(projection);
+        setSaveState(projection.save_state);
+      };
+      if (local) flushSync(show);
+      else show();
+      if (projection.save_state !== "needs_attention") setEditorFailure(undefined);
+    });
+  }, [writing, currentChapterId]);
 
   // A reopen after a settled command of this page reads the Project, the list of Projects, the Chapter `chapterId` (by
   // default the Current Chapter of the page), and the Editor Session at the same time. It does not read the protocol
@@ -1230,6 +1237,8 @@ function ProjectEditorView({
   // While Arrival Input exists, the state line shows the saving state, and the tab asks before it unloads.
   const hasArrivalInput = input?.hasInput() === true || handOver !== undefined;
   const shownSaveState = hasArrivalInput ? "saving" : saveState;
+  // The sentence of an Author Undo shows from its start to its end (ADR 0123).
+  const undoing = useSyncExternalStore(writing?.subscribe ?? noChanges, () => writing?.snapshot().undoing === true);
   useEffect(() => {
     if (!hasArrivalInput && writing === undefined) return;
     const prompt = (event: BeforeUnloadEvent) => {
@@ -1379,6 +1388,7 @@ function ProjectEditorView({
           : handOver === undefined ? "" : String(copies.get(currentChapterId)?.noOpenSuggestion === true)}
       >
         {arrival !== undefined && !accepting && !hasArrivalInput ? "正在打开本章…"
+          : undoing ? "正在撤销…"
           : shownSaveState === "saved" ? "已保存"
           : shownSaveState === "saving" ? "保存中"
           : shownSaveState === "needs_attention" ? "需要处理"
@@ -1689,6 +1699,9 @@ function ArchivedProjectRow({ item, change, onDelete }: {
   );
 }
 
+/** The sentence below the create form of the home page while a Project opens (ADR 0123). */
+type HomeSentence = "正在打开项目…" | "正在创建项目…";
+
 function ProtectedReadyView({
   baseUrl, fetchImpl, cryptoImpl, setCurrent, onCreated,
 }: Omit<Stage1ViewProps, "state"> & {
@@ -1699,14 +1712,16 @@ function ProtectedReadyView({
   // The home page opens or creates one Project at a time. An open that is left behind could release the Web Lock of the
   // Editor Session that the page shows, and each open adds one history entry (#1992).
   const waiting = useRef(false);
-  const [opening, setOpening] = useState(false);
-  const openOne = (open: () => Promise<ControlledProjectState>, take: (state: ControlledProjectState) => void) => {
+  // The sentence of the open or the create shows from the click until its end (ADR 0123).
+  const [opening, setOpening] = useState<HomeSentence>();
+  const openOne = (open: () => Promise<ControlledProjectState>, take: (state: ControlledProjectState) => void,
+    sentence: HomeSentence) => {
     if (waiting.current) return;
     waiting.current = true;
-    setOpening(true);
+    setOpening(sentence);
     void open().then(take).finally(() => {
       waiting.current = false;
-      setOpening(false);
+      setOpening(undefined);
     });
   };
   // Two list reads can answer in the other order. The page shows an answer only when its read started after the read
@@ -1765,7 +1780,7 @@ function ProtectedReadyView({
                 data-project-id={item.project_scope.project_id}
                 data-open={item.open.kind}
                 data-revision={item.revision}
-                disabled={opening}
+                disabled={opening !== undefined}
                 onClick={() => {
                   // During the wait, an open could read the state from before the answer.
                   if (change.waits) return;
@@ -1774,7 +1789,7 @@ function ProtectedReadyView({
                     projectId: item.project_scope.project_id,
                     fetchImpl,
                     cryptoImpl,
-                  }), setCurrent);
+                  }), setCurrent, "正在打开项目…");
                 }}
               >
                 {change.title}
@@ -1805,15 +1820,16 @@ function ProtectedReadyView({
           event.preventDefault();
           const title = String(new FormData(event.currentTarget).get("title") ?? "").trim();
           if (!title) return;
-          openOne(() => createNewProject(title, { baseUrl, fetchImpl, cryptoImpl }), onCreated);
+          openOne(() => createNewProject(title, { baseUrl, fetchImpl, cryptoImpl }), onCreated, "正在创建项目…");
         }}
       >
         <label>
           项目标题
           <input name="title" required maxLength={1024} />
         </label>
-        <button type="submit" disabled={opening}>创建项目</button>
+        <button type="submit" disabled={opening !== undefined}>创建项目</button>
       </form>
+      {opening === undefined ? null : <p role="status" data-home-opening="">{opening}</p>}
     </section>
   );
 }

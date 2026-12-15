@@ -8,6 +8,7 @@ import type { GetProjectResponse, MemoryEntryInspect }
 import { RELEASE_1_PROTOCOL_PROFILE } from "../../../../generated/typescript/storyos-public-release-1/release-profile.mjs";
 import { ProjectSettingsView } from "../../src/project-settings.tsx";
 import { OWNER, jsonResponse } from "./scenario.ts";
+import { heldRequests, recordPages } from "./at-click-support.ts";
 
 // The Memory section of the settings page (ADR 0094).
 const PROJECT = "018f0000-0000-7001-8000-0000000d2001";
@@ -60,6 +61,8 @@ type Sent = { method: string; path: string; key: string | null; nonce: string | 
 function fakeServer(reads: (Answer | Promise<Answer>)[], deletes: (Answer | Promise<Answer>)[] = []) {
   const paths: string[] = [];
   const sent: Sent[] = [];
+  // The number of deletes whose answer the fake gave.
+  const answered = { deletes: 0 };
   const nonces = new Map<string, string>();
   const fetchImpl: typeof fetch = async (input, init) => {
     const path = new URL(input instanceof Request ? input.url : input).pathname;
@@ -80,6 +83,7 @@ function fakeServer(reads: (Answer | Promise<Answer>)[], deletes: (Answer | Prom
     }
     if (path.startsWith(`${MEMORY}/`) && method === "DELETE") {
       const answer = await deletes.shift();
+      answered.deletes += 1;
       if (answer === undefined) throw new Error("no delete answer");
       if (answer instanceof Error) throw answer;
       return answer;
@@ -96,7 +100,7 @@ function fakeServer(reads: (Answer | Promise<Answer>)[], deletes: (Answer | Prom
     }
     return jsonResponse({ schema_id: "storyos.problem.v1", code: "resource_unavailable", message: "Not found." }, 404);
   };
-  return { paths, sent, fetchImpl };
+  return { paths, sent, fetchImpl, answered };
 }
 
 function deleted(effect: Record<string, unknown>): Response {
@@ -116,15 +120,23 @@ const listed = (entries: MemoryEntryInspect[], scope = SCOPE) => jsonResponse({
 
 const roots: Root[] = [];
 
+/**
+ * Opens the settings page and its section 记忆, as the author sees it before a click. Gives the links that the page
+ * followed.
+ */
 async function settingsPage(fetchImpl: typeof fetch) {
   document.body.innerHTML = '<main id="app"></main>';
   const root = createRoot(document.querySelector("#app")!);
   roots.push(root);
+  const navigated: string[] = [];
   root.render(createElement(ProjectSettingsView, {
-    baseUrl: location.origin, fetchImpl, cryptoImpl: crypto, navigate: () => {},
+    baseUrl: location.origin, fetchImpl, cryptoImpl: crypto, navigate: (href) => { navigated.push(href); },
     state: { kind: "project-settings-ready", profile: RELEASE_1_PROTOCOL_PROFILE, project: PROJECT_VIEW },
   }));
   await expect.poll(() => document.querySelector("[data-project-instruction]")).not.toBeNull();
+  document.querySelector<HTMLButtonElement>('[data-settings-item="memory"]')!.click();
+  await expect.poll(() => section()?.checkVisibility()).toBe(true);
+  return navigated;
 }
 
 const section = () => document.querySelector<HTMLElement>("[data-memory-section]");
@@ -140,6 +152,9 @@ async function confirmDelete(number: number) {
   await expect.poll(() => actions(number).slice(0, 2)).toEqual(["确认删除", "取消"]);
   press(number, "delete-confirm");
 }
+/** Waits until the page sent `count` deletes. An entry leaves the list at the click (ADR 0123), before its delete. */
+const deletesSent = (server: { sent: Sent[] }, count: number) => expect.poll(() =>
+  server.sent.filter((item) => item.method === "DELETE").length).toBe(count);
 // The sentence where the entries come from is in each state, so a test that reads the state leaves it out.
 const sectionText = () => [...section()?.querySelectorAll("p:not([data-memory-source]), button") ?? []]
   .map((element) => element.textContent);
@@ -235,8 +250,10 @@ it("removes a deleted entry and an entry that was deleted before, with no senten
   await expect.poll(() => actions(4)).toEqual(["删除"]);
   await confirmDelete(4);
   await expect.poll(titles).toEqual(["林舟", "阿青", "旧事"]);
+  await deletesSent(server, 1);
   await confirmDelete(2);
   await expect.poll(titles).toEqual(["阿青", "旧事"]);
+  await deletesSent(server, 2);
   expect(section()!.querySelector("[role=alert]")).toBeNull();
   const deletes = server.sent.filter((item) => item.method === "DELETE");
   expect(deletes.map((item) => [item.path, (item.body as { delete_memory_entry_input: { expected_version: string } })
@@ -282,6 +299,7 @@ it("sends the next delete with a new idempotency key and a new Challenge after a
   await expect.poll(() => actions(4)).toEqual(["删除", "无法删除这条记忆，请稍后再试。"]);
   await confirmDelete(4);
   await expect.poll(titles).toEqual(["林舟", "阿青", "旧事"]);
+  await deletesSent(server, 2);
   const sent = server.sent.map((item) => [item.method, item.key, item.nonce]);
   const [refusedKey, retryKey] = [sent[1]?.[1], sent[3]?.[1]];
   expect([typeof refusedKey, typeof retryKey, refusedKey === retryKey, sent]).toEqual(["string", "string", false,
@@ -297,21 +315,21 @@ it("keeps the step and the key of each entry apart when the author deletes two e
   await expect.poll(() => actions(4)).toEqual(["删除"]);
   await confirmDelete(4);
   await expect.poll(() => server.sent.filter((item) => item.method === "DELETE").length).toBe(1);
-  // While the delete of entry 4 is sent, "删除" of entry 2 does not change the step of entry 4.
+  // While the delete of entry 4 is sent, the entry is not in the list, and "删除" of entry 2 changes only entry 2.
   press(2, "delete");
   await expect.poll(() => actions(2)).toEqual(["确认删除", "取消"]);
-  expect(actions(4)).toEqual(["确认删除", "取消"]);
-  expect(document.querySelector<HTMLButtonElement>('[data-memory-entry="4"] [data-memory-delete-confirm]')?.disabled)
-    .toBe(true);
+  expect([actions(4), titles()]).toEqual([[], ["林舟", "阿青", "旧事"]]);
   failure.give(new TypeError("Failed to fetch"));
   await expect.poll(() => actions(4)).toEqual(["删除", "无法删除这条记忆，请稍后再试。"]);
   expect(actions(2)).toEqual(["确认删除", "取消"]);
   // The applied delete of entry 2 does not remove the delete intent of entry 4.
   press(2, "delete-confirm");
   await expect.poll(titles).toEqual(["语气", "阿青", "旧事"]);
+  await deletesSent(server, 2);
   expect(actions(4)).toEqual(["删除", "无法删除这条记忆，请稍后再试。"]);
   await confirmDelete(4);
   await expect.poll(titles).toEqual(["阿青", "旧事"]);
+  await deletesSent(server, 3);
   const deletes = server.sent.filter((item) => item.method === "DELETE").map((item) => [item.path, item.key]);
   const [firstKey, secondKey] = [deletes[0]?.[1], deletes[1]?.[1]];
   expect([typeof firstKey, firstKey === secondKey, deletes]).toEqual(["string", false,
@@ -328,13 +346,68 @@ it("does not show again a deleted entry when an earlier read gives it later", as
   await expect.poll(() => actions(4)).toEqual(["删除"]);
   await confirmDelete(4);
   await expect.poll(() => server.paths.filter((path) => path === MEMORY).length).toBe(2);
-  // The read after the changed entry is open, and the author deletes entry 2.
+  // The read after the changed entry is open, and the author deletes entry 2. The entry leaves at the click
+  // (ADR 0123), so the test waits for the answer of the delete.
   await confirmDelete(2);
+  await expect.poll(() => server.answered.deletes).toBe(2);
   await expect.poll(titles).toEqual(["语气", "阿青", "旧事"]);
   reread.give(listed(changed));
   await expect.poll(() => document.querySelector('[data-memory-entry="4"] .memory-entry-text')?.textContent)
     .toBe("克制。");
   expect([titles(), actions(4)]).toEqual([["语气", "阿青", "旧事"], ["删除", "这条记忆已经改变，没有删除。"]]);
+});
+
+// ADR 0123: at "确认删除", the entry leaves the list while the Command Challenge waits. At `changed` or `failed` it is
+// in its place again with the sentence of `main`.
+const ALL = ["语气", "林舟", "阿青", "旧事"];
+const AWAY = ["林舟", "阿青", "旧事"];
+it.each([
+  { name: "deleted", answer: (): Answer => applied(ENTRIES[0]!.memory_entry_id), reads: 1, end: [] as string[] },
+  { name: "changed", answer: (): Answer => deleted({ kind: "conflicted", reason: "entry_changed" }), reads: 2,
+    end: ["删除", "这条记忆已经改变，没有删除。"] },
+  { name: "a failed request", answer: (): Answer => new TypeError("Failed to fetch"), reads: 1,
+    end: ["删除", "无法删除这条记忆，请稍后再试。"] },
+  { name: "a refused Challenge", answer: challengeRefused, reads: 1, end: ["删除", "无法删除这条记忆，请稍后再试。"] },
+])("takes the entry away at the click of 确认删除, and shows the page of $name after the answer", async ({ answer,
+  reads, end }) => {
+  const server = fakeServer([listed(ENTRIES), listed(ENTRIES)], [answer()]);
+  const challenge = heldRequests(server.fetchImpl);
+  await settingsPage(challenge.fetchImpl);
+  await expect.poll(() => actions(4)).toEqual(["删除"]);
+  const pages = recordPages(titles);
+  await confirmDelete(4);
+  await expect.poll(challenge.held).toBe(1);
+  expect(titles()).toEqual(AWAY);
+  challenge.release();
+  await deletesSent(server, 1);
+  await expect.poll(() => ({ actions: actions(4), reads: server.paths.filter((path) => path === MEMORY).length }))
+    .toEqual({ actions: end, reads });
+  expect(pages.stop()).toEqual(end.length === 0 ? [ALL, AWAY] : [ALL, AWAY, ALL]);
+});
+
+// A read during the wait does not show the entry. At a failure, the entry shows again only when the newest read has it.
+it.each([
+  { name: "has the entry", later: ENTRIES, end: ALL },
+  { name: "does not have the entry", later: ENTRIES.slice(1), end: AWAY },
+])("keeps the entry away over a read during the wait that $name, and shows the newest read at a failure", async ({
+  later, end }) => {
+  const failure = held();
+  const server = fakeServer([listed(ENTRIES), listed(later)],
+    [failure.answer, deleted({ kind: "conflicted", reason: "entry_changed" })]);
+  await settingsPage(server.fetchImpl);
+  await expect.poll(() => actions(4)).toEqual(["删除"]);
+  const pages = recordPages(titles);
+  await confirmDelete(4);
+  await deletesSent(server, 1);
+  // The changed entry 2 starts a read of the list, which answers during the wait of entry 4.
+  await confirmDelete(2);
+  await expect.poll(() => server.paths.filter((path) => path === MEMORY).length).toBe(2);
+  await expect.poll(() => actions(2)).toEqual(["删除", "这条记忆已经改变，没有删除。"]);
+  failure.give(new TypeError("Failed to fetch"));
+  await expect.poll(titles).toEqual(end);
+  // Entry 2 also leaves at its click, and it is there again with its sentence.
+  const both = ["阿青", "旧事"];
+  expect(pages.stop()).toEqual(end.length === ALL.length ? [ALL, AWAY, both, AWAY, ALL] : [ALL, AWAY, both, AWAY]);
 });
 
 it("shows the name of each type in the order of the query, and no group 人物", async () => {
@@ -479,8 +552,8 @@ it("keeps the file after the delete of its first part in the Memory Index, and t
     expect([names(), chosenName()]).toEqual([["阿青", "林舟", "青石"], "林舟"]);
     await confirmDeleteInFile(7);
     await expect.poll(names).toEqual(["阿青", "青石"]);
-    expect([chosenName(), fileEntries(), server.paths.filter((path) => path === MEMORY).length])
-      .toEqual(["青石", ["8"], 2]);
+    await expect.poll(() => server.paths.filter((path) => path === MEMORY).length).toBe(2);
+    expect([chosenName(), fileEntries()]).toEqual(["青石", ["8"]]);
     expect(server.sent.filter((item) => item.method === "DELETE").map((item) => item.path))
       .toEqual([`${MEMORY}/${background.memory_entry_id}`, `${MEMORY}/${author.memory_entry_id}`]);
   });
@@ -503,13 +576,15 @@ it("selects the next name when two deletes in progress remove each part of a cha
 
 it("selects the next name of the search result after the delete of the last part of a character", async () => {
   const stone = character(7, "青石");
-  await openCharacters([character(5, "阿青"), stone, character(6, "林舟"), character(8, "小青")],
+  const server = await openCharacters([character(5, "阿青"), stone, character(6, "林舟"), character(8, "小青")],
     [applied(stone.memory_entry_id)]);
   searchFor("青");
   await expect.poll(names).toEqual(["阿青", "青石", "小青"]);
   document.querySelector<HTMLButtonElement>('[data-character-name="青石"]')!.click();
   await expect.poll(fileEntries).toEqual(["7"]);
   await confirmDeleteInFile(7);
+  // The entry leaves at the click (ADR 0123), so the test waits for the answer of the delete.
+  await expect.poll(() => server.answered.deletes).toBe(1);
   await expect.poll(names).toEqual(["阿青", "小青"]);
   expect([chosenName(), fileEntries()]).toEqual(["小青", ["8"]]);
 });
@@ -523,8 +598,9 @@ it("selects the next name of the current search when the search changes before t
   document.querySelector<HTMLButtonElement>('[data-character-name="青石"]')!.click();
   await expect.poll(fileEntries).toEqual(["7"]);
   await confirmDeleteInFile(7);
+  // The entry of 青石 left the list at the click (ADR 0123).
   searchFor("");
-  await expect.poll(names).toEqual(["阿青", "青石", "林舟", "小青"]);
+  await expect.poll(names).toEqual(["阿青", "林舟", "小青"]);
   reply.give(applied(stone.memory_entry_id));
   await expect.poll(names).toEqual(["阿青", "林舟", "小青"]);
   expect([chosenName(), fileEntries()]).toEqual(["林舟", ["6"]]);
@@ -682,6 +758,24 @@ it("shows no block after the author deleted the part of the author that the resu
     .toEqual([["5"], [], []]);
 });
 
+// ADR 0123: the delete of the part of the author ends the intent of the character at the click, as its answer does. A
+// failure shows the intent again.
+it("ends the intent of a character at the click of a delete of the part of the author, and shows it again at a failure",
+  async () => {
+    const background = character(5, "林舟", { intent: result() });
+    const author = character(7, "林舟", { origin: "author_request" });
+    const failure = held();
+    const server = await openCharacters([background, author], [failure.answer]);
+    await expect.poll(() => blockLines("[data-character-intent]").length).toBe(3);
+    await confirmDeleteInFile(7);
+    await deletesSent(server, 1);
+    const waiting = [fileEntries(), blockLines("[data-character-intent]")];
+    failure.give(new TypeError("Failed to fetch"));
+    await expect.poll(() => server.answered.deletes).toBe(1);
+    await expect.poll(fileEntries).toEqual(["7", "5"]);
+    expect({ waiting, intent: blockLines("[data-character-intent]").length }).toEqual({ waiting: [["5"], []], intent: 3 });
+  });
+
 it("reads again after the delete of a part of the author, and shows a result that is current again", async () => {
   // The result names no part of the author. The author made a part after the pass, so the result is not current until
   // the author deletes that part (#1791 item 1).
@@ -706,9 +800,9 @@ it("does not show a read whose reply arrives after the delete of the part of the
     const author = character(7, "林舟", { origin: "author_request" });
     // After the delete, a later intent pass gives a new result that names no part of the author.
     const later = { ...background, version: "3", intent: result({ text: "他想先去找阿青。", questions: [] }) };
-    const [reread, after] = [held(), held()];
+    const [reread, after, answer] = [held(), held(), held()];
     const server = fakeServer([listed([background, author]), reread.answer, after.answer],
-      [deleted({ kind: "conflicted", reason: "entry_changed" }), applied(author.memory_entry_id)]);
+      [deleted({ kind: "conflicted", reason: "entry_changed" }), answer.answer]);
     await settingsPage(server.fetchImpl);
     document.querySelector<HTMLButtonElement>('[data-settings-item="characters"]')!.click();
     await expect.poll(() => blockLines("[data-character-intent]").length).toBe(3);
@@ -717,15 +811,20 @@ it("does not show a read whose reply arrives after the delete of the part of the
     await expect.poll(() => server.paths.filter((path) => path === MEMORY).length).toBe(2);
     // That read gives the ended result at the first change of the page after the delete applied, before the page
     // starts its next read. The observer records the blocks of each later change.
+    // The part of the author leaves the file at the click (ADR 0123), so the observer starts at the answer.
+    let answered = false;
     const shown: string[][] = [];
     const observer = new MutationObserver(() => {
-      if (fileEntries().includes("7")) return;
+      if (!answered) return;
       shown.push(blockLines("[data-character-intent]") as string[]);
       reread.give(listed([background, author]));
     });
     observer.observe(characters()!, { childList: true, subtree: true, characterData: true });
     try {
       await confirmDeleteInFile(7);
+      await deletesSent(server, 2);
+      answered = true;
+      answer.give(applied(author.memory_entry_id));
       await expect.poll(() => server.paths.filter((path) => path === MEMORY).length).toBe(3);
       after.give(listed([later]));
       await expect.poll(() => blockLines("[data-character-intent]")).toEqual(["接下来想做什么", "他想先去找阿青。",
@@ -736,3 +835,100 @@ it("does not show a read whose reply arrives after the delete of the part of the
     expect([shown.filter((lines) => lines.includes(INTENT)), fileEntries(), blockLines("[data-character-questions]")])
       .toEqual([[], ["5"], []]);
   });
+
+// ADR 0123: while a delete waits, a link of the settings page keeps its target and waits. When the delete is applied,
+// the page goes there with no question. When it fails, the page stays and shows the sentence of the failure.
+it.each([
+  { name: "applied", answer: (): Answer => applied(ENTRIES[0]!.memory_entry_id), shown: [] as string[], went: true },
+  { name: "failed", answer: (): Answer => new TypeError("Failed to fetch"),
+    shown: ["删除", "无法删除这条记忆，请稍后再试。"], went: false },
+])("keeps the target of 返回写作 during the wait of a delete, and follows it only when the delete is $name", async ({
+  answer, shown, went }) => {
+  const reply = held();
+  const server = fakeServer([listed(ENTRIES)], [reply.answer]);
+  const navigated = await settingsPage(server.fetchImpl);
+  await expect.poll(() => actions(4)).toEqual(["删除"]);
+  await confirmDelete(4);
+  await deletesSent(server, 1);
+  document.querySelector<HTMLElement>("[data-return-to-writing]")!.click();
+  const waiting = { navigated: [...navigated], question: document.querySelector("[data-settings-leave-confirm]") };
+  reply.give(answer());
+  await expect.poll(() => server.answered.deletes).toBe(1);
+  await expect.poll(() => ({ navigated, actions: actions(4) }))
+    .toEqual({ navigated: went ? [`/projects/${PROJECT}`] : [], actions: shown });
+  expect({ waiting, question: document.querySelector("[data-settings-leave-confirm]") })
+    .toEqual({ waiting: { navigated: [], question: null }, question: null });
+});
+
+const shownPanel = () => document.querySelector("[data-settings-panel]:not([hidden])")?.getAttribute("data-settings-panel");
+const leaveQuestion = () => document.querySelector("[data-settings-leave-confirm]");
+/** True when a reload or a close of the tab shows the leave prompt of the browser. */
+function leavePrompt(): boolean {
+  const event = new Event("beforeunload", { cancelable: true });
+  globalThis.dispatchEvent(event);
+  return event.defaultPrevented;
+}
+/** Each request that the page sent, with the Challenge and the delete in their places. */
+const pageRequests = (server: { paths: string[] }) => server.paths;
+const DELETE_REQUESTS = (entryId: string) => [`/api/v1/projects/${PROJECT}/instruction`, MEMORY,
+  `/api/v1/projects/${PROJECT}/anti-forgery-challenges`, `${MEMORY}/${entryId}`];
+
+// When a held link ends because a delete failed, the page stays and shows the section of the delete, so that its
+// sentence is visible. With no held link, the section does not change.
+it.each([
+  { name: "记忆 with a held link", section: "memory", link: true, panel: "memory" },
+  { name: "人物 with a held link", section: "characters", link: true, panel: "characters" },
+  { name: "记忆 with no held link", section: "memory", link: false, panel: "instruction" },
+])("shows the section of a failed delete in $name", async ({ section, link, panel }) => {
+  const reply = held();
+  const entries = section === "memory" ? ENTRIES : [character(5, "林舟")];
+  const server = section === "memory" ? fakeServer([listed(entries)], [reply.answer])
+    : await openCharacters(entries, [reply.answer]);
+  const navigated = section === "memory" ? await settingsPage(server.fetchImpl) : [];
+  const deletedId = section === "memory" ? ENTRIES[0]!.memory_entry_id : entries[0]!.memory_entry_id;
+  if (section === "memory") {
+    await expect.poll(() => actions(4)).toEqual(["删除"]);
+    await confirmDelete(4);
+  } else {
+    document.querySelector<HTMLButtonElement>('[data-character-name="林舟"]')!.click();
+    await expect.poll(fileEntries).toEqual(["5"]);
+    await confirmDeleteInFile(5);
+  }
+  await deletesSent(server, 1);
+  document.querySelector<HTMLButtonElement>('[data-settings-item="instruction"]')!.click();
+  await expect.poll(shownPanel).toBe("instruction");
+  if (link) document.querySelector<HTMLElement>("[data-return-to-writing]")!.click();
+  reply.give(new TypeError("Failed to fetch"));
+  await expect.poll(() => server.answered.deletes).toBe(1);
+  const notice = () => document.querySelector(`[data-settings-panel="${section}"] [data-memory-delete-notice]`);
+  await expect.poll(notice).not.toBeNull();
+  expect({ navigated, panel: shownPanel(), visible: notice()!.checkVisibility(), text: notice()!.textContent,
+    requests: pageRequests(server) }).toEqual({ navigated: [], panel, visible: panel === section,
+    text: "无法删除这条记忆，请稍后再试。", requests: DELETE_REQUESTS(deletedId) });
+});
+
+// The leave question and a delete that waits do not show at the same time, so `离开` cannot stop the delete. The click
+// of 确认删除 closes the question, and a later link waits for the delete. The text that is not saved then asks again.
+it("closes the leave question at the click of 确认删除, and holds the next link until the delete is applied", async () => {
+  const reply = held();
+  const server = fakeServer([listed(ENTRIES)], [reply.answer]);
+  const navigated = await settingsPage(server.fetchImpl);
+  const textarea = document.querySelector<HTMLTextAreaElement>("[data-project-instruction]")!;
+  Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(textarea, "Unsaved rule.");
+  textarea.dispatchEvent(new Event("input", { bubbles: true }));
+  await expect.poll(leavePrompt).toBe(true);
+  await expect.poll(() => actions(4)).toEqual(["删除"]);
+  document.querySelector<HTMLElement>("[data-return-to-writing]")!.click();
+  await expect.poll(leaveQuestion).not.toBeNull();
+  await confirmDelete(4);
+  await deletesSent(server, 1);
+  const atClick = { question: leaveQuestion(), leave: document.querySelector("[data-settings-leave]") };
+  document.querySelector<HTMLElement>("[data-return-to-writing]")!.click();
+  const waiting = { navigated: [...navigated], question: leaveQuestion() };
+  reply.give(applied(ENTRIES[0]!.memory_entry_id));
+  await expect.poll(() => server.answered.deletes).toBe(1);
+  await expect.poll(leaveQuestion).not.toBeNull();
+  expect({ atClick, waiting, navigated, titles: titles(), requests: pageRequests(server) }).toEqual({
+    atClick: { question: null, leave: null }, waiting: { navigated: [], question: null }, navigated: [],
+    titles: ["林舟", "阿青", "旧事"], requests: DELETE_REQUESTS(ENTRIES[0]!.memory_entry_id) });
+});

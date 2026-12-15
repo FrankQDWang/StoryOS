@@ -16,6 +16,7 @@ import { loadStoryOSWebState } from "../../src/app.ts";
 import { announceProjectDeleted } from "../../src/project-deleted.ts";
 import { ProjectSettingsView } from "../../src/project-settings.tsx";
 import { mountStage1View } from "../../src/stage1-view.tsx";
+import { heldRequests, recordPages } from "./at-click-support.ts";
 import {
   CHAPTER, OWNER, closeTrackedDatabases, createBrowserScenario, deleteJournal, emptyActivityStream, jsonResponse,
   trackDatabase,
@@ -88,7 +89,8 @@ function fakeServer(saves: SaveAnswer[] = [], entries: MemoryEntryInspect[] = []
       const answer = saves.shift();
       if (answer === undefined) throw new Error("no save answer");
       if (answer instanceof Error) throw answer;
-      return answer;
+      // Two tests use the same row, so each one gets a copy of its answer.
+      return answer instanceof Response ? answer.clone() : answer;
     }
     return jsonResponse({ schema_id: "storyos.problem.v1", code: "resource_unavailable", message: "Not found." }, 404);
   };
@@ -131,6 +133,9 @@ async function settingsPage(fetchImpl: typeof fetch) {
 }
 
 const field = () => document.querySelector<HTMLTextAreaElement>("[data-project-instruction]");
+/** The save button is usable again: the save got its answer. The applied sentence shows at the click (ADR 0123). */
+const answered = () => expect.poll(() => document.querySelector<HTMLButtonElement>("[data-project-instruction-save]")
+  ?.disabled).toBe(false);
 const outcome = () => document.querySelector("[data-project-instruction-outcome]")?.textContent;
 const confirmStep = () => document.querySelector("[data-settings-leave-confirm]")?.textContent;
 const click = (selector: string) => document.querySelector<HTMLElement>(selector)!.click();
@@ -331,9 +336,32 @@ it.each(rows)("shows the sentence of %s and sends the text with the revision tha
   await settingsPage(server.fetchImpl);
   type(text);
   click("[data-project-instruction-save]");
+  await answered();
   await expect.poll(outcome).toBe(sentence);
   const [request] = puts(server.sent);
   expect([request?.body, field()?.value]).toEqual([saveBody(request, text, "1"), text]);
+});
+
+// ADR 0123: the sentence of an applied save shows at the click, while the Command Challenge waits. The input stays
+// read-only and the leave question stays on until the answer. Each other end shows its sentence of `main`.
+it.each(rows)("shows the applied sentence at the click for %s, and then the sentence of the answer", async (_, text,
+  answer, sentence) => {
+  const server = fakeServer([answer]);
+  const challenge = heldRequests(server.fetchImpl);
+  await settingsPage(challenge.fetchImpl);
+  type(text);
+  const unchanged = text === "Old rule.";
+  const pages = recordPages(outcome);
+  click("[data-project-instruction-save]");
+  await expect.poll(challenge.held).toBe(1);
+  expect({ outcome: outcome(), readOnly: field()?.readOnly, leave: leavePrompt(),
+    disabled: document.querySelector<HTMLButtonElement>("[data-project-instruction-save]")?.disabled })
+    .toEqual({ outcome: unchanged ? undefined : SENTENCE.applied, readOnly: true, leave: !unchanged, disabled: true });
+  challenge.release();
+  await answered();
+  expect({ pages: pages.stop(), text: field()?.value, leave: leavePrompt(), puts: puts(server.sent).length })
+    .toEqual({ pages: [undefined, ...new Set(unchanged ? [sentence] : [SENTENCE.applied, sentence])], text,
+      leave: !unchanged && sentence !== SENTENCE.applied, puts: 1 });
 });
 
 it("keeps the new revision after a save and sends the same idempotency key after a lost response", async () => {
@@ -347,6 +375,7 @@ it("keeps the new revision after a save and sends the same idempotency key after
   expect([document.querySelector<HTMLButtonElement>("[data-project-instruction-save]")?.disabled,
     field()?.readOnly]).toEqual([true, true]);
   answerFirst(applied("2"));
+  await answered();
   await expect.poll(outcome).toBe(SENTENCE.applied);
   // The empty text is a correct save, and the page has no unsaved change after it.
   expect([field()?.value, leavePrompt()]).toEqual(["", false]);
@@ -355,6 +384,7 @@ it("keeps the new revision after a save and sends the same idempotency key after
   click("[data-project-instruction-save]");
   await expect.poll(outcome).toBe(SENTENCE.unknown);
   click("[data-project-instruction-save]");
+  await answered();
   await expect.poll(outcome).toBe(SENTENCE.applied);
   const [first, lost, retry] = puts(server.sent);
   expect([first?.body, lost?.body, retry?.body, retry?.key === lost?.key, first?.key === lost?.key, navigated])
@@ -368,6 +398,7 @@ it("sends the next save with a new idempotency key and a new Challenge after a r
   click("[data-project-instruction-save]");
   await expect.poll(outcome).toBe(SENTENCE.unknown);
   click("[data-project-instruction-save]");
+  await answered();
   await expect.poll(outcome).toBe(SENTENCE.applied);
   const [refused, retry] = puts(server.sent);
   const challenges = server.sent.filter((request) => request.path.endsWith("/anti-forgery-challenges")).length;
@@ -455,4 +486,81 @@ it("asks before a source link of a Memory entry leaves with a text that is not s
 
   const link = `/projects/${PROJECT}?conversation=${CONVERSATION}`;
   expect([stayed, navigated, puts(server.sent)]).toEqual([["Unsaved rule.", 1], [link, link], []]);
+});
+
+// ADR 0123: while a save waits, a link of the page keeps its target and waits, with no leave question. When the save is
+// applied, the page goes there. When it fails, the page stays and shows its sentence.
+it.each([
+  { name: "applied", text: "New rule.", answer: (): SaveAnswer => applied("2"), sentence: SENTENCE.applied, went: true },
+  { name: "unchanged", text: "Old rule.", answer: (): SaveAnswer => saved({ kind: "no_effect", reason: "text_unchanged" }),
+    sentence: SENTENCE.unchanged, went: true },
+  { name: "conflicted", text: "Stale rule.",
+    answer: (): SaveAnswer => saved({ kind: "conflicted", reason: "stale_instruction_revision" }),
+    sentence: SENTENCE.conflicted, went: false },
+])("keeps the target of 返回写作 during the wait of a save, and follows it only when the save is $name", async ({
+  text, answer, sentence, went }) => {
+  const server = fakeServer([answer()]);
+  const challenge = heldRequests(server.fetchImpl);
+  const navigated = await settingsPage(challenge.fetchImpl);
+  type(text);
+  click("[data-project-instruction-save]");
+  await expect.poll(challenge.held).toBe(1);
+  click("[data-return-to-writing]");
+  const waiting = { navigated: [...navigated], question: confirmStep() };
+  challenge.release();
+  await answered();
+  await expect.poll(() => ({ navigated, outcome: outcome() }))
+    .toEqual({ navigated: went ? [`/projects/${PROJECT}`] : [], outcome: sentence });
+  expect({ waiting, question: confirmStep(), leave: leavePrompt() })
+    .toEqual({ waiting: { navigated: [], question: undefined }, question: undefined, leave: !went });
+});
+
+const shownPanel = () => document.querySelector("[data-settings-panel]:not([hidden])")?.getAttribute("data-settings-panel");
+const requests = (server: { sent: Sent[] }) => server.sent.map(({ method, path }) => `${method} ${path}`);
+const SAVE_REQUESTS = [`GET ${INSTRUCTION}`, `GET ${MEMORY}`, `POST /api/v1/projects/${PROJECT}/anti-forgery-challenges`,
+  `PUT ${INSTRUCTION}`];
+
+// When a held link ends because the save failed, the page stays and shows the instruction section, so that its sentence
+// is visible. With no held link, the section does not change.
+it.each([
+  { name: "held", link: true, panel: "instruction" },
+  { name: "not held", link: false, panel: "memory" },
+])("shows the section of a failed save when the link was $name", async ({ link, panel }) => {
+  const server = fakeServer([saved({ kind: "conflicted", reason: "stale_instruction_revision" })]);
+  const challenge = heldRequests(server.fetchImpl);
+  const navigated = await settingsPage(challenge.fetchImpl);
+  type("Stale rule.");
+  click("[data-project-instruction-save]");
+  await expect.poll(challenge.held).toBe(1);
+  click('[data-settings-item="memory"]');
+  if (link) click("[data-return-to-writing]");
+  challenge.release();
+  await answered();
+  await expect.poll(outcome).toBe(SENTENCE.conflicted);
+  expect({ navigated, panel: shownPanel(), question: confirmStep(), requests: requests(server),
+    visible: document.querySelector("[data-project-instruction-outcome]")!.checkVisibility() })
+    .toEqual({ navigated: [], panel, question: undefined, requests: SAVE_REQUESTS, visible: panel === "instruction" });
+});
+
+// The leave question and a save that waits do not show at the same time, so `离开` cannot stop the save. The start of
+// the save closes the question, and a later link waits for the save.
+it("closes the leave question at the start of a save, and holds the next link until the save is applied", async () => {
+  const server = fakeServer([applied("2")]);
+  const challenge = heldRequests(server.fetchImpl);
+  const navigated = await settingsPage(challenge.fetchImpl);
+  type("New rule.");
+  await expect.poll(leavePrompt).toBe(true);
+  click("[data-return-to-writing]");
+  await expect.poll(() => confirmStep() !== undefined).toBe(true);
+  click("[data-project-instruction-save]");
+  await expect.poll(challenge.held).toBe(1);
+  const atStart = { question: confirmStep(), leave: document.querySelector("[data-settings-leave]") };
+  click("[data-return-to-writing]");
+  const waiting = { navigated: [...navigated], question: confirmStep() };
+  challenge.release();
+  await answered();
+  await expect.poll(() => navigated).toEqual([`/projects/${PROJECT}`]);
+  expect({ atStart, waiting, outcome: outcome(), requests: requests(server) }).toEqual({
+    atStart: { question: undefined, leave: null }, waiting: { navigated: [], question: undefined },
+    outcome: SENTENCE.applied, requests: SAVE_REQUESTS });
 });

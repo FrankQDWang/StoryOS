@@ -20,7 +20,7 @@ const OUTCOME_SENTENCES: Record<InstructionSaveOutcome["kind"], string> = {
 
 /** The Project Instruction section of the settings page (ADR 0094). It has no automatic save. */
 export function ProjectInstructionSection({
-  scope, baseUrl, fetchImpl, cryptoImpl, onUnsavedChange,
+  scope, baseUrl, fetchImpl, cryptoImpl, onUnsavedChange, onCommand,
 }: SettingsSectionProps) {
   const [saved, setSaved] = useState<SavedInstruction | "unavailable">();
   const [text, setText] = useState("");
@@ -43,13 +43,20 @@ export function ProjectInstructionSection({
   useEffect(() => { onUnsavedChange(unsaved); }, [onUnsavedChange, unsaved]);
   const save = async (base: SavedInstruction) => {
     setSaving(true);
-    setOutcome(undefined);
+    onCommand?.("waiting");
+    // The sentence of an applied save shows at the click (ADR 0123). The saved text gets `没有改动。` at the answer.
+    setOutcome(text === base.text ? undefined : "applied");
     const result = await saveProjectInstruction({ baseUrl, fetchImpl, cryptoImpl, scope, text,
       expected: base.revision, flight: flight.current });
     flight.current = result.flight;
-    if (result.outcome.kind === "applied") setSaved(result.outcome.saved);
+    if (result.outcome.kind === "applied") {
+      setSaved(result.outcome.saved);
+      // The page decides on a link that waits in the same render as the end of the save.
+      onUnsavedChange(text !== result.outcome.saved.text);
+    }
     setOutcome(result.outcome.kind);
     setSaving(false);
+    onCommand?.(result.outcome.kind === "applied" || result.outcome.kind === "unchanged" ? "applied" : "failed");
   };
   return (
     <section className="settings-section" aria-labelledby="project-instruction-heading"

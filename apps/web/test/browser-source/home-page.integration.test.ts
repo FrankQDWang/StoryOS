@@ -4,6 +4,7 @@ import { userEvent } from "vitest/browser";
 import { RELEASE_1_PROTOCOL_PROFILE } from "../../../../generated/typescript/storyos-public-release-1/release-profile.mjs";
 import { loadStoryOSWebState } from "../../src/app.ts";
 import { mountStage1View } from "../../src/stage1-view.tsx";
+import { recordPages } from "./at-click-support.ts";
 import { jsonResponse } from "./scenario.ts";
 
 // #1993: the home page has the fonts, the colours, and the spacing of the workspace.
@@ -42,10 +43,11 @@ function centre(element: Element): number {
 /**
  * Opens the home page of a Server with three Projects, and returns its root and the requests that it did not serve.
  * With `holdOpen`, the Server also serves the read of the first Project, which does not end, so its open stays in
- * progress.
+ * progress. With `failing`, the network refuses its one request after `gate`, and `sent` has the request.
  */
-async function openHome(holdOpen = false) {
+async function openHome(holdOpen = false, failing?: { request: string; gate: Promise<void> }) {
   const unexpected: string[] = [];
+  const sent: string[] = [];
   const routes = new Map<string, () => Response | Promise<Response>>([
     ["GET /api/v1/protocol", () => jsonResponse(RELEASE_1_PROTOCOL_PROFILE)],
     ["GET /api/v1/projects", () => jsonResponse({ schema_id: "storyos.query.project-list.response.v1",
@@ -54,6 +56,13 @@ async function openHome(holdOpen = false) {
         title, revision: "1", open: { kind: "empty" } })) })],
   ]);
   if (holdOpen) routes.set(`GET /api/v1/projects/${PROJECTS[0][0]}`, () => new Promise<Response>(() => {}));
+  if (failing !== undefined) {
+    routes.set(failing.request, async () => {
+      sent.push(failing.request);
+      await failing.gate;
+      throw new TypeError("Failed to fetch");
+    });
+  }
   const fetchImpl: typeof fetch = async (input, init) => {
     const request = `${init?.method ?? "GET"} ${new URL(input instanceof Request ? input.url : input).pathname}`;
     const route = routes.get(request);
@@ -66,7 +75,7 @@ async function openHome(holdOpen = false) {
     locationImpl: { origin: location.origin, pathname: "/" }, fetchImpl, cryptoImpl: crypto });
   mountStage1View(loaded.root, loaded);
   await expect.poll(() => loaded.root.querySelectorAll("button[data-project-id]").length).toBe(3);
-  return { root: loaded.root, unexpected };
+  return { root: loaded.root, unexpected, sent };
 }
 
 it("shows the Projects as rows in the look of the workspace, with no ready line", async () => {
@@ -168,4 +177,29 @@ it("shows the title buttons and the create button as disabled while a Project op
       create: { disabled: true, background: "rgb(163, 159, 150)", cursor: "default" } },
     unexpected: [],
   });
+});
+
+// ADR 0123 rule 2: one sentence below the create form from the click until the open or the create ends. A refused
+// first request ends it with the page of `main`.
+it.each([
+  { name: "an open", sentence: "正在打开项目…", first: `GET /api/v1/projects/${PROJECTS[0][0]}` },
+  { name: "a create", sentence: "正在创建项目…", first: "POST /api/v1/anti-forgery-challenges" },
+])("shows one sentence below the create form during $name, and the page of main after a failure", async ({ name,
+  sentence, first }) => {
+  let fail!: () => void;
+  const { root, unexpected, sent } = await openHome(false, { request: first,
+    gate: new Promise<void>((resolve) => { fail = resolve; }) });
+  const shown = () => root.querySelector(".project-create + [data-home-opening]")?.textContent ?? null;
+  const pages = recordPages(shown);
+  if (name === "an open") root.querySelector<HTMLButtonElement>(".project-row > button[data-project-id]")!.click();
+  else {
+    root.querySelector<HTMLInputElement>(".project-create input[name=title]")!.value = "New Novel";
+    root.querySelector<HTMLButtonElement>(".project-create button")!.click();
+  }
+  await expect.poll(() => sent).toEqual([first]);
+  expect(shown()).toBe(sentence);
+  fail();
+  await expect.poll(() => root.querySelector(".home-page")).toBeNull();
+  expect({ pages: pages.stop(), heading: root.querySelector("h1")?.textContent, unexpected })
+    .toEqual({ pages: [null, sentence, null], heading: "StoryOS 无法打开项目", unexpected: [] });
 });
