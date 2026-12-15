@@ -24,7 +24,7 @@ import type { ChallengeAdmissionTimers } from "../../src/challenge-admission-wai
 import { AUTHOR_EDIT_BATCH_IDLE_MS } from "../../src/local-edit-journal.ts";
 import { mountStage1View } from "../../src/stage1-view.tsx";
 import { applyTrustedInput } from "../support/browser-command-client.ts";
-import { beginTreeAction } from "../support/inline-chapter-creation.ts";
+import { beginTreeAction, nothingWaits } from "../support/inline-chapter-creation.ts";
 import { focusManuscriptEnd } from "../support/manuscript-surface.ts";
 import {
   BLOCK, CHAPTER, EDITOR_SNAPSHOT, OWNER, PROJECT, REVISION, SESSION, chapterRevision, closeTrackedDatabases,
@@ -1129,6 +1129,7 @@ async function submitProjectRename(root: HTMLElement, title: string) {
 async function renameProject(root: HTMLElement, title: string) {
   await submitProjectRename(root, title);
   await expect.poll(() => projectHeading(root)).toBe(title);
+  await nothingWaits(root);
 }
 
 it("keeps the title of a Project rename when a reopen brings the earlier title with the new revision", async () => {
@@ -1211,12 +1212,12 @@ it("keeps the later title and revision of a reopen when a rename response of an 
     await expect.poll(server.held).toBe(1);
     server.renameElsewhere("Project A, other tab");
     workspace.root.querySelector<HTMLButtonElement>(`button[data-chapter-id="${CHAPTER_B}"]`)!.click();
-    // The reopen of the switch has revision 3. The rename form stays open until the rename response.
+    // The reopen of the switch has revision 3. The heading shows the rename until its response (ADR 0123).
     await expect.poll(() => ({ title: workspace.shown().title, arrival: arrivalFact(workspace.root) }))
       .toEqual({ title: "Chapter B", arrival: "" });
 
     server.release();
-    await expect.poll(() => workspace.root.querySelector("form[data-rename]")).toBeNull();
+    await nothingWaits(workspace.root);
     const shown = projectHeading(workspace.root);
     await renameProject(workspace.root, "Project A, renamed again");
 

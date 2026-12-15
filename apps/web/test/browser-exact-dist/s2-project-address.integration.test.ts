@@ -14,7 +14,7 @@ import {
   openProjectWithChapters,
   waitSaved,
 } from "../support/exact-dist-frame.ts";
-import { beginTreeAction, selectTreeChapter } from "../support/inline-chapter-creation.ts";
+import { beginTreeAction, selectTreeChapter, nothingWaits } from "../support/inline-chapter-creation.ts";
 import { focusManuscriptEnd, manuscriptBody, manuscriptEditor, manuscriptIsEditable, MANUSCRIPT_EDITOR_SELECTOR }
   from "../support/manuscript-surface.ts";
 
@@ -50,7 +50,7 @@ async function afterLoad(frame: HTMLIFrameElement, step: () => void, state: stri
   return page(frame);
 }
 
-/** Renames the Project of the workspace in `frame` to `title`, and waits for the new heading. */
+/** Renames the Project of the workspace in `frame` to `title`, and waits for the new heading and the answer. */
 async function renameProject(frame: HTMLIFrameElement, title: string): Promise<void> {
   const root = appRoot(frame);
   await beginTreeAction(root, ".project-heading", "[data-begin-rename-project]");
@@ -60,6 +60,7 @@ async function renameProject(frame: HTMLIFrameElement, title: string): Promise<v
   input.value = title;
   input.form!.requestSubmit();
   await expect.poll(() => root.querySelector(".project-heading h1")?.textContent, { timeout: 10_000 }).toBe(title);
+  await nothingWaits(root);
 }
 
 it("opens a Project at its address, and a reload, the back and forward buttons, and the link go to the right page", {
