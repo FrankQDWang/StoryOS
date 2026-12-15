@@ -63,12 +63,6 @@ export function decisionInput(flight: DecisionCommand): DecisionInput {
   return { ...input, selected_operation_ids: input.selected_pending_operation_ids,
     target_revisions: input.expected_target_revisions };
 }
-export function decisionRoute(kind: DecisionFlight["command_kind"]): string {
-  return RELEASE_1_OPERATIONS[kind].routeTemplate;
-}
-export function decisionSchema(kind: DecisionFlight["command_kind"]): string {
-  return RELEASE_1_OPERATIONS[kind].requestSchema;
-}
 export function decisionDigestProfile(kind: DecisionFlight["command_kind"]): string {
   return kind === "acceptProposal" ? "storyos.command.acceptProposal.jcs.v1"
     : "storyos.command.rejectProposalOperations.jcs.v1";
@@ -226,9 +220,9 @@ async function validateAcceptanceJournal(workspace: EditorWorkspace, transaction
       || group.editor_session_id !== workspace.partition.editor_session_id
       || group.action_class !== "explicit_editor_command"
       || group.batch_policy_revision !== "storyos.explicit-command-batch.release-1.v1"
-      || group.command_schema !== decisionSchema(flight.command_kind)
+      || group.command_schema !== RELEASE_1_OPERATIONS[flight.command_kind].requestSchema
       || group.method !== RELEASE_1_OPERATIONS[flight.command_kind].method
-      || group.route_template !== decisionRoute(flight.command_kind)
+      || group.route_template !== RELEASE_1_OPERATIONS[flight.command_kind].routeTemplate
       || group.digest_profile !== decisionDigestProfile(flight.command_kind)
       || !Number.isSafeInteger(record.local_intent_sequence)
       || record.local_intent_sequence !== coverage[0]?.local_intent_sequence
@@ -518,7 +512,7 @@ export async function createFlight(workspace: EditorReadyState,
   const input = decisionInput(flight as DecisionFlight);
   if (JSON.stringify(requestDigest) !== JSON.stringify(flight.frozen_request_digest)
     || flight.key !== `${decisionPrefix(flight.command_kind)}:${flight.journal_partition_id}:${flight.proposalId}:${flight.author_visible_decision_ref.revision_id}:${decisionMembers(flight.author_visible_decision_ref).join(",")}`
-    || flight.request.command_schema !== decisionSchema(flight.command_kind)
+    || flight.request.command_schema !== RELEASE_1_OPERATIONS[flight.command_kind].requestSchema
     || input.selected_operation_ids.length === 0
     || flight.author_visible_decision_ref.proposal_id !== flight.proposalId
     || JSON.stringify(decisionMembers(flight.author_visible_decision_ref))
@@ -652,7 +646,7 @@ async function commitFlight(workspace: EditorReadyState,
     batch_policy_revision: "storyos.explicit-command-batch.release-1.v1",
     api_major: 1,
     method: RELEASE_1_OPERATIONS[flight.command_kind].method,
-    route_template: decisionRoute(flight.command_kind),
+    route_template: RELEASE_1_OPERATIONS[flight.command_kind].routeTemplate,
     command_schema: flight.request.command_schema,
     command_kind: flight.command_kind,
     digest_profile: decisionDigestProfile(flight.command_kind),

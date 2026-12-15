@@ -1,7 +1,6 @@
 import { RELEASE_1_OPERATIONS } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import type { EditorReadyState, TransportCapsule } from "./editor-types.ts";
-import { decisionDigestProfile, decisionRoute,
-  type DecisionFlight } from "./acceptance-journal.ts";
+import { decisionDigestProfile, type DecisionFlight } from "./acceptance-journal.ts";
 import { JOURNAL_DATABASE_VERSION } from "./local-edit-journal.ts";
 import { uuidV7 } from "./client-identity.ts";
 
@@ -55,7 +54,7 @@ export async function beginAcceptanceAttempt(workspace: EditorReadyState,
         || capsule.journal_submission_group_id !== flight.journal_submission_group_id
         || capsule.request_identity.api_major !== 1
         || capsule.request_identity.method !== RELEASE_1_OPERATIONS[flight.command_kind].method
-        || capsule.request_identity.route_template !== decisionRoute(flight.command_kind)
+        || capsule.request_identity.route_template !== RELEASE_1_OPERATIONS[flight.command_kind].routeTemplate
         || capsule.request_identity.command_schema !== flight.request.command_schema
         || capsule.request_identity.command_kind !== flight.command_kind
         || capsule.exact_request_body_ref !== flight.journal_submission_group_id
@@ -81,7 +80,7 @@ export async function beginAcceptanceAttempt(workspace: EditorReadyState,
       client_session_binding_ref: workspace.partition.client_session_binding_ref,
       client_session_generation: workspace.partition.client_session_generation,
       request_identity: { api_major: 1, method: RELEASE_1_OPERATIONS[flight.command_kind].method,
-        route_template: decisionRoute(flight.command_kind),
+        route_template: RELEASE_1_OPERATIONS[flight.command_kind].routeTemplate,
         command_schema: flight.request.command_schema, command_kind: flight.command_kind },
       exact_request_body_ref: flight.journal_submission_group_id,
       canonical_command_digest: flight.frozen_request_digest,

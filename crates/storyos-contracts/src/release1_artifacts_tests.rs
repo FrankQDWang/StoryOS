@@ -780,12 +780,17 @@ fn the_generated_operations_constant_has_one_row_for_each_operation() {
     let expected = registered_operations()
         .map(|registered| {
             let operation = registered.operation;
-            [
-                operation.operation_id.to_owned(),
-                operation.method.as_str().to_owned(),
-                operation.path.to_owned(),
-                operation.request_schema.to_owned(),
-            ]
+            OperationRow {
+                id: operation.operation_id.to_owned(),
+                fields: vec![
+                    ("method".to_owned(), operation.method.as_str().to_owned()),
+                    ("routeTemplate".to_owned(), operation.path.to_owned()),
+                    (
+                        "requestSchema".to_owned(),
+                        operation.request_schema.to_owned(),
+                    ),
+                ],
+            }
         })
         .collect::<Vec<_>>();
     for (path, start, separator) in [
@@ -810,16 +815,28 @@ fn the_generated_operations_constant_has_one_row_for_each_operation() {
     }
 }
 
-/// The operation id, the method, the route template, and the request schema of one row.
-fn operation_row(line: &str, separator: &str) -> [String; 4] {
+/// One row of the generated operations constant: the operation id and each field with its value.
+#[derive(Debug, PartialEq)]
+struct OperationRow {
+    id: String,
+    fields: Vec<(String, String)>,
+}
+
+fn operation_row(line: &str, separator: &str) -> OperationRow {
     let line = line.trim().trim_start_matches("readonly ");
     let (id, rest) = line.split_once(": ").expect("a row has an id");
-    let fields = &rest[rest.find("{ ").expect("a row has fields") + 2..rest.rfind(" }").unwrap()];
-    let value = |field: &str| {
-        let text = field.split_once(": ").expect("a field has a value").1;
-        serde_json::from_str::<String>(text).expect("a value is a JSON string")
-    };
-    let values = fields.split(separator).map(value).collect::<Vec<_>>();
-    let [method, route, schema] = <[String; 3]>::try_from(values).expect("a row has three fields");
-    [id.to_owned(), method, route, schema]
+    let start = rest.find("{ ").expect("a row has fields") + 2;
+    let end = rest.rfind(" }").expect("the fields of a row end");
+    let fields = rest[start..end]
+        .split(separator)
+        .map(|field| {
+            let (name, value) = field.split_once(": ").expect("a field has a value");
+            let value = serde_json::from_str::<String>(value).expect("a value is a JSON string");
+            (name.trim_start_matches("readonly ").to_owned(), value)
+        })
+        .collect();
+    OperationRow {
+        id: id.to_owned(),
+        fields,
+    }
 }

@@ -97,7 +97,8 @@ export async function submitRunControl(context: AssistantContext, intent: RunCon
   const digest = intent.kind === "pause" ? await digestPauseAgentRun(intent.request, context.cryptoImpl)
     : intent.kind === "cancel" ? await digestCancelAgentRun(intent.request, context.cryptoImpl)
     : await digestSteerAgentRun(intent.request, context.cryptoImpl);
-  const operation = RELEASE_1_OPERATIONS[({ pause: "pauseAgentRun", cancel: "cancelAgentRun", guidance: "steerAgentRun" } as const)[intent.kind]];
+  const commandKind = ({ pause: "pauseAgentRun", cancel: "cancelAgentRun", guidance: "steerAgentRun" } as const)[intent.kind];
+  const operation = RELEASE_1_OPERATIONS[commandKind];
   const challenge = await createProjectCommandChallenge({ ...options, request: { method: operation.method,
     route_template: operation.routeTemplate,
     command_schema: intent.request.command_schema, canonical_command_digest: digest,
@@ -107,7 +108,6 @@ export async function submitRunControl(context: AssistantContext, intent: RunCon
   const response = intent.kind === "pause" ? await pauseAgentRun({ ...command, request: intent.request })
     : intent.kind === "cancel" ? await cancelAgentRun({ ...command, request: intent.request })
     : await steerAgentRun({ ...command, request: intent.request });
-  const commandKind = { pause: "pauseAgentRun", cancel: "cancelAgentRun", guidance: "steerAgentRun" }[intent.kind];
   if (response.project_scope.owner_user_id !== intent.scope.owner_user_id
     || response.project_scope.project_id !== intent.scope.project_id
     || response.receipt.command_kind !== commandKind

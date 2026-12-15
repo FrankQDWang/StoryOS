@@ -7,8 +7,8 @@ import type { AcceptProposalRequest, AcceptProposalResponse, DigestValue, Projec
 import { RELEASE_1_PROTOCOL_PROFILE } from "../../../generated/typescript/storyos-public-release-1/release-profile.mjs";
 import { beginAcceptanceAttempt, finishAcceptanceAttempt } from "./acceptance-transport.ts";
 import { createChallengeAdmissionWait, type ChallengeAdmissionWait } from "./challenge-admission-wait.ts";
-import { createFlight, decisionInput, decisionMembers, decisionPrefix, decisionReference, decisionRoute,
-  decisionSchema, digestDecision, parsePreAdmissionAcceptanceProblem, readAcceptanceJournal, readFlight, writeFlight,
+import { createFlight, decisionInput, decisionMembers, decisionPrefix, decisionReference, digestDecision,
+  parsePreAdmissionAcceptanceProblem, readAcceptanceJournal, readFlight, writeFlight,
   type AcceptanceRefusal, type AcceptanceSettlement, type DecisionCommand, type DecisionFlight,
   type RejectionSettlement }
   from "./acceptance-journal.ts";
@@ -122,7 +122,7 @@ const ACCEPTANCE: DecisionKind = {
   command: "acceptProposal", word: "Acceptance",
   unresolved: "A prior Acceptance decision is unresolved. Reload and inspect its result.",
   frozenCommand: (values, workspace, correlationId) => ({ command_kind: "acceptProposal", request: {
-    command_schema: decisionSchema("acceptProposal"),
+    command_schema: RELEASE_1_OPERATIONS.acceptProposal.requestSchema,
     accept_proposal_input: {
       proposal_revision_id: values.proposalRevisionId,
       validation_receipt_id: values.validationReceiptId ?? "",
@@ -145,7 +145,7 @@ const REJECTION: DecisionKind = {
   command: "rejectProposalOperations", word: "Rejection",
   unresolved: "A prior Rejection decision is unresolved",
   frozenCommand: (values, workspace, correlationId) => ({ command_kind: "rejectProposalOperations", request: {
-    command_schema: decisionSchema("rejectProposalOperations"),
+    command_schema: RELEASE_1_OPERATIONS.rejectProposalOperations.requestSchema,
     reject_proposal_operations_input: {
       proposal_revision_id: values.proposalRevisionId,
       selected_pending_operation_ids: values.operationIds,
@@ -296,7 +296,7 @@ async function decideLocked(kind: DecisionKind, target: DecisionTarget, values: 
     || JSON.stringify(flight.project_scope) !== JSON.stringify(partition.project_scope)
     || flight.editor_session_id !== partition.editor_session_id
     || input.editor_session_id !== partition.editor_session_id
-    || flight.request.command_schema !== decisionSchema(kind.command)
+    || flight.request.command_schema !== RELEASE_1_OPERATIONS[kind.command].requestSchema
     || input.proposal_revision_id !== values.proposalRevisionId
     || input.validation_receipt_id !== values.validationReceiptId
     || JSON.stringify(input.selected_operation_ids) !== JSON.stringify(values.operationIds)
@@ -317,7 +317,7 @@ async function decideLocked(kind: DecisionKind, target: DecisionTarget, values: 
       fetchImpl,
       request: {
         method: RELEASE_1_OPERATIONS[kind.command].method,
-        route_template: decisionRoute(kind.command),
+        route_template: RELEASE_1_OPERATIONS[kind.command].routeTemplate,
         command_schema: stored.request.command_schema,
         canonical_command_digest: stored.frozen_request_digest,
         idempotency_key: stored.idempotencyKey,

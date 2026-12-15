@@ -1,5 +1,4 @@
-import { RELEASE_1_OPERATIONS } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
-import { createProjectCommandChallenge, digestWithdrawProposal, withdrawProposal }
+import { createProjectCommandChallenge, digestWithdrawProposal, RELEASE_1_OPERATIONS, withdrawProposal }
   from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import type { DigestValue, ProjectScope, WithdrawProposalRequest, WithdrawProposalResponse }
   from "../../../generated/typescript/storyos-public-release-1/client.mjs";
