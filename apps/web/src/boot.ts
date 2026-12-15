@@ -318,9 +318,11 @@ async function openProjectWorkspace(
     const other = used === undefined ? await opening.otherChapter(open.current_chapter_id, shown, keepChapter)
       : undefined;
     // A take-over sends no Set Current Chapter and opens no other Chapter: the base of a taken partition is on the
-    // Current Chapter of this Project read. A Session that tells another Chapter ends the take-over, and nothing is
-    // written.
-    if (taken && other !== undefined) return await fallback(undefined);
+    // Current Chapter of this Project read. A Session whose base on the Server is on another Chapter (a tab that
+    // closed before it wrote the base of its command) is so at each load, so the take-over ends in the repeat class.
+    if (taken && other !== undefined) {
+      return await fallback(new Error("The Session of the Server is on another Chapter"));
+    }
     const back = other === undefined || other.withoutCommand ? undefined : await setChapterBack(options, project,
       other, discarded?.kind === "read" ? discarded.value : undefined).catch(() => undefined);
     if (back !== undefined && back.later === undefined) {
