@@ -55,6 +55,7 @@ import { ManuscriptReadableExportPanel } from "./manuscript-readable-export.tsx"
 import { ACTIVITY_STOPPED_MESSAGE, ProjectActivityStatus } from "./project-activity-status.tsx";
 import type { ActivityTabPosition } from "./project-activity-sync.ts";
 import { ManuscriptTree } from "./manuscript-tree.tsx";
+import { type TreeChanges, useTreeChanges } from "./tree-change.ts";
 import { readManuscriptTree } from "./manuscript-tree-read.ts";
 import { relabelDraftReferences } from "./selection-reference-draft.ts";
 import type { ManuscriptParagraph } from "./manuscript-doc.ts";
@@ -132,7 +133,11 @@ interface ProjectEditorStatus {
 }
 
 interface ProjectEditorViewProps extends ProjectReadyViewProps {
+  /** The last tree read. */
   tree: GetManuscriptTreeResponse | undefined;
+  /** The tree with the change that the Server did not confirm, for the labels of new Selection References. */
+  shownTree: GetManuscriptTreeResponse | undefined;
+  treeChanges: TreeChanges;
   /** The state of the open whose read gave `tree`, and `first` when that read is the first tree read of the open. */
   treeOpen: { open: unknown; first: boolean } | undefined;
   /** The number of the last tree read of the workspace. */
@@ -234,16 +239,19 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
     setStatus((current) => ({ ...current, selectedChapterId: state.chapter.chapter.chapter_id,
       shown: { chapterId: state.chapter.chapter.chapter_id, title: state.chapter.chapter.title } }));
   }
+  // Only the latest tree read sets the tree, so an earlier response cannot replace a later tree.
+  const treeReads = useRef(0);
+  // `tree` is the last tree read, and `shownTree` has the change that the Server did not confirm (ADR 0123).
+  const changes = useTreeChanges(tree, treeReads);
+  const shownTree = changes.shown;
   // A Chapter rename does not change the heading of the editor, so the tab title takes the title from the tree.
   const shownChapter = status.shown;
-  useTabTitle(workspaceTabTitle(title, tree?.volumes.flatMap((volume) => volume.chapters)
+  useTabTitle(workspaceTabTitle(title, shownTree?.volumes.flatMap((volume) => volume.chapters)
     .find((chapter) => chapter.chapter_id === shownChapter.chapterId)?.title ?? shownChapter.title));
   const currentChapterId = state.project.project.open.kind === "current_chapter"
     ? state.project.project.open.current_chapter_id
     : state.chapter.chapter.chapter_id;
 
-  // Only the latest tree read sets the tree, so an earlier response cannot replace a later tree.
-  const treeReads = useRef(0);
   const showTree = (read: Promise<GetManuscriptTreeResponse>, first = false) => {
     treeReads.current += 1;
     const sequence = treeReads.current;
@@ -252,7 +260,8 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
       if (sequence !== treeReads.current) return;
       setTree(next);
       setTreeOpen({ open, first });
-    }).catch(() => {});
+      changes.arrived(sequence, next);
+    }).catch(() => { if (sequence === treeReads.current) changes.readFailed(sequence); });
   };
   const readTree = () => { showTree(readManuscriptTree({ baseUrl, projectId, fetchImpl })); };
   // Until the new tree arrives, the list shows the last tree. The first tree read of a state can be a read of its open.
@@ -261,8 +270,8 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
   }, [baseUrl, fetchImpl, projectId, state]);
   // A Chapter that the author creates, moves, renames, or removes changes the Chapter part of the draft labels.
   useEffect(() => {
-    if (tree !== undefined) relabelDraftReferences(state.project.project_scope, tree);
-  }, [tree, state.project.project_scope]);
+    if (shownTree !== undefined) relabelDraftReferences(state.project.project_scope, shownTree);
+  }, [shownTree, state.project.project_scope]);
 
   const selectChapter = (chapterId: string) => editor.current?.selectChapter(chapterId) ?? Promise.resolve(false);
   // A new Chapter opens with the caret at its start (#1991). The tree is read at once, so the new Chapter is in
@@ -283,7 +292,7 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
       onOpenedProposal={(locator, state) => editor.current?.reportedProposal(locator, state)}
       assistant={{
         scope: state.project.project_scope,
-        chapterId: currentChapterId, tree,
+        chapterId: currentChapterId, tree: shownTree,
         canSubmit: status.canSubmit,
         waitsForSave: status.waitsForSave,
         baseUrl, fetchImpl, cryptoImpl, reads: state.reads,
@@ -305,16 +314,17 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
                 }}
               />
           <ManuscriptSearchPanel
-            chapterTitles={new Map(tree?.volumes.flatMap((volume) => volume.chapters.map((chapter) => [chapter.chapter_id, chapter.title])))}
+            chapterTitles={new Map(shownTree?.volumes.flatMap((volume) => volume.chapters.map((chapter) => [chapter.chapter_id, chapter.title])))}
             onSelectMatch={(place) => editor.current?.showPlace(place)}
             projectId={projectId}
             baseUrl={baseUrl}
             fetchImpl={fetchImpl}
           />
-          {tree === undefined ? null : (
+          {shownTree === undefined ? null : (
             <ManuscriptTree
               projectId={projectId}
-              tree={tree}
+              tree={shownTree}
+              changes={changes}
               baseUrl={baseUrl}
               fetchImpl={fetchImpl}
               cryptoImpl={cryptoImpl}
@@ -338,7 +348,8 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
           </div>
         </>
       )}
-      editor={<ProjectEditorView key={editorKey} {...props} tree={tree} treeOpen={treeOpen} treeReads={treeReads}
+      editor={<ProjectEditorView key={editorKey} {...props} tree={tree} shownTree={shownTree} treeChanges={changes}
+        treeOpen={treeOpen} treeReads={treeReads}
         handle={editor}
         copies={copies}
         handOverStore={handOverStore}
@@ -354,7 +365,7 @@ function ProjectReadyView({ editorKey, ...props }: ProjectReadyViewProps & { edi
 /** The editor part of the workspace. It starts again with each new Chapter or base of the Editor Session. */
 function ProjectEditorView({
   state, baseUrl, fetchImpl, cryptoImpl, onReopened, onLocalRecoveryContinued, proposalNavigation, proposalFocus, proposalNotice, onProposalOpened,
-  proposalLocatorStore, writingTimers, tree, treeOpen, treeReads, handle, onStatus, copies, unsavedNotice,
+  proposalLocatorStore, writingTimers, tree, shownTree, treeChanges, treeOpen, treeReads, handle, onStatus, copies, unsavedNotice,
   handOverStore, caretStore, waitingStore, placeStore, activityStore, heldProject,
 }: ProjectEditorViewProps) {
   const selectedChapterIdRef = useRef(state.chapter.chapter.chapter_id);
@@ -1064,15 +1075,20 @@ function ProjectEditorView({
   // A switch that gave no Arrival Input to this editor part ended, so the waiting selection runs.
   useEffect(() => { if (handOverRef.current === undefined) runWaiting(); }, []);
 
-  const removeFromTree = (noun: "章节" | "卷", remove: (expectedTreeRevision: string) => Promise<{
-    effect: { kind: string };
-  }>) => {
+  // The row leaves the tree at the click. Each end of the steps ends the record of the change: the tree read of the
+  // open after an applied delete, or `end` in `finally` (ADR 0123).
+  const removeFromTree = (noun: "章节" | "卷", item: { item: "chapter" | "volume"; id: string },
+    remove: (expectedTreeRevision: string) => Promise<{ effect: { kind: string } }>) => {
     if (tree === undefined) return;
     if (structureInFlightRef.current) return;
     if (handOverComposing()) {
       setSwitchRecovery(`无法删除${noun}：请先完成当前输入。`);
       return;
     }
+    const change = treeChanges.begin({ kind: "delete", ...item });
+    if (change === undefined) return;
+    let applied = false;
+    let reopened = false;
     structureInFlightRef.current = true;
     refuseHandOver();
     const generation = switchGenerationRef.current + 1;
@@ -1088,8 +1104,10 @@ function ProjectEditorView({
           });
           if (generation !== switchGenerationRef.current) return;
           const removed = await remove(latestTree.tree_revision);
+          applied = removed.effect.kind === "authoritative_applied" || removed.effect.kind === "no_effect";
+          if (applied) change.applied();
           if (generation !== switchGenerationRef.current) return;
-          if (removed.effect.kind !== "authoritative_applied" && removed.effect.kind !== "no_effect") {
+          if (!applied) {
             setSwitchRecovery(`无法删除${noun}。`);
             return;
           }
@@ -1097,6 +1115,12 @@ function ProjectEditorView({
           setSwitchRecovery(undefined);
           const next = await reopen();
           if (generation !== switchGenerationRef.current) return;
+          // The Server deleted the item, so the workspace stays with the tree of the delete, and says so.
+          if (next.kind === "project-blocked") {
+            setSwitchRecovery(`${noun}已删除，但页面没有更新。请刷新。`);
+            return;
+          }
+          reopened = true;
           onReopened(next);
         });
         // A save found a later Revision: the tab catches up, and the author deletes again on the later Revision.
@@ -1108,21 +1132,25 @@ function ProjectEditorView({
         }
       } catch (error: unknown) {
         setSwitchRecovery(
-          historicalAcknowledgementUnavailable(error)
-            ? HISTORICAL_ACKNOWLEDGEMENT_MESSAGE
+          applied ? `${noun}已删除，但页面没有更新。请刷新。`
+            : historicalAcknowledgementUnavailable(error) ? HISTORICAL_ACKNOWLEDGEMENT_MESSAGE
             : `无法删除${noun}。`,
         );
       } finally {
         structureInFlightRef.current = false;
+        // The open of an applied delete gives the tree read that ends the record.
+        if (!reopened) change.end();
       }
     })();
   };
 
-  const removeChapter = (chapterId: string) => removeFromTree("章节", (expectedTreeRevision) => deleteOwnedChapter({
+  const removeChapter = (chapterId: string) => removeFromTree("章节", { item: "chapter", id: chapterId },
+    (expectedTreeRevision) => deleteOwnedChapter({
     baseUrl, fetchImpl, cryptoImpl, projectId: state.project.project.project_id, chapterId, expectedTreeRevision,
   }));
 
-  const removeVolume = (volumeId: string) => removeFromTree("卷", (expectedTreeRevision) => deleteOwnedVolume({
+  const removeVolume = (volumeId: string) => removeFromTree("卷", { item: "volume", id: volumeId },
+    (expectedTreeRevision) => deleteOwnedVolume({
     baseUrl, fetchImpl, cryptoImpl, projectId: state.project.project.project_id, volumeId, expectedTreeRevision,
   }));
 
@@ -1335,7 +1363,7 @@ function ProjectEditorView({
             ? pending.authoritative_revision_id : selectedChapter.chapter.current_revision.revision_id,
           saved: selectedChapter.chapter.chapter_id !== currentChapterId || pending === null
             || saveState === "saved",
-          tree,
+          tree: shownTree,
         }}
         editable={!readOnly && !navigationCommand && !resultUnknown && !catchingUp}
         // The display of each shown Chapter records the fact "no open suggestion", also of a read-only view (#1934).
@@ -1523,8 +1551,10 @@ function EmptyProjectReadyView({
   baseUrl: string;
   fetchImpl: typeof fetch;
   cryptoImpl: Crypto;
-  onVolumeCreated: () => void;
-  onChapterCreated: () => void;
+  /** Opens the Project again. */
+  onVolumeCreated: () => Promise<void>;
+  /** Opens the Project again, and its first editor starts at the start of the Chapter. */
+  onChapterCreated: () => Promise<void>;
   onRenamed: (projectId: string, title: string, revision: string) => boolean;
   unsavedNotice: ArrivalNotice;
 }) {
@@ -1543,6 +1573,19 @@ function EmptyProjectReadyView({
   // A Project with no Chapter has no Chapter to open from the address.
   const holdAddressConversation = useAddressChapter({ tree, currentChapterId: undefined, canChangeCurrentChapter: false,
     open: async () => false, onNotFound: () => setAddressNotice(ADDRESS_CHAPTER_NOT_FOUND_SENTENCE) });
+  // Each open of the Project gives the tree of this view, so the opens are the tree reads of the change (ADR 0123).
+  const opens = useRef(0);
+  const changes = useTreeChanges(tree, opens);
+  const [arrivedTree, setArrivedTree] = useState(tree);
+  if (arrivedTree !== tree) {
+    setArrivedTree(tree);
+    changes.arrived(opens.current, tree);
+  }
+  const reopen = (open: () => Promise<void>) => {
+    opens.current += 1;
+    const sequence = opens.current;
+    void open().catch(() => { if (sequence === opens.current) changes.readFailed(sequence); });
+  };
   return (
     <WritingWorkspace
       holdAddressConversation={holdAddressConversation}
@@ -1575,13 +1618,16 @@ function EmptyProjectReadyView({
           <ArrivalNoticeSlot notice={unsavedNotice} />
           <ManuscriptTree
             projectId={project.project.project_id}
-            tree={tree}
+            tree={changes.shown ?? tree}
+            changes={changes}
             baseUrl={baseUrl}
             fetchImpl={fetchImpl}
             cryptoImpl={cryptoImpl}
-            onChapterCreated={onChapterCreated}
-            onVolumeUpdated={onVolumeCreated}
+            onChapterCreated={() => reopen(onChapterCreated)}
+            onVolumeUpdated={() => reopen(onVolumeCreated)}
             onRemoveChapter={(chapterId) => {
+              const change = changes.begin({ kind: "delete", item: "chapter", id: chapterId });
+              if (change === undefined) return;
               void deleteOwnedChapter({
                 baseUrl,
                 fetchImpl,
@@ -1594,16 +1640,21 @@ function EmptyProjectReadyView({
                   removed.effect.kind !== "authoritative_applied"
                   && removed.effect.kind !== "no_effect"
                 ) {
+                  change.end();
+                  setVolumeRemoval("无法删除章节。");
                   return;
                 }
-                onChapterCreated();
+                change.applied();
+                reopen(onChapterCreated);
               }).catch((error: unknown) => {
-                if (historicalAcknowledgementUnavailable(error)) {
-                  setVolumeRemoval(HISTORICAL_ACKNOWLEDGEMENT_MESSAGE);
-                }
+                change.end();
+                setVolumeRemoval(historicalAcknowledgementUnavailable(error)
+                  ? HISTORICAL_ACKNOWLEDGEMENT_MESSAGE : "无法删除章节。");
               });
             }}
             onRemoveVolume={(volumeId) => {
+              const change = changes.begin({ kind: "delete", item: "volume", id: volumeId });
+              if (change === undefined) return;
               void deleteOwnedVolume({
                 baseUrl,
                 fetchImpl,
@@ -1616,11 +1667,14 @@ function EmptyProjectReadyView({
                   removed.effect.kind !== "authoritative_applied"
                   && removed.effect.kind !== "no_effect"
                 ) {
+                  change.end();
                   setVolumeRemoval("无法删除卷。");
                   return;
                 }
-                onVolumeCreated();
+                change.applied();
+                reopen(onVolumeCreated);
               }).catch((error: unknown) => {
+                change.end();
                 setVolumeRemoval(
                   historicalAcknowledgementUnavailable(error)
                     ? HISTORICAL_ACKNOWLEDGEMENT_MESSAGE
@@ -1995,17 +2049,15 @@ function Stage1View({
         baseUrl={baseUrl}
         fetchImpl={fetchImpl}
         cryptoImpl={cryptoImpl}
-        onVolumeCreated={() => {
-          void openControlledProject({
-            baseUrl,
-            projectId: current.project.project.project_id,
-            fetchImpl,
-            cryptoImpl,
-          }).then(take);
-        }}
+        onVolumeCreated={() => openControlledProject({
+          baseUrl,
+          projectId: current.project.project.project_id,
+          fetchImpl,
+          cryptoImpl,
+        }).then(take)}
         onChapterCreated={() => {
           setCreatedProjectId(current.project.project.project_id);
-          void openControlledProject({
+          return openControlledProject({
             baseUrl,
             projectId: current.project.project.project_id,
             fetchImpl,

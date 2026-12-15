@@ -25,7 +25,6 @@ import {
 // The Arriving Chapter of a selection in the contents (ADR 0105).
 export const CHAPTER_B = "018f0000-0000-7001-8000-000000000803";
 export const CHAPTER_C = "018f0000-0000-7001-8000-000000000804";
-export const CHAPTER_D = "018f0000-0000-7001-8000-000000199101";
 export const VOLUME = "018f0000-0000-7001-8000-000000000815";
 export const P = `/api/v1/projects/${PROJECT}`;
 export const READ_B = `GET ${P}/chapters/${CHAPTER_B}`;
@@ -126,7 +125,7 @@ export function arrivalServer() {
     effect: undefined as unknown, limited: false, emptyAfterSwitch: false,
     answered: [] as string[], acceptEdits: false, editRequests: [] as Record<string, unknown>[], truncated: false,
     run: undefined as ({ run_id: string; status: AgentRunStatus } & Record<string, unknown>) | undefined, switches: [] as string[][],
-    lostSwitch: 0, unreachableSwitch: 0, conflicts: new Set<string>(), deleteChapter: false, createChapter: false,
+    lostSwitch: 0, unreachableSwitch: 0, conflicts: new Set<string>(), deleteChapter: false,
     // Another browser deleted the Project (ADR 0120): the list does not name it, and each route of it gives 404.
     deleted: false,
     reconfirmEdits: false, acceptRuns: false, admitRuns: false, runChallenges: 0, watch: runWatchFake(),
@@ -384,13 +383,6 @@ export function arrivalServer() {
     }
     if (name === `GET ${P}/assistance` && server.assistance) {
       return jsonResponse({ ...assistanceFixture, project_scope: scope });
-    }
-    // With `createChapter`, Create Chapter appends Chapter D to the Volume. The Current Chapter stays.
-    if (name === `POST ${P}/volumes/${VOLUME}/chapters` && server.createChapter) {
-      texts[CHAPTER_D] = { revision: "018f0000-0000-7001-8000-000000199102", title: "Chapter D", body: "" };
-      return jsonResponse({ effect: { kind: "authoritative_applied", volume_id: VOLUME, chapter_id: CHAPTER_D,
-        title: "Chapter D", tree_revision: "4", order: "4", current_chapter_id: current,
-        project_activity_position: snapshot.position } });
     }
     if (name === `DELETE ${P}/chapters/${CHAPTER_C}` && server.refuse.has(name)) {
       return jsonResponse({ schema_id: "storyos.problem.v1", code: "resource_unavailable", message: "Not found." }, 404);

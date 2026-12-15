@@ -3,13 +3,13 @@ import { userEvent } from "vitest/browser";
 import { createChapterCopies } from "../../src/chapter-copies.ts";
 import { CHAPTER_SWITCH_WAITING_SENTENCE } from "../../src/chapter-navigation.ts";
 import { applyImeComposition, applyTrustedInput, updateClipboardPermission } from "../support/browser-command-client.ts";
-import { beginInlineChapterCreation, beginTreeAction } from "../support/inline-chapter-creation.ts";
+import { beginTreeAction } from "../support/inline-chapter-creation.ts";
 import { focusManuscriptEnd, manuscriptBody } from "../support/manuscript-surface.ts";
 import { draftEntries } from "../../src/selection-reference-draft.ts";
 import { holdJournalStore } from "./local-edit-journal-append-fixture.ts";
 import { CHAPTER, OWNER, PROJECT, REVISION, SESSION, createAppliedActivityEvent, createBrowserScenario } from "./scenario.ts";
 import {
-  CHAPTER_B, CHAPTER_C, CHAPTER_D, P, READ_B, READ_C, CHALLENGE, SWITCH, AUTHOR_EDITS, ACTIVITY, SESSION_READ, UNDO,
+  CHAPTER_B, CHAPTER_C, P, READ_B, READ_C, CHALLENGE, SWITCH, AUTHOR_EDITS, ACTIVITY, SESSION_READ, UNDO,
   openProposals, PROPOSAL, type Primitive, sha256, arrivalServer, journalFaults, useArrivalWorkspace, openWorkspace,
   RUN, RETURN_C, seedRun,
 } from "./chapter-arrival-harness.ts";
@@ -2916,9 +2916,10 @@ it("sends no command of a selection after a Proposal navigation command that wen
     expectSetup(workspace.server, before, ...RUN_REQUESTS, ...copyReads(CHAPTER_B));
   });
 
-// The known limit of #1991: a Chapter that the author creates during a deletion does not open. The tree shows it.
-it("opens no Chapter that the author creates during a deletion, and shows it in the contents", async () => {
-  const workspace = await openWorkspace((server) => { server.deleteChapter = true; server.createChapter = true; });
+// One change of the tree at a time (ADR 0123): a create form does not open during a deletion, so the known limit of
+// #1991 (a Chapter that the author creates during a deletion does not open) no longer occurs.
+it("opens no create form during a deletion, and the deleted Chapter leaves the contents at the click", async () => {
+  const workspace = await openWorkspace((server) => { server.deleteChapter = true; });
   const remove = `DELETE ${P}/chapters/${CHAPTER_C}`;
   workspace.server.hold(remove);
   await beginTreeAction(workspace.root, `li[data-chapter-id="${CHAPTER_C}"]`, "[data-delete-chapter]");
@@ -2927,20 +2928,20 @@ it("opens no Chapter that the author creates during a deletion, and shows it in 
     .toBe("BUTTON");
   workspace.root.querySelector<HTMLButtonElement>(`[data-confirm-delete-chapter="${CHAPTER_C}"]`)!.click();
   await expect.poll(() => workspace.server.isHeld(remove)).toBe(true);
+  expect(workspace.root.querySelector(`.tree-panel [data-chapter-id="${CHAPTER_C}"]`)).toBeNull();
 
-  await beginInlineChapterCreation(workspace.root);
-  const title = workspace.root.querySelector<HTMLInputElement>("form[data-create-chapter] input")!;
-  title.value = "Chapter D";
-  title.form!.requestSubmit();
-  await expect.poll(() => workspace.root.querySelector(`.tree-panel button[data-chapter-id="${CHAPTER_D}"]`)?.textContent)
-    .toBe("Chapter D");
+  workspace.root.querySelector<HTMLButtonElement>("[data-add-chapter]")!.click();
+  await expect.poll(() => workspace.root.querySelector('[data-chapter-placement="append"]')?.tagName).toBe("BUTTON");
+  workspace.root.querySelector<HTMLButtonElement>('[data-chapter-placement="append"]')!.click();
+  expect(workspace.root.querySelector("form[data-create-chapter]")).toBeNull();
   const marked = () => workspace.root.querySelector('.tree-panel button[aria-current="true"]')?.getAttribute("data-chapter-id");
   const opened = () => ({ marked: marked(), arriving: workspace.fact() ?? "", title: workspace.shown().title,
     switches: workspace.server.requests.filter((name) => name === SWITCH).length,
+    creates: workspace.server.requests.filter((name) => name.startsWith("POST") && name.endsWith("/chapters")).length,
     unexpected: workspace.server.unexpected });
-  const closed = { marked: CHAPTER, arriving: "", title: "Chapter A", switches: 0, unexpected: [] };
+  const closed = { marked: CHAPTER, arriving: "", title: "Chapter A", switches: 0, creates: 0, unexpected: [] };
   expect(opened()).toEqual(closed);
-  // The deletion ends with a reopen of the Project, and no Chapter opens after it.
+  // The deletion ends with a reopen of the Project.
   const projectReads = () => workspace.server.answered.filter((name) => name === `GET ${P}`).length;
   const before = projectReads();
   workspace.server.release(remove);

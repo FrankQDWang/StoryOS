@@ -44,7 +44,7 @@ it("explains a historical Create Volume acknowledgement and does not retry it", 
   }
 });
 
-it("keeps the pending inline title when another creation is requested and explains the historical acknowledgement", async () => {
+it("shows the new row while another creation is requested, and gives the typed title back with the historical acknowledgement", async () => {
   let release!: () => void, reached!: () => void;
   const held = new Promise<void>((resolve) => { release = resolve; });
   const submitted = new Promise<void>((resolve) => { reached = resolve; });
@@ -79,12 +79,16 @@ it("keeps the pending inline title when another creation is requested and explai
     await submitted;
     loaded.root.querySelector<HTMLButtonElement>("[data-add-chapter]")!.click();
     await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
-    expect([input.isConnected, input.value, input.readOnly, input.form?.getAttribute("data-create-chapter")])
-      .toEqual([true, "Chapter A", true, VOLUME]);
+    // The new row shows at the click (ADR 0123), and a request of another creation opens no form.
+    const volumeRow = loaded.root.querySelector(`li[data-volume-id="${VOLUME}"]`)!;
+    expect([input.isConnected, [...volumeRow.querySelectorAll("[data-chapter-title]")].map((row) => row.textContent),
+      loaded.root.querySelectorAll("form[data-create-chapter]").length]).toEqual([false, ["Chapter A"], 0]);
     release();
     await expect.poll(() =>
       loaded.root.querySelector("[data-create-chapter-error]")?.textContent
     ).toBe(HISTORICAL_ACKNOWLEDGEMENT_MESSAGE);
+    const back = loaded.root.querySelector<HTMLInputElement>(`form[data-create-chapter="${VOLUME}"] input`);
+    expect([back?.value, volumeRow.querySelectorAll("[data-chapter-title]").length]).toEqual(["Chapter A", 0]);
     expect(loaded.root.querySelector("h1")?.textContent).toBe("Listed Novel");
     expect(loaded.root.textContent).toContain("Volume A");
     expectOneCommandAndChallenge(methods, `POST /api/v1/projects/${PROJECT}/volumes/${VOLUME}/chapters`);
