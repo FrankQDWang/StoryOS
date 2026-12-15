@@ -1,3 +1,4 @@
+import { StoryOSProtocolError } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import type { Release1ProtocolProfile } from "../../../generated/typescript/storyos-public-release-1/client.mjs";
 import { SECURITY_POLICY_REVISION } from "./client-identity.ts";
 import type { JournalPartition } from "./editor-types.ts";
@@ -158,6 +159,44 @@ async function canTakeOver(database: IDBDatabase, partitionId: string, cryptoImp
     .getKey(partitionMarkKey(partitionId))) !== undefined) return false;
   const examined = await examinePartition(database, partitionId, cryptoImpl, maxJsonStringUtf8Bytes);
   return examined !== undefined && (examined.authorWork || await decisionWork(database, partitionId, false));
+}
+
+/**
+ * Tells if the next load gets the same end as `error`, the end of a take-over that did not open: an HTTP answer whose
+ * status is not 401, 403, 408, 429, or 5xx, or a check of an answer or of the Journal, which the client throws as a
+ * plain `Error`. Each other error is transient: a request with no answer (`TypeError`), a `DOMException` (an abort, a
+ * time-out, an IndexedDB or storage error), and an unknown error. A wrong transient class costs one more attempt at
+ * each new tab, and a wrong repeat class stops the send of the work for ever.
+ */
+export function endRepeats(error: unknown): boolean {
+  if (error instanceof StoryOSProtocolError) {
+    const status = error.status as number | undefined;
+    return status !== undefined && status < 500 && ![401, 403, 408, 429].includes(status);
+  }
+  return error instanceof Error && Object.getPrototypeOf(error) === Error.prototype;
+}
+
+/**
+ * Ends a take-over that did not open (ADR 0122). After an end that the next load repeats (`endRepeats`), the text of
+ * the partition goes to local recovery with its mark; after a transient end, nothing is written, and the next new tab
+ * takes the partition over again. The lock of the Session ends in each case.
+ */
+export async function endTakeOver(openDatabase: () => Promise<IDBDatabase>, taken: TakeOver, error: unknown,
+  cryptoImpl: Crypto, maxJsonStringUtf8Bytes: number): Promise<void> {
+  try {
+    if (endRepeats(error)) {
+      const database = await openDatabase();
+      try {
+        await retainTakenWork(database, taken.journal_partition_id, cryptoImpl, maxJsonStringUtf8Bytes);
+      } finally {
+        database.close();
+      }
+    }
+  } catch {
+    // The partition stays for a later load.
+  } finally {
+    releaseEditorSession(taken.editor_session_id);
+  }
 }
 
 /**

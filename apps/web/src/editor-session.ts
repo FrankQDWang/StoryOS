@@ -43,7 +43,7 @@ import {
   holdsEditorSessionLock, lockEditorSession, lockStoredEditorSession, releaseEarlierEditorSessions, releaseEditorSession,
 } from "./editor-session-lock.ts";
 import {
-  clientRevisions, endSessionCopy, partitionRevisions, partitionHasDecisionWork, retainTakenWork, takeOverClosedTab,
+  clientRevisions, endSessionCopy, endTakeOver, partitionRevisions, partitionHasDecisionWork, takeOverClosedTab,
   takeStoredSession, type PartitionMark, type TakeOver,
 } from "./closed-tab-work.ts";
 import { partitionMarkKey, partitionSeenKey } from "./local-recovery-record.ts";
@@ -207,6 +207,8 @@ type SessionCreation = {
   request: CreateEditorSessionRequest;
   idempotencyKey: string;
   challenge: Promise<CreateProjectCommandChallengeResponse>;
+  /** True after the creation request went out with the Challenge, so that no other creation uses it. */
+  sent?: boolean;
 };
 
 function prepareSessionCreation({ baseUrl, project, profile, fetchImpl, cryptoImpl }: SessionCreationOptions):
@@ -239,6 +241,7 @@ function prepareSessionCreation({ baseUrl, project, profile, fetchImpl, cryptoIm
 async function createSession(creation: SessionCreation, options: SessionCreationOptions):
   Promise<GetEditorSessionResponse> {
   const challenge = await creation.challenge;
+  creation.sent = true;
   return createEditorSession({
     baseUrl: options.baseUrl, projectId: options.project.project.project_id, request: creation.request,
     idempotencyKey: creation.idempotencyKey, antiForgery: challenge.nonce, fetchImpl: options.fetchImpl,
@@ -333,8 +336,10 @@ type EditorWorkspaceOptions = {
   cryptoImpl?: Crypto;
   /** False keeps the Challenge of a Session creation until `finish`. */
   earlyChallenge?: boolean;
-  /** False when the load starts again after a take-over that did not open (ADR 0122). */
+  /** False for an open that takes over no closed tab (ADR 0122). */
   takeOver?: boolean;
+  /** The creation of an earlier start of the same load that no request used. */
+  creation?: SessionCreation | undefined;
 };
 
 /** The Chapter of the stored Editor Session that a load or a reopen opens instead of the Current Chapter. */
@@ -363,8 +368,18 @@ export interface EditorWorkspaceOpening {
    */
   otherChapter(currentChapterId: string, shown?: readonly ManuscriptParagraph[], keep?: boolean)
     : Promise<OtherChapter | undefined>;
-  /** Closes the Journal when the open stops before `finish`. The promise ends after the Session read ended. */
+  /**
+   * Closes the Journal when the open stops before `finish`, and ends the lock of a taken Session. The promise ends after
+   * the Session read ended.
+   */
   abandon(): Promise<void>;
+  /** The closed tab that this open takes over (ADR 0122). */
+  taken(): Promise<TakeOver | undefined>;
+  /**
+   * Ends a take-over that did not open, by the class of `error` (`endTakeOver`), and gives the open of the same load
+   * with no take-over. That open uses the creation Challenge of this open when no request used it.
+   */
+  leave(error: unknown): Promise<EditorWorkspaceOpening>;
 }
 
 export interface OpenedEditorWorkspace {
@@ -377,41 +392,27 @@ type EditorSessionStart =
   | { kind: "started"; database: IDBDatabase; active: string | null | undefined; sessionValue: unknown;
     creation: SessionCreation | undefined; claimed?: Version5Session; taken?: TakeOver }
   | { kind: "failed"; database: IDBDatabase | undefined; error: unknown; claimed?: Version5Session;
-    taken?: TakeOver };
-
-/** An answer or a failure of a request that a later load can get in a different form. */
-const transientStatus = (status: number) => status >= 500 || [401, 403, 408, 429].includes(status);
+    taken?: TakeOver; creation?: SessionCreation | undefined };
 
 /** Opens the Journal and reads the stored Editor Session at once, so that the read is in flight with the Chapter read. */
 export function startEditorWorkspace(options: EditorWorkspaceOptions): EditorWorkspaceOpening {
   const {
-    baseUrl, project, profile, fetchImpl: requestImpl = globalThis.fetch,
+    baseUrl, project, profile, fetchImpl = globalThis.fetch,
     indexedDBImpl = globalThis.indexedDB, cryptoImpl = globalThis.crypto, earlyChallenge = true, takeOver = true,
   } = options;
   const scope = project.project_scope;
-  // A take-over that does not open keeps its partition for a later load only after a transient failure.
-  let transient = false;
-  const fetchImpl: typeof fetch = async (input, init) => {
-    try {
-      const response = await requestImpl(input, init);
-      if (transientStatus(response.status)) transient = true;
-      return response;
-    } catch (error) {
-      transient = true;
-      throw error;
-    }
-  };
   const started = (async (): Promise<EditorSessionStart> => {
     let database: IDBDatabase | undefined;
     let claimed: Version5Session | undefined;
     let taken: TakeOver | undefined;
+    let creation: SessionCreation | undefined;
     try {
       const sessionKey = activeSessionKey(scope);
       const stored = globalThis.sessionStorage
         ? globalThis.sessionStorage.getItem(sessionKey) : undefined;
       // The creation waits for the Chapter read (#1884), and its Challenge starts with that read (#1899).
-      const creation = !stored && earlyChallenge
-        ? prepareSessionCreation({ baseUrl, project, profile, fetchImpl, cryptoImpl }) : undefined;
+      creation = options.creation ?? (!stored && earlyChallenge
+        ? prepareSessionCreation({ baseUrl, project, profile, fetchImpl, cryptoImpl }) : undefined);
       database = await openJournalDatabase(indexedDBImpl, scope, cryptoImpl, profile.max_json_string_utf8_bytes);
       // A tab with no stored Editor Session opens a Session of the rows of an upgraded version 5 Journal.
       const choice = await claimVersion5Session(database, stored);
@@ -475,34 +476,14 @@ export function startEditorWorkspace(options: EditorWorkspaceOptions): EditorWor
       return { kind: "started", database, active, sessionValue, creation, ...(claimed ? { claimed } : {}),
         ...(taken ? { taken } : {}) };
     } catch (error) {
-      return { kind: "failed", database, error, ...(claimed ? { claimed } : {}), ...(taken ? { taken } : {}) };
+      return { kind: "failed", database, error, creation, ...(claimed ? { claimed } : {}), ...(taken ? { taken } : {}) };
     }
   })();
   return {
     finish: async (chapter, read = project, shown) => {
       const opened = await finishEditorWorkspace(started, { baseUrl, project: read, chapter, profile, fetchImpl,
         cryptoImpl, shown });
-      const { claimed, taken } = await started;
-      if (taken !== undefined && opened.editor.kind !== "editor-ready") {
-        // A new tab is never worse than with no take-over: the same load opens a new Session. An open that the next
-        // load repeats keeps the text of the taken partition in local recovery, with its mark (ADR 0122).
-        if (!transient) {
-          try {
-            const database = await openJournalDatabase(indexedDBImpl, scope, cryptoImpl,
-              profile.max_json_string_utf8_bytes);
-            try {
-              await retainTakenWork(database, taken.journal_partition_id, cryptoImpl, profile.max_json_string_utf8_bytes);
-            } finally {
-              database.close();
-            }
-          } catch {
-            // The partition stays for a later load.
-          }
-        }
-        releaseEditorSession(taken.editor_session_id);
-        globalThis.sessionStorage?.removeItem(activeSessionKey(scope));
-        return startEditorWorkspace({ ...options, takeOver: false }).finish(chapter, read, shown);
-      }
+      const { claimed } = await started;
       if (claimed === undefined || opened.editor.kind === "editor-ready") return opened;
       // The claimed Session of the version 5 rows did not open. Its text goes to local recovery, and the tab opens a
       // new Session.
@@ -541,19 +522,41 @@ export function startEditorWorkspace(options: EditorWorkspaceOptions): EditorWor
         const result = await lostGroupResult(stored);
         return result === "unknown" ? { ...back, withoutCommand: true }
           : result === "not_applied" ? { ...back, revisionId: server.materialized_revision.revision_id } : undefined;
-      } catch {
+      } catch (error) {
+        // A taken Session that cannot tell its Chapter ends the take-over (ADR 0122).
+        if (start.taken !== undefined) throw error;
         // An unreadable Journal keeps the stored Session, so its recovery runs.
         return undefined;
       }
     },
-    abandon: () => started.then((start) => { start.database?.close(); }),
+    abandon: () => started.then((start) => {
+      start.database?.close();
+      if (start.taken !== undefined) releaseEditorSession(start.taken.editor_session_id);
+    }),
+    taken: () => started.then((start) => start.taken),
+    leave: async (error) => {
+      const start = await started;
+      start.database?.close();
+      if (start.taken !== undefined) {
+        const max = profile.max_json_string_utf8_bytes;
+        await endTakeOver(() => openJournalDatabase(indexedDBImpl, scope, cryptoImpl, max), start.taken, error,
+          cryptoImpl, max);
+        globalThis.sessionStorage?.removeItem(activeSessionKey(scope));
+      }
+      const creation = start.creation?.sent !== true ? start.creation : undefined;
+      return startEditorWorkspace({ ...options, takeOver: false, creation });
+    },
   };
 }
 
+/** Opens the editor on `chapter`, the Current Chapter of the Server. A take-over that does not open opens it again. */
 export async function openEditorWorkspace(options: EditorWorkspaceOptions & {
   chapter: GetChapterResponse;
 }): Promise<EditorState> {
-  return (await startEditorWorkspace(options).finish(options.chapter)).editor;
+  const opening = startEditorWorkspace(options);
+  const { editor } = await opening.finish(options.chapter);
+  if (editor.kind === "editor-ready" || await opening.taken() === undefined) return editor;
+  return (await (await opening.leave(editor.error)).finish(options.chapter)).editor;
 }
 
 /**

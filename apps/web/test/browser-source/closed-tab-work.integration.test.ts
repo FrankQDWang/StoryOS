@@ -4,7 +4,7 @@ import type { GetChapterResponse } from "../../../../generated/typescript/storyo
 import {
   clientRevisions, scanClosedTabs, retainTakenWork, takeStoredSession,
 } from "../../src/closed-tab-work.ts";
-import { openEditorWorkspace } from "../../src/editor-session.ts";
+import { openEditorWorkspace, startEditorWorkspace } from "../../src/editor-session.ts";
 import { releaseEditorSession } from "../../src/editor-session-lock.ts";
 import { submitOnePendingAuthorEdit } from "../../src/author-edit-submission.ts";
 import type { EditorReadyState } from "../../src/editor-types.ts";
@@ -859,7 +859,7 @@ it.each([["the Server is unavailable", "unavailable"], ["the request fails", "lo
     close(state);
 
     expect({ shown, next: await takeTab(SESSION) }).toEqual({ shown: { session: NEW_SESSION,
-      requests: [CHALLENGE, SESSION_READ, CHALLENGE, SESSION_CREATE], recovery: [], marks: {}, stored: NEW_SESSION },
+      requests: [CHALLENGE, SESSION_READ, SESSION_CREATE], recovery: [], marks: {}, stored: NEW_SESSION },
       next: { session: SESSION, body: "Base!?", requests: [CHALLENGE, SESSION_READ], recovery: [] } });
   });
 
@@ -874,15 +874,21 @@ it("ends the lock of the taken Session when the new Session of the same load doe
 
   expect({ failed: failed.kind, requests: server.requests,
     held: (await navigator.locks.query()).held?.map((lock) => lock.name), next: await takeTab(SESSION) }).toEqual({
-    failed: "editor-read-only-recovery", requests: [CHALLENGE, SESSION_READ, CHALLENGE, SESSION_CREATE], held: [],
+    failed: "editor-read-only-recovery", requests: [CHALLENGE, SESSION_READ, SESSION_CREATE], held: [],
     next: { session: SESSION, body: "Base!?", requests: [CHALLENGE, SESSION_READ], recovery: [] } });
 });
 
 // Point 1, the class of a failure that the next load repeats: the Server refuses the Session (404), or its answer does
-// not fit. The text goes to local recovery with the mark `scanned`, and the next new tab asks for no lock of it.
-it.each([["the Server refuses the Session", "refused"], ["the Session answer does not fit", "invalid"]] as const)(
-  "retains the text and opens a new Session when %s at the take-over", async (_name, read) => {
-    await closedTab("records");
+// not fit. The text goes to local recovery with the mark `scanned`, and the next new tab asks for no lock of it. The
+// rows of a group that the Server applied with a lost answer are the rows of a group with no answer.
+it.each([
+  ["the Server refuses the Session with records", "records", "refused", "Base!?"],
+  ["the Server refuses the Session with a group with no answer", "sent", "refused", "Base!"],
+  ["the Server refuses the Session with a group and a record that follows", "frozen", "refused", "Base!?"],
+  ["the Server refuses the Session with a conflicted group", "conflicted", "refused", "Base!"],
+  ["the Session answer does not fit", "records", "invalid", "Base!?"],
+] as const)("retains the text and opens a new Session when %s at the take-over", async (_name, kind, read, text) => {
+    await closedTab(kind);
     const server = fakeServer([CHALLENGE, SESSION_READ, SESSION_CREATE], { read });
     const state = await open(server, null);
     const shown = { session: state.session.editor_session.editor_session_id, requests: server.requests,
@@ -892,9 +898,49 @@ it.each([["the Server refuses the Session", "refused"], ["the Session answer doe
     await newTab();
 
     expect({ shown, locks }).toEqual({ shown: { session: NEW_SESSION,
-      requests: [CHALLENGE, SESSION_READ, CHALLENGE, SESSION_CREATE], recovery: ["Base!?"], marks: scanned(CLOSED) },
+      requests: [CHALLENGE, SESSION_READ, SESSION_CREATE], recovery: [text], marks: scanned(CLOSED) },
       locks: [`storyos-editor-session:${NEW_SESSION} shared`, `storyos-editor-session:${createdSession(2)} exclusive`] });
   });
+
+// Point 3 of the answer to the rule: an IndexedDB error is transient. The open of the taken Session fails at the write of
+// its seen mark; nothing is written, and the next new tab takes the Session over.
+it("writes nothing and opens a new Session when the take-over stops at an IndexedDB error", async () => {
+  await closedTab("records");
+  const put = IDBObjectStore.prototype.put;
+  vi.spyOn(IDBObjectStore.prototype, "put").mockImplementation(function (this: IDBObjectStore,
+    ...args: Parameters<IDBObjectStore["put"]>) {
+    if ((args[0] as { key?: unknown }).key === partitionSeenKey(CLOSED)) {
+      throw new DOMException("The disk is full", "QuotaExceededError");
+    }
+    return put.apply(this, args);
+  });
+  const server = fakeServer([CHALLENGE, SESSION_READ, SESSION_CREATE]);
+  const state = await open(server, null);
+  const shown = { session: state.session.editor_session.editor_session_id, requests: server.requests,
+    recovery: await readLocalRecovery(state), marks: (await stored()).marks };
+  close(state);
+  vi.restoreAllMocks();
+
+  expect({ shown, next: await takeTab(SESSION) }).toEqual({ shown: { session: NEW_SESSION,
+    requests: [CHALLENGE, SESSION_READ, SESSION_CREATE], recovery: [], marks: {} },
+    next: { session: SESSION, body: "Base!?", requests: [CHALLENGE, SESSION_READ], recovery: [] } });
+});
+
+// Finding 2: a page that stops its open before `finish` ends the lock of the taken Session, and writes nothing.
+it("ends the lock of the taken Session when the page stops the open", async () => {
+  await closedTab("records");
+  sessionStorage.removeItem(ACTIVE_KEY);
+  const server = fakeServer([CHALLENGE, SESSION_READ]);
+  const opening = startEditorWorkspace({ baseUrl: location.origin, project: scenario.project,
+    profile: scenario.profile, fetchImpl: server.fetchImpl });
+  const taken = await opening.taken();
+  await opening.abandon();
+
+  expect({ taken, requests: server.requests, held: (await navigator.locks.query()).held?.map((lock) => lock.name),
+    marks: (await stored()).marks, next: await takeTab(SESSION) }).toEqual({
+    taken: { editor_session_id: SESSION, journal_partition_id: CLOSED }, requests: [CHALLENGE, SESSION_READ], held: [],
+    marks: {}, next: { session: SESSION, body: "Base!?", requests: [CHALLENGE, SESSION_READ], recovery: [] } });
+});
 
 // Point 1, the ready class: the taker keeps the Session, so a second new tab opens a new Session with nothing of it.
 it("opens a new Session with nothing of the taken Session in a second new tab while the taker is open", async () => {

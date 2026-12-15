@@ -102,9 +102,10 @@ function fakeServer(applies?: Revision | Revision[]) {
   const switches: unknown[] = [];
   const edits: Record<string, unknown>[] = [];
   const keys: string[] = [];
+  // `unavailable` names the exact requests that the Server answers with 503.
   const hooks: { beforeSwitch: (() => void)[]; beforeProjectRead: (() => void)[]; readHeadAtRequest?: boolean;
-    conflict?: "ownership_changed"; lostResponse?: boolean; outcome?: Outcome } =
-    { beforeSwitch: [], beforeProjectRead: [] };
+    conflict?: "ownership_changed"; lostResponse?: boolean; outcome?: Outcome; unavailable: string[] } =
+    { beforeSwitch: [], beforeProjectRead: [], unavailable: [] };
   // The response of the applied Author Edit that did not come back, for the outcome Query.
   let lost: unknown;
   const gates: { chapter?: Promise<void>; project?: Promise<void>; edit?: Promise<void>; creation?: Promise<void>;
@@ -133,6 +134,9 @@ function fakeServer(applies?: Revision | Revision[]) {
   const fetchImpl: typeof fetch = async (input, init) => {
     const route = `${init?.method ?? "GET"} ${new URL(input instanceof Request ? input.url : input).pathname}`;
     requests.push(route);
+    if (hooks.unavailable.includes(route)) {
+      return jsonResponse({ schema_id: "storyos.problem.v1", code: "service_unavailable", message: "Unavailable." }, 503);
+    }
     const project = `/api/v1/projects/${PROJECT}`;
     if (route === "GET /api/v1/protocol") return jsonResponse(RELEASE_1_PROTOCOL_PROFILE);
     if (route === "GET /api/v1/projects") {
@@ -308,7 +312,8 @@ function fakeServer(applies?: Revision | Revision[]) {
     world.current = chapterId;
     world.position += 1;
   };
-  return { fetchImpl, requests, unexpected, switches, edits, keys, gates, hooks, writeInOtherTab, setCurrentInOtherTab };
+  return { fetchImpl, requests, unexpected, switches, edits, keys, gates, hooks, world, writeInOtherTab,
+    setCurrentInOtherTab };
 }
 
 const clock = { time: Date.now() };
@@ -1330,6 +1335,52 @@ it.each([["has an unknown result", "still_unknown", "saving"], ["has no Admissio
     commands: commandsAfter(server, before), unexpected: server.unexpected }).toEqual({
     queries: [`${OUTCOME}${server.keys[0]}`], commands: [CHALLENGE], unexpected: [] });
 });
+
+/** The marks of the partitions of the Journal, by Editor Session. */
+async function marks() {
+  const journal = await requestResult(indexedDB.open(scenario.journalName)) as IDBDatabase;
+  const rows = await requestResult(journal.transaction("metadata").objectStore("metadata").getAll()) as
+    { key: string; value: { by: string } }[];
+  journal.close();
+  return Object.fromEntries(rows.filter(({ key }) => key.startsWith("partition_closed:"))
+    .map(({ key, value }) => [key.split(":")[3], value.by]));
+}
+
+/** A check of the client fails at the end of the open of the taken Session `SESSION`: an end that the next load repeats. */
+function failOpenOfTaken() {
+  const setItem = Storage.prototype.setItem;
+  vi.spyOn(Storage.prototype, "setItem").mockImplementation(function (this: Storage, key: string, value: string) {
+    if (key === ACTIVE_KEY && value === SESSION) throw new Error("The check of the open failed");
+    return setItem.call(this, key, value);
+  });
+}
+
+// The fallback of #2261 at each step from the lock to the session storage: another tab set Chapter B current after the
+// tab of Chapter A closed with a group. The take-over does not end ready, and the same load opens a new Session on the
+// newest Project and Current Chapter that it knows of the Server. (a) A group with an unknown result: the load opens A
+// with no command, and the open of the taken Session fails. (b) The read of Chapter A fails. (c) Set Current Chapter
+// fails. (d) Set Current Chapter applies, and the open of the taken Session fails: the Server has A current now.
+it.each([
+  ["(a) the open of a Chapter with no command fails", "still_unknown", "open", CHAPTER_B, "scanned"],
+  ["(b) the read of the Chapter of the taken Session fails", "still_unknown", CHAPTER_READ, CHAPTER_B, undefined],
+  ["(c) Set Current Chapter fails", "rejected", SWITCH, CHAPTER_B, undefined],
+  ["(d) the open fails after Set Current Chapter", "rejected", "open", CHAPTER, "scanned"],
+] as const)("opens a new Session on the Current Chapter of the Server when %s at a take-over",
+  async (_name, outcome, failure, current, mark) => {
+    const server = fakeServer();
+    await closeDuringSaveAndSetB(server, "edit");
+    server.hooks.outcome = outcome;
+    if (failure === "open") failOpenOfTaken();
+    else server.hooks.unavailable.push(failure);
+
+    await withView(server, async (root) => {
+      await expect.poll(() => shown(root), { timeout: 10_000 }).toEqual({ text: current === CHAPTER ? "雨夜。\n渡口。"
+        : "乙章。", editable: true, save: "saved", failure: "", stored: NEW_SESSION });
+    });
+    vi.restoreAllMocks();
+    expect({ marks: await marks(), current: server.world.current, unexpected: server.unexpected }).toEqual({
+      marks: mark === undefined ? {} : { [SESSION]: mark }, current, unexpected: [] });
+  });
 
 // Q1 of #2261: the take-over sets the Chapter of the closed tab current again, as a reload of that tab does.
 it("takes over a closed tab whose Chapter another tab set to not current, and sets its Chapter current again",
