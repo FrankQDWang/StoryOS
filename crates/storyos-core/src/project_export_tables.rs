@@ -24,7 +24,8 @@ pub fn project_export_table_path(name: &str) -> String {
     format!("{ARCHIVE_PATH_PREFIX}{name}{ARCHIVE_PATH_SUFFIX}")
 }
 
-/// The table name of an archive path, or `None` when `path` is not the path of a table.
+/// The part of `path` between the prefix and the suffix of a table path, or `None` when `path`
+/// does not have both.
 pub fn project_export_table_of_path(path: &str) -> Option<&str> {
     path.strip_prefix(ARCHIVE_PATH_PREFIX)?
         .strip_suffix(ARCHIVE_PATH_SUFFIX)
