@@ -6,7 +6,8 @@ use storyos_core::{
     ARCHIVE_PATH_PROFILE, ARCHIVE_ROOT_DIGEST_PROFILE, ARCHIVE_SERIALIZATION_PROFILE,
     ArchiveEntrySource, PROJECT_EXPORT_ARCHIVE_PROFILE, PROJECT_EXPORT_TABLES,
     ProjectArchiveBuildRefusal, ProjectArchiveRootFacts, build_project_archive, canonical_json,
-    classify_export_record, package_verified_project_archive_zip, require_delivered_families,
+    classify_export_record, package_verified_project_archive_zip, project_export_table_of_path,
+    project_export_table_path, require_delivered_families,
 };
 
 /// A failure of one archive build step: a refusal of the archive build or a store fault.
@@ -39,237 +40,6 @@ impl std::error::Error for ArchiveBuildError {
 /// The families that the admission of the export writes rows to before it pins the families.
 const ADMISSION_TABLES: [&str; 2] = ["author_command_admissions", "project_export_operations"];
 
-const EXPORT_TABLES: &[(&str, &str)] = &[
-    ("acceptance_receipts", "canonical/acceptance_receipts.json"),
-    (
-        "undo_acceptance_receipts",
-        "canonical/undo_acceptance_receipts.json",
-    ),
-    (
-        "active_context_compactions",
-        "canonical/active_context_compactions.json",
-    ),
-    ("agent_run_events", "canonical/agent_run_events.json"),
-    ("agent_runs", "canonical/agent_runs.json"),
-    (
-        "author_action_entries",
-        "canonical/author_action_entries.json",
-    ),
-    (
-        "author_command_admission_outcome_unknown_observations",
-        "canonical/author_command_admission_outcome_unknown_observations.json",
-    ),
-    (
-        "author_command_admission_reconfirmations",
-        "canonical/author_command_admission_reconfirmations.json",
-    ),
-    (
-        "author_command_admission_settlements",
-        "canonical/author_command_admission_settlements.json",
-    ),
-    (
-        "author_command_admissions",
-        "canonical/author_command_admissions.json",
-    ),
-    (
-        "authoritative_commits",
-        "canonical/authoritative_commits.json",
-    ),
-    ("authoritative_heads", "canonical/authoritative_heads.json"),
-    (
-        "authoritative_payloads",
-        "canonical/authoritative_payloads.json",
-    ),
-    (
-        "authoritative_revision_envelopes",
-        "canonical/authoritative_revision_envelopes.json",
-    ),
-    (
-        "authoritative_revisions",
-        "canonical/authoritative_revisions.json",
-    ),
-    (
-        "authority_history_floors",
-        "canonical/authority_history_floors.json",
-    ),
-    (
-        "chapter_removal_decisions",
-        "canonical/chapter_removal_decisions.json",
-    ),
-    ("command_idempotency", "canonical/command_idempotency.json"),
-    (
-        "context_assembly_manifests",
-        "canonical/context_assembly_manifests.json",
-    ),
-    (
-        "context_reference_recoveries",
-        "canonical/context_reference_recoveries.json",
-    ),
-    (
-        "conversation_memory_settings",
-        "canonical/conversation_memory_settings.json",
-    ),
-    ("domain_receipts", "canonical/domain_receipts.json"),
-    (
-        "editor_session_base_snapshots",
-        "canonical/editor_session_base_snapshots.json",
-    ),
-    ("editor_sessions", "canonical/editor_sessions.json"),
-    (
-        "external_contract_compatibility_decisions",
-        "canonical/external_contract_compatibility_decisions.json",
-    ),
-    (
-        "human_readable_manuscript_export_operations",
-        "canonical/human_readable_manuscript_export_operations.json",
-    ),
-    (
-        "human_readable_manuscript_exports",
-        "canonical/human_readable_manuscript_exports.json",
-    ),
-    ("manuscript_blocks", "canonical/manuscript_blocks.json"),
-    ("manuscript_objects", "canonical/manuscript_objects.json"),
-    (
-        "manuscript_revision_members",
-        "canonical/manuscript_revision_members.json",
-    ),
-    ("model_attempts", "canonical/model_attempts.json"),
-    ("tool_calls", "canonical/tool_calls.json"),
-    ("source_snapshots", "canonical/source_snapshots.json"),
-    ("source_gaps", "canonical/source_gaps.json"),
-    ("research_artifacts", "canonical/research_artifacts.json"),
-    (
-        "skill_package_snapshots",
-        "canonical/skill_package_snapshots.json",
-    ),
-    (
-        "skill_package_snapshot_files",
-        "canonical/skill_package_snapshot_files.json",
-    ),
-    (
-        "agent_run_skill_catalog_entries",
-        "canonical/agent_run_skill_catalog_entries.json",
-    ),
-    (
-        "project_memory_heads",
-        "canonical/project_memory_heads.json",
-    ),
-    (
-        "memory_entry_versions",
-        "canonical/memory_entry_versions.json",
-    ),
-    ("memory_entry_reads", "canonical/memory_entry_reads.json"),
-    ("memory_captures", "canonical/memory_captures.json"),
-    ("memory_observations", "canonical/memory_observations.json"),
-    (
-        "memory_consolidation_passes",
-        "canonical/memory_consolidation_passes.json",
-    ),
-    ("intent_passes", "canonical/intent_passes.json"),
-    ("subrun_requests", "canonical/subrun_requests.json"),
-    (
-        "memory_work_schedules",
-        "canonical/memory_work_schedules.json",
-    ),
-    (
-        "operation_requirements",
-        "canonical/operation_requirements.json",
-    ),
-    (
-        "processing_destination_identities",
-        "canonical/processing_destination_identities.json",
-    ),
-    (
-        "processing_destination_identity_evidence_revisions",
-        "canonical/processing_destination_identity_evidence_revisions.json",
-    ),
-    (
-        "project_activity_event_payloads",
-        "canonical/project_activity_event_payloads.json",
-    ),
-    (
-        "project_activity_events",
-        "canonical/project_activity_events.json",
-    ),
-    ("project_agents", "canonical/project_agents.json"),
-    (
-        "project_conversations",
-        "canonical/project_conversations.json",
-    ),
-    (
-        "project_destination_grants",
-        "canonical/project_destination_grants.json",
-    ),
-    (
-        "project_export_operations",
-        "canonical/project_export_operations.json",
-    ),
-    (
-        "project_external_use_binding_revisions",
-        "canonical/project_external_use_binding_revisions.json",
-    ),
-    (
-        "project_instruction_revisions",
-        "canonical/project_instruction_revisions.json",
-    ),
-    (
-        "project_policy_revisions",
-        "canonical/project_policy_revisions.json",
-    ),
-    ("project_snapshots", "canonical/project_snapshots.json"),
-    ("projects", "canonical/projects.json"),
-    (
-        "proposal_generations",
-        "canonical/proposal_generations.json",
-    ),
-    (
-        "proposal_generation_heads",
-        "canonical/proposal_generation_heads.json",
-    ),
-    ("proposal_heads", "canonical/proposal_heads.json"),
-    ("proposal_operations", "canonical/proposal_operations.json"),
-    (
-        "proposal_operation_reopenings",
-        "canonical/proposal_operation_reopenings.json",
-    ),
-    ("proposal_replans", "canonical/proposal_replans.json"),
-    (
-        "proposal_withdrawals",
-        "canonical/proposal_withdrawals.json",
-    ),
-    (
-        "proposal_withdrawal_reopenings",
-        "canonical/proposal_withdrawal_reopenings.json",
-    ),
-    (
-        "proposal_operation_resolutions",
-        "canonical/proposal_operation_resolutions.json",
-    ),
-    (
-        "proposal_rejection_receipts",
-        "canonical/proposal_rejection_receipts.json",
-    ),
-    ("proposal_revisions", "canonical/proposal_revisions.json"),
-    (
-        "proposal_stream_events",
-        "canonical/proposal_stream_events.json",
-    ),
-    (
-        "proposal_validation_conditions",
-        "canonical/proposal_validation_conditions.json",
-    ),
-    ("proposals", "canonical/proposals.json"),
-    ("replay_floors", "canonical/replay_floors.json"),
-    ("replay_generations", "canonical/replay_generations.json"),
-    ("scope_counters", "canonical/scope_counters.json"),
-    ("validation_receipts", "canonical/validation_receipts.json"),
-    ("acceptance_refusals", "canonical/acceptance_refusals.json"),
-    (
-        "volume_removal_decisions",
-        "canonical/volume_removal_decisions.json",
-    ),
-];
-
 pub(super) async fn collect_exportable_families(
     client: &crate::statement_cache::Client,
     scope: &ProjectScope,
@@ -283,13 +53,13 @@ pub(super) async fn collect_exportable_families(
             ProjectArchiveBuildRefusal::InvalidProvenance,
         ));
     }
-    let mut families = Vec::with_capacity(EXPORT_TABLES.len());
-    for (table, path) in EXPORT_TABLES {
-        let rows = load_table_json(client, table, scope).await?;
+    let mut families = Vec::with_capacity(PROJECT_EXPORT_TABLES.len());
+    for table in &PROJECT_EXPORT_TABLES {
+        let rows = load_table_json(client, table.name, scope).await?;
         classify_rows(&rows, scope)?;
         families.push(PinnedArchiveFamily {
-            table: (*table).to_owned(),
-            path: (*path).to_owned(),
+            table: table.name.to_owned(),
+            path: project_export_table_path(table.name),
             rows_json: canonical_json(&serde_json::Value::Array(rows)),
         });
     }
@@ -458,10 +228,7 @@ pub(super) async fn package_stored_export(
         let media_type: String = row.get(1);
         let payload_schema: String = row.get(2);
         let bytes: Vec<u8> = row.get(3);
-        let Some(table) = path
-            .strip_prefix("canonical/")
-            .and_then(|name| name.strip_suffix(".json"))
-        else {
+        let Some(table) = project_export_table_of_path(&path) else {
             return Ok(VerifiedExportArchive::Refused(
                 ProjectArchiveBuildRefusal::InvalidProvenance,
             ));
@@ -508,7 +275,7 @@ fn archive_root_facts(
     sources: &[ArchiveEntrySource],
 ) -> Result<ProjectArchiveRootFacts, ProjectArchiveBuildRefusal> {
     if !crate::validation_history::archive_history_available(|table| {
-        let path = format!("canonical/{table}.json");
+        let path = project_export_table_path(table);
         let source = sources.iter().find(|source| source.path == path)?;
         serde_json::from_slice(&source.bytes).ok()
     }) {

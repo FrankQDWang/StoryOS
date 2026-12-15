@@ -1,5 +1,6 @@
 use super::*;
 use crate::archive_path::ARCHIVE_PATH_PROFILE;
+use crate::project_export_tables::PROJECT_EXPORT_TABLES;
 
 const PROTOCOL_ENTRY_BYTES: &str =
     r#"{"project_id":"018f0000-0000-7001-8000-000000000002","schema":"storyos.project-record.v1"}"#;
@@ -174,8 +175,17 @@ fn foreign_missing_and_provenance_are_typed_failures() {
         /*gap_documented*/ false,
     )
     .expect("in-scope payload is eligible");
+    let required: Vec<&str> = PROJECT_EXPORT_TABLES
+        .iter()
+        .filter(|table| table.carry == ArchiveCarry::Required)
+        .map(|table| table.name)
+        .collect();
     assert_eq!(
-        require_delivered_families(&["projects"], &["projects", "manuscript_objects"]),
+        require_delivered_families(&required, &PROJECT_EXPORT_TABLES),
+        Ok(())
+    );
+    assert_eq!(
+        require_delivered_families(&required[1..], &PROJECT_EXPORT_TABLES),
         Err(ProjectArchiveBuildRefusal::MissingFamily)
     );
 }

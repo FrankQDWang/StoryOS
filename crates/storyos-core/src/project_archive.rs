@@ -5,6 +5,7 @@ use std::fmt::{self, Write};
 use sha2::{Digest, Sha256};
 
 use crate::archive_path::{AdmittedArchivePath, ArchivePathRefusal, admit_archive_path};
+use crate::project_export_tables::{ArchiveCarry, ProjectExportTable};
 
 pub const PROJECT_EXPORT_ARCHIVE_PROFILE: &str = "storyos.project-export.v1";
 pub const ARCHIVE_ENTRY_DIGEST_PROFILE: &str = "storyos.archive-entry.raw-bytes.v1";
@@ -166,95 +167,21 @@ pub fn classify_export_record(
     Ok(())
 }
 
-/// Require every currently delivered exportable family to appear in the archive.
+/// Require each table of `tables` that each archive must carry to appear in `present`.
 pub fn require_delivered_families(
     present: &[&str],
-    required: &[&str],
+    tables: &[ProjectExportTable],
 ) -> Result<(), ProjectArchiveBuildRefusal> {
-    for family in required {
-        if !present.iter().any(|name| name == family) {
-            return Err(ProjectArchiveBuildRefusal::MissingFamily);
+    for table in tables {
+        match table.carry {
+            ArchiveCarry::Required if !present.contains(&table.name) => {
+                return Err(ProjectArchiveBuildRefusal::MissingFamily);
+            }
+            ArchiveCarry::Required | ArchiveCarry::Permitted => {}
         }
     }
     Ok(())
 }
-
-/// The tables that each Project Export Archive must carry.
-pub const PROJECT_EXPORT_TABLES: [&str; 73] = [
-    "acceptance_receipts",
-    "acceptance_refusals",
-    "agent_run_events",
-    "agent_run_skill_catalog_entries",
-    "agent_runs",
-    "author_action_entries",
-    "author_command_admission_outcome_unknown_observations",
-    "author_command_admission_reconfirmations",
-    "author_command_admission_settlements",
-    "author_command_admissions",
-    "authoritative_commits",
-    "authoritative_heads",
-    "authoritative_payloads",
-    "authoritative_revision_envelopes",
-    "authoritative_revisions",
-    "authority_history_floors",
-    "chapter_removal_decisions",
-    "command_idempotency",
-    "conversation_memory_settings",
-    "domain_receipts",
-    "editor_session_base_snapshots",
-    "editor_sessions",
-    "external_contract_compatibility_decisions",
-    "human_readable_manuscript_export_operations",
-    "human_readable_manuscript_exports",
-    "manuscript_blocks",
-    "manuscript_objects",
-    "manuscript_revision_members",
-    "memory_captures",
-    "memory_entry_reads",
-    "memory_entry_versions",
-    "memory_observations",
-    "memory_consolidation_passes",
-    "intent_passes",
-    "subrun_requests",
-    "memory_work_schedules",
-    "project_activity_event_payloads",
-    "project_activity_events",
-    "project_agents",
-    "project_conversations",
-    "project_destination_grants",
-    "project_export_operations",
-    "project_external_use_binding_revisions",
-    "project_instruction_revisions",
-    "project_memory_heads",
-    "project_policy_revisions",
-    "projects",
-    "proposal_generation_heads",
-    "proposal_generations",
-    "proposal_heads",
-    "proposal_operation_reopenings",
-    "proposal_operation_resolutions",
-    "proposal_operations",
-    "proposal_rejection_receipts",
-    "proposal_replans",
-    "proposal_revisions",
-    "proposal_stream_events",
-    "proposal_validation_conditions",
-    "proposal_withdrawal_reopenings",
-    "proposal_withdrawals",
-    "proposals",
-    "replay_floors",
-    "replay_generations",
-    "research_artifacts",
-    "scope_counters",
-    "skill_package_snapshot_files",
-    "skill_package_snapshots",
-    "source_gaps",
-    "source_snapshots",
-    "tool_calls",
-    "undo_acceptance_receipts",
-    "validation_receipts",
-    "volume_removal_decisions",
-];
 
 pub fn hex_sha256(bytes: &[u8]) -> String {
     #[cfg(test)]
